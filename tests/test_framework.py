@@ -2576,13 +2576,62 @@ except BlockingIOError:sys.exit(7)
         self.assertEqual(index.resolve(11,300)['observed_module_ids'],[88])
         # Conflicting observations remain ambiguous, with no first-match rule.
         add(11,'module_bind',module='same-handle',module_id=43,loaded_modules=1)
+        add(11,'launch',correlation=10,function=99,name='ambiguous',parameters=[])
+        add(11,'graph_node',operation=13,node=301,node_status=0,api_correlation=10)
+        self.assertEqual(index.resolve(11,301)['observed_module_ids'],[42,43])
         add(11,'module_bind',module='same-handle',module_id=0,loaded_modules=2)
-        self.assertEqual(index.resolve(11,200)['observed_module_ids'],[42,43])
+        add(11,'launch',correlation=11,function=99,name='unknown',parameters=[])
+        add(11,'graph_node',operation=13,node=302,node_status=0,api_correlation=11)
+        self.assertEqual(index.resolve(11,302)['observed_module_ids'],[])
+        self.assertEqual(index.resolve(11,200)['observed_module_ids'],[42])
         self.assertEqual(index.resolve(11,300)['launch']['parameters'],[])
         add(11,'graph_node',operation=20,node=400,original_node=500,node_status=0,original_status=0)
         add(11,'graph_node',operation=20,node=500,original_node=400,node_status=0,original_status=0)
         self.assertEqual(index.resolve(11,400)['status'],'clone_cycle')
         self.assertEqual(index.resolve(11,999)['status'],'missing_launch')
+
+    def test_capture_provenance_freezes_bindings_before_unload_and_handle_reuse(self):
+        from tools.capture_provenance import Provenance
+        index=Provenance();number=0
+        def add(event,**fields):
+            nonlocal number
+            number+=1
+            index.observe(dict(event=event,pid=11,source=dict(file='cupti-11.jsonl',line=number),**fields))
+        def launch(correlation,node,function=99):
+            add('launch',correlation=correlation,function=function,name='original',parameters=[])
+            add('graph_node',operation=13,node=node,node_status=0,api_correlation=correlation)
+        add('module_bind',module='reused-module',module_id=35,loaded_modules=1)
+        add('function_bind',module='reused-module',function=99,module_id=35,abi_bound=1)
+        add('kernel_function',kernel=555,function=99)
+        launch(7,100);launch(8,101,555)
+        add('module_unload',module_id=35)
+        launch(9,102);launch(10,103,555)
+        self.assertEqual(index.resolve(11,102)['observed_module_ids'],[])
+        self.assertEqual(index.resolve(11,103)['observed_module_ids'],[])
+        add('module_bind',module='reused-module',module_id=59,loaded_modules=1)
+        add('function_bind',module='reused-module',function=99,module_id=59,abi_bound=1)
+        launch(11,104)
+        self.assertEqual(index.resolve(11,104)['observed_module_ids'],[59])
+        # The earlier graph's origin keeps the module at its original launch,
+        # including when reached via a converted CUkernel handle.
+        self.assertEqual(index.resolve(11,100)['observed_module_ids'],[35])
+        self.assertEqual(index.resolve(11,101)['observed_module_ids'],[35])
+        # An explicit new CUfunction binding is authoritative even for older
+        # captures whose corresponding unload notification was unavailable.
+        add('function_bind',module='other-module',function=99,module_id=63,abi_bound=1)
+        launch(12,105)
+        self.assertEqual(index.resolve(11,105)['observed_module_ids'],[63])
+        self.assertEqual(index.resolve(11,104)['observed_module_ids'],[59])
+        # A module can lazy-load after API ENTER; only its own matching EXIT
+        # may complete that launch's evidence snapshot.
+        launch(13,106,333)
+        add('module',module_id=88,api_correlation=13,saved=1)
+        add('callback_api',correlation=13,start_ns=1,end_ns=2)
+        self.assertEqual(index.resolve(11,106)['observed_module_ids'],[88])
+        add('function_bind',module='another-module',function=333,module_id=90,abi_bound=1)
+        launch(14,107,333)
+        self.assertEqual(index.resolve(11,107)['observed_module_ids'],[90])
+        self.assertEqual(index.resolve(11,106)['observed_module_ids'],[88])
 
     def test_capture_graph_links_follow_nested_api_provenance(self):
         root=Path(__file__).resolve().parents[1]

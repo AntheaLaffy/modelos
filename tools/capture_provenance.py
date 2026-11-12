@@ -16,6 +16,7 @@ from pathlib import Path
 class Provenance:
     def __init__(self):
         self.launches = {}
+        self.launch_modules = {}
         self.origins = collections.defaultdict(set)
         self.parents = collections.defaultdict(set)
         self.module_loads = collections.defaultdict(set)
@@ -23,6 +24,7 @@ class Provenance:
         self.module_handles = collections.defaultdict(set)
         self.function_handles = collections.defaultdict(set)
         self.function_modules = collections.defaultdict(set)
+        self.bound_functions = {}
         self.aliases = collections.defaultdict(set)
         self.last_api = {}
         self.counts = collections.Counter()
@@ -34,7 +36,11 @@ class Provenance:
         self.counts[event] += 1
         source = row.get('source', {})
         if event == 'launch':
-            self.launches[pid, row['correlation']] = row
+            key = pid, row['correlation']
+            self.launches[key] = row
+            # Host callback order defines the binding at launch creation.
+            # GPU Activity may arrive much later, after handle reuse/unload.
+            self.launch_modules[key] = set(self.module_ids(pid, row['function']))
         elif event == 'callback_api':
             self.last_api[source.get('file')] = row
             launch = self.launches.get((pid, row['correlation']))
@@ -43,14 +49,38 @@ class Provenance:
                 loaded = self.module_loads[pid, row['correlation']]
                 if len(loaded) == 1:
                     self.function_modules[pid, launch['function']].update(loaded)
+                    self.launch_modules[pid, row['correlation']].update(loaded)
         elif event == 'module':
             self.modules[pid, row['module_id']] = row
             if row.get('api_correlation'):
                 self.module_loads[pid, row['api_correlation']].add(row['module_id'])
-        elif event == 'module_bind' and row['loaded_modules'] == 1:
-            self.module_handles[pid, row['module']].add(row['module_id'])
+        elif event == 'module_unload':
+            module_id = row['module_id']
+            handles = {handle for (process, handle), ids in self.module_handles.items()
+                       if process == pid and module_id in ids}
+            functions = {function for (process, function), modules in self.function_handles.items()
+                         if process == pid and modules.intersection(handles)}
+            functions.update(function for (process, function), ids in self.function_modules.items()
+                             if process == pid and module_id in ids)
+            functions.update(function for (process, function), mid in self.bound_functions.items()
+                             if process == pid and mid == module_id)
+            for function in functions:
+                self.forget_function(pid, function)
+            for handle in handles:
+                self.module_handles[pid, handle].discard(module_id)
+        elif event == 'module_bind':
+            if row['loaded_modules'] == 1 and row.get('module_id'):
+                self.module_handles[pid, row['module']].add(row['module_id'])
+            else:
+                self.module_handles[pid, row['module']].clear()
+                for (process, function), handles in list(self.function_handles.items()):
+                    if process == pid and row['module'] in handles:
+                        self.forget_function(pid, function)
         elif event == 'function_bind':
+            self.forget_function(pid, row['function'])
             self.function_handles[pid, row['function']].add(row['module'])
+            if row.get('abi_bound') == 1 and row.get('module_id'):
+                self.bound_functions[pid, row['function']] = row['module_id']
         elif event == 'kernel_function':
             kernel, function = row['kernel'], row['function']
             self.aliases[pid, kernel].add(function)
@@ -75,6 +105,14 @@ class Provenance:
         elif event == 'gap':
             self.gaps += 1
 
+    def forget_function(self, pid, function):
+        key = pid, function
+        self.function_handles.pop(key, None)
+        self.function_modules.pop(key, None)
+        self.bound_functions.pop(key, None)
+        for alias in self.aliases.pop(key, set()):
+            self.aliases[pid, alias].discard(function)
+
     def module_ids(self, pid, function):
         pending, seen, result = [function], set(), set()
         while pending:
@@ -82,6 +120,9 @@ class Provenance:
             if item in seen:
                 continue
             seen.add(item)
+            if (pid, item) in self.bound_functions:
+                result.add(self.bound_functions[pid, item])
+                continue
             result.update(self.function_modules[pid, item])
             for module in self.function_handles[pid, item]:
                 result.update(self.module_handles[pid, module])
@@ -104,7 +145,7 @@ class Provenance:
                 return dict(status='missing_launch' if not calls else 'ambiguous_launch', chain=chain)
             launch = self.launches[pid, calls[0]]
             return dict(status='launch_observed', chain=chain, launch=launch,
-                        observed_module_ids=self.module_ids(pid, launch['function']))
+                        observed_module_ids=sorted(self.launch_modules[pid, calls[0]]))
         return dict(status='missing_node', chain=chain)
 
 
