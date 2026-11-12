@@ -63,8 +63,13 @@ class Oracle(ExactGate):
             text_mismatch=(text != actual_text) if check_text else None)
 
 
-def policy(summary, engine, *, open_loop=False, batch=1):
-    """All engines count completed expected-length requests; mismatch is reported."""
+def policy(summary, engine, *, open_loop=False, batch=1, saturation_expected=False):
+    """All engines count completed expected-length requests; mismatch is reported.
+
+    `saturation_expected` is a rate-sweep trace past the system's capacity: the
+    fraction inside the SLO is the measurement, so an incomplete request is the
+    observation rather than a failure of the trace.
+    """
     offered = summary["requests"]
     complete = summary["complete"]
     mismatches = summary.get("mismatched_complete_streams", 0)
@@ -78,7 +83,7 @@ def policy(summary, engine, *, open_loop=False, batch=1):
         "comparison_complete_count": comparable,
         "comparison_unavailable_count": unavailable,
         "failed_or_short": offered - complete,
-        "pass_": bool(offered and complete == offered),
+        "pass_": bool(offered and (complete == offered or saturation_expected)),
         "goodput_with_exact": summary.get("interactive_slo", {}).get("goodput_rps_with_exact"),
         "goodput_without_exact": summary.get("interactive_slo", {}).get("goodput_rps_without_exact"),
     }

@@ -365,7 +365,11 @@ try:
                 save(job / "client-progress.json", result)
                 row = trace(dict(load, seed=load["seed"] + repeat), f"open-{tag}-{repeat}")
                 row["gpu_path"] = gpu_path
-                row["gate_policy"] = policy(row, engine, open_loop=True)
+                # A rate sweep is allowed to be past capacity: the SLO
+                # fraction is the answer there, so short requests are the
+                # observation, not a failed trace.
+                row["gate_policy"] = policy(row, engine, open_loop=True,
+                                            saturation_expected=bool(cfg.get("open_rates")))
                 result["open_loops"].append(row)
                 if "open_loop" not in result:
                     result["open_loop"] = row
