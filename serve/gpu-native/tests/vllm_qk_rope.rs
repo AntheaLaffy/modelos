@@ -93,7 +93,11 @@ for node in ast.walk(fn):
 assert list(sig[0].values())[:9]==['*bf16','*bf16','*i64','*bf16','*bf16','*bf16','*bf16','i32','i32']
 # Original combo source and compiled tile extent qualify the separate ceilings.
 assert 'num_xblocks_1 = num_xblocks_0 + tl.cdiv(xnumel_1, XBLOCK)' in python
-ir=artifact('.ttir').decode();assert 'arith.constant 64 : i32' in ir and 'tensor<64x128x' in ir
+ir=artifact('.ttir').decode()
+# This actual variant loops over 8 features at a time, not a full 128-feature
+# head tile. Qualify the two 64-row grid divisions, independently of R0_BLOCK.
+assert len(re.findall(r'arith.divsi %num_xblocks_[01], %c64_i32 : i32',ir))==2
+assert ir.count('tt.make_range {end = 64 : i32, start = 0 : i32}')==2
 module=r/'kernel-capture/module-326-61.cubin';sha=hashlib.sha256(module.read_bytes()).hexdigest()
 assert hashlib.sha256(artifact('.cubin')).hexdigest()!=sha
 p=bytearray(80)
