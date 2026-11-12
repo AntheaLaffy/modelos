@@ -94,10 +94,30 @@ try:
         token_ids=token_ids,
         strict_gate=False,
         cache_policy="flush" if token_ids else "block-reuse-disabled",
-        # A scene may name the path its engine answers, when it is neither
-        # /generate nor /v1/completions.
-        endpoint_override=cfg.get("http_endpoint"),
     )
+    # A scene may name the path its engine answers, when it is neither
+    # /generate nor /v1/completions. Our own reference request takes it as a
+    # keyword; the harness builds its URLs itself, so for the harness the path
+    # is rewritten at the one place every POST passes through.
+    endpoint_override = cfg.get("http_endpoint")
+    if endpoint_override:
+        import requests
+        _original_post = requests.post
+
+        def _post(path, *args, **kwargs):
+            for generated in ("/v1/completions", "/generate"):
+                if str(path).endswith(generated):
+                    path = str(path)[: -len(generated)] + endpoint_override
+                    break
+            if endpoint_override.endswith("/chat/completions"):
+                body = kwargs.get("json")
+                if isinstance(body, dict) and "prompt" in body:
+                    body = dict(body)
+                    body["messages"] = [{"role": "user", "content": body.pop("prompt")}]
+                    kwargs["json"] = body
+            return _original_post(path, *args, **kwargs)
+
+        requests.post = _post
     if cfg.get("cold_sample"):
         from serve.eval.cold import run_client
         result=run_client(job,cfg,activation)
