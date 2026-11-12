@@ -351,6 +351,24 @@ def cmd_report(a):
         if tables.get("note"):
             print("\n" + tables["note"])
         return
+    if tables.get("mode") == "lines":
+        # A row is one system on one scene, and `fields` names each column's
+        # quantity in order (a path list per field: the first that resolves).
+        print(f"# {tables['title']}\n")
+        print("| " + " | ".join(tables["columns"]) + " |")
+        print("|" + "---|" * len(tables["columns"]))
+        for row in tables["rows"]:
+            line = by_case.get(row["line"])
+            cells = [row["label"]]
+            for paths in row["fields"]:
+                got = value_any(line, paths if isinstance(paths, list) else [paths],
+                                row.get("select"))
+                cells.append("-" if got is None else row.get("format", "%.2f") % got)
+            cells.append(row.get("source", row["line"]))
+            print("| " + " | ".join(cells) + " |")
+        if tables.get("note"):
+            print("\n" + tables["note"])
+        return
     if tables.get("summary"):
         # A rate sweep is one results line holding many traces. Group the
         # traces by the quantity the table compares (rate and shape), and
