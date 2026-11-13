@@ -53,7 +53,8 @@ struct prefill_path {
  u32 share_cpu_n[MOS_PREFILL_LAYERS],share_gpu_n[MOS_PREFILL_LAYERS];
  u16 share_take[MOS_PREFILL_LAYERS];   /* Experts each layer handed to the CPU, for the instrumentation line */
  u32 cpu_layer,cpu_experts_layer,walk_layer;   /* the layer the pending CPU tasks belong to, and how many Experts it handed over */
- u64 share_last_copies;   /* copy_count at the previous submit, for the per-layer g measurement */
+ u64 share_c_ema,share_g_ema; /* quarter EMA, ns per CPU/GPU streamed Expert */
+ u32 share_gpu_layer,share_gpu_experts;bool share_gpu_pending;
  bool serial,profiled,skip_copies;u32 prompts;       /* the first prompt launches each kernel alone to time it */
  u64 kernel_ns[MOS_PREFILL_KERNELS],kernel_count[MOS_PREFILL_KERNELS];
  u64 wait_ns,ple_ns,runs,bind_ns,launches,copy_bytes,copy_count,resident,segments;       /* the last prompt's time in PLE rows and in run waits; runs posted */
@@ -61,7 +62,7 @@ struct prefill_path {
  u32 stamp_n,stamp_armed;u16 stamp_k[16384];u32 *stamp_q[16384];
  struct joint_object hmix,hout,cpuws;   /* CPU share: the MoE input rows on the host, the CPU Experts' output rows, per-task scratch */
  struct prefill_cpu_task {const void *blob;u32 layer,expert,row0,nt;} cpu_task[PF_CPU_TASKS_MAX];
- u32 d2h_rows,cpu_wait,cpu_seq,   /* cpu_seq: the CPU release counter the copy channel waits on */ cpu_n_tasks,cpu_rows_gpu,cpu_ws_stride,cpu_wave0,cpu_wave;bool d2h,d2h_wait;u64 cpu_ns,cpu_experts,cpu_rows_total,disk_experts;
+ u32 d2h_rows,cpu_seq,   /* cpu_seq: the CPU release counter the copy channel waits on */ cpu_n_tasks,cpu_rows_gpu,cpu_ws_stride,cpu_wave0,cpu_wave;bool d2h,d2h_wait;u64 cpu_ns,cpu_experts,cpu_rows_total,disk_experts;
  struct joint_object cpush;     /* the copy channel's pushbuffer for one run (RAM) */
  u32 cwords;u64 cticket;bool use_cc;   /* Expert copies on the copy-engine channel (m3 context 2) while compute runs on its own */
  s64 delta;   /* session addresses of the sequence being launched (bank s: -s*0x10000000); 0 = the session bank */

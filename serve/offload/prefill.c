@@ -2,6 +2,7 @@
 /* Strata's batched prompt path on the Flash owner (see prefill.h). Included
  * by model.c: it uses the owner's objects, frame and channel. */
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
+#include "prefill-share.h"
 /* Strata's prompt kernels are compiled with these launch shapes
  * (src/prefill/kernels.cu); a launch of them must use the same. */
 enum {
@@ -33,7 +34,7 @@ enum {PF_SKIP_ALL_COPIES=0,PF_COPY_CHANNEL=1,PF_BULK_COPY=1,PF_CC_STRICT=0};   /
 enum {PF_MEASURE=0};   /* Production. Diagnostic modes: 1 serial, 2 completion timestamps, 3 Expert copy, 4 copy/compute overlap, 5 Expert copy rate. Coordinator 2026-11-13 02:10. */
 #define PF_CPU_SHARE_AUTO 0xFFFFFFFFu   /* cpu_share_permille = this: the measured split, Strata's `auto` default */
 #define PF_CPU_SHARE_LAYER_DEFAULT 0   /* a layer with no measurement yet takes no share */
-enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_LIST_PUSH=64,PF_PUSH=4096};
+enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_SEM_Y=56,PF_LIST_PUSH=64,PF_SEM_G0=256,PF_SEM_G1=272,PF_PUSH=4096};
 #define PF_WAIT_NS 20000000000ULL   /* a run's wait */
 #define PF_WEIGHT(l,role) (&mos_prefill_weights[l][MOS_PREFILL_W_##role])
 
@@ -130,6 +131,7 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
 static int prefill_run_start(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
  p->run=(struct prefill_list){0};p->d_value=p->c_value=0;p->copies=0;p->cwords=0;p->cticket=0;
+ p->share_gpu_pending=false;memset((u8 *)p->push.cpu+PF_SEM_G0,0,32);
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D),0);WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),0);   /* PF_SEM_X is NOT reset: the CPU release counts up, so a wait for value n cannot be met by an earlier release */
  int words=joint_context_registers(o,(u32 *)((u8 *)p->push.cpu+PF_PUSH),(p->push.bytes-PF_PUSH)/sizeof(u32));
@@ -162,7 +164,6 @@ static int prefill_segment(struct joint_owner *o) {
   if(p->use_cc) {
    /* the copy channel: wait until the chain that last read this half of the ring (two chains back) is done, then copy */
    u32 *at=(u32 *)p->cpush.cpu+p->cwords;u32 cap=p->cpush.bytes/sizeof(u32)-p->cwords;
-   if(p->cpu_wait){if(cap<6)return -ENOSPC;prefill_acquire_geq(p->push.va+PF_SEM_X,p->cpu_wait,at);at+=6;cap-=6;p->cwords+=6;p->cpu_wait=0;}
    if(p->d_value>=(PF_CC_STRICT?1:2)){if(cap<6)return -ENOSPC;prefill_acquire_geq(p->push.va+PF_SEM_D,p->d_value-(PF_CC_STRICT?0:1),at);at+=6;cap-=6;p->cwords+=6;}
    rc=mos_native_dma_batch_pushbuffer(p->copy,p->copies,at,cap,&n);if(rc)return rc;   /* ordered transfers: g154 480-505 ms per prompt against 520-543 ms with pipelined ones (g155) */
    p->cwords+=n;p->copies=0;
@@ -210,6 +211,27 @@ static int prefill_run_post(struct joint_owner *o) {
  }
  p->ticket=0;
  return mos_native_post(&o->channel,p->push.va+PF_PUSH,p->push_words,(u32 *)((u8 *)p->push.cpu+PF_SEM_D),p->d_value,&p->ticket);
+}
+
+/* Mark only the GPU Expert span, before the CPU join, using real GPU times.
+ * D fences prior SM work; the marker's acquire fences its CE timestamp. */
+static int prefill_share_mark(struct joint_owner *o,u32 offset) {
+ struct prefill_path *p=&o->prefill;u32 w[8];int rc;
+ if(p->d_value){prefill_acquire_geq(p->push.va+PF_SEM_D,p->d_value,w);rc=prefill_push(p,w,6);if(rc)return rc;}
+ prefill_share_stamp_words(p->push.va+offset,w);rc=prefill_push(p,w,8);if(rc)return rc;
+ prefill_acquire_geq(p->push.va+offset,1,w);return prefill_push(p,w,6);
+}
+/* The CPU result joins ONLY after the GPU Experts. Expert CE traffic never
+ * waits for X; this compute-stream H2D follows X and fences Y before combine. */
+static int prefill_cpu_join(struct joint_owner *o,u64 destination,u32 bytes) {
+ struct prefill_path *p=&o->prefill;u32 w[6];size_t words;int rc;
+ u32 value=++p->cpu_seq;
+ prefill_acquire_geq(p->push.va+PF_SEM_X,value,w);rc=prefill_push(p,w,6);if(rc)return rc;
+ struct mos_native_dma copy={p->hout.va,destination,p->push.va+PF_SEM_Y,bytes,value};
+ rc=mos_native_dma_batch_pushbuffer(&copy,1,(u32 *)((u8 *)p->push.cpu+PF_PUSH)+p->push_words,
+  (p->push.bytes-PF_PUSH)/sizeof(u32)-p->push_words,&words);if(rc)return rc;
+ p->push_words+=words;p->copy_bytes+=bytes;p->copy_count++;
+ prefill_acquire_geq(p->push.va+PF_SEM_Y,value,w);return prefill_push(p,w,6);
 }
 
 /* Y = X . W^T on the prompt GEMM module (FP16 or BF16 operands, FP32 sums);
@@ -531,38 +553,22 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
  * time one streamed Expert cost on the GPU; the next layers hand the CPU g/(c+g) of theirs, so both sides
  * end together, and a small CPU takes a small share. Strata's `cpu_maybe`: only while the layers that
  * share are measured cheaper (c < g). Below 1024 tokens only, Strata's own limit. */
-u32 ng=n,rows_gpu=entries;u32 *fill=(u32 *)(host+p->fill);
+u32 ng=n,rows_gpu=entries,streamed=0;u32 *fill=(u32 *)(host+p->fill);
 if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->serial&&!p->skip_copies&&rows<1024) {
- u32 cand=0,hist[MOS_PREFILL_CHUNK+1]={0},take,thr=0,quota,rows_cpu=0;
+ u32 cand=0,take;
  const bool auto_share=o->policy.cpu_share_permille==PF_CPU_SHARE_AUTO;
- u64 c=p->share_cpu_ns[l]/max_t(u32,1,p->share_cpu_n[l]);   /* this layer's measured mean per CPU Expert */
- u64 gn=p->share_gpu_ns[l]/max_t(u32,1,p->share_gpu_n[l]);  /* and per streamed Expert on the GPU */
+ u64 c=p->share_c_ema,gn=p->share_g_ema;
  memset(fill,0,e_count*sizeof(*fill));
  for(u32 j=0;j<n;j++) {
   u32 e=order[j];const struct mos_strata_residency *r=o->instance.tier.residency+(u64)l*e_count+e;
   if((r->flags&MOS_STRATA_GPU)&&r->gpu_va&&r->slot>=0)continue;
   if(!(r->flags&MOS_STRATA_RAM))continue;
-  off[cand++]=e;hist[min_t(u32,cnt[e],MOS_PREFILL_CHUNK)]++;
+  streamed++;if(cnt[e]<=8)off[cand++]=e;
  }
- if(auto_share) {
-  /* Strata measures both sides before it splits (prefill.cpp:219-262, the running means): the first prompt of a
-   * layer takes ONE Expert to measure c, and the gate below cannot open until c and g are both measured -- so
-   * without a seed the share never starts at all (observed: experts=0 c_ns=0 over a whole run). */
-  if(!p->share_cpu_n[l]&&cand)take=1;
-  else if(p->share_gpu_n[l]&&p->share_gpu_ns[l]<p->share_cpu_ns[l]) {
-   /* Quantise the measured ratio to 1/8 before it picks a count. c and g are wall-clock means and drift ~3%
-    * run to run (observed 0.480 vs 0.494), which moved `take` by an Expert and changed the output: two runs
-    * agreed on 1 of 5 prompts. Rounding the ratio to eighths makes the same measurement pick the same Experts
-    * across runs while staying measured, which is what Strata's fixed share does. */
-   u32 ratio8=(u32)((8*c+(c+gn)/2)/(c+gn));take=(u32)((u64)cand*ratio8/8);
-  } else take=0;
-  /* share_cpu_ns/share_cpu_n is a mean of per-prompt means; c/gn above are the same means, so the ratio is
-   * g/(c+g) as Strata computes it, both sides in ns per Expert. */
- } else take=cand*o->policy.cpu_share_permille/1000;
- p->share_take[l]=(u16)take;
- {u32 acc=0;for(thr=1;thr<=MOS_PREFILL_CHUNK;thr++){acc+=hist[thr];if(acc>=take)break;}}
- quota=take;
- for(u32 c2=0;c2<cand&&quota;c2++){u32 e=off[c2];if(cnt[e]>thr||rows_cpu+cnt[e]>PF_CPU_ROWS_MAX)continue;fill[e]=1;rows_cpu+=cnt[e];quota--;}
+ if(auto_share)take=prefill_share_take(c,gn,streamed,cand);
+ else take=min_t(u32,cand,((u64)streamed*o->policy.cpu_share_permille+500)/1000);
+ struct prefill_share_choice chosen=prefill_share_pick(off,cnt,cand,take,PF_CPU_ROWS_MAX,fill);
+ p->share_take[l]=(u16)chosen.experts;
  {u32 m=0;for(u32 j=0;j<n;j++)if(!fill[order[j]])((u32 *)slot)[m++]=order[j];ng=m;
   for(u32 j=0;j<n;j++)if(fill[order[j]])((u32 *)slot)[m++]=order[j];
   for(u32 j=0;j<n;j++)order[j]=((u32 *)slot)[j];}
@@ -583,18 +589,20 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->se
  rc=prefill_gate(o,PF_WEIGHT(l,FFN_GATE_INP_SHEXP),b->mixed,b->sg,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
  /* Each token's activations once to all its grouped rows. */
  rc=prefill_quantize(o,f->gu_type,b->mixed,p->host.va+p->slot,b->xq,g->n,rows,entries,k);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
+ p->share_gpu_experts=streamed-(n-ng);p->share_gpu_layer=l;
+ if(p->share_gpu_experts) {
+  rc=prefill_segment(o);if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}
+  rc=prefill_share_mark(o,PF_SEM_G0);if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}
+  p->share_gpu_pending=true;
+ }
  for(u32 q=0;q<groups;q++) {
   u32 j0=q*PF_MMQ_GROUP,count=min_t(u32,PF_MMQ_GROUP,ng-j0),most=0;
   struct {u64 blob[PF_MMQ_GROUP];s64 up,down,gu_stride,d_stride,tail;} ga={0};
   /* Resident groups share a chain; a streamed group needs its own copy
    * dependency and the original two-half ring lifetime. */
-  /* One segment per pair of groups, still into two halves -- but each half now
-   * holds PF_STAGE_GROUP/2 = 32 slots (two groups), so a segment carries two
-   * groups' copies: 34 MB instead of 17 MB. Measured: 17 MB per segment runs
-   * at 1.30 ms against the 0.31 ms link rate predicts, a 4.2x loss that
-   * per-transfer latency explains; the earlier four-quarter attempt also
-   * widened residency, which confounded it. */
-  if((!p->resident_prefix||mos_prefill_group_streamed(resident_prefix,j0,count))&&(q%2)==0) {
+  /* Two16-slot halves in the32-slot ring. Close each streamed group:
+   * groupq reuses q-2's half only after its actual D release. */
+  if(!p->resident_prefix||mos_prefill_group_streamed(resident_prefix,j0,count)) {
    rc=prefill_segment(o);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
   }
   for(u32 i=0;i<count;i++) {
@@ -604,13 +612,8 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->se
    most=max_t(u32,most,cnt[order[j0+i]]);
    if((r->flags&MOS_STRATA_GPU)&&r->gpu_va&&r->slot>=0){ga.blob[i]=r->gpu_va;p->resident++;continue;}
    if(!(r->flags&MOS_STRATA_RAM)||!r->ram_gpu_va){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u expert=%u flags=%x\n",-ENODATA,__LINE__,l,order[j0+i],r->flags);{prefill_walk_unpin(o,l,e_count,order,n);return -ENODATA;}}
-   /* Eight groups share the ring, one group per eighth: 128 slots / 16 = 8
-    * slots' worth of groups in flight, so a group's copies are issued seven
-    * groups before its gather needs them and the PCIe traffic runs ahead of the
-    * compute instead of inside it. Strata stages a whole layer before its first
-    * kernel (4138 kernels, 1016 ms, zero copies inside the window); ModelOS
-    * interleaves 3742 copies with 6602 launches. */
-   u64 ring=b->ring+(u64)((q%8)*PF_MMQ_GROUP+i)*p->ring_stride;
+   /* One group per ring half; the CE's D wait protects its last reader. */
+   u64 ring=b->ring+(u64)prefill_ring_slot(q,i,PF_STAGE_GROUP,PF_MMQ_GROUP)*p->ring_stride;
    rc=prefill_copy(p,r->ram_gpu_va,ring,f->blob_bytes);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
    ga.blob[i]=ring;
   }
@@ -632,6 +635,7 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->se
   rc=prefill_mmq(o,&dn);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
  }
  rc=prefill_segment(o);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
+ if(p->share_gpu_pending){rc=prefill_share_mark(o,PF_SEM_G1);if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
  if(ng<n) {   /* the CPU Experts: tasks of <= 8 tokens, run after this layer's run is posted; their rows go to dm once the CPU flag is set */
   u32 nt=0;
   for(u32 j=ng;j<n;j++) {
@@ -643,8 +647,8 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->se
   }
   p->cpu_n_tasks=nt;p->cpu_rows_gpu=rows_gpu;p->cpu_experts+=n-ng;p->cpu_rows_total+=entries-rows_gpu;
   p->cpu_layer=l;p->cpu_experts_layer=n-ng;
-  rc=prefill_copy(p,p->hout.va,b->dm+(u64)rows_gpu*g->n*sizeof(float),(entries-rows_gpu)*g->n*sizeof(float));if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}
-  p->cpu_wait=++p->cpu_seq;   /* monotone: the CE waits for THIS layer's release, not an earlier one's */
+  rc=prefill_cpu_join(o,b->dm+(u64)rows_gpu*g->n*sizeof(float),(entries-rows_gpu)*g->n*sizeof(float));
+  if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}
  }
  a=(struct prefill_args){0};
  if(next) {
@@ -1063,7 +1067,7 @@ static int prefill_cpu_task(void *opaque,u32 idx) {
 }
 /* Run the layer's CPU tasks on the worker pool and release the flag the copy channel's H2D push waits for. */
 static int prefill_cpu_run(struct joint_owner *o) {
- struct prefill_path *p=&o->prefill;int rc=0;u64 t0=role_now_ns();
+ struct prefill_path *p=&o->prefill;int rc=0;u64 t0=role_now_ns(),work_ns=0;
  /* borrow the layer's RAM Experts for the CPU: post their ids, wait ready, acquire; the views are read-only until put */
  {
   int ids[PF_CPU_TASKS_MAX];u32 ni=0;u32 layer=p->cpu_task[0].layer;
@@ -1077,19 +1081,37 @@ static int prefill_cpu_run(struct joint_owner *o) {
     if(!rc&&!v.ram)rc=-ENODATA;
     if(!rc)p->cpu_task[i].blob=v.ram;}
    u32 wave=p->cpu_wave?p->cpu_wave:PF_CPU_TASK_WAVE;
+   u64 work_start=role_now_ns();
    for(u32 at=0;at<p->cpu_n_tasks&&!rc;at+=wave) {
     p->cpu_wave0=at;rc=joint_tasks(o,o,min_t(u32,wave,p->cpu_n_tasks-at),prefill_cpu_task);
    }
+   work_ns=role_now_ns()-work_start;
    {int put=mos_expert_set_put(&o->instance.experts);if(!rc)rc=put;}
   }
   if(rc)pr_err("ROLE_FLASH_PREFILL_CPU_SHARE_ERROR status=%d layer=%u experts=%u tasks=%u\n",rc,layer,ni,p->cpu_n_tasks);
  }
- {u64 c=role_now_ns()-t0;u32 layer=p->walk_layer;p->cpu_ns+=c;
-  /* Strata's c: the mean time one CPU Expert took on this layer, as a running mean over prompts. */
-  if(layer<MOS_PREFILL_LAYERS&&p->cpu_experts_layer){p->share_cpu_ns[layer]+=c/p->cpu_experts_layer;p->share_cpu_n[layer]++;}}
+ {u32 layer=p->cpu_layer;p->cpu_ns+=role_now_ns()-t0;
+  if(!rc&&layer<MOS_PREFILL_LAYERS&&p->cpu_experts_layer&&work_ns) {
+   p->share_cpu_ns[layer]+=work_ns;p->share_cpu_n[layer]+=p->cpu_experts_layer;
+   p->share_c_ema=prefill_share_ema(p->share_c_ema,work_ns/p->cpu_experts_layer);
+  }}
  p->cpu_n_tasks=0;
  wmb();WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_X),p->cpu_seq);   /* the value the CE waits for: this layer's, monotonically */
  return rc;
+}
+static void prefill_share_observe_gpu(struct joint_owner *o) {
+ struct prefill_path *p=&o->prefill;
+ if(!p->share_gpu_pending)return;
+ p->share_gpu_pending=false;
+ u64 first=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+PF_SEM_G0+8));
+ u64 last=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+PF_SEM_G1+8));
+ if(last>first&&first&&p->share_gpu_experts&&p->share_gpu_layer<MOS_PREFILL_LAYERS) {
+  u64 ns=last-first;u32 l=p->share_gpu_layer;
+  p->share_gpu_ns[l]+=ns;p->share_gpu_n[l]+=p->share_gpu_experts;
+  p->share_g_ema=prefill_share_ema(p->share_g_ema,ns/p->share_gpu_experts);
+  pr_info("ROLE_FLASH_CPU_GPU_TIME layer=%u experts=%u gpu_ns=%llu c_ema_ns=%llu g_ema_ns=%llu before_cpu_join=1\n",
+   l,p->share_gpu_experts,ns,p->share_c_ema,p->share_g_ema);
+ } else pr_err("ROLE_FLASH_CPU_GPU_TIME_INVALID first=%llu last=%llu experts=%u\n",first,last,p->share_gpu_experts);
 }
 static int prefill_submit(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;int rc;u64 begin=role_now_ns();
@@ -1122,10 +1144,8 @@ static int prefill_submit(struct joint_owner *o) {
  }
  if(rc==-ETIMEDOUT)pr_err("ROLE_FLASH_PREFILL_HANG sem_d=%u d_value=%u sem_c=%u c_value=%u\n",READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D)),p->d_value,READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C)),p->c_value);
  {u64 w=role_now_ns()-begin;p->wait_ns+=w;if(p->runs<64){p->run_us[p->runs]=w/1000;p->run_mb[p->runs]=(p->copy_bytes-p->last_bytes)>>20;}p->last_bytes=p->copy_bytes;p->runs++;
-  /* Strata's g: the mean time one streamed Expert cost on this layer -- the run's wait over the Experts it
-   * copied; on this channel the wait IS the copy (592 of 625 ms, copies 100% of it). */
-  {u64 dc=p->copy_count-p->share_last_copies;p->share_last_copies=p->copy_count;u32 layer=p->walk_layer;
-   if(dc&&layer<MOS_PREFILL_LAYERS){p->share_gpu_ns[layer]+=w/dc;p->share_gpu_n[layer]++;}}}
+ }
+ if(!rc)prefill_share_observe_gpu(o);
  return rc;
 }
 /* Measurement: one pushbuffer of copies timed (ns). */
@@ -1442,12 +1462,10 @@ static void prefill_stamp_report(struct joint_owner *o) {
 }
 /* The prompt tokens [0,n), at positions from `position`, in chunks of the workspace's size.
  * tokens[n] (the token after the last row) must be readable: the draft head's cell n-1 takes it. */
-#include "../hw/copy-engine-expert-probe.h"
 static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 position) {
  struct prefill_path *p=&o->prefill;int history[2],rc=0;
  if(!p->ready)return -ENODEV;
  u64 begin=role_now_ns();p->serial=PF_MEASURE==1&&!p->profiled;p->profiled=true;p->skip_copies=(PF_MEASURE==1&&++p->prompts==3)||PF_SKIP_ALL_COPIES;if(PF_MEASURE!=1)p->prompts++;
- if(p->prompts==1){rc=mos_ce_flash_expert_probe(o);if(rc)return rc;}
  if(PF_MEASURE==2){memset(p->stamp.cpu,0,(u64)16384*16);p->stamp_n=p->stamp_armed=0;}
  if(PF_MEASURE==5&&p->prompts==3){int sp=prefill_spread_probe(o);if(sp)pr_err("ROLE_FLASH_SPREAD_COPY_BENCH_ERROR status=%d\n",sp);}
  if(PF_MEASURE==4&&p->prompts==3){int pr=prefill_overlap_probe(o);if(pr)pr_err("ROLE_FLASH_OVERLAP_PROBE_ERROR status=%d\n",pr);}

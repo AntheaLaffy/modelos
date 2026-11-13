@@ -62,6 +62,7 @@ static int joint_native_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
  if(waits>1 && need_cpu && !cpu_done)return -ETIMEDOUT;
  return 0;
 }
+static void prefill_share_observe_gpu(struct joint_owner *o) {(void)o;}
 static int mos_native_poll(void *channel,u64 ticket) {(void)channel;(void)ticket;return 1;}
 '''
 main = r'''
