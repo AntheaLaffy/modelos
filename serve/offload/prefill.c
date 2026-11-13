@@ -1442,10 +1442,12 @@ static void prefill_stamp_report(struct joint_owner *o) {
 }
 /* The prompt tokens [0,n), at positions from `position`, in chunks of the workspace's size.
  * tokens[n] (the token after the last row) must be readable: the draft head's cell n-1 takes it. */
+#include "../hw/copy-engine-expert-probe.h"
 static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 position) {
  struct prefill_path *p=&o->prefill;int history[2],rc=0;
  if(!p->ready)return -ENODEV;
  u64 begin=role_now_ns();p->serial=PF_MEASURE==1&&!p->profiled;p->profiled=true;p->skip_copies=(PF_MEASURE==1&&++p->prompts==3)||PF_SKIP_ALL_COPIES;if(PF_MEASURE!=1)p->prompts++;
+ if(p->prompts==1){rc=mos_ce_flash_expert_probe(o);if(rc)return rc;}
  if(PF_MEASURE==2){memset(p->stamp.cpu,0,(u64)16384*16);p->stamp_n=p->stamp_armed=0;}
  if(PF_MEASURE==5&&p->prompts==3){int sp=prefill_spread_probe(o);if(sp)pr_err("ROLE_FLASH_SPREAD_COPY_BENCH_ERROR status=%d\n",sp);}
  if(PF_MEASURE==4&&p->prompts==3){int pr=prefill_overlap_probe(o);if(pr)pr_err("ROLE_FLASH_OVERLAP_PROBE_ERROR status=%d\n",pr);}
