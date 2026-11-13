@@ -13,6 +13,9 @@
 #include "native-forward.h"
 #include "native-image-data.h"
 #include "training-state-data.h"
+#ifndef MOS_NATIVE_PROGRAM_FAMILY
+#define MOS_NATIVE_PROGRAM_FAMILY 0U /* retained legacy generated metadata */
+#endif
 #define SOURCE_KERNELS 28U
 #define SOURCE_BASE_PROGRAM_ROLES (SOURCE_KERNELS+17U)
 #if MOS_TRAINING_EXTRA_ROLES
@@ -102,7 +105,7 @@ struct source_image {
     u64 bytes;
     const struct mos_native_tensor_source *tensors;
     const struct mos_native_program_source *programs;
-    u32 tensor_count,program_count,attention_maximum;
+    u32 tensor_count,program_count,attention_maximum,program_family;
     u32 layer_count,hidden_size,intermediate_size,query_heads,kv_heads,head_dim,vocab_size,epsilon_bits,kv_slots;
     bool captured_kv;
     const u8 *training_initial;
@@ -134,6 +137,7 @@ static int source_default_put(void *reader) {return role_gpu_image_put();}
 static int source_default_release(void *reader) {return role_gpu_image_release();}
 static const struct source_image source_default_image={
     .bytes=MOS_NATIVE_IMAGE_BYTES,.tensors=native_tensor_sources,.programs=native_program_sources,
+    .program_family=MOS_NATIVE_PROGRAM_FAMILY,
     .tensor_count=ARRAY_SIZE(native_tensor_sources),.program_count=ARRAY_SIZE(native_program_sources),
     .attention_maximum=MOS_NATIVE_ATTENTION_MAXIMUM,
     .layer_count=MOS_NATIVE_LAYERS,.hidden_size=MOS_NATIVE_HIDDEN,.intermediate_size=MOS_NATIVE_INTERMEDIATE,
@@ -1138,6 +1142,9 @@ static void source_kv_pool_init(struct source_instance *);
 static int source_kv_reserve(struct source_instance *,u64 bytes);
 static int source_kv_resize(struct source_instance *,u32 chunks);
 static int source_load(struct source_instance *model,const struct source_image *input) {
+    /* The independent 8B bank/metadata APIs are not wired into this legacy
+     * allocator/submitter. Decline BEFORE any activation or old role fallback. */
+    if(input->program_family)return -EOPNOTSUPP;
     int training=source_lora_programs(input);if(training<0)return training;
     int loss=source_loss_programs(input);if(loss<0)return loss;
     int rc=source_bind_image(model,input);if(rc)return source_activation_error("source_load",__LINE__,rc);

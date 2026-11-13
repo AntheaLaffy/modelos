@@ -47,6 +47,12 @@ def layout(weights, programs):
     ):
         raise ValueError("Unsupported native model input")
     config = weights["configuration"]
+    family = programs.get("family")
+    if family is not None:
+        from serve.image.vllm_programs import FAMILY, validate_programs
+        if family != FAMILY:
+            raise ValueError("Unsupported native program family")
+        expected_vllm_programs = validate_programs(programs, config)
     expected = groups(config)
     weight_bytes, program_bytes = (
         weights["payload"]["bytes"],
@@ -94,45 +100,49 @@ def layout(weights, programs):
             raise ValueError("Invalid tied head alias")
         tensors.append(dict(tensors[0],name="lm_head.weight"))
     names = [r["role"] for r in programs["programs"]]
-    expected_programs = {role: entry for role, _, entry in PRODUCTION}
-    expected_programs.update(
-        metadata="get_num_kv_splits_triton", assertfail="__assertfail",
-    )
-    # NVIDIA's own __assertfail links its syscall table; Images built before
-    # that function arrived carry the older single module.
-    if "assertfail_asm" in names:
-        expected_programs["assertfail_asm"] = "__cuda_syscall_asmFuncs"
-    precision = {"gemm_unsplit_output":"unsplit", "gemm_unsplit_down":"unsplit"}
-    if set(precision).intersection(names):
-        if not set(precision).issubset(names):
-            raise ValueError("Unsplit Image requires output and down programs")
-        expected_programs.update(precision)
-    unsplit_more = {"gemm_unsplit_qkv":"unsplit", "gemm_unsplit_gate_up":"unsplit"}
-    if set(unsplit_more).intersection(names):
-        if not set(unsplit_more).issubset(names):
-            raise ValueError("Unsplit Image requires qkv and gate/up programs")
-        expected_programs.update(unsplit_more)
-    # A source-compiled Image carries the upstream SGLang norm/QK/rope/KV
-    # kernels built at its own dimensions, so their entries are model-shaped
-    # rather than the shared catalogue's.
-    if "qkv_norm_rope_store" in names:
-        expected_programs["qkv_norm_rope_store"] = "qkv_norm_rope_store"
-    if any(row["role"] == "qk_norm" and row["entry"].startswith("_ZN6sglang22fused_qknorm")
-            for row in programs["programs"]):
-        from serve.image.native_compile import upstream_entries
-        expected_programs.update(upstream_entries(config))
-    lora = {"lora_add_q", "lora_add_v"}
-    if lora.intersection(names):
-        if not lora.issubset(names):
-            raise ValueError("LoRA Image requires both q/v programs")
-        expected_programs.update({role: "triton_poi_fused_add_mul_slice_0" for role in lora})
-    # Retained compiler inputs remain readable for diagnostic reproduction.
-    # The serving owner selects only its ModelImage numerical configuration.
-    if any(name.startswith("fi_") for name in names):
-        expected_programs.update({role: entry for role, entry in FLASHINFER.items()})
+    if family is not None:
+        expected_programs = expected_vllm_programs
+    else:
+        expected_programs = {role: entry for role, _, entry in PRODUCTION}
+        expected_programs.update(
+            metadata="get_num_kv_splits_triton", assertfail="__assertfail",
+        )
+        # NVIDIA's own __assertfail links its syscall table; Images built before
+        # that function arrived carry the older single module.
+        if "assertfail_asm" in names:
+            expected_programs["assertfail_asm"] = "__cuda_syscall_asmFuncs"
+        precision = {"gemm_unsplit_output":"unsplit", "gemm_unsplit_down":"unsplit"}
+        if set(precision).intersection(names):
+            if not set(precision).issubset(names):
+                raise ValueError("Unsplit Image requires output and down programs")
+            expected_programs.update(precision)
+        unsplit_more = {"gemm_unsplit_qkv":"unsplit", "gemm_unsplit_gate_up":"unsplit"}
+        if set(unsplit_more).intersection(names):
+            if not set(unsplit_more).issubset(names):
+                raise ValueError("Unsplit Image requires qkv and gate/up programs")
+            expected_programs.update(unsplit_more)
+        # A source-compiled Image carries the upstream SGLang norm/QK/rope/KV
+        # kernels built at its own dimensions, so their entries are model-shaped
+        # rather than the shared catalogue's.
+        if "qkv_norm_rope_store" in names:
+            expected_programs["qkv_norm_rope_store"] = "qkv_norm_rope_store"
+        if any(row["role"] == "qk_norm" and row["entry"].startswith("_ZN6sglang22fused_qknorm")
+                for row in programs["programs"]):
+            from serve.image.native_compile import upstream_entries
+            expected_programs.update(upstream_entries(config))
+        lora = {"lora_add_q", "lora_add_v"}
+        if lora.intersection(names):
+            if not lora.issubset(names):
+                raise ValueError("LoRA Image requires both q/v programs")
+            expected_programs.update({role: "triton_poi_fused_add_mul_slice_0" for role in lora})
+        # Retained compiler inputs remain readable for diagnostic reproduction.
+        # The serving owner selects only its ModelImage numerical configuration.
+        if any(name.startswith("fi_") for name in names):
+            expected_programs.update({role: entry for role, entry in FLASHINFER.items()})
     if len(names) != len(expected_programs) or set(names) != set(expected_programs):
         raise ValueError("Missing or duplicate native kernel class")
-    rope_offset, rope_bytes = align(PAGE + weight_bytes), config["max_position_embeddings"] * config["head_dim"] * 4
+    rope_dtype = "BF16" if family is not None else "F32"
+    rope_offset, rope_bytes = align(PAGE + weight_bytes), config["max_position_embeddings"] * config["head_dim"] * (2 if family is not None else 4)
     program_offset = align(rope_offset + rope_bytes)
     kernels, ranges, modules = [], [], {}
     for row in programs["programs"]:
@@ -162,6 +172,11 @@ def layout(weights, programs):
                         "dynamic_shared",
                         "occupancy",
                         "sha256",
+                        "parameter_bytes",
+                        "shared_section_bytes",
+                        "local_bytes",
+                        "imports",
+                        "function_only",
                     )
                 },
                 offset=program_offset + lo,
@@ -180,10 +195,10 @@ def layout(weights, programs):
             offset=rope_offset,
             bytes=rope_bytes,
             shape=[config["max_position_embeddings"], config["head_dim"]],
-            dtype="F32",
+            dtype=rope_dtype,
         )
     )
-    return dict(
+    result = dict(
         weights_offset=PAGE,
         weights_bytes=weight_bytes,
         rope_offset=rope_offset,
@@ -194,6 +209,9 @@ def layout(weights, programs):
         tensors=tensors,
         programs=kernels,
     )
+    if family is not None:
+        result["family"] = family
+    return result
 
 
 def copy_input(path, output):
@@ -261,9 +279,17 @@ def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
     weights_dir, programs_dir, output = map(Path, (weights_dir, programs_dir, output))
     weights = read_json((weights_dir / "weights.json").read_bytes())
     programs = read_json((programs_dir / "programs.json").read_bytes())
-    numerical = read_numerics(numerical)
     image = layout(weights, programs)
-    rotary_input = admit_rotary(rotary) if rotary is not None else None
+    family = image.get("family")
+    if family is not None:
+        from serve.image.vllm_image import read_numerical, admit_rotary as admit_vllm_rotary
+        numerical = read_numerical(numerical)
+        rotary_input = admit_vllm_rotary(rotary, weights["configuration"])
+    else:
+        numerical = read_numerics(numerical)
+        rotary_input = admit_rotary(rotary) if rotary is not None else None
+    if rotary_input is not None and (rotary_input[1]["shape"] != [weights["configuration"]["max_position_embeddings"], weights["configuration"]["head_dim"]]):
+        raise ValueError("Rotary coefficient model shape differs")
     inputs = []
     for directory, source in [(weights_dir, weights), (programs_dir, programs)]:
         path = directory / source["payload"]["file"]
@@ -296,6 +322,9 @@ def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
             # the disk/CPU object's admitted extent. Padding is real input.
             stream.write(bytes(image["bytes"] - stream.tell()))
             verify_program_payload(stream, image["programs"], image["bytes"])
+            if family is not None:
+                verify_program_payload(stream, [dict(role="rotary.cos_sin", offset=image["rope_offset"],
+                    bytes=image["rope_bytes"], sha256=rotary_input[1]["payload"]["sha256"])], image["bytes"])
             stream.seek(0)
             stream.write(
                 HEADER.pack(
@@ -319,7 +348,7 @@ def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
                     bytes(32),
                     len(image["tensors"]),
                     len(image["programs"]),
-                    1,  # Triton numerical backend
+                    2 if family is not None else 1,  # original FA2 or legacy Triton
                     numerical["max_kv_splits"],
                     bytes(32),
                 )
@@ -333,9 +362,9 @@ def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
             checkpoint={
                 k: v for k, v in weights["checkpoint"].items() if k in ("path", "bytes")
             },
-            rotary_source="original SGLang source construction under CUDA"
-            if rotary_input is not None
-            else "CPU float32 source construction; numerical differences are observations",
+            rotary_source=("original vLLM source construction under CUDA" if family is not None
+                else "original SGLang source construction under CUDA" if rotary_input is not None
+                else "CPU float32 source construction; numerical differences are observations"),
             inputs=dict(
                 weights=str(weights_dir / "weights.json"),
                 programs=str(programs_dir / "programs.json"),
@@ -352,6 +381,9 @@ def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
                     if k
                     in (
                         "format",
+                        "family",
+                        "producer",
+                        "payload",
                         "pass_",
                         "configuration",
                         "dtype",
@@ -404,10 +436,23 @@ def emit_header(manifest, output):
     from serve.image.native_admission import reject_retired_programs
     reject_retired_programs(manifest)
     image = manifest["layout"]
-    numerical = validate_numerics(manifest.get("numerical"))
+    family = image.get("family")
+    if family is not None:
+        from serve.image.vllm_programs import FAMILY, validate_programs
+        from serve.image.vllm_image import validate_numerical
+        if family != FAMILY:
+            raise ValueError("Unsupported native program family")
+        validate_programs(dict(format="modelos-native-programs-v1",family=family,programs=image["programs"]),manifest["configuration"])
+        numerical = validate_numerical(manifest.get("numerical"))
+        rope = next((t for t in image["tensors"] if t["name"]=="rotary.cos_sin"),None)
+        if rope is None or rope["dtype"]!="BF16" or rope["shape"]!=[40960,128] or rope["bytes"]!=40960*128*2:
+            raise ValueError("vLLM8B header requires BF16 rotary input")
+    else:
+        numerical = validate_numerics(manifest.get("numerical"))
     capacity = serving_capacity(manifest)
     geometry=manifest["configuration"]
     lines = [
+        "#define MOS_NATIVE_PROGRAM_FAMILY " + ("1U" if family is not None else "0U"),
         "#define MOS_NATIVE_CATALOG_KEY " + str(manifest.get("catalog",{}).get("key",1)) + "ULL",
         "#define MOS_NATIVE_MODEL_NAME " + json.dumps(manifest.get("catalog",{}).get("name",geometry.get("model_type","native"))),
         "#define MOS_NATIVE_BATCH " + str(capacity["batch"]) + "U",

@@ -339,6 +339,11 @@ static void engine_instance_states(void) {
 static void instance_kv_bindings(void) {
     struct source_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b));assert(a && b);
     struct source_image input=source_default_image;input.captured_kv=false;
+    /* A new family must never reach the old roles/KV allocation path while
+     * its independent submitter is unwired, even with a retained Image. */
+    input.program_family=1;assert(source_load(a,&input)==-EOPNOTSUPP && !memcmp(a,b,sizeof(*a)));
+    input.program_family=~0U;assert(source_load(a,&input)==-EOPNOTSUPP && !memcmp(a,b,sizeof(*a)));
+    input.program_family=0;
     assert(source_bind_image(a,&input)==0 && source_bind_image(b,&input)==0);
     u64 bytes=(u64)28*2*SOURCE_KV_REGION; /* each KV half starts on a chunk boundary */
     a->kv=(struct source_object){.allocated=true,.mapped=true,.va=0x6900000000,.bytes=bytes};
