@@ -32,6 +32,7 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #define PF_SEM_H 52
 #define PF_SEM_WALL 288
 #define PF_SEM_LIST 32
+#define PF_SEM_G0 256
 #define WRITE_ONCE(x,v) ((x)=(v))
 struct buffer {void *cpu;u64 va,bytes;};
 struct prefill_list {u32 count;u64 root;u32 *last;u64 used;};
@@ -41,6 +42,7 @@ struct prefill_path {
  struct mos_native_dma copy[32];u64 copy_bytes,copy_count,segments;
  u32 stamp_armed,stamp_n;u32 **stamp_q;
  u32 share_wall_route,share_wall_set,d2h,d2h_rows,d2h_wait;u64 ticket,cticket;
+ u32 share_gpu_pending;
  struct buffer hmix;struct {u64 mixed;} buf;
 };
 struct joint_owner {struct prefill_path prefill;struct mos_native_channel channel,copy_channel;};
@@ -48,6 +50,13 @@ struct mos_prefill_geometry {u32 n;};
 static const struct mos_prefill_geometry mos_prefill_geometry={2048};
 static u32 *posted_done;static u32 posted_value;
 static u32 *copy_done;static u32 copy_value;
+static int compute_poll=1,copy_poll=1;
+static int joint_context_registers(struct joint_owner *o,u32 *words,u32 cap) {
+ (void)o;(void)words;(void)cap;return 0;
+}
+int mos_native_poll(struct mos_native_channel *channel,u64 ticket) {
+ assert(ticket);return channel->aliases.token==77?copy_poll:compute_poll;
+}
 int mos_native_post(struct mos_native_channel *channel,u64 push,u32 words,u32 *done,u32 value,u64 *ticket) {
  (void)push;(void)words;*ticket=1;posted_done=done;posted_value=value;
  if(channel->aliases.token==77){copy_done=done;copy_value=value;}return 0;
@@ -74,6 +83,11 @@ main=r'''
 int main(void) {
  u32 push[2048]={0},cpush[1024]={0};struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
  p->push=(struct buffer){push,0x10000,sizeof(push)};p->cpush=(struct buffer){cpush,0x40000,sizeof(cpush)};
+ p->use_cc=1;assert(!prefill_run_start(&owner));
+ u32 *first=push+PF_PUSH/4;
+ assert(p->cwords==17 && p->push_words==6 && first[0]==0x20050017);
+ assert(first[1]==0x10000+PF_SEM_LIST && first[3]==1 && first[5]==3);
+ p->push_words=0;
  p->hout.va=0x20000;p->cpu_seq=41;p->cwords=7;
  assert(!prefill_cpu_join(&owner,0x30000,4096));
  u32 *w=push+PF_PUSH/4;
@@ -101,10 +115,22 @@ int main(void) {
  /* Resident-only run still publishes descriptors and retires LIST, not C0. */
  p->c_value=0;p->cwords=17;
  assert(!prefill_run_post(&owner));assert(copy_done==push+PF_SEM_LIST/4 && copy_value==1);
+ assert(prefill_drain(&owner)==1 && !p->ticket && !p->cticket);
+ /* A CE publication outlives failed compute publication; drain before any
+  * stage/list/Expert object is released or a new run overwrites storage. */
+ p->ticket=91;p->cticket=92;compute_poll=0;
+ assert(prefill_drain(&owner)==0 && p->ticket==91 && p->cticket==92);
+ assert(prefill_run_start(&owner)==-EBUSY);
+ compute_poll=1;copy_poll=0;
+ assert(prefill_drain(&owner)==0 && !p->ticket && p->cticket==92);
+ copy_poll=-5;assert(prefill_drain(&owner)==-5 && p->cticket==92);
+ copy_poll=1;p->d2h_wait=1;push[PF_SEM_H/4]=0;
+ assert(prefill_drain(&owner)==0 && !p->cticket && p->d2h_wait);
+ push[PF_SEM_H/4]=1;assert(prefill_drain(&owner)==1 && !p->d2h_wait);
  return 0;
 }
 '''
-code=prefix+function('prefill_push')+function('prefill_acquire_geq','void')+function('prefill_cpu_join')+function('prefill_segment')+function('prefill_run_post')+main
+code=prefix+function('prefill_push')+function('prefill_acquire_geq','void')+function('prefill_run_start')+function('prefill_cpu_join')+function('prefill_segment')+function('prefill_run_post')+function('prefill_drain')+main
 with tempfile.TemporaryDirectory(prefix='modelos-share-commands-') as tmp:
  binary=str(Path(tmp)/'check')
  subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-I',str(ROOT),'-x','c','-','-o',binary],input=code,text=True,check=True)
