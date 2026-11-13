@@ -87,7 +87,11 @@ def prepare(config, header):
         window_cells = max((q['max_cells'] for q in ps['qsa']), default=0)
         named = [ps['gdn_state'], ps['gdn_conv'], ps['ple_history'], ps['ple_conv']]
         named += [v for q in ps['qsa'] for k, v in q.items() if k != 'max_cells' and isinstance(v, int)]
+    _spans_per_bank = {}
+    for _s in m['spans']:
+        _spans_per_bank[_s['allocation']] = _spans_per_bank.get(_s['allocation'], 0) + 1
     banks, spans, aliases, seen, host_banks = [], [], [], set(), set()
+    solid_banks = {a: c == 1 for a, c in _spans_per_bank.items()}
     initialized = 0
     for b in m['banks']:
         allocation, size = b['allocation'], b['backing_bytes']
@@ -113,7 +117,14 @@ def prepare(config, header):
             # layout, so a 158-token clear left later cells dirty. Measured on `flash-sharegpt-c1-cpu-share-off`:
             # two runs before the bound were identical on 5 of 5 prompts, the run after it on 1 of 5, diverging
             # at token 0-1. Set a nonzero count only when the producer can state the real stride.
-            cells = 0
+            # A span is boundable when its bank is ONE solid ZERO span whose bytes divide exactly by the
+            # window: then cell n begins at n*(bytes/window), so a prefix clear of
+            # reset_length*(bytes/window) bytes covers exactly cells [0, reset_length). A bank that mixes
+            # regions (a 12288-byte raw header between zero runs, as several do) is not addressable this
+            # way -- dividing such a span by the window is what made the first attempt under-clear. 0 means
+            # "clear the whole span", and a wrong choice here can only clear too much.
+            cells = window_cells if (kind == 'zero' and window_cells and solid_banks.get(allocation)
+                                     and n % window_cells == 0) else 0
             spans.append((offset, n, source, {'zero': 0, 'raw': 1, 'pack': 2}[kind], cells))
             if coverage and coverage[-1][1] == offset:
                 coverage[-1][1] += n
