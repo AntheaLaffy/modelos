@@ -468,6 +468,15 @@ pub unsafe extern "C" fn mos_reload_for(instance:u64)->i32 {
 pub unsafe extern "C" fn mos_reload()->i32 {mos_reload_for(*core::ptr::addr_of!(DEFAULT_INSTANCE))}
 /// state, queued, running. Kept separate from the stable accounting ABI.
 #[no_mangle]
+pub unsafe extern "C" fn mos_management_for(instance:u64,out:*mut u64)->i32 {
+    if out.is_null() {return -22;}
+    let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
+    let (queued,running)=s.request_counts();
+    out.write(registry::state_code(s.state()));
+    out.add(1).write(queued);out.add(2).write(running);
+    0
+}
+#[no_mangle]
 pub unsafe extern "C" fn mos_management(out: *mut u64) {
     let s = service();
     let state = match s.state() {

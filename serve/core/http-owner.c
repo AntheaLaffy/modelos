@@ -361,6 +361,22 @@ static const char *control_state(u64 state) {
     return control_failed ? "failed" : model_loading ? "loading" :
         state < ARRAY_SIZE(names) ? names[state] : "failed";
 }
+/* These bytes are budget accounting, not a physical residency measurement.
+ * Failed/quarantined Instances remain visible with unavailable fields null. */
+static int control_instance_snapshot(char *json,size_t capacity,u64 instance) {
+    u64 management[3]={0};struct mos_accounting accounting={0};
+    int mr=mos_management_for(instance,management),ar=mos_stats_for(instance,&accounting);
+    int n=scnprintf(json,capacity,",\"management_status\":%d,\"accounting_status\":%d",mr,ar);
+    if(mr)n+=scnprintf(json+n,capacity-n,",\"queued\":null,\"running\":null");
+    else n+=scnprintf(json+n,capacity-n,",\"queued\":%llu,\"running\":%llu",
+        (unsigned long long)management[1],(unsigned long long)management[2]);
+    if(ar)n+=scnprintf(json+n,capacity-n,",\"accounted_host_bytes\":null,\"accounted_device_bytes\":null,\"admitted\":null,\"released\":null,\"steps\":null");
+    else n+=scnprintf(json+n,capacity-n,",\"accounted_host_bytes\":%llu,\"accounted_device_bytes\":%llu,\"admitted\":%llu,\"released\":%llu,\"steps\":%llu",
+        (unsigned long long)accounting.host,(unsigned long long)accounting.device,
+        (unsigned long long)accounting.admitted,(unsigned long long)accounting.released,
+        (unsigned long long)accounting.steps);
+    return n;
+}
 static void control_stats(unsigned index, unsigned status) {
     struct mos_accounting a, flash={0}; u64 m[3], bytes[15];
     if (flash_instance) mos_stats_for(flash_instance,&flash);
@@ -369,7 +385,7 @@ static void control_stats(unsigned index, unsigned status) {
     /* The control connection has no text Op borrowing its body. */
     char *json = clients[index].body;
     int n = scnprintf(json, BODY_BYTES,
-        "{\"admitted\":%llu,\"queued\":%llu,\"running\":%llu,\"done\":%llu,"
+        "{\"instance_snapshot_version\":1,\"admitted\":%llu,\"queued\":%llu,\"running\":%llu,\"done\":%llu,"
         "\"live\":%llu,\"refused\":%llu,\"cancelled\":%llu,\"tokens_in\":%llu,"
         "\"tokens_out\":%llu,\"admission_open\":%s,\"drained\":%s,"
         "\"models\":[{\"id\":\"%s\",\"state\":\"%s\"},{\"id\":\"Qwen3.8-Flash-Next\",\"state\":\"%s\",\"instance\":%llu,\"live\":%llu,\"steps\":%llu}],\"objects\":%llu,"
@@ -402,8 +418,10 @@ static void control_stats(unsigned index, unsigned status) {
         u64 values[MOS_PROFILE_WORDS]={};
         int rc=mos_instance_profile(info.id,2,values);
         n += scnprintf(json+n, BODY_BYTES-n,
-            "%s{\"instance\":%llu,\"image\":%llu,\"state\":%llu,\"profile_status\":%d,\"engine_profile\":[",
+            "%s{\"instance\":%llu,\"image\":%llu,\"state\":%llu,\"profile_status\":%d",
             comma?",":"",info.id,info.image,info.state,rc);
+        n+=control_instance_snapshot(json+n,BODY_BYTES-n,info.id);
+        n+=scnprintf(json+n,BODY_BYTES-n,",\"engine_profile\":[");
         for(unsigned word=0;word<ARRAY_SIZE(values);word++)
             n += scnprintf(json+n, BODY_BYTES-n, "%s%llu",word?",":"",values[word]);
         n += scnprintf(json+n, BODY_BYTES-n, "]");

@@ -79,6 +79,8 @@ int mos_poll_for(u64 instance,struct mos_event *out);
 int mos_cancel_for(u64 instance,u64 session,struct mos_handle handle);
 int mos_ack_for(u64 instance,u64 session,struct mos_handle handle,u64 now);
 int mos_stats_for(u64 instance,struct mos_accounting *out);
+/* State, queued, running for this Instance. Failure leaves output unchanged. */
+int mos_management_for(u64 instance,u64 out[3]);
 int mos_quiesce_for(u64 instance);
 int mos_park_for(u64 instance);
 int mos_activate_for(u64 instance);
