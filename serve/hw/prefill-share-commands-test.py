@@ -29,6 +29,8 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #include "serve/offload/prefill-profile.h"
 #define PF_CC_STRICT 0
 #define PF_PUSH 4096
+#define PF_PUBLISH_WORDS 28
+#define PF_LIST_PUSH 64
 #define PF_SEM_D 0
 #define PF_SEM_C 16
 #define PF_SEM_X 48
@@ -43,7 +45,7 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 struct buffer {void *cpu;u64 va,bytes;};
 struct prefill_list {u32 count;u64 root;u32 *last;u64 used;};
 struct prefill_path {
- struct buffer push,cpush,hout,stage,list,stamp;struct prefill_list run;
+ struct buffer push,cpush,hout,stage,list,stamp,host,group_tables;u32 table_bytes;u64 table_dma_bytes;struct prefill_list run;
  u32 push_words,cwords,copies,c_value,d_value,cpu_seq,use_cc;
  struct mos_native_dma copy[32];u64 copy_bytes,copy_count,segments;
  u32 stamp_armed,stamp_n;u32 **stamp_q;
@@ -78,6 +80,12 @@ int mos_native_acquire_pushbuffer(u64 address,u32 value,u32 out[6]) {
 }
 int mos_native_dma_batch_pushbuffer(const struct mos_native_dma *c,size_t n,u32 *out,size_t cap,size_t *words) {
  assert(n==1||n==2);assert(cap>=17);
+ if(n==2 && c[0].source==0x90000){
+  assert(cap>=28 && c[0].destination==0xa0000 && c[0].release==0x10000+PF_SEM_LIST && c[0].bytes==4096 && c[0].value==1);
+  assert(c[1].source==0xc0000 && c[1].destination==0xb0000 && c[1].bytes==8192);
+  assert(c[1].release==c[0].release && c[1].value==1);
+  for(u32 i=0;i<28;i++)out[i]=0xfeed0000+i;*words=28;return 0;
+ }
  if(n==1)assert(c[0].source==0x20000 && c[0].destination==0x30000 && c[0].release==0x10000+PF_SEM_Y && c[0].value==42);
  else assert(c[0].release==0x10000+PF_SEM_C && c[0].value==1 && c[1].value==1);
  for(u32 i=0;i<17;i++)out[i]=0xc0ff0000+i;*words=17;return 0;
@@ -92,7 +100,7 @@ int main(void) {
  p->push=(struct buffer){push,0x10000,sizeof(push)};p->cpush=(struct buffer){cpush,0x40000,sizeof(cpush)};
  p->use_cc=1;assert(!prefill_run_start(&owner));
  u32 *first=push+PF_PUSH/4;
- assert(p->cwords==17 && p->push_words==(PF_MEASURE==2?20:6) && first[0]==0x20050017);
+ assert(p->cwords==28 && p->push_words==(PF_MEASURE==2?20:6) && first[0]==0x20050017);
  assert(first[1]==0x10000+PF_SEM_LIST && first[3]==1 && first[5]==3);
  if(PF_MEASURE==2){
   assert(first[6]==0x20018000 && first[10]==0x10000+PF_SEM_START);
@@ -108,20 +116,20 @@ int main(void) {
  assert(w[0]==0x20050017 && w[1]==0x10000+PF_SEM_X && w[3]==42 && w[5]==3);
  assert(w[6]==0xc0ff0000 && w[22]==0xc0ff0010);
  assert(w[23]==0x20050017 && w[24]==0x10000+PF_SEM_Y && w[26]==42 && w[28]==3);
- p->push_words=0;p->cwords=17;p->copies=2;p->use_cc=1;p->d_value=2;
+ p->push_words=0;p->cwords=28;p->copies=2;p->use_cc=1;p->d_value=2;
  p->run.count=1;p->run.root=0x60000;
  p->copy[0]=(struct mos_native_dma){0x70000,0x80000,0x10000+PF_SEM_C,4096,0};p->copy[1]=p->copy[0];
  assert(!prefill_segment(&owner));
- assert(p->cwords==40 && cpush[17]==0x20050017 && cpush[18]==0x10000+PF_SEM_D);
- assert(cpush[20]==1 && cpush[22]==3 && cpush[23]==0xc0ff0000);
+ assert(p->cwords==51 && cpush[28]==0x20050017 && cpush[29]==0x10000+PF_SEM_D);
+ assert(cpush[31]==1 && cpush[33]==3 && cpush[34]==0xc0ff0000);
  for(u32 i=0;i<p->cwords;i++)if(cpush[i]==0x20050017)assert(cpush[i+1]!=0x10000+PF_SEM_X);
  /* Route-only arm has no H readback. Retiring D alone would race the wall
   * marker and allow run_start to rewrite commands still in use. */
  p->copies=0;p->run.count=0;p->share_wall_route=1;p->share_wall_set=1;
- p->stage.va=0x90000;p->list.va=0xa0000;p->run.used=4096;owner.copy_channel.aliases.token=77;
+ p->stage.va=0x90000;p->list.va=0xa0000;p->run.used=4096;p->host.va=0xc0000;p->group_tables.va=0xb0000;p->table_bytes=8192;owner.copy_channel.aliases.token=77;
  assert(!prefill_run_post(&owner));
  assert(posted_done==push+(PF_SEM_WALL+32)/4 && posted_value==1);
- assert(cpush[0]==0xfeed0000 && cpush[16]==0xfeed0010 && cpush[17]==0x20050017);
+ assert(cpush[0]==0xfeed0000 && cpush[27]==0xfeed001b && cpush[28]==0x20050017 && p->table_dma_bytes==8192);
  assert(copy_done==push+PF_SEM_C/4 && copy_value==1);
  p->share_wall_route=0;
  /* Tail timestamps preserve the real D address/value, including upper VA,
@@ -143,9 +151,15 @@ int main(void) {
  }
  assert(!prefill_run_post(&owner));assert(posted_done==push+PF_SEM_D/4 && posted_value==p->d_value);
  /* Resident-only run still publishes descriptors and retires LIST, not C0. */
- p->c_value=0;p->cwords=17;
+ p->c_value=0;p->cwords=28;
  assert(!prefill_run_post(&owner));assert(copy_done==push+PF_SEM_LIST/4 && copy_value==1);
  assert(prefill_drain(&owner)==1 && !p->ticket && !p->cticket);
+ /* The compute-attached fallback publishes the SAME two transfers and
+  * waits LIST1, so table consumers never see an older CPU grouping. */
+ assert(!prefill_run_copy(&owner));
+ assert(push[PF_LIST_PUSH/4]==0xfeed0000 && push[PF_LIST_PUSH/4+27]==0xfeed001b);
+ assert(posted_done==push+PF_SEM_LIST/4 && posted_value==1);
+ assert(prefill_drain(&owner)==1);
  /* A CE publication outlives failed compute publication; drain before any
   * stage/list/Expert object is released or a new run overwrites storage. */
  p->ticket=91;p->cticket=92;compute_poll=0;
@@ -160,7 +174,7 @@ int main(void) {
  return 0;
 }
 '''
-code=prefix+function('prefill_push')+function('prefill_acquire_geq','void')+function('prefill_run_start')+function('prefill_cpu_join')+function('prefill_segment')+function('prefill_run_post')+function('prefill_drain')+main
+code=prefix+function('prefill_push')+function('prefill_acquire_geq','void')+function('prefill_run_start')+function('prefill_cpu_join')+function('prefill_segment')+function('prefill_run_copy')+function('prefill_run_post')+function('prefill_drain')+main
 with tempfile.TemporaryDirectory(prefix='modelos-share-commands-') as tmp:
  binary=str(Path(tmp)/'check')
  for mode in (0,2):

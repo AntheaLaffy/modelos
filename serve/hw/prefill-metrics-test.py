@@ -32,6 +32,7 @@ struct prefill_path {
  struct prefill_share_gate share_gate;
  u64 share_cpu_ns[48],share_gpu_ns[48],share_c_ema,share_g_ema;
  u32 share_gpu_n[48];
+ u64 table_dma_bytes;
  u64 upload_ns,post_ns,complete_wait_ns,cpu_work_ns,draft_ns,gpu_expert_ns,gpu_streamed;
  u64 gpu_last_ns,wall_ns,paired_wall_ns,paired_gpu_ns;u32 paired_samples;
  u32 gpu_samples,gpu_invalid,wall_samples,wall_invalid,wall_shared,wall_gate_on;
