@@ -1483,6 +1483,7 @@ static int prefill_chunk_multi(struct joint_owner *o,const int *tokens,struct pr
 }
 /* Prompts [tokens: the counts' tokens one after another] of fresh sequences (position 0) into banks[i]; history_out[i] is the PLE
  * history after sequence i's last token. The caller already reset bank 0 and copied it to the other banks. */
+static void prefill_stamp_report(struct joint_owner *o);
 static int prefill_prompt_multi(struct joint_owner *o,const int *tokens,const u32 *counts,const u32 *banks,u32 n,int (*history_out)[2]) {
  struct prefill_path *p=&o->prefill;struct prefill_seq seq[MOS_STRATA_SLOTS];u32 total=0;int rc;
  if(!p->ready)return -ENODEV;
@@ -1491,11 +1492,13 @@ static int prefill_prompt_multi(struct joint_owner *o,const int *tokens,const u3
   memcpy(seq[i].history,o->instance.history,sizeof(seq[i].history));total+=counts[i];}
  if(total>MOS_PREFILL_CHUNK)return -EINVAL;
  u64 begin=role_now_ns();p->serial=false;p->skip_copies=false;p->prompts++;
+ if(PF_MEASURE==2){memset(p->stamp.cpu,0,(u64)16384*16);p->stamp_n=p->stamp_armed=0;}
  p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->segments=p->last_bytes=p->cpu_ns=p->cpu_experts=p->cpu_rows_total=0;
  prefill_stage_reset(p);
  rc=prefill_chunk_multi(o,tokens,seq,n,total);
  if(!rc)for(u32 i=0;i<n;i++)memcpy(history_out[i],seq[i].history,sizeof(seq[i].history));
  p->delta=0;
+ if(PF_MEASURE==2)prefill_stamp_report(o);
  pr_info("ROLE_FLASH_PREFILL_MULTI status=%d seqs=%u tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu launches=%llu copies=%llu copy_bytes=%llu resident_experts=%llu segments=%llu\n",
   rc,n,total,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs,p->launches,p->copy_count,p->copy_bytes,p->resident,p->segments);
  prefill_stage_report(p);
