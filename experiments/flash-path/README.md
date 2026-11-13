@@ -70,14 +70,19 @@ From one `flash-sharegpt-1client` prompt's own counters:
 | | value |
 |---|---|
 | `gpu_wait_ns` | **592 ms** of a 625 ms prompt |
-| copies | 3717, **0.159 ms each = 591 ms** |
+| copies | 3717 |
 | `copy_bytes` | **7.61 GB** |
 | segments | 771 |
 | launches | 6602 |
 
-**3717 × 0.159 ms = 591 ms against 592 ms of wait: the copies are 100% of the
-wait and are serial.** Nothing overlaps them. Round trips are not the cost
-(771 segments × even 100 µs = 77 ms of 592).
+**The copies dominate the wait, but "100% of it" is a circular reading.**
+0.159 ms per copy is 592 / 3717 multiplied back: it divides the wait by the copy
+count and then multiplies it out, so it can only reproduce 592 and proves
+nothing about the copies' share. The two parts, measured separately, are
+about **270 ms of compute** and about **0.1 ms per copy**: 3717 x 0.1 ms is
+**372 ms**, so copies are roughly **half** of the 592 ms of wait (54% by that
+estimate), not all of it, and they are serial with compute rather than beside
+it. Round trips are not the cost (771 segments x even 100 us = 77 ms of 592).
 
 And the arithmetic closes: expert blobs are **4.57 MB** (`bank=50348425216`
 over 11020 experts), the VRAM pool is **25.75 GB of the 50.3 GB set**, so
@@ -147,7 +152,11 @@ but not the candidate count, so it stayed 1 of 5. The CPU and GPU round differen
 on the CPU changes the output. A fixed share is immune to both, and lands at the same 0.45-0.49 the measurement
 was estimating.
 
-**Provisional: measured on `622dbba7`, before the race fix below.** The fixed build has not yet produced a clean
+**WITHDRAWN (coordinator, 2026-11-13 05:25).** This 714-against-816 comparison was measured while the CPU share
+read **stale input**: `prefill_submit` ran the CPU task before the `PF_SEM_H` wait that the D2H of the MoE input
+rows releases, so the CPU computed on the previous layer's `p->hmix`. The timing is not reproducible and the
+outputs were not the model's. It is kept below only as history; the result that stands is the fixed-450 table
+further down, measured after the ordering was repaired. The fixed build has not yet produced a clean
 re-measurement, and the outputs it has produced are not yet verified deterministic, so treat the size of the gain
 as pending; the direction is not in doubt.
 
