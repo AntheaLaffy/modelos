@@ -198,7 +198,12 @@ static int bank_emit(void *opaque,const struct mos_vllm8b_call_v1 *call){
         }
     }else{
         struct mos_vllm8b_binding_v1 out;assert(i<bank_count);
-        assert(!fixture_vllm_resolve_call(call,bank,bank_count,37,&out));
+        int status=fixture_vllm_resolve_call(call,bank,bank_count,37,&out);
+        if(status){
+            fprintf(stderr,"C_BANK resolve status=%d entry=%.*s parameters=%u shared=%u\n",status,(int)call->entry_bytes,call->entry,call->parameter_bytes,call->dynamic_shared);
+            for(unsigned j=0;j<bank_count;j++)fprintf(stderr,"C_BANK input handle=%u entry=%.*s program=%llx code=%u regs=%u local=%u shared_section=%u constant0=%zu param_base=%u param_bytes=%u\n",bank[j].handle,(int)bank[j].entry_bytes,bank[j].entry,(unsigned long long)prepared[j].program,prepared[j].code_bytes,prepared[j].registers,prepared[j].local_bytes,prepared[j].shared_section_bytes,prepared[j].constant0_bytes,prepared[j].parameter_base,prepared[j].parameter_bytes);
+        }
+        assert(!status);
         assert(out.handle==1000+i&&out.prepared==&prepared[i]&&out.generation==37&&out.reserved==0);
         assert(out.shared_bytes==prepared[i].shared_section_bytes+call->dynamic_shared&&out.local_bytes==prepared[i].local_bytes);
     }
