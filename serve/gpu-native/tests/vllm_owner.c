@@ -20,6 +20,7 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #include "serve/engine/native-vllm.h"
 extern int fixture_vllm_requirements(const u8 *,size_t,const u8 *,size_t,struct mos_native_prepared *);
 #define SOURCE_ROWS 2048U
+#define SOURCE_OWNERS 129U
 #define SOURCE_VLLM_GROUPS 16U
 #define SOURCE_VLLM_METADATA (16U*65536)
 #define MOS_PROFILE_COMPOSE_NS 0U
