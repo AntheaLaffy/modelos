@@ -110,3 +110,44 @@ serving comparisons; keep `PF_MEASURE=0`. On any error propagate it with
 objects/channels retained: continuing prefill could overwrite a surviving
 probe's commands. The helper logs the pending mask for that case. This
 adapter is intended for the lane integration job; it has not yet run on GPU.
+
+## Weight and activation transfers
+
+`copy-engine-linear.h` provides a nonblocking contiguous transfer for images
+larger than the DMA descriptor's `u32` length. It borrows an initialized channel
+chosen by the caller, and posts at most one 1 GiB chunk per polling pass through
+`mos_native_dma_pushbuffer` and the existing exact-ticket API. It allocates no
+objects/channels and performs no runlist discovery or selection.
+
+The owner supplies 17 mapped command words, a private mapped completion word,
+and source/destination extents retained for the whole transfer:
+
+```c
+struct mos_ce_linear load = {0}; /* persistent Instance/load state */
+int rc = mos_ce_linear_start(&load, &copy_channel, source_va, destination_va,
+    bytes, push_va, push_cpu, release_va, release_cpu, 1);
+/* Return to the owner loop after start. Later loop iterations: */
+rc = mos_ce_linear_poll(&load); /* 0 pending, 1 complete, negative error */
+```
+
+On return 1, the owner can publish residency or queue compute that consumes
+the destination, then unmap the source through its normal MMU fence. The
+completion word fences individual chunks: another GPU channel must not treat
+its first write as a whole-image fence. `load.completed` reports only fenced
+bytes. Cancelling prevents further chunks but drains the current ticket;
+an error with `load.ticket != 0` retains the borrowed channel and all mappings.
+A partial or cancelled destination is never published as resident.
+
+This is the mechanism the native activation caller can use instead of its
+blocking `source_copy_sync` loop. Policy decides whether to borrow the existing
+dedicated CE, keep a compute-attached copy, or defer until the CE lease is
+available. Merely changing the channel while retaining the blocking loop does
+not overlap another model's service. No lifecycle speedup is claimed before
+that owner integration and measurement.
+
+CPU lifecycle test (no GPU work):
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror serve/hw/copy-engine-linear-test.c -o /tmp/modelos-ce-linear-test
+/tmp/modelos-ce-linear-test
+```
