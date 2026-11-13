@@ -42,20 +42,20 @@ struct prefill_path {
  u64 share_last_copies,share_gpu_ns[48],share_gpu_n[48];u32 walk_layer;
 };
 struct joint_owner {struct prefill_path prefill;int copy_channel;};
-static u32 sem[32],need_cpu,cpu_done,waits,pauses;
+static u32 sem[32],need_cpu,cpu_done,waits,pauses,hold_readback;
 static u64 ticks;
 static u64 role_now_ns(void) {return ticks++*1000000000ULL;}
 static void role_pause(void) {pauses++;}
 static int prefill_run_copy(struct joint_owner *o) {(void)o;return 0;}
 static int prefill_run_post(struct joint_owner *o) {
  /* H refers to the NEXT route. Its transfer follows the previous CPU join. */
- sem[PF_SEM_H/4]=need_cpu?0:1;o->prefill.d2h_wait=1;return 0;
+ sem[PF_SEM_H/4]=(need_cpu||hold_readback)?0:1;o->prefill.d2h_wait=1;return 0;
 }
 static int prefill_cpu_run(struct joint_owner *o) {
  /* PREVIOUS hmix was fenced before these tasks were constructed. */
  cpu_done=1;o->prefill.cpu_n_tasks=0;
  /* X now permits combine/next route and its new D2H to finish. */
- sem[PF_SEM_H/4]=1;return 0;
+ if(!hold_readback)sem[PF_SEM_H/4]=1;return 0;
 }
 static int joint_native_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
  (void)o;(void)ticket;(void)timeout;waits++;
@@ -77,7 +77,17 @@ int main(void) {
     need_cpu,rc,pauses,cpu_done,p->d2h_wait);return 1;
   }
  }
- puts("PASS: previous-layer CPU tasks release X before waiting for next-layer H");
+ /* A real readback timeout must survive the later host return path. */
+ {
+  struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
+  memset(sem,0,sizeof(sem));ticks=pauses=waits=cpu_done=0;
+  need_cpu=hold_readback=1;p->run.count=1;p->cpu_n_tasks=1;p->push.cpu=sem;
+  int rc=prefill_submit(&owner);
+  if(rc!=-ETIMEDOUT || !cpu_done) {
+   fprintf(stderr,"FAIL timeout preservation: status=%d cpu_done=%u\n",rc,cpu_done);return 1;
+  }
+ }
+ puts("PASS: CPU-before-next-H liveness and real readback timeout preservation");
  return 0;
 }
 '''

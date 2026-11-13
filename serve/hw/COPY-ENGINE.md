@@ -211,3 +211,13 @@ and compute-channel startup benches. Do not transfer that bandwidth to those
 other sources/channels or infer a Flash TTFT/activation speedup. These are
 single-cell mechanism samples; full serving status remains in the job's
 `done.json`, separate from these completed isolated Ops.
+
+The `ROLE_FLASH_PROMPT` line is an input log, not a completion log:
+`serve/core/engine.c` prints the first four token IDs and
+`flash_prompt[flash_prompt_count-1]` as `last`, then starts reset before
+calling the prompt path later. Thus `last=271` is a token ID, not 271 ms.
+The separate Codex spin job's retained prefill timing has 47 consecutive
+runs near 20,007,000 microseconds (about 20 seconds), consistent with the
+wait-cycle/timeout path; it does not establish successful short-prompt service.
+The handoff regression also checks that a genuine new-H timeout is returned
+as `-ETIMEDOUT`, rather than being overwritten by a later successful wait.
