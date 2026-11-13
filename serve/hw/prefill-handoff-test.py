@@ -43,12 +43,13 @@ struct prefill_path {
  u64 share_last_copies,share_gpu_ns[48],share_gpu_n[48];u32 walk_layer;
 };
 struct joint_owner {struct prefill_path prefill;int copy_channel;};
-static u32 sem[32],need_cpu,cpu_done,waits,pauses,hold_readback;
+static u32 sem[32],need_cpu,cpu_done,waits,pauses,hold_readback,posted;
 static u64 ticks;
 static u64 role_now_ns(void) {return ticks++*1000000000ULL;}
 static void role_pause(void) {pauses++;}
 static int prefill_run_copy(struct joint_owner *o) {(void)o;return 0;}
 static int prefill_run_post(struct joint_owner *o) {
+ posted=1;
  /* H refers to the NEXT route. Its transfer follows the previous CPU join. */
  sem[PF_SEM_H/4]=(need_cpu||hold_readback)?0:1;o->prefill.d2h_wait=1;return 0;
 }
@@ -60,7 +61,7 @@ static int prefill_cpu_run(struct joint_owner *o) {
 }
 static int joint_native_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
  (void)o;(void)ticket;(void)timeout;waits++;
- if(waits>1 && need_cpu && !cpu_done)return -ETIMEDOUT;
+ if(posted && need_cpu && !cpu_done)return -ETIMEDOUT;
  return 0;
 }
 static void prefill_share_observe_gpu(struct joint_owner *o) {(void)o;}
@@ -72,13 +73,13 @@ int main(void) {
  /* Wall-start marker closed the route chain. It still must be posted. */
  {
   struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
-  p->d_value=1;p->push.cpu=sem;need_cpu=hold_readback=waits=0;
+  p->d_value=1;p->push.cpu=sem;need_cpu=hold_readback=waits=posted=0;
   if(prefill_submit(&owner)||waits!=2)return 1;
  }
  for(need_cpu=0;need_cpu<=1;need_cpu++) {
   struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
   memset(sem,0,sizeof(sem));sem[PF_SEM_H/4]=1;
-  ticks=pauses=waits=cpu_done=0;
+  ticks=pauses=waits=cpu_done=posted=0;
   p->run.count=1;p->cpu_n_tasks=need_cpu;p->push.cpu=sem;p->use_cc=1;p->cwords=1;
   int rc=prefill_submit(&owner);
   if(rc || pauses || (need_cpu&&!cpu_done) || p->d2h_wait) {

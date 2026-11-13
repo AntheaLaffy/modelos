@@ -30,11 +30,12 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #define PF_SEM_Y 56
 #define PF_SEM_H 52
 #define PF_SEM_WALL 288
+#define PF_SEM_LIST 32
 #define WRITE_ONCE(x,v) ((x)=(v))
 struct buffer {void *cpu;u64 va,bytes;};
-struct prefill_list {u32 count;u64 root;u32 *last;};
+struct prefill_list {u32 count;u64 root;u32 *last;u64 used;};
 struct prefill_path {
- struct buffer push,cpush,hout;struct prefill_list run;
+ struct buffer push,cpush,hout,stage,list;struct prefill_list run;
  u32 push_words,cwords,copies,c_value,d_value,cpu_seq,use_cc;
  struct mos_native_dma copy[32];u64 copy_bytes,copy_count,segments;
  u32 stamp_armed,stamp_n;u32 **stamp_q;
@@ -45,8 +46,14 @@ struct joint_owner {struct prefill_path prefill;struct mos_native_channel channe
 struct mos_prefill_geometry {u32 n;};
 static const struct mos_prefill_geometry mos_prefill_geometry={2048};
 static u32 *posted_done;static u32 posted_value;
+static u32 *copy_done;static u32 copy_value;
 int mos_native_post(struct mos_native_channel *channel,u64 push,u32 words,u32 *done,u32 value,u64 *ticket) {
- (void)channel;(void)push;(void)words;*ticket=1;posted_done=done;posted_value=value;return 0;
+ (void)push;(void)words;*ticket=1;posted_done=done;posted_value=value;
+ if(channel->aliases.token==77){copy_done=done;copy_value=value;}return 0;
+}
+int mos_native_dma_pushbuffer(const struct mos_native_dma *c,u32 out[17]) {
+ assert(c->source==0x90000 && c->destination==0xa0000 && c->release==0x10000+PF_SEM_LIST && c->bytes==4096 && c->value==1);
+ for(u32 i=0;i<17;i++)out[i]=0xfeed0000+i;return 0;
 }
 int mos_native_pushbuffer(u64 root,u32 out[8]) {(void)root;memset(out,0,32);return 0;}
 int mos_native_acquire_pushbuffer(u64 address,u32 value,u32 out[6]) {
@@ -73,20 +80,26 @@ int main(void) {
  assert(w[0]==0x20050017 && w[1]==0x10000+PF_SEM_X && w[3]==42 && w[5]==3);
  assert(w[6]==0xc0ff0000 && w[22]==0xc0ff0010);
  assert(w[23]==0x20050017 && w[24]==0x10000+PF_SEM_Y && w[26]==42 && w[28]==3);
- p->push_words=0;p->cwords=0;p->copies=2;p->use_cc=1;p->d_value=2;
+ p->push_words=0;p->cwords=17;p->copies=2;p->use_cc=1;p->d_value=2;
  p->run.count=1;p->run.root=0x60000;
  p->copy[0]=(struct mos_native_dma){0x70000,0x80000,0x10000+PF_SEM_C,4096,0};p->copy[1]=p->copy[0];
  assert(!prefill_segment(&owner));
- assert(p->cwords==23 && cpush[0]==0x20050017 && cpush[1]==0x10000+PF_SEM_D);
- assert(cpush[3]==1 && cpush[5]==3 && cpush[6]==0xc0ff0000);
+ assert(p->cwords==40 && cpush[17]==0x20050017 && cpush[18]==0x10000+PF_SEM_D);
+ assert(cpush[20]==1 && cpush[22]==3 && cpush[23]==0xc0ff0000);
  for(u32 i=0;i<p->cwords;i++)if(cpush[i]==0x20050017)assert(cpush[i+1]!=0x10000+PF_SEM_X);
  /* Route-only arm has no H readback. Retiring D alone would race the wall
   * marker and allow run_start to rewrite commands still in use. */
  p->copies=0;p->run.count=0;p->share_wall_route=1;p->share_wall_set=1;
+ p->stage.va=0x90000;p->list.va=0xa0000;p->run.used=4096;owner.copy_channel.aliases.token=77;
  assert(!prefill_run_post(&owner));
  assert(posted_done==push+(PF_SEM_WALL+32)/4 && posted_value==1);
+ assert(cpush[0]==0xfeed0000 && cpush[16]==0xfeed0010 && cpush[17]==0x20050017);
+ assert(copy_done==push+PF_SEM_C/4 && copy_value==1);
  p->share_wall_route=0;
  assert(!prefill_run_post(&owner));assert(posted_done==push+PF_SEM_D/4 && posted_value==p->d_value);
+ /* Resident-only run still publishes descriptors and retires LIST, not C0. */
+ p->c_value=0;p->cwords=17;
+ assert(!prefill_run_post(&owner));assert(copy_done==push+PF_SEM_LIST/4 && copy_value==1);
  return 0;
 }
 '''

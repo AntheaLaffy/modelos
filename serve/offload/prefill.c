@@ -77,6 +77,8 @@ static void prefill_arg(struct prefill_args *p,const void *v,size_t bytes) {
  * previous QMD. Only a chain's tail keeps its release (the next D value). */
 static int prefill_submit(struct joint_owner *o);
 static int prefill_run_start(struct joint_owner *o);
+static int prefill_push(struct prefill_path *p,const u32 *w,u32 n);
+static void prefill_acquire_geq(u64 address,u32 value,u32 *w);
 static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 bx,u32 by,u32 bz,u32 dynamic,
  const struct prefill_args *args) {
  struct prefill_path *p=&o->prefill;struct prefill_list *l=&p->run;
@@ -129,14 +131,16 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
  * producer last held the channel. */
 static int prefill_run_start(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
- p->run=(struct prefill_list){0};p->d_value=p->c_value=0;p->copies=0;p->cwords=0;p->cticket=0;
+ p->run=(struct prefill_list){0};p->d_value=p->c_value=0;p->copies=0;p->cwords=p->use_cc?17:0;p->cticket=0;
  p->share_gpu_pending=false;memset((u8 *)p->push.cpu+PF_SEM_G0,0,32);
  p->share_wall_route=false;
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D),0);WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),0);   /* PF_SEM_X is NOT reset: the CPU release counts up, so a wait for value n cannot be met by an earlier release */
  int words=joint_context_registers(o,(u32 *)((u8 *)p->push.cpu+PF_PUSH),(p->push.bytes-PF_PUSH)/sizeof(u32));
  if(words<0)return words;
- p->push_words=words;return 0;
+ p->push_words=words;
+ if(p->use_cc){u32 ready[6];prefill_acquire_geq(p->push.va+PF_SEM_LIST,1,ready);return prefill_push(p,ready,6);}
+ return 0;
 }
 static int prefill_push(struct prefill_path *p,const u32 *w,u32 n) {
  if((u64)(p->push_words+n)*sizeof(u32)>p->push.bytes-PF_PUSH)return -ENOSPC;
@@ -206,8 +210,14 @@ static int prefill_run_post(struct joint_owner *o) {
   p->push_words+=n;p->d2h=false;p->d2h_wait=true;
  }
  if(p->use_cc&&p->cwords) {   /* the copies start at once on their own engine; the chains wait for them on the semaphore */
+  /* First publish this run's QMDs/arguments. The compute stream's LIST
+   * acquire replaces the separate descriptor post and host round trip.
+   * Every source and command stays owned through BOTH final tickets. */
+  struct mos_native_dma descriptors={p->stage.va,p->list.va,p->push.va+PF_SEM_LIST,p->run.used,1};
+  rc=mos_native_dma_pushbuffer(&descriptors,(u32 *)p->cpush.cpu);if(rc)return rc;
   p->cticket=0;
-  rc=mos_native_post(&o->copy_channel,p->cpush.va,p->cwords,(u32 *)((u8 *)p->push.cpu+PF_SEM_C),p->c_value,&p->cticket);if(rc)return rc;
+  u32 done=p->c_value?PF_SEM_C:PF_SEM_LIST,value=p->c_value?p->c_value:1;
+  rc=mos_native_post(&o->copy_channel,p->cpush.va,p->cwords,(u32 *)((u8 *)p->push.cpu+done),value,&p->cticket);if(rc)return rc;
  }
  p->ticket=0;
  /* An auto route's wall-start marker follows the route QMD's D release.
@@ -1168,8 +1178,10 @@ static int prefill_submit(struct joint_owner *o) {
   }
   p->stamp_armed=p->stamp_n;
  }
- rc=prefill_run_copy(o);if(rc)return rc;
- rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);if(rc)return rc;
+ if(!p->use_cc) {
+  rc=prefill_run_copy(o);if(rc)return rc;
+  rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);if(rc)return rc;
+ }
  p->upload_ns+=role_now_ns()-begin;u64 posted=role_now_ns();
  rc=prefill_run_post(o);if(rc)return rc;
  p->post_ns+=role_now_ns()-posted;
