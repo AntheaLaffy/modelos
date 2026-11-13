@@ -11,6 +11,7 @@ void get_random_bytes(void *, size_t);
 #include "../memory/policy.h"
 #include "instance-path.h"
 #include "instance-control.h"
+#include "activation-control.h"
 #define OWNER_REQUESTS 128
 #define OWNER_BATCH MOS_REQUEST_CAPACITY
 #define HEAD_BYTES (16U << 10)
@@ -422,7 +423,7 @@ static void control_stats(unsigned index, unsigned status) {
         n += scnprintf(json+n, BODY_BYTES-n, "%s{\"id\":%u,\"role\":\"%s\",\"idle\":%s}",
             cpu ? "," : "", cpu, cpu == 0 ? "owner" : (int)cpu == helper ? "text" : "worker",
             cpu && role_cpu_done(cpu) ? "true" : "false");
-    n += scnprintf(json+n, BODY_BYTES-n, "],\"instance_profiles\":[");
+    n += scnprintf(json+n, BODY_BYTES-n, "],\"activation_pending\":%s,\"instance_profiles\":[",mos_copy_activation_pending()?"true":"false");
     struct mos_instance_info info;u64 after=0;bool comma=false;
     while(mos_instance_next(after,&info)>0) {
         u64 values[MOS_PROFILE_WORDS]={};
@@ -451,9 +452,19 @@ static void control_stats(unsigned index, unsigned status) {
     scnprintf(json+n, BODY_BYTES-n, "]}");
     control_response(index, status, json);
 }
+static void control_activation(unsigned index,const struct mos_copy_activation *op) {
+    char *json=clients[index].body;
+    scnprintf(json,BODY_BYTES,
+        "{\"operation\":%llu,\"kind\":\"native_copy\",\"image\":%llu,\"state\":\"%s\","
+        "\"status\":%d,\"instance\":%llu,\"retained_context\":%s,\"started_ns\":%llu,\"finished_ns\":%llu}",
+        op->id,mos_engine_native_model_key(),op->done?(op->status?"failed":"ready"):"loading",
+        op->status,op->instance,op->context?"true":"false",op->started,op->finished);
+    control_response(index,op->done?(op->status?503:200):202,json);
+}
 static void poll_control(void) {
     poll_flash_control();
     poll_native_copies();
+    mos_copy_activation_progress();
     if (control_failed) return;
     if (unload_requested && default_drained()) {
         int rc = mos_stop();
@@ -494,8 +505,24 @@ static void control(unsigned index) {
     if (!strncmp(head, "GET /modelos/control/stats ", 27)) {
         control_stats(index, 200); return;
     }
+    if(!strncmp(head,"POST /modelos/control/copies/post ",sizeof("POST /modelos/control/copies/post ")-1)) {
+        struct mos_copy_activation *op=NULL;
+        int rc=mos_copy_activation_post(&op);
+        if(op){control_activation(index,op);return;}
+        control_response(index,rc==-EBUSY?409:503,"{\"error\":\"copy activation could not be posted\"}");return;
+    }
+    static const char load_path[]="GET /modelos/control/loads/";
+    if(!strncmp(head,load_path,sizeof(load_path)-1)) {
+        const char *tail;u64 id;
+        if(mos_http_instance_id(head+sizeof(load_path)-1,&tail,&id)||*tail!=' ') {
+            control_response(index,404,"{\"error\":\"unknown activation operation\"}");return;
+        }
+        struct mos_copy_activation *op=mos_copy_activation_find(id);
+        if(!op){control_response(index,404,"{\"error\":\"unknown activation operation\"}");return;}
+        control_activation(index,op);return;
+    }
     if(!strncmp(head,"POST /modelos/control/copies/new ",sizeof("POST /modelos/control/copies/new ")-1)) {
-        if(copy_control_failed||copy_failed_context||text_connection>=0||any_flight()) {
+        if(mos_copy_activation_pending()||copy_control_failed||copy_failed_context||text_connection>=0||any_flight()) {
             control_response(index,409,"{\"error\":\"copy activation needs drained Instances\"}");return;
         }
         struct mos_instance_info info;u64 after=0;bool busy=false;
@@ -1539,7 +1566,7 @@ int modelos_serve_worker(unsigned int cpu) {
                 profile_flushes++;
             profile_since(FLUSH, stage_start);
         }
-        bool quiet = !flash_loading && !flash_unload && !flash_park_requested && !flash_placing && !model_loading && !unload_requested && !park_requested && !model_placing && !any_flight() && !any_placement() && text_connection < 0;
+        bool quiet = !mos_copy_activation_pending() && !flash_loading && !flash_unload && !flash_park_requested && !flash_placing && !model_loading && !unload_requested && !park_requested && !model_placing && !any_flight() && !any_placement() && text_connection < 0;
         if (quiet) {
             struct mos_instance_info info;u64 after=0;
             while (mos_instance_next(after,&info)>0) {after=info.id;if(info.live){quiet=false;break;}}
