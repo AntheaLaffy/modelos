@@ -111,21 +111,14 @@ def prepare(config, header):
             capacity = m['raw_bytes'] if kind == 'raw' else m['source_logical_bytes']
             if source < 0 or (kind == 'zero' and source != 0) or (kind != 'zero' and source+n > capacity):
                 raise ValueError('Invalid fresh span source')
-            # `cells` = 0, "clear the whole span". A bounded clear was tried and REVERTED: taking
-            # tokens/window_cells of a span's BYTES assumes cell n begins at n*stride, and the stride here is
-            # inferred (span->bytes/window_cells: 31200 and 15846) rather than taken from the real cell
-            # layout, so a 158-token clear left later cells dirty. Measured on `flash-sharegpt-c1-cpu-share-off`:
-            # two runs before the bound were identical on 5 of 5 prompts, the run after it on 1 of 5, diverging
-            # at token 0-1. Set a nonzero count only when the producer can state the real stride.
-            # A span is boundable when its bank is ONE solid ZERO span whose bytes divide exactly by the
-            # window: then cell n begins at n*(bytes/window), so a prefix clear of
-            # reset_length*(bytes/window) bytes covers exactly cells [0, reset_length). A bank that mixes
-            # regions (a 12288-byte raw header between zero runs, as several do) is not addressable this
-            # way -- dividing such a span by the window is what made the first attempt under-clear. 0 means
-            # "clear the whole span", and a wrong choice here can only clear too much.
-            cells = window_cells if (kind == 'zero' and window_cells and solid_banks.get(allocation)
-                                     and n % window_cells == 0) else 0
-            spans.append((offset, n, source, {'zero': 0, 'raw': 1, 'pack': 2}[kind], cells))
+            # A ZERO run is a compression extent, not a token-major state region: even one solid span
+            # divisible by the window can hold several layer/head planes, so a byte prefix misses later
+            # planes (measured: 5 of 5 prompts identical before a prefix bound, 1 of 5 after, diverging at
+            # token 0-1). A count therefore needs real region geometry from the producer, and it must NOT
+            # ride in `reserved`: both loaders reject a nonzero reserved as EINVAL
+            # (serve/offload/data-image.c:21, data-input.c:26), which failed activation outright with
+            # ROLE_FLASH_HTTP_LOAD_ERROR status=-22. Reserved stays 0 until a named ABI carries the layout.
+            spans.append((offset, n, source, {'zero': 0, 'raw': 1, 'pack': 2}[kind]))
             if coverage and coverage[-1][1] == offset:
                 coverage[-1][1] += n
             else:
@@ -199,7 +192,7 @@ def prepare(config, header):
              f'#define MOS_STRATA_DATA_MAPS {len(aliases)}U', 'static const struct mos_data_bank strata_data_banks[]={']
     lines += ['{%dULL,%dU,%dU,%dU,%dU,%dU,%dU},' % row for row in banks]
     lines += ['};', 'static const struct mos_data_span strata_data_spans[]={']
-    lines += ['{%dULL,%dULL,%dULL,%dU,%dU},' % row for row in spans]
+    lines += ['{%dULL,%dULL,%dULL,%dU,0},' % row for row in spans]
     lines += ['};', 'static const struct mos_program_alias strata_data_aliases[]={']
     lines += ['{%dU,0,%dULL},' % (bank, va) for bank, va, size in aliases]
     lines += ['};', 'static const struct mos_data_source strata_data_source={strata_data_banks,strata_data_spans,strata_data_aliases,%dULL,%dULL,%dULL,%dU,%dU,%dU};' %
