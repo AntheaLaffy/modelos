@@ -79,6 +79,13 @@ int main(int argc,char **argv){
  /* The selected reader, cursor, backing and output survive errors/pending. */
  failure=-116;assert(mos_native_descriptor_read_poll(&read,(void *)7,disk,disk_size,ram,capacity,&view)==-116);
  assert(!read.cursor&&!read.done&&view.data==old.data);failure=0;unsigned before=calls;
+ /* Even a rejected read retains the original source/backing identity. */
+ assert(mos_native_descriptor_read_poll(&read,(void *)8,disk,disk_size,ram,capacity,&view)==-22&&calls==before);
+ assert(mos_native_descriptor_read_poll(&read,(void *)7,disk,disk_size,ram+1,capacity,&view)==-22&&calls==before);
+ u8 oldbyte=disk[sizeof(struct mos_native_model_header)+16];
+ disk[sizeof(struct mos_native_model_header)+16]^=1;
+ assert(mos_native_descriptor_read_poll(&read,(void *)7,disk,disk_size,ram,capacity,&view)==-22&&calls==before);
+ disk[sizeof(struct mos_native_model_header)+16]=oldbyte;
  do{status=mos_native_descriptor_read_poll(&read,(void *)7,disk,disk_size,ram,capacity,&view);
   if(!read.done)assert(view.data==old.data);
  }while(status==0);
@@ -185,6 +192,11 @@ class NativeDescriptor(unittest.TestCase):
             elif change == 'origin':manifest['layout']['programs'][0]['origin'] = 'bad\0origin'
             else:manifest['serving'] = dict(batch=0)
             with self.subTest(change=change), self.assertRaises(ValueError):encode(manifest)
+        manifest = fixture()
+        changed = list(IMAGE_HEADER.unpack(image_header(manifest)))
+        changed[15] = 2
+        with self.assertRaisesRegex(ValueError, 'numerical policy'):
+            publication(manifest, IMAGE_HEADER.pack(*changed))
 
     def test_actual_retained_model_manifests_roundtrip_without_reading_weight_or_module_payloads(self):
         sources = [('qwen3-0.6b-native-image-upstream-r2', 'qwen3-0.6b.toml', 0, 28, 1024, 128),

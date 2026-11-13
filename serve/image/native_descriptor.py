@@ -144,6 +144,8 @@ def publication(manifest, original_header):
             raise ValueError('Descriptor publication changes an input bank')
     if any(old[i] != bytes(32) for i in (10, 11, 12, 17)):
         raise ValueError('Unsupported reserved model header fields')
+    if old[15:17] != [2 if layout.get('family') else 1, manifest['numerical']['max_kv_splits']]:
+        raise ValueError('Descriptor numerical policy differs from model header')
     descriptor = encode(manifest)
     at = align(layout['programs_offset'] + layout['programs_bytes'])
     if at != old[3]:
