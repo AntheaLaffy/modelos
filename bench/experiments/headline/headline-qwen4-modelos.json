@@ -1,0 +1,83 @@
+{
+ "lifecycle": {
+  "engine": "modelos",
+  "together": true,
+  "disk_mount": true,
+  "corpus": "bench/corpora/qwen4-trace-hour.jsonl",
+  "models": [
+   {
+    "name": "Qwen3-0.6B-copy0",
+    "engine": "modelos",
+    "path": "{data:qwen3-0_6b_hf}",
+    "model_id": "qwen3-0.6b-copy0",
+    "served_model": "perf",
+    "api": "completions"
+   },
+   {
+    "name": "Qwen3-0.6B-copy1",
+    "engine": "modelos",
+    "path": "{data:qwen3-0_6b_hf}",
+    "model_id": "qwen3-0.6b-copy1",
+    "served_model": "perf",
+    "api": "completions"
+   },
+   {
+    "name": "Qwen3-0.6B-copy2",
+    "engine": "modelos",
+    "path": "{data:qwen3-0_6b_hf}",
+    "model_id": "qwen3-0.6b-copy2",
+    "served_model": "perf",
+    "api": "completions"
+   },
+   {
+    "name": "Qwen3-0.6B-copy3",
+    "engine": "modelos",
+    "path": "{data:qwen3-0_6b_hf}",
+    "model_id": "qwen3-0.6b-copy3",
+    "served_model": "perf",
+    "api": "completions"
+   }
+  ],
+  "python": "{data:venv_sglang}/bin/python",
+  "client_environment": "{data:venv_sglang}",
+  "served_model": "perf",
+  "port": 8000,
+  "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
+  "open_duration": 20,
+  "warmup_duration": 5,
+  "closed_shapes": [],
+  "closed_repeats": 5,
+  "open_repeats": 3,
+  "component_profiles": false,
+  "loadgen_provenance": {
+   "commit": "ebb75b3b",
+   "source": "serve/eval/loadgen/main.cc",
+   "boundary": "host client only; carrier Image retains the build's commit"
+  },
+  "oracle_provenance": {
+   "engine": "vLLM 0.32.0",
+   "diagnostic": true,
+   "boundary": "Four Qwen3-0.6B copies as four separate vLLM 0.32.0 processes, each its own port, GPU share 0.20 and CUDA context, serving together in one 32 GiB UEFI guest with a shared JIT cache. Traffic: the busiest hour of the Azure Functions 2021 trace with four identities mapped to the copies, lengths from azure-conv.csv. The scene's ready_timeout_s is 2400 s because the copies load in turn; the harness default of 600 s is too short for four."
+  },
+  "artifacts": [
+   {
+    "path": "bench/corpora/qwen4-trace-hour.jsonl",
+    "immutable": true
+   },
+   {
+    "path": "{data:qwen3-0_6b_hf}",
+    "immutable": true
+   },
+   {
+    "path": "{data:venv_sglang}",
+    "immutable": true
+   },
+   {
+    "path": "{data:venv_sglang}/bin/python",
+    "immutable": false
+   }
+  ],
+  "long_corpus": "bench/corpora/qwen4-trace-hour.jsonl",
+  "ready_timeout_s": 2400
+ }
+}
