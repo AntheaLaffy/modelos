@@ -97,6 +97,15 @@ int main(void){
  clock_ns=2300;command("22/18446744073709551615",200);poll_idle_models(2400);assert(b->deadline==~0ULL);
  command("22/0",200);assert(mos_idle_wait_deadline(9000)==9000);
  alloc_error=-ENOMEM;assert(mos_idle_configure(99,1,1)==-ENOMEM&&!mos_idle_find(99));
+ /* Wake receipts cannot manufacture readiness while placement is pending. */
+ mos_idle_wake_started(11,3000);assert(a->wake_posts==1&&a->wake_pending&&!a->wake_ready);
+ models[0].state=6;poll_idle_models(3100);assert(a->wake_pending&&!a->wake_ready);
+ models[0].state=1;poll_idle_models(3200);assert(!a->wake_pending&&a->wake_ready==3200);
+ poll_idle_models(3300);assert(a->wake_ready==3200); /* first observation retained */
+ mos_idle_wake_started(11,3400);assert(a->wake_posts==2&&!a->wake_ready);
+ models[0].state=4;poll_idle_models(3500);assert(a->wake_pending&&!a->wake_ready);
+ mos_idle_wake_started(999,1);mos_idle_wake_ready(999,1);assert(!mos_idle_find(999));
+ models[0].state=1;mos_idle_wake_ready(11,3600);assert(!a->wake_pending&&a->wake_ready==3600);
  for(unsigned i=1;i<=allocated;i++)free(allocations[i]);return 0;
 }
 ''')

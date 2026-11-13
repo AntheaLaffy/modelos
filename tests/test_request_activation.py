@@ -44,6 +44,9 @@ int mos_activate_for(u64 id){activations++;if(activate_status)return activate_st
  for(unsigned i=0;i<2;i++)if(info[i].id==id){assert(info[i].state==5);info[i].state=6;return 0;}
  return -116;
 }
+static unsigned wake_receipts;
+static void mos_idle_wake_started(u64 instance,u64 now){assert((instance==11||instance==22)&&now==1);wake_receipts++;}
+static void mos_idle_wake_ready(u64 instance,u64 now){assert((instance==11||instance==22)&&now==1);}
 static u64 ktime_get_ns(void){return 1;}
 static bool any_flight(void){return false;}
 static u64 flash_state(void){return 0;}
@@ -62,7 +65,7 @@ static struct owner_connection request(u64 id,bool wake){
 int main(void){
  clients[0]=request(11,true);drain_requested=true;
  assert(!parse_body(0)&&clients[0].phase==PARSE&&model_placing&&activations==1&&!text_calls);
- assert(!parse_body(0)&&activations==1&&!text_calls);
+ assert(!parse_body(0)&&activations==1&&!text_calls&&wake_receipts==1);
  assert(clients[0].arrival==1234&&!strcmp(clients[0].body,"prompt"));
  /* Existing background placement owner observes the exact fence, then
   * reopens default admission. No text/model borrower existed before it. */
@@ -72,7 +75,7 @@ int main(void){
  text_connection=-1;clients[1]=request(22,true);activate_status=-16;
  assert(!parse_body(1)&&info[1].state==5&&clients[1].phase==PARSE&&text_calls==1);
  activate_status=0;assert(!parse_body(1)&&info[1].state==6&&clients[1].wake_requested&&text_calls==1);
- unsigned before=activations;assert(!parse_body(1)&&activations==before);
+ unsigned before=activations;assert(!parse_body(1)&&activations==before&&wake_receipts==2);
  /* Default controls do not borrow the private copy's readiness. */
  info[1].state=1;control_failed=true;drain_requested=true;
  assert(!parse_body(1)&&clients[1].phase==TOKENIZE&&text_calls==2);

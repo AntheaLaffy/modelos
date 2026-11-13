@@ -201,6 +201,13 @@ static unsigned request_slot(u64 instance,u64 session,unsigned text_id) {
             requests[i].session==session && requests[i].text_id==text_id) return i+1;
     return 0;
 }
+/* Registry iteration cursors name live entries. Invalidate the owner's
+ * persistent rotation cursor only after that entry was actually destroyed. */
+static int owner_instance_destroy(u64 instance) {
+    int rc=mos_instance_destroy(instance);
+    if(!rc && step_cursor==instance)step_cursor=0;
+    return rc;
+}
 static bool native_copy_info(u64 id,struct mos_instance_info *out) {
  struct mos_instance_info info;u64 after=0;
  while(mos_instance_next(after,&info)>0) {
@@ -279,9 +286,8 @@ static void poll_flash_control(void) {
             return;
         }
         int rc=mos_stop_for(flash_instance);
-        if (!rc) rc=mos_instance_destroy(flash_instance);
+        if (!rc) rc=owner_instance_destroy(flash_instance);
         if (!rc) {
-            if (step_cursor==flash_instance) step_cursor=0;
             flash_instance=0;flash_unload=false;
         }
         else if (rc!=-EBUSY) {pr_err("MODEL_RETIRE_ERROR instance=%llu stage=metadata status=%d\n",flash_instance,rc);flash_failed=true;}
@@ -429,10 +435,13 @@ static int control_instance_snapshot(char *json,size_t capacity,u64 instance) {
     struct mos_idle_policy *idle=mos_idle_find(instance);
     n+=scnprintf(json+n,capacity-n,
         ",\"http_waiting_connections\":%llu,\"http_active_connections\":%llu,\"http_unrouted_connections\":%llu,"
-        "\"idle_after_ns\":%llu,\"idle_since_ns\":%llu,\"idle_deadline_ns\":%llu,\"idle_park_posts\":%llu,\"idle_status\":%d",
+        "\"idle_after_ns\":%llu,\"idle_since_ns\":%llu,\"idle_deadline_ns\":%llu,\"idle_park_posts\":%llu,\"idle_status\":%d,"
+        "\"http_wake_posts\":%llu,\"http_wake_started_ns\":%llu,\"http_wake_ready_ns\":%llu",
         (unsigned long long)http[0],(unsigned long long)http[1],(unsigned long long)http[2],
         (unsigned long long)(idle?idle->after_ns:0),(unsigned long long)(idle?idle->idle_since:0),
-        (unsigned long long)(idle?idle->deadline:0),(unsigned long long)(idle?idle->parks:0),idle?idle->status:0);
+        (unsigned long long)(idle?idle->deadline:0),(unsigned long long)(idle?idle->parks:0),idle?idle->status:0,
+        (unsigned long long)(idle?idle->wake_posts:0),(unsigned long long)(idle?idle->wake_started:0),
+        (unsigned long long)(idle?idle->wake_ready:0));
     return n;
 }
 static void control_stats(unsigned index, unsigned status) {
@@ -560,6 +569,7 @@ static void poll_idle_models(u64 now) {
         u64 http[3];http_waiting_for(p->instance,http);
         bool is_default=p->instance==mos_instance_default();
         bool unavailable=is_default?(control_failed||drain_requested||unload_requested||model_loading||park_requested||model_placing):copy_control_failed;
+        if(found && info.state==1)mos_idle_ready_observed(p,now);
         bool ready=found && info.image==mos_engine_native_model_key() && info.state==1 && !unavailable;
         bool busy=(found && info.live) || http[1];
         if(!mos_idle_observe(p,now,ready,busy,placing||http[2]))continue;
@@ -651,7 +661,7 @@ static void control(unsigned index) {
             if(info.state==1||info.state==6)rc=0;
             else if(info.state==5)rc=mos_activate_for(id);
         } else if(!strncmp(tail,"/unload ",8)) {
-            if(info.state==5||info.state==3){rc=mos_stop_for(id);if(!rc)rc=mos_instance_destroy(id);}
+            if(info.state==5||info.state==3){rc=mos_stop_for(id);if(!rc)rc=owner_instance_destroy(id);}
         }
         if(rc){control_response(index,409,"{\"error\":\"native copy transition rejected\"}");return;}
         poll_native_copies();control_stats(index,202);return;
@@ -1142,8 +1152,10 @@ static int routed_request_ready(struct owner_connection *c) {
     while(mos_instance_next(after,&info)>0) {
         after=info.id;if(info.id!=c->instance)continue;
         bool started=false;int rc=mos_copy_request_ready(&info,&started);
+        if(rc==1)mos_idle_wake_ready(c->instance,ktime_get_ns());
         if(started) {
             c->wake_requested=true;
+            mos_idle_wake_started(c->instance,ktime_get_ns());
             if(c->instance==mos_instance_default())model_placing=true;
         }
         return rc;

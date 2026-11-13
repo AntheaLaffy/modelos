@@ -108,7 +108,12 @@ def multi_image_smoke(job, cfg):
         # Automatic retirement may already have started after the last token;
         # a completed Request proves readiness preceded its execution.
         assert next(r for r in ready_snapshot['instance_profiles'] if r['instance']==instance)['state'] in (1,2,3,5,7)
+        wake_row=next(r for r in ready_snapshot['instance_profiles'] if r['instance']==instance)
+        assert wake_row['http_wake_posts']==sum(t['instance']==instance for t in result['traffic'])+1
+        assert wake_row['http_wake_ready_ns']>=wake_row['http_wake_started_ns']>0
         result['transitions'].append(dict(instance=instance,operation="request_wake",
+            owner_wake_to_ready_ns=wake_row['http_wake_ready_ns']-wake_row['http_wake_started_ns'],
+            owner_wake_boundary="Accepted HTTP retained activation post to first owner-observed registry Ready after device/MMU fences; excludes preceding TCP/body arrival and includes owner scheduling.",
             elapsed_ns=time.monotonic_ns()-wake_request_begin,snapshot=ready_snapshot,
             boundary="Functional Request dispatch triggers retained activation; elapsed includes client setup, wake queue and full Request, not wake-only latency. Client TTFT includes its own Request-triggered activation."))
         result['traffic'].append(dict(instance=instance, case=case['case_id'], measurements=measured))

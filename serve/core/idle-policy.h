@@ -9,6 +9,8 @@ struct mos_idle_policy {
     struct mos_object_id owner;
     struct mos_idle_policy *next;
     u64 instance,after_ns,idle_since,deadline,parks;
+    u64 wake_posts,wake_started,wake_ready;
+    bool wake_pending;
     int status;
     bool observing;
 };
@@ -17,6 +19,19 @@ static struct mos_idle_policy *mos_idle_find(u64 instance) {
     for(struct mos_idle_policy *p=idle_policies;p;p=p->next)
         if(p->instance==instance)return p;
     return NULL;
+}
+/* These receipts describe only HTTP-triggered retained activation on an
+ * explicitly configured Instance; they are not cold Image loading times. */
+static void mos_idle_wake_started(u64 instance,u64 now) {
+    struct mos_idle_policy *p=mos_idle_find(instance);if(!p)return;
+    p->wake_posts++;p->wake_started=now;p->wake_ready=0;p->wake_pending=true;
+}
+static void mos_idle_ready_observed(struct mos_idle_policy *p,u64 now) {
+    if(p->wake_pending){p->wake_ready=now;p->wake_pending=false;}
+}
+static void mos_idle_wake_ready(u64 instance,u64 now) {
+    struct mos_idle_policy *p=mos_idle_find(instance);
+    if(p)mos_idle_ready_observed(p,now);
 }
 static int mos_idle_configure(u64 instance,u64 after,u64 now) {
     struct mos_idle_policy *p=mos_idle_find(instance);
