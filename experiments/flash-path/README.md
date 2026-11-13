@@ -108,6 +108,24 @@ each change is three runs per arm.
 their batch, the ring's width, the channel, or how far ahead they start. The
 cost is the PCIe read of the bytes that do not fit in VRAM.
 
+## The CPU share, measured
+
+Two numbers decide whether Strata's CPU share is worth porting, and both are already measured.
+
+| | per Expert |
+|---|---|
+| ModelOS's CPU task (`prefill_cpu_task`, the production IQ gate/up + down) | **47.9 us** (42–53 us, 35 in-situ samples: 47,531 Experts over 2,277 ms of `cpu_ns`) |
+| Strata's `kernels/cpu` on its own pack (Strata's own note, `prefill.cpp`) | ~75 us |
+| ModelOS's streamed Expert on the GPU (`gpu_wait` / copies) | **159 us** (592 ms / 3,717 copies) |
+
+**Ours is the faster CPU side**, so no kernel is taken from Strata. With c = 47.9 and g = 159 the split is
+**c/(c+g) = 0.23**: 23% of a layer's non-resident Experts on the CPU, against the fixed 45% and 450 per mille
+that both measured neutral. That is 1.76 GB off PCIe per prompt (7.65 → 5.89 GB), ~136 ms at 12.9 GB/s.
+
+The port is in `serve/offload/prefill.c`: `cpu_share_permille = 0xFFFFFFFF` (default) is the measured split,
+per-layer c and g as running means, `take = cand * c/(c+g)` gated on `g < c` (Strata's `cpu_maybe`), below
+1024 tokens only, and the CPU tasks run after the run is posted and before its wait — concurrent, as Strata's do.
+
 ## What would move it
 
 1. **Fewer bytes over PCIe — Strata's own means: the CPU share.** Since 0.1.41
