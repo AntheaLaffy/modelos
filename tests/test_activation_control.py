@@ -18,7 +18,8 @@ class ActivationControl(unittest.TestCase):
 #include <string.h>
 #include "serve/core/core.h"
 #include "serve/platform/objects.h"
-static int post_status,poll_status,adopt_status;
+static int post_status,poll_status,adopt_status,quiesce_status,park_status,placement_status;
+static bool placement_ready;static u64 states[64];static unsigned parks,placement_polls;
 static unsigned polls,adopts,posted,freed;
 static u32 selected_slot;
 static u64 clock_ns,instance_next=10;
@@ -43,7 +44,17 @@ int mos_engine_image_poll(struct engine_instance *context){assert(context==last_
 u64 mos_engine_native_model_key(void){return 3;}
 int mos_instance_adopt(u64 image,struct engine_instance *context,u32 policy,u64 *out){
  assert(image==3&&context==last_context&&policy==0&&poll_status==1);adopts++;
- if(adopt_status)return adopt_status;*out=++instance_next;return 0;
+ if(adopt_status)return adopt_status;*out=++instance_next;states[*out]=1;return 0;
+}
+int mos_instance_next(u64 after,struct mos_instance_info *out){
+ for(u64 id=after+1;id<=instance_next;id++)if(states[id]){*out=(struct mos_instance_info){.id=id,.image=3,.state=states[id]};return 1;}return 0;
+}
+int mos_stats_for(u64 id,struct mos_accounting *out){assert(id<=instance_next);memset(out,0,sizeof(*out));return 0;}
+int mos_quiesce_for(u64 id){if(quiesce_status)return quiesce_status;assert(states[id]==1);states[id]=3;return 0;}
+int mos_park_for(u64 id){parks++;if(park_status)return park_status;assert(states[id]==3);states[id]=7;return 0;}
+int mos_placement_poll_for(u64 id){placement_polls++;assert(states[id]==7);
+ if(placement_status){states[id]=4;return placement_status;}
+ if(!placement_ready)return 0;states[id]=5;return 1;
 }
 #include "serve/core/activation-control.h"
 int main(void){
@@ -72,6 +83,30 @@ int main(void){
  adopt_status=0;assert(!mos_copy_activation_post_source(6,&b)&&b->source==6&&selected_slot==5);
  mos_copy_activation_progress();assert(b->done&&!b->status&&b->instance==12);
  assert(mos_copy_activation_post_source((1ULL<<32)+1,&b)==-EINVAL&&!b);
+ /* Retained creation stays pending through registered quiesce/copy/MMU
+  * retirement; it never re-polls an adopted NULL engine pointer. */
+ struct mos_copy_activation *retained=NULL;adopt_status=0;
+ assert(!mos_copy_activation_post_retained(0,&retained)&&retained->target_retained);
+ assert(!retained->instance&&!mos_copy_activation_owns(0));
+ mos_copy_activation_progress();u64 id=retained->instance;
+ assert(id==13&&!retained->context&&!retained->done&&states[id]==3&&mos_copy_activation_owns(id));
+ unsigned image_polls=polls;
+ assert(mos_copy_activation_post(&b)==-EBUSY&&!b);
+ mos_copy_activation_progress();assert(states[id]==7&&!retained->done&&parks==1);
+ mos_copy_activation_progress();assert(states[id]==7&&!retained->done&&placement_polls==1);
+ placement_ready=true;mos_copy_activation_progress();assert(states[id]==5&&!retained->done);
+ mos_copy_activation_progress();assert(retained->done&&!retained->status&&!mos_copy_activation_pending());
+ assert(!mos_copy_activation_owns(id)&&polls==image_polls&&parks==1);
+ /* Failed initial quiesce retains the adopted Instance identity, rather
+  * than freeing registry-owned or uncertain hardware resources. */
+ quiesce_status=-EIO;
+ assert(!mos_copy_activation_post_retained(6,&b)&&b->source==6&&selected_slot==5);
+ mos_copy_activation_progress();assert(b->done&&b->status==-EIO&&b->instance==14&&!b->context&&states[14]==1);
+ assert(mos_copy_activation_find(retained->id)==retained&&!freed);
+ quiesce_status=0;placement_status=-EIO;
+ assert(!mos_copy_activation_post_retained(0,&b));mos_copy_activation_progress();
+ id=b->instance;mos_copy_activation_progress();assert(states[id]==7);
+ mos_copy_activation_progress();assert(b->done&&b->status==-EIO&&b->instance==id&&states[id]==4&&!b->context&&!freed);
  /* Exhaustion never wraps/reuses an operation identity. */
  copy_activation_next=~0ULL;b=(void *)1;
  assert(mos_copy_activation_post(&b)==-EOVERFLOW&&!b);

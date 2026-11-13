@@ -49,6 +49,8 @@ int mos_activate_for(u64 id){(void)id;return 0;}
 int mos_stop_for(u64 id){for(unsigned i=0;i<count;i++)if(models[i].id==id){models[i].state=0;return 0;}return -ESTALE;}
 static void control_response(unsigned i,unsigned status,const char *body){(void)i;(void)body;response=status;}
 static void control_stats(unsigned i,unsigned status){(void)i;response=status;}
+static bool initial_owned;
+static bool mos_copy_activation_owns(u64 id){return initial_owned&&id==3;}
 static void poll_native_copies(void){}
 #include "actual.h"
 static void reset(void){
@@ -60,7 +62,8 @@ int main(void){
  reset();assert(!mos_instance_destroy(3));assert(post_step()==-ESTALE&&!posts);
  reset();models[0].state=5;
  strcpy(clients[0].header,"POST /modelos/control/copies/3/unload HTTP/1.1");
- copy_control(0);assert(response==202&&!step_cursor&&count==2);
+ initial_owned=true;copy_control(0);assert(response==409&&step_cursor==3&&count==3);
+ initial_owned=false;copy_control(0);assert(response==202&&!step_cursor&&count==2);
  assert(post_step()==2&&posts==2&&step_cursor&&step_cursor!=3);
  /* Failed teardown retains the entry, cursor and subsequent scheduler use. */
  reset();destroy_error=-EIO;assert(owner_instance_destroy(3)==-EIO&&step_cursor==3&&count==3);

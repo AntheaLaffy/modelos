@@ -223,7 +223,7 @@ static void poll_native_copies(void) {
  struct mos_instance_info info;u64 after=0;
  while(mos_instance_next(after,&info)>0) {
   after=info.id;
-  if(info.id==mos_instance_default()||info.image!=mos_engine_native_model_key())continue;
+  if(info.id==mos_instance_default()||info.image!=mos_engine_native_model_key()||mos_copy_activation_owns(info.id))continue;
   int rc=mos_copy_park_progress(&info,text_connection<0);
   if(rc){copy_control_failed=true;pr_err("MODEL_COPY_CONTROL_FAIL instance=%llu status=%d\n",info.id,rc);return;}
  }
@@ -524,9 +524,9 @@ static void control_activation(unsigned index,const struct mos_copy_activation *
     char *json=clients[index].body;
     scnprintf(json,BODY_BYTES,
         "{\"operation\":%llu,\"kind\":\"native_copy\",\"image\":%llu,\"source\":%llu,\"state\":\"%s\","
-        "\"status\":%d,\"instance\":%llu,\"retained_context\":%s,\"started_ns\":%llu,\"finished_ns\":%llu}",
-        op->id,mos_engine_native_model_key(),op->source,op->done?(op->status?"failed":"ready"):"loading",
-        op->status,op->instance,op->context?"true":"false",op->started,op->finished);
+        "\"target_state\":\"%s\",\"status\":%d,\"instance\":%llu,\"retained_context\":%s,\"retained_instance\":%s,\"started_ns\":%llu,\"finished_ns\":%llu}",
+        op->id,mos_engine_native_model_key(),op->source,op->done?(op->status?"failed":op->target_retained?"retained":"ready"):"loading",
+        op->target_retained?"retained":"ready",op->status,op->instance,op->context?"true":"false",op->status&&op->instance?"true":"false",op->started,op->finished);
     control_response(index,op->done?(op->status?503:200):202,json);
 }
 static void poll_control(void) {
@@ -611,6 +611,17 @@ static void control(unsigned index) {
         scnprintf(json+n,BODY_BYTES-n,"],\"status\":%d}",rc);
         control_response(index,rc<0?503:200,json);return;
     }
+    static const char retained_path[]="POST /modelos/control/copies/retain";
+    if(!strncmp(head,retained_path,sizeof(retained_path)-1)) {
+        const char *suffix=head+sizeof(retained_path)-1,*tail;u64 source=0;
+        if(*suffix!=' ' && (*suffix!='/' || mos_http_instance_id(suffix+1,&tail,&source) || *tail!=' ')) {
+            control_response(index,404,"{\"error\":\"unknown retained source\"}");return;
+        }
+        struct mos_copy_activation *op=NULL;
+        int rc=mos_copy_activation_post_retained(source,&op);
+        if(op){control_activation(index,op);return;}
+        control_response(index,rc==-EBUSY?409:503,"{\"error\":\"retained creation could not be posted\"}");return;
+    }
     static const char source_post_path[]="POST /modelos/control/copies/post/";
     if(!strncmp(head,source_post_path,sizeof(source_post_path)-1)) {
         const char *tail;u64 source;struct mos_copy_activation *op=NULL;
@@ -663,6 +674,7 @@ static void control(unsigned index) {
         if(mos_http_instance_id(head+sizeof(copy_path)-1,&tail,&id)||*tail!='/'||!native_copy_info(id,&info)) {
             control_response(index,404,"{\"error\":\"unknown native copy\"}");return;
         }
+        if(mos_copy_activation_owns(id)){control_response(index,409,"{\"error\":\"initial residency is pending\"}");return;}
         int rc=-EINVAL;
         if(!strncmp(tail,"/park ",6)) {
             if(info.state==5||info.state==2||info.state==7)rc=0;

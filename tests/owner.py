@@ -63,14 +63,14 @@ def multi_image_smoke(job, cfg):
         (job / "multi-image-progress.json").write_text(json.dumps(result, indent=2)+"\n")
     result['activation_operations'] = []
     for _ in range(cfg['multi_image_smoke']['copies']-1):
-        posted = control("/modelos/control/copies/post")
+        posted = control("/modelos/control/copies/retain")
         created = posted
         while created['state'] == 'loading':
             if time.monotonic() >= deadline:
                 raise RuntimeError(("Copy activation timed out", created))
             created = control("/modelos/control/loads/%d" % posted['operation'], "GET")
             if created['state'] == 'loading':time.sleep(.001)
-        assert created['state'] == 'ready' and created['status'] == 0
+        assert created['state'] == 'retained' and created['target_state']=='retained' and created['status'] == 0
         assert created['operation'] == posted['operation'] and not created['retained_context']
         result['activation_operations'].append(dict(posted=posted,ready=created))
         copies.append(created['instance'])
@@ -78,7 +78,13 @@ def multi_image_smoke(job, cfg):
     assert len(set(copies)) == len(copies) == cfg['multi_image_smoke']['copies']
     result['loaded'] = snapshot()
     loaded_rows=[next(r for r in result['loaded']['instance_profiles'] if r['instance']==instance) for instance in copies]
-    assert all(r['storage_status']==0 and r['storage']['weights_vram_bytes']>0 and r['storage']['weights_ram_bytes']==0 for r in loaded_rows)
+    assert all(r['storage_status']==0 for r in loaded_rows)
+    for row in loaded_rows:
+        if row['instance']==default:
+            assert row['state']==1 and row['storage']['weights_vram_bytes']>0
+        else:
+            assert row['state']==5 and row['storage']['weights_ram_bytes']>0 and row['storage']['weights_vram_bytes']==0
+            assert all(row['storage'][key]==0 for key in ('working_tensor_vram_bytes','kv_vram_bytes','frames_vram_bytes'))
     assert len({r['storage']['owner'] for r in loaded_rows})==len(copies)
     result['initial_physical_storage']={str(r['instance']):r['storage'] for r in loaded_rows}
     cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().splitlines() if line.strip()]
@@ -137,7 +143,8 @@ def multi_image_smoke(job, cfg):
     result['after'] = snapshot()
     remaining = {r['instance'] for r in result['after']['instance_profiles']}
     assert all(instance not in remaining for instance in copies[1:])
-    assert all(next(r for r in result['loaded']['instance_profiles'] if r['instance']==instance)['state']==1 for instance in copies)
+    assert next(r for r in result['loaded']['instance_profiles'] if r['instance']==default)['state']==1
+    assert all(next(r for r in result['loaded']['instance_profiles'] if r['instance']==instance)['state']==5 for instance in copies[1:])
     result.update(pass_=True, requests=len(cases), complete=len(result['traffic']),
                   distinct_instances=len(copies), checkpoint_types=1)
     return result
