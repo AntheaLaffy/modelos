@@ -35,6 +35,12 @@ enum {PF_SKIP_ALL_COPIES=0,PF_COPY_CHANNEL=1,PF_BULK_COPY=1,PF_CC_STRICT=0};   /
 #define MOS_PREFILL_PROFILE 0
 #endif
 enum {PF_MEASURE=MOS_PREFILL_PROFILE};   /* Default production0; diagnostic2 adds timestamp/fence overhead. */
+#ifndef MOS_PREFILL_DENSE_DISPATCH
+#define MOS_PREFILL_DENSE_DISPATCH 0
+#endif
+/* Functional on GPU, but the affected serial/output-tile scene regressed.
+ * Retain it for diagnosis; the normal path keeps the faster measured layout. */
+enum {PF_DENSE_DISPATCH=MOS_PREFILL_DENSE_DISPATCH};
 #define PF_CPU_SHARE_AUTO 0xFFFFFFFFu   /* cpu_share_permille = this: the measured split, Strata's `auto` default */
 enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_SEM_Y=56,PF_LIST_PUSH=64,PF_SEM_G0=256,PF_SEM_G1=272,PF_SEM_WALL=288,PF_SEM_START=352,PF_PUSH=4096,PF_PUBLISH_WORDS=28};
 #define PF_WAIT_NS 20000000000ULL   /* a run's wait */
@@ -285,7 +291,7 @@ static int prefill_cutlass(struct joint_owner *o,bool bf16,u64 x,u32 ldx,u64 w,u
  struct prefill_path *path=&o->prefill;
  /* The source engine's cuBLAS dispatch uses this existing narrower tile
   * for the common GDN/QSA output projection, not the modulo-only choice. */
- u32 t=cols%128||(!bf16&&cols==mos_prefill_geometry.n&&depth==mos_prefill_geometry.zv)?1:0;
+ u32 t=cols%128||(PF_DENSE_DISPATCH&&!bf16&&cols==mos_prefill_geometry.n&&depth==mos_prefill_geometry.zv)?1:0;
  const struct prefill_tile *tile=prefill_tiles+t;struct prefill_args a={0};u8 p[360]={0};
  u32 tiled_m=DIV_ROUND_UP(rows,tile->tile_m),tiled_n=DIV_ROUND_UP(cols,tile->tile_n);
  u32 tiles=tiled_m*tiled_n,splits=1;
@@ -293,7 +299,7 @@ static int prefill_cutlass(struct joint_owner *o,bool bf16,u64 x,u32 ldx,u64 w,u
   * whose second partition fills its SM waves; retain the generic path for
   * other shapes. These are the SAME captured kernels, with their existing
   * serial semaphore ABI, not parallel split-K without a reduction. */
- if(path->units&&depth>=2560&&!(depth%128)&&tiles>path->units&&
+ if(PF_DENSE_DISPATCH&&path->units&&depth>=2560&&!(depth%128)&&tiles>path->units&&
   100ULL*tiles/((u64)path->units*DIV_ROUND_UP(tiles,path->units))<90&&
   200ULL*tiles/((u64)path->units*DIV_ROUND_UP(2*tiles,path->units))>=90)splits=2;
  u32 log=tiled_n>=6?3:tiled_n>=3?2:tiled_n>=2?1:0,k_size=ALIGN(DIV_ROUND_UP(depth,splits),64);

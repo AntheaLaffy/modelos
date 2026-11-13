@@ -28,6 +28,9 @@ prefix = r'''
 typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;typedef int64_t s64;
 #define ALIGN(x,a) (((x)+(a)-1)&~((a)-1))
 #define DIV_ROUND_UP(x,y) (((x)+(y)-1)/(y))
+#ifndef PF_DENSE_DISPATCH
+#define PF_DENSE_DISPATCH 1
+#endif
 enum {MOS_PREFILL_CUTLASS_BF16_64X64,MOS_PREFILL_CUTLASS_BF16_128X64,MOS_PREFILL_CUTLASS_F16_64X64,MOS_PREFILL_CUTLASS_F16_128X64};
 struct prefill_args {u8 data[1024];u32 n,used;};
 struct prefill_path {
@@ -56,6 +59,15 @@ code += r'''
 int main(void) {
  u8 stage[16384];struct joint_owner o={0};struct prefill_path *p=&o.prefill;
  p->units=170;p->stage.cpu=stage;p->stage.bytes=sizeof(stage);p->list.va=0x500000000ULL;
+ if(!PF_DENSE_DISPATCH) {
+  p->run.used=512;
+  assert(!prefill_cutlass(&o,false,0x10000,2560,0x20000,0x30000,10240,157,10240,2560,0));
+  u64 sem;memcpy(&sem,actual+48,8);
+  assert(grid[2]==1 && !sem && !p->serial_gemms && !p->gemm_semaphore_bytes);
+  assert(!prefill_cutlass(&o,false,0x10000,6144,0x20000,0x30000,2560,157,2560,6144,0));
+  assert(selected==MOS_PREFILL_CUTLASS_F16_128X64 && shared==73728 && grid[2]==1);
+  return 0;
+ }
  for(u32 i=0;i<sizeof(rows)/sizeof(*rows);i++) {
   memset(stage,0xa5,sizeof(stage));p->run.used=512;p->serial_gemms=0;p->gemm_semaphore_bytes=0;
   assert(!prefill_cutlass(&o,false,0x10000,2560,0x20000,0x30000,10240,rows[i],10240,2560,0));
@@ -91,6 +103,7 @@ int main(void) {
 '''
 with tempfile.TemporaryDirectory(prefix='modelos-prefill-cutlass-') as directory:
     binary = Path(directory)/'check'
-    subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-x', 'c', '-', '-o', str(binary)], input=code, text=True, check=True)
-    subprocess.run([str(binary)], check=True)
+    for mode in (0, 1):
+        subprocess.run(['cc', '-DPF_DENSE_DISPATCH='+str(mode), '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-x', 'c', '-', '-o', str(binary)], input=code, text=True, check=True)
+        subprocess.run([str(binary)], check=True)
 print('PASS actual dense dispatch: captured serial-split ABI, private zeroed semaphores, capacity/fallback and output tile')
