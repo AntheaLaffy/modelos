@@ -44,6 +44,12 @@ def freeze(config, storage, job):
     # and nvidia-smi clock samples, for a profile next to ModelOS on the same prompt.
     result["environment"] = config.get("environment", {})
     result["gpu_clocks"] = config.get("gpu_clocks", False)
+    # An instrumented capture needs two files inside the guest: a hook that the engine loads (LD_PRELOAD) and
+    # any small collector it preloads. Both are frozen like every other input, so a results line names the exact
+    # bytes that produced it. The token observer stays the client's, unchanged.
+    for key, name in (("capture_hook", "capture-hook.so"), ("capture_preload", "capture-preload.so")):
+        if config.get(key):
+            result[key] = snapshot_file(config[key], storage / name, immutable=True)
     if config.get("quality"):
         quality = config["quality"]
         references = {}
@@ -92,7 +98,15 @@ def execute(job, config):
             if config.get("warmup_text"):
                 shutil.copy2(config["warmup_text"], root / "warmup.json")
                 command += ["--warmup-text", "/out/warmup.json"]
-    exports = "".join("export %s=%s\n" % (k, shlex.quote(str(v))) for k, v in config["environment"].items())
+    hook = None
+    if config.get("capture_hook"):
+        shutil.copy2(config["capture_hook"], root / "capture-hook.so")
+        hook = "/out/capture-hook.so"
+        if config.get("capture_preload"):
+            shutil.copy2(config["capture_preload"], root / "capture-preload.so")
+            hook = "/out/capture-preload.so:/out/capture-hook.so"
+    exports = ("export LD_PRELOAD=%s\n" % hook if hook else "")
+    exports += "".join("export %s=%s\n" % (k, shlex.quote(str(v))) for k, v in config["environment"].items())
     clocks = ("nvidia-smi --query-gpu=timestamp,clocks.gr,clocks.sm,clocks.mem,pstate,power.draw,utilization.gpu "
               "--format=csv -lms 100 > /out/gpu-clocks.csv 2>&1 &\n") if config["gpu_clocks"] else ""
     (root / "guest.sh").write_text(
