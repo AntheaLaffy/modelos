@@ -213,6 +213,14 @@ struct source_instance {
     struct mos_native_windows windows;
     struct mos_native_channel channel;
     struct mos_ce_transfer ce_move;
+    /* Initial activation owns distinct command/release/staging lifetimes.
+     * No residency Move may borrow this state or its pending tickets. */
+    struct mos_ce_transfer ce_load;
+    u32 load_phase,load_program,load_roles,load_chunk,load_release;
+    int load_error;
+    bool load_copy_active;
+    u64 load_phase_at,load_weight_bytes,load_weight_at,load_copy_deadline;
+    u64 load_table,load_assertion;
     u64 lease,next_va,ticket;
     u64 attention_metadata;
     u32 indices_used,indptr_used;
@@ -961,7 +969,7 @@ static int source_image_acquire(struct source_instance *model) {
 /* Keep a successful put distinct from backing release. A failed release
  * is retried on this same Image without consuming the borrower twice. */
 static int source_image_drop(struct source_instance *model) {
-    if(model->image.mapped)return -EBUSY;
+    if(model->image.mapped || model->ce_load.lease || model->load_copy_active)return -EBUSY;
     if(model->image_streamed) {
         if(model->pending)return -EBUSY;
         int rc=source_retire_object(&model->image);if(rc)return rc;
@@ -1066,7 +1074,7 @@ static int source_take_channel(struct source_instance *model) {
     return mos_native_channel_init(&model->channel,&aliases);
 }
 static int source_drop_channel(struct source_instance *model) {
-    if(model->pending || model->move_stage || model->step_queued || model->ce_move.lease || model->move_op.active)return -EBUSY;
+    if(model->pending || model->move_stage || model->step_queued || model->ce_move.lease || model->ce_load.lease || model->load_copy_active || model->move_op.active)return -EBUSY;
     if(!model->lease)return 0;
     int rc=m3_native_channel_release(model->lease,mos_native_put(&model->channel));
     if(!rc)model->lease=0;return rc;
@@ -1275,13 +1283,19 @@ static int source_kv_resize(struct source_instance *,u32 chunks);
 #if MOS_NATIVE_PROGRAM_FAMILY == 1
 #include "native-vllm-owner.c"
 #endif
-static int source_load(struct source_instance *model,const struct source_image *input) {
+/* Initial activation is separate from Request/placement Steps. A poll retires
+ * bounded work and never publishes Ready before the final MMU/setup fences.
+ * Program materialization and individual disk reads still use synchronous
+ * platform APIs; the whole weight upload no longer blocks the owner loop. */
+static int source_load_post(struct source_instance *model,const struct source_image *input) {
+    if(!model || !input)return -EINVAL;
     if(input->program_family!=MOS_NATIVE_PROGRAM_FAMILY || input->program_family>1)return -EOPNOTSUPP;
     int training=source_lora_programs(input);if(training<0)return training;
     int loss=source_loss_programs(input);if(loss<0)return loss;
     int rc=source_bind_image(model,input);if(rc)return source_activation_error("source_load",__LINE__,rc);
     if(model->live)return 0;
-    u64 activation_phase=role_now_ns();
+    if(model->load_phase)return -EBUSY;
+    model->load_phase_at=role_now_ns();
     model->training_programs=training;model->training_loss_programs=loss;
     for(unsigned i=0;loss && i<input->program_count;i++) {
         if(!strcmp(input->programs[i].role,"head_gradient"))model->training_head_program=true;
@@ -1290,7 +1304,10 @@ static int source_load(struct source_instance *model,const struct source_image *
         if(!strcmp(input->programs[i].role,"silu_gradient"))model->training_silu_program=true;
         if(!strcmp(input->programs[i].role,"gate_up_gradient"))model->training_gate_up_program=true;
     }
-    rc=source_image_acquire(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    model->load_phase=1;return 0;
+}
+static int source_load_prepare(struct source_instance *model) {
+    int rc=source_image_acquire(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=m3_gpu_placement(&model->placement);if(rc)return source_activation_error("source_load",__LINE__,rc);
     if(model->placement.version!=M3_OWNER_PLACEMENT_VERSION ||
        model->placement.va&((1ULL<<32)-1) || model->placement.va_bytes<=8ULL<<30 ||
@@ -1300,49 +1317,57 @@ static int source_load(struct source_instance *model,const struct source_image *
        model->placement.va_bytes>(1ULL<<40)-model->placement.va)return -EINVAL;
     size_t staging_bytes;
     rc=source_reserve_addresses(model,&staging_bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    rc=source_take_channel(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_alloc(model,&model->frame_input,0,4,(u64)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096+
         ALIGN((u64)source_stream_frames(model)*16,4096));if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_alloc(model,&model->frames,1,4,(u64)source_stream_frames(model)*SOURCE_FRAME_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_alloc(model,&model->staging,0,4,staging_bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    model->load_phase=2;return 0;
+}
+static int source_load_program(struct source_instance *model) {
     const struct mos_native_program_source *fault=NULL,*asmfuncs=NULL;
-    for(unsigned i=0;i<model->input->program_count;i++) {
-        if(!strcmp(model->input->programs[i].role,"assertfail"))fault=&model->input->programs[i];
-        if(!strcmp(model->input->programs[i].role,"assertfail_asm"))asmfuncs=&model->input->programs[i];
+    for(unsigned j=0;j<model->input->program_count;j++) {
+        if(!strcmp(model->input->programs[j].role,"assertfail"))fault=&model->input->programs[j];
+        if(!strcmp(model->input->programs[j].role,"assertfail_asm"))asmfuncs=&model->input->programs[j];
     }
     if(!fault || !fault->function_only || (asmfuncs && !asmfuncs->function_only))return -EINVAL;
-    /* NVIDIA's __assertfail (libcuda's own module) calls its syscall table, a second module:
-     * load the table, bind the first to it, then bind every program to __assertfail. */
-    size_t offset;const u8 *elf;
-    struct mos_native_symbol table={0};
-    /* An Image built before NVIDIA's function replaced the compiled one has no table: its function needs none. */
-    if(asmfuncs) {
-        elf=source_program_input(model,asmfuncs);if(!elf)return -EINVAL;
-        rc=source_program_load(model,SOURCE_FAULT_ROLE+1,asmfuncs,NULL,0);if(rc)return source_activation_error("source_load",__LINE__,rc);
-        rc=mos_native_function_offset(elf,asmfuncs->bytes,(const u8 *)"__cuda_syscall_asmFuncs",23,&offset);if(rc)return source_activation_error("source_load",__LINE__,rc);
-        table=(struct mos_native_symbol){(const u8 *)"__cuda_syscall_asmFuncs",23,model->program[SOURCE_FAULT_ROLE+1].object.va+offset};
+    if(model->load_phase==2 && !asmfuncs){model->load_phase=3;return 0;}
+    if(model->load_phase==4) {
+        while(model->load_program<SOURCE_PROGRAM_ROLES && !source_roles[model->load_program])model->load_program++;
+        if(model->load_program==SOURCE_PROGRAM_ROLES){model->load_phase=5;return 0;}
     }
-    rc=source_program_load(model,SOURCE_FAULT_ROLE,fault,asmfuncs?&table:NULL,asmfuncs?1:0);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    elf=source_program_input(model,fault);if(!elf)return -EINVAL;
-    rc=mos_native_function_offset(elf,fault->bytes,(const u8 *)"__assertfail",12,&offset);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    const struct mos_native_symbol assertion={(const u8 *)"__assertfail",12,model->program[SOURCE_FAULT_ROLE].object.va+offset};
-    unsigned role_count=0;
-    for(unsigned i=0;i<SOURCE_PROGRAM_ROLES;i++) {
-        if(!source_roles[i])continue;
+    int rc=source_take_channel(model);if(rc==-EBUSY || rc==-EAGAIN)return 0;if(rc)return rc;
+    /* One original module, including its exact upload fence, per pass. */
+    size_t offset;const u8 *elf;
+    if(model->load_phase==2) {
+        elf=source_program_input(model,asmfuncs);if(!elf)return -EINVAL;
+        rc=source_program_load(model,SOURCE_FAULT_ROLE+1,asmfuncs,NULL,0);if(rc)return rc;
+        rc=mos_native_function_offset(elf,asmfuncs->bytes,(const u8 *)"__cuda_syscall_asmFuncs",23,&offset);if(rc)return rc;
+        model->load_table=model->program[SOURCE_FAULT_ROLE+1].object.va+offset;
+        model->load_phase=3;
+    } else if(model->load_phase==3) {
+        const struct mos_native_symbol table={(const u8 *)"__cuda_syscall_asmFuncs",23,model->load_table};
+        rc=source_program_load(model,SOURCE_FAULT_ROLE,fault,asmfuncs?&table:NULL,asmfuncs?1:0);if(rc)return rc;
+        elf=source_program_input(model,fault);if(!elf)return -EINVAL;
+        rc=mos_native_function_offset(elf,fault->bytes,(const u8 *)"__assertfail",12,&offset);if(rc)return rc;
+        model->load_assertion=model->program[SOURCE_FAULT_ROLE].object.va+offset;
+        model->load_phase=4;
+    } else {
+        unsigned i=model->load_program;
+        const struct mos_native_symbol assertion={(const u8 *)"__assertfail",12,model->load_assertion};
         bool lora=i==MOS_NATIVE_LORA_ADD_Q_ROLE || i==MOS_NATIVE_LORA_ADD_V_ROLE;
-        if(lora && !training)continue;
+        if(lora && !model->training_programs){model->load_program++;return source_drop_channel(model);}
         const struct mos_native_program_source *input=NULL;
         for(unsigned j=0;j<model->input->program_count;j++)
             if(!strcmp(model->input->programs[j].role,source_roles[i]))input=&model->input->programs[j];
         /* Retained Images without the new variant still qualify their old
          * shapes; using the absent role fails before channel publication. */
-        if(!input && i>=MOS_NATIVE_T64X256_K32_ROLE)continue;
+        if(!input && i>=MOS_NATIVE_T64X256_K32_ROLE){model->load_program++;return source_drop_channel(model);}
         if(!input || input->function_only)return -EINVAL;
         rc=source_program_load(model,i,input,&assertion,1);
         if(rc){pr_err("M6_NATIVE_MODEL_INPUT_FAIL role=%s status=%d\n",input->role,rc);return rc;}
         pr_info("M6_NATIVE_MODEL_PROGRAM role=%s bytes=%llu parameter_bytes=%u tier=%u\n",input->role,model->program[i].object.bytes,model->program[i].entry.parameter_bytes,model->program[i].object.tier);
         if(lora && model->program[i].entry.parameter_bytes!=48)return -EINVAL;
-        role_count++;
+        model->load_roles++;
         model->program[i].dynamic_shared=input->dynamic_shared;
         if(!model->input->program_family && i==MOS_NATIVE_METADATA_ROLE && (input->max_sequences< SOURCE_ROWS || input->dynamic_shared!=16))return -EINVAL;
 #if MOS_NATIVE_PROGRAM_FAMILY == 1
@@ -1352,45 +1377,93 @@ static int source_load(struct source_instance *model,const struct source_image *
             .origin=(const u8 *)input->origin,.origin_bytes=strlen(input->origin),
             .entry=(const u8 *)input->entry,.entry_bytes=strlen(input->entry),.prepared=&model->program[i].entry};
 #endif
+
+        model->load_program++;
     }
-    /* No program or frame points at staging after the final copy release.
-     * Retire its mapping through the MMU fence before returning its RAM. */
-    if(!model->image_streamed){rc=source_retire_object(&model->staging);if(rc)return source_activation_error("source_load",__LINE__,rc);}
+    return source_drop_channel(model);
+}
+static int source_load_weights(struct source_instance *model) {
     const struct mos_native_model_header *header=role_va(model->image.physical);
     u64 weight_bytes=header->programs_offset-header->weights_offset;
-    u64 activation_end=role_now_ns();
-    pr_info("ROLE_MODEL_ACTIVATE phase=programs elapsed_ns=%llu\n",activation_end-activation_phase);
-    activation_phase=activation_end;
-    /* Every serving Step keeps weights on the admitted GPU tier. Upload the
-     * immutable initializer there once, without a second RAM Tensor/copy and
-     * a redundant first-request promotion. Parking still uses fenced Moves. */
-    rc=source_alloc(model,&model->weights,1,0,weight_bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    rc=source_alloc(model,&model->metadata,0,0,SOURCE_METADATA_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    /* The PTE writer retains this mapping's small-page tables after unmap. Keep
-     * it above every live object: a live object sharing those 2 MiB slots would
-     * fall back to 4 KiB pages for its whole extent. */
-    u64 temporary=(model->move_va-model->image.bytes)&~((2ULL<<20)-1);
-    if(model->image_streamed) {
-        u64 at=0;
-        while(at<weight_bytes) {
-            u32 n=min_t(u64,min_t(u64,1U<<20,model->staging.bytes),weight_bytes-at)&~511U;
-            if(!n)return -EINVAL;
-            rc=role_native_image_stream_read(model->image_reader,header->weights_offset+at,role_va(model->staging.physical),n);if(rc)return rc;
-            rc=source_copy_sync(model,model->staging.va,model->weights.va+at,n);if(rc)return rc;
-            at+=n;
-        }
-        rc=source_retire_object(&model->staging);if(rc)return rc;
-    } else {
-    rc=source_map(model,&model->image,temporary);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    pr_info("M6_NATIVE_MODEL_UPLOAD bytes=%llu source=%llx destination=%llx owned_bytes=%llu\n",weight_bytes,temporary+header->weights_offset,model->weights.va,model->weights.bytes);
-    rc=source_copy_sync(model,temporary+header->weights_offset,model->weights.va,weight_bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    rc=mos_role_gpu_unmap(model->image.map);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    rc=source_wait_map(model->image.map);if(rc)return source_activation_error("source_load",__LINE__,rc);model->image.mapped=false;
+    /* Streaming reuses its existing mapped staging only after each fence. */
+    if(!model->image_streamed){int rc=source_retire_object(&model->staging);if(rc)return rc;}
+    pr_info("ROLE_MODEL_ACTIVATE phase=programs elapsed_ns=%llu\n",role_now_ns()-model->load_phase_at);
+    model->load_phase_at=role_now_ns();
+    int rc=source_alloc(model,&model->weights,1,0,weight_bytes);if(rc)return rc;
+    rc=source_alloc(model,&model->metadata,0,0,SOURCE_METADATA_BYTES);if(rc)return rc;
+    if(!model->image_streamed) {
+        u64 temporary=(model->move_va-model->image.bytes)&~((2ULL<<20)-1);
+        rc=source_map(model,&model->image,temporary);if(rc)return rc;
     }
-    pr_info("M6_NATIVE_MODEL_UPLOAD_PASS bytes=%llu release=%u\n",weight_bytes,*source_signal(model));
-    activation_end=role_now_ns();
-    pr_info("ROLE_MODEL_ACTIVATE phase=weights elapsed_ns=%llu\n",activation_end-activation_phase);
-    activation_phase=activation_end;
+    model->load_weight_bytes=weight_bytes;model->load_phase=6;return 0;
+}
+/* The private signal page is mapped for the whole Instance lifetime. CE
+ * activation commands [512,580) and release [640,644) do not alias compute
+ * words0..3, profiling +32, ce_move [64,132)/+256 or the next stamp page. */
+static int source_load_weight_poll(struct source_instance *model) {
+    int rc;
+    if(model->load_copy_active) {
+        rc=model->ce_load.lease?mos_ce_transfer_poll(&model->ce_load):source_poll_stream(model);
+        if(rc!=1) {
+            if(!rc && role_now_ns()>=model->load_copy_deadline)return -ETIMEDOUT;
+            return rc;
+        }
+        model->load_copy_active=false;model->load_weight_at+=model->load_chunk;
+        if(!model->ce_load.lease){rc=source_drop_channel(model);if(rc)return rc;}
+        return 0;
+    }
+    if(model->load_weight_at==model->load_weight_bytes) {
+        rc=mos_ce_transfer_release(&model->ce_load);if(rc)return rc;
+        model->load_phase=7;return 0;
+    }
+    if(!model->ce_load.lease) {
+        rc=mos_ce_transfer_acquire(&model->ce_load);
+        if(rc && model->ce_load.lease)return rc;
+        if(rc && rc!=-ENODEV && rc!=-EBUSY && rc!=-EAGAIN)return rc;
+        if(rc) {
+            rc=source_take_channel(model);if(rc==-EBUSY || rc==-EAGAIN)return 0;if(rc)return rc;
+        }
+    }
+    u64 from;u64 left=model->load_weight_bytes-model->load_weight_at;
+    u32 n=min_t(u64,left,model->image_streamed?min_t(u64,1U<<20,model->staging.bytes):1ULL<<30);
+    if(model->image_streamed) {
+        n&=~511U;if(!n)return -EINVAL;
+        rc=role_native_image_stream_read(model->image_reader,model->weight_file_offset+model->load_weight_at,
+            role_va(model->staging.physical),n);if(rc)return rc;
+        from=model->staging.va;
+    } else from=model->image.va+model->weight_file_offset+model->load_weight_at;
+    model->load_chunk=n;
+    if(model->ce_load.lease) {
+        wmb();
+        rc=mos_ce_transfer_start(&model->ce_load,from,model->weights.va+model->load_weight_at,n,
+            source_signal_va(model)+512,source_signal(model)+128,
+            source_signal_va(model)+640,source_signal(model)+160,++model->load_release);
+    } else {
+        rc=source_reset_stream(model);if(rc)return rc;
+        struct mos_native_model_op op={.kind=1,.source=from,.destination=model->weights.va+model->load_weight_at,.copy_bytes=n};
+        rc=source_emit(model,&op);if(!rc)rc=source_post(model);
+    }
+    if(rc)return rc;
+    model->load_copy_active=true;model->load_copy_deadline=role_now_ns()+10ULL*1000000000;
+    return 0;
+}
+static int source_load_uploaded(struct source_instance *model) {
+    int rc;
+    if(model->image_streamed){rc=source_retire_object(&model->staging);if(rc)return rc;}
+    else {
+        /* Preserve the map ownership bit until its exact unmap fence. */
+        rc=mos_role_gpu_unmap(model->image.map);if(rc)return rc;
+        rc=source_wait_map(model->image.map);if(rc)return rc;model->image.mapped=false;
+    }
+    pr_info("M6_NATIVE_MODEL_UPLOAD_PASS bytes=%llu release=%u\n",model->load_weight_bytes,model->load_release);
+    pr_info("ROLE_MODEL_ACTIVATE phase=weights elapsed_ns=%llu\n",role_now_ns()-model->load_phase_at);
+    model->load_phase_at=role_now_ns();model->load_phase=8;return 0;
+}
+static int source_load_buffers(struct source_instance *model) {
+    const struct source_image *input=model->input;
+    unsigned role_count=model->load_roles;
+    u64 weight_bytes=model->load_weight_bytes;
+    int rc;
     if(!source_uses_captured_kv(model)) {
         rc=source_kv_reserve(model,(u64)model->input->layer_count*2*SOURCE_KV_REGION);if(rc)return source_activation_error("source_load",__LINE__,rc);
     }
@@ -1459,12 +1532,37 @@ static int source_load(struct source_instance *model,const struct source_image *
     /* Programs and tensors now have their own backing. The temporary input
      * mapping and every upload have fenced; no CPU/ELF user remains. */
     rc=source_image_drop(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    source_kv_pool_init(model);model->live=true;
-    pr_info("ROLE_MODEL_ACTIVATE phase=buffers elapsed_ns=%llu\n",role_now_ns()-activation_phase);
+    source_kv_pool_init(model);model->load_phase=9;model->live=true;
+    pr_info("ROLE_MODEL_ACTIVATE phase=buffers elapsed_ns=%llu\n",role_now_ns()-model->load_phase_at);
     pr_info("M5_NATIVE_IMAGE_BOUND bytes=%llu tensors=%u programs=%u device_cores=%u attention_maximum=%u\n",
         input->bytes,input->tensor_count,input->program_count,f->device_cores,input->attention_maximum);
     pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=%u layers=%u rm_linked=0 captured_graph=0\n",weight_bytes,role_count,f->layer_count);
     return 0;
+}
+static int source_load_poll(struct source_instance *model) {
+    if(!model)return -EINVAL;
+    if(model->load_error)return model->load_error;
+    if(model->live)return 1;
+    int rc;
+    switch(model->load_phase) {
+    case 1:rc=source_load_prepare(model);break;
+    case 2:case 3:case 4:rc=source_load_program(model);break;
+    case 5:rc=source_load_weights(model);break;
+    case 6:rc=source_load_weight_poll(model);break;
+    case 7:rc=source_load_uploaded(model);break;
+    case 8:rc=source_load_buffers(model);break;
+    default:return -EINVAL;
+    }
+    if(rc<0)model->load_error=source_activation_error("source_load_poll",__LINE__,rc);
+    return rc<0?rc:model->live?1:0;
+}
+/* Boot/legacy clients retain synchronous compatibility; polled controls call
+ * post/poll directly and must keep pending activation out of indefinite HLT. */
+static int source_load(struct source_instance *model,const struct source_image *input) {
+    if(model->live)return source_bind_image(model,input);
+    int rc=source_load_post(model,input);if(rc)return rc;
+    while((rc=source_load_poll(model))==0)role_pause();
+    return rc==1?0:rc;
 }
 static u32 source_kv_charge(u32 tokens) {
     return ((tokens+SOURCE_KV_BLOCK_TOKENS-1)/SOURCE_KV_BLOCK_TOKENS)*SOURCE_KV_BLOCK_TOKENS;
@@ -1930,7 +2028,7 @@ static int source_retire_object(struct source_object *o) {
     return 0;
 }
 static int source_unload(struct source_instance *model) {
-    if(model->pending || model->step_queued || model->placement_queued || model->move_stage || model->ce_move.lease || model->move_op.active)return -EBUSY;
+    if(model->pending || model->step_queued || model->placement_queued || model->move_stage || model->ce_move.lease || model->ce_load.lease || model->load_copy_active || model->move_op.active)return -EBUSY;
     for(unsigned i=0;i<ARRAY_SIZE(model->owners);i++)
         if(model->owners[i] && i+1!=model->prefix_owner)return -EBUSY;
     if(model->prefix_owner) {

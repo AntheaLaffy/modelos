@@ -107,7 +107,7 @@ int mos_engine_instance_create(struct engine_instance **out) {
 int mos_engine_image_post(u64 image,struct engine_instance **out) {
  if(image==MOS_NATIVE_CATALOG_KEY && role_has_gpu) {
   int rc=mos_engine_instance_create(out);if(rc)return rc;
-  rc=source_load(&(*out)->model,&source_default_image);
+  rc=source_load_post(&(*out)->model,&source_default_image);
   if(rc)(*out)->load_error=rc;return rc;
  }
  if(image!=2||!role_has_gpu||!mos_strata_model_create||!mos_strata_image_post||!mos_offload_image_describe)return -ENODEV;
@@ -120,18 +120,20 @@ int mos_engine_image_post(u64 image,struct engine_instance **out) {
 /* A native copy owns its weights, KV and execution metadata. The captured
  * provider has one qualified KV arena, so copies always use native Ops with
  * private KV instead of borrowing that arena or its global owner. */
-int mos_engine_native_copy(struct engine_instance **out) {
+int mos_engine_native_copy_post(struct engine_instance **out) {
  if(!role_has_gpu)return -ENODEV;
  int rc=mos_engine_instance_create(out);if(rc)return rc;
  struct engine_instance *c=*out;
  c->copy_image=source_default_image;c->copy_image.captured_kv=false;c->gpu_path=2;
- rc=source_load(&c->model,&c->copy_image);
+ rc=source_load_post(&c->model,&c->copy_image);
  if(rc)c->load_error=rc;
  return rc;
 }
 int mos_engine_image_poll(struct engine_instance *c) {
  if(!c)return -EINVAL;if(c->load_error)return c->load_error;
- if(c->image_key==MOS_NATIVE_CATALOG_KEY)return c->model.live?1:0;
+ if(c->image_key==MOS_NATIVE_CATALOG_KEY) {
+  int rc=source_load_poll(&c->model);if(rc<0)c->load_error=rc;return rc;
+ }
  if(c->image_key!=2)return -EINVAL;int rc;
  switch(c->load_phase) {
  case 1:
@@ -150,6 +152,12 @@ int mos_engine_image_poll(struct engine_instance *c) {
  default:return -EBUSY;
  }
  c->load_error=rc<0?rc:-EIO;return c->load_error;
+}
+/* Compatibility control; new owner operations use copy_post/image_poll. */
+int mos_engine_native_copy(struct engine_instance **out) {
+ int rc=mos_engine_native_copy_post(out);if(rc)return rc;
+ while((rc=mos_engine_image_poll(*out))==0)role_pause();
+ return rc==1?0:rc;
 }
 u64 mos_engine_instance_image(struct engine_instance *c) {return c?c->image_key:0;}
 const char *mos_engine_native_model_name(void) {return MOS_NATIVE_MODEL_NAME;}
