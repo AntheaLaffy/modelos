@@ -44,6 +44,7 @@ struct prefill_path {
  u32 stamp_armed,stamp_n;u32 **stamp_q;
  u32 share_wall_route,share_wall_set,d2h,d2h_rows,d2h_wait;u64 ticket,cticket;
  u32 share_gpu_pending;
+ u64 gpu_last_ns;
  struct buffer hmix;struct {u64 mixed;} buf;
 };
 struct joint_owner {struct prefill_path prefill;struct mos_native_channel channel,copy_channel;};

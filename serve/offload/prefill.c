@@ -134,6 +134,7 @@ static int prefill_run_start(struct joint_owner *o) {
  if(p->ticket||p->cticket||p->d2h_wait)return -EBUSY;
  p->run=(struct prefill_list){0};p->d_value=p->c_value=0;p->copies=0;p->cwords=p->use_cc?17:0;p->cticket=0;
  p->share_gpu_pending=false;memset((u8 *)p->push.cpu+PF_SEM_G0,0,32);
+ p->gpu_last_ns=0;
  p->share_wall_route=false;
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D),0);WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),0);   /* PF_SEM_X is NOT reset: the CPU release counts up, so a wait for value n cannot be met by an earlier release */
@@ -1144,12 +1145,13 @@ static void prefill_share_observe_gpu(struct joint_owner *o) {
  u64 last=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+PF_SEM_G1+8));
  if(last>first&&first&&p->share_gpu_experts&&p->share_gpu_layer<MOS_PREFILL_LAYERS) {
   u64 ns=last-first;u32 l=p->share_gpu_layer;
+  p->gpu_last_ns=ns;
   p->share_gpu_ns[l]+=ns;p->share_gpu_n[l]+=p->share_gpu_experts;
   p->gpu_expert_ns+=ns;p->gpu_streamed+=p->share_gpu_experts;p->gpu_samples++;
   if(p->cpu_experts_layer)p->share_g_ema=prefill_share_ema(p->share_g_ema,ns/p->share_gpu_experts);
   if(PF_MEASURE)pr_info("ROLE_FLASH_CPU_GPU_TIME layer=%u experts=%u gpu_ns=%llu c_ema_ns=%llu g_ema_ns=%llu before_cpu_join=1\n",
    l,p->share_gpu_experts,ns,p->share_c_ema,p->share_g_ema);
- } else {p->gpu_invalid++;pr_err("ROLE_FLASH_CPU_GPU_TIME_INVALID first=%llu last=%llu experts=%u\n",first,last,p->share_gpu_experts);}
+ } else {p->gpu_last_ns=0;p->gpu_invalid++;pr_err("ROLE_FLASH_CPU_GPU_TIME_INVALID first=%llu last=%llu experts=%u\n",first,last,p->share_gpu_experts);}
 }
 static void prefill_share_observe_wall(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
@@ -1160,6 +1162,10 @@ static void prefill_share_observe_wall(struct joint_owner *o) {
  u64 last=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+at+24));
  if(first&&last>first) {
   prefill_share_wall(&p->share_gate,p->share_wall_layer,p->share_wall_pending_arm,last-first,p->share_wall_streamed);
+  p->wall_ns+=last-first;
+  if(p->gpu_last_ns&&p->share_gpu_layer==p->share_wall_layer) {
+   p->paired_wall_ns+=last-first;p->paired_gpu_ns+=p->gpu_last_ns;p->paired_samples++;
+  }
   p->wall_samples++;p->wall_shared+=p->share_wall_pending_arm==2;p->wall_gate_on+=p->share_gate.on;
   if(PF_MEASURE)pr_info("ROLE_FLASH_CPU_WALL layer=%u arm=%u experts=%u wall_ns=%llu ratios=%u gate=%u\n",
    p->share_wall_layer,p->share_wall_pending_arm,p->share_wall_streamed,last-first,p->share_gate.nratio,p->share_gate.on);
@@ -1362,11 +1368,14 @@ static int prefill_copy_bench_experts(struct joint_owner *o) {
  * the layers after it are the next run. */
 static void prefill_stage_reset(struct prefill_path *p) {
  p->upload_ns=p->post_ns=p->complete_wait_ns=p->cpu_work_ns=p->draft_ns=p->gpu_expert_ns=p->gpu_streamed=0;
+ p->gpu_last_ns=p->wall_ns=p->paired_wall_ns=p->paired_gpu_ns=0;p->paired_samples=0;
  p->gpu_samples=p->gpu_invalid=p->wall_samples=p->wall_invalid=p->wall_shared=p->wall_gate_on=0;
 }
 static void prefill_stage_report(struct prefill_path *p) {
  pr_info("ROLE_FLASH_PREFILL_STAGES upload_ns=%llu post_ns=%llu complete_wait_ns=%llu cpu_work_ns=%llu draft_ns=%llu gpu_expert_ns=%llu gpu_streamed=%llu\n",
   p->upload_ns,p->post_ns,p->complete_wait_ns,p->cpu_work_ns,p->draft_ns,p->gpu_expert_ns,p->gpu_streamed);
+ pr_info("ROLE_FLASH_PREFILL_EXPERT_PHASE wall_ns=%llu paired_wall_ns=%llu paired_gpu_ns=%llu paired_samples=%u\n",
+  p->wall_ns,p->paired_wall_ns,p->paired_gpu_ns,p->paired_samples);
  pr_info("ROLE_FLASH_PREFILL_SHARE_TIMES gpu_samples=%u gpu_invalid=%u wall_samples=%u wall_invalid=%u shared=%u gate_on=%u c_ema_ns=%llu g_ema_ns=%llu before_cpu_join=1\n",
   p->gpu_samples,p->gpu_invalid,p->wall_samples,p->wall_invalid,p->wall_shared,p->wall_gate_on,p->share_c_ema,p->share_g_ema);
 }

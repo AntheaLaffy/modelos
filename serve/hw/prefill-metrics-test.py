@@ -33,6 +33,7 @@ struct prefill_path {
  u64 share_cpu_ns[48],share_gpu_ns[48],share_c_ema,share_g_ema;
  u32 share_gpu_n[48];
  u64 upload_ns,post_ns,complete_wait_ns,cpu_work_ns,draft_ns,gpu_expert_ns,gpu_streamed;
+ u64 gpu_last_ns,wall_ns,paired_wall_ns,paired_gpu_ns;u32 paired_samples;
  u32 gpu_samples,gpu_invalid,wall_samples,wall_invalid,wall_shared,wall_gate_on;
 };
 struct joint_owner {struct prefill_path prefill;};
@@ -49,6 +50,7 @@ int main(void) {
  sem[(PF_SEM_WALL+8)/8]=100;sem[(PF_SEM_WALL+24)/8]=300;
  prefill_share_observe_wall(&owner);prefill_share_observe_wall(&owner);
  assert(p->wall_samples==1 && p->wall_shared==1 && !p->wall_invalid && !verbose);
+ assert(p->wall_ns==200 && p->paired_wall_ns==200 && p->paired_gpu_ns==200 && p->paired_samples==1);
  p->share_gpu_pending=1;sem[(PF_SEM_G1+8)/8]=100;
  prefill_share_observe_gpu(&owner);
  assert(p->gpu_invalid==1 && p->gpu_samples==1 && p->share_g_ema==100);
@@ -56,6 +58,7 @@ int main(void) {
  prefill_share_observe_wall(&owner);assert(p->wall_invalid==1 && errors==2);
  prefill_stage_reset(p);
  assert(!p->gpu_samples && !p->gpu_invalid && !p->wall_samples && !p->wall_invalid && !p->gpu_expert_ns);
+ assert(!p->wall_ns && !p->paired_gpu_ns && !p->paired_wall_ns && !p->paired_samples);
  assert(p->share_g_ema==100 && p->share_gate.first_layer1==1); /* policy spans prompts */
  return 0;
 }
