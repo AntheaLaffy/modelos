@@ -131,6 +131,7 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
  * producer last held the channel. */
 static int prefill_run_start(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
+ if(p->ticket||p->cticket||p->d2h_wait)return -EBUSY;
  p->run=(struct prefill_list){0};p->d_value=p->c_value=0;p->copies=0;p->cwords=p->use_cc?17:0;p->cticket=0;
  p->share_gpu_pending=false;memset((u8 *)p->push.cpu+PF_SEM_G0,0,32);
  p->share_wall_route=false;
@@ -1181,6 +1182,7 @@ static int prefill_submit(struct joint_owner *o) {
  if(!p->use_cc) {
   rc=prefill_run_copy(o);if(rc)return rc;
   rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);if(rc)return rc;
+  p->ticket=0;
  }
  p->upload_ns+=role_now_ns()-begin;u64 posted=role_now_ns();
  rc=prefill_run_post(o);if(rc)return rc;
@@ -1188,6 +1190,7 @@ static int prefill_submit(struct joint_owner *o) {
  if(p->cpu_n_tasks){int cr=prefill_cpu_run(o);if(cr)return cr;}   /* the CPU share runs while the GPU works on the same run */
  u64 waiting=role_now_ns();
  rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);
+ if(!rc)p->ticket=0;
  if(!rc&&p->d2h_wait) {   /* the MoE input rows reached the host */
   u64 end=role_now_ns()+PF_WAIT_NS;
   while(READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_H))!=1){if(role_now_ns()>=end){rc=-ETIMEDOUT;break;}role_pause();}
@@ -1196,7 +1199,7 @@ static int prefill_submit(struct joint_owner *o) {
  if(!rc&&p->use_cc&&p->cwords) {   /* the copy channel's ticket: its last release is long done, this retires it */
   u64 end=role_now_ns()+PF_WAIT_NS;int cr;
   do{cr=mos_native_poll(&o->copy_channel,p->cticket);if(!cr){if(role_now_ns()>=end){cr=-ETIMEDOUT;break;}role_pause();}}while(!cr);
-  rc=cr==1?0:cr;
+  rc=cr==1?0:cr;if(cr==1)p->cticket=0;
  }
  if(rc==-ETIMEDOUT)pr_err("ROLE_FLASH_PREFILL_HANG sem_d=%u d_value=%u sem_c=%u c_value=%u\n",READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D)),p->d_value,READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C)),p->c_value);
  p->complete_wait_ns+=role_now_ns()-waiting;
@@ -1290,7 +1293,7 @@ static int prefill_overlap_probe(struct joint_owner *o) {
    rc=mos_native_dma_batch_pipelined_pushbuffer(c,pieces,at,(p->push.bytes-PF_PUSH)/sizeof(u32)-p->push_words,&words);if(rc)return rc;
    p->push_words+=words;
   }
-  rc=prefill_run_copy(o);if(rc)return rc;rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);if(rc)return rc;
+  rc=prefill_run_copy(o);if(rc)return rc;rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);if(rc)return rc;p->ticket=0;
   WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D),0);WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
   p->ticket=0;d_before[mode]=READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D));t0=role_now_ns();
   rc=mos_native_post(&o->channel,p->push.va+PF_PUSH,p->push_words,(u32 *)((u8 *)p->push.cpu+PF_SEM_D),1,&p->ticket);if(rc)return rc;
@@ -1301,7 +1304,7 @@ static int prefill_overlap_probe(struct joint_owner *o) {
    if(mode&&!t_c[mode]&&READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C))>=1)t_c[mode]=now-t0;
    if(t_d[mode]&&(!mode||t_c[mode]))break;
   }
-  {u64 w0=role_now_ns();joint_native_wait(o,p->ticket,PF_WAIT_NS);wait_ns[mode]=role_now_ns()-w0;}
+  {u64 w0=role_now_ns();rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);wait_ns[mode]=role_now_ns()-w0;if(rc)return rc;p->ticket=0;}
  }
  pr_info("ROLE_FLASH_OVERLAP_PROBE_DEBUG d_before=%llu/%llu ticket_wait_ns=%llu/%llu words=%u\n",d_before[0],d_before[1],wait_ns[0],wait_ns[1],p->push_words);
  pr_info("ROLE_FLASH_OVERLAP_PROBE copy_alone_ns=%llu chain_alone_wait_ns=%llu | chain_then_copy copy_done_ns=%llu | copy_then_chain copy_done_ns=%llu chain_done_ns=%llu ticket_wait_ns=%llu\n",
@@ -1484,6 +1487,7 @@ static int prefill_draft_cells(struct joint_owner *o,const int *tokens,const int
   p->ticket=0;
   rc=mos_native_post(&o->channel,p->push.va+PF_LIST_PUSH,17,(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),1,&p->ticket);if(rc)return rc;
   rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);if(rc)return rc;
+  p->ticket=0;
   rc=joint_draft_start(o,STRATA_PROGRAM_DRAFT_PROMPT,nx,m,position+s);if(rc)return rc;
   u64 end=role_now_ns()+PF_WAIT_NS;
   while(!(rc=joint_draft_poll(o))){if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();}
@@ -1576,11 +1580,21 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
   pr_info("ROLE_FLASH_CPU_SPLIT_EMA c_ns=%llu g_ns=%llu gpu_boundary=expert_span_before_cpu_join\n",p->share_c_ema,p->share_g_ema);}
  return rc;
 }
+/* Poll BOTH streams before any model teardown, including a CE post whose
+ * later compute post failed. Errors retain tickets and every borrowed object.
+ * D can precede the activation H readback, which needs its own final check. */
+static int prefill_drain(struct joint_owner *o) {
+ struct prefill_path *p=&o->prefill;int rc;
+ if(p->ticket){rc=mos_native_poll(&o->channel,p->ticket);if(rc!=1)return rc;p->ticket=0;}
+ if(p->cticket){rc=mos_native_poll(&o->copy_channel,p->cticket);if(rc!=1)return rc;p->cticket=0;}
+ if(p->d2h_wait){if(READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_H))!=1)return 0;p->d2h_wait=false;}
+ return 1;
+}
 /* Retire after every prompt launch fenced (close runs with no Step). */
 static int prefill_retire(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;int rc;
  p->ready=false;
- struct joint_object *objects[]={&p->tpl,&p->list,&p->stage,&p->push,&p->host,&p->work,&p->code};
+ struct joint_object *objects[]={&p->tpl,&p->list,&p->stage,&p->cpush,&p->stamp,&p->hmix,&p->hout,&p->cpuws,&p->push,&p->host,&p->work,&p->code};
  for(u32 i=0;i<ARRAY_SIZE(objects);i++)if(objects[i]->bytes&&(rc=joint_object_retire(objects[i])))return rc;
  return 0;
 }

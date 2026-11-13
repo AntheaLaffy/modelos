@@ -1426,6 +1426,9 @@ static int joint_close_poll(struct joint_owner *o) {
  switch(o->close_phase) {
  case 0:
   if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+#if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
+  rc=prefill_drain(o);if(rc!=1)return rc?rc:-EBUSY;
+#endif
   o->close_phase=1;return 0;
  case 1:
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
