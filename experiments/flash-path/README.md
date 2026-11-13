@@ -171,6 +171,25 @@ The port is in `serve/offload/prefill.c`: `cpu_share_permille = 0xFFFFFFFF` (def
 per-layer c and g as running means, `take = cand * c/(c+g)` gated on `g < c` (Strata's `cpu_maybe`), below
 1024 tokens only, and the CPU tasks run after the run is posted and before its wait — concurrent, as Strata's do.
 
+## The reset: 464.5 MB of zeros for a 158-token prompt
+
+The reset zeroed the whole 8192-cell sequence window. A span's stride is `span->bytes/max_cells`, so the cells
+to clear is the prompt's length: bounded at `min(span->bytes, tokens/8192 * span->bytes)`.
+
+| | before | after |
+|---|---|---|
+| CE fill | **464,517,508 B** (147 copies) | **8,959,270 B** (54 copies) |
+| reset time | 57 ms | **42.5 ms** |
+| TTFT | — | 783 ms (5/5 complete) |
+
+**Bytes fell 51.8x but time only 25%**, so the reset is not byte-proportional at this size: ~42 ms is the
+coordinator round trip, the descriptor submission and the CE command post. The bytes are no longer the term, which
+is why the next step here is the submission path, not further shrinking of the fill.
+
+`reset_length` existed unused; it is now set by the engine from `flash_prompt_count` before `reset_post`, and
+`joint_reset_prepare` rescales the descriptors when a length is present (they are built at load, before any prompt
+exists).
+
 ## What would move it
 
 1. **Fewer bytes over PCIe — Strata's own means: the CPU share.** Since 0.1.41
