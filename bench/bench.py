@@ -537,6 +537,8 @@ def cmd_report(a):
         if tables.get("note"):
             print("\n" + tables["note"])
         return
+    if tables.get("mode") == "per-model":
+        return report_per_model(tables, by_case)
     if tables.get("mode") == "static":
         # A table whose rows are already paired (two systems' rows often come
         # from different results lines): print them as written, with sources.
@@ -629,6 +631,39 @@ def cmd_report(a):
                 current = round(current, 2)
             values.append("-" if current is None else str(current))
         print(f"| {line_case} | " + " | ".join(values) + " |")
+
+
+def report_per_model(tables, by_case):
+    """One row per logical model, from the loadgen's per-model block.
+
+    The headline question is how many models meet one SLO, which a single total cannot answer: the loadgen now
+    emits `models`, one entry per logical model with its own request/completion counts and due->first and
+    due->end quantiles. A model with no traffic has no entry, so an idle model never appears as a meeting one.
+    """
+    print(f"# {tables['title']}\n")
+    print("| " + " | ".join(tables["columns"]) + " |")
+    print("|" + "---|" * len(tables["columns"]))
+    for line_case in tables["line"]:
+        row = by_case.get(line_case)
+        models = None
+        for prefix in ("", "values.", "values.measurements.", "measurements."):
+            found = at(row, prefix + "models") if row else None
+            if isinstance(found, list):
+                models = found
+                break
+        if not models:
+            print(f"| {line_case} |" + " not measured |" * (len(tables["columns"]) - 1))
+            continue
+        for entry in models:
+            cells = []
+            for field in tables["fields"]:
+                value = entry.get("line", line_case) if field == "line" else at(entry, field)
+                if isinstance(value, float):
+                    value = round(value, 2)
+                cells.append("-" if value is None else str(value))
+            print("| " + " | ".join(cells) + " |")
+    if tables.get("note"):
+        print("\n" + tables["note"])
 
 
 def summarise(values, field):
