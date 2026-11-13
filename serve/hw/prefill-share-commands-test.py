@@ -40,13 +40,14 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #define PF_SEM_LIST 32
 #define PF_SEM_G0 256
 #define PF_SEM_START 352
+#define PF_SEM_RING 368
 #define WRITE_ONCE(x,v) ((x)=(v))
 #define READ_ONCE(x) (x)
 struct buffer {void *cpu;u64 va,bytes;};
 struct prefill_list {u32 count;u64 root;u32 *last;u64 used;};
 struct prefill_path {
  struct buffer push,cpush,hout,stage,list,stamp,host,group_tables;u32 table_bytes;u64 table_dma_bytes;struct prefill_list run;
- u32 push_words,cwords,copies,c_value,d_value,cpu_seq,use_cc;
+ u32 push_words,cwords,copies,c_value,d_value,cpu_seq,use_cc,ring_wait,ring_wait_count;bool serial;
  struct mos_native_dma copy[32];u64 copy_bytes,copy_count,segments;
  u32 stamp_armed,stamp_n;u32 **stamp_q;
  u32 share_wall_route,share_wall_set,d2h,d2h_rows,d2h_wait;u64 ticket,cticket;
@@ -87,7 +88,7 @@ int mos_native_dma_batch_pushbuffer(const struct mos_native_dma *c,size_t n,u32 
   for(u32 i=0;i<28;i++)out[i]=0xfeed0000+i;*words=28;return 0;
  }
  if(n==1)assert(c[0].source==0x20000 && c[0].destination==0x30000 && c[0].release==0x10000+PF_SEM_Y && c[0].value==42);
- else assert(c[0].release==0x10000+PF_SEM_C && c[0].value==1 && c[1].value==1);
+ else assert(c[0].release==0x10000+PF_SEM_C && c[0].value==c[1].value && c[0].value>0);
  for(u32 i=0;i<17;i++)out[i]=0xc0ff0000+i;*words=17;return 0;
 }
 int mos_native_dma_batch_pipelined_pushbuffer(const struct mos_native_dma *c,size_t n,u32 *out,size_t cap,size_t *words) {
@@ -116,13 +117,28 @@ int main(void) {
  assert(w[0]==0x20050017 && w[1]==0x10000+PF_SEM_X && w[3]==42 && w[5]==3);
  assert(w[6]==0xc0ff0000 && w[22]==0xc0ff0010);
  assert(w[23]==0x20050017 && w[24]==0x10000+PF_SEM_Y && w[26]==42 && w[28]==3);
- p->push_words=0;p->cwords=28;p->copies=2;p->use_cc=1;p->d_value=2;
+ p->push_words=0;p->cwords=28;p->copies=2;p->use_cc=1;p->d_value=2;p->ring_wait=1;
  p->run.count=1;p->run.root=0x60000;
  p->copy[0]=(struct mos_native_dma){0x70000,0x80000,0x10000+PF_SEM_C,4096,0};p->copy[1]=p->copy[0];
  assert(!prefill_segment(&owner));
- assert(p->cwords==51 && cpush[28]==0x20050017 && cpush[29]==0x10000+PF_SEM_D);
+ assert(p->cwords==51 && cpush[28]==0x20050017 && cpush[29]==0x10000+PF_SEM_RING);
  assert(cpush[31]==1 && cpush[33]==3 && cpush[34]==0xc0ff0000);
+ assert(p->ring_wait_count==1 && !p->ring_wait);
  for(u32 i=0;i<p->cwords;i++)if(cpush[i]==0x20050017)assert(cpush[i+1]!=0x10000+PF_SEM_X);
+ /* First two ring halves can be copied without waiting on product-chain D.
+  * A gather release counts every group, including resident-only prefixes. */
+ for(u32 q=0;q<5;q++){
+  p->cwords=28;p->push_words=0;p->copies=2;p->run.count=1;p->run.last=NULL;
+  p->ring_wait=q<2?0:q-1;p->serial=0;u32 waits=p->ring_wait_count;
+  assert(!prefill_segment(&owner));
+  assert(p->cwords==(q<2?45:51));
+  if(q>=2)assert(cpush[29]==0x10000+PF_SEM_RING && cpush[31]==q-1);
+  assert(p->ring_wait_count==waits+(q>=2));
+ }
+ /* Serial diagnostics have no retained gather QMD: keep their whole D wait. */
+ p->cwords=28;p->push_words=0;p->copies=2;p->run.count=1;p->serial=1;p->ring_wait=4;
+ u32 old_d=p->d_value;assert(!prefill_segment(&owner));
+ assert(cpush[29]==0x10000+PF_SEM_D && cpush[31]==old_d);p->serial=0;
  /* Route-only arm has no H readback. Retiring D alone would race the wall
   * marker and allow run_start to rewrite commands still in use. */
  p->copies=0;p->run.count=0;p->share_wall_route=1;p->share_wall_set=1;
@@ -130,7 +146,7 @@ int main(void) {
  assert(!prefill_run_post(&owner));
  assert(posted_done==push+(PF_SEM_WALL+32)/4 && posted_value==1);
  assert(cpush[0]==0xfeed0000 && cpush[27]==0xfeed001b && cpush[28]==0x20050017 && p->table_dma_bytes==8192);
- assert(copy_done==push+PF_SEM_C/4 && copy_value==1);
+ assert(copy_done==push+PF_SEM_C/4 && copy_value==p->c_value);
  p->share_wall_route=0;
  /* Tail timestamps preserve the real D address/value, including upper VA,
   * FE_SYS and unrelated QMD flags. The post still retires original D. */
