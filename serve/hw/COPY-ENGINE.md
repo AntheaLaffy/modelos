@@ -234,3 +234,20 @@ channel also disables CPU sharing even when the configured auto knob is
 unchanged. Using `cpu_share=0` in both arms isolates the CE change. Best-policy
 serving with auto sharing is a separate whole-system comparison; report its
 actual placement and byte counts rather than attributing all of it to overlap.
+
+## Mapping boundary of the slow probe source
+
+The measured RAM-stage VA is `0x23a26000`, which is not 2 MiB aligned.
+`PageTables::map` in `serve/hw/runtime/src/lib.rs` starts with 4 KiB leaves
+and selects 2 MiB leaves only when both VA and backing are aligned. Thus this
+probe source uses the small-page path. `prefill_workspace` requested the stage
+with 4 KiB alignment; Expert RAM banks instead request 2 MiB alignment and
+are eligible for the large-leaf path. The live granule API remains the way to
+report a particular bank's actual mapping.
+
+This establishes a mapping difference, not the cause of the 3.395 GB/s rate.
+It is a useful first candidate for future staging/activation work: use the
+existing aligned object allocation and mapping mechanism when placement makes
+it appropriate. No new engine, physical-mode transfer, privilege change or
+benchmark sweep has been introduced. Do not infer weight-loading bandwidth
+from the stage sample without matching the source mapping and transfer shape.
