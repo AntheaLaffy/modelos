@@ -7,7 +7,8 @@ import tempfile
 ROOT=Path(__file__).resolve().parents[2]
 s=(ROOT/'serve/offload/prefill.c').read_text()
 def function(name,kind='int'):
- start=s.index('static '+kind+' '+name+'(')
+ pattern='static '+kind+' '+name+'(';start=s.index(pattern)
+ while s.index(';',start)<s.index('{',start):start=s.index(pattern,start+1)
  opening=s.index('{',start);depth=1;end=opening+1
  while depth:
   depth+=(s[end]=='{')-(s[end]=='}');end+=1
@@ -51,7 +52,7 @@ int mos_native_post(struct mos_native_channel *channel,u64 push,u32 words,u32 *d
  (void)push;(void)words;*ticket=1;posted_done=done;posted_value=value;
  if(channel->aliases.token==77){copy_done=done;copy_value=value;}return 0;
 }
-int mos_native_dma_pushbuffer(const struct mos_native_dma *c,u32 out[17]) {
+int mos_native_dma_pushbuffer(const struct mos_native_dma *c,u32 *out) {
  assert(c->source==0x90000 && c->destination==0xa0000 && c->release==0x10000+PF_SEM_LIST && c->bytes==4096 && c->value==1);
  for(u32 i=0;i<17;i++)out[i]=0xfeed0000+i;return 0;
 }

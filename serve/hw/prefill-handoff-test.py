@@ -82,7 +82,7 @@ int main(void) {
   ticks=pauses=waits=cpu_done=posted=0;
   p->run.count=1;p->cpu_n_tasks=need_cpu;p->push.cpu=sem;p->use_cc=1;p->cwords=1;
   int rc=prefill_submit(&owner);
-  if(rc || pauses || (need_cpu&&!cpu_done) || p->d2h_wait) {
+  if(rc || waits!=1 || pauses || (need_cpu&&!cpu_done) || p->d2h_wait) {
    fprintf(stderr,"FAIL handoff: need_cpu=%u status=%d stalled_passes=%u cpu_done=%u H_pending=%u\n",
     need_cpu,rc,pauses,cpu_done,p->d2h_wait);return 1;
   }
@@ -90,7 +90,7 @@ int main(void) {
  /* A real readback timeout must survive the later host return path. */
  {
   struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
-  memset(sem,0,sizeof(sem));ticks=pauses=waits=cpu_done=0;
+  memset(sem,0,sizeof(sem));ticks=pauses=waits=cpu_done=posted=0;
   need_cpu=hold_readback=1;p->run.count=1;p->cpu_n_tasks=1;p->push.cpu=sem;
   int rc=prefill_submit(&owner);
   if(rc!=-ETIMEDOUT || !cpu_done) {
