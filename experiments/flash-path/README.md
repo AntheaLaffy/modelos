@@ -122,6 +122,20 @@ Two numbers decide whether Strata's CPU share is worth porting, and both are alr
 **c/(c+g) = 0.23**: 23% of a layer's non-resident Experts on the CPU, against the fixed 45% and 450 per mille
 that both measured neutral. That is 1.76 GB off PCIe per prompt (7.65 → 5.89 GB), ~136 ms at 12.9 GB/s.
 
+**The A/B, three runs an arm, interleaved (off, auto, off, auto, auto, off), one build, `PF_MEASURE=0`:**
+
+| arm | runs (TTFT p50, ms) | median |
+|---|---|---|
+| off (all Experts on the GPU, as found) | 839, 816, 770 | **816** |
+| auto (measured split, c/(c+g) = 0.48) | 660, 714, 742 | **714** |
+
+**Median 102 ms faster, 12.5%**, and the arms separate completely: the slowest auto run (742) beats the fastest
+off run (770). Every interleaved pair favours the share (+179, +102, +28 ms). This is the first change in this
+investigation that exceeds the machine's own run-to-run spread. The measured split on this machine settles at
+c = 265 us, g = 288 us per Expert — higher than the 47.9/159 of the in-situ samples because c includes the
+Expert borrow (post, poll, acquire) and g is the whole run's wait — so the share takes about half of a layer's
+non-resident Experts.
+
 The port is in `serve/offload/prefill.c`: `cpu_share_permille = 0xFFFFFFFF` (default) is the measured split,
 per-layer c and g as running means, `take = cand * c/(c+g)` gated on `g < c` (Strata's `cpu_maybe`), below
 1024 tokens only, and the CPU tasks run after the run is posted and before its wait — concurrent, as Strata's do.
