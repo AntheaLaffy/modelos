@@ -11,10 +11,19 @@ one command for each table.
 ./modelos bench list [--claim C]          every experiment and the claim it backs
 ./modelos bench fetch [--strict]          check every large input in bench/data.toml, with its source
 ./modelos bench run <experiment> [--wait] one experiment: build if needed, run, write a results line
+./modelos bench run <experiment> --dry-run  freeze and check the scene, then stop: no guest, no GPU lock (0.03 s)
+./modelos bench run --claim <claim> --dry-run every experiment behind one table, checked without booting
+./modelos bench index                     append a results row for every finished job that has none
 ./modelos bench run --claim <claim>       every experiment behind one paper table, in order
 ./modelos bench run --all                 the whole standard pass (each engine in its one configuration)
 ./modelos bench report <table>            regenerate a paper table from results/index.jsonl
 ```
+
+`--dry-run` does everything a run does before a guest boots -- the manifest entry, the scene and its substitutions,
+the model and closed-reference checks, the frozen copy under `bench/scenes` -- and stops. It takes about 0.03 s per
+scene and needs no GPU lock, so a lane can check a scene on the seconds a check costs. `bench index` recovers rows
+for jobs that finished but whose line is absent (the index is a working-tree file, so a checkout or a rebase can
+lose one; the job directory, which is raw data, still holds the measurement).
 
 `bench run --claim` is the standard pass: no parameter changes, each engine in
 the one configuration its scene names. Every experiment runs this way; no
