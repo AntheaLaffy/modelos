@@ -12,6 +12,8 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #define mos_native_vllm8b_arena_bytes_v1 fixture_vllm_arena_bytes
 #define mos_native_vllm8b_arena_align_v1 fixture_vllm_arena_align
 #define mos_native_vllm8b_compose_step_v1 fixture_vllm_step
+#define mos_native_vllm8b_prepare_metadata_v1 fixture_vllm_prepare_metadata
+#define mos_native_vllm8b_bind_metadata_v1 fixture_vllm_bind_metadata
 #include "serve/engine/native-vllm.h"
 static u64 va(unsigned i){return 0x100000000ULL+(u64)i*0x10000000ULL;}
 static u64 wide(const u8 *p,unsigned at){u64 v;memcpy(&v,p+at,8);return v;}
@@ -46,6 +48,13 @@ static int emit(void *opaque,const struct mos_vllm8b_call_v1 *p){
         assert(wide(p->parameters,0)==c->key&&wide(p->parameters,8)==c->qkv+10240);
         assert(wide(p->parameters,16)==c->layers[i].cache&&wide(p->parameters,32)==c->slots_i64);
     }
+    const char *attention="_ZN5flash24flash_fwd_splitkv_kernel";
+    if(p->entry_bytes>=strlen(attention)&&!memcmp(p->entry,attention,strlen(attention))){
+        assert(p->parameter_bytes==472&&x->caches>0);
+        assert(wide(p->parameters,224)==(c->phase?c->query_cu:0));
+        assert(wide(p->parameters,232)==c->key_cu&&wide(p->parameters,248)==c->used_key);
+        assert(wide(p->parameters,352)==c->block_table);
+    }
     x->calls++;
     if(x->stop_at&&x->calls==x->stop_at)return x->stop_rc;
     return 0;
@@ -67,6 +76,100 @@ static struct mos_vllm8b_step_v1 fresh(unsigned rows,struct mos_vllm8b_layer_v1 
         .arena=arena,.arena_bytes=bytes};
 }
 static u64 now(void){struct timespec t;assert(!clock_gettime(CLOCK_MONOTONIC,&t));return (u64)t.tv_sec*1000000000ULL+t.tv_nsec;}
+static struct mos_vllm8b_metadata_v1 metadata_input(unsigned rows,struct mos_vllm8b_sequence_v1 *seq,u32 *pages,u32 *tokens,u8 *staging){
+    memset(pages,0,16*512*sizeof(*pages));
+    for(unsigned i=0;i<2048;i++)tokens[i]=i;
+    for(unsigned i=0;i<(rows>16?1:rows);i++){
+        unsigned length=rows>16?rows:17,count=(length+15)/16;
+        for(unsigned j=0;j<count;j++)pages[i*512+j]=rows>16?(j*3+7)%512:(j?i+1:0);
+        seq[i]=(struct mos_vllm8b_sequence_v1){100+i,length,pages+i*512,count};
+    }
+    return (struct mos_vllm8b_metadata_v1){.version=1,.structure_bytes=sizeof(struct mos_vllm8b_metadata_v1),
+        .phase=rows>16?1:0,.rows=rows,.cache_blocks=512,.sequences=seq,.sequence_count=rows>16?1:rows,
+        .prefill_tokens=rows>16?tokens:NULL,.prefill_count=rows>16?rows:0,.staging=staging,.staging_bytes=65536,
+        .gpu_base=va(50),.gpu_bytes=65536,.generation=41};
+}
+static void metadata_cases(void *arena,size_t arena_bytes){
+    u8 *staging=malloc(65536),*saved=malloc(65536);u32 *pages=malloc(16*512*sizeof(*pages));
+    u32 *tokens=malloc(2048*sizeof(*tokens)),*saved_pages=malloc(16*512*sizeof(*pages)),*saved_tokens=malloc(2048*sizeof(*tokens));
+    assert(staging&&saved&&pages&&tokens&&saved_pages&&saved_tokens);
+    struct mos_vllm8b_sequence_v1 seq[16],saved_seq[16];struct mos_vllm8b_layer_v1 layers[36];
+    const unsigned rows[]={1,16,128,2048},lengths[]={2144,33312,4656,43056};
+    for(unsigned j=0;j<4;j++){
+        struct mos_vllm8b_metadata_v1 m=metadata_input(rows[j],seq,pages,tokens,staging);
+        struct mos_vllm8b_metadata_views_v1 v;memset(staging,0xa5,65536);u64 begin=now();
+        assert(!fixture_vllm_prepare_metadata(&m,&v));u64 elapsed=now()-begin;
+        assert(v.version==1&&v.structure_bytes==sizeof(v)&&v.metadata_bytes==lengths[j]&&v.generation==41);
+        assert(v.ids_i32==m.gpu_base);unsigned n=m.sequence_count;
+        for(unsigned i=0;i<rows[j];i++){
+            assert(word(staging,(unsigned)(v.ids_i32-v.gpu_base)+i*4)==(rows[j]>16?i:100+i));
+            u64 position=rows[j]>16?i:16;
+            assert(wide(staging,(unsigned)(v.positions_i64-v.gpu_base)+i*8)==position);
+            u64 physical=rows[j]>16?(u64)pages[i/16]*16+i%16:(u64)(i+1)*16;
+            assert(wide(staging,(unsigned)(v.slots_i64-v.gpu_base)+i*8)==physical);
+        }
+        for(unsigned i=0;i<n;i++){
+            assert(word(staging,(unsigned)(v.used_key-v.gpu_base)+i*4)==(rows[j]>16?rows[j]:17));
+            assert(word(staging,(unsigned)(v.block_table-v.gpu_base)+i*512*4)==(rows[j]>16?7:0));
+        }
+        assert(word(staging,(unsigned)(v.key_cu-v.gpu_base))==0);
+        if(rows[j]>16){assert(v.query_cu!=0);assert(word(staging,(unsigned)(v.query_cu-v.gpu_base)+4)==rows[j]);}
+        else assert(v.query_cu==0);
+        for(unsigned i=v.metadata_bytes;i<65536;i++)assert(staging[i]==0xa5);
+        struct mos_vllm8b_step_v1 c=fresh(rows[j],layers,arena,arena_bytes);struct checks x={.c=&c};u64 out=0;
+        assert(!fixture_vllm_bind_metadata(&c,&v,41));assert(c.ids_i32==v.ids_i32&&c.slots_i64==v.slots_i64);
+        assert(!fixture_vllm_step(&c,&out,&x,emit));assert(out==c.tokens&&x.caches==36&&x.residuals==36);
+        printf("C_META rows=%u bytes=%u host_ns=%llu metadata_schema=%zu view_schema=%zu composed=%u\n",rows[j],v.metadata_bytes,(unsigned long long)elapsed,sizeof(m),sizeof(v),x.calls);
+    }
+    for(unsigned failure=0;failure<34;failure++){
+        memset(seq,0,sizeof(seq));struct mos_vllm8b_metadata_v1 m=metadata_input(1,seq,pages,tokens,staging);
+        struct mos_vllm8b_metadata_views_v1 v;memset(&v,0xa5,sizeof(v));
+        memset(staging,0xa5,65536);struct mos_vllm8b_metadata_views_v1 *destination=&v;
+        switch(failure){
+        case 0:m.version=0;break;case 1:m.structure_bytes--;break;case 2:m.phase=2;break;case 3:m.rows=128;break;
+        case 4:m.cache_blocks=0;break;case 5:m.cache_blocks=0xffffffffU;break;case 6:m.reserved=1;break;
+        case 7:m.sequence_count=2;break;case 8:m.sequences=NULL;break;case 9:seq[0].page_count=0;break;
+        case 10:seq[0].page_count=513;break;case 11:seq[0].pages=NULL;break;case 12:seq[0].length=0;break;
+        case 13:seq[0].length=8193;break;case 14:seq[0].token_id=151936;break;case 15:pages[1]=512;break;
+        case 16:m.prefill_count=1;break;case 17:m.staging_bytes=1;break;case 18:m.staging=NULL;break;
+        case 19:m.gpu_base=0;break;case 20:m.gpu_base++;break;case 21:m.gpu_base=(1ULL<<57)-16;break;
+        case 22:m.gpu_bytes=1;break;case 23:m.staging=(u8*)&m;break;case 24:m.staging=(u8*)seq;break;
+        case 25:m.staging=(u8*)pages;break;case 26:destination=(void*)staging;break;case 27:destination=(void*)&m;break;
+        case 28:seq[0].pages=(void*)staging;break;
+        case 29:m=metadata_input(128,seq,pages,tokens,staging);m.prefill_tokens=(void*)staging;break;
+        case 30:destination=(void*)pages;break;
+        case 31:m=metadata_input(16,seq,pages,tokens,staging);for(unsigned i=0;i<16;i++){seq[i].length=1;pages[i*512]=0;}break;
+        case 32:m=metadata_input(128,seq,pages,tokens,staging);tokens[127]=151936;break;
+        case 33:m=metadata_input(128,seq,pages,tokens,staging);pages[1]=pages[0];break;
+        }
+        struct mos_vllm8b_metadata_v1 before=m;struct mos_vllm8b_metadata_views_v1 old=v;
+        memcpy(saved,staging,65536);memcpy(saved_pages,pages,16*512*sizeof(*pages));memcpy(saved_tokens,tokens,2048*sizeof(*tokens));memcpy(saved_seq,seq,sizeof(seq));
+        assert(fixture_vllm_prepare_metadata(&m,destination)!=0);
+        assert(!memcmp(saved,staging,65536)&&!memcmp(&old,&v,sizeof(v))&&!memcmp(&before,&m,sizeof(m)));
+        assert(!memcmp(saved_pages,pages,16*512*sizeof(*pages))&&!memcmp(saved_tokens,tokens,2048*sizeof(*tokens))&&!memcmp(saved_seq,seq,sizeof(seq)));
+    }
+    struct mos_vllm8b_metadata_v1 m=metadata_input(1,seq,pages,tokens,staging);struct mos_vllm8b_metadata_views_v1 good;
+    assert(!fixture_vllm_prepare_metadata(&m,&good));
+    for(unsigned failure=0;failure<18;failure++){
+        struct mos_vllm8b_step_v1 c=fresh(1,layers,arena,arena_bytes);struct mos_vllm8b_metadata_views_v1 v=good;u64 generation=41;
+        switch(failure){
+        case 0:v.version=0;break;case 1:v.structure_bytes--;break;case 2:v.phase=1;break;case 3:v.rows=16;break;
+        case 4:v.cache_blocks--;break;case 5:v.metadata_bytes--;break;case 6:v.ids_i32+=16;break;
+        case 7:v.key_cu+=16;break;case 8:v.slots_i64=0;break;case 9:v.query_cu=16;break;
+        case 10:v.gpu_base=0;break;case 11:v.gpu_base++;break;case 12:c.version=0;break;
+        case 13:c.structure_bytes--;break;case 14:c.reserved[0]=1;break;case 15:generation=42;break;
+        case 16:v.generation=40;break;case 17:v.gpu_base=(1ULL<<57)-16;break;
+        }
+        struct mos_vllm8b_step_v1 before=c;
+        assert(fixture_vllm_bind_metadata(&c,&v,generation)!=0);assert(!memcmp(&c,&before,sizeof(c)));
+    }
+    struct mos_vllm8b_step_v1 c=fresh(1,layers,arena,arena_bytes),old=c;
+    assert(fixture_vllm_bind_metadata(&c,(void*)&c,41)!=0&&!memcmp(&old,&c,sizeof(c)));
+    assert(fixture_vllm_prepare_metadata(NULL,&good)!=0&&fixture_vllm_prepare_metadata(&m,NULL)!=0);
+    assert(fixture_vllm_bind_metadata(NULL,&good,41)!=0&&fixture_vllm_bind_metadata(&c,NULL,41)!=0);
+    puts("C_META PASS:4 prepare-bind-compose shapes,34 unchanged-payload/view failures,18 unchanged-Step failures,alias/null rejection; no GPU publication");
+    free(saved_tokens);free(saved_pages);free(tokens);free(pages);free(saved);free(staging);
+}
 int main(void){
     size_t bytes=fixture_vllm_arena_bytes(),alignment=fixture_vllm_arena_align();void *arena=NULL;
     assert(bytes>0&&alignment>=sizeof(void*)&&!(alignment&(alignment-1)));
@@ -105,5 +208,6 @@ int main(void){
         assert(fixture_vllm_step(&c,&out,&x,emit)==x.stop_rc&&x.calls==10&&out==0xabcdef);
     }
     puts("C_ABI PASS:4 full shapes,25 invalid/alias/null cases,2 callback aborts; no GPU publication");
+    metadata_cases(arena,bytes);
     free(arena);return 0;
 }

@@ -39,11 +39,11 @@ pub type EmitV1=unsafe extern "C" fn(*mut c_void,*const CallV1)->i32;
 pub extern "C" fn mos_native_vllm8b_arena_bytes_v1()->usize{size_of::<Layer>()*LAYERS}
 #[no_mangle]
 pub extern "C" fn mos_native_vllm8b_arena_align_v1()->usize{align_of::<Layer>()}
-fn range(pointer:usize,bytes:usize,alignment:usize)->Option<(usize,usize)> {
+pub(super) fn range(pointer:usize,bytes:usize,alignment:usize)->Option<(usize,usize)> {
     if pointer==0 || pointer%alignment!=0 || bytes>isize::MAX as usize{return None;}
     Some((pointer,pointer.checked_add(bytes)?))
 }
-fn overlap(a:(usize,usize),b:(usize,usize))->bool{a.0<b.1 && b.0<a.1}
+pub(super) fn overlap(a:(usize,usize),b:(usize,usize))->bool{a.0<b.1 && b.0<a.1}
 
 /// # Safety
 /// C owner supplies readable stable StepV1+36 LayerV1s, exclusive aligned arena

@@ -27,10 +27,12 @@ class VllmOwnerAbiTests(unittest.TestCase):
             print(result.stdout, end='')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('C_ABI PASS', result.stdout)
+            self.assertIn('C_META PASS', result.stdout)
             symbols = subprocess.run(['nm', '-g', '--defined-only', str(library)],
                                      capture_output=True, text=True, check=True).stdout
             for name in ('mos_native_vllm8b_arena_bytes_v1', 'mos_native_vllm8b_arena_align_v1',
-                         'mos_native_vllm8b_compose_step_v1'):
+                         'mos_native_vllm8b_compose_step_v1', 'mos_native_vllm8b_prepare_metadata_v1',
+                         'mos_native_vllm8b_bind_metadata_v1'):
                 self.assertIn(name, symbols)
                 self.assertIn(name, (ROOT/'kernel/role/build-runtime.sh').read_text())
             subprocess.run(['bash', '-n', 'kernel/role/build-runtime.sh'], cwd=ROOT, check=True)

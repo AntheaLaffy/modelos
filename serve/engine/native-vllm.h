@@ -39,4 +39,36 @@ size_t mos_native_vllm8b_arena_align_v1(void);
  * No GPU publication, token read, KV/Request Commit or default routing occurs. */
 int mos_native_vllm8b_compose_step_v1(const struct mos_vllm8b_step_v1 *,u64 *,void *,
     int (*emit)(void *,const struct mos_vllm8b_call_v1 *));
+struct mos_vllm8b_sequence_v1 {
+    u32 token_id,length; /* decode input token; length includes THIS new row */
+    const u32 *pages;
+    size_t page_count; /* initialized CPU entries, >=ceil(length/16), <=512 */
+};
+struct mos_vllm8b_metadata_v1 {
+    u32 version,structure_bytes,phase,rows,cache_blocks,reserved;
+    const struct mos_vllm8b_sequence_v1 *sequences;
+    size_t sequence_count; /* phase1:1; phase0:rows */
+    const u32 *prefill_tokens;
+    size_t prefill_count; /* phase1:rows; phase0:0 */
+    u8 *staging;
+    size_t staging_bytes;
+    u64 gpu_base,gpu_bytes,generation; /* separate mapped GPU object; owner Step epoch */
+};
+struct mos_vllm8b_metadata_views_v1 {
+    u32 version,structure_bytes,phase,rows,cache_blocks,metadata_bytes;
+    u64 gpu_base,generation,ids_i32,positions_i64,slots_i64,query_cu,key_cu,used_key,block_table;
+};
+/* CPU pointers/arrays stay initialized and immutable during preparation;
+ * staging/views are exclusive and disjoint from each other and ALL inputs.
+ * Readonly pages may be shared. Rejection leaves both payload/views unchanged.
+ * Owner provides staging capacity (<=43056 bytes needed for these shapes),
+ * retains writable-page/COW leases and orders visibility/transfer before GPU.
+ * Success prepares bytes/views only. No GPU transfer, publication or Commit. */
+int mos_native_vllm8b_prepare_metadata_v1(const struct mos_vllm8b_metadata_v1 *,
+    struct mos_vllm8b_metadata_views_v1 *);
+/* Validates the owner's expected generation, phase/rows/pool and exact offsets BEFORE
+ * patching seven Step metadata VAs. Any failure leaves the whole Step unchanged.
+ * Stable view/Step are separate CPU objects; mapping/payload leases stay live. */
+int mos_native_vllm8b_bind_metadata_v1(struct mos_vllm8b_step_v1 *,
+    const struct mos_vllm8b_metadata_views_v1 *,u64 expected_generation);
 #endif
