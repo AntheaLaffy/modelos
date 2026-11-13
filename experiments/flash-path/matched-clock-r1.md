@@ -72,6 +72,14 @@ Handoff and timestamp-accounting regressions also pass. A single affected
 profile0 standard scene follows; no gain is claimed before that result.
 The final full c1/c4 confirmation remains after the implementation batch.
 
+The first table-mirror measurement driver (`group-tables-r1`) exited before
+starting its build: its environment setup accidentally assigned
+`build_env=build_env`. No build subprocess, GPU job or Request was submitted;
+this supplies no performance or GPU failure evidence. The corrected r2 driver
+has been exercised with CPU subprocess fixtures through success and failed
+build paths, including stripping the diagnostic compile flag and checking
+build -> official dry-run -> scene order. The new run keeps separate raw names.
+
 `0560975c` reduces all inner/outer request windows in one streaming activity
 parse, preserving graph work, clipped-byte semantics and per-PID exclusion;
 its existing and multi-window CPU checks pass. Derived full evidence is

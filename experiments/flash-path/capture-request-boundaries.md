@@ -55,7 +55,12 @@ python3 tools/offload/capture_requests.py JOB/strata-baseline \
 
 Both raw `cupti-*.jsonl` and `clock-*.jsonl` live directly in the configured
 `MODELOS_KERNEL_CAPTURE=/out` mount. Output uses exclusive creation; all raw
-files stay. CPU checks execute the actual wrapper with a host API fixture
+files stay. Window endpoints are `definite_window.start_ns/end_ns` and
+`possible_window.start_ns/end_ns`; subtract them for the enclosing duration,
+not an absent `ns` field. The completed matched run's guest engine PID350
+is identified from its GPU activity/clock JSONL; extraction uses those saved
+records on the host, without querying the exited guest's `/proc`.
+CPU checks execute the actual wrapper with a host API fixture
 preloaded first, on two threads, including a failed call; its deliberately changing clock
 offset disproves dependence on a constant-origin guess. Correlation checks
 cover inner/outer activity, per-PID exclusion, missing bounds and observed
