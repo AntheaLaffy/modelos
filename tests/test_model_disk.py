@@ -35,6 +35,7 @@ class ModelDisk(unittest.TestCase):
             self.assertEqual(attach(cfg, external), cfg)
             with self.assertRaises(ValueError): attach({}, external)
             with self.assertRaises(ValueError): attach(dict(data_disks=[dict(path=str(model))]), external)
+            with self.assertRaises(ValueError): attach(dict(data_disks=[dict(path=str(tiny)),dict(path=str(tiny))]), external)
             model.write_bytes(b'Z'*512)
             with self.assertRaises(ValueError): attach(cfg, external)
             with self.assertRaises(ValueError): describe(dict(directory=str(root), disk_device='vdb'), manifest)

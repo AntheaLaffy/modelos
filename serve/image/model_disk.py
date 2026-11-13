@@ -36,9 +36,9 @@ def attach(config, model_disk):
         if matches != [index]:
             raise ValueError('Native model disk is mounted at a different device')
     else:
-        if index > len(disks):
-            raise ValueError('Native model disk device has an unmounted preceding disk')
-        disks.insert(index, dict(path=str(path), model_image=True))
+        if index != len(disks):
+            raise ValueError('Native model disk device is occupied or has an unmounted preceding disk')
+        disks.append(dict(path=str(path), model_image=True))
     if path.stat().st_size != model_disk['bytes']:
         raise ValueError('Native model disk size changed before submission')
     return dict(config, data_disks=disks)
