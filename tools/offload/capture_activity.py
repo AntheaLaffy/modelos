@@ -35,26 +35,13 @@ def overlap(left, right):
     return total
 
 
-def kernel_class(name):
-    for text, label in (
-        ('cutlass', 'gemm'), ('gemm', 'gemm'), ('dequant', 'dequant'),
-        ('mmq', 'expert_mmq'), ('gdn_chunk', 'gdn_chunk'),
-        ('prefill', 'prefill_named'), ('wait_flag', 'device_wait'),
-        ('mmvq', 'decode_mmvq'), ('mmvf', 'decode_mmvf'),
-        ('attn', 'attention'), ('quantize', 'quantize'),
-    ):
-        if text in name.lower():
-            return label
-    return 'other'
-
-
 def summarise(paths, start_ns=None, end_ns=None):
     if (start_ns is None) != (end_ns is None):
         raise ValueError('Both start_ns and end_ns are needed for a bounded window')
     if start_ns is not None and start_ns >= end_ns:
         raise ValueError('The window must have positive duration')
     counts = Counter()
-    classes = defaultdict(lambda: dict(count=0, summed_ns=0))
+    kernels_by_name = defaultdict(lambda: dict(count=0, summed_ns=0))
     graphs = Counter()
     intervals = defaultdict(list)
     malformed = []
@@ -87,9 +74,9 @@ def summarise(paths, start_ns=None, end_ns=None):
                     clipped = False
                 intervals[event].append((first, last))
                 if event == 'gpu_kernel':
-                    kind = kernel_class(row.get('name', ''))
-                    classes[kind]['count'] += 1
-                    classes[kind]['summed_ns'] += last-first
+                    name = row.get('name', '')
+                    kernels_by_name[name]['count'] += 1
+                    kernels_by_name[name]['summed_ns'] += last-first
                     graphs[str(row.get('graph', 0))] += 1
                     names[row.get('name', '')] += 1
                 elif event == 'gpu_copy':
@@ -109,8 +96,8 @@ def summarise(paths, start_ns=None, end_ns=None):
         boundary='explicit GPU activity time window' if start_ns is not None else
                  'whole capture, includes startup/warmups/prompt/decode; NOT a prompt',
         start_ns=start_ns, end_ns=end_ns, source_counts=dict(counts),
-        malformed_lines=malformed, classes=dict(classes), graph_kernel_counts=dict(graphs),
-        kernel_activity_count=sum(value['count'] for value in classes.values()),
+        malformed_lines=malformed, kernels_by_name=dict(kernels_by_name), graph_kernel_counts=dict(graphs),
+        kernel_activity_count=sum(value['count'] for value in kernels_by_name.values()),
         gpu_kernel_union_ns=length(kernels), gpu_copy_union_ns=length(moves),
         gpu_copy_kernel_overlap_ns=overlap(kernels, moves),
         gpu_activity_union_ns=length(active),
