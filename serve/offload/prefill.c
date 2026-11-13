@@ -549,7 +549,13 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->se
    * layer takes ONE Expert to measure c, and the gate below cannot open until c and g are both measured -- so
    * without a seed the share never starts at all (observed: experts=0 c_ns=0 over a whole run). */
   if(!p->share_cpu_n[l]&&cand)take=1;
-  else take=(p->share_gpu_n[l]&&p->share_gpu_ns[l]<p->share_cpu_ns[l])?(u32)((u64)cand*c/(c+gn)):0;
+  else if(p->share_gpu_n[l]&&p->share_gpu_ns[l]<p->share_cpu_ns[l]) {
+   /* Quantise the measured ratio to 1/8 before it picks a count. c and g are wall-clock means and drift ~3%
+    * run to run (observed 0.480 vs 0.494), which moved `take` by an Expert and changed the output: two runs
+    * agreed on 1 of 5 prompts. Rounding the ratio to eighths makes the same measurement pick the same Experts
+    * across runs while staying measured, which is what Strata's fixed share does. */
+   u32 ratio8=(u32)((8*c+(c+gn)/2)/(c+gn));take=(u32)((u64)cand*ratio8/8);
+  } else take=0;
   /* share_cpu_ns/share_cpu_n is a mean of per-prompt means; c/gn above are the same means, so the ratio is
    * g/(c+g) as Strata computes it, both sides in ns per Expert. */
  } else take=cand*o->policy.cpu_share_permille/1000;
