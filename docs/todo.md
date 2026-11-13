@@ -36,6 +36,16 @@ Done:
 
 The fifteenth audit (`audits/detour-2026-11-13T03.md`) is the starting evidence.
 
+0. **First, compare the code and architecture of the two prompt paths** (operator quote 249: "是不是 flash 这个要多去分析一下代码和架构差异?"). Read Strata 0.1.45.3's prompt path and ModelOS's side by side, from the HTTP request to the first token: Strata's `src/prefill/prefill.cpp`, `src/core/expert_cache.cpp`, `kernels/` and `serve/server.py`, against our `serve/offload/prefill.c`, `serve/offload/model.c` and `serve/gpu-native/src/dma.rs`. Write `experiments/flash-path/strata-vs-modelos.md`. It holds one table row per difference, each naming the file and line on both sides, what each side does, and the measured or estimated cost. Cover at least these:
+   - chunking and the layer loop;
+   - the number of runs, launches and sync points per prompt;
+   - how routing is read back;
+   - the Expert cache and residency policy;
+   - the CPU share;
+   - how copies are issued, ordered and overlapped;
+   - PLE and the per-request reset;
+   - what Strata does before the first token that we do later, or the other way round.
+   Items 1 to 3 below are examples of such differences. The table may reorder them or add others; take them in the order of their cost. Use the existing captures and logs, and run no new job unless a row needs one number.
 1. **Make the CPU share follow Strata's `prefill.cpp` lines 219 to 262, line by line.**
    - **Split.** Code gives the CPU c/(c+g): `prefill.c` line 557, `ratio8 = 8*c/(c+gn)`. Strata gives it g/(c+g). With c = 47.9 us and g = 159 us, that is 0.77 where we take 0.23.
    - **When the share is on.** Code compares per-layer sums and shares only when the GPU is cheaper (line 552). Strata compares per-Expert means and shares only when the CPU is cheaper (c < g).
