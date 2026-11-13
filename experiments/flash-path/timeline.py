@@ -80,7 +80,13 @@ def steps(job):
                 covered_ms=round(covered / 1e6, 3),
                 idle_ms=round((wall - covered) / 1e6, 3),
                 overlap_ratio=round((busy - wall) / wall, 3) if wall else 0,
-                steps=out, boundary="CUPTI callback intervals on one GPU, host clock")
+                steps=out,
+                # The callback stamps are CUPTI's own (cuptiGetTimestamp); the client's request
+                # boundaries are CLOCK_MONOTONIC. They are different origins, so a request->first
+                # correlation needs a measured bridge or correlation-keyed markers -- not an assumed
+                # alignment. Stated here because a reader compares these against request times.
+                boundary="CUPTI callback intervals on one GPU, CUPTI clock (cuptiGetTimestamp); "
+                         "the client's request times are CLOCK_MONOTONIC, a separate origin")
 
 
 def main():
