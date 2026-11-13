@@ -65,6 +65,7 @@ int mos_strata_disk_open(const char *name,struct mos_strata_disk **result)
  bool strict=!strncmp(name,"model-",6);
  if(strict)name+=6;
  bool boot=!strcmp(name,"boot");
+ if(strict&&boot)return -22;
  if(!boot&&(strlen(name)!=3||name[0]!='v'||name[1]!='d'||name[2]<'a'||name[2]>'h'))return -22;
  /* A separate boot-device adapter never substitutes for the timing device.
   * Each device opens once; the two can be open together. */

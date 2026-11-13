@@ -97,6 +97,7 @@ int main(void){struct mos_strata_disk *out=0;
  devices=0;assert(mos_strata_disk_open("model-vda",&out)==-19&&!boot_calls);
  assert(mos_strata_disk_open("vda",&out)==91&&boot_calls==1);
  assert(mos_strata_disk_open("vdi",&out)==-22);
+ assert(mos_strata_disk_open("model-boot",&out)==-22&&boot_calls==1);
  role_vda.open=1;assert(mos_strata_disk_open("model-vda",&out)==-16);
  return 0;}
 '''
