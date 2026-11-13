@@ -362,7 +362,12 @@ def scene(job, inputs, cfg):
         cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().splitlines() if line.strip()]
         base = 'http://%s:%d' % (vm.host, cfg.get('port', 8000))
         config = dict(engine='modelos', protocol='sglang', model=target,
-            url=base+'/generate', replay=cfg['corpus'], replay_time_scale=1,
+            url=base+'/generate', replay=cfg['corpus'],
+            # A recorded trace keeps its arrival SHAPE when every arrival and the duration are scaled by the
+            # same factor (loadgen/main.cc:200,206). A scene that wants a bounded diagnostic -- the qwen4 hour
+            # trace starts at 166 s and spans 3592 s, so a few minutes of it is almost entirely idle -- sets
+            # `replay_time_scale` and states that the arrivals are compressed, not that the trace was shortened.
+            replay_time_scale=float(cfg['scene'].get('replay_time_scale') or 1),
             model_map=_model_routes(base, cases, cfg),
             allow_missing_reference=True, capture_reference=True, diagnostic=True,
             timeout_ms=cfg.get('request_timeout_ms', 120000),
