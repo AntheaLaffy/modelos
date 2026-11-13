@@ -3,6 +3,7 @@
  "kind": "perf",
  "served_model": "perf",
  "corpus": "bench/corpora/qwen3-8b-closed-vllm-r1.jsonl",
+ "reference_corpus": "bench/corpora/qwen3-8b-closed-vllm-r1.jsonl",
  "long_corpus": null,
  "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
  "closed_repeats": 5,
