@@ -35,6 +35,14 @@ runtime = "~8 min"
 tolerance = "first token within the 15% run-to-run spread"
 backs = "experiments/flash-path/README.md (the CPU share)"
 
+[experiment.flash-sharegpt-c1-cpu-share-fixed450]
+claim = "Diagnostic: Flash prompt path"
+kind = "perf"
+case = "flash-sharegpt-c1-cpu-share-fixed450"
+runtime = "~8 min"
+tolerance = "first token within the 15% run-to-run spread"
+backs = "experiments/flash-path/README.md (the CPU share)"
+
 [experiment.flash-sharegpt-c4-cpu-share-auto]
 claim = "Diagnostic: Flash prompt path"
 kind = "perf"
