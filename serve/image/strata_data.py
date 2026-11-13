@@ -36,7 +36,7 @@ def slot_map(m, config):
         members.sort(key=lambda b: b['allocation'])
         if len(members) < SLOTS + 1:
             continue
-        if any(row[3] == 2 for row in spans[members[0]['allocation']]):
+        if any(kind == 'pack' for _, _, kind in spans[members[0]['allocation']]):
             continue
         first = members[0]['aliases'][0]
         # Members start identical: every raw span holds the same bytes (the weights' tables).
@@ -44,7 +44,7 @@ def slot_map(m, config):
         with raw.open('rb') as f:
             def content(b):
                 out = []
-                for (offset, n, kind, *_), source in zip(spans[b['allocation']], raw_source[b['allocation']]):
+                for (offset, n, kind), source in zip(spans[b['allocation']], raw_source[b['allocation']]):
                     if kind == 'raw':
                         f.seek(source); out.append(f.read(n))
                 return out
@@ -107,11 +107,12 @@ def prepare(config, header):
             capacity = m['raw_bytes'] if kind == 'raw' else m['source_logical_bytes']
             if source < 0 or (kind == 'zero' and source != 0) or (kind != 'zero' and source+n > capacity):
                 raise ValueError('Invalid fresh span source')
-            # A ZERO span is sequence state when it is a whole number of window-sized cells: the state banks
-            # (KV, GDN conv/recurrent, QSA caches) are sized window_cells x a per-cell stride, so n divides
-            # evenly. Weights and scratch are not, and they either hold no zeros or clear whole. `cells` is
-            # the count the reset uses to clear only what a prompt reads; 0 means "clear the whole span".
-            cells = window_cells if (kind == 'zero' and window_cells and n >= window_cells
+            # `cells`: how many sequence cells this ZERO span covers, when that is certain, else 0 ("clear the
+            # whole span", the old behaviour). Certain means the span is exactly one window's worth of cells:
+            # a state bank is window_cells x stride, so its span divides evenly by the window and holds at
+            # least a KV cell's stride (window_cells itself). Anything smaller is per-layer or scratch and
+            # keeps the whole-span clear, so a wrong guess can only clear too much, never too little.
+            cells = window_cells if (kind == 'zero' and window_cells and n >= window_cells * window_cells
                                      and n % window_cells == 0) else 0
             spans.append((offset, n, source, {'zero': 0, 'raw': 1, 'pack': 2}[kind], cells))
             if coverage and coverage[-1][1] == offset:
