@@ -60,7 +60,9 @@ Mean run-wait is407.074152ms; profile0's prior378.975835ms differs, with
 diagnostic tail bridges, per-launch releases and route/output changes all
 present. No speedup or isolated instrumentation overhead is claimed here.
 The independent exact-stream oracle remains unavailable; output comparison
-is an observation, never an identical-token gate.
+is an observation, never an identical-token gate. Against profile0 stages-r2,
+3/5observed streams match; the other two differ at10/128 and90/128positions,
+100/640overall. Different speculative/output work also limits TPOT attribution.
 
 Raw done/profile/requests/guest logs remain in the job. Derived exact rows
 are `/workspaces/.agent-state/lanes/ws/dma/completion-r1-analysis.json` and

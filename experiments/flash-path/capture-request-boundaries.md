@@ -60,6 +60,15 @@ preloaded first, on two threads, including a failed call; its deliberately chang
 offset disproves dependence on a constant-origin guess. Correlation checks
 cover inner/outer activity, per-PID exclusion, missing bounds and observed
 clock reversal. Existing graph/overlap/clipped-byte accounting also passes.
-No GPU run has been submitted for this piece yet. The earlier host-only r1
+The subsequent DMA `matched-clock-r1.py` submits the existing standard
+`strata-sharegpt-c1-capture` scene after its official dry-run. Its resolved
+config changes only `capture_hook` to this r2 artifact and records the exact
+parent scene, old/new observer and source commit. This avoids editing the
+other lane's benchmark sources. Workload, engine, five distinct prompts,
+official CUPTI preload and sampling parameters remain those of that scene;
+`./modelos test gpu --config ...` uses the normal job queue. The instrumented
+result remains separate from the official floor.
+
+The earlier host-only r1
 compile/log remain retained; it had the preload-order defect above and is not
 the input to use for the matched capture.
