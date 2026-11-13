@@ -182,3 +182,32 @@ body from the current source with host API doubles. It models the next H
 being held behind the CPU's X and checks both CPU/no-CPU runs make progress
 without waiting out a timeout. It creates no guest, GPU work or source tree.
 Flash owns the production ordering change; this test is its affected subset.
+
+## Measured independent-engine overlap (2026-11-13)
+
+`bench-flash-ce-overlap-r2/guest/eval-boot.log` records compute token
+`40000002` (runlist 0) and COPY(4) token `400d0003` (runlist 13). Every
+isolated arm completed with status 0 and no pending ticket. One untimed pair
+warmed both paths; each measured cell ran once in the same guest:
+
+| Arm | Compute tail, ms | Copy tail, ms | Pair maximum, ms |
+|---|---:|---:|---:|
+| Compute alone | 12.206767 | — | — |
+| Copy alone | — | 19.765305 | — |
+| Compute posted first | 14.743055 | 20.000208 | 20.000208 |
+| Copy posted first | 14.807337 | 19.942580 | 19.942580 |
+
+The solo sum is 31.972072 ms. Both pairs finish near the slower solo arm,
+with submission skew below 0.3 microseconds: the independent engines overlap.
+Compute slows during the pair, so shared-resource contention remains visible.
+The historical 4.0/1.3 ms solo values are not this run's timings.
+
+Boundary: host observation of exact native tail tickets for eight production
+QKV products (including their existing dequantization) and ordered
+`32 x 2 MiB` copies. The copy source repeats four pieces of the RAM stage;
+the destination is a disjoint 64 MiB Expert-ring region. Copy alone is about
+3.395 GB/s on this mapping, substantially below the historical Expert-source
+and compute-channel startup benches. Do not transfer that bandwidth to those
+other sources/channels or infer a Flash TTFT/activation speedup. These are
+single-cell mechanism samples; full serving status remains in the job's
+`done.json`, separate from these completed isolated Ops.
