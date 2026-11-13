@@ -181,3 +181,22 @@ fixture compile lacked platform integer typedefs; `47e0816d` fixes the
 fixture and the final test passes, including after `4da838ec`. No loader
 validation was relaxed. CPU A/B resumes under `share-r2` job names, retaining
 all r1 artifacts; this is still pending measurement, not a performance gain.
+
+
+## Current implementation after the 23:20 advisor update
+
+The target now compares medians: Strata about213 ms;186.47 ms was its fastest
+of five prompts. Earlier rows preserve their original code/measurement epoch.
+The following updates supersede their pending-status descriptions:
+
+| Difference | Current change | Evidence boundary |
+|---|---|---|
+| Grouping metadata in host RAM | `aeec28b7` publishes slots, sources, identity and bounds to a private VRAM mirror, following Strata4030/4199. | Affected TTFT421.694764 vs488.900202 ms, one five-request scene each; CPU sharing/traffic also changed. [Report](group-tables-r2.md). |
+| Reset on first-token path | `24636ab2` prepares full reset before initial Ready and after the last drained Request, with true pending fence/reuse semantics. | Actual foreground reset0.202–0.216 ms vs56.91–60.62 ms; affected TTFT434.036154 vs509.666641 ms, not a pure reset-only or final-floor gain. [Report](reset-idle-r1.md). |
+| Parallel GEMM and ring last-reader boundary | Original cuBLAS producer/reduction,336 operations per prompt; ring reuse after the original gather reader. | Both execute on GPU, but their individual affected scenes show no serving gain. Reports retain output differences and elapsed-pair boundaries. [GEMM](parallel-gemm-r1.md), [ring](ring-reader-r1.md). |
+| QSA step records in host RAM | Strata2932–2936 uploads `steps_dev`; `9053f269` places our records inside the existing published VRAM prefix, same two copies/LIST fence. | Actual CPU layout/QSA arguments and publication checks pass; GPU result pending. [Report](qsa-steps-r1.md). |
+
+After reset-idle-r1, the mean prompt still has170.220172 ms outside PLE and
+paired Expert wall. The latter includes copies/dependencies and CPU-join
+separation; neither that remainder nor an old completion gap is a pure
+kernel sum. Continue by the remaining source differences, not a new sweep.
