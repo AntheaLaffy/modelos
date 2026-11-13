@@ -20,7 +20,7 @@ def describe(model, manifest):
     return dict(path=str(path), device=device, bytes=size)
 
 
-def attach_all(config, model_disks):
+def attach_all(config, model_disks, *, insert_scene_inputs=False):
     """Attach several model Images to one guest, in device order.
 
     One guest with N model Images is the many-model host's shape: each Image is its own disk, opened readonly, and
@@ -29,11 +29,11 @@ def attach_all(config, model_disks):
     each Image: a hole stays a hole and a repeated path reuses its own slot.
     """
     for model_disk in sorted(model_disks or (), key=lambda d: device_index(d['device'])):
-        config = attach(config, model_disk)
+        config = attach(config, model_disk, insert_scene_inputs=insert_scene_inputs)
     return config
 
 
-def attach(config, model_disk):
+def attach(config, model_disk, *, insert_scene_inputs=False):
     """Insert at the compiled device ordinal before submission freezes inputs.
 
     A hole cannot be filled with a substitute device. Existing disks keep their
@@ -49,9 +49,12 @@ def attach(config, model_disk):
         if matches != [index]:
             raise ValueError('Native model disk is mounted at a different device')
     else:
-        if index != len(disks):
+        if index > len(disks) or (index < len(disks) and
+                (not insert_scene_inputs or disks[index].get('model_image'))):
             raise ValueError('Native model disk device is occupied or has an unmounted preceding disk')
-        disks.append(dict(path=str(path), model_image=True))
+        # The runtime reserves model ordinals explicitly. Scene-owned data
+        # inputs keep their relative order after these native model devices.
+        disks.insert(index, dict(path=str(path), model_image=True))
     if path.stat().st_size != model_disk['bytes']:
         raise ValueError('Native model disk size changed before submission')
     # native_image.prepare publishes a new model directory exactly once

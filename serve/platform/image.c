@@ -249,6 +249,20 @@ int role_image_source_release(u32 slot) {
 }
 /* Legacy calls name only the default Image. Other descriptors carry an
  * explicit slot through acquire, restore completion, put and retirement. */
+/* Scene data devices retain their order after the explicitly reserved native
+ * model disks. Flash's Expert source is the first unreserved data device,
+ * never an accidental native Image and never the boot metadata adapter. */
+static const char *native_scene_disk_name(void) {
+    unsigned used=0;
+    for(u32 slot=0;slot<image.segments;slot++) {
+        const struct segment *s=&image.segment[slot];
+        if(mos_model_disk_external(image.version,s->kind,s->reserved,s->physical,s->sector,s->crc32))
+            used|=1U<<(s->reserved-1);
+    }
+    for(unsigned device=1;device<=8;device++)
+        if(!(used&(1U<<(device-1))))return mos_model_disk_name(device);
+    return NULL;
+}
 /* Enumerate only native model sources. token0 starts iteration; the returned
  * token is slot+1, while descriptor[0] is the explicit zero-based source slot. */
 int role_native_image_source_next(u32 after,u64 descriptor[3]) {
@@ -585,7 +599,10 @@ STRATA_IMAGE_API int mos_strata_image_poll(void *activation) {
   rc=role_image_source_restore_poll(a->slot);if(!rc)return 0;
   if(rc<0)break;a->phase=1;return 0;
  case 3: {
-  if(!a->disk){rc=mos_strata_disk_open("vda",&a->disk);if(rc)break;}
+  if(!a->disk){
+   const char *device=native_scene_disk_name();if(!device){rc=-ENODEV;break;}
+   rc=mos_strata_disk_open(device,&a->disk);if(rc)break;
+  }
   if(mos_strata_disk_bytes(a->disk)!=offload_source->capacity){rc=-EINVAL;break;}
   const struct mos_disk_extent *extents=(const void *)((const u8 *)offload_source+offload_source->extents_offset);
   rc=mos_offload_image_bind_view(a->disk,MOS_OFFLOAD_SOURCE_PACK,extents,offload_source->extents);

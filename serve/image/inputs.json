@@ -6,7 +6,8 @@
     "bundle": "/workspaces/modelos/assets/native-kernels-r1"
   },
   "native_model": {
-    "directory": "/workspaces/modelos/assets/qwen3-0.6b-native-image-upstream-r2"
+    "directory": "/workspaces/modelos/assets/qwen3-0.6b-native-image-upstream-r2",
+    "disk_device": "vda"
   },
   "native_boot": {
     "directory": "/workspaces/modelos/assets/native-capacity-boot-r3/input",

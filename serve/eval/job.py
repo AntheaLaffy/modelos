@@ -985,9 +985,9 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
                 from serve.image.model_disk import attach, attach_all
                 disks = build.get('model_disks') or ([build['model_disk']] if build.get('model_disk') else [])
                 if len(disks) == 1:
-                    perf_config = attach(perf_config, disks[0])
+                    perf_config = attach(perf_config, disks[0], insert_scene_inputs=True)
                 elif disks:
-                    perf_config = attach_all(perf_config, disks)
+                    perf_config = attach_all(perf_config, disks, insert_scene_inputs=True)
             inputs["perf"] = freeze_perf(perf_config, owned_storage, job)
         if suite == "gpu" and config is not None:
             capabilities = json.loads(config.read_text())

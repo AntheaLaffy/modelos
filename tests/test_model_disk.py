@@ -11,6 +11,28 @@ from serve.image.model_disk import attach, describe, device_index
 
 
 class ModelDisk(unittest.TestCase):
+    def test_compiled_model_ordinals_precede_scene_inputs_without_reordering_them(self):
+        from serve.image.model_disk import attach_all
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            model_a=root/'a';model_b=root/'b';expert=root/'expert';extra=root/'extra'
+            for path in (model_a,model_b,expert,extra):path.write_bytes(b'X'*512)
+            a=dict(path=str(model_a),device='vda',bytes=512)
+            b=dict(path=str(model_b),device='vdb',bytes=512)
+            scene=dict(data_disks=[dict(path=str(expert)),dict(path=str(extra))])
+            bound=attach_all(scene,[b,a],insert_scene_inputs=True)
+            self.assertEqual([d['path'] for d in bound['data_disks']],
+                             list(map(str,(model_a,model_b,expert,extra))))
+            self.assertEqual(scene['data_disks'],[dict(path=str(expert)),dict(path=str(extra))])
+            self.assertEqual(attach_all(bound,[a,b],insert_scene_inputs=True),bound)
+            with self.assertRaises(ValueError):attach(scene,a)
+            # A native Image already occupying another model's ordinal is
+            # never silently shifted, even with scene insertion enabled.
+            with self.assertRaises(ValueError):
+                attach(dict(data_disks=[dict(path=str(model_b),model_image=True)]),
+                       a,insert_scene_inputs=True)
+            with self.assertRaises(ValueError):attach({},b,insert_scene_inputs=True)
+
     def test_published_model_disk_freezes_as_immutable_without_weight_copy(self):
         from serve.eval.artifacts import freeze_perf
         with tempfile.TemporaryDirectory() as directory:
