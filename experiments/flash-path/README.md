@@ -78,6 +78,18 @@ Two boundaries this fixes, both of which the earlier numbers invited:
 What the bracket buys: 11-16 ms of uncertainty on a 4-5.5 s measurement, from measured before/after clock samples
 rather than an assumed offset, so a difference smaller than that is not a difference.
 
+**How the right pid is chosen, because the process tree is not what it looks like**: the adapter's command
+(`serve/eval/strata.py:76`) execs **Python `bench.py`**, which starts a Python server, which starts the engine --
+so the engine is three levels down, not the command's own process. The extraction does not care: `capture_requests.py`
+reads **retained JSONL on the host** (no live process, no `/proc`), so the pid only has to select the matching
+`cupti-<pid>.jsonl` and `clock-<pid>.jsonl` pair, and the reliable discriminator is **CUPTI row count** -- 18 and 109
+for two clients against 2,546,114 for the engine on this run.
+
+**And the check that makes the number sound**: the previous capture's CUPTI file **truncated mid-decode**, and "0
+reported buffer drops" did not prove completeness. This extraction reports **0 issues over 11 records**, which is the
+check that catches a truncated file -- so the 4.37 s median rests on a complete capture, not on an absence of
+complaints.
+
 ## Why ModelOS is slower, measured
 
 The counters below are `ROLE_FLASH_PREFILL_TIME`, emitted with `PF_MEASURE=2`
