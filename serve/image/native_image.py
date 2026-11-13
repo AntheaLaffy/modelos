@@ -215,10 +215,46 @@ def layout(weights, programs):
     return result
 
 
-def copy_input(path, output):
+def copy_input(path, output, *, offset=0, count=None):
     with path.open("rb") as source:
-        while data := source.read(1 << 20):
+        source.seek(offset)
+        remaining = count
+        while remaining is None or remaining:
+            data = source.read(1 << 20 if remaining is None else min(remaining,1 << 20))
+            if not data:
+                if remaining:
+                    raise ValueError('Truncated native input range')
+                break
             output.write(data)
+            if remaining is not None:
+                remaining -= len(data)
+
+
+def input_view(directory, manifest, *, weights=False):
+    """A retained model Image can supply its weight extent without repacking.
+
+    Only semantic weight bytes are borrowed. Its old code and rotary data are
+    never copied into the new production program bank.
+    """
+    directory=Path(directory)
+    payload=manifest['payload']
+    if weights and 'source_image' in payload:
+        path=Path(payload['source_image']).resolve(strict=True)
+        with path.open('rb') as stream:
+            raw=stream.read(HEADER.size)
+        if len(raw)!=HEADER.size:
+            raise ValueError('Truncated weight source Image header')
+        header=HEADER.unpack(raw)
+        magic,version,header_bytes,total,offset,count=header[:6]
+        if (magic!=b'MOSNAT01' or version!=2 or header_bytes<PAGE or header_bytes>offset
+                or total!=path.stat().st_size or offset>total or count>total-offset
+                or count!=payload['bytes']):
+            raise ValueError('Invalid weight source Image extent')
+        return path,offset,count
+    path=directory/payload['file']
+    if path.parent!=directory or path.stat().st_size!=payload['bytes']:
+        raise ValueError('Missing or changed native model input')
+    return path,0,payload['bytes']
 
 
 def f32(value):
@@ -280,20 +316,14 @@ def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
     if rotary_input is not None and (rotary_input[1]["shape"] != [weights["configuration"]["max_position_embeddings"], weights["configuration"]["head_dim"]]):
         raise ValueError("Rotary coefficient model shape differs")
     inputs = []
-    for directory, source in [(weights_dir, weights), (programs_dir, programs)]:
-        path = directory / source["payload"]["file"]
-        if (
-            path.parent != directory
-            or path.stat().st_size != source["payload"]["bytes"]
-        ):
-            raise ValueError("Missing or changed native model input")
-        inputs.append(path)
+    inputs.append(input_view(weights_dir,weights,weights=True))
+    inputs.append(input_view(programs_dir,programs))
     output.mkdir(parents=True, exist_ok=False)
     partial = output / "image.bin.next"
     try:
         with partial.open("w+b") as stream:
             stream.write(bytes(PAGE))
-            copy_input(inputs[0], stream)
+            copy_input(inputs[0][0], stream, offset=inputs[0][1], count=inputs[0][2])
             stream.write(bytes(image["rope_offset"] - stream.tell()))
             if rotary_input is not None:
                 path, metadata, _ = rotary_input
@@ -304,7 +334,7 @@ def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
             if stream.tell() != image["rope_offset"] + image["rope_bytes"]:
                 raise ValueError("Rotary cache extent mismatch")
             stream.write(bytes(image["programs_offset"] - stream.tell()))
-            copy_input(inputs[1], stream)
+            copy_input(inputs[1][0], stream, offset=inputs[1][1], count=inputs[1][2])
             if stream.tell() != image["programs_offset"] + image["programs_bytes"]:
                 raise ValueError("Native model program extent mismatch")
             # Own the complete last GPU page rather than mapping bytes beyond
