@@ -282,11 +282,33 @@ static void prefill_put32(u8 *p,u32 at,u32 v){memcpy(p+at,&v,4);}
 static void prefill_put64(u8 *p,u32 at,u64 v){memcpy(p+at,&v,8);}
 static int prefill_cutlass(struct joint_owner *o,bool bf16,u64 x,u32 ldx,u64 w,u64 y,u32 ldy,u32 rows,u32 cols,u32 depth,u32 accumulate) {
  static const s64 epilogue[8]={4,8,-4,-4,32,128,256,64};
- u32 t=cols%128==0?0:1;const struct prefill_tile *tile=prefill_tiles+t;struct prefill_args a={0};u8 p[360]={0};
+ struct prefill_path *path=&o->prefill;
+ /* The source engine's cuBLAS dispatch uses this existing narrower tile
+  * for the common GDN/QSA output projection, not the modulo-only choice. */
+ u32 t=cols%128||(!bf16&&cols==mos_prefill_geometry.n&&depth==mos_prefill_geometry.zv)?1:0;
+ const struct prefill_tile *tile=prefill_tiles+t;struct prefill_args a={0};u8 p[360]={0};
  u32 tiled_m=DIV_ROUND_UP(rows,tile->tile_m),tiled_n=DIV_ROUND_UP(cols,tile->tile_n);
- u32 log=tiled_n>=6?3:tiled_n>=3?2:tiled_n>=2?1:0,k_size=(depth+63)&~63U;
+ u32 tiles=tiled_m*tiled_n,splits=1;
+ /* Captured native QKV uses serial split-K2. Only split a large output
+  * whose second partition fills its SM waves; retain the generic path for
+  * other shapes. These are the SAME captured kernels, with their existing
+  * serial semaphore ABI, not parallel split-K without a reduction. */
+ if(path->units&&depth>=2560&&!(depth%128)&&tiles>path->units&&
+  100ULL*tiles/((u64)path->units*DIV_ROUND_UP(tiles,path->units))<90&&
+  200ULL*tiles/((u64)path->units*DIV_ROUND_UP(2*tiles,path->units))>=90)splits=2;
+ u32 log=tiled_n>=6?3:tiled_n>=3?2:tiled_n>=2?1:0,k_size=ALIGN(DIV_ROUND_UP(depth,splits),64);
  prefill_put32(p,0,rows);prefill_put32(p,4,cols);prefill_put32(p,8,depth);prefill_put32(p,12,tiled_m);prefill_put32(p,16,tiled_n);
- prefill_put32(p,20,1);prefill_put32(p,24,log);prefill_put32(p,32,1);prefill_put32(p,36,k_size);
+ prefill_put32(p,20,splits);prefill_put32(p,24,log);prefill_put32(p,32,splits);prefill_put32(p,36,k_size);
+ if(splits>1) {
+  u64 at=ALIGN(path->run.used,256),bytes=(u64)tiles*sizeof(u32);
+  if(at>path->stage.bytes||bytes>path->stage.bytes-at)return -ENOSPC;
+  /* Unique storage per launch, zeroed in RAM and uploaded in the existing
+   * descriptor publication before compute's LIST acquire. Do not reuse it
+   * until the complete run retires. QMDs/arguments are carved after it. */
+  memset((u8 *)path->stage.cpu+at,0,bytes);path->run.used=at+bytes;
+  prefill_put64(p,48,path->list.va+at);
+  path->serial_gemms++;path->gemm_semaphore_bytes+=bytes;
+ }
  /* A and B advance along K: A's rows are ldx apart, B's (the weight) depth apart. */
  prefill_put64(p,56,ldx);prefill_put64(p,64,8*(s64)ldx);prefill_put64(p,72,2*tile->tile_k-(s64)tile->a_steps*ldx);prefill_put64(p,80,2*tile->tile_k);
  prefill_put64(p,88,depth);prefill_put64(p,96,8*(s64)depth);prefill_put64(p,104,2*tile->tile_k-(s64)tile->b_steps*depth);prefill_put64(p,112,2*tile->tile_k);
@@ -295,7 +317,7 @@ static int prefill_cutlass(struct joint_owner *o,bool bf16,u64 x,u32 ldx,u64 w,u
  prefill_put64(p,280,x);prefill_put64(p,288,w);prefill_put64(p,296,y);prefill_put64(p,304,y);
  prefill_arg(&a,p,sizeof(p));
  u32 swizzle=1U<<log,kernel=bf16?(t?MOS_PREFILL_CUTLASS_BF16_64X64:MOS_PREFILL_CUTLASS_BF16_128X64):(t?MOS_PREFILL_CUTLASS_F16_64X64:MOS_PREFILL_CUTLASS_F16_128X64);
- return prefill_launch(o,kernel,tiled_m*swizzle,DIV_ROUND_UP(tiled_n,swizzle),1,tile->threads,1,1,tile->shared,&a);
+ return prefill_launch(o,kernel,tiled_m*swizzle,DIV_ROUND_UP(tiled_n,swizzle),splits,tile->threads,1,1,tile->shared,&a);
 }
 /* Y = X . W^T (FP16 or BF16 operands, FP32 sums); accumulate adds into Y (beta 1). The
  * kernels' own alignment (align8 on the depth and rows, 16 bytes on the output) applies. */
@@ -1392,12 +1414,14 @@ static int prefill_copy_bench_experts(struct joint_owner *o) {
  * the layers after it are the next run. */
 static void prefill_stage_reset(struct prefill_path *p) {
  p->table_dma_bytes=0;
+ p->serial_gemms=0;p->gemm_semaphore_bytes=0;
  p->upload_ns=p->post_ns=p->complete_wait_ns=p->cpu_work_ns=p->draft_ns=p->gpu_expert_ns=p->gpu_streamed=0;
  p->gpu_last_ns=p->wall_ns=p->paired_wall_ns=p->paired_gpu_ns=0;p->paired_samples=0;
  p->gpu_samples=p->gpu_invalid=p->wall_samples=p->wall_invalid=p->wall_shared=p->wall_gate_on=0;
 }
 static void prefill_stage_report(struct prefill_path *p) {
  pr_info("ROLE_FLASH_PREFILL_TABLES bytes_per_run=%u published_bytes=%llu gpu_resident=1\n",p->table_bytes,p->table_dma_bytes);
+ pr_info("ROLE_FLASH_PREFILL_GEMM serial_split_launches=%u semaphore_bytes=%llu\n",p->serial_gemms,p->gemm_semaphore_bytes);
  pr_info("ROLE_FLASH_PREFILL_STAGES upload_ns=%llu post_ns=%llu complete_wait_ns=%llu cpu_work_ns=%llu draft_ns=%llu gpu_expert_ns=%llu gpu_streamed=%llu\n",
   p->upload_ns,p->post_ns,p->complete_wait_ns,p->cpu_work_ns,p->draft_ns,p->gpu_expert_ns,p->gpu_streamed);
  pr_info("ROLE_FLASH_PREFILL_EXPERT_PHASE wall_ns=%llu paired_wall_ns=%llu paired_gpu_ns=%llu paired_samples=%u\n",

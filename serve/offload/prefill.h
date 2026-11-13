@@ -71,6 +71,7 @@ struct prefill_path {
  struct joint_object stamp;    /* measurement (PF_MEASURE 2): a completion timestamp slot per launch, RAM */
  struct joint_object group_tables; /* GPU-read grouping metadata, published with each descriptor list */
  u32 table_bytes;u64 table_dma_bytes;
+ u32 serial_gemms;u64 gemm_semaphore_bytes;
  u32 stamp_n,stamp_armed,profile_layer,profile_phase;
  u16 stamp_k[16384],stamp_layer[16384];u8 stamp_phase[16384];u32 *stamp_q[16384];
  struct joint_object hmix,hout,cpuws;   /* CPU share: the MoE input rows on the host, the CPU Experts' output rows, per-task scratch */
