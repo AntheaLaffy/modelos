@@ -194,6 +194,16 @@ def cmd_run(a, entry=None):
     if corpus.startswith(str(ROOT)) and not Path(corpus).exists():
         raise SystemExit(f"{a.experiment}: corpus does not exist: {corpus}")
 
+    if getattr(a, "dry_run", False):
+        # --dry-run: everything a run does before a guest boots -- the manifest entry, the scene, its
+        # substitutions, the model and closed-reference checks, the frozen copy under bench/scenes --
+        # and then stops. A lane checks a scene on the seconds a check costs, not on a 32 GiB guest.
+        print(f"dry-run {a.experiment}: scene {path.relative_to(ROOT)} frozen to "
+              f"{resolved.relative_to(ROOT)}, {e['kind']} job would run test {e['kind']} "
+              f"--build {a.build}", flush=True)
+        print(f"dry-run {a.experiment}: ok", flush=True)
+        return 0
+
     argv = [str(ROOT / "modelos"), "test", e["kind"], "--build", str(a.build),
             "--config", str(resolved), "--output", str(output)]
     if a.wait:
@@ -580,6 +590,8 @@ def main():
     run.add_argument("--build", default=str(ROOT.parent / "core/mtp-build"))
     run.add_argument("--output", type=Path)
     run.add_argument("--wait", action="store_true")
+    run.add_argument("--dry-run", action="store_true",
+                     help="freeze and check the scene, then stop: no guest, no GPU lock")
     run.set_defaults(fn=cmd_run)
     fetch = sub.add_parser("fetch", help="check (and name the source of) every large input")
     fetch.add_argument("--strict", action="store_true", help="exit non-zero when one is missing")
