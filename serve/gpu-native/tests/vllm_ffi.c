@@ -30,6 +30,7 @@ static int emit(void *opaque,const struct mos_vllm8b_call_v1 *p){
         assert(wide(p->parameters,0)==c->ids_i32&&wide(p->parameters,8)==c->embedding);
         assert(wide(p->parameters,16)==c->layers[0].input_norm);
         assert(wide(p->parameters,24)==c->residual_a&&wide(p->parameters,32)==c->normalized);
+        assert(word(p->parameters,40)==c->rows&&word(p->parameters,44)==4096);
     }
     if(named(p,"triton_red_fused_fused_add_rms_norm_2")){
         unsigned i=x->residuals++;assert(i<36);
