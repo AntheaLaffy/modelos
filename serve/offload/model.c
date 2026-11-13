@@ -1123,16 +1123,12 @@ static int joint_reset_prepare(struct joint_owner *o) {
   for(u32 k=bank->first;k<bank->first+bank->count;k++) {
    const struct mos_data_span *span=source->spans+k;
    if(span->kind!=MOS_DATA_ZERO)continue;
-   /* Bound a sequence-state span to the cells this prompt uses. The window is max_cells for every sequence
-    * span, so a span's stride is span->bytes/max_cells and the cells it must clear is the prompt's length.
-    * 464.5 MB of zeros for a 158-token prompt becomes 9 MB, ~57 ms -> ~1 ms. reset_length is 0 until a
-    * prompt has stated its length, in which case the whole span is cleared as before. */
+   /* A ZERO run is a compression extent, not a token-major state region.
+    * Even one whole ZERO bank divisible by max_cells can contain several
+    * layer/head planes: a short byte prefix misses the later planes' cells.
+    * Keep every byte until the producer supplies actual region geometry.
+    * The span's reserved field is not a validated per-cell layout. */
    u64 span_end=span->bytes;
-   if(o->reset_length&&mos_prefill_kv[0].max_cells) {
-    u64 cells=min_t(u64,o->reset_length,mos_prefill_kv[0].max_cells);
-    u64 bound=span->bytes*cells/mos_prefill_kv[0].max_cells;
-    if(bound&&bound<span_end)span_end=bound;
-   }
    for(u64 at=0;at<span_end;) {
     u32 bytes=min_t(u64,joint_device.zero_dev.bytes,span_end-at);
     copies[count++]=(struct mos_native_dma){joint_device.zero_dev.va,va+span->offset+at,signal,bytes,1};reset_bytes+=bytes;at+=bytes;
