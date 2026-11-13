@@ -221,3 +221,16 @@ runs near 20,007,000 microseconds (about 20 seconds), consistent with the
 wait-cycle/timeout path; it does not establish successful short-prompt service.
 The handoff regression also checks that a genuine new-H timeout is returned
 as `-ETIMEDOUT`, rather than being overwritten by a later successful wait.
+
+The production handoff ordering was fixed by Flash commit `ead8e880`.
+Executing the actual committed function through the published CPU regression
+now passes both CPU/no-CPU liveness and readback-timeout preservation. This
+closes that host ordering defect; it does not claim resolution of earlier
+output differences or a new serving benchmark result.
+
+For a CE-only on/off serving comparison, keep effective CPU placement equal.
+The current prompt CPU-share code requires `use_cc`, so disabling the copy
+channel also disables CPU sharing even when the configured auto knob is
+unchanged. Using `cpu_share=0` in both arms isolates the CE change. Best-policy
+serving with auto sharing is a separate whole-system comparison; report its
+actual placement and byte counts rather than attributing all of it to overlap.
