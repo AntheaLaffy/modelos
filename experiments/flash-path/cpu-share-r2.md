@@ -107,3 +107,35 @@ publication, `complete_wait_ns` starts after CPU tasks, `cpu_work_ns` is
 pool work, and `draft_ns` is the separate draft-cell path. `gpu_expert_ns`
 is a GPU timestamp span before the CPU join and overlaps host CPU/work/wait;
 it must not be added to those host counters as independent work.
+
+## Phase budget from the retained r2 timestamps
+
+The original auto logs contain matching46 GPU-Expert and46 eligible-layer
+wall intervals per prompt. The wall begins before route readback and ends
+after CPU output upload/before combine; the GPU-Expert interval is nested
+inside it. Their sums therefore separate elapsed regions of this compute
+stream; they do not identify pure kernel execution.
+
+| Auto run | Mean prompt ms | PLE fetch ms | GPU Expert span ms | Eligible wall minus Expert ms | Remaining prompt ms |
+|---|---:|---:|---:|---:|---:|
+| 1 | 451.697 | 13.596 | 184.911 | 79.913 | 173.277 |
+| 2 | 443.768 | 13.866 | 177.934 | 80.992 | 170.977 |
+| 3 | 549.777 | 14.720 | 250.457 | 89.487 | 195.113 |
+
+“Remaining” is prompt total−PLE fetch−eligible wall. It includes attention,
+routing, first resident-only layers, descriptor/host work, draft cells and
+instrumentation; it is not a kernel-time total. Eligible wall minus Expert
+includes readback, shared preparation, host planning and CPU join, also not
+pure CPU time. These are means of the five retained prompts in each run.
+The derived rows are retained in `dma/share-r2-phase-budget.json`. Quiet
+counters now retain explicitly paired wall/GPU sums by matching layer,
+so a future run need not infer matching interval sets from verbose logs.
+
+The first stage-accounting job, `bench-flash-prompt-stages-r1`, built
+successfully but failed before generation: default-model unload returned404.
+The new control inventory exposed a positive `instance` on the default row,
+which the adapter interpreted as a named unload route. Runtime repair
+`2e06bc5d` restores stable default/unloaded-Flash rows and distinct copy IDs;
+adapter repair `23e7d31e` selects the supported control routes. The failed
+job contributes no performance sample. Its raw data stays; the next affected
+scene uses a new r2 name and rebuilds with those repairs.
