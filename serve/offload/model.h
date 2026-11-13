@@ -28,6 +28,10 @@ int mos_strata_model_bind_poll(void *model);
 int mos_strata_model_slot(void *model,mos_u32 slot);
 int mos_strata_model_reset_post(void *model);
 int mos_strata_model_reset_poll(void *model);
+/* After the final drained Request, prepare full sequence state asynchronously.
+ * The owner calls idle_poll each pass and stays awake while it returns >0. */
+int mos_strata_model_reset_idle_post(void *model);
+int mos_strata_models_idle_poll(void);
 struct mos_speculation;
 mos_u32 mos_strata_model_capacity(void *model);
 /* Post copies the input rows and pins the optional verification descriptor

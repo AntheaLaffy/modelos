@@ -31,6 +31,7 @@ struct joint_owner {
  struct mos_strata_instance instance;
  struct mos_data_image *load_data;const void *load_raw;u64 load_raw_bytes,load_ticket;
  u32 load_phase,reset_phase,close_phase;int load_error,reset_error,close_error;u64 reset_ticket,close_ticket;
+ struct joint_owner *idle_next;bool reset_clean,reset_background;u64 reset_background_at;
  struct mos_strata_residency residency[ARRAY_SIZE(strata_image_initial)];
  int selected[ARRAY_SIZE(strata_image_initial)];
  /* Metadata describes the actual bank; physical tier budgets choose how
@@ -130,6 +131,15 @@ struct joint_owner {
  struct mos_strata_graph_submission submissions[MOS_STRATA_GRAPH_PUBLICATIONS_MAX];
  struct mos_strata_graph_fence fences[MOS_STRATA_GRAPH_COUNTERS_MAX];
 };
+/* The serialized owner polls idle cleanup; this list owns no second model
+ * reference and is unlinked only after all close fences and a successful free. */
+static struct joint_owner *joint_owners;
+static int joint_owner_free(struct joint_owner *o) {
+ struct joint_owner **at=&joint_owners;
+ while(*at&&*at!=o)at=&(*at)->idle_next;
+ struct joint_owner *next=o->idle_next;
+ int rc=mos_role_object_free(o->id);if(!rc&&*at==o)*at=next;return rc;
+}
 static bool joint_drafting(const struct joint_owner *o) {
 #if MOS_STRATA_DRAFT_HEAD
  return o->draft_phase;
@@ -1425,6 +1435,7 @@ static int joint_close_poll(struct joint_owner *o) {
  if(o->close_error)return o->close_error;
  switch(o->close_phase) {
  case 0:
+  if(o->reset_background){rc=mos_strata_model_reset_poll(o);if(rc!=1)return rc;}
   if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
   rc=prefill_drain(o);if(rc!=1)return rc?rc:-EBUSY;
@@ -1500,7 +1511,7 @@ static int joint_close_poll(struct joint_owner *o) {
   if(rc!=1)break;o->close_phase=13;return 0;
  case 13:
   if(o->arena.bytes){rc=mos_role_object_free(o->arena.id);if(rc)break;o->arena.bytes=0;return 0;}
-  {struct mos_object_id id=o->id;rc=mos_role_object_free(id);if(rc)break;}
+  {rc=joint_owner_free(o);if(rc)break;}
   pr_info("ROLE_STRATA_JOINT_RETIRE_PASS model_objects_fenced=1 device_execution_storage_retained=1\n");return 1;
  default:rc=-EINVAL;break;
  }
@@ -1540,7 +1551,8 @@ static int joint_reset_cpu(void *opaque,mos_u32 child) {
 }
 FLASH_API int mos_strata_model_create(void **out) {
  if(!out||*out)return -EINVAL;
- struct joint_owner *o=NULL;int rc=joint_program_start(&o);*out=o;return rc;
+ struct joint_owner *o=NULL;int rc=joint_program_start(&o);
+ if(o){o->idle_next=joint_owners;joint_owners=o;}*out=o;return rc;
 }
 FLASH_API int mos_offload_image_describe(struct mos_model_description *description) {
  if(!description)return -EINVAL;
@@ -1580,6 +1592,7 @@ static int joint_slot_switch(struct joint_owner *o,u32 to) {
  if(to>=MOS_STRATA_SLOTS||!o->slot_ready)return -EINVAL;
  if(to==o->slot_current)return 0;
  if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ o->reset_clean=false;
  u64 begin=role_now_ns();
  /* All unmaps are issued, then polled; then all maps: the ranges' RM work overlaps. */
  for(u32 r=0;r<MOS_STRATA_SLOT_RANGES;r++) {
@@ -1611,7 +1624,7 @@ FLASH_API int mos_strata_model_slot(void *model,mos_u32 slot) {
  if(!o->slot_ready){int rc=joint_slot_prepare(o);if(rc)return rc;}
  return joint_slot_switch(o,slot);
 }
-/* The prompt's length, so the reset clears only the cells it will use. Called before reset_post. */
+/* Compatibility hint only: absent producer cell geometry, clear FULL spans. */
 FLASH_API int mos_strata_model_reset_length(void *model,mos_u32 count) {
  struct joint_owner *o=model;if(!o||o->load_phase!=10)return -EINVAL;
  o->reset_length=count;return 0;
@@ -1619,16 +1632,38 @@ FLASH_API int mos_strata_model_reset_length(void *model,mos_u32 count) {
 FLASH_API int mos_strata_model_reset_post(void *model) {
  struct joint_owner *o=model;
  if(!o||o->load_phase!=10)return -EINVAL;
- if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
- o->policy.slot_windows=false;o->reset_error=0;o->reset_ticket=0;o->reset_phase=1;return 0;
+ if(o->step_phase||joint_drafting(o)||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ if(o->reset_background)return o->reset_error?o->reset_error:0; /* a new Request joins the same real fence */
+ if(o->reset_phase)return -EBUSY;
+ o->policy.slot_windows=false;
+ if(o->reset_clean){pr_info("ROLE_FLASH_RESET_REUSE prepared=1\n");return 0;}
+ o->reset_error=0;o->reset_ticket=0;o->reset_phase=1;return 0;
+}
+static int joint_reset_complete(struct joint_owner *o) {
+ if(o->reset_background)pr_info("ROLE_FLASH_RESET_IDLE ready=1 elapsed_ns=%llu\n",role_now_ns()-o->reset_background_at);
+ o->reset_ticket=0;o->reset_phase=0;o->reset_background=false;o->reset_clean=true;return 1;
+}
+/* The engine calls this only after its LAST Request/transport reference has
+ * retired. Merely posting cleanup never blocks HTTP or releases its objects. */
+FLASH_API int mos_strata_model_reset_idle_post(void *model) {
+ struct joint_owner *o=model;int rc=mos_strata_model_reset_post(model);if(rc)return rc;
+ if(o->reset_phase&&!o->reset_background){o->reset_background=true;o->reset_background_at=role_now_ns();}
+ return 0;
+}
+FLASH_API int mos_strata_models_idle_poll(void) {
+ int pending=0;
+ for(struct joint_owner *o=joint_owners;o;o=o->idle_next)if(o->reset_background){
+  int rc=mos_strata_model_reset_poll(o);if(rc<0)return rc;if(!rc)pending++;
+ }
+ return pending; /* CE has no completion IRQ; pending cleanup must stay pollable. */
 }
 FLASH_API int mos_strata_model_reset_poll(void *model) {
  struct joint_owner *o=model;if(!o)return -EINVAL;int rc;
  if(o->reset_error)return o->reset_error;
+ if(!o->reset_phase)return o->reset_clean?1:-EINVAL;
  if(o->reset_phase==1) {
-  /* A prompt length rescales the CE fill's descriptors: they were built for the whole window at load, and
-   * reset_length says how many cells this prompt uses. Rebuild them here, before the command is posted. */
-  if(o->reset_length){rc=joint_reset_prepare(o);if(rc)return o->reset_error=rc;}
+  /* Refresh FULL-span descriptors before publication. No cell layout is inferred. */
+  rc=joint_reset_prepare(o);if(rc)return o->reset_error=rc;
   rc=mos_offload_coordinator_post(joint_reset_cpu,o,&o->reset_ticket);
   if((rc==-EBUSY||rc==-EAGAIN)&&!o->reset_ticket)return 0;
   if(rc)return o->reset_error=rc;o->reset_phase=2;return 0;
@@ -1638,7 +1673,7 @@ FLASH_API int mos_strata_model_reset_poll(void *model) {
   if(rc!=1)return o->reset_error=rc;
   if(o->reset_error)return o->reset_error;
   o->reset_ticket=0;
-  if(!o->reset_words){o->reset_phase=0;return 1;}
+  if(!o->reset_words)return joint_reset_complete(o);
   o->reset_phase=3;return 0;
  }
  if(o->reset_phase==3) {
@@ -1655,7 +1690,7 @@ FLASH_API int mos_strata_model_reset_poll(void *model) {
  rc=mos_native_poll(&o->channel,o->reset_ticket);if(!rc)return 0;
  if(rc!=1)return o->reset_error=rc;
  rc=joint_channel_put(o);if(rc)return o->reset_error=rc;
- o->reset_ticket=0;o->reset_phase=0;return 1;
+ return joint_reset_complete(o);
 }
 FLASH_API mos_u32 mos_strata_model_capacity(void *model) {
  struct joint_owner *o=model;return o?o->instance.binding.io.max_tokens:0;
@@ -1676,6 +1711,7 @@ static u32 joint_profile_phase(const struct joint_owner *o) {
 }
 FLASH_API int mos_strata_model_post(void *model,mos_u32 phase,const int *tokens,mos_u32 rows,mos_u32 position,struct mos_speculation *verify) {
  if(!model)return -EINVAL;struct joint_owner *o=model;u64 begin=role_now_ns();
+ o->reset_clean=false;
  int rc=joint_step_start(o,tokens,rows,position,verify);if(rc)return rc;
  o->phase_at=role_now_ns();o->step_begin=begin;o->step_kind=phase;
  o->times[MOS_PROFILE_COMPOSE_NS]+=o->phase_at-begin;
@@ -1724,6 +1760,7 @@ FLASH_API int mos_strata_model_slot_diff(void *model,mos_u32 slot,mos_u32 tag) {
 }
 FLASH_API int mos_strata_model_post_slots(void *model,const int *tokens,mos_u32 rows,const mos_u64 *positions) {
  if(!model)return -EINVAL;struct joint_owner *o=model;u64 begin=role_now_ns();
+ o->reset_clean=false;
  int rc=joint_step_start_slots(o,tokens,rows,positions);if(rc)return rc;
  o->phase_at=role_now_ns();o->step_begin=begin;o->step_kind=1;
  o->times[MOS_PROFILE_COMPOSE_NS]+=o->phase_at-begin;
@@ -1742,6 +1779,7 @@ FLASH_API int mos_strata_model_prompt(void *model,const int *tokens,mos_u32 coun
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
  if(!model||!tokens||!count)return -EINVAL;struct joint_owner *o=model;
  if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ o->reset_clean=false;
  joint_prefill_knobs(o);
  u64 begin=role_now_ns();
  int rc=joint_channel_get(o);if(rc)return rc;
@@ -1764,6 +1802,7 @@ FLASH_API int mos_strata_model_prompt_multi(void *model,const int *tokens,const 
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES && defined(MOS_STRATA_SLOT_PORTS) && MOS_STRATA_SLOT_PORTS
  if(!model||!tokens||!counts||!banks||!n||n>MOS_STRATA_SLOTS)return -EINVAL;struct joint_owner *o=model;int hist[MOS_STRATA_SLOTS][2];
  if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ o->reset_clean=false;
  joint_prefill_knobs(o);
  u64 begin=role_now_ns();
  int rc=joint_channel_get(o);if(rc)return rc;
@@ -1845,6 +1884,7 @@ FLASH_API mos_u32 mos_strata_model_drafts(void *model) {
 FLASH_API int mos_strata_model_draft_post(void *model,mos_u32 kind,const int *tokens,mos_u32 rows,mos_u32 position) {
 #if MOS_STRATA_DRAFT_HEAD
  if(!model||kind>1)return -EINVAL;
+ ((struct joint_owner *)model)->reset_clean=false;
  return joint_draft_start(model,kind?STRATA_PROGRAM_DRAFT:STRATA_PROGRAM_DRAFT_PROMPT,tokens,rows,position);
 #else
  return -EOPNOTSUPP;

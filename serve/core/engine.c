@@ -22,6 +22,7 @@ extern int mos_strata_model_bind_poll(void *) __attribute__((weak));
 extern int mos_strata_model_reset_post(void *) __attribute__((weak));
 extern int mos_strata_model_reset_length(void *,mos_u32) __attribute__((weak));
 extern int mos_strata_model_reset_poll(void *) __attribute__((weak));
+extern int mos_strata_model_reset_idle_post(void *) __attribute__((weak));
 extern u32 mos_strata_model_capacity(void *) __attribute__((weak));
 extern int mos_strata_model_post(void *,u32,const int *,u32,u32,struct mos_speculation *) __attribute__((weak));
 extern int mos_strata_model_poll(void *,const int **,u32 *) __attribute__((weak));
@@ -164,6 +165,11 @@ int mos_engine_image_poll(struct engine_instance *c) {
  }
  case 3:
   rc=mos_strata_model_bind_poll(c->flash);if(!rc)return 0;if(rc!=1)break;
+  /* The first Request starts from a genuinely fenced clean context too.
+   * Charge this initial reset to activation, before publishing Ready. */
+  rc=mos_strata_model_reset_post(c->flash);if(rc)break;c->load_phase=6;return 0;
+ case 6:
+  rc=mos_strata_model_reset_poll(c->flash);if(!rc)return 0;if(rc!=1)break;
   c->load_phase=4;return 1;
  case 4:return 1;
  default:return -EBUSY;
@@ -232,6 +238,14 @@ static int flash_find(const struct engine_instance *c,const struct mos_work *w) 
 static bool flash_any(const struct engine_instance *c) {
  for(u32 i=0;i<FLASH_REQS;i++)if(c->reqs[i].used)return true;
  return false;
+}
+/* Release itself stays infallible once its Request storage is gone. Cleanup
+ * is a bounded provider post, progressed by the serialized HTTP owner. */
+static void flash_idle_prepare(struct engine_instance *c) {
+ if(!flash_any(c)&&!c->flash_phase&&!c->fb_kind&&mos_strata_model_reset_idle_post){
+  int rc=mos_strata_model_reset_idle_post(c->flash);
+  if(rc)pr_info("ROLE_FLASH_RESET_IDLE deferred_status=%d\n",rc);
+ }
 }
 static bool flash_others_live(const struct engine_instance *c) {
  for(u32 i=0;i<FLASH_REQS;i++)if(c->reqs[i].used&&c->reqs[i].live&&c->reqs[i].slot_mode)return true;
@@ -743,7 +757,7 @@ int mos_engine_instance_release(struct engine_instance *c,const struct mos_work 
                     pr_info("ROLE_FLASH_SLOT_TIER swaps=%llu bytes_in=%llu bytes_out=%llu windows=%llu\n",mv[0]-c->fs_mv0[0],mv[1]-c->fs_mv0[1],mv[2]-c->fs_mv0[2],c->fs_windows);}
                 c->fs_base=false;c->fs_windows=c->fs_ns=c->fs_rows=0;
             }
-            return 0;
+            flash_idle_prepare(c);return 0;
         }
         pr_info("ROLE_FLASH_SPECULATION windows=%u emitted=%u draft_rounds=%u draft_ns=%llu\n",
             c->flash_windows,c->flash_produced,c->flash_rounds,c->flash_draft_ns);
@@ -772,7 +786,7 @@ int mos_engine_instance_release(struct engine_instance *c,const struct mos_work 
         }
         int rc=mos_role_object_free(c->flash_prompt_owner);if(rc)return rc;
         c->flash_prompt=NULL;c->flash_window=NULL;c->flash_drafts=c->flash_emitted=NULL;
-        c->flash_draft_count=c->flash_emit_count=c->flash_emit_cursor=0;c->flash_owned=false;memset(&c->reqs[c->cur],0,sizeof(c->reqs[0]));c->cur=-1;return 0;
+        c->flash_draft_count=c->flash_emit_count=c->flash_emit_cursor=0;c->flash_owned=false;memset(&c->reqs[c->cur],0,sizeof(c->reqs[0]));c->cur=-1;flash_idle_prepare(c);return 0;
     }
     if(role_has_gpu) {
         int rc=source_release(&c->model,w);if(rc)return rc;
