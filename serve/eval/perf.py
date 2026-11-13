@@ -203,6 +203,25 @@ def activation_cost(control,requests,target,resident_corpus,samples,storage,job,
         save(job/'activation-cost.json',result)
 
 
+def _model_routes(base, cases, cfg):
+    """One route per logical model, to its own Instance when the scene says which.
+
+    `POST /generate/<instance>` (core/http-owner.c:799) addresses one adopted Instance; plain `/generate` always
+    lands on the default one. Without an explicit map, four logical model names collapse onto a single Instance --
+    and the loadgen's collision check still passes, because it compares (url, model) pairs that differ by name
+    only -- so the scene would measure one model while reporting four. A scene names them with
+    `model_instances: {model_id: instance_id}`; a model not named keeps the default route.
+    """
+    instances = (cfg.get('scene') or {}).get('model_instances') or {}
+    routes = {}
+    for row in cases:
+        model_id = row['model_id']
+        instance = instances.get(model_id)
+        url = '%s/generate/%s' % (base, instance) if instance is not None else base + '/generate'
+        routes[model_id] = dict(url=url, model=model_id)
+    return routes
+
+
 def scene(job, inputs, cfg):
     """One configured ModelOS Request scene, using the canonical compiled client.
 
@@ -284,7 +303,7 @@ def scene(job, inputs, cfg):
         base = 'http://%s:%d' % (vm.host, cfg.get('port', 8000))
         config = dict(engine='modelos', protocol='sglang', model=target,
             url=base+'/generate', replay=cfg['corpus'], replay_time_scale=1,
-            model_map={row['model_id']:dict(url=base+'/generate', model=row['model_id']) for row in cases},
+            model_map=_model_routes(base, cases, cfg),
             allow_missing_reference=True, capture_reference=True, diagnostic=True,
             timeout_ms=cfg.get('request_timeout_ms', 120000),
             launcher_manifest=str(vm.run_dir/'launcher.json'),
@@ -295,7 +314,7 @@ def scene(job, inputs, cfg):
             if corpus is not None:
                 current['replay']=corpus
                 rows=[json.loads(line) for line in Path(corpus).read_text().splitlines() if line.strip()]
-                current['model_map']={row['model_id']:dict(url=base+'/generate',model=row['model_id']) for row in rows}
+                current['model_map']=_model_routes(base, rows, cfg)
             path=job/(name+'-config.json');save(path,current)
             log_path=job/(name+'.log')
             with log_path.open('w') as log, client_affinity():
