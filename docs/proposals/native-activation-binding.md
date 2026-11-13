@@ -16,9 +16,11 @@ The first change is an explicit version-3 disk format. It keeps the existing
 immediately after that header names a directory appended after the original
 program bank. Weight, rotary and program offsets and bytes stay unchanged.
 Old kernels reject version 3. Existing immutable version-2 inputs are never
-rewritten. `native_image.prepare(..., runtime_metadata=True)` publishes the new
+rewritten. `native_image.prepare(..., runtime_metadata=True, catalog=...)` publishes the new
 directory only into its own unpublished output before the atomic rename;
 ordinary publication remains version 2 during the runtime migration.
+The catalogue identity is mandatory for the new directory. Architecture names
+such as `qwen3` cannot substitute for distinct checkpoint identities.
 
 The directory contains family, geometry, numerical policy, catalogue key/name,
 serving demand, typed tensor records, original program entry/origin records and

@@ -183,14 +183,15 @@ class NativeDescriptor(unittest.TestCase):
         self.run_image(data)
 
     def test_packer_rejects_ambiguous_or_unowned_descriptors(self):
-        for change in ('duplicate_tensor', 'duplicate_program', 'outside', 'shape', 'origin', 'capacity'):
+        for change in ('duplicate_tensor', 'duplicate_program', 'outside', 'shape', 'origin', 'capacity', 'identity'):
             manifest = fixture()
             if change == 'duplicate_tensor':manifest['layout']['tensors'].append(copy.deepcopy(manifest['layout']['tensors'][0]))
             elif change == 'duplicate_program':manifest['layout']['programs'].append(copy.deepcopy(manifest['layout']['programs'][0]))
             elif change == 'outside':manifest['layout']['programs'][0]['offset'] = 4096
             elif change == 'shape':manifest['layout']['tensors'][0]['shape'] = [2, 2]
             elif change == 'origin':manifest['layout']['programs'][0]['origin'] = 'bad\0origin'
-            else:manifest['serving'] = dict(batch=0)
+            elif change == 'capacity':manifest['serving'] = dict(batch=0)
+            else:manifest.pop('catalog')
             with self.subTest(change=change), self.assertRaises(ValueError):encode(manifest)
         manifest = fixture()
         changed = list(IMAGE_HEADER.unpack(image_header(manifest)))

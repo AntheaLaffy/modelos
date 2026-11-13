@@ -93,9 +93,13 @@ def encode(manifest):
         program_rows.append(PROGRAM.pack(string(role), string(row['entry']),
             string(module_origin(row), optional=True), int(function), *extent(row, program=True),
             _u32(row.get('max_sequences', 0)), _u32(row.get('dynamic_shared', 0)), 0, 0))
-    catalog = manifest.get('catalog', {})
-    name = string(catalog.get('name', config.get('model_type', 'native')))
-    key = catalog.get('key', 1)
+    # A family/model_type is not a catalogue identity. In particular both
+    # Qwen checkpoints have model_type=qwen3; never alias them by default.
+    catalog = manifest.get('catalog')
+    if not isinstance(catalog, dict) or 'key' not in catalog or 'name' not in catalog:
+        raise ValueError('Runtime model directory requires explicit catalogue identity')
+    name = string(catalog['name'])
+    key = catalog['key']
     if type(key) is not int or not 0 < key <= 0xffffffffffffffff:
         raise ValueError('Invalid native catalogue key')
     values = dict(family=int(family is not None), layers=config['num_hidden_layers'],
