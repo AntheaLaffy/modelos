@@ -150,6 +150,15 @@ tolerance = "every request completes; timings diagnostic until independently qua
 backs = "g175 starvation and adaptive-placement identity regressions"
 baseline = "same scene and Image, before each serving change"
 
+[experiment.headline-qwen4-parkwake]
+claim = "Faster lifecycle"
+kind = "perf"
+case = "bench-headline-qwen4-parkwake"
+runtime = "~30 min (the many-model scene plus two retained park/wake cycles)"
+tolerance = "wake within 15%; the completed count of the 4 wake cases is exact"
+backs = "docs/osdi/plan.md line 64 (wake after park: ModelOS 36.7 ms, vLLM sleep 1 44.5 ms); docs/design.md quote 225"
+baseline = "bench-headline-qwen4-modelos: the same four Instances with no park cycle; the 36.7 ms retained figure is park->retained and is not a cold-activation number"
+
 [experiment.vllm-sleep1]
 claim = "Faster lifecycle"
 kind = "gpu"
