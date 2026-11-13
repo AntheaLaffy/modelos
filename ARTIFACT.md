@@ -79,7 +79,8 @@ absolute path.
 | Activation and idle cost | `activation-modelos-qwen`, `activation-vllm-sleep1`, `activation-strata-fresh` | plan lines 40, 79 |
 | Faster lifecycle | `vllm-sleep1`, `vllm-sleep2`, `sglang-level1` | plan line 64 |
 | Why an OS: short requests | `trtllm-short`, `short-requests-modelos`, `short-requests-sglang` | `bench report why-an-os` |
-| Many-model host | `qwen4-vllm-sleep1` (ModelOS side pending the multi-Image smoke) | `bench report headline` |
+| Many-model host | `qwen4-vllm-sleep1` (ModelOS side pending the multi-Image smoke) | `bench report headline-real` |
+| Many-model host, per model | `headline-qwen4-modelos` -- one row per logical model: requests, complete, fraction, due->first p50/p99, due->end p99 | `bench report many-model-slo` |
 | Diagnostic: Flash placement controls | `flash-place-*` | engineering only |
 | Diagnostic: Flash prefill controls | `flash-prefill-*` | engineering only |
 | Diagnostic: production schedule capture, serving correctness | `qwen3-8b-vllm-capture`, `flash-qwen-idle`, `qwen-multi-image-smoke`, … | engineering only |
