@@ -554,7 +554,7 @@ def cmd_report(a):
     for line_case in tables["line"]:
         row = by_case.get(line_case)
         if row is None:
-            print(f"| {line_case} |" + " not measured |" * (len(tables["columns"]) - 2))
+            print(f"| {line_case} |" + " not measured |" * (len(tables["columns"]) - 1))
             continue
         values = []
         for field in tables["fields"]:
