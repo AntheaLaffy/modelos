@@ -442,6 +442,16 @@ static int control_instance_snapshot(char *json,size_t capacity,u64 instance) {
         (unsigned long long)(idle?idle->deadline:0),(unsigned long long)(idle?idle->parks:0),idle?idle->status:0,
         (unsigned long long)(idle?idle->wake_posts:0),(unsigned long long)(idle?idle->wake_started:0),
         (unsigned long long)(idle?idle->wake_ready:0));
+    u64 storage[MOS_STORAGE_WORDS];int sr=mos_instance_storage(instance,storage);
+    n+=scnprintf(json+n,capacity-n,",\"storage_status\":%d,\"storage\":",sr);
+    if(sr)n+=scnprintf(json+n,capacity-n,"null");
+    else {
+        static const char *const fields[]={"owner","weights_ram_bytes","weights_vram_bytes",
+            "working_tensor_ram_bytes","working_tensor_vram_bytes","kv_ram_bytes","kv_vram_bytes","frames_ram_bytes","frames_vram_bytes"};
+        n+=scnprintf(json+n,capacity-n,"{");
+        for(unsigned i=0;i<MOS_STORAGE_WORDS;i++)n+=scnprintf(json+n,capacity-n,"%s\"%s\":%llu",i?",":"",fields[i],(unsigned long long)storage[i]);
+        n+=scnprintf(json+n,capacity-n,"}");
+    }
     return n;
 }
 static void control_stats(unsigned index, unsigned status) {

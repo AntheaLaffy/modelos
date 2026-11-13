@@ -1561,6 +1561,8 @@ static int source_load_buffers(struct source_instance *model) {
     pr_info("M5_NATIVE_IMAGE_BOUND bytes=%llu tensors=%u programs=%u device_cores=%u attention_maximum=%u\n",
         input->bytes,input->tensor_count,input->program_count,f->device_cores,input->attention_maximum);
     pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=%u layers=%u rm_linked=0 captured_graph=0\n",weight_bytes,role_count,f->layer_count);
+    pr_info("M6_NATIVE_STORAGE_POLICY owner=%llu weight_bytes=%llu weight_source_bytes=%llu weight_va=%llx working=discard kv=discard\n",
+        model->va_lease,model->weights.bytes,weight_bytes,model->weights.va);
     return 0;
 }
 static int source_load_poll(struct source_instance *model) {
@@ -1963,6 +1965,35 @@ static int source_poll(struct source_instance *model,u32 *out) {
     model->step_queued=false;
     rc=source_drop_channel(model);return rc?rc:1;
 }
+/* Only allocated backing counts. In particular a chunked KV view reserves
+ * a large VA while its physical pieces may all have been retired. */
+static int source_storage_add(const struct source_object *o,u64 out[MOS_STORAGE_WORDS],u32 base) {
+    if(!o->allocated)return 0;
+    if(o->tier>1)return -EINVAL;
+    out[base+o->tier]+=o->bytes;return 0;
+}
+static int source_storage_snapshot(struct source_instance *model,u64 out[MOS_STORAGE_WORDS]) {
+    if(!model || !out || !model->live)return -ENODEV;
+    if(model->pending || model->step_queued || model->placement_queued || model->move_stage || model->load_error)return -EBUSY;
+    u64 values[MOS_STORAGE_WORDS]={};values[MOS_STORAGE_OWNER]=model->va_lease;
+    int rc=source_storage_add(&model->weights,values,MOS_STORAGE_WEIGHTS_RAM);
+    if(!rc)rc=source_storage_add(&model->scratch,values,MOS_STORAGE_WORK_RAM);
+    if(!rc)rc=source_storage_add(&model->local,values,MOS_STORAGE_WORK_RAM);
+    if(!rc)rc=source_storage_add(&model->frames,values,MOS_STORAGE_FRAMES_RAM);
+    if(rc)return rc;
+    if(model->kv_table.allocated) {
+        for(u32 chunk=0;chunk<model->kv_chunks;chunk++) {
+            const struct source_kv_piece *pieces=source_kv_pieces(model,chunk);
+            for(u32 half=0;half<2*model->input->layer_count;half++) {
+                u64 physical,bytes;u32 tier;
+                rc=mos_role_object_location(pieces[half].id,&physical,&bytes,&tier);if(rc)return rc;
+                if(tier>1)return -EINVAL;
+                values[MOS_STORAGE_KV_RAM+tier]+=bytes;
+            }
+        }
+    } else {rc=source_storage_add(&model->kv,values,MOS_STORAGE_KV_RAM);if(rc)return rc;}
+    memcpy(out,values,sizeof(values));return 0;
+}
 /* Empty-batch lifecycle work. Active immutable weights stay hot; only an
  * explicitly drained parking Step demotes them through the shared Move/PTE
  * writer. No arithmetic or token completion is manufactured by this path. */
@@ -1986,10 +2017,10 @@ static int source_placement_post(struct source_instance *model,u32 resident,u64 
     model->placement_id=step;model->placement_target=resident;model->placement_queued=true;
     model->placement_cursor=model->placement_storage_phase=0;
     model->compiled.valid=model->frame_constants_ready=false;
-    pr_info("M5_NATIVE_PLACEMENT_POST step=%llu resident=%u empty_batch=1 owners=0 weights_tier=%u\n",step,resident,model->weights.tier);
+    pr_info("M5_NATIVE_PLACEMENT_POST step=%llu resident=%u empty_batch=1 owners=0 weights_tier=%u owner=%llu\n",step,resident,model->weights.tier,model->va_lease);
     const struct source_object *o=&model->weights;
-    pr_info("M5_NATIVE_PLACEMENT_OBJECT step=%llu object=weights bytes=%llu initial=%u stable_va=%llx\n",
-        step,o->bytes,o->tier,o->va);
+    pr_info("M5_NATIVE_PLACEMENT_OBJECT step=%llu object=weights bytes=%llu initial=%u stable_va=%llx owner=%llu\n",
+        step,o->bytes,o->tier,o->va,model->va_lease);
     return 0;
 }
 /* Sequence working state is discarded when drained. Keep its VA and
@@ -2041,8 +2072,11 @@ static int source_placement_poll(struct source_instance *model,u64 step) {
     model->times[model->placement_target?MOS_PROFILE_WAKE_NS:MOS_PROFILE_PARK_NS]+=model->placement_at-model->placement_begin;
     model->times[model->placement_target?MOS_PROFILE_WAKES:MOS_PROFILE_PARKS]++;
     model->retained=!model->placement_target;model->placement_queued=false;
-    pr_info("M5_NATIVE_PLACEMENT_PASS step=%llu resident=%u weights_tier=%u private_kv=%u kv_tier=%u copy_fenced=1 mmu_fenced=1\n",
-        step,model->placement_target,model->weights.tier,model->kv.allocated,model->kv.tier);
+    u64 storage[MOS_STORAGE_WORDS]={0};int storage_status=source_storage_snapshot(model,storage);
+    pr_info("M5_NATIVE_PLACEMENT_PASS step=%llu resident=%u weights_tier=%u private_kv=%u kv_tier=%u copy_fenced=1 mmu_fenced=1 owner=%llu storage_status=%d kv_ram=%llu kv_vram=%llu work_ram=%llu work_vram=%llu frame_ram=%llu frame_vram=%llu\n",
+        step,model->placement_target,model->weights.tier,model->kv.allocated,model->kv.tier,model->va_lease,storage_status,
+        storage[MOS_STORAGE_KV_RAM],storage[MOS_STORAGE_KV_VRAM],storage[MOS_STORAGE_WORK_RAM],storage[MOS_STORAGE_WORK_VRAM],
+        storage[MOS_STORAGE_FRAMES_RAM],storage[MOS_STORAGE_FRAMES_VRAM]);
     return 1;
 }
 static int source_retire_object(struct source_object *o) {

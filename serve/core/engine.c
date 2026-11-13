@@ -179,6 +179,11 @@ int mos_engine_native_copy(struct engine_instance **out) {
 u64 mos_engine_instance_image(struct engine_instance *c) {return c?c->image_key:0;}
 const char *mos_engine_native_model_name(void) {return MOS_NATIVE_MODEL_NAME;}
 u64 mos_engine_native_model_key(void) {return MOS_NATIVE_CATALOG_KEY;}
+int mos_engine_instance_storage(struct engine_instance *c,u64 out[MOS_STORAGE_WORDS]) {
+ if(!c || !out)return -EINVAL;
+ if(!role_has_gpu || c->image_key!=MOS_NATIVE_CATALOG_KEY)return -EOPNOTSUPP;
+ return source_storage_snapshot(&c->model,out);
+}
 int mos_engine_instance_bounds(struct engine_instance *c,u64 out[12]) {
  if(c && out && c->image_key==MOS_NATIVE_CATALOG_KEY && c->model.live) {
   struct source_instance *m=&c->model;

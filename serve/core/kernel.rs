@@ -166,6 +166,18 @@ pub unsafe extern "C" fn mos_instance_profile(id:u64,op:u32,out:*mut u64)->i32 {
     extern "C" {fn mos_engine_instance_profile(context:*mut core::ffi::c_void,op:u32,out:*mut u64)->i32;}
     match registry::get(id) {Ok(s)=>mos_engine_instance_profile(s.engine.context,op,out),Err(e)=>errno::<()>(Err(e))}
 }
+/// Read-only physical inventory; never publish a half-mapped placement.
+#[no_mangle]
+pub unsafe extern "C" fn mos_instance_storage(id:u64,out:*mut u64)->i32 {
+    if out.is_null() {return -22;}
+    extern "C" {fn mos_engine_instance_storage(context:*mut core::ffi::c_void,out:*mut u64)->i32;}
+    match registry::get(id) {
+        Ok(s)=>if matches!(s.state(),InstanceState::Ready|InstanceState::Retained) {
+            mos_engine_instance_storage(s.engine.context,out)
+        } else {-16},
+        Err(e)=>errno::<()>(Err(e)),
+    }
+}
 /// How long the owner may hold a lone ready prompt so prompts that arrive together are read together (0: post at once).
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_gather_ns(id:u64)->u64 {

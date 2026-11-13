@@ -3877,13 +3877,18 @@ except BlockingIOError:sys.exit(7)
 
         native = importlib.import_module("serve.gpu-native.gpu")
         ready = dict(
-            models=[dict(state="ready")], admission_open=True, drained=False,
-            live=0, queued=0, running=0, bytes=dict(ram=[0, 128], vram=[8192, 256]),
+            models=[dict(state="ready",default_instance=1)], admission_open=True, drained=False,
+            live=0, queued=0, running=0, bytes=dict(ram=[0, 128], vram=[12288, 256]),
         )
         retained = dict(
-            ready, models=[dict(state="retained")], admission_open=False, drained=True,
+            ready, models=[dict(state="retained",default_instance=1)], admission_open=False, drained=True,
             bytes=dict(ram=[8192, 128], vram=[0, 256]),
         )
+        storage=dict(owner=1,weights_ram_bytes=0,weights_vram_bytes=8192,
+                     working_tensor_ram_bytes=0,working_tensor_vram_bytes=4096,
+                     kv_ram_bytes=0,kv_vram_bytes=256,frames_ram_bytes=0,frames_vram_bytes=4096)
+        ready['instance_profiles']=[dict(instance=1,storage_status=0,storage=storage)]
+        retained['instance_profiles']=[dict(instance=1,storage_status=0,storage={k:8192 if k=='weights_ram_bytes' else 1 if k=='owner' else 0 for k in storage})]
         responses = [{}, ready, {}, retained, {}, ready]
         for mismatch in (False, True):
             with tempfile.TemporaryDirectory() as temporary, patch.object(
@@ -3918,10 +3923,15 @@ except BlockingIOError:sys.exit(7)
         from types import SimpleNamespace
         from unittest.mock import Mock
         native = importlib.import_module("serve.gpu-native.gpu")
-        ready = dict(models=[dict(state="ready")], admission_open=True, drained=False,
-                     live=0, queued=0, running=0, bytes=dict(ram=[0, 128], vram=[8192, 256]))
-        retained = dict(ready, models=[dict(state="retained")], admission_open=False,
+        ready = dict(models=[dict(state="ready",default_instance=1)], admission_open=True, drained=False,
+                     live=0, queued=0, running=0, bytes=dict(ram=[0, 128], vram=[12288, 256]))
+        retained = dict(ready, models=[dict(state="retained",default_instance=1)], admission_open=False,
                         drained=True, bytes=dict(ram=[8192, 128], vram=[0, 256]))
+        storage=dict(owner=1,weights_ram_bytes=0,weights_vram_bytes=8192,
+                     working_tensor_ram_bytes=0,working_tensor_vram_bytes=4096,
+                     kv_ram_bytes=0,kv_vram_bytes=256,frames_ram_bytes=0,frames_vram_bytes=4096)
+        ready['instance_profiles']=[dict(instance=1,storage_status=0,storage=storage)]
+        retained['instance_profiles']=[dict(instance=1,storage_status=0,storage={k:8192 if k=='weights_ram_bytes' else 1 if k=='owner' else 0 for k in storage})]
         for complete in (True, False):
             with tempfile.TemporaryDirectory() as temporary, patch("http.client.HTTPConnection") as http:
                 directory = Path(temporary); log = directory / "eval-boot.log"

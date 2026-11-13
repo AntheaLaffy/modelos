@@ -221,7 +221,7 @@ def freeze_source_pack(config, storage, context):
     return dict(disk=str(target), catalog=catalog, image_disk=str(image), firmware_disk=str(firmware), profile='offload', boundary='queued complete canonical Image; original immutable timing pack and additional NVMe boot adapter; source component, not offload forward')
 
 
-def placement_summary(log):
+def _legacy_placement_summary(log):
     """Lifecycle inventory and real fences; old Images have no private inventory."""
     active, previous, records, demotions, ticket_previous = None, 0, [], set(), 0
     for line in log.splitlines():
@@ -280,6 +280,101 @@ def placement_summary(log):
     if active:
         raise AssertionError('Placement Step has not drained')
     return dict(records=records, parked_weight_tickets=demotions)
+
+
+def _receipt_fields(line):
+    """Fields of the provider's versioned lifecycle receipt, not kernel roles."""
+    try:
+        pairs=[word.split('=',1) for word in line.split()[1:]]
+        if any(len(pair)!=2 for pair in pairs) or len({p[0] for p in pairs})!=len(pairs):
+            raise ValueError('duplicate/non-field receipt')
+        return dict(pairs)
+    except ValueError as error:
+        raise AssertionError('Malformed storage lifecycle receipt') from error
+
+
+def _storage_policies(log):
+    policies={}
+    for line in log.splitlines():
+        if not line.startswith('M6_NATIVE_STORAGE_POLICY '):continue
+        f=_receipt_fields(line)
+        try:
+            owner=int(f['owner']);size=int(f['weight_bytes']);source=int(f['weight_source_bytes']);va=int(f['weight_va'],16)
+            valid=(owner>0 and owner not in policies and size>0 and source>0 and
+                   0<=size-source<2<<20 and size%(2<<20)==0 and va>0 and va%(2<<20)==0 and
+                   f['working']=='discard' and f['kv']=='discard')
+        except (KeyError,ValueError) as error:raise AssertionError('Invalid storage policy receipt') from error
+        if not valid:raise AssertionError('Invalid storage policy receipt')
+        policies[owner]=dict(bytes=size,source_bytes=source,stable_va=va)
+    return policies
+
+
+def placement_summary(log):
+    policies=_storage_policies(log)
+    if not policies:return _legacy_placement_summary(log)
+    active,previous,last_ticket,seen,records,unscoped={}, {}, {}, set(), [], []
+    for line in log.splitlines():
+        if line.startswith('M5_NATIVE_PLACEMENT_POST '):
+            f=_receipt_fields(line);owner=int(f['owner']);step=int(f['step']);resident=int(f['resident'])
+            if (owner not in policies or owner in active or step<=previous.get(owner,0) or
+                resident not in (0,1) or f['empty_batch']!='1' or f['owners']!='0' or f['weights_tier'] not in ('0','1')):
+                raise AssertionError('Overlapping, stale or unowned placement Step')
+            active[owner]=dict(owner=owner,step=step,resident=resident,initial=int(f['weights_tier']),weights=[],objects={},moves={})
+        elif line.startswith('M5_NATIVE_PLACEMENT_OBJECT '):
+            f=_receipt_fields(line);owner=int(f['owner']);a=active.get(owner);name=f['object'];size=int(f['bytes']);va=int(f['stable_va'],16)
+            if (not a or int(f['step'])!=a['step'] or a['moves'] or name in a['objects'] or
+                size<4096 or size%4096 or va<=0 or va%4096 or f['initial'] not in ('0','1')):
+                raise AssertionError('Invalid private placement inventory')
+            if name=='weights' and (size!=policies[owner]['bytes'] or va!=policies[owner]['stable_va']):
+                raise AssertionError('Changed weight identity within owner lifetime')
+            a['objects'][name]=dict(bytes=size,initial=int(f['initial']),stable_va=va)
+        elif line.startswith(('MODEL_MOVE ','M2_NATIVE_RELOCATE_PASS ','M5_NATIVE_RELOCATE_PASS ')):
+            f=_receipt_fields(line);ticket=int(f['ticket']);name=f['object'];size=int(f['bytes']);va=int(f['stable_va'],16);tier=int(f['tier'])
+            if ticket<=0 or ticket in seen or f['copy_fenced']!='1' or f['mmu_fenced']!='1' or int(f['elapsed_ns'])<=0:
+                raise AssertionError('Duplicate ticket or unfenced placement copy')
+            seen.add(ticket)
+            matches=[a for a in active.values() if name in a['objects'] and a['objects'][name]['stable_va']==va]
+            if not matches:unscoped.append(dict(ticket=ticket,object=name,tier=tier));continue
+            if len(matches)!=1:raise AssertionError('Ambiguous private copy owner')
+            a=matches[0];o=a['objects'][name];owner=a['owner']
+            if (tier!=a['resident'] or o['initial']==tier or o['bytes']!=size or name in a['moves'] or ticket<=last_ticket.get(owner,0)):
+                raise AssertionError('Changed object, duplicate move or stale owner ticket')
+            sampled=int(f['sampled_bytes']) if 'sampled_bytes' in f else None
+            if sampled is not None and (sampled!=min(size,8192) or int(f.get('guard_bytes','0'))<4096):
+                raise AssertionError('Incomplete historical copy guards')
+            last_ticket[owner]=ticket
+            a['moves'][name]=dict(ticket=ticket,sampled_bytes=sampled,object=name,tier=tier,bytes=size,stable_va=va,elapsed_ns=int(f['elapsed_ns']))
+            if name=='weights':a['weights'].append(ticket)
+        elif line.startswith('M5_NATIVE_PLACEMENT_PASS '):
+            f=_receipt_fields(line);owner=int(f['owner']);a=active.get(owner)
+            if (not a or int(f['step'])!=a['step'] or int(f['resident'])!=a['resident'] or
+                int(f['weights_tier'])!=a['resident'] or f['copy_fenced']!='1' or f['mmu_fenced']!='1'):
+                raise AssertionError('Unfenced or incomplete placement Step')
+            required={name for name,o in a['objects'].items() if o['initial']!=a['resident']}
+            if 'weights' not in a['objects'] or set(a['moves'])!=required:
+                raise AssertionError('Missing owned object copy fence')
+            if int(f['storage_status']):raise AssertionError('Physical placement observation unavailable')
+            physical={key:int(f[key]) for key in ('kv_ram','kv_vram','work_ram','work_vram','frame_ram','frame_vram')}
+            if any(value<0 for value in physical.values()) or (not a['resident'] and any(physical.values())):
+                raise AssertionError('Discarded working backing remains resident')
+            # private_kv is a VA-view flag on chunked KV; only physical bytes
+            # describe whether its backing was released, never that flag.
+            a['physical']=physical;previous[owner]=a['step'];records.append(a);del active[owner]
+    if active:raise AssertionError('Placement Step has not drained')
+    return dict(records=records,parked_weight_tickets={t for a in records if not a['resident'] for t in a['weights']},unscoped_moves=unscoped,policies=policies)
+
+
+def _owned_relocation_summary(placement,full):
+    if placement['unscoped_moves']:raise AssertionError('Residency move outside its owned placement')
+    states={};records=[]
+    for a in placement['records']:
+        states.setdefault(a['owner'],set()).add(a['resident'])
+        records.extend(dict(row,owner=a['owner']) for row in a['moves'].values())
+    if full and not any({0,1}<=directions for directions in states.values()):
+        raise AssertionError('Missing complete owner park/wake cycle')
+    return dict(pass_=True,records=records,directions=sorted({(r['object'],r['tier']) for r in records}),
+                placement_steps=placement['records'],weight_granule_bytes=2097152,
+                boundary='per-source-lease weights Move/copy/MMU fences; disposable working/KV backing released and rebuilt, not copied; scopes independent Instance lifetimes; serving token/text checked separately')
 
 
 def placement_cycle(vm, case, directory, request, *, autonomous=False):
@@ -341,21 +436,37 @@ def placement_cycle(vm, case, directory, request, *, autonomous=False):
         connection.close()
     first = request(vm.host, case, observed_path=directory / 'placement-before-observed.json')
     before = wait('ready')
+    (directory/'placement-before-storage.json').write_text(json.dumps(before,indent=2)+chr(10))
     if before['live'] or before['queued'] or before['running']:
         raise AssertionError('Placement baseline still owns Requests')
     offset = log.stat().st_size if autonomous else 0
     control('POST', 'park')
     wait_fence(offset, 0)
     parked = wait('retained')
+    (directory/'placement-retained-storage.json').write_text(json.dumps(parked,indent=2)+chr(10))
     if parked['admission_open'] or not parked['drained']:
         raise AssertionError('Retained model admitted work before activation')
-    moved = parked['bytes']['ram'][0] - before['bytes']['ram'][0]
-    if moved <= 0 or before['bytes']['vram'][0] - parked['bytes']['vram'][0] != moved:
-        raise AssertionError('Parking did not transfer actual tensor storage')
+    def physical(snapshot):
+        instance=snapshot['models'][0]['default_instance']
+        row=next(r for r in snapshot['instance_profiles'] if r['instance']==instance)
+        if row['storage_status'] or row['storage'] is None:raise AssertionError('No stable physical storage inventory')
+        return row['storage']
+    original,retained=physical(before),physical(parked)
+    moved=retained['weights_ram_bytes']-original['weights_ram_bytes']
+    if (moved<=0 or original['owner']!=retained['owner'] or
+        original['weights_vram_bytes']-retained['weights_vram_bytes']!=moved or retained['weights_vram_bytes'] or
+        any(retained[key] for key in ('working_tensor_ram_bytes','working_tensor_vram_bytes','kv_ram_bytes','kv_vram_bytes','frames_ram_bytes','frames_vram_bytes'))):
+        raise AssertionError('Parking did not move owned weights and release disposable backing')
+    discarded=original['working_tensor_vram_bytes']-retained['working_tensor_vram_bytes']
+    if (parked['bytes']['ram'][0]-before['bytes']['ram'][0]!=moved or
+        before['bytes']['vram'][0]-parked['bytes']['vram'][0]!=moved+discarded):
+        raise AssertionError('Tensor counter balance differs from physical weights/workspaces')
     offset = log.stat().st_size if autonomous else 0
     control('POST', 'load')
     wait_fence(offset, 1)
     restored = wait('ready')
+    (directory/'placement-restored-storage.json').write_text(json.dumps(restored,indent=2)+chr(10))
+    if physical(restored)!=original:raise AssertionError('Activation did not restore owned physical capacity')
     if not restored['admission_open']:
         raise AssertionError('Activation did not reopen admission')
     # The page-table writer deliberately retains private directory objects
@@ -365,9 +476,9 @@ def placement_cycle(vm, case, directory, request, *, autonomous=False):
         if restored['bytes'][tier][:2] != before['bytes'][tier][:2]:
             raise AssertionError('Activation did not restore tensor/KV capacity')
     last = request(vm.host, case, observed_path=directory / 'placement-after-observed.json')
-    result = dict(pass_=True, autonomous_progress=True if autonomous else None, tensor_bytes_moved_each_way=moved, before=before,
+    result = dict(pass_=True, autonomous_progress=True if autonomous else None, tensor_bytes_moved_each_way=moved, tensor_workspace_bytes_discarded=discarded, before=before,
                   retained=parked, restored=restored, exact_before=first, exact_after=last,
-                  boundary='actual drained empty-batch Step; tensor RAM/VRAM counters; copy/MMU guards; exact model IDs/text on both sides; see placement inventory for private programs/workspaces; captured banks retained')
+                  boundary='actual drained empty-batch Step; per-owner physical weights RAM/VRAM transfer and disposable working backing release/rebuild with exact global Tensor counter balance; copy/MMU fences and exact model IDs/text on both sides')
     (directory / 'placement-cycle.json').write_text(json.dumps(result, indent=2) + chr(10))
     return result
 
@@ -379,6 +490,7 @@ def relocation_summary(log, full=True):
     these records do not assert a full-object CPU byte comparison.
     """
     placement = placement_summary(log)
+    if 'policies' in placement:return _owned_relocation_summary(placement,full)
     capacity = re.search(r"M6_NATIVE_MODEL_CAPACITY .*kv_owned=(\d+) ", log)
     upload = re.search(r"M6_NATIVE_MODEL_UPLOAD bytes=(\d+) ", log)
     if not capacity or not upload:

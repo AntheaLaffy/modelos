@@ -830,6 +830,11 @@ static void kernel_registry_states(void) {
     assert(mos_management_for(a,ma)==0&&ma[0]==1&&ma[1]==1&&ma[2]==0);
     assert(mos_management_for(b,mb)==0&&mb[0]==1&&mb[1]==1&&mb[2]==0);
     assert(mos_management_for(b,NULL)==-EINVAL);
+    u64 physical_inventory[MOS_STORAGE_WORDS];for(unsigned i=0;i<MOS_STORAGE_WORDS;i++)physical_inventory[i]=91;
+    assert(mos_instance_storage(a,NULL)==-EINVAL);
+    assert(mos_instance_storage(0,physical_inventory)==-ESTALE);
+    assert(mos_instance_storage(a,physical_inventory)==-EOPNOTSUPP);
+    for(unsigned i=0;i<MOS_STORAGE_WORDS;i++)assert(physical_inventory[i]==91);
     assert(mos_management_for(0,unchanged)==-ESTALE&&unchanged[0]==91&&unchanged[1]==92&&unchanged[2]==93);
     assert(ha.slot==hb.slot && ha.generation==hb.generation);
     assert(mos_instance_destroy(b)==-EBUSY);

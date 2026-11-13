@@ -102,6 +102,11 @@ struct mos_idle_policy {u64 after_ns,idle_since,deadline,parks,wake_posts,wake_s
 static struct mos_idle_policy idle={.after_ns=100,.idle_since=10,.deadline=110,.parks=3,.wake_posts=2,.wake_started=10,.wake_ready=30};
 static struct mos_idle_policy *mos_idle_find(u64 id){return id==2?&idle:NULL;}
 static void http_waiting_for(u64 id,u64 out[3]){out[0]=id;out[1]=id+1;out[2]=1;}
+int mos_instance_storage(u64 id,u64 out[MOS_STORAGE_WORDS]){
+ if(id>=8)return -EBUSY;
+ for(unsigned i=0;i<MOS_STORAGE_WORDS;i++)out[i]=id*100+i;
+ return 0;
+}
 int mos_management_for(u64 id,u64 out[3]){
  if(id==9)return -EIO;
  out[0]=1;out[1]=id*10+1;out[2]=id;return 0;
@@ -130,6 +135,10 @@ int main(void){
             self.assertEqual(rows[2]['idle_after_ns'],100)
             self.assertEqual(rows[2]['idle_park_posts'],3)
             self.assertEqual(rows[2]['http_wake_posts'],2)
+            self.assertEqual(rows[2]['storage']['owner'],200)
+            self.assertEqual(rows[2]['storage']['weights_vram_bytes'],202)
+            self.assertIsNone(rows[8]['storage'])
+            self.assertLess(rows[8]['storage_status'],0)
             self.assertEqual(rows[2]['http_wake_ready_ns']-rows[2]['http_wake_started_ns'],20)
             self.assertEqual(rows[3]['idle_after_ns'],0)
             self.assertEqual(rows[3]['http_waiting_connections'],3)
