@@ -1102,13 +1102,13 @@ static int prefill_submit(struct joint_owner *o) {
  rc=prefill_run_copy(o);if(rc)return rc;
  rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);if(rc)return rc;
  rc=prefill_run_post(o);if(rc)return rc;
- if(p->cpu_n_tasks){int cr=prefill_cpu_run(o);if(cr)return cr;}   /* the CPU share runs while the GPU works on the same run */
- rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);
- if(!rc&&p->d2h_wait) {   /* the MoE input rows reached the host */
+ if(!rc&&p->d2h_wait) {   /* the MoE input rows reached the host: the CPU share reads hmix, so this wait comes first */
   u64 end=role_now_ns()+PF_WAIT_NS;
   while(READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_H))!=1){if(role_now_ns()>=end){rc=-ETIMEDOUT;break;}role_pause();}
   p->d2h_wait=false;
  }
+ if(p->cpu_n_tasks){int cr=prefill_cpu_run(o);if(cr)return cr;}   /* the CPU share runs while the GPU works on the same run */
+ rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);
  if(!rc&&p->use_cc&&p->cwords) {   /* the copy channel's ticket: its last release is long done, this retires it */
   u64 end=role_now_ns()+PF_WAIT_NS;int cr;
   do{cr=mos_native_poll(&o->copy_channel,p->cticket);if(!cr){if(role_now_ns()>=end){cr=-ETIMEDOUT;break;}role_pause();}}while(!cr);
