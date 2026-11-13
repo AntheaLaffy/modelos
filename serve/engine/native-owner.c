@@ -938,8 +938,8 @@ static int source_take_channel(struct source_instance *model) {
     return mos_native_channel_init(&model->channel,&aliases);
 }
 static int source_drop_channel(struct source_instance *model) {
+    if(model->pending || model->move_stage || model->step_queued || model->ce_move.lease || model->move_op.active)return -EBUSY;
     if(!model->lease)return 0;
-    if(model->pending || model->move_stage || model->step_queued || model->ce_move.lease)return -EBUSY;
     int rc=m3_native_channel_release(model->lease,mos_native_put(&model->channel));
     if(!rc)model->lease=0;return rc;
 }
@@ -1772,7 +1772,7 @@ static int source_retire_object(struct source_object *o) {
     return 0;
 }
 static int source_unload(struct source_instance *model) {
-    if(model->pending || model->step_queued || model->placement_queued || model->move_stage)return -EBUSY;
+    if(model->pending || model->step_queued || model->placement_queued || model->move_stage || model->ce_move.lease || model->move_op.active)return -EBUSY;
     for(unsigned i=0;i<ARRAY_SIZE(model->owners);i++)
         if(model->owners[i] && i+1!=model->prefix_owner)return -EBUSY;
     if(model->prefix_owner) {

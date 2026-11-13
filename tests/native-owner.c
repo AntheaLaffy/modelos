@@ -1148,7 +1148,22 @@ static void request_capacity_pool(void) {
     assert(SOURCE_SCRATCH_BYTES>512ULL<<20);
     free(seen);free(model->forward.layers);free(model);
 }
+/* An uncertain mapping can precede move_stage; neither retry nor teardown
+ * may reclaim its Move or independent CE, even without a compute lease. */
+static void uncertain_move_lifetime(void) {
+    struct source_instance *model=calloc(1,sizeof(*model));assert(model);
+    model->move_op.active=1;
+    assert(source_move_next(model)==-EBUSY);
+    assert(source_drop_channel(model)==-EBUSY);
+    assert(source_unload(model)==-EBUSY);
+    model->move_op.active=0;model->ce_move.lease=99;
+    assert(source_move_next(model)==-EBUSY);
+    assert(source_drop_channel(model)==-EBUSY);
+    assert(source_unload(model)==-EBUSY);
+    free(model);
+}
 int main(void) {
+    uncertain_move_lifetime();
     captured_request_rows();
     request_capacity_pool();
     long_request_pool();

@@ -146,7 +146,9 @@ static int source_compute_post(struct source_instance *model) {
     return rc;
 }
 static int source_move_next(struct source_instance *model) {
-    if(model->move_stage || model->pending)return -EBUSY;
+    /* A failed map submission may own both backings before move_stage is
+     * set. Do not overwrite its Move item or return its CE lease on retry. */
+    if(model->move_stage || model->pending || model->move_op.active || model->ce_move.lease)return -EBUSY;
     source_placement_phase(model,SOURCE_PLACEMENT_SUBMIT);
     /* Only persistent weights move for parking. Private sequence storage
      * is retired/recreated separately; immutable Programs stay resident. */

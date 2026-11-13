@@ -194,8 +194,15 @@ int main(void) {
         assert(object->resident.moving);
         setup(&m,777);map_error=-EIO;
         assert(source_move_next(&m)==-EIO && ce_held && object->resident.moving);
+        /* Before a stage number exists, retry must keep the uncertain Move
+         * and CE lease instead of reaching begin() and dropping the lease. */
+        assert(!m.move_stage && m.move_op.active);
+        struct mos_move_item saved=m.move_item;
+        assert(source_move_next(&m)==-EBUSY && ce_held && m.move_op.active);
+        assert(!memcmp(&saved,&m.move_item,sizeof(saved)));
         setup(&m,777);init_error=-EINVAL;
         assert(source_move_next(&m)==-EINVAL && ce_held && !object->resident.moving && !commits);
+        assert(source_move_next(&m)==-EBUSY && ce_held && !commits);
     }
     /* No independent CE, or another owner holding it, keeps compute fallback. */
     for(unsigned arm=0;arm<2;arm++) {
