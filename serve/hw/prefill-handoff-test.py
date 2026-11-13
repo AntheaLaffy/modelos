@@ -93,7 +93,7 @@ int main(void) {
   memset(sem,0,sizeof(sem));ticks=pauses=waits=cpu_done=posted=0;
   need_cpu=hold_readback=1;p->run.count=1;p->cpu_n_tasks=1;p->push.cpu=sem;
   int rc=prefill_submit(&owner);
-  if(rc!=-ETIMEDOUT || !cpu_done) {
+  if(rc!=-ETIMEDOUT || !cpu_done || !p->d2h_wait) {
    fprintf(stderr,"FAIL timeout preservation: status=%d cpu_done=%u\n",rc,cpu_done);return 1;
   }
  }

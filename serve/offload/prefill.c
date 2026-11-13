@@ -1194,7 +1194,7 @@ static int prefill_submit(struct joint_owner *o) {
  if(!rc&&p->d2h_wait) {   /* the MoE input rows reached the host */
   u64 end=role_now_ns()+PF_WAIT_NS;
   while(READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_H))!=1){if(role_now_ns()>=end){rc=-ETIMEDOUT;break;}role_pause();}
-  p->d2h_wait=false;
+  if(!rc)p->d2h_wait=false;
  }
  if(!rc&&p->use_cc&&p->cwords) {   /* the copy channel's ticket: its last release is long done, this retires it */
   u64 end=role_now_ns()+PF_WAIT_NS;int cr;
