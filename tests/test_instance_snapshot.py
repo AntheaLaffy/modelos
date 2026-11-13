@@ -7,6 +7,51 @@ import unittest
 
 
 class InstanceSnapshot(unittest.TestCase):
+    def test_actual_models_keep_default_control_route_and_unique_instance_states(self):
+        source=Path('serve/core/http-owner.c').read_text()
+        begin=source.index('static int control_models_snapshot(')
+        end=source.index('/* These bytes are budget accounting,',begin)
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            (root/'models.h').write_text(source[begin:end])
+            (root/'check.c').write_text(r'''
+#include <assert.h>
+#include <stddef.h>
+#include <stdio.h>
+#include "serve/core/core.h"
+#define scnprintf snprintf
+#define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
+static u64 flash_instance=3;
+static const char *default_model_name(void){return "Qwen3-0.6B";}
+static const char *control_state(u64 state){(void)state;return "loading";}
+static const char *flash_state_name(void){return flash_instance?"ready":"unloaded";}
+void mos_management(u64 out[3]){out[0]=1;out[1]=out[2]=0;}
+int mos_stats_for(u64 id,struct mos_accounting *out){(void)id;*out=(struct mos_accounting){0};return 0;}
+u64 mos_instance_default(void){return 7;}
+int mos_instance_next(u64 after,struct mos_instance_info *out){
+ static const struct mos_instance_info models[]={{7,1,1,0},{3,2,1,0},{5,1,6,0},{9,1,4,0}};
+ for(unsigned i=0;i<4;i++)if(!after||models[i].id==after){
+  unsigned next=after?i+1:0;if(next==4)return 0;*out=models[next];return 1;
+ }
+ return 0;
+}
+#include "models.h"
+int main(void){char json[4096];int n=control_models_snapshot(json,sizeof(json));
+ assert(n>0&&(size_t)n<sizeof(json));printf("[%s]\n",json);return 0;}
+''')
+            subprocess.run(['cc','-std=c11','-O1','-Wall','-Wextra','-Werror',
+                '-fsanitize=address,undefined','-I.',str(root/'check.c'),'-o',str(root/'check')],check=True)
+            rows=json.loads(subprocess.check_output([str(root/'check')],text=True))
+            self.assertEqual(len(rows),4)
+            by_id={row['id']:row for row in rows}
+            self.assertEqual(len(by_id),4)
+            default=by_id['Qwen3-0.6B']
+            self.assertNotIn('instance',default) # legacy perf chooses /unload, not /unload/<name>
+            self.assertEqual((default['default_instance'],default['state']),(7,'loading'))
+            self.assertEqual(by_id['Qwen3.8-Flash-Next']['instance'],3)
+            self.assertEqual(by_id['native-copy-5']['state'],'restoring')
+            self.assertEqual(by_id['native-copy-9']['state'],'failed')
+
     def test_actual_pending_placement_detection_keeps_nondefault_owner_awake(self):
         source=Path('serve/core/http-owner.c').read_text()
         begin=source.index('static bool any_placement(')

@@ -372,6 +372,29 @@ static const char *control_state(u64 state) {
     return control_failed ? "failed" : model_loading ? "loading" :
         state < ARRAY_SIZE(names) ? names[state] : "failed";
 }
+/* Preserve named default/Flash controls while exposing private copies. The
+ * complete registry state/accounting lives separately in instance_profiles. */
+static int control_models_snapshot(char *json,size_t capacity) {
+    u64 management[3]={0};mos_management(management);
+    struct mos_accounting flash={0};if(flash_instance)mos_stats_for(flash_instance,&flash);
+    int n=scnprintf(json,capacity,
+        "{\"id\":\"%s\",\"state\":\"%s\",\"default_instance\":%llu},"
+        "{\"id\":\"Qwen3.8-Flash-Next\",\"state\":\"%s\",\"instance\":%llu,\"live\":%llu,\"steps\":%llu}",
+        default_model_name(),control_state(management[0]),(unsigned long long)mos_instance_default(),
+        flash_state_name(),(unsigned long long)flash_instance,(unsigned long long)flash.live,(unsigned long long)flash.steps);
+    static const char *const names[]={"unloaded","ready","quiescing","drained",
+        "failed","retained","restoring","parking"};
+    struct mos_instance_info info;u64 after=0;
+    while(mos_instance_next(after,&info)>0) {
+        after=info.id;
+        if(info.id==mos_instance_default() || info.id==flash_instance)continue;
+        n+=scnprintf(json+n,capacity-n,
+            ",{\"id\":\"native-copy-%llu\",\"state\":\"%s\",\"instance\":%llu,\"image\":%llu,\"live\":%llu}",
+            (unsigned long long)info.id,info.state<ARRAY_SIZE(names)?names[info.state]:"failed",
+            (unsigned long long)info.id,(unsigned long long)info.image,(unsigned long long)info.live);
+    }
+    return n;
+}
 /* These bytes are budget accounting, not a physical residency measurement.
  * Failed/quarantined Instances remain visible with unavailable fields null. */
 static int control_instance_snapshot(char *json,size_t capacity,u64 instance) {
@@ -402,24 +425,7 @@ static void control_stats(unsigned index, unsigned status) {
         admitted_total, m[1], m[2], done_total, a.live, refused_total,
         cancellations, tokens_in, tokens_out, drain_requested ? "false" : "true",
         drain_requested && !control_failed && !a.live && text_connection < 0 && !model_loading && !model_placing && !park_requested ? "true" : "false");
-    /* Every Instance the owner holds, not a fixed pair: a many-model host reports as many models as it
-     * adopted, each with its own state, so a client attributes results per model id. The default model
-     * keeps its own reply above; this list is the authoritative per-instance view. */
-    {
-        struct mos_instance_info info; u64 after = 0; int first = 1;
-        while (mos_instance_next(after, &info) > 0) {
-            after = info.id;
-            n += scnprintf(json + n, BODY_BYTES - n,
-                "%s{\"id\":\"%s\",\"state\":\"%s\",\"instance\":%llu,\"image\":%llu,\"live\":%llu}",
-                first ? "" : ",", default_model_name(), control_state(info.state), info.id, info.image, info.live);
-            first = 0;
-        }
-        if (flash_instance) {
-            n += scnprintf(json + n, BODY_BYTES - n,
-                "%s{\"id\":\"Qwen3.8-Flash-Next\",\"state\":\"%s\",\"instance\":%llu,\"live\":%llu,\"steps\":%llu}",
-                first ? "" : ",", flash_state_name(), flash_instance, flash.live, flash.steps);
-        }
-    }
+    n+=control_models_snapshot(json+n,BODY_BYTES-n);
     n += scnprintf(json + n, BODY_BYTES - n,
         "],\"objects\":%llu,"
         "\"object_kinds\":[\"tensor\",\"kv\",\"expert\",\"gradient\",\"program\"],"

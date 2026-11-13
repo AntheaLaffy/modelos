@@ -149,7 +149,11 @@ else:
 from serve.hw.m3.program import hardware_header
 bringup = boot_report["named_program"]
 hardware_header(bringup["parameters"], GPU / "bringup-parameters.h")
-model = image_inputs["native_model"]
+model = dict(image_inputs["native_model"])
+# All new native weights live on model disks. Older input manifests remain
+# usable without silently embedding a whole checkpoint in the boot Image.
+if not model.get("disk_device"):
+    model["disk_device"] = "vda"
 model_dir = Path(model["directory"])
 model_manifest = json.loads((model_dir / "image.json").read_text())
 from serve.image.model_disk import describe as describe_model_disk
