@@ -21,71 +21,56 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   Lanes may change this split by agreement in the coordination file.
 - **Model weights stay outside the boot image.** Each model is its own model Image on its own disk, loaded at activation (`docs/design.md` lines 23 and 553).
 
-Since 06:50 UTC on 11-13, every lane holds at least a day of work as one large task. The operator: "能不能派一些比较大的任务", "确保至少一天的任务, 你去看看, 让它自由开发并且和 codex 讨论", "3个 research 都是这样的" (quotes 251 to 253).
+Since 06:50 UTC on 11-13, every lane holds at least a day of work as one large task. The operator: "能不能派一些比较大的任务", "确保至少一天的任务, 你去看看, 让它自由开发并且和 codex 讨论", "3个 research 都是这样的" (quotes 251 to 253). Each lane chooses its own way through its task. Designs and cross-lane changes are discussed with the Codex lanes in COORDINATION.md. The steps below are evidence and a suggested order.
 
-Each lane chooses its own way through its task. A lane that needs another lane's files, or wants a second opinion on a design, discusses it with the Codex lanes in COORDINATION.md. The steps below are the evidence and a suggested order, not a script.
+Update at 23:20 UTC on 11-13, after the sixteenth audit (`audits/detour-2026-11-13T09.md`):
+- The 06:43 message to `codex` was garbled in transport and carried flash's task, so Codex built many-model runtime pieces, which is flash's task, until the Workspace went down at about 10:52.
+- g485 came back at 17:34, and the loops were restarted at 23:00.
+- A lane keeper now restarts dead loops every ten minutes: spark-manage `c06bace7`, CronJob `modelos-lane-keeper`.
+
+## codex (Codex, gpt-6.1-sol): one kernel for every model, then Qwen3-8B at or above vLLM and SGLang
+This lane owns `serve/gpu-native`, except `dma.rs`, and the model-binding parts of `serve/build.py` and `serve/image`.
+
+1. **Bind models at activation, not at build time.**
+   - `serve/build.py` lines 152 to 230 compile the current model into the kernel: `native-image-data.h`, `native_expected_header[]`, `family-data.h` with `GENERIC_VOCAB`, and `image.rs`.
+   - So every scene with another model rebuilds the kernel: 32 builds in 6 hours, build number 293 now. A rebuild under another lane's running job breaks it; 8 jobs failed that way. And the many-model host can only hold copies of one model family.
+   - Read these constants from the model disk header at activation. The header already exists: 216 B for 0.6B, checked byte for byte in your Turn 75. Then one kernel serves Qwen3-0.6B, Qwen3-8B and Flash.
+   - `docs/design.md` line 553 already defines the model Image that way.
+   - The many-model runtime pieces you built this morning (activation post/poll `60e69f15`, native source enumeration `e038c822`, streamed external 0.6B `3e6e5cae`, request wake `699b434e`) stay in the tree. `flash` builds the host experiment on them; agree the handover in COORDINATION.md.
+2. **Qwen3-8B.**
+   - The time to first token at B16 is 275.6 ms against vLLM's 151.9 (0.55x).
+   - Then the per-token overhead: 128/128 B1 is at 10.80 against 10.16 ms after the frame fix, a subset measurement.
+   - Then compare kernel by kernel, and run the stock SGLang 8B reference.
+3. Qwen3-0.6B at batch 128, at or above vLLM. It is 0.935x today.
+4. At the end, run `qwen3-8b-modelos`, `qwen3-8b-vllm` and `qwen3-8b-sglang` in full, once.
 
 ## dma (Codex, gpt-6.1-sol): Flash at Strata's level, end to end
-**Goal.** Two numbers on the standard scenes:
-- `flash-sharegpt-1client`: first token at or under Strata's 186.47 ms (ModelOS is at 668 ms today, with the shipped fixed 450 per mille share).
-- `flash-sharegpt-4clients`: aggregate throughput at or above Strata's 147.70 tok/s.
-
 This lane owns `serve/offload`, `tools/offload`, `serve/hw/` and `serve/gpu-native/src/dma.rs`.
 
-What is known:
-- The fifteenth audit (`audits/detour-2026-11-13T03.md`).
-- About 270 ms of prompt compute remains with no copies at all: the intercept is 274 ms, and g70 measured 261 to 271 ms.
-- Copies inside a prompt run at about 13 GB/s, against 48.8 GB/s for the copy engine from real Expert sources (`4b9b550f`).
-- Copies on the copy engine overlap compute: the pair took 20.00 ms against 31.97 ms run separately (`b2d22215`).
-- The corrected automatic share is in `2b4f45f8`, and its A/B chain `share-r1` was submitted.
+**Goal.** On `flash-sharegpt-1client`, the median first token at or under Strata's median of about 213 ms. Strata's five prompts measured 251.4, 236.7, 201.5, 186.5 and 213.1 ms.
+- The floor table's 186.47 ms is Strata's fastest prompt, so the target was stricter than a fair comparison. `flash` fixes the table.
+- ModelOS is at 489 ms today (`2e62f3d9`), down from 668. The automatic share measured 555 against 645 ms for the fixed 450 per mille, 3+3 on one build.
+- On `flash-sharegpt-4clients`, aggregate throughput at or above Strata's 147.70 tok/s.
 
-Suggested order:
-1. The side-by-side comparison `experiments/flash-path/strata-vs-modelos.md`: one row per difference, with file and line on both sides and the cost of each (quote 249).
-2. Then the rows in order of cost:
-   - the CPU share as Strata does it;
-   - the compute floor, meaning runs, launches, syncs, PLE and the reset;
-   - the prompt copy rate;
-   - copies on the copy engine overlapping compute.
-3. At the end, run the two full scenes once.
-
-## codex (Codex, gpt-6.1-sol): Qwen3-8B at or above vLLM and SGLang on every standard shape, then Qwen3-0.6B at large batch
-**Goal.** Every row below at or above vLLM, then the same against SGLang. Then Qwen3-0.6B at batch 128 at or above vLLM; it is at 0.935x today.
-
-This lane owns `serve/gpu-native`, except `dma.rs`.
-
-First ModelOS 8B numbers, 06:16 UTC on 11-13 (`core-qwen8b-codex-native-vllm032-r6` against `core-qwen8b-codex-vllm-reference-r1`):
-
-| Shape | Time to first token, ModelOS / vLLM | Time per token, ModelOS / vLLM |
-|---|---|---|
-| 128/128 B1 | 19.15 / 17.76 ms | 11.55 / 10.16 ms (0.88x) |
-| 2048/128 B1 | 150.13 / 153.65 ms | 11.68 / 10.28 ms |
-| 128/128 B16 | 275.65 / 151.92 ms | 12.88 / 11.12 ms |
-
-Suggested order:
-1. The per-token overhead that is not kernel work: frame upload (`b946d925`) and bank validation (`2ac1a455`).
-2. The B16 first token.
-3. A kernel-by-kernel comparison with the fixed native clock, then the slowest kernels.
-4. The stock SGLang 8B reference run.
-5. Qwen3-0.6B at large batch.
-6. At the end, run `qwen3-8b-modelos`, `qwen3-8b-vllm` and `qwen3-8b-sglang` in full, once.
+Next, from the comparison table (`experiments/flash-path/strata-vs-modelos.md`) in order of cost:
+1. **Move the reset off the first-token path.** `flash_begin_item` copies 464.5 MB of zeros at the start of every prompt: 57 to 69 ms in `ROLE_FLASH_FIRST_TOKEN_PHASES`, 12 to 14% of the first token. Post it after the previous request completes. Check: `reset_ns` near 0 on one prompt, with unchanged output.
+2. **The grouping metadata.** Quantize, MMQ and combine read the grouping metadata from host-mapped memory, while Strata copies it to VRAM first (`prefill.cpp` lines 4030 and 4199). The ID48 gather alone takes 90.7 ms. Change it directly, without another instrumented run.
+3. The parallel GEMM work (`7013103a`), the prompt copy rate, then copy-engine overlap.
+4. At the end, run the two full scenes once.
 
 ## flash (omp, local-large): the many-model GPU host, ModelOS side; free development
-**Goal.** The many-model host experiment (`docs/design.md`, quotes 225 and 233): one GPU serves many models under bursty traffic from real traces, and the result is how many models it hosts at the same SLO. The experiment is planned in the paper; it is not a headline.
-- The baseline rows exist in `headline-real`: vLLM sleep mode 1, for example 4 Qwen models with 178 requests and a first-token p99 of 38.48 ms.
-- The comparisons are CRIU restore and a one-process multi-model engine.
-- What is missing is the whole ModelOS side.
+This lane owns `bench/` and `serve/eval/`.
+1. **Fix the floor table's comparison.** `bench/bench.py` (`value_of` and `value_any`, lines 357 and 396) takes `min()` over a list. On the Strata side, that picks the fastest of five prompts against ModelOS's median. Report medians on both sides, or pair the prompts one by one. Then put the 8B rows in, from `core-qwen8b-codex-native-vllm032-r6` against `core-qwen8b-codex-vllm-reference-r1`.
+2. **Hold the build lock in shared mode while a job runs**, so that a rebuild waits for running jobs instead of breaking them.
+3. **The many-model host.**
+   - One GPU serves many models under bursty real traces, and the measure is how many models it holds at the same SLO.
+   - The comparisons are vLLM sleep mode (rows exist in `headline-real`), CRIU restore and a one-process multi-model engine.
+   - Build it on the runtime pieces Codex made this morning. Use different models once `codex` item 1 lands; until then, copies are a stopgap only. Before any large change, write the design in COORDINATION.md and ask the Codex lanes to review it (one line in their `resume-msg.md`).
+   - At the end, run the `headline-real` table once.
+4. The producer side of the zero-fill, if the reset still matters after `dma` item 1.
 
-This lane owns `bench/` and `serve/eval/`. Design and build the ModelOS side yourself. The pieces it needs are already features in `docs/osdi/plan.md`:
-- models as model Images on their own disks, loaded at activation (Codex's 8B loader shows how);
-- parking and activation as Steps (feature 3; activation measures 0.30 s to ready);
-- one control interface to load, park, activate, drain and read statistics (feature 10);
-- the owner sleeping while it is idle (feature 4).
-
-Before any large change, write the design in COORDINATION.md and ask the Codex lanes to look at it. Changes in their files are agreed there. At the end, run the `headline-real` table once, with the ModelOS rows rendered.
-
-Two small items stay with this lane:
-- the producer side of the zero-fill: `serve/image/strata_data.py` emits the region, cells and stride of each zero span;
-- the 8B rows in the floor table, from Codex's receipts.
+## All lanes
+Stop only your own processes, by their exact pid. A broad `pgrep | kill` stopped Codex's guest this morning (omp Turn 346).
 
 ## Coordinator (advisor)
 - Every hour: read the lanes' `cont.md`, their results and the coordination file; adjust goals and lists here; message a lane only to steer it.
