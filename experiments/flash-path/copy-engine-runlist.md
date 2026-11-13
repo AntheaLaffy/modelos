@@ -33,7 +33,16 @@ In open-gpu-kernel-modules (`/workspaces/modelos/sources/nvidia-stock`):
 "Open a separate channel on the CE's runlist" is therefore not a knob the guest can turn: it is the channel
 ModelOS already has, on the runlist the RM gave that CE.
 
-## And measured, the overlap does not happen
+## What the old probe could and could not show
+
+**Correction (DMA lane, 2026-11-13 03:00).** The `PF_MEASURE=4` probe below posts **all** its arms to
+`o->channel`, and its `D>=1` poll accepts `0xffffffffe` — the pending marker — as completion. So its
+`chain_alone_ns = 85-129 ns` is the marker observation, not an idle chain, and its rows do **not** compare two
+runlists: the inherited compute tokens are runlist 0 while `COPY(4)`'s `400d0003` is runlist **13**. The
+dedicated-CE negative result claimed from it (g89) does not stand on that evidence; the DMA lane's exact-ticket
+adapter measures the real pair.
+
+## The old probe's numbers
 
 `PF_MEASURE=4` already probed exactly this (`ROLE_FLASH_OVERLAP_PROBE`, three runs):
 
@@ -50,7 +59,6 @@ queues behind the compute channel's work rather than beside it.
 
 ## Conclusion
 
-The lever is **fewer bytes, not more overlap** — which is exactly what Strata's CPU share does, and what
-Turn 110 (g88, g89) showed for copies issued behind compute on this channel. A plausible cause, not yet
-verified: both channels share the one PCIe link and the H2D engine's SysMem read path in this VM, so a copy
-cannot proceed while the compute channel is doing its own Expert reads.
+Pending the DMA lane's exact-ticket numbers, the lever reads as **fewer bytes, and plausibly overlap** — which is exactly what Strata's CPU share does, and what
+Turn 110 (g88, g89) showed for copies issued behind compute on this channel. The old probe's 5.30 ms for a 1.3 ms copy suggests the copy did not run beside the
+chain, but with its completion detection corrected the number needs re-measuring before it is quoted that way.
