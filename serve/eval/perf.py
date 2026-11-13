@@ -14,7 +14,7 @@ from tools.paths import paths
 from serve.eval.guest import launch, client_affinity, vendor, STOP
 from serve.eval.result import save
 from serve.eval.artifacts import verify
-from serve.eval.process import stop_group, own_descendants
+from serve.eval.process import stop_group, own_descendants, client_group
 
 
 def served_model(base, cfg):
@@ -220,14 +220,31 @@ def _model_routes(base, cases, cfg):
     only -- so the scene would measure one model while reporting four. A scene names them with
     `model_instances: {model_id: instance_id}`; a model not named keeps the default route.
     """
-    instances = (cfg.get('scene') or {}).get('model_instances') or {}
+    scene = cfg.get('scene') or {}
+    instances = scene.get('model_instances') or {}
     routes = {}
     for row in cases:
         model_id = row['model_id']
         instance = instances.get(model_id)
         url = '%s/generate/%s' % (base, instance) if instance is not None else base + '/generate'
-        routes[model_id] = dict(url=url, model=model_id)
+        # The text component selects an Image by its actual model name.
+        # Logical trace IDs remain in each Case; Instance identity is its URL.
+        target = scene.get('model', model_id) if scene.get('copies') or instance is not None else model_id
+        routes[model_id] = dict(url=url, model=target)
     return routes
+
+
+def _scene_client(command, vm, log):
+    """A stopped guest ends its owned replay client, including grandchildren."""
+    with client_group(command, stdout=log, stderr=subprocess.STDOUT) as child:
+        while True:
+            status = vm.poll()
+            if status is not None:
+                raise RuntimeError('Scene guest exited%d while its replay client was active' % status)
+            try:
+                return child.wait(timeout=.05)
+            except subprocess.TimeoutExpired:
+                pass
 
 
 def scene(job, inputs, cfg):
@@ -363,10 +380,10 @@ def scene(job, inputs, cfg):
             path=job/(name+'-config.json');save(path,current)
             log_path=job/(name+'.log')
             with log_path.open('w') as log, client_affinity():
-                child=subprocess.run([str(job/'loadgen'),str(path)],stdout=log,stderr=subprocess.STDOUT)
-            if child.returncode:
+                code=_scene_client([str(job/'loadgen'),str(path)],vm,log)
+            if code:
                 raise RuntimeError('Scene client exited%d (%s): %s' %
-                    (child.returncode,log_path,log_path.read_text(errors='replace')[-3000:]))
+                    (code,log_path,log_path.read_text(errors='replace')[-3000:]))
             return json.loads(Path(current['output']).read_text())
         measured=requests('requests')
         parking=None
