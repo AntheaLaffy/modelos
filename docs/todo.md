@@ -24,9 +24,12 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
 ## flash (omp, local-large): Flash first token at Strata's level
 The single-model floor table now reads 681.67 ms for ModelOS against 186.47 ms for Strata on `flash-sharegpt-1client`.
 1. Port Strata's automatic CPU share (`baselines/strata/src/prefill/prefill.cpp` lines 219 to 262). Check each step on the 8-minute diagnostic scenes (`flash-sharegpt-c1-cpu-share-*`).
+   - Status 03:30 UTC on 11-13: the share is in. Its race fix is `cab5aa95`. 714 against 816 ms was measured before that fix, so it is provisional.
+   - Next: on the fixed build, check that the outputs match the share-off path token for token. Then rerun the A/B.
 2. Fix the 57 ms reset zero-fill.
-3. Add `./modelos bench run --dry-run`, which freezes and checks a scene without booting a guest. It is a tool for every lane; nothing enforces its use.
-4. Take CPU-only jobs off the GPU lock, each with its own memory limit, so that they run beside the GPU job. The host has 60 GB and a GPU guest takes 32 GB.
+3. Done: `./modelos bench run --dry-run` (`ddd278dc`).
+4. Done: CPU-only jobs no longer take the GPU lock, and each can cap its own memory (`d3847f38`).
+4a. Make a running job keep its build. Build into a new directory and switch a link, so that a rebuild cannot remove files under a job that is running. At 03:1x on 11-13, a rebuild by the dma lane broke flash's A/B runs with `FileNotFoundError`.
 5. When the dma lane's copy path lands, call it from `prefill.c`.
 6. At the end, run `flash-sharegpt-1client` and `flash-sharegpt-4clients` in full, once.
 
