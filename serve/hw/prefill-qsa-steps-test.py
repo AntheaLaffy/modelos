@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Actual host layout and QSA argument encoding keep all GPU step reads in VRAM."""
+from pathlib import Path
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[2]
+source = (root / 'serve/offload/prefill.c').read_text()
+start = source.index('static int prefill_qsa(')
+end = source.index('\n}', start) + 2
+qsa = source[start:end]
+start = source.index(' u64 e=g->experts,groups=DIV_ROUND_UP(e,PF_MMQ_GROUP);')
+end = source.index(' rc=joint_object_new(&p->push,', start)
+layout = source[start:end]
+code = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include <errno.h>
+typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;typedef int32_t s32;typedef int64_t s64;
+#define ALIGN(x,a) (((x)+(a)-1)&~((a)-1))
+#define DIV_ROUND_UP(x,y) (((x)+(y)-1)/(y))
+#define ARRAY_SIZE(a) (sizeof(a)/sizeof(*(a)))
+#define min_t(t,a,b) ((t)(a)<(t)(b)?(t)(a):(t)(b))
+#define MOS_PREFILL_QSA_LAYERS 12
+#define MOS_PREFILL_ATTN_SCALE_BITS 0x3d3504f3
+enum {PF_MMQ_GROUP=16,PF_QUANT_BLOCK=128,PF_IDX_BLOCK=4,PF_IDX_THREADS=256,
+ PF_SEL_BATCH=256,PF_TC_NB=32,PF_TC_ITER=4,PF_TC_QT=16,PF_TC_THREADS=128,
+ PF_KV_APPEND_Z=8,PF_KV_APPEND_BLOCK=64,PF_TOPK_THREADS=1024,PF_ATTN_THREADS=128,
+ PF_ATTN_SHARED=25520,PF_BLOCK=256};
+enum {MOS_PREFILL_KV_APPEND,MOS_PREFILL_SPLIT_Q,MOS_PREFILL_INDEXER_FIRST,
+ MOS_PREFILL_INDEXER_BLOCKS,MOS_PREFILL_INDEXER_TAIL,MOS_PREFILL_SCORES_TC,
+ MOS_PREFILL_SCORES_TAIL,MOS_PREFILL_TOPK_REG,MOS_PREFILL_PROMPT_ATTN,MOS_PREFILL_GATE_ATTN};
+struct mos_prefill_geometry {u32 experts,n,heads,head_dim,kv_heads,idx_heads,idx_dim,idx_top_k;float eps;};
+static const struct mos_prefill_geometry mos_prefill_geometry={512,2560,16,256,2,4,128,128,1e-6};
+struct mos_prefill_weight {u64 data;};static const struct mos_prefill_weight weight={0x800000};
+#define PF_WEIGHT(l,kind) (&weight)
+struct mos_prefill_kv {u64 k,v,k_scale,v_scale,page_table,idx_tail,idx_dead,idx_pooled,idx_block_pos,max_cells;};
+static const struct mos_prefill_kv mos_prefill_kv[12]={{.max_cells=8192}};
+struct prefill_buffers {u64 mixed_h,kc,vc,qf,mixed_bf,mixed_bf_lo,idx_raw,q_idx,q,sel_ids,sel_scores,attn,attn_h,emb;};
+struct buffer {void *cpu;u64 va,bytes;};
+struct prefill_path {
+ struct buffer host,group_tables;u64 ids,slot,src,identity,bounds,cnt,off,order,ple,steps,fill;
+ u32 table_bytes;struct prefill_buffers buf;s64 delta;
+};
+struct joint_owner {struct prefill_path prefill;};
+struct prefill_args {u8 data[1024];u32 used;};
+static void prefill_arg(struct prefill_args *a,const void *p,size_t n){
+ size_t align=n%8==0?8:n%4==0?4:n%2==0?2:1,at=ALIGN(a->used,align);
+ assert(at+n<=sizeof(a->data));memcpy(a->data+at,p,n);a->used=at+n;
+}
+#define PA64(a,x) do{u64 v=(x);prefill_arg((a),&v,8);}while(0)
+#define PA32(a,x) do{u32 v=(x);prefill_arg((a),&v,4);}while(0)
+#define PAF(a,x) do{float v=(x);prefill_arg((a),&v,4);}while(0)
+static u64 arg64(const struct prefill_args *a,u32 at){u64 v;memcpy(&v,a->data+at,8);return v;}
+static int joint_object_new(struct buffer *b,u32 tier,u64 bytes,u64 align){
+ assert(align==4096);b->cpu=calloc(1,bytes);b->bytes=bytes;b->va=tier?0x500000000ULL:0x400000000ULL;return b->cpu?0:-ENOMEM;
+}
+static int prefill_native(struct joint_owner *o,const struct mos_prefill_weight *w,u64 x,u32 ld,u64 y,u32 ly,u32 rows){
+ (void)o;(void)w;(void)x;(void)ld;(void)y;(void)ly;(void)rows;return 0;
+}
+static int prefill_bf16(struct joint_owner *o,const struct mos_prefill_weight *w,u64 x,u64 lo,u32 ld,u64 y,u32 ly,u32 rows){
+ (void)lo;return prefill_native(o,w,x,ld,y,ly,rows);
+}
+static int prefill_rms_rows(struct joint_owner *o,u64 x,const struct mos_prefill_weight *w,u32 r,u32 c,u32 l){
+ (void)o;(void)x;(void)w;(void)r;(void)c;(void)l;return 0;
+}
+static int prefill_rope(struct joint_owner *o,u64 x,u32 r,u32 h,u32 d,u32 l,u64 p){
+ (void)o;(void)x;(void)r;(void)h;(void)d;(void)l;(void)p;return 0;
+}
+static int prefill_fwht(struct joint_owner *o,u64 x,u32 rows){(void)o;(void)x;(void)rows;return 0;}
+static void prefill_rope_args(struct prefill_args *a){(void)a;}
+static u32 tc,tail,topk,attention;
+static int prefill_launch(struct joint_owner *o,u32 kernel,u32 x,u32 y,u32 z,u32 bx,u32 by,u32 bz,u32 shared,const struct prefill_args *a){
+ (void)x;(void)y;(void)z;(void)bx;(void)by;(void)bz;(void)shared;
+ struct prefill_path *p=&o->prefill;u64 first=p->group_tables.va+p->steps;
+ if(kernel==MOS_PREFILL_SCORES_TC){assert(arg64(a,16)==first+(u64)tc*256*16);tc++;}
+ if(kernel==MOS_PREFILL_SCORES_TAIL){assert(arg64(a,16)==first+(u64)tail*256*16);tail++;}
+ if(kernel==MOS_PREFILL_TOPK_REG){assert(arg64(a,8)==first+(u64)topk*256*16);topk++;}
+ if(kernel==MOS_PREFILL_PROMPT_ATTN){assert(arg64(a,88)==first);attention++;}
+ return 0;
+}
+static int allocate(struct joint_owner *o){
+ struct prefill_path *p=&o->prefill;const struct mos_prefill_geometry *g=&mos_prefill_geometry;
+ u64 t=512,tk=t*10,end=0;int rc;
+'''
+code += layout + '\n return 0;\n}\n' + qsa
+code += r'''
+int main(void){
+ struct joint_owner o={0};struct prefill_path *p=&o.prefill;assert(!allocate(&o));
+ assert(p->steps==86272&&p->table_bytes==94464&&p->group_tables.bytes==98304);
+ assert(p->steps+512*16<=p->table_bytes&&p->cnt>=p->table_bytes);
+ for(u32 test=0;test<2;test++){
+  u32 rows=test?349:141;u64 p0=test?100:0;tc=tail=topk=attention=0;
+  assert(!prefill_qsa(&o,0,0,p0,rows));
+  assert(tc==DIV_ROUND_UP(rows,256)&&tail==tc&&topk==tc&&attention==1);
+  s32 *steps=(s32 *)((u8 *)p->host.cpu+p->steps);
+  for(u32 t=0;t<rows;t++){
+   assert(steps[4*t]==(s32)(p0+t)&&steps[4*t+1]==(s32)(p0+t+1));
+   assert(steps[4*t+2]==(s32)((p0+t+1)/4));
+  }
+ }
+ free(p->host.cpu);free(p->group_tables.cpu);return 0;
+}
+'''
+with tempfile.TemporaryDirectory(prefix='modelos-qsa-steps-') as directory:
+    binary = Path(directory) / 'check'
+    subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-Wno-misleading-indentation',
+                    '-I', str(root), '-x', 'c', '-', '-o', str(binary)], input=code, text=True, check=True)
+    subprocess.run([str(binary)], check=True)
+print('PASS actual QSA metadata: contiguous published prefix and VRAM scores/tail/top-k/attention steps, including second batch')

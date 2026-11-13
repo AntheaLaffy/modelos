@@ -70,7 +70,7 @@ struct prefill_path {
  u64 gpu_last_ns,wall_ns,paired_wall_ns,paired_gpu_ns;u32 paired_samples;
  u32 gpu_samples,gpu_invalid,wall_samples,wall_invalid,wall_shared,wall_gate_on;
  struct joint_object stamp;    /* measurement (PF_MEASURE 2): a completion timestamp slot per launch, RAM */
- struct joint_object group_tables; /* GPU-read grouping metadata, published with each descriptor list */
+ struct joint_object group_tables; /* GPU-read grouping and QSA step metadata, published with each descriptor list */
  u32 table_bytes;u64 table_dma_bytes;
  u32 serial_gemms;u64 gemm_semaphore_bytes;
  u32 parallel_gemms;u64 gemm_partial_bytes,gemm_partial_output_bytes;

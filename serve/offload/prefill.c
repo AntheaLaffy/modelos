@@ -882,7 +882,7 @@ static int prefill_qsa(struct joint_owner *o,u32 l,u32 qsa,u64 p0,u32 rows) {
   * completed blocks and the spare slot for its own tail). */
  for(u32 t0=0;t0<rows;t0+=PF_SEL_BATCH) {
   u32 nq=min_t(u32,PF_SEL_BATCH,rows-t0);
-  u64 qi=b->q_idx+(u64)t0*iq*sizeof(float),st=p->host.va+p->steps+(u64)t0*4*sizeof(s32),ids=b->sel_ids+(u64)t0*cap*sizeof(s32);
+  u64 qi=b->q_idx+(u64)t0*iq*sizeof(float),st=p->group_tables.va+p->steps+(u64)t0*4*sizeof(s32),ids=b->sel_ids+(u64)t0*cap*sizeof(s32);
   u64 active=(u64)steps[4*(t0+nq-1)+2]+1,reach=min_t(u64,active,max_blocks),per=PF_TC_NB*PF_TC_ITER;
   u32 bytes=(PF_TC_QT*(iq+4)+PF_TC_NB*(g->idx_dim+4))*sizeof(float);
   a=(struct prefill_args){0};
@@ -900,7 +900,7 @@ static int prefill_qsa(struct joint_owner *o,u32 l,u32 qsa,u64 p0,u32 rows) {
  {
   u64 pools[9]={0,0,kv->k,kv->v,kv->k_scale,kv->v_scale,0,0,kv->page_table};
   a=(struct prefill_args){0};
-  PA64(&a,b->q);prefill_arg(&a,pools,sizeof(pools));PA64(&a,b->sel_ids);PA64(&a,p->host.va+p->steps);
+  PA64(&a,b->q);prefill_arg(&a,pools,sizeof(pools));PA64(&a,b->sel_ids);PA64(&a,p->group_tables.va+p->steps);
   PA32(&a,g->kv_heads);PA32(&a,PF_IDX_BLOCK);PA32(&a,MOS_PREFILL_ATTN_SCALE_BITS);PA64(&a,b->attn);PA32(&a,cap);
   rc=prefill_launch(o,MOS_PREFILL_PROMPT_ATTN,rows,g->kv_heads,1,PF_ATTN_THREADS,1,1,PF_ATTN_SHARED,&a);if(rc)return rc;
  }
@@ -1037,10 +1037,14 @@ static int prefill_workspace(struct joint_owner *o) {
  /* Routing and grouping tables the CPU reads or writes, in RAM. */
  u64 e=g->experts,groups=DIV_ROUND_UP(e,PF_MMQ_GROUP);
  struct {u64 *at,bytes;} host[]={{&p->ids,tk*4},{&p->slot,tk*4},{&p->src,tk*4},{&p->identity,tk*4},
-  {&p->bounds,(e+1+groups*(PF_MMQ_GROUP+1))*4},{&p->cnt,e*4},{&p->off,(e+1)*4},{&p->order,e*4},{&p->ple,t*g->n*4},{&p->steps,t*4*4},{&p->fill,e*4}};
+  {&p->bounds,(e+1+groups*(PF_MMQ_GROUP+1))*4},{&p->steps,t*4*4},
+  {&p->cnt,e*4},{&p->off,(e+1)*4},{&p->order,e*4},{&p->ple,t*g->n*4},{&p->fill,e*4}};
  end=0;for(u32 i=0;i<ARRAY_SIZE(host);i++){*host[i].at=end;end=ALIGN(end+host[i].bytes,256);}
  rc=joint_object_new(&p->host,0,ALIGN(end,4096),4096);if(rc)return rc;
- p->table_bytes=ALIGN(p->bounds+(e+1+groups*(PF_MMQ_GROUP+1))*4,256);
+ /* All GPU-read metadata is a contiguous prefix, including QSA position
+  * records (Strata steps_dev). CPU-only counters/order and PLE stay after it.
+  * The existing ordered table publication covers this larger prefix. */
+ p->table_bytes=ALIGN(p->steps+t*4*4,256);
  rc=joint_object_new(&p->group_tables,1,ALIGN(p->table_bytes,4096),4096);if(rc)return rc;
  for(u64 i=0;i<tk;i++)((s32 *)((u8 *)p->host.cpu+p->identity))[i]=i;
  rc=joint_object_new(&p->push,0,512ULL<<10,4096);if(rc)return rc;
