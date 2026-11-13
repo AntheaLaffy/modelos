@@ -65,7 +65,7 @@ cold 16-in/16-out**):
 
 | | |
 |---|---|
-| warm requests (2-11) | median **4372.7 ms**, range 3682.0-5506.2 |
+| warm requests (2-11) | median **4372.7 ms**, range 3682.0-5506.2 -- **instrumented HTTP, not a complete GPU sum** (see the truncation note below) |
 | cold first request (16/16) | 7376.1 ms, outer bound 12422.2 ms |
 | uncertainty per boundary | **11.4-15.6 ms** on the warm ones |
 
@@ -85,10 +85,18 @@ reads **retained JSONL on the host** (no live process, no `/proc`), so the pid o
 `cupti-<pid>.jsonl` and `clock-<pid>.jsonl` pair, and the reliable discriminator is **CUPTI row count** -- 18 and 109
 for two clients against 2,546,114 for the engine on this run.
 
-**And the check that makes the number sound**: the previous capture's CUPTI file **truncated mid-decode**, and "0
-reported buffer drops" did not prove completeness. This extraction reports **0 issues over 11 records**, which is the
-check that catches a truncated file -- so the 4.37 s median rests on a complete capture, not on an absence of
-complaints.
+**What "0 issues" does and does not prove** (DMA's correction, verified in the file rather than accepted):
+the top-level `issues: []` covers **clock parsing only**; each activity window separately reports
+`malformed_lines`. In this very capture `cupti-350.jsonl` **truncates mid-record** -- the last line begins
+`{"event":"gpu_kernel",...,"start_ns":1794562189924973876,"end_ns":1794562189924980724,...` and stops -- while the
+extraction still reports 0 clock issues, because the clock brackets are all parseable. **Request 11's begin bracket
+starts at 1794562190320021113, i.e. 395 ms AFTER that truncation**, so its GPU window is incomplete even though its
+clock bracket is valid.
+
+So the honest boundary is: **11 valid clock brackets, 0 clock issues, and at least one truncated GPU line**. The 4.37 s
+is quotable as **instrumented HTTP generate->first**, not as a complete GPU total and not as a production floor. My
+earlier sentence -- that 0 issues "is the check that catches a truncated file" -- was wrong: it catches a truncated
+*clock* line, not a truncated *activity* line.
 
 ## Why ModelOS is slower, measured
 
