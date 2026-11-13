@@ -45,6 +45,11 @@ computes. It does not overlap the two.
 
 ## Why ModelOS is slower, measured
 
+The counters below are `ROLE_FLASH_PREFILL_TIME`, emitted with `PF_MEASURE=2`
+(compiled in, `serve/offload/prefill.c:33`). That mode stamps each launch, so
+it costs a little; the TTFT figures in the tables are from the same builds, and
+the two arms of every A/B share it.
+
 From one `flash-sharegpt-1client` prompt's own counters:
 
 | | value |
