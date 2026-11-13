@@ -36,3 +36,28 @@ path: 5/5 Requests, 640 tokens, TTFT p50 495.305725 ms, mean prompt
 409.573717 ms. That version did not beat the earlier 421.694764 ms affected
 VRAM-table scene. Parallel dispatch remains functional while this copy
 mechanism is completed; the new scene is not a sweep or final c1/c4 pass.
+
+
+The affected GPU build and scene both pass (23:18:41–23:21:33 build,
+23:21:33–23:22:58 scene). All five Requests complete, 640 tokens;
+three output-ID streams match the prior parallel-r2 scene, two differ at
+10/128 and80/128 positions (90/640 overall). This is comparison with that
+version, not an independent oracle (unavailable5). Gather releases per
+prompt are548/530/472/542/607; CE reuse waits404/333/307/315/439. All231
+paired Expert timestamps are valid. Parallel GEMMs remain336/prompt,
+serial0, tables86,272×49 bytes.
+
+HTTP TTFT p50 is509.666641 ms versus495.305725 ms before this change;
+TPOT8.239764764 versus9.280778079 ms. Mean prompt430.273053 ms,
+PLE12.245594 ms, paired Expert GPU199.186368 ms, wall-minus-GPU47.983443 ms,
+remaining170.857648 ms. There is no observed serving gain in this single
+affected scene. RING counters and completed Requests prove functional
+operation, not improved overlap or bandwidth. Derived prompt budgets stay
+in the DMA lane's `ring-reader-r1-analysis.json`.
+
+The advisor's updated todo now prioritizes moving reset out of the first-token
+path and corrects the target to Strata's median, about213 ms (186.47 was its
+fastest prompt). Current reset spans remain147 copies/464,517,508 bytes,
+and measured per-request reset is56.913155/60.624541/58.140561/59.355722/
+57.770823 ms. The next change moves this complete reset to drained idle time;
+it does not infer a smaller zero region from missing layout metadata.
