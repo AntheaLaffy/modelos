@@ -169,7 +169,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
         kernel = job / "bzImage"
         command = ["qemu-system-x86_64", *idle_control]
         disk = Path(json.loads((job / "inputs.json").read_text())["build"]["disk"])
-        files = [kernel, disk]
+        files = [kernel, disk, *[Path(row["path"]) for row in settings.get("data_disks",[])]]
         r["kernel"] = str(kernel)
         if cpu:
             import serve.eval.guest as launcher
@@ -199,6 +199,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
             role_memory_mib=26624 if cpu else boot['build'].get('required_memory_mib',32768),
             firmware_disk=firmware_disk,
             nvme=nvme,
+            data_disks=[row["path"] for row in settings.get("data_disks",[])],
         ) as vm:
             boot_started = time.monotonic()
             deadline = boot_started + 90
@@ -978,6 +979,14 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
         inputs = dict(uefi=uefi, nvme=uefi, suite=suite, build=build,
             boundary=r["boundary"], owned_storage=str(owned_storage), loss=loss, idle=idle,
             oracle_provenance=build.get("oracle_provenance"))
+        if system_image and suite != "perf":
+            # Functional CPU/GPU guests boot the same external model Images
+            # as perf. Freeze these immutable disks before enqueue too.
+            from serve.image.model_disk import attach_all
+            disks = build.get('model_disks') or ([build['model_disk']] if build.get('model_disk') else [])
+            native_inputs = attach_all({}, disks, insert_scene_inputs=True)
+            inputs["native_model_inputs"] = freeze_perf(native_inputs, owned_storage, job, require_corpus=False)
+            inputs["data_disks"] = inputs["native_model_inputs"].get("data_disks",[])
         if suite == "perf":
             if system_image:
                 # A many-model scene names several model Images; a single-model scene names one. `attach_all`
