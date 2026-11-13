@@ -30,13 +30,13 @@ The current B128 pair above uses the repaired native admission path (prefix meta
 
 | Scene | ModelOS | Strata 0.1.45.3 | Ratio |
 |---|---|---|---|
-| Distinct ShareGPT prompts, 1 client: first token | 544-701 ms, mean 594 ms (`index:flash-sharegpt-5-1client`) | **208-251 ms** (`index:fair-strata-sharegpt-5-1client`) | **0.36x** |
+| Distinct ShareGPT prompts, 1 client: first token | **681.67 ms** (`bench report single-model-floor`, `flash-sharegpt-1client`); earlier runs 544-701 ms, mean 594 ms (`index:flash-sharegpt-5-1client`) | **186.47 ms** (`strata-sharegpt-1client`) | **0.27x** |
 | Distinct ShareGPT prompts, 1 client: time per token | 7.4-8.9 ms (`index:flash-sharegpt-5-1client`) | derived from Strata's 139-171 tok/s: **5.8-7.2 ms** | **0.81x** |
 | Distinct ShareGPT prompts, 4 clients: total throughput | 85.4 / 90.1 / 91.7 tok/s (`index:flash-sharegpt-c4-run-g162..g164`); **89.9 tok/s** on the current build (`index:flash-sharegpt-c4-g190`) | **139.0 / 139.8 / 140.4 tok/s** (`index:fair-strata-sharegpt-c4-run-r1..r3`) | **0.65x** |
 | Distinct ShareGPT prompts, 4 clients: first tokens | 1.48 s for all four, together (`index:flash-sharegpt-c4-g190`) | 0.24 / 0.73 / 0.96 / 1.22 s, admitted one after another | ModelOS's first token is 6x Strata's first but 0.82x Strata's last: ModelOS starts all four together, Strata serialises |
 | Result 1's two-model setting, per-request throughput | **46.9-64.3 tok/s**, first token 653-858 ms (`index:flash-policy-default-swap96-g187`, `-g189`) | Strata+vLLM on Linux: 27.8-38.7 tok/s, first token 1.19-1.27 s (`index:result1-linux-sharegpt-distinct-r4`) | **1.21-2.31x** | *two-model only*; Strata loses whole-resident mode there |
 
-Reading: on its own, Flash is **behind Strata on every distinct-prompt scene** (0.36x first token, 0.65x throughput). The one scene where ModelOS's Flash leads Strata is result 1, where Strata and vLLM must share a 32 GiB guest and Strata loses whole-resident mode; that lead is a many-model result, not a single-model one, and is labelled so.
+Reading: on its own, Flash is **behind Strata on every distinct-prompt scene** (0.27x first token, 0.65x throughput). **Cause, measured**: each prompt streams about **7.65 GB** of non-resident Experts over PCIe on **one serial channel** (3,717 copies x 0.159 ms = 591 ms of a 625 ms prompt, 100% of the wait), because ModelOS runs `cpu_share` 0; Strata hands the few-token Experts to its idle decode CPU pool instead and moved only **0.6 GB and 13 ms of copies per request** while serving. The one scene where ModelOS's Flash leads Strata is result 1, where Strata and vLLM must share a 32 GiB guest and Strata loses whole-resident mode; that lead is a many-model result, not a single-model one, and is labelled so.
 
 ## Qwen3-8B (BF16, 16 GB of weights)
 
@@ -65,7 +65,7 @@ The operator's floor rule ("near or above the strongest engine") holds for **Qwe
 
 ## Gaps, largest first (for the order's item 5)
 
-1. **Flash against Strata**: first token 0.36x, 4-client throughput 0.65x on distinct prompts. Causes already measured in this lane: prompt orchestration (49 runs of ~8 ms with a routing readback per layer, against Strata's structure) and MTP drafts in slot windows (ModelOS ~1 token per window per slot at 4 clients, Strata 6.3-6.7 per window).
+1. **Flash against Strata**: first token 0.27x, 4-client throughput 0.65x on distinct prompts. The first-token cause is measured exactly: each prompt streams about 7.65 GB of non-resident Experts over the one serial PCIe channel (3,717 copies x 0.159 ms = 591 of a 625 ms prompt), with no CPU share to take the few-token Experts off that channel the way Strata does. MTP drafts in slot windows remain a second cause at 4 clients (ModelOS ~1 token per window per slot, Strata 6.3-6.7).
 2. **Qwen3-8B isolated ModelOS baseline**: vLLM and SGLang controls exist, but the mixed r12 ModelOS comparison is withdrawn. The standard scene is registered; a matching production-kernel-only 8B carrier must replace the current 0.6B carrier before measurement.
 3. **Qwen3-0.6B at high concurrency**, on the 11-08 protocol, read 0.80x at 128/128 and 0.83x on mixed shapes; the **q1 protocol supersedes it** with 1.0/1.0/0.972 at 192 req/s against vLLM's 1.0/1.0/0.708. What remains open is a **vLLM q1 run at 192 req/s in this repository** (its 0.708 comes from the campaign's summary file, not from a job of its own here), so the 192 row's vLLM side should be re-run through `./modelos bench run` before the paper cites it.
 
