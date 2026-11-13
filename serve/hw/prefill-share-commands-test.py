@@ -46,6 +46,9 @@ int mos_native_dma_batch_pushbuffer(const struct mos_native_dma *c,size_t n,u32 
  else assert(c[0].release==0x10000+PF_SEM_C && c[0].value==1 && c[1].value==1);
  for(u32 i=0;i<17;i++)out[i]=0xc0ff0000+i;*words=17;return 0;
 }
+int mos_native_dma_batch_pipelined_pushbuffer(const struct mos_native_dma *c,size_t n,u32 *out,size_t cap,size_t *words) {
+ return mos_native_dma_batch_pushbuffer(c,n,out,cap,words);
+}
 '''
 main=r'''
 int main(void) {
