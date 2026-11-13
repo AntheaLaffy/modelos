@@ -176,7 +176,7 @@ int main(int argc,char**argv){try{
   J route=get(model_map,id.c_str());require(logical_models.size()==1||route,"Multiple logical models require explicit model_map to separately activated instances");
   std::string endpoint=route?str(get(route,"url")):url;std::string target=route?str(get(route,"model")):model;
   require(endpoint.rfind("http://",0)==0&&!target.empty(),"Each model_map route requires direct HTTP url and model");
-  std::string instance=protocol=="sglang"&&engine!="modelos"?endpoint:endpoint+"\n"+target;
+  std::string instance=protocol=="sglang"?endpoint:endpoint+"\n"+target;
   require(instances.insert(instance).second,"Distinct logical models must not collapse onto the same worker instance");
   for(auto&c:cases)if(c.model_id==id){c.url=endpoint;c.model=target;}
  }

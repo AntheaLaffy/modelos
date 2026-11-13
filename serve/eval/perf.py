@@ -203,6 +203,14 @@ def activation_cost(control,requests,target,resident_corpus,samples,storage,job,
         save(job/'activation-cost.json',result)
 
 
+def _copy_model_ids(corpus, copies):
+    """Bind private copies to the actual replay IDs; the first ID uses default."""
+    ids = sorted({json.loads(line)['model_id'] for line in Path(corpus).read_text().splitlines() if line.strip()})
+    if len(ids) != copies + 1:
+        raise ValueError('Scene requires one traffic-bearing logical model per private copy plus the default')
+    return ids[1:]
+
+
 def _model_routes(base, cases, cfg):
     """One route per logical model, to its own Instance when the scene says which.
 
@@ -265,7 +273,18 @@ def scene(job, inputs, cfg):
         before = control('GET', '/modelos/control/stats')
         for identity in cfg['scene'].get('unload_models', []):
             row=next(row for row in before['models'] if row['id']==identity)
-            path='/modelos/control/unload'+('/'+quote(identity) if row.get('instance') else '')
+            # The runtime has exactly three unload routes (core/http-owner.c): unscoped `/unload` for the default
+            # model, `/unload/Qwen3.8-Flash-Next` for the Flash model, and `/copies/<numeric>/unload` for an
+            # admitted copy. `instance` is not the discriminator -- it is present on every row -- so choose by
+            # identity, and use the numeric instance only where the route is numeric.
+            if identity == 'Qwen3.8-Flash-Next':
+                path = '/modelos/control/unload/' + quote(identity)
+            elif str(identity).startswith('native-copy-'):
+                # An admitted copy is the only route that is numeric (http-owner.c native_copy_info: every
+                # Instance except the default, carrying the native Image key).
+                path = '/modelos/control/copies/%d/unload' % row['instance']
+            else:
+                path = '/modelos/control/unload'
             control('POST',path)
             while True:
                 before=control('GET','/modelos/control/stats')
@@ -279,13 +298,14 @@ def scene(job, inputs, cfg):
         # `instance`, so the scene can route each logical model to the Instance that serves it.
         copies = int(cfg['scene'].get('copies') or 0)
         instance_of = {}
+        copy_ids = _copy_model_ids(cfg['corpus'], copies) if copies else []
         for n in range(copies):
             op = control('POST', '/modelos/control/copies/post')
             started = time.monotonic()
             while True:
                 op = control('GET', '/modelos/control/loads/%d' % op['operation'])
                 if op['state'] == 'ready':
-                    instance_of['copy%d' % (n + 1)] = op['instance']
+                    instance_of[copy_ids[n]] = op['instance']
                     break
                 if op['state'] == 'failed':
                     raise RuntimeError('Scene copy %d failed: status %d' % (n + 1, op['status']))
