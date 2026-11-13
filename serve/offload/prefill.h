@@ -8,6 +8,7 @@
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
 #include "prefill-resident.h"
 #include "prefill-share.h"
+#include "prefill-profile.h"
 /* One chunk's device buffers (Prefill::carve), as GPU addresses. */
 #define PF_USE_COPY_CHANNEL 1
 #define PF_CPU_TASKS_MAX 1024U
@@ -68,7 +69,8 @@ struct prefill_path {
  u64 gpu_last_ns,wall_ns,paired_wall_ns,paired_gpu_ns;u32 paired_samples;
  u32 gpu_samples,gpu_invalid,wall_samples,wall_invalid,wall_shared,wall_gate_on;
  struct joint_object stamp;    /* measurement (PF_MEASURE 2): a completion timestamp slot per launch, RAM */
- u32 stamp_n,stamp_armed;u16 stamp_k[16384];u32 *stamp_q[16384];
+ u32 stamp_n,stamp_armed,profile_layer,profile_phase;
+ u16 stamp_k[16384],stamp_layer[16384];u8 stamp_phase[16384];u32 *stamp_q[16384];
  struct joint_object hmix,hout,cpuws;   /* CPU share: the MoE input rows on the host, the CPU Experts' output rows, per-task scratch */
  struct prefill_cpu_task {const void *blob;u32 layer,expert,row0,nt;} cpu_task[PF_CPU_TASKS_MAX];
  u32 d2h_rows,cpu_seq,   /* cpu_seq: the CPU release counter the compute output join waits on */ cpu_n_tasks,cpu_rows_gpu,cpu_ws_stride,cpu_wave0,cpu_wave;bool d2h,d2h_wait;u64 cpu_ns,cpu_experts,cpu_rows_total,disk_experts;

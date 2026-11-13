@@ -47,6 +47,7 @@ static u32 sem[32],need_cpu,cpu_done,waits,pauses,hold_readback,posted;
 static u64 ticks;
 static u64 role_now_ns(void) {return ticks++*1000000000ULL;}
 static void role_pause(void) {pauses++;}
+static int prefill_segment(struct joint_owner *o) {(void)o;return 0;}
 static int prefill_run_copy(struct joint_owner *o) {(void)o;return 0;}
 static int prefill_run_post(struct joint_owner *o) {
  posted=1;

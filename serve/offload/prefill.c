@@ -31,9 +31,12 @@ enum {PF_INJ_LD=8};   /* the hyper-connection inject's row stride: its 4 columns
  * prompt without its Expert copies: its output is void). Off: they cost the first request ~150 ms and
  * voided every third prompt of a session. */
 enum {PF_SKIP_ALL_COPIES=0,PF_COPY_CHANNEL=1,PF_BULK_COPY=1,PF_CC_STRICT=0};   /* PF_CC_STRICT: the copy channel waits for every chain pushed before (no overlap) - isolates the copy path from the ring hazard logic */   /* PF_BULK_COPY: one copy batch per layer when the ring holds the layer's misses */   /* the Expert copies on the second channel */
-enum {PF_MEASURE=0};   /* Production. Diagnostic modes: 1 serial, 2 completion timestamps, 3 Expert copy, 4 copy/compute overlap, 5 Expert copy rate. Coordinator 2026-11-13 02:10. */
+#ifndef MOS_PREFILL_PROFILE
+#define MOS_PREFILL_PROFILE 0
+#endif
+enum {PF_MEASURE=MOS_PREFILL_PROFILE};   /* Default production0; diagnostic2 adds timestamp/fence overhead. */
 #define PF_CPU_SHARE_AUTO 0xFFFFFFFFu   /* cpu_share_permille = this: the measured split, Strata's `auto` default */
-enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_SEM_Y=56,PF_LIST_PUSH=64,PF_SEM_G0=256,PF_SEM_G1=272,PF_SEM_WALL=288,PF_PUSH=4096};
+enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_SEM_Y=56,PF_LIST_PUSH=64,PF_SEM_G0=256,PF_SEM_G1=272,PF_SEM_WALL=288,PF_SEM_START=352,PF_PUSH=4096};
 #define PF_WAIT_NS 20000000000ULL   /* a run's wait */
 #define PF_WEIGHT(l,role) (&mos_prefill_weights[l][MOS_PREFILL_W_##role])
 
@@ -116,7 +119,8 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
  }
  else l->root=p->list.va+qmd;
  l->last=words;l->used=qmd+96*sizeof(u32);l->count++;
- if((PF_MEASURE==2||PF_MEASURE==4)&&p->stamp_n<16384){p->stamp_k[p->stamp_n]=k;p->stamp_q[p->stamp_n++]=words;}
+ if((PF_MEASURE==2||PF_MEASURE==4)&&p->stamp_n<16384){u32 i=p->stamp_n++;
+  p->stamp_k[i]=k;p->stamp_q[i]=words;p->stamp_layer[i]=p->profile_layer;p->stamp_phase[i]=p->profile_phase;}
  if(p->serial) {
   /* Measurement: each launch alone, its wait charged to its kernel. */
   u64 begin=role_now_ns();
@@ -141,7 +145,12 @@ static int prefill_run_start(struct joint_owner *o) {
  int words=joint_context_registers(o,(u32 *)((u8 *)p->push.cpu+PF_PUSH),(p->push.bytes-PF_PUSH)/sizeof(u32));
  if(words<0)return words;
  p->push_words=words;
- if(p->use_cc){u32 ready[6];prefill_acquire_geq(p->push.va+PF_SEM_LIST,1,ready);return prefill_push(p,ready,6);}
+ if(p->use_cc){u32 ready[6];prefill_acquire_geq(p->push.va+PF_SEM_LIST,1,ready);int rc=prefill_push(p,ready,6);if(rc)return rc;}
+ if(PF_MEASURE==2&&!p->runs){u32 w[8];int rc;
+  memset((u8 *)p->push.cpu+PF_SEM_START,0,16);
+  prefill_share_stamp_words(p->push.va+PF_SEM_START,w);rc=prefill_push(p,w,8);if(rc)return rc;
+  prefill_acquire_geq(p->push.va+PF_SEM_START,1,w);return prefill_push(p,w,6);
+ }
  return 0;
 }
 static int prefill_push(struct prefill_path *p,const u32 *w,u32 n) {
@@ -186,7 +195,11 @@ static int prefill_segment(struct joint_owner *o) {
   if(rc)return rc;
  }
  rc=mos_native_pushbuffer(l->root,w);if(rc||(rc=prefill_push(p,w,8)))return rc;
- if(PF_MEASURE==2||PF_MEASURE==4)for(u32 i=p->stamp_armed;i<p->stamp_n;i++)if(p->stamp_q[i]==l->last)p->stamp_q[i]=NULL;
+ if(PF_MEASURE==2||PF_MEASURE==4)for(u32 i=p->stamp_armed;i<p->stamp_n;i++)if(p->stamp_q[i]==l->last){
+  if(PF_MEASURE==2){u32 bridge[14];prefill_profile_tail(l->last,p->stamp.va+(u64)i*16,bridge);
+   rc=prefill_push(p,bridge,14);if(rc)return rc;}
+  p->stamp_q[i]=NULL;
+ }
  p->d_value++;p->segments++;l->count=0;l->root=0;l->last=NULL;
  return 0;
 }
@@ -610,6 +623,7 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->se
  u32 groups=DIV_ROUND_UP(ng,PF_MMQ_GROUP);
  for(u32 q=0;q<groups;q++)for(u32 i=0;i<=PF_MMQ_GROUP;i++)
   bounds[n+1+q*(PF_MMQ_GROUP+1)+i]=bounds[min_t(u32,ng,q*PF_MMQ_GROUP+i)]-bounds[q*PF_MMQ_GROUP];
+ p->profile_phase=PF_PHASE_SHARED;
  /* The shared Expert, on the half's input. */
  rc=prefill_native(o,PF_WEIGHT(l,FFN_GATE_SHEXP),b->mixed_h,g->n,b->sgate,ff,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
  rc=prefill_native(o,PF_WEIGHT(l,FFN_UP_SHEXP),b->mixed_h,g->n,b->sup,ff,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
@@ -625,6 +639,7 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->se
   rc=prefill_share_mark(o,PF_SEM_G0);if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}
   p->share_gpu_pending=true;
  }
+ p->profile_phase=PF_PHASE_EXPERT;
  for(u32 q=0;q<groups;q++) {
   u32 j0=q*PF_MMQ_GROUP,count=min_t(u32,PF_MMQ_GROUP,ng-j0),most=0;
   struct {u64 blob[PF_MMQ_GROUP];s64 up,down,gu_stride,d_stride,tail;} ga={0};
@@ -687,6 +702,7 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->se
   p->share_wall_pending_arm=p->share_wall_arm?2:1;
   p->share_wall_layer=l;p->share_wall_streamed=streamed;
  }
+ p->profile_phase=PF_PHASE_COMBINE;
  a=(struct prefill_args){0};
  if(next) {
   u32 d=g->n*g->hc;
@@ -1149,7 +1165,7 @@ static void prefill_share_observe_gpu(struct joint_owner *o) {
   p->share_gpu_ns[l]+=ns;p->share_gpu_n[l]+=p->share_gpu_experts;
   p->gpu_expert_ns+=ns;p->gpu_streamed+=p->share_gpu_experts;p->gpu_samples++;
   if(p->cpu_experts_layer)p->share_g_ema=prefill_share_ema(p->share_g_ema,ns/p->share_gpu_experts);
-  if(PF_MEASURE)pr_info("ROLE_FLASH_CPU_GPU_TIME layer=%u experts=%u gpu_ns=%llu c_ema_ns=%llu g_ema_ns=%llu before_cpu_join=1\n",
+  if(PF_MEASURE==1)pr_info("ROLE_FLASH_CPU_GPU_TIME layer=%u experts=%u gpu_ns=%llu c_ema_ns=%llu g_ema_ns=%llu before_cpu_join=1\n",
    l,p->share_gpu_experts,ns,p->share_c_ema,p->share_g_ema);
  } else {p->gpu_last_ns=0;p->gpu_invalid++;pr_err("ROLE_FLASH_CPU_GPU_TIME_INVALID first=%llu last=%llu experts=%u\n",first,last,p->share_gpu_experts);}
 }
@@ -1167,7 +1183,7 @@ static void prefill_share_observe_wall(struct joint_owner *o) {
    p->paired_wall_ns+=last-first;p->paired_gpu_ns+=p->gpu_last_ns;p->paired_samples++;
   }
   p->wall_samples++;p->wall_shared+=p->share_wall_pending_arm==2;p->wall_gate_on+=p->share_gate.on;
-  if(PF_MEASURE)pr_info("ROLE_FLASH_CPU_WALL layer=%u arm=%u experts=%u wall_ns=%llu ratios=%u gate=%u\n",
+  if(PF_MEASURE==1)pr_info("ROLE_FLASH_CPU_WALL layer=%u arm=%u experts=%u wall_ns=%llu ratios=%u gate=%u\n",
    p->share_wall_layer,p->share_wall_pending_arm,p->share_wall_streamed,last-first,p->share_gate.nratio,p->share_gate.on);
  } else {p->wall_invalid++;pr_err("ROLE_FLASH_CPU_WALL_INVALID first=%llu last=%llu\n",first,last);}
 }
@@ -1175,12 +1191,11 @@ static int prefill_submit(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;int rc;u64 begin=role_now_ns();
  if(!p->run.count&&!p->copies&&!p->d_value)return 0;   /* a closed route chain still needs posting */
  if(PF_MEASURE==2) {
-  /* The QMD's own four-word release with the GPU timestamp = its completion time (chained already, so nothing
-   * rewrites these words); the last QMD of a chain keeps its real release. */
-  if(p->run.count)for(u32 i=p->stamp_armed;i<p->stamp_n;i++)if(p->stamp_q[i]==p->run.last)p->stamp_q[i]=NULL;   /* the open chain's last QMD */
+  /* Close first: every tail gets a timestamp plus the D publication bridge. */
+  rc=prefill_segment(o);if(rc)return rc;
   for(u32 i=p->stamp_armed;i<p->stamp_n;i++) {
    u32 *w=p->stamp_q[i];u64 at=p->stamp.va+(u64)i*16;
-   if(!w)continue;   /* the last QMD of a chain keeps its real release */
+   if(!w)continue;   /* the tail's timestamp/bridge was already installed */
    w[9]=1;w[15]=(u32)at;w[16]=(u32)(at>>32);w[17]=1;
   }
   p->stamp_armed=p->stamp_n;
@@ -1386,15 +1401,19 @@ static int prefill_chunk(struct joint_owner *o,const int *tokens,u32 rows,u64 p0
  u64 t0=role_now_ns();
  rc=prefill_ple_rows(o,tokens,rows,history);o->prefill.ple_ns+=role_now_ns()-t0;if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
  rc=prefill_run_start(o);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
+ o->prefill.profile_layer=MOS_PREFILL_LAYERS;o->prefill.profile_phase=PF_PHASE_SETUP;
  rc=prefill_embed(o,tokens,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
  for(u32 l=0;l<g->layers;l++) {
   const struct mos_prefill_weight *next_attn=l+1<g->layers&&l+1!=1?PF_WEIGHT(l+1,HC_ATTN_NORM):NULL;
+  o->prefill.profile_layer=l;o->prefill.profile_phase=PF_PHASE_PLE;
   if(l==1){rc=prefill_ple(o,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}}
+  o->prefill.profile_phase=PF_PHASE_ATTN;
   rc=prefill_hc_read(o,l,0,rows,normed);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
   if(l%g->attention_interval==g->attention_interval-1){rc=prefill_qsa(o,l,qsa++,p0,rows);}
   else rc=prefill_gdn(o,l,gdn++,rows);
   if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
   rc=prefill_hc_write(o,PF_WEIGHT(l,HC_FFN_NORM),rows);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
+  o->prefill.profile_phase=PF_PHASE_ROUTE;
   rc=prefill_moe_route(o,l,rows,true);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
   rc=prefill_submit(o);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
   rc=prefill_run_start(o);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
@@ -1434,12 +1453,15 @@ static int prefill_chunk_multi(struct joint_owner *o,const int *tokens,struct pr
  }
  p->ple_ns+=role_now_ns()-t0;
  rc=prefill_run_start(o);if(rc)PF_FAIL(rc);
+ p->profile_layer=MOS_PREFILL_LAYERS;p->profile_phase=PF_PHASE_SETUP;
  rc=prefill_embed(o,tokens,total);if(rc)PF_FAIL(rc);
  for(u32 l=0;l<g->layers;l++) {
   const struct mos_prefill_weight *next_attn=l+1<g->layers&&l+1!=1?PF_WEIGHT(l+1,HC_ATTN_NORM):NULL;
+  p->profile_layer=l;p->profile_phase=PF_PHASE_PLE;
   if(l==1)for(u32 i=0;i<n;i++) {
    prefill_enter(p,&v,seq[i].row0,seq[i].bank);rc=prefill_ple(o,seq[i].rows);prefill_leave(p,&v);if(rc)PF_FAIL(rc);
   }
+  p->profile_phase=PF_PHASE_ATTN;
   rc=prefill_hc_read(o,l,0,total,normed);if(rc)PF_FAIL(rc);
   for(u32 i=0;i<n;i++) {
    prefill_enter(p,&v,seq[i].row0,seq[i].bank);
@@ -1449,6 +1471,7 @@ static int prefill_chunk_multi(struct joint_owner *o,const int *tokens,struct pr
   }
   if(l%g->attention_interval==g->attention_interval-1)qsa++;else gdn++;
   rc=prefill_hc_write(o,PF_WEIGHT(l,HC_FFN_NORM),total);if(rc)PF_FAIL(rc);
+  p->profile_phase=PF_PHASE_ROUTE;
   rc=prefill_moe_route(o,l,total,true);if(rc)PF_FAIL(rc);
   rc=prefill_submit(o);if(rc)PF_FAIL(rc);
   rc=prefill_run_start(o);if(rc)PF_FAIL(rc);
@@ -1506,41 +1529,46 @@ static int prefill_draft_cells(struct joint_owner *o,const int *tokens,const int
  return 0;
 }
 #endif
-/* Measurement (PF_MEASURE 2): each launch's completion time sorted; each kernel is charged the time since
- * the previous completion, gaps above 150 us are reported apart (CPU grouping, waits). */
+/* Completion deltas include preceding copies, waits and host gaps. They are
+ * NOT isolated kernel durations. No duration cutoff reclassifies them. */
 static int stamp_order(u32 x,u32 y,const void *c) {
  const u8 *p=c;u64 a=*(const u64 *)(p+(u64)x*16+8),b=*(const u64 *)(p+(u64)y*16+8);
  return a<b?-1:a>b?1:(x>y)-(x<y);
 }
 static void prefill_stamp_report(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;u32 n=p->stamp_n,m=0;
- u32 *order=(u32 *)((u8 *)p->stage.cpu+(4ULL<<20));   /* scratch: the stage's upper half is idle between prompts */
- static u64 ns[MOS_PREFILL_KERNELS],gap[MOS_PREFILL_KERNELS],cnt[MOS_PREFILL_KERNELS];
- u64 gaps=0,big=0,first=0,last=0;
+ u32 *order=(u32 *)((u8 *)p->stage.cpu+(4ULL<<20));
+ static u64 ns[MOS_PREFILL_KERNELS],peak[MOS_PREFILL_KERNELS];
+ static u32 cnt[MOS_PREFILL_KERNELS],peak_at[MOS_PREFILL_KERNELS];
+ static const char *const phases[PF_PHASES]={"setup","ple","attention","route","shared","expert","combine"};
+ u64 phase_ns[PF_PHASES]={0};u32 phase_count[PF_PHASES]={0};
+ u64 begin=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+PF_SEM_START+8)),prev,first,last;
  for(u32 i=0;i<n;i++)if(READ_ONCE(*(const u64 *)((u8 *)p->stamp.cpu+(u64)i*16+8)))order[m++]=i;
- if(m<2||mos_role_sort_u32(order,m,stamp_order,p->stamp.cpu)){pr_info("ROLE_FLASH_PREFILL_STAMPS none launches=%u stamped=%u\n",n,m);return;}
- memset(ns,0,sizeof(ns));memset(gap,0,sizeof(gap));memset(cnt,0,sizeof(cnt));
+ if(!m||mos_role_sort_u32(order,m,stamp_order,p->stamp.cpu)){
+  pr_info("ROLE_FLASH_PREFILL_STAMPS none launches=%llu recorded=%u stamped=%u\n",p->launches,n,m);return;
+ }
+ memset(ns,0,sizeof(ns));memset(peak,0,sizeof(peak));memset(cnt,0,sizeof(cnt));
  first=*(const u64 *)((u8 *)p->stamp.cpu+(u64)order[0]*16+8);
- for(u32 j=1;j<m;j++) {
-  u32 k=p->stamp_k[order[j]];
-  u64 d=*(const u64 *)((u8 *)p->stamp.cpu+(u64)order[j]*16+8)-*(const u64 *)((u8 *)p->stamp.cpu+(u64)order[j-1]*16+8);
-  cnt[k]++;if(d>150000){gap[k]+=d;gaps++;big+=d;}else ns[k]+=d;
+ bool start_valid=begin&&begin<=first;prev=start_valid?begin:first;
+ for(u32 j=0;j<m;j++) {
+  u32 i=order[j],k=p->stamp_k[i],phase=p->stamp_phase[i];
+  u64 t=*(const u64 *)((u8 *)p->stamp.cpu+(u64)i*16+8),d=t-prev;prev=t;
+  ns[k]+=d;cnt[k]++;if(d>=peak[k]){peak[k]=d;peak_at[k]=i;}
+  if(phase<PF_PHASES){phase_ns[phase]+=d;phase_count[phase]++;}
  }
- last=*(const u64 *)((u8 *)p->stamp.cpu+(u64)order[m-1]*16+8);
- if(p->prompts==3)for(u32 j=3000;j<3190&&j<m;j++) {
-  u64 t=*(const u64 *)((u8 *)p->stamp.cpu+(u64)order[j]*16+8),d=t-*(const u64 *)((u8 *)p->stamp.cpu+(u64)order[j-1]*16+8);
-  u32 k=p->stamp_k[order[j]];
-  pr_info("ROLE_FLASH_PREFILL_TIMELINE j=%u delta_us=%llu k=%u %s\n",j,d/1000,k,mos_prefill_entries[k].name);
- }
- pr_info("ROLE_FLASH_PREFILL_STAMPS launches=%u stamped=%u span_ns=%llu gaps_over_150us=%llu gap_ns=%llu\n",n,m,last-first,gaps,big);
- for(u32 r=0;r<14;r++) {
+ last=prev;
+ pr_info("ROLE_FLASH_PREFILL_STAMPS launches=%llu recorded=%u stamped=%u missing=%llu start_valid=%u span_ns=%llu boundary=completion_deltas_include_waits_copies_host_gaps diagnostic_tail_bridges=1\n",
+  p->launches,n,m,p->launches-m,(u32)start_valid,last-(start_valid?begin:first));
+ for(u32 phase=0;phase<PF_PHASES;phase++)pr_info("ROLE_FLASH_PREFILL_PHASE phase=%s completion_delta_ns=%llu launches=%u\n",phases[phase],phase_ns[phase],phase_count[phase]);
+ for(u32 r=0;r<MOS_PREFILL_KERNELS;r++) {
   u32 best=0;u64 top=0;
-  for(u32 k=0;k<MOS_PREFILL_KERNELS;k++)if(ns[k]+gap[k]>top){top=ns[k]+gap[k];best=k;}
+  for(u32 k=0;k<MOS_PREFILL_KERNELS;k++)if(ns[k]>top){top=ns[k];best=k;}
   if(!top)break;
-  pr_info("ROLE_FLASH_PREFILL_STAMP rank=%u kernel_us=%llu gap_us=%llu launches=%llu kernel=%s\n",r,ns[best]/1000,gap[best]/1000,cnt[best],mos_prefill_entries[best].name);
-  ns[best]=gap[best]=0;
+  u32 i=peak_at[best];
+  pr_info("ROLE_FLASH_PREFILL_STAMP rank=%u completion_delta_ns=%llu peak_delta_ns=%llu peak_layer=%u peak_phase=%s launches=%u kernel_id=%u kernel=%s\n",
+   r,ns[best],peak[best],p->stamp_layer[i],phases[p->stamp_phase[i]],cnt[best],best,mos_prefill_entries[best].name);
+  ns[best]=0;
  }
- memset(p->stamp.cpu,0,(u64)16384*16);p->stamp_n=p->stamp_armed=0;
 }
 /* The prompt tokens [0,n), at positions from `position`, in chunks of the workspace's size.
  * tokens[n] (the token after the last row) must be readable: the draft head's cell n-1 takes it. */
@@ -1580,7 +1608,7 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
  pr_info("ROLE_FLASH_PREFILL_TIME skip_copies=%d status=%d tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu launches=%llu bind_ns=%llu copies=%llu copy_bytes=%llu resident_experts=%llu segments=%llu\n",(int)p->skip_copies,rc,n,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs,p->launches,p->bind_ns,p->copy_count,p->copy_bytes,p->resident,p->segments);
  pr_info("ROLE_FLASH_PREFILL_CPU_SHARE experts=%llu rows=%llu cpu_ns=%llu permille=%u wave=%u disk_experts=%llu resident_prefix=%d\n",p->cpu_experts,p->cpu_rows_total,p->cpu_ns,o->policy.cpu_share_permille,p->cpu_wave,p->disk_experts,(int)p->resident_prefix);
  prefill_stage_report(p);
- if(PF_MEASURE){   /* Per-layer diagnostics are outside the production console path. */
+ if(PF_MEASURE==1){   /* Per-layer diagnostics are outside the production console path. */
   u64 c_all=0,g_all=0;u32 n_all=0;
   for(u32 l=0;l<MOS_PREFILL_LAYERS;l++){u64 c=p->share_cpu_ns[l]/max_t(u32,1,p->share_cpu_n[l]),g2=p->share_gpu_ns[l]/max_t(u32,1,p->share_gpu_n[l]);
    if(p->share_take[l])pr_info("ROLE_FLASH_CPU_SPLIT_LAYER layer=%u c_ns=%llu g_ns=%llu taken=%u\n",l,c,g2,p->share_take[l]);

@@ -22,7 +22,11 @@ prefix=r'''
 #include <string.h>
 typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #include "serve/gpu-native/native.h"
+#ifndef PF_MEASURE
 #define PF_MEASURE 0
+#endif
+#include "serve/offload/prefill-share.h"
+#include "serve/offload/prefill-profile.h"
 #define PF_CC_STRICT 0
 #define PF_PUSH 4096
 #define PF_SEM_D 0
@@ -33,18 +37,19 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #define PF_SEM_WALL 288
 #define PF_SEM_LIST 32
 #define PF_SEM_G0 256
+#define PF_SEM_START 352
 #define WRITE_ONCE(x,v) ((x)=(v))
 #define READ_ONCE(x) (x)
 struct buffer {void *cpu;u64 va,bytes;};
 struct prefill_list {u32 count;u64 root;u32 *last;u64 used;};
 struct prefill_path {
- struct buffer push,cpush,hout,stage,list;struct prefill_list run;
+ struct buffer push,cpush,hout,stage,list,stamp;struct prefill_list run;
  u32 push_words,cwords,copies,c_value,d_value,cpu_seq,use_cc;
  struct mos_native_dma copy[32];u64 copy_bytes,copy_count,segments;
  u32 stamp_armed,stamp_n;u32 **stamp_q;
  u32 share_wall_route,share_wall_set,d2h,d2h_rows,d2h_wait;u64 ticket,cticket;
  u32 share_gpu_pending;
- u64 gpu_last_ns;
+ u64 gpu_last_ns,runs;
  struct buffer hmix;struct {u64 mixed;} buf;
 };
 struct joint_owner {struct prefill_path prefill;struct mos_native_channel channel,copy_channel;};
@@ -87,8 +92,14 @@ int main(void) {
  p->push=(struct buffer){push,0x10000,sizeof(push)};p->cpush=(struct buffer){cpush,0x40000,sizeof(cpush)};
  p->use_cc=1;assert(!prefill_run_start(&owner));
  u32 *first=push+PF_PUSH/4;
- assert(p->cwords==17 && p->push_words==6 && first[0]==0x20050017);
+ assert(p->cwords==17 && p->push_words==(PF_MEASURE==2?20:6) && first[0]==0x20050017);
  assert(first[1]==0x10000+PF_SEM_LIST && first[3]==1 && first[5]==3);
+ if(PF_MEASURE==2){
+  assert(first[6]==0x20018000 && first[10]==0x10000+PF_SEM_START);
+  assert(first[14]==0x20050017 && first[15]==0x10000+PF_SEM_START);
+  assert(first[17]==1 && first[19]==3);
+ }
+ p->runs=1;
  p->push_words=0;
  p->hout.va=0x20000;p->cpu_seq=41;p->cwords=7;
  assert(!prefill_cpu_join(&owner,0x30000,4096));
@@ -113,6 +124,23 @@ int main(void) {
  assert(cpush[0]==0xfeed0000 && cpush[16]==0xfeed0010 && cpush[17]==0x20050017);
  assert(copy_done==push+PF_SEM_C/4 && copy_value==1);
  p->share_wall_route=0;
+ /* Tail timestamps preserve the real D address/value, including upper VA,
+  * FE_SYS and unrelated QMD flags. The post still retires original D. */
+ if(PF_MEASURE==2){
+  u32 q[96]={0},*slots[1]={q};q[9]=11|0x100;q[15]=0x10000;q[16]=3;q[17]=4;
+  p->stamp.va=0x500060000ULL;p->stamp_q=slots;p->stamp_n=1;
+  p->run.count=1;p->run.root=0x60000;p->run.last=q;
+  u32 before=p->push_words;
+  assert(!prefill_segment(&owner));
+  assert(!slots[0] && q[9]==(9|0x100) && q[15]==0x60000 && q[16]==5 && q[17]==1);
+  u32 *bridge=push+PF_PUSH/4+p->push_words-14;
+  assert(p->push_words==before+6+6+8+14);
+  assert(bridge[0]==0x20050017 && bridge[1]==0x60000 && bridge[2]==5 && bridge[3]==1 && bridge[5]==3);
+  assert(bridge[6]==0x20018000 && bridge[7]==0xcab5);
+  assert(bridge[8]==0x20038090 && bridge[9]==3 && bridge[10]==0x10000 && bridge[11]==4);
+  assert(bridge[12]==0x200180c0 && bridge[13]==((1U<<26)|(1U<<2)|(1U<<3)));
+  p->stamp_n=0;
+ }
  assert(!prefill_run_post(&owner));assert(posted_done==push+PF_SEM_D/4 && posted_value==p->d_value);
  /* Resident-only run still publishes descriptors and retires LIST, not C0. */
  p->c_value=0;p->cwords=17;
@@ -135,6 +163,7 @@ int main(void) {
 code=prefix+function('prefill_push')+function('prefill_acquire_geq','void')+function('prefill_run_start')+function('prefill_cpu_join')+function('prefill_segment')+function('prefill_run_post')+function('prefill_drain')+main
 with tempfile.TemporaryDirectory(prefix='modelos-share-commands-') as tmp:
  binary=str(Path(tmp)/'check')
- subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-I',str(ROOT),'-x','c','-','-o',binary],input=code,text=True,check=True)
- subprocess.run([binary],check=True)
+ for mode in (0,2):
+  subprocess.run(['cc','-DPF_MEASURE='+str(mode),'-std=gnu11','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-I',str(ROOT),'-x','c','-','-o',binary],input=code,text=True,check=True)
+  subprocess.run([binary],check=True)
 print('PASS actual commands: Expert CE independent; CPU X -> H2D/Y -> combine')
