@@ -40,8 +40,23 @@ like:
 | ModelOS | 190 (sample) | 13.8 ms | interleaved with kernels |
 
 Counting `cuMemcpyHtoD` and `cuLaunchKernel` in time order over Strata's whole
-run: **13,510 copies, 13,442 kernels, 11 alternations.** Strata stages, then
-computes. It does not overlap the two.
+run: **13,510 driver-side copies, 13,442 kernels, 11 alternations.** Two
+corrections to an earlier reading of this, both verified against the capture:
+
+- **Each copy is recorded twice**, once as the runtime call (CUPTI domain 2) and
+  once as the driver call (domain 1). `memory_op` host→device rows split
+  **14451 / 14451 = 28902**, exactly 2 × 14451. The count is **13,510 (+941)**,
+  not 28,902.
+- **Most of it is startup**: by callback start time, **13,488 copies and
+  30.10 GB fall in the first 22 s** — Strata filling its expert cache (12,310
+  experts, 23.37 GiB) — and only 22 copies afterwards. While *serving*, Strata
+  moved **1.81 GB in 921 copies over 3 requests**, about **0.6 GB and 13 ms of
+  copies per request**, with **TTFT 59.8 ms** (`closed-harness.jsonl`
+  `last_ttft`).
+
+So the "850–1016 ms kernel burst" is the **whole request including decode**, not
+Strata's prompt, and comparisons of ModelOS's prompt against it are not like for
+like.
 
 ## Why ModelOS is slower, measured
 
@@ -95,9 +110,17 @@ cost is the PCIe read of the bytes that do not fit in VRAM.
 
 ## What would move it
 
-1. **Fewer bytes per expert** — the set is 50.3 GB against a 25.75 GB pool, so
+1. **Fewer bytes over PCIe — Strata's own means: the CPU share.** Since 0.1.41
+   Strata hands the non-resident Experts that few tokens route to, on chunks
+   below 1024 tokens, to its decode CPU pool, which is idle while a prompt is
+   read (`baselines/strata/src/prefill/prefill.cpp:219-262`). The split is per
+   layer from measured time per Expert, `g/(c+g)`, and it applies only where the
+   CPU is measured faster (`cpu_maybe`). That is how Strata moved **0.6 GB and
+   13 ms of copies per request while serving** while ModelOS moves 7.65 GB on one
+   serial channel. ModelOS runs `cpu_share` 0 — every Expert crosses PCIe.
+2. **Fewer bytes per expert** — the set is 50.3 GB against a 25.75 GB pool, so
    a representation that fits more experts in VRAM removes the stream entirely.
-2. **A staging phase outside the measured prompt** — Strata's own shape: it
+3. **A staging phase outside the measured prompt** — Strata's own shape: it
    pays ~380 ms of copy issue *before* the prompt it measures, then computes for
    1016 ms with zero copies inside. ModelOS pays ~591 ms inside the prompt.
 
