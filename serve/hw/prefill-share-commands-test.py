@@ -36,8 +36,8 @@ struct prefill_path {
  u32 stamp_armed,stamp_n;u32 **stamp_q;
 };
 struct joint_owner {struct prefill_path prefill;};
-static int mos_native_pushbuffer(u64 root,u32 *out) {(void)root;memset(out,0,32);return 0;}
-static int mos_native_acquire_pushbuffer(u64 address,u32 value,u32 *out) {
+int mos_native_pushbuffer(u64 root,u32 out[8]) {(void)root;memset(out,0,32);return 0;}
+int mos_native_acquire_pushbuffer(u64 address,u32 value,u32 out[6]) {
  out[0]=0x20050017;out[1]=(u32)address;out[2]=(u32)(address>>32);out[3]=value;out[4]=out[5]=0;return 0;
 }
 int mos_native_dma_batch_pushbuffer(const struct mos_native_dma *c,size_t n,u32 *out,size_t cap,size_t *words) {
