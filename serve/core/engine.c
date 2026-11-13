@@ -132,6 +132,7 @@ int mos_engine_native_copy_post(struct engine_instance **out) {
 int mos_engine_image_poll(struct engine_instance *c) {
  if(!c)return -EINVAL;if(c->load_error)return c->load_error;
  if(c->image_key==MOS_NATIVE_CATALOG_KEY) {
+  if(!role_has_gpu)return -ENODEV;
   int rc=source_load_poll(&c->model);if(rc<0)c->load_error=rc;return rc;
  }
  if(c->image_key!=2)return -EINVAL;int rc;
