@@ -9,6 +9,7 @@
 #include "../gpu-native/native.h"
 #include "../hw/copy-engine-transfer.h"
 #include "native-image.h"
+#include "native-descriptor.h"
 #include "native-image-read.h"
 #include "../memory/placement.h"
 #include "../memory/move.h"

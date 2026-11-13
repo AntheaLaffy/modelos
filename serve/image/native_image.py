@@ -300,7 +300,7 @@ def verify_program_payload(stream, rows, total_bytes):
         stream.seek(position)
 
 
-def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
+def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None, *, runtime_metadata=False):
     weights_dir, programs_dir, output = map(Path, (weights_dir, programs_dir, output))
     weights = read_json((weights_dir / "weights.json").read_bytes())
     programs = read_json((programs_dir / "programs.json").read_bytes())
@@ -412,6 +412,13 @@ def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
                 },
                 manifest=pin,
             )
+        # Version 3 is explicit during the owner migration: old kernels safely
+        # reject it. Publish semantic geometry/tables on the model disk, never
+        # rewrite a retained model input or substitute generated kernel data.
+        if runtime_metadata:
+            from serve.image.native_descriptor import append_to_unpublished
+            with partial.open('r+b') as stream:
+                manifest = append_to_unpublished(stream, manifest)
         partial.replace(output / "image.bin")
         (output / "image.json").write_text(json.dumps(manifest, indent=2) + "\n")
         return manifest
