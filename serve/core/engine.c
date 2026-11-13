@@ -20,6 +20,7 @@ extern int mos_strata_model_prepare_poll(void *) __attribute__((weak));
 extern int mos_strata_model_bind(void *,struct mos_data_image *,const void *,u64) __attribute__((weak));
 extern int mos_strata_model_bind_poll(void *) __attribute__((weak));
 extern int mos_strata_model_reset_post(void *) __attribute__((weak));
+extern int mos_strata_model_reset_length(void *,mos_u32) __attribute__((weak));
 extern int mos_strata_model_reset_poll(void *) __attribute__((weak));
 extern u32 mos_strata_model_capacity(void *) __attribute__((weak));
 extern int mos_strata_model_post(void *,u32,const int *,u32,u32,struct mos_speculation *) __attribute__((weak));
@@ -283,6 +284,8 @@ static int flash_begin_item(struct engine_instance *c) {
  c->flash_work=*w;flash_segment(c);
  pr_info("ROLE_FLASH_PROMPT idx=%d request=%llu count=%u tokens=%u %u %u %u last=%u\n",idx,(u64)w->request,c->flash_prompt_count,c->flash_prompt[0],c->flash_prompt[1],c->flash_prompt[2],c->flash_prompt[3],c->flash_prompt[c->flash_prompt_count-1]);
  c->flash_t_submit=role_now_ns();c->flash_t_reset=c->flash_t_prompt=0;
+ /* The reset clears only the cells this prompt uses, so it needs the length first. */
+ if(mos_strata_model_reset_length){rc=mos_strata_model_reset_length(c->flash,c->flash_prompt_count);if(rc)return rc;}
  rc=mos_strata_model_reset_post(c->flash);if(rc)return rc;
  c->flash_phase=1;return 0;
 }

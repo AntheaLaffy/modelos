@@ -1123,8 +1123,18 @@ static int joint_reset_prepare(struct joint_owner *o) {
   for(u32 k=bank->first;k<bank->first+bank->count;k++) {
    const struct mos_data_span *span=source->spans+k;
    if(span->kind!=MOS_DATA_ZERO)continue;
-   for(u64 at=0;at<span->bytes;) {
-    u32 bytes=min_t(u64,joint_device.zero_dev.bytes,span->bytes-at);
+   /* Bound a sequence-state span to the cells this prompt uses. The window is max_cells for every sequence
+    * span, so a span's stride is span->bytes/max_cells and the cells it must clear is the prompt's length.
+    * 464.5 MB of zeros for a 158-token prompt becomes 9 MB, ~57 ms -> ~1 ms. reset_length is 0 until a
+    * prompt has stated its length, in which case the whole span is cleared as before. */
+   u64 span_end=span->bytes;
+   if(o->reset_length&&mos_prefill_kv[0].max_cells) {
+    u64 cells=min_t(u64,o->reset_length,mos_prefill_kv[0].max_cells);
+    u64 bound=span->bytes*cells/mos_prefill_kv[0].max_cells;
+    if(bound&&bound<span_end)span_end=bound;
+   }
+   for(u64 at=0;at<span_end;) {
+    u32 bytes=min_t(u64,joint_device.zero_dev.bytes,span_end-at);
     copies[count++]=(struct mos_native_dma){joint_device.zero_dev.va,va+span->offset+at,signal,bytes,1};reset_bytes+=bytes;at+=bytes;
    }
   }
@@ -1602,6 +1612,11 @@ FLASH_API int mos_strata_model_slot(void *model,mos_u32 slot) {
  if(!o->slot_ready){int rc=joint_slot_prepare(o);if(rc)return rc;}
  return joint_slot_switch(o,slot);
 }
+/* The prompt's length, so the reset clears only the cells it will use. Called before reset_post. */
+FLASH_API int mos_strata_model_reset_length(void *model,mos_u32 count) {
+ struct joint_owner *o=model;if(!o||o->load_phase!=10)return -EINVAL;
+ o->reset_length=count;return 0;
+}
 FLASH_API int mos_strata_model_reset_post(void *model) {
  struct joint_owner *o=model;
  if(!o||o->load_phase!=10)return -EINVAL;
@@ -1612,6 +1627,9 @@ FLASH_API int mos_strata_model_reset_poll(void *model) {
  struct joint_owner *o=model;if(!o)return -EINVAL;int rc;
  if(o->reset_error)return o->reset_error;
  if(o->reset_phase==1) {
+  /* A prompt length rescales the CE fill's descriptors: they were built for the whole window at load, and
+   * reset_length says how many cells this prompt uses. Rebuild them here, before the command is posted. */
+  if(o->reset_length){rc=joint_reset_prepare(o);if(rc)return o->reset_error=rc;}
   rc=mos_offload_coordinator_post(joint_reset_cpu,o,&o->reset_ticket);
   if((rc==-EBUSY||rc==-EAGAIN)&&!o->reset_ticket)return 0;
   if(rc)return o->reset_error=rc;o->reset_phase=2;return 0;
