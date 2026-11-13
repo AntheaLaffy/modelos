@@ -37,6 +37,15 @@ static const u32 role_fixture_input[]={10,20,30},role_fixture_output[]={101,102}
 #include "serve/core/engine.c"
 int mos_role_training_bind(u64 *storage,size_t bytes,const struct mos_object_id *ids,size_t count) {abort();}
 int mos_role_training_release(u64 *storage) {abort();}
+/* Unsupported-family rejection exercises source_load's new common driver.
+ * These hardware/materialization calls must never run in this CPU fixture. */
+int mos_native_module_bytes(const u8 *p,size_t n,size_t *out){abort();}
+int mos_native_function_offset(const u8 *p,size_t n,const u8 *name,size_t len,size_t *out){abort();}
+int mos_native_load(const u8 *p,size_t n,u64 va,u8 *out,size_t cap,const struct mos_native_symbol *syms,size_t count){abort();}
+int mos_native_entry_template(const u8 *p,size_t n,const u8 *name,size_t len,u64 va,u64 constants,u8 *out,size_t cap,const struct mos_native_windows *windows,struct mos_native_prepared *entry){abort();}
+int mos_role_gpu_va_acquire(u64 bytes,u64 alignment,u64 *ticket,u64 *va){abort();}
+int m3_gpu_placement(struct m3_owner_placement *out){abort();}
+int m3_gpu_compute_units(u32 *out){abort();}
 static unsigned captured_reserves,captured_binds,captured_releases;
 static u32 captured_prompt_limit=1024,captured_slot_limit=1152;
 u32 mos_gpu_request_capacity(void){return 64;}
