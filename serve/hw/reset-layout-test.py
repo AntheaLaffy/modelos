@@ -68,6 +68,6 @@ int main(void) {
 '''
 with tempfile.TemporaryDirectory(prefix='modelos-reset-layout-') as directory:
     binary=str(Path(directory)/'check')
-    subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-I',str(root),'-x','c','-','-o',binary],input=prefix+source[start:end]+main,text=True,check=True)
+    subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-Wno-type-limits','-I',str(root),'-x','c','-','-o',binary],input=prefix+source[start:end]+main,text=True,check=True)
     subprocess.run([binary],check=True)
 print('PASS actual reset: all layer planes cleared, independently of prompt length/reserved field')

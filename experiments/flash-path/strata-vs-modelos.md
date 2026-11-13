@@ -16,6 +16,16 @@ Source references below use these roots:
   earlier measurements below predate it. Line numbers are anchors at this
   revision, not an assertion that subsequent edits preserve line numbers.
 
+Reset correction from the actual consumer audit: reverting producer
+metadata at `b2ed2151` did **not** disable `model.c`'s independent byte-prefix
+bound, introduced by `d4d2f1af`. The consumer does not read that metadata.
+`8a05a009` removes this bound and truly restores whole-span clearing.
+Even a single all-zero bank divisible by the window can contain multiple
+layer planes; divisibility does not establish token-major layout. The
+actual reset regression covers this counterexample. The reset row below
+describes the restored behavior; the old 57ms figure remains historical,
+and a measurement of the corrected current build is pending.
+
 The official distinct-prompt floor remains **681.67 ms ModelOS vs 186.47 ms
 Strata** on `flash-sharegpt-1client` ([floor table](../../docs/osdi/single-model-floor.md)).
 The following costs overlap; they must not be summed to explain that gap.
