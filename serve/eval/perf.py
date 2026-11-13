@@ -212,13 +212,11 @@ def _copy_model_ids(corpus, copies):
 
 
 def _model_routes(base, cases, cfg):
-    """One route per logical model, to its own Instance when the scene says which.
+    """Keep logical trace identity separate from native Image and Instance.
 
-    `POST /generate/<instance>` (core/http-owner.c:799) addresses one adopted Instance; plain `/generate` always
-    lands on the default one. Without an explicit map, four logical model names collapse onto a single Instance --
-    and the loadgen's collision check still passes, because it compares (url, model) pairs that differ by name
-    only -- so the scene would measure one model while reporting four. A scene names them with
-    `model_instances: {model_id: instance_id}`; a model not named keeps the default route.
+    A direct URL selects each Instance. Homogeneous copies share the actual
+    Image name in their HTTP body; the original logical IDs stay in Case rows.
+    Unmapped models keep the existing default route.
     """
     scene = cfg.get('scene') or {}
     instances = scene.get('model_instances') or {}

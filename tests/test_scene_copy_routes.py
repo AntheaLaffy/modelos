@@ -32,7 +32,9 @@ class SceneCopyRoutes(unittest.TestCase):
                 "open(sys.argv[1],'w').write(json.dumps([os.getpid(),child.pid]));"
                 "time.sleep(600)")
             class Guest:
-                def poll(self):return 7 if marker.exists() else None
+                def poll(self):
+                    try:return 7 if len(json.loads(marker.read_text()))==2 else None
+                    except (FileNotFoundError,json.JSONDecodeError):return None
             with (root/'client.log').open('w') as log:
                 with self.assertRaisesRegex(RuntimeError,'guest exited7'):
                     _scene_client([sys.executable,'-c',parent_code,str(marker),child_code],Guest(),log)
