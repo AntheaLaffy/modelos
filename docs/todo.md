@@ -41,12 +41,13 @@ The fifteenth audit (`audits/detour-2026-11-13T03.md`) is the starting evidence.
    - **When the share is on.** Code compares per-layer sums and shares only when the GPU is cheaper (line 552). Strata compares per-Expert means and shares only when the CPU is cheaper (c < g).
    - **What g is.** g is GPU time per Expert, counting GPU wait only. Today it is total run wait divided by copies, about 2.2 copies per Expert, with the CPU's own time inside the window.
    - **Concurrency.** The CPU and GPU must run at the same time. The `PF_SEM_X` acquire belongs only before the combine that reads the CPU output, not before every Expert copy in the run. The deadlock of `cab5aa95` came from that dependency, and `ead8e880` reverted it.
-   - **Check.** Run one prompt in auto mode twice: the outputs must match token for token, and `PREFILL_TIME` must be printed. Then run the 3+3 A/B, auto against off. Fixed shares are not Strata's method.
+   - **Check.** Strata's own share changes the output bytes compared with share-off, and a split that adapts can differ from run to run. So identical tokens across runs is not the test. Check correctness the way the standard scenes do, and make sure `PREFILL_TIME` is printed.
+   - **Baseline.** The shipped share is now a fixed 450 per mille (`3ef196e3`): 648 against 738 ms median for share-off, a 12.2% gain, with 5 of 5 prompts identical across runs. It came from the reversed formula. Run the 3+3 A/B of Strata's split against it.
 2. **Find where the roughly 270 ms of prompt compute goes, and cut it.**
    - A regression of `gpu_wait` on copies over 270 share-off prompts gives an intercept of 274 ms and 0.105 ms per copy. g70 with no copies gave 261 to 271 ms.
    - With the `PF_MEASURE=2` timestamps, total it by kernel class: 49 runs, about 6,000 launches, and PLE.
    - Compare that against the kernel time in Strata's prompt window from `bench-strata-capture-1794515318174973043`.
-3. **The prompt copy rate.** Inside a prompt, copies run at about 13 GB/s. Warm blocks reach 42 to 47 GB/s on the same build (`ROLE_FLASH_COPY_BENCH`), and Strata's median is 48.4 GB/s. The ordered transfers named at `prefill.c` line 167 are the first candidate.
+3. **The prompt copy rate.** The copy engine reads real Expert sources at 48.8 GB/s (`4b9b550f`), but inside a prompt, copies run at about 13 GB/s. Warm blocks reach 42 to 47 GB/s on the same build (`ROLE_FLASH_COPY_BENCH`), and Strata's median is 48.4 GB/s. The ordered transfers named at `prefill.c` line 167 are the first candidate.
 4. Use the copy engine for model activation and weight streaming, agreeing with `codex`.
 5. At the end, run `flash-sharegpt-1client` and `flash-sharegpt-4clients` in full, once.
 
