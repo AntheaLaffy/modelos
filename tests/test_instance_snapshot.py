@@ -10,7 +10,7 @@ class InstanceSnapshot(unittest.TestCase):
     def test_actual_models_keep_default_control_route_and_unique_instance_states(self):
         source=Path('serve/core/http-owner.c').read_text()
         begin=source.index('static int control_models_snapshot(')
-        end=source.index('/* These bytes are budget accounting,',begin)
+        end=source.index('/* Counts connections,',begin)
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             (root/'models.h').write_text(source[begin:end])
