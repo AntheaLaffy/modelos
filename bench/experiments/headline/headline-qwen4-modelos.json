@@ -12,30 +12,6 @@
     "model_id": "qwen3-0.6b-copy0",
     "served_model": "perf",
     "api": "completions"
-   },
-   {
-    "name": "Qwen3-0.6B-copy1",
-    "engine": "modelos",
-    "path": "{data:qwen3-0_6b_hf}",
-    "model_id": "qwen3-0.6b-copy1",
-    "served_model": "perf",
-    "api": "completions"
-   },
-   {
-    "name": "Qwen3-0.6B-copy2",
-    "engine": "modelos",
-    "path": "{data:qwen3-0_6b_hf}",
-    "model_id": "qwen3-0.6b-copy2",
-    "served_model": "perf",
-    "api": "completions"
-   },
-   {
-    "name": "Qwen3-0.6B-copy3",
-    "engine": "modelos",
-    "path": "{data:qwen3-0_6b_hf}",
-    "model_id": "qwen3-0.6b-copy3",
-    "served_model": "perf",
-    "api": "completions"
    }
   ],
   "python": "{data:venv_sglang}/bin/python",
@@ -78,6 +54,7 @@
    }
   ],
   "long_corpus": "bench/corpora/qwen4-trace-hour.jsonl",
-  "ready_timeout_s": 2400
+  "ready_timeout_s": 2400,
+  "copies": 3
  }
 }

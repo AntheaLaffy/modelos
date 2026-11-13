@@ -274,6 +274,29 @@ def scene(job, inputs, cfg):
                 if state=='failed' or vm.poll() is not None or time.monotonic()>=deadline:
                     raise RuntimeError('Scene model unload failed: '+identity+' '+state)
                 time.sleep(.1)
+        # Copies for the many-model host: each is admitted from the same immutable Image with its own private
+        # weights and KV. `copies/post` takes no body (http-owner.c:548) and its reply carries the admitted
+        # `instance`, so the scene can route each logical model to the Instance that serves it.
+        copies = int(cfg['scene'].get('copies') or 0)
+        instance_of = {}
+        for n in range(copies):
+            op = control('POST', '/modelos/control/copies/post')
+            started = time.monotonic()
+            while True:
+                op = control('GET', '/modelos/control/loads/%d' % op['operation'])
+                if op['state'] == 'ready':
+                    instance_of['copy%d' % (n + 1)] = op['instance']
+                    break
+                if op['state'] == 'failed':
+                    raise RuntimeError('Scene copy %d failed: status %d' % (n + 1, op['status']))
+                if time.monotonic() - started >= cfg.get('ready_timeout_s', 600):
+                    raise RuntimeError('Scene copy %d did not become ready' % (n + 1))
+                time.sleep(.1)
+            save(job/'copies.json', dict(instances=instance_of,
+                                         last=dict(operation=op['operation'], state=op['state'],
+                                                   instance=op['instance'], retained=op.get('retained_context'))))
+        if cfg['scene'].get('model_instances') is None and instance_of:
+            cfg['scene']['model_instances'] = instance_of
         active=before
         for identity in [*cfg['scene'].get('load_models',[]),target]:
             model=next(row for row in active['models'] if row['id']==identity)
