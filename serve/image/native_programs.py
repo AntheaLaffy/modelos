@@ -323,7 +323,7 @@ def module_sha256(row):
     return digest
 
 
-def pack(entries, output):
+def pack(entries, output, *, family=None):
     """Stream one owned input pack. It has no addresses or launch descriptors."""
     if (
         not entries
@@ -375,6 +375,11 @@ def pack(entries, output):
                     "max_sequences",
                     "dynamic_shared",
                     "occupancy",
+                    "parameter_bytes",
+                    "shared_section_bytes",
+                    "local_bytes",
+                    "imports",
+                    "function_only",
                 )
                 objects.append(
                     dict(
@@ -394,6 +399,8 @@ def pack(entries, output):
             payload=dict(file=binary.name, bytes=size),
             boundary="immutable ELF inputs; runtime owns loading, launches, placement and fences",
         )
+        if family is not None:
+            manifest["family"] = family
         (output / "programs.json").write_text(json.dumps(manifest, indent=2) + "\n")
         return manifest
     except BaseException:

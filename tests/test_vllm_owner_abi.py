@@ -41,6 +41,16 @@ class VllmOwnerAbiTests(unittest.TestCase):
             self.assertIn('C_ABI PASS', result.stdout)
             self.assertIn('C_META PASS', result.stdout)
             self.assertIn('C_BANK PASS', result.stdout)
+            from serve.image.vllm_programs import SPECS
+            actual = set()
+            for line in result.stdout.splitlines():
+                if line.startswith('C_ENTRY '):
+                    _, sha, name, *numbers = line.split()
+                    actual.add((sha, name, *map(int, numbers)))
+            expected = {(s['sha256'], s['entry'], s['parameter_bytes'],
+                         s['shared_section_bytes'], s['local_bytes'], s['dynamic_shared'])
+                        for s in SPECS if not s.get('function_only')}
+            self.assertEqual(actual, expected)
             symbols = subprocess.run(['nm', '-g', '--defined-only', str(library)],
                                      capture_output=True, text=True, check=True).stdout
             for name in ('mos_native_vllm8b_arena_bytes_v1', 'mos_native_vllm8b_arena_align_v1',

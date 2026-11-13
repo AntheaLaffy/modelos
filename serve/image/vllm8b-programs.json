@@ -1,0 +1,231 @@
+{
+  "format": "modelos-vllm8b-original-program-contract-v1",
+  "family": "qwen3-8b-vllm032-v1",
+  "boundary": "unchanged original runtime module bytes; identities and CPU ABI/resource facts only, not a graph, launch replay or serving qualification",
+  "programs": [
+    {
+      "role": "vllm_embedding",
+      "sha256": "674940d45eaeada5e6d7fac33ae4720552f9d324c4b9c30803ca018680169fe7",
+      "entry": "triton_red_fused__to_copy_embedding_rms_norm_0",
+      "dynamic_shared": 32,
+      "parameter_bytes": 64,
+      "shared_section_bytes": 1024,
+      "local_bytes": 0,
+      "imports": [
+        "__assertfail"
+      ]
+    },
+    {
+      "role": "vllm_gemv64",
+      "sha256": "dc4d0f9a9a0ed68a6d9bd2e7abc19d7a8cf6de5609bcc71d0f56aaa7b9343b75",
+      "entry": "_ZN8internal5gemvx6kernelIii13__nv_bfloat16S2_S2_fLb0ELb1ELb1ELb0ELi6ELb0E18cublasGemvParamsExIi30cublasGemvTensorStridedBatchedIKS2_ES6_S4_IS2_EfEEENSt9enable_ifIXntT5_EvE4typeET11_",
+      "dynamic_shared": 272,
+      "parameter_bytes": 152,
+      "shared_section_bytes": 1024,
+      "local_bytes": 0,
+      "imports": []
+    },
+    {
+      "role": "vllm_gemv128",
+      "sha256": "dc4d0f9a9a0ed68a6d9bd2e7abc19d7a8cf6de5609bcc71d0f56aaa7b9343b75",
+      "entry": "_ZN8internal5gemvx6kernelIii13__nv_bfloat16S2_S2_fLb0ELb1ELb1ELb0ELi7ELb0E18cublasGemvParamsExIi30cublasGemvTensorStridedBatchedIKS2_ES6_S4_IS2_EfEEENSt9enable_ifIXntT5_EvE4typeET11_",
+      "dynamic_shared": 528,
+      "parameter_bytes": 152,
+      "shared_section_bytes": 1024,
+      "local_bytes": 0,
+      "imports": []
+    },
+    {
+      "role": "vllm_wmma16",
+      "sha256": "6bdc5d10d01e5a6a75c5916d42f881d9b04ae720fe89c3481b73f44838aa1148",
+      "entry": "_ZN7cutlass7Kernel2I68cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8EEvNT_6ParamsE",
+      "dynamic_shared": 16896,
+      "parameter_bytes": 360,
+      "shared_section_bytes": 1024,
+      "local_bytes": 0,
+      "imports": []
+    },
+    {
+      "role": "vllm_tensor_qkv",
+      "sha256": "1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6",
+      "entry": "_ZN7cutlass7Kernel2I67cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x256_32x4_tn_align8EEvNT_6ParamsE",
+      "dynamic_shared": 81920,
+      "parameter_bytes": 440,
+      "shared_section_bytes": 1024,
+      "local_bytes": 0,
+      "imports": []
+    },
+    {
+      "role": "vllm_tensor_other",
+      "sha256": "1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6",
+      "entry": "_ZN7cutlass7Kernel2I67cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8EEvNT_6ParamsE",
+      "dynamic_shared": 73728,
+      "parameter_bytes": 440,
+      "shared_section_bytes": 1024,
+      "local_bytes": 0,
+      "imports": []
+    },
+    {
+      "role": "vllm_qk_rope",
+      "sha256": "4563152f241491a3d8ba0cb6bac9c57dd5a81fd50039ebf4a6db2fa4fd8efb93",
+      "entry": "triton_red_fused_1",
+      "dynamic_shared": 0,
+      "parameter_bytes": 80,
+      "shared_section_bytes": 0,
+      "local_bytes": 0,
+      "imports": [
+        "__assertfail"
+      ]
+    },
+    {
+      "role": "vllm_kv",
+      "sha256": "974f6ddc5d71ae1911b6e56393048186b4a0b38f63e91f8e35129991a51da779",
+      "entry": "_ZN4vllm30reshape_and_cache_flash_kernelI13__nv_bfloat16S1_LNS_18Fp8KVCacheDataTypeE0EEEvPKT_S5_PT0_S7_PKlllllliiiPKfSB_i",
+      "dynamic_shared": 0,
+      "parameter_bytes": 116,
+      "shared_section_bytes": 0,
+      "local_bytes": 0,
+      "imports": []
+    },
+    {
+      "role": "vllm_fa_decode",
+      "sha256": "49a45325f06e5a53f95b3feab3f70491a2bc7c12d35db94596a70d5df32d5ceb",
+      "entry": "_ZN5flash24flash_fwd_splitkv_kernelI23Flash_fwd_kernel_traitsILi128ELi64ELi128ELi4ELb0ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi128ELi64ELi128ELi4ES3_EELb0ELb0ELb0ELb0ELb1ELb0ELb1ELb0EEEvNS_16Flash_fwd_paramsE",
+      "dynamic_shared": 81920,
+      "parameter_bytes": 472,
+      "shared_section_bytes": 1024,
+      "local_bytes": 0,
+      "imports": []
+    },
+    {
+      "role": "vllm_fa_prefill",
+      "sha256": "e11d7125b572daeccd27c9231096b127129246acbb8fb4cd7ec9c7df64a3ad17",
+      "entry": "_ZN5flash24flash_fwd_splitkv_kernelI23Flash_fwd_kernel_traitsILi128ELi64ELi128ELi4ELb0ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi128ELi64ELi128ELi4ES3_EELb1ELb0ELb0ELb0ELb1ELb0ELb0ELb0EEEvNS_16Flash_fwd_paramsE",
+      "dynamic_shared": 81920,
+      "parameter_bytes": 472,
+      "shared_section_bytes": 1024,
+      "local_bytes": 0,
+      "imports": []
+    },
+    {
+      "role": "vllm_fa_combine32",
+      "sha256": "e11d7125b572daeccd27c9231096b127129246acbb8fb4cd7ec9c7df64a3ad17",
+      "entry": "_ZN5flash32flash_fwd_splitkv_combine_kernelI23Flash_fwd_kernel_traitsILi128ELi64ELi128ELi4ELb0ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi128ELi64ELi128ELi4ES3_EELi4ELi5ELb1EEEvNS_16Flash_fwd_paramsE",
+      "dynamic_shared": 0,
+      "parameter_bytes": 472,
+      "shared_section_bytes": 1664,
+      "local_bytes": 0,
+      "imports": []
+    },
+    {
+      "role": "vllm_fa_combine8",
+      "sha256": "e11d7125b572daeccd27c9231096b127129246acbb8fb4cd7ec9c7df64a3ad17",
+      "entry": "_ZN5flash32flash_fwd_splitkv_combine_kernelI23Flash_fwd_kernel_traitsILi128ELi64ELi128ELi4ELb0ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi128ELi64ELi128ELi4ES3_EELi4ELi3ELb1EEEvNS_16Flash_fwd_paramsE",
+      "dynamic_shared": 0,
+      "parameter_bytes": 472,
+      "shared_section_bytes": 1184,
+      "local_bytes": 0,
+      "imports": []
+    },
+    {
+      "role": "vllm_rms0",
+      "sha256": "0d0d2a7cefa464ee613011c812907deea506f4e053d2d567a4f2ab9cfe21ac25",
+      "entry": "triton_red_fused_fused_add_rms_norm_0",
+      "dynamic_shared": 32,
+      "parameter_bytes": 56,
+      "shared_section_bytes": 1024,
+      "local_bytes": 0,
+      "imports": []
+    },
+    {
+      "role": "vllm_silu",
+      "sha256": "f209bc95fb30952ca0be17cb4834d98f722e7d83231bd3c1a882498d3156c532",
+      "entry": "triton_poi_fused_mul_silu_slice_1",
+      "dynamic_shared": 0,
+      "parameter_bytes": 40,
+      "shared_section_bytes": 0,
+      "local_bytes": 0,
+      "imports": []
+    },
+    {
+      "role": "vllm_residual",
+      "sha256": "239207df3e1b6d7f0b3faa89a021fccfaa3a06f404abb9a21fd4702d266f930c",
+      "entry": "triton_red_fused_fused_add_rms_norm_2",
+      "dynamic_shared": 32,
+      "parameter_bytes": 72,
+      "shared_section_bytes": 1024,
+      "local_bytes": 0,
+      "imports": []
+    },
+    {
+      "role": "vllm_final",
+      "sha256": "343ab48ddb5feb96d507b1eca2bf78da12513c5352e47536fb513701b22aa562",
+      "entry": "triton_red_fused_fused_add_rms_norm_2",
+      "dynamic_shared": 32,
+      "parameter_bytes": 56,
+      "shared_section_bytes": 1024,
+      "local_bytes": 0,
+      "imports": []
+    },
+    {
+      "role": "vllm_group_copy",
+      "sha256": "5a7f7ff96d876629b116e11220316070a13b1bfd12e363305d1785c3ef9c6585",
+      "entry": "_ZN2at6native18elementwise_kernelILi128ELi4EZNS0_22gpu_kernel_impl_nocastIZZZNS0_23direct_copy_kernel_cudaERNS_18TensorIteratorBaseEENKUlvE1_clEvENKUlvE10_clEvEUlN3c108BFloat16EE_EEvS4_RKT_EUliE_EEviT1_",
+      "dynamic_shared": 0,
+      "parameter_bytes": 544,
+      "shared_section_bytes": 0,
+      "local_bytes": 0,
+      "imports": [
+        "__assertfail"
+      ]
+    },
+    {
+      "role": "vllm_reset",
+      "sha256": "e51b6b5828220e7a7bf8bda6211b92d9e985f909a4dab17076127bad71a4c65b",
+      "entry": "_small_copy_kernel",
+      "dynamic_shared": 0,
+      "parameter_bytes": 112,
+      "shared_section_bytes": 0,
+      "local_bytes": 0,
+      "imports": []
+    },
+    {
+      "role": "vllm_cast",
+      "sha256": "56fb0d2b99f11b8fcdcd8e636897419a7cc1fec33a9ef3177e2d136333e2b668",
+      "entry": "_ZN2at6native27unrolled_elementwise_kernelIZZZNS0_23direct_copy_kernel_cudaERNS_18TensorIteratorBaseEENKUlvE1_clEvENKUlvE5_clEvEUlfE_St5arrayIPcLm2EELi4E23TrivialOffsetCalculatorILi1EjESB_NS0_6memory12LoadWithCastILi1EEENSC_13StoreWithCastILi1EEEEEviT_T0_T2_T3_T4_T5_",
+      "dynamic_shared": 0,
+      "parameter_bytes": 44,
+      "shared_section_bytes": 0,
+      "local_bytes": 0,
+      "imports": [
+        "__assertfail"
+      ]
+    },
+    {
+      "role": "vllm_argmax",
+      "sha256": "14cfcf9a79e7a415c138850f7e309d17b5c5e4944280366105236e788a7bec1f",
+      "entry": "_ZN2at6native13reduce_kernelILi512ELi1ENS0_8ReduceOpIfNS0_9ArgMaxOpsIfEEjlLi4ELi4EEEEEvT1_",
+      "dynamic_shared": 8192,
+      "parameter_bytes": 1064,
+      "shared_section_bytes": 1040,
+      "local_bytes": 0,
+      "imports": [
+        "__assertfail"
+      ]
+    },
+    {
+      "role": "assertfail",
+      "sha256": "89d4b40f825d65d54350a90abd5efe8df266e6e85db82b65377478469186ad27",
+      "entry": "__assertfail",
+      "function_only": true,
+      "dynamic_shared": 0
+    },
+    {
+      "role": "assertfail_asm",
+      "sha256": "70253edb718652587b73849914e108af103080216ff7021ab7984a64ba271322",
+      "entry": "__cuda_syscall_asmFuncs",
+      "function_only": true,
+      "dynamic_shared": 0
+    }
+  ]
+}

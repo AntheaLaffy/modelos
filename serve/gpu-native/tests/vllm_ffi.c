@@ -176,6 +176,7 @@ static void metadata_cases(void *arena,size_t arena_bytes){
 struct original_module {char sha[65],path[2048];};
 static struct original_module original[256];static unsigned originals;
 static struct mos_vllm8b_loaded_v1 bank[64];static struct mos_native_prepared prepared[64];
+static u32 maximum_dynamic[64];
 static unsigned bank_count;static int collecting;
 static struct mos_vllm8b_call_v1 saved_call;static u8 saved_parameters[2048];
 static int bank_emit(void *opaque,const struct mos_vllm8b_call_v1 *call){
@@ -207,6 +208,7 @@ static int bank_emit(void *opaque,const struct mos_vllm8b_call_v1 *call){
         assert(out.handle==1000+i&&out.prepared==&prepared[i]&&out.generation==37&&out.reserved==0);
         assert(out.shared_bytes==prepared[i].shared_section_bytes+call->dynamic_shared&&out.local_bytes==prepared[i].local_bytes);
     }
+    if(call->dynamic_shared>maximum_dynamic[i])maximum_dynamic[i]=call->dynamic_shared;
     if(!saved_call.entry){saved_call=*call;memcpy(saved_parameters,call->parameters,call->parameter_bytes);saved_call.parameters=saved_parameters;}
     return 0;
 }
@@ -220,6 +222,7 @@ static void bank_cases(const char *catalog,void *arena,size_t arena_bytes){
         if(pass)printf("C_BANK rows=%u calls=%u loaded_entries=%u host_ns=%llu loaded_schema=%zu binding_schema=%zu\n",rows[j],x.calls,bank_count,(unsigned long long)(now()-begin),sizeof(bank[0]),sizeof(struct mos_vllm8b_binding_v1));
     }
     assert(bank_count>16);struct mos_vllm8b_loaded_v1 original_bank[64];memcpy(original_bank,bank,sizeof(bank));
+    for(unsigned i=0;i<bank_count;i++)printf("C_ENTRY %.*s %.*s %u %u %u %u\n",64,bank[i].sha256,(int)bank[i].entry_bytes,bank[i].entry,prepared[i].parameter_bytes,prepared[i].shared_section_bytes,prepared[i].local_bytes,maximum_dynamic[i]);
     for(unsigned failure=0;failure<29;failure++){
         struct mos_vllm8b_call_v1 c=saved_call;struct mos_vllm8b_binding_v1 out,old;memset(&out,0xa5,sizeof(out));old=out;
         struct mos_native_prepared p=*bank[0].prepared;bank[0].prepared=&p;u8 sha[64];memcpy(sha,c.sha256,64);
