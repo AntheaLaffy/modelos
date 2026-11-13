@@ -921,13 +921,10 @@ static const u8 *source_program_input(struct source_instance *model,const struct
     if(offset>model->image.bytes || input->bytes>model->image.bytes-offset)return NULL;
     return role_va(model->image.physical+offset);
 }
-#if MOS_NATIVE_PROGRAM_FAMILY == 1
 static int source_stream_image_acquire(struct source_instance *model) {
     if(model->image_held)return 0;
     struct mos_native_model_header expected;
     memcpy(&expected,native_expected_header,sizeof(expected));
-    if(expected.bytes!=model->input->bytes || expected.programs_offset>expected.bytes ||
-       expected.programs_bytes>expected.bytes-expected.programs_offset || expected.programs_bytes>~0U-4096)return -EINVAL;
     u64 bytes=model->input->bytes;
     if(!model->image_reader) {
         int rc=model->input->disk_slot_valid?
@@ -936,6 +933,8 @@ static int source_stream_image_acquire(struct source_instance *model) {
         model->image_streamed=true;
         if(bytes!=expected.bytes)return -EINVAL;
     }
+    if(expected.bytes!=model->input->bytes || expected.programs_offset>expected.bytes ||
+       expected.programs_bytes>expected.bytes-expected.programs_offset || expected.programs_bytes>~0U-4096)return -EINVAL;
     if(!model->image.allocated) {
         int rc=source_backing(model,&model->image,0,4,4096+ALIGN(expected.programs_bytes,4096));if(rc)return rc;
     }
@@ -947,17 +946,17 @@ static int source_stream_image_acquire(struct source_instance *model) {
     pr_info("ROLE_NATIVE_IMAGE_STREAM bytes=%llu program_ram=%llu weight_stage=1048576\n",bytes,model->image.bytes);
     return 0;
 }
-#endif
 #if MOS_NATIVE_PROGRAM_FAMILY == 1
 static int source_vllm_post(struct source_instance *,u64);
 #endif
 #include "native-relocation.c"
 static int source_image_acquire(struct source_instance *model) {
-#if MOS_NATIVE_PROGRAM_FAMILY == 1
-    if(model->input && model->input->program_family==1)return source_stream_image_acquire(model);
-#endif
     if(!model->input || model->image_release_pending)return -EBUSY;
     if(model->image_held)return 0;
+    int streamed=source_stream_image_acquire(model);
+    /* Only old embedded family0 inputs have no streaming descriptor. An
+     * accepted/uncertain reader always retains its original source lease. */
+    if(streamed!=-EOPNOTSUPP || model->image_reader || model->input->program_family)return streamed;
     u64 bytes;int rc=model->input->acquire(model->input->reader,&model->image.id,&bytes);if(rc)return rc;
     model->image_held=true;
     struct source_object *o=&model->image;
@@ -1002,19 +1001,19 @@ static int source_image_drop(struct source_instance *model) {
 }
 /* The component input remains deliberately unable to enter model serving. */
 static int source_image_present(void) {
-#if MOS_NATIVE_PROGRAM_FAMILY == 1
-    void *reader=NULL;u64 bytes;
-    int rc=role_native_image_stream_open(&reader,&bytes);if(rc)return rc;
-    int closed=role_native_image_stream_close(reader);
-    return closed?closed:bytes==source_default_image.bytes;
-#else
+    void *reader=NULL;u64 streamed_bytes;
+    int streamed=role_native_image_stream_open(&reader,&streamed_bytes);
+    if(!streamed) {
+        int closed=role_native_image_stream_close(reader);
+        return closed?closed:streamed_bytes==source_default_image.bytes;
+    }
+    if(streamed!=-EOPNOTSUPP || source_default_image.program_family)return streamed;
     struct mos_object_id id;u64 bytes,physical,capacity;u32 tier;
     const struct source_image *input=&source_default_image;
     int rc=input->acquire(input->reader,&id,&bytes);if(rc)return rc;
     rc=mos_role_object_location(id,&physical,&capacity,&tier);
     int present=!rc && !tier && bytes>=8 && capacity>=bytes && !memcmp(role_va(physical),"MOSNAT01",8);
     int put=input->put(input->reader);return rc?rc:put?put:present;
-#endif
 }
 static int source_program_load(struct source_instance *model,unsigned index,const struct mos_native_program_source *input,
     const struct mos_native_symbol *symbols,size_t symbol_count) {
