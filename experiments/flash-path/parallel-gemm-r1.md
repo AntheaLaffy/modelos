@@ -52,3 +52,11 @@ speed. One ordinary PF0 five-request auto-share scene follows, using the
 canonical single build and normal locks. Its result must show capability,
 actual parallel counts, completion/token counts, timing and output differences.
 The final standard c1/c4 measurement remains after the implementation batch.
+
+
+The first submission was interrupted before building. At the next wake its
+last phase remained `waiting_active_reader` (2026-11-13 10:49:47 UTC), with
+no driver process, build log, job directory or completion marker. There is
+therefore no GPU result to assess. Original r1 logs stay unchanged; a new
+`parallel-gemm-r2` submission repeats the same implementation and affected
+scene. The phase log alone does not establish why the process disappeared.
