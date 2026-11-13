@@ -349,3 +349,56 @@ cc -std=c11 -Wall -Wextra -Werror serve/hw/copy-engine-expert-test.c -o /tmp/mod
 The fixture covers success, rejected post, timeout and uncertain poll error.
 It verifies actual residency selection, ring destinations and source-reader
 retention. It executes no GPU work and measures no hardware bandwidth.
+
+### Real Expert-source result, 2026-11-13
+
+`bench-flash-ce-expert-r1` completed (build05:13:07–05:15:59, standard job
+05:15:59–05:17:25, return0). Exact-ticket rows on token400d0003/runlist13:
+
+| sample | Expert pieces | bytes | host elapsed ns | decimal GB/s | status/pending |
+|---|---:|---:|---:|---:|---|
+| warm-up | 32 | 48,332,800 | 14,273,289 | 3.386241 | 0/0 |
+| measured | 32 | 48,332,800 | 14,241,456 | 3.393810 | 0/0 |
+
+All32 source extents are in actual Expert RAM bank0, VA0x3a0400000,
+10,731,126,784bytes, mapping granule2,097,152. The isolated slow result is
+therefore reproduced with **2MiB mappings**. Changing the earlier stage
+mapping is not supported as a remedy by this result. The same job's bind-time
+stage benchmark uses non-pipelined batches on the compute channel:16x2MiB
+in756,412ns (44.360GB/s), or32x2MiB in1,348,760ns (49.756GB/s). Its raw
+`single_mb_s=42304/batch_mb_s=47450` are truncated MiB/s, not decimal GB/s.
+These are different sources, channels and execution times, so this comparison
+alone does not isolate any one cause.
+
+The standard serving job passed5/5 requests,640 output tokens, TTFT p50
+664.029709ms and TPOT p50 9.375318ms. Those are observations with the temporary
+probe present and the then-current CPU policy, not a speedup attributed to CE
+or a new final serving result. Raw extents, mapping rows and samples are in
+`/workspaces/modelos/jobs/bench-flash-ce-expert-r1/guest/eval-boot.log`;
+the lane's `expert-r1-measurements.json` preserves an extracted snapshot.
+
+### Prompt-rate investigation starts with existing evidence
+
+The advisor's05:10 order prioritizes prompt copy rate before further overlap
+integration. Historical evidence already separates some confounders:
+
+- `core-flash-mtp-g44/guest/eval-boot.log` records identical32x2MiB batches
+  ramping from raw3243/3241/3240 to46711/47834`mb_s`, then staying around47700.
+  The timing code's units are MiB/s. This is a measured state change; assigning
+  it specifically to PCIe versus GPU memory/core clocks needs telemetry.
+- `core-flash-mtp-g90/guest/eval-boot.log` reports64 real spread Expert pieces,
+  129,561,600bytes in2,653,822ns:48.82076 decimal GB/s. Its legacy46348`mb_s`
+  field truncates bytes to whole MiB. Real Expert RAM is capable of a high
+  standalone warm rate; the new first-prompt result is not a source ceiling.
+- Omp Turns198/203/204 report an earlier all-pipelined comparison and equally
+  slow first-prompt stage/same-Expert controls. Those controls prevent treating
+  the isolated3.4GB/s sample as proof of a source layout problem. Their old
+  prompt A/B is not a same-build controlled copy-engine-active-time result.
+
+The current `prefill_time_copies` still calls the ordered encoder only, and
+posts on `o->channel`; merely enabling PF_MEASURE3/5 does **not** produce an
+ordered-versus-pipelined comparison on the dedicated CE. The production
+Expert path uses `o->copy_channel` with ordered batches and D/C/X dependencies.
+Its `gpu_wait` interval also includes compute and host work. Direct attribution
+must preserve those boundaries; bytes divided by that entire interval is an
+effective prompt rate, not measured CE transfer-active bandwidth.
