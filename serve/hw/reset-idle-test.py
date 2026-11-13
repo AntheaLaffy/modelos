@@ -105,7 +105,7 @@ static void ready_model(struct joint_owner *o,u32 id,u32 *frame){
  o->frame.cpu=frame;o->frame.va=0x500000;o->reset_words=17;
 }
 int main(void){
- u32 frame[64]={0};struct joint_owner a,b;ready_model(&a,1,frame);ready_model(&b,2,frame);
+ u32 frame[64]={0};struct joint_owner a,b,d;ready_model(&a,1,frame);ready_model(&b,2,frame);ready_model(&d,3,frame);
  struct engine_instance c={.image_key=2,.load_phase=3,.flash=&a};
  /* Initial activation cannot publish Ready until the actual reset fence. */
  assert(!mos_engine_image_poll(&c)&&c.load_phase==6&&!a.reset_clean);
@@ -122,7 +122,7 @@ int main(void){
  assert(!mos_strata_model_reset_post(&a)&&mos_strata_model_reset_poll(&a)==1);
  assert(cpu_posts==1&&gpu_posts==1);
  assert(!mos_strata_model_post(&a,0,NULL,1,0,NULL)&&!a.reset_clean);
- a.step_phase=0;cpu_done=gpu_done=0;joint_owners=&a;a.idle_next=&b;
+ a.step_phase=0;cpu_done=gpu_done=0;joint_owners=&a;a.idle_next=&b;b.idle_next=&d;
  /* No cleanup under any live/queued Request or engine work. */
  c.reqs[0].used=1;flash_idle_prepare(&c);assert(!a.reset_phase);
  c.reqs[0].used=0;c.flash_phase=1;flash_idle_prepare(&c);assert(!a.reset_phase);
@@ -144,15 +144,18 @@ int main(void){
  assert(mos_strata_models_idle_poll()==-EIO&&!a.reset_clean&&a.reset_phase==5);
  assert(mos_strata_model_reset_post(&a)==-EIO&&a.reset_ticket==22&&leases==1);
  /* Failed object retirement keeps the maintenance registration intact. */
- free_error=-EBUSY;assert(joint_owner_free(&a)==-EBUSY&&joint_owners==&a);
- free_error=0;assert(!joint_owner_free(&a)&&joint_owners==&b);
- assert(!joint_owner_free(&b)&&!joint_owners&&free_calls==3);
+ free_error=-EBUSY;assert(joint_owner_free(&b)==-EBUSY&&a.idle_next==&b);
+ free_error=0;assert(!joint_owner_free(&b)&&a.idle_next==&d);
+ assert(!joint_owner_free(&d)&&!a.idle_next&&free_calls==3);
+ assert(joint_owners==&a&&a.reset_background&&a.reset_ticket==22);
  return 0;
 }
 '''
+# The fixture combines provider definitions with engine weak-call sites in one
+# TU; its null-weak check is necessarily known true here, unlike separate objects.
 with tempfile.TemporaryDirectory(prefix='modelos-reset-idle-') as directory:
     binary = Path(directory) / 'check'
-    subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-Wno-misleading-indentation',
+    subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-Wno-misleading-indentation', '-Wno-address',
                     '-I', str(root), '-x', 'c', '-', '-o', str(binary)], input=code, text=True, check=True)
     subprocess.run([str(binary)], check=True)
 print('PASS actual idle reset: activation fences, clean reuse, Request join, liveness/error retention and owner unlink')
