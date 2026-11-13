@@ -81,3 +81,29 @@ from the production critical path while retaining per-prompt timing/error
 counts, then separates shared preparation, GPU Experts, draft cells and
 submission/readback costs. The final c4 run must establish throughput;
 this c1 subset does not do so.
+
+Implementation following this result (not measured by the r2 table):
+`d84a851f` selects auto by default and replaces production per-layer console
+output with per-prompt stage/sample/error aggregates. `4a937338` publishes
+QMD/argument descriptors at the front of the independent CE queue, then
+Expert transfers. The compute queue acquires LIST before reading them.
+This removes the separate descriptor submission/host wait from each of the
+49runs; the non-CE fallback retains that sequence. Existing D/C ring reuse,
+CPU-X-before-combine, and both completion tickets remain in place. Historical
+run-start gaps motivated it, but their size is not a measured saving.
+
+`02bdaff6` drains both stream tickets before model teardown, retains uncertain
+tickets/readback storage, and retires the previously omitted CE/CPU scratch
+objects after quiescence. `1c53eeac` preserves a pending H readback on timeout.
+Actual-function CPU regressions cover LIST-first publication, descriptor-only
+runs, no Expert-CE X wait, no extra CE-path host upload wait, incomplete/error
+retirement, and no command-storage reuse until both streams drain. One
+standard affected scene will check the combined batch; it is not another
+3+3 or the final c1/c4 confirmation.
+
+New stage counters are host intervals: `upload_ns` covers the serial
+fallback upload/wait (near-zero bookkeeping on CE), `post_ns` covers CPU
+publication, `complete_wait_ns` starts after CPU tasks, `cpu_work_ns` is
+pool work, and `draft_ns` is the separate draft-cell path. `gpu_expert_ns`
+is a GPU timestamp span before the CPU join and overlaps host CPU/work/wait;
+it must not be added to those host counters as independent work.
