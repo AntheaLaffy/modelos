@@ -35,7 +35,7 @@ def overlap(left, right):
     return total
 
 
-def summarise(paths, start_ns=None, end_ns=None):
+def summarise(paths, start_ns=None, end_ns=None, pid=None):
     if (start_ns is None) != (end_ns is None):
         raise ValueError('Both start_ns and end_ns are needed for a bounded window')
     if start_ns is not None and start_ns >= end_ns:
@@ -61,6 +61,8 @@ def summarise(paths, start_ns=None, end_ns=None):
                 event = row.get('event')
                 counts[event] += 1
                 if event not in ('gpu_kernel', 'gpu_copy', 'gpu_memset'):
+                    continue
+                if pid is not None and row.get('pid') != pid:
                     continue
                 first, last = row.get('start_ns', 0), row.get('end_ns', 0)
                 if last <= first:
@@ -95,7 +97,7 @@ def summarise(paths, start_ns=None, end_ns=None):
     return dict(
         boundary='explicit GPU activity time window' if start_ns is not None else
                  'whole capture, includes startup/warmups/prompt/decode; NOT a prompt',
-        start_ns=start_ns, end_ns=end_ns, source_counts=dict(counts),
+        start_ns=start_ns, end_ns=end_ns, pid=pid, source_counts=dict(counts),
         malformed_lines=malformed, kernels_by_name=dict(kernels_by_name), graph_kernel_counts=dict(graphs),
         kernel_activity_count=sum(value['count'] for value in kernels_by_name.values()),
         gpu_kernel_union_ns=length(kernels), gpu_copy_union_ns=length(moves),
@@ -112,10 +114,11 @@ def main():
     parser.add_argument('job', type=Path)
     parser.add_argument('--start-ns', type=int)
     parser.add_argument('--end-ns', type=int)
+    parser.add_argument('--pid', type=int, help='exact captured engine PID; never infer it from kernel names')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
     result = summarise(sorted((args.job/'kernel-capture').glob('cupti-*.jsonl')),
-                       args.start_ns, args.end_ns)
+                       args.start_ns, args.end_ns, args.pid)
     result['job'] = str(args.job)
     encoded = json.dumps(result, indent=2)+'\n'
     if args.output:
