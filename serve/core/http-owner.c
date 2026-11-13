@@ -56,7 +56,7 @@ struct owner_connection {
     struct mos_text_model *text;
     unsigned have, length, body_have, count, live, ended, tx_have, tx_sent, tx_terminal,
         pipeline_have;
-    bool tx_final, read_eof;
+    bool tx_final, read_eof, wake_requested;
     unsigned ids[OWNER_BATCH], slots[OWNER_BATCH];
     struct mos_handle handles[OWNER_BATCH];
     char header[HEAD_BYTES + 1], body[BODY_BYTES];
@@ -806,9 +806,19 @@ static int parse_header(unsigned index) {
         const char *tail;u64 id;struct mos_instance_info info;bool found=false;
         if(mos_http_instance_id(head+15,&tail,&id)||*tail!=' ')return -EINVAL;
         u64 after=0;
-        while(mos_instance_next(after,&info)>0){after=info.id;if(info.id==id&&info.image==mos_engine_native_model_key()&&info.state==1){found=true;break;}}
+        while(mos_instance_next(after,&info)>0) {
+            after=info.id;
+            if(info.id==id && info.image==mos_engine_native_model_key() &&
+               (info.state==1 || (info.state>=2 && info.state<=7 && info.state!=4))) {
+                /* Default hard drain/unload stays closed. Retained/default
+                 * restore and copy parking may queue a routed wake Request. */
+                if(id==mos_instance_default() && (unload_requested || model_loading || control_failed ||
+                   ((info.state==2 || info.state==3) && drain_requested)))break;
+                found=true;break;
+            }
+        }
         if(!found)return -EINVAL;
-        c->instance=id;generate=true;
+        c->instance=id;c->wake_requested=info.state!=1;generate=true;
     }
     if (!generate) {
         if (!strncmp(head, "POST /modelos_gpu_path/", sizeof("POST /modelos_gpu_path/")-1)) {
@@ -1053,10 +1063,37 @@ static void poll_text(void) {
         }
     }
 }
+/* This check owns no text/model buffers beyond the existing connection.
+ * Keeping phasePARSE preserves its original arrival and HTTP body untilReady. */
+static int routed_request_ready(struct owner_connection *c) {
+    if(!c->instance)return 1;
+    if(c->instance!=mos_instance_default() && copy_control_failed)return -5;
+    if(c->instance==mos_instance_default() &&
+       (control_failed || unload_requested || model_loading || (drain_requested&&!c->wake_requested)))return -16;
+    struct mos_instance_info info;u64 after=0;
+    while(mos_instance_next(after,&info)>0) {
+        after=info.id;if(info.id!=c->instance)continue;
+        bool started=false;int rc=mos_copy_request_ready(&info,&started);
+        if(started) {
+            c->wake_requested=true;
+            if(c->instance==mos_instance_default())model_placing=true;
+        }
+        return rc;
+    }
+    return -116;
+}
 static int parse_body(unsigned index) {
+    struct owner_connection *c = &clients[index];
+    int ready=routed_request_ready(c);
+    if(ready<0) {
+        c->read_eof=true;
+        char error[192];
+        scnprintf(error,sizeof(error),"{\"error\":\"routed model activation failed\",\"instance\":%llu,\"status\":%d}",(unsigned long long)c->instance,ready);
+        control_response(index,503,error);return 0;
+    }
+    if(!ready)return 0;
     if (text_connection >= 0)
         return 0;
-    struct owner_connection *c = &clients[index];
     int status = mos_owner_text_post_open_routed(flash_instance&&flash_state()==1&&!flash_unload&&!flash_park_requested?mos_instance_text(flash_instance):NULL,c->body, c->length, c->wire, sizeof(c->wire));
     if (status == -EBUSY)
         return 0;
