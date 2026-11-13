@@ -1,0 +1,83 @@
+# GB202 copy-engine overlap
+
+The sole `native-capacity-boot-r3` already provides an independent COPY(4)
+channel. Its recorded token `0x400d0003` selects runlist 13, while the compute
+channels' tokens `0x40000002` and `0x40000003` select runlist 0. These fields
+follow NVIDIA's GB202 `dev_vm.h` and
+`kfifoGenerateWorkSubmitTokenHal_GB202`. Subchannel 4 selects CE methods; the
+TSG/channel allocation's `engineType` selects the runlist.
+
+`bootstrap/replay.h` allocates this copy TSG and channel in the shared VAS,
+its 64 KiB queue arena (1024 GPFIFO entries at offset 0, USERD at 8192), 4 KiB
+error page, CAB5 object and work-submit token. RM/GSP supplies instance memory,
+RAMFC, CE context and scheduled runlist entries. The runtime inherits these;
+no extra producer, base or direct runlist writes are needed.
+
+The existing streaming interface is `m3_native_copy_channel`,
+`m3_native_channel_acquire_on`, `mos_native_channel_init`,
+`mos_native_dma_batch_pushbuffer`, `mos_native_post` and `mos_native_poll`.
+Return the channel lease with `m3_native_channel_release` only after all exact
+completion tickets retire. Flash already uses this route when its policy's
+`copy_channel` is enabled. The same virtual-copy methods can serve weights and
+activation once their owners borrow the existing CE.
+
+The local NVIDIA `kernel_ce_gb202.c` defaults map PCE0/1 to LCE4 (enhanced
+system-memory read) and PCE2/3 to LCE5 (enhanced system-memory write), with
+GRCE0 sharing LCE5. Those are source defaults, not a new measurement of this
+card's enabled/fuse mask. The producer's COPY(4)/CAB5 allocation and its
+separate runlist are recorded evidence. CAB5 alone does not identify the
+runlist: both compute-attached and dedicated copies use that class here.
+
+The historical g89 experiment used one channel, so its 4.0 ms compute plus
+1.3 ms copy taking 5.3 ms cannot establish whether the current two-runlist
+path overlaps. Later g154 enabled the copy channel successfully; its prompt
+timing is not a controlled independent-pair measurement either.
+
+`copy-engine-probe.h` supplies a host-only measurement helper, without another
+channel implementation. It posts owner-prepared pushes and fairly polls the
+existing exact tickets once per call. It reports submission offsets and first
+observed completion offsets on a common host clock. A failed second post or
+poll retains every surviving pending ticket. The owner supplies timeout and
+resource lifetime handling; a timeout never makes buffers reusable.
+
+Omp integration, inside the existing prompt diagnostic after warm-up:
+
+1. Prepare the same eight production layer-0 QKV products as g89. Use fresh
+   descriptors with only the final QMD writing the expected compute release.
+2. Prepare ordered `32 x 2 MiB` copies with one final SYS release. Use dedicated
+   scratch storage disjoint from every compute operand, workspace and command.
+3. Include `../hw/copy-engine-probe.h` after the existing native ABI/errno
+   declarations. Initialize `struct mos_ce_probe_sample sample = {0}` and two
+   `struct mos_ce_probe_push` descriptors for `o->channel` and
+   `o->copy_channel`. Each descriptor is `{channel, push_va, words,
+   release_cpu, release_value}`. Retain both channel leases.
+4. In one GPU job, call `mos_ce_probe_start(&sample, &compute, &copy, arms,
+   copy_first, role_now_ns)`, then `mos_ce_probe_poll(&sample, role_now_ns)`
+   until it returns 1 or a real error/timeout. Arms are
+   `MOS_CE_PROBE_COMPUTE`, `MOS_CE_PROBE_COPY`, then `MOS_CE_PROBE_PAIR` with
+   each posting order. Drain before preparing/reusing the next cell. If a
+   start call fails after one successful post, `sample.pending` still names
+   the surviving ticket; poll it before releasing its resources.
+5. Log the two tokens/runlists, `sample.post_ns[0/1]`,
+   `sample.done_ns[0/1]` and `sample.post_error` per cell. Compare pair maximum
+   completion with current solo maximum and sum, allowing for post skew and
+   resource contention. Historical milliseconds are context, not a threshold.
+
+Do not use unsigned `release >= value`: `mos_native_post` writes `~value`
+while pending. Actual streaming uses circular GEQ dependencies because strict
+GEQ mistakes that marker for completion. The isolated probe has no data or
+semaphore dependency between its two arms. It writes no new GPU kernel.
+
+The CPU contract test executes the actual header against asynchronous channel
+API doubles; it checks pending-marker behavior, posting order, separate solo
+arms, first-observation timing and retained tickets after partial failures.
+It is not hardware/performance evidence. Run it after publishing a change:
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror serve/hw/copy-engine-probe-test.c -o /tmp/modelos-ce-probe-test
+/tmp/modelos-ce-probe-test
+```
+
+After the independent-pair result, the standard serving comparison remains
+`flash-sharegpt-1client`, three runs per copy-channel on/off arm,
+`PF_MEASURE=0`, with the same CPU-share policy and current machine period.
