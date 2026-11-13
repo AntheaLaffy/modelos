@@ -54,10 +54,20 @@ def multi_image_smoke(job, cfg):
         result['transitions'].append(dict(instance=instance, operation="wake" if wake else "park",
                                           elapsed_ns=time.monotonic_ns()-begin, snapshot=snap))
         (job / "multi-image-progress.json").write_text(json.dumps(result, indent=2)+"\n")
+    result['activation_operations'] = []
     for _ in range(cfg['multi_image_smoke']['copies']-1):
-        created = control("/modelos/control/copies/new")
-        assert created['private_kv'] is True
+        posted = control("/modelos/control/copies/post")
+        created = posted
+        while created['state'] == 'loading':
+            if time.monotonic() >= deadline:
+                raise RuntimeError(("Copy activation timed out", created))
+            created = control("/modelos/control/loads/%d" % posted['operation'], "GET")
+            if created['state'] == 'loading':time.sleep(.001)
+        assert created['state'] == 'ready' and created['status'] == 0
+        assert created['operation'] == posted['operation'] and not created['retained_context']
+        result['activation_operations'].append(dict(posted=posted,ready=created))
         copies.append(created['instance'])
+        (job / "multi-image-progress.json").write_text(json.dumps(result, indent=2)+"\n")
     assert len(set(copies)) == len(copies) == cfg['multi_image_smoke']['copies']
     result['loaded'] = snapshot()
     cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().splitlines() if line.strip()]

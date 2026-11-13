@@ -258,7 +258,7 @@ async def main():
     # ModelOS ignores the body model name for Instance selection. Distinct
     # aliases on a single default URL still denote one worker, not two models.
     aliases = {model: dict(model=model, url=config_row["url"]) for model in ["model-0", "model-1"]}
-    code, errors = await replay_process(dict(config_row, engine="modelos", model_map=aliases))
+    code, errors = await replay_process(dict(config_row, engine="modelos", protocol="sglang", model_map=aliases))
     assert code != 0 and "must not collapse" in errors
     rows[-1]["arrival_ns"] = 1
     replay.write_text("".join(json.dumps(row) + "\n" for row in rows))
