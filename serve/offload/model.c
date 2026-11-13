@@ -58,6 +58,13 @@ struct joint_owner {
  struct mos_expert_input warm_input;
  u64 expert_stride,expert_command_offset,placement_cpu_ticket,placement_dma_ticket;
  u32 expert_slots,placement_phase,placement_entry,placement_slot;
+ /* The positions the next prompt will use, for a reset that zeroes only those
+  * cells. Recorded but not yet applied: a state span carries {offset,bytes},
+  * with no per-cell stride, so the span -> cells mapping has to come from the
+  * capture that produced it (tools/offload/prefill_state.py's `spans`), and
+  * until then the reset zeroes whole spans: 464.5 MB, 57 ms, 6.6% of the
+  * first token for a 158-token prompt in an 8192-cell window. */
+ u32 reset_length;
  size_t expert_batch_words;
  int placement_error;
  struct mos_move_op placement_move;struct mos_move_item placement_items[2];
