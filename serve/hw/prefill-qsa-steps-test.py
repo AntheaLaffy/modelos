@@ -38,7 +38,7 @@ enum {MOS_PREFILL_KV_APPEND,MOS_PREFILL_SPLIT_Q,MOS_PREFILL_INDEXER_FIRST,
 struct mos_prefill_geometry {u32 experts,n,heads,head_dim,kv_heads,idx_heads,idx_dim,idx_top_k;float eps;};
 static const struct mos_prefill_geometry mos_prefill_geometry={512,2560,16,256,2,4,128,128,1e-6};
 struct mos_prefill_weight {u64 data;};static const struct mos_prefill_weight weight={0x800000};
-#define PF_WEIGHT(l,kind) (&weight)
+#define PF_WEIGHT(l,kind) ((void)(l),&weight)
 struct mos_prefill_kv {u64 k,v,k_scale,v_scale,page_table,idx_tail,idx_dead,idx_pooled,idx_block_pos,max_cells;};
 static const struct mos_prefill_kv mos_prefill_kv[12]={{.max_cells=8192}};
 struct prefill_buffers {u64 mixed_h,kc,vc,qf,mixed_bf,mixed_bf_lo,idx_raw,q_idx,q,sel_ids,sel_scores,attn,attn_h,emb;};
