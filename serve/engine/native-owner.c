@@ -7,6 +7,7 @@
 #include "../platform/training.h"
 #include "../hw/m3/runtime.h"
 #include "../gpu-native/native.h"
+#include "../hw/copy-engine-transfer.h"
 #include "native-image.h"
 #include "../memory/placement.h"
 #include "../memory/move.h"
@@ -200,6 +201,7 @@ struct source_instance {
     struct m3_owner_placement placement;
     struct mos_native_windows windows;
     struct mos_native_channel channel;
+    struct mos_ce_transfer ce_move;
     u64 lease,next_va,ticket;
     u64 attention_metadata;
     u32 indices_used,indptr_used;
@@ -937,7 +939,7 @@ static int source_take_channel(struct source_instance *model) {
 }
 static int source_drop_channel(struct source_instance *model) {
     if(!model->lease)return 0;
-    if(model->pending || model->move_stage || model->step_queued)return -EBUSY;
+    if(model->pending || model->move_stage || model->step_queued || model->ce_move.lease)return -EBUSY;
     int rc=m3_native_channel_release(model->lease,mos_native_put(&model->channel));
     if(!rc)model->lease=0;return rc;
 }

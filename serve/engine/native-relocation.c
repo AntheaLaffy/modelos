@@ -172,7 +172,15 @@ static int source_move_next(struct source_instance *model) {
         struct mos_residency *target=&model->move_item.target;
         target->flags=tier?MOS_MEMORY_GPU:MOS_MEMORY_RAM;
         target->gpu_va=tier?o->va:0;target->ram_gpu_va=tier?0:o->va;target->cpu=0;
-        int rc=mos_move_begin(&model->move_op,&model->move_item,1);if(rc)return rc;
+        /* Best-effort independent CE; contention keeps the compute path.
+         * Acquire before the destination mapping can become live. */
+        int rc=mos_ce_transfer_acquire(&model->ce_move);
+        if(rc && (model->ce_move.lease || (rc!=-ENODEV && rc!=-EBUSY)))return rc;
+        rc=mos_move_begin(&model->move_op,&model->move_item,1);
+        if(rc) {
+            int drop=mos_ce_transfer_release(&model->ce_move);
+            return drop?drop:rc;
+        }
         source_placement_phase(model,SOURCE_PLACEMENT_MAP);
         rc=mos_role_gpu_move_post(o->map,tier,alias,&ticket);
         /* A failed mapping operation can retain an uncertain destination.
@@ -200,6 +208,17 @@ static int source_move_poll(struct source_instance *model) {
         u64 source,destination,bytes;
         rc=mos_role_gpu_move_copy(model->move_ticket,&source,&destination,&bytes);if(rc)return rc;
         if(source!=o->va || destination!=model->move_alias || bytes!=o->bytes)return -EINVAL;
+        if(model->ce_move.lease) {
+            /* The signal page is mapped for this Instance's lifetime. Its
+             * bytes64..131 are private CE commands; byte256 is a private
+             * chunk release, disjoint from compute signals/timestamps. */
+            u64 signal=source_signal_va(model);
+            rc=mos_ce_transfer_start(&model->ce_move,source,destination,bytes,
+                signal+64,source_signal(model)+16,signal+256,source_signal(model)+64,1);
+            if(rc)return rc;
+            source_placement_phase(model,SOURCE_PLACEMENT_COPY);
+            model->move_stage=2;return 0;
+        }
         rc=source_reset_stream(model);if(rc)return rc;
         /* The existing data semaphore and MMU publication fence own the
          * complete range; no sampled comparison or second GPU round trip. */
@@ -213,7 +232,8 @@ static int source_move_poll(struct source_instance *model) {
         model->move_stage=2;return 0;
     }
     case 2:
-        rc=source_poll_stream(model);if(rc!=1)return rc;
+        rc=model->ce_move.lease?mos_ce_transfer_poll(&model->ce_move):source_poll_stream(model);
+        if(rc!=1)return rc;
         /* This is the actual data semaphore. Only now may the runtime replace
          * the stable VA, remove the alias and start its MMU invalidation. */
         source_placement_phase(model,SOURCE_PLACEMENT_MAP);
@@ -221,6 +241,7 @@ static int source_move_poll(struct source_instance *model) {
         model->move_stage=3;return 0;
     case 3: {
         rc=mos_role_gpu_poll(model->move_ticket);if(rc!=1)return rc;
+        rc=mos_ce_transfer_release(&model->ce_move);if(rc)return rc;
         source_placement_phase(model,SOURCE_PLACEMENT_FENCE);
         rc=mos_role_object_location(o->id,&o->physical,&o->bytes,&o->tier);if(rc)return rc;
         if(o->tier!=model->move_tier || o->bytes!=model->move_bytes)return -EINVAL;

@@ -73,7 +73,7 @@ enum { MOS_PROFILE_MOVE_NS, MOS_PROFILE_MOVE_BYTES, MOS_PROFILE_WAKE_BYTES,
 struct source_object { u64 id, physical, bytes, va, map; u32 tier;
     bool allocated, mapped; struct mos_group group; struct mos_residency resident; };
 struct source_instance {
-    struct mos_ce_transfer copy_transfer;
+    struct mos_ce_transfer ce_move;
     struct source_object weights, kv;
     bool pending, placement_queued, profiling;
     u32 placement_target, wanted_tier, move_stage, move_index, move_tier;
@@ -167,7 +167,7 @@ static void finish(struct source_instance *m) {
     assert(!source_move_poll(m) && object->resident.moving);
     mmu_ready=true;
     assert(source_move_poll(m)==1 && !m->move_stage && !object->resident.moving);
-    assert(object->resident.flags==MOS_MEMORY_GPU && !m->copy_transfer.lease && !ce_held);
+    assert(object->resident.flags==MOS_MEMORY_GPU && !m->ce_move.lease && !ce_held);
 }
 int main(void) {
     struct source_instance m;
@@ -188,9 +188,9 @@ int main(void) {
         /* A CE error never authorizes MMU commit or residency publication. */
         setup(&m,777);assert(source_move_next(&m)==1);map_ready=true;
         assert(!source_move_poll(&m));ce_error=-EIO;
-        assert(source_move_poll(&m)==-EIO && m.copy_transfer.move.ticket && ce_held && !commits);
-        mos_ce_transfer_cancel(&m.copy_transfer);ce_error=0;ce_ready=true;
-        assert(source_move_poll(&m)==-EIO && !m.copy_transfer.move.ticket && ce_held && !commits);
+        assert(source_move_poll(&m)==-EIO && m.ce_move.move.ticket && ce_held && !commits);
+        mos_ce_transfer_cancel(&m.ce_move);ce_error=0;ce_ready=true;
+        assert(source_move_poll(&m)==-EIO && !m.ce_move.move.ticket && ce_held && !commits);
         assert(object->resident.moving);
         setup(&m,777);map_error=-EIO;
         assert(source_move_next(&m)==-EIO && ce_held && object->resident.moving);

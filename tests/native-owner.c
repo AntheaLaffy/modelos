@@ -77,6 +77,8 @@ int m3_native_channel_acquire_on(u32 channel,struct mos_native_aliases *aliases,
     return channel?-EINVAL:m3_native_channel_acquire(aliases,lease);
 }
 u32 m3_native_channel_count(void){return 1;}
+/* This ownership fixture exercises the compute-copy fallback. */
+u32 m3_native_copy_channel(void){return ~0U;}
 int m3_native_channel_release(u64 lease,u32 put) {
     assert(channel_held && lease==channel_generation && !channel_model->pending && !channel_model->step_queued);
     channel_held=false;if(context_epoch!=~0ULL)context_epoch++;return 0;
