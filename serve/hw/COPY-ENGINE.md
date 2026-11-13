@@ -251,3 +251,39 @@ existing aligned object allocation and mapping mechanism when placement makes
 it appropriate. No new engine, physical-mode transfer, privilege change or
 benchmark sweep has been introduced. Do not infer weight-loading bandwidth
 from the stage sample without matching the source mapping and transfer shape.
+
+## Persistent CE lease for activation
+
+`copy-engine-transfer.h` wraps the linear helper with a separate persistent
+`struct mos_ce_transfer`. It acquires only `m3_native_copy_channel()` and keeps
+its lease apart from the Instance's compute channel. `acquire` returning
+`-ENODEV` or `-EBUSY` with `lease == 0` lets policy retain its compute-copy
+fallback. An error with a retained lease requires draining/recovery; it must
+not be mistaken for CE unavailability. No channels or mappings are allocated.
+
+The native relocation integration points are:
+
+1. Store a zeroed transfer in the Instance. Acquire it before posting an
+   ObjectMemory move, using fallback policy when the CE is unavailable.
+2. After the existing `mos_role_gpu_move_copy` returns its mapped extents,
+   call `mos_ce_transfer_start` with those extents and private mapped command
+   and completion storage. Return to the owner loop.
+3. Poll with `mos_ce_transfer_poll`. Only return 1 means the whole image is
+   copied. Keep the existing `mos_role_gpu_move_commit` and subsequent MMU
+   fence, then publish residency through `mos_move_finish`.
+4. Return the CE lease with `mos_ce_transfer_release` once its exact ticket
+   has retired. Keep every object/mapping until its own remaining MMU/Move
+   lifetime ends; lease return alone does not retire those lifetimes.
+
+The caller must integrate these points; the header alone does not change
+`source_load` or `source_move_poll`, or establish activation overlap. A
+synchronous `source_load` still needs owner-loop state before it can overlap
+another model's service. Initializing an invalid inherited channel retains
+its lease for explicit recovery rather than guessing a safe producer cursor.
+
+Affected CPU lease/lifecycle test:
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror serve/hw/copy-engine-transfer-test.c -o /tmp/modelos-ce-transfer-test
+/tmp/modelos-ce-transfer-test
+```
