@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix='modelos-data-abi-') as directory:
   ple_history=0x20008,ple_conv=0x2000c,qsa=[dict(k=0x20010,max_cells=8192)])))
  header=p/'generated.h'
  prepare(dict(manifest=str(p/'manifest.json'),prefill_state=str(p/'state.json')),header)
- code='#include <assert.h>\n#include "generated.h"\n'+loader[start:end]+r'''
+ code='#include <assert.h>\n#include <stdint.h>\n#include <stddef.h>\ntypedef uint64_t u64;typedef uint32_t u32;\n#include "generated.h"\n'+loader[start:end]+r'''
 int main(void) {
  struct mos_data_image image={0};struct mos_program_resident banks[1]={0};
  struct mos_program_mapping maps[1]={0};
