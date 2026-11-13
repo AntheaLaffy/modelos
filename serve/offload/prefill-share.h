@@ -40,7 +40,8 @@ static inline void prefill_share_wall(struct prefill_share_gate *s,u32 layer,
  if(!w)return;
  if(s->last_arm&&s->last_arm!=arm&&layer>s->last_layer) {
   u64 ratio=arm==2?w*1000000/s->last_ns:s->last_ns*1000000/w;
-  for(u32 i=0;i<4;i++)s->ratio[i]=s->ratio[i+1];s->ratio[4]=ratio;
+  for(u32 i=0;i<4;i++)s->ratio[i]=s->ratio[i+1];
+  s->ratio[4]=ratio;
   if(s->nratio<5)s->nratio++;
   u64 v[5];
   for(u32 i=0;i<s->nratio;i++) {

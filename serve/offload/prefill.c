@@ -1133,7 +1133,8 @@ static void prefill_share_observe_gpu(struct joint_owner *o) {
 }
 static void prefill_share_observe_wall(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
- if(!p->share_wall_pending)return;p->share_wall_pending=false;
+ if(!p->share_wall_pending)return;
+ p->share_wall_pending=false;
  u32 at=PF_SEM_WALL+32*p->share_wall_pending_set;
  u64 first=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+at+8));
  u64 last=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+at+24));

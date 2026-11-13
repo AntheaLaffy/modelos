@@ -86,6 +86,15 @@ needed merely to replace this ambiguity with a guessed prompt count.
 
 ## Work order from the comparison
 
+Implementation update after publishing this comparison: `f52aa2aa` ports
+Strata's actual whole-layer gate, with two alternating timestamp pairs from
+before routing readback to after CPU output H2D/before combine. The ratio
+median uses integer ppm instead of floating point; the first eligible layer
+is excluded and layer order rejects cross-chunk pairs. It also removes the
+incorrect c>=g veto from the balancing helper. This completes the missing
+runtime mechanism identified in the first row; GPU validation and the A/B
+remain pending. The table's historical measurements are unchanged.
+
 1. Finish exact CPU-share runtime parity: the balance/selection/concurrency
    repair is published; port the whole-arm wall gate and exclude cold
    observations. Check only these changed mechanisms, then the requested
