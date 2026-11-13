@@ -524,11 +524,21 @@ def emit_core(manifest, header, device_bytes, output, *, captured_bytes=0):
     requests do not charge another fictitious fixed VRAM allocation per slot.
     Actual storage and aggregate KV-slot admission remain owner responsibilities.
     """
-    numerical = validate_numerics(manifest.get("numerical"))
+    family = manifest["layout"].get("family")
+    if family is None:
+        numerical = validate_numerics(manifest.get("numerical"))
+        backend = 1
+    else:
+        from serve.image.vllm_programs import FAMILY
+        from serve.image.vllm_image import validate_numerical
+        if family != FAMILY:
+            raise ValueError("Unsupported native program family")
+        numerical = validate_numerical(manifest.get("numerical"))
+        backend = 2
     values = HEADER.unpack(header)
     if (
         values[0:3] != (b"MOSNAT01", 2, PAGE)
-        or values[15:17] != (1, numerical["max_kv_splits"])
+        or values[15:17] != (backend, numerical["max_kv_splits"])
         or any(values[index] != bytes(32) for index in (10, 11, 12, 17))
     ):
         raise ValueError("Different semantic input header")
