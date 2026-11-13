@@ -150,7 +150,7 @@ int main(void) {
     assert(opens==closes);
     image.version=2;image.segment[5].reserved=1;image.segment[5].physical=0;
     image.segment[5].sector=image.segment[5].crc32=0;native_slot=5;
-    void *reader=NULL;u64 bytes=0;u8 data[1024] __attribute__((aligned(512)));
+    void *reader=NULL;bytes=0;u8 data[1024] __attribute__((aligned(512)));
     assert(!role_native_image_stream_open(&reader,&bytes)&&reader==&disk&&bytes==image.segment[5].bytes);
     void *foreign=NULL;assert(role_native_image_stream_open(&foreign,&bytes)==-EBUSY&&!foreign);
     assert(role_native_image_stream_read((void*)1,0,data,512)==-EINVAL);

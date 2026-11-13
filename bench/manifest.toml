@@ -439,3 +439,12 @@ runtime = "~15 min"
 tolerance = "n/a: a capture, not a measurement"
 backs = "operator quote 235: the Flash prompt path in strict parity with Strata"
 baseline = "none: this is the trace to match"
+
+[experiment.qwen3-8b-modelos-first]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen3-8b-modelos-first"
+runtime = "~2 min"
+tolerance = "first observation, no statistical comparison"
+backs = "docs/todo.md: first actual ModelOS8B 128/128 B1 number"
+baseline = "qwen3-8b-vllm, same closed reference"
