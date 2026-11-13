@@ -29,4 +29,8 @@ with tempfile.TemporaryDirectory(prefix='modelos-activity-') as directory:
  assert(cut['kernel_activity_count']==2 and cut['gpu_kernel_union_ns']==20)
  assert(cut['gpu_copy_kernel_overlap_ns']==20 and cut['clipped_copy_records']==2)
  assert(cut['complete_copy_bytes']==0) # no invented partial byte throughput
+ # One file iterator, several windows: independent clipping/counts must match.
+ many=m.summarise_many(iter([p]), {'all':(None,None,None),'cut':(20,40,None),'empty':(100,200,None)})
+ assert(many['all']==full and many['cut']==cut and many['empty']['kernel_activity_count']==0)
+ assert(len(many['empty']['malformed_lines'])==1)
 print('PASS GPU activity accounting: no callback double count, graph replay included, overlap and clipping exact')

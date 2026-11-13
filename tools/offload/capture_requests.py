@@ -11,7 +11,7 @@ import argparse
 import json
 from pathlib import Path
 
-from capture_activity import summarise
+from capture_activity import summarise_many
 
 
 def read_clocks(path, pid):
@@ -43,7 +43,7 @@ def bracket(samples, mono_ns):
 
 def correlate(activity_paths, clock_path, request_path, pid):
     samples, issues = read_clocks(clock_path, pid)
-    records = []
+    records, windows = [], {}
     with Path(request_path).open() as source:
         for number, line in enumerate(source, 1):
             try:
@@ -66,12 +66,15 @@ def correlate(activity_paths, clock_path, request_path, pid):
                     record['error'] = 'clock boundary unavailable; no GPU window inferred'
                     continue
                 b, e = record['begin'], record['first']
-                record['possible_window'] = summarise(activity_paths, b['lower_ns'], e['upper_ns'], pid)
+                key = len(records)-1
+                windows[key, 'possible_window'] = (b['lower_ns'], e['upper_ns'], pid)
                 if b['upper_ns'] < e['lower_ns']:
-                    record['definite_window'] = summarise(activity_paths, b['upper_ns'], e['lower_ns'], pid)
+                    windows[key, 'definite_window'] = (b['upper_ns'], e['lower_ns'], pid)
                 else:
                     record['definite_window'] = None
                     record['definite_window_boundary'] = 'uncertainty overlaps; no definite interior'
+    for (key, kind), value in summarise_many(activity_paths, windows).items():
+        records[key][kind] = value
     return dict(pid=pid, clock_file=str(clock_path), request_file=str(request_path),
                 clock_samples=len(samples), issues=issues, records=records,
                 boundary='Instrumented guest engine.generate begin to first native token, including final decode; NOT pure prefill or host HTTP TTFT. Same-engine PID activity only. Inner/outer windows use measured monotonic-order brackets, not an offset or inferred burst. Source counts describe whole input; activity totals describe each window.')

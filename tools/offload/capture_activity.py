@@ -35,78 +35,100 @@ def overlap(left, right):
     return total
 
 
-def summarise(paths, start_ns=None, end_ns=None, pid=None):
-    if (start_ns is None) != (end_ns is None):
-        raise ValueError('Both start_ns and end_ns are needed for a bounded window')
-    if start_ns is not None and start_ns >= end_ns:
-        raise ValueError('The window must have positive duration')
-    counts = Counter()
-    kernels_by_name = defaultdict(lambda: dict(count=0, summed_ns=0))
-    graphs = Counter()
-    intervals = defaultdict(list)
-    malformed = []
-    copies = Counter()
-    names = Counter()
-    copy_count = 0
-    copy_bytes = 0
-    clipped_copies = 0
+class ActivityWindow:
+    def __init__(self, start_ns=None, end_ns=None, pid=None):
+        if (start_ns is None) != (end_ns is None):
+            raise ValueError('Both start_ns and end_ns are needed for a bounded window')
+        if start_ns is not None and start_ns >= end_ns:
+            raise ValueError('The window must have positive duration')
+        self.start, self.end, self.pid = start_ns, end_ns, pid
+        self.kernels = defaultdict(lambda: dict(count=0, summed_ns=0))
+        self.graphs, self.copies, self.names = Counter(), Counter(), Counter()
+        self.intervals = defaultdict(list)
+        self.copy_count = self.copy_bytes = self.clipped_copies = 0
+
+    def add(self, row):
+        event = row['event']
+        if self.pid is not None and row.get('pid') != self.pid:
+            return
+        first, last = row.get('start_ns', 0), row.get('end_ns', 0)
+        if last <= first:
+            return
+        if self.start is not None:
+            if last <= self.start or first >= self.end:
+                return
+            clipped = first < self.start or last > self.end
+            first, last = max(first, self.start), min(last, self.end)
+        else:
+            clipped = False
+        self.intervals[event].append((first, last))
+        if event == 'gpu_kernel':
+            name = row.get('name', '')
+            self.kernels[name]['count'] += 1
+            self.kernels[name]['summed_ns'] += last-first
+            self.graphs[str(row.get('graph', 0))] += 1
+            self.names[name] += 1
+        elif event == 'gpu_copy':
+            self.copy_count += 1
+            if clipped:
+                # A clipped interval does not reveal which DMA bytes crossed.
+                self.clipped_copies += 1
+            else:
+                self.copy_bytes += row.get('bytes', 0)
+                self.copies[str(row.get('copy_kind'))] += row.get('bytes', 0)
+
+    def result(self, counts, malformed, dropped):
+        kernels = union(self.intervals['gpu_kernel'])
+        moves = union(self.intervals['gpu_copy'])
+        active = union([x for values in self.intervals.values() for x in values])
+        length = lambda values: sum(b-a for a, b in values)
+        return dict(
+            boundary='explicit GPU activity time window' if self.start is not None else
+                     'whole capture, includes startup/warmups/prompt/decode; NOT a prompt',
+            start_ns=self.start, end_ns=self.end, pid=self.pid, source_counts=dict(counts),
+            malformed_lines=malformed, source_dropped_activity_records=dropped,
+            kernels_by_name=dict(self.kernels), graph_kernel_counts=dict(self.graphs),
+            kernel_activity_count=sum(value['count'] for value in self.kernels.values()),
+            gpu_kernel_union_ns=length(kernels), gpu_copy_union_ns=length(moves),
+            gpu_copy_kernel_overlap_ns=overlap(kernels, moves),
+            gpu_activity_union_ns=length(active),
+            gpu_copy_count=self.copy_count, complete_copy_bytes=self.copy_bytes,
+            complete_copy_bytes_by_kind=dict(self.copies), clipped_copy_records=self.clipped_copies,
+            kernel_names=dict(self.names.most_common()),
+        )
+
+
+def summarise_many(paths, windows):
+    """One streaming parse for several explicit windows; memory tracks GPU intervals.
+
+    Runtime callback metadata can be much larger than the GPU records. Never
+    parse the complete capture twice for every request's inner/outer window.
+    Keys are caller-supplied identities; tuples are (start_ns, end_ns, pid).
+    """
+    accumulators = {key: ActivityWindow(*bounds) for key, bounds in windows.items()}
+    counts, malformed, dropped = Counter(), [], 0
     for path in paths:
         with Path(path).open() as source:
             for number, line in enumerate(source, 1):
                 try:
                     row = json.loads(line)
+                    if not isinstance(row, dict):
+                        raise ValueError('activity record is not an object')
                 except ValueError:
                     malformed.append(dict(file=str(path), line=number))
                     continue
                 event = row.get('event')
                 counts[event] += 1
-                if event not in ('gpu_kernel', 'gpu_copy', 'gpu_memset'):
-                    continue
-                if pid is not None and row.get('pid') != pid:
-                    continue
-                first, last = row.get('start_ns', 0), row.get('end_ns', 0)
-                if last <= first:
-                    continue
-                if start_ns is not None:
-                    if last <= start_ns or first >= end_ns:
-                        continue
-                    clipped = first < start_ns or last > end_ns
-                    first, last = max(first, start_ns), min(last, end_ns)
-                else:
-                    clipped = False
-                intervals[event].append((first, last))
-                if event == 'gpu_kernel':
-                    name = row.get('name', '')
-                    kernels_by_name[name]['count'] += 1
-                    kernels_by_name[name]['summed_ns'] += last-first
-                    graphs[str(row.get('graph', 0))] += 1
-                    names[row.get('name', '')] += 1
-                elif event == 'gpu_copy':
-                    copy_count += 1
-                    if clipped:
-                        # A clipped execution interval does not reveal which
-                        # bytes crossed within it. Never prorate DMA bytes.
-                        clipped_copies += 1
-                    else:
-                        copy_bytes += row.get('bytes', 0)
-                        copies[str(row.get('copy_kind'))] += row.get('bytes', 0)
-    kernels = union(intervals['gpu_kernel'])
-    moves = union(intervals['gpu_copy'])
-    active = union([x for values in intervals.values() for x in values])
-    length = lambda values: sum(b-a for a, b in values)
-    return dict(
-        boundary='explicit GPU activity time window' if start_ns is not None else
-                 'whole capture, includes startup/warmups/prompt/decode; NOT a prompt',
-        start_ns=start_ns, end_ns=end_ns, pid=pid, source_counts=dict(counts),
-        malformed_lines=malformed, kernels_by_name=dict(kernels_by_name), graph_kernel_counts=dict(graphs),
-        kernel_activity_count=sum(value['count'] for value in kernels_by_name.values()),
-        gpu_kernel_union_ns=length(kernels), gpu_copy_union_ns=length(moves),
-        gpu_copy_kernel_overlap_ns=overlap(kernels, moves),
-        gpu_activity_union_ns=length(active),
-        gpu_copy_count=copy_count, complete_copy_bytes=copy_bytes,
-        complete_copy_bytes_by_kind=dict(copies), clipped_copy_records=clipped_copies,
-        kernel_names=dict(names.most_common()),
-    )
+                if event == 'activity_buffer':
+                    dropped += row.get('dropped', 0)
+                if event in ('gpu_kernel', 'gpu_copy', 'gpu_memset'):
+                    for window in accumulators.values():
+                        window.add(row)
+    return {key: window.result(counts, malformed, dropped) for key, window in accumulators.items()}
+
+
+def summarise(paths, start_ns=None, end_ns=None, pid=None):
+    return summarise_many(paths, {'window': (start_ns, end_ns, pid)})['window']
 
 
 def main():
