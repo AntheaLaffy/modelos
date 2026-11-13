@@ -34,6 +34,7 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #define PF_SEM_LIST 32
 #define PF_SEM_G0 256
 #define WRITE_ONCE(x,v) ((x)=(v))
+#define READ_ONCE(x) (x)
 struct buffer {void *cpu;u64 va,bytes;};
 struct prefill_list {u32 count;u64 root;u32 *last;u64 used;};
 struct prefill_path {
