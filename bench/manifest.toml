@@ -55,6 +55,15 @@ tolerance = "per-request tok/s within 15%"
 backs = "docs/osdi/plan.md result 1 row"
 baseline = "result1-linux (Strata + vLLM in one 32 GiB guest)"
 
+[experiment.flash-qwen-strata-spin]
+claim = "Diagnostic: serving correctness"
+kind = "perf"
+case = "flash-qwen-coexist-standard-spin-r3"
+runtime = "~40 min"
+tolerance = "same standard scene and carrier; report all five repeats"
+backs = "Coordinator 2026-11-13 02:10: one semaphore A/B, then close"
+baseline = "flash-qwen-strata (same Image, peer-aware device waits)"
+
 [experiment.flash-qwen-lru]
 claim = "Result 1: two models on one GPU"
 kind = "perf"

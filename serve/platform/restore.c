@@ -694,6 +694,15 @@ int m3_generic_start(struct pci_dev *gpu) {
     int rc = role_gpu_image_wait();
     if (rc)
         return rc;
+    /* Both native and captured owners use this device clock. The native
+     * context path returns below, so mapping it only in captured restore
+     * left every native Step with gpu_start=0 and invalid device intervals. */
+    u64 timer = pci_resource_start(gpu, 0) + 0xbb0000;
+    if (!m3_bar_range(gpu, timer, 4096))
+        return -EINVAL;
+    state_profile.timer = ioremap(timer, 4096);
+    if (!state_profile.timer)
+        return -ENOMEM;
     struct m3_native_context native[NATIVE_CHANNELS];
     rc = m3_gpu_native_contexts(native, NATIVE_CHANNELS);
     if (rc > 0)
@@ -735,14 +744,6 @@ int m3_generic_start(struct pci_dev *gpu) {
         return -EINVAL;
     c.doorbell = ioremap(doorbell, 65536);
     if (!c.doorbell)
-        return -ENOMEM;
-    /* The same PTIMER registers used by bring-up and the old timer object.
-     * Profiling reads them only after an explicit owner profile reset. */
-    u64 timer = pci_resource_start(gpu, 0) + 0xbb0000;
-    if (!m3_bar_range(gpu, timer, 4096))
-        return -EINVAL;
-    state_profile.timer = ioremap(timer, 4096);
-    if (!state_profile.timer)
         return -ENOMEM;
     source = memremap(0x100000000ULL, STATE_IMAGE_BYTES, MEMREMAP_WB);
     if (!source)
