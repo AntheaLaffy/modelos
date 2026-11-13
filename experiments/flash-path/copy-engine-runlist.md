@@ -57,8 +57,25 @@ A 1.3 ms copy issued after a ~0.1 µs chain completes in **5.3 ms — four times
 channels ran side by side it would finish in ~1.3 ms. On this machine they serialise: the copy submission
 queues behind the compute channel's work rather than beside it.
 
+## The answer, measured (DMA lane's exact-ticket adapter, `09e2f5d`)
+
+Two runlists, 64 MiB copy on runlist **13** and the compute chain on runlist **0**, exact tail tickets:
+
+| | ms |
+|---|---|
+| compute alone | **14.74** |
+| copy alone (64 MiB) | **20.0** |
+| both issued, copy first | **20.0** |
+| both issued, compute first | **14.81** (compute) then copy 19.94 |
+
+Serial would be **34.7 ms** (14.74 + 20.0). Measured together: **20.0 ms** — the pair costs the longer side, not
+the sum. **The copy engines do overlap compute on this machine, 42% below the serial sum.**
+
+That overturns the "the channels serialise" reading this file carried from the old `PF_MEASURE=4` probe, which (per
+the DMA lane) posted all arms to the compute channel and read the pending marker as completion.
+
 ## Conclusion
 
-Pending the DMA lane's exact-ticket numbers, the lever reads as **fewer bytes, and plausibly overlap** — which is exactly what Strata's CPU share does, and what
+The lever is **both**: fewer bytes, and overlap that ModelOS can now rely on — which is exactly what Strata's CPU share does, and what
 Turn 110 (g88, g89) showed for copies issued behind compute on this channel. The old probe's 5.30 ms for a 1.3 ms copy suggests the copy did not run beside the
 chain, but with its completion detection corrected the number needs re-measuring before it is quoted that way.
