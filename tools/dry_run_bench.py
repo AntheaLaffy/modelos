@@ -5,7 +5,6 @@ guest, build or GPU context is started. The resolved scene and command use the
 same bench code as the eventual submission.
 """
 import argparse
-import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -42,7 +41,7 @@ def main():
             if not Path(item['path']).exists():
                 raise ValueError('Missing bench artifact: '+item['path'])
         print(json.dumps(dict(dry_run=True,gpu_started=False,command=commands[-1],
-            scene=str(config),scene_sha256=hashlib.sha256(config.read_bytes()).hexdigest(),
+            scene=str(config),
             engine=resolved.get('engine'),experiment=args.experiment),sort_keys=True))
         return 0
     invocation=SimpleNamespace(experiment=args.experiment,claim=None,all=False,
