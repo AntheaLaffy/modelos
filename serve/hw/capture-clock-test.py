@@ -75,6 +75,11 @@ with tempfile.TemporaryDirectory(prefix='modelos-capture-clock-') as directory:
     assert result['possible_window']['kernel_activity_count'] == 2
     assert result['definite_window']['kernel_activity_count'] == 1
     assert result['definite_window']['kernels_by_name'] == {'exact': dict(count=1, summed_ns=10)}
+    with activity.open('a') as stream:
+        stream.write('{truncated GPU activity\n')
+    incomplete = m.correlate([activity], clock, request, 17)
+    assert not incomplete['clock_issues'] and len(incomplete['activity_issues']) == 1
+    assert incomplete['issues'][0]['scope'] == 'activity'
     assert 'error' in m.bracket(clocks, 1)
     # Report observed clock reversal; do not manufacture an offset/window.
     broken = [dict(mono_before_ns=1, mono_after_ns=2, cupti_ns=100),

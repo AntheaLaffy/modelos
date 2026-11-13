@@ -73,10 +73,21 @@ def correlate(activity_paths, clock_path, request_path, pid):
                 else:
                     record['definite_window'] = None
                     record['definite_window_boundary'] = 'uncertainty overlaps; no definite interior'
-    for (key, kind), value in summarise_many(activity_paths, windows).items():
+    activity = summarise_many(activity_paths, windows)
+    # Clock-call validity and capture completeness are different observations.
+    # Publish the source activity issues at top level too, so callers cannot
+    # mistake zero clock issues for an intact GPU activity tail.
+    activity_issues = []
+    if activity:
+        first_window = next(iter(activity.values()))
+        activity_issues = [dict(scope='activity', **row) for row in first_window['malformed_lines']]
+        if first_window['source_dropped_activity_records']:
+            activity_issues.append(dict(scope='activity', dropped_records=first_window['source_dropped_activity_records']))
+    for (key, kind), value in activity.items():
         records[key][kind] = value
     return dict(pid=pid, clock_file=str(clock_path), request_file=str(request_path),
-                clock_samples=len(samples), issues=issues, records=records,
+                clock_samples=len(samples), clock_issues=issues, activity_issues=activity_issues,
+                issues=issues+activity_issues, records=records,
                 boundary='Instrumented guest engine.generate begin to first native token, including final decode; NOT pure prefill or host HTTP TTFT. Same-engine PID activity only. Inner/outer windows use measured monotonic-order brackets, not an offset or inferred burst. Source counts describe whole input; activity totals describe each window.')
 
 
