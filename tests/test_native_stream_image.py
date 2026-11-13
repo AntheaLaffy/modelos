@@ -8,7 +8,7 @@ import unittest
 class NativeStreamImage(unittest.TestCase):
     def test_actual_stream_acquire_works_for_both_families_without_boot_rebinding(self):
         source=Path('serve/engine/native-owner.c').read_text()
-        begin=source.index('static int source_stream_image_acquire(')
+        begin=source.index('static int source_stream_image_acquire_poll(')
         end=source.index('#if MOS_NATIVE_PROGRAM_FAMILY == 1\nstatic int source_vllm_post',begin)
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
@@ -24,10 +24,14 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #define ALIGN(n,a) (((n)+(a)-1)&~((a)-1))
 #define pr_info(...) ((void)0)
 #include "serve/engine/native-image.h"
+static int role_native_image_stream_read(void *,u64,void *,u32);
+static void role_pause(void){}
+#include "serve/engine/native-image-read.h"
 struct source_image {u64 bytes;u32 program_family,disk_slot;bool disk_slot_valid;};
 struct object {u64 physical,bytes;bool allocated;};
 struct source_instance {struct source_image *input;struct object image;
- bool image_held,image_streamed;void *image_reader;u64 weight_file_offset;};
+ bool image_held,image_streamed;void *image_reader;u64 weight_file_offset;
+ struct mos_native_image_read image_read;};
 static struct mos_native_model_header expected_header;
 #define native_expected_header ((const u8 *)&expected_header)
 static u8 backing[16384];static unsigned opens,reads,allocations,selected;
@@ -61,6 +65,10 @@ int main(void){
   assert(m.image_held&&m.image_streamed&&m.image_reader&&(m.weight_file_offset==4096));
   assert(allocated_bytes==8192&&m.image.bytes<capacity&&reads-before==2);
   assert(backing[4096]==0x5a);assert(!source_stream_image_acquire(&m)&&reads-before==2);
+  m=(struct source_instance){.input=&input};before=reads;
+  assert(!source_stream_image_acquire_poll(&m)&&reads-before==1&&!m.image_held&&m.image_reader);
+  assert(source_stream_image_acquire_poll(&m)==1&&reads-before==2&&m.image_held);
+  assert(source_stream_image_acquire_poll(&m)==1&&reads-before==2);
  }
  struct source_image input={.bytes=capacity,.disk_slot_valid=true,.disk_slot=7};
  struct source_instance m={.input=&input};assert(!source_stream_image_acquire(&m)&&selected==7);

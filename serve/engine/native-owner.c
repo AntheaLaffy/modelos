@@ -9,6 +9,7 @@
 #include "../gpu-native/native.h"
 #include "../hw/copy-engine-transfer.h"
 #include "native-image.h"
+#include "native-image-read.h"
 #include "../memory/placement.h"
 #include "../memory/move.h"
 #include "native-forward.h"
@@ -206,6 +207,7 @@ struct source_instance {
     u64 weight_file_offset;
     bool live,pending,image_held,image_release_pending,context,step_queued;
     bool image_streamed;void *image_reader;
+    struct mos_native_image_read image_read;
     bool training_programs,training_loss_programs,training_head_program,training_norm_program,training_down_program,training_silu_program,training_gate_up_program;
     struct mos_training_job training_job;
     struct source_object training_objects[112][3];
@@ -921,8 +923,8 @@ static const u8 *source_program_input(struct source_instance *model,const struct
     if(offset>model->image.bytes || input->bytes>model->image.bytes-offset)return NULL;
     return role_va(model->image.physical+offset);
 }
-static int source_stream_image_acquire(struct source_instance *model) {
-    if(model->image_held)return 0;
+static int source_stream_image_acquire_poll(struct source_instance *model) {
+    if(model->image_held)return 1;
     struct mos_native_model_header expected;
     memcpy(&expected,native_expected_header,sizeof(expected));
     u64 bytes=model->input->bytes;
@@ -938,22 +940,27 @@ static int source_stream_image_acquire(struct source_instance *model) {
     if(!model->image.allocated) {
         int rc=source_backing(model,&model->image,0,4,4096+ALIGN(expected.programs_bytes,4096));if(rc)return rc;
     }
-    int rc=role_native_image_stream_read(model->image_reader,0,role_va(model->image.physical),4096);if(rc)return rc;
-    if(memcmp(role_va(model->image.physical),&expected,sizeof(expected)))return -EINVAL;
-    rc=role_native_image_stream_read(model->image_reader,expected.programs_offset,
-        role_va(model->image.physical+4096),ALIGN(expected.programs_bytes,512));if(rc)return rc;
+    int rc=mos_native_image_read_poll(&model->image_read,model->image_reader,&expected,
+        role_va(model->image.physical),model->image.bytes);
+    if(rc!=1)return rc;
     model->weight_file_offset=expected.weights_offset;model->image_held=true;
     pr_info("ROLE_NATIVE_IMAGE_STREAM bytes=%llu program_ram=%llu weight_stage=1048576\n",bytes,model->image.bytes);
-    return 0;
+    return 1;
+}
+/* Legacy callers drive the same bounded cursor. Owner activation uses poll
+ * directly and yields between transport calls while retaining the reader. */
+static int source_stream_image_acquire(struct source_instance *model) {
+    int rc;while((rc=source_stream_image_acquire_poll(model))==0)role_pause();
+    return rc==1?0:rc;
 }
 #if MOS_NATIVE_PROGRAM_FAMILY == 1
 static int source_vllm_post(struct source_instance *,u64);
 #endif
 #include "native-relocation.c"
-static int source_image_acquire(struct source_instance *model) {
+static int source_image_acquire_poll(struct source_instance *model) {
     if(!model->input || model->image_release_pending)return -EBUSY;
-    if(model->image_held)return 0;
-    int streamed=source_stream_image_acquire(model);
+    if(model->image_held)return 1;
+    int streamed=source_stream_image_acquire_poll(model);
     /* Only old embedded family0 inputs have no streaming descriptor. An
      * accepted/uncertain reader always retains its original source lease. */
     if(streamed!=-EOPNOTSUPP || model->image_reader || model->input->program_family)return streamed;
@@ -975,7 +982,11 @@ static int source_image_acquire(struct source_instance *model) {
        h->rope_offset-h->weights_offset<h->weights_bytes || h->rope_offset>h->programs_offset ||
        h->rope_bytes>h->programs_offset-h->rope_offset)return -EINVAL;
     model->weight_file_offset=h->weights_offset;
-    return 0;
+    return 1;
+}
+static int source_image_acquire(struct source_instance *model) {
+    int rc;while((rc=source_image_acquire_poll(model))==0)role_pause();
+    return rc==1?0:rc;
 }
 /* Keep a successful put distinct from backing release. A failed release
  * is retried on this same Image without consuming the borrower twice. */
@@ -986,6 +997,7 @@ static int source_image_drop(struct source_instance *model) {
         int rc=source_retire_object(&model->image);if(rc)return rc;
         if(model->image_reader){rc=role_native_image_stream_close(model->image_reader);if(rc)return rc;}
         model->image_reader=NULL;model->image_streamed=model->image_held=false;
+        memset(&model->image_read,0,sizeof(model->image_read));
         memset(&model->image,0,sizeof(model->image));return 0;
     }
     if(model->image_held) {
@@ -1318,7 +1330,8 @@ static int source_load_post(struct source_instance *model,const struct source_im
     model->load_phase=1;return 0;
 }
 static int source_load_prepare(struct source_instance *model) {
-    int rc=source_image_acquire(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    int rc=source_image_acquire_poll(model);
+    if(rc!=1)return rc<0?source_activation_error("source_load",__LINE__,rc):0;
     rc=m3_gpu_placement(&model->placement);if(rc)return source_activation_error("source_load",__LINE__,rc);
     if(model->placement.version!=M3_OWNER_PLACEMENT_VERSION ||
        model->placement.va&((1ULL<<32)-1) || model->placement.va_bytes<=8ULL<<30 ||
