@@ -129,12 +129,25 @@ that both measured neutral. That is 1.76 GB off PCIe per prompt (7.65 → 5.89 G
 | off (all Experts on the GPU, as found) | 839, 816, 770 | **816** |
 | auto (measured split, c/(c+g) = 0.48) | 660, 714, 742 | **714** |
 
+**Provisional: measured on `622dbba7`, before the race fix below.** The fixed build has not yet produced a clean
+re-measurement, and the outputs it has produced are not yet verified deterministic, so treat the size of the gain
+as pending; the direction is not in doubt.
+
 **Median 102 ms faster, 12.5%**, and the arms separate completely: the slowest auto run (742) beats the fastest
 off run (770). Every interleaved pair favours the share (+179, +102, +28 ms). This is the first change in this
 investigation that exceeds the machine's own run-to-run spread. The measured split on this machine settles at
 c = 265 us, g = 288 us per Expert — higher than the 47.9/159 of the in-situ samples because c includes the
 Expert borrow (post, poll, acquire) and g is the whole run's wait — so the share takes about half of a layer's
 non-resident Experts.
+
+**The race that fix closed, and why it matters more than the percentage.** Two `off` runs were identical on
+**5 of 5** prompts; two `auto` runs agreed on **0-1 of 5**, and `auto` against `off` on only **41.2%** of tokens
+(65/128, 45/128, 49/128, 21/128, 84/128), with first divergence at token 12, 19, 2, 9 and **1** — token 1 means the
+prefill output itself differed. The cause was ordering, not arithmetic: `prefill_submit` ran `prefill_cpu_run`
+before the `PF_SEM_H` wait that the D2H copy of the MoE input rows releases, so the CPU computed on whatever
+`p->hmix` held from the previous layer. The `hout` direction was already gated (the H2D waits on `PF_SEM_X`,
+which the CPU run lifts after writing); only the input side was unguarded. The wait now comes first, and the CPU
+still overlaps the GPU's run, which is where the gain comes from.
 
 The port is in `serve/offload/prefill.c`: `cpu_share_permille = 0xFFFFFFFF` (default) is the measured split,
 per-layer c and g as running means, `take = cand * c/(c+g)` gated on `g < c` (Strata's `cpu_maybe`), below
