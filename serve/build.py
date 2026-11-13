@@ -9,7 +9,6 @@ import os
 import shutil
 import struct
 import subprocess
-import time
 from pathlib import Path
 from serve.offload.prepare import prepare as prepare_offload
 from serve.boot.firmware import prepare as prepare_nic_firmware
@@ -35,14 +34,9 @@ p.add_argument("--catalog", type=Path)
 p.add_argument("--inputs", type=Path, default=REPO / "serve/image/inputs.json")
 p.add_argument("--linux-source", type=Path, default=os.environ.get("MODELOS_LINUX_SOURCE"))
 a = p.parse_args()
-# A build writes into a directory of its own and publishes it by switching a link, so a rebuild can never
-# overwrite the files a running job was built from. `--out` names the link; the real directory is
-# beside it, named for this invocation.
-LINK = a.out.absolute()          # the stable name a job and a reader use
-if os.environ.get("MODELOS_BUILD_IN_PLACE") == "1":
-    OUT = LINK                    # the old behaviour, for a caller that wants it
-else:
-    OUT = LINK.with_name(LINK.name + ".build-" + str(time.time_ns()))
+# The Workspace has one kernel build. Resource readers and writers serialize
+# its lifetime; a rebuild replaces this directory's outputs in place.
+OUT = a.out.resolve()
 OUT.mkdir(parents=True, exist_ok=True)
 # A waiter owns no memory reservation. Recheck under the output lock so
 # simultaneous identical invocations publish only one build.
@@ -512,16 +506,3 @@ receipt.write_text(
     + "\n"
 )
 receipt.replace(OUT / "build-done.json")
-# Publish: switch the stable name to this directory in one rename, so a reader sees either the old build or
-# this one, never a half-written tree. Anything running from the old directory keeps its files: nothing is
-# deleted here (image_cleanup retires superseded *images*, not build directories).
-if OUT != LINK:
-    if LINK.is_symlink() or not LINK.exists():
-        pending = LINK.with_name(LINK.name + ".link-" + str(os.getpid()))
-        pending.unlink(missing_ok=True)
-        pending.symlink_to(OUT)
-        pending.replace(LINK)
-    else:
-        # The stable name is still a real directory (a build from before this change, or an in-place one):
-        # leave it alone rather than remove a directory a job may be reading.
-        print(json.dumps(dict(build_link_skipped="stable name is a directory", built=str(OUT))), flush=True)

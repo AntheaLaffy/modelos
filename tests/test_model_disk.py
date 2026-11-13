@@ -11,6 +11,24 @@ from serve.image.model_disk import attach, describe, device_index
 
 
 class ModelDisk(unittest.TestCase):
+    def test_published_model_disk_freezes_as_immutable_without_weight_copy(self):
+        from serve.eval.artifacts import freeze_perf
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);model=root/'image.bin'
+            with model.open('wb') as stream:
+                stream.write(b'MOSNAT01');stream.truncate((1<<30)+512)
+            external=describe(dict(directory=str(root),disk_device='vda'),
+                dict(payload=dict(file=model.name,bytes=model.stat().st_size)))
+            original=dict(scene='closed',artifacts=[dict(path=str(root/'other'),immutable=True)])
+            config=attach(original,external)
+            self.assertEqual(original['artifacts'],[dict(path=str(root/'other'),immutable=True)])
+            self.assertEqual(attach(config,external),config)
+            storage=root/'storage';storage.mkdir();job=root/'job';job.mkdir()
+            frozen=freeze_perf(config,storage,job,require_corpus=False)
+            self.assertEqual(frozen['data_disks'][0]['path'],str(model))
+            self.assertTrue(next(a for a in frozen['artifacts'] if a['path']==str(model))['immutable'])
+            self.assertEqual(list(storage.iterdir()),[])
+
     def test_boot_disk_references_external_model_without_copying_it(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

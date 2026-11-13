@@ -41,4 +41,10 @@ def attach(config, model_disk):
         disks.append(dict(path=str(path), model_image=True))
     if path.stat().st_size != model_disk['bytes']:
         raise ValueError('Native model disk size changed before submission')
-    return dict(config, data_disks=disks)
+    # native_image.prepare publishes a new model directory exactly once
+    # (exist_ok=False). It is a producer-owned immutable input; the guest opens
+    # this disk readonly. Borrow it rather than copying multi-GiB weights.
+    artifacts = [dict(item) for item in config.get('artifacts', [])
+                 if Path(item['path']).resolve() != path]
+    artifacts.append(dict(path=str(path), immutable=True))
+    return dict(config, data_disks=disks, artifacts=artifacts)
