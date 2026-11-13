@@ -985,8 +985,11 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             from serve.image.model_disk import attach_all
             disks = build.get('model_disks') or ([build['model_disk']] if build.get('model_disk') else [])
             native_inputs = attach_all({}, disks, insert_scene_inputs=True)
-            inputs["native_model_inputs"] = freeze_perf(native_inputs, owned_storage, job, require_corpus=False)
-            inputs["data_disks"] = inputs["native_model_inputs"].get("data_disks",[])
+            from serve.eval.artifacts import snapshot_file
+            inputs["data_disks"] = [dict(row, path=snapshot_file(row["path"],
+                owned_storage/("native-model-%d.raw" % index), immutable=True))
+                for index,row in enumerate(native_inputs.get("data_disks",[]))]
+            inputs["native_model_inputs"] = dict(native_inputs,data_disks=inputs["data_disks"])
         if suite == "perf":
             if system_image:
                 # A many-model scene names several model Images; a single-model scene names one. `attach_all`
