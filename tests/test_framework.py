@@ -1512,6 +1512,9 @@ except BlockingIOError:sys.exit(7)
     def test_native_owner_admission_and_fenced_request_lifetimes(self):
         self._native_owner_contract(False)
 
+    def test_native_vllm_family_compiles_with_actual_instance_state(self):
+        self._native_owner_contract(False, image_key=3, family=1)
+
     def test_kernel_registry_scopes_actual_rust_c_instance_entrypoints(self):
         self._native_owner_contract(True, image_key=3)
 
@@ -1626,7 +1629,7 @@ except BlockingIOError:sys.exit(7)
             ], check=True)
             subprocess.run([str(executable)], check=True)
 
-    def _native_owner_contract(self, registry, image_key=1):
+    def _native_owner_contract(self, registry, image_key=1, family=0):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "linux").mkdir()
@@ -1659,6 +1662,22 @@ except BlockingIOError:sys.exit(7)
                 "static const u8 native_expected_header[216];\n"
             )
             repo = Path(__file__).resolve().parents[1]
+            if family:
+                # Compile the complete actual owner, not the reduced Step
+                # fixture's substitute Instance, for the production 8B shape.
+                header=root / "native-image-data.h"
+                overrides=dict(MOS_NATIVE_MODEL_NAME='"Qwen3-8B"',MOS_NATIVE_BATCH='16U',
+                    MOS_NATIVE_ROWS='2048U',MOS_NATIVE_LAYERS='36U',MOS_NATIVE_HIDDEN='4096U',
+                    MOS_NATIVE_INTERMEDIATE='12288U',MOS_NATIVE_QUERY_HEADS='32U',
+                    MOS_NATIVE_KV_SLOTS='32769U',MOS_NATIVE_ATTENTION_MAXIMUM='32U')
+                lines=header.read_text().splitlines()
+                header.write_text(f"#define MOS_NATIVE_PROGRAM_FAMILY {family}U\n" + "\n".join(
+                    f"#define {line.split()[1]} {overrides[line.split()[1]]}"
+                    if line.startswith('#define ') and line.split()[1] in overrides else line
+                    for line in lines)+'\n')
+                subprocess.run(['cc','-std=gnu11','-O1','-Werror','-fsyntax-only',
+                    '-I',str(root),'-I',str(repo),str(repo/'tests/native-owner.c')],check=True)
+                return
             link = []
             if registry:
                 (root / "image.rs").write_text(

@@ -184,15 +184,6 @@ static const struct source_image source_default_image={
  * from this CPU input every Step; the hardware-owned copy is never read back. */
 struct source_compute_cache {
     struct mos_native_forward forward;
-#if MOS_NATIVE_PROGRAM_FAMILY == 1
-    struct mos_vllm8b_step_v1 vllm;
-    struct mos_vllm8b_layer_v1 vllm_layers[MOS_NATIVE_LAYERS];
-    struct mos_vllm8b_loaded_v2 vllm_bank[20];
-    struct mos_vllm8b_sequence_v1 vllm_sequences[SOURCE_VLLM_GROUPS];
-    u32 vllm_pages[SOURCE_VLLM_GROUPS][512];
-    u64 vllm_arena[2048],vllm_metadata,vllm_generation;
-    struct mos_native_model_op vllm_op;
-#endif
     u32 last[SOURCE_REQUESTS],push[SOURCE_COMMAND_BYTES/4];
     unsigned count,prefix_words,prefix_ops,prefix_release;
     unsigned words,frames,ops,release,chain_frame;
@@ -233,6 +224,15 @@ struct source_instance {
     struct mos_native_local local_storage;
     struct source_program program[SOURCE_PROGRAM_ROLES+2];
     struct mos_native_forward forward;
+#if MOS_NATIVE_PROGRAM_FAMILY == 1
+    struct mos_vllm8b_step_v1 vllm;
+    struct mos_vllm8b_layer_v1 vllm_layers[MOS_NATIVE_LAYERS];
+    struct mos_vllm8b_loaded_v2 vllm_bank[20];
+    struct mos_vllm8b_sequence_v1 vllm_sequences[SOURCE_VLLM_GROUPS];
+    u32 vllm_pages[SOURCE_VLLM_GROUPS][512];
+    u64 vllm_arena[2048],vllm_metadata,vllm_generation;
+    struct mos_native_model_op vllm_op;
+#endif
     unsigned frames_used,words,ops,quantum,count,chain_frame;
     bool chainable,chain_system,round_cpu_write,local_bound;
     bool frame_constants_ready,frame_upload_pending;
