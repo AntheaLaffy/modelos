@@ -79,7 +79,10 @@ def multi_image_smoke(job, cfg):
         due = trace_start + case['arrival_ns']
         time.sleep(max(0, (due-time.monotonic_ns())/1e9))
         instance = copies[case['copy']]
-        transition(instance, True)
+        # The direct Request triggers retained activation. No control wake
+        # runs before its measured HTTP first token on this functional pass.
+        assert next(r for r in snapshot()['instance_profiles'] if r['instance']==instance)['state']==5
+        wake_request_begin=time.monotonic_ns()
         replay = job / ("multi-image-%d.jsonl" % index)
         replay.write_text(json.dumps(dict(case, arrival_ns=0))+"\n")
         output = job / ("multi-image-%d-requests.json" % index)
@@ -96,6 +99,10 @@ def multi_image_smoke(job, cfg):
         measured = json.loads(output.read_text())
         assert measured['requests'] == measured['complete'] == 1
         assert measured['complete_output_tokens'] == case['output_tokens']
+        ready_snapshot=state(instance,1)
+        result['transitions'].append(dict(instance=instance,operation="request_wake",
+            elapsed_ns=time.monotonic_ns()-wake_request_begin,snapshot=ready_snapshot,
+            boundary="Functional Request dispatch triggers retained activation; elapsed includes client setup, wake queue and full Request, not wake-only latency. Client TTFT includes its own Request-triggered activation."))
         result['traffic'].append(dict(instance=instance, case=case['case_id'], measurements=measured))
         result['complete'] = len(result['traffic'])
         transition(instance, False)

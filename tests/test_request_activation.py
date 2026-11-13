@@ -15,6 +15,7 @@ class RequestActivation(unittest.TestCase):
             (root/'request.h').write_text(source[begin:end])
             (root/'check.c').write_text(r'''
 #include <assert.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
@@ -46,7 +47,7 @@ int mos_activate_for(u64 id){activations++;if(activate_status)return activate_st
 static u64 ktime_get_ns(void){return 1;}
 static bool any_flight(void){return false;}
 static u64 flash_state(void){return 0;}
-void *mos_instance_text(u64 id){(void)id;return NULL;}
+struct mos_text_model *mos_instance_text(u64 id){(void)id;return NULL;}
 static int mos_owner_text_post_open_routed(void *text,const char *body,u32 length,u32 *wire,size_t bytes){
  (void)text;(void)wire;(void)bytes;assert(length==6&&!strcmp(body,"prompt"));text_calls++;return 0;
 }
