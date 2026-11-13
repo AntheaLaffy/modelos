@@ -86,6 +86,22 @@ class ClosedReferenceTests(unittest.TestCase):
         cases, _ = self.run_materializer()
         self.assertEqual(cases[0]['text'], case['text'])
 
+    def test_vllm_requires_actual_api_and_engine_checkpoint_witnesses(self):
+        self.scene['reference_engine'] = 'vllm'
+        self.write(self.job/'job.json', {'engine':'vllm','corpus':str(self.corpus)})
+        api = "non-default args: {'model': "+repr(str(self.checkpoint))+"}\n"
+        actual = "Initializing a V1 LLM engine (v0.32.0) with config: model="+repr(str(self.checkpoint))+", dtype=torch.bfloat16\n"
+        log = self.job/'guest/eval-boot.log'
+        for invalid in (api, actual, api+actual.replace(str(self.checkpoint),str(self.checkpoint)+'-other')):
+            log.write_text(invalid)
+            with self.assertRaisesRegex(ValueError,'checkpoint not witnessed'):
+                self.run_materializer()
+        log.write_text(api+actual)
+        cases, receipt = self.run_materializer()
+        self.assertEqual(cases[0]['references']['vllm']['output_ids'],[3,4])
+        self.assertEqual(receipt['worker_engine'],'vllm')
+        self.assertEqual(len(receipt['guest_log_sha256']),64)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -47,14 +47,28 @@ def materialize(scene, job_dir, checkpoint):
     engine = scene['reference_engine']
     if done.get('pass_') is not True or job.get('engine') != engine:
         raise ValueError('Reference requires a passing matching production worker')
+    if engine not in ('sglang-stock', 'vllm'):
+        raise ValueError('Reference requires an original SGLang or vLLM worker')
     config = json.loads((checkpoint / 'config.json').read_text())
     if any(config.get(k) != v for k, v in scene['expected_model']['configuration'].items()):
         raise ValueError('Checkpoint dimensions differ')
     # The actual server log, rather than a scene description, identifies the worker.
-    model_field = "'model_path': " + repr(str(checkpoint))
-    with (job_dir / 'guest/eval-boot.log').open() as stream:
-        if not any(model_field in line for line in stream):
-            raise ValueError('Actual worker checkpoint not witnessed')
+    log_path = job_dir / 'guest/eval-boot.log'
+    with log_path.open() as stream:
+        lines = list(stream)
+    if engine == 'vllm':
+        # Stock vLLM records its API-server arguments and actual engine
+        # configuration separately. Require BOTH, never a scene description
+        # or an arbitrary mention of the model directory in a guest log.
+        api = "'model': " + repr(str(checkpoint))
+        actual = 'model=' + repr(str(checkpoint)) + ','
+        witnessed = (any('non-default args:' in line and api in line for line in lines)
+            and any('Initializing a V1 LLM engine' in line and actual in line for line in lines))
+    else:
+        model_field = "'model_path': " + repr(str(checkpoint))
+        witnessed = any(model_field in line for line in lines)
+    if not witnessed:
+        raise ValueError('Actual worker checkpoint not witnessed')
     producer = {}
     sources = []
     for key in ('corpus', 'long_corpus'):
@@ -100,6 +114,7 @@ def materialize(scene, job_dir, checkpoint):
                     'checkpoint_config_sha256': digest(checkpoint / 'config.json'),
                     'done_sha256': digest(job_dir / 'done.json'),
                     'closed_gates_sha256': digest(gates_path), 'producer_inputs': sources,
+                    'guest_log_sha256': digest(log_path), 'worker_engine': engine,
                     'cases': len(output), 'gpu_job_started': False}
 
 
