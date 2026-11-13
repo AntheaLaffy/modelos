@@ -275,10 +275,18 @@ The native relocation integration points are:
    has retired. Keep every object/mapping until its own remaining MMU/Move
    lifetime ends; lease return alone does not retire those lifetimes.
 
-The caller must integrate these points; the header alone does not change
-`source_load` or `source_move_poll`, or establish activation overlap. A
-synchronous `source_load` still needs owner-loop state before it can overlap
-another model's service. Initializing an invalid inherited channel retains
+The native relocation caller now integrates these points (5d04e9c3):
+`source_instance.ce_move` retains the CE state; `source_move_next` acquires it
+before mapping, and `source_move_poll` starts/polls the copy before the existing
+MMU commit and residency publication. The existing signal page supplies
+bytes64..131 for 17 command words and byte256 for the private chunk release,
+disjoint from compute signals/timestamps and the following stamp page. A
+retained CE lease blocks compute-channel teardown. The actual-function CPU
+regression covers both independent CE and compute fallback, with real
+`mos_move_begin`/`mos_move_finish` metadata code and fixture device completions.
+This does not establish GPU activation performance. Synchronous cold
+`source_load` still needs owner-loop state before it can overlap another
+model's service; that cold-load integration remains with the native lane. Initializing an invalid inherited channel retains
 its lease for explicit recovery rather than guessing a safe producer cursor.
 
 Affected CPU lease/lifecycle test:
@@ -287,3 +295,17 @@ Affected CPU lease/lifecycle test:
 cc -std=c11 -Wall -Wextra -Werror serve/hw/copy-engine-transfer-test.c -o /tmp/modelos-ce-transfer-test
 /tmp/modelos-ce-transfer-test
 ```
+
+Native relocation affected check (the functions are extracted from the actual
+current source; GPU transport completions are explicit CPU fixtures):
+
+```sh
+python3 serve/hw/native-ce-relocation-test.py
+```
+
+`MODEL_MOVE_COPY_POST` records which path was actually posted, the CE token
+when used, the whole transfer length and its first chunk length. It is a post
+receipt, not whole-image completion. `MODEL_MOVE_COPY_FENCE` follows successful
+whole-copy polling; the existing final `MODEL_MOVE copy_fenced=1 mmu_fenced=1`
+then records residency publication. These receipts distinguish actual CE use
+from a busy/absent-CE fallback in future standard scene results.

@@ -216,6 +216,8 @@ static int source_move_poll(struct source_instance *model) {
             rc=mos_ce_transfer_start(&model->ce_move,source,destination,bytes,
                 signal+64,source_signal(model)+16,signal+256,source_signal(model)+64,1);
             if(rc)return rc;
+            pr_info("MODEL_MOVE_COPY_POST engine=ce token=%x bytes=%llu chunk_bytes=%u map_ticket=%llu\n",
+                model->ce_move.channel.aliases.token,bytes,model->ce_move.move.chunk_bytes,model->move_ticket);
             source_placement_phase(model,SOURCE_PLACEMENT_COPY);
             model->move_stage=2;return 0;
         }
@@ -228,12 +230,15 @@ static int source_move_poll(struct source_instance *model) {
             offset+=count;
         }
         rc=source_post(model);if(rc)return rc;
+        pr_info("MODEL_MOVE_COPY_POST engine=compute bytes=%llu map_ticket=%llu\n",bytes,model->move_ticket);
         source_placement_phase(model,SOURCE_PLACEMENT_COPY);
         model->move_stage=2;return 0;
     }
     case 2:
         rc=model->ce_move.lease?mos_ce_transfer_poll(&model->ce_move):source_poll_stream(model);
         if(rc!=1)return rc;
+        pr_info("MODEL_MOVE_COPY_FENCE engine=%s bytes=%llu map_ticket=%llu\n",
+            model->ce_move.lease?"ce":"compute",model->move_bytes,model->move_ticket);
         /* This is the actual data semaphore. Only now may the runtime replace
          * the stable VA, remove the alias and start its MMU invalidation. */
         source_placement_phase(model,SOURCE_PLACEMENT_MAP);
