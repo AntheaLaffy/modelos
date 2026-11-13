@@ -60,7 +60,7 @@ fn original_vllm_b1_b16_argument_bytes_and_geometry_match() {
         assert_eq!(witness.len(), 120);
         let c = config(rows, &witness);
         let l = c.build().unwrap();
-        assert_eq!(l.parameters.as_slice(), witness);
+        assert_eq!(l.parameters.as_slice(), &witness[..116]);
         assert_eq!(l.grid, [rows, 1, 1]);
         assert_eq!(l.block, [512, 1, 1]);
         assert_eq!(l.dynamic_shared, 0);
@@ -75,7 +75,7 @@ fn original_vllm_b1_b16_argument_bytes_and_geometry_match() {
         for live in [3, 65, 2048] {
             let l = FlashKvCache { rows: live, ..c }.build().unwrap();
             assert_eq!(l.grid, [live, 1, 1]);
-            assert_eq!(l.parameters.as_slice(), witness);
+            assert_eq!(l.parameters.as_slice(), &witness[..116]);
         }
     }
 }
@@ -156,7 +156,7 @@ for e in json.load(open(sys.argv[1]))['executions']:
  for k in e['kernels']:
   if 'reshape_and_cache_flash_kernel' not in k['name']:continue
   assert k['arguments_match_observed_entry']
-  p=bytearray(120)
+  p=bytearray(116)
   for a in k['provenance']['launch']['parameters']:p[a['offset']:a['offset']+a['size']]=bytes.fromhex(a['hex'])
   print(*k['grid'],*k['block'],k['dynamic_shared'],k['loaded_module_candidates'][0]['file'],p.hex())
 "#;
@@ -178,6 +178,8 @@ for e in json.load(open(sys.argv[1]))['executions']:
         let blob = std::fs::read(x[7]).unwrap();
         let cubin = Cubin::parse(&blob).unwrap();
         let kernel = cubin.kernel(FLASH_KV_ENTRY).unwrap();
+        assert_eq!(kernel.parameter_bytes as usize,l.parameters.len());
+        assert_eq!(kernel.parameter_bytes,116);
         let mut ranges: Vec<_> = kernel
             .parameters()
             .map(|p| {
@@ -194,7 +196,7 @@ for e in json.load(open(sys.argv[1]))['executions']:
         let args: Vec<_> = (0..16).map(|i| l.argument(i).unwrap()).collect();
         kernel.arguments(&mut cb, &args).unwrap();
         assert_eq!(
-            &cb[kernel.parameter_base as usize..kernel.parameter_base as usize + 120],
+            &cb[kernel.parameter_base as usize..kernel.parameter_base as usize + 116],
             &l.parameters
         );
         count += 1;

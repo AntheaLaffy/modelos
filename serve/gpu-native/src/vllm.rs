@@ -50,7 +50,9 @@ pub struct FlashKvCache {
 }
 
 pub struct FlashKvLaunch {
-    pub parameters: [u8; 120],
+    // ELF parameter extent ends with i32 at112:116. Host aggregate/capture
+    // alignment to120 is NOT part of the original entry's flat parameter ABI.
+    pub parameters: [u8; 116],
     pub grid: [u32; 3],
     pub block: [u32; 3],
     pub dynamic_shared: u32,
@@ -117,7 +119,7 @@ impl FlashKvCache {
         for pointer in [self.k_scale, self.v_scale] {
             extent(pointer, 4, 4)?;
         }
-        let mut p = [0u8; 120];
+        let mut p = [0u8; 116];
         for (at, value) in [
             (0, self.key),
             (8, self.value),

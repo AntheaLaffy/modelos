@@ -148,9 +148,8 @@ for file in ['provenance-r2.json','prefill-provenance-r1.json']:
    print('STAGE',rows,n)
    for k in stage:
     p=k['provenance']['launch']['parameters'];end=max(a['offset']+a['size'] for a in p)
-    # KV's last defined scalar ends116; its original aggregate ABI is120.
-    # Captured argument ranges do not include that four-byte tail padding.
-    b=bytearray(120 if 'reshape_and_cache_flash_kernel' in k['name'] else end)
+    # Original ELF parameter extent ends116, despite host aggregate alignment120.
+    b=bytearray(end)
     for a in p:b[a['offset']:a['offset']+a['size']]=bytes.fromhex(a['hex'])
     c=k['loaded_module_candidates'][0]
     if c['file'] not in checked:checked[c['file']]=hashlib.sha256(Path(c['file']).read_bytes()).hexdigest()
