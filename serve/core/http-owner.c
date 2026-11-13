@@ -1168,6 +1168,10 @@ static void poll_text(void) {
  * Keeping phasePARSE preserves its original arrival and HTTP body untilReady. */
 static int routed_request_ready(struct owner_connection *c) {
     if(!c->instance)return 1;
+    /* The initial park may already be fenced while its operation receipt
+     * is still pending. Leave that transition to its sole owner before a
+     * Request can post a wake or admit against the freshly adopted model. */
+    if(mos_copy_activation_owns(c->instance))return 0;
     if(c->instance!=mos_instance_default() && copy_control_failed)return -5;
     if(c->instance==mos_instance_default() &&
        (control_failed || unload_requested || model_loading || (drain_requested&&!c->wake_requested)))return -16;

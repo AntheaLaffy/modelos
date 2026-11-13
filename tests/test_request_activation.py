@@ -32,6 +32,8 @@ static int text_connection=-1;static bool component_timers,text_started_busy;
 static u64 text_started,profile_request_ns,flash_instance;
 static bool flash_unload,flash_park_requested;
 static unsigned activations,text_calls,replies;static int activate_status,last_status;
+static bool initial_owned;
+static bool mos_copy_activation_owns(u64 id){return initial_owned&&id==22;}
 static struct mos_instance_info info[]={{11,1,5,0},{22,1,5,0}};
 u64 mos_instance_default(void){return 11;}
 int mos_instance_next(u64 after,struct mos_instance_info *out){
@@ -73,6 +75,12 @@ int main(void){
  assert(!parse_body(0)&&text_calls==1&&clients[0].phase==TOKENIZE);
  assert(clients[0].arrival==1234&&!strcmp(clients[0].body,"prompt"));
  text_connection=-1;clients[1]=request(22,true);activate_status=-16;
+ /* A Request arriving between the factory's initial park fence and its
+  * terminal receipt must not wake its owned Retained Instance prematurely. */
+ initial_owned=true;unsigned initial_activations=activations;
+ assert(!parse_body(1)&&info[1].state==5&&clients[1].phase==PARSE&&text_calls==1);
+ assert(activations==initial_activations&&clients[1].arrival==1234&&!strcmp(clients[1].body,"prompt"));
+ initial_owned=false;
  assert(!parse_body(1)&&info[1].state==5&&clients[1].phase==PARSE&&text_calls==1);
  activate_status=0;assert(!parse_body(1)&&info[1].state==6&&clients[1].wake_requested&&text_calls==1);
  unsigned before=activations;assert(!parse_body(1)&&activations==before&&wake_receipts==2);
