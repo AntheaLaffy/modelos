@@ -36,7 +36,7 @@ def slot_map(m, config):
         members.sort(key=lambda b: b['allocation'])
         if len(members) < SLOTS + 1:
             continue
-        if any(k == 'pack' for _, _, k in spans[members[0]['allocation']]):
+        if any(row[3] == 2 for row in spans[members[0]['allocation']]):
             continue
         first = members[0]['aliases'][0]
         # Members start identical: every raw span holds the same bytes (the weights' tables).
@@ -44,7 +44,7 @@ def slot_map(m, config):
         with raw.open('rb') as f:
             def content(b):
                 out = []
-                for (offset, n, kind), source in zip(spans[b['allocation']], raw_source[b['allocation']]):
+                for (offset, n, kind, *_), source in zip(spans[b['allocation']], raw_source[b['allocation']]):
                     if kind == 'raw':
                         f.seek(source); out.append(f.read(n))
                 return out
@@ -79,8 +79,12 @@ def prepare(config, header):
     # none of those addresses is another session or scratch: the per-request reset leaves it alone
     # (g60/g61: five banks skipped, 0.7 GB less to zero, every output id unchanged).
     named = []
+    window_cells = 0
     if config.get('prefill_state'):
         ps = json.loads(Path(config['prefill_state']).read_text())
+        # The sequence window every state bank is sized for. A ZERO span inside one of these banks covers
+        # `window_cells` cells; the reset needs the count to clear only the cells a prompt uses.
+        window_cells = max((q['max_cells'] for q in ps['qsa']), default=0)
         named = [ps['gdn_state'], ps['gdn_conv'], ps['ple_history'], ps['ple_conv']]
         named += [v for q in ps['qsa'] for k, v in q.items() if k != 'max_cells' and isinstance(v, int)]
     banks, spans, aliases, seen, host_banks = [], [], [], set(), set()
@@ -103,7 +107,13 @@ def prepare(config, header):
             capacity = m['raw_bytes'] if kind == 'raw' else m['source_logical_bytes']
             if source < 0 or (kind == 'zero' and source != 0) or (kind != 'zero' and source+n > capacity):
                 raise ValueError('Invalid fresh span source')
-            spans.append((offset, n, source, {'zero': 0, 'raw': 1, 'pack': 2}[kind]))
+            # A ZERO span is sequence state when it is a whole number of window-sized cells: the state banks
+            # (KV, GDN conv/recurrent, QSA caches) are sized window_cells x a per-cell stride, so n divides
+            # evenly. Weights and scratch are not, and they either hold no zeros or clear whole. `cells` is
+            # the count the reset uses to clear only what a prompt reads; 0 means "clear the whole span".
+            cells = window_cells if (kind == 'zero' and window_cells and n >= window_cells
+                                     and n % window_cells == 0) else 0
+            spans.append((offset, n, source, {'zero': 0, 'raw': 1, 'pack': 2}[kind], cells))
             if coverage and coverage[-1][1] == offset:
                 coverage[-1][1] += n
             else:
@@ -177,7 +187,7 @@ def prepare(config, header):
              f'#define MOS_STRATA_DATA_MAPS {len(aliases)}U', 'static const struct mos_data_bank strata_data_banks[]={']
     lines += ['{%dULL,%dU,%dU,%dU,%dU,%dU,%dU},' % row for row in banks]
     lines += ['};', 'static const struct mos_data_span strata_data_spans[]={']
-    lines += ['{%dULL,%dULL,%dULL,%dU,0},' % row for row in spans]
+    lines += ['{%dULL,%dULL,%dULL,%dU,%dU},' % row for row in spans]
     lines += ['};', 'static const struct mos_program_alias strata_data_aliases[]={']
     lines += ['{%dU,0,%dULL},' % (bank, va) for bank, va, size in aliases]
     lines += ['};', 'static const struct mos_data_source strata_data_source={strata_data_banks,strata_data_spans,strata_data_aliases,%dULL,%dULL,%dULL,%dU,%dU,%dU};' %
