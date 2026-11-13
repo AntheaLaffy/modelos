@@ -20,6 +20,19 @@ def describe(model, manifest):
     return dict(path=str(path), device=device, bytes=size)
 
 
+def attach_all(config, model_disks):
+    """Attach several model Images to one guest, in device order.
+
+    One guest with N model Images is the many-model host's shape: each Image is its own disk, opened readonly, and
+    the guest's engine loads whichever model it needs from the disk that carries it. `attach` already refuses a
+    disk whose device index is not exactly its slot, so applying it in device order gives the same guarantee for
+    each Image: a hole stays a hole and a repeated path reuses its own slot.
+    """
+    for model_disk in sorted(model_disks or (), key=lambda d: device_index(d['device'])):
+        config = attach(config, model_disk)
+    return config
+
+
 def attach(config, model_disk):
     """Insert at the compiled device ordinal before submission freezes inputs.
 

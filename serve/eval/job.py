@@ -979,9 +979,15 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             boundary=r["boundary"], owned_storage=str(owned_storage), loss=loss, idle=idle,
             oracle_provenance=build.get("oracle_provenance"))
         if suite == "perf":
-            if system_image and build.get('model_disk'):
-                from serve.image.model_disk import attach
-                perf_config = attach(perf_config, build['model_disk'])
+            if system_image:
+                # A many-model scene names several model Images; a single-model scene names one. `attach_all`
+                # applies `attach` per disk in device order, so one Image behaves exactly as before.
+                from serve.image.model_disk import attach, attach_all
+                disks = build.get('model_disks') or ([build['model_disk']] if build.get('model_disk') else [])
+                if len(disks) == 1:
+                    perf_config = attach(perf_config, disks[0])
+                elif disks:
+                    perf_config = attach_all(perf_config, disks)
             inputs["perf"] = freeze_perf(perf_config, owned_storage, job)
         if suite == "gpu" and config is not None:
             capabilities = json.loads(config.read_text())
