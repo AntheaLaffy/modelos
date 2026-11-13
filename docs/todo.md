@@ -37,6 +37,7 @@ The single-model floor table now reads 681.67 ms for ModelOS against 186.47 ms f
 The stock vLLM reference run `core-qwen8b-codex-vllm-reference-r1` finished at 02:28 on 11-13.
 1. Record the semaphore A/B that is running and close the item.
 2. Make Qwen3-8B its own model Image on its own disk, from the existing files `/workspaces/models/qwen3-8b-hf` or `/workspaces/uefi/qwen3-8b-image-r2/image.bin`. If the loader needs work for this, do that work.
+   - In progress. The external model-disk loader compiles (`41884958`). The original program bank holds 22 entries in 60.9 MB. The BF16 rotary producer job is running.
 3. Run the clean `qwen3-8b-modelos` baseline once.
 4. Compare kernel by kernel against vLLM with the fixed native clock. Then fix the slowest kernels, checking each fix only on the shapes it touches.
 5. Then Qwen3-0.6B at large batch.
@@ -45,7 +46,10 @@ The stock vLLM reference run `core-qwen8b-codex-vllm-reference-r1` finished at 0
 ## dma (Codex, gpt-6.1-sol): copies at the same time as compute
 1. Answer from reading, in `cont.md`: which copy engines exist, how a channel binds to a copy engine's runlist, and what ModelOS must allocate.
 2. Run one probe: omp's g89 test with the copy on a copy engine's own runlist. If the two overlap, the 5.3 ms drops to about 4.0 ms.
-3. If they overlap, build the copy path interface. Agree with `flash` on how `prefill.c` calls it, and with `codex` on weight streaming.
+   - Done, 04:15 UTC on 11-13 (`b2d22215`). The pair took 20.00 ms against 31.97 ms for the two run separately, so they overlap. That is one sample per arm, after one warm-up. The copy engine reached 3.4 GB/s from a RAM-staged source.
+3. Since they overlap, build the copy path. Agree with `flash` on how `prefill.c` calls it, and with `codex` on weight streaming.
+   - In progress. The persistent copy-engine transfer is `1889b53f`. Native residency moves now go through the copy engine (`5d04e9c3`), with the file split agreed with `codex` in COORDINATION.md.
+   - Next, measure how fast the copy engine runs from the real Expert source.
 4. Then use the same mechanism for model activation.
 
 ## Coordinator (advisor)
