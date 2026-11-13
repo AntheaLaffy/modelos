@@ -81,3 +81,32 @@ cc -std=c11 -Wall -Wextra -Werror serve/hw/copy-engine-probe-test.c -o /tmp/mode
 After the independent-pair result, the standard serving comparison remains
 `flash-sharegpt-1client`, three runs per copy-channel on/off arm,
 `PF_MEASURE=0`, with the same CPU-share policy and current machine period.
+
+A prepared Flash adapter is also available in `copy-engine-flash-probe.h`.
+It uses existing scratch only: 8 MiB RAM stage as a read-only copy source and
+64 MiB of the named Expert ring as destination. The QKV products use
+`mixed_h`, `qkv` and dequant `scratch`, separately carved from that ring;
+compute reads QMDs/constants from the uploaded VRAM list. It allocates no
+additional VRAM or RAM. Each cell builds fresh chained QMDs through the real
+production helpers, uploads them outside the measured interval, then times
+ordered copies and/or compute through exact tickets. It emits four
+`ROLE_CE_OVERLAP` rows and one buffer-address row. Runlists are observations;
+they do not gate the probe or production serving.
+
+The omp call-site change is just an include immediately before
+`prefill_prompt`, and this call after that function increments `p->prompts`:
+
+```c
+#include "../hw/copy-engine-flash-probe.h"
+/* Inside prefill_prompt, after p->prompts is incremented: */
+if (p->prompts == 3) {
+    rc = mos_ce_flash_overlap_probe(o);
+    if (rc) return rc;
+}
+```
+
+Use this hook in the one diagnostic job, then remove/disable the hook before
+serving comparisons; keep `PF_MEASURE=0`. On any error propagate it with
+objects/channels retained: continuing prefill could overwrite a surviving
+probe's commands. The helper logs the pending mask for that case. This
+adapter is intended for the lane integration job; it has not yet run on GPU.

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
-//! CAB5 virtual-address linear copy on the inherited idle channel.
+//! CAB5 virtual-address linear copy on an owner-selected channel.
+//! Subchannel 4 selects CE methods, not a runlist. The same words serve the
+//! compute-attached CE or the independent COPY(4) channel inherited from boot;
+//! the owner selects and leases that channel before posting.
 //! Register fields follow NVIDIA clc8b5.h/clcab5.h; subchannel 4 follows
 //! cla06fsubch.h. Like UVM's CE path, a separate SYS-flushing semaphore
 //! release follows the non-pipelined transfer. Never use physical CE writes.

@@ -51,10 +51,6 @@ static inline int mos_ce_probe_start(struct mos_ce_probe_sample *sample,
     if (!compute->channel || !copy->channel || compute->channel == copy->channel ||
         !compute->release || !copy->release || compute->release == copy->release)
         return -EINVAL;
-    u32 ct = compute->channel->aliases.token, dt = copy->channel->aliases.token;
-    if (!(ct & (1U << 30)) || !(dt & (1U << 30)) ||
-        mos_ce_probe_runlist(ct) == mos_ce_probe_runlist(dt))
-        return -EINVAL;
     /* Copy before clearing sample: callers may reuse sample.op descriptors. */
     struct mos_ce_probe_push ops[2] = { *compute, *copy };
     *sample = (struct mos_ce_probe_sample){ .op = { ops[0], ops[1] } };

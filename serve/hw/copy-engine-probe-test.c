@@ -52,10 +52,6 @@ int main(void)
     reset();
     assert(mos_ce_probe_runlist(channel[0].aliases.token) == 0);
     assert(mos_ce_probe_runlist(channel[1].aliases.token) == 13);
-    channel[1].aliases.token = 0x40000003;
-    assert(mos_ce_probe_start(&s, op, op+1, MOS_CE_PROBE_PAIR, 0, now) == -EINVAL);
-    assert(posts == 0);
-    reset();
     for (u32 first = 0; first < 2; first++) {
         reset();
         assert(!mos_ce_probe_start(&s, op, op+1, MOS_CE_PROBE_PAIR, first, now));
