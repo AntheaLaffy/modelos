@@ -131,6 +131,7 @@ static int prefill_run_start(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
  p->run=(struct prefill_list){0};p->d_value=p->c_value=0;p->copies=0;p->cwords=0;p->cticket=0;
  p->share_gpu_pending=false;memset((u8 *)p->push.cpu+PF_SEM_G0,0,32);
+ p->share_wall_route=false;
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D),0);WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),0);   /* PF_SEM_X is NOT reset: the CPU release counts up, so a wait for value n cannot be met by an earlier release */
  int words=joint_context_registers(o,(u32 *)((u8 *)p->push.cpu+PF_PUSH),(p->push.bytes-PF_PUSH)/sizeof(u32));
@@ -209,7 +210,12 @@ static int prefill_run_post(struct joint_owner *o) {
   rc=mos_native_post(&o->copy_channel,p->cpush.va,p->cwords,(u32 *)((u8 *)p->push.cpu+PF_SEM_C),p->c_value,&p->cticket);if(rc)return rc;
  }
  p->ticket=0;
- return mos_native_post(&o->channel,p->push.va+PF_PUSH,p->push_words,(u32 *)((u8 *)p->push.cpu+PF_SEM_D),p->d_value,&p->ticket);
+ /* An auto route's wall-start marker follows the route QMD's D release.
+  * Retire that marker too, even on the unshared arm with no H readback,
+  * before run_start can reset/rewrite this command storage. */
+ u32 done=p->share_wall_route?PF_SEM_WALL+32*p->share_wall_set:PF_SEM_D;
+ return mos_native_post(&o->channel,p->push.va+PF_PUSH,p->push_words,(u32 *)((u8 *)p->push.cpu+done),
+  p->share_wall_route?1:p->d_value,&p->ticket);
 }
 
 /* Mark only the GPU Expert span, before the CPU join, using real GPU times.
@@ -484,6 +490,7 @@ static int prefill_moe_route(struct joint_owner *o,u32 l,u32 rows,bool normed) {
   memset((u8 *)p->push.cpu+at,0,32);
   rc=prefill_segment(o);if(rc)return rc;
   rc=prefill_share_mark(o,at);if(rc)return rc;
+  p->share_wall_route=true;
   share=p->share_wall_arm;
  }
  if(share){p->d2h=true;p->d2h_rows=rows;}

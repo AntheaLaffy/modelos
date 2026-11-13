@@ -58,7 +58,7 @@ struct prefill_path {
  struct prefill_share_gate share_gate;
  /* Wall starts before routing readback and ends after CPU output H2D,
   * before combine. Two pairs survive the next routing run's start. */
- u32 share_wall_set,share_wall_arm;bool share_wall_active;
+ u32 share_wall_set,share_wall_arm;bool share_wall_active,share_wall_route;
  u32 share_wall_pending_set,share_wall_pending_arm,share_wall_layer,share_wall_streamed;
  bool share_wall_pending;
  bool serial,profiled,skip_copies;u32 prompts;       /* the first prompt launches each kernel alone to time it */
