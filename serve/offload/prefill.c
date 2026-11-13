@@ -33,7 +33,6 @@ enum {PF_INJ_LD=8};   /* the hyper-connection inject's row stride: its 4 columns
 enum {PF_SKIP_ALL_COPIES=0,PF_COPY_CHANNEL=1,PF_BULK_COPY=1,PF_CC_STRICT=0};   /* PF_CC_STRICT: the copy channel waits for every chain pushed before (no overlap) - isolates the copy path from the ring hazard logic */   /* PF_BULK_COPY: one copy batch per layer when the ring holds the layer's misses */   /* the Expert copies on the second channel */
 enum {PF_MEASURE=0};   /* Production. Diagnostic modes: 1 serial, 2 completion timestamps, 3 Expert copy, 4 copy/compute overlap, 5 Expert copy rate. Coordinator 2026-11-13 02:10. */
 #define PF_CPU_SHARE_AUTO 0xFFFFFFFFu   /* cpu_share_permille = this: the measured split, Strata's `auto` default */
-#define PF_CPU_SHARE_LAYER_DEFAULT 0   /* a layer with no measurement yet takes no share */
 enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_SEM_Y=56,PF_LIST_PUSH=64,PF_SEM_G0=256,PF_SEM_G1=272,PF_PUSH=4096};
 #define PF_WAIT_NS 20000000000ULL   /* a run's wait */
 #define PF_WEIGHT(l,role) (&mos_prefill_weights[l][MOS_PREFILL_W_##role])
@@ -551,8 +550,8 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
  * over PCIe. Their rows go LAST in the row space, so the GPU groups' rows stay contiguous.
  * The count is measured, not a percentage: per layer, c = the mean time one CPU Expert took and g = the mean
  * time one streamed Expert cost on the GPU; the next layers hand the CPU g/(c+g) of theirs, so both sides
- * end together, and a small CPU takes a small share. Strata's `cpu_maybe`: only while the layers that
- * share are measured cheaper (c < g). Below 1024 tokens only, Strata's own limit. */
+ * end together. Auto's mean-cost gate is c < g; the source's balancing formula,
+ * quarter EMA and5–90% clip are retained. Below1024 tokens only. */
 u32 ng=n,rows_gpu=entries,streamed=0;u32 *fill=(u32 *)(host+p->fill);
 if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->serial&&!p->skip_copies&&rows<1024) {
  u32 cand=0,take;
@@ -1065,7 +1064,7 @@ static int prefill_cpu_task(void *opaque,u32 idx) {
  for(u32 i=0;i<t->nt;i++)memcpy(gather+(u64)i*g->n,hm+(u64)src[t->row0+i]*g->n,g->n*sizeof(float));
  return mos_strata_expert_iq(f,t->blob,gather,t->nt,(float *)p->hout.cpu+(u64)(t->row0-p->cpu_rows_gpu)*g->n,&w);
 }
-/* Run the layer's CPU tasks on the worker pool and release the flag the copy channel's H2D push waits for. */
+/* Run CPU Experts concurrently with GPU Experts; release X for the compute-stream output join. */
 static int prefill_cpu_run(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;int rc=0;u64 t0=role_now_ns(),work_ns=0;
  /* borrow the layer's RAM Experts for the CPU: post their ids, wait ready, acquire; the views are read-only until put */
@@ -1501,7 +1500,8 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
   for(u32 l=0;l<MOS_PREFILL_LAYERS;l++){u64 c=p->share_cpu_ns[l]/max_t(u32,1,p->share_cpu_n[l]),g2=p->share_gpu_ns[l]/max_t(u32,1,p->share_gpu_n[l]);
    if(p->share_take[l])pr_info("ROLE_FLASH_CPU_SPLIT_LAYER layer=%u c_ns=%llu g_ns=%llu taken=%u\n",l,c,g2,p->share_take[l]);
    c_all+=c;g_all+=g2;n_all++;}
-  pr_info("ROLE_FLASH_CPU_SPLIT_MEAN c_ns=%llu g_ns=%llu layers=%u share=%llu\n",c_all/max_t(u32,1,n_all),g_all/max_t(u32,1,n_all),n_all,(u64)0);}
+  pr_info("ROLE_FLASH_CPU_SPLIT_MEAN c_ns=%llu g_ns=%llu layers=%u share=%llu\n",c_all/max_t(u32,1,n_all),g_all/max_t(u32,1,n_all),n_all,(u64)0);
+  pr_info("ROLE_FLASH_CPU_SPLIT_EMA c_ns=%llu g_ns=%llu gpu_boundary=expert_span_before_cpu_join\n",p->share_c_ema,p->share_g_ema);}
  return rc;
 }
 /* Retire after every prompt launch fenced (close runs with no Step). */
