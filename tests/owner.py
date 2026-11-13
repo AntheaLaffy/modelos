@@ -51,6 +51,13 @@ def multi_image_smoke(job, cfg):
         begin = time.monotonic_ns()
         if wake:control(path)
         snap = state(instance, 1 if wake else 5)
+        row=next(r for r in snap['instance_profiles'] if r['instance']==instance)
+        assert row['storage_status']==0 and row['storage'] is not None
+        physical=row['storage']
+        if wake:assert physical['weights_vram_bytes']>0
+        else:assert physical['weights_ram_bytes']>0 and physical['weights_vram_bytes']==0
+        if not wake:
+            assert all(physical[key]==0 for key in ('working_tensor_ram_bytes','working_tensor_vram_bytes','kv_ram_bytes','kv_vram_bytes','frames_ram_bytes','frames_vram_bytes'))
         result['transitions'].append(dict(instance=instance, operation="wake" if wake else "idle_park",
                                           elapsed_ns=time.monotonic_ns()-begin, snapshot=snap))
         (job / "multi-image-progress.json").write_text(json.dumps(result, indent=2)+"\n")
@@ -70,6 +77,10 @@ def multi_image_smoke(job, cfg):
         (job / "multi-image-progress.json").write_text(json.dumps(result, indent=2)+"\n")
     assert len(set(copies)) == len(copies) == cfg['multi_image_smoke']['copies']
     result['loaded'] = snapshot()
+    loaded_rows=[next(r for r in result['loaded']['instance_profiles'] if r['instance']==instance) for instance in copies]
+    assert all(r['storage_status']==0 and r['storage']['weights_vram_bytes']>0 and r['storage']['weights_ram_bytes']==0 for r in loaded_rows)
+    assert len({r['storage']['owner'] for r in loaded_rows})==len(copies)
+    result['initial_physical_storage']={str(r['instance']):r['storage'] for r in loaded_rows}
     cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().splitlines() if line.strip()]
     result.update(distinct_instances=len(copies), checkpoint_types=1, requests=len(cases), complete=0)
     # Functional timer, not an SLO or measured wake budget. Stats polling
