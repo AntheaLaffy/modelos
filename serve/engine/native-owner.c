@@ -2072,11 +2072,11 @@ static int source_placement_poll(struct source_instance *model,u64 step) {
     model->times[model->placement_target?MOS_PROFILE_WAKE_NS:MOS_PROFILE_PARK_NS]+=model->placement_at-model->placement_begin;
     model->times[model->placement_target?MOS_PROFILE_WAKES:MOS_PROFILE_PARKS]++;
     model->retained=!model->placement_target;model->placement_queued=false;
-    u64 storage[MOS_STORAGE_WORDS]={0};int storage_status=source_storage_snapshot(model,storage);
+    u64 physical_physical_storage[MOS_STORAGE_WORDS]={0};int storage_status=source_storage_snapshot(model,physical_storage);
     pr_info("M5_NATIVE_PLACEMENT_PASS step=%llu resident=%u weights_tier=%u private_kv=%u kv_tier=%u copy_fenced=1 mmu_fenced=1 owner=%llu storage_status=%d kv_ram=%llu kv_vram=%llu work_ram=%llu work_vram=%llu frame_ram=%llu frame_vram=%llu\n",
         step,model->placement_target,model->weights.tier,model->kv.allocated,model->kv.tier,model->va_lease,storage_status,
-        storage[MOS_STORAGE_KV_RAM],storage[MOS_STORAGE_KV_VRAM],storage[MOS_STORAGE_WORK_RAM],storage[MOS_STORAGE_WORK_VRAM],
-        storage[MOS_STORAGE_FRAMES_RAM],storage[MOS_STORAGE_FRAMES_VRAM]);
+        physical_storage[MOS_STORAGE_KV_RAM],physical_storage[MOS_STORAGE_KV_VRAM],physical_storage[MOS_STORAGE_WORK_RAM],physical_storage[MOS_STORAGE_WORK_VRAM],
+        physical_storage[MOS_STORAGE_FRAMES_RAM],physical_storage[MOS_STORAGE_FRAMES_VRAM]);
     return 1;
 }
 static int source_retire_object(struct source_object *o) {
