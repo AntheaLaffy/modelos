@@ -1,0 +1,56 @@
+# The copy engine's runlist: the channel exists, the overlap does not
+
+Read-only question (coordinator, 2026-11-13 02:10): can ModelOS open a separate channel on the asynchronous
+copy engine's runlist, so that copies run concurrently with compute, the way CUDA uses a second stream?
+
+**Short answer: the channel already exists and is already used; its runlist is the RM's assignment and is not
+chosen by the client; and measured, the copies still do not overlap compute.**
+
+## The channel already exists
+
+`serve/platform/restore.c:237` defines `NATIVE_COMPUTE_CHANNELS 2U`; the third recorded context **is** the
+copy-engine channel, reachable only through `m3_native_copy_channel()` (`restore.c:272`). The import validates it
+as a *separate object of a different class*:
+
+- `n->copy_class != 0xcab5` — `PREFILL_DMA`, the CE's GPFIFO copy class. `serve/gpu-native/src/dma.rs:51`
+  writes the same `0xcab5` into the method stream. The compute channel is `0xcec0`.
+- `n->copy_handle != n->channel` — not a second reference to the compute channel.
+
+So `use_copy_channel=1` (`serve/image/policy.h`) already submits Expert copies on a CE channel with its own
+doorbell and its own pushbuffer (`p->cpush` in `serve/offload/prefill.c`).
+
+## Its runlist is not the client's choice
+
+In open-gpu-kernel-modules (`/workspaces/modelos/sources/nvidia-stock`):
+
+- `kernel_fifo.c:158-176` walks every engine through `ENGINE_INFO_TYPE_RUNLIST`, and
+  `kfifoEngineInfoXlate_GM107` (`arch/maxwell/kernel_fifo_gm107.c:674`) translates
+  `RM_ENGINE_TYPE -> ENG_DESC -> RUNLIST` from a HAL-built engine-info table
+  (`g_eng_desc_nvoc.h`: `ENG_CE(x) = MKENGDESC(ENG_CLASS_CE, x)`).
+- The runlist is assigned by the RM when the channel is bound, not selected per submission by the client.
+  In a pass-through guest the runlist is the one the producer already configured.
+
+"Open a separate channel on the CE's runlist" is therefore not a knob the guest can turn: it is the channel
+ModelOS already has, on the runlist the RM gave that CE.
+
+## And measured, the overlap does not happen
+
+`PF_MEASURE=4` already probed exactly this (`ROLE_FLASH_OVERLAP_PROBE`, three runs):
+
+| | |
+|---|---|
+| `copy_alone_ns` | **1.335–1.351 ms** — one copy batch on the copy channel, alone |
+| `chain_alone_ns` | 85–129 ns — the compute chain's wait, alone |
+| `chain_done_ns` | 79–129 ns |
+| **`copy_done_ns`** | **5.30–5.33 ms** |
+
+A 1.3 ms copy issued after a ~0.1 µs chain completes in **5.3 ms — four times its own duration**. If the two
+channels ran side by side it would finish in ~1.3 ms. On this machine they serialise: the copy submission
+queues behind the compute channel's work rather than beside it.
+
+## Conclusion
+
+The lever is **fewer bytes, not more overlap** — which is exactly what Strata's CPU share does, and what
+Turn 110 (g88, g89) showed for copies issued behind compute on this channel. A plausible cause, not yet
+verified: both channels share the one PCIe link and the H2D engine's SysMem read path in this VM, so a copy
+cannot proceed while the compute channel is doing its own Expert reads.
