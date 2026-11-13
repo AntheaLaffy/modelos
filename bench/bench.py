@@ -374,11 +374,20 @@ def value_any(row, paths, select=None):
             found = at(row, prefix + path if prefix else path)
             if found is not None:
                 break
-        if isinstance(found, list) and select:
-            picked = [item for item in found
-                      if isinstance(item, dict) and at(item, select["where"]) == select["equals"]]
+        if select:
+            # `at` maps over a list and keeps only the leaf, so a select on a leaf path has nothing left
+            # to compare. Walk to the list itself: the parent path is the leaf's path without it.
             leaf = path.split(".")[-1]
-            found = picked[0].get(leaf) if picked and isinstance(picked[0].get(leaf), (int, float)) else None
+            parent = path.rsplit(".", 1)[0]
+            traces = None
+            for prefix in ("", "values.", "values.measurements.", "values.measurements.measurements.",
+                           "measurements.", "measurements.measurements."):
+                traces = at(row, prefix + parent if prefix else parent)
+                if traces is not None:
+                    break
+            picked = [item for item in (traces or [])
+                      if isinstance(item, dict) and at(item, select["where"]) == select["equals"]] if isinstance(traces, list) else []
+            found = picked[0].get(leaf) if picked and isinstance(picked[0].get(leaf), (int, float)) else found
         if isinstance(found, (int, float)):
             return found
         if isinstance(found, list) and found:

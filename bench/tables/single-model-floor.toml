@@ -18,6 +18,20 @@ field = ["measurements.open_loops.interactive_slo.fraction_slo_without_exact"]
 ratio = "left/right"
 
 [[rows]]
+label = "Qwen3-8B, 128/128 B1, first token (ms)"
+# Codex's native 8B receipt (core-qwen8b-codex-native-vllm032-r6) against the stock vLLM reference
+# (core-qwen8b-codex-vllm-reference-r1). `modelos test gpu` indexes them together under one case, with each
+# engine's per-shape medians under measurements.<receipt>, so both sides come from one row.
+left = "native8b-first-clean-baseline-r6"
+field = ["values.measurements.core-qwen8b-codex-native-vllm032-r6.ttft_median_ms"]
+left_field = ["values.measurements.core-qwen8b-codex-native-vllm032-r6.ttft_median_ms"]
+left_select = { where = "input_tokens", equals = 128 }
+right = "native8b-first-clean-baseline-r6"
+right_field = ["values.measurements.core-qwen8b-codex-vllm-reference-r1.ttft_median_ms"]
+right_select = { where = "input_tokens", equals = 128 }
+ratio = "right/left"
+
+[[rows]]
 label = "Flash, distinct prompts, 1 client first token (ms)"
 left = "flash-sharegpt-1client"
 right = "strata-sharegpt-1client"
