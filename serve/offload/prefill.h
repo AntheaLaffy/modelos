@@ -46,6 +46,14 @@ struct prefill_path {
  u32 units,copies,push_words,d_value,c_value;
  struct mos_native_local local;  /* the context's local memory, for the QMDs' frames */
  u64 run_us[64],run_mb[64],last_bytes;
+ /* Strata's automatic CPU share (prefill.cpp:219-262): per layer, the measured time of one CPU-computed
+  * Expert (c) and of one streamed Expert (g), as running means, and the number of experts the layer
+  * handed to the CPU. The next layers hand the CPU g/(c+g) of theirs, so both sides finish together. */
+ u64 share_cpu_ns[MOS_PREFILL_LAYERS],share_gpu_ns[MOS_PREFILL_LAYERS];
+ u32 share_cpu_n[MOS_PREFILL_LAYERS],share_gpu_n[MOS_PREFILL_LAYERS];
+ u16 share_take[MOS_PREFILL_LAYERS];   /* Experts each layer handed to the CPU, for the instrumentation line */
+ u32 cpu_layer,cpu_experts_layer,walk_layer;   /* the layer the pending CPU tasks belong to, and how many Experts it handed over */
+ u64 share_last_copies;   /* copy_count at the previous submit, for the per-layer g measurement */
  bool serial,profiled,skip_copies;u32 prompts;       /* the first prompt launches each kernel alone to time it */
  u64 kernel_ns[MOS_PREFILL_KERNELS],kernel_count[MOS_PREFILL_KERNELS];
  u64 wait_ns,ple_ns,runs,bind_ns,launches,copy_bytes,copy_count,resident,segments;       /* the last prompt's time in PLE rows and in run waits; runs posted */
