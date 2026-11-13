@@ -36,7 +36,10 @@ static int mos_ce_flash_overlap_probe(struct joint_owner *o)
     for (u32 i = 0; i < pieces; i++)
         copies[i] = (struct mos_native_dma){p->stage.va + (u64)(i % 4) * chunk,
             p->buf.ring + (u64)i * chunk, p->push.va + PF_SEM_C, chunk, 1};
-    for (u32 cell = 0; cell < 4; cell++) {
+    /* The first-prompt hook must not charge cold code/cache setup to the
+     * solo compute arm. One untimed pair warms both existing paths. */
+    for (u32 round = 0; round < 5; round++) {
+        u32 warmup = round == 0, cell = round ? round - 1 : 0;
         /* New CPU-built QMDs each time; chain_qmd suppresses every parent
          * release, leaving D=1 only on the tail. Setup/upload is outside time.
          */
@@ -57,7 +60,8 @@ static int mos_ce_flash_overlap_probe(struct joint_owner *o)
             p->push_words, (u32 *)((u8 *)p->push.cpu + PF_SEM_D), 1};
         struct mos_ce_probe_push copy = {&o->copy_channel, p->cpush.va,
             (u32)words, (u32 *)((u8 *)p->push.cpu + PF_SEM_C), 1};
-        u32 arms = cell == 0 ? MOS_CE_PROBE_COMPUTE :
+        u32 arms = warmup ? MOS_CE_PROBE_PAIR :
+                   cell == 0 ? MOS_CE_PROBE_COMPUTE :
                    cell == 1 ? MOS_CE_PROBE_COPY : MOS_CE_PROBE_PAIR;
         int first = cell == 3;
         rc = mos_ce_probe_start(&sample, &compute, &copy, arms, first, role_now_ns);
@@ -72,8 +76,8 @@ static int mos_ce_flash_overlap_probe(struct joint_owner *o)
             } while (!rc);
             if (rc == 1) rc = 0;
         }
-        pr_info("ROLE_CE_OVERLAP cell=%u arms=%u copy_first=%d status=%d compute_token=%x copy_token=%x compute_runlist=%u copy_runlist=%u compute_post_ns=%llu copy_post_ns=%llu compute_done_ns=%llu copy_done_ns=%llu pending=%u post_error=%d bytes=%llu batch=ordered\n",
-            cell, arms, first, rc, o->channel.aliases.token, o->copy_channel.aliases.token,
+        pr_info("ROLE_CE_OVERLAP warmup=%u cell=%u arms=%u copy_first=%d status=%d compute_token=%x copy_token=%x compute_runlist=%u copy_runlist=%u compute_post_ns=%llu copy_post_ns=%llu compute_done_ns=%llu copy_done_ns=%llu pending=%u post_error=%d bytes=%llu batch=ordered\n",
+            warmup, cell, arms, first, rc, o->channel.aliases.token, o->copy_channel.aliases.token,
             mos_ce_probe_runlist(o->channel.aliases.token),
             mos_ce_probe_runlist(o->copy_channel.aliases.token),
             sample.post_ns[0], sample.post_ns[1], sample.done_ns[0], sample.done_ns[1],

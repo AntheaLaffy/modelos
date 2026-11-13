@@ -89,7 +89,7 @@ It uses existing scratch only: 8 MiB RAM stage as a read-only copy source and
 compute reads QMDs/constants from the uploaded VRAM list. It allocates no
 additional VRAM or RAM. Each cell builds fresh chained QMDs through the real
 production helpers, uploads them outside the measured interval, then times
-ordered copies and/or compute through exact tickets. It emits four
+ordered copies and/or compute through exact tickets. It emits one warm-up and four measured
 `ROLE_CE_OVERLAP` rows and one buffer-address row. Runlists are observations;
 they do not gate the probe or production serving.
 
@@ -99,7 +99,7 @@ The omp call-site change is just an include immediately before
 ```c
 #include "../hw/copy-engine-flash-probe.h"
 /* Inside prefill_prompt, after p->prompts is incremented: */
-if (p->prompts == 3) {
+if (p->prompts == 1) {
     rc = mos_ce_flash_overlap_probe(o);
     if (rc) return rc;
 }
@@ -151,3 +151,11 @@ CPU lifecycle test (no GPU work):
 cc -std=c11 -Wall -Wextra -Werror serve/hw/copy-engine-linear-test.c -o /tmp/modelos-ce-linear-test
 /tmp/modelos-ce-linear-test
 ```
+
+The first standard attempt built successfully but stalled on its first serving
+prompt before reaching the third-prompt hook (job
+`bench-flash-ce-overlap-r1`, zero probe rows). It supplies no overlap result.
+Run the independent probe on the first prompt instead, with one untimed pair
+(`warmup=1`) before the four measured cells (`warmup=0`). That avoids requiring
+the unrelated normal prompt path to finish before the mechanism can be tested.
+The warm-up row is retained and excluded from the solo/pair comparison.
