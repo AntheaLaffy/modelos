@@ -78,13 +78,15 @@ def execute(job, inputs):
         save(job / "perf-prepared.json", dict(payload=payload(job,kernel_args=config.get("kernel_args",())),
             local_read_inputs=json.loads((job/"local-read-inputs.json").read_text())["roots"]))
     command = [
-        "flock",
-        "--no-fork",
-        str(paths["gpu_lock"]),
         sys.executable,
         str(Path(__file__).resolve()),
         str(job),
     ]
+    # A CPU-only guest never touches the GPU, so it does not hold the GPU lock: it runs beside the GPU
+    # job on its own cgroup (serve/eval/memory.py job_cgroup) instead of waiting for it. Every profile
+    # that passes the device through takes the lock.
+    if config.get("profile") != "cpu-only":
+        command = ["flock", "--no-fork", str(paths["gpu_lock"]), *command]
     with subprocess.Popen(command) as child:
         try:
             code = child.wait()

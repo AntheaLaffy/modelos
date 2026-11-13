@@ -278,7 +278,14 @@ class Guest:
         self.profile = profile
         # CPU fixture's highest required Image object starts at24GiB;26GiB
         # leaves room for it and firmware. Frozen GPU profiles stay32GiB.
-        self.memory_mib = max(26624 if self.cpu_only else 32768, role_memory_mib)
+        # A CPU-only guest must fit beside a 32 GiB GPU job on a 60 GB host, so it takes a smaller cap
+        # than the 26 GiB the fixture's largest object needs only when the scene asks for it: the
+        # scene's profile names the cap ("cpu-only"), or the caller sets MODELOS_CPU_ONLY_MEMORY_MIB.
+        cpu_cap = int(os.environ.get("MODELOS_CPU_ONLY_MEMORY_MIB", "0") or 0)
+        floor = 26624
+        if self.cpu_only and cpu_cap:
+            floor = max(4096, min(floor, cpu_cap))
+        self.memory_mib = max(floor if self.cpu_only else 32768, role_memory_mib)
         self.vcpus = PROFILES[profile]
         self.lock_held = lock_held
         self.process = None
