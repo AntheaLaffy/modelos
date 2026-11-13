@@ -689,6 +689,41 @@ static int source_emit(void *context,const struct mos_native_model_op *op) {
  * zero that channel.post writes before publication. It cannot be a stale match. */
 static int source_upload_frames(struct source_instance *model) {
     if(!model->frames_used)return 0;
+#if MOS_NATIVE_PROGRAM_FAMILY == 1
+    /* Constants and QMDs occupy separate capacity-sized sections. Upload only
+     * their live prefixes: the gap between them is not part of this Program.
+     * The first copy cannot satisfy the final acquire, even if it completes
+     * while the second copy is still reading its retained RAM source. */
+    bool constants=!(model->compiled.valid && model->frame_constants_ready);
+    u64 qmd=source_qmd_offset(model,0);
+    u64 qmd_bytes=(u64)model->frames_used*SOURCE_QMD_BYTES;
+    u64 constant_bytes=constants?(u64)model->frames_used*SOURCE_CONSTANT_BYTES:0;
+    unsigned prefix_words=23+(constants?17:0),capacity=source_stream_commands(model)/4;
+    if(model->pending || model->frames_used>source_stream_frames(model) ||
+       !model->frames.mapped || !model->frame_input.mapped ||
+       qmd+qmd_bytes>model->frames.bytes || qmd+qmd_bytes>model->frame_input.bytes ||
+       !model->ops || model->release==~0U || capacity<prefix_words ||
+       model->words>capacity-prefix_words)return -EINVAL;
+    u32 prefix[40];unsigned used=0;int rc;
+    if(constants) {
+        struct mos_native_dma cb={model->frame_input.va,model->frames.va,
+            source_signal_va(model),constant_bytes,~0U-1};
+        rc=mos_native_dma_pushbuffer(&cb,prefix);if(rc)return rc;used=17;
+    }
+    struct mos_native_dma descriptors={model->frame_input.va+qmd,model->frames.va+qmd,
+        source_signal_va(model),qmd_bytes,~0U};
+    rc=mos_native_dma_pushbuffer(&descriptors,prefix+used);if(rc)return rc;used+=17;
+    rc=mos_native_acquire_pushbuffer(source_signal_va(model),~0U,prefix+used);if(rc)return rc;
+    used+=6;
+    u32 *push=source_commands(model);
+    memmove(push+used,push,model->words*4);memcpy(push,prefix,used*4);
+    model->words+=used;model->ops++;model->frame_upload_pending=true;
+    if(model->profile_step) {
+        model->times[MOS_PROFILE_DMA_BYTES]+=constant_bytes+qmd_bytes;
+        model->times[MOS_PROFILE_ACQUIRES]++;
+    }
+    return 0;
+#else
     u64 offset=model->compiled.valid && model->frame_constants_ready?source_qmd_offset(model,0):0;
     u64 end=source_qmd_offset(model,model->frames_used),bytes=end-offset;
     if(model->pending || model->frames_used>source_stream_frames(model) ||
@@ -707,6 +742,7 @@ static int source_upload_frames(struct source_instance *model) {
     model->words+=23;model->ops++;model->frame_upload_pending=true;
     if(model->profile_step){model->times[MOS_PROFILE_DMA_BYTES]+=bytes;model->times[MOS_PROFILE_ACQUIRES]++;}
     return 0;
+#endif
 }
 static int source_post(struct source_instance *model) {
     if(!model->ops || model->pending)return -EINVAL;

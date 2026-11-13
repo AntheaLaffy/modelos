@@ -448,3 +448,12 @@ runtime = "~2 min"
 tolerance = "first observation, no statistical comparison"
 backs = "docs/todo.md: first actual ModelOS8B 128/128 B1 number"
 baseline = "qwen3-8b-vllm, same closed reference"
+
+[experiment.qwen3-8b-modelos-frame-b1]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen3-8b-modelos-frame-b1"
+runtime = "~2 min"
+tolerance = "affected B1 closed groups and separate device counters"
+backs = "8B live frame upload intervals"
+baseline = "core-qwen8b-codex-native-vllm032-r6 B1, unchanged original reference"
