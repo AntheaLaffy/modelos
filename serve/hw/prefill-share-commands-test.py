@@ -17,6 +17,7 @@ prefix=r'''
 #include <errno.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <stdbool.h>
 #include <string.h>
 typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #include "serve/gpu-native/native.h"
