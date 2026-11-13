@@ -170,3 +170,14 @@ which is **reserved**. Both M `serve/offload/data-image.c:21` and
 not a CPU-share timing result; no A/B number or gain exists yet. The owning
 lane has the exact correction request. The validators must remain intact,
 and full reset from `8a05a009` stays until actual state geometry is supplied.
+
+Producer follow-up: Flash lane's `4da838ec` restores a literal zero in the
+reserved field. DMA's `serve/hw/strata-data-abi-test.py`
+(`415b3216`/`47e0816d`) executes the actual producer on a whole65536B zero
+bank with8192cells, compiles its header against actual loader types, and
+runs the actual `mos_data_image_start` function. Correct output is accepted;
+an intentionally nonzero reserved field remains rejected. The first test
+fixture compile lacked platform integer typedefs; `47e0816d` fixes the
+fixture and the final test passes, including after `4da838ec`. No loader
+validation was relaxed. CPU A/B resumes under `share-r2` job names, retaining
+all r1 artifacts; this is still pending measurement, not a performance gain.
