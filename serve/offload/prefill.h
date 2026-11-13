@@ -20,6 +20,7 @@ struct prefill_buffers {
  u64 qkv,z,ab,gate,beta,hbuf,y,y_h,chunk,scratch;
  u64 logits,w,xq,gu,h,hq,dm,sgate,sup,sh_h,shared,sg,grp_gu,grp_d,fixup,ring;
  u64 ple_key,ple_query,ple_gated,ple_value,ple_gate,ple_bf,ple_bf_lo;   /* one sub-batch of the PLE block */
+ u64 gemm_partials; /* parallel GEMM -> existing cuBLAS reduction, live until chained reduction completes */
  u64 qf,kc,vc,q,idx_raw,q_idx,sel_scores,sel_ids,attn,attn_h;   /* QSA: projections, rotated queries, selection, attention */
 };
 /* The chain being written: launches written by the CPU into a RAM stage,
@@ -72,6 +73,7 @@ struct prefill_path {
  struct joint_object group_tables; /* GPU-read grouping metadata, published with each descriptor list */
  u32 table_bytes;u64 table_dma_bytes;
  u32 serial_gemms;u64 gemm_semaphore_bytes;
+ u32 parallel_gemms;u64 gemm_partial_bytes,gemm_partial_output_bytes;
  u32 stamp_n,stamp_armed,profile_layer,profile_phase;
  u16 stamp_k[16384],stamp_layer[16384];u8 stamp_phase[16384];u32 *stamp_q[16384];
  struct joint_object hmix,hout,cpuws;   /* CPU share: the MoE input rows on the host, the CPU Experts' output rows, per-task scratch */

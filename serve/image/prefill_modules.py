@@ -109,6 +109,15 @@ KERNELS = [
     ('dequant_iq4_nl', '6strata7kernels', 'dequant_kernel', 'ILi20ENS1_3H16ELb0EE'),
 ]
 
+# Optional existing cuBLAS modules. Input presence determines the catalogue;
+# old Images without a captured reducer retain their original dispatch ABI.
+PARALLEL_REDUCER = '_ZN8cublasLt19splitKreduce_kernelILi32ELi16EiffffLb0EfffLb1ELb0ELb0ELb0EEEvNS_18cublasSplitKParamsIT4_EEPKT2_PKT8_PT7_PT3_PKS2_SF_PKT9_S6_PSG_PvlPS2_PiSL_SL_SF_SF_SF_SF_SF_'
+PARALLEL_KERNELS = [
+    ('cutlass_bf16_64x64_k32', '', '_ZN7cutlass7Kernel2I57cutlass_80_tensorop_s16816gemm_bf16_64x64_32x10_tn_align8EEvNT_6ParamsE', ''),
+    ('cutlass_f16_64x64_k32', '', '_ZN7cutlass7Kernel2I56cutlass_80_tensorop_s16816gemm_f16_64x64_32x10_tn_align8EEvNT_6ParamsE', ''),
+    ('cutlass_split_reduce', '', PARALLEL_REDUCER, ''),
+]
+
 
 def sections(blob):
     if blob[:4] != b'\x7fELF' or blob[4] != 2:
@@ -176,6 +185,9 @@ def prepare(executable, directory, expert_types, gemm_modules=()):
     # NVIDIA's vprintf and __assertfail, with the syscall table they call, from libcuda.
     found.extend(nvidia_device(device))
     names = [functions(m) for m in found]
+    parallel = any(PARALLEL_REDUCER in fs for fs in names)
+    if parallel:
+        kernels += PARALLEL_KERNELS
     chosen, entries = [], []
     for kernel, space, ident, targs, *source in kernels:
         # A namespaced kernel by its identifier (and its source file where
@@ -206,7 +218,7 @@ def prepare(executable, directory, expert_types, gemm_modules=()):
     data = b''.join(parts)
     if not (payload.is_file() and payload.stat().st_size == len(data) and payload.read_bytes() == data):
         payload.write_bytes(data)
-    lines = [f'#define MOS_PREFILL_MODULES {len(rows)}U', f'#define MOS_PREFILL_NV_MODULE {len(rows) - 2}U', f'#define MOS_PREFILL_NV_ASM_MODULE {len(rows) - 1}U', f'#define MOS_PREFILL_BYTES {cursor}ULL',
+    lines = [f'#define MOS_PREFILL_PARALLEL_GEMM {int(parallel)}U', f'#define MOS_PREFILL_MODULES {len(rows)}U', f'#define MOS_PREFILL_NV_MODULE {len(rows) - 2}U', f'#define MOS_PREFILL_NV_ASM_MODULE {len(rows) - 1}U', f'#define MOS_PREFILL_BYTES {cursor}ULL',
              'struct mos_prefill_module {mos_u64 offset,bytes;};',
              'static const struct mos_prefill_module mos_prefill_modules[MOS_PREFILL_MODULES]={']
     lines += ['{%dULL,%dULL},' % r for r in rows]

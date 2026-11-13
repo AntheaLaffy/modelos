@@ -3,6 +3,7 @@
  * by model.c: it uses the owner's objects, frame and channel. */
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
 #include "prefill-share.h"
+#include "prefill-gemm.h"
 /* Strata's prompt kernels are compiled with these launch shapes
  * (src/prefill/kernels.cu); a launch of them must use the same. */
 enum {
@@ -329,6 +330,30 @@ static int prefill_cutlass(struct joint_owner *o,bool bf16,u64 x,u32 ldx,u64 w,u
  * kernels' own alignment (align8 on the depth and rows, 16 bytes on the output) applies. */
 static int prefill_gemm(struct joint_owner *o,bool bf16,u64 x,u32 ldx,u64 w,u64 y,u32 ldy,u32 rows,u32 cols,u32 depth,u32 accumulate) {
  if(!cols||depth%8||ldx%8||ldy%4||cols>ldy||(x&15)||(w&15)||(y&15))return -EOPNOTSUPP;
+#if defined(MOS_PREFILL_PARALLEL_GEMM)&&MOS_PREFILL_PARALLEL_GEMM
+ struct prefill_parallel_shape shape;
+ if(prefill_parallel_shape(bf16,cols,depth,&shape)) {
+  struct prefill_path *p=&o->prefill;struct prefill_args a={0};u8 params[360];int rc;
+  u64 bytes=(u64)rows*cols*shape.parts*sizeof(float);
+  if(bytes>p->gemm_partial_bytes)return -ENOSPC;
+  prefill_parallel_params(params,&shape,rows,cols,depth,ldx,ldy,x,w,y,p->buf.gemm_partials);
+  prefill_arg(&a,params,360);
+  u32 tn=DIV_ROUND_UP(cols,64),log=tn>=6?3:tn>=3?2:tn>=2?1:0,swizzle=1U<<log;
+  u32 kernel=shape.tile_k==32?(bf16?MOS_PREFILL_CUTLASS_BF16_64X64_K32:MOS_PREFILL_CUTLASS_F16_64X64_K32):
+   (bf16?MOS_PREFILL_CUTLASS_BF16_64X64:MOS_PREFILL_CUTLASS_F16_64X64);
+  rc=prefill_launch(o,kernel,DIV_ROUND_UP(rows,64)*swizzle,DIV_ROUND_UP(tn,swizzle),shape.parts,128,1,1,shape.shared,&a);if(rc)return rc;
+  /* Valid device scalar addresses even though cuBLAS's captured host-mode
+   * scalar pointers were unused CPU-stack addresses. Same LIST publication. */
+  u64 at=ALIGN(p->run.used,8);
+  if(at>p->stage.bytes||8>p->stage.bytes-at)return -ENOSPC;
+  prefill_put32((u8 *)p->stage.cpu+at,0,0x3f800000);
+  prefill_put32((u8 *)p->stage.cpu+at,4,accumulate?0x3f800000:0);p->run.used=at+8;
+  prefill_reduce_params(params,rows,cols,ldy,shape.parts,accumulate,p->buf.gemm_partials,y,p->list.va+at);
+  a=(struct prefill_args){0};prefill_arg(&a,params,224);
+  rc=prefill_launch(o,MOS_PREFILL_CUTLASS_SPLIT_REDUCE,DIV_ROUND_UP(cols,32),DIV_ROUND_UP(rows,16),1,32,16,1,0,&a);
+  if(!rc){p->parallel_gemms++;p->gemm_partial_output_bytes+=bytes;}return rc;
+ }
+#endif
  return prefill_cutlass(o,bf16,x,ldx,w,y,ldy,rows,cols,depth,accumulate);
 }
 /* native_proj: the GGUF blocks dequantized to FP16 in the scratch, then the FP16 product. */
@@ -974,6 +999,9 @@ static int prefill_workspace(struct joint_owner *o) {
  for(u32 r=0;r<MOS_PREFILL_MMQ_ROWS;r++){max_j=max_t(u64,max_j,mos_prefill_mmq[r].j);max_i=max_t(u64,max_i,mos_prefill_mmq[r].i);}
  rc=m3_gpu_compute_units(&p->units);if(rc)return rc;
  p->ring_stride=ALIGN(blob,256);p->fixup_bytes=(u64)p->units*max_i*max_j*sizeof(float);
+#if defined(MOS_PREFILL_PARALLEL_GEMM)&&MOS_PREFILL_PARALLEL_GEMM
+ p->gemm_partial_bytes=t*max_t(u64,11ULL*g->lr,max_t(u64,7ULL*g->experts,5ULL*g->ff))*sizeof(float);
+#endif
  struct {u64 *at,bytes;} carve[]={
   {&b->emb,t*g->n*4},{&b->R,t*d*4},{&b->grs,t*g->hc*4},{&b->xn16,t*d*2},{&b->lo,t*g->lr*4},{&b->lo16,t*g->lr*2},
   {&b->gated,t*d*4},{&b->inj,t*PF_INJ_LD*4},{&b->mixed,t*g->n*4},{&b->mixed_bf,t*g->n*2},{&b->mixed_bf_lo,t*g->n*2},
@@ -984,6 +1012,9 @@ static int prefill_workspace(struct joint_owner *o) {
   {&b->hq,prefill_q8_bytes(tk,g->ff)},{&b->dm,tk*g->n*4},{&b->sgate,t*g->ff*4},{&b->sup,t*g->ff*4},{&b->sh_h,t*g->ff*2},
   {&b->shared,t*g->n*4},{&b->sg,t*4},{&b->grp_gu,PF_MMQ_GROUP*gub+PF_MMQ_TAIL},{&b->grp_d,PF_MMQ_GROUP*db+PF_MMQ_TAIL},
   {&b->fixup,p->fixup_bytes},{&b->ring,PF_STAGE_GROUP*p->ring_stride},
+#if defined(MOS_PREFILL_PARALLEL_GEMM)&&MOS_PREFILL_PARALLEL_GEMM
+  {&b->gemm_partials,p->gemm_partial_bytes},
+#endif
   {&b->ple_key,PF_PLE_BATCH*d*4},{&b->ple_query,PF_PLE_BATCH*d*4},{&b->ple_gated,PF_PLE_BATCH*d*4},{&b->ple_value,PF_PLE_BATCH*g->n*4},
   {&b->ple_gate,PF_PLE_BATCH*g->hc*4},{&b->ple_bf,PF_PLE_BATCH*g->n*2},{&b->ple_bf_lo,PF_PLE_BATCH*g->n*2},
   {&b->qf,t*qz*2*4},{&b->kc,t*g->kv_heads*g->head_dim*4},{&b->vc,t*g->kv_heads*g->head_dim*4},{&b->q,t*qz*4},
@@ -1421,6 +1452,7 @@ static int prefill_copy_bench_experts(struct joint_owner *o) {
 static void prefill_stage_reset(struct prefill_path *p) {
  p->table_dma_bytes=0;
  p->serial_gemms=0;p->gemm_semaphore_bytes=0;
+ p->parallel_gemms=0;p->gemm_partial_output_bytes=0;
  p->upload_ns=p->post_ns=p->complete_wait_ns=p->cpu_work_ns=p->draft_ns=p->gpu_expert_ns=p->gpu_streamed=0;
  p->gpu_last_ns=p->wall_ns=p->paired_wall_ns=p->paired_gpu_ns=0;p->paired_samples=0;
  p->gpu_samples=p->gpu_invalid=p->wall_samples=p->wall_invalid=p->wall_shared=p->wall_gate_on=0;
@@ -1428,6 +1460,7 @@ static void prefill_stage_reset(struct prefill_path *p) {
 static void prefill_stage_report(struct prefill_path *p) {
  pr_info("ROLE_FLASH_PREFILL_TABLES bytes_per_run=%u published_bytes=%llu gpu_resident=1\n",p->table_bytes,p->table_dma_bytes);
  pr_info("ROLE_FLASH_PREFILL_GEMM serial_split_launches=%u semaphore_bytes=%llu\n",p->serial_gemms,p->gemm_semaphore_bytes);
+ pr_info("ROLE_FLASH_PREFILL_PARALLEL gemms=%u workspace_bytes=%llu partial_output_bytes=%llu\n",p->parallel_gemms,p->gemm_partial_bytes,p->gemm_partial_output_bytes);
  pr_info("ROLE_FLASH_PREFILL_STAGES upload_ns=%llu post_ns=%llu complete_wait_ns=%llu cpu_work_ns=%llu draft_ns=%llu gpu_expert_ns=%llu gpu_streamed=%llu\n",
   p->upload_ns,p->post_ns,p->complete_wait_ns,p->cpu_work_ns,p->draft_ns,p->gpu_expert_ns,p->gpu_streamed);
  pr_info("ROLE_FLASH_PREFILL_EXPERT_PHASE wall_ns=%llu paired_wall_ns=%llu paired_gpu_ns=%llu paired_samples=%u\n",
