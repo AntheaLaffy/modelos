@@ -148,8 +148,68 @@ def rotary(output):
     return result
 
 
+def rotary_vllm8b(output, configuration_path):
+    """Export the installed ORIGINAL vLLM constructor's BF16 cache.
+
+    Run only as a normal, locked GPU job. This does not construct a device
+    implementation, compile a kernel, load weights or capture a launch/graph.
+    CPU receipt tests do not qualify this producer's GPU output.
+    """
+    import hashlib
+    import inspect
+    import importlib.metadata
+    from serve.image.vllm_image import ROTARY_SOURCE_SHA256, NUMERICAL
+    from serve.image.vllm_programs import FAMILY, validate_configuration
+    configuration = json.loads(Path(configuration_path).read_text())
+    validate_configuration(configuration)
+    if importlib.metadata.version('vllm') != '0.32.0':
+        raise ValueError('Different original vLLM rotary producer version')
+    import torch
+    from vllm.model_executor.layers.rotary_embedding.base import RotaryEmbedding
+    source = Path(inspect.getfile(RotaryEmbedding))
+    if hashlib.sha256(source.read_bytes()).hexdigest() != ROTARY_SOURCE_SHA256:
+        raise ValueError('Changed original vLLM rotary producer source')
+    output = Path(output)
+    output.mkdir(exist_ok=False)
+    try:
+        if torch.cuda.get_device_properties(0).multi_processor_count != 170:
+            raise ValueError('Different original vLLM rotary device')
+        with torch.device('cuda'):
+            cache = RotaryEmbedding(head_size=128, rotary_dim=128,
+                max_position_embeddings=40960, base=1000000,
+                is_neox_style=True, dtype=torch.bfloat16).cos_sin_cache
+        torch.cuda.synchronize()
+        if cache.dtype != torch.bfloat16 or tuple(cache.shape) != (40960,128) or cache.device.type != 'cuda':
+            raise ValueError('Changed original vLLM BF16 rotary cache format')
+        data = cache.detach().cpu().contiguous().view(torch.uint8).numpy().tobytes()
+        if len(data)!=10485760 or data[:256] != b'\x80\x3f'*64+bytes(128):
+            raise ValueError('Changed original vLLM BF16 rotary extent or position zero')
+        (output/'rotary.bin').write_bytes(data)
+        result = dict(format='modelos-vllm8b-rotary-v1',family=FAMILY,pass_=True,
+            dtype='BF16',shape=[40960,128],configuration=configuration,
+            producer=dict(engine='vllm',version='0.32.0',device='cuda',device_sms=170,
+                source_sha256=ROTARY_SOURCE_SHA256),source_file=str(source),
+            torch=torch.__version__,cuda=torch.version.cuda,
+            payload=dict(file='rotary.bin',bytes=len(data),sha256=hashlib.sha256(data).hexdigest()),
+            boundary='original vLLM source coefficient construction under CUDA; no model inference, capture or performance qualification')
+        (output/'rotary.json').write_text(json.dumps(result,indent=2)+'\n')
+        (output/'numerical.json').write_text(json.dumps(NUMERICAL,indent=2)+'\n')
+        print('MODEL_VLLM8B_ROTARY_PASS bytes='+str(len(data)),flush=True)
+        return result
+    except BaseException as error:
+        (output/'producer-error.json').write_text(json.dumps(dict(pass_=False,error=repr(error)),indent=2)+'\n')
+        raise
+
+
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rotary-output", type=Path, required=True)
-    rotary(parser.parse_args().rotary_output)
+    parser.add_argument("--rotary-engine", choices=("sglang","vllm8b"), default="sglang")
+    parser.add_argument("--model-configuration", type=Path)
+    args=parser.parse_args()
+    if args.rotary_engine=="vllm8b":
+        if args.model_configuration is None:parser.error('vllm8b requires --model-configuration')
+        rotary_vllm8b(args.rotary_output,args.model_configuration)
+    else:
+        rotary(args.rotary_output)
