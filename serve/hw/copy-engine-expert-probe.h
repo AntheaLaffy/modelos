@@ -5,8 +5,8 @@
  * Include before prefill_prompt and call before its normal chunk mutation.
  * No allocations, computation, alternate FIFO or parameter variants.
  */
-#include "../gpu-native/native.h"
-static int mos_ce_flash_expert_probe(struct joint_owner *o)
+#include "copy-engine-batch.h"
+static int mos_ce_flash_expert_measure(struct joint_owner *o, int compare_methods)
 {
     enum { pieces = 32 };
     static struct mos_strata_residency *pins[pieces];
@@ -54,10 +54,21 @@ static int mos_ce_flash_expert_probe(struct joint_owner *o)
                 bank, used, b->va, b->bytes, mos_role_gpu_mapping_granule(b->map));
     }
     size_t words;
-    rc = mos_native_dma_batch_pushbuffer(copies, n, p->cpush.cpu,
-        p->cpush.bytes / sizeof(u32), &words);
-    if (rc) goto out;
-    for (u32 round = 0; round < 2; round++) {
+    if (!compare_methods) {
+        rc = mos_native_dma_batch_pushbuffer(copies, n, p->cpush.cpu,
+            p->cpush.bytes / sizeof(u32), &words);
+        if (rc) goto out;
+    }
+    for (u32 round = 0; round < (compare_methods ? 4U : 2U); round++) {
+        u32 pipelined = compare_methods && (round & 1);
+        u32 warmup = compare_methods ? round < 2 : round == 0;
+        if (compare_methods) {
+            rc = pipelined ? mos_ce_dma_batch_pushbuffer(copies, n, p->cpush.cpu,
+                p->cpush.bytes / sizeof(u32), &words) :
+                mos_native_dma_batch_pushbuffer(copies, n, p->cpush.cpu,
+                    p->cpush.bytes / sizeof(u32), &words);
+            if (rc) goto out;
+        }
         u64 start = role_now_ns(), elapsed;
         rc = mos_native_post(&o->copy_channel, p->cpush.va, (u32)words,
             (u32 *)((u8 *)p->push.cpu + PF_SEM_C), 1, &ticket);
@@ -72,10 +83,12 @@ static int mos_ce_flash_expert_probe(struct joint_owner *o)
             if (rc == 1) { ticket = 0; rc = 0; }
         }
         elapsed = role_now_ns() - start;
-        pr_info("ROLE_CE_EXPERT_COPY warmup=%u status=%d token=%x runlist=%u pieces=%u bytes=%llu elapsed_ns=%llu bytes_per_second=%llu pending=%u batch=ordered\n",
-            round == 0, rc, o->copy_channel.aliases.token,
+        pr_info("ROLE_CE_EXPERT_COPY warmup=%u status=%d token=%x runlist=%u pieces=%u bytes=%llu elapsed_ns=%llu bytes_per_second=%llu pending=%u batch=%s phase=%s\n",
+            warmup, rc, o->copy_channel.aliases.token,
             (o->copy_channel.aliases.token >> 16) & 0x7f, n, bytes, elapsed,
-            !rc && elapsed ? bytes * 1000000000ULL / elapsed : 0, !!ticket);
+            !rc && elapsed ? bytes * 1000000000ULL / elapsed : 0, !!ticket,
+            pipelined ? "fenced_pipeline" : "ordered",
+            compare_methods ? "post_prompt" : "pre_prompt");
         if (rc) break;
     }
 out:
@@ -85,5 +98,15 @@ out:
     if (!ticket)
         while (pinned) __atomic_fetch_sub(&pins[--pinned]->readers, 1, __ATOMIC_RELAXED);
     return rc;
+}
+static int mos_ce_flash_expert_probe(struct joint_owner *o)
+{
+    return mos_ce_flash_expert_measure(o, 0);
+}
+/* Call only after first prompt's chunks have completed successfully. Same
+ * pinned extents/destination/channel for both modes; each mode warms once. */
+static int mos_ce_flash_expert_method_probe(struct joint_owner *o)
+{
+    return mos_ce_flash_expert_measure(o, 1);
 }
 #endif

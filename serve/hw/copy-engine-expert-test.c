@@ -55,6 +55,7 @@ int mos_native_poll(struct mos_native_channel *c,u64 ticket) {
     return 1;
 }
 int main(int argc,char **argv) {
+    (void)&mos_ce_flash_expert_method_probe;
     if(argc>1)mode=(u32)atoi(argv[1]);
     struct joint_owner o={0};
     for(u32 l=0;l<12;l++)formats[l].blob_bytes=4096;
