@@ -204,7 +204,7 @@ struct source_compute_cache {
  * serialized lease; the emit callback carries this same Instance explicitly. */
 struct source_instance {
     const struct source_image *input;
-    u64 weight_file_offset;
+    u64 weight_file_offset,storage_owner;
     bool live,pending,image_held,image_release_pending,context,step_queued;
     bool image_streamed;void *image_reader;
     struct mos_native_image_read image_read;
@@ -1310,6 +1310,7 @@ static int source_kv_resize(struct source_instance *,u32 chunks);
  * bounded work and never publishes Ready before the final MMU/setup fences.
  * Program materialization and individual disk reads still use synchronous
  * platform APIs; the whole weight upload no longer blocks the owner loop. */
+static u64 source_storage_serial; /* owner-serialized, distinct from reusable VA leases */
 static int source_load_post(struct source_instance *model,const struct source_image *input) {
     if(!model || !input)return -EINVAL;
     if(input->program_family!=MOS_NATIVE_PROGRAM_FAMILY || input->program_family>1)return -EOPNOTSUPP;
@@ -1318,6 +1319,8 @@ static int source_load_post(struct source_instance *model,const struct source_im
     int rc=source_bind_image(model,input);if(rc)return source_activation_error("source_load",__LINE__,rc);
     if(model->live)return 0;
     if(model->load_phase)return -EBUSY;
+    if(source_storage_serial==~0ULL)return -EOVERFLOW;
+    model->storage_owner=++source_storage_serial;
     model->load_phase_at=role_now_ns();
     model->training_programs=training;model->training_loss_programs=loss;
     for(unsigned i=0;loss && i<input->program_count;i++) {
@@ -1562,7 +1565,7 @@ static int source_load_buffers(struct source_instance *model) {
         input->bytes,input->tensor_count,input->program_count,f->device_cores,input->attention_maximum);
     pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=%u layers=%u rm_linked=0 captured_graph=0\n",weight_bytes,role_count,f->layer_count);
     pr_info("M6_NATIVE_STORAGE_POLICY owner=%llu weight_bytes=%llu weight_source_bytes=%llu weight_va=%llx working=discard kv=discard\n",
-        model->va_lease,model->weights.bytes,weight_bytes,model->weights.va);
+        model->storage_owner,model->weights.bytes,weight_bytes,model->weights.va);
     return 0;
 }
 static int source_load_poll(struct source_instance *model) {
@@ -1975,7 +1978,10 @@ static int source_storage_add(const struct source_object *o,u64 out[MOS_STORAGE_
 static int source_storage_snapshot(struct source_instance *model,u64 out[MOS_STORAGE_WORDS]) {
     if(!model || !out || !model->live)return -ENODEV;
     if(model->pending || model->step_queued || model->placement_queued || model->move_stage || model->load_error)return -EBUSY;
-    u64 values[MOS_STORAGE_WORDS]={};values[MOS_STORAGE_OWNER]=model->va_lease;
+    u64 values[MOS_STORAGE_WORDS]={};values[MOS_STORAGE_OWNER]=model->storage_owner;
+    values[MOS_STORAGE_KV_RESERVED_VA]=model->kv.bytes;
+    values[MOS_STORAGE_KV_IDLE_VRAM]=model->kv_table.allocated?
+        (u64)SOURCE_KV_IDLE_CHUNKS*2*model->input->layer_count*SOURCE_KV_CHUNK_BYTES:model->kv.bytes;
     int rc=source_storage_add(&model->weights,values,MOS_STORAGE_WEIGHTS_RAM);
     if(!rc)rc=source_storage_add(&model->scratch,values,MOS_STORAGE_WORK_RAM);
     if(!rc)rc=source_storage_add(&model->local,values,MOS_STORAGE_WORK_RAM);
@@ -2017,10 +2023,10 @@ static int source_placement_post(struct source_instance *model,u32 resident,u64 
     model->placement_id=step;model->placement_target=resident;model->placement_queued=true;
     model->placement_cursor=model->placement_storage_phase=0;
     model->compiled.valid=model->frame_constants_ready=false;
-    pr_info("M5_NATIVE_PLACEMENT_POST step=%llu resident=%u empty_batch=1 owners=0 weights_tier=%u owner=%llu\n",step,resident,model->weights.tier,model->va_lease);
+    pr_info("M5_NATIVE_PLACEMENT_POST step=%llu resident=%u empty_batch=1 owners=0 weights_tier=%u owner=%llu\n",step,resident,model->weights.tier,model->storage_owner);
     const struct source_object *o=&model->weights;
     pr_info("M5_NATIVE_PLACEMENT_OBJECT step=%llu object=weights bytes=%llu initial=%u stable_va=%llx owner=%llu\n",
-        step,o->bytes,o->tier,o->va,model->va_lease);
+        step,o->bytes,o->tier,o->va,model->storage_owner);
     return 0;
 }
 /* Sequence working state is discarded when drained. Keep its VA and
@@ -2074,7 +2080,7 @@ static int source_placement_poll(struct source_instance *model,u64 step) {
     model->retained=!model->placement_target;model->placement_queued=false;
     u64 physical_storage[MOS_STORAGE_WORDS]={0};int storage_status=source_storage_snapshot(model,physical_storage);
     pr_info("M5_NATIVE_PLACEMENT_PASS step=%llu resident=%u weights_tier=%u private_kv=%u kv_tier=%u copy_fenced=1 mmu_fenced=1 owner=%llu storage_status=%d kv_ram=%llu kv_vram=%llu work_ram=%llu work_vram=%llu frame_ram=%llu frame_vram=%llu\n",
-        step,model->placement_target,model->weights.tier,model->kv.allocated,model->kv.tier,model->va_lease,storage_status,
+        step,model->placement_target,model->weights.tier,model->kv.allocated,model->kv.tier,model->storage_owner,storage_status,
         physical_storage[MOS_STORAGE_KV_RAM],physical_storage[MOS_STORAGE_KV_VRAM],physical_storage[MOS_STORAGE_WORK_RAM],physical_storage[MOS_STORAGE_WORK_VRAM],
         physical_storage[MOS_STORAGE_FRAMES_RAM],physical_storage[MOS_STORAGE_FRAMES_VRAM]);
     return 1;

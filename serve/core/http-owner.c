@@ -447,7 +447,7 @@ static int control_instance_snapshot(char *json,size_t capacity,u64 instance) {
     if(sr)n+=scnprintf(json+n,capacity-n,"null");
     else {
         static const char *const fields[]={"owner","weights_ram_bytes","weights_vram_bytes",
-            "working_tensor_ram_bytes","working_tensor_vram_bytes","kv_ram_bytes","kv_vram_bytes","frames_ram_bytes","frames_vram_bytes"};
+            "working_tensor_ram_bytes","working_tensor_vram_bytes","kv_ram_bytes","kv_vram_bytes","frames_ram_bytes","frames_vram_bytes","kv_idle_vram_bytes","kv_reserved_va_bytes"};
         n+=scnprintf(json+n,capacity-n,"{");
         for(unsigned i=0;i<MOS_STORAGE_WORDS;i++)n+=scnprintf(json+n,capacity-n,"%s\"%s\":%llu",i?",":"",fields[i],(unsigned long long)storage[i]);
         n+=scnprintf(json+n,capacity-n,"}");

@@ -466,19 +466,28 @@ def placement_cycle(vm, case, directory, request, *, autonomous=False):
     wait_fence(offset, 1)
     restored = wait('ready')
     (directory/'placement-restored-storage.json').write_text(json.dumps(restored,indent=2)+chr(10))
-    if physical(restored)!=original:raise AssertionError('Activation did not restore owned physical capacity')
+    awake=physical(restored)
+    for key in original:
+        if key not in ('kv_ram_bytes','kv_vram_bytes') and awake[key]!=original[key]:
+            raise AssertionError('Activation did not restore owned physical capacity')
+    if (awake['kv_ram_bytes'] or awake['kv_vram_bytes']!=awake['kv_idle_vram_bytes'] or
+        not 0<=awake['kv_idle_vram_bytes']<=original['kv_vram_bytes']<=original['kv_reserved_va_bytes']):
+        raise AssertionError('Activation did not restore configured elastic KV pool')
     if not restored['admission_open']:
         raise AssertionError('Activation did not reopen admission')
     # The page-table writer deliberately retains private directory objects
     # (Kind::Program). Program residency is checked by the complete fenced
     # inventory, not an equality that would reject newly retained directories.
     for tier in ('ram', 'vram'):
-        if restored['bytes'][tier][:2] != before['bytes'][tier][:2]:
-            raise AssertionError('Activation did not restore tensor/KV capacity')
+        if restored['bytes'][tier][0] != before['bytes'][tier][0]:
+            raise AssertionError('Activation did not restore tensor capacity')
+        if (restored['bytes'][tier][1]-before['bytes'][tier][1] !=
+            awake['kv_'+tier+'_bytes']-original['kv_'+tier+'_bytes']):
+            raise AssertionError('KV global delta differs from owned elastic cache release')
     last = request(vm.host, case, observed_path=directory / 'placement-after-observed.json')
-    result = dict(pass_=True, autonomous_progress=True if autonomous else None, tensor_bytes_moved_each_way=moved, tensor_workspace_bytes_discarded=discarded, before=before,
+    result = dict(pass_=True, autonomous_progress=True if autonomous else None, tensor_bytes_moved_each_way=moved, tensor_workspace_bytes_discarded=discarded, kv_device_bytes_reclaimed=original['kv_vram_bytes']-awake['kv_vram_bytes'], before=before,
                   retained=parked, restored=restored, exact_before=first, exact_after=last,
-                  boundary='actual drained empty-batch Step; per-owner physical weights RAM/VRAM transfer and disposable working backing release/rebuild with exact global Tensor counter balance; copy/MMU fences and exact model IDs/text on both sides')
+                  boundary='actual drained empty-batch Step; per-owner physical weights RAM/VRAM transfer and disposable working backing release/rebuild and configured elastic KV pool with exact global Tensor/KV counter balance; copy/MMU fences and exact model IDs/text on both sides')
     (directory / 'placement-cycle.json').write_text(json.dumps(result, indent=2) + chr(10))
     return result
 

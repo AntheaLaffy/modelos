@@ -50,11 +50,13 @@ struct mos_instance_info {u64 id,image,state,live;};
  * context with its own descriptor/payload. Instance IDs are never reused. */
 int mos_instance_create(u64 image,u32 round_robin,u64 *id);
 int mos_instance_adopt(u64 image,struct engine_instance *context,u32 round_robin,u64 *id);
-/* Stable physical storage only, distinct from VA reservations and budgets.
+/* Allocated physical backing plus explicitly named KV sizing metadata.
+ * OWNER is a source-load generation, not a reusable VA lease or registry ID.
  * Failure/pending leaves the caller array unchanged. */
 enum mos_storage_word {MOS_STORAGE_OWNER,MOS_STORAGE_WEIGHTS_RAM,MOS_STORAGE_WEIGHTS_VRAM,
  MOS_STORAGE_WORK_RAM,MOS_STORAGE_WORK_VRAM,MOS_STORAGE_KV_RAM,MOS_STORAGE_KV_VRAM,
- MOS_STORAGE_FRAMES_RAM,MOS_STORAGE_FRAMES_VRAM,MOS_STORAGE_WORDS};
+ MOS_STORAGE_FRAMES_RAM,MOS_STORAGE_FRAMES_VRAM,MOS_STORAGE_KV_IDLE_VRAM,
+ MOS_STORAGE_KV_RESERVED_VA,MOS_STORAGE_WORDS};
 int mos_instance_storage(u64 instance,u64 out[MOS_STORAGE_WORDS]);
 int mos_engine_instance_storage(struct engine_instance *context,u64 out[MOS_STORAGE_WORDS]);
 int mos_instance_profile(u64 instance,u32 op,u64 *out);
