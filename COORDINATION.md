@@ -2,7 +2,9 @@
 
 Lanes record ownership and resource use here. The manager advises and changes
 the ordered goals; lanes proceed without permission or time-slot requests.
-The operator's latest instructions and coordinator messages govern this file.
+The operator's latest instructions govern this file. The live execution record
+is `/workspaces/.agent-state/lanes/ws/COORDINATION.md`, as designated by
+`docs/todo.md`; use that record for lane handoffs and resource changes.
 
 ## Resources
 
@@ -13,21 +15,19 @@ The operator's latest instructions and coordinator messages govern this file.
 | Build and Image stability | `flock /workspaces/core/mtp-build.lock`. Codex's pending r3 resume holds this through its one same-Image spin/device-wait pair, so neither arm receives another build. Other builds use the same lock. |
 | GPU and timing CPUs | Use the existing shared guest launcher and `/workspaces/gpu.lock`; retain its recorded CPU affinity/profile. No bypass or second VFIO guest on the same GPU. These full-model workloads exceed the 32 GB GPU's capacity for two concurrent guests. |
 | Timing input copies | The launcher's existing timing-copy lock; no private timing directory or additional base. |
-| Storage | Coordinator decision 2026-11-13 02:10: `/workspaces` needs at least **30,000,000,000 available bytes**; root retains its **85%** ceiling. The old workspace percentage gate is withdrawn. Raw jobs, results, captures and logs are never deleted. |
+| Storage | The advisor handles storage; coordinator-added thresholds were withdrawn by operator quote 242. Raw jobs, results, captures and logs are never deleted. |
 
-Commit source changes before releasing a build for measurement. A lane building
-from the shared tree checks relevant source status and fingerprints before and
-after the build. A source change during compilation invalidates that build's
-measurement provenance; it does not justify repeating already completed jobs.
-While another lane finishes its commit, continue independent work and queue
-through the locks, without requesting a rebuild window.
+Use the shared build lock and settle source/build conflicts in the live
+coordination record. Dry-run jobs as lane discipline, check the affected subset
+between fixes, and run the expensive confirmation once at the end. Coordinator
+rules requiring measurement-build qualification were withdrawn by quote 242.
 
 ## File ownership
 
 | Lane | Paths and boundaries |
 | --- | --- |
 | `codex` | Serving core/engine/platform, native model inputs and GPU argument composition, tools except the offload tools, and the sole kernel integration. Excludes the paths below. |
-| `flash` / omp | Flash policy/prefill work in `serve/offload/`, `tools/offload/`, its policy defaults in `serve/image/policy.h`, `serve/eval/`, experiments and paper work. Keep production `PF_MEASURE=0`. |
+| `flash` / omp | Flash policy/prefill work in `serve/offload/`, `tools/offload/`, its policy defaults in `serve/image/policy.h`, `serve/eval/`, experiments and paper work. Instrumentation follows the current task. |
 | `dma` | `serve/hw/`, `serve/gpu-native/src/dma.rs`, and new copy-engine modules. Codex does not edit these. |
 | Shared `serve/platform/restore.c` | Codex's current change is PTIMER initialization for native profiling. DMA's changes concern copy-channel acquisition and handoff. Keep edits to separate functions and commit promptly; do not overwrite another lane's work. |
 
