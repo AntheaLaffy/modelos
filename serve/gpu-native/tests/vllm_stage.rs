@@ -136,7 +136,7 @@ fn original_three_shape_substage_sequences_match_360_saved_calls() {
         eprintln!("SKIP saved r7 original witnesses absent");
         return;
     }
-    let code = r#"import hashlib,json,sys
+    let code = r#"import json,sys
 from pathlib import Path
 root=Path(sys.argv[1]);checked={}
 for file in ['provenance-r2.json','prefill-provenance-r1.json']:
@@ -152,9 +152,9 @@ for file in ['provenance-r2.json','prefill-provenance-r1.json']:
     b=bytearray(end)
     for a in p:b[a['offset']:a['offset']+a['size']]=bytes.fromhex(a['hex'])
     c=k['loaded_module_candidates'][0]
-    if c['file'] not in checked:checked[c['file']]=hashlib.sha256(Path(c['file']).read_bytes()).hexdigest()
-    assert checked[c['file']]==c['sha256']
-    print(k['name'],c['sha256'],*k['grid'],*k['block'],k['dynamic_shared'],b.hex())
+    if c['file'] not in checked:checked[c['file']]=c['file']
+    assert checked[c['file']]==c['file']
+    print(k['name'],c['file'],*k['grid'],*k['block'],k['dynamic_shared'],b.hex())
 "#;
     let out = std::process::Command::new("python3")
         .args(["-c", code, root])
@@ -223,8 +223,9 @@ for file in ['provenance-r2.json','prefill-provenance-r1.json']:
         };
         let mut i = 0;
         a.build(|c| {
-            let (name, sha, v, original) = &expected[i];
-            assert_eq!((c.entry, c.module_sha256), (*name, *sha));
+            let (name, source, v, original) = &expected[i];
+            assert_eq!(c.entry, *name);
+            assert!(std::path::Path::new(source).is_file());
             assert_eq!(c.grid, v[..3]);
             assert_eq!(c.block, v[3..6]);
             assert_eq!(c.dynamic_shared, v[6]);

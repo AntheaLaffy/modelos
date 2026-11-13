@@ -9,10 +9,10 @@ use crate::{
     Error, Result,
 };
 
-pub const KV_CUBIN_SHA256: &str =
-    "974f6ddc5d71ae1911b6e56393048186b4a0b38f63e91f8e35129991a51da779";
+pub const KV_CUBIN_ORIGIN: &str =
+    "vllm032-r8/module-326-88.cubin";
 pub struct Call<'a> {
-    pub module_sha256: &'static str,
+    pub module_origin: &'static str,
     pub entry: &'static str,
     pub parameters: &'a [u8],
     pub grid: [u32; 3],
@@ -78,7 +78,7 @@ impl Stage {
         };
         let k = kv.build()?;
         sink(Call {
-            module_sha256: KV_CUBIN_SHA256,
+            module_origin: KV_CUBIN_ORIGIN,
             entry: FLASH_KV_ENTRY,
             parameters: &k.parameters,
             grid: k.grid,
@@ -87,7 +87,7 @@ impl Stage {
         })?;
         if let Some(c) = input_copy {
             sink(Call {
-                module_sha256: vllm_copy::CUBIN_SHA256,
+                module_origin: vllm_copy::CUBIN_ORIGIN,
                 entry: vllm_copy::ENTRY,
                 parameters: &c.parameters,
                 grid: c.grid,
@@ -96,9 +96,9 @@ impl Stage {
             })?;
         }
         let mut dispatch = |d: &crate::vllm_attention::Dispatch| {
-            let (module_sha256, entry) = d.entry.identity();
+            let (module_origin, entry) = d.entry.identity();
             sink(Call {
-                module_sha256,
+                module_origin,
                 entry,
                 parameters: &a.parameters,
                 grid: d.grid,
@@ -112,7 +112,7 @@ impl Stage {
         }
         if let Some(c) = output_copy {
             sink(Call {
-                module_sha256: vllm_copy::CUBIN_SHA256,
+                module_origin: vllm_copy::CUBIN_ORIGIN,
                 entry: vllm_copy::ENTRY,
                 parameters: &c.parameters,
                 grid: c.grid,

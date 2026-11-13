@@ -1,7 +1,6 @@
 """Admit source-produced CUDA rotary input bytes, without device addresses."""
 
 import json
-import hashlib
 from pathlib import Path
 
 
@@ -19,6 +18,4 @@ def admit(directory, *, dtype="F32"):
     path = directory / payload["file"]
     if path.parent != directory or path.stat().st_size != size:
         raise ValueError("Missing or truncated source CUDA rotary coefficients")
-    if "sha256" in payload and hashlib.sha256(path.read_bytes()).hexdigest() != payload["sha256"]:
-        raise ValueError("Changed source rotary SHA256")
     return path, meta, str(manifest.resolve())

@@ -21,6 +21,6 @@ struct mos_native_program_source {
     const char *role, *entry;
     u64 offset, bytes;
     u32 max_sequences, dynamic_shared, function_only;
-    const char *sha256; /* whole immutable ELF; NULL for legacy inputs */
+    const char *origin; /* original module/file identity; NULL for legacy inputs */
 };
 #endif

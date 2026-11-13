@@ -3,7 +3,7 @@
 //! No device instructions. OffsetCalculator<2,uint32_t> uses MAX_DIMS=25;
 //! get() stops at dims, so only its four initialized dimensions are meaningful.
 use crate::{Error, Result};
-pub const CUBIN_SHA256: &str = "5a7f7ff96d876629b116e11220316070a13b1bfd12e363305d1785c3ef9c6585";
+pub const CUBIN_ORIGIN: &str = "vllm032-r8/module-326-31.cubin";
 pub const ENTRY: &str = "_ZN2at6native18elementwise_kernelILi128ELi4EZNS0_22gpu_kernel_impl_nocastIZZZNS0_23direct_copy_kernel_cudaERNS_18TensorIteratorBaseEENKUlvE1_clEvENKUlvE10_clEvEUlN3c108BFloat16EE_EEvS4_RKT_EUliE_EEviT1_";
 #[derive(Clone, Copy)]
 pub enum Direction {

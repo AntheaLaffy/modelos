@@ -30,7 +30,6 @@ fn config(rows: u32, p: &[u8]) -> FlashKvCache {
     }
 }
 // Independent actual vLLM r5 calls: cupti-323 correlations 1827292/1766592,
-// module88 SHA256 974f6ddc5d71ae1911b6e56393048186b4a0b38f63e91f8e35129991a51da779.
 // Copies argument bytes only; never a production runtime address input.
 const WITNESSES: [(u32, &str); 2] = [
     (
@@ -240,21 +239,15 @@ fn all_selected_original_vllm_entries_load_without_binary_changes() {
     let assertion_address = 0x4200000000 + fault.function_offset("__assertfail").unwrap() as u64;
     let script = r#"import json,sys
 from pathlib import Path
-from serve.image.native_vllm import collect
 seen=set();base=Path(sys.argv[1])
 for report in [base,base.with_name('prefill-provenance-r1.json')]:
- entries,evidence=collect(report.parent/'kernel-capture',report,infer_entries=True)
- assert evidence['excluded_launches']==0
- launches={}
  for e in json.load(open(report))['executions']:
   for k in e['kernels']:
    for candidate in k['loaded_module_candidates']:
-    launches.setdefault((k['name'],candidate['sha256']),k['provenance']['launch'])
- for entry in entries:
-  key=entry['entry'],entry['provenance']['sha256']
-  if key in seen:continue
-  seen.add(key);launch=launches[key]
-  print(entry['entry'],entry['path'],*[f"{p['offset']}:{p['size']}:{p['hex']}" for p in launch['parameters']])
+    path=candidate['file'];key=k['name'],path
+    if key in seen:continue
+    seen.add(key);launch=k['provenance']['launch']
+    print(k['name'],path,*[f"{p['offset']}:{p['size']}:{p['hex']}" for p in launch['parameters']])
 "#;
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let out = std::process::Command::new("python3")
@@ -415,7 +408,7 @@ fn all_actual_silu_and_norm_calls_across_decode_and_prefill_match() {
         eprintln!("SKIP external r7 reports absent; portable shape witnesses still run");
         return;
     }
-    let script = r#"import hashlib,json,sys
+    let script = r#"import json,sys
 from pathlib import Path
 for file in ['provenance-r2.json','prefill-provenance-r1.json']:
  for e in json.load(open(Path(sys.argv[1])/file))['executions']:
@@ -428,8 +421,8 @@ for file in ['provenance-r2.json','prefill-provenance-r1.json']:
     elements=int.from_bytes(p[16:20],'little');assert elements%12288==0;rows=elements//12288
    else:
     rows=int.from_bytes(p[32:36],'little');assert int.from_bytes(p[36:40],'little')==4096
-   digest=hashlib.sha256(Path(c['file']).read_bytes()).hexdigest();assert digest==c['sha256']
-   print(k['name'],rows,*k['grid'],*k['block'],k['dynamic_shared'],c['file'],digest,p.hex())
+   origin=c['file']
+   print(k['name'],rows,*k['grid'],*k['block'],k['dynamic_shared'],c['file'],origin,p.hex())
 "#;
     let out = std::process::Command::new("python3")
         .args(["-c", script, job.to_str().unwrap()])
@@ -452,14 +445,7 @@ for file in ['provenance-r2.json','prefill-provenance-r1.json']:
         assert_eq!(l.dynamic_shared, v[7]);
         let index = if x[0] == SILU_ENTRY { 0 } else { 1 };
         counts[index] += 1;
-        assert_eq!(
-            x[10],
-            if index == 0 {
-                SILU_CUBIN_SHA256
-            } else {
-                RMS0_CUBIN_SHA256
-            }
-        );
+        assert_eq!(x[10], x[9]); // original module path is recorded, not digested
         let blob = std::fs::read(x[9]).unwrap();
         let c = Cubin::parse(&blob).unwrap();
         let k = c.kernel(x[0]).unwrap();

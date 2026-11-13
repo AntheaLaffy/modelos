@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! CPU arguments for one unchanged Qwen3-8B vLLM production binary.
 //! The actual r8 module59 differs from the compiler-cache cubin. Admit only
-//! this runtime resource SHA and entry; no source compilation or GPU code.
+//! this runtime module origin and entry; no source compilation or GPU code.
 use crate::{Error, Result};
 
 pub const ENTRY: &str = "triton_red_fused__to_copy_embedding_rms_norm_0";
-pub const CUBIN_SHA256: &str =
-    "674940d45eaeada5e6d7fac33ae4720552f9d324c4b9c30803ca018680169fe7";
+pub const CUBIN_ORIGIN: &str =
+    "vllm032-r8/module-326-59.cubin";
 pub const WIDTH: u32 = 4096;
 pub const VOCABULARY: u32 = 151936;
 pub const RANGES: [[u32; 2]; 9] = [

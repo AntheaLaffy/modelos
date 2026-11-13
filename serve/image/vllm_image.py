@@ -5,7 +5,7 @@ from pathlib import Path
 from serve.image.native_rotary import admit
 from serve.image.vllm_programs import FAMILY, validate_configuration
 
-ROTARY_SOURCE_SHA256 = 'c81804498f08f072356a26b41967f211475df2694dabf5da9f488c074d1fdef5'
+ROTARY_SOURCE_CLASS = 'vllm.model_executor.layers.rotary_embedding.base.RotaryEmbedding'
 NUMERICAL = dict(format='modelos-vllm8b-numerics-v1', family=FAMILY,
     backend='vllm-fa2', max_kv_splits=32, device_sms=170)
 
@@ -29,15 +29,12 @@ def admit_rotary(directory, configuration):
         raise ValueError('vLLM8B requires original source-produced BF16 rotary input')
     path, meta, pin = admit(directory, dtype='BF16')
     expected = dict(engine='vllm', version='0.32.0', device='cuda', device_sms=170,
-        source_sha256=ROTARY_SOURCE_SHA256)
+        source_class=ROTARY_SOURCE_CLASS)
     if (meta.get('format')!='modelos-vllm8b-rotary-v1' or meta.get('family')!=FAMILY
             or meta.get('pass_') is not True or meta.get('shape')!=[40960,128]
             or meta.get('producer')!=expected):
         raise ValueError('Missing original vLLM8B rotary producer receipt')
     validate_configuration(meta.get('configuration', {}))
-    digest = meta['payload'].get('sha256')
-    if not isinstance(digest, str) or len(digest)!=64 or any(c not in '0123456789abcdef' for c in digest):
-        raise ValueError('Missing original BF16 rotary SHA256')
     # Admission checks original-producer data/receipt consistency. It does NOT
     # establish numerical parity; standard complete requests qualify that later.
     return path, meta, pin

@@ -155,10 +155,9 @@ def rotary_vllm8b(output, configuration_path):
     implementation, compile a kernel, load weights or capture a launch/graph.
     CPU receipt tests do not qualify this producer's GPU output.
     """
-    import hashlib
     import inspect
     import importlib.metadata
-    from serve.image.vllm_image import ROTARY_SOURCE_SHA256, NUMERICAL
+    from serve.image.vllm_image import ROTARY_SOURCE_CLASS, NUMERICAL
     from serve.image.vllm_programs import FAMILY, validate_configuration
     configuration = json.loads(Path(configuration_path).read_text())
     validate_configuration(configuration)
@@ -168,8 +167,8 @@ def rotary_vllm8b(output, configuration_path):
     from vllm.config import VllmConfig, set_current_vllm_config
     from vllm.model_executor.layers.rotary_embedding.base import RotaryEmbedding
     source = Path(inspect.getfile(RotaryEmbedding))
-    if hashlib.sha256(source.read_bytes()).hexdigest() != ROTARY_SOURCE_SHA256:
-        raise ValueError('Changed original vLLM rotary producer source')
+    if RotaryEmbedding.__module__+'.'+RotaryEmbedding.__name__ != ROTARY_SOURCE_CLASS:
+        raise ValueError('Different original vLLM rotary producer class')
     output = Path(output)
     output.mkdir(exist_ok=False)
     try:
@@ -192,9 +191,9 @@ def rotary_vllm8b(output, configuration_path):
         result = dict(format='modelos-vllm8b-rotary-v1',family=FAMILY,pass_=True,
             dtype='BF16',shape=[40960,128],configuration=configuration,
             producer=dict(engine='vllm',version='0.32.0',device='cuda',device_sms=170,
-                source_sha256=ROTARY_SOURCE_SHA256),source_file=str(source),
+                source_class=ROTARY_SOURCE_CLASS),source_file=str(source),
             torch=torch.__version__,cuda=torch.version.cuda,
-            payload=dict(file='rotary.bin',bytes=len(data),sha256=hashlib.sha256(data).hexdigest()),
+            payload=dict(file='rotary.bin',bytes=len(data)),
             boundary='original vLLM source coefficient construction under CUDA; no model inference, capture or performance qualification')
         (output/'rotary.json').write_text(json.dumps(result,indent=2)+'\n')
         (output/'numerical.json').write_text(json.dumps(NUMERICAL,indent=2)+'\n')

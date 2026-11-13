@@ -3,11 +3,11 @@
 //! No GPU implementation or launch, no authored BF16 argmax replacement.
 use crate::{copy::CounterCopy,tensor::{TensorKernel,CAST_LOGITS,ARGMAX},
     vllm_forward::Forward,vllm_linear::{Linear,Stage},vllm_stage::Call,Error,Result};
-pub const CAST_SHA256:&str="56fb0d2b99f11b8fcdcd8e636897419a7cc1fec33a9ef3177e2d136333e2b668";
+pub const CAST_ORIGIN:&str="compose-20261103/module-203-31.cubin";
 pub const CAST_ENTRY:&str="_ZN2at6native27unrolled_elementwise_kernelIZZZNS0_23direct_copy_kernel_cudaERNS_18TensorIteratorBaseEENKUlvE1_clEvENKUlvE5_clEvEUlfE_St5arrayIPcLm2EELi4E23TrivialOffsetCalculatorILi1EjESB_NS0_6memory12LoadWithCastILi1EEENSC_13StoreWithCastILi1EEEEEviT_T0_T2_T3_T4_T5_";
-pub const ARGMAX_SHA256:&str="14cfcf9a79e7a415c138850f7e309d17b5c5e4944280366105236e788a7bec1f";
+pub const ARGMAX_ORIGIN:&str="compose-20261103/module-203-32.cubin";
 pub const ARGMAX_ENTRY:&str="_ZN2at6native13reduce_kernelILi512ELi1ENS0_8ReduceOpIfNS0_9ArgMaxOpsIfEEjlLi4ELi4EEEEEvT1_";
-pub const RESET_SHA256:&str="e51b6b5828220e7a7bf8bda6211b92d9e985f909a4dab17076127bad71a4c65b";
+pub const RESET_ORIGIN:&str="compose-20261103/module-203-45.cubin";
 pub const RESET_ENTRY:&str="_small_copy_kernel";
 
 /// Contiguous selection in owner row order: one last prefill row, or the
@@ -67,15 +67,15 @@ impl Greedy {
         }
         // Constructors, lifetime-separated spans and every late error have
         // been checked before exposing the first call to a private Program.
-        let(module_sha256,entry)=head.entry.identity();
-        sink(Call{module_sha256,entry,parameters:head.parameters(),grid:head.grid,block:head.block,dynamic_shared:head.dynamic_shared})?;
+        let(module_origin,entry)=head.entry.identity();
+        sink(Call{module_origin,entry,parameters:head.parameters(),grid:head.grid,block:head.block,dynamic_shared:head.dynamic_shared})?;
         if let Some(r)=&reset {
-            sink(Call{module_sha256:RESET_SHA256,entry:RESET_ENTRY,parameters:&r.data,
+            sink(Call{module_origin:RESET_ORIGIN,entry:RESET_ENTRY,parameters:&r.data,
                 grid:r.grid,block:r.block,dynamic_shared:r.dynamic_shared})?;
         }
-        sink(Call{module_sha256:CAST_SHA256,entry:CAST_ENTRY,parameters:&cast.data[..44],
+        sink(Call{module_origin:CAST_ORIGIN,entry:CAST_ENTRY,parameters:&cast.data[..44],
             grid:cast.grid,block:cast.block,dynamic_shared:cast.dynamic_shared})?;
-        sink(Call{module_sha256:ARGMAX_SHA256,entry:ARGMAX_ENTRY,parameters:&reduce.data,
+        sink(Call{module_origin:ARGMAX_ORIGIN,entry:ARGMAX_ENTRY,parameters:&reduce.data,
             grid:reduce.grid,block:reduce.block,dynamic_shared:reduce.dynamic_shared})?;
         Ok(self.tokens_i64)
     }

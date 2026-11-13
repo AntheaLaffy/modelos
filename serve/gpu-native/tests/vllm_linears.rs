@@ -52,7 +52,7 @@ for file in ['provenance-r2.json','prefill-provenance-r1.json']:
   for k in e['kernels']:
    if not ('gemvx' in k['name'] or 'Kernel2' in k['name']):continue
    p=k['provenance']['launch']['parameters'];assert len(p)==1
-   print(k['name'],*k['grid'],*k['block'],k['dynamic_shared'],p[0]['hex'],k['loaded_module_candidates'][0]['sha256'])
+   print(k['name'],*k['grid'],*k['block'],k['dynamic_shared'],p[0]['hex'],k['loaded_module_candidates'][0]['file'])
 "#;
     let out = std::process::Command::new("python3")
         .args(["-c", code, job.to_str().unwrap()])
@@ -184,7 +184,8 @@ for file in ['provenance-r2.json','prefill-provenance-r1.json']:
         }
         .build()
         .unwrap();
-        assert_eq!(lowered.entry.identity(), (x[9], name));
+        assert_eq!(lowered.entry.identity().1, name);
+        assert!(std::path::Path::new(x[9]).is_file());
         assert_eq!(lowered.parameters(), actual);
         assert_eq!(
             (lowered.grid, lowered.block, lowered.dynamic_shared),

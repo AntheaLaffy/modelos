@@ -4,7 +4,6 @@ Production modules are pinned kernel binaries, without captured arguments,
 QMDs or a model graph. Runtime ELF loading still validates the actual entries.
 """
 
-import hashlib
 import json
 from pathlib import Path
 
@@ -314,13 +313,13 @@ def attention_entries(directory):
     return entries
 
 
-def module_sha256(row):
-    """An absent digest is legacy, never an identity-bound bank admission."""
-    digest = row.get("sha256")
-    if digest is not None and (not isinstance(digest, str) or len(digest) != 64
-            or any(c not in "0123456789abcdef" for c in digest)):
-        raise ValueError("Invalid native module SHA256")
-    return digest
+def module_origin(row):
+    """Producer-assigned original module/file name, never a content digest."""
+    origin = row.get('origin')
+    if origin is not None and (not isinstance(origin, str) or not 0 < len(origin) <= 512
+            or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-/:' for c in origin)):
+        raise ValueError('Invalid original native module origin')
+    return origin
 
 
 def pack(entries, output, *, family=None):
@@ -331,8 +330,9 @@ def pack(entries, output, *, family=None):
         or len({r["role"] for r in entries}) != len(entries)
     ):
         raise ValueError("Empty, duplicate or oversized native program catalogue")
+    origins, paths = {}, {}
     for row in entries:
-        module_sha256(row)
+        origin = module_origin(row)
         if (
             not isinstance(row["entry"], str)
             or not 0 < len(row["entry"].encode()) <= 4096
@@ -340,6 +340,12 @@ def pack(entries, output, *, family=None):
         ):
             raise ValueError("Invalid native entry symbol")
         path = Path(row["path"])
+        if origin is not None:
+            identity = str(path.resolve())
+            if origin in origins and origins[origin] != identity or identity in paths and paths[identity] != origin:
+                raise ValueError('Conflicting original module/file origin')
+            origins[origin] = identity
+            paths[identity] = origin
         if not 0 < path.stat().st_size <= 128 << 20:
             raise ValueError("Missing or changed native cubin: " + row["role"])
         with path.open("rb") as stream:
@@ -358,18 +364,17 @@ def pack(entries, output, *, family=None):
                     offset = (payload.tell() + 4095) & ~4095
                     payload.write(bytes(offset - payload.tell()))
                     size = 0
-                    digest = hashlib.sha256()
                     with Path(row["path"]).open("rb") as stream:
                         while data := stream.read(1 << 20):
                             payload.write(data)
-                            digest.update(data)
                             size += len(data)
-                    shared[identity] = (offset, size, digest.hexdigest())
-                offset, size, digest = shared[identity]
-                if row.get("sha256", digest) != digest:
-                    raise ValueError("Changed native module SHA256: " + row["role"])
+                    shared[identity] = (offset, size)
+                offset, size = shared[identity]
                 fields = (
                     "role",
+                    "origin",
+                    "source_group",
+                    "source_file",
                     "entry",
                     "provenance",
                     "max_sequences",
@@ -386,7 +391,6 @@ def pack(entries, output, *, family=None):
                         {k: v for k, v in row.items() if k in fields},
                         offset=offset,
                         bytes=size,
-                        sha256=digest,
                     )
                 )
         binary = output / "programs.bin"

@@ -3,8 +3,8 @@
 //! r8 module61, source cache KKC5...; no authored fusion, device code or dispatch.
 use crate::{Error, Result};
 pub const ENTRY: &str = "triton_red_fused_1";
-pub const CUBIN_SHA256: &str =
-    "4563152f241491a3d8ba0cb6bac9c57dd5a81fd50039ebf4a6db2fa4fd8efb93";
+pub const CUBIN_ORIGIN: &str =
+    "vllm032-r8/module-326-61.cubin";
 pub const RANGES: [[u32;2];11] = [
     [0,8],[8,8],[16,8],[24,8],[32,8],[40,8],[48,8],[56,4],[60,4],[64,8],[72,8],
 ];
@@ -47,7 +47,7 @@ fn span(pointer:u64,bytes:u64)->Result<(u64,u64)> {
 }
 fn overlaps(a:(u64,u64),b:(u64,u64))->bool {a.0<b.1 && b.0<a.1}
 impl QkRope {
-    /// Serializes arguments only. Match both ENTRY and CUBIN_SHA256 to the
+    /// Serializes arguments only. Match both ENTRY and CUBIN_ORIGIN to the
     /// admitted production resource; a similarly named cache binary differs.
     pub fn build(&self)->Result<QkRopeLaunch> {
         let rows=u64::from(self.rows);

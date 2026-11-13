@@ -4,7 +4,6 @@ Rotary receipt tests use explicitly opaque CPU fixture data. They validate the
 input protocol, and are NOT a production rotary artifact or parity evidence.
 """
 import copy
-import hashlib
 import json
 import math
 from pathlib import Path
@@ -15,7 +14,7 @@ import unittest
 from serve.image.native_image import layout, emit_header, HEADER
 from serve.image.native_model import groups
 from serve.image.native_rotary import admit
-from serve.image.vllm_image import admit_rotary, NUMERICAL, ROTARY_SOURCE_SHA256, validate_numerical
+from serve.image.vllm_image import admit_rotary, NUMERICAL, ROTARY_SOURCE_CLASS, validate_numerical
 from serve.image.vllm_programs import FAMILY, CONFIGURATION, collect
 from tests.test_vllm_programs import DIRECTORIES, FAULT
 
@@ -33,10 +32,10 @@ class VllmImageInputs(unittest.TestCase):
         rows=[]; modules={};cursor=0
         for source in collect(DIRECTORIES, FAULT):
             row={k:v for k,v in source.items() if k not in ('path','provenance')}
-            sha=row['sha256'];size=source['path'].stat().st_size
-            if sha not in modules:
-                cursor=(cursor+4095)&~4095;modules[sha]=cursor;cursor+=size
-            rows.append(dict(row,offset=modules[sha],bytes=size))
+            origin=row['origin'];size=source['path'].stat().st_size
+            if origin not in modules:
+                cursor=(cursor+4095)&~4095;modules[origin]=cursor;cursor+=size
+            rows.append(dict(row,offset=modules[origin],bytes=size))
         cls.programs=dict(format='modelos-native-programs-v1',family=FAMILY,
             payload=dict(bytes=cursor),programs=rows)
 
@@ -59,7 +58,7 @@ class VllmImageInputs(unittest.TestCase):
                 '_Static_assert(sizeof(struct mos_native_model_header)==216,"disk header unchanged");\n'
                 'int main(void){return sizeof(native_program_sources)/sizeof(native_program_sources[0])!=22 || '
                 'native_tensor_sources[291].dtype!=0 || native_tensor_sources[291].bytes!=10485760 || '
-                'strlen(native_program_sources[0].sha256)!=64;}\n')
+                'strlen(native_program_sources[0].origin)==0;}\n')
             subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-I',str(Path.cwd()),str(root/'check.c'),'-o',str(root/'check')],check=True)
             subprocess.run([str(root/'check')],check=True)
         self.assertEqual(HEADER.size,216)
@@ -79,7 +78,7 @@ class VllmImageInputs(unittest.TestCase):
         for value in (None,dict(NUMERICAL,backend='triton'),dict(NUMERICAL,max_kv_splits=1),dict(NUMERICAL,device_sms=True)):
             with self.assertRaises(ValueError):validate_numerical(value)
 
-    def test_bf16_protocol_requires_producer_shape_and_copied_byte_identity(self):
+    def test_bf16_protocol_requires_producer_shape_and_complete_extent(self):
         with self.assertRaisesRegex(ValueError,'requires'):admit_rotary(None,CONFIGURATION)
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary)
@@ -87,8 +86,8 @@ class VllmImageInputs(unittest.TestCase):
             payload=bytes(40960*128*2);(root/'rotary.bin').write_bytes(payload)
             meta=dict(format='modelos-vllm8b-rotary-v1',family=FAMILY,pass_=True,dtype='BF16',
                 shape=[40960,128],configuration=CONFIGURATION,
-                producer=dict(engine='vllm',version='0.32.0',device='cuda',device_sms=170,source_sha256=ROTARY_SOURCE_SHA256),
-                payload=dict(file='rotary.bin',bytes=len(payload),sha256=hashlib.sha256(payload).hexdigest()))
+                producer=dict(engine='vllm',version='0.32.0',device='cuda',device_sms=170,source_class=ROTARY_SOURCE_CLASS),
+                payload=dict(file='rotary.bin',bytes=len(payload),))
             (root/'rotary.json').write_text(json.dumps(meta))
             self.assertEqual(admit_rotary(root,CONFIGURATION)[0],root/'rotary.bin')
             with self.assertRaisesRegex(ValueError,'F32'):admit(root)
@@ -96,8 +95,8 @@ class VllmImageInputs(unittest.TestCase):
                 changed=dict(meta,**{key:value});(root/'rotary.json').write_text(json.dumps(changed))
                 with self.subTest(key=key),self.assertRaises(ValueError):admit_rotary(root,CONFIGURATION)
             (root/'rotary.json').write_text(json.dumps(meta))
-            with (root/'rotary.bin').open('r+b')as stream:stream.write(b'\x01')
-            with self.assertRaisesRegex(ValueError,'SHA256'):admit_rotary(root,CONFIGURATION)
+            with (root/'rotary.bin').open('r+b')as stream:stream.truncate(512)
+            with self.assertRaisesRegex(ValueError,'truncated'):admit_rotary(root,CONFIGURATION)
 
 
 if __name__=='__main__':unittest.main()

@@ -24,13 +24,13 @@ fn graph<'a>(rows:u32,layers:&'a[Layer])->Forward<'a> {
         positions_i64:ptr(3),cos_sin:ptr(4),final_norm:ptr(5)}
 }
 fn wide(p:&[u8],at:usize)->u64 {u64::from_le_bytes(p[at..at+8].try_into().unwrap())}
-struct Saved {sha:&'static str,name:&'static str,p:Vec<u8>}
+struct Saved {origin:&'static str,name:&'static str,p:Vec<u8>}
 fn linear_fields(rows:u32)->(usize,usize,usize){match rows{1=>(16,0,32),16=>(280,288,304),128|2048=>(344,352,368),_=>panic!()}}
 #[test]
 fn whole_forward_preserves_producer_state_and_layout_contracts() {
     for(rows,total,substage)in[(1,397,3),(16,469,5),(128,361,2),(2048,361,2)] {
         let layers=(0..36).map(|i|layer(rows,i)).collect::<Vec<_>>();let g=graph(rows,&layers);
-        let mut calls=Vec::new();let out=g.build(|c|{calls.push(Saved{sha:c.module_sha256,name:c.entry,p:c.parameters.to_vec()});Ok(())}).unwrap();
+        let mut calls=Vec::new();let out=g.build(|c|{calls.push(Saved{origin:c.module_origin,name:c.entry,p:c.parameters.to_vec()});Ok(())}).unwrap();
         assert_eq!(calls.len(),total);assert_eq!(out,layers[35].workspace.down);
         assert_eq!(calls[0].name,modelos_gpu_native::vllm_embedding::ENTRY);
         assert_eq!(wide(&calls[0].p,0),ptr(2));assert_eq!(wide(&calls[0].p,16),layers[0].weights.input_norm);
@@ -39,7 +39,7 @@ fn whole_forward_preserves_producer_state_and_layout_contracts() {
         for(i,l)in layers.iter().enumerate(){
             let b=&l.workspace;let c=&calls[1+i*count..1+(i+1)*count];
             assert_eq!((wide(&c[0].p,a),wide(&c[0].p,w),wide(&c[0].p,o)),(incoming.normalized,l.weights.qkv,b.qkv));
-            assert_eq!(c[1].sha,modelos_gpu_native::vllm_qk_rope::CUBIN_SHA256);
+            assert_eq!(c[1].origin,modelos_gpu_native::vllm_qk_rope::CUBIN_ORIGIN);
             assert_eq!((wide(&c[1].p,0),wide(&c[1].p,8),wide(&c[1].p,32)),(b.qkv,l.weights.q_norm,l.weights.k_norm));
             assert_eq!((wide(&c[1].p,16),wide(&c[1].p,24)),(g.positions_i64,g.cos_sin));
             assert_eq!((wide(&c[1].p,40),wide(&c[1].p,48)),(b.query,b.key));
@@ -64,9 +64,9 @@ fn whole_forward_preserves_producer_state_and_layout_contracts() {
             assert_eq!((wide(&res.p,0),wide(&res.p,8),wide(&res.p,16)),(b.down,b.projected,incoming.residual));
             let norm=if i==35{g.final_norm}else{layers[i+1].weights.input_norm};assert_eq!(wide(&res.p,24),norm);
             if let Destination::Next(next)=l.destination {
-                assert_eq!(res.p.len(),72);assert_eq!(res.sha,Variant::Separate256.sha256());
+                assert_eq!(res.p.len(),72);assert_eq!(res.origin,Variant::Separate256.origin());
                 assert_eq!((wide(&res.p,32),wide(&res.p,40)),(next.residual,next.normalized));incoming=next;
-            }else{assert_eq!(res.p.len(),56);assert_eq!(res.sha,Variant::Final256.sha256());}
+            }else{assert_eq!(res.p.len(),56);assert_eq!(res.origin,Variant::Final256.origin());}
         }
         // Same immutable bindings produce identical complete Program inputs.
         let mut n=0;let start=std::time::Instant::now();

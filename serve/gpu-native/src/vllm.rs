@@ -5,11 +5,11 @@ use crate::{Error, Result};
 
 pub const FLASH_KV_ENTRY: &str = "_ZN4vllm30reshape_and_cache_flash_kernelI13__nv_bfloat16S1_LNS_18Fp8KVCacheDataTypeE0EEEvPKT_S5_PT0_S7_PKlllllliiiPKfSB_i";
 pub const SILU_ENTRY: &str = "triton_poi_fused_mul_silu_slice_1";
-pub const SILU_CUBIN_SHA256: &str =
-    "f209bc95fb30952ca0be17cb4834d98f722e7d83231bd3c1a882498d3156c532";
+pub const SILU_CUBIN_ORIGIN: &str =
+    "vllm032-r8/module-326-69.cubin";
 pub const RMS0_ENTRY: &str = "triton_red_fused_fused_add_rms_norm_0";
-pub const RMS0_CUBIN_SHA256: &str =
-    "0d0d2a7cefa464ee613011c812907deea506f4e053d2d567a4f2ab9cfe21ac25";
+pub const RMS0_CUBIN_ORIGIN: &str =
+    "vllm032-r8/module-326-67.cubin";
 pub const FLASH_KV_RANGES: [[u32; 2]; 16] = [
     [0, 8],
     [8, 8],
@@ -154,7 +154,7 @@ impl FlashKvCache {
 
 /// Arguments for the pinned original Qwen3-8B Inductor entries above.
 /// Scratch/profile pointers are unused and NULL in these admitted entries.
-/// The owner must match both symbol and cubin SHA before dispatch.
+/// The owner must match both symbol and module origin before dispatch.
 pub struct TritonLaunch {
     pub parameters: [u8; 64],
     pub ranges: [[u32; 2]; 8],

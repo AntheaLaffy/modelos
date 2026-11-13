@@ -43,7 +43,7 @@ fn invalid_extents_and_output_aliases_fail_without_any_emission() {
 fn retained_original_module_binding_launch_activity_and_elf_agree() {
     let job=std::path::Path::new("/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r8");
     if !job.join("kernel-capture/module-326-59.cubin").is_file(){eprintln!("SKIP retained r8 absent; portable witnesses still run");return;}
-    let script=r#"import hashlib,json,sys
+    let script=r#"import json,sys
 from pathlib import Path
 r=Path(sys.argv[1]);name='triton_red_fused__to_copy_embedding_rms_norm_0';found={}
 for line in (r/'kernel-capture/cupti-326.jsonl').open('rb'):
@@ -70,12 +70,12 @@ assert found['launch']['dynamic_shared']==found['gpu']['dynamic_shared']==32
 p=bytearray(64)
 for a in found['launch']['parameters']:p[a['offset']:a['offset']+a['size']]=bytes.fromhex(a['hex'])
 module=r/'kernel-capture/module-326-59.cubin'
-print(module,hashlib.sha256(module.read_bytes()).hexdigest(),p.hex())
+print(module,'vllm032-r8/'+module.name,p.hex())
 "#;
     let output=std::process::Command::new("python3").args(["-c",script,job.to_str().unwrap()]).output().unwrap();
     assert!(output.status.success(),"{}",String::from_utf8_lossy(&output.stderr));
     let text=std::str::from_utf8(&output.stdout).unwrap();let fields:Vec<_>=text.split_whitespace().collect();
-    assert_eq!(fields.len(),3);assert_eq!(fields[1],CUBIN_SHA256);assert_eq!(fields[2],WITNESS);
+    assert_eq!(fields.len(),3);assert_eq!(fields[1],CUBIN_ORIGIN);assert_eq!(fields[2],WITNESS);
     let bytes=std::fs::read(fields[0]).unwrap();let c=Cubin::parse(&bytes).unwrap();let kernel=c.kernel(ENTRY).unwrap();
     let mut layout:Vec<_>=kernel.parameters().map(|p|{let p=p.unwrap();(p.ordinal,[u32::from(p.offset),u32::from(p.bytes)])}).collect();layout.sort_by_key(|x|x.0);
     assert_eq!(layout.iter().map(|p|p.1).collect::<Vec<_>>(),RANGES);

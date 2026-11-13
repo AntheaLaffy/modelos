@@ -41,14 +41,14 @@ pub enum Entry {
 }
 impl Entry {
     pub fn identity(self) -> (&'static str, &'static str) {
-        let (sha, name) = match self {
-            Self::Gemv64 => ("dc4d0f9a9a0ed68a6d9bd2e7abc19d7a8cf6de5609bcc71d0f56aaa7b9343b75", "_ZN8internal5gemvx6kernelIii13__nv_bfloat16S2_S2_fLb0ELb1ELb1ELb0ELi6ELb0E18cublasGemvParamsExIi30cublasGemvTensorStridedBatchedIKS2_ES6_S4_IS2_EfEEENSt9enable_ifIXntT5_EvE4typeET11_"),
-            Self::Gemv128 => ("dc4d0f9a9a0ed68a6d9bd2e7abc19d7a8cf6de5609bcc71d0f56aaa7b9343b75", "_ZN8internal5gemvx6kernelIii13__nv_bfloat16S2_S2_fLb0ELb1ELb1ELb0ELi7ELb0E18cublasGemvParamsExIi30cublasGemvTensorStridedBatchedIKS2_ES6_S4_IS2_EfEEENSt9enable_ifIXntT5_EvE4typeET11_"),
-            Self::Wmma16 => ("6bdc5d10d01e5a6a75c5916d42f881d9b04ae720fe89c3481b73f44838aa1148", "_ZN7cutlass7Kernel2I68cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8EEvNT_6ParamsE"),
-            Self::TensorQkv => ("1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6", "_ZN7cutlass7Kernel2I67cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x256_32x4_tn_align8EEvNT_6ParamsE"),
-            Self::TensorOther => ("1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6", "_ZN7cutlass7Kernel2I67cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8EEvNT_6ParamsE"),
+        let (origin, name) = match self {
+            Self::Gemv64 => ("vllm032-r8/module-326-93.cubin", "_ZN8internal5gemvx6kernelIii13__nv_bfloat16S2_S2_fLb0ELb1ELb1ELb0ELi6ELb0E18cublasGemvParamsExIi30cublasGemvTensorStridedBatchedIKS2_ES6_S4_IS2_EfEEENSt9enable_ifIXntT5_EvE4typeET11_"),
+            Self::Gemv128 => ("vllm032-r8/module-326-93.cubin", "_ZN8internal5gemvx6kernelIii13__nv_bfloat16S2_S2_fLb0ELb1ELb1ELb0ELi7ELb0E18cublasGemvParamsExIi30cublasGemvTensorStridedBatchedIKS2_ES6_S4_IS2_EfEEENSt9enable_ifIXntT5_EvE4typeET11_"),
+            Self::Wmma16 => ("vllm032-r8/module-326-92.cubin", "_ZN7cutlass7Kernel2I68cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8EEvNT_6ParamsE"),
+            Self::TensorQkv => ("vllm032-r8/module-326-81.cubin", "_ZN7cutlass7Kernel2I67cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x256_32x4_tn_align8EEvNT_6ParamsE"),
+            Self::TensorOther => ("vllm032-r8/module-326-81.cubin", "_ZN7cutlass7Kernel2I67cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8EEvNT_6ParamsE"),
         };
-        (sha, name)
+        (origin, name)
     }
 }
 

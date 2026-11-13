@@ -1,6 +1,5 @@
 """Original program inputs and family admission, CPU only; no new capture."""
 import copy
-import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -22,7 +21,7 @@ class OriginalVllmPrograms(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             result = prepare(DIRECTORIES, FAULT, Path(temporary)/'programs')
             self.assertEqual(len(result['programs']), 22)
-            self.assertEqual(len({s['sha256'] for s in result['programs']}), 18)
+            self.assertEqual(len({s['origin'] for s in result['programs']}), 18)
             self.assertEqual(result['family'], FAMILY)
             self.assertEqual(len(validate_programs(result, config)), 22)
             payload = Path(temporary)/'programs/programs.bin'
@@ -30,13 +29,14 @@ class OriginalVllmPrograms(unittest.TestCase):
                 for row in result['programs']:
                     stream.seek(row['offset'])
                     data = stream.read(row['bytes'])
-                    self.assertEqual(hashlib.sha256(data).hexdigest(), row['sha256'])
+                    original=next(r['path'] for r in collect(DIRECTORIES, FAULT) if r['origin']==row['origin'])
+                    self.assertEqual(data, original.read_bytes())
                     self.assertTrue(data.startswith(b'\x7fELF'))
             self.assertEqual(json.loads((payload.parent/'programs.json').read_text()), result)
 
     def test_wrong_family_missing_or_changed_resource_cannot_enter_the_catalogue(self):
         base = dict(format='modelos-native-programs-v1', family=FAMILY, programs=list(SPECS))
-        for key, value in [('sha256', '0'*64), ('entry', 'wrong-entry'), ('parameter_bytes', 120),
+        for key, value in [('origin', 'foreign/module.cubin'), ('entry', 'wrong-entry'), ('parameter_bytes', 120),
                            ('shared_section_bytes', 0), ('local_bytes', 1), ('dynamic_shared', 0),
                            ('imports', []), ('role', 'embedding')]:
             candidate = copy.deepcopy(base)

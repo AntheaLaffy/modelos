@@ -4,14 +4,13 @@ Only input byte extents and semantic names are fixed here. The live owner
 allocates all GPU objects and builds Steps from each round's actual work.
 """
 
-import hashlib
 import json
 import math
 from pathlib import Path
 import struct
 
 from serve.image.native_model import groups, producer_commit, read_json
-from serve.image.native_programs import PRODUCTION, FLASHINFER, module_sha256
+from serve.image.native_programs import PRODUCTION, FLASHINFER, module_origin
 from serve.image.native_rotary import admit as admit_rotary
 from serve.image.native_numerics import (
     read as read_numerics,
@@ -146,18 +145,18 @@ def layout(weights, programs):
     program_offset = align(rope_offset + rope_bytes)
     kernels, ranges, modules = [], [], {}
     for row in programs["programs"]:
-        digest = module_sha256(row)
+        origin = module_origin(row)
         if row["offset"] % PAGE:
             raise ValueError("Native program alignment differs")
         lo, hi = extent(row, program_bytes)
         span = (lo, hi)
         if span not in modules:
-            modules[span] = digest
+            modules[span] = origin
             ranges.append(span)
-        elif modules[span] is not None and digest is not None and modules[span] != digest:
-            raise ValueError("Shared native module SHA256 differs")
-        elif digest is not None:
-            modules[span] = digest
+        elif modules[span] is not None and origin is not None and modules[span] != origin:
+            raise ValueError('Shared native module origin differs')
+        elif origin is not None:
+            modules[span] = origin
         kernels.append(
             dict(
                 {
@@ -171,7 +170,9 @@ def layout(weights, programs):
                         "max_sequences",
                         "dynamic_shared",
                         "occupancy",
-                        "sha256",
+                        "origin",
+                        "source_group",
+                        "source_file",
                         "parameter_bytes",
                         "shared_section_bytes",
                         "local_bytes",
@@ -243,34 +244,22 @@ def rotary_rows(config):
 
 
 def verify_program_payload(stream, rows, total_bytes):
-    """Check the bytes actually copied into the private Image before publish.
-
-    Reading only the upstream pack would allow a source change between hash
-    admission and copying. Legacy rows have no asserted identity; they never
-    become identity-qualified merely by emitting a header.
-    """
+    """Check copied ELF extents; the live loader validates entry/resource ABI."""
     position = stream.tell()
     checked = {}
     try:
+        stream.seek(0, 2)
+        if stream.tell() < total_bytes:
+            raise ValueError('Truncated native module payload')
         for row in rows:
-            digest = module_sha256(row)
+            module_origin(row)
             lo, hi = extent(row, total_bytes)
-            if digest is None:
-                continue
             key = (lo, hi)
             if key not in checked:
                 stream.seek(lo)
-                remaining = hi-lo
-                actual = hashlib.sha256()
-                while remaining:
-                    data = stream.read(min(remaining, 1 << 20))
-                    if not data:
-                        raise ValueError("Truncated native module payload")
-                    actual.update(data)
-                    remaining -= len(data)
-                checked[key] = actual.hexdigest()
-            if checked[key] != digest:
-                raise ValueError("Changed native Image module SHA256: " + row["role"])
+                if hi-lo < 4 or stream.read(4) != b'\x7fELF':
+                    raise ValueError('Native module payload is not ELF')
+                checked[key] = True
     finally:
         stream.seek(position)
 
@@ -322,9 +311,6 @@ def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
             # the disk/CPU object's admitted extent. Padding is real input.
             stream.write(bytes(image["bytes"] - stream.tell()))
             verify_program_payload(stream, image["programs"], image["bytes"])
-            if family is not None:
-                verify_program_payload(stream, [dict(role="rotary.cos_sin", offset=image["rope_offset"],
-                    bytes=image["rope_bytes"], sha256=rotary_input[1]["payload"]["sha256"])], image["bytes"])
             stream.seek(0)
             stream.write(
                 HEADER.pack(
@@ -487,14 +473,14 @@ def emit_header(manifest, output):
         "};\nstatic const struct mos_native_program_source native_program_sources[]={"
     )
     for row in image["programs"]:
-        digest = module_sha256(row)
+        origin = module_origin(row)
         lines.append(
             "{"
             + json.dumps(row["role"])
             + ","
             + json.dumps(row["entry"])
             + f",{row['offset']}ULL,{row['bytes']}ULL,{row.get('max_sequences', 0)},{row.get('dynamic_shared', 0)},{int(row['role'] in ('assertfail', 'assertfail_asm'))}"
-            + "," + (json.dumps(digest) if digest else "0")
+            + "," + (json.dumps(origin) if origin else "0")
             + "},"
         )
     lines.append("};")

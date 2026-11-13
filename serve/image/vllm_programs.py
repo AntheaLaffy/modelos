@@ -1,9 +1,8 @@
 """Qwen3-8B original vLLM program identities, not a launch/replay schedule.
 
 All bytes come from unchanged production modules. The catalogue is separate
-from the legacy SGLang role table; the live owner must bind SHA AND entry.
+from the legacy SGLang role table; the live owner binds original module/file origin AND entry.
 """
-import hashlib
 from pathlib import Path
 
 from serve.image.native_model import read_json
@@ -52,30 +51,31 @@ def validate_programs(programs, config):
 
 
 def collect(module_directories, fault_directory):
-    """Resolve PINNED whole-module hashes within explicit retained inputs.
+    """Select named ORIGINAL retained module files, without a content digest.
 
-    No recursive search, compiler/cache substitution, source execution, GPU
-    context, captured parameters or automatic capture is used.
+    The catalogue names its source run/file explicitly. Entry/resource ABI is
+    checked by the real ELF loader; a producer path is not an authenticity or
+    numerical-correctness claim. No compiler, context or capture is invoked.
     """
-    wanted = {s['sha256'] for s in SPECS if not s.get('function_only')}
-    found = {}
-    for directory in map(Path, module_directories):
-        for path in sorted(directory.glob('module-*.cubin')):
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            if digest in wanted:
-                found.setdefault(digest, path)
-    fault = Path(fault_directory)
-    for spec, name in zip(SPECS[-2:], ('fault.cubin', 'fault-asm.cubin')):
-        path = fault/name
-        if hashlib.sha256(path.read_bytes()).hexdigest() != spec['sha256']:
-            raise ValueError('Changed original NVIDIA function module: '+spec['role'])
-        found[spec['sha256']] = path
-    missing = {s['sha256'] for s in SPECS}-found.keys()
-    if missing:
-        raise ValueError('Missing original vLLM8B whole modules: '+','.join(sorted(missing)))
-    return [dict(s, path=found[s['sha256']], provenance=dict(
-        boundary='unchanged original production ELF; no captured arguments or graph',
-        input=str(found[s['sha256']]))) for s in SPECS]
+    suffixes = {'vllm032-r8': 'core-qwen8b-codex-vllm-capture-r8/kernel-capture',
+        'compose-20261103': '20261103T040556Z-compose-batch'}
+    roots = {}
+    for group, suffix in suffixes.items():
+        matches = [Path(p).resolve() for p in module_directories
+            if Path(p).resolve().as_posix().endswith('/'+suffix)]
+        if len(matches) != 1:
+            raise ValueError('Missing original producer directory: '+group)
+        roots[group] = matches[0]
+    roots['nvidia-runtime'] = Path(fault_directory).resolve()
+    entries = []
+    for spec in SPECS:
+        path = roots[spec['source_group']]/spec['source_file']
+        if path.is_symlink() or not path.is_file():
+            raise ValueError('Missing original native module: '+spec['origin'])
+        entries.append(dict(spec, path=path, provenance=dict(
+            boundary='unchanged original production ELF; no captured arguments or graph',
+            input=str(path))))
+    return entries
 
 
 def prepare(module_directories, fault_directory, output):

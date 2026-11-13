@@ -17,12 +17,12 @@ pub const FINAL_RANGES: [[u32; 2]; 8] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Variant { Separate512, Separate256, Final512, Final256 }
 impl Variant {
-    pub fn sha256(self) -> &'static str {
+    pub fn origin(self) -> &'static str {
         match self {
-            Self::Separate512 => "fbc7b5d6ecac6299b6b068ec849675d6132115082a170f7c739ab16db4b8dfb3",
-            Self::Separate256 => "239207df3e1b6d7f0b3faa89a021fccfaa3a06f404abb9a21fd4702d266f930c",
-            Self::Final512 => "a0fbc73744d10e092261883b60657c6e695793caa151655f70384202c7952eb6",
-            Self::Final256 => "343ab48ddb5feb96d507b1eca2bf78da12513c5352e47536fb513701b22aa562",
+            Self::Separate512 => "vllm032-r8/module-326-70.cubin",
+            Self::Separate256 => "vllm032-r8/module-326-71.cubin",
+            Self::Final512 => "vllm032-r8/module-326-78.cubin",
+            Self::Final256 => "vllm032-r8/module-326-79.cubin",
         }
     }
     fn separate(self) -> bool {matches!(self, Self::Separate512 | Self::Separate256)}
@@ -77,7 +77,7 @@ fn overlaps(a:(u64,u64), b:(u64,u64)) -> bool {a.0<b.1 && b.0<a.1}
 impl ResidualRms {
     /// Builds only CPU bytes. Owner supplies complete object spans/leases and
     /// cross-op fences and retains the producer's residual state versions.
-    /// Validate module SHA and symbol before dispatch. No dispatch happens here.
+    /// Validate module origin and symbol before dispatch. No dispatch happens here.
     pub fn build(&self, variant: Variant) -> Result<ResidualLaunch> {
         let input=self.inputs;
         let elements=u64::from(input.rows)*4096;

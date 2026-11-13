@@ -28,12 +28,12 @@ pub struct StepV1 {
     pub layers:*const LayerV1,pub layer_count:usize,pub arena:*mut c_void,pub arena_bytes:usize,
 }
 #[repr(C)]
-pub struct CallV1 {
+pub struct CallV2 {
     pub version:u32,pub structure_bytes:u32,pub grid:[u32;3],pub block:[u32;3],
-    pub dynamic_shared:u32,pub parameter_bytes:u32,pub sha256_bytes:u32,pub entry_bytes:u32,
-    pub sha256:*const u8,pub entry:*const u8,pub parameters:*const u8,
+    pub dynamic_shared:u32,pub parameter_bytes:u32,pub origin_bytes:u32,pub entry_bytes:u32,
+    pub origin:*const u8,pub entry:*const u8,pub parameters:*const u8,
 }
-pub type EmitV1=unsafe extern "C" fn(*mut c_void,*const CallV1)->i32;
+pub type EmitV2=unsafe extern "C" fn(*mut c_void,*const CallV2)->i32;
 
 #[no_mangle]
 pub extern "C" fn mos_native_vllm8b_arena_bytes_v1()->usize{size_of::<Layer>()*LAYERS}
@@ -50,13 +50,13 @@ pub(super) fn overlap(a:(usize,usize),b:(usize,usize))->bool{a.0<b.1 && b.0<a.1}
 /// and writable disjoint token_destination. All GPU addresses denote complete
 /// owner-held objects. Owner validates actual token/page/length/position data,
 /// zero contents and leases. Callbacks copy borrowed identities/arguments into
-/// a PRIVATE Program and bind BOTH full SHA and entry; no role-name fallback.
+/// a PRIVATE Program and bind BOTH original module origin and entry; no role-name fallback.
 /// Arena is scratch and may change on failure; output remains unchanged and
 /// deep validation errors expose no calls. Callback rejection discards ALL
 /// private staging. No GPU work/fence/Request Commit is performed by this API.
 #[no_mangle]
-pub unsafe extern "C" fn mos_native_vllm8b_compose_step_v1(input:*const StepV1,
-    token_destination:*mut u64,context:*mut c_void,emit:Option<EmitV1>)->i32 {
+pub unsafe extern "C" fn mos_native_vllm8b_compose_step_v2(input:*const StepV1,
+    token_destination:*mut u64,context:*mut c_void,emit:Option<EmitV2>)->i32 {
     let Some(emit)=emit else{return -22;};
     let Some(input_range)=range(input as usize,size_of::<StepV1>(),align_of::<StepV1>())else{return -22;};
     let Some(out_range)=range(token_destination as usize,8,8)else{return -22;};
@@ -101,10 +101,10 @@ pub unsafe extern "C" fn mos_native_vllm8b_compose_step_v1(input:*const StepV1,
         reduction_workspace:c.reduce_workspace,counters:c.counters,counter_zero:c.counter_zero};
     let mut callback_error=0;
     let result=Step{forward:&forward,output:&output}.build(|call|{
-        let record=CallV1{version:1,structure_bytes:size_of::<CallV1>()as u32,grid:call.grid,block:call.block,
+        let record=CallV2{version:2,structure_bytes:size_of::<CallV2>()as u32,grid:call.grid,block:call.block,
             dynamic_shared:call.dynamic_shared,parameter_bytes:call.parameters.len()as u32,
-            sha256_bytes:call.module_sha256.len()as u32,entry_bytes:call.entry.len()as u32,
-            sha256:call.module_sha256.as_ptr(),entry:call.entry.as_ptr(),parameters:call.parameters.as_ptr()};
+            origin_bytes:call.module_origin.len()as u32,entry_bytes:call.entry.len()as u32,
+            origin:call.module_origin.as_ptr(),entry:call.entry.as_ptr(),parameters:call.parameters.as_ptr()};
         let status=unsafe{emit(context,&record)};
         if status!=0{callback_error=status;Err(Error::Busy)}else{Ok(())}
     });

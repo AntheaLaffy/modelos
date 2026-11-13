@@ -20,7 +20,7 @@ fn actual128_causal_attention_and_generic_qkv_match_full_original_abis() {
     if !root.join("module-326-89.cubin").is_file(){eprintln!("SKIP savedr8 absent; portable shape/graph checks remain");return;}
     let cwd=std::env::current_dir().unwrap();
     let repo=cwd.ancestors().find(|p|p.join("tools/capture_provenance.py").is_file()).unwrap();
-    let script=r#"import hashlib,json,sys
+    let script=r#"import json,sys
 from pathlib import Path
 sys.path.insert(0,sys.argv[2]);from tools.capture_provenance import Provenance,records
 root=Path(sys.argv[1]);idx=Provenance();wanted={574100:('QKV',81),1826246:('ATTN',89)};gpu={};apis={}
@@ -42,8 +42,8 @@ for correlation,(kind,module) in wanted.items():
   assert g['grid']==[2,1,32] and data[441]==1 and data[465]==0
   assert int.from_bytes(data[180:184],'little')==int.from_bytes(data[212:216],'little')==128
  else:assert data[:12]==bytes.fromhex('800000000018000000100000')
- path=root/f'module-326-{module}.cubin';sha=hashlib.sha256(path.read_bytes()).hexdigest()
- print(kind,path,sha,launch['name'],*g['grid'],*g['block'],g['dynamic_shared'],p['hex'])
+ path=root/f'module-326-{module}.cubin';origin='vllm032-r8/'+path.name
+ print(kind,path,origin,launch['name'],*g['grid'],*g['block'],g['dynamic_shared'],p['hex'])
 "#;
     let output=std::process::Command::new("python3").args(["-c",script,root.to_str().unwrap(),repo.to_str().unwrap()]).output().unwrap();
     assert!(output.status.success(),"{}",String::from_utf8_lossy(&output.stderr));

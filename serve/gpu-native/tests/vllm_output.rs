@@ -14,18 +14,18 @@ fn raw(hex:&str)->Vec<u8>{hex.as_bytes().chunks_exact(2).map(|b|u8::from_str_rad
 fn original_head_cast_counter_reset_and_reduction_are_bound_in_order() {
     for rows in [1,16] {
         let c=config(rows);let mut calls=Vec::new();
-        assert_eq!(c.build(|k|{calls.push((k.module_sha256,k.entry,k.parameters.to_vec(),k.grid,k.block,k.dynamic_shared));Ok(())}).unwrap(),c.tokens_i64);
+        assert_eq!(c.build(|k|{calls.push((k.module_origin,k.entry,k.parameters.to_vec(),k.grid,k.block,k.dynamic_shared));Ok(())}).unwrap(),c.tokens_i64);
         assert_eq!(calls.len(),4);let input=if rows==1{c.selection.hidden+2047*8192}else{c.selection.hidden};
         let head=&calls[0].2;let at=if rows==1{16}else{280};assert_eq!(wide(head,at),input);
         assert_eq!(wide(head,if rows==1{32}else{304}),c.logits_bf16);
-        assert_eq!(calls[1].0,RESET_SHA256);assert_eq!(calls[1].1,RESET_ENTRY);
+        assert_eq!(calls[1].0,RESET_ORIGIN);assert_eq!(calls[1].1,RESET_ENTRY);
         assert_eq!((wide(&calls[1].2,0),wide(&calls[1].2,24)),(c.counter_zero,c.counters));
         assert_eq!(word(&calls[1].2,48),rows); // original int64 copy owns8B/row
-        assert_eq!(calls[2].0,CAST_SHA256);assert_eq!(calls[2].1,CAST_ENTRY);
+        assert_eq!(calls[2].0,CAST_ORIGIN);assert_eq!(calls[2].1,CAST_ENTRY);
         assert_eq!(calls[2].2.len(),44);assert_eq!(word(&calls[2].2,0),rows*151936);
         assert_eq!((wide(&calls[2].2,8),wide(&calls[2].2,16)),(c.logits_f32,c.logits_bf16));
         assert_eq!((calls[2].2[28],calls[2].2[36]),(15,6));
-        let r=&calls[3];assert_eq!((r.0,r.1),(ARGMAX_SHA256,ARGMAX_ENTRY));assert_eq!(r.2.len(),1064);
+        let r=&calls[3];assert_eq!((r.0,r.1),(ARGMAX_ORIGIN,ARGMAX_ENTRY));assert_eq!(r.2.len(),1064);
         assert_eq!((wide(&r.2,1000),wide(&r.2,1008)),(c.logits_f32,c.tokens_i64));
         assert_eq!((wide(&r.2,1032),wide(&r.2,1040)),(c.reduction_workspace,c.counters));
         assert_eq!(word(&r.2,28),151936);assert_eq!(word(&r.2,32),rows);assert_eq!(word(&r.2,44),19);
@@ -55,12 +55,12 @@ fn invalid_views_late_sampler_objects_and_aliases_expose_no_calls() {
 fn original_production_sampler_binaries_abis_and_local_contract_match() {
     let root=std::path::Path::new("/workspaces/kernels/20261103T040556Z-compose-batch");
     if !root.join("schedule.json").is_file(){eprintln!("SKIP original sampler corpus absent");return;}
-    let script=r#"import hashlib,json,sys
+    let script=r#"import json,sys
 from pathlib import Path
 r=Path(sys.argv[1]);s=json.loads((r/'schedule.json').read_text())
 for label in ('sampling/reset','sampling/cast','sampling/argmax'):
- n=next(n for n in s['nodes'] if n['label']==label);p=Path(n['module']['path']);sha=hashlib.sha256(p.read_bytes()).hexdigest()
- assert sha==n['module']['sha256'];print(label,p,sha,n['entry'],n['local_bytes'])
+ n=next(n for n in s['nodes'] if n['label']==label);p=Path(n['module']['path']);origin='compose-20261103/'+p.name
+ assert p.is_file();print(label,p,origin,n['entry'],n['local_bytes'])
 "#;
     let output=std::process::Command::new("python3").args(["-c",script,root.to_str().unwrap()]).output().unwrap();
     assert!(output.status.success(),"{}",String::from_utf8_lossy(&output.stderr));
@@ -72,14 +72,14 @@ for label in ('sampling/reset','sampling/cast','sampling/argmax'):
             let c=config(rows);let mut cb=vec![0;4096];
             let(expected_sha,expected_entry,data,ranges)=if f[0]=="sampling/reset" {
                 let l=CounterCopy{source:c.counter_zero,destination:c.counters,rows,reserved:0}.build().unwrap();
-                (RESET_SHA256,RESET_ENTRY,l.data.to_vec(),l.ranges.to_vec())
+                (RESET_ORIGIN,RESET_ENTRY,l.data.to_vec(),l.ranges.to_vec())
             }else{
                 let kind=if f[0]=="sampling/cast"{CAST_LOGITS}else{ARGMAX};
                 let l=TensorKernel{kind,rows,device_cores:170,max_threads_per_sm:1536,
                     input:if kind==CAST_LOGITS{c.logits_bf16}else{c.logits_f32},
                     output:if kind==CAST_LOGITS{c.logits_f32}else{c.tokens_i64},weight:0,
                     workspace:c.reduction_workspace,semaphores:c.counters,hidden_size:4096,vocab_size:151936}.build().unwrap();
-                (if kind==CAST_LOGITS{CAST_SHA256}else{ARGMAX_SHA256},if kind==CAST_LOGITS{CAST_ENTRY}else{ARGMAX_ENTRY},l.data.to_vec(),l.ranges[..l.count as usize].to_vec())
+                (if kind==CAST_LOGITS{CAST_ORIGIN}else{ARGMAX_ORIGIN},if kind==CAST_LOGITS{CAST_ENTRY}else{ARGMAX_ENTRY},l.data.to_vec(),l.ranges[..l.count as usize].to_vec())
             };
             assert_eq!((f[2],f[3]),(expected_sha,expected_entry));
             let mut actual=k.parameters().map(|p|{let p=p.unwrap();(p.ordinal,[p.offset as u32,p.bytes as u32])}).collect::<Vec<_>>();actual.sort_by_key(|p|p.0);
@@ -95,7 +95,7 @@ fn actual_b16_head_matches_original_full_wmma_contract() {
     let root=std::path::Path::new("/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r8/kernel-capture");
     if !root.join("module-326-92.cubin").is_file(){eprintln!("SKIP originalr8 absent");return;}
     let cwd=std::env::current_dir().unwrap();let repo=cwd.ancestors().find(|p|p.join("tools/capture_provenance.py").is_file()).unwrap();
-    let script=r#"import hashlib,sys
+    let script=r#"import sys
 from pathlib import Path
 sys.path.insert(0,sys.argv[2]);from tools.capture_provenance import Provenance,records
 r=Path(sys.argv[1]);idx=Provenance();target=(326,3112408)
@@ -106,7 +106,7 @@ l=idx.launches[target];assert sorted(idx.launch_modules[target])==[92]
 m=idx.modules[326,92];assert m['saved']==m['api_domain']==1 and l['api_interval']['return']==0
 assert all(l[k]==g[k] for k in ('name','grid','block','dynamic_shared'))
 assert len(l['parameters'])==1 and l['parameters'][0]['size']==360
-p=r/'module-326-92.cubin';print(p,hashlib.sha256(p.read_bytes()).hexdigest(),l['name'],*l['grid'],*l['block'],l['dynamic_shared'],l['parameters'][0]['hex'])
+p=r/'module-326-92.cubin';print(p,'vllm032-r8/'+p.name,l['name'],*l['grid'],*l['block'],l['dynamic_shared'],l['parameters'][0]['hex'])
 "#;
     let o=std::process::Command::new("python3").args(["-c",script,root.to_str().unwrap(),repo.to_str().unwrap()]).output().unwrap();
     assert!(o.status.success(),"{}",String::from_utf8_lossy(&o.stderr));let t=std::str::from_utf8(&o.stdout).unwrap();let f=t.split_whitespace().collect::<Vec<_>>();assert_eq!(f.len(),11);

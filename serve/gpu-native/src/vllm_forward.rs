@@ -73,25 +73,25 @@ impl Layer {
             residual:input.residual,weight:next_norm},outputs}.build(variant)?;
         // All constructors have succeeded before the first visible sink call.
         emit_linear(&mut sink,&qkv)?;
-        sink(Call{module_sha256:vllm_qk_rope::CUBIN_SHA256,entry:vllm_qk_rope::ENTRY,
+        sink(Call{module_origin:vllm_qk_rope::CUBIN_ORIGIN,entry:vllm_qk_rope::ENTRY,
             parameters:&qk.parameters,grid:qk.grid,block:qk.block,dynamic_shared:qk.dynamic_shared})?;
         stage.build(&mut sink)?;
         emit_linear(&mut sink,&projected)?;
-        sink(Call{module_sha256:vllm::RMS0_CUBIN_SHA256,entry:vllm::RMS0_ENTRY,
+        sink(Call{module_origin:vllm::RMS0_CUBIN_ORIGIN,entry:vllm::RMS0_ENTRY,
             parameters:&rms.parameters[..56],grid:rms.grid,block:rms.block,dynamic_shared:rms.dynamic_shared})?;
         emit_linear(&mut sink,&gate)?;
-        sink(Call{module_sha256:vllm::SILU_CUBIN_SHA256,entry:vllm::SILU_ENTRY,
+        sink(Call{module_origin:vllm::SILU_CUBIN_ORIGIN,entry:vllm::SILU_ENTRY,
             parameters:&silu.parameters[..40],grid:silu.grid,block:silu.block,dynamic_shared:silu.dynamic_shared})?;
         emit_linear(&mut sink,&down)?;
-        sink(Call{module_sha256:variant.sha256(),entry:vllm_residual::ENTRY,
+        sink(Call{module_origin:variant.origin(),entry:vllm_residual::ENTRY,
             parameters:&residual.parameters[..residual.parameter_bytes],grid:residual.grid,
             block:residual.block,dynamic_shared:residual.dynamic_shared})?;
         Ok(product)
     }
 }
 fn emit_linear(sink:&mut impl FnMut(Call<'_>)->Result<()>,l:&crate::vllm_linear::Launch)->Result<()> {
-    let(module_sha256,entry)=l.entry.identity();
-    sink(Call{module_sha256,entry,parameters:l.parameters(),grid:l.grid,block:l.block,dynamic_shared:l.dynamic_shared})
+    let(module_origin,entry)=l.entry.identity();
+    sink(Call{module_origin,entry,parameters:l.parameters(),grid:l.grid,block:l.block,dynamic_shared:l.dynamic_shared})
 }
 
 /// Produces final normalized hidden rows, NOT logits/samples or a ready server.
@@ -103,7 +103,7 @@ pub struct Forward<'a> {
 impl Forward<'_> {
     fn walk(&self,sink:&mut impl FnMut(Call<'_>)->Result<()>)->Result<u64> {
         let e=self.embedding.build()?;
-        sink(Call{module_sha256:vllm_embedding::CUBIN_SHA256,entry:vllm_embedding::ENTRY,
+        sink(Call{module_origin:vllm_embedding::CUBIN_ORIGIN,entry:vllm_embedding::ENTRY,
             parameters:&e.parameters,grid:e.grid,block:e.block,dynamic_shared:e.dynamic_shared})?;
         let mut state=State{normalized:self.embedding.normalized,residual:self.embedding.raw_embedding};
         for(i,layer)in self.layers.iter().enumerate(){
