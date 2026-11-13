@@ -293,9 +293,19 @@ def scene(job, inputs, cfg):
                 if state=='failed' or vm.poll() is not None or time.monotonic()>=deadline:
                     raise RuntimeError('Scene model unload failed: '+identity+' '+state)
                 time.sleep(.1)
+        active=before
+        for identity in [*cfg['scene'].get('load_models',[]),target]:
+            model=next(row for row in active['models'] if row['id']==identity)
+            if model['state']!='ready':
+                suffix='' if model is active['models'][0] else '/'+quote(identity)
+                control('POST','/modelos/control/load'+suffix)
+            active,_=model_state(control,identity,'ready',cfg.get('ready_timeout_s',600))
+            save(job/'activation.json',dict(before=before,after=active,target=target))
         # Copies for the many-model host: each is admitted from the same immutable Image with its own private
         # weights and KV. `copies/post` takes no body (http-owner.c:548) and its reply carries the admitted
-        # `instance`, so the scene can route each logical model to the Instance that serves it.
+        # `instance`. It runs AFTER the default model is ready: a copy admitted onto an engine with no model bound
+        # is accepted, reports ready, and then rejects every Request with EINVAL (measured: SERVE_READY mm=none,
+        # four instances, 16 MODEL_REQUEST_ERROR -22).
         copies = int(cfg['scene'].get('copies') or 0)
         instance_of = {}
         copy_ids = _copy_model_ids(cfg['corpus'], copies) if copies else []
@@ -317,14 +327,6 @@ def scene(job, inputs, cfg):
                                                    instance=op['instance'], retained=op.get('retained_context'))))
         if cfg['scene'].get('model_instances') is None and instance_of:
             cfg['scene']['model_instances'] = instance_of
-        active=before
-        for identity in [*cfg['scene'].get('load_models',[]),target]:
-            model=next(row for row in active['models'] if row['id']==identity)
-            if model['state']!='ready':
-                suffix='' if model is active['models'][0] else '/'+quote(identity)
-                control('POST','/modelos/control/load'+suffix)
-            active,_=model_state(control,identity,'ready',cfg.get('ready_timeout_s',600))
-            save(job/'activation.json',dict(before=before,after=active,target=target))
         if cfg['scene'].get('policy'):
             instance = next(row['instance'] for row in active['models'] if row['id'] == target)
             selection = control('POST', '/modelos/control/policy/%d/%s' % (instance, cfg['scene']['policy']))
