@@ -120,3 +120,53 @@ remain pending. The table's historical measurements are unchanged.
    Activation/native residency work retains its existing owner/fences.
 5. Run full c1/c4 confirmation once after the fixes. None of the numbers in
    this document is a new full-floor result.
+
+## Capture audit after the first CPU-share build
+
+`tools/offload/capture_activity.py` (`f5ffaa93`) reads GPU activity records,
+not launch API callbacks. Without explicit `--start-ns` and `--end-ns`, its
+output is labelled **whole capture, not a prompt**. It includes graph replay,
+merges overlapping stream intervals, computes copy/kernel intersection, and
+reports malformed input. Boundary-crossing copy intervals do not receive
+invented proportional byte counts. Its CPU regression tests these cases.
+
+On the retained capture, the parsed GPU kernel count is164086, kernel union
+1045.984ms, copy union1238.171ms, intersection2.473ms. Copy bytes across all
+kinds total35,276,154,168B (H2D33,255,522,860B). These are whole-process totals,
+**not one prompt's cost or prompt overlap ratio**. One malformed/truncated
+`gpu_kernel` line at cupti-267.jsonl:481526 is reported; it is retained, and
+its missing interval is not reconstructed. The derived JSON is
+`/workspaces/.agent-state/lanes/ws/dma/strata-capture-activity-r1.json`.
+
+The absence of batched prompt work is now source-backed, not merely an
+uncertain timestamp window:
+
+- S `src/program/generate.cpp:802` defaults `short_read=64`; `:14519` chooses
+  verify windows for each text segment no longer than that threshold;
+  `:15586`/`:15603` dispatch to `read_windows` instead of `read_part`/`sp.run`.
+- Captured engine.log:76 reads52tokens, then :83 onward mostly5-token new
+  suffixes with checkpoints reused. Both fit the short path. Parsed GPU
+  activity and launch names contain **zero GEMM, MMQ, gdn_chunk, dequant or
+  prefill-named kernels**; the work is dominated by quantized verifier/decode
+  kernels and graph replay. Only149 kernels have graph0, largely early
+  fused-GR setup, rather than thousands of batched prompt kernels.
+- M `serve/core/engine.c:192` also selects short reads at64. The OS standard
+  five distinct prompts are142–158tokens and its actual batched chunks are
+ 141–157rows. This policy agrees on the threshold; the old capture exercised
+  a different side of it. The official Strata distinct-prompt floor uses
+  `bench/corpora/flash-sharegpt-5.jsonl`, not that old capture's reused chat.
+
+Thus this capture cannot provide the requested matched batched-kernel class
+comparison. A later instrumented run of the **existing distinct-prompt
+scene** would supply the missing row; another busiest-burst heuristic would
+not. Instrumented timing would remain separate from the official floor.
+
+The first new CPU-share build succeeded (actual guarded Flash translation
+unit compiled), but job `bench-flash-share-strata-r1-auto-ab-1` failed at
+activation before any prompt: `ROLE_FLASH_HTTP_LOAD_ERROR status=-22`.
+Producer `c368dd1c` put inferred cells in the fifth `mos_data_span` field,
+which is **reserved**. Both M `serve/offload/data-image.c:21` and
+`data-input.c:26` reject nonzero reserved fields. This is a producer/ABI error,
+not a CPU-share timing result; no A/B number or gain exists yet. The owning
+lane has the exact correction request. The validators must remain intact,
+and full reset from `8a05a009` stays until actual state geometry is supplied.
