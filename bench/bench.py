@@ -247,6 +247,57 @@ def cmd_run(a, entry=None):
     return code
 
 
+def cmd_index(a):
+    """Append a results row for every finished job that has none, so a row lost from the working tree
+    (a `git checkout`, a rebase, a crash between the run and the append) is recoverable from the job
+    directory, which is raw data and never rewritten. Prints one line per job it adds."""
+    import glob
+    from serve.eval.result import index_row
+    from tools.paths import paths
+    stream_path = ROOT / "results/index.jsonl"
+    seen = set()
+    if stream_path.exists():
+        for line in stream_path.read_text().splitlines():
+            if line.strip():
+                row_job = json.loads(line).get("job")
+                for one in (row_job if isinstance(row_job, list) else [row_job]):
+                    if isinstance(one, str):
+                        seen.add(one)
+    experiments = manifest()
+    added = 0
+    for job in sorted(glob.glob(str(paths["jobs"] / "bench-*"))):
+        job = Path(job)
+        done = job / "done.json"
+        if not done.is_file() or str(job) in seen:
+            continue
+        name = job.name[len("bench-"):].rsplit("-", 1)[0]
+        e = experiments.get(name)
+        if e is None:
+            print(f"skip {job.name}: no manifest entry for {name}")
+            continue
+        try:
+            receipt = json.loads(done.read_text())
+            row = index_row(done, e["claim"])
+        except Exception as error:
+            print(f"skip {job.name}: {error}")
+            continue
+        row.update(case=name, run=e["case"], bench=dict(experiment=name, claim=e["claim"], job=str(job)))
+        if receipt.get("measurements") is not None:
+            row["values"]["measurements"] = receipt["measurements"]
+        for label, name_file in (("measurements", "perf-done.json"),):
+            candidate = job / name_file
+            if candidate.is_file():
+                row["values"].setdefault(label, json.loads(candidate.read_text()))
+        row["values"]["pass"] = bool(receipt.get("pass_"))
+        with stream_path.open("a") as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX)
+            stream.write(json.dumps(row, separators=(",", ":")) + "\n")
+        print(f"added {name} from {job.name}")
+        added += 1
+    print(f"index: {added} row(s) recovered")
+    return 0
+
+
 def cmd_fetch(a):
     """Check every large input `bench/data.toml` lists, and name its source."""
     table = data()
@@ -341,17 +392,32 @@ def cmd_report(a):
     tables = load("tables/%s.toml" % a.table)
     rows = [json.loads(line) for line in (ROOT / "results/index.jsonl").read_text().splitlines() if line.strip()]
     # The newest line wins: a case can be run more than once, and every result
-    # is appended, so the table must read the latest measurement.
-    by_case = {}
+    # is appended, so the table must read the latest measurement. But a line can
+    # be appended with no measurement (a recovered row from a job whose receipt
+    # carries none), and such a line must not blank a column that an older line
+    # still measures: the newest line that *carries* the quantity wins, and the
+    # newest line of any kind is the fallback.
+    def carries(row):
+        """True when this line actually measures something a table reads.
+        A recovered row can be newer than the measurement and carry no numbers;
+        it must not blank a column."""
+        values = row.get("values") or {}
+        if any(values.get(k) for k in ("measurements", "together", "activation")):
+            return True
+        strata = values.get("strata_baseline")
+        return bool(isinstance(strata, dict) and strata.get("rows"))
+    by_case, by_case_any = {}, {}
     for row in rows:
         key = row.get("case") or row.get("id")
         if key:
-            by_case[key] = row
+            by_case_any[key] = row
+            if carries(row) or key not in by_case:
+                by_case[key] = row if carries(row) else by_case.get(key) or row
         # A table names an experiment, which is stable; lines written before
         # `case` carried it record it in `bench.experiment`.
         experiment = (row.get("bench") or {}).get("experiment")
-        if experiment:
-            by_case[experiment] = row
+        if experiment and (carries(row) or experiment not in by_case):
+            by_case[experiment] = row if carries(row) else by_case.get(experiment) or row
     if tables.get("mode") == "pairs":
         # A row pairs two systems, whose numbers live in two results lines
         # often measured at different times: `left` and `right` name the
@@ -593,6 +659,8 @@ def main():
     run.add_argument("--dry-run", action="store_true",
                      help="freeze and check the scene, then stop: no guest, no GPU lock")
     run.set_defaults(fn=cmd_run)
+    index = sub.add_parser("index", help="append a results row for every finished job that has none")
+    index.set_defaults(fn=cmd_index)
     fetch = sub.add_parser("fetch", help="check (and name the source of) every large input")
     fetch.add_argument("--strict", action="store_true", help="exit non-zero when one is missing")
     fetch.set_defaults(fn=cmd_fetch)
