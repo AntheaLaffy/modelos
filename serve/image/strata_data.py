@@ -107,13 +107,13 @@ def prepare(config, header):
             capacity = m['raw_bytes'] if kind == 'raw' else m['source_logical_bytes']
             if source < 0 or (kind == 'zero' and source != 0) or (kind != 'zero' and source+n > capacity):
                 raise ValueError('Invalid fresh span source')
-            # `cells`: how many sequence cells this ZERO span covers, when that is certain, else 0 ("clear the
-            # whole span", the old behaviour). Certain means the span is exactly one window's worth of cells:
-            # a state bank is window_cells x stride, so its span divides evenly by the window and holds at
-            # least a KV cell's stride (window_cells itself). Anything smaller is per-layer or scratch and
-            # keeps the whole-span clear, so a wrong guess can only clear too much, never too little.
-            cells = window_cells if (kind == 'zero' and window_cells and n >= window_cells * window_cells
-                                     and n % window_cells == 0) else 0
+            # `cells` = 0, "clear the whole span". A bounded clear was tried and REVERTED: taking
+            # tokens/window_cells of a span's BYTES assumes cell n begins at n*stride, and the stride here is
+            # inferred (span->bytes/window_cells: 31200 and 15846) rather than taken from the real cell
+            # layout, so a 158-token clear left later cells dirty. Measured on `flash-sharegpt-c1-cpu-share-off`:
+            # two runs before the bound were identical on 5 of 5 prompts, the run after it on 1 of 5, diverging
+            # at token 0-1. Set a nonzero count only when the producer can state the real stride.
+            cells = 0
             spans.append((offset, n, source, {'zero': 0, 'raw': 1, 'pack': 2}[kind], cells))
             if coverage and coverage[-1][1] == offset:
                 coverage[-1][1] += n
