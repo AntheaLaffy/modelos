@@ -60,3 +60,32 @@ no driver process, build log, job directory or completion marker. There is
 therefore no GPU result to assess. Original r1 logs stay unchanged; a new
 `parallel-gemm-r2` submission repeats the same implementation and affected
 scene. The phase log alone does not establish why the process disappeared.
+
+
+## r2 GPU execution and affected timing
+
+The ordinary build ran 23:02:38–23:05:35 UTC and the affected scene ran
+23:05:35–23:08:13. `bench-flash-parallel-gemm-r2` passes 5/5 Requests,
+640 output tokens. All prompts encode 336 parallel GEMM/reductions with
+2,752,512-byte workspace, 654,925,824–729,243,648 cumulative partial bytes.
+Serial split counts are zero. Tables remain 86,272 bytes per run ×49.
+All 231 GPU/Expert-wall pairs are valid, with zero invalid samples.
+
+TTFT p50 is **495.305725 ms**, TPOT p50 **9.280778079 ms**, versus the
+previous VRAM-table affected scene's 421.694764/7.898958819 ms. Mean prompt
+is 409.573717 ms, PLE 14.986836 ms, paired Expert GPU interval 185.143443 ms,
+paired wall minus GPU 45.146803 ms, remaining prompt region 164.296634 ms.
+Expert wall and CPU work change materially, so there is no isolated GEMM
+speed claim. These are single affected scenes, not the final c1/c4 result.
+The exact oracle is unavailable for all five; per-position output differences
+against the retained table-r2 streams are recorded in the DMA lane's new
+`parallel-gemm-r2-output-comparison.json`. Raw results remain intact.
+
+The next source difference is the ring's last-reader boundary. Strata
+`prefill.cpp:4621–4625` records its ring-slot used event immediately after
+the gather. ModelOS currently releases a segment only after gather **and**
+gate/up, SwiGLU, activation quantization and down MMQ. Those products read
+the compact group buffers, not the original ring. Requiring all of them
+before copying into the ring is an unnecessary dependency. A distinct gather
+completion semaphore can permit that copy while retaining the existing D
+chain and group-buffer dependencies. Its gain remains unmeasured.
