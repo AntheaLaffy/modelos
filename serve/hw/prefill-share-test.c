@@ -6,12 +6,36 @@ typedef uint32_t u32;typedef uint64_t u64;
 #include "../offload/prefill-share.h"
 int main(void) {
  assert(prefill_share_take(47900,159000,100,100)==77);
- assert(prefill_share_take(159000,47900,100,100)==0);
- assert(prefill_share_take(100,100,100,100)==0);
+ /* A slower CPU can still help concurrently. The separate wall gate decides. */
+ assert(prefill_share_take(159000,47900,100,100)==23);
+ assert(prefill_share_take(100,100,100,100)==50);
  assert(prefill_share_take(0,0,100,100)==50);
  assert(prefill_share_take(1,999,100,100)==90);
  assert(prefill_share_take(47900,159000,100,12)==12);
  assert(prefill_share_ema(0,100)==100 && prefill_share_ema(100,200)==125);
+ struct prefill_share_gate gate={0};
+ for(u32 l=0;l<=4;l++) {
+  u32 arm=prefill_share_arm(&gate,l);
+  assert(arm==(l&1));
+  prefill_share_wall(&gate,l,arm?2:1,arm?5000:10000,100);
+ }
+ assert(gate.nratio==3 && gate.on && gate.last_ns==100);
+ /* Once learned: keep sharing, but probe the other arm every29 layers. */
+ for(u32 l=5;l<=30;l++)assert(prefill_share_arm(&gate,l)==(l!=29));
+ u32 previous=gate.nratio;
+ prefill_share_wall(&gate,0,2,1,100); /* first eligible layer is always cold */
+ assert(gate.nratio==previous);
+ prefill_share_wall(&gate,1,2,15000,100); /* new chunk: no cross-chunk ratio */
+ assert(gate.nratio==previous && gate.last_layer==1);
+ for(u32 l=2;l<=8;l++)prefill_share_wall(&gate,l,(l&1)?2:1,(l&1)?15000:10000,100);
+ assert(gate.nratio==5 && !gate.on);
+ struct prefill_share_gate upper={.first_layer1=100};
+ prefill_share_wall(&upper,1,1,10000,100);
+ prefill_share_wall(&upper,2,2,5000,100);
+ assert(upper.on);
+ prefill_share_wall(&upper,3,1,2500,100);
+ assert(upper.nratio==2 && !upper.on); /* upper median(.5,2), not their mean */
+ prefill_share_wall(&upper,4,2,0,0);assert(upper.nratio==2);
  u32 candidate[]={0,1,2,3,4},counts[]={3,1,2,1,9},selected[5]={0};
  struct prefill_share_choice c=prefill_share_pick(candidate,counts,5,3,10,selected);
  assert(c.experts==3 && c.rows==4 && !selected[0] && selected[1] && selected[2] && selected[3] && !selected[4]);

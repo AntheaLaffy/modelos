@@ -7,6 +7,7 @@
  * Model binds. Each launch then binds fresh arguments to a kernel's entry. */
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
 #include "prefill-resident.h"
+#include "prefill-share.h"
 /* One chunk's device buffers (Prefill::carve), as GPU addresses. */
 #define PF_USE_COPY_CHANNEL 1
 #define PF_CPU_TASKS_MAX 1024U
@@ -54,6 +55,12 @@ struct prefill_path {
  u32 cpu_layer,cpu_experts_layer,walk_layer;   /* the layer the pending CPU tasks belong to, and how many Experts it handed over */
  u64 share_c_ema,share_g_ema; /* quarter EMA, ns per CPU/GPU streamed Expert */
  u32 share_gpu_layer,share_gpu_experts;bool share_gpu_pending;
+ struct prefill_share_gate share_gate;
+ /* Wall starts before routing readback and ends after CPU output H2D,
+  * before combine. Two pairs survive the next routing run's start. */
+ u32 share_wall_set,share_wall_arm;bool share_wall_active;
+ u32 share_wall_pending_set,share_wall_pending_arm,share_wall_layer,share_wall_streamed;
+ bool share_wall_pending;
  bool serial,profiled,skip_copies;u32 prompts;       /* the first prompt launches each kernel alone to time it */
  u64 kernel_ns[MOS_PREFILL_KERNELS],kernel_count[MOS_PREFILL_KERNELS];
  u64 wait_ns,ple_ns,runs,bind_ns,launches,copy_bytes,copy_count,resident,segments;       /* the last prompt's time in PLE rows and in run waits; runs posted */

@@ -63,10 +63,17 @@ static int joint_native_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
  return 0;
 }
 static void prefill_share_observe_gpu(struct joint_owner *o) {(void)o;}
+static void prefill_share_observe_wall(struct joint_owner *o) {(void)o;}
 static int mos_native_poll(void *channel,u64 ticket) {(void)channel;(void)ticket;return 1;}
 '''
 main = r'''
 int main(void) {
+ /* Wall-start marker closed the route chain. It still must be posted. */
+ {
+  struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
+  p->d_value=1;p->push.cpu=sem;need_cpu=hold_readback=waits=0;
+  if(prefill_submit(&owner)||waits!=2)return 1;
+ }
  for(need_cpu=0;need_cpu<=1;need_cpu++) {
   struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
   memset(sem,0,sizeof(sem));sem[PF_SEM_H/4]=1;

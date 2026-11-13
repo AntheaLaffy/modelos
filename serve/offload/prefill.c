@@ -33,7 +33,7 @@ enum {PF_INJ_LD=8};   /* the hyper-connection inject's row stride: its 4 columns
 enum {PF_SKIP_ALL_COPIES=0,PF_COPY_CHANNEL=1,PF_BULK_COPY=1,PF_CC_STRICT=0};   /* PF_CC_STRICT: the copy channel waits for every chain pushed before (no overlap) - isolates the copy path from the ring hazard logic */   /* PF_BULK_COPY: one copy batch per layer when the ring holds the layer's misses */   /* the Expert copies on the second channel */
 enum {PF_MEASURE=0};   /* Production. Diagnostic modes: 1 serial, 2 completion timestamps, 3 Expert copy, 4 copy/compute overlap, 5 Expert copy rate. Coordinator 2026-11-13 02:10. */
 #define PF_CPU_SHARE_AUTO 0xFFFFFFFFu   /* cpu_share_permille = this: the measured split, Strata's `auto` default */
-enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_SEM_Y=56,PF_LIST_PUSH=64,PF_SEM_G0=256,PF_SEM_G1=272,PF_PUSH=4096};
+enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_SEM_Y=56,PF_LIST_PUSH=64,PF_SEM_G0=256,PF_SEM_G1=272,PF_SEM_WALL=288,PF_PUSH=4096};
 #define PF_WAIT_NS 20000000000ULL   /* a run's wait */
 #define PF_WEIGHT(l,role) (&mos_prefill_weights[l][MOS_PREFILL_W_##role])
 
@@ -473,7 +473,20 @@ static int prefill_moe_route(struct joint_owner *o,u32 l,u32 rows,bool normed) {
  if(g->experts!=16*32||g->top_k!=10)return -EOPNOTSUPP;
  PA64(&a,b->logits);PA64(&a,p->host.va+p->ids);PA64(&a,b->w);PA64(&a,rows);
  rc=prefill_launch(o,MOS_PREFILL_ROUTE16,DIV_ROUND_UP(rows,8),1,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
- if(o->policy.cpu_share_permille&&p->use_cc){p->d2h=true;p->d2h_rows=rows;}   /* the run that ends here copies the MoE input rows to the host for the CPU share */
+ p->share_wall_active=false;
+ bool share=o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->serial&&!p->skip_copies&&rows<1024;
+ if(share&&o->policy.cpu_share_permille==PF_CPU_SHARE_AUTO) {
+  p->share_wall_arm=prefill_share_arm(&p->share_gate,l);
+  p->share_wall_set=(p->share_gate.layers-1)&1;p->share_wall_active=true;
+  u32 at=PF_SEM_WALL+32*p->share_wall_set;
+  /* This pair was observed before its reuse two layers later. Unlike G0/G1
+   * it must survive run_start between this route and its Expert walk. */
+  memset((u8 *)p->push.cpu+at,0,32);
+  rc=prefill_segment(o);if(rc)return rc;
+  rc=prefill_share_mark(o,at);if(rc)return rc;
+  share=p->share_wall_arm;
+ }
+ if(share){p->d2h=true;p->d2h_rows=rows;}
  return 0;
 }
 /* After the readback: Strata's host grouping and its staged walk (chunks
@@ -550,8 +563,8 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
  * over PCIe. Their rows go LAST in the row space, so the GPU groups' rows stay contiguous.
  * The count is measured, not a percentage: per layer, c = the mean time one CPU Expert took and g = the mean
  * time one streamed Expert cost on the GPU; the next layers hand the CPU g/(c+g) of theirs, so both sides
- * end together. Auto's mean-cost gate is c < g; the source's balancing formula,
- * quarter EMA and5–90% clip are retained. Below1024 tokens only. */
+ * end together. Auto probes both whole-layer arms as in Strata's runtime,
+ * instead of treating c < g as a substitute for its wall-cost gate. */
 u32 ng=n,rows_gpu=entries,streamed=0;u32 *fill=(u32 *)(host+p->fill);
 if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->serial&&!p->skip_copies&&rows<1024) {
  u32 cand=0,take;
@@ -561,10 +574,9 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->se
  for(u32 j=0;j<n;j++) {
   u32 e=order[j];const struct mos_strata_residency *r=o->instance.tier.residency+(u64)l*e_count+e;
   if((r->flags&MOS_STRATA_GPU)&&r->gpu_va&&r->slot>=0)continue;
-  if(!(r->flags&MOS_STRATA_RAM))continue;
-  streamed++;if(cnt[e]<=8)off[cand++]=e;
+  streamed++;if((r->flags&MOS_STRATA_RAM)&&cnt[e]<=8)off[cand++]=e;
  }
- if(auto_share)take=prefill_share_take(c,gn,streamed,cand);
+ if(auto_share)take=p->share_wall_active&&p->share_wall_arm?prefill_share_take(c,gn,streamed,cand):0;
  else take=min_t(u32,cand,((u64)streamed*o->policy.cpu_share_permille+500)/1000);
  struct prefill_share_choice chosen=prefill_share_pick(off,cnt,cand,take,PF_CPU_ROWS_MAX,fill);
  p->share_take[l]=(u16)chosen.experts;
@@ -648,6 +660,13 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->se
   p->cpu_layer=l;p->cpu_experts_layer=n-ng;
   rc=prefill_cpu_join(o,b->dm+(u64)rows_gpu*g->n*sizeof(float),(entries-rows_gpu)*g->n*sizeof(float));
   if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}
+ }
+ if(p->share_wall_active&&streamed&&(!p->share_wall_arm||ng<n)&&l+1!=p->share_gate.first_layer1) {
+  rc=prefill_share_mark(o,PF_SEM_WALL+32*p->share_wall_set+16);
+  if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}
+  p->share_wall_pending=true;p->share_wall_pending_set=p->share_wall_set;
+  p->share_wall_pending_arm=p->share_wall_arm?2:1;
+  p->share_wall_layer=l;p->share_wall_streamed=streamed;
  }
  a=(struct prefill_args){0};
  if(next) {
@@ -1107,14 +1126,26 @@ static void prefill_share_observe_gpu(struct joint_owner *o) {
  if(last>first&&first&&p->share_gpu_experts&&p->share_gpu_layer<MOS_PREFILL_LAYERS) {
   u64 ns=last-first;u32 l=p->share_gpu_layer;
   p->share_gpu_ns[l]+=ns;p->share_gpu_n[l]+=p->share_gpu_experts;
-  p->share_g_ema=prefill_share_ema(p->share_g_ema,ns/p->share_gpu_experts);
+  if(p->cpu_experts_layer)p->share_g_ema=prefill_share_ema(p->share_g_ema,ns/p->share_gpu_experts);
   pr_info("ROLE_FLASH_CPU_GPU_TIME layer=%u experts=%u gpu_ns=%llu c_ema_ns=%llu g_ema_ns=%llu before_cpu_join=1\n",
    l,p->share_gpu_experts,ns,p->share_c_ema,p->share_g_ema);
  } else pr_err("ROLE_FLASH_CPU_GPU_TIME_INVALID first=%llu last=%llu experts=%u\n",first,last,p->share_gpu_experts);
 }
+static void prefill_share_observe_wall(struct joint_owner *o) {
+ struct prefill_path *p=&o->prefill;
+ if(!p->share_wall_pending)return;p->share_wall_pending=false;
+ u32 at=PF_SEM_WALL+32*p->share_wall_pending_set;
+ u64 first=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+at+8));
+ u64 last=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+at+24));
+ if(first&&last>first) {
+  prefill_share_wall(&p->share_gate,p->share_wall_layer,p->share_wall_pending_arm,last-first,p->share_wall_streamed);
+  pr_info("ROLE_FLASH_CPU_WALL layer=%u arm=%u experts=%u wall_ns=%llu ratios=%u gate=%u\n",
+   p->share_wall_layer,p->share_wall_pending_arm,p->share_wall_streamed,last-first,p->share_gate.nratio,p->share_gate.on);
+ } else pr_err("ROLE_FLASH_CPU_WALL_INVALID first=%llu last=%llu\n",first,last);
+}
 static int prefill_submit(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;int rc;u64 begin=role_now_ns();
- if(!p->run.count&&!p->copies)return 0;   /* nothing queued (each launch already ran alone) */
+ if(!p->run.count&&!p->copies&&!p->d_value)return 0;   /* a closed route chain still needs posting */
  if(PF_MEASURE==2) {
   /* The QMD's own four-word release with the GPU timestamp = its completion time (chained already, so nothing
    * rewrites these words); the last QMD of a chain keeps its real release. */
@@ -1144,7 +1175,7 @@ static int prefill_submit(struct joint_owner *o) {
  if(rc==-ETIMEDOUT)pr_err("ROLE_FLASH_PREFILL_HANG sem_d=%u d_value=%u sem_c=%u c_value=%u\n",READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D)),p->d_value,READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C)),p->c_value);
  {u64 w=role_now_ns()-begin;p->wait_ns+=w;if(p->runs<64){p->run_us[p->runs]=w/1000;p->run_mb[p->runs]=(p->copy_bytes-p->last_bytes)>>20;}p->last_bytes=p->copy_bytes;p->runs++;
  }
- if(!rc)prefill_share_observe_gpu(o);
+ if(!rc){prefill_share_observe_gpu(o);prefill_share_observe_wall(o);}
  return rc;
 }
 /* Measurement: one pushbuffer of copies timed (ns). */
