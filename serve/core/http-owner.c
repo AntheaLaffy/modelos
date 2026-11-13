@@ -178,6 +178,16 @@ static bool any_flight(void) {
     }
     return false;
 }
+/* Copy-only lifecycle completion has no guaranteed interrupt. Keep polling
+ * the existing placement owner until its exact fence changes this state. */
+static bool any_placement(void) {
+    struct mos_instance_info info;u64 after=0;
+    while(mos_instance_next(after,&info)>0) {
+        after=info.id;
+        if(info.state==6||info.state==7)return true;
+    }
+    return false;
+}
 static bool default_drained(void) {
     struct mos_accounting a;
     mos_stats(&a);
@@ -1529,7 +1539,7 @@ int modelos_serve_worker(unsigned int cpu) {
                 profile_flushes++;
             profile_since(FLUSH, stage_start);
         }
-        bool quiet = !flash_loading && !flash_unload && !flash_park_requested && !flash_placing && !model_loading && !unload_requested && !park_requested && !model_placing && !any_flight() && text_connection < 0;
+        bool quiet = !flash_loading && !flash_unload && !flash_park_requested && !flash_placing && !model_loading && !unload_requested && !park_requested && !model_placing && !any_flight() && !any_placement() && text_connection < 0;
         if (quiet) {
             struct mos_instance_info info;u64 after=0;
             while (mos_instance_next(after,&info)>0) {after=info.id;if(info.live){quiet=false;break;}}

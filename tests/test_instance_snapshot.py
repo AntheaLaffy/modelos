@@ -7,6 +7,38 @@ import unittest
 
 
 class InstanceSnapshot(unittest.TestCase):
+    def test_actual_pending_placement_detection_keeps_nondefault_owner_awake(self):
+        source=Path('serve/core/http-owner.c').read_text()
+        begin=source.index('static bool any_placement(')
+        end=source.index('static bool default_drained(',begin)
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            (root/'pending.h').write_text(source[begin:end])
+            (root/'check.c').write_text(r'''
+#include <assert.h>
+#include "serve/core/core.h"
+static struct mos_instance_info models[]={{9,1,1,0},{4,1,1,0},{1,1,5,0}};
+int mos_instance_next(u64 after,struct mos_instance_info *out){
+ for(unsigned i=0;i<3;i++)if(!after||models[i].id==after){
+  unsigned next=after?i+1:0;if(next==3)return 0;*out=models[next];return 1;
+ }
+ return 0;
+}
+#include "pending.h"
+int main(void){
+ assert(!any_placement());
+ models[1].state=7;assert(any_placement());
+ /* No completion notification is needed: a pending nondefault Instance
+  * keeps owner work active until the existing poll observes its fence. */
+ assert(any_placement());models[1].state=5;assert(!any_placement());
+ models[2].state=6;assert(any_placement());models[2].state=1;assert(!any_placement());
+ models[0].state=4;assert(!any_placement());return 0;
+}
+''')
+            subprocess.run(['cc','-std=c11','-O1','-Wall','-Wextra','-Werror',
+                '-fsanitize=address,undefined','-I.',str(root/'check.c'),'-o',str(root/'check')],check=True)
+            subprocess.run([str(root/'check')],check=True)
+
     def test_actual_formatter_keeps_models_separate_and_failed_fields_null(self):
         source=Path('serve/core/http-owner.c').read_text()
         begin=source.index('static int control_instance_snapshot(')
