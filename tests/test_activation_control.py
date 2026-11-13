@@ -17,6 +17,7 @@ class ActivationControl(unittest.TestCase):
 #include <stdlib.h>
 #include <string.h>
 #include "serve/core/core.h"
+#include "serve/platform/objects.h"
 static int post_status,poll_status,adopt_status;
 static unsigned polls,adopts,posted,freed;
 static u64 clock_ns,instance_next=10;
