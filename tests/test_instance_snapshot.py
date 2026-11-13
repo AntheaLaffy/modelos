@@ -98,6 +98,10 @@ int main(void){
 #include <stdio.h>
 #include "serve/core/core.h"
 #define scnprintf snprintf
+struct mos_idle_policy {u64 after_ns,idle_since,deadline,parks;int status;};
+static struct mos_idle_policy idle={.after_ns=100,.idle_since=10,.deadline=110,.parks=3};
+static struct mos_idle_policy *mos_idle_find(u64 id){return id==2?&idle:NULL;}
+static void http_waiting_for(u64 id,u64 out[3]){out[0]=id;out[1]=id+1;out[2]=1;}
 int mos_management_for(u64 id,u64 out[3]){
  if(id==9)return -EIO;
  out[0]=1;out[1]=id*10+1;out[2]=id;return 0;
@@ -123,6 +127,12 @@ int main(void){
             run=subprocess.run([str(root/'check')],check=True,text=True,capture_output=True)
             rows={row['instance']:row for row in map(json.loads,run.stdout.splitlines())}
             self.assertEqual(set(rows),{2,3,8,9})
+            self.assertEqual(rows[2]['idle_after_ns'],100)
+            self.assertEqual(rows[2]['idle_park_posts'],3)
+            self.assertEqual(rows[3]['idle_after_ns'],0)
+            self.assertEqual(rows[3]['http_waiting_connections'],3)
+            self.assertEqual(rows[3]['http_active_connections'],4)
+            self.assertEqual(rows[3]['http_unrouted_connections'],1)
             for instance in (2,3):
                 row=rows[instance]
                 self.assertEqual((row['management_status'],row['accounting_status']),(0,0))

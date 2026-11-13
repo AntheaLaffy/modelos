@@ -162,7 +162,7 @@ static J summarize(const std::vector<std::unique_ptr<Request>>&rs,double seconds
    if(r.complete)by_end[m].push_back(double(r.done-r.due)/1e6);}
   J models=json_object_new_array();for(auto&kv:by_req){J row=json_object_new_object();add(row,"model_id",kv.first.c_str());
    number(row,"requests",kv.second);number(row,"complete",by_ok[kv.first]);
-   number(row,"fraction_complete",kv.second?double(by_ok[kv.first])/kv.second:NAN);
+   add(row,"fraction_complete",kv.second?double(by_ok[kv.first])/kv.second:NAN);
    add(row,"due_to_first_p50_ms",quantile(by_ttft[kv.first],.5));add(row,"due_to_first_p99_ms",quantile(by_ttft[kv.first],.99));
    add(row,"due_to_end_p50_ms",quantile(by_end[kv.first],.5));add(row,"due_to_end_p99_ms",quantile(by_end[kv.first],.99));
    json_object_array_add(models,row);}

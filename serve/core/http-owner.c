@@ -12,6 +12,7 @@ void get_random_bytes(void *, size_t);
 #include "instance-path.h"
 #include "instance-control.h"
 #include "activation-control.h"
+#include "idle-policy.h"
 #define OWNER_REQUESTS 128
 #define OWNER_BATCH MOS_REQUEST_CAPACITY
 #define HEAD_BYTES (16U << 10)
@@ -395,6 +396,21 @@ static int control_models_snapshot(char *json,size_t capacity) {
     }
     return n;
 }
+/* Counts connections, not requests within an unparsed batch. Unrouted input
+ * is visible separately and conservatively blocks every Model's retirement. */
+static void http_waiting_for(u64 instance,u64 out[3]) {
+    memset(out,0,3*sizeof(*out));
+    for(unsigned i=0;i<connections;i++) {
+        const struct owner_connection *c=&clients[i];
+        if(!c->used)continue;
+        if(c->phase==HEAD) {if(c->have)out[2]++;continue;}
+        if(c->phase<BODY || c->phase>STREAM)continue;
+        if(!c->instance){out[2]++;continue;}
+        if(c->instance!=instance)continue;
+        out[1]++;
+        if(c->phase<=ADMIT)out[0]++;
+    }
+}
 /* These bytes are budget accounting, not a physical residency measurement.
  * Failed/quarantined Instances remain visible with unavailable fields null. */
 static int control_instance_snapshot(char *json,size_t capacity,u64 instance) {
@@ -409,6 +425,14 @@ static int control_instance_snapshot(char *json,size_t capacity,u64 instance) {
         (unsigned long long)accounting.host,(unsigned long long)accounting.device,
         (unsigned long long)accounting.admitted,(unsigned long long)accounting.released,
         (unsigned long long)accounting.steps);
+    u64 http[3];http_waiting_for(instance,http);
+    struct mos_idle_policy *idle=mos_idle_find(instance);
+    n+=scnprintf(json+n,capacity-n,
+        ",\"http_waiting_connections\":%llu,\"http_active_connections\":%llu,\"http_unrouted_connections\":%llu,"
+        "\"idle_after_ns\":%llu,\"idle_since_ns\":%llu,\"idle_deadline_ns\":%llu,\"idle_park_posts\":%llu,\"idle_status\":%d",
+        (unsigned long long)http[0],(unsigned long long)http[1],(unsigned long long)http[2],
+        (unsigned long long)(idle?idle->after_ns:0),(unsigned long long)(idle?idle->idle_since:0),
+        (unsigned long long)(idle?idle->deadline:0),(unsigned long long)(idle?idle->parks:0),idle?idle->status:0);
     return n;
 }
 static void control_stats(unsigned index, unsigned status) {
@@ -524,6 +548,32 @@ static void poll_control(void) {
         else drain_requested = false;
     }
 }
+/* Run after this pass's HTTP receive/admission so a just-arrived routed
+ * Request is protected before any timed quiesce. Nothing here polls a fence. */
+static void poll_idle_models(u64 now) {
+    bool placing=any_placement() || mos_copy_activation_pending();
+    for(struct mos_idle_policy *p=idle_policies;p;p=p->next) {
+        struct mos_instance_info info;u64 after=0;bool found=false;
+        while(mos_instance_next(after,&info)>0) {
+            after=info.id;if(info.id==p->instance){found=true;break;}
+        }
+        u64 http[3];http_waiting_for(p->instance,http);
+        bool is_default=p->instance==mos_instance_default();
+        bool unavailable=is_default?(control_failed||drain_requested||unload_requested||model_loading||park_requested||model_placing):copy_control_failed;
+        bool ready=found && info.image==mos_engine_native_model_key() && info.state==1 && !unavailable;
+        bool busy=(found && info.live) || http[1];
+        if(!mos_idle_observe(p,now,ready,busy,placing||http[2]))continue;
+        int rc=mos_quiesce_for(p->instance);
+        p->deadline=0;p->observing=false;p->status=rc;
+        if(!rc) {
+            p->parks++;
+            if(is_default){drain_requested=true;park_requested=true;}
+        }
+        /* One timed retirement post per owner pass; existing lifecycle
+         * polling serializes its placement with the inherited channels. */
+        return;
+    }
+}
 static void control(unsigned index) {
     char *head = clients[index].header;
     u64 m[3]; mos_management(m);
@@ -605,6 +655,24 @@ static void control(unsigned index) {
         }
         if(rc){control_response(index,409,"{\"error\":\"native copy transition rejected\"}");return;}
         poll_native_copies();control_stats(index,202);return;
+    }
+    static const char idle_path[]="POST /modelos/control/idle/";
+    if(!strncmp(head,idle_path,sizeof(idle_path)-1)) {
+        const char *tail,*end;u64 id,after=0;struct mos_instance_info info;bool found=false;
+        if(mos_http_instance_id(head+sizeof(idle_path)-1,&tail,&id)||*tail!='/') {
+            control_response(index,400,"{\"error\":\"expected Instance and idle nanoseconds\"}");return;
+        }
+        const char *value=tail+1;int rc;
+        if(value[0]=='0' && value[1]==' '){end=value+1;rc=0;}
+        else rc=mos_http_instance_id(value,&end,&after);
+        if(rc || *end!=' ') {control_response(index,400,"{\"error\":\"invalid idle nanoseconds\"}");return;}
+        u64 at=0;while(mos_instance_next(at,&info)>0) {
+            at=info.id;if(info.id==id && info.state && info.image==mos_engine_native_model_key()){found=true;break;}
+        }
+        if(!found){control_response(index,404,"{\"error\":\"unknown native Instance\"}");return;}
+        rc=mos_idle_configure(id,after,ktime_get_ns());
+        if(rc){control_response(index,503,"{\"error\":\"idle policy allocation failed\"}");return;}
+        control_stats(index,200);return;
     }
     /* POST /modelos/control/policy/INSTANCE/knob/NAME/VALUE sets one field of
      * the Instance's policy table: the mechanism reads the field, never a kind. */
@@ -1649,6 +1717,7 @@ int modelos_serve_worker(unsigned int cpu) {
                 profile_flushes++;
             profile_since(FLUSH, stage_start);
         }
+        poll_idle_models(ktime_get_ns());
         bool quiet = !mos_copy_activation_pending() && !flash_loading && !flash_unload && !flash_park_requested && !flash_placing && !model_loading && !unload_requested && !park_requested && !model_placing && !any_flight() && !any_placement() && text_connection < 0;
         if (quiet) {
             struct mos_instance_info info;u64 after=0;
@@ -1663,7 +1732,7 @@ int modelos_serve_worker(unsigned int cpu) {
         }
         if (quiet) {
             u64 begin = component_timers ? ktime_get_ns() : 0;
-            role_net_wait(mos_net_next_poll_ns(ktime_get_ns()));
+            role_net_wait(mos_idle_wait_deadline(mos_net_next_poll_ns(ktime_get_ns())));
             profile_since(IDLE_WAIT, begin);
         } else
             cpu_relax();

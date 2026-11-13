@@ -49,9 +49,9 @@ def multi_image_smoke(job, cfg):
     def transition(instance, wake):
         path = "/modelos/control/" + ("load" if wake else "park") if instance == default else "/modelos/control/copies/%d/%s" % (instance, "wake" if wake else "park")
         begin = time.monotonic_ns()
-        control(path)
+        if wake:control(path)
         snap = state(instance, 1 if wake else 5)
-        result['transitions'].append(dict(instance=instance, operation="wake" if wake else "park",
+        result['transitions'].append(dict(instance=instance, operation="wake" if wake else "idle_park",
                                           elapsed_ns=time.monotonic_ns()-begin, snapshot=snap))
         (job / "multi-image-progress.json").write_text(json.dumps(result, indent=2)+"\n")
     result['activation_operations'] = []
@@ -72,6 +72,11 @@ def multi_image_smoke(job, cfg):
     result['loaded'] = snapshot()
     cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().splitlines() if line.strip()]
     result.update(distinct_instances=len(copies), checkpoint_types=1, requests=len(cases), complete=0)
+    # Functional timer, not an SLO or measured wake budget. Stats polling
+    # must not refresh observed Model activity or it would prevent this park.
+    result['idle_policy_ns']=10000000
+    for instance in copies:
+        control("/modelos/control/idle/%d/%d" % (instance,result['idle_policy_ns']))
     for instance in copies:
         transition(instance, False)
     trace_start = time.monotonic_ns()
@@ -99,7 +104,10 @@ def multi_image_smoke(job, cfg):
         measured = json.loads(output.read_text())
         assert measured['requests'] == measured['complete'] == 1
         assert measured['complete_output_tokens'] == case['output_tokens']
-        ready_snapshot=state(instance,1)
+        ready_snapshot=snapshot()
+        # Automatic retirement may already have started after the last token;
+        # a completed Request proves readiness preceded its execution.
+        assert next(r for r in ready_snapshot['instance_profiles'] if r['instance']==instance)['state'] in (1,2,3,5,7)
         result['transitions'].append(dict(instance=instance,operation="request_wake",
             elapsed_ns=time.monotonic_ns()-wake_request_begin,snapshot=ready_snapshot,
             boundary="Functional Request dispatch triggers retained activation; elapsed includes client setup, wake queue and full Request, not wake-only latency. Client TTFT includes its own Request-triggered activation."))
@@ -108,6 +116,7 @@ def multi_image_smoke(job, cfg):
         transition(instance, False)
     for instance in copies[1:]:
         control('/modelos/control/copies/%d/unload' % instance)
+    control("/modelos/control/idle/%d/0" % default)
     transition(default, True)
     result['after'] = snapshot()
     remaining = {r['instance'] for r in result['after']['instance_profiles']}

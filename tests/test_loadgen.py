@@ -139,6 +139,11 @@ async def main():
         assert not result["plan_affinity_qualified"] and result["diagnostic"]
         assert result["failed_or_short"] == sum(x == "short" for x in expected.values())
         assert result["per_token_sse_qualified"]
+        model_rows = result['models']
+        assert len(model_rows)==1 and model_rows[0]['requests']==result['requests']
+        assert model_rows[0]['fraction_complete']==result['complete']/result['requests']
+        assert 0 < model_rows[0]['fraction_complete'] < 1
+
         assert (
             result["guest_host_cpu_seconds"] >= 0
             and result["guest_host_cpu_seconds_per_1000_output_tokens"] >= 0
