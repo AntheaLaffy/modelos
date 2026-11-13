@@ -1,10 +1,12 @@
 """Host-only immutable pack identity checks; original GPU bytes stay opaque."""
 import hashlib
+import io
 from pathlib import Path
 import tempfile
 import unittest
 
 from serve.image.native_programs import pack, module_sha256
+from serve.image.native_image import verify_program_payload
 
 
 class NativeProgramIdentity(unittest.TestCase):
@@ -29,6 +31,26 @@ class NativeProgramIdentity(unittest.TestCase):
             self.assertFalse((root/'mismatch/programs.bin').exists())
             self.assertFalse((root/'mismatch/programs.json').exists())
         self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), digest)
+
+    def test_image_copy_is_verified_not_just_source_pack_claim(self):
+        source = Path('/workspaces/kernels/20261103T040556Z-compose-batch/module-203-45.cubin')
+        data = source.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        row = dict(role='copy', offset=4096, bytes=len(data), sha256=digest)
+        stream = io.BytesIO(bytes(4096)+data)
+        stream.seek(29)
+        verify_program_payload(stream, [row, dict(row, role='alias')], len(stream.getvalue()))
+        self.assertEqual(stream.tell(), 29)
+        stream.seek(4096+512)
+        stream.write(bytes([data[512]^1]))
+        stream.seek(29)
+        with self.assertRaisesRegex(ValueError, 'Changed native Image module SHA256'):
+            verify_program_payload(stream, [row], len(stream.getvalue()))
+        self.assertEqual(stream.tell(), 29)
+        with self.assertRaisesRegex(ValueError, 'Truncated'):
+            verify_program_payload(io.BytesIO(bytes(4096)), [row], 4096+len(data))
+        legacy = {k:v for k,v in row.items() if k!='sha256'}
+        verify_program_payload(stream, [legacy], len(stream.getvalue()))
 
     def test_legacy_absence_is_explicit_and_malformed_identity_rejected(self):
         self.assertIsNone(module_sha256({}))

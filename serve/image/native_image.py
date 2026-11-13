@@ -4,6 +4,7 @@ Only input byte extents and semantic names are fixed here. The live owner
 allocates all GPU objects and builds Steps from each round's actual work.
 """
 
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -223,6 +224,39 @@ def rotary_rows(config):
         )
 
 
+def verify_program_payload(stream, rows, total_bytes):
+    """Check the bytes actually copied into the private Image before publish.
+
+    Reading only the upstream pack would allow a source change between hash
+    admission and copying. Legacy rows have no asserted identity; they never
+    become identity-qualified merely by emitting a header.
+    """
+    position = stream.tell()
+    checked = {}
+    try:
+        for row in rows:
+            digest = module_sha256(row)
+            lo, hi = extent(row, total_bytes)
+            if digest is None:
+                continue
+            key = (lo, hi)
+            if key not in checked:
+                stream.seek(lo)
+                remaining = hi-lo
+                actual = hashlib.sha256()
+                while remaining:
+                    data = stream.read(min(remaining, 1 << 20))
+                    if not data:
+                        raise ValueError("Truncated native module payload")
+                    actual.update(data)
+                    remaining -= len(data)
+                checked[key] = actual.hexdigest()
+            if checked[key] != digest:
+                raise ValueError("Changed native Image module SHA256: " + row["role"])
+    finally:
+        stream.seek(position)
+
+
 def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
     weights_dir, programs_dir, output = map(Path, (weights_dir, programs_dir, output))
     weights = read_json((weights_dir / "weights.json").read_bytes())
@@ -261,6 +295,7 @@ def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
             # Own the complete last GPU page rather than mapping bytes beyond
             # the disk/CPU object's admitted extent. Padding is real input.
             stream.write(bytes(image["bytes"] - stream.tell()))
+            verify_program_payload(stream, image["programs"], image["bytes"])
             stream.seek(0)
             stream.write(
                 HEADER.pack(
