@@ -19,6 +19,33 @@ tolerance = "first token and tpot within 15%"
 backs = "docs/osdi/single-model-floor.md (Flash row); docs/osdi/plan.md line 58"
 baseline = "Strata 0.1.45.3 on the same corpus: strata-sharegpt-1client"
 
+[experiment.flash-sharegpt-c1-cpu-share-off]
+claim = "Diagnostic: Flash prompt path"
+kind = "perf"
+case = "flash-sharegpt-c1-cpu-share-off"
+scene = "bench/experiments/cpu-share/flash-c1-off.json"
+runtime = "~8 min"
+tolerance = "first token within the 15% run-to-run spread"
+backs = "experiments/flash-path/README.md (the CPU share)"
+
+[experiment.flash-sharegpt-c1-cpu-share-auto]
+claim = "Diagnostic: Flash prompt path"
+kind = "perf"
+case = "flash-sharegpt-c1-cpu-share-auto"
+scene = "bench/experiments/cpu-share/flash-c1-auto.json"
+runtime = "~8 min"
+tolerance = "first token within the 15% run-to-run spread"
+backs = "experiments/flash-path/README.md (the CPU share)"
+
+[experiment.flash-sharegpt-c4-cpu-share-auto]
+claim = "Diagnostic: Flash prompt path"
+kind = "perf"
+case = "flash-sharegpt-c4-cpu-share-auto"
+scene = "bench/experiments/cpu-share/flash-c4-auto.json"
+runtime = "~10 min"
+tolerance = "total tok/s within the 10% run-to-run spread"
+backs = "experiments/flash-path/README.md (the CPU share)"
+
 [experiment.flash-sharegpt-4clients]
 claim = "Single-model floor"
 kind = "perf"
