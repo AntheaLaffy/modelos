@@ -131,7 +131,7 @@ static int prefill_run_start(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
  p->run=(struct prefill_list){0};p->d_value=p->c_value=0;p->copies=0;p->cwords=0;p->cticket=0;
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D),0);WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
- WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),0);WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_X),0);
+ WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),0);   /* PF_SEM_X is NOT reset: the CPU release counts up, so a wait for value n cannot be met by an earlier release */
  int words=joint_context_registers(o,(u32 *)((u8 *)p->push.cpu+PF_PUSH),(p->push.bytes-PF_PUSH)/sizeof(u32));
  if(words<0)return words;
  p->push_words=words;return 0;
@@ -638,7 +638,7 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->se
   p->cpu_n_tasks=nt;p->cpu_rows_gpu=rows_gpu;p->cpu_experts+=n-ng;p->cpu_rows_total+=entries-rows_gpu;
   p->cpu_layer=l;p->cpu_experts_layer=n-ng;
   rc=prefill_copy(p,p->hout.va,b->dm+(u64)rows_gpu*g->n*sizeof(float),(entries-rows_gpu)*g->n*sizeof(float));if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}
-  p->cpu_wait=1;
+  p->cpu_wait=++p->cpu_seq;   /* monotone: the CE waits for THIS layer's release, not an earlier one's */
  }
  a=(struct prefill_args){0};
  if(next) {
@@ -1082,7 +1082,7 @@ static int prefill_cpu_run(struct joint_owner *o) {
   /* Strata's c: the mean time one CPU Expert took on this layer, as a running mean over prompts. */
   if(layer<MOS_PREFILL_LAYERS&&p->cpu_experts_layer){p->share_cpu_ns[layer]+=c/p->cpu_experts_layer;p->share_cpu_n[layer]++;}}
  p->cpu_n_tasks=0;
- wmb();WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_X),1);
+ wmb();WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_X),p->cpu_seq);   /* the value the CE waits for: this layer's, monotonically */
  return rc;
 }
 static int prefill_submit(struct joint_owner *o) {
