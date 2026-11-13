@@ -89,6 +89,26 @@ def save(path, result):
     temporary.replace(path)
 
 
+CONFIGURATION_KEEP = ("suite", "uefi", "nvme", "framework_commit", "oracle_provenance", "loss", "end")
+
+
+def _lean_configuration(configuration):
+    """The identifying part of a job's configuration, not its build receipt.
+
+    The receipt is ~1.5 MB and no table reads it, but every results line carried a copy: 1933 rows reached
+    118 MB, past GitHub's 100 MB file limit. The whole receipt stays in the job directory, which is raw data.
+    """
+    if not isinstance(configuration, dict):
+        return configuration
+    lean = {k: v for k, v in configuration.items() if k in CONFIGURATION_KEEP}
+    build = configuration.get("build")
+    if isinstance(build, dict):
+        lean["build"] = {k: build.get(k) for k in
+                         ("commit", "disk", "kernel", "required_memory_mib", "source_identity")
+                         if k in build}
+    return lean
+
+
 def index_row(path, table="conformance"):
     """Return, never commit, the small metadata row; raw responses stay local."""
     path = Path(path).resolve()
@@ -100,7 +120,10 @@ def index_row(path, table="conformance"):
         "date": row["date"],
         "commit": row["commit"],
         "command": row["command"],
-        "configuration": row["configuration"],
+        # The build receipt is ~1.5 MB and no table reads it, but every results line would carry a copy
+        # (1933 rows = 118 MB, past GitHub's 100 MB file limit). Keep what identifies the build; the whole
+        # receipt stays in the job directory, which is raw data.
+        "configuration": _lean_configuration(row["configuration"]),
         "raw_data": [str(path)],
         "status": row["status"],
         "setup": row["setup"],
