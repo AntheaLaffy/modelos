@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""CPU-only host ABI interposition and request clock-boundary regression."""
+"""CPU-only observer call wrapping and request clock-boundary regression."""
 import importlib.util
 import json
 import os
@@ -44,9 +44,11 @@ with tempfile.TemporaryDirectory(prefix='modelos-capture-clock-') as directory:
     d = Path(directory)
     flags = ['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-I', str(include)]
     subprocess.run(flags+['-shared', '-fPIC', '-x', 'c', '-', '-o', str(d/'provider.so')], input=provider, text=True, check=True)
-    subprocess.run(flags+['-shared', '-fPIC', str(root/'tools/offload/capture_clock.c'), '-o', str(d/'bridge.so'), '-ldl', '-lpthread'], check=True)
-    subprocess.run(flags+['-x', 'c', '-', '-x', 'none', str(d/'provider.so'), '-Wl,-rpath,'+str(d), '-lpthread', '-o', str(d/'caller')], input=caller, text=True, check=True)
-    child = subprocess.Popen([str(d/'caller')], env=dict(os.environ, LD_PRELOAD=str(d/'bridge.so'), MODELOS_KERNEL_CAPTURE=str(d)))
+    subprocess.run(flags+['-shared', '-fPIC', str(root/'tools/offload/capture_clock.c'), str(d/'provider.so'), '-Wl,-rpath,'+str(d), '-o', str(d/'bridge.so'), '-lpthread'], check=True)
+    subprocess.run(flags+['-DcuptiGetTimestamp=modelos_capture_timestamp', '-x', 'c', '-', '-x', 'none', str(d/'bridge.so'), '-Wl,-rpath,'+str(d), '-lpthread', '-o', str(d/'caller')], input=caller, text=True, check=True)
+    # Match the actual guest order: official CUPTI provider FIRST. Ordinary
+    # symbol interposition would bypass the observer and produce no samples.
+    child = subprocess.Popen([str(d/'caller')], env=dict(os.environ, LD_PRELOAD=str(d/'provider.so')+':'+str(d/'bridge.so'), MODELOS_KERNEL_CAPTURE=str(d)))
     assert child.wait() == 0
     samples, issues = m.read_clocks(d/f'clock-{child.pid}.jsonl', child.pid)
     assert len(samples) == 42 and len(issues) == 1  # ctor+40 API calls+dtor, plus actual NULL failure
@@ -78,4 +80,4 @@ with tempfile.TemporaryDirectory(prefix='modelos-capture-clock-') as directory:
     broken = [dict(mono_before_ns=1, mono_after_ns=2, cupti_ns=100),
               dict(mono_before_ns=8, mono_after_ns=9, cupti_ns=50)]
     assert m.bracket(broken, 5)['error'] == 'observed clock order inconsistent'
-print('PASS host clock-call interposition, concurrent samples, failed API and bounded per-PID activity correlation')
+print('PASS host clock-call wrapping with CUPTI preloaded first, concurrent samples, failed API and bounded per-PID activity correlation')

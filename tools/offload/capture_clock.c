@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
-/* HOST observer only: link beside the unchanged CUPTI capture implementation.
+/* HOST observer only: link beside the existing CUPTI capture implementation.
+ * Compile ONLY capture.c with cuptiGetTimestamp=modelos_capture_timestamp.
+ * This private call target works even when the guest preloads CUPTI first;
+ * ELF interposition of cuptiGetTimestamp would lose to that earlier library.
  * Bracket its actual cuptiGetTimestamp calls with the guest's MONOTONIC clock.
  * No CUDA API, context, GPU work, sampler thread or invented clock offset. */
 #define _GNU_SOURCE
 #include <cupti.h>
-#include <dlfcn.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -12,24 +14,17 @@
 #include <time.h>
 #include <unistd.h>
 
-static pthread_once_t resolve_once=PTHREAD_ONCE_INIT;
 static pthread_mutex_t clock_lock=PTHREAD_MUTEX_INITIALIZER;
-static CUptiResult (CUPTIAPI *real_timestamp)(uint64_t *);
 static FILE *clock_output;
 static int opened,closed;
-static void resolve_timestamp(void) {
- real_timestamp=(CUptiResult (CUPTIAPI *)(uint64_t *))dlsym(RTLD_NEXT,"cuptiGetTimestamp");
-}
 static uint64_t monotonic_ns(void) {
  struct timespec ts;
  if(clock_gettime(CLOCK_MONOTONIC,&ts))return 0;
  return (uint64_t)ts.tv_sec*1000000000ULL+ts.tv_nsec;
 }
-CUptiResult CUPTIAPI cuptiGetTimestamp(uint64_t *timestamp) {
- pthread_once(&resolve_once,resolve_timestamp);
- if(!real_timestamp)return CUPTI_ERROR_NOT_INITIALIZED;
+CUptiResult CUPTIAPI modelos_capture_timestamp(uint64_t *timestamp) {
  uint64_t before=monotonic_ns();
- CUptiResult status=real_timestamp(timestamp);
+ CUptiResult status=cuptiGetTimestamp(timestamp);
  uint64_t after=monotonic_ns();
  pthread_mutex_lock(&clock_lock);
  if(!opened&&!closed){
@@ -47,10 +42,10 @@ CUptiResult CUPTIAPI cuptiGetTimestamp(uint64_t *timestamp) {
  return status;
 }
 __attribute__((constructor)) static void clock_begin(void) {
- if(getenv("MODELOS_KERNEL_CAPTURE")){uint64_t timestamp;cuptiGetTimestamp(&timestamp);}
+ if(getenv("MODELOS_KERNEL_CAPTURE")){uint64_t timestamp;modelos_capture_timestamp(&timestamp);}
 }
 __attribute__((destructor)) static void clock_end(void) {
- if(getenv("MODELOS_KERNEL_CAPTURE")){uint64_t timestamp;cuptiGetTimestamp(&timestamp);}
+ if(getenv("MODELOS_KERNEL_CAPTURE")){uint64_t timestamp;modelos_capture_timestamp(&timestamp);}
  pthread_mutex_lock(&clock_lock);closed=1;
  if(clock_output){fclose(clock_output);clock_output=NULL;}
  pthread_mutex_unlock(&clock_lock);
