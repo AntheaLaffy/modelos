@@ -49,7 +49,7 @@ int mos_native_dma_pushbuffer(const struct mos_native_dma *d,u32 *out){
  for(unsigned i=0;i<17;i++)out[i]=0xa0000000U+calls*32+i;
  return 0;
 }
-int mos_native_acquire_pushbuffer(u64 address,u32 value,u32 *out){
+int mos_native_acquire_pushbuffer(u64 address,u32 value,u32 out[6]){
  assert(address==0x300000000ULL&&value==~0U);waits++;
  if(fail_wait)return -EIO;
  for(unsigned i=0;i<6;i++)out[i]=0xb0000000U+i;
