@@ -309,3 +309,43 @@ receipt, not whole-image completion. `MODEL_MOVE_COPY_FENCE` follows successful
 whole-copy polling; the existing final `MODEL_MOVE copy_fenced=1 mmu_fenced=1`
 then records residency publication. These receipts distinguish actual CE use
 from a busy/absent-CE fallback in future standard scene results.
+
+## Real Expert-source bandwidth probe
+
+The advisor's next task is implemented by `copy-engine-expert-probe.h`:
+include it before `prefill_prompt`, and call
+`if(p->prompts==1){rc=mos_ce_flash_expert_probe(o);if(rc)return rc;}` after
+normal prompt-count setup, before chunk mutation, with `PF_MEASURE=0`.
+The Flash lane owns this temporary callsite.
+
+It selects the first 32 actual RAM-only Expert residency rows from layer10
+onwards, following the existing Expert-copy diagnostic's selection. Each
+whole format-sized blob goes to its own named ring slot. It uses one ordered
+batch on the inherited independent CE, one untimed warm-up followed by one
+measured sample, and exact native post/poll tickets. Source rows remain pinned
+through both samples. A poll error/timeout retains pins and the pending ticket;
+propagating the error prevents normal prefill from reusing the pushes/ring.
+No scratch allocation, compute operation or workload variant is added.
+
+`ROLE_CE_EXPERT_PIECE` retains every selected extent;
+`ROLE_CE_EXPERT_BANK` reports actual containing RAM-bank mapping granules;
+`ROLE_CE_EXPERT_COPY` records bytes, host-observed elapsed nanoseconds, exact
+completion status and the actual token/runlist. The measured row has
+`warmup=0`. Decimal bytes/second is not the older diagnostic's truncated
+MiB/s. A single sample establishes neither a bandwidth distribution nor a
+serving TTFT improvement. It must not be replaced with the earlier stage-source
+3.395 GB/s figure or a historical compute-channel copy rate.
+
+CPU selection/lifetime check (four separate fixture processes):
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror serve/hw/copy-engine-expert-test.c -o /tmp/modelos-ce-expert-test
+/tmp/modelos-ce-expert-test
+/tmp/modelos-ce-expert-test 1
+/tmp/modelos-ce-expert-test 2
+/tmp/modelos-ce-expert-test 3
+```
+
+The fixture covers success, rejected post, timeout and uncertain poll error.
+It verifies actual residency selection, ring destinations and source-reader
+retention. It executes no GPU work and measures no hardware bandwidth.
