@@ -985,7 +985,6 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             from serve.image.model_disk import attach_all
             disks = build.get('model_disks') or ([build['model_disk']] if build.get('model_disk') else [])
             native_inputs = attach_all({}, disks, insert_scene_inputs=True)
-            from serve.eval.artifacts import snapshot_file
             inputs["data_disks"] = [dict(row, path=snapshot_file(row["path"],
                 owned_storage/("native-model-%d.raw" % index), immutable=True))
                 for index,row in enumerate(native_inputs.get("data_disks",[]))]
