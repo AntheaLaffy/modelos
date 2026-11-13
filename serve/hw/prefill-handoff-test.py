@@ -39,6 +39,7 @@ struct prefill_path {
  struct {void *cpu;} push;
  u32 d_value,c_value;
  u64 wait_ns,runs,run_us[64],run_mb[64],copy_bytes,last_bytes,copy_count;
+ u64 upload_ns,post_ns,complete_wait_ns;
  u64 share_last_copies,share_gpu_ns[48],share_gpu_n[48];u32 walk_layer;
 };
 struct joint_owner {struct prefill_path prefill;int copy_channel;};

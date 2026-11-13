@@ -1111,6 +1111,7 @@ static int prefill_cpu_run(struct joint_owner *o) {
     p->cpu_wave0=at;rc=joint_tasks(o,o,min_t(u32,wave,p->cpu_n_tasks-at),prefill_cpu_task);
    }
    work_ns=role_now_ns()-work_start;
+   p->cpu_work_ns+=work_ns;
    {int put=mos_expert_set_put(&o->instance.experts);if(!rc)rc=put;}
   }
   if(rc)pr_err("ROLE_FLASH_PREFILL_CPU_SHARE_ERROR status=%d layer=%u experts=%u tasks=%u\n",rc,layer,ni,p->cpu_n_tasks);
@@ -1133,10 +1134,11 @@ static void prefill_share_observe_gpu(struct joint_owner *o) {
  if(last>first&&first&&p->share_gpu_experts&&p->share_gpu_layer<MOS_PREFILL_LAYERS) {
   u64 ns=last-first;u32 l=p->share_gpu_layer;
   p->share_gpu_ns[l]+=ns;p->share_gpu_n[l]+=p->share_gpu_experts;
+  p->gpu_expert_ns+=ns;p->gpu_streamed+=p->share_gpu_experts;p->gpu_samples++;
   if(p->cpu_experts_layer)p->share_g_ema=prefill_share_ema(p->share_g_ema,ns/p->share_gpu_experts);
-  pr_info("ROLE_FLASH_CPU_GPU_TIME layer=%u experts=%u gpu_ns=%llu c_ema_ns=%llu g_ema_ns=%llu before_cpu_join=1\n",
+  if(PF_MEASURE)pr_info("ROLE_FLASH_CPU_GPU_TIME layer=%u experts=%u gpu_ns=%llu c_ema_ns=%llu g_ema_ns=%llu before_cpu_join=1\n",
    l,p->share_gpu_experts,ns,p->share_c_ema,p->share_g_ema);
- } else pr_err("ROLE_FLASH_CPU_GPU_TIME_INVALID first=%llu last=%llu experts=%u\n",first,last,p->share_gpu_experts);
+ } else {p->gpu_invalid++;pr_err("ROLE_FLASH_CPU_GPU_TIME_INVALID first=%llu last=%llu experts=%u\n",first,last,p->share_gpu_experts);}
 }
 static void prefill_share_observe_wall(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
@@ -1147,9 +1149,10 @@ static void prefill_share_observe_wall(struct joint_owner *o) {
  u64 last=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+at+24));
  if(first&&last>first) {
   prefill_share_wall(&p->share_gate,p->share_wall_layer,p->share_wall_pending_arm,last-first,p->share_wall_streamed);
-  pr_info("ROLE_FLASH_CPU_WALL layer=%u arm=%u experts=%u wall_ns=%llu ratios=%u gate=%u\n",
+  p->wall_samples++;p->wall_shared+=p->share_wall_pending_arm==2;p->wall_gate_on+=p->share_gate.on;
+  if(PF_MEASURE)pr_info("ROLE_FLASH_CPU_WALL layer=%u arm=%u experts=%u wall_ns=%llu ratios=%u gate=%u\n",
    p->share_wall_layer,p->share_wall_pending_arm,p->share_wall_streamed,last-first,p->share_gate.nratio,p->share_gate.on);
- } else pr_err("ROLE_FLASH_CPU_WALL_INVALID first=%llu last=%llu\n",first,last);
+ } else {p->wall_invalid++;pr_err("ROLE_FLASH_CPU_WALL_INVALID first=%llu last=%llu\n",first,last);}
 }
 static int prefill_submit(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;int rc;u64 begin=role_now_ns();
@@ -1167,8 +1170,11 @@ static int prefill_submit(struct joint_owner *o) {
  }
  rc=prefill_run_copy(o);if(rc)return rc;
  rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);if(rc)return rc;
+ p->upload_ns+=role_now_ns()-begin;u64 posted=role_now_ns();
  rc=prefill_run_post(o);if(rc)return rc;
+ p->post_ns+=role_now_ns()-posted;
  if(p->cpu_n_tasks){int cr=prefill_cpu_run(o);if(cr)return cr;}   /* the CPU share runs while the GPU works on the same run */
+ u64 waiting=role_now_ns();
  rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);
  if(!rc&&p->d2h_wait) {   /* the MoE input rows reached the host */
   u64 end=role_now_ns()+PF_WAIT_NS;
@@ -1181,6 +1187,7 @@ static int prefill_submit(struct joint_owner *o) {
   rc=cr==1?0:cr;
  }
  if(rc==-ETIMEDOUT)pr_err("ROLE_FLASH_PREFILL_HANG sem_d=%u d_value=%u sem_c=%u c_value=%u\n",READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D)),p->d_value,READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C)),p->c_value);
+ p->complete_wait_ns+=role_now_ns()-waiting;
  {u64 w=role_now_ns()-begin;p->wait_ns+=w;if(p->runs<64){p->run_us[p->runs]=w/1000;p->run_mb[p->runs]=(p->copy_bytes-p->last_bytes)>>20;}p->last_bytes=p->copy_bytes;p->runs++;
  }
  if(!rc){prefill_share_observe_gpu(o);prefill_share_observe_wall(o);}
@@ -1338,6 +1345,16 @@ static int prefill_copy_bench_experts(struct joint_owner *o) {
  * off): tokens [0,rows) of `tokens` at positions from p0. The GPU runs
  * from one MoE half's route to its readback; the CPU groups; the walk and
  * the layers after it are the next run. */
+static void prefill_stage_reset(struct prefill_path *p) {
+ p->upload_ns=p->post_ns=p->complete_wait_ns=p->cpu_work_ns=p->draft_ns=p->gpu_expert_ns=p->gpu_streamed=0;
+ p->gpu_samples=p->gpu_invalid=p->wall_samples=p->wall_invalid=p->wall_shared=p->wall_gate_on=0;
+}
+static void prefill_stage_report(struct prefill_path *p) {
+ pr_info("ROLE_FLASH_PREFILL_STAGES upload_ns=%llu post_ns=%llu complete_wait_ns=%llu cpu_work_ns=%llu draft_ns=%llu gpu_expert_ns=%llu gpu_streamed=%llu\n",
+  p->upload_ns,p->post_ns,p->complete_wait_ns,p->cpu_work_ns,p->draft_ns,p->gpu_expert_ns,p->gpu_streamed);
+ pr_info("ROLE_FLASH_PREFILL_SHARE_TIMES gpu_samples=%u gpu_invalid=%u wall_samples=%u wall_invalid=%u shared=%u gate_on=%u c_ema_ns=%llu g_ema_ns=%llu before_cpu_join=1\n",
+  p->gpu_samples,p->gpu_invalid,p->wall_samples,p->wall_invalid,p->wall_shared,p->wall_gate_on,p->share_c_ema,p->share_g_ema);
+}
 static int prefill_chunk(struct joint_owner *o,const int *tokens,u32 rows,u64 p0,int history[2]) {
  const struct mos_prefill_geometry *g=&mos_prefill_geometry;
  u32 qsa=0,gdn=0;bool normed=false;int rc;
@@ -1428,11 +1445,13 @@ static int prefill_prompt_multi(struct joint_owner *o,const int *tokens,const u3
  if(total>MOS_PREFILL_CHUNK)return -EINVAL;
  u64 begin=role_now_ns();p->serial=false;p->skip_copies=false;p->prompts++;
  p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->segments=p->last_bytes=p->cpu_ns=p->cpu_experts=p->cpu_rows_total=0;
+ prefill_stage_reset(p);
  rc=prefill_chunk_multi(o,tokens,seq,n,total);
  if(!rc)for(u32 i=0;i<n;i++)memcpy(history_out[i],seq[i].history,sizeof(seq[i].history));
  p->delta=0;
  pr_info("ROLE_FLASH_PREFILL_MULTI status=%d seqs=%u tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu launches=%llu copies=%llu copy_bytes=%llu resident_experts=%llu segments=%llu\n",
   rc,n,total,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs,p->launches,p->copy_count,p->copy_bytes,p->resident,p->segments);
+ prefill_stage_report(p);
  return rc;
 }
 /* The draft head's K/V for the prompt cells (MtpDrafter prefill over the prompt): the chunk's final
@@ -1508,12 +1527,13 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
  if(PF_MEASURE==5&&p->prompts==3){int sp=prefill_spread_probe(o);if(sp)pr_err("ROLE_FLASH_SPREAD_COPY_BENCH_ERROR status=%d\n",sp);}
  if(PF_MEASURE==4&&p->prompts==3){int pr=prefill_overlap_probe(o);if(pr)pr_err("ROLE_FLASH_OVERLAP_PROBE_ERROR status=%d\n",pr);}
  if(((PF_MEASURE==1&&p->prompts==1)||(PF_MEASURE==3&&p->prompts==3))){int br=prefill_copy_bench_experts(o);if(br)pr_err("ROLE_FLASH_EXPERT_COPY_BENCH_ERROR status=%d\n",br);}p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->segments=p->last_bytes=p->cpu_ns=p->cpu_experts=p->cpu_rows_total=0;
+ prefill_stage_reset(p);
  memcpy(history,o->instance.history,sizeof(history));
  for(u32 c0=0;c0<n&&!rc;c0+=MOS_PREFILL_CHUNK) {
   u32 rows=min_t(u32,MOS_PREFILL_CHUNK,n-c0);
   rc=prefill_chunk(o,tokens+c0,rows,(u64)position+c0,history);
 #if MOS_STRATA_DRAFT_HEAD
-  if(!rc&&mos_strata_model_drafts(o))rc=prefill_draft_cells(o,tokens+c0,tokens+c0+rows,rows,(u64)position+c0);
+  if(!rc&&mos_strata_model_drafts(o)){u64 dt=role_now_ns();rc=prefill_draft_cells(o,tokens+c0,tokens+c0+rows,rows,(u64)position+c0);p->draft_ns+=role_now_ns()-dt;}
 #endif
  }
  if(!rc)memcpy(o->instance.history,history,sizeof(history));
@@ -1530,11 +1550,12 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
   }
   p->serial=false;
  }
- for(u64 i=0;i<p->runs&&i<64;i+=8){const u64 *r=p->run_us+i,*m=p->run_mb+i;
+ if(PF_MEASURE)for(u64 i=0;i<p->runs&&i<64;i+=8){const u64 *r=p->run_us+i,*m=p->run_mb+i;
   pr_info("ROLE_FLASH_PREFILL_RUN_US from=%llu us %llu %llu %llu %llu %llu %llu %llu %llu copy_mb %llu %llu %llu %llu %llu %llu %llu %llu\n",i,r[0],r[1],r[2],r[3],r[4],r[5],r[6],r[7],m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7]);}
  pr_info("ROLE_FLASH_PREFILL_TIME skip_copies=%d status=%d tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu launches=%llu bind_ns=%llu copies=%llu copy_bytes=%llu resident_experts=%llu segments=%llu\n",(int)p->skip_copies,rc,n,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs,p->launches,p->bind_ns,p->copy_count,p->copy_bytes,p->resident,p->segments);
  pr_info("ROLE_FLASH_PREFILL_CPU_SHARE experts=%llu rows=%llu cpu_ns=%llu permille=%u wave=%u disk_experts=%llu resident_prefix=%d\n",p->cpu_experts,p->cpu_rows_total,p->cpu_ns,o->policy.cpu_share_permille,p->cpu_wave,p->disk_experts,(int)p->resident_prefix);
- {   /* The measured split per layer: c and g as means, and how many Experts the layer handed to the CPU. */
+ prefill_stage_report(p);
+ if(PF_MEASURE){   /* Per-layer diagnostics are outside the production console path. */
   u64 c_all=0,g_all=0;u32 n_all=0;
   for(u32 l=0;l<MOS_PREFILL_LAYERS;l++){u64 c=p->share_cpu_ns[l]/max_t(u32,1,p->share_cpu_n[l]),g2=p->share_gpu_ns[l]/max_t(u32,1,p->share_gpu_n[l]);
    if(p->share_take[l])pr_info("ROLE_FLASH_CPU_SPLIT_LAYER layer=%u c_ns=%llu g_ns=%llu taken=%u\n",l,c,g2,p->share_take[l]);
