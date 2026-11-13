@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <iostream>
 #include <memory>
 #include <random>
@@ -151,6 +152,22 @@ static J summarize(const std::vector<std::unique_ptr<Request>>&rs,double seconds
  add(out,"producer_p999_us",quantile(producer,.999));add(out,"owner_queue_p999_us",quantile(owner_queue,.999));add(out,"add_handle_p999_us",quantile(add_handle,.999));
  for(auto spec:std::vector<std::pair<const char*,std::vector<double>*>>{{"ttft",&ttft},{"tpot",&tpot_values},{"complete_latency",&latency}}){std::string name=spec.first;add(out,(name+"_p50_ms").c_str(),quantile(*spec.second,.5));add(out,(name+"_p99_ms").c_str(),quantile(*spec.second,.99));if(rs.size()>=20000&&spec.second->size()>=20000)add(out,(name+"_p999_ms").c_str(),quantile(*spec.second,.999));}
  for(int i=0;i<2;i++){J v=json_object_new_object();add(v,"goodput_rps_without_exact",slo[i]/seconds);add(v,"goodput_rps_with_exact",unavailable?NAN:slo_exact[i]/seconds);add(v,"fraction_slo_without_exact",double(slo[i])/rs.size());add(v,"fraction_slo_with_exact",unavailable?NAN:double(slo_exact[i])/rs.size());flag(v,"rate_meets_99pct_without_exact",slo[i]>=.99*rs.size());json_object_object_add(v,"rate_meets_99pct_with_exact",unavailable?nullptr:json_object_new_boolean(slo_exact[i]>=.99*rs.size()));json_object_object_add(out,i?"server_slo":"interactive_slo",v);}
+ /* Per logical model, because "how many models meet one SLO" cannot be read from a total: each model needs its
+  * own due->first and end quantiles over the requests actually routed to it, plus its own completion fraction.
+  * A model with no traffic contributes no row, so an idle model never looks like a meeting one. */
+ {
+  std::map<std::string,std::vector<double>> by_ttft,by_end;std::map<std::string,int> by_req,by_ok;
+  for(auto&ptr:rs){auto&r=*ptr;const std::string&m=r.c->model_id;by_req[m]++;if(r.complete)by_ok[m]++;
+   if(r.first)by_ttft[m].push_back(double(r.first-r.due)/1e6);
+   if(r.complete)by_end[m].push_back(double(r.done-r.due)/1e6);}
+  J models=json_object_new_array();for(auto&kv:by_req){J row=json_object_new_object();add(row,"model_id",kv.first.c_str());
+   number(row,"requests",kv.second);number(row,"complete",by_ok[kv.first]);
+   number(row,"fraction_complete",kv.second?double(by_ok[kv.first])/kv.second:NAN);
+   add(row,"due_to_first_p50_ms",quantile(by_ttft[kv.first],.5));add(row,"due_to_first_p99_ms",quantile(by_ttft[kv.first],.99));
+   add(row,"due_to_end_p50_ms",quantile(by_end[kv.first],.5));add(row,"due_to_end_p99_ms",quantile(by_end[kv.first],.99));
+   json_object_array_add(models,row);}
+  json_object_object_add(out,"models",models);
+ }
  add(out,"guest_host_cpu_seconds",cpu);add(out,"guest_host_cpu_seconds_per_1000_output_tokens",tokens?cpu*1000/tokens:NAN);add(out,"generator_cpu_seconds",client_cpu);number(out,"cpu_accounting_version",2);add(out,"cpu_boundary","accounting-v2: cgroup usage_usec or unique Tgid thread-group utime+stime; entire arrival window plus response drain; excludes generator; null without target counters");return out;
 }
 int main(int argc,char**argv){try{
