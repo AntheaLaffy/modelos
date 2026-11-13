@@ -7,6 +7,7 @@
 #include <string.h>
 #include <assert.h>
 #include <errno.h>
+#include "serve/platform/model-disk.h"
 typedef uint8_t u8;
 typedef uint32_t u32;
 typedef uint64_t u64;
@@ -33,6 +34,9 @@ u64 mos_role_memory_free_bytes(void);
 static u32 crc32(const void *,u64);
 int mos_strata_disk_open(const char *,struct mos_strata_disk **);
 void mos_strata_disk_close(struct mos_strata_disk *);
+u64 mos_strata_disk_bytes(struct mos_strata_disk *);
+u32 mos_strata_disk_read_limit(struct mos_strata_disk *);
+int mos_strata_disk_read(struct mos_strata_disk *,u64,void *,size_t);
 /* Both declarations/state and functions below come from production image.c. */
 #include "image-source-under-test.h"
 static u32 crc32(const void *p,u64 bytes) {
@@ -46,7 +50,13 @@ u64 mos_role_memory_free_bytes(void) {
     return free;
 }
 int mos_strata_disk_open(const char *name,struct mos_strata_disk **out) {
-    assert(!strcmp(name,"vda") && !disk.open);disk.open=1;*out=&disk;opens++;return 0;
+    assert((!strcmp(name,"vda")||!strcmp(name,"model-vda")) && !disk.open);disk.open=1;*out=&disk;opens++;return 0;
+}
+u64 mos_strata_disk_bytes(struct mos_strata_disk *p){assert(p==&disk&&p->open);return image.segment[native_slot].bytes;}
+u32 mos_strata_disk_read_limit(struct mos_strata_disk *p){assert(p==&disk&&p->open);return 512;}
+int mos_strata_disk_read(struct mos_strata_disk *p,u64 sector,void *destination,size_t bytes){
+    assert(p==&disk&&p->open&&bytes<=512&&sector*512+bytes<=image.segment[native_slot].bytes);
+    memset(destination,0x2a,bytes);return 0;
 }
 void mos_strata_disk_close(struct mos_strata_disk *p) {
     assert(p==&disk && disk.open && !bound);disk.open=0;closes++;
@@ -138,5 +148,17 @@ int main(void) {
     assert(!native_disk && !slots[1].allocated && slots[5].allocated);
     assert(role_image_source_release(5)==0 && !slots[5].allocated);
     assert(opens==closes);
-    puts("IMAGE_SOURCE_HOST_PASS selected Image slots, foreign completion rejection, borrower isolation and terminal unbind retry; no GPU arithmetic");
+    image.version=2;image.segment[5].reserved=1;image.segment[5].physical=0;
+    image.segment[5].sector=image.segment[5].crc32=0;native_slot=5;
+    void *reader=NULL;u64 bytes=0;u8 data[1024] __attribute__((aligned(512)));
+    assert(!role_native_image_stream_open(&reader,&bytes)&&reader==&disk&&bytes==image.segment[5].bytes);
+    void *foreign=NULL;assert(role_native_image_stream_open(&foreign,&bytes)==-EBUSY&&!foreign);
+    assert(role_native_image_stream_read((void*)1,0,data,512)==-EINVAL);
+    assert(role_native_image_stream_read(reader,1,data,512)==-EINVAL);
+    assert(!role_native_image_stream_read(reader,0,data,sizeof(data)));
+    for(unsigned i=0;i<sizeof(data);i++)assert(data[i]==0x2a);
+    assert(role_native_image_stream_close((void*)1)==-ESTALE);
+    assert(!role_native_image_stream_close(reader)&&!native_stream_disk);
+    assert(role_native_image_stream_read(reader,0,data,512)==-EINVAL);
+    puts("IMAGE_SOURCE_HOST_PASS selected Image slots, foreign completion rejection, borrower isolation, terminal unbind retry and bounded external stream; no GPU arithmetic");
 }

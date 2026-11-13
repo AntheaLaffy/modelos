@@ -205,6 +205,7 @@ struct source_instance {
     const struct source_image *input;
     u64 weight_file_offset;
     bool live,pending,image_held,image_release_pending,context,step_queued;
+    bool image_streamed;void *image_reader;
     bool training_programs,training_loss_programs,training_head_program,training_norm_program,training_down_program,training_silu_program,training_gate_up_program;
     struct mos_training_job training_job;
     struct source_object training_objects[112][3];
@@ -855,11 +856,50 @@ static u64 source_copy_alias_span(const struct source_instance *model) {
     bytes=max_t(u64,bytes,kv);
     return ALIGN(max_t(u64,bytes,2ULL<<30),2ULL<<20);
 }
+static const u8 *source_program_input(struct source_instance *model,const struct mos_native_program_source *input) {
+    u64 offset=input->offset;
+    if(model->image_streamed) {
+        const struct mos_native_model_header *h=role_va(model->image.physical);
+        if(offset<h->programs_offset || offset-h->programs_offset>h->programs_bytes ||
+           input->bytes>h->programs_bytes-(offset-h->programs_offset))return NULL;
+        offset=4096+offset-h->programs_offset;
+    }
+    if(offset>model->image.bytes || input->bytes>model->image.bytes-offset)return NULL;
+    return role_va(model->image.physical+offset);
+}
+#if MOS_NATIVE_PROGRAM_FAMILY == 1
+static int source_stream_image_acquire(struct source_instance *model) {
+    if(model->image_held)return 0;
+    struct mos_native_model_header expected;
+    memcpy(&expected,native_expected_header,sizeof(expected));
+    if(expected.bytes!=model->input->bytes || expected.programs_offset>expected.bytes ||
+       expected.programs_bytes>expected.bytes-expected.programs_offset || expected.programs_bytes>~0U-4096)return -EINVAL;
+    u64 bytes=model->input->bytes;
+    if(!model->image_reader) {
+        int rc=role_native_image_stream_open(&model->image_reader,&bytes);if(rc)return rc;
+        model->image_streamed=true;
+        if(bytes!=expected.bytes)return -EINVAL;
+    }
+    if(!model->image.allocated) {
+        int rc=source_backing(model,&model->image,0,4,4096+ALIGN(expected.programs_bytes,4096));if(rc)return rc;
+    }
+    int rc=role_native_image_stream_read(model->image_reader,0,role_va(model->image.physical),4096);if(rc)return rc;
+    if(memcmp(role_va(model->image.physical),&expected,sizeof(expected)))return -EINVAL;
+    rc=role_native_image_stream_read(model->image_reader,expected.programs_offset,
+        role_va(model->image.physical+4096),ALIGN(expected.programs_bytes,512));if(rc)return rc;
+    model->weight_file_offset=expected.weights_offset;model->image_held=true;
+    pr_info("ROLE_NATIVE_IMAGE_STREAM bytes=%llu program_ram=%llu weight_stage=1048576\n",bytes,model->image.bytes);
+    return 0;
+}
+#endif
 #if MOS_NATIVE_PROGRAM_FAMILY == 1
 static int source_vllm_post(struct source_instance *,u64);
 #endif
 #include "native-relocation.c"
 static int source_image_acquire(struct source_instance *model) {
+#if MOS_NATIVE_PROGRAM_FAMILY == 1
+    if(model->input && model->input->program_family==1)return source_stream_image_acquire(model);
+#endif
     if(!model->input || model->image_release_pending)return -EBUSY;
     if(model->image_held)return 0;
     u64 bytes;int rc=model->input->acquire(model->input->reader,&model->image.id,&bytes);if(rc)return rc;
@@ -885,6 +925,13 @@ static int source_image_acquire(struct source_instance *model) {
  * is retried on this same Image without consuming the borrower twice. */
 static int source_image_drop(struct source_instance *model) {
     if(model->image.mapped)return -EBUSY;
+    if(model->image_streamed) {
+        if(model->pending)return -EBUSY;
+        int rc=source_retire_object(&model->image);if(rc)return rc;
+        if(model->image_reader){rc=role_native_image_stream_close(model->image_reader);if(rc)return rc;}
+        model->image_reader=NULL;model->image_streamed=model->image_held=false;
+        memset(&model->image,0,sizeof(model->image));return 0;
+    }
     if(model->image_held) {
         int rc=model->input->put(model->input->reader);if(rc)return rc;
         model->image_held=false;model->image_release_pending=true;
@@ -898,18 +945,25 @@ static int source_image_drop(struct source_instance *model) {
 }
 /* The component input remains deliberately unable to enter model serving. */
 static int source_image_present(void) {
+#if MOS_NATIVE_PROGRAM_FAMILY == 1
+    void *reader=NULL;u64 bytes;
+    int rc=role_native_image_stream_open(&reader,&bytes);if(rc)return rc;
+    int closed=role_native_image_stream_close(reader);
+    return closed?closed:bytes==source_default_image.bytes;
+#else
     struct mos_object_id id;u64 bytes,physical,capacity;u32 tier;
     const struct source_image *input=&source_default_image;
     int rc=input->acquire(input->reader,&id,&bytes);if(rc)return rc;
     rc=mos_role_object_location(id,&physical,&capacity,&tier);
     int present=!rc && !tier && bytes>=8 && capacity>=bytes && !memcmp(role_va(physical),"MOSNAT01",8);
     int put=input->put(input->reader);return rc?rc:put?put:present;
+#endif
 }
 static int source_program_load(struct source_instance *model,unsigned index,const struct mos_native_program_source *input,
     const struct mos_native_symbol *symbols,size_t symbol_count) {
     model->compiled.valid=false;model->frame_constants_ready=false;
     if(input->offset>model->input->bytes || input->bytes>model->input->bytes-input->offset)return -EINVAL;
-    const u8 *elf=role_va(model->image.physical+input->offset);size_t bytes;
+    const u8 *elf=source_program_input(model,input);size_t bytes;if(!elf)return -EINVAL;
     int rc=mos_native_module_bytes(elf,input->bytes,&bytes);if(rc)return rc;
     struct source_program *p=&model->program[index];
     /* Immutable instructions belong in cached VID memory. Shared SYS mappings
@@ -997,11 +1051,12 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
     for(unsigned i=0;i<model->input->program_count;i++) {
         const struct mos_native_program_source *input=&model->input->programs[i];size_t bytes;
         if(input->offset>model->input->bytes || input->bytes>model->input->bytes-input->offset)return -EINVAL;
-        rc=mos_native_module_bytes(role_va(model->image.physical+input->offset),input->bytes,&bytes);if(rc)return rc;
+        const u8 *elf=source_program_input(model,input);if(!elf)return -EINVAL;
+        rc=mos_native_module_bytes(elf,input->bytes,&bytes);if(rc)return rc;
         if(bytes>*staging_bytes)*staging_bytes=bytes;
         if(!input->function_only) {
             struct mos_native_prepared requirements;
-            rc=mos_native_requirements(role_va(model->image.physical+input->offset),input->bytes,
+            rc=mos_native_requirements(elf,input->bytes,
                 (const u8 *)input->entry,strlen(input->entry),&requirements);if(rc)return rc;
             local_per_thread=max_t(u32,local_per_thread,ALIGN(requirements.local_bytes,16));
         }
@@ -1225,13 +1280,13 @@ static int source_load(struct source_instance *model,const struct source_image *
     struct mos_native_symbol table={0};
     /* An Image built before NVIDIA's function replaced the compiled one has no table: its function needs none. */
     if(asmfuncs) {
-        elf=role_va(model->image.physical+asmfuncs->offset);
+        elf=source_program_input(model,asmfuncs);if(!elf)return -EINVAL;
         rc=source_program_load(model,SOURCE_FAULT_ROLE+1,asmfuncs,NULL,0);if(rc)return source_activation_error("source_load",__LINE__,rc);
         rc=mos_native_function_offset(elf,asmfuncs->bytes,(const u8 *)"__cuda_syscall_asmFuncs",23,&offset);if(rc)return source_activation_error("source_load",__LINE__,rc);
         table=(struct mos_native_symbol){(const u8 *)"__cuda_syscall_asmFuncs",23,model->program[SOURCE_FAULT_ROLE+1].object.va+offset};
     }
     rc=source_program_load(model,SOURCE_FAULT_ROLE,fault,asmfuncs?&table:NULL,asmfuncs?1:0);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    elf=role_va(model->image.physical+fault->offset);
+    elf=source_program_input(model,fault);if(!elf)return -EINVAL;
     rc=mos_native_function_offset(elf,fault->bytes,(const u8 *)"__assertfail",12,&offset);if(rc)return source_activation_error("source_load",__LINE__,rc);
     const struct mos_native_symbol assertion={(const u8 *)"__assertfail",12,model->program[SOURCE_FAULT_ROLE].object.va+offset};
     unsigned role_count=0;
@@ -1263,7 +1318,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     }
     /* No program or frame points at staging after the final copy release.
      * Retire its mapping through the MMU fence before returning its RAM. */
-    rc=source_retire_object(&model->staging);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    if(!model->image_streamed){rc=source_retire_object(&model->staging);if(rc)return source_activation_error("source_load",__LINE__,rc);}
     const struct mos_native_model_header *header=role_va(model->image.physical);
     u64 weight_bytes=header->programs_offset-header->weights_offset;
     u64 activation_end=role_now_ns();
@@ -1278,11 +1333,23 @@ static int source_load(struct source_instance *model,const struct source_image *
      * it above every live object: a live object sharing those 2 MiB slots would
      * fall back to 4 KiB pages for its whole extent. */
     u64 temporary=(model->move_va-model->image.bytes)&~((2ULL<<20)-1);
+    if(model->image_streamed) {
+        u64 at=0;
+        while(at<weight_bytes) {
+            u32 n=min_t(u64,min_t(u64,1U<<20,model->staging.bytes),weight_bytes-at)&~511U;
+            if(!n)return -EINVAL;
+            rc=role_native_image_stream_read(model->image_reader,header->weights_offset+at,role_va(model->staging.physical),n);if(rc)return rc;
+            rc=source_copy_sync(model,model->staging.va,model->weights.va+at,n);if(rc)return rc;
+            at+=n;
+        }
+        rc=source_retire_object(&model->staging);if(rc)return rc;
+    } else {
     rc=source_map(model,&model->image,temporary);if(rc)return source_activation_error("source_load",__LINE__,rc);
     pr_info("M6_NATIVE_MODEL_UPLOAD bytes=%llu source=%llx destination=%llx owned_bytes=%llu\n",weight_bytes,temporary+header->weights_offset,model->weights.va,model->weights.bytes);
     rc=source_copy_sync(model,temporary+header->weights_offset,model->weights.va,weight_bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=mos_role_gpu_unmap(model->image.map);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_wait_map(model->image.map);if(rc)return source_activation_error("source_load",__LINE__,rc);model->image.mapped=false;
+    }
     pr_info("M6_NATIVE_MODEL_UPLOAD_PASS bytes=%llu release=%u\n",weight_bytes,*source_signal(model));
     activation_end=role_now_ns();
     pr_info("ROLE_MODEL_ACTIVATE phase=weights elapsed_ns=%llu\n",activation_end-activation_phase);

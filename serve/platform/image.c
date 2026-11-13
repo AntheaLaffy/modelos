@@ -39,6 +39,7 @@ static bool image_timing_adapter;
 static bool native_planned[ARRAY_SIZE(image.segment)];
 static int native_active_slot = -1, native_result;
 static struct mos_strata_disk *native_disk;
+static struct mos_strata_disk *native_stream_disk;
 static struct {u64 physical,bytes,begin,read_end,crc_end;u32 crc;} native_activation;
 /* The bootstrap read leaves the Image device open when a native restore is
  * planned, so one NVMe bring-up (about 0.31 s) serves both reads. */
@@ -245,6 +246,31 @@ int role_image_source_release(u32 slot) {
 }
 /* Legacy calls name only the default Image. Other descriptors carry an
  * explicit slot through acquire, restore completion, put and retirement. */
+int role_native_image_stream_open(void **reader,u64 *bytes) {
+    if(!reader || !bytes || native_slot<0 || native_stream_disk || native_disk || prefetch_disk)return -EBUSY;
+    const struct segment *s=&image.segment[native_slot];
+    if(!mos_model_disk_external(image.version,s->kind,s->reserved,s->physical,s->sector,s->crc32))return -EOPNOTSUPP;
+    struct mos_strata_disk *disk;
+    int rc=mos_strata_disk_open(mos_model_disk_name(s->reserved),&disk);if(rc)return rc;
+    if(mos_strata_disk_bytes(disk)!=s->bytes){mos_strata_disk_close(disk);return -EINVAL;}
+    native_stream_disk=disk;*reader=disk;*bytes=s->bytes;return 0;
+}
+int role_native_image_stream_read(void *reader,u64 offset,void *destination,u32 bytes) {
+    if(!reader || reader!=native_stream_disk || !destination || !bytes || (offset|bytes|(u64)destination)&511 ||
+       native_slot<0 || offset>image.segment[native_slot].bytes || bytes>image.segment[native_slot].bytes-offset)return -EINVAL;
+    u32 limit=mos_strata_disk_read_limit(native_stream_disk);if(!limit || limit&511)return -EINVAL;
+    u8 *target=destination;
+    while(bytes) {
+        u32 n=bytes<limit?bytes:limit;
+        int rc=mos_strata_disk_read(native_stream_disk,offset/512,target,n);if(rc)return rc;
+        offset+=n;target+=n;bytes-=n;
+    }
+    return 0;
+}
+int role_native_image_stream_close(void *reader) {
+    if(!reader || reader!=native_stream_disk)return -ESTALE;
+    mos_strata_disk_close(native_stream_disk);native_stream_disk=NULL;return 0;
+}
 int role_gpu_image_restore_post(void) {
     return native_slot<0?-EBUSY:role_image_source_restore_post(native_slot);
 }

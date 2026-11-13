@@ -2,6 +2,11 @@
 #ifndef MODELOS_NATIVE_CHANNEL_H
 #define MODELOS_NATIVE_CHANNEL_H
 #include <linux/types.h>
+/* Bounded model-data activation staging; retain reader and Objects through
+ * the last using copy fence. This port is driven by its serialized owner. */
+int role_native_image_stream_open(void **reader,u64 *bytes);
+int role_native_image_stream_read(void *reader,u64 offset,void *destination,u32 bytes);
+int role_native_image_stream_close(void *reader);
 /* repr(C) counterpart of gpu-native::channel::Aliases on x86-64. */
 struct mos_native_aliases {
     u64 *fifo;
