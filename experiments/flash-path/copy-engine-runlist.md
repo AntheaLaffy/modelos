@@ -69,7 +69,14 @@ Two runlists, 64 MiB copy on runlist **13** and the compute chain on runlist **0
 | both issued, compute first | **14.81** (compute) then copy 19.94 |
 
 Serial would be **34.7 ms** (14.74 + 20.0). Measured together: **20.0 ms** — the pair costs the longer side, not
-the sum. **The copy engines do overlap compute on this machine, 42% below the serial sum.**
+the sum. **The copy engines do overlap compute on this machine.**
+
+*Boundary, on the DMA lane's correction*: the conservative comparison is the pair (**20.00 ms**) against the
+**solo sum measured separately (31.97 ms = 12.21 compute + 19.77 copy)**, not against the sum of two already
+overlapped paired timestamps (34.74 ms). Either way the pair is far below serial; **no 42% serving speedup follows
+from this** — it is a host-level overlap result, one sample per arm after one untimed warm-up, and the same job's
+serving path was 0/5 complete. The RAM-stage source on the CE ran at only **3.395 GB/s**, unlike the idle Expert
+source, so this does not predict Expert-copy throughput.
 
 That overturns the "the channels serialise" reading this file carried from the old `PF_MEASURE=4` probe, which (per
 the DMA lane) posted all arms to the compute channel and read the pending marker as completion.
