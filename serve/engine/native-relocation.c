@@ -75,6 +75,9 @@ static int source_training_program_post(struct source_instance *model,const stru
 static int source_compute_post(struct source_instance *model) {
     model->profile_step=model->profiling;
     u64 begin=model->profile_step?role_now_ns():0;
+#if MOS_NATIVE_PROGRAM_FAMILY == 1
+    if(model->input->program_family==1)return source_vllm_post(model,begin);
+#endif
     int rc=source_reset_stream(model);if(rc)return rc;
     struct mos_native_forward forward;
     rc=source_attention_forward(model,&forward);if(rc){model->ops=0;return rc;}

@@ -1,0 +1,36 @@
+"""Actual native C owner plus actual Rust composer and original ELF metadata."""
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+from serve.image.vllm_programs import collect
+
+
+class NativeVllmOwner(unittest.TestCase):
+    def test_independent_requests_share_only_ordered_scratch_and_fail_before_post(self):
+        sources=collect(['/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r8/kernel-capture',
+            '/workspaces/kernels/20261103T040556Z-compose-batch'],'/workspaces/modelos/assets/native-fault-r2')
+        with tempfile.TemporaryDirectory(prefix='modelos-native-vllm-owner-') as directory:
+            out=Path(directory);library=out/'libmodelos_gpu_native.rlib'
+            subprocess.run(['rustc','--edition=2021','--crate-name','modelos_gpu_native','--crate-type','rlib','-O',
+                'serve/gpu-native/src/lib.rs','-o',str(library)],check=True)
+            subprocess.run(['rustc','--edition=2021','--crate-type','cdylib','-O',
+                'serve/gpu-native/examples/vllm-ffi-fixture.rs','--extern','modelos_gpu_native='+str(library),
+                '-o',str(out/'libfixture.so')],check=True)
+            source=Path('serve/engine/native-owner.c').read_text()
+            start=source.index('static const char *const source_roles[SOURCE_PROGRAM_ROLES]')
+            stop=source.index(';',start)+1
+            (out/'owner-roles.h').write_text(source[start:stop])
+            (out/'catalog').write_text(''.join(f"{r['role']} {r['origin']} {r['entry']} {r['path']} {r['dynamic_shared']}\n"
+                for r in sources if not r.get('function_only')))
+            subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror','-I.','-I'+str(out),
+                'serve/gpu-native/tests/vllm_owner.c','-L'+str(out),'-lfixture','-Wl,-rpath,'+str(out),
+                '-o',str(out/'owner')],check=True)
+            run=subprocess.run([str(out/'owner'),str(out/'catalog')],capture_output=True,text=True)
+            self.assertEqual(run.returncode,0,run.stderr)
+            print(run.stdout,end='')
+            self.assertIn('C_NATIVE_VLLM_OWNER PASS',run.stdout)
+
+
+if __name__=='__main__':unittest.main()

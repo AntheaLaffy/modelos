@@ -12,6 +12,7 @@
 #include "../memory/placement.h"
 #include "../memory/move.h"
 #include "native-forward.h"
+#include "native-vllm.h"
 #include "native-image-data.h"
 #include "training-state-data.h"
 #ifndef MOS_NATIVE_PROGRAM_FAMILY
@@ -33,7 +34,16 @@
 #define SOURCE_TRAINING_GROUPS SOURCE_PROGRAM_ROLES
 #endif
 #define SOURCE_FAULT_ROLE SOURCE_PROGRAM_ROLES
+#if MOS_NATIVE_PROGRAM_FAMILY == 1
+#define SOURCE_VLLM_GROUPS 16U
+#define SOURCE_FRAMES (512U*SOURCE_VLLM_GROUPS)
+#define SOURCE_VLLM_METADATA (SOURCE_VLLM_GROUPS*65536U)
+#define SOURCE_VLLM_SCRATCH ((u64)SOURCE_ROWS*(4*SOURCE_HIDDEN_BYTES+SOURCE_QUERY_BYTES+MOS_NATIVE_KV_HEADS*MOS_NATIVE_HEAD_DIM*2)+(16ULL<<20))
+#else
 #define SOURCE_FRAMES ((MOS_NATIVE_LAYERS+1U)*SOURCE_KERNELS)
+#define SOURCE_VLLM_METADATA 0U
+#define SOURCE_VLLM_SCRATCH 0ULL
+#endif
 #define SOURCE_TRAINING_FRAMES 1024U
 #define SOURCE_FRAME_BYTES 2560U
 #define SOURCE_CONSTANT_BYTES 2048U
@@ -77,7 +87,7 @@ struct source_kv_piece {struct mos_object_id id;u64 map;};
  * A prefill row contributes a new query; its prior prefix appears once per
  * Request. Decode contributes one list per Request as well. */
 #define SOURCE_INDEX_CAPACITY ((u64)SOURCE_REQUESTS*SOURCE_SEQUENCE)
-#define SOURCE_METADATA_BYTES (SOURCE_INDEX_CAPACITY*8+(u64)SOURCE_ROWS*128+65536)
+#define SOURCE_METADATA_BYTES (SOURCE_INDEX_CAPACITY*8+(u64)SOURCE_ROWS*128+65536+SOURCE_VLLM_METADATA)
 #define SOURCE_ATTN_INDICES 4096U
 #define SOURCE_ATTN_SPLITS (SOURCE_ATTN_INDICES+SOURCE_INDEX_CAPACITY*8)
 #define SOURCE_ATTN_UNEVEN (SOURCE_ATTN_SPLITS+4096U)
@@ -94,7 +104,7 @@ struct source_kv_piece {struct mos_object_id id;u64 map;};
 #define SOURCE_QKV_BYTES ((MOS_NATIVE_QUERY_HEADS+2U*MOS_NATIVE_KV_HEADS)*MOS_NATIVE_HEAD_DIM*2U)
 #define SOURCE_GATE_BYTES (MOS_NATIVE_INTERMEDIATE*4U)
 #define SOURCE_ACTIVATION_BYTES (MOS_NATIVE_INTERMEDIATE*2U)
-#define SOURCE_SCRATCH_BYTES ALIGN((u64)SOURCE_ROWS*(2*SOURCE_HIDDEN_BYTES+SOURCE_QKV_BYTES+SOURCE_QUERY_BYTES+SOURCE_GATE_BYTES+SOURCE_ACTIVATION_BYTES+MOS_NATIVE_HIDDEN*8*2)+(u64)SOURCE_REQUESTS*(MOS_NATIVE_QUERY_HEADS*8*MOS_NATIVE_HEAD_DIM*4+MOS_NATIVE_QUERY_HEADS*8*4+SOURCE_HIDDEN_BYTES+MOS_NATIVE_VOCAB*6)+SOURCE_ATTN_BYTES+65536,2ULL<<20)
+#define SOURCE_SCRATCH_BYTES ALIGN((u64)SOURCE_ROWS*(2*SOURCE_HIDDEN_BYTES+SOURCE_QKV_BYTES+SOURCE_QUERY_BYTES+SOURCE_GATE_BYTES+SOURCE_ACTIVATION_BYTES+MOS_NATIVE_HIDDEN*8*2)+(u64)SOURCE_REQUESTS*(MOS_NATIVE_QUERY_HEADS*8*MOS_NATIVE_HEAD_DIM*4+MOS_NATIVE_QUERY_HEADS*8*4+SOURCE_HIDDEN_BYTES+MOS_NATIVE_VOCAB*6)+SOURCE_ATTN_BYTES+65536+SOURCE_VLLM_SCRATCH,2ULL<<20)
 struct source_object {struct mos_object_id id;u64 physical,bytes,va,map;u32 tier;bool allocated,mapped;
  struct mos_group_image group_image;struct mos_group group;struct mos_residency resident;};
 struct source_qmd_template {u32 grid[3],block[3],shared,words[96];bool valid;};
@@ -174,6 +184,15 @@ static const struct source_image source_default_image={
  * from this CPU input every Step; the hardware-owned copy is never read back. */
 struct source_compute_cache {
     struct mos_native_forward forward;
+#if MOS_NATIVE_PROGRAM_FAMILY == 1
+    struct mos_vllm8b_step_v1 vllm;
+    struct mos_vllm8b_layer_v1 vllm_layers[MOS_NATIVE_LAYERS];
+    struct mos_vllm8b_loaded_v2 vllm_bank[20];
+    struct mos_vllm8b_sequence_v1 vllm_sequences[SOURCE_VLLM_GROUPS];
+    u32 vllm_pages[SOURCE_VLLM_GROUPS][512];
+    u64 vllm_arena[2048],vllm_metadata,vllm_generation;
+    struct mos_native_model_op vllm_op;
+#endif
     u32 last[SOURCE_REQUESTS],push[SOURCE_COMMAND_BYTES/4];
     unsigned count,prefix_words,prefix_ops,prefix_release;
     unsigned words,frames,ops,release,chain_frame;
@@ -306,6 +325,15 @@ static int source_bind_image(struct source_instance *model,const struct source_i
     model->input=input;return 0;
 }
 static int source_retire_object(struct source_object *o);
+#if MOS_NATIVE_PROGRAM_FAMILY == 1
+/* Keep argmax/KV at their system-ordering role indices. The origin+entry
+ * resolver, never a legacy name, binds every vLLM callback to these handles. */
+static const char *const source_roles[SOURCE_PROGRAM_ROLES]={
+    "vllm_embedding","vllm_rms0","vllm_wmma16","vllm_qk_rope","vllm_group_copy","vllm_kv",
+    "vllm_fa_decode","vllm_fa_combine32","vllm_residual","vllm_silu","vllm_fa_combine8",
+    "vllm_reset","vllm_argmax","vllm_cast","vllm_fa_prefill","vllm_tensor_qkv",
+    "vllm_tensor_other","vllm_final","vllm_gemv64","vllm_gemv128"};
+#else
 static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm","rope","kv_store",
     "attention1","attention2","add_rms_norm","silu","splitk","metadata","argmax","cast","prefill_attention",
     "prefill_qkv_gemm","prefill_output_gemm","prefill_gate_up_gemm","prefill_down_gemm",
@@ -316,6 +344,7 @@ static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm"
     ,MOS_TRAINING_EXTRA_ROLE_NAMES
 #endif
 };
+#endif
 static_assert(ARRAY_SIZE(source_roles)==SOURCE_PROGRAM_ROLES,"program role table capacity");
 /* Training programs are one optional paired capability of the immutable
  * Image. A partial/duplicate pair fails before acquiring a GPU channel or
@@ -333,6 +362,7 @@ static int source_lora_programs(const struct source_image *input) {
 /* Optional complete source-compiled loss capability, never a partial graph. */
 static int source_loss_programs(const struct source_image *input) {
     if(!input || !input->programs)return -EINVAL;
+    if(input->program_family)return 0;
     unsigned counts[3]={0};
     for(unsigned i=0;i<input->program_count;i++) {
         const char *role=input->programs[i].role;if(!role)return -EINVAL;
@@ -825,6 +855,9 @@ static u64 source_copy_alias_span(const struct source_instance *model) {
     bytes=max_t(u64,bytes,kv);
     return ALIGN(max_t(u64,bytes,2ULL<<30),2ULL<<20);
 }
+#if MOS_NATIVE_PROGRAM_FAMILY == 1
+static int source_vllm_post(struct source_instance *,u64);
+#endif
 #include "native-relocation.c"
 static int source_image_acquire(struct source_instance *model) {
     if(!model->input || model->image_release_pending)return -EBUSY;
@@ -839,7 +872,7 @@ static int source_image_acquire(struct source_instance *model) {
     const struct mos_native_model_header *h=role_va(o->physical);
     if(memcmp(h->magic,"MOSNAT01",8) || h->version!=2 ||
        h->header_bytes<sizeof(*h) || h->header_bytes>bytes ||
-       h->attention_backend!=1 || h->attention_maximum!=model->input->attention_maximum ||
+       h->attention_backend!=(model->input->program_family?2:1) || h->attention_maximum!=model->input->attention_maximum ||
        h->bytes!=bytes || h->weights_offset<h->header_bytes || h->tensors!=model->input->tensor_count ||
        h->programs!=model->input->program_count || h->programs_offset>bytes ||
        h->programs_bytes>bytes-h->programs_offset || bytes-h->programs_offset-h->programs_bytes>=4096 || h->rope_offset<h->weights_offset ||
@@ -925,6 +958,10 @@ static int source_metadata_bind(struct source_instance *model) {
     SOURCE_META(lengths,SOURCE_ROWS*4);SOURCE_META(indptr,(SOURCE_ROWS+1)*4);
     SOURCE_META(indices,SOURCE_INDEX_CAPACITY*8);SOURCE_META(splits,SOURCE_ROWS*4);
     SOURCE_META(uneven,4096);SOURCE_META(tokens,SOURCE_REQUESTS*8);SOURCE_META(counter_zero,SOURCE_REQUESTS*4);SOURCE_META(qo,(SOURCE_REQUESTS+1)*8);
+#if MOS_NATIVE_PROGRAM_FAMILY == 1
+    model->vllm_metadata=source_meta(model,&cursor,SOURCE_VLLM_METADATA);
+    if(!model->vllm_metadata)return -ENOSPC;
+#endif
 #undef SOURCE_META
     return 0;
 }
@@ -1143,10 +1180,11 @@ static int source_activation_error(const char *phase,unsigned line,int rc) {
 static void source_kv_pool_init(struct source_instance *);
 static int source_kv_reserve(struct source_instance *,u64 bytes);
 static int source_kv_resize(struct source_instance *,u32 chunks);
+#if MOS_NATIVE_PROGRAM_FAMILY == 1
+#include "native-vllm-owner.c"
+#endif
 static int source_load(struct source_instance *model,const struct source_image *input) {
-    /* The independent 8B bank/metadata APIs are not wired into this legacy
-     * allocator/submitter. Decline BEFORE any activation or old role fallback. */
-    if(input->program_family)return -EOPNOTSUPP;
+    if(input->program_family!=MOS_NATIVE_PROGRAM_FAMILY || input->program_family>1)return -EOPNOTSUPP;
     int training=source_lora_programs(input);if(training<0)return training;
     int loss=source_loss_programs(input);if(loss<0)return loss;
     int rc=source_bind_image(model,input);if(rc)return source_activation_error("source_load",__LINE__,rc);
@@ -1198,6 +1236,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     const struct mos_native_symbol assertion={(const u8 *)"__assertfail",12,model->program[SOURCE_FAULT_ROLE].object.va+offset};
     unsigned role_count=0;
     for(unsigned i=0;i<SOURCE_PROGRAM_ROLES;i++) {
+        if(!source_roles[i])continue;
         bool lora=i==MOS_NATIVE_LORA_ADD_Q_ROLE || i==MOS_NATIVE_LORA_ADD_V_ROLE;
         if(lora && !training)continue;
         const struct mos_native_program_source *input=NULL;
@@ -1213,7 +1252,14 @@ static int source_load(struct source_instance *model,const struct source_image *
         if(lora && model->program[i].entry.parameter_bytes!=48)return -EINVAL;
         role_count++;
         model->program[i].dynamic_shared=input->dynamic_shared;
-        if(i==MOS_NATIVE_METADATA_ROLE && (input->max_sequences< SOURCE_ROWS || input->dynamic_shared!=16))return -EINVAL;
+        if(!model->input->program_family && i==MOS_NATIVE_METADATA_ROLE && (input->max_sequences< SOURCE_ROWS || input->dynamic_shared!=16))return -EINVAL;
+#if MOS_NATIVE_PROGRAM_FAMILY == 1
+        if(i>=20 || !input->origin)return -EINVAL;
+        model->vllm_bank[i]=(struct mos_vllm8b_loaded_v2){.version=2,.structure_bytes=sizeof(model->vllm_bank[i]),
+            .generation=1,.handle=i,.max_dynamic_shared=input->dynamic_shared,
+            .origin=(const u8 *)input->origin,.origin_bytes=strlen(input->origin),
+            .entry=(const u8 *)input->entry,.entry_bytes=strlen(input->entry),.prepared=&model->program[i].entry};
+#endif
     }
     /* No program or frame points at staging after the final copy release.
      * Retire its mapping through the MMU fence before returning its RAM. */
@@ -1300,6 +1346,10 @@ static int source_load(struct source_instance *model,const struct source_image *
         model->weights.bytes,model->weights.va);
 #undef SOURCE_BUFFER
     rc=source_metadata_bind(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
+#if MOS_NATIVE_PROGRAM_FAMILY == 1
+    if(role_count!=20)return -EINVAL;
+    rc=source_vllm_bind(model,&cursor);if(rc)return source_activation_error("vllm_bind",__LINE__,rc);
+#endif
     rc=source_training_bind(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_drop_channel(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
     /* Programs and tensors now have their own backing. The temporary input
@@ -1373,6 +1423,9 @@ static int source_kv_resize(struct source_instance *model,u32 chunks) {
 static int source_kv_reserve(struct source_instance *model,u64 bytes) {
     struct source_object *o=&model->kv;
     if(o->allocated || model->kv_table.allocated)return -EINVAL;
+    /* The bounded 8B provider owns one contiguous interleaved pool per layer.
+     * Existing whole-object Move/parking and Request block leases apply. */
+    if(model->input->program_family==1)return source_alloc(model,o,1,1,bytes);
     u64 entries=(u64)source_kv_chunk_limit(model)*2*model->input->layer_count;
     int rc=source_backing(model,&model->kv_table,0,4,entries*sizeof(struct source_kv_piece));if(rc)return rc;
     model->next_va=ALIGN(model->next_va,SOURCE_KV_CHUNK_BYTES);
@@ -1534,12 +1587,13 @@ static int source_prefix(struct source_instance *model,u32 op,const struct mos_w
          * never share a mutable cell. One-time restore copies retain the
          * normal device fences and channel lease. */
         rc=source_take_channel(model);if(rc)return rc;
-        u64 from=(u64)model->slot[cache][full]*MOS_NATIVE_KV_CELL_BYTES;
-        u64 to=(u64)model->slot[owner][full]*MOS_NATIVE_KV_CELL_BYTES;
+        bool interleaved=model->input->program_family==1;
+        u64 from=(u64)(model->slot[cache][full]-(interleaved?1:0))*MOS_NATIVE_KV_CELL_BYTES*(interleaved?2:1);
+        u64 to=(u64)(model->slot[owner][full]-(interleaved?1:0))*MOS_NATIVE_KV_CELL_BYTES*(interleaved?2:1);
         for(u32 layer=0;layer<model->forward.layer_count;layer++) {
             const struct mos_native_layer *l=&model->forward.layers[layer];
-            rc=source_copy_sync(model,l->k+from,l->k+to,tail*MOS_NATIVE_KV_CELL_BYTES);if(rc)break;
-            rc=source_copy_sync(model,l->v+from,l->v+to,tail*MOS_NATIVE_KV_CELL_BYTES);if(rc)break;
+            rc=source_copy_sync(model,l->k+from,l->k+to,tail*MOS_NATIVE_KV_CELL_BYTES*(interleaved?2:1));if(rc)break;
+            if(!interleaved){rc=source_copy_sync(model,l->v+from,l->v+to,tail*MOS_NATIVE_KV_CELL_BYTES);if(rc)break;}
         }
         if(rc) {
             /* An accepted but uncertain copy still owns this Request. */

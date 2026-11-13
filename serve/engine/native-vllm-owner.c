@@ -1,0 +1,128 @@
+/* SPDX-License-Identifier: MIT */
+/* Included by the native owner. Only original production kernels are emitted;
+ * all metadata, frame staging, KV pages and final Commit stay owner-held. */
+static int source_vllm_bind(struct source_instance *model,u64 *cursor) {
+    struct mos_vllm8b_step_v1 *p=&model->vllm;
+    struct mos_native_forward *f=&model->forward;
+    if(model->input->layer_count!=36 || model->input->hidden_size!=4096 ||
+       model->input->intermediate_size!=12288 || model->input->query_heads!=32 ||
+       model->input->kv_heads!=8 || model->input->head_dim!=128 || model->input->vocab_size!=151936 ||
+       f->device_cores!=170 || sizeof(model->vllm_arena)<mos_native_vllm8b_arena_bytes_v1() ||
+       (u64)model->vllm_arena%mos_native_vllm8b_arena_align_v1())return -EINVAL;
+    *p=(struct mos_vllm8b_step_v1){.version=1,.structure_bytes=sizeof(*p),.device_sms=f->device_cores,
+        .cache_blocks=(source_kv_slots(model)-1)/16,.embedding=f->embedding,.rope=f->rope,
+        .residual_a=f->residual,.residual_b=f->hidden,.qkv=f->qkv,.attention=f->attention,
+        .gate_up=f->gate_up,.activated=f->activation,.final_norm=f->final_norm,.head=f->head,
+        .logits=f->logits,.logits_f32=f->logits_f32,.tokens=f->tokens,.reduce_workspace=f->partial,
+        .counters=f->counters,.counter_zero=f->counter_zero,.k_scale=f->counter_zero+512,.v_scale=f->counter_zero+516,
+        .layers=model->vllm_layers,.layer_count=36,.arena=model->vllm_arena,.arena_bytes=sizeof(model->vllm_arena)};
+#define VLLM_BUFFER(field,bytes) do{p->field=source_scratch(model,cursor,bytes);if(!p->field)return -ENOSPC;}while(0)
+    VLLM_BUFFER(normalized,(u64)SOURCE_ROWS*8192);
+    VLLM_BUFFER(query,(u64)SOURCE_ROWS*8192);VLLM_BUFFER(key,(u64)SOURCE_ROWS*2048);
+    VLLM_BUFFER(projected,(u64)SOURCE_ROWS*8192);VLLM_BUFFER(mlp_normalized,(u64)SOURCE_ROWS*8192);
+    VLLM_BUFFER(down,(u64)SOURCE_ROWS*8192);
+    VLLM_BUFFER(group_query,16*8192);VLLM_BUFFER(group_output,16*8192);
+    VLLM_BUFFER(lse,(u64)SOURCE_ROWS*32*4);
+    VLLM_BUFFER(partial_output,16*32*32*128*4);VLLM_BUFFER(partial_lse,16*32*32*4);
+#undef VLLM_BUFFER
+    for(unsigned i=0;i<36;i++) {
+        const struct mos_native_layer *l=&f->layers[i];
+        model->vllm_layers[i]=(struct mos_vllm8b_layer_v1){
+            .input_norm=l->input_norm,.qkv_weight=l->qkv_weight,.q_norm=l->q_norm,.k_norm=l->k_norm,
+            .output_weight=l->output_weight,.post_norm=l->post_norm,.gate_up_weight=l->gate_up_weight,
+            .down_weight=l->down_weight,.cache=l->k};
+    }
+    model->vllm_generation=1;
+    pr_info("ROLE_VLLM8B_BOUND bank=20 layers=36 cache_blocks=%u scratch_used=%llu metadata_bytes=%u\n",
+        p->cache_blocks,*cursor,SOURCE_VLLM_METADATA);
+    return 0;
+}
+
+static int source_vllm_emit(void *context,const struct mos_vllm8b_call_v2 *call) {
+    struct source_instance *model=context;
+    struct mos_vllm8b_binding_v2 bound;
+    int rc=mos_native_vllm8b_resolve_call_v2(call,model->vllm_bank,20,model->vllm_generation,&bound);
+    if(rc)return rc;
+    if(bound.handle>=20 || bound.prepared!=&model->program[bound.handle].entry ||
+       call->parameter_bytes>sizeof(model->vllm_op.parameters))return -EINVAL;
+    struct mos_native_model_op *op=&model->vllm_op;
+    memset(op,0,sizeof(*op));op->role=bound.handle;op->parameter_bytes=call->parameter_bytes;
+    memcpy(op->parameters,call->parameters,call->parameter_bytes);
+    memcpy(op->grid,call->grid,sizeof(op->grid));memcpy(op->block,call->block,sizeof(op->block));
+    op->shared=call->dynamic_shared;
+    return source_emit(model,op);
+}
+
+static int source_vllm_group(struct source_instance *model,u32 first,u32 count,u32 group) {
+    if(!count || count>16 || first>model->count || count>model->count-first || group>=SOURCE_VLLM_GROUPS)return -EINVAL;
+    struct mos_vllm8b_step_v1 p=model->vllm;
+    const struct mos_work *work=&model->work[first];
+    bool decode=work->position>=work->count;
+    p.phase=decode?0:1;p.rows=decode?count:model->ends[first]-work->position;
+    if((!decode && (count!=1 || work->position || (p.rows!=128 && p.rows!=2048))) ||
+       (decode && count!=1 && count!=16))return -EOPNOTSUPP;
+    if(decode && count==16) {p.group_query=model->vllm.group_query;p.group_output=model->vllm.group_output;}
+    else p.group_query=p.group_output=0;
+    if(!decode)p.partial_output=p.partial_lse=0;
+    p.tokens=model->forward.tokens+(u64)first*8;
+    for(u32 i=0;i<count;i++) {
+        const struct mos_work *w=&model->work[first+i];u32 owner=w->handle.slot,length=model->ends[first+i];
+        if(owner>=SOURCE_OWNERS || model->owners[owner]!=w->request ||
+           length>8192 || length>model->credits[owner] || !model->slot[owner] ||
+           (decode && w->position<w->count))return -EINVAL;
+        u32 pages=(length+15)/16;
+        for(u32 j=0;j<pages;j++) {
+            u32 slot=model->slot[owner][j*16];
+            if(!slot || (slot-1)%16 || (slot-1)/16>=p.cache_blocks ||
+               !model->kv_blocks[1+(slot-1)/16].refs)return -EINVAL;
+            model->vllm_pages[i][j]=(slot-1)/16;
+        }
+        for(u32 j=0;j<length;j++)
+            if(model->slot[owner][j]!=model->vllm_pages[i][j/16]*16+1+j%16)return -EINVAL;
+        model->vllm_sequences[i]=(struct mos_vllm8b_sequence_v1){.token_id=w->token,.length=length,
+            .pages=model->vllm_pages[i],.page_count=pages};
+    }
+    u64 staging=model->vllm_metadata+(u64)group*65536;
+    struct mos_vllm8b_metadata_v1 metadata={.version=1,.structure_bytes=sizeof(metadata),
+        .phase=p.phase,.rows=p.rows,.cache_blocks=p.cache_blocks,
+        .sequences=model->vllm_sequences,.sequence_count=count,
+        .prefill_tokens=decode?NULL:model->prompt[work->handle.slot],.prefill_count=decode?0:p.rows,
+        .staging=source_meta_cpu(model,staging),.staging_bytes=65536,
+        .gpu_base=model->attention_metadata,.gpu_bytes=65536,.generation=group+1};
+    struct mos_vllm8b_metadata_views_v1 views;
+    int rc=mos_native_vllm8b_prepare_metadata_v1(&metadata,&views);if(rc)return rc;
+    rc=mos_native_vllm8b_bind_metadata_v1(&p,&views,group+1);if(rc)return rc;
+    struct mos_native_model_op *copy=&model->vllm_op;
+    memset(copy,0,sizeof(*copy));copy->kind=1;copy->source=staging;
+    copy->destination=model->attention_metadata;copy->copy_bytes=views.metadata_bytes;
+    rc=source_emit(model,copy);if(rc)return rc;
+    u64 destination=0;
+    rc=mos_native_vllm8b_compose_step_v2(&p,&destination,model,source_vllm_emit);
+    if(rc)return rc;
+    return destination==p.tokens?0:-EIO;
+}
+
+static int source_vllm_post(struct source_instance *model,u64 begin) {
+    if(!model->vllm_generation || model->pending || !model->count || model->count>16 ||
+       !model->metadata.mapped || !model->scratch.mapped || !model->kv.mapped)return -EINVAL;
+    int rc=source_reset_stream(model);if(rc)return rc;
+    u32 *scales=source_meta_cpu(model,model->forward.counter_zero+512);
+    scales[0]=scales[1]=0x3f800000U; /* original BF16 cache's owned FP32 scale inputs */
+    model->round_cpu_write=true;
+    if(model->forward.phase && model->count==16)rc=source_vllm_group(model,0,16,0);
+    else for(u32 i=0;i<model->count;i++){rc=source_vllm_group(model,i,1,i);if(rc)break;}
+    if(rc){model->ops=0;return rc;}
+    model->profile_timestamp=false;
+    if(begin) {
+        struct mos_native_model_op *stamp=&model->vllm_op;
+        memset(stamp,0,sizeof(*stamp));stamp->kind=1;stamp->source=model->forward.tokens;
+        stamp->destination=source_signal_va(model)+32;stamp->copy_bytes=8;
+        rc=source_emit(model,stamp);if(rc){model->ops=0;return rc;}
+        u32 *push=source_commands(model);
+        if(model->words<17 || push[model->words-2]!=0x200180c0 || ((push[model->words-1]>>3)&3)!=1)return -EINVAL;
+        push[model->words-1]=(push[model->words-1]&~(3U<<3))|(2U<<3);model->profile_timestamp=true;
+    }
+    rc=source_upload_frames(model);if(rc){model->ops=0;return rc;}
+    if(begin)model->times[MOS_PROFILE_COMPOSE_NS]+=role_now_ns()-begin;
+    return source_post(model);
+}
