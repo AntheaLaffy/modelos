@@ -14,7 +14,10 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #define mos_native_vllm8b_compose_step_v1 fixture_vllm_step
 #define mos_native_vllm8b_prepare_metadata_v1 fixture_vllm_prepare_metadata
 #define mos_native_vllm8b_bind_metadata_v1 fixture_vllm_bind_metadata
+#define mos_native_vllm8b_resolve_call_v1 fixture_vllm_resolve_call
+#include "serve/gpu-native/native.h"
 #include "serve/engine/native-vllm.h"
+int fixture_vllm_requirements(const u8 *,size_t,const u8 *,size_t,struct mos_native_prepared *);
 static u64 va(unsigned i){return 0x100000000ULL+(u64)i*0x10000000ULL;}
 static u64 wide(const u8 *p,unsigned at){u64 v;memcpy(&v,p+at,8);return v;}
 static u32 word(const u8 *p,unsigned at){u32 v;memcpy(&v,p+at,4);return v;}
@@ -170,7 +173,76 @@ static void metadata_cases(void *arena,size_t arena_bytes){
     puts("C_META PASS:4 prepare-bind-compose shapes,34 unchanged-payload/view failures,18 unchanged-Step failures,alias/null rejection; no GPU publication");
     free(saved_tokens);free(saved_pages);free(tokens);free(pages);free(saved);free(staging);
 }
-int main(void){
+struct original_module {char sha[65],path[2048];};
+static struct original_module original[256];static unsigned originals;
+static struct mos_vllm8b_loaded_v1 bank[64];static struct mos_native_prepared prepared[64];
+static unsigned bank_count;static int collecting;
+static struct mos_vllm8b_call_v1 saved_call;static u8 saved_parameters[2048];
+static int bank_emit(void *opaque,const struct mos_vllm8b_call_v1 *call){
+    int rc=emit(opaque,call);assert(!rc);unsigned i=0;
+    for(;i<bank_count;i++)if(bank[i].entry_bytes==call->entry_bytes&&!memcmp(bank[i].sha256,call->sha256,64)&&!memcmp(bank[i].entry,call->entry,call->entry_bytes))break;
+    if(collecting){
+        if(i==bank_count){
+            assert(bank_count<64);const char *path=NULL;
+            for(unsigned j=0;j<originals;j++)if(!memcmp(original[j].sha,call->sha256,64)){path=original[j].path;break;}
+            assert(path);FILE *f=fopen(path,"rb");assert(f);assert(!fseek(f,0,SEEK_END));long n=ftell(f);assert(n>0);rewind(f);
+            u8 *bytes=malloc((size_t)n);assert(bytes&&fread(bytes,1,(size_t)n,f)==(size_t)n);fclose(f);
+            assert(!fixture_vllm_requirements(bytes,(size_t)n,call->entry,call->entry_bytes,&prepared[i]));free(bytes);
+            /* Requirements are the ACTUAL original ELF; this VA is a CPU
+             * fixture placement only. No ELF/import is loaded onto a GPU. */
+            prepared[i].program+=va(2000+i);
+            bank[i]=(struct mos_vllm8b_loaded_v1){.version=1,.structure_bytes=sizeof(bank[i]),.generation=37,
+                .handle=1000+i,.max_dynamic_shared=100*1024-prepared[i].shared_section_bytes,
+                .sha256=call->sha256,.sha256_bytes=64,.entry_bytes=call->entry_bytes,.entry=call->entry,.prepared=&prepared[i]};
+            bank_count++;
+        }
+    }else{
+        struct mos_vllm8b_binding_v1 out;assert(i<bank_count);
+        assert(!fixture_vllm_resolve_call(call,bank,bank_count,37,&out));
+        assert(out.handle==1000+i&&out.prepared==&prepared[i]&&out.generation==37&&out.reserved==0);
+        assert(out.shared_bytes==prepared[i].shared_section_bytes+call->dynamic_shared&&out.local_bytes==prepared[i].local_bytes);
+    }
+    if(!saved_call.entry){saved_call=*call;memcpy(saved_parameters,call->parameters,call->parameter_bytes);saved_call.parameters=saved_parameters;}
+    return 0;
+}
+static void bank_cases(const char *catalog,void *arena,size_t arena_bytes){
+    FILE *f=fopen(catalog,"r");assert(f);
+    while(originals<256&&fscanf(f,"%64s %2047s",original[originals].sha,original[originals].path)==2)originals++;
+    fclose(f);assert(originals>0);struct mos_vllm8b_layer_v1 layers[36];const unsigned rows[]={1,16,128,2048};
+    for(unsigned pass=0;pass<2;pass++)for(unsigned j=0;j<4;j++){
+        collecting=!pass;struct mos_vllm8b_step_v1 c=fresh(rows[j],layers,arena,arena_bytes);struct checks x={.c=&c};u64 out=0,begin=now();
+        assert(!fixture_vllm_step(&c,&out,&x,bank_emit));assert(out==c.tokens);
+        if(pass)printf("C_BANK rows=%u calls=%u loaded_entries=%u host_ns=%llu loaded_schema=%zu binding_schema=%zu\n",rows[j],x.calls,bank_count,(unsigned long long)(now()-begin),sizeof(bank[0]),sizeof(struct mos_vllm8b_binding_v1));
+    }
+    assert(bank_count>16);struct mos_vllm8b_loaded_v1 original_bank[64];memcpy(original_bank,bank,sizeof(bank));
+    for(unsigned failure=0;failure<29;failure++){
+        struct mos_vllm8b_call_v1 c=saved_call;struct mos_vllm8b_binding_v1 out,old;memset(&out,0xa5,sizeof(out));old=out;
+        struct mos_native_prepared p=*bank[0].prepared;bank[0].prepared=&p;u8 sha[64];memcpy(sha,c.sha256,64);
+        unsigned count=bank_count;u64 generation=37;
+        switch(failure){
+        case 0:c.version=2;break;case 1:c.structure_bytes--;break;case 2:c.sha256_bytes=63;break;case 3:c.entry_bytes=0;break;
+        case 4:c.parameters=NULL;break;case 5:c.parameter_bytes++;break;case 6:c.grid[0]=0;break;case 7:c.block[0]=1025;break;
+        case 8:c.dynamic_shared=100*1024;break;case 9:generation=38;break;case 10:generation=0;break;case 11:count=0;break;case 12:count=65;break;
+        case 13:bank[0].version=2;break;case 14:bank[0].structure_bytes--;break;case 15:bank[0].generation=36;break;
+        case 16:bank[1].handle=bank[0].handle;break;case 17:bank[1]=bank[0];bank[1].handle=999;break;
+        case 18:p.program++;break;case 19:p.constant0_bytes=1;break;case 20:p.parameter_bytes++;break;case 21:p.registers=256;break;
+        case 22:p.shared_section_bytes=100*1024;break;case 23:bank[0].prepared=NULL;break;case 24:bank[0].sha256_bytes=63;break;
+        case 25:sha[0]='X';c.sha256=sha;break;case 26:sha[0]=sha[0]=='0'?'1':'0';c.sha256=sha;break;
+        case 27:c.entry=(const u8*)"unknown";c.entry_bytes=7;break;case 28:bank[bank_count-1].generation=36;break;
+        }
+        assert(fixture_vllm_resolve_call(&c,bank,count,generation,&out)!=0);assert(!memcmp(&out,&old,sizeof(out)));
+        memcpy(bank,original_bank,sizeof(bank));
+    }
+    /* Different entry in same original module and SAME entry in different
+     * residual modules were both exercised above; neither can use name-only lookup. */
+    assert(fixture_vllm_resolve_call(&saved_call,bank,bank_count,37,(void*)saved_parameters)!=0);
+    assert(fixture_vllm_resolve_call(&saved_call,bank,bank_count,37,(void*)bank)!=0);
+    assert(fixture_vllm_resolve_call(&saved_call,bank,bank_count,37,(void*)&saved_call)!=0);
+    assert(fixture_vllm_resolve_call(&saved_call,bank,bank_count,37,(void*)bank[0].prepared)!=0);
+    assert(fixture_vllm_resolve_call(NULL,bank,bank_count,37,NULL)!=0);
+    puts("C_BANK PASS:4 complete plans resolved to original ELF requirements;29 unchanged-output failures,alias/null; CPU placement only, no GPU/import load");
+}
+int main(int argc,char **argv){
     size_t bytes=fixture_vllm_arena_bytes(),alignment=fixture_vllm_arena_align();void *arena=NULL;
     assert(bytes>0&&alignment>=sizeof(void*)&&!(alignment&(alignment-1)));
     assert(!posix_memalign(&arena,alignment,bytes));
@@ -209,5 +281,6 @@ int main(void){
     }
     puts("C_ABI PASS:4 full shapes,25 invalid/alias/null cases,2 callback aborts; no GPU publication");
     metadata_cases(arena,bytes);
+    assert(argc==2);bank_cases(argv[1],arena,bytes);
     free(arena);return 0;
 }

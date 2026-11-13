@@ -71,4 +71,30 @@ int mos_native_vllm8b_prepare_metadata_v1(const struct mos_vllm8b_metadata_v1 *,
  * Stable view/Step are separate CPU objects; mapping/payload leases stay live. */
 int mos_native_vllm8b_bind_metadata_v1(struct mos_vllm8b_step_v1 *,
     const struct mos_vllm8b_metadata_views_v1 *,u64 expected_generation);
+struct mos_native_prepared;
+struct mos_vllm8b_loaded_v1 {
+    u32 version,structure_bytes;
+    u64 generation;
+    u32 handle,max_dynamic_shared; /* handle belongs to this OWNER bank */
+    const u8 *sha256;
+    u32 sha256_bytes,entry_bytes;
+    const u8 *entry;
+    const struct mos_native_prepared *prepared;
+};
+struct mos_vllm8b_binding_v1 {
+    u32 version,structure_bytes,handle,shared_bytes,local_bytes,reserved;
+    u64 generation;
+    const struct mos_native_prepared *prepared;
+};
+/* Bank contains only live, successfully loaded/linked ORIGINAL entries and
+ * their actual Prepared templates; immutable ELF admission establishes SHA.
+ * Matches BOTH SHA64+entry, checks exact parameter extent, dynamic shared,
+ * launch limits and owner load generation. Handles/identities must be unique.
+ * Output is disjoint from ALL stable CPU inputs and unchanged on any failure.
+ * shared_bytes=actual ELF section+dynamic; QMD supplies minimum/alignment.
+ * Owner retains code/constant/import/local/mapping leases through completion.
+ * This lookup neither loads/resolves imports nor publishes/executes a Step. */
+int mos_native_vllm8b_resolve_call_v1(const struct mos_vllm8b_call_v1 *,
+    const struct mos_vllm8b_loaded_v1 *,size_t,u64 expected_load_generation,
+    struct mos_vllm8b_binding_v1 *);
 #endif

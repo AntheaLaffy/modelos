@@ -4,6 +4,7 @@ Production modules are pinned kernel binaries, without captured arguments,
 QMDs or a model graph. Runtime ELF loading still validates the actual entries.
 """
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -313,6 +314,15 @@ def attention_entries(directory):
     return entries
 
 
+def module_sha256(row):
+    """An absent digest is legacy, never an identity-bound bank admission."""
+    digest = row.get("sha256")
+    if digest is not None and (not isinstance(digest, str) or len(digest) != 64
+            or any(c not in "0123456789abcdef" for c in digest)):
+        raise ValueError("Invalid native module SHA256")
+    return digest
+
+
 def pack(entries, output):
     """Stream one owned input pack. It has no addresses or launch descriptors."""
     if (
@@ -322,6 +332,7 @@ def pack(entries, output):
     ):
         raise ValueError("Empty, duplicate or oversized native program catalogue")
     for row in entries:
+        module_sha256(row)
         if (
             not isinstance(row["entry"], str)
             or not 0 < len(row["entry"].encode()) <= 4096
@@ -347,12 +358,16 @@ def pack(entries, output):
                     offset = (payload.tell() + 4095) & ~4095
                     payload.write(bytes(offset - payload.tell()))
                     size = 0
+                    digest = hashlib.sha256()
                     with Path(row["path"]).open("rb") as stream:
                         while data := stream.read(1 << 20):
                             payload.write(data)
+                            digest.update(data)
                             size += len(data)
-                    shared[identity] = (offset, size)
-                offset, size = shared[identity]
+                    shared[identity] = (offset, size, digest.hexdigest())
+                offset, size, digest = shared[identity]
+                if row.get("sha256", digest) != digest:
+                    raise ValueError("Changed native module SHA256: " + row["role"])
                 fields = (
                     "role",
                     "entry",
@@ -366,6 +381,7 @@ def pack(entries, output):
                         {k: v for k, v in row.items() if k in fields},
                         offset=offset,
                         bytes=size,
+                        sha256=digest,
                     )
                 )
         binary = output / "programs.bin"

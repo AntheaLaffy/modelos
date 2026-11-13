@@ -10,7 +10,7 @@ from pathlib import Path
 import struct
 
 from serve.image.native_model import groups, producer_commit, read_json
-from serve.image.native_programs import PRODUCTION, FLASHINFER
+from serve.image.native_programs import PRODUCTION, FLASHINFER, module_sha256
 from serve.image.native_rotary import admit as admit_rotary
 from serve.image.native_numerics import (
     read as read_numerics,
@@ -133,15 +133,20 @@ def layout(weights, programs):
         raise ValueError("Missing or duplicate native kernel class")
     rope_offset, rope_bytes = align(PAGE + weight_bytes), config["max_position_embeddings"] * config["head_dim"] * 4
     program_offset = align(rope_offset + rope_bytes)
-    kernels, ranges, modules = [], [], set()
+    kernels, ranges, modules = [], [], {}
     for row in programs["programs"]:
+        digest = module_sha256(row)
         if row["offset"] % PAGE:
             raise ValueError("Native program alignment differs")
         lo, hi = extent(row, program_bytes)
         span = (lo, hi)
         if span not in modules:
-            modules.add(span)
+            modules[span] = digest
             ranges.append(span)
+        elif modules[span] is not None and digest is not None and modules[span] != digest:
+            raise ValueError("Shared native module SHA256 differs")
+        elif digest is not None:
+            modules[span] = digest
         kernels.append(
             dict(
                 {
@@ -155,6 +160,7 @@ def layout(weights, programs):
                         "max_sequences",
                         "dynamic_shared",
                         "occupancy",
+                        "sha256",
                     )
                 },
                 offset=program_offset + lo,
@@ -401,12 +407,14 @@ def emit_header(manifest, output):
         "};\nstatic const struct mos_native_program_source native_program_sources[]={"
     )
     for row in image["programs"]:
+        digest = module_sha256(row)
         lines.append(
             "{"
             + json.dumps(row["role"])
             + ","
             + json.dumps(row["entry"])
             + f",{row['offset']}ULL,{row['bytes']}ULL,{row.get('max_sequences', 0)},{row.get('dynamic_shared', 0)},{int(row['role'] in ('assertfail', 'assertfail_asm'))}"
+            + "," + (json.dumps(digest) if digest else "0")
             + "},"
         )
     lines.append("};")

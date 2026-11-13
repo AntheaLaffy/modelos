@@ -2035,6 +2035,15 @@ except BlockingIOError:sys.exit(7)
         alias["programs"][1].update(offset=0, file="shared.cubin")
         shared = image_layout(weight_meta, alias)
         self.assertEqual(shared["programs"][0]["offset"], shared["programs"][1]["offset"])
+        identity = copy.deepcopy(alias)
+        identity["programs"][0]["sha256"] = "a"*64
+        identity["programs"][1]["sha256"] = "b"*64
+        with self.assertRaisesRegex(ValueError, "Shared native module SHA256"):
+            image_layout(weight_meta, identity)
+        identity["programs"][1]["sha256"] = "a"*64
+        hashed = image_layout(weight_meta, identity)
+        self.assertEqual(hashed["programs"][0]["sha256"], "a"*64)
+        self.assertEqual(hashed["programs"][1]["sha256"], "a"*64)
         overlap = copy.deepcopy(program_meta)
         overlap["programs"][0]["bytes"] = 4097
         with self.assertRaises(ValueError):
@@ -2073,6 +2082,13 @@ except BlockingIOError:sys.exit(7)
                 check=True,
             )
             subprocess.run([str(root / "check")], check=True)
+            emit_header(dict(layout=hashed, configuration=weight_meta["configuration"], numerical=numerical), root/"hashed.h")
+            self.assertIn('"'+"a"*64+'"', (root/"hashed.h").read_text())
+            self.assertIn(",0},", (root/"data.h").read_text())  # legacy: no fabricated identity
+            hashed["programs"][0]["sha256"] = "invalid"
+            with self.assertRaisesRegex(ValueError, "SHA256"):
+                emit_header(dict(layout=hashed, configuration=weight_meta["configuration"], numerical=numerical), root/"invalid.h")
+            self.assertFalse((root/"invalid.h").exists())
         for row in image["tensors"] + image["programs"]:
             self.assertNotIn("va", row)
             self.assertLessEqual(row["offset"] + row["bytes"], image["bytes"])
