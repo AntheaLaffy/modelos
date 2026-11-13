@@ -24,6 +24,7 @@ static struct {bool allocated,resident,held;u64 address,bytes,source;} slots[8];
 static bool bound,complete,crc_broken,unbind_broken;
 static int post_error,posted_slot=-1;
 static unsigned polls,opens,closes,reserves,put_counts[8];
+static unsigned stream_disk_slot;
 static int (*continuation)(void *,mos_u32);
 static void *continuation_context;
 static void *role_va(u64 p){return (void *)(uintptr_t)p;}
@@ -50,12 +51,14 @@ u64 mos_role_memory_free_bytes(void) {
     return free;
 }
 int mos_strata_disk_open(const char *name,struct mos_strata_disk **out) {
-    assert((!strcmp(name,"vda")||!strcmp(name,"model-vda")) && !disk.open);disk.open=1;*out=&disk;opens++;return 0;
+    assert((!strcmp(name,"vda")||!strcmp(name,"model-vda")||!strcmp(name,"model-vdb")) && !disk.open);
+    stream_disk_slot=!strcmp(name,"model-vdb")?1:5;
+    disk.open=1;*out=&disk;opens++;return 0;
 }
-u64 mos_strata_disk_bytes(struct mos_strata_disk *p){assert(p==&disk&&p->open);return image.segment[native_slot].bytes;}
+u64 mos_strata_disk_bytes(struct mos_strata_disk *p){assert(p==&disk&&p->open);return image.segment[stream_disk_slot].bytes;}
 u32 mos_strata_disk_read_limit(struct mos_strata_disk *p){assert(p==&disk&&p->open);return 512;}
 int mos_strata_disk_read(struct mos_strata_disk *p,u64 sector,void *destination,size_t bytes){
-    assert(p==&disk&&p->open&&bytes<=512&&sector*512+bytes<=image.segment[native_slot].bytes);
+    assert(p==&disk&&p->open&&bytes<=512&&sector*512+bytes<=image.segment[stream_disk_slot].bytes);
     memset(destination,0x2a,bytes);return 0;
 }
 void mos_strata_disk_close(struct mos_strata_disk *p) {
@@ -151,14 +154,31 @@ int main(void) {
     image.version=2;image.segment[5].reserved=1;image.segment[5].physical=0;
     image.segment[5].sector=image.segment[5].crc32=0;native_slot=5;
     void *reader=NULL;bytes=0;u8 data[1024] __attribute__((aligned(512)));
-    assert(!role_native_image_stream_open(&reader,&bytes)&&reader==&disk&&bytes==image.segment[5].bytes);
+    assert(!role_native_image_stream_open(&reader,&bytes)&&reader&&bytes==image.segment[5].bytes);
     void *foreign=NULL;assert(role_native_image_stream_open(&foreign,&bytes)==-EBUSY&&!foreign);
-    assert(role_native_image_stream_read((void*)1,0,data,512)==-EINVAL);
+    assert(role_native_image_stream_read((void*)~0UL,0,data,512)==-ESTALE);
     assert(role_native_image_stream_read(reader,1,data,512)==-EINVAL);
     assert(!role_native_image_stream_read(reader,0,data,sizeof(data)));
     for(unsigned i=0;i<sizeof(data);i++)assert(data[i]==0x2a);
-    assert(role_native_image_stream_close((void*)1)==-ESTALE);
-    assert(!role_native_image_stream_close(reader)&&!native_stream_disk);
-    assert(role_native_image_stream_read(reader,0,data,512)==-EINVAL);
+    assert(role_native_image_stream_close((void*)~0UL)==-ESTALE);
+    assert(!role_native_image_stream_close(reader)&&!native_stream.disk);
+    assert(role_native_image_stream_read(reader,0,data,512)==-ESTALE);
+    /* Explicit enumeration and stable source selection. Altering the default
+     * while another reader is open cannot change its extent or device. */
+    image.segment[1].reserved=2;image.segment[1].physical=0;
+    image.segment[1].sector=image.segment[1].crc32=0;
+    u64 descriptor[3]={99,99,99};
+    assert(role_native_image_source_next(0,descriptor)==2&&descriptor[0]==1&&descriptor[1]==2&&descriptor[2]==8192);
+    assert(role_native_image_source_next(2,descriptor)==6&&descriptor[0]==5);
+    assert(!role_native_image_source_next(6,descriptor)&&role_native_image_source_next(0,NULL)==-EINVAL);
+    void *second=NULL;assert(!role_native_image_stream_open_for(1,&second,&bytes)&&second!=reader&&bytes==8192);
+    native_slot=5;assert(!role_native_image_stream_read(second,7680,data,512));
+    assert(role_native_image_stream_read(second,8192,data,512)==-EINVAL);
+    assert(role_native_image_stream_read(reader,0,data,512)==-ESTALE);
+    assert(role_native_image_stream_close(reader)==-ESTALE&&native_stream.disk);
+    assert(role_native_image_stream_open_for(5,&foreign,&bytes)==-EBUSY);
+    assert(!role_native_image_stream_close(second));
+    assert(role_native_image_stream_open_for(0,&foreign,&bytes)==-EINVAL);
+    native_stream_next=~0ULL;assert(role_native_image_stream_open_for(1,&foreign,&bytes)==-EOVERFLOW);
     puts("IMAGE_SOURCE_HOST_PASS selected Image slots, foreign completion rejection, borrower isolation, terminal unbind retry and bounded external stream; no GPU arithmetic");
 }

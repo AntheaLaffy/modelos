@@ -20,6 +20,7 @@ class ActivationControl(unittest.TestCase):
 #include "serve/platform/objects.h"
 static int post_status,poll_status,adopt_status;
 static unsigned polls,adopts,posted,freed;
+static u32 selected_slot;
 static u64 clock_ns,instance_next=10;
 static struct engine_instance *last_context;
 static void *allocations[32];static size_t sizes[32];static unsigned allocation_count;
@@ -37,6 +38,7 @@ int mos_role_object_free(struct mos_object_id id){free(allocations[id.slot]);all
 int mos_engine_native_copy_post(struct engine_instance **out){
  *out=(struct engine_instance *)(uintptr_t)(0x10000+ ++posted*4096);last_context=*out;return post_status;
 }
+int mos_engine_native_copy_from_post(u32 slot,struct engine_instance **out){selected_slot=slot;return mos_engine_native_copy_post(out);}
 int mos_engine_image_poll(struct engine_instance *context){assert(context==last_context);polls++;return poll_status;}
 u64 mos_engine_native_model_key(void){return 3;}
 int mos_instance_adopt(u64 image,struct engine_instance *context,u32 policy,u64 *out){
@@ -66,6 +68,10 @@ int main(void){
  post_status=0;poll_status=1;adopt_status=-ENOSPC;assert(!mos_copy_activation_post(&b));
  mos_copy_activation_progress();assert(b->id==4&&b->done&&b->status==-ENOSPC&&b->context&&!b->instance);
  assert(!mos_copy_activation_find(99)&&mos_copy_activation_post(NULL)==-EINVAL);
+ /* Explicit source is retained in the operation and forwarded unchanged. */
+ adopt_status=0;assert(!mos_copy_activation_post_source(6,&b)&&b->source==6&&selected_slot==5);
+ mos_copy_activation_progress();assert(b->done&&!b->status&&b->instance==12);
+ assert(mos_copy_activation_post_source((1ULL<<32)+1,&b)==-EINVAL&&!b);
  /* Exhaustion never wraps/reuses an operation identity. */
  copy_activation_next=~0ULL;b=(void *)1;
  assert(mos_copy_activation_post(&b)==-EOVERFLOW&&!b);

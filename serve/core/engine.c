@@ -129,6 +129,22 @@ int mos_engine_native_copy_post(struct engine_instance **out) {
  if(rc)c->load_error=rc;
  return rc;
 }
+/* Additional catalogue sources currently use the compiled native ABI/layout;
+ * a different program family/shape is rejected, never cast to these kernels. */
+int mos_engine_native_copy_from_post(u32 slot,struct engine_instance **out) {
+ if(!role_has_gpu)return -ENODEV;
+ u64 descriptor[3];int rc=role_native_image_source_next(slot,descriptor);
+ if(rc<=0 || descriptor[0]!=slot)return rc<0?rc:-ENODEV;
+ if(descriptor[2]!=source_default_image.bytes)return -EOPNOTSUPP;
+ rc=mos_engine_instance_create(out);if(rc)return rc;
+ struct engine_instance *c=*out;
+ c->copy_image=source_default_image;c->copy_image.captured_kv=false;c->gpu_path=2;
+ c->copy_image.disk_slot=slot;c->copy_image.disk_slot_valid=true;
+ c->copy_image.reader=&c->copy_image.disk_slot;
+ c->copy_image.acquire=source_slot_acquire;c->copy_image.put=source_slot_put;
+ c->copy_image.release=source_slot_release;
+ rc=source_load_post(&c->model,&c->copy_image);if(rc)c->load_error=rc;return rc;
+}
 int mos_engine_image_poll(struct engine_instance *c) {
  if(!c)return -EINVAL;if(c->load_error)return c->load_error;
  if(c->image_key==MOS_NATIVE_CATALOG_KEY) {

@@ -88,6 +88,7 @@ int m3_native_channel_acquire_on(u32 channel,struct mos_native_aliases *aliases,
 u32 m3_native_channel_count(void){return 1;}
 /* This ownership fixture exercises the compute-copy fallback. */
 u32 m3_native_copy_channel(void){return ~0U;}
+int role_native_image_stream_open_for(u32 slot,void **reader,u64 *bytes){abort();}
 int role_native_image_stream_open(void **reader,u64 *bytes){(void)reader;(void)bytes;return -EOPNOTSUPP;}
 int role_native_image_stream_read(void *reader,u64 offset,void *destination,u32 bytes){(void)reader;(void)offset;(void)destination;(void)bytes;return -EOPNOTSUPP;}
 int role_native_image_stream_close(void *reader){(void)reader;return -EOPNOTSUPP;}

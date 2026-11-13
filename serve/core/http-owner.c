@@ -398,13 +398,32 @@ static void control_stats(unsigned index, unsigned status) {
     int n = scnprintf(json, BODY_BYTES,
         "{\"instance_snapshot_version\":1,\"admitted\":%llu,\"queued\":%llu,\"running\":%llu,\"done\":%llu,"
         "\"live\":%llu,\"refused\":%llu,\"cancelled\":%llu,\"tokens_in\":%llu,"
-        "\"tokens_out\":%llu,\"admission_open\":%s,\"drained\":%s,"
-        "\"models\":[{\"id\":\"%s\",\"state\":\"%s\"},{\"id\":\"Qwen3.8-Flash-Next\",\"state\":\"%s\",\"instance\":%llu,\"live\":%llu,\"steps\":%llu}],\"objects\":%llu,"
-        "\"object_kinds\":[\"tensor\",\"kv\",\"expert\",\"gradient\",\"program\"],"
-        "\"bytes\":{", admitted_total, m[1], m[2], done_total, a.live, refused_total,
+        "\"tokens_out\":%llu,\"admission_open\":%s,\"drained\":%s,\"models\":[",
+        admitted_total, m[1], m[2], done_total, a.live, refused_total,
         cancellations, tokens_in, tokens_out, drain_requested ? "false" : "true",
-        drain_requested && !control_failed && !a.live && text_connection < 0 && !model_loading && !model_placing && !park_requested ? "true" : "false",
-        default_model_name(), control_state(m[0]), flash_state_name(),flash_instance,flash.live,flash.steps,objects);
+        drain_requested && !control_failed && !a.live && text_connection < 0 && !model_loading && !model_placing && !park_requested ? "true" : "false");
+    /* Every Instance the owner holds, not a fixed pair: a many-model host reports as many models as it
+     * adopted, each with its own state, so a client attributes results per model id. The default model
+     * keeps its own reply above; this list is the authoritative per-instance view. */
+    {
+        struct mos_instance_info info; u64 after = 0; int first = 1;
+        while (mos_instance_next(after, &info) > 0) {
+            after = info.id;
+            n += scnprintf(json + n, BODY_BYTES - n,
+                "%s{\"id\":\"%s\",\"state\":\"%s\",\"instance\":%llu,\"image\":%llu,\"live\":%llu}",
+                first ? "" : ",", default_model_name(), control_state(info.state), info.id, info.image, info.live);
+            first = 0;
+        }
+        if (flash_instance) {
+            n += scnprintf(json + n, BODY_BYTES - n,
+                "%s{\"id\":\"Qwen3.8-Flash-Next\",\"state\":\"%s\",\"instance\":%llu,\"live\":%llu,\"steps\":%llu}",
+                first ? "" : ",", flash_state_name(), flash_instance, flash.live, flash.steps);
+        }
+    }
+    n += scnprintf(json + n, BODY_BYTES - n,
+        "],\"objects\":%llu,"
+        "\"object_kinds\":[\"tensor\",\"kv\",\"expert\",\"gradient\",\"program\"],"
+        "\"bytes\":{", objects);
     static const char *const tiers[] = {"ram", "vram", "disk"};
     for (unsigned tier = 0; tier < 3; tier++) {
         n += scnprintf(json+n, BODY_BYTES-n, "%s\"%s\":[", tier ? "," : "", tiers[tier]);
@@ -455,9 +474,9 @@ static void control_stats(unsigned index, unsigned status) {
 static void control_activation(unsigned index,const struct mos_copy_activation *op) {
     char *json=clients[index].body;
     scnprintf(json,BODY_BYTES,
-        "{\"operation\":%llu,\"kind\":\"native_copy\",\"image\":%llu,\"state\":\"%s\","
+        "{\"operation\":%llu,\"kind\":\"native_copy\",\"image\":%llu,\"source\":%llu,\"state\":\"%s\","
         "\"status\":%d,\"instance\":%llu,\"retained_context\":%s,\"started_ns\":%llu,\"finished_ns\":%llu}",
-        op->id,mos_engine_native_model_key(),op->done?(op->status?"failed":"ready"):"loading",
+        op->id,mos_engine_native_model_key(),op->source,op->done?(op->status?"failed":"ready"):"loading",
         op->status,op->instance,op->context?"true":"false",op->started,op->finished);
     control_response(index,op->done?(op->status?503:200):202,json);
 }
@@ -504,6 +523,27 @@ static void control(unsigned index) {
     u64 m[3]; mos_management(m);
     if (!strncmp(head, "GET /modelos/control/stats ", 27)) {
         control_stats(index, 200); return;
+    }
+    if(!strncmp(head,"GET /modelos/control/native-images ",sizeof("GET /modelos/control/native-images ")-1)) {
+        char *json=clients[index].body;int n=scnprintf(json,BODY_BYTES,"{\"native_sources\":[");
+        u32 after=0;u64 descriptor[3];bool comma=false;int rc;
+        while((rc=role_native_image_source_next(after,descriptor))>0) {
+            n+=scnprintf(json+n,BODY_BYTES-n,"%s{\"source\":%u,\"slot\":%llu,\"device\":%llu,\"bytes\":%llu}",
+                comma?",":"",rc,descriptor[0],descriptor[1],descriptor[2]);
+            after=rc;comma=true;
+        }
+        scnprintf(json+n,BODY_BYTES-n,"],\"status\":%d}",rc);
+        control_response(index,rc<0?503:200,json);return;
+    }
+    static const char source_post_path[]="POST /modelos/control/copies/post/";
+    if(!strncmp(head,source_post_path,sizeof(source_post_path)-1)) {
+        const char *tail;u64 source;struct mos_copy_activation *op=NULL;
+        if(mos_http_instance_id(head+sizeof(source_post_path)-1,&tail,&source)||*tail!=' ') {
+            control_response(index,404,"{\"error\":\"unknown native source\"}");return;
+        }
+        int rc=mos_copy_activation_post_source(source,&op);
+        if(op){control_activation(index,op);return;}
+        control_response(index,rc==-EBUSY?409:503,"{\"error\":\"source activation could not be posted\"}");return;
     }
     if(!strncmp(head,"POST /modelos/control/copies/post ",sizeof("POST /modelos/control/copies/post ")-1)) {
         struct mos_copy_activation *op=NULL;

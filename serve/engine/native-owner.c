@@ -136,6 +136,8 @@ struct source_image {
     const u64 *training_forward_labels;
     /* The immutable Image chooses its source. Reader state/leases outlive
      * every Instance borrowing it; no default-disk fallback is permitted. */
+    u32 disk_slot;
+    bool disk_slot_valid;
     void *reader;
     int (*acquire)(void *,struct mos_object_id *,u64 *);
     int (*put)(void *);
@@ -146,6 +148,13 @@ static int source_default_acquire(void *reader,struct mos_object_id *object,u64 
 }
 static int source_default_put(void *reader) {return role_gpu_image_put();}
 static int source_default_release(void *reader) {return role_gpu_image_release();}
+/* An explicit immutable source slot is carried through the entire borrower
+ * lifetime. No foreign descriptor uses the default Image's put/release. */
+static int source_slot_acquire(void *reader,struct mos_object_id *object,u64 *bytes) {
+    return role_image_source_acquire(*(const u32 *)reader,object,bytes);
+}
+static int source_slot_put(void *reader) {return role_image_source_put(*(const u32 *)reader);}
+static int source_slot_release(void *reader) {return role_image_source_release(*(const u32 *)reader);}
 static const struct source_image source_default_image={
     .bytes=MOS_NATIVE_IMAGE_BYTES,.tensors=native_tensor_sources,.programs=native_program_sources,
     .program_family=MOS_NATIVE_PROGRAM_FAMILY,
@@ -921,7 +930,9 @@ static int source_stream_image_acquire(struct source_instance *model) {
        expected.programs_bytes>expected.bytes-expected.programs_offset || expected.programs_bytes>~0U-4096)return -EINVAL;
     u64 bytes=model->input->bytes;
     if(!model->image_reader) {
-        int rc=role_native_image_stream_open(&model->image_reader,&bytes);if(rc)return rc;
+        int rc=model->input->disk_slot_valid?
+            role_native_image_stream_open_for(model->input->disk_slot,&model->image_reader,&bytes):
+            role_native_image_stream_open(&model->image_reader,&bytes);if(rc)return rc;
         model->image_streamed=true;
         if(bytes!=expected.bytes)return -EINVAL;
     }
@@ -955,6 +966,7 @@ static int source_image_acquire(struct source_instance *model) {
     /* The byte count is logical input size, distinct from the rounded object. */
     if(bytes!=model->input->bytes || bytes<sizeof(struct mos_native_model_header))return -EINVAL;
     const struct mos_native_model_header *h=role_va(o->physical);
+    if(model->input->disk_slot_valid && memcmp(h,native_expected_header,sizeof(*h)))return -EINVAL;
     if(memcmp(h->magic,"MOSNAT01",8) || h->version!=2 ||
        h->header_bytes<sizeof(*h) || h->header_bytes>bytes ||
        h->attention_backend!=(model->input->program_family?2:1) || h->attention_maximum!=model->input->attention_maximum ||

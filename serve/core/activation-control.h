@@ -9,7 +9,7 @@ struct mos_copy_activation {
     struct mos_object_id owner;
     struct mos_copy_activation *next;
     struct engine_instance *context;
-    u64 id,instance,started,finished;
+    u64 id,instance,source,started,finished;
     int status;
     bool done;
 };
@@ -23,9 +23,10 @@ static struct mos_copy_activation *mos_copy_activation_find(u64 id) {
 }
 static bool mos_copy_activation_pending(void) {return copy_activation_active!=NULL;}
 
-static int mos_copy_activation_post(struct mos_copy_activation **out) {
+static int mos_copy_activation_post_source(u64 source,struct mos_copy_activation **out) {
     if(!out)return -EINVAL;
     *out=NULL;
+    if(source>1ULL+~0U)return -EINVAL;
     if(copy_activation_active)return -EBUSY;
     if(copy_activation_next==~0ULL)return -EOVERFLOW;
     struct mos_object_id owner;
@@ -38,12 +39,17 @@ static int mos_copy_activation_post(struct mos_copy_activation **out) {
     }
     struct mos_copy_activation *op=role_va(physical);
     memset(op,0,sizeof(*op));op->owner=owner;op->id=++copy_activation_next;
-    op->started=ktime_get_ns();op->next=copy_activations;copy_activations=op;
+    op->source=source;op->started=ktime_get_ns();op->next=copy_activations;copy_activations=op;
     *out=op;
-    rc=mos_engine_native_copy_post(&op->context);
+    rc=source?mos_engine_native_copy_from_post(source-1,&op->context):
+        mos_engine_native_copy_post(&op->context);
     if(rc) {op->status=rc;op->done=true;op->finished=ktime_get_ns();return rc;}
     copy_activation_active=op;
     return 0;
+}
+
+static int mos_copy_activation_post(struct mos_copy_activation **out) {
+    return mos_copy_activation_post_source(0,out);
 }
 
 /* One owner pass advances one backend phase. Weight tickets return pending;

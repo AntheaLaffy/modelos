@@ -92,6 +92,7 @@ int mos_engine_instance_create(struct engine_instance **context);
  * keep serving; only a READY context may enter the registry. */
 int mos_engine_image_post(u64 image,struct engine_instance **context);
 int mos_engine_native_copy_post(struct engine_instance **context);
+int mos_engine_native_copy_from_post(u32 source_slot,struct engine_instance **context);
 int mos_engine_native_copy(struct engine_instance **context);
 u64 mos_engine_native_model_key(void);
 int mos_engine_image_poll(struct engine_instance *context);

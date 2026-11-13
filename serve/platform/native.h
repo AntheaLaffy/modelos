@@ -4,6 +4,12 @@
 #include <linux/types.h>
 /* Bounded model-data activation staging; retain reader and Objects through
  * the last using copy fence. This port is driven by its serialized owner. */
+struct mos_object_id;
+int role_native_image_source_next(u32 after,u64 descriptor[3]);
+int role_native_image_stream_open_for(u32 slot,void **reader,u64 *bytes);
+int role_image_source_acquire(u32 slot,struct mos_object_id *,u64 *bytes);
+int role_image_source_put(u32 slot);
+int role_image_source_release(u32 slot);
 int role_native_image_stream_open(void **reader,u64 *bytes);
 int role_native_image_stream_read(void *reader,u64 offset,void *destination,u32 bytes);
 int role_native_image_stream_close(void *reader);
