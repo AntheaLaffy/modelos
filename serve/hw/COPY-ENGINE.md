@@ -402,3 +402,32 @@ Expert path uses `o->copy_channel` with ordered batches and D/C/X dependencies.
 Its `gpu_wait` interval also includes compute and host work. Direct attribution
 must preserve those boundaries; bytes divided by that entire interval is an
 effective prompt rate, not measured CE transfer-active bandwidth.
+
+### Matched ordered-method diagnostic
+
+`copy-engine-batch.h` supplies an opt-in candidate using the existing native
+encoder. It retains a first NON_PIPELINED drain, pipelines later independent
+transfers, and retains drains for RAW/WAR/WAW dependencies. The final SYS
+release and buffer length are unchanged. Owners still exclude physical aliases.
+This follows UVM's first-non-pipelined/later-pipelined split-copy structure in
+local `uvm_turing_ce.c`; no device kernel, allocator or channel API is added.
+The ordinary ordered encoder and production choice are unchanged.
+
+`mos_ce_flash_expert_method_probe(o)` is called once **after** a successful
+first prompt's chunk loop, with its original pre-prompt call removed. It pins
+one selection of32 real Expert extents for both methods, warming each once
+then measuring each once on the same CE/destination. Logs identify
+`phase=post_prompt` and `batch=ordered/fenced_pipeline`. Encoding is outside
+the timing window; tail completion uses the same native post/poll contract.
+This is a fixed mechanism comparison, not a model/workload parameter sweep.
+It measures standalone post-prompt bandwidth rather than concurrent CE-active
+time during compute. No method has a GPU performance result yet.
+
+Affected CPU checks:
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror serve/hw/copy-engine-batch-test.c -o /tmp/modelos-ce-batch-test
+/tmp/modelos-ce-batch-test
+cc -std=c11 -Wall -Wextra -Werror serve/hw/copy-engine-expert-test.c -o /tmp/modelos-ce-expert-test
+/tmp/modelos-ce-expert-test 4
+```
