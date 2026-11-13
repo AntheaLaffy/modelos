@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""CPU liveness regression for the actual Flash CPU/CE handoff function.
+
+Model one submitted run containing previous-layer CPU Experts and next-layer
+route readback. The new readback cannot finish before CPU releases X. This
+executes the real host function against asynchronous API doubles; no GPU code.
+"""
+from pathlib import Path
+import subprocess
+import tempfile
+
+source = (Path(__file__).resolve().parents[1] / 'offload/prefill.c').read_text()
+start = source.index('static int prefill_submit(struct joint_owner *o) {')
+end = source.index('\n}', start) + 2
+function = source[start:end]
+
+prefix = r'''
+#include <stdint.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+#include <errno.h>
+typedef uint32_t u32; typedef uint64_t u64; typedef uint8_t u8;
+#define PF_MEASURE 0
+#define PF_WAIT_NS (20ULL*1000000000ULL)
+#define PF_SEM_D 0
+#define PF_SEM_C 16
+#define PF_SEM_H 52
+#define MOS_PREFILL_LAYERS 48
+#define READ_ONCE(x) (x)
+#define pr_err(...) ((void)0)
+struct prefill_path {
+ struct {u32 count,*last;} run;
+ u32 copies,stamp_armed,stamp_n,**stamp_q;
+ struct {u64 va;} stamp;
+ u64 ticket,cticket;u32 cpu_n_tasks,d2h_wait,use_cc,cwords;
+ struct {void *cpu;} push;
+ u32 d_value,c_value;
+ u64 wait_ns,runs,run_us[64],run_mb[64],copy_bytes,last_bytes,copy_count;
+ u64 share_last_copies,share_gpu_ns[48],share_gpu_n[48];u32 walk_layer;
+};
+struct joint_owner {struct prefill_path prefill;int copy_channel;};
+static u32 sem[32],need_cpu,cpu_done,waits,pauses;
+static u64 ticks;
+static u64 role_now_ns(void) {return ticks++*1000000000ULL;}
+static void role_pause(void) {pauses++;}
+static int prefill_run_copy(struct joint_owner *o) {(void)o;return 0;}
+static int prefill_run_post(struct joint_owner *o) {
+ /* H refers to the NEXT route. Its transfer follows the previous CPU join. */
+ sem[PF_SEM_H/4]=need_cpu?0:1;o->prefill.d2h_wait=1;return 0;
+}
+static int prefill_cpu_run(struct joint_owner *o) {
+ /* PREVIOUS hmix was fenced before these tasks were constructed. */
+ cpu_done=1;o->prefill.cpu_n_tasks=0;
+ /* X now permits combine/next route and its new D2H to finish. */
+ sem[PF_SEM_H/4]=1;return 0;
+}
+static int joint_native_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
+ (void)o;(void)ticket;(void)timeout;waits++;
+ if(waits>1 && need_cpu && !cpu_done)return -ETIMEDOUT;
+ return 0;
+}
+static int mos_native_poll(void *channel,u64 ticket) {(void)channel;(void)ticket;return 1;}
+'''
+main = r'''
+int main(void) {
+ for(need_cpu=0;need_cpu<=1;need_cpu++) {
+  struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
+  memset(sem,0,sizeof(sem));sem[PF_SEM_H/4]=1;
+  ticks=pauses=waits=cpu_done=0;
+  p->run.count=1;p->cpu_n_tasks=need_cpu;p->push.cpu=sem;p->use_cc=1;p->cwords=1;
+  int rc=prefill_submit(&owner);
+  if(rc || pauses || (need_cpu&&!cpu_done) || p->d2h_wait) {
+   fprintf(stderr,"FAIL handoff: need_cpu=%u status=%d stalled_passes=%u cpu_done=%u H_pending=%u\n",
+    need_cpu,rc,pauses,cpu_done,p->d2h_wait);return 1;
+  }
+ }
+ puts("PASS: previous-layer CPU tasks release X before waiting for next-layer H");
+ return 0;
+}
+'''
+with tempfile.TemporaryDirectory(prefix='modelos-handoff-') as directory:
+    binary = Path(directory) / 'handoff'
+    subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-x','c','-',
+                    '-o',str(binary)], input=prefix+function+main, text=True, check=True)
+    raise SystemExit(subprocess.run([str(binary)]).returncode)

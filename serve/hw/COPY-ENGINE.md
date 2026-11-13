@@ -159,3 +159,26 @@ Run the independent probe on the first prompt instead, with one untimed pair
 (`warmup=1`) before the four measured cells (`warmup=0`). That avoids requiring
 the unrelated normal prompt path to finish before the mechanism can be tested.
 The warm-up row is retained and excluded from the solo/pair comparison.
+
+## CPU/CE handoff regression found while running the probe
+
+The r1 serving failure occurred before its probe hook. The current prompt
+pipeline can put `walk(layer-1)` and `route(layer)` in one submitted GPU run.
+The previous walk's pending CPU tasks must release X before its H2D and
+combine can finish; the new route's H readback is appended after that work.
+Waiting for this new H before running the previous CPU tasks introduces a
+cycle. The wait eventually hits its 20-second timeout, then the following
+compute-ticket wait overwrites that status, so this can stall without an
+explicit hang message.
+
+The acyclic order is: post run, execute pending CPU tasks on the previously
+fenced hmix, wait compute tail, wait/retire the new route readback, retire CE
+ticket. The previous route had already fenced the CPU input before these
+tasks were built. This ordering fix does not by itself resolve earlier output
+nondeterminism; those observations remain separate.
+
+`python3 serve/hw/prefill-handoff-test.py` compiles the actual `prefill_submit`
+body from the current source with host API doubles. It models the next H
+being held behind the CPU's X and checks both CPU/no-CPU runs make progress
+without waiting out a timeout. It creates no guest, GPU work or source tree.
+Flash owns the production ordering change; this test is its affected subset.
