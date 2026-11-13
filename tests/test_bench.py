@@ -58,6 +58,44 @@ class BenchSubmission(unittest.TestCase):
         with self.assertRaises(KeyError):
             bench.substitute({'nested': ['{data:missing}']}, {})
 
+    def test_headline_row_reads_its_numbers_where_a_perf_job_nests_them(self):
+        # The ModelOS many-model row nests its numbers two `measurements` deep
+        # (values.measurements holds the perf result; that result's own
+        # `measurements` is the loadgen summary). With only dotted paths walking
+        # there, headline-real rendered every ModelOS column as "-" -- a blank
+        # table that looks like a missing measurement, not like a lookup bug.
+        # A vLLM row also holds `measurements.requests` as a list of request
+        # rows while `summary.requests` is the count, so a plain column has to
+        # prefer the scalar.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'bench/tables').mkdir(parents=True)
+            (root / 'bench/tables/t.toml').write_text(
+                'title = "t"\n'
+                'line = ["m", "b"]\n'
+                'columns = ["Line", "Requests", "Complete", "TTFT", "Complete p99"]\n'
+                'fields = ["requests", "complete", "ttft_p99_ms", "complete_p99_ms|complete_latency_p99_ms"]\n')
+            rows = [
+                {'case': 'm', 'values': {'measurements': {'measurements': {
+                    'requests': 178, 'complete': 178, 'ttft_p99_ms': 38.1184,
+                    # Only the SECOND alternative name, as the real row has it: a row that
+                    # carried the first would prove nothing about the alternative loop.
+                    'complete_latency_p99_ms': 797.84}}}},
+                {'case': 'b', 'values': {'measurements': {'requests': [{'case_id': 'x'}] * 178},
+                                          'summary': {'requests': 178, 'complete': 178,
+                                                      'ttft_p99_ms': 38.48, 'complete_p99_ms': 432.16}}},
+            ]
+            (root / 'results').mkdir()
+            (root / 'results/index.jsonl').write_text(
+                '\n'.join(json.dumps(row) for row in rows) + '\n')
+            out = []
+            with patch.object(bench, 'ROOT', root), patch.object(bench, 'BENCH', root / 'bench'), \
+                    patch('builtins.print', lambda *a, **k: out.append(' '.join(map(str, a)))):
+                bench.cmd_report(argparse.Namespace(table='t'))
+            text = '\n'.join(out)
+            self.assertIn('| m | 178 | 178 | 38.12 | 797.84 |', text)
+            self.assertIn('| b | 178 | 178 | 38.48 | 432.16 |', text)
+            self.assertNotIn('not measured', text)
 
-if __name__ == '__main__':
-    unittest.main()
+
+if __name__=='__main__':unittest.main()
