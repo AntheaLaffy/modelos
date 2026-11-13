@@ -23,6 +23,18 @@ class SceneCopyRoutes(unittest.TestCase):
         self.assertEqual({case['model_id'] for case in cases},set(routes))
         with self.assertRaises(ValueError):_copy_model_ids(corpus,4)
 
+    def test_copies_are_admitted_after_the_default_model_is_ready(self):
+        # Measured once, expensively: with the copy loop before the load loop, a copy is accepted and reports
+        # `ready` on an engine that has no model bound, and then every Request fails with EINVAL
+        # (MODEL_REQUEST_ERROR stage=text status=-22 on all instances, zero prompts served). Assert the source
+        # order rather than re-running a 25-minute scene for it.
+        import inspect
+        from serve.eval import perf
+        source = inspect.getsource(perf.scene)
+        load = source.index("for identity in [*cfg['scene'].get('load_models',[]),target]")
+        copies = source.index("cfg['scene'].get('copies')")
+        self.assertLess(load, copies, 'copies must be admitted after the default model reaches ready')
+
     def test_guest_exit_reaps_its_real_replay_client_subtree(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);marker=root/'pids.json'
