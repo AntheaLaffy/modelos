@@ -62,7 +62,15 @@ The fifteenth audit (`audits/detour-2026-11-13T03.md`) is the starting evidence.
 5. At the end, run `flash-sharegpt-1client` and `flash-sharegpt-4clients` in full, once.
 
 ## codex (Codex, gpt-6.1-sol): Qwen3-8B at the level of vLLM and SGLang
-The stock vLLM references are done (`core-qwen8b-codex-vllm-reference-r1`, 17 cases). There is still no ModelOS 8B number: the last one, r12, was withdrawn on 11-12 at 15:41.
+**First ModelOS 8B numbers, 06:16 UTC on 11-13** (`95c5900c`, `core-qwen8b-codex-native-vllm032-r6`; 5 repeats per shape, 80 requests at B16). Against stock vLLM (`core-qwen8b-codex-vllm-reference-r1`):
+
+| Shape | Time to first token, ModelOS / vLLM | Time per token, ModelOS / vLLM |
+|---|---|---|
+| 128/128 B1 | 19.15 / 17.76 ms | 11.55 / 10.16 ms (0.88x) |
+| 2048/128 B1 | 150.13 / 153.65 ms | 11.68 / 10.28 ms |
+| 128/128 B16 | 275.65 / 151.92 ms | 12.88 / 11.12 ms |
+
+Items 1 to 3 are done or superseded by these runs. Next, take the per-token overhead that is not kernel work: the frame upload (`b946d925`) and the bank validation (`2ac1a455`). Then the B16 first token, then item 4.
 1. Close the semaphores with the one r3 A/B, `core-flash-qwen-codex-semaphore-r3-spin`, once the share deadlock is gone.
 2. **Get the first ModelOS 8B number.** As soon as the external model-disk loader works, run one 128/128 B1 on 8B from the production entries.
    - Before it, do only the identity and ABI work that the no-SHA rule forces (quote 140).
@@ -76,7 +84,10 @@ The stock vLLM references are done (`core-qwen8b-codex-vllm-reference-r1`, 17 ca
 This lane keeps `bench/` and `serve/eval/`. `serve/offload` and `tools/offload` passed to `dma` at 05:25 UTC on 11-13. Let any chain already running finish, and record it as a diagnostic.
 1. **Correct the "copies are 100% of the wait" reading** in `experiments/flash-path/README.md` and `docs/osdi/single-model-floor.md`. The 0.159 ms per copy is 592 / 3717 multiplied back, so it proves nothing. The two parts are about 270 ms of compute and about 0.1 ms per copy. Withdraw the 714 against 816 ms result as well: it was measured while the CPU read stale input.
 2. **Make a running job keep its build.** Build into a new directory and switch a link, so that a rebuild cannot remove files under a job that is running.
-3. **Fix the 57 ms reset zero-fill** on the data side. It needs the cell count per zero span from the producer of `family/data.json`. Agree the `prefill.c` side with `dma` in COORDINATION.md.
+3. **Fix the 57 ms reset zero-fill** on the data side. The bounded count under-cleared and was reverted (`b2ed2151`): the zero spans are not the QSA banks, and no quotient recovers their stride.
+   - Read Strata's state layout and make `serve/image/strata_data.py` emit, for each zero span, its region, cells and stride.
+   - Then agree the `prefill.c` side with `dma` in COORDINATION.md.
+3a. **Put the 8B rows in the floor table** from Codex's receipts (`core-qwen8b-codex-native-vllm032-r6` against `core-qwen8b-codex-vllm-reference-r1`). Do the same for the SGLang 8B row once its reference run exists. Check that `./modelos bench report single-model-floor` renders them.
 4. Keep the bench framework working for the other lanes: `./modelos bench` and its dry-run, the tables, `ARTIFACT.md`.
 5. The final standard pass, when the coordinator starts it: every paper table once.
 
