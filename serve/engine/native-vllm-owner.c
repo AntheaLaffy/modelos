@@ -41,8 +41,27 @@ static int source_vllm_bind(struct source_instance *model,u64 *cursor) {
 static int source_vllm_emit(void *context,const struct mos_vllm8b_call_v2 *call) {
     struct source_instance *model=context;
     struct mos_vllm8b_binding_v2 bound;
-    int rc=mos_native_vllm8b_resolve_call_v2(call,model->vllm_bank,20,model->vllm_generation,&bound);
+    const struct mos_vllm8b_loaded_v2 *bank=model->vllm_bank;size_t count=20;
+    if(model->vllm_bank_checked) {
+        /* The owner keeps this table and its Programs immutable throughout
+         * synchronous composition. The first callback checked every entry,
+         * generation and duplicate. Later calls still use the original Rust
+         * checker for the exact selected entry, ABI, resources and geometry. */
+        if(!call || !call->origin || !call->entry || !call->origin_bytes ||
+           call->origin_bytes>512 || !call->entry_bytes || call->entry_bytes>4096)return -EINVAL;
+        bank=NULL;
+        for(unsigned i=0;i<20;i++) {
+            const struct mos_vllm8b_loaded_v2 *row=&model->vllm_bank[i];
+            if(row->origin_bytes==call->origin_bytes && row->entry_bytes==call->entry_bytes &&
+               !memcmp(row->origin,call->origin,call->origin_bytes) &&
+               !memcmp(row->entry,call->entry,call->entry_bytes)){bank=row;break;}
+        }
+        if(!bank)return -EINVAL;
+        count=1;
+    }
+    int rc=mos_native_vllm8b_resolve_call_v2(call,bank,count,model->vllm_generation,&bound);
     if(rc)return rc;
+    model->vllm_bank_checked=true;
     if(bound.handle>=20 || bound.prepared!=&model->program[bound.handle].entry ||
        call->parameter_bytes>sizeof(model->vllm_op.parameters))return -EINVAL;
     struct mos_native_model_op *op=&model->vllm_op;
@@ -106,6 +125,7 @@ static int source_vllm_post(struct source_instance *model,u64 begin) {
     if(!model->vllm_generation || model->pending || !model->count || model->count>16 ||
        !model->metadata.mapped || !model->scratch.mapped || !model->kv.mapped)return -EINVAL;
     int rc=source_reset_stream(model);if(rc)return rc;
+    model->vllm_bank_checked=false;
     u32 *scales=source_meta_cpu(model,model->forward.counter_zero+512);
     scales[0]=scales[1]=0x3f800000U; /* original BF16 cache's owned FP32 scale inputs */
     model->round_cpu_write=true;

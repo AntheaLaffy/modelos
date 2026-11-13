@@ -232,6 +232,7 @@ struct source_instance {
     u32 vllm_pages[SOURCE_VLLM_GROUPS][512];
     u64 vllm_arena[2048],vllm_metadata,vllm_generation;
     struct mos_native_model_op vllm_op;
+    bool vllm_bank_checked;
 #endif
     unsigned frames_used,words,ops,quantum,count,chain_frame;
     bool chainable,chain_system,round_cpu_write,local_bound;

@@ -19,6 +19,14 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #define mos_native_vllm8b_resolve_call_v2 fixture_vllm_resolve_call
 #include "serve/engine/native-vllm.h"
 extern int fixture_vllm_requirements(const u8 *,size_t,const u8 *,size_t,struct mos_native_prepared *);
+static unsigned full_bank_checks,single_bank_checks;
+static int owner_resolve_call(const struct mos_vllm8b_call_v2 *call,
+ const struct mos_vllm8b_loaded_v2 *bank,size_t count,u64 generation,struct mos_vllm8b_binding_v2 *out){
+ assert(count==1||count==20);if(count==20)full_bank_checks++;else single_bank_checks++;
+ return fixture_vllm_resolve_call(call,bank,count,generation,out);
+}
+#undef mos_native_vllm8b_resolve_call_v2
+#define mos_native_vllm8b_resolve_call_v2 owner_resolve_call
 #define SOURCE_ROWS 2048U
 #define SOURCE_OWNERS 129U
 #define SOURCE_VLLM_GROUPS 16U
@@ -35,6 +43,7 @@ struct source_instance {
     struct mos_vllm8b_loaded_v2 vllm_bank[20];struct mos_vllm8b_sequence_v1 vllm_sequences[16];
     u32 vllm_pages[16][512];u64 vllm_arena[2048],vllm_metadata,vllm_generation;
     struct mos_native_model_op vllm_op;struct source_program program[20];
+    bool vllm_bank_checked;
     struct source_object metadata,scratch,kv;u64 attention_metadata;
     u32 count,ends[16],owners[129],credits[129],*slot[129],*prompt[129];
     struct {u32 refs;} kv_blocks[2049];struct mos_work work[16];
@@ -48,7 +57,7 @@ static u64 source_scratch(struct source_instance *m,u64 *cursor,u64 bytes){
 }
 static u32 source_kv_slots(struct source_instance *m){(void)m;return 32769;}
 static void *source_meta_cpu(struct source_instance *m,u64 p){assert(p>=m->metadata.va&&p-m->metadata.va<m->metadata.bytes);return m->metadata.cpu+p-m->metadata.va;}
-static int source_reset_stream(struct source_instance *m){m->ops=m->words=m->frames_used=m->copies=m->posted=m->uploaded=m->sampled=m->first_rows=0;return 0;}
+static int source_reset_stream(struct source_instance *m){m->ops=m->words=m->frames_used=m->copies=m->posted=m->uploaded=m->sampled=m->first_rows=0;full_bank_checks=single_bank_checks=0;return 0;}
 static u64 source_signal_va(struct source_instance *m){(void)m;return 0x7000000000ULL;}
 static u32 *source_commands(struct source_instance *m){return m->commands;}
 static int source_emit(struct source_instance *m,const struct mos_native_model_op *p){
@@ -67,7 +76,7 @@ static int source_emit(struct source_instance *m,const struct mos_native_model_o
     return 0;
 }
 static int source_upload_frames(struct source_instance *m){assert(m->ops&&m->frames_used);m->uploaded++;return upload_error;}
-static int source_post(struct source_instance *m){m->posted++;return 0;}
+static int source_post(struct source_instance *m){assert(full_bank_checks==1&&single_bank_checks+1==m->frames_used);m->posted++;return 0;}
 #include "serve/engine/native-vllm-owner.c"
 
 static u64 address(u32 n){return 0x100000000000ULL+(u64)n*(1ULL<<30);}
@@ -129,6 +138,7 @@ int main(int argc,char **argv){
     work(m,1,128,true);assert(!source_vllm_post(m,1));assert(m->profile_timestamp&&((m->commands[m->words-1]>>3)&3)==2);
     work(m,16,128,false);m->slot[15][0]=0;assert(source_vllm_post(m,0)==-EINVAL&&!m->ops&&!m->posted);
     work(m,1,128,false);m->vllm_bank[19].generation=2;assert(source_vllm_post(m,0)==-EINVAL&&!m->ops&&!m->posted);m->vllm_bank[19].generation=1;
+    work(m,1,128,false);m->vllm_bank[19].handle=0;assert(source_vllm_post(m,0)==-EINVAL&&!m->ops&&!m->posted);m->vllm_bank[19].handle=19;
     work(m,1,129,false);assert(source_vllm_post(m,0)==-EOPNOTSUPP&&!m->ops&&!m->posted);
     work(m,1,128,false);upload_error=-EIO;assert(source_vllm_post(m,0)==-EIO&&!m->ops&&!m->posted);upload_error=0;
     puts("C_NATIVE_VLLM_OWNER PASS: original20entry bank; independent16prefills,decode16,raggeddecode,128/2048,metadata pages,private failures; no GPU/Commit");
