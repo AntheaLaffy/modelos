@@ -1,0 +1,54 @@
+# Captured parallel GEMM and cuBLAS reduction
+
+The next dispatch piece reuses original cuBLAS binaries and changes only
+host arguments and launch sequencing. No GPU code is authored or compiled.
+The previous serial split experiment regressed and is disabled by default;
+this path implements the distinct captured parallel algorithm.
+
+`serve/offload/prefill-gemm.h` encodes the captured 360-byte Universal GEMM
+and 224-byte cublasLt reduction arguments. Supported choices are the retained
+three-row-tile family (129–192 token rows): BF16 N320/K10240 with 11 K parts,
+BF16/F16 N512/K2560 with 7 parts, and F16 N640/K2560 with 5 parts. Other
+shapes keep the existing dispatcher. This does not reproduce the library's
+whole dispatcher or infer choices for larger four-client chunks.
+
+The producer writes independent FP32 partials with beta zero. Its immediately
+chained original reducer sums the parts and applies the operation's original
+beta, including the low-half BF16 accumulation. The existing QMD dependency
+chain orders producer, reduction and the next use of the private workspace;
+existing final run fences protect descriptor/scalar storage. No extra host
+wait or DMA post is introduced. Scalar alpha/beta are encoded both by value
+and at valid GPU addresses in the same published descriptor stage; captured
+CPU-stack addresses are never copied into the running GPU ABI.
+
+A maximum 2,752,512-byte partial buffer is carved from the existing private
+GPU work object for these shapes. It is reused only after the dependent
+reduction. Capacity is checked before the producer; descriptor exhaustion
+returns through the existing run-error/drain path. Per-prompt
+`ROLE_FLASH_PREFILL_PARALLEL` reports completed producer/reducer encodings,
+workspace capacity and cumulative partial-output bytes.
+
+The module catalogue appends the two original K32 producer entries and exact
+original reduction entry when the reduction binary is supplied. Old inputs
+retain their previous catalogue and emit capability zero. The workspace's
+canonical Flash input adds the retained original
+`/workspaces/modelos/jobs/bench-strata-matched-clock-r1/strata-baseline/module-350-691.cubin`
+(7,646,504 bytes, SM120; reducer text 13,824 bytes). The existing BF16/F16
+modules remain the other two inputs. No source/model copy, boot image or
+base is added. Input before/after receipts stay in the DMA lane directory.
+
+The offline audit resolved all 21 arguments for 6,010 reducer records.
+`serve/hw/fixtures/flash-cutlass-parallel.json` retains raw provenance for
+20 producer and 45 reducer parameter variants. The actual host builders
+match their bytes after substituting live addresses and unused padding.
+`prefill-parallel-test.py` also checks actual producer/reducer order, beta,
+valid scalar locations, insufficient workspace and unsupported-shape
+fallback. Dense default/diagnostic ABI, metrics and publication dependencies
+also pass their affected CPU checks. Implementation commits are
+`93c1ac80` and `d131a8ec`.
+
+These checks establish host encoding and lifetime, not GPU correctness or
+speed. One ordinary PF0 five-request auto-share scene follows, using the
+canonical single build and normal locks. Its result must show capability,
+actual parallel counts, completion/token counts, timing and output differences.
+The final standard c1/c4 measurement remains after the implementation batch.

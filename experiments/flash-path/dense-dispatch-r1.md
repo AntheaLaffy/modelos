@@ -48,3 +48,34 @@ The offline catalogue remains at
 `/workspaces/.agent-state/lanes/ws/dma/strata-cutlass-catalog-r1.json`.
 Its CPU ABI fixture, including exact raw source lines, is committed at
 `serve/hw/fixtures/flash-cutlass-serial.json`.
+
+
+## Affected ordinary scene and restored default
+
+`/workspaces/modelos/jobs/bench-flash-dense-dispatch-r1` completed 5/5
+Requests and 640 output tokens. Every prompt executed 36 serial split-K
+launches with 34,560 semaphore bytes; all 230 GPU/Expert-wall pairs were
+valid. This proves execution of the encoded path.
+
+| Metric | VRAM tables r2 | Dense dispatch r1 |
+|---|---:|---:|
+| HTTP TTFT p50, ms | 421.694764 | 497.715338 |
+| TPOT p50, ms | 7.898958819 | 8.106724748 |
+| Mean prompt, ms | 350.276389 | 396.953576 |
+| Mean PLE, ms | 13.956415 | 14.101433 |
+| Mean paired GPU Expert interval, ms | 147.755546 | 166.382861 |
+| Mean paired wall minus GPU, ms | 34.142714 | 44.686099 |
+| Mean remaining prompt region, ms | 154.421714 | 171.783183 |
+
+These are single affected profile0 five-request scenes, not repeated arms or
+final c1/c4 confirmation. CPU sharing and output IDs also changed, so these
+numbers do not isolate the serial split's cost. Three of five output streams
+match the prior run; the other two differ at 103/128 and 97/128 positions
+(200/640 overall). The exact oracle is unavailable for all five.
+
+There is no measured benefit. `d3533d4e` restores the previous default dense
+dispatch. The serial/output-tile choice remains an explicit diagnostic
+`MOS_PREFILL_DENSE_DISPATCH=1`; normal builds use zero. The actual CPU ABI
+regression covers both settings. Raw jobs and new derived analyses remain
+unchanged in the job and DMA lane directories. Parallel split-K plus the
+original reduction is a separate subsequent implementation.
