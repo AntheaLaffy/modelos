@@ -40,11 +40,19 @@ int mos_native_dma_batch_pushbuffer(const struct mos_native_dma *c,size_t n,u32 
         assert(c[i].destination==0x200000000ULL+(u64)i*8192 && c[i].bytes==4096);
         assert(rows[10][i+1].readers==1);bytes_seen+=c[i].bytes;
     }
-    *words=358;return 0;
+    *words=358;
+    for(size_t i=0;i<*words;i++)out[i]=0x04000182;
+    return 0;
 }
 int mos_native_post(struct mos_native_channel *c,u64 address,u32 words,u32 *release,u32 value,u64 *ticket) {
     assert(c->aliases.token==0x400d0003 && address==0x300000 && words==358);
-    assert(release==push+4 && value==1);posts++;
+    assert(release==push+4 && value==1);
+    if(mode==4) {
+        assert((cpush[10]&3)==2); /* retain first non-pipelined drain */
+        assert((cpush[21]&3)==((posts&1)?1U:2U));
+        assert(cpush[357]==0x04000182); /* final SYS release untouched */
+    }
+    posts++;
     if(mode==1)return -EIO;
     *ticket=posts;return 0;
 }
@@ -67,10 +75,10 @@ int main(int argc,char **argv) {
     o.prefill.cpush=(struct joint_object){sizeof(cpush),0x300000,0,cpush};
     o.copy_channel.aliases.token=0x400d0003;o.ram_banks=1;
     o.expert_ram[0]=(struct joint_object){40*4096,0x100000000ULL,1,NULL};
-    int rc=mos_ce_flash_expert_probe(&o);
-    assert(builds==1 && bytes_seen==32*4096 && logs>=34);
-    if(!mode) {
-        assert(!rc && posts==2 && polled==2);
+    int rc=mode==4?mos_ce_flash_expert_method_probe(&o):mos_ce_flash_expert_probe(&o);
+    assert(builds==(mode==4?4U:1U) && bytes_seen==32*4096 && logs>=34);
+    if(!mode || mode==4) {
+        assert(!rc && posts==(mode==4?4U:2U) && polled==posts);
         for(u32 e=0;e<40;e++)assert(!rows[10][e].readers);
     } else if(mode==1) {
         assert(rc==-EIO && posts==1 && !polled);
