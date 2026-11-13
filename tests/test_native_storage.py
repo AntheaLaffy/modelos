@@ -81,5 +81,41 @@ int main(void){
             with self.subTest(lines=lines),self.assertRaises((AssertionError,ValueError,KeyError)):
                 native.relocation_summary('\n'.join(lines))
 
+    def test_cycle_retains_snapshots_and_balances_discarded_workspaces(self):
+        import copy
+        import json
+        from types import SimpleNamespace
+        from unittest.mock import Mock,patch
+        native=importlib.import_module('serve.gpu-native.gpu')
+        storage=dict(owner=9,weights_ram_bytes=0,weights_vram_bytes=8192,
+                     working_tensor_ram_bytes=0,working_tensor_vram_bytes=4096,
+                     kv_ram_bytes=0,kv_vram_bytes=256,frames_ram_bytes=0,frames_vram_bytes=4096)
+        ready=dict(models=[dict(state='ready',default_instance=1)],admission_open=True,drained=False,
+                   live=0,queued=0,running=0,bytes=dict(ram=[0,128],vram=[12288,256]),
+                   instance_profiles=[dict(instance=1,storage_status=0,storage=storage)])
+        retained=copy.deepcopy(ready);retained.update(models=[dict(state='retained',default_instance=1)],admission_open=False,drained=True)
+        retained['bytes']=dict(ram=[8192,128],vram=[0,0])
+        retained['instance_profiles'][0]['storage']={k:9 if k=='owner' else 8192 if k=='weights_ram_bytes' else 0 for k in storage}
+        for failure in (None,'leaked_workspace','lost_weights','wrong_counter','wrong_restore'):
+            parked,restored=copy.deepcopy(retained),copy.deepcopy(ready)
+            if failure=='leaked_workspace':parked['instance_profiles'][0]['storage']['working_tensor_vram_bytes']=4096
+            if failure=='lost_weights':parked['instance_profiles'][0]['storage']['weights_ram_bytes']=0
+            if failure=='wrong_counter':parked['bytes']['vram'][0]=4096
+            if failure=='wrong_restore':restored['instance_profiles'][0]['storage']['frames_vram_bytes']=8192
+            with self.subTest(failure=failure),tempfile.TemporaryDirectory() as directory,patch('http.client.HTTPConnection') as http:
+                root=Path(directory);responses=[{},ready,{},parked,{},restored]
+                http.return_value.getresponse.side_effect=[SimpleNamespace(status=200,read=lambda row=row:json.dumps(row).encode())for row in responses]
+                request=Mock(return_value=dict(exact_tokens=True,exact_text=True))
+                if failure:
+                    with self.assertRaises(AssertionError):native.placement_cycle(SimpleNamespace(host='guest'),{},root,request)
+                    self.assertFalse((root/'placement-cycle.json').exists())
+                    self.assertTrue((root/'placement-before-storage.json').exists())
+                    self.assertTrue((root/'placement-retained-storage.json').exists())
+                else:
+                    result=native.placement_cycle(SimpleNamespace(host='guest'),{},root,request)
+                    self.assertEqual(result['tensor_bytes_moved_each_way'],8192)
+                    self.assertEqual(result['tensor_workspace_bytes_discarded'],4096)
+                    self.assertEqual(request.call_count,2)
+
 
 if __name__=='__main__':unittest.main()
