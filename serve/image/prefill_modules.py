@@ -242,4 +242,4 @@ def prepare(executable, directory, expert_types, gemm_modules=()):
               for layout in range(max(row[8] for row in table) + 1)]
     lines += ['};']
     return payload, lines, dict(executable=str(executable), modules=len(rows), kernels=len(entries), bytes=cursor,
-                                mmq_rows=len(table))
+                                mmq_rows=len(table), parallel_gemm=parallel)

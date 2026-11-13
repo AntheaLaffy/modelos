@@ -63,7 +63,7 @@ static u64 u64at(const u8 *p,u32 at){u64 n;memcpy(&n,p+at,8);return n;}
 int main(void){
  for(u32 i=0;i<sizeof(gemms)/sizeof(*gemms);i++){
   const u8 *ref=gemms[i];u32 m=u32at(ref,0),n=u32at(ref,4),k=u32at(ref,8);
-  struct prefill_parallel_shape shape;assert(prefill_parallel_shape(bf16[i],n,k,&shape));u8 actual[360],want[360];
+  struct prefill_parallel_shape shape;assert(prefill_parallel_shape(bf16[i],m,n,k,&shape));u8 actual[360],want[360];
   prefill_parallel_params(actual,&shape,m,n,k,u64at(ref,56),u64at(ref,120)/4,0x10000,0x20000,0x30000,0x40000);
   memcpy(want,ref,360);memset(want+260,0,4);
   u64 pointers[4]={0x10000,0x20000,0x30000,0x40000};memcpy(want+280,pointers,32);
@@ -75,7 +75,7 @@ int main(void){
   memcpy(want,ref,224);u64 pointers[6]={0x40000,0x30000,0x30000,0x30000,0x50000,0x50004};memcpy(want+64,pointers,48);
   assert(!memcmp(actual,want,224));
  }
- struct prefill_parallel_shape missing;assert(!prefill_parallel_shape(true,17,31,&missing));
+ struct prefill_parallel_shape missing;assert(!prefill_parallel_shape(true,157,17,31,&missing));
  u8 stage[16384]={0};struct joint_owner o={0};struct prefill_path *p=&o.prefill;
  p->stage.cpu=stage;p->stage.bytes=sizeof(stage);p->list.va=0x500000000ULL;
  p->buf.gemm_partials=0x600000000ULL;p->gemm_partial_bytes=8ULL<<20;p->run.used=512;
@@ -92,6 +92,7 @@ int main(void){
  calls=0;p->gemm_partial_bytes=1;
  assert(prefill_gemm(&o,true,0x10000,10240,0x20000,0x30000,320,157,320,10240,0)==-ENOSPC&&calls==0);
  assert(prefill_gemm(&o,true,0x10000,10240,0x20000,0x30000,320,157,256,10240,0)==17&&calls==0);
+ assert(prefill_gemm(&o,true,0x10000,10240,0x20000,0x30000,320,512,320,10240,0)==17&&calls==0);
  return 0;
 }
 '''

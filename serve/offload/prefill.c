@@ -332,7 +332,7 @@ static int prefill_gemm(struct joint_owner *o,bool bf16,u64 x,u32 ldx,u64 w,u64 
  if(!cols||depth%8||ldx%8||ldy%4||cols>ldy||(x&15)||(w&15)||(y&15))return -EOPNOTSUPP;
 #if defined(MOS_PREFILL_PARALLEL_GEMM)&&MOS_PREFILL_PARALLEL_GEMM
  struct prefill_parallel_shape shape;
- if(prefill_parallel_shape(bf16,cols,depth,&shape)) {
+ if(prefill_parallel_shape(bf16,rows,cols,depth,&shape)) {
   struct prefill_path *p=&o->prefill;struct prefill_args a={0};u8 params[360];int rc;
   u64 bytes=(u64)rows*cols*shape.parts*sizeof(float);
   if(bytes>p->gemm_partial_bytes)return -ENOSPC;
@@ -342,8 +342,8 @@ static int prefill_gemm(struct joint_owner *o,bool bf16,u64 x,u32 ldx,u64 w,u64 
   u32 kernel=shape.tile_k==32?(bf16?MOS_PREFILL_CUTLASS_BF16_64X64_K32:MOS_PREFILL_CUTLASS_F16_64X64_K32):
    (bf16?MOS_PREFILL_CUTLASS_BF16_64X64:MOS_PREFILL_CUTLASS_F16_64X64);
   rc=prefill_launch(o,kernel,DIV_ROUND_UP(rows,64)*swizzle,DIV_ROUND_UP(tn,swizzle),shape.parts,128,1,1,shape.shared,&a);if(rc)return rc;
-  /* Valid device scalar addresses even though cuBLAS's captured host-mode
-   * scalar pointers were unused CPU-stack addresses. Same LIST publication. */
+  /* Valid device scalar addresses instead of copying the capture's CPU-stack
+   * scalar addresses. Both representations agree; same LIST publication. */
   u64 at=ALIGN(p->run.used,8);
   if(at>p->stage.bytes||8>p->stage.bytes-at)return -ENOSPC;
   prefill_put32((u8 *)p->stage.cpu+at,0,0x3f800000);
@@ -1000,7 +1000,7 @@ static int prefill_workspace(struct joint_owner *o) {
  rc=m3_gpu_compute_units(&p->units);if(rc)return rc;
  p->ring_stride=ALIGN(blob,256);p->fixup_bytes=(u64)p->units*max_i*max_j*sizeof(float);
 #if defined(MOS_PREFILL_PARALLEL_GEMM)&&MOS_PREFILL_PARALLEL_GEMM
- p->gemm_partial_bytes=t*max_t(u64,11ULL*g->lr,max_t(u64,7ULL*g->experts,5ULL*g->ff))*sizeof(float);
+ p->gemm_partial_bytes=min_t(u64,t,192)*max_t(u64,11ULL*g->lr,max_t(u64,7ULL*g->experts,5ULL*g->ff))*sizeof(float);
 #endif
  struct {u64 *at,bytes;} carve[]={
   {&b->emb,t*g->n*4},{&b->R,t*d*4},{&b->grs,t*g->hc*4},{&b->xn16,t*d*2},{&b->lo,t*g->lr*4},{&b->lo16,t*g->lr*2},

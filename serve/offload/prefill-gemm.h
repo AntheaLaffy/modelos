@@ -5,8 +5,11 @@
  * tokens, N weight rows. Initial choices are the captured common projections;
  * other shapes keep the generic existing dispatcher. */
 struct prefill_parallel_shape {u32 parts,tile_k,delta,a_steps,b_steps,shared;};
-static inline bool prefill_parallel_shape(bool bf16,u32 n,u32 k,struct prefill_parallel_shape *s)
+static inline bool prefill_parallel_shape(bool bf16,u32 m,u32 n,u32 k,struct prefill_parallel_shape *s)
 {
+ /* The retained choices cover three64-row token tiles. Larger multi-client
+  * chunks retain their generic dispatch until their library choice is known. */
+ if((m+63)/64!=3)return false;
  if(bf16&&n==320&&k==10240)*s=(struct prefill_parallel_shape){11,32,16,16,16,81920};
  else if(n==512&&k==2560)*s=(struct prefill_parallel_shape){7,64,8,24,24,98304};
  else if(!bf16&&n==640&&k==2560)*s=(struct prefill_parallel_shape){5,32,16,16,16,81920};
@@ -40,7 +43,7 @@ static inline void prefill_parallel_params(u8 *p,const struct prefill_parallel_s
 }
 /* Existing cublasLt::splitKreduce_kernel<32,16,...>,224-byte argument block.
  * Scalar coefficients are both by value and at valid mapped device pointers;
- * do not copy the capture's unused CPU-stack pointer values into a GPU ABI. */
+ * do not copy the capture's CPU-stack pointer values into a GPU ABI. */
 static inline void prefill_reduce_params(u8 *p,u32 m,u32 n,u32 ldy,u32 parts,bool accumulate,
  u64 partial,u64 y,u64 coefficients)
 {
