@@ -60,12 +60,13 @@ like.
 
 **Now measured on this corpus, with a stated bracket** (`bench-strata-matched-clock-r1`, the instrumented capture
 plus its clock bridge and `capture_requests.py`). The quantity is guest **generate begin -> first native token**,
-which *includes* the final decode step, over 11 requests of 128 output tokens:
+which *includes* the final decode step, over 11 requests (**records 2-11 are 128-in/128-out; record 1 is the
+cold 16-in/16-out**):
 
 | | |
 |---|---|
 | warm requests (2-11) | median **4372.7 ms**, range 3682.0-5506.2 |
-| cold first request | 7376.1 ms, outer bound 12422.2 ms |
+| cold first request (16/16) | 7376.1 ms, outer bound 12422.2 ms |
 | uncertainty per boundary | **11.4-15.6 ms** on the warm ones |
 
 Two boundaries this fixes, both of which the earlier numbers invited:
