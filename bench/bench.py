@@ -347,7 +347,8 @@ def value_of(row, path):
     """
     if row is None:
         return None
-    for prefix in ("", "values."):
+    for prefix in ("", "values.", "values.measurements.", "values.measurements.measurements.",
+                   "measurements.", "measurements.measurements."):
         found = at(row, prefix + path if prefix else path)
         if isinstance(found, (int, float)):
             return found
@@ -616,12 +617,32 @@ def cmd_report(a):
                 continue
             # Plain name: the line itself, then its `values`, then the
             # `summary` a replay-style receipt keeps there.
-            current = row.get(parts[0])
+            # A plain name resolves where a `bench run` line actually puts it, including the
+            # `measurements.measurements` wrap a perf job's receipt has (values.measurements holds the
+            # perf result, whose own `measurements` is the loadgen summary).
+            # A plain name can hold a scalar summary and a per-request list under the same name
+            # (`measurements.requests` is 178 request rows; `summary.requests` is the count). A row
+            # that asks for a plain column wants the scalar, so prefer one wherever it appears.
+            current, listed = None, None
+            for name in (alternative[0] for alternative in alternatives):
+                for block in (row, row.get("values") or {}):
+                    for prefix in ((), ("measurements",), ("measurements", "measurements"), ("summary",)):
+                        candidate = block
+                        for part in (*prefix, name):
+                            candidate = candidate.get(part) if isinstance(candidate, dict) else None
+                        if candidate is None or candidate is False:
+                            continue
+                        if isinstance(candidate, list):
+                            listed = listed if listed is not None else candidate
+                            continue
+                        current = candidate
+                        break
+                    if current is not None:
+                        break
+                if current is not None:
+                    break
             if current is None:
-                values_block = row.get("values") or {}
-                current = values_block.get(parts[0])
-                if current is None:
-                    current = (values_block.get("summary") or {}).get(parts[0])
+                current = listed
             if isinstance(current, list) and current and isinstance(current[0], dict):
                 # A cold-start field is a list of per-guest samples; the
                 # question is its range and how many guests produced it.
@@ -646,7 +667,8 @@ def report_per_model(tables, by_case):
     for line_case in tables["line"]:
         row = by_case.get(line_case)
         models = None
-        for prefix in ("", "values.", "values.measurements.", "measurements."):
+        for prefix in ("", "values.", "values.measurements.", "values.measurements.measurements.",
+                       "measurements.", "measurements.measurements."):
             found = at(row, prefix + "models") if row else None
             if isinstance(found, list):
                 models = found
