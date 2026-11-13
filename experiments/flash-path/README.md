@@ -129,6 +129,24 @@ that both measured neutral. That is 1.76 GB off PCIe per prompt (7.65 → 5.89 G
 | off (all Experts on the GPU, as found) | 839, 816, 770 | **816** |
 | auto (measured split, c/(c+g) = 0.48) | 660, 714, 742 | **714** |
 
+### Fixed share vs off, three runs an arm, interleaved (the result that ships)
+
+| arm | runs (TTFT p50, ms) | median |
+|---|---|---|
+| off | 810, 738, 723 | **738** |
+| **fixed 450 per mille** | 648, 693, 629 | **648** |
+
+**12.2% faster, arms fully separated** (the slowest fixed run 693 beats the fastest off run 723), and the fixed
+share is **deterministic: all three runs produced identical token ids on 5 of 5 prompts.**
+
+**The measured split does not ship.** Same build, two runs an arm: measured split agreed on **1 of 5** prompts,
+fixed agreed on **5 of 5**. Why: `take = cand*c/(c+g)`, where both `c/(c+g)` (wall-clock means, 0.480 vs 0.494)
+**and** `cand` (the non-resident Experts this layer routes to, moved by the adaptive residency policy: 2157 vs 2175
+candidates, share counts 392 vs 462) differ between runs. Quantising the ratio to eighths made the ratio stable
+but not the candidate count, so it stayed 1 of 5. The CPU and GPU round differently, so a different set of Experts
+on the CPU changes the output. A fixed share is immune to both, and lands at the same 0.45-0.49 the measurement
+was estimating.
+
 **Provisional: measured on `622dbba7`, before the race fix below.** The fixed build has not yet produced a clean
 re-measurement, and the outputs it has produced are not yet verified deterministic, so treat the size of the gain
 as pending; the direction is not in doubt.

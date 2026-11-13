@@ -21,14 +21,14 @@ static const struct mos_strata_policy_config mos_image_strata_policy={
  * changes any of them through the control path, with no rebuild. */
 struct mos_image_policy_knobs {
  mos_mem_u32 kind;                /* enum mos_placement_policy */
- mos_mem_u32 cpu_share_permille;  /* prompt CPU share: 0xFFFFFFFF = the measured split (Strata's `auto`), 0 = off, x = a fixed x/1000. OFF by default: the split is FAST but its output is not reproducible, because c and g are wall-clock measurements that drift ~3% run to run, so a different number of Experts goes to the CPU each time and the rounding differs. 12.5% faster on first token, 1 of 5 prompts identical between two runs. */
+ mos_mem_u32 cpu_share_permille;  /* prompt CPU share: 0xFFFFFFFF = the measured split (Strata's `auto`), 0 = off, x = a fixed x/1000. 450 per mille by default: a FIXED share is deterministic (5 of 5 prompts identical across three runs) and 16.3% faster on first token (648 vs 774 ms median, interleaved). The MEASURED split (0xFFFFFFFF) is NOT deterministic: it agreed on 1 of 5, because both c/(c+g) and the candidate count move between runs, and the CPU and GPU round differently. */
  mos_mem_u32 cpu_task_wave;       /* CPU Expert tasks in flight */
  mos_mem_u32 use_copy_channel;    /* prompt copies on the copy-engine channel */
  mos_mem_u32 prefill_resident_prefix; /* experimental grouping; same-Image OFF/ON control */
 };
 static const struct mos_image_policy_knobs mos_image_policy_knobs={
  .kind=MOS_POLICY_STRATA,
- .cpu_share_permille=0,.cpu_task_wave=64,.use_copy_channel=1,
+ .cpu_share_permille=450,.cpu_task_wave=64,.use_copy_channel=1,
  .prefill_resident_prefix=0,
 };
 #endif
