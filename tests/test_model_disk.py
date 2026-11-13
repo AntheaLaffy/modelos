@@ -1,0 +1,108 @@
+"""Real disk publication and production device selection, without a guest."""
+import json
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+import unittest
+
+from serve.image.disk import prepare
+from serve.image.model_disk import attach, describe, device_index
+
+
+class ModelDisk(unittest.TestCase):
+    def test_boot_disk_references_external_model_without_copying_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            model = root/'model.bin'; model.write_bytes(b'MOSNAT01'+b'X'*(4096-8))
+            tiny = root/'boot.bin'; tiny.write_bytes(b'B'*512)
+            manifest = dict(payload=dict(file=model.name, bytes=4096))
+            external = describe(dict(directory=str(root), disk_device='vdb'), manifest)
+            segments = [(k, k*4096, tiny) for k in range(1, 6)]+[(6, 0, model)]
+            out = root/'out'; out.mkdir()
+            disk = prepare(out, root/'images', segments, [], external_native=external)
+            data = disk.read_bytes()
+            self.assertEqual(len(data), 512+5*512)
+            self.assertEqual(struct.unpack_from('<I', data, 8)[0], 2)
+            self.assertEqual(struct.unpack_from('<IIQQQII', data, 24+5*40), (6, 2, 0, 4096, 0, 0, 0))
+            self.assertNotIn(b'MOSNAT01', data)
+            self.assertEqual(prepare(out, root/'images', segments, [], reuse_only=True, external_native=external), disk)
+            # Rewriting a model disk never changes or copies its system image.
+            model.write_bytes(b'MOSNAT01'+b'Y'*(4096-8))
+            self.assertEqual(prepare(out, root/'images', segments, [], reuse_only=True, external_native=external), disk)
+            cfg = attach(dict(data_disks=[dict(path=str(tiny), mount='pack')]), external)
+            self.assertEqual([d['path'] for d in cfg['data_disks']], [str(tiny), str(model)])
+            self.assertEqual(attach(cfg, external), cfg)
+            with self.assertRaises(ValueError): attach({}, external)
+            with self.assertRaises(ValueError): attach(dict(data_disks=[dict(path=str(model))]), external)
+            model.write_bytes(b'Z'*512)
+            with self.assertRaises(ValueError): attach(cfg, external)
+            with self.assertRaises(ValueError): describe(dict(directory=str(root), disk_device='vdb'), manifest)
+
+    def test_legacy_payload_and_device_names(self):
+        self.assertIsNone(describe({}, {}))
+        self.assertEqual(device_index('vda'), 0)
+        self.assertEqual(device_index('vdh'), 7)
+        for bad in [None, '', 'vdi', 'vdaa', 'boot', '../vda', 'nvme0']:
+            with self.assertRaises(ValueError): device_index(bad)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); out=root/'out';out.mkdir()
+            payload=root/'input';payload.write_bytes(b'N'*512)
+            disk=prepare(out,root/'images',[(6,4096,payload)],[])
+            data=disk.read_bytes()
+            self.assertEqual(struct.unpack_from('<I',data,8)[0],1)
+            self.assertEqual(data[512:],b'N'*512)
+            self.assertEqual(prepare(out,root/'images',[(6,4096,payload)],[],reuse_only=True),disk)
+
+    def test_production_external_descriptor_and_pci_device_selection(self):
+        source=Path('serve/core/strata-storage.c').read_text()
+        begin=source.index('int mos_strata_disk_open(')
+        end=source.index(' struct mos_strata_disk *d=&role_vda;',begin)
+        # Execute the actual selector through its normal missing-device return.
+        selector=source[begin:end]+' return (int)bar;\n}\n'
+        fixture=r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+#include "serve/platform/model-disk.h"
+typedef uint32_t u32;
+struct mos_strata_disk {int open;};
+static struct mos_strata_disk role_vda;
+static unsigned devices=2, selected=~0U, boot_calls;
+static u32 blk_pci_read(unsigned bdf,unsigned offset){
+ if(offset==0)return bdf<devices?0x10011af4:0;
+ if(offset==16)return 0x101+bdf*0x100;
+ return 0;
+}
+static void blk_pci_write(unsigned bdf,unsigned offset,u32 value){selected=bdf;}
+static int blk_open_boot(struct mos_strata_disk **out){boot_calls++;return 91;}
+'''+selector+r'''
+int main(void){struct mos_strata_disk *out=0;
+ assert(mos_model_disk_external(2,6,1,0,0,0));
+ assert(mos_model_disk_external(2,6,8,0,0,0));
+ assert(!mos_model_disk_external(1,6,1,0,0,0));
+ assert(!mos_model_disk_external(2,5,1,0,0,0));
+ assert(!mos_model_disk_external(2,6,9,0,0,0));
+ assert(!mos_model_disk_external(2,6,0,0,0,0));
+ assert(!mos_model_disk_external(2,6,1,512,0,0));
+ assert(!mos_model_disk_external(2,6,1,0,1,0));
+ assert(!mos_model_disk_external(2,6,1,0,0,1));
+ assert(!strcmp(mos_model_disk_name(2),"model-vdb"));
+ assert(!mos_model_disk_name(9));
+ assert(mos_strata_disk_open("model-vdb",&out)==0x201&&selected==1&&!boot_calls);
+ assert(mos_strata_disk_open("vda",&out)==0x101&&selected==0);
+ assert(mos_strata_disk_open("model-vdc",&out)==-19&&!boot_calls);
+ devices=0;assert(mos_strata_disk_open("model-vda",&out)==-19&&!boot_calls);
+ assert(mos_strata_disk_open("vda",&out)==91&&boot_calls==1);
+ assert(mos_strata_disk_open("vdi",&out)==-22);
+ role_vda.open=1;assert(mos_strata_disk_open("model-vda",&out)==-16);
+ return 0;}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);(root/'select.c').write_text(fixture)
+            subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror','-Wno-unused-parameter','-I.',str(root/'select.c'),'-o',str(root/'select')],check=True)
+            subprocess.run([str(root/'select')],check=True)
+
+
+if __name__=='__main__':unittest.main()

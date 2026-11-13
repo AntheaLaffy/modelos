@@ -13,7 +13,7 @@ import tempfile
 import zlib
 
 
-def prepare(output, directory, segments, arenas, reuse_only=False):
+def prepare(output, directory, segments, arenas, reuse_only=False, *, external_native=None):
     output, directory = Path(output), Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     metadata = output / "image.json"
@@ -27,16 +27,22 @@ def prepare(output, directory, segments, arenas, reuse_only=False):
         )
         for kind, pa, path in segments
     ]
+    if external_native is not None:
+        from serve.image.model_disk import device_index
+        models = [r for r in layout if r['kind'] == 6]
+        if len(models) != 1 or models[0]['physical'] or models[0]['path'] != external_native['path'] or models[0]['bytes'] != external_native['bytes']:
+            raise ValueError('External native descriptor differs from the model disk')
+        models[0]['device'] = device_index(external_native['device']) + 1
     arenas = [list(a) for a in arenas]
     cached = json.loads(metadata.read_text()) if metadata.exists() else None
     old_disk = Path(cached.get("disk", output / "image.raw")) if cached else None
-    keys = ("kind", "physical", "bytes", "path")
+    keys = ("kind", "physical", "bytes", "path", "device")
     reusable = (
         cached
         and cached.get("arenas") == arenas
         and old_disk.is_file()
         and [{k: r.get(k) for k in keys} for r in cached["segments"]]
-        == [{k: r[k] for k in keys} for r in layout]
+        == [{k: r.get(k) for k in keys} for r in layout]
     )
     if reusable:
         # Deterministic generators may rewrite identical bytes. Compare only
@@ -44,6 +50,8 @@ def prepare(output, directory, segments, arenas, reuse_only=False):
         # in bounded chunks; a changed byte still refuses code-only reuse.
         with old_disk.open("rb") as stored:
             for row, old in zip(layout, cached["segments"]):
+                if row.get('device'):
+                    continue  # Payload is read from its own disk at activation.
                 if row["modified_ns"] == old.get("modified_ns"):
                     continue
                 stored.seek(old["sector"] * 512)
@@ -71,7 +79,7 @@ def prepare(output, directory, segments, arenas, reuse_only=False):
             )
         header = bytearray(512)
         struct.pack_into(
-            "<8sIIII", header, 0, b"MOSGPU01", 1, 0, len(layout), len(arenas)
+            "<8sIIII", header, 0, b"MOSGPU01", 2 if external_native else 1, 0, len(layout), len(arenas)
         )
         if len(layout) > 8 or len(arenas) > 6:
             raise ValueError("MOSGPU01 descriptor capacity exceeded")
@@ -93,6 +101,11 @@ def prepare(output, directory, segments, arenas, reuse_only=False):
                 stream.write(header)
                 sector = 1
                 for index, row in enumerate(layout):
+                    if row.get('device'):
+                        struct.pack_into('<IIQQQII', header, 24+index*40,
+                            row['kind'], row['device'], 0, row['bytes'], 0, 0, 0)
+                        row['sector'] = 0
+                        continue
                     crc, copied = 0, 0
                     assert stream.tell() == sector * 512
                     with Path(row["path"]).open("rb") as source:

@@ -1,0 +1,44 @@
+"""Explicit native model disks, separate from the system boot Image."""
+from pathlib import Path
+
+
+def device_index(device):
+    if not isinstance(device, str) or len(device) != 3 or device[:2] != 'vd' or not 'a' <= device[2] <= 'h':
+        raise ValueError('Native model disk device must be vda through vdh')
+    return ord(device[2]) - ord('a')
+
+
+def describe(model, manifest):
+    device = model.get('disk_device')
+    if device is None:
+        return None  # Existing embedded inputs remain readable.
+    device_index(device)
+    path = (Path(model['directory']) / manifest['payload']['file']).resolve()
+    size = manifest['payload']['bytes']
+    if type(size) is not int or size <= 0 or size % 512 or path.stat().st_size != size:
+        raise ValueError('Missing or truncated native model disk')
+    return dict(path=str(path), device=device, bytes=size)
+
+
+def attach(config, model_disk):
+    """Insert at the compiled device ordinal before submission freezes inputs.
+
+    A hole cannot be filled with a substitute device. Existing disks keep their
+    order; an explicitly repeated model disk must already occupy its own slot.
+    """
+    if not model_disk:
+        return dict(config)
+    index = device_index(model_disk['device'])
+    disks = [dict(d) for d in config.get('data_disks', [])]
+    path = Path(model_disk['path']).resolve()
+    matches = [i for i, disk in enumerate(disks) if Path(disk['path']).resolve() == path]
+    if matches:
+        if matches != [index]:
+            raise ValueError('Native model disk is mounted at a different device')
+    else:
+        if index > len(disks):
+            raise ValueError('Native model disk device has an unmounted preceding disk')
+        disks.insert(index, dict(path=str(path), model_image=True))
+    if path.stat().st_size != model_disk['bytes']:
+        raise ValueError('Native model disk size changed before submission')
+    return dict(config, data_disks=disks)

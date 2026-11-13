@@ -10,6 +10,7 @@
 #include "native.h"
 #include "../gpu-native/native.h"
 #include "../core/strata-ple.h"
+#include "model-disk.h"
 u64 role_linear_phys, role_table_phys, role_tokenizer_phys, role_tokenizer_bytes;
 const u32 *role_fixture_input, *role_fixture_output;
 unsigned role_fixture_inputs, role_fixture_outputs;
@@ -160,10 +161,12 @@ int role_image_source_restore_post(u32 slot) {
     u64 address,bytes;
     if(!mos_offload_image_location(slot,&address,&bytes))return -EBUSY;
     int rc=role_gpu_image_wait();if(rc)return rc;
-    rc=image_disk_open(&native_disk);if(rc)return rc;
-    native_active_slot=slot;native_result=0;
-    rc=mos_offload_image_bind(native_disk);if(rc)goto close;
     const struct segment *s=&image.segment[slot];
+    rc=s->reserved?mos_strata_disk_open(mos_model_disk_name(s->reserved),&native_disk):image_disk_open(&native_disk);
+    if(rc)return rc;
+    native_active_slot=slot;native_result=0;
+    if(s->reserved && mos_strata_disk_bytes(native_disk)!=s->bytes){rc=-EINVAL;goto close;}
+    rc=mos_offload_image_bind(native_disk);if(rc)goto close;
     if(!native_planned[slot]) {
         rc=mos_offload_image_reserve(slot,s->sector*512,0,ALIGN(s->bytes,512));
         if(rc)goto unbind;
@@ -303,7 +306,7 @@ int role_gpu_image_load(void) {
         return rc;
     u32 crc = image.crc32;
     image.crc32 = 0;
-    if (memcmp(image.magic, "MOSGPU01", 8) || image.version != 1 || (image.segments < 5 || image.segments > 8) ||
+    if (memcmp(image.magic, "MOSGPU01", 8) || (image.version != 1 && image.version != 2) || (image.segments < 5 || image.segments > 8) ||
         image.arenas != 4 || crc32(&image, 512) != crc) {
         rc = -EINVAL;
         goto out;
@@ -337,11 +340,12 @@ int role_gpu_image_load(void) {
         goto out;
     for (unsigned i = 0; i < image.segments; i++) {
         struct segment *s = &image.segment[i];
-        if (s->kind<1 || s->kind>8 || s->reserved || s->pad || s->physical & 511 || !s->sector ||
+        bool external=mos_model_disk_external(image.version,s->kind,s->reserved,s->physical,s->sector,s->crc32);
+        if (s->kind<1 || s->kind>8 || (!external && (s->reserved || !s->sector)) || s->pad || s->physical & 511 ||
             !s->bytes || s->bytes > ~0ULL - 511 ||
-            (s->kind>=7 ? s->physical!=0 : claim(s->physical, ALIGN(s->bytes, 512), false)) ||
+            (!external && (s->kind>=7 ? s->physical!=0 : claim(s->physical, ALIGN(s->bytes, 512), false))) ||
             s->sector > ~0ULL / 512 ||
-            (s->kind<7 && mos_offload_image_reserve(i, s->sector * 512, s->physical, ALIGN(s->bytes, 512)))) {
+            (!external && s->kind<7 && mos_offload_image_reserve(i, s->sector * 512, s->physical, ALIGN(s->bytes, 512)))) {
             rc = -EINVAL;
             goto out;
         }
@@ -353,7 +357,7 @@ int role_gpu_image_load(void) {
             /* A cold Flash source holds disk geometry only. Its restore
              * Step allocates RAM on demand; it must not reserve the whole
              * initializer just because another model boots this Image. */
-            native_planned[i]=s->kind==6;
+            native_planned[i]=s->kind==6 && !s->reserved;
             if(role_has_gpu)pr_info("ROLE_NATIVE_IMAGE_PARKED slot=%u bytes=%llu tier=disk ram_reserved=%u source_only=%u\n",
                 i,s->bytes,native_planned[i],s->kind>=7);
             continue;

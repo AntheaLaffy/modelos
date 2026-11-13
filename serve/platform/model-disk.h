@@ -1,0 +1,18 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef MODELOS_MODEL_DISK_H
+#define MODELOS_MODEL_DISK_H
+/* MOSGPU01 v2 uses reserved=ordinal+1 only for an external native model.
+ * Its byte zero is the MOSNAT01 header, not a system Image sector. */
+static inline int mos_model_disk_external(unsigned version,unsigned kind,
+    unsigned device,unsigned long long physical,unsigned long long sector,
+    unsigned crc)
+{
+    return version==2 && kind==6 && device>=1 && device<=8 &&
+        !physical && !sector && !crc;
+}
+static inline const char *mos_model_disk_name(unsigned device)
+{
+    static const char names[8][10]={"model-vda","model-vdb","model-vdc","model-vdd","model-vde","model-vdf","model-vdg","model-vdh"};
+    return device>=1 && device<=8?names[device-1]:0;
+}
+#endif

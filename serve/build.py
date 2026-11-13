@@ -150,6 +150,8 @@ hardware_header(bringup["parameters"], GPU / "bringup-parameters.h")
 model = image_inputs["native_model"]
 model_dir = Path(model["directory"])
 model_manifest = json.loads((model_dir / "image.json").read_text())
+from serve.image.model_disk import describe as describe_model_disk
+model_disk = describe_model_disk(model, model_manifest)
 if catalog_path:
     from serve.image.native_image import apply_catalog
     model_manifest=apply_catalog(model_manifest,catalog_path)
@@ -306,16 +308,19 @@ native_bytes=native_segment[2].stat().st_size
 occupied=[(start,start+count) for start,count,_ in arenas]
 occupied += [(start,start+path.stat().st_size) for kind,start,path in segments if kind!=6 and start]
 start=native_segment[1]
-if any(start<end and begin<start+native_bytes for begin,end in occupied):
+if model_disk:
+    start=0
+    segments=[(kind,0 if kind==6 else address,path) for kind,address,path in segments]
+elif any(start<end and begin<start+native_bytes for begin,end in occupied):
     start=(max(end for _,end in occupied)+(2<<20)-1)&~((2<<20)-1)
     segments=[(kind,start if kind==6 else address,path) for kind,address,path in segments]
 # Initial weights upload directly from the immutable Image into VRAM.
 # Cover every fixed physical input/arena plus the working RAM allowance;
 # parked Instances subsequently admit backing from the actual free RAM pool.
-physical_end=max(start+native_bytes,*(end for _,end in occupied))
+physical_end=max(0 if model_disk else start+native_bytes,*(end for _,end in occupied))
 required_memory_mib=max(32768,((physical_end+(4<<30)+(1<<30)-1)//(1<<30))*1024)
 image = prepare_disk(
-    OUT, paths["images"], segments, arenas, a.code_only
+    OUT, paths["images"], segments, arenas, a.code_only, external_native=model_disk
 )
 shutil.copyfile(REPO / "kernel/modelos.config", OUT / ".config")
 run(
@@ -488,6 +493,7 @@ receipt.write_text(
             gpu_placement_steps=True,
             gpu_placement_progress=True,
             native_model=model,
+            model_disk=model_disk,
             training_state=training_state,
             nic_firmware=nic_firmware,
             role_source_patch=str(role_patch),

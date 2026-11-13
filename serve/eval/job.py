@@ -973,6 +973,9 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             boundary=r["boundary"], owned_storage=str(owned_storage), loss=loss, idle=idle,
             oracle_provenance=build.get("oracle_provenance"))
         if suite == "perf":
+            if system_image and build.get('model_disk'):
+                from serve.image.model_disk import attach
+                perf_config = attach(perf_config, build['model_disk'])
             inputs["perf"] = freeze_perf(perf_config, owned_storage, job)
         if suite == "gpu" and config is not None:
             capabilities = json.loads(config.read_text())

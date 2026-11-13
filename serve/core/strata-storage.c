@@ -60,22 +60,25 @@ static int blk_open_boot(struct mos_strata_disk **result)
 }
 int mos_strata_disk_open(const char *name,struct mos_strata_disk **result)
 {
- unsigned bdf;u32 bar=0;
+ unsigned bdf,ordinal=0;u32 bar=0;
  if(!name||!result)return -22;
+ bool strict=!strncmp(name,"model-",6);
+ if(strict)name+=6;
  bool boot=!strcmp(name,"boot");
- if(!boot&&strncmp(name,"vda",4))return -22;
+ if(!boot&&(strlen(name)!=3||name[0]!='v'||name[1]!='d'||name[2]<'a'||name[2]>'h'))return -22;
  /* A separate boot-device adapter never substitutes for the timing device.
   * Each device opens once; the two can be open together. */
  if(boot)return blk_open_boot(result);
  if(role_vda.open)return -16;
  for(bdf=0;bdf<65536;bdf++){
   if(blk_pci_read(bdf,0)==0x10011af4){
+   if(ordinal++!=(unsigned)(name[2]-'a'))continue;
    bar=blk_pci_read(bdf,16);
    if(!(bar&1)||(bar&~3U)>65500)return -19;
    blk_pci_write(bdf,4,(blk_pci_read(bdf,4)&0xffff)|5);break;
   }
  }
- if(!bar)return blk_open_boot(result);
+ if(!bar)return !strict&&!strcmp(name,"vda")?blk_open_boot(result):-19;
  struct mos_strata_disk *d=&role_vda;memset(d,0,sizeof(*d));d->io=bar&~3U;
  if(blk_reset(d))return -5;
  role_out(d->io+18,1);role_out(d->io+18,3);
