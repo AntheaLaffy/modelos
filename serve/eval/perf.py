@@ -120,8 +120,13 @@ def model_state(control,target,state,timeout,poll_seconds=.001):
         time.sleep(poll_seconds)
 
 
-def parked_cost(control, requests, target, samples, job, timeout):
-    """Observe real parked object tiers and verify wake by completed Requests."""
+def parked_cost(control, requests, target, samples, job, timeout, corpus):
+    """Observe real parked object tiers and verify wake by completed Requests.
+
+    `corpus` is the bounded traffic a wake must complete. Without one the helper replays the scene's whole
+    replay (178 hour-trace requests in the many-model scene) once per sample, so the pass condition in
+    `perf` -- which compares each sample's traffic against `len(cases)` -- never described what the parked
+    Instance actually served. A parking scene therefore names its own small corpus."""
     from urllib.parse import quote
     from serve.eval.counters import decode
     def counters():return decode(control('GET','/modelos_stats'))['engine']
@@ -130,7 +135,7 @@ def parked_cost(control, requests, target, samples, job, timeout):
                 for key in after if key.startswith(prefix)}
     poll_seconds=.001
     observation={}
-    result=dict(diagnostic=True,samples=[],control_poll_interval_ns=int(poll_seconds*1e9),
+    result=dict(diagnostic=True,samples=[],cases=len([line for line in Path(corpus).read_text().splitlines() if line.strip()]),control_poll_interval_ns=int(poll_seconds*1e9),
         boundary='One target Instance across park/wake cycles. Object-tier deltas use the final unloaded state; global shared reservations are retained. This does not establish a many-instance capacity maximum.')
     def wait(state):
         stats,event=model_state(control,target,state,timeout,poll_seconds)
@@ -154,7 +159,7 @@ def parked_cost(control, requests, target, samples, job, timeout):
             row['wake_completion_observation']=dict(observation)
             row['wake_profile']=difference(parked_profile,counters(),'wake')
             row['phase_boundary']='Guest-clock lifecycle Op wall intervals; submit includes CPU work, map includes MMU fence waits, copy ends at observed data semaphore, fence waits for completion of the final mapping, ready is bookkeeping. Host timing includes control HTTP and1ms poll sleeps; completion_observation.interval_ns bounds the final incomplete-query to ready-response interval, including HTTP/scheduling.'
-            row['traffic']=requests('parking-'+str(index)+'-wake')
+            row['traffic']=requests('parking-'+str(index)+'-wake',corpus)
             save(job/'parking.json',result)
         control('POST','/modelos/control/unload'+suffix)
         result['unloaded']=wait('unloaded')
@@ -391,7 +396,11 @@ def scene(job, inputs, cfg):
         measured=requests('requests')
         parking=None
         if cfg['scene'].get('park_samples'):
-            parking=parked_cost(control,requests,target,cfg['scene']['park_samples'],job,cfg.get('ready_timeout_s',600))
+            corpus=cfg['scene'].get('park_corpus') or cfg['scene'].get('reference_corpus')
+            if not corpus:
+                raise ValueError('A parking scene needs park_corpus: the traffic a wake must complete')
+            parking=parked_cost(control,requests,target,cfg['scene']['park_samples'],job,
+                cfg.get('ready_timeout_s',600),corpus)
         activation=None
         if cfg['scene'].get('activation_samples'):
             activation=activation_cost(control,requests,target,cfg['scene'].get('resident_corpus'),
@@ -402,7 +411,7 @@ def scene(job, inputs, cfg):
                                   management.get('instance_profiles', []))
         save(job/'profile.json', dict(stats=stats, counters=decode(stats),
                                     instance_profiles=scoped, management=management))
-        return dict(pass_=measured['complete']==len(cases) and (parking is None or all(row['traffic']['complete']==len(cases) for row in parking['samples'])) and (activation is None or all(row['traffic']['complete']==len(cases) and (row['resident_traffic'] is None or row['resident_traffic']['complete']==row['resident_traffic']['requests']) for row in activation['samples'])), diagnostic=True,
+        return dict(pass_=measured['complete']==len(cases) and (parking is None or all(row['traffic']['complete']==parking['cases'] for row in parking['samples'])) and (activation is None or all(row['traffic']['complete']==len(cases) and (row['resident_traffic'] is None or row['resident_traffic']['complete']==row['resident_traffic']['requests']) for row in activation['samples'])), diagnostic=True,
             measurements=measured, counters=decode(stats),instance_profiles=scoped,parking=parking,activation=activation,
             boundary='Configured model traffic only, shared canonical owner and compiled HTTP client; activation excluded, other resident models listed in activation.json; request counts accepted and mismatches observed')
 

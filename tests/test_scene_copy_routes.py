@@ -66,4 +66,27 @@ class SceneCopyRoutes(unittest.TestCase):
             self.assertEqual(_copy_model_ids(corpus,2),['beta','gamma'])
 
 
+    def test_parking_scene_needs_its_own_bounded_corpus(self):
+        # Measured defect, not a style preference: `requests(name)` with no corpus reuses the scene's own
+        # replay, so a parking sample replayed the whole 178-request hour trace to serve one parked model,
+        # and the pass condition compared that sample against the parking corpus's length. `park_samples` was
+        # wired to no scene at all, so the whole path had never run.
+        import inspect
+        from serve.eval import perf
+        source = inspect.getsource(perf.parked_cost)
+        self.assertIn("requests('parking-'+str(index)+'-wake',corpus)", source)
+        self.assertIn("def parked_cost(control, requests, target, samples, job, timeout, corpus)", source)
+        scene_source = inspect.getsource(perf.scene)
+        self.assertIn("A parking scene needs park_corpus", scene_source)
+        self.assertIn("parking['cases']", scene_source)
+
+    def test_parking_corpus_is_small_and_complete(self):
+        corpus = Path('bench/corpora/park-wake-128.jsonl')
+        cases = [json.loads(line) for line in corpus.read_text().splitlines() if line.strip()]
+        self.assertLessEqual(len(cases), 8, 'a wake check is bounded traffic, not a replay')
+        self.assertGreaterEqual(len(cases), 1)
+        self.assertEqual({case['shape'] for case in cases}, {'128/128'})
+        self.assertEqual(len({case['case_id'] for case in cases}), len(cases))
+
+
 if __name__=='__main__':unittest.main()
