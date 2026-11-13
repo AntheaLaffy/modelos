@@ -272,9 +272,13 @@ def worker_limit():
     group = os.environ.get("MODELOS_JOB_CGROUP")
     if group:
         (Path(group) / "cgroup.procs").write_text("0")
-    maximum = int(os.environ["MODELOS_JOB_HOST_LIMIT"])
+    # The launcher sets this; when a job is prepared directly (a lane re-running one, or a chain that
+    # inherited no supervisor) it must not be fatal -- an unset limit means "the host's own hard limit".
+    limit = os.environ.get("MODELOS_JOB_HOST_LIMIT")
     _, hard = resource.getrlimit(resource.RLIMIT_AS)
-    resource.setrlimit(resource.RLIMIT_AS, (maximum, hard))
+    maximum = int(limit) if limit else hard
+    if maximum and maximum != hard:
+        resource.setrlimit(resource.RLIMIT_AS, (maximum, hard))
 
 
 def job_cgroup(budget):
