@@ -10,6 +10,15 @@ runtime = "~25 min (4 vLLM copies, serial load)"
 tolerance = "absolute tok/s within 15%; the count of models that fit is exact"
 backs = "docs/design.md 'Headline: a many-model GPU host (quote 225)'; docs/osdi/plan.md line 57"
 baseline = "vLLM 0.32.0, four always-resident processes (scene `together: true` -> no --enable-sleep-mode, lifecycle.py:75) sharing one immutable model directory, one shared JIT cache and one 32 GiB UEFI guest. Retained control, NOT sleep level 1."
+[experiment.strata-sharegpt-c1-capture]
+claim = "Diagnostic: Flash prompt path"
+kind = "gpu"
+case = "strata-sharegpt-c1-capture"
+runtime = "~10 min"
+tolerance = "diagnostic: a timeline, not a floor row"
+backs = "experiments/flash-path/ (the matched Strata capture the floor lacks)"
+baseline = "uninstrumented: strata-sharegpt-1client"
+
 [experiment.headline-qwen4-modelos]
 claim = "Many-model host"
 kind = "perf"
