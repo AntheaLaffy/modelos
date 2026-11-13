@@ -2,7 +2,7 @@
  "schema": "modelos-bench-scene-v1",
  "kind": "perf",
  "served_model": "perf",
- "corpus": "bench/corpora/qwen3-8b-closed.jsonl",
+ "corpus": "bench/corpora/qwen3-8b-closed-vllm-r1.jsonl",
  "long_corpus": null,
  "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
  "closed_repeats": 5,
@@ -10,7 +10,7 @@
  "open_rates": [],
  "open_duration": 20,
  "warmup_duration": 5,
- "component_profiles": false,
+ "component_profiles": true,
  "loadgen_provenance": {
   "commit": "ebb75b3b",
   "source": "serve/eval/loadgen/main.cc",
@@ -35,12 +35,12 @@
   ]
  ],
  "oracle_provenance": {
-  "engine": "sglang-stock",
-  "version": "0.5.23",
+  "engine": "vllm",
+  "version": "0.32.0",
   "model": "Qwen3-8B BF16",
-  "source": "bench/corpora/qwen3-8b-closed.jsonl",
+  "source": "bench/corpora/qwen3-8b-closed-vllm-r1.jsonl",
   "diagnostic": true,
-  "boundary": "Original stock SGLang Qwen3-8B completed closed-worker observations: first complete actual output per case, never expected output. Same ordered 16 short inputs and one 2048 input as the standard scenes. Retained producer source paths match case_id/text/input_ids; original timing snapshots no longer exist (see committed provenance receipt). Three standard shapes, five repeats; B1 isolated, sixteen streams only inside B16. Carrier identity/dimensions still mandatory. IDs/text differences report-only; complete counts gate."
+  "boundary": "First complete ACTUAL stock vLLM standard-scene observation per input; original job data unchanged; counts gate and IDs/text differences report-only; retained SGLang corpus unchanged Three standard isolated shapes, five repeats; same ordered16shortinputs+one2048input. Actual API and engine config both name the checkpoint; see provenance SHA receipt."
  },
  "artifacts": [
   {
@@ -52,15 +52,15 @@
    "immutable": false
   },
   {
-   "path": "bench/corpora/qwen3-8b-closed.jsonl",
+   "path": "bench/corpora/qwen3-8b-closed-vllm-r1.jsonl",
    "immutable": true
   },
   {
-   "path": "bench/corpora/qwen3-8b-closed.provenance.json",
+   "path": "bench/corpora/qwen3-8b-closed-vllm-r1.provenance.json",
    "immutable": true
   }
  ],
- "reference_engine": "sglang-stock",
+ "reference_engine": "vllm",
  "gpu_paths": [
   "native"
  ],
@@ -79,5 +79,20 @@
    "head_dim": 128,
    "vocab_size": 151936
   }
- }
+ },
+ "kernel_times": true,
+ "component_shapes": [
+  [
+   "128/128",
+   1
+  ],
+  [
+   "2048/128",
+   1
+  ],
+  [
+   "128/128",
+   16
+  ]
+ ]
 }
