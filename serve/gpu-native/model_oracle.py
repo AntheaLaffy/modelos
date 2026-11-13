@@ -165,6 +165,7 @@ def rotary_vllm8b(output, configuration_path):
     if importlib.metadata.version('vllm') != '0.32.0':
         raise ValueError('Different original vLLM rotary producer version')
     import torch
+    from vllm.config import VllmConfig, set_current_vllm_config
     from vllm.model_executor.layers.rotary_embedding.base import RotaryEmbedding
     source = Path(inspect.getfile(RotaryEmbedding))
     if hashlib.sha256(source.read_bytes()).hexdigest() != ROTARY_SOURCE_SHA256:
@@ -174,7 +175,10 @@ def rotary_vllm8b(output, configuration_path):
     try:
         if torch.cuda.get_device_properties(0).multi_processor_count != 170:
             raise ValueError('Different original vLLM rotary device')
-        with torch.device('cuda'):
+        # Original CustomOp consults get_cached_compilation_config even during
+        # construction. Use its original configuration context; no model or
+        # forward is constructed/executed and no source method is overridden.
+        with set_current_vllm_config(VllmConfig()), torch.device('cuda'):
             cache = RotaryEmbedding(head_size=128, rotary_dim=128,
                 max_position_embeddings=40960, base=1000000,
                 is_neox_style=True, dtype=torch.bfloat16).cos_sin_cache
