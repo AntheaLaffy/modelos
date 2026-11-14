@@ -10,6 +10,28 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## Before any optimization: correct architecture, clean code (21:10 UTC on 11-14, quotes 285 and 286)
+The operator asked: "代码和功能咋样了? 要不要清理? review 了设计混乱程度和 match 吗". Then: "我们是不是有定时跑的任务? 也要审查软件架构和代码质量? 开始优化之前必须确保架构正确, 代码干净, 清理掉不用的".
+
+What the code holds at 21:00 UTC, counted with `git ls-files`:
+
+| Area | Rust | C | Python |
+|---|---|---|---|
+| `os/` | 14.7k | 7.0k | 0.6k |
+| `models/` | 2.5k | 0.3k | 1.9k |
+| `serve/` | 26.9k | 24.7k | 38.3k |
+
+- Since this morning Rust has grown by about 14k lines, while C stayed near 30k. The new Rust was built beside the old C, and most of that C is still there. The landing rule is that each piece deletes the C it replaces in the same change; that part is behind.
+- Four owner loops are still in C: `serve/core/engine.c` (1,144 lines), `serve/offload/model.c` (2,232), `serve/engine/native-owner.c` (2,270) and `serve/engine/native-vllm-owner.c` (217). They sit beside the Rust engine in `os/engine`.
+- `serve/offload/prefill.c` (1,736 lines) still holds the per-layer host waits, and the GPU sits idle between patch points for 83 to 89% of a prompt.
+- 35 files under `serve/` carry an engine name (`strata`). There are none under `os/`.
+- `serve/kernels` (17k lines of Python), `serve/gpu-l1` and `bootstrap` are three capture paths.
+
+So:
+1. **Optimization starts only when** the architecture review reports every design piece done, and its cleanup list is empty or holds only items the operator chose to keep. Until then no lane tunes or times anything; the function smoke keeps running.
+2. **A review of the software architecture and code quality runs every six hours.** It runs at 00:41, 06:41, 12:41 and 18:41 UTC, from `/workspaces/.agent-state/lanes/REVIEW/review-loop.sh`: a fresh `claude -p` with the Agent tool disallowed, beside the detour audit, whose prompt stays fixed (quote 219). It writes `REVIEW/review-<UTC hour>.md` with four parts: design match per piece and per mechanism, duplication and dead code, layout and coupling, and a cleanup list per owning lane. The first one ran at about 21:10 UTC on 11-14. The coordinator checks each review, and moves its cleanup steps into the lanes' lists here.
+3. **Cleanup is landing work, now.** Each lane deletes the old C that its Rust has replaced, starting with the largest. Owner loops: `flash` (B) folds the C loops into `os/engine`, and `codex` moves the native Qwen path onto it, then both delete the C loops. Capture paths: `codex` keeps one. Code nothing calls is deleted by whoever owns it. Git keeps history; raw data stays.
+
 ## Lanes since 19:10 UTC on 11-14
 - The local Codex login reached 96%, so `dma` stops after its running turn (operator: "本地可以用到剩下 5%"). **B passes to `flash` (omp)**, together with dma's part of the code. It starts from the handover at the end of `ws/dma/cont.md`. The first target is the 83 to 89% of each prompt the GPU sits idle between patch points (`51694d26`): the per-layer host waits the device-driven Step removes.
 - `codex` and `kv` run in the Workspace on the cluster Codex login (yusen356) since 18:25 and 18:37, in fresh sessions from `ws/<lane>/brief.md`.
