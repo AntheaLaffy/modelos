@@ -153,3 +153,33 @@ Remaining first-item work is the model-dependent legacy C header/default
 source and captured-provider vocabulary input, plus actual unified-kernel
 execution evidence. The full same-SLO trace and final floors are not repeated
 for these component checks.
+
+
+## Turn86: mixed functional receipt and neutral C bootstrap
+
+The explicit 44 GiB r2 job completed the whole functional suite: default
+0.6B, private 8B and private 0.6B, six Requests and 48 tokens, idle-triggered
+parking, Request-triggered wake, physical storage checks and final unload.
+The CPU preamble is exact for eight cases; the default GPU preamble is exact
+for six of eight. The capability traffic has no independent output oracle.
+This is mixed execution/lifetime evidence, not a common-SLO capacity number.
+The 32 GiB parking limitation above remains unchanged.
+
+For v3 inference inputs, production now emits only a neutral bootstrap flag:
+no compiled native geometry, name, key, tensor/program table or expected
+model header. The initial owner binds only transport callbacks and optional
+source slot. It reads its header and directory, retains decoded metadata, and
+derives its geometry before allocating Programs or model VA. A neutral source
+rejects v2; old v2/paired-training descriptors are an explicit compatibility
+path. The default input selects the already published v3 model disk.
+
+Captured inputs must carry their own logits width. A missing GENERIC_VOCAB no
+longer borrows the native checkpoint's width; that unqualified legacy capture
+provider refuses attachment. This does not change either source-native family
+or the separate Flash provider.
+
+Actual neutral-source post/bind/read/lifetime and legacy-stream tests pass.
+The complete engine TU compiles with a header containing no model constants.
+A final ordinary canonical build and mixed functional confirmation for this
+neutral-bootstrap batch is pending. Long/cached/incremental 8B prefill remains
+outside its advertised capability. No new floor or full trace was run.

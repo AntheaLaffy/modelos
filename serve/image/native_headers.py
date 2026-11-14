@@ -1,4 +1,4 @@
-"""The one compile-time header a native build generates for the captured-restore path.
+"""Model-independent native bootstrap and explicit captured-restore compatibility.
 
 `serve/platform/restore.c` is compiled into every image. Its channel
 aliases, token handoff and doorbell are read only when no native context
