@@ -14,10 +14,13 @@ job directory under `results/`. Reporting reads those rows back.
 ## Layout
 
 - `experiments/<group>/*.json` — one scene per file, grouped by what it
-  measures (`headline`, `cold-start`, `cpu-share`, `flash-path`,
-  `lifecycle-baselines`, `placement-controls`, `prefill-controls`,
-  `activation`). A scene names its image, its model data and its load, and
-  nothing about the host.
+  measures or what it produces: `headline`, `cold-start`, `cpu-share`,
+  `flash-path`, `lifecycle-baselines`, `placement-controls`,
+  `prefill-controls`, `activation`, `serving-correctness` (the function-only
+  witnesses), `short-requests`, and one group per paper result
+  (`result1-two-models`, `result3`, `single-model-floor`, `why-an-os`). A
+  scene names its image, its model data and its load, and nothing about the
+  host.
 - `data.toml` — every large input once, keyed. A scene refers to a key as
   `{data:<key>}`; no scene carries an absolute data path.
 - `manifest.toml` — the scene registry: which experiments exist and what each
@@ -37,6 +40,28 @@ runner writes `done.json` and the measurement files into
 `results/<job>/`, and `index` is what adds a row to `results/index.jsonl`.
 If a row is missing, the job did not finish; the runner did not choose to
 omit it.
+
+## A witness is not a perf scene
+
+A `serving-correctness` scene carries a `witness` block instead of a workload.
+It asks one question -- does this build still produce the reference tokens and
+text for its model -- and records the first-token time without a threshold.
+
+- `witness.model` is the model the request names and the reference is bound to.
+  A reference taken from one model does not judge another: `reference_corpus`
+  names the expected tokens for THIS model and shape, and the build's default
+  oracle is the fallback only for the model it was captured from.
+- `witness.activate` names the Image to load first. Without `device` it uses
+  the named Image load control and the existing `/generate` body route (a
+  carrier Image); with `device` it retains a native Instance copy and routes to
+  that Instance id.
+- It must carry none of the perf keys (`scene`, `replay`, `closed_shapes`,
+  `open_rates`, ...), or the job is promoted to a perf job and the timed shapes
+  run first.
+
+`witness-qwen3-8b` runs against the carrier's default model;
+`witness-flash-2k1` needs a Flash model Image, which the boot image does not
+carry yet.
 
 ## Reading a result
 
