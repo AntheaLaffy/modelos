@@ -49,24 +49,30 @@ per-launch completion delta is not necessarily kernel execution time.
 
 ## Retained evidence and limits
 
-**E1 — production Expert-source probe**, commit `4b9b550f`, job
-`/workspaces/modelos/jobs/bench-flash-ce-expert-r1`, guest `eval-boot.log` and
-request/profile outputs. `ROLE_FLASH_EXPERT_COPY_BENCH` measures 32 actual
-RAM-only Experts, **48,332,800 B**, COPY token `400d0003`, runlist13, no pending
-work/error: one warmup **14,273,289 ns**, measured **14,241,456 ns**. This is
-**3.393810 decimal GB/s** at the first-prompt boundary, not a steady-state
-RAM ceiling. Same-build warm blocks yield 33,554,432/756,412 and
-67,108,864/1,348,760 B/ns. Legacy log fields named `mb_s` report truncated
-**MiB/s**, so they must not be relabeled decimal GB/s. Historical g90's real
-spread Experts reach 48.821 GB/s and disprove a general 3.4GB/s source ceiling.
-E1's first four production rows are:
+**E1 — valid fullr1 production rows**, retaken after advisor audit027f9991.
+Raw job `/workspaces/modelos/jobs/bench-flash-full-r1-c1`, guest
+`eval-boot.log`,5/5Requests640tokens, c1median435.903418ms; independent
+oracle unavailable5. This is the valid batch confirmation, not a new run.
+The old `bench-flash-ce-expert-r1` serving rows belong to the47withdrawn
+garbled-output jobs; their649/577/559/565ms numbers and standalone source
+probe are retained raw, excluded from the current E1 comparison. Fullr1
+has no standalone32-Expert probe, so none is inferred for this build.
 
 | tokens | total ms | PLE row-fetch ms | run wait ms | launches | copies | bytes | segments |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 157 | 649.296 | 13.442 | 574.480 | 6075 | 2113 | 4,281,349,120 | 394 |
-| 157 | 577.129 | 13.353 | 552.676 | 6110 | 1702 | 3,426,897,920 | 397 |
-| 153 | 558.704 | 13.666 | 534.191 | 5749 | 1733 | 3,486,929,920 | 361 |
-| 141 | 564.996 | 13.566 | 540.746 | 5841 | 1446 | 2,889,937,920 | 380 |
+| 157 | 450.303 | 15.360 | 427.112 | 6324 | 1817 | 3,723,648,000 | 592 |
+| 157 | 410.741 | 13.873 | 389.102 | 6258 | 1172 | 2,373,898,240 | 526 |
+| 153 | 391.930 | 12.225 | 372.202 | 5933 | 1149 | 2,323,717,120 | 492 |
+| 141 | 377.528 | 11.678 | 358.460 | 6177 | 1231 | 2,585,175,040 | 512 |
+| 154 | 414.156 | 10.003 | 395.943 | 6926 | 2858 | 5,801,661,440 | 721 |
+
+These copy counters mostly cover streamed Experts; Strata's CUPTI complete
+copy bytes include all kinds over generate-to-first. Kernel activity union
+cannot be recovered from ModelOS PF0 phase completion timestamps; see
+[prompt-envelope-r1.md](prompt-envelope-r1.md) for actual paired envelopes,
+missing-start evidence and the cold-occurrence Strata unions. The later
+[fullr2](full-r2.md) is360.220513ms/100.834300tok/s, with output and dispatch
+limits; old garbled24.96ms/token is no longer a decode-regression baseline.
 
 **E2 — dedicated-engine overlap**, job
 `/workspaces/modelos/jobs/bench-flash-ce-overlap-r2`: one untimed warmup, then
