@@ -252,7 +252,7 @@ fn prefix_instance() -> Box<Instance<Cpu>> {
     let mut c = instance(Policy::Deadline, 1);
     c.image.bounds.max_prompt = 128;
     c.image.bounds.max_sequence = 256;
-    c.configure_prefix(true).unwrap();
+    c.configure_prefix_layout(true,64,128,c.image.bounds.request_host,c.image.bounds.request_device).unwrap();
     c
 }
 fn finish(c: &mut Instance<Cpu>, h: Handle) {
@@ -324,7 +324,7 @@ fn failed_prefix_copy_keeps_both_owners_reserved() {
 #[test]
 fn disabled_prefix_control_reserves_identical_capacity() {
     let mut c = instance(Policy::Deadline, 1);
-    c.configure_prefix(false).unwrap();
+    c.configure_prefix_layout(false,64,c.image.bounds.max_prompt,c.image.bounds.request_host,c.image.bounds.request_device).unwrap();
     for i in 1..=7 {
         c.admit(admission(i, 1), &[1]).unwrap();
     }

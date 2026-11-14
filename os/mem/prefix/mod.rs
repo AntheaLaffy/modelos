@@ -805,3 +805,14 @@ pub unsafe extern "C" fn mos_prefix_victim(c: *const Cache, tier: u32) -> *mut E
 pub mod snapshot;
 
 pub mod provider;
+
+/// Instance accounting/configuration for the provider's original prefix owner.
+/// No token key, lookup, backing or cache lifetime is stored here.
+pub struct Reservation {
+    pub enabled: bool,
+    pub tokens: u32,
+    pub max_prompt: u32,
+    pub host: u64,
+    pub device: u64,
+    pub publishes: u64,
+}

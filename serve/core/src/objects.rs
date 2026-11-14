@@ -2,15 +2,7 @@
 //! Allocation-free model ownership; the caller serializes core entry.
 pub use crate::memory::prefix::{PrefixOp, PrefixStats, PrefixSource, PrefixReceipt, PrefixRestore, PrefixPublish};
 pub const SLOTS: usize = 128;
-pub const PREFIX_TOKENS: usize = 64;
-struct PrefixCache {
-    enabled: bool,
-    tokens: u32,
-    max_prompt: u32,
-    host: u64,
-    device: u64,
-    publishes: u64,
-}
+use crate::memory::prefix::Reservation as PrefixReservation;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Invalid,
@@ -363,7 +355,7 @@ pub struct Instance<E: Engine> {
     admission_cursor: usize,
     request_slots: usize,
     accounting: Accounting,
-    prefix: Option<PrefixCache>,
+    prefix: Option<PrefixReservation>,
     restored: PrefixStats,
     prefix_sources: [u64; 3],
 }
@@ -452,17 +444,6 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).restored).write(PrefixStats::default());
         core::ptr::addr_of_mut!((*storage).prefix_sources).write([0; 3]);
     }
-    /// Compatibility layout: one private arena, one immutable 64-token entry.
-    pub fn configure_prefix(&mut self, enabled: bool) -> Result<()> {
-        let b = self.image.bounds;
-        self.configure_prefix_layout(
-            enabled,
-            PREFIX_TOKENS as u32,
-            b.max_prompt,
-            b.request_host,
-            b.request_device,
-        )
-    }
     /// Engine-declared cache storage. A captured in-place immutable prefix may
     /// charge zero extra bytes when its storage is already in the Image pool.
     /// max_prompt excludes lengths for which the engine has no suffix frame.
@@ -511,7 +492,7 @@ impl<E: Engine> Instance<E> {
             .prefix(PrefixOp::Reserve, self.cache_work(tokens))?;
         self.accounting.host = host;
         self.accounting.device = device;
-        self.prefix = Some(PrefixCache {
+        self.prefix = Some(PrefixReservation {
             enabled,
             tokens,
             max_prompt,

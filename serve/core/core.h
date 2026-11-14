@@ -29,7 +29,6 @@ int modelos_serve_network(void *unused);
 #endif
 #include "../../os/mem/prefix/prefix-cache.h"
 #include "../../os/mem/prefix/snapshot.h"
-int mos_prefix_configure(u32 enabled);
 int mos_prefix_flush(void);
 int mos_engine_prefix_start(void) __attribute__((weak));
 int mos_prefix_layout(u32 enabled,u32 tokens,u32 max_prompt,u64 host,u64 device);

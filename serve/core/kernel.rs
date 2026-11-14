@@ -606,10 +606,6 @@ pub unsafe extern "C" fn mos_stop_for(instance:u64)->i32 {
 #[no_mangle]
 pub unsafe extern "C" fn mos_stop()->i32 {mos_stop_for(*core::ptr::addr_of!(DEFAULT_INSTANCE))}
 #[no_mangle]
-pub unsafe extern "C" fn mos_prefix_configure(enabled: u32) -> i32 {
-    errno(service().configure_prefix(enabled != 0))
-}
-#[no_mangle]
 pub unsafe extern "C" fn mos_prefix_layout(
     enabled: u32,
     tokens: u32,
