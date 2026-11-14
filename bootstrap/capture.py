@@ -1,8 +1,9 @@
 """Build the offline GPU input producer from the two canonical source lines.
 
 This is an input bootstrap, never a second serving implementation or baseline.
-Its transient kernel build is removed on success and failure. Firmware stays
-local; the resulting manifest can enter the existing queued producer adapter.
+It replaces the sole canonical kernel under its normal build lock. Sources
+are read from the shared checkout; firmware stays local and captures use the
+existing queued producer adapter.
 """
 
 import fcntl
@@ -12,6 +13,7 @@ import os
 from pathlib import Path
 from tools.paths import paths
 import shutil
+import time
 import subprocess
 
 from serve.eval.result import save
@@ -44,7 +46,11 @@ def prepare(output, firmware, ptxas, captured=None):
         raise ValueError("Invalid producer artifact ownership marker")
     with (output / ".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        return build(output, firmware.resolve(), ptxas.resolve(strict=True), captured)
+        canonical = paths['build'].resolve()
+        canonical.mkdir(parents=True, exist_ok=True)
+        with (canonical / '.build.lock').open('a') as kernel_lock:
+            fcntl.flock(kernel_lock, fcntl.LOCK_EX)
+            return build(output, firmware.resolve(), ptxas.resolve(strict=True), captured)
 
 
 def build(output, firmware, ptxas, captured=None):
@@ -67,10 +73,10 @@ def build(output, firmware, ptxas, captured=None):
     receipt = output / "build-done.json"
     receipt.unlink(missing_ok=True)
     (output / "producer.json").unlink(missing_ok=True)
-    working = output / "working"
-    if working.exists():
-        raise ValueError("Unclaimed producer working tree exists: " + str(working))
-    working.mkdir()
+    working = paths['build'].resolve()
+    generated = working / 'modelos-producer'
+    generated.mkdir(parents=True, exist_ok=True)
+    generation = time.time_ns()
     try:
         tools = paths["toolchain"] / "usr"
         env = dict(os.environ)
@@ -94,31 +100,18 @@ def build(output, firmware, ptxas, captured=None):
             firmware=fw,
             ptxas=str(ptxas),
         )
-        snapshot = working / "modelos-input"
-        names = [
-            "serve/hw/m3/" + name
-            for name in ("capture.c", "producer-arena.h", "placement.h", "native-context.h")
-        ]
-        names.extend(["kernel/capture/config", "kernel/capture/owner-capacity.patch",
-                      "bootstrap/channel.h", "bootstrap/replay.h"])
+        # Source files remain in the one checkout. Only build-generated input
+        # metadata is staged alongside the canonical kernel objects.
+        adapter = generated / "producer-input.h"
+        adapter.write_text('#include "' + str(ROOT/'bootstrap/replay.h') + '"\n' +
+                           ("" if captured is None else
+                            '#define MODELOS_CAPTURED_PRODUCER 1\n#include "' + str(ROOT/'bootstrap/captured.h') + '"\n'))
         if captured is not None:
             captured = Path(captured).resolve(strict=True)
-            names.extend(["bootstrap/captured.h", "serve/kernels/image-restore.h",
-                          "serve/hw/m3/generic_capture.h"])
-        for name in names:
-            target = snapshot / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(committed(name))
-        adapter = snapshot / "serve/hw/m3/producer-input.h"
-        adapter.write_text('#include "../../../bootstrap/replay.h"\n' +
-                           ("" if captured is None else
-                            '#define MODELOS_CAPTURED_PRODUCER 1\n#include "../../../bootstrap/captured.h"\n'))
-        if captured is not None:
-            shutil.copyfile(captured / "state-data.h", snapshot / "serve/kernels/state-data.h")
+            shutil.copyfile(captured / "state-data.h", generated / "state-data.h")
             result["provenance"]["captured_resources"] = str(captured)
-        result["provenance"]["modelos_source_files"] = {
-            name: str(snapshot / name) for name in names
-        }
+        env['KCFLAGS'] = env.get('KCFLAGS', '') + ' -I' + str(generated)
+        result['provenance']['modelos_source_directory'] = str(ROOT)
         linux = paths["sources"] / "linux"
         nvidia = paths["sources"] / "nvidia-capture"
         linux.parent.mkdir(parents=True, exist_ok=True)
@@ -145,7 +138,7 @@ def build(output, firmware, ptxas, captured=None):
                     check=True,
                 )
 
-            with owner_capacity_source(nvidia, snapshot / "kernel/capture/owner-capacity.patch"):
+            with owner_capacity_source(nvidia, ROOT / "kernel/capture/owner-capacity.patch"):
                 # Build only the open OS-independent RM object used by capture.
                 run(
                     [
@@ -159,7 +152,14 @@ def build(output, firmware, ptxas, captured=None):
                         "kernel-open/nvidia/nv-kernel.o_binary",
                     ]
                 )
-                shutil.copyfile(snapshot / "kernel/capture/config", working / ".config")
+                old_receipt = working/'build-done.json'
+                if old_receipt.exists():
+                    shutil.copyfile(old_receipt, output/f'previous-build-{generation}.json')
+                # The producer is not a serving Image. Invalidate serving reuse
+                # before replacing its config or kernel, including on failure.
+                save(old_receipt, dict(pass_=False, mode='native-producer',
+                     generation=generation, kernel=str(working/'arch/x86/boot/bzImage')))
+                shutil.copyfile(ROOT / "kernel/capture/config", working / ".config")
                 run(
                     [
                         linux / "scripts/config",
@@ -179,20 +179,14 @@ def build(output, firmware, ptxas, captured=None):
                     linux,
                     "O=" + str(working),
                     "LLVM=1",
-                    "MODELOS_REPOSITORY=" + str(snapshot),
+                    "MODELOS_REPOSITORY=" + str(ROOT),
                     "MODELOS_NVIDIA_SOURCE=" + str(nvidia),
                     "PTXAS=" + str(ptxas),
                     "IGNORE_CC_MISMATCH=1",
                 ]
                 run([*make, "olddefconfig"])
                 run([*make, "-j4", "bzImage", "vmlinux"])
-                for name, source in [
-                    ("bzImage", "arch/x86/boot/bzImage"),
-                    ("vmlinux", "vmlinux"),
-                    ("System.map", "System.map"),
-                    ("config", ".config"),
-                ]:
-                    shutil.copyfile(working / source, output / name)
+                shutil.copyfile(working/'.config', output/'config')
             for repo, pin in [(linux, pins["LINUX_COMMIT"]), (nvidia, public["nvidia"]["commit"])]:
                 if (
                     subprocess.check_output(
@@ -206,12 +200,13 @@ def build(output, firmware, ptxas, captured=None):
                     raise ValueError("Producer sources changed during build")
         result.update(
             pass_=True,
-            kernel=str(output / "bzImage"),
+            kernel=str(working / "arch/x86/boot/bzImage"),
         )
         manifest = dict(
             format="modelos-native-producer-v1" if captured is None else "modelos-captured-producer-v1",
             kernel=result["kernel"],
             provenance=result["provenance"],
+            canonical_build=str(working), build_generation=generation,
         )
         save(output / "producer.json", manifest)
         return output / "producer.json"
@@ -219,8 +214,6 @@ def build(output, firmware, ptxas, captured=None):
         result["error"] = repr(error)
         raise
     finally:
-        # This invocation created this empty tree under its output lock.
-        # Keep the kernel/ELF/config/log/receipt, never a per-submission build.
-        shutil.rmtree(working)
-        result["transient_build_removed"] = True
+        # The next serving build replaces this same canonical build in place.
+        result['canonical_build'] = str(working)
         save(receipt, result)

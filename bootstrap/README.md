@@ -25,7 +25,12 @@ lines with `./modelos bootstrap --capture-producer OUT --firmware-dir FW
 Context ABI 2 requires an actual owned VRAM/VA extent, compute and CAB5 objects,
 and the recorded CPU mapping of the returned doorbell. Its paired plan is an
 input artifact: capture success is neither replay nor native inference success.
-Temporary source/build storage is removed on both success and failure.
+It replaces the sole `/workspaces/core/mtp-build` under the normal exclusive
+build lock and reads source directly from this checkout. No second source tree,
+kernel build or retained kernel/ELF copy is produced. Submission freezes the
+canonical kernel under a shared lock and checks its producer generation; a
+serving rebuild that intervenes is reported instead of capturing another
+kernel. The queued job retains its raw snapshot and capture evidence.
 
 The service build interface remains `./modelos build --out DIR`; the kernel is
 `DIR/arch/x86/boot/bzImage` and its paths/hashes are in `DIR/build-done.json`.

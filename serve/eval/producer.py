@@ -5,6 +5,7 @@ No guest is created except through guest.py with the existing small profile.
 """
 
 import fcntl
+from contextlib import ExitStack
 import json
 from pathlib import Path
 import re
@@ -25,9 +26,23 @@ def freeze(config, storage):
         raise ValueError("Unsupported native producer manifest")
     source = Path(config["kernel"]).resolve(strict=True)
     target = storage / "producer-bzImage"
-    shutil.copyfile(source, target)
-    target.chmod(0o444)
+    with ExitStack() as resources:
+        if config.get('canonical_build'):
+            canonical = Path(config['canonical_build']).resolve()
+            if canonical != paths['build'].resolve():
+                raise ValueError('Producer must use the canonical kernel build')
+            lock = resources.enter_context((canonical/'.build.lock').open('a'))
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            receipt = json.loads((canonical/'build-done.json').read_text())
+            if (receipt.get('mode') != 'native-producer' or
+                    receipt.get('generation') != config['build_generation'] or
+                    Path(receipt['kernel']).resolve() != source):
+                raise ValueError('Canonical producer kernel was replaced before submission')
+        shutil.copyfile(source, target)
+        target.chmod(0o444)
     frozen = dict(config, kernel=str(target))
+    frozen.pop('canonical_build', None)
+    frozen.pop('build_generation', None)
     if config.get("payload"):
         from serve.eval.artifacts import snapshot_file
 

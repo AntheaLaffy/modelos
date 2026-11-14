@@ -17,9 +17,12 @@ With the documented toolchain prefixes prepared and locally extracted NVIDIA
 
 The firmware directory contains `nvidia/615.78.08/gsp_ga10x.bin` and
 `nvidia/615.78.08/ucodes_ga10x.bin`. No vendor binaries enter Git. The command
-freezes committed recorder sources, builds the open RM object and capture
-kernel, retains the kernel/ELF/config/log and source revisions, and removes its
-transient kernel build on success or failure. It then queues two captures in
+builds the open RM object and capture kernel in the sole canonical
+`/workspaces/core/mtp-build`, reading recorder sources directly from this
+checkout. It retains config/log/provenance receipts, while the next serving
+build replaces the same kernel/ELF in place. No copied source tree or second
+kernel build is created. Submission holds the same shared build lock while
+freezing its raw job artifact and refuses an intervening rebuild. It then queues two captures in
 the existing VM controller and prints that job's `done.json`. `--wait` is
 available for a foreground diagnostic. Submission inputs are removed when the
 job ends, while recordings and receipts remain.
@@ -55,3 +58,7 @@ fault ownership before the final snapshot. The channel remains idle. This
 avoids asking RM to map an externally owned VASpace and supplies the existing
 root/mappings intact. Both the flag handoff and actual fault/replay still need
 consumer execution; no fault latency is inferred from a producer result.
+
+`python3 -m unittest bootstrap.test_capture` checks actual exclusive/shared
+kernel-lock ownership and refusal of a replaced producer generation. It does
+not build or boot a kernel. The paired hardware probe remains separate.
