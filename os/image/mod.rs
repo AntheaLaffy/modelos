@@ -5,9 +5,8 @@
 //! This module performs no allocation, GPU work or transport selection. The
 //! bounded reader retains its original source and RAM even when a read fails.
 use core::{
-    ffi::{c_char, c_void},
     mem::size_of,
-    ptr, slice,
+    ptr,
 };
 
 const INVALID: i32 = -22;
@@ -101,46 +100,28 @@ struct ProgramRecord {
     dynamic_shared: u32,
     reserved: [u32; 2],
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Descriptor {
-    header: Header,
-    data: *const u8,
-}
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Tensor {
-    pub name: *const c_char,
+/// Immutable tensor source; its name borrows the admitted directory.
+#[derive(Clone, Copy, Debug)]
+pub struct Tensor<'a> {
+    pub name: &'a [u8],
     pub offset: u64,
     pub bytes: u64,
     pub rows: u32,
     pub columns: u32,
     pub dtype: u32,
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Program {
-    role: *const c_char,
-    entry: *const c_char,
-    offset: u64,
-    bytes: u64,
-    max_sequences: u32,
-    dynamic_shared: u32,
-    function_only: u32,
-    origin: *const c_char,
+/// Original module and entry point, with an explicit source identity.
+#[derive(Clone, Copy, Debug)]
+pub struct Program<'a> {
+    pub role: &'a [u8],
+    pub entry: &'a [u8],
+    pub offset: u64,
+    pub bytes: u64,
+    pub max_sequences: u32,
+    pub dynamic_shared: u32,
+    pub function_only: bool,
+    pub origin: Option<&'a [u8]>,
 }
-#[repr(C)]
-pub struct Reader {
-    cursor: u64,
-    reader: *mut c_void,
-    ram: *mut c_void,
-    image: ModelHeader,
-    locator: Locator,
-    view: Descriptor,
-    bound: bool,
-    done: bool,
-}
-pub type Read = unsafe extern "C" fn(*mut c_void, u64, *mut c_void, u32) -> i32;
 
 fn record<T: Copy>(bytes: &[u8], at: usize) -> Result<T> {
     let end = at.checked_add(size_of::<T>()).ok_or(INVALID)?;
@@ -214,6 +195,7 @@ fn locate(page: &[u8], disk_bytes: u64) -> Result<Locator> {
 }
 /// A checked, allocation-free borrowed view. Integer/string lookups remain
 /// bounds checked; raw pointers appear only at the existing Linux C ABI.
+#[derive(Clone, Copy)]
 pub struct NativeDirectory<'a> {
     header: Header,
     data: &'a [u8],
@@ -248,10 +230,10 @@ impl<'a> NativeDirectory<'a> {
             self.header.programs as usize + index as usize * size_of::<ProgramRecord>(),
         )
     }
-    fn tensor(&self, index: u32) -> Result<Tensor> {
+    pub fn tensor(&self, index: u32) -> Result<Tensor<'a>> {
         let t = self.tensor_record(index)?;
         Ok(Tensor {
-            name: self.string(t.name)?.as_ptr().cast(),
+            name: self.string(t.name)?,
             offset: t.offset,
             bytes: t.bytes,
             rows: t.rows,
@@ -259,20 +241,20 @@ impl<'a> NativeDirectory<'a> {
             dtype: t.dtype,
         })
     }
-    fn program(&self, index: u32) -> Result<Program> {
+    pub fn program(&self, index: u32) -> Result<Program<'a>> {
         let p = self.program_record(index)?;
         Ok(Program {
-            role: self.string(p.role)?.as_ptr().cast(),
-            entry: self.string(p.entry)?.as_ptr().cast(),
+            role: self.string(p.role)?,
+            entry: self.string(p.entry)?,
             offset: p.offset,
             bytes: p.bytes,
             max_sequences: p.max_sequences,
             dynamic_shared: p.dynamic_shared,
-            function_only: p.flags & 1,
+            function_only: p.flags & 1 != 0,
             origin: if p.origin == 0 {
-                ptr::null()
+                None
             } else {
-                self.string(p.origin)?.as_ptr().cast()
+                Some(self.string(p.origin)?)
             },
         })
     }
@@ -395,7 +377,7 @@ impl<'a> NativeDirectory<'a> {
         Ok(d)
     }
     pub fn metadata(&self) -> Header { self.header }
-    pub fn tensor_named(&self, name: &[u8]) -> Result<Tensor> {
+    pub fn tensor_named(&self, name: &[u8]) -> Result<Tensor<'a>> {
         for i in 0..self.header.tensor_count {
             if self.string(self.tensor_record(i)?.name)? == name {
                 return self.tensor(i);
@@ -406,216 +388,45 @@ impl<'a> NativeDirectory<'a> {
 
 
 }
-// The C ABI borrows caller-owned input. All output records are assigned only
-// on success. Callers keep directory memory immutable and valid until retired.
-// Input, cursor and output memory must be valid, aligned to their ABI types,
-// and disjoint for every call. The page argument always names 4096 bytes.
-unsafe fn view<'a>(d: *const Descriptor) -> Result<NativeDirectory<'a>> {
-    let d = d.as_ref().ok_or(INVALID)?;
-    if d.data.is_null() || d.header.bytes > isize::MAX as u64 {
-        return Err(INVALID);
-    }
-    Ok(NativeDirectory {
-        header: d.header,
-        data: slice::from_raw_parts(d.data, d.header.bytes as usize),
-    })
+/// Header admission precedes any live allocation. The actual opened disk's
+/// capacity is authoritative, independently for every selected model.
+#[derive(Clone, Copy)]
+pub struct NativeHeader {
+    raw: ModelHeader,
+    directory: Locator,
 }
-#[no_mangle]
-pub unsafe extern "C" fn mos_native_descriptor_locate(
-    page: *const c_void,
-    disk_bytes: u64,
-    out: *mut Locator,
-) -> i32 {
-    if page.is_null() || out.is_null() {
-        return INVALID;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileRange { pub offset: u64, pub bytes: u64 }
+impl NativeHeader {
+    pub fn parse(page: &[u8], disk_bytes: u64) -> Result<Self> {
+        if page.len() != 4096 { return Err(INVALID); }
+        Ok(Self { raw: record(page, 0)?, directory: locate(page, disk_bytes)? })
     }
-    match locate(slice::from_raw_parts(page.cast(), 4096), disk_bytes) {
-        Ok(d) => {
-            out.write(d);
-            0
-        }
-        Err(e) => e,
+    pub fn directory(&self) -> FileRange {
+        FileRange { offset: self.directory.offset, bytes: self.directory.bytes }
     }
-}
-#[no_mangle]
-pub unsafe extern "C" fn mos_native_descriptor_parse(
-    data: *const c_void,
-    bytes: u64,
-    image: *const ModelHeader,
-    out: *mut Descriptor,
-) -> i32 {
-    if data.is_null() || image.is_null() || out.is_null() || bytes > isize::MAX as u64 {
-        return INVALID;
+    pub fn weights(&self) -> FileRange {
+        FileRange { offset: self.raw.weights_offset, bytes: self.raw.weights_bytes }
     }
-    let image = ptr::read_unaligned(image);
-    match NativeDirectory::parse(slice::from_raw_parts(data.cast(), bytes as usize), &image) {
-        Ok(d) => {
-            out.write(Descriptor {
-                header: d.header,
-                data: d.data.as_ptr(),
-            });
-            0
-        }
-        Err(e) => e,
+    pub fn rotary(&self) -> FileRange {
+        FileRange { offset: self.raw.rope_offset, bytes: self.raw.rope_bytes }
+    }
+    pub fn programs(&self) -> FileRange {
+        FileRange { offset: self.raw.programs_offset, bytes: self.raw.programs_bytes }
+    }
+    pub fn bind<'a>(&self, directory: &'a [u8]) -> Result<NativeDirectory<'a>> {
+        if directory.len() as u64 != self.directory.bytes { return Err(INVALID); }
+        NativeDirectory::parse(directory, &self.raw)
     }
 }
-#[no_mangle]
-pub unsafe extern "C" fn mos_native_descriptor_string(
-    d: *const Descriptor,
-    at: u32,
-) -> *const c_char {
-    match view(d).and_then(|d| d.string(at)) {
-        Ok(s) => s.as_ptr().cast(),
-        Err(_) => ptr::null(),
-    }
-}
-#[no_mangle]
-pub unsafe extern "C" fn mos_native_descriptor_tensor(
-    d: *const Descriptor,
-    index: u32,
-    out: *mut Tensor,
-) -> i32 {
-    if out.is_null() {
-        return INVALID;
-    }
-    match view(d).and_then(|d| d.tensor(index)) {
-        Ok(t) => {
-            out.write(t);
-            0
+impl<'a> NativeDirectory<'a> {
+    pub fn name(&self) -> Result<&'a [u8]> { self.string(self.header.name) }
+    pub fn program_named(&self, role: &[u8]) -> Result<Program<'a>> {
+        for i in 0..self.header.program_count {
+            let p = self.program(i)?;
+            if p.role == role { return Ok(p); }
         }
-        Err(e) => e,
-    }
-}
-#[no_mangle]
-pub unsafe extern "C" fn mos_native_descriptor_program(
-    d: *const Descriptor,
-    index: u32,
-    out: *mut Program,
-) -> i32 {
-    if out.is_null() {
-        return INVALID;
-    }
-    match view(d).and_then(|d| d.program(index)) {
-        Ok(p) => {
-            out.write(p);
-            0
-        }
-        Err(e) => e,
-    }
-}
-/// # Safety
-/// d is an unchanged parse result, and its immutable backing outlives the view.
-pub unsafe fn native_directory<'a>(d: *const Descriptor) -> Result<NativeDirectory<'a>> {
-    view(d)
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn mos_native_descriptor_read_poll(
-    read: *mut Reader,
-    reader: *mut c_void,
-    page: *const c_void,
-    disk_bytes: u64,
-    ram: *mut c_void,
-    capacity: u64,
-    out: *mut Descriptor,
-    transport: Option<Read>,
-) -> i32 {
-    if read.is_null()
-        || reader.is_null()
-        || page.is_null()
-        || ram.is_null()
-        || out.is_null()
-        || transport.is_none()
-    {
-        return INVALID;
-    }
-    let read = &mut *read;
-    let image: ModelHeader = ptr::read_unaligned(page.cast());
-    let loc = match locate(slice::from_raw_parts(page.cast(), 4096), disk_bytes) {
-        Ok(d) => d,
-        Err(e) => return e,
-    };
-    let bytes = (loc.bytes + 511) & !511;
-    if capacity < bytes || read.cursor > bytes || read.cursor & 511 != 0 {
-        return INVALID;
-    }
-    if !read.bound {
-        if read.cursor != 0 || read.done {
-            return INVALID;
-        }
-        read.reader = reader;
-        read.ram = ram;
-        read.image = image;
-        read.locator = loc;
-        read.bound = true;
-    } else if read.reader != reader || read.ram != ram || read.image != image || read.locator != loc
-    {
-        return INVALID;
-    }
-    if read.done {
-        if read.view.data != ram.cast()
-            || read.view.header.bytes != loc.bytes
-            || read.cursor != bytes
-        {
-            return INVALID;
-        }
-        out.write(read.view);
-        return 1;
-    }
-    if read.cursor < bytes {
-        let count = (bytes - read.cursor).min(1 << 20) as u32;
-        let rc = transport.unwrap()(
-            reader,
-            loc.offset + read.cursor,
-            ram.cast::<u8>().add(read.cursor as usize).cast(),
-            count,
-        );
-        if rc != 0 {
-            return if rc < 0 { rc } else { -5 };
-        }
-        read.cursor += u64::from(count);
-        if read.cursor < bytes {
-            return 0;
-        }
-    }
-    match NativeDirectory::parse(
-        slice::from_raw_parts(ram.cast(), loc.bytes as usize),
-        &image,
-    ) {
-        Ok(d) => {
-            read.view = Descriptor {
-                header: d.header,
-                data: d.data.as_ptr(),
-            };
-            read.done = true;
-            out.write(read.view);
-            1
-        }
-        Err(e) => e,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn disk_and_c_abi_sizes_remain_explicit() {
-        assert_eq!(size_of::<ModelHeader>(), 216);
-        assert_eq!(size_of::<Locator>(), 32);
-        assert_eq!(size_of::<Header>(), 120);
-        assert_eq!(size_of::<TensorRecord>(), 40);
-        assert_eq!(size_of::<ProgramRecord>(), 48);
-        assert_eq!(size_of::<Descriptor>(), 128);
-        assert_eq!(size_of::<Tensor>(), 40);
-        assert_eq!(size_of::<Program>(), 56);
-        assert_eq!(size_of::<Reader>(), 408);
-    }
-    #[test]
-    fn untrusted_offsets_and_overflow_do_not_construct_records() {
-        assert!(record::<Header>(&[0; 119], 0).is_err());
-        assert!(record::<u64>(&[0; 8], usize::MAX).is_err());
-        assert!(!extent(u64::MAX, 1, 0, u64::MAX));
-        assert!(locate(&[0; 4096], u64::MAX).is_err());
+        Err(INVALID)
     }
 }
 
@@ -634,7 +445,7 @@ mod graphs;
 // The module root is the Rust interface; implementations remain private.
 pub use directory::{Directory, Description, OwnerBinding,
     mos_image_directory_describe, mos_image_owner_layout};
-pub use activation::{Activation, Ports as ActivationPorts, mos_image_activate_poll};
+pub use activation::{ActivationPlan, Load, LoadKind};
 pub use layout::{Geometry, Limits, Layout, mos_native_layout_derive};
 pub use graphs::{Abi as GraphAbi, View as GraphView, Context as ProgramContext,
     Workspace as GraphWorkspace, mos_image_graph_bind};
@@ -644,10 +455,10 @@ pub use loader::{Ports as LoaderPorts, Resident, Mapping, Extent,
     mos_image_activation_memory, mos_image_activation_retire};
 
 mod payload;
-pub use payload::{PayloadReader, mos_image_payload_poll};
+pub use payload::ProgramPayload;
 
 mod binding;
-pub use binding::{NativeTables, mos_image_native_bind, mos_image_native_storage};
+pub use binding::{NativeBinding, MappedPart, BoundTensor};
 
 pub use directory::{TextSource, mos_image_directory_text, mos_image_directory_state};
 

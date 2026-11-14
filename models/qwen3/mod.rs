@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Qwen3 tensor semantics over a checked Image directory; no device work.
-use crate::image::{Descriptor, NativeDirectory};
+use crate::image::{NativeDirectory, NativeBinding, BoundTensor};
 type Result<T> = core::result::Result<T, i32>;
 const INVALID: i32 = -22;
 fn require(
@@ -20,7 +20,7 @@ fn require(
         Err(INVALID)
     }
 }
-fn validate(directory: &NativeDirectory<'_>) -> Result<()> {
+pub fn validate(directory: &NativeDirectory<'_>) -> Result<()> {
     let h = directory.metadata();
     if u64::from(h.tensor_count) != u64::from(h.layers) * 8 + 4 {
         return Err(INVALID);
@@ -103,12 +103,48 @@ impl core::fmt::Write for Name {
         Ok(())
     }
 }
-/// # Safety
-/// d names the checked immutable Image and stays valid through the call.
-#[no_mangle]
-pub unsafe extern "C" fn mos_model_qwen3_admit(d: *const Descriptor) -> i32 {
-    match crate::image::native_directory(d).and_then(|directory| validate(&directory)) {
-        Ok(()) => 0,
-        Err(error) => error,
+/// A model contains architecture semantics only. The checked Image supplies
+/// its dimensions, selected original Programs and per-Instance tensor VAs.
+pub struct Model<'a> { binding: NativeBinding<'a> }
+pub struct Layer<'a> {
+    pub input_norm: BoundTensor<'a>, pub output_norm: BoundTensor<'a>,
+    pub query_norm: BoundTensor<'a>, pub key_norm: BoundTensor<'a>,
+    pub output: BoundTensor<'a>, pub down: BoundTensor<'a>,
+    pub qkv: BoundTensor<'a>, pub gate_up: BoundTensor<'a>,
+}
+impl<'a> Model<'a> {
+    pub fn bind(binding: NativeBinding<'a>) -> Result<Self> {
+        validate(binding.directory())?;
+        Ok(Self { binding })
+    }
+    pub fn facts(&self) -> crate::image::Header { self.binding.directory().metadata() }
+    pub fn embedding(&self) -> Result<BoundTensor<'a>> { self.binding.tensor_named(b"model.embed_tokens.weight") }
+    pub fn head(&self) -> Result<BoundTensor<'a>> { self.binding.tensor_named(b"lm_head.weight") }
+    pub fn final_norm(&self) -> Result<BoundTensor<'a>> { self.binding.tensor_named(b"model.norm.weight") }
+    pub fn rotary(&self) -> Result<BoundTensor<'a>> { self.binding.tensor_named(b"rotary.cos_sin") }
+    pub fn program(&self, role: &[u8]) -> Result<crate::image::Program<'a>> {
+        self.binding.directory().program_named(role)
+    }
+    pub fn layer(&self, index: u32) -> Result<Layer<'a>> {
+        if index >= self.facts().layers { return Err(INVALID); }
+        use core::fmt::Write;
+        let mut name = Name { data: [0; 96], used: 0 };
+        write!(&mut name, "model.layers.{index}.").map_err(|_| INVALID)?;
+        let prefix = name.used;
+        let mut tensor = |suffix: &str| -> Result<BoundTensor<'a>> {
+            name.used = prefix;
+            name.write_str(suffix).map_err(|_| INVALID)?;
+            self.binding.tensor_named(&name.data[..name.used])
+        };
+        Ok(Layer {
+            input_norm: tensor("input_layernorm.weight")?,
+            output_norm: tensor("post_attention_layernorm.weight")?,
+            query_norm: tensor("self_attn.q_norm.weight")?,
+            key_norm: tensor("self_attn.k_norm.weight")?,
+            output: tensor("self_attn.o_proj.weight")?,
+            down: tensor("mlp.down_proj.weight")?,
+            qkv: tensor("self_attn.qkv_proj.weight")?,
+            gate_up: tensor("mlp.gate_up_proj.weight")?,
+        })
     }
 }
