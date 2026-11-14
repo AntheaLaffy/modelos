@@ -336,7 +336,22 @@ static int expert_ram_poll(struct joint_owner *o) {
   if(!bytes)return expert_ram_error(o,"physical_extent",-ENOSPC);
   const struct mos_expert_backing extent={.bytes=bytes};
   struct mos_expert_cursor planned=o->ram_layout;
-  if(!mos_expert_set_pack(&o->instance.experts,&planned,&extent,0))return expert_ram_error(o,"member_extent",-ENOSPC);
+  /* `ram_remaining` counts logical layout bytes and is reduced by what each
+   * bank actually packed, so after the last useful bank it keeps a residue
+   * that can be larger than one granule while being smaller than one Expert
+   * (`expert_stride`). No member fits that residue, so `set_pack` places
+   * nothing — and that is completion, not a deficit. Asking for one more
+   * bank anyway used to fail here with -28 while RAM was free (kernel372:
+   * bank 6, member_extent, bytes_requested 2097152, largest_free
+   * 597688320, with all 24.7 GB of Expert RAM already mapped). Bind what is
+   * packed and stop; the cursor says whether any layer is still unbacked. */
+  u64 packed=mos_expert_set_pack(&o->instance.experts,&planned,&extent,0);
+  if(!packed) {
+   if(planned.layer<o->instance.experts.layer_count)return expert_ram_error(o,"member_extent",-ENOSPC);
+   o->ram_remaining=0;
+   int rc=mos_expert_set_backing(&o->instance.experts,o->expert_backing,o->ram_banks);
+   return rc?rc:1;
+  }
   rc=mos_role_ram_alloc(2,bytes,2ULL<<20,&pool->id);if(rc)return expert_ram_error(o,"allocate",rc);
   pool->bytes=bytes;o->ram_banks=o->ram_cursor+1;
   pool->cpu=mos_owner_ram_address(pool->id,pool->bytes);if(!pool->cpu)return expert_ram_error(o,"cpu_view",-EINVAL);

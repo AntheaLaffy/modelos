@@ -38,6 +38,19 @@ int main(void) {
  assert(!mos_mem_bank_bytes(1,0,granule)&&!mos_mem_bank_bytes(0,granule,granule));
  assert(!mos_mem_bank_bytes(1,granule,0)&&!mos_mem_bank_bytes(1,granule,3));
  assert(mos_mem_bank_bytes(UINT64_MAX,1ULL<<30,granule)==1ULL<<30);
+/* kernel372: the layout is fully backed but `ram_remaining` keeps a residue
+ * that is a whole granule and still smaller than one member, so the next bank
+ * packs nothing. That is completion, not -ENOSPC: every slot is placed, and
+ * treating it as a deficit failed an activation with all 24.7 GB of Expert
+ * RAM already mapped. The cursor is what distinguishes the two. */
+ {
+  struct mos_expert_cursor done={0};struct mos_expert_entry entries[8];
+  struct mos_expert_backing whole={.bytes=logical};
+  assert(mos_expert_set_pack(&set,&done,&whole,entries)==logical);
+  assert(done.layer==2&&done.view==5);
+  struct mos_expert_backing residue={.bytes=granule};struct mos_expert_cursor again=done;
+  assert(!mos_expert_set_pack(&set,&again,&residue,0)&&again.layer==2);
+ }
  printf("actual Expert pack: %u physical banks, %llu logical bytes, %llu padding bytes; final complete member retained\n",banks,(unsigned long long)logical,(unsigned long long)(physical-logical));
  return 0;
 }
