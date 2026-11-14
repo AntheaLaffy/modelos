@@ -280,9 +280,9 @@ static int prefill_run_post(struct joint_owner *o) {
   p->table_dma_bytes+=p->table_bytes;
  }
  p->ticket=0;
- /* An auto route's wall-start marker follows the route QMD's D release.
-  * Retire that marker too, even on the unshared arm with no H readback,
-  * before run_start can reset/rewrite this command storage. */
+ /* Retire the auto route's secondary SYS timestamp, including the arm
+  * without H readback. Diagnostic modes place their CE marker after all
+  * extra profile bridges; PF0 writes it at actual route QMD completion. */
  u32 done=p->share_wall_route?PF_SEM_WALL+32*p->share_wall_set:PF_SEM_D;
  u32 *completed=(u32 *)((u8 *)p->push.cpu+done),value=p->share_wall_route?1:p->d_value;
  if(PF_MEASURE==6&&!p->share_wall_route&&p->stamp_n){
@@ -291,13 +291,38 @@ static int prefill_run_post(struct joint_owner *o) {
  return mos_native_post(&o->channel,p->push.va+PF_PUSH,p->push_words,completed,value,&p->ticket);
 }
 
-/* Mark only the GPU Expert span, before the CPU join, using real GPU times.
- * D fences prior SM work; the marker's acquire fences its CE timestamp. */
+/* Install while the chain tail is still owned by the encoder. The actual
+ * QMD completion supplies the timestamp; FE waits keep start/end ordering. */
+static int prefill_share_qmd_mark(struct joint_owner *o,u32 offset) {
+ struct prefill_path *p=&o->prefill;
+ if(!p->run.count)return -EINVAL;
+ int rc=prefill_qmd_stamp(p->run.last,p->push.va+offset);
+ if(!rc)p->qmd_time_marks++;return rc;
+}
+static int prefill_share_wait(struct joint_owner *o,u32 offset) {
+ struct prefill_path *p=&o->prefill;u32 w[6];
+ prefill_acquire_geq(p->push.va+offset,1,w);return prefill_push(p,w,6);
+}
+/* CE timestamps still cover the boundary after CPU output H2D, which no
+ * QMD tail represents. D fences prior SM work; acquire fences this marker. */
 static int prefill_share_mark(struct joint_owner *o,u32 offset) {
  struct prefill_path *p=&o->prefill;u32 w[8];int rc;
  if(p->d_value){prefill_acquire_geq(p->push.va+PF_SEM_D,p->d_value,w);rc=prefill_push(p,w,6);if(rc)return rc;}
  prefill_share_stamp_words(p->push.va+offset,w);rc=prefill_push(p,w,8);if(rc)return rc;
- prefill_acquire_geq(p->push.va+offset,1,w);return prefill_push(p,w,6);
+ prefill_acquire_geq(p->push.va+offset,1,w);rc=prefill_push(p,w,6);
+ if(!rc)p->ce_time_marks++;return rc;
+}
+/* Diagnostic segment bridges append methods after QMD completion. Keep
+ * their original final CE marker, so a route's ticket cannot retire those
+ * methods early. PF0 uses the actual QMD tail and no extra CE timestamp. */
+static int prefill_share_boundary(struct joint_owner *o,u32 offset,bool ordered) {
+ int rc;
+ if(PF_MEASURE){
+  rc=prefill_segment(o);return rc?rc:prefill_share_mark(o,offset);
+ }
+ rc=prefill_share_qmd_mark(o,offset);if(rc)return rc;
+ rc=prefill_segment(o);if(rc)return rc;
+ return ordered?prefill_share_wait(o,offset):0;
 }
 /* The CPU result joins ONLY after the GPU Experts. Expert CE traffic never
  * waits for X; this compute-stream H2D follows X and fences Y before combine. */
@@ -607,8 +632,7 @@ static int prefill_moe_route(struct joint_owner *o,u32 l,u32 rows,bool normed) {
   /* This pair was observed before its reuse two layers later. Unlike G0/G1
    * it must survive run_start between this route and its Expert walk. */
   memset((u8 *)p->push.cpu+at,0,32);
-  rc=prefill_segment(o);if(rc)return rc;
-  rc=prefill_share_mark(o,at);if(rc)return rc;
+  rc=prefill_share_boundary(o,at,false);if(rc)return rc;
   p->share_wall_route=true;
   share=p->share_wall_arm;
  }
@@ -738,8 +762,7 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->se
  rc=prefill_quantize(o,f->gu_type,b->mixed,p->group_tables.va+p->slot,b->xq,g->n,rows,entries,k);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
  p->share_gpu_experts=streamed-(n-ng);p->share_gpu_layer=l;
  if(p->share_gpu_experts) {
-  rc=prefill_segment(o);if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}
-  rc=prefill_share_mark(o,PF_SEM_G0);if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}
+  rc=prefill_share_boundary(o,PF_SEM_G0,true);if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}
   p->share_gpu_pending=true;
  }
  p->profile_phase=PF_PHASE_EXPERT;
@@ -784,8 +807,8 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->se
    .ids=p->group_tables.va+p->identity,.dst=b->dm+(u64)r0*g->n*4};
   rc=prefill_mmq(o,&dn);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
  }
- rc=prefill_segment(o);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
- if(p->share_gpu_pending){rc=prefill_share_mark(o,PF_SEM_G1);if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
+ rc=p->share_gpu_pending?prefill_share_boundary(o,PF_SEM_G1,true):prefill_segment(o);
+ if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
  if(ng<n) {   /* the CPU Experts: tasks of <= 8 tokens, run after this layer's run is posted; their rows go to dm once the CPU flag is set */
   u32 nt=0;
   for(u32 j=ng;j<n;j++) {
@@ -1500,6 +1523,7 @@ static int prefill_copy_bench_experts(struct joint_owner *o) {
  * from one MoE half's route to its readback; the CPU groups; the walk and
  * the layers after it are the next run. */
 static void prefill_stage_reset(struct prefill_path *p) {
+ p->qmd_time_marks=p->ce_time_marks=0;
  p->table_dma_bytes=0;p->cache_full_roots=p->cache_reused_roots=p->resident_chain_groups=0;
  p->serial_gemms=0;p->gemm_semaphore_bytes=0;
  p->parallel_gemms=0;p->gemm_partial_output_bytes=0;p->ring_release_count=p->ring_wait_count=p->pipelined_batches=0;
@@ -1527,6 +1551,7 @@ static void prefill_segment_report(struct prefill_path *p) {
 }
 static void prefill_stage_report(struct prefill_path *p) {
  if(PF_MEASURE==6)prefill_segment_report(p);
+ pr_info("ROLE_FLASH_PREFILL_TIMING qmd_marks=%u ce_marks=%u\n",p->qmd_time_marks,p->ce_time_marks);
  pr_info("ROLE_FLASH_PREFILL_CACHE full_roots=%u reused_roots=%u chained_resident_groups=%u\n",p->cache_full_roots,p->cache_reused_roots,p->resident_chain_groups);
  pr_info("ROLE_FLASH_PREFILL_TABLES bytes_per_run=%u published_bytes=%llu gpu_resident=1\n",p->table_bytes,p->table_dma_bytes);
  pr_info("ROLE_FLASH_PREFILL_GEMM serial_split_launches=%u semaphore_bytes=%llu\n",p->serial_gemms,p->gemm_semaphore_bytes);

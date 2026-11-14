@@ -41,26 +41,42 @@ int main(void){
  assert(diagnostic[9]>>16==11);
  assert(!memcmp(diagnostic+24,q+24,4*sizeof(u32)));
  assert(bridge[9]==5&&bridge[10]==0x2000&&bridge[11]==71);
- assert(fwrite(q,1,sizeof(q),stdout)==sizeof(q));return 0;
+ u32 timed[96];memcpy(timed,before,sizeof(timed));
+ assert(!prefill_qmd_stamp(timed,0x1fffffff0100ULL));
+ assert(timed[9]==(9U<<16|11|512));
+ assert(timed[24]==0xffff0100U && timed[25]==0x1fffU && timed[26]==1 && !timed[27]);
+ for(u32 i=0;i<96;i++)if(i!=9&&(i<24||i>27))assert(timed[i]==before[i]);
+ u32 saved[96];memcpy(saved,timed,sizeof(saved));
+ assert(prefill_qmd_stamp(timed,0x10000)==-22 && !memcmp(timed,saved,sizeof(saved)));
+ assert(prefill_qmd_stamp(q,0x10000)==-22); /* never overwrite gather R */
+ assert(prefill_qmd_stamp(0,0x10000)==-22);
+ u32 invalid[96];memcpy(invalid,before,sizeof(invalid));
+ assert(prefill_qmd_stamp(invalid,0x10001)==-22 && !memcmp(invalid,before,sizeof(invalid)));
+ u32 td[96];memcpy(td,timed,sizeof(td));prefill_profile_tail(td,0x600005000ULL,bridge);
+ assert(td[9]>>16==9 && !memcmp(td+24,timed+24,4*sizeof(u32)));
+ assert(fwrite(q,1,sizeof(q),stdout)==sizeof(q));
+ assert(fwrite(timed,1,sizeof(timed),stdout)==sizeof(timed));return 0;
 }
 '''
 rust = r'''
 use std::io::Read;
-#[derive(Debug)] enum Error {Bounds,Invalid}
+#[derive(Debug)] pub enum Error {Bounds,Invalid}
 type Result<T> = std::result::Result<T,Error>;
 '''
 rust += function('fn set(') + function('pub fn chain(')
 rust += r'''
 fn main(){
+ for secondary in [11,9] {
  let mut raw=[0u8;384];std::io::stdin().read_exact(&mut raw).unwrap();
  let mut q=[0u32;96];
  for (i,v) in q.iter_mut().enumerate(){*v=u32::from_le_bytes(raw[i*4..i*4+4].try_into().unwrap());}
  let release=q[24..28].to_vec();let tail=q[15..18].to_vec();
  chain(&mut q,0x500008000).unwrap();
- assert_eq!(q[9]&1,0);assert_eq!(q[9]>>16,11);
+ assert_eq!(q[9]&1,0);assert_eq!(q[9]>>16,secondary);
  assert_eq!(&q[24..28],release.as_slice());
  assert_eq!(&q[15..18],tail.as_slice());
  assert_eq!(q[12],0x5000080);assert_eq!(q[10]>>16&31,23);
+ }
 }
 '''
 with tempfile.TemporaryDirectory(prefix='modelos-ring-release-') as directory:
@@ -71,4 +87,4 @@ with tempfile.TemporaryDirectory(prefix='modelos-ring-release-') as directory:
     subprocess.run(['rustc', '--edition=2021', '-o', str(d / 'chain'), '-'],
                    input=rust, text=True, check=True)
     subprocess.run([str(d / 'chain')], input=qmd, check=True)
-print('PASS actual gather RELEASE1: high VA/value, native chain and profile tail preservation')
+print('PASS actual ring/timestamp RELEASE1: high VA/value, native chain and profile tail preservation')

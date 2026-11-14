@@ -52,6 +52,7 @@ struct prefill_path {
  u32 push_words,cwords,copies,c_value,d_value,cpu_seq,use_cc,ring_wait,ring_wait_count,pipelined_batches;bool serial;
  struct mos_native_dma copy[32];u64 copy_bytes,copy_count,segments;
  u32 cache_full_roots,cache_reused_roots,resident_chain_groups;
+ u32 qmd_time_marks,ce_time_marks;
  u32 stamp_armed,stamp_n,profile_layer;u32 **stamp_q;
  u16 stamp_k[5461],stamp_layer[5461];u8 stamp_phase[5461];
  u32 share_wall_route,share_wall_set,d2h,d2h_rows,d2h_wait;u64 ticket,cticket;
@@ -219,11 +220,34 @@ int main(void) {
  table[7].gpu_va=0x200000;table[7].slot=-1;
  assert(mos_prefill_group_needs_copy(table,order,6,3));
  table[7].slot=7;assert(!mos_prefill_group_needs_copy(table,order,6,3));
+ /* Timing closes the SAME chain and preserves D. PF0 marks the free QMD
+  * secondary release; diagnostics keep their later CE endpoint fence. */
+ u32 timed[96]={0};timed[9]=11;timed[14]=5U<<20;
+ p->run.count=1;p->run.root=0x60000;p->run.last=timed;p->qmd_time_marks=p->ce_time_marks=0;
+ u32 d_before=p->d_value;
+ assert(!prefill_share_boundary(&owner,PF_SEM_G0,true));
+ assert(!p->run.count && p->d_value==d_before+1 && (timed[9]&0xffffU)==11);
+ assert(p->qmd_time_marks==(PF_MEASURE?0U:1U) && p->ce_time_marks==(PF_MEASURE?1U:0U));
+ if(!PF_MEASURE){
+  assert(timed[9]>>16==9 && timed[24]==0x10000+PF_SEM_G0 && timed[26]==1);
+  assert(prefill_share_qmd_mark(&owner,PF_SEM_G0)==-EINVAL); /* no live tail */
+ }
+ u32 *last_wait=push+PF_PUSH/4+p->push_words-6;
+ assert(last_wait[0]==0x20050017 && last_wait[1]==0x10000+PF_SEM_G0 && last_wait[3]==1);
+ memset(timed,0,sizeof(timed));timed[9]=11;timed[14]=5U<<20;
+ p->run.count=1;p->run.root=0x60000;p->run.last=timed;
+ assert(!prefill_share_boundary(&owner,PF_SEM_WALL,false));
+ p->share_wall_route=1;p->share_wall_set=0;
+ assert(!prefill_run_post(&owner));
+ assert(posted_done==push+PF_SEM_WALL/4 && posted_value==1);
+ assert(prefill_drain(&owner)==1);
+
+
 
  return 0;
 }
 '''
-functions=function('prefill_push')+function('prefill_acquire_geq','void')+function('prefill_run_start')+function('prefill_cpu_join')+function('prefill_segment_mark')+function('prefill_segment')+function('prefill_group_start')+function('prefill_run_copy')+function('prefill_run_post')+function('prefill_drain')
+functions=function('prefill_push')+function('prefill_acquire_geq','void')+function('prefill_run_start')+function('prefill_cpu_join')+function('prefill_segment_mark')+function('prefill_segment')+function('prefill_group_start')+function('prefill_share_qmd_mark')+function('prefill_share_wait')+function('prefill_share_mark')+function('prefill_share_boundary')+function('prefill_run_copy')+function('prefill_run_post')+function('prefill_drain')
 code=prefix+functions+main
 with tempfile.TemporaryDirectory(prefix='modelos-share-commands-') as tmp:
  binary=str(Path(tmp)/'check')
@@ -250,7 +274,7 @@ static void record(const char *format,...) {
 #define pr_info(...) record(__VA_ARGS__)
 ''' +function('prefill_segment_report','void')+r'''
 int main(void) {
- (void)prefill_cpu_join;(void)prefill_run_copy;(void)prefill_group_start;
+ (void)prefill_cpu_join;(void)prefill_run_copy;(void)prefill_group_start;(void)prefill_share_boundary;
  u32 push[4096]={0},cpush[1024]={0},stamps[16384*4]={0};
  struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
  p->push=(struct buffer){push,0x10000,sizeof(push)};p->cpush=(struct buffer){cpush,0x40000,sizeof(cpush)};

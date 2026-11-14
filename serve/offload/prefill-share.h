@@ -79,6 +79,16 @@ static inline void prefill_ring_release(u32 *q,u64 address,u32 value)
  q[9]=(q[9]&~(0xffffU<<16))|(11U<<16);
  q[24]=(u32)address;q[25]=(u32)(address>>32);q[26]=value;q[27]=0;
 }
+/* Completion timestamp on a FREE secondary release. FOUR_WORDS writes
+ * payload1 and the GPU time at+8; FE_SYS retains host visibility. Never
+ * overwrite a gather's ring release, or change the primary D publication. */
+static inline int prefill_qmd_stamp(u32 *q,u64 address)
+{
+ if(!q||!address||(address&15)||address>=(1ULL<<57)||(q[9]&(1U<<16)))return -22;
+ q[9]=(q[9]&~(0xffffU<<16))|(9U<<16);
+ q[24]=(u32)address;q[25]=(u32)(address>>32);q[26]=1;q[27]=0;
+ return 0;
+}
 /* CAB5 NONE+SYS-flushing timestamp release, same CE semaphore method as UVM.
  * A following host acquire orders the compute stream after this marker.
  * address names a private mapped16-byte semaphore, payload1, timestamp+8.
