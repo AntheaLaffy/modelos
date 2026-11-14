@@ -29,7 +29,7 @@ returns unpinned LRU victims for demotion or final-tier eviction. The provider
 owns real Objects, writer leases and existing CE/NVMe Ops; metadata never copies
 bytes, allocates a second transport or manufactures a hardware completion.
 
-Focused CPU check: `python3 -m unittest serve.cache.test_prefix_cache`. Actual
+Focused CPU check: `python3 -m unittest discover -s os/mem/prefix -p test_prefix_cache.py`. Actual
 Rust is linked into the C fixtures, which cover exact 256K keys, randomized key
 lifetimes, MTP dependency matching, identities, read leases and atomic batched
 Move publication. These prove metadata contracts, not serving cache hits or

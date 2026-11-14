@@ -145,7 +145,7 @@ none of these components advertises256K or a successful serving cache hit.
 ## 2026-11-14 implementation and actual GPU failures
 
 The exact-token compressed radix index and tier metadata are published in
-`serve/cache` (a096e6eb, 41f80d2e). The owner supplies immutable token storage
+`os/mem/prefix` (Rust replacement 79626627). The owner supplies immutable token storage
 and a node arena. Only complete saved consumed positions match; lookup retains
 the final prompt row without saved logits. Exact Image/storage generations,
 tokenizer/layout, adapter and sharing scope are separate identity fields.

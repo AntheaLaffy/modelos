@@ -18,7 +18,7 @@ pub mod training;
 
 pub mod image;
 
-#[path = "../../cache/prefix.rs"]
+#[path = "../../../os/mem/prefix/prefix.rs"]
 pub mod prefix;
 
 

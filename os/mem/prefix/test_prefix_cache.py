@@ -4,14 +4,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
 class PrefixCache(unittest.TestCase):
     def run_check(self, name, sources):
         with tempfile.TemporaryDirectory(prefix=f"prefix-{name}-") as directory:
             exe = Path(directory) / "check"
             wrapper=Path(directory)/"prefix-host.rs";archive=Path(directory)/"prefix-host.a"
-            wrapper.write_text('#[path="'+str(ROOT/"serve/cache/prefix.rs")+'"] mod prefix;\n')
+            wrapper.write_text('#[path="'+str(ROOT/"os/mem/prefix/prefix.rs")+'"] mod prefix;\n')
             subprocess.run(["rustc","--edition=2021","--crate-type=staticlib","-C","opt-level=1",
                             str(wrapper),"-o",str(archive)],check=True)
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
@@ -20,10 +20,10 @@ class PrefixCache(unittest.TestCase):
             subprocess.run([str(exe)], check=True)
 
     def test_radix_index(self):
-        self.run_check("index", ["serve/cache/prefix-index-test.c"])
+        self.run_check("index", ["os/mem/prefix/prefix-index-test.c"])
 
     def test_tiered_cache(self):
-        self.run_check("cache", ["serve/cache/prefix-cache-test.c"])
+        self.run_check("cache", ["os/mem/prefix/prefix-cache-test.c"])
 
 if __name__ == "__main__":
     unittest.main()
