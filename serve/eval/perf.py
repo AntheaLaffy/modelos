@@ -494,6 +494,10 @@ def scene(job, inputs, cfg):
         profile_start = control('GET', '/modelos/control/stats')
         save(job/'profile-start.json', profile_start)
         cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().splitlines() if line.strip()]
+        # A closed corpus carries `shape`/`input_ids`/`references` and NO per-row `model_id`: the batch is one
+        # model by construction, and the standard closed client selects rows by shape. A replay maps each row
+        # to its own Instance, so only a replay corpus needs routes (Codex Turn88's B16 scenes are closed).
+        closed_batch = bool(cfg.get('closed_shapes'))
         base = 'http://%s:%d' % (vm.host, cfg.get('port', 8000))
         config = dict(engine='modelos', protocol='sglang', model=target,
             url=base+'/generate', replay=cfg['corpus'],
@@ -502,7 +506,7 @@ def scene(job, inputs, cfg):
             # trace starts at 166 s and spans 3592 s, so a few minutes of it is almost entirely idle -- sets
             # `replay_time_scale` and states that the arrivals are compressed, not that the trace was shortened.
             replay_time_scale=float(cfg['scene'].get('replay_time_scale') or 1),
-            model_map=_model_routes(base, cases, cfg),
+            model_map={} if closed_batch else _model_routes(base, cases, cfg),
             allow_missing_reference=True, capture_reference=True, diagnostic=True,
             timeout_ms=cfg.get('request_timeout_ms', 120000),
             launcher_manifest=str(vm.run_dir/'launcher.json'),
@@ -513,7 +517,7 @@ def scene(job, inputs, cfg):
             if corpus is not None:
                 current['replay']=corpus
                 rows=[json.loads(line) for line in Path(corpus).read_text().splitlines() if line.strip()]
-                current['model_map']=_model_routes(base, rows, cfg)
+                current['model_map']={} if closed_batch else _model_routes(base, rows, cfg)
             path=job/(name+'-config.json');save(path,current)
             log_path=job/(name+'.log')
             with log_path.open('w') as log, client_affinity():
@@ -522,9 +526,14 @@ def scene(job, inputs, cfg):
                 raise RuntimeError('Scene client exited%d (%s): %s' %
                     (code,log_path,log_path.read_text(errors='replace')[-3000:]))
             return json.loads(Path(current['output']).read_text())
-        measured = requests('requests')
         closed = None
-        if cfg.get('closed_shapes'):
+        if closed_batch:
+            # A closed scene's measurement IS the batch; the replay below would be a second, different
+            # measurement wearing the scene's name, and its 16 rows are not the batch's inputs.
+            measured = dict(pass_=True, boundary='closed batch only; the replay is not run for this scene')
+        else:
+            measured = requests('requests')
+        if closed_batch:
             # A closed-loop batch is NOT a replay: the standard client issues the whole batch at one
             # instant, repeats it, and compares each stream against the original worker's reference.
             # The compiled loadgen replays arrivals (`replay`) and knows nothing about closed_shapes,
@@ -549,11 +558,18 @@ def scene(job, inputs, cfg):
                                   management.get('instance_profiles', []))
         save(job/'profile.json', dict(stats=stats, counters=decode(stats),
                                     instance_profiles=scoped, management=management))
-        return dict(pass_=measured['complete']==len(cases) and (parking is None or all(row['traffic']['complete']==parking['cases'] for row in parking['samples'])) and (activation is None or all(row['traffic']['complete']==row['cases'] and (row['resident_traffic'] is None or row['resident_traffic']['complete']==row['resident_traffic']['requests']) for row in activation['samples'])), diagnostic=True,
+        # A closed batch's verdict is the standard client's own: it gates every stream against the
+        # original worker's reference and reports what completed of what was issued. A replay's is the
+        # completeness comparison. Never let the replay stub decide a closed scene's pass.
+        closed_pass = None
+        if closed is not None:
+            closed_pass = closed.get('pass_') is True
+        return dict(pass_=(closed_pass if closed_pass is not None else measured.get('complete')==len(cases)) and (parking is None or all(row['traffic']['complete']==parking['cases'] for row in parking['samples'])) and (activation is None or all(row['traffic']['complete']==row['cases'] and (row['resident_traffic'] is None or row['resident_traffic']['complete']==row['resident_traffic']['requests']) for row in activation['samples'])), diagnostic=True,
             measurements=measured, counters=decode(stats),instance_profiles=scoped,parking=parking,activation=activation,
             # Which Image each Instance bound, independent of whether traffic finished: a copy that loaded and
             # then failed to forward still has a `bound_image`, and that is the fact the images table reports.
             copies=json.loads((job/'copies.json').read_text()) if (job/'copies.json').is_file() else None,
+            closed=closed,
             boundary='Configured model traffic only, shared canonical owner and compiled HTTP client; activation excluded, other resident models listed in activation.json; request counts accepted and mismatches observed')
 
 
