@@ -137,3 +137,25 @@ the physical backend is retired. Resume compares the new admitted schema
 byte for byte before posting any remap, then rebinds CE/readback/payload
 addresses after that actual mapping fence. The saved Commit and payload stay
 unchanged; reactivation itself neither restores state nor reports a hit.
+
+
+`Bank` borrows the admitted Image's original range rows, with a separate
+source and destination address for every slot/range. StateCopy projects both
+actual page-table reads and every payload/mirror span through that view.
+All spans validate before the Region batch changes; an uncovered tail never
+falls back to an unprojected address. The existing ImageCopy then checks and
+pins the selected Data Image's actual Object generations. CPU fixtures save
+and restore full main/draft state between distinct bank Objects and different
+page maps, without touching the canonical or source bank.
+
+The shared `abi.rs` contains value definitions only. It introduces no second
+codec or runtime. `os/dev/gpu/state_owner.rs` now owns channel acquisition,
+Copy start/poll, both fences and Version publication. The former C phase loop
+is deleted; model adapters supply operand views and state notification. Busy
+admission, stale source, invalid publication and unknown completion retain the
+owner. Tests link the actual C adapters to that same Rust owner and native
+encoder/ImageCopy, including initialization and unchanged saved versions.
+The remaining Snapshot provider phase loop in model.c is the next cleanup.
+Explicit Core reuse across concurrent slots remains unfinished: canonical
+slot0 aliases may be rebound, so admission must first verify each actual
+mapping's Object generation rather than trusting a slot number.

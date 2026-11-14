@@ -42,5 +42,5 @@ with tempfile.TemporaryDirectory(prefix='modelos-checkpoint-copy-') as temporary
                     '-fsanitize=address,undefined','-Wl,--gc-sections','-I',str(Path(__file__).parent),str(Path(__file__).parent/test),
                     str(d/'native.a'),'-ldl','-lpthread','-lm','-o',str(d/'check')],check=True)
     subprocess.run([str(d/'check')],check=True)
-print('PASS actual checkpoint '+('Data Image generation/lifetime binding' if '--image' in sys.argv else 'scatter')+
+print('PASS actual checkpoint '+('model adapter and Rust owner' if '--owner' in sys.argv else 'Data Image generation/lifetime binding' if '--image' in sys.argv else 'scatter')+
       ' + Rust DMA/channel/FFI: exact tickets, cancellation/unknown ownership; CPU only')
