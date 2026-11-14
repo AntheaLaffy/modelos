@@ -10,6 +10,10 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## Lanes since 19:10 UTC on 11-14
+- The local Codex login reached 96%, so `dma` stops after its running turn (operator: "本地可以用到剩下 5%"). **B passes to `flash` (omp)**, together with dma's part of the code. It starts from the handover at the end of `ws/dma/cont.md`. The first target is the 83 to 89% of each prompt the GPU sits idle between patch points (`51694d26`): the per-layer host waits the device-driven Step removes.
+- `codex` and `kv` run in the Workspace on the cluster Codex login (yusen356) since 18:25 and 18:37, in fresh sessions from `ws/<lane>/brief.md`.
+
 ## Who owns which code (09:55 UTC on 11-14, quotes 270 and 271)
 The operator: "不要互相等等", and "明确记录, 以后建议每个 lane 负责一部分代码. 所有 research 都生效". The operator suggests that each lane own one part of the code, so its piece seldom needs another lane's part and no lane waits for another. The table is that suggestion; lanes change it by agreement.
 
