@@ -399,6 +399,11 @@ run(
         "mos_strata_dispatch_create",
         "-u",
         "mos_strata_dispatch_cpu",
+        # The GPU window's compute path calls this, but it is the only caller
+        # and it links in the kernel image, not here; without the root
+        # --gc-sections drops the definition and vmlinux fails on it.
+        "-u",
+        "mos_strata_dispatch_run",
         "-u",
         "mos_strata_dispatch_destroy",
         "-u",

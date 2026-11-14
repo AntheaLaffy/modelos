@@ -16,9 +16,9 @@
    ]
   ],
   "activate": {
-   "model": "Qwen3.8-Flash-Next",
-   "device": 1
-  }
+   "model": "Qwen3.8-Flash-Next"
+  },
+  "activate_note": "Flash is a carrier Image, not a native Instance copy, so the witness uses the named load control and the existing /generate body route. A `device` key would select the copies/retain path, which only accepts native Instances."
  },
  "artifacts": [
   {

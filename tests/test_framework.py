@@ -2497,8 +2497,17 @@ except BlockingIOError:sys.exit(7)
         owner = (root / "tests/owner.py").read_text()
         body = owner[owner.index("def witness(job, cfg):"):]
         self.assertIn('cfg.get("reference_corpus") or cfg["text_reference"]', body)
-        self.assertIn("_source_copies(control, wanted, job)", body)
         self.assertIn('"/modelos/control/copies/retain/%d"', body)
+        # Two activation shapes: a carrier Image has a named load control and
+        # uses the existing /generate body route; a native Instance copy is
+        # selected by rewriting the suffix. The branch variable must be
+        # initialised before the branch, because a witness with no activate
+        # block reaches the request with it unset (DMA's UnboundLocalError).
+        self.assertIn("endpoint_override = None", body)
+        self.assertLess(body.index("endpoint_override = None"),
+                        body.index('if "device" not in activate:'))
+        self.assertIn('"/modelos/control/load/" + quote(activate["model"]', body)
+        self.assertIn("_source_copies(control, wanted, job)", body)
         self.assertIn('endpoint_override = "/generate/%d" % created["instance"]', body)
         # The rewrite happens at the one place every POST passes through, and
         # the kind is decided from the harness's own path.
