@@ -554,6 +554,8 @@ def cmd_report(a):
         if tables.get("note"):
             print("\n" + tables["note"])
         return
+    if tables.get("mode") == "images":
+        return report_images(tables, by_case)
     if tables.get("mode") == "activation":
         return report_activation(tables, by_case)
     if tables.get("mode") == "parking":
@@ -702,6 +704,49 @@ def report_per_model(tables, by_case):
                 value = entry.get("line", line_case) if field == "line" else at(entry, field)
                 if isinstance(value, float):
                     value = round(value, 2)
+                cells.append("-" if value is None else str(value))
+            print("| " + " | ".join(cells) + " |")
+    if tables.get("note"):
+        print("\n" + tables["note"])
+
+
+def report_images(tables, by_case):
+    """What each Instance bound, for a scene that puts two Images in one guest.
+
+    The fact that matters is `bound_image`: the catalogue key the Instance actually loaded. A copy that
+    silently fell back to the compiled default would report 1 where the scene asked for another Image, and
+    that is invisible in any latency number.
+    """
+    print(f"# {tables['title']}\n")
+    print("| " + " | ".join(tables["columns"]) + " |")
+    print("|" + "---|" * len(tables["columns"]))
+    for line_case in tables["line"]:
+        row = by_case.get(line_case)
+        copies = None
+        for prefix in ("", "values.", "values.measurements."):
+            found = at(row, prefix + "copies") if row else None
+            if isinstance(found, dict):
+                copies = found
+                break
+        if not copies or not copies.get("instances"):
+            print(f"| {line_case} |" + " not measured |" * (len(tables["columns"]) - 1))
+            continue
+        forward = (row.get("values") or {}).get("error")
+        for logical, instance in sorted(copies["instances"].items()):
+            cells = []
+            for field in tables["fields"]:
+                if field == "line":
+                    value = line_case
+                elif field == "logical":
+                    value = logical
+                elif field == "published":
+                    value = "native-copy-%d" % instance
+                elif field == "image":
+                    value = copies.get("bound_image") if instance == copies.get("last", {}).get("instance") else None
+                elif field == "forward":
+                    value = "failed: %s" % forward if forward else "ok"
+                else:
+                    value = None
                 cells.append("-" if value is None else str(value))
             print("| " + " | ".join(cells) + " |")
     if tables.get("note"):

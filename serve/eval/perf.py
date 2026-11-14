@@ -492,6 +492,9 @@ def scene(job, inputs, cfg):
                                     instance_profiles=scoped, management=management))
         return dict(pass_=measured['complete']==len(cases) and (parking is None or all(row['traffic']['complete']==parking['cases'] for row in parking['samples'])) and (activation is None or all(row['traffic']['complete']==row['cases'] and (row['resident_traffic'] is None or row['resident_traffic']['complete']==row['resident_traffic']['requests']) for row in activation['samples'])), diagnostic=True,
             measurements=measured, counters=decode(stats),instance_profiles=scoped,parking=parking,activation=activation,
+            # Which Image each Instance bound, independent of whether traffic finished: a copy that loaded and
+            # then failed to forward still has a `bound_image`, and that is the fact the images table reports.
+            copies=json.loads((job/'copies.json').read_text()) if (job/'copies.json').is_file() else None,
             boundary='Configured model traffic only, shared canonical owner and compiled HTTP client; activation excluded, other resident models listed in activation.json; request counts accepted and mismatches observed')
 
 

@@ -204,5 +204,33 @@ class BenchSubmission(unittest.TestCase):
             self.assertIn('| a | 0 | 314.1 | 523.2 | 1/1 |', text)
             self.assertIn('| a | 1 | 298.0 | 512.3 | 0/1 |', text)
 
+    def test_images_table_reports_the_bound_key_even_when_forward_failed(self):
+        # A copy can load an Image and still fail to serve it. The table must show WHICH Image bound
+        # (3, not the default 1) and that forward failed, or "resident" reads as "servable".
+        import tempfile
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'bench/tables').mkdir(parents=True)
+            (root / 'bench/tables/t.toml').write_text(
+                'title = "t"\n'
+                'mode = "images"\n'
+                'line = ["p"]\n'
+                'columns = ["Line", "Model", "Published", "Image", "Forward"]\n'
+                'fields = ["line", "logical", "published", "image", "forward"]\n')
+            row = {'case': 'p', 'values': {
+                'error': "GuestFault('MODEL_STEP_COMPOSE_ERROR stage=forward status=-95')",
+                'measurements': {'copies': {'instances': {'qwen3-8b-half': 2},
+                                            'published': 'native-copy-2', 'bound_image': 3,
+                                            'last': {'instance': 2, 'state': 'ready', 'source': 6}}}}}
+            (root / 'results').mkdir()
+            (root / 'results/index.jsonl').write_text(json.dumps(row) + '\n')
+            out = []
+            with patch.object(bench, 'ROOT', root), patch.object(bench, 'BENCH', root / 'bench'), \
+                    patch('builtins.print', lambda *a, **k: out.append(' '.join(map(str, a)))):
+                bench.cmd_report(argparse.Namespace(table='t'))
+            text = '\n'.join(out)
+            self.assertIn('| p | qwen3-8b-half | native-copy-2 | 3 |', text)
+            self.assertIn('status=-95', text)
+
 
 if __name__=='__main__':unittest.main()
