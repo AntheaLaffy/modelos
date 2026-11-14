@@ -19,6 +19,15 @@ tolerance = "diagnostic: a timeline, not a floor row"
 backs = "experiments/flash-path/ (the matched Strata capture the floor lacks)"
 baseline = "uninstrumented: strata-sharegpt-1client"
 
+[experiment.qwen4-vllm-sleep1-parked]
+claim = "Many-model host"
+kind = "gpu"
+case = "bench-qwen4-vllm-sleep1-parked"
+runtime = "~25 min (4 vLLM copies with --enable-sleep-mode, serial load)"
+tolerance = "wake within 15%; the count of models that wake and serve is exact"
+backs = "item 2: the same four-copy host as the resident control, differing only in vLLM sleep mode"
+baseline = "bench-headline-qwen4-vllm-sleep1 (the identical four copies with together: true, which omits --enable-sleep-mode, 178/178 complete)"
+
 [experiment.agent-trace-qwen-0_6b]
 claim = "Result 3: concurrency at SLO rates"
 kind = "perf"

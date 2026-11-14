@@ -156,13 +156,17 @@ static J summarize(const std::vector<std::unique_ptr<Request>>&rs,double seconds
   * own due->first and end quantiles over the requests actually routed to it, plus its own completion fraction.
   * A model with no traffic contributes no row, so an idle model never looks like a meeting one. */
  {
-  std::map<std::string,std::vector<double>> by_ttft,by_end;std::map<std::string,int> by_req,by_ok,by_slo;
+  std::map<std::string,std::vector<double>> by_ttft,by_end;std::map<std::string,int> by_req,by_ok,by_slo,by_slo_tight;
   for(auto&ptr:rs){auto&r=*ptr;const std::string&m=r.c->model_id;by_req[m]++;if(r.complete)by_ok[m]++;
    if(r.first)by_ttft[m].push_back(double(r.first-r.due)/1e6);
    if(r.complete)by_end[m].push_back(double(r.done-r.due)/1e6);
    // The same rule the whole-run `interactive_slo` uses (line 146), applied per model: a count of models
    // that meet one SLO cannot be read off a run total, and a model's p99 can hide its tail behind others'.
-   if(r.complete&&double(r.first-r.due)/1e6<=500&&tpot(r)<=30)by_slo[m]++;}
+   if(r.complete&&double(r.first-r.due)/1e6<=500&&tpot(r)<=30)by_slo[m]++;
+   /* A capacity search raises the model count until the SLO fails, and the answer depends on WHICH SLO: a
+    * 100 ms first token admits fewer models than a 500 ms one. Both are reported per model, so the count of
+    * models held at each threshold is read from one run rather than two. */
+   if(r.complete&&double(r.first-r.due)/1e6<=100&&tpot(r)<=30)by_slo_tight[m]++;}
   J models=json_object_new_array();for(auto&kv:by_req){J row=json_object_new_object();add(row,"model_id",kv.first.c_str());
    number(row,"requests",kv.second);number(row,"complete",by_ok[kv.first]);
    add(row,"fraction_complete",kv.second?double(by_ok[kv.first])/kv.second:NAN);
@@ -170,6 +174,8 @@ static J summarize(const std::vector<std::unique_ptr<Request>>&rs,double seconds
    add(row,"due_to_end_p50_ms",quantile(by_end[kv.first],.5));add(row,"due_to_end_p99_ms",quantile(by_end[kv.first],.99));
    number(row,"slo_requests",by_slo[kv.first]);add(row,"fraction_slo",kv.second?double(by_slo[kv.first])/kv.second:NAN);
    flag(row,"meets_interactive_slo",by_slo[kv.first]>=.99*kv.second);
+   number(row,"slo_requests_100ms",by_slo_tight[kv.first]);add(row,"fraction_slo_100ms",kv.second?double(by_slo_tight[kv.first])/kv.second:NAN);
+   flag(row,"meets_slo_100ms",by_slo_tight[kv.first]>=.99*kv.second);
    json_object_array_add(models,row);}
   json_object_object_add(out,"models",models);
  }

@@ -833,6 +833,12 @@ def report_per_model(tables, by_case):
         if tables.get("count_line") and models and models[0].get("meets_interactive_slo") is not None:
             print(f"\n{line_case}: **{counted} of {len(models)} models held at the interactive SLO** "
                   f"(first token <= 500 ms and TPOT <= 30 ms per Request).")
+        # A capacity search's answer depends on which SLO: a 100 ms first token admits fewer models. Report
+        # the tight tier too, when the run carries it, so the count at each threshold comes from one run.
+        if tables.get("count_line") and models and models[0].get("meets_slo_100ms") is not None:
+            tight = sum(1 for entry in models if entry.get("meets_slo_100ms"))
+            print(f"{line_case}: **{tight} of {len(models)} models held at a 100 ms first token** "
+                  f"(TPOT <= 30 ms per Request).")
     if tables.get("note"):
         print("\n" + tables["note"])
 
