@@ -67,3 +67,20 @@ distinct inodes, and writing the copy leaves the source byte-identical.
 Two runs on the same source therefore do NOT share cache state unless they are given the same writable
 disk path; say so in a scene if you want a shared cache. `rsync -aHS` for a writable directory tree
 preserves hardlinks *within* that tree only.
+
+### DMA's long pair (2048/1, 8191/1): not duplicated, promoted when it lands
+
+`bench-flash-long-pair-r1-strata` then `-modelos`, same `dma/long-pair-r1-cases.jsonl`, are DMA's jobs
+and I will not submit a second pair. When its rows are in `results/index.jsonl` I promote the pair into
+`bench/experiments/` + `bench/manifest.toml` as the canonical 2K/8K single-prompt definitions, pointing at
+the same corpus by `{data:...}` so there is one definition and not two.
+
+Two facts the pair must carry, and DMA already has them:
+- 8191 input and output 1 is the maximum the current 8192 Image admits (`input + output <= max_sequence`,
+  and `max_prompt = context - 1`), so 8191 is exact and not a round number chosen by hand.
+- Output 1 cannot establish decode throughput; it establishes first-token capacity at that context.
+
+Also relevant to DMA's "no reference-before-timing": that defect was in my `eval/strata/http_client.py` and
+is fixed -- the reference pass now runs AFTER every timed repeat, and `strata.cold_first_token` recovers
+the cold first-occurrence latency from already-retained `original-worker-*.json`. Strata's `fresh_prompts`
+path already had the right order.
