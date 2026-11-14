@@ -61,3 +61,17 @@ space; no production input check was relaxed. Commits `5f21aa7e`,
 A fresh `qsa-steps-r2` submission repeats the same QSA implementation and
 ordinary affected scene after the native boot fix. This is recovery of an
 unreached measurement, not another configuration or a parameter sweep.
+
+
+The r2 build#298 passes00:17:53–00:20:45, including the native presence repair;
+the scene passes00:20:45–00:22:09. All five Requests complete640 output tokens.
+All five metadata-prefix receipts are94,464×49=4,628,736 bytes. All231
+Expert/GPU-wall pairs are valid. Idle reset reuse and336 parallel GEMMs per
+prompt remain. The exact oracle is unavailable for all five; raw output-ID
+comparisons to reset-idle-r1 are retained in `qsa-steps-r2-analysis.json`.
+
+HTTP TTFT p50 is439.404819 ms versus434.036154 ms before, TPOT8.376872378 ms
+versus7.812140110 ms. No serving improvement is demonstrated by this one
+affected scene. The extra GPU metadata table works; that does not establish
+an isolated attention cost or a final c1/c4 number. Failed r1 remains a
+native pre-request boot failure, separate from this actual QSA execution.
