@@ -668,3 +668,6 @@ pub mod loss;
 pub mod device;
 pub use device::{channel, dma, launch, transfer};
 pub use device::checkpoint as checkpoint_copy;
+
+#[path = "../../../os/dev/gpu/state_owner.rs"]
+pub mod state_owner;

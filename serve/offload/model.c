@@ -49,7 +49,7 @@ struct joint_owner {
  bool state_initial;
  struct joint_object state_base,state_maps;
  struct mos_checkpoint_layout state_layout;
- struct mos_checkpoint_state_copy state_move;
+ struct mos_checkpoint_state_copy state_move;struct mos_checkpoint_publication state_publication;
  struct mos_committed_version state_initial_version;
  struct mos_strata_checkpoint *state_target;
  struct mos_checkpoint_region *state_regions;u32 state_regions_capacity;
@@ -1816,50 +1816,43 @@ FLASH_API int mos_strata_model_checkpoint_post(void *model,struct mos_strata_che
  if(o->slot_current||o->policy.slot_windows)return -EOPNOTSUPP;
  o->state_target=target;o->state_error=0;o->state_phase=1;return 0;
 }
-FLASH_API int mos_strata_model_state_poll(void *model) {
- struct joint_owner *o=model;if(!o)return -EINVAL;int rc;
- if(o->state_error)return o->state_error;
- if(!o->state_phase)return (o->state_initial||o->state_target)?1:-EINVAL;
- if(o->state_phase==1) {
-  rc=joint_channel_get(o);if(rc==-EBUSY||rc==-EAGAIN)return 0;
-  if(rc)return o->state_error=rc;o->state_phase=2;return 0;
- }
- if(o->state_phase==2) {
-  struct mos_checkpoint_state_input input;
-  if(o->state_target) {
-   input=o->state_target->copy;
-   input.version=input.direction==MOS_CHECKPOINT_SAVE?&o->instance.version:&o->state_target->version;
-  } else {
-   input=(struct mos_checkpoint_state_input){
-    .version=&o->state_initial_version,.scratch=o->state_q8,.scratch_capacity=o->state_q8_capacity,
-    .regions=o->state_regions,.region_capacity=o->state_regions_capacity,
-    .snapshot=o->state_base.va,.snapshot_bytes=o->state_base.bytes,
-    .io=joint_state_copy_io(o),.direction=MOS_CHECKPOINT_RESTORE};
-  }
-  input.image=o->load_data;input.channel=&o->channel;input.layout=o->state_layout;
-  rc=mos_checkpoint_state_copy_start(&o->state_move,&input);
-  if(rc)return o->state_error=rc;o->state_phase=3;return 0;
- }
- if(o->state_phase!=3)return -EINVAL;
- rc=mos_checkpoint_state_copy_poll(&o->state_move);if(!rc)return 0;
- if(rc!=1)return o->state_error=rc;
- rc=joint_channel_put(o);if(rc)return o->state_error=rc;
+/* Model adapter: borrowed operands and bookkeeping only. The Rust owner
+ * owns phase progression, exact tickets and all Version publication. */
+static int joint_state_acquire(void *model){return joint_channel_get(model);}
+static int joint_state_release(void *model){return joint_channel_put(model);}
+static int joint_state_prepare(void *model,struct mos_checkpoint_state_input *input,struct mos_checkpoint_publication *publication) {
+ struct joint_owner *o=model;
  if(o->state_target) {
-  if(o->state_move.input.direction==MOS_CHECKPOINT_SAVE)
-   o->state_target->version=o->state_move.version;
-  else {
-   rc=mos_commit_clone(&o->instance.version,&o->state_move.version);if(rc)return o->state_error=rc;
-   o->context_current=false;o->state_initial=false;o->policy.slot_windows=false;
-  }
-  pr_info("ROLE_FLASH_CHECKPOINT direction=%u epoch=%llu consumed=%llu bytes=%llu maps_fenced=%u\n",
-   o->state_move.input.direction,o->state_move.version.epoch,o->state_move.version.position,
-   o->state_move.payload_bytes,!!o->state_move.version.position);
+  *input=o->state_target->copy;
+  input->version=input->direction==MOS_CHECKPOINT_SAVE?&o->instance.version:&o->state_target->version;
+  *publication=(struct mos_checkpoint_publication){input->direction==MOS_CHECKPOINT_SAVE?&o->state_target->version:&o->instance.version,input->direction};
  } else {
-  rc=mos_commit_initialize(&o->instance.version);if(rc)return o->state_error=rc;
-  o->policy.slot_windows=false;o->state_epoch++;o->state_initial=true;
-  pr_info("ROLE_FLASH_STATE_RESTORE version=0 epoch=%llu bytes=%llu positional_valid=0\n",o->state_epoch,o->state_payload_bytes);
+  *input=(struct mos_checkpoint_state_input){
+   .version=&o->state_initial_version,.scratch=o->state_q8,.scratch_capacity=o->state_q8_capacity,
+   .regions=o->state_regions,.region_capacity=o->state_regions_capacity,
+   .snapshot=o->state_base.va,.snapshot_bytes=o->state_base.bytes,
+   .io=joint_state_copy_io(o),.direction=MOS_CHECKPOINT_RESTORE};
+  *publication=(struct mos_checkpoint_publication){&o->instance.version,2};
  }
- o->state_phase=0;return 1;
+ input->image=o->load_data;input->channel=&o->channel;input->layout=o->state_layout;return 0;
+}
+static int joint_state_notify(void *model,u32 kind,const struct mos_committed_version *version,u64 bytes) {
+ struct joint_owner *o=model;
+ if(kind<2) {
+  if(kind==1){o->context_current=false;o->state_initial=false;o->policy.slot_windows=false;}
+  pr_info("ROLE_FLASH_CHECKPOINT direction=%u epoch=%llu consumed=%llu bytes=%llu maps_fenced=%u\n",
+   kind,version->epoch,version->position,bytes,!!version->position);
+ } else {
+  o->policy.slot_windows=false;o->state_epoch++;o->state_initial=true;
+  pr_info("ROLE_FLASH_STATE_RESTORE version=0 epoch=%llu bytes=%llu positional_valid=0\n",o->state_epoch,bytes);
+ }
+ return 0;
+}
+FLASH_API int mos_strata_model_state_poll(void *model) {
+ struct joint_owner *o=model;if(!o)return -EINVAL;
+ static const struct mos_checkpoint_owner_ports ports={joint_state_acquire,joint_state_release,joint_state_prepare,joint_state_notify};
+ return mos_checkpoint_state_owner_poll(&o->state_move,&o->state_publication,&o->state_phase,&o->state_error,
+  o,&ports,!!(o->state_initial||o->state_target));
 }
 /* The same ObjectMemory/GPU mapping ports used by activation, driven without
  * joint_wait_map. The snapshot provider owns this descriptor through retire. */

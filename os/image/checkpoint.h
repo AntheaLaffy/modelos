@@ -46,6 +46,17 @@ int mos_checkpoint_state_copy_poll(struct mos_checkpoint_state_copy *);
 void mos_checkpoint_state_copy_cancel(struct mos_checkpoint_state_copy *);
 /* Per-version metadata, current-map readback, CE operands/release and payload.
  * One actual mapped RAM Object owns these disjoint intervals. */
+/* The one Rust owner sequences channel acquisition, both actual Copy
+ * fences and Version publication. Adapters supply views and notification.
+ * phase0 idle; admission sets phase1/error0. Failure retains all ownership. */
+struct mos_checkpoint_publication {struct mos_committed_version *target;mos_u32 kind;};
+struct mos_checkpoint_owner_ports {
+ int (*acquire)(void *);int (*release)(void *);
+ int (*prepare)(void *,struct mos_checkpoint_state_input *,struct mos_checkpoint_publication *);
+ int (*notify)(void *,mos_u32,const struct mos_committed_version *,mos_u64);
+};
+int mos_checkpoint_state_owner_poll(struct mos_checkpoint_state_copy *,struct mos_checkpoint_publication *,
+ mos_u32 *phase,int *error,void *,const struct mos_checkpoint_owner_ports *,mos_u32 complete);
 struct mos_checkpoint_frame_layout {
  struct mos_checkpoint_schema_workspace space;
  mos_u64 maps,copies,commands,release,payload,bytes;
