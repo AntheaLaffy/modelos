@@ -30,6 +30,7 @@ fn main(){unsafe{
  assert_eq!(mos_offload_image_bind_view(m,5,&extent,1),0);
  assert_eq!(mos_offload_image_bind(b),0); // Another immutable source can remain bound.
  assert_eq!(mos_offload_image_bind_view(m,2,&extent,1),-22); // Writable cache owns source2.
+ assert_eq!(mos_offload_image_unbind_view(2),-22);
  assert_eq!(mos_offload_image_unbind(),0);assert_eq!(mos_offload_image_unbind_view(5),0);
  assert_eq!(mos_offload_image_bind_view(m,5,&extent,1),0); // Reopen same device geometry.
  assert_eq!(mos_offload_image_unbind_view(5),0);

@@ -916,7 +916,7 @@ pub unsafe extern "C" fn mos_offload_image_unbind() -> i32 {
 /// row batches and coordinator Ops on other sources do not.
 #[no_mangle]
 pub unsafe extern "C" fn mos_offload_image_unbind_view(source: u32) -> i32 {
-    if source as usize >= SOURCES {
+    if source == 2 || source as usize >= SOURCES {
         return -22;
     }
     unbind(source as usize)
