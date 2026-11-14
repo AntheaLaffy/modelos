@@ -240,5 +240,33 @@ class BenchSubmission(unittest.TestCase):
             self.assertIn('| p | qwen3-0.6b-half | default | 1 | 2 | 2 |', text)
             self.assertIn('| p | qwen3-8b-half | native-copy-2 | 3 | 2 | 2 |', text)
 
+    def test_per_model_table_states_how_many_models_held_the_slo(self):
+        # The design's measure is a COUNT of models at one SLO. A table of per-model p99s alone makes
+        # the reader do that counting, and a model that missed the SLO looks like any other row.
+        import tempfile
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'bench/tables').mkdir(parents=True)
+            (root / 'bench/tables/t.toml').write_text(
+                'title = "t"\n'
+                'mode = "per-model"\n'
+                'count_line = true\n'
+                'line = ["p"]\n'
+                'columns = ["Line", "Model", "SLO met", "Fraction at SLO"]\n'
+                'fields = ["line", "model_id", "slo_requests", "fraction_slo"]\n')
+            row = {'case': 'p', 'values': {'measurements': {'measurements': {'models': [
+                {'model_id': 'a', 'slo_requests': 100, 'fraction_slo': 1.0, 'meets_interactive_slo': True},
+                {'model_id': 'b', 'slo_requests': 97, 'fraction_slo': 0.97, 'meets_interactive_slo': False},
+            ]}}}}
+            (root / 'results').mkdir()
+            (root / 'results/index.jsonl').write_text(json.dumps(row) + '\n')
+            out = []
+            with patch.object(bench, 'ROOT', root), patch.object(bench, 'BENCH', root / 'bench'), \
+                    patch('builtins.print', lambda *a, **k: out.append(' '.join(map(str, a)))):
+                bench.cmd_report(argparse.Namespace(table='t'))
+            text = '\n'.join(out)
+            self.assertIn('| p | b | 97 | 0.97 |', text)
+            self.assertIn('**1 of 2 models held at the interactive SLO**', text)
+
 
 if __name__=='__main__':unittest.main()

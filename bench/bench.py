@@ -698,6 +698,7 @@ def report_per_model(tables, by_case):
         if not models:
             print(f"| {line_case} |" + " not measured |" * (len(tables["columns"]) - 1))
             continue
+        counted = 0
         for entry in models:
             cells = []
             for field in tables["fields"]:
@@ -706,6 +707,12 @@ def report_per_model(tables, by_case):
                     value = round(value, 2)
                 cells.append("-" if value is None else str(value))
             print("| " + " | ".join(cells) + " |")
+            counted += bool(entry.get("meets_interactive_slo"))
+        # The design's measure is a COUNT of models held at one SLO, not a per-model latency. State it,
+        # so the row set is read as "these are the models this host held" rather than as a sample.
+        if tables.get("count_line") and models and models[0].get("meets_interactive_slo") is not None:
+            print(f"\n{line_case}: **{counted} of {len(models)} models held at the interactive SLO** "
+                  f"(first token <= 500 ms and TPOT <= 30 ms per Request).")
     if tables.get("note"):
         print("\n" + tables["note"])
 
