@@ -90,7 +90,7 @@ int main(void){
   memcpy(h.magic,"MOSNAT01",8);memcpy(disk_page,&h,sizeof(h));
   memcpy(native_expected_header,&h,sizeof(h));disk_bytes=h.bytes;source_default_image.bytes=h.bytes;
   if(version==3){
-   struct mos_native_descriptor_locator loc={.offset=16384,.bytes=128,.version=1};
+   struct mos_native_descriptor_locator loc={.offset=16384,.bytes=256,.version=1};
    memcpy(loc.magic,"MOSDESC1",8);memcpy(disk_page+sizeof(h),&loc,sizeof(loc));
   }
   for(u32 shift=16;shift<=512;shift+=16)assert(shifted_stack(shift)==1);
