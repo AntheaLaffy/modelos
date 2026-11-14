@@ -4,6 +4,7 @@
 from pathlib import Path
 import subprocess,tempfile,sys
 ROOT=Path(__file__).resolve().parents[4]
+sys.path.insert(0,str(ROOT))
 ffi=(ROOT/'serve/gpu-native/src/ffi.rs').read_text()
 def function(name):
     start=ffi.index('pub unsafe extern "C" fn '+name+'(')
@@ -28,9 +29,17 @@ for name in ('mos_native_dma_batch_pushbuffer','mos_native_channel_init','mos_na
 with tempfile.TemporaryDirectory(prefix='modelos-checkpoint-copy-') as temporary:
     d=Path(temporary);(d/'native.rs').write_text(rust)
     subprocess.run(['rustc','--edition=2021','--crate-type=staticlib','-C','opt-level=1',str(d/'native.rs'),'-o',str(d/'native.a')],check=True)
-    test='checkpoint_image.c' if '--image' in sys.argv else 'checkpoint.c'
+    test='state_owner.c' if '--owner' in sys.argv else 'checkpoint_image.c' if '--image' in sys.argv else 'checkpoint.c'
+    if '--owner' in sys.argv:
+        from tools.offload.context_recorder import function_span
+        source=(ROOT/'serve/offload/model.c').read_text();bodies=[]
+        for name in ['joint_state_acquire','joint_state_release','joint_state_prepare','joint_state_notify','mos_strata_model_state_poll']:
+            signature=('FLASH_API int ' if name.startswith('mos_') else 'static int ')+name+'('
+            a,b=function_span(source,signature);bodies.append(source[a:b])
+        fixture=(Path(__file__).parent/test).read_text().replace('/* ACTUAL_MODEL_ADAPTER */','\n'.join(bodies))
+        (d/'owner.c').write_text(fixture);test=str(d/'owner.c')
     subprocess.run(['cc','-std=gnu11','-O1','-g','-Wall','-Wextra','-Werror','-Wno-misleading-indentation',
-                    '-fsanitize=address,undefined','-Wl,--gc-sections',str(Path(__file__).parent/test),
+                    '-fsanitize=address,undefined','-Wl,--gc-sections','-I',str(Path(__file__).parent),str(Path(__file__).parent/test),
                     str(d/'native.a'),'-ldl','-lpthread','-lm','-o',str(d/'check')],check=True)
     subprocess.run([str(d/'check')],check=True)
 print('PASS actual checkpoint '+('Data Image generation/lifetime binding' if '--image' in sys.argv else 'scatter')+
