@@ -24,6 +24,7 @@ enum expert_placement_state {EXPERT_PLACE_SELECT,EXPERT_PLACE_POST,EXPERT_PLACE_
 struct expert_placement_pair {u32 candidate,slot,key,old;};
 struct joint_owner {
  struct mos_object_id id;
+ struct mos_model_description description;
  struct mos_program_image programs;
  struct mos_program_resident program_banks[MOS_STRATA_PROGRAM_BANKS];
  struct mos_program_mapping program_maps[MOS_STRATA_PROGRAM_MAPS];
@@ -281,9 +282,7 @@ static int expert_stage_start(struct joint_owner *o) {
 }
 static int expert_ram_start(struct joint_owner *o) {
  u64 headroom[2];int rc=mos_request_memory_headroom(headroom);if(rc)return rc;
-#if defined(MOS_MODEL_DESCRIPTION)
- headroom[0]+=offload_image_description.context*sizeof(u32);
-#endif
+ headroom[0]+=o->description.context*sizeof(u32);
  /* Per-model budget (quote 186): leave other models' pending whole-Image
   * materialization. Streamed disk length is not RAM; live activation objects
   * are already reflected in the allocator's free extents below. */
@@ -750,7 +749,7 @@ static int joint_text_allocate(struct joint_owner *o,const void *raw,u64 bytes) 
 }
 static void joint_text_ready(struct joint_owner *o) {
  pr_info("ROLE_STRATA_TEXT_READY vocab=%u source_bytes=%llu model_owned_ram=%llu cpu_op=1 model2_http=0\n",
-  offload_image_description.vocab,(u64)MOS_STRATA_TEXT_BYTES,o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes);
+  o->description.vocab,(u64)MOS_STRATA_TEXT_BYTES,o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes);
 }
 #endif
 /* Bounded zero source reused by device-initialization copy Ops. */
@@ -1626,18 +1625,22 @@ FLASH_API int mos_strata_model_create(void **out) {
  struct joint_owner *o=NULL;int rc=joint_program_start(&o);
  *out=o;return rc;
 }
-FLASH_API int mos_offload_image_describe(struct mos_model_description *description) {
- if(!description)return -EINVAL;
-#if defined(MOS_MODEL_DESCRIPTION)
- *description=offload_image_description;return 0;
-#else
- return -ENODATA;
-#endif
+FLASH_API int mos_strata_model_describe(void *model,struct mos_model_description *description) {
+ if(!model||!description)return -EINVAL;
+ struct joint_owner *o=model;
+ if(!o->description.name)return -EBUSY;
+ *description=o->description;return 0;
 }
 FLASH_API int mos_strata_model_prepare_poll(void *model) {return model?joint_program_poll(model):-EINVAL;}
 FLASH_API int mos_strata_model_bind(void *model,struct mos_data_image *data,const void *raw,mos_u64 raw_bytes) {
  if(!model||!data||data->phase!=MOS_DATA_IMAGE_READY)return -EINVAL;
  struct joint_owner *o=model;if(!o->arena.cpu||o->load_phase)return -EBUSY;
+#if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
+ int rc=mos_flash_image_describe(raw,raw_bytes,MOS_PREFILL_ROPE_MAX_POS,
+     mos_prefill_globals[MOS_PREFILL_G_TOKEN_EMBD].ne1,&o->description);if(rc)return rc;
+#else
+ return -EOPNOTSUPP;
+#endif
  o->load_data=data;o->load_raw=raw;o->load_raw_bytes=raw_bytes;o->load_phase=1;return 0;
 }
 FLASH_API int mos_strata_model_bind_poll(void *model) {return model?joint_bind_poll(model):-EINVAL;}
@@ -1970,9 +1973,7 @@ FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  out[1]+=o->prefill.code.bytes;
 #endif
  for(u32 n=0;n<strata_control_source.count;n++)out[1]+=strata_control_source.banks[n].bytes;
-#if defined(MOS_MODEL_DESCRIPTION)
- out[2]+=offload_image_description.context*sizeof(mos_u32);
-#endif
+ out[2]+=o->description.context*sizeof(mos_u32);
  return 0;
 }
 FLASH_API struct mos_text_model *mos_strata_model_text(void *model) {

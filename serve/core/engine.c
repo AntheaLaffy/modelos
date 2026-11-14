@@ -15,7 +15,7 @@ extern int mos_gpu_profile(u32,u64 *),mos_gpu_supports(u32,u32,const struct mos_
  * provider ports from the same canonical Image translation unit. */
 struct mos_data_image;struct mos_text_model;
 extern int mos_strata_model_create(void **) __attribute__((weak));
-extern int mos_offload_image_describe(struct mos_model_description *) __attribute__((weak));
+extern int mos_strata_model_describe(void *,struct mos_model_description *) __attribute__((weak));
 extern int mos_strata_model_prepare_poll(void *) __attribute__((weak));
 extern int mos_strata_model_bind(void *,struct mos_data_image *,const void *,u64) __attribute__((weak));
 extern int mos_strata_model_bind_poll(void *) __attribute__((weak));
@@ -111,11 +111,10 @@ int mos_engine_image_post(u64 image,struct engine_instance **out) {
   rc=source_load_post(&(*out)->model,&source_default_image);
   if(rc)(*out)->load_error=rc;return rc;
  }
- if(image!=2||!role_has_gpu||!mos_strata_model_create||!mos_strata_image_post||!mos_offload_image_describe)return -ENODEV;
+ if(image!=2||!role_has_gpu||!mos_strata_model_create||!mos_strata_image_post||!mos_strata_model_describe)return -ENODEV;
  int rc=mos_engine_instance_create(out);if(rc)return rc;
  struct engine_instance *c=*out;c->image_key=2;
  rc=mos_strata_model_create(&c->flash);
- if(!rc)rc=mos_offload_image_describe(&c->description);
  if(rc){c->load_error=rc;return rc;}c->load_phase=1;return 0;
 }
 /* A native copy owns its weights, KV and execution metadata. The captured
@@ -165,6 +164,7 @@ int mos_engine_image_poll(struct engine_instance *c) {
  }
  case 3:
   rc=mos_strata_model_bind_poll(c->flash);if(!rc)return 0;if(rc!=1)break;
+  rc=mos_strata_model_describe(c->flash,&c->description);if(rc)break;
   /* The first Request starts from a genuinely fenced clean context too.
    * Fence the initialized state version before publishing Ready. */
   rc=mos_strata_model_state_post(c->flash);if(rc)break;c->load_phase=6;return 0;

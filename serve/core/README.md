@@ -14,6 +14,8 @@ boots with a GPU or with the CPU suite's explicitly recorded fixture.
   is an initial condition, not an immutable runtime layout.
 - `src/image.rs`, `src/image/layout.rs`: checked, borrowed model-disk directories,
   bounded activation reads and private storage derived from admitted geometry.
+  Flash identity is admitted from its initialization footer and checked
+  against actual Program context and embedding Tensor capacities.
   Failure never publishes an incomplete descriptor or replaces its source.
 - `src/worker.rs`, `src/disk.rs`: worker Ops and polled storage contracts.
 - `kernel.rs`, `http-owner.c`, `engine.c`: the owner binding, text HTTP/SSE and

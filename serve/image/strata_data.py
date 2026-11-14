@@ -175,6 +175,25 @@ def prepare(config, header):
         finally:
             temporary.unlink(missing_ok=True)
         payload = combined
+    description = None
+    if text_meta is not None:
+        from serve.image.flash_descriptor import encode as flash_descriptor
+        settings = json.loads((Path(m['source_run'])/'config.json').read_text())
+        arguments = settings['args']
+        context = int(arguments[arguments.index('--max-context')+1])
+        description = dict(key=2, name=text_meta['model'], context=context, vocab=text_meta['vocab'])
+        footer = flash_descriptor(payload_bytes=payload.stat().st_size, **description)
+        combined = header.parent/'strata-model-initialization.bin'
+        temporary = combined.with_suffix('.next')
+        try:
+            with temporary.open('wb') as output:
+                with payload.open('rb') as source:
+                    shutil.copyfileobj(source, output, 4 << 20)
+                output.write(footer)
+            temporary.replace(combined)
+        finally:
+            temporary.unlink(missing_ok=True)
+        payload = combined
     lines = ['#include "data-image.h"', f'#define MOS_STRATA_DATA_BANKS {len(banks)}U',
              f'#define MOS_STRATA_DATA_MAPS {len(aliases)}U', 'static const struct mos_data_bank strata_data_banks[]={']
     lines += ['{%dULL,%dU,%dU,%dU,%dU,%dU},' % row for row in banks]
@@ -195,16 +214,8 @@ def prepare(config, header):
     lines += prefill_lines
     lines += [f'#define MOS_STRATA_TEXT_BYTES {text_bytes}ULL',
               f'#define MOS_STRATA_TEXT_OFFSET {text_offset}ULL']
-    if text_meta is not None:
-        settings = json.loads((Path(m['source_run'])/'config.json').read_text())
-        arguments = settings['args']
-        context = int(arguments[arguments.index('--max-context')+1])
-        lines += ['#define MOS_MODEL_DESCRIPTION 1',
-                  '#include "../core/core.h"',
-                  'static const struct mos_model_description offload_image_description={' +
-                  json.dumps(text_meta['model']) + ',%dULL,%dU};' % (context,text_meta['vocab'])]
     header.write_text('\n'.join(lines)+'\n')
-    return payload, dict(manifest=str(manifest), controls=control_report,
+    return payload, dict(manifest=str(manifest), controls=control_report, description=description,
                      tokenizer=dict(directory=str(text_directory), bytes=text_bytes, offset=text_offset,
                                     producer_commit=text_meta.get('producer_commit')) if text_meta else None,
                      prefill=prefill_report, model_raw_bytes=m['raw_bytes'], producer_commit=m['producer_commit'],

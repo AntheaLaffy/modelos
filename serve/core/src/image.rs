@@ -710,3 +710,6 @@ mod tests {
 
 #[path = "image/layout.rs"]
 pub mod layout;
+
+#[path = "image/flash.rs"]
+pub mod flash;
