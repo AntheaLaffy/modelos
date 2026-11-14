@@ -1644,7 +1644,7 @@ FLASH_API int mos_strata_model_bind(void *model,struct mos_data_image *data,cons
  int rc=mos_image_directory_prompt(raw,raw_bytes,&prompt);if(rc)return rc;
  if(!prompt.bytes)return -EOPNOTSUPP;
  rc=mos_model_flash_prompt_parse((const u8 *)raw+prompt.offset,prompt.bytes,&o->prefill.source);if(rc)return rc;
- rc=mos_image_directory_describe(raw,raw_bytes,o->prefill.source.weights.rotary->max_pos,
+ rc=mos_image_directory_describe(raw,raw_bytes,o->prefill.source.weights.state->rotary.max_pos,
      o->prefill.source.weights.global[MOS_PREFILL_G_TOKEN_EMBD].ne1,&o->description);if(rc)return rc;
 #else
  return -EOPNOTSUPP;

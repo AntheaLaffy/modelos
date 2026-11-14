@@ -8,7 +8,7 @@ pub use prompt::{
 
 mod weights;
 pub use weights::{
-    Block as WeightBlock, Geometry as WeightGeometry, Rotary, Weight, WeightSource, Weights,
+    Block as WeightBlock, Geometry as WeightGeometry, Rotary, StateOperands, Weight, WeightSource, Weights,
 };
 
 fn record<T: Copy>(data: &[u8], at: u64) -> Result<T, i32> {

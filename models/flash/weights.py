@@ -126,7 +126,7 @@ class Placement:
         return {name: places.pop() for name, places in found.items() if len(places) == 1}
 
 
-def prepare(pack_disk, catalog, manifest, *, rotary):
+def prepare(pack_disk, catalog, manifest, *, execution):
     pack = Ext4(pack_disk)
     rows = {}
     for line in pack.lookup('pack/index.txt').decode().splitlines():
@@ -191,7 +191,7 @@ def prepare(pack_disk, catalog, manifest, *, rotary):
     scale=struct.unpack('<I',struct.pack('<f',f32(1.0/f32(n**0.5))))[0]
     attn=struct.unpack('<I',struct.pack('<f',f32(f32(1.4426950408889634)/f32(head**0.5))))[0]
     binding=encode(table,globals_,sources,geometry,
-        rotary=rotary,eps=float(meta[arch+'.'+FLOATS[0][1]]),rope_base=float(meta[arch+'.'+FLOATS[1][1]]),
+        execution=execution,eps=float(meta[arch+'.'+FLOATS[0][1]]),rope_base=float(meta[arch+'.'+FLOATS[1][1]]),
         ple_scale=scale,attn_scale=attn,blocks=[(t,e,size) for t,(e,size) in sorted(BLOCKS.items())])
     present=sum(w is not None for row in table for w in row)
     return binding,dict(layers=layers,roles=len(ROLES),tensors=present+len(globals_),
@@ -205,7 +205,7 @@ ROTARY_FIELDS = ('theta_scale','freq_scale','corr_low','corr_high','ext_factor',
 BINDING_ROTARY = struct.Struct('<8I3Q')
 BINDING_GEOMETRY = struct.Struct('<'+'I'*len(GEOMETRY)+'ffII')
 
-def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, attn_scale, blocks, rotary):
+def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, attn_scale, blocks, execution):
     """Original tensor views and scalar bits, independent of kernel compilation."""
     if not table or len(globals_) != len(GLOBALS) or not blocks:
         raise ValueError('Incomplete Flash weight binding')
@@ -224,7 +224,9 @@ def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, att
           b''.join(BINDING_BLOCK.pack(*b) for b in blocks))
     blob+=bytes(-len(blob)%8)
     ra=BINDING_HEADER.size+len(blob)
+    rotary=execution['rotary']
     blob+=BINDING_ROTARY.pack(*(rotary[k] for k in ROTARY_FIELDS),0,
                              *(rotary[k] for k in ('mrope','cos','sin')))
-    return BINDING_HEADER.pack(b'MOSWGT01',2,BINDING_HEADER.size,BINDING_HEADER.size+len(blob),
+    blob+=struct.pack('<QQ',execution['gdn_conv_offset'],execution['ple_conv'])
+    return BINDING_HEADER.pack(b'MOSWGT01',3,BINDING_HEADER.size,BINDING_HEADER.size+len(blob),
         len(table),len(ROLES),len(globals_),len(sources),len(blocks),0,ga,ta,wa,sa,ba,ra)+blob

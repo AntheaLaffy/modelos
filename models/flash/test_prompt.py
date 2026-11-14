@@ -22,9 +22,15 @@ def rotary_data(width):
                 ext_factor=0,attn_factor=0x3f800000,max_pos=width*256,
                 mrope=0,cos=0x400000+width*4096,sin=0x500000+width*4096)
 
+class StateOperands(c.Structure):
+    _fields_=[('rotary',Rotary),('gdn_conv_offset',c.c_uint64),('ple_conv',c.c_uint64)]
+
+def state_data(width):
+    return dict(rotary=rotary_data(width),gdn_conv_offset=1024+width*16,ple_conv=0x600000+width*4096)
+
 class Weights(c.Structure):
     _fields_=[('geometry',c.POINTER(Geometry)),('tensor',c.POINTER(Weight)),('global_',c.POINTER(Weight)),
-        ('source',c.c_void_p),('blocks',c.c_void_p),('rotary',c.POINTER(Rotary)),('sources',c.c_uint32),('block_count',c.c_uint32)]
+        ('source',c.c_void_p),('blocks',c.c_void_p),('state',c.POINTER(StateOperands)),('sources',c.c_uint32),('block_count',c.c_uint32)]
 
 def weight_data(layers,width):
     geometry=dict.fromkeys((name for name,_ in GEOMETRY),1)
@@ -33,7 +39,7 @@ def weight_data(layers,width):
     tensors[0][0]=(0x2000,0,width,1,0)
     return encode_weights(tensors,[(0x1000,0,width,512,0)]*len(GLOBALS),
         [(0,1,bytes(range(16)))],geometry,eps=1e-6,rope_base=1e6,
-        ple_scale=0x3d000000,attn_scale=0x3d3504f3,blocks=[(0,1,4),(12,256,144)],rotary=rotary_data(width))
+        ple_scale=0x3d000000,attn_scale=0x3d3504f3,blocks=[(0,1,4),(12,256,144)],execution=state_data(width))
 
 
 class Source(c.Structure):
@@ -72,6 +78,7 @@ class Prompt(unittest.TestCase):
         self.assertEqual(HEADER.size,96)
         self.assertEqual(c.sizeof(Source),136)
         self.assertEqual(c.sizeof(Rotary),56)
+        self.assertEqual(c.sizeof(StateOperands),72)
         self.assertEqual(c.sizeof(Weights),56)
         self.assertEqual(c.sizeof(Entry),16)
         for chunk,extra in ((128,False),(2048,True)):
@@ -89,7 +96,7 @@ class Prompt(unittest.TestCase):
             self.assertEqual(out.weights.geometry.contents.n,64 if extra else 32)
             self.assertEqual(out.weights.tensor[0].data,0x2000)
             self.assertEqual(out.weights.global_[0].ne1,512)
-            rotary=out.weights.rotary.contents
+            rotary=out.weights.state.contents.rotary
             for name,value in rotary_data(64 if extra else 32).items():
                 self.assertEqual(getattr(rotary,name),value)
             self.assertEqual(c.string_at(out.weights.source+8,16),bytes(range(16)))
@@ -150,10 +157,11 @@ class Prompt(unittest.TestCase):
     def test_weight_geometry_tables_are_checked_before_publication(self):
         data=self.data();head=HEADER.unpack_from(data);weight_at=head[-2]
         weights=BINDING_HEADER.unpack_from(data,weight_at)
-        for offset,value in [(8,1),(weight_at+8,1),(weight_at+24,0xffffffff),
+        for offset,value in [(8,1),(weight_at+8,2),(weight_at+24,0xffffffff),
                 (weight_at+28,len(ROLES)+1),(weight_at+32,0),(weight_at+40,0),
                 (weight_at+44,1),(weight_at+68,weights[-1]+8),
                 (weight_at+weights[-1]+24,0),(weight_at+weights[-1]+28,1),
+                (weight_at+weights[-1]+56,0),(weight_at+weights[-1]+64,1),
                 (weight_at+weights[10],3),
                 (weight_at+weights[10]+len(GEOMETRY)*4,0x7f800001),
                 (weight_at+weights[11]+28,1)]:
@@ -167,7 +175,7 @@ class Prompt(unittest.TestCase):
             self.assertEqual(self.lib.mos_model_flash_prompt_parse(raw,len(broken),c.byref(out)),-22)
             self.assertEqual(out.chunk,91)
 
-    def test_rotary_parameters_use_the_activated_images_original_bits(self):
+    def test_state_arguments_borrow_memory_and_keep_original_bits(self):
         # Compile the actual host encoder and argument-packing function.
         runtime=Path('serve/offload/prefill.c').read_text()
         start=runtime.index('struct prefill_args {')
@@ -180,10 +188,11 @@ class Prompt(unittest.TestCase):
 #include <stdint.h>
 #include <string.h>
 #include <errno.h>
-typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
+typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;typedef int64_t s64;
 #define ALIGN(x,a) (((x)+(a)-1)&~((a)-1))
 #include "models/flash/weights.h"
-struct joint_owner {struct {struct {struct mos_flash_weights weights;} source;} prefill;};
+#include "os/mem/state/checkpoint.h"
+struct joint_owner {struct {struct {struct mos_flash_weights weights;} source;s64 delta;} prefill;struct mos_checkpoint_layout state_layout;};
 '''+args+'\n'+rotary+r'''
 int rotary_arguments(const struct mos_flash_weights *weights,u8 *bytes) {
  struct joint_owner owner={0};owner.prefill.source.weights=*weights;
@@ -192,11 +201,37 @@ int rotary_arguments(const struct mos_flash_weights *weights,u8 *bytes) {
  memcpy(bytes,args.data,args.used);return args.used;
 }
 '''
+
+        gdn=next(line for line in runtime.splitlines() if line.startswith(' u64 state='))
+        ple=next(line for line in runtime.splitlines()
+                 if 'PA64(&a,o->state_layout.running.ple+' in line and '->ple_conv' in line)
+        code+='''
+int gdn_addresses(const struct mos_flash_weights *weights,u64 base,u64 stride,
+ u32 gdn,s64 delta,u64 *out) {
+ struct joint_owner owner={0},*o=&owner;
+ owner.prefill.source.weights=*weights;owner.prefill.delta=delta;
+ owner.state_layout.running.gdn=base;owner.state_layout.running.gdn_layer_bytes=stride;
+'''+gdn+'''
+ out[0]=state;out[1]=conv;return 0;
+}
+int ple_arguments(const struct mos_flash_weights *weights,u64 history,s64 delta,u8 *bytes) {
+ struct joint_owner owner={0},*o=&owner;
+ owner.prefill.source.weights=*weights;owner.prefill.delta=delta;
+ owner.state_layout.running.ple=history;
+ __typeof__(owner.prefill) *p=&owner.prefill;
+ struct {u64 ple_query,ple_gated;} buffer={0x800000,0x810000},*b=&buffer;
+ struct prefill_args a={0};u64 hidden=0x900000;u32 nb=3;
+'''+ple+'''
+ if(a.error)return a.error;memcpy(bytes,a.data,a.used);return a.used;
+}
+'''
         temporary=Path(self.temp.name);shim=temporary/'rotary.c';shim.write_text(code)
         shared=temporary/'rotary.so'
         subprocess.run(['cc','-shared','-fPIC','-Werror','-I','.',str(shim),'-o',str(shared)],check=True)
         host=c.CDLL(str(shared))
         host.rotary_arguments.argtypes=[c.POINTER(Weights),c.c_void_p]
+        host.gdn_addresses.argtypes=[c.POINTER(Weights),c.c_uint64,c.c_uint64,c.c_uint32,c.c_int64,c.c_void_p]
+        host.ple_arguments.argtypes=[c.POINTER(Weights),c.c_uint64,c.c_int64,c.c_void_p]
         for chunk,extra in ((128,False),(2048,True)):
             data=self.data(chunk,extra);raw=c.create_string_buffer(data);source=Source()
             self.assertEqual(self.lib.mos_model_flash_prompt_parse(raw,len(data),c.byref(source)),0)
@@ -208,3 +243,14 @@ int rotary_arguments(const struct mos_flash_weights *weights,u8 *bytes) {
                  'mrope','cos','sin','max_pos')),0)
             self.assertEqual(out.raw[:56],expected)
             self.assertEqual(out.raw[56:],b'\xa5'*8)
+
+            view=source.weights.state.contents
+            address=(c.c_uint64*2)()
+            self.assertEqual(host.gdn_addresses(c.byref(source.weights),0x300000000,0x400000,2,-0x10000000,address),0)
+            first=0x300000000-0x10000000+2*0x400000
+            self.assertEqual(list(address),[first,first+view.gdn_conv_offset])
+            ple=c.create_string_buffer(48);c.memset(ple,0xa5,48)
+            self.assertEqual(host.ple_arguments(c.byref(source.weights),0x400000000,-0x10000000,ple),44)
+            self.assertEqual(ple.raw[:44],struct.pack('<5QI',0x400000000-0x10000000,0x800000,
+                view.ple_conv,0x900000,0x810000,3))
+            self.assertEqual(ple.raw[44:],b'\xa5'*4)

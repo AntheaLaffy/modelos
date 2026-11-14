@@ -172,7 +172,7 @@ def prepare(config, header, *, programs=None, graphs=None):
         if m.get('source_args',arguments)!=arguments:raise ValueError('Changed source run arguments')
         state_lines,state_report=prefill_state(config['prefill_state'])
         weight_data,weight_report=prefill_weights(
-            m['source_pack'],Path(m['source_catalog']).with_name('catalog.json'),m,rotary=state_report['rotary'])
+            m['source_pack'],Path(m['source_catalog']).with_name('catalog.json'),m,execution=state_report['execution'])
         prefill_source,prefill_lines,prefill_report=prefill_modules(
             config['prefill_executable'],header.parent,expert_types,config.get('prefill_gemm_modules',()),
             chunk=int(arguments[arguments.index('--prefill')+1]),weights=weight_data)

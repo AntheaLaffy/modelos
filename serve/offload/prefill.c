@@ -437,7 +437,7 @@ static int prefill_hc_write(struct joint_owner *o,const struct mos_prefill_weigh
 static int prefill_gdn(struct joint_owner *o,u32 l,u32 gdn,u32 rows) {
  const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;const struct prefill_buffers *b=&o->prefill.buf;
  u32 c=g->zv+2*g->hk*g->s,heads=g->hv/g->hk;
- u64 state=MOS_PREFILL_GDN_STATE+(u64)o->prefill.delta+(u64)gdn*MOS_PREFILL_GDN_LAYER_FLOATS*sizeof(float),conv=state+MOS_PREFILL_GDN_CONV_OFFSET;
+ u64 state=o->state_layout.running.gdn+(u64)o->prefill.delta+(u64)gdn*o->state_layout.running.gdn_layer_bytes,conv=state+o->prefill.source.weights.state->gdn_conv_offset;
  struct prefill_args a;int rc;
  rc=prefill_native(o,PF_WEIGHT(l,ATTN_QKV),b->mixed_h,g->n,b->qkv,c,rows);if(rc)return rc;
  rc=prefill_native(o,PF_WEIGHT(l,ATTN_GATE),b->mixed_h,g->n,b->z,g->zv,rows);if(rc)return rc;
@@ -873,7 +873,7 @@ static int prefill_rms_rows(struct joint_owner *o,u64 x,const struct mos_prefill
  * arguments rope_kernel and the indexer's appends take (RopeKernelArgs, the
  * angle table and the position table). */
 static void prefill_rope_args(struct joint_owner *o,struct prefill_args *a) {
- const struct mos_flash_rotary *r=o->prefill.source.weights.rotary;
+ const struct mos_flash_rotary *r=&o->prefill.source.weights.state->rotary;
  struct {u64 cos,sin;u32 max_pos,pad;} table={r->cos,r->sin,r->max_pos,0};
  PA32(a,r->theta_scale);PA32(a,r->freq_scale);PA32(a,r->corr_low);
  PA32(a,r->corr_high);PA32(a,r->ext_factor);PA32(a,r->attn_factor);
@@ -1061,10 +1061,10 @@ static int prefill_ple(struct joint_owner *o,u32 rows) {
   PA64(&a,b->ple_gated);PA64(&a,PF_WEIGHT(1,PLE_NORM_CONV)->data);PA64(&a,b->ple_query);
   rc=prefill_launch(o,MOS_PREFILL_PLE_RMS,nb*g->hc,1,1,PF_RMS_REP,1,1,0,&a);if(rc)return rc;
   a=(struct prefill_args){0};
-  PA64(&a,MOS_PREFILL_PLE_HISTORY+(u64)p->delta);PA64(&a,b->ple_query);PA64(&a,MOS_PREFILL_PLE_CONV);PA64(&a,hidden);PA64(&a,b->ple_gated);PA32(&a,nb);
+  PA64(&a,o->state_layout.running.ple+(u64)p->delta);PA64(&a,b->ple_query);PA64(&a,o->prefill.source.weights.state->ple_conv);PA64(&a,hidden);PA64(&a,b->ple_gated);PA32(&a,nb);
   rc=prefill_launch(o,MOS_PREFILL_PLE_CONV_RESIDUAL,DIV_ROUND_UP((u64)nb*d,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
   a=(struct prefill_args){0};
-  PA64(&a,MOS_PREFILL_PLE_HISTORY+(u64)p->delta);PA64(&a,b->ple_query);PA32(&a,nb);
+  PA64(&a,o->state_layout.running.ple+(u64)p->delta);PA64(&a,b->ple_query);PA32(&a,nb);
   rc=prefill_launch(o,MOS_PREFILL_PLE_HISTORY_ROWS,DIV_ROUND_UP(d,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
  }
  return 0;
@@ -1165,6 +1165,11 @@ static int prefill_load(struct joint_owner *o) {
  modules=(const u8 *)o->load_raw+source.offset;
  rc=mos_model_flash_prompt_parse(modules,source.bytes,&p->source);if(rc)return rc;
  if(p->source.kernels<MOS_PREFILL_ROLE_COUNT)return -EINVAL;
+ const struct mos_prefill_geometry *g=p->source.weights.geometry;
+ const struct mos_checkpoint_shape *running=&o->state_layout.running;
+ if(running->qsa_layers>g->layers||running->gdn_layers!=g->layers-running->qsa_layers||
+    !running->gdn||!running->ple||p->source.weights.state->gdn_conv_offset>=running->gdn_layer_bytes)
+  return -EINVAL;
  struct mos_flash_prompt_layout layout;struct mos_flash_prompt_bound bound;
  rc=mos_model_flash_prompt_layout(&p->source,sizeof(*p->kernels),__alignof__(*p->kernels),&layout);if(rc)return rc;
  rc=joint_object_new(&p->metadata,0,layout.bytes,4096);if(rc)return rc;
@@ -1246,7 +1251,7 @@ static int prefill_load(struct joint_owner *o) {
  p->ready=true;
  pr_info("ROLE_FLASH_PREFILL_MODULES modules=%u kernels=%u code_bytes=%llu copies=%u local_bytes_max=%u shared_bytes_max=%u layers=%u weights=%u from_disk=%u gdn_state=%llx qsa_layers=%u chunk=%u work_bytes=%llu elapsed_ns=%llu\n",
   (u32)p->source.modules,(u32)p->source.kernels,p->code.bytes,value,p->local_bytes,p->shared_bytes,
-  (u32)o->prefill.source.weights.geometry->layers,p->weights,(u32)p->source.weights.sources,(u64)MOS_PREFILL_GDN_STATE,(u32)MOS_PREFILL_QSA_LAYERS,
+  (u32)o->prefill.source.weights.geometry->layers,p->weights,(u32)p->source.weights.sources,o->state_layout.running.gdn,o->state_layout.running.qsa_layers,
   (u32)p->source.chunk,p->work.bytes,role_now_ns()-began);
 out:
  if(rc)pr_err("ROLE_FLASH_PREFILL_ERROR status=%d line=%d\n",rc,line);

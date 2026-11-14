@@ -32,11 +32,12 @@ encodes the immutable catalogue that the Rust reader admits.
 weights.py owns GGUF geometry and original tensor placement; state.py
 owns the original Flash state-shape metadata. The generic Image producer
 calls these adapters. Weight facts are encoded into the selected Image and admitted by weights.rs.
-The Weights subrecord version 2 also binds the original rotary operands and
-position-table capacity, preserving their scalar bits and GPU addresses.
-Version 1 is rejected. The host argument encoder reads this borrowed record.
-The remaining generated GDN, PLE and QSA C tables still need their runtime binding
-migration; checkpoint encoding and Commit belong to Memory.
+The Weights subrecord version 3 carries original rotary operands and the
+execution-only GDN convolution offset and PLE convolution address. Versions 1
+and 2 are rejected. GDN base/stride and PLE history borrow Memory's canonical
+bound running layout after its initialization fence. Their old generated C
+constants are deleted. QSA pools still need their runtime binding migration;
+checkpoint encoding and Commit belong to Memory.
 
 The charged prompt workspace also owns the per-layer CPU/GPU observations.
 Its extents use the admitted layer count, and binding zeroes those arrays

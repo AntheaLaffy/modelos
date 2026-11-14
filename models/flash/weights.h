@@ -80,11 +80,16 @@ struct mos_flash_rotary {
  u32 theta_scale,freq_scale,corr_low,corr_high,ext_factor,attn_factor,max_pos,reserved;
  u64 mrope,cos,sin;
 };
+/* Execution-only operands; running state addresses/strides stay in Memory. */
+struct mos_flash_state_operands {
+ struct mos_flash_rotary rotary;
+ u64 gdn_conv_offset,ple_conv;
+};
 struct mos_flash_weights {
  const struct mos_prefill_geometry *geometry;
  const struct mos_prefill_weight *tensor,*global;
  const struct mos_prefill_source *source;const struct mos_prefill_block *blocks;
- const struct mos_flash_rotary *rotary;
+ const struct mos_flash_state_operands *state;
  u32 sources,block_count;
 };
 #endif
