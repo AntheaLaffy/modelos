@@ -5,7 +5,7 @@ use crate::gpu::{
     channel::{Aliases, Channel},
     dma::DmaCopy,
 };
-use core::ptr;
+use core::{ffi::c_void,ptr};
 #[repr(C)]
 pub struct Linear {
     channel: *mut Channel,
@@ -33,14 +33,14 @@ pub struct Transfer {
 unsafe extern "C" {
     fn mos_native_dma_pushbuffer(copy: *const DmaCopy, words: *mut u32) -> i32;
     fn mos_native_post(
-        c: *mut Channel,
+        c: *mut c_void,
         push: u64,
         words: u32,
         release: *mut u32,
         value: u32,
         ticket: *mut u64,
     ) -> i32;
-    fn mos_native_poll(c: *mut Channel, ticket: u64) -> i32;
+    fn mos_native_poll(c: *mut c_void, ticket: u64) -> i32;
     fn mos_native_channel_init(c: *mut Channel, aliases: *const Aliases) -> i32;
     fn mos_native_put(c: *const Channel) -> u32;
     fn m3_native_copy_channel() -> u32;
@@ -59,7 +59,7 @@ unsafe fn post(m: *mut Linear) -> i32 {
     let mut rc = mos_native_dma_pushbuffer(&copy, (*m).commands);
     if rc == 0 {
         rc = mos_native_post(
-            (*m).channel,
+            (*m).channel.cast(),
             (*m).push,
             17,
             (*m).release_cpu,
@@ -77,7 +77,7 @@ unsafe fn post(m: *mut Linear) -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn mos_ce_linear_start(
     m: *mut Linear,
-    c: *mut Channel,
+    c: *mut c_void,
     source: u64,
     destination: u64,
     bytes: u64,
@@ -135,7 +135,7 @@ pub unsafe extern "C" fn mos_ce_linear_poll(m: *mut Linear) -> i32 {
             -22
         };
     }
-    let rc = mos_native_poll((*m).channel, (*m).ticket);
+    let rc = mos_native_poll((*m).channel.cast(), (*m).ticket);
     if rc < 0 {
         (*m).error = rc;
         return rc;

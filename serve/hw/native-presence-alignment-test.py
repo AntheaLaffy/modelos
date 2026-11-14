@@ -103,7 +103,7 @@ with tempfile.TemporaryDirectory(prefix='modelos-native-presence-') as directory
     binary = Path(directory) / 'check'
     library = Path(directory) / 'image.a'
     subprocess.run(['rustc', '--edition=2021', '--crate-type=staticlib',
-                    str(root / 'os/image/tests/image_host.rs'), '-Cpanic=abort',
+                    str(root / 'tests/image_host.rs'), '-Cpanic=abort',
                     '-Copt-level=1', '-o', str(library)], check=True)
     subprocess.run(['cc', '-O0' , '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-I', str(root),
                     '-x', 'c', '-', '-x', 'none', str(library), '-ldl', '-lpthread', '-lm', '-o', str(binary)], input=code, text=True, check=True)

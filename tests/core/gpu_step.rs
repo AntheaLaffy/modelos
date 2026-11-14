@@ -10,7 +10,7 @@ fn checked(status: i32) -> Result<()> {
         Err(Error::Engine)
     }
 }
-#[path = "../../gpu-l1/generic/gpu-step.rs"]
+#[path = "../../serve/gpu-l1/generic/gpu-step.rs"]
 mod gpu_step;
 struct Backend {
     work: Option<std::vec::Vec<Work>>,

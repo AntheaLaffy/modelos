@@ -328,6 +328,9 @@ run(
 nic_firmware = prepare_nic_firmware(DATA / "rtl8126-firmware-data.h")
 text_object, text_provenance = prepare_text(REPO, OUT / "text-component")
 shutil.copyfile(text_object, DATA / "text-aot.o")
+# Retired duplicate Core artifacts are derived build storage, never evidence.
+shutil.rmtree(OUT / "core-target", ignore_errors=True)
+shutil.rmtree(GPU / "core", ignore_errors=True)
 # All runtime Rust shares the os crate in one Cargo dependency graph. The
 # remaining non-Rust oracle objects are linked separately, with no second Core.
 run(["bash", REPO / "kernel/role/build-runtime.sh", OUT / "role-runtime"])

@@ -16,7 +16,7 @@ class StrataWaits(unittest.TestCase):
         # Syntax only with the sole canonical kernel's existing compile flags.
         # The VFS overlay supplies freshly generated configuration, never a
         # copied source tree, another kernel build or a compiled GPU kernel.
-        repo=Path(__file__).resolve().parents[2]
+        repo=Path(__file__).resolve().parents[1]
         build=Path('/workspaces/core/mtp-build')
         command=build/'init/modelos_role/.gpu-image.o.cmd'
         if not command.exists():
@@ -39,7 +39,7 @@ class StrataWaits(unittest.TestCase):
             import ctypes as c
             lib=folder/'prompt.so'
             subprocess.run(['rustc','--edition=2021','--crate-type=cdylib',
-                'os/image/tests/image_host.rs','-Awarnings','-Cpanic=abort','-o',str(lib)],cwd=repo,check=True)
+                'tests/image_host.rs','-Awarnings','-Cpanic=abort','-o',str(lib)],cwd=repo,check=True)
             native=c.CDLL(str(lib))
             native.mos_model_flash_prompt_parse.argtypes=[c.c_void_p,c.c_uint64,c.POINTER(Source)]
             with payload.open('rb') as stream:
@@ -158,7 +158,7 @@ class StrataWaits(unittest.TestCase):
         self.assertEqual(classify(q,[joined],{0x100000}),[])
 
     def test_original_bank_and_all_window_publications_lower_without_gpu(self):
-        repo=Path(__file__).resolve().parents[2]
+        repo=Path(__file__).resolve().parents[1]
         root=Path('/workspaces/core/mtp-family/family2/graphs')
         programs=Path('/workspaces/core/mtp-family/family/programs')
         controls=Path('/workspaces/core/mtp-family/family2/controls')

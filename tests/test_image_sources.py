@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import unittest
 
-ROOT=Path(__file__).resolve().parents[2]
+ROOT=Path(__file__).resolve().parents[1]
 
 class ImageSources(unittest.TestCase):
     def test_actual_boot_and_external_bindings_keep_separate_geometry(self):

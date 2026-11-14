@@ -1694,7 +1694,7 @@ except BlockingIOError:sys.exit(7)
             else:
                 subprocess.run(["rustc", "--edition=2021", "--crate-type=staticlib",
                                 "-Cpanic=abort", "-Copt-level=1",
-                                str(repo / "os/image/tests/image_host.rs"),
+                                str(repo / "tests/image_host.rs"),
                                 "-o", str(root / "image.a")], check=True)
                 link = [str(root / "image.a"), "-ldl", "-lpthread", "-lm"]
             # The actual Rust CE owner replaced the former inline C helper.

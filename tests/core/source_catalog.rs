@@ -6,8 +6,6 @@ fn object_source_catalog_checks_geometry_extents_and_publication() {
     use std::{fs, process::Command};
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .unwrap()
-        .parent()
         .unwrap();
     let root = std::env::temp_dir().join(format!("modelos-source-catalog-{}", std::process::id()));
     fs::create_dir(&root).unwrap();

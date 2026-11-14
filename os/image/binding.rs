@@ -4,7 +4,6 @@ use super::{view, Descriptor, Header, Program, Tensor, INVALID};
 use core::{
     ffi::{c_char, c_void},
     mem::{align_of, size_of},
-    ptr,
 };
 
 #[repr(C)]

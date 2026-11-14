@@ -7,7 +7,7 @@ use crate::gpu::{
     channel::Channel,
     dma::{self, DmaCopy},
 };
-use core::{mem::size_of, ptr};
+use core::{ffi::c_void,mem::size_of, ptr};
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Io {
@@ -41,14 +41,14 @@ const DONE: u32 = 3;
 const UNKNOWN: u32 = 4;
 extern "C" {
     fn mos_native_post(
-        channel: *mut Channel,
+        channel: *mut c_void,
         push: u64,
         words: u32,
         release: *mut u32,
         value: u32,
         ticket: *mut u64,
     ) -> i32;
-    fn mos_native_poll(channel: *mut Channel, ticket: u64) -> i32;
+    fn mos_native_poll(channel: *mut c_void, ticket: u64) -> i32;
 }
 fn status(e: crate::gpu::Error) -> i32 {
     match e {
@@ -59,7 +59,7 @@ fn status(e: crate::gpu::Error) -> i32 {
 }
 unsafe fn post(j: &mut Copy) -> i32 {
     let rc = mos_native_post(
-        j.channel,
+        j.channel.cast(),
         j.io.push,
         j.words,
         j.io.release_cpu,
@@ -305,7 +305,7 @@ pub unsafe extern "C" fn mos_checkpoint_copy_poll(job: *mut Copy) -> i32 {
     if j.phase != POLL {
         return -22;
     }
-    let rc = mos_native_poll(j.channel, j.ticket);
+    let rc = mos_native_poll(j.channel.cast(), j.ticket);
     if rc < 0 {
         if j.error == 0 {
             j.error = rc

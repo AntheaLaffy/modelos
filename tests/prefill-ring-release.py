@@ -6,7 +6,7 @@ from tests.rust_runtime import native_library, os_library
 import subprocess
 import tempfile
 
-root = Path(__file__).resolve().parents[2]
+root = Path(__file__).resolve().parents[1]
 source = (root / 'os/dev/gpu/launch.rs').read_text()
 
 

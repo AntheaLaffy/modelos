@@ -3,7 +3,7 @@
 """Actual checkpoint transport + original Rust DMA/channel/FFI, CPU only."""
 from pathlib import Path
 import subprocess,tempfile,sys
-ROOT=Path(__file__).resolve().parents[4]
+ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 ffi=(ROOT/'serve/gpu-native/src/ffi.rs').read_text()
 def function(name):

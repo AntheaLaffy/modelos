@@ -174,7 +174,7 @@ class ImageLoader(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();root=Path(cls.temp.name)
-        subprocess.run(['rustc','--edition=2021','--crate-type=cdylib','os/image/tests/image_host.rs',
+        subprocess.run(['rustc','--edition=2021','--crate-type=cdylib','tests/image_host.rs',
                         '-Cpanic=abort','-Copt-level=1','-o',str(root/'image.so')],check=True)
         cls.native=c.CDLL(str(root/'image.so'))
         cls.native.mos_image_activation_post.argtypes=[c.POINTER(Ports),c.POINTER(V)]

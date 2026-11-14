@@ -3,7 +3,7 @@
 from pathlib import Path
 from tests.rust_runtime import native_library, os_library
 import subprocess
-ROOT=Path(__file__).resolve().parents[2]
+ROOT=Path(__file__).resolve().parents[1]
 def library(directory):
     d=Path(directory);native=d/'libnative.rlib';source=d/'transfer-host.rs';archive=d/'transfer-host.o'
     native_library(str(native), crate_name='modelos_gpu_native')

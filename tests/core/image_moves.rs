@@ -35,7 +35,7 @@ mod offload {
         task(args as *mut c_void, first)
     }
 }
-#[path = "../../offload/image-moves.rs"]
+#[path = "../../serve/offload/image-moves.rs"]
 mod image_moves;
 #[repr(C)]
 pub struct Used {

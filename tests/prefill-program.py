@@ -4,7 +4,7 @@
 from pathlib import Path
 from tests.rust_runtime import native_library, os_library
 import subprocess,tempfile
-ROOT=Path(__file__).resolve().parents[2]
+ROOT=Path(__file__).resolve().parents[1]
 source=(ROOT/'serve/offload/prefill.c').read_text()
 def function(name):
  start=source.index('static int '+name+'(');body=source.index('{',start);end=body+1;depth=1

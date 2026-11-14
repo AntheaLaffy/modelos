@@ -4,7 +4,7 @@
 #[test]
 fn image_selection_preserves_the_timing_disk_and_publishes_only_complete_reads() {
     use std::{fs, process::Command};
-    let source = include_str!("../../platform/image.c");
+    let source = include_str!("../../os/platform/image.c");
     let function = source
         .split("static int image_open(")
         .nth(1)

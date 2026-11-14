@@ -241,7 +241,7 @@ class NativeStreamImage(unittest.TestCase):
             (root/'check.c').write_text(CHECK)
             decoder=root/'image.a'
             subprocess.run(['rustc','--edition=2021','--crate-type=staticlib',
-                            str(Path('os/image/tests/image_host.rs')),'-Cpanic=abort',
+                            str(Path('tests/image_host.rs')),'-Cpanic=abort',
                             '-Copt-level=1','-o',str(decoder)],check=True)
             subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror',
                 '-Wno-misleading-indentation','-I.','-fsanitize=address,undefined',

@@ -112,7 +112,7 @@ class FlashDescriptor(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory()
         cls.root = Path(cls.temp.name)
         subprocess.run(['rustc', '--edition=2021', '--crate-type=cdylib',
-                        'os/image/tests/image_host.rs', '-Cpanic=abort',
+                        'tests/image_host.rs', '-Cpanic=abort',
                         '-Copt-level=1', '-o', str(cls.root/'image.so')], check=True)
         cls.native = c.CDLL(str(cls.root/'image.so'))
         cls.native.mos_image_directory_describe.argtypes = [c.c_void_p,c.c_uint64,c.c_uint64,c.c_uint32,c.POINTER(Description)]
