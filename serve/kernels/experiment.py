@@ -23,7 +23,7 @@ async def main():
     a.out.mkdir(parents=True, exist_ok=True)
     phase = a.out/'phase'
     phase.write_text('startup')
-    cmd = json.loads((REPO/'docs/perf/results/20261101T200049Z-sglang/server-command.json').read_text())
+    cmd = json.loads((REPO/'results/perf/results/20261101T200049Z-sglang/server-command.json').read_text())
     env = os.environ.copy()
     if a.mode == 'capture':
         env.update(MODELOS_KERNEL_CAPTURE=str(a.out), TRITON_ALWAYS_COMPILE='1',

@@ -302,8 +302,8 @@ if conds:
                              for c in sorted(allcpu, key=allcpu.get)))
 
 # --- 4. perf matrix: SGLang B1 output token/s 757.31 --------------------------
-MATRIX = 'docs/perf/results/matrix.md'
-MJ = 'docs/perf/results/%s/metrics.json' % SGLANG
+MATRIX = 'results/perf/results/matrix.md'
+MJ = 'results/perf/results/%s/metrics.json' % SGLANG
 try:
     txt = open(path(MATRIX), encoding='utf-8').read()
 except OSError as exc:

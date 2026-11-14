@@ -26,7 +26,7 @@ spec.loader.exec_module(compose)
 
 
 async def reference(run, case):
-    command = json.loads((REPO / 'docs/perf/results/20261101T200049Z-sglang/server-command.json').read_text())
+    command = json.loads((REPO / 'results/perf/results/20261101T200049Z-sglang/server-command.json').read_text())
     if '--host' in command:
         command[command.index('--host') + 1] = '127.0.0.1'
     else:
