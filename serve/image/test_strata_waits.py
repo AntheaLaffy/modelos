@@ -140,8 +140,8 @@ class StrataWaits(unittest.TestCase):
                         flag,value=read_parameters(parameters);self.assertTrue(0<value<=48)
                         operands[i]=Cut(producer,consumer,flag,value,mode)
                     used=sub[pub].words;original_words=struct.unpack('<%dI'%used,c.string_at(c.addressof(cmd)+sub[pub].push-target.command_va,used*4))
-                    push=(c.c_uint32*(used+20*len(selected)))();push[:used]=original_words
-                    signals=(c.c_uint64*(2*len(selected)))();out=c.c_size_t(999)
+                    push=(c.c_uint32*(used+34*len(selected)))();push[:used]=original_words
+                    signals=(c.c_uint64*(4*len(selected)))();out=c.c_size_t(999)
                     before=bytes(q)
                     status=native.mos_native_wait_chain_ranked(q,count,target.qmd_va,push,used,len(push),signals,c.sizeof(signals),0x400000000+pub*0x100000,rank_array,operands,len(selected),c.byref(out))
                     self.assertEqual(status,0,(template['name'],pub,len(selected)))
@@ -151,7 +151,7 @@ class StrataWaits(unittest.TestCase):
                         self.assertEqual(before[consumer*512:(consumer+1)*512],after[consumer*512:(consumer+1)*512])
                         edge=struct.unpack_from('<I',before,consumer*512+10*4)[0]
                         successor=struct.unpack_from('<I',before,consumer*512+12*4)[0]
-                        root=used-5+cut_index*20+12
+                        root=used-5+cut_index*34+26
                         self.assertEqual(push[root+5],successor)
                         self.assertEqual(push[root+7],7 if (edge>>17)&7==4 else 9)
                         self.assertNotEqual(push[root+5],(target.qmd_va+consumer*512)>>8)

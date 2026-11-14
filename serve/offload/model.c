@@ -136,10 +136,7 @@ struct joint_owner {
  u32 text_phase;int text_result;
 #endif
  struct mos_native_channel channel,copy_channel;u64 copy_lease;
- /* Standing measurement: GPU completion timestamps of decode window kernels;
- * totals go to the unified counters, the per-program split to the log. */
- struct joint_object kprof;u32 kprof_qmds,kstat_count;u64 kprof_windows,kprof_kernels,kprof_span;
- struct {u64 program,launches,ns;} kstat[256];
+ u64 patch_steps,patch_points,patch_invalid;
  struct mos_strata_graph_submission *submissions;
  struct mos_strata_graph_fence *fences;
  struct mos_strata_counter_binding *counter_scratch;
@@ -912,14 +909,14 @@ static int joint_wait_prepare(struct joint_owner *o,const struct mos_image_graph
  u64 bytes=0;
  for(u32 p=0;p<t->source->count;p++) {
   u32 count=0;for(u32 n=0;n<t->wait_count;n++)count+=t->waits[n].publication==p;
-  bytes+=ALIGN((u64)o->submissions[p].words*4+(u64)count*80,8);
+  bytes+=ALIGN((u64)o->submissions[p].words*4+(u64)count*MOS_NATIVE_WAIT_WORDS*sizeof(u32),8);
  }
  if(bytes>o->command_bytes-4096)return -ENOSPC;
  u8 *commands=(u8 *)o->frame.cpu+o->qb+4096;
  for(u32 p=t->source->count;p--;) {
   struct mos_strata_graph_submission *s=o->submissions+p;
   u32 count=0;for(u32 n=0;n<t->wait_count;n++)count+=t->waits[n].publication==p;
-  bytes-=ALIGN((u64)s->words*4+(u64)count*80,8);
+  bytes-=ALIGN((u64)s->words*4+(u64)count*MOS_NATIVE_WAIT_WORDS*sizeof(u32),8);
   memmove(commands+bytes,(u8 *)o->frame.cpu+(s->push-o->frame.va),(u64)s->words*4);
   s->push=o->frame.va+o->qb+4096+bytes;
  }
@@ -931,10 +928,10 @@ static int joint_wait_prepare(struct joint_owner *o,const struct mos_image_graph
   for(u32 n=0;n<t->wait_count;n++)if(t->waits[n].publication==p)selected[count++]=o->wait_cuts[n];
   if(!count)continue;
   struct mos_strata_graph_submission *s=o->submissions+p;size_t words;
-  u64 signal=o->frame.va+o->release_offset+o->wait_offset+(u64)signal_index*16;
+  u64 signal=o->frame.va+o->release_offset+o->wait_offset+(u64)signal_index*sizeof(struct mos_native_patchpoint);
   int rc=mos_native_wait_chain_ranked(o->frame.cpu,t->source->qmd_count,o->qmds.va,
-   (void *)((u8 *)o->frame.cpu+(s->push-o->frame.va)),s->words,s->words+(size_t)count*20,
-   (u8 *)o->frame.cpu+(signal-o->frame.va),(size_t)count*16,signal,t->ranks,selected,count,&words);
+   (void *)((u8 *)o->frame.cpu+(s->push-o->frame.va)),s->words,s->words+(size_t)count*MOS_NATIVE_WAIT_WORDS,
+   (u8 *)o->frame.cpu+(signal-o->frame.va),(size_t)count*sizeof(struct mos_native_patchpoint),signal,t->ranks,selected,count,&words);
   if(rc)return rc;s->words=words;signal_index+=count;
  }
  return 0;
@@ -1004,47 +1001,30 @@ static int joint_channel_put(struct joint_owner *o) {
 /* Owner progress for one Program publication sequence: post, its native
  * tail, then its own MODEL fence, before the next publication is posted. */
 static int joint_context_prefix(struct joint_owner *o,u32 *p,u32 capacity);
-/* Measurement: each window QMD without a release of its own writes a
- * four-word semaphore (payload, GPU timestamp) when its grid completes.
- * Sorted by completion, each kernel is charged the time since the previous
- * completion; the window span runs from the first to the last. */
-static void joint_kprof_arm(struct joint_owner *o,const struct mos_image_graph *t) {
- u32 n=min_t(u32,t->source->qmd_count,o->kprof_qmds);
- memset(o->kprof.cpu,0,(u64)n*16);
- for(u32 k=0;k<n;k++) {
-  u32 *w=(u32 *)((u8 *)o->frame.cpu+(u64)k*512);u64 at=o->kprof.va+(u64)k*16;
-  if(w[9]||w[15]||w[16]||w[17])continue;
-  w[9]=1;w[15]=(u32)at;w[16]=(u32)(at>>32);w[17]=1;
+/* One paired device record per patch, observed after the full Program fence.
+ * Missing observations are explicit; completion spacing is not kernel cost. */
+static void joint_patchpoints_collect(struct joint_owner *o) {
+ const struct mos_image_graph *t=o->step_template;u32 index=0;
+ const struct mos_native_patchpoint *records=(const void *)((const u8 *)o->frame.cpu+o->release_offset+o->wait_offset);
+ if(!t->wait_count)return;
+ o->patch_steps++;
+ for(u32 p=0;p<t->source->count;p++)for(u32 n=0;n<t->wait_count;n++) {
+  const struct mos_image_wait *w=t->waits+n;if(w->publication!=p)continue;
+  const struct mos_native_patchpoint *record=records+index++;
+  u32 ready=READ_ONCE(record->ready),done=READ_ONCE(record->done);
+  u64 start=READ_ONCE(record->start_ns),end=READ_ONCE(record->end_ns);
+  if(ready!=1||done!=1||!start||end<start) {
+   o->patch_invalid++;
+   pr_info("ROLE_FLASH_PATCHPOINT step=%u kind=%u rows=%u publication=%u point=%u valid=0\n",o->steps_done,t->kind,t->rows,p,n);
+  } else {
+   o->patch_points++;
+   pr_info("ROLE_FLASH_PATCHPOINT step=%u kind=%u rows=%u publication=%u point=%u producer=%u consumer=%u start_ns=%llu end_ns=%llu valid=1\n",o->steps_done,t->kind,t->rows,p,n,w->producer,w->consumer,start,end);
+  }
  }
-}
-static int kprof_completion(u32 x,u32 y,const void *c) {
- const u8 *p=c;u64 a=*(const u64 *)(p+(u64)x*16+8),b=*(const u64 *)(p+(u64)y*16+8);
- return a<b?-1:a>b?1:(x>y)-(x<y);
-}
-static void joint_kprof_collect(struct joint_owner *o) {
- u32 n=min_t(u32,o->step_template->source->qmd_count,o->kprof_qmds),m=0;
- const u8 *slots=o->kprof.cpu;u32 *order=(u32 *)((u8 *)o->kprof.cpu+(u64)o->kprof_qmds*16);
- for(u32 k=0;k<n;k++)if(READ_ONCE(*(const u64 *)(slots+(u64)k*16+8)))order[m++]=k;
- if(m<2||mos_role_sort_u32(order,m,kprof_completion,slots))return;
- for(u32 i=1;i<m;i++) {
-  const u32 *w=(const u32 *)((const u8 *)o->frame.cpu+(u64)order[i]*512);
-  u64 program=((u64)(w[33]&0x1fffff)<<32|w[32])<<4;
-  u64 delta=*(const u64 *)(slots+(u64)order[i]*16+8)-*(const u64 *)(slots+(u64)order[i-1]*16+8);
-  u32 s=0;while(s<o->kstat_count&&o->kstat[s].program!=program)s++;
-  if(s==o->kstat_count){if(s==ARRAY_SIZE(o->kstat))continue;o->kstat[o->kstat_count++]=(typeof(o->kstat[0])){program,0,0};}
-  o->kstat[s].launches++;o->kstat[s].ns+=delta;
- }
- u64 span=*(const u64 *)(slots+(u64)order[m-1]*16+8)-*(const u64 *)(slots+(u64)order[0]*16+8);
- o->kprof_windows++;o->kprof_kernels+=m;o->kprof_span+=span;
- /* Unified counters: timed kernels, decode windows, and the GPU span from a
-  * window's first to its last kernel completion (CPU waits included). */
- o->times[MOS_PROFILE_KERNELS]+=m;o->times[MOS_PROFILE_DEVICE_INTERVALS]++;
- o->times[MOS_PROFILE_DEVICE_NS]+=span;o->times[MOS_PROFILE_DECODE_DEVICE_NS]+=span;
 }
 static int joint_program_bind(struct joint_owner *o,const struct mos_image_graph *t) {
  int rc=joint_channel_get(o);if(rc)return rc;
  rc=joint_frame_prepare(o,t);if(rc)return rc;
- if(t->kind==MOS_IMAGE_PROGRAM_WINDOW)joint_kprof_arm(o,t);
  int words=joint_context_prefix(o,(void *)((u8 *)o->frame.cpu+o->qb),4096/sizeof(u32));
  if(words<0)return words;
  return mos_program_prepend(o->submissions,o->frame.va+o->qb,(u8 *)o->frame.cpu+o->qb,
@@ -1139,7 +1119,7 @@ static int joint_execution_poll(void *owner) {
 static int joint_execution_observe(void *owner) {
  struct joint_owner *o=owner;o->context_current=true;o->step_kept=o->instance.kept;
  o->completed_layers=o->instance.graph.window.served;
- if(o->step_kind)joint_kprof_collect(o);
+ joint_patchpoints_collect(o);
  int rc=joint_policy_observe(o);if(rc<0)return rc;
  int routed=joint_policy_route(o);return routed<0?routed:rc;
 }
@@ -1383,7 +1363,7 @@ static int joint_bind_poll(struct joint_owner *o) {
   const struct mos_strata_frame_source *source=o->graphs.templates[n].source;
   u64 bytes=4096; /* Context prefix occupies its own aligned page. */
   for(u32 k=0;k<source->count;k++)bytes+=ALIGN((u64)source->publications[k].bytes,8);
-  bytes+=(u64)o->graphs.templates[n].wait_count*80+8*source->count;
+  bytes+=(u64)o->graphs.templates[n].wait_count*MOS_NATIVE_WAIT_WORDS*sizeof(u32)+8*source->count;
   o->command_bytes=max_t(u64,o->command_bytes,ALIGN(bytes,4096));
   qmds=max_t(u32,qmds,source->qmd_count);
  }
@@ -1408,13 +1388,12 @@ static int joint_bind_poll(struct joint_owner *o) {
  o->counter_offset=o->copy_release_offset+16;
  u64 releases=ALIGN(o->counter_offset+o->graphs.max_counters*16,4096);
  o->wait_offset=o->counter_offset+o->graphs.max_counters*16;
- releases=ALIGN(o->wait_offset+(u64)o->graphs.max_waits*16,4096);
+ releases=ALIGN(o->wait_offset+(u64)o->graphs.max_waits*sizeof(struct mos_native_patchpoint),4096);
  JOINT_CHECK(joint_object_new(&o->frame,0,o->release_offset+releases,4096));
  /* SKED chases every QMD pointer, so QMDs live in VRAM as in the source
   * engine; commands and fences stay in RAM. One CE copy per Step publishes
   * the descriptors prepared in the RAM frame. */
  JOINT_CHECK(joint_object_new(&o->qmds,1,o->qb,4096));
- JOINT_CHECK(joint_object_new(&o->kprof,0,ALIGN((u64)qmds*20,4096),4096));o->kprof_qmds=qmds;
  JOINT_CHECK(joint_object_new(&o->ple_rows,0,(u64)MOS_PLE_ROWS*MOS_PLE_ROW_STRIDE,4096));
  {
   struct mos_native_dma copy={o->frame.va,o->qmds.va,o->frame.va+o->release_offset+o->copy_release_offset,o->qb,1};
@@ -1618,7 +1597,6 @@ static int joint_close_poll(struct joint_owner *o) {
   rc=joint_object_retire(&o->qmds);if(rc)break;
   rc=joint_object_retire(&o->ple_rows);if(rc)break;
   rc=joint_object_retire(&o->frame);if(rc)break;
-  rc=joint_object_retire(&o->kprof);if(rc)break;
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
   rc=prefill_retire(o);if(rc)break;
 #endif
@@ -1891,14 +1869,12 @@ FLASH_API int mos_strata_model_poll(void *model,const int **output,mos_u32 *rows
  o->times[MOS_PROFILE_MOVE_BYTES]+=o->instance.experts.source_bytes-o->step_source_bytes;
  o->phase_at=0;o->steps_done++;o->last_output=tokens[kept-1];*output=tokens;*rows=kept;return 1;
 }
-/* Measurement: the decode windows' kernels since the previous report. */
+/* Existing observation endpoint: paired patch records replace the old
+ * completion-spacing estimate. Each Step emits its records before reuse. */
 FLASH_API int mos_strata_model_kernel_report(void *model) {
  struct joint_owner *o=model;if(!o)return -EINVAL;
- pr_info("ROLE_FLASH_KERNELS windows=%llu kernels=%llu span_ns=%llu programs=%u\n",
-  o->kprof_windows,o->kprof_kernels,o->kprof_span,o->kstat_count);
- for(u32 s=0;s<o->kstat_count;s++)
-  pr_info("ROLE_FLASH_KERNEL program=%llx launches=%llu ns=%llu\n",o->kstat[s].program,o->kstat[s].launches,o->kstat[s].ns);
- o->kstat_count=0;o->kprof_windows=o->kprof_kernels=o->kprof_span=0;return 0;
+ pr_info("ROLE_FLASH_PATCHPOINTS steps=%llu complete=%llu missing=%llu\n",o->patch_steps,o->patch_points,o->patch_invalid);
+ return 0;
 }
 FLASH_API int mos_strata_model_windows(void *model,mos_u64 out[12]) {
  struct joint_owner *o=model;if(!o||!out)return -EINVAL;
@@ -1962,8 +1938,7 @@ FLASH_API int mos_strata_model_profile(void *model,mos_u32 op,mos_u64 *out) {
    MOS_PROFILE_BIT(ROUTER_WAIT_NS)|MOS_PROFILE_BIT(EXPERT_INPUT_NS)|MOS_PROFILE_BIT(EXPERT_CPU_NS)|
    MOS_PROFILE_BIT(PLE_NS)|MOS_PROFILE_BIT(COMMIT_NS)|MOS_PROFILE_BIT(POLICY_NS)|
    MOS_PROFILE_BIT(PREFILL_STEPS)|MOS_PROFILE_BIT(DECODE_STEPS)|
-   MOS_PROFILE_BIT(PREFILL_STEP_NS)|MOS_PROFILE_BIT(DECODE_STEP_NS)|
-   MOS_PROFILE_BIT(KERNELS)|MOS_PROFILE_BIT(DEVICE_INTERVALS)|MOS_PROFILE_BIT(DEVICE_NS)|MOS_PROFILE_BIT(DECODE_DEVICE_NS);
+   MOS_PROFILE_BIT(PREFILL_STEP_NS)|MOS_PROFILE_BIT(DECODE_STEP_NS);
  }
  return 0;
 }

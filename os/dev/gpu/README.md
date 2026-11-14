@@ -28,3 +28,12 @@ counter join keeps its DECREMENT. Original QMD bytes and final fences remain
 owned through full Program retirement. Unsupported side effects are rejected
 before any staging bytes change. This replaces the earlier path that launched
 the now-ready wait kernel after its semaphore acquire.
+
+Each wait patch also records a paired GPU timestamp in 32 owned bytes:
+`ready, reserved, start_ns, done, reserved, end_ns`. Start is the producer's
+actual SYS completion; end is the external GEQ becoming ready, before the
+successor is launched. The end timestamp has its own acquire before
+continuation, so the full Program fence also covers the record. Each patch
+uses 34 FE words. Serving emits the records after the full fence and before
+reuse; missing observations remain explicit. These are rendezvous intervals,
+not per-kernel active time. The former completion-spacing estimator is removed.

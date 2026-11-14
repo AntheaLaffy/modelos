@@ -137,10 +137,16 @@ int mos_native_secondary_release(u32 qmd[96],u64 signal_va,u32 value,u32 timesta
 /* Wait-edge lowering in fresh, disjoint CPU staging. The owner admits
  * unchanged plain-wait code/CB operands and topological publication ownership.
  * Every signal/flag/program/consumer lease survives the final MODEL+CPU fence.
- * Existing consumer QMD/kernel and SYS fence remain byte-identical. */
+ * Original wait QMD bytes remain unchanged and its kernel is not scheduled;
+ * FE continues its single side-effect-free outgoing edge after the acquire. */
 /* mode0 SCHEDULE/counter0; mode1 DECREMENT/counter2 requires exactly one
  * original PCASC7 arrival in the same publication, retained unchanged. */
 struct mos_native_wait_cut {u32 producer,consumer;u64 flag;u32 value,mode;};
+/* One patch: producer's actual SYS completion, then external GEQ readiness.
+ * Retained through the full Program fence; timestamps are GPU clock ns.
+ * Ready/done must both be 1 before start_ns/end_ns are observations. */
+struct mos_native_patchpoint {u32 ready,reserved_start;u64 start_ns;u32 done,reserved_end;u64 end_ns;};
+#define MOS_NATIVE_WAIT_WORDS 34U
 /* ranks has count bounded CPU rank values. Every enabled edge must increase
  * rank, as must consumer order in cuts. Checked before writes, no QMD moves.
  * The rank mapping is immutable, disjoint from all other extents. */

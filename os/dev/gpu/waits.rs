@@ -3,7 +3,11 @@
 //! Wait kernels are not scheduled: FE commands continue their original edge.
 //! Owners admit the production entry,
 //! live CB operands, publication partition and bounded flag domain separately.
-use crate::{launch, Error, Result};
+use crate::{dma, launch, Error, Result};
+
+/// FE packets per patch and bytes per paired SYS timestamp record.
+pub const COMMAND_WORDS: usize = 34;
+pub const RECORD_BYTES: usize = 32;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -104,7 +108,7 @@ fn commands(q: &[u8], count: usize, va: u64, p: &[u32], ranks: &[u32], cuts: &[C
 }
 
 /// Fresh, private CPU staging only. Validation precedes every write. Signals
-/// are disjoint 16-byte coherent mappings held with all operands until the
+/// are disjoint 32-byte paired timestamp records held with all operands until the
 /// original MODEL+CPU final fence, not merely a FIFO publication tail.
 /// Cuts are strictly topological, owned by this publication, and cannot cross
 /// a future publication's CPU/model preparation dependency.
@@ -112,15 +116,15 @@ pub fn apply(q: &mut [u8], count: usize, va: u64, p: &mut [u32], used: usize,
              signals: &mut [u8], signal_va: u64, ranks: &[u32], cuts: &[Cut]) -> Result<usize> {
     if count==0 || count>q.len()/512 || va==0 || va&255!=0 ||
         va>=1<<40 || count as u64>((1u64<<40)-va)/512 || used>p.len() ||
-        cuts.is_empty() || cuts.len()>signals.len()/16 || signal_va==0 ||
+        cuts.is_empty() || cuts.len()>signals.len()/RECORD_BYTES || signal_va==0 ||
         signal_va&15!=0 || signal_va>=1<<57 ||
-        cuts.len() as u64>((1u64<<57)-signal_va)/16 || ranks.len()!=count ||
+        cuts.len() as u64>((1u64<<57)-signal_va)/RECORD_BYTES as u64 || ranks.len()!=count ||
         ranks.iter().any(|&rank|rank as usize>=count) {
         return Err(Error::Invalid);
     }
-    let added=cuts.len().checked_mul(20).ok_or(Error::Bounds)?;
+    let added=cuts.len().checked_mul(COMMAND_WORDS).ok_or(Error::Bounds)?;
     if added>p.len()-used {return Err(Error::Bounds);}
-    let signal_end=signal_va+cuts.len() as u64*16;
+    let signal_end=signal_va+cuts.len() as u64*RECORD_BYTES as u64;
     if signal_va<va+count as u64*512 && va<signal_end {return Err(Error::Invalid);}
     for (i,c) in cuts.iter().enumerate() {
         if c.producer as usize>=count || c.consumer as usize>=count || c.producer==c.consumer ||
@@ -158,29 +162,32 @@ pub fn apply(q: &mut [u8], count: usize, va: u64, p: &mut [u32], used: usize,
             u64::from(word(q,a,12))<<8!=va+b as u64*512 {
             return Err(Error::Invalid);
         }
-        launch::acquire_pushbuffer(signal_va+i as u64*16,1)?;
+        launch::acquire_pushbuffer(signal_va+i as u64*RECORD_BYTES as u64,1)?;
         launch::acquire_external_pushbuffer(c.flag,c.value)?;
         if (c.flag<signal_end && signal_va<c.flag+4) ||
             (c.flag<va+count as u64*512 && va<c.flag+4) {return Err(Error::Invalid);}
         let (target, _) = continuation(q, count, va, b)?;
+        dma::timestamp_pushbuffer(signal_va+i as u64*RECORD_BYTES as u64+16)?;
+        launch::acquire_external_pushbuffer(signal_va+i as u64*RECORD_BYTES as u64+16,1)?;
         launch::pushbuffer(target)?;
     }
     commands(q,count,va,&p[..used],ranks,cuts)?;
     // Retain the original native completion packet after the added waits.
     p.copy_within(used-5..used,used-5+added);
     let mut at=used-5;
-    signals[..cuts.len()*16].fill(0);
+    signals[..cuts.len()*RECORD_BYTES].fill(0);
     for (i,c) in cuts.iter().enumerate() {
-        let a=c.producer as usize;let signal=signal_va+i as u64*16;
-        // QMDv5 RELEASE_ENABLE(1), ONE_WORD, FE_SYSMEMBAR. No original
+        let a=c.producer as usize;let signal=signal_va+i as u64*RECORD_BYTES as u64;
+        // QMDv5 timestamp RELEASE1 with SYS ordering records patch start. No original
         // release, counter or consumer descriptor is replaced.
-        let control=(word(q,a,9)&0x0000ffff)|0x000b0000;
+        let control=(word(q,a,9)&0x0000ffff)|0x00090000;
         let high=(word(q,a,25)&!0x1ffffff)|(signal>>32) as u32;
         let edge=word(q,a,10)&!0x10000;
         put(q,a,9,control);
         put(q,a,24,signal as u32);
         put(q,a,25,high);
         put(q,a,26,1);
+        put(q,a,27,0);
         put(q,a,10,edge);
         let predecessor=launch::acquire_pushbuffer(signal,1)?;
         let flag=launch::acquire_external_pushbuffer(c.flag,c.value)?;
@@ -189,7 +196,9 @@ pub fn apply(q: &mut [u8], count: usize, va: u64, p: &mut [u32], used: usize,
         // The wait's own counter never receives a triggering arrival. Carry
         // its outgoing action to its child, including a child's counter join.
         root[7]=operation;
-        for packet in [predecessor.as_slice(),flag.as_slice(),root.as_slice()] {
+        let end=dma::timestamp_pushbuffer(signal+16)?;
+        let end_ready=launch::acquire_external_pushbuffer(signal+16,1)?;
+        for packet in [predecessor.as_slice(),flag.as_slice(),end.as_slice(),end_ready.as_slice(),root.as_slice()] {
             p[at..at+packet.len()].copy_from_slice(packet);at+=packet.len();
         }
     }
