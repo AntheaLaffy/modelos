@@ -60,6 +60,7 @@ static void role_pause(void){}
 #include "serve/engine/native-descriptor-qwen.h"
 #include "native-image-data.h"
 struct mos_native_layer_tape {u64 unused;};
+struct mos_object_id;
 #include "source-record.h"
 struct object {u64 physical,bytes;bool allocated,mapped;};
 struct transfer {u64 lease;};

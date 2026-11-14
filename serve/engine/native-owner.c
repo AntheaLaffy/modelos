@@ -1047,6 +1047,7 @@ static int source_image_present(void) {
         /* Presence is not admission. Read the actual header instead of
          * rejecting a directory-bearing input for its new total byte count. */
         u8 page[512];int present=role_native_image_stream_read(reader,0,page,sizeof(page));
+        if(present>0)present=-EIO;
         if(!present) {
             struct mos_native_model_header h;memcpy(&h,page,sizeof(h));
             if(!memcmp(h.magic,"MOSNAT01",8) && h.version==3) {
