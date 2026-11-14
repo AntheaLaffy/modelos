@@ -1593,8 +1593,7 @@ except BlockingIOError:sys.exit(7)
             executable = Path(temporary) / "graph"
             subprocess.run([
                 "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
-                str(repo / "serve/offload/graph.c"),
-                str(repo / "serve/offload/graph_tests.c"), window_library(temporary), "-o", str(executable),
+                str(repo / "serve/offload/graph_tests.c"), window_library(temporary, graph=True), "-o", str(executable),
             ], check=True)
             subprocess.run([str(executable)], check=True)
 
@@ -1607,9 +1606,8 @@ except BlockingIOError:sys.exit(7)
             subprocess.run([
                 "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
                 "-I", str(repo), str(repo / "serve/offload/instance.c"),
-                str(repo / "serve/offload/graph.c"),
                 str(repo / "serve/offload/instance-test.c"), str(repo / "serve/memory/placement.c"),
-                library(temporary), window_library(temporary), "-ldl", "-lpthread", "-lm", "-o", str(executable),
+                library(temporary), window_library(temporary, graph=True), "-ldl", "-lpthread", "-lm", "-o", str(executable),
             ], check=True)
             subprocess.run([str(executable)], check=True)
 

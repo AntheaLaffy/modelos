@@ -297,3 +297,9 @@ and PLE fences; a failed or foreign parent ticket cannot free borrowed inputs.
 Adjacent `window_tests.c` and the existing Graph/Instance fixtures link this
 actual Rust ABI. This is the CPU side of the current window; the prompt host
 route/walk replacement remains incomplete.
+
+`graph.rs` likewise owns Program publication and retirement in Rust; the C
+Graph state machine/object are deleted. Publication backpressure retains the
+prepared patch data, and retirement joins native tails, the full CPU service
+and independent MODEL counters. The existing Graph/Instance fixtures link
+both Rust modules and exercise these same boundaries.

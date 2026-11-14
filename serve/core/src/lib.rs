@@ -7,6 +7,8 @@ pub mod disk;
 pub mod mailbox;
 #[path = "../../offload/window.rs"]
 pub mod window;
+#[path = "../../offload/graph.rs"]
+pub mod graph;
 pub mod memory;
 pub mod policy;
 pub mod step;
