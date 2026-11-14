@@ -29,15 +29,16 @@
     }
   },
   "offload_data": {
-    "manifest": "/workspaces/core/mtp-family/family/data.json",
+    "manifest": "/workspaces/core/mtp-family/family/same-source-r1/data.json",
     "control_directory": "/workspaces/core/mtp-family/family2/controls",
     "tokenizer_directory": "/workspaces/core/flash-tokenizer-r1",
     "prefill_executable": "/workspaces/build/core-strata/annotated-build/strata",
-    "prefill_state": "/workspaces/core/mtp-family/family/prefill-state.json",
+    "prefill_state": "/workspaces/core/mtp-family/family/same-source-r1/profile.json",
     "prefill_gemm_modules": [
       "/workspaces/core/prefill-gemm-modules-r1/bf16.cubin",
       "/workspaces/core/prefill-gemm-modules-r1/f16.cubin"
-    ]
+    ],
+    "checkpoint_state": "/workspaces/core/mtp-family/family/same-source-r1/checkpoint/image.json"
   },
   "offload_graphs": {
     "directory": "/workspaces/core/mtp-family/family2/graphs",
