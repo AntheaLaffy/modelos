@@ -8,6 +8,26 @@ import os
 import sys
 
 
+def _stub_client(path, body):
+    """A stand-in for perf_client.py that exercises the helper's own ordering."""
+    path.write_text("import json,sys,time\nfrom pathlib import Path\n"
+                    "job=Path(sys.argv[1])\n(job/'client-ready.json').write_text('{}')\n" + body)
+
+
+class _Reply:
+    status = 200
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+
+
+class _Guest:
+    pid = 4242
+    record = {'vhost_threads': []}
+    def __init__(self, run_dir):
+        self.run_dir = run_dir
+    def poll(self): return None
+
+
 class SceneCopyRoutes(unittest.TestCase):
     def test_real_four_model_corpus_maps_each_private_copy_to_its_own_route(self):
         corpus='bench/corpora/qwen4-trace-hour.jsonl'
@@ -141,16 +161,19 @@ class SceneCopyRoutes(unittest.TestCase):
         # sequential arrivals and reads neither closed_shapes nor closed_repeats, so a B16 "closed" scene routed
         # through it ran sixteen open arrivals once -- open traffic wearing a closed batch's name.
         import serve.eval.perf as perf
+        import urllib.request
+        from unittest.mock import patch
         with tempfile.TemporaryDirectory() as directory:
             job = Path(directory)
-            (job / 'client-ready.json').write_text('{}')
-            (job / 'client-done.json').write_text(json.dumps({'pass_': True}))
+            client = job / 'stub-client.py'
+            _stub_client(client, "(job/'client-done.json').write_text(json.dumps({'pass_':True}))\n")
             cfg = dict(python=sys.executable, corpus='bench/corpora/qwen3-8b-closed.jsonl',
                        closed_shapes=[['128/128', 16]], closed_repeats=5,
+                       ready_timeout_s=10,
                        scene=dict(model='Qwen3-0.6B', closed_model='qwen3-8b-half'))
-            class Gone:
-                def poll(self): return None
-            perf.closed_loop(job, {}, cfg, Gone(), {'qwen3-8b-half': 2}, 'http://guest:8000')
+            with patch.object(urllib.request, 'urlopen', lambda *a, **k: _Reply()):
+                perf.closed_loop(job, {}, cfg, _Guest(job), {'qwen3-8b-half': 2},
+                                 'http://guest:8000', client=client)
             written = json.loads((job / 'job.json').read_text())
             self.assertEqual(written['closed_shapes'], [['128/128', 16]])
             self.assertEqual(written['closed_repeats'], 5)
@@ -183,5 +206,47 @@ class SceneCopyRoutes(unittest.TestCase):
         self.assertEqual([list(x) for x in scene['closed_shapes']], [['128/128', 16]])
         self.assertEqual(scene['closed_repeats'], 5)
 
+    def test_closed_helper_writes_the_start_receipt_the_standard_client_waits_for(self):
+        # Measured the hard way: job ...1794629599045049751 hung with no error because the helper never
+        # wrote client-start.json and the standard client blocks on it (perf_client.py:69). Run the real
+        # helper against a fake guest and a client that only reads that file, and assert it completes.
+        import serve.eval.perf as perf
+        import urllib.request
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory:
+            job = Path(directory)
+            (job / 'libmodelos_gate.so').write_bytes(b'')
+            client = job / 'fake-client.py'
+            client.write_text(
+                "import json,sys,time\n"
+                "from pathlib import Path\n"
+                "job=Path(sys.argv[1])\n"
+                "(job/'client-ready.json').write_text('{}')\n"
+                "deadline=time.monotonic()+10\n"
+                "while not (job/'client-start.json').exists():\n"
+                "    if time.monotonic()>deadline: raise SystemExit('no start receipt')\n"
+                "    time.sleep(0.01)\n"
+                "start=json.loads((job/'client-start.json').read_text())\n"
+                "assert start['served_model']=='Qwen3-8B', start\n"
+                "assert start['base'].startswith('http://'), start\n"
+                "(job/'client-done.json').write_text(json.dumps({'pass_':True,'closed_loops':['B16 x5']}))\n")
+            cfg = dict(python=sys.executable, corpus='bench/corpora/qwen3-8b-closed.jsonl',
+                       closed_shapes=[['128/128', 16]], closed_repeats=5,
+                       reference_corpus='bench/corpora/qwen3-8b-closed.jsonl',
+                       ready_timeout_s=10,
+                       scene=dict(model='Qwen3-0.6B', closed_model='qwen3-8b-half',
+                                  model_names={'qwen3-8b-half': 'Qwen3-8B'}))
+            with patch.object(urllib.request, 'urlopen', lambda *a, **k: _Reply()):
+                result = perf.closed_loop(job, {}, cfg, _Guest(job), {'qwen3-8b-half': 2},
+                                          'http://guest:8000', client=client)
+            self.assertTrue(result['pass_'])
+            written = json.loads((job / 'job.json').read_text())
+            self.assertEqual(written['open_rates'], [])
+            self.assertEqual(written['open_shapes'], [])
+            self.assertEqual(written['reference_corpus'], 'bench/corpora/qwen3-8b-closed.jsonl')
+            self.assertEqual(written['http_endpoint'], '/generate/2')
+            self.assertEqual(written['model'], 'Qwen3-8B')
+            self.assertTrue((job / 'client-start.json').exists())
+            self.assertTrue((job / 'closed.json').exists())
 
 if __name__=='__main__':unittest.main()

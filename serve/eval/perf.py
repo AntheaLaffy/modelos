@@ -283,37 +283,50 @@ def _scene_client(command, vm, log):
                 pass
 
 
-def closed_loop(job, inputs, cfg, vm, instance_of, base):
+def closed_loop(job, inputs, cfg, vm, instance_of, base, served_names=None, client=None):
     """The standard closed batch, five repeats, routed to the Instance a scene selected.
 
-    `perf_client.py` is the client the standard closed measurements use: it reads `closed_shapes` and
-    `closed_repeats`, issues each batch as one request carrying every prompt, and gates each stream against
-    the original worker's reference. It addresses an endpoint named by `http_endpoint`, which is how a batch
-    reaches a selected Instance (`/generate/<id>`) rather than the default one.
+    `perf_client.py` is the client the standard closed measurements already use: it reads `closed_shapes`
+    and `closed_repeats`, invokes the stock `one_batch_server.run_one_case(batch_size=len(cases))` through
+    `serve.eval.boundary.measure`, and gates every stream against the original worker's reference. Two
+    things make it reach a SELECTED Instance rather than the default:
+
+    - `http_endpoint=/generate/<id>` -- `perf_client.py:102-117` wraps `requests.post` to rewrite the final
+      `/generate`, after `boundary.measure`'s own payload/text wrapper, so the payload accounting is the
+      stock accounting and only the URL moves.
+    - `model_name` is the Image the Instance actually carries (`Qwen3-8B`), taken from the scene's
+      `model_names`, not the carrier's default.
     """
-    import http.client
-    routes = {}
-    for model, instance in (instance_of or {}).items():
-        routes[model] = instance
+    routes = dict(instance_of or {})
     for model, instance in (cfg['scene'].get('model_instances') or {}).items():
         routes.setdefault(model, instance)
     if not routes:
         raise ValueError('A closed batch needs the Instance it should be routed to')
-    # One Instance per closed run: a single HTTP endpoint cannot fan out, and the standard closed
-    # measurement is one model. The scene names which.
+    # One HTTP endpoint cannot fan out, and the standard closed measurement is one model. The scene names it.
     model = cfg['scene'].get('closed_model') or next(iter(routes))
     if model not in routes:
         raise ValueError('closed_model %r is not an Instance this scene activated: %s' % (model, sorted(routes)))
     instance = routes[model]
-    current = dict(cfg, engine='modelos', protocol='sglang', model=model,
+    # The Image the selected Instance actually carries: the scene's `model_names` maps a logical model to
+    # the Image name its Instance holds, and the carrier's `model` is only a fallback.
+    names = dict(cfg['scene'].get('model_names') or {})
+    names.update(served_names or {})
+    served = names.get(model) or model
+    current = dict(cfg, engine='modelos', protocol='sglang', model=served,
                    url=base + '/generate', http_endpoint='/generate/%d' % instance,
-                   corpus=cfg['corpus'])
-    # The standard client reads `job.json`, and it is launched below for this job alone, so the closed
-    # configuration replaces it. The replay configuration the scene wrote earlier is kept beside it.
+                   corpus=cfg['corpus'],
+                   # The standard client copies `reference_corpus` into the job and, for a engine that is
+                   # not ModelOS, builds an open pool from `open_shapes`. This scene measures the closed
+                   # batch only, so the original corpus is the reference and both open knobs are empty.
+                   reference_corpus=cfg.get('reference_corpus') or cfg['corpus'],
+                   open_rates=[], open_shapes=[])
+    # The standard client reads `job.json`; this job runs one closed batch, so the closed configuration
+    # replaces the replay configuration the scene wrote.
     save(job / 'job.json', current)
     log_path = job / 'closed.log'
     with log_path.open('w') as log, client_affinity():
-        child = subprocess.Popen([cfg['python'], str(Path(__file__).with_name('perf_client.py')), str(job)],
+        chosen = Path(client) if client else Path(__file__).with_name('perf_client.py')
+        child = subprocess.Popen([cfg['python'], str(chosen), str(job)],
                                  stdout=log, stderr=subprocess.STDOUT,
                                  env=dict(os.environ, MODELOS_GATE_LIBRARY=str(job / 'libmodelos_gate.so')),
                                  start_new_session=True)
@@ -322,6 +335,23 @@ def closed_loop(job, inputs, cfg, vm, instance_of, base):
             if child.poll() is not None or time.monotonic() > deadline:
                 raise RuntimeError('Closed client failed initialization: ' + log_path.read_text(errors='replace')[-2000:])
             time.sleep(.05)
+        # The client waits for this receipt before issuing anything, so a helper that never writes it
+        # hangs the run with no error (measured: job ...1794629599045049751). Same fields the ordinary
+        # adapter writes (perf.py:680) and the same readiness check.
+        deadline = time.monotonic() + cfg.get('ready_timeout_s', 600)
+        while True:
+            try:
+                with urllib.request.urlopen(urllib.request.Request(base + '/modelos/control/stats'), timeout=5) as reply:
+                    if reply.status == 200:
+                        break
+            except (OSError, ValueError):
+                if vm.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError('Closed client readiness failed; see closed.log')
+            time.sleep(.2)
+        save(job / 'client-start.json',
+             dict(base=base, served_model=served,
+                  qemu_pids=[vm.pid, *map(int, vm.record['vhost_threads'])],
+                  launcher=str(vm.run_dir / 'launcher.json')))
         while child.poll() is None:
             if vm.poll() is not None:
                 raise RuntimeError('Scene guest exited%d during the closed batch' % vm.poll())
@@ -330,7 +360,7 @@ def closed_loop(job, inputs, cfg, vm, instance_of, base):
     if not done.exists():
         raise RuntimeError('Closed client wrote no result: ' + log_path.read_text(errors='replace')[-2000:])
     result = json.loads(done.read_text())
-    save(job / 'closed.json', dict(model=model, instance=instance, result=result))
+    save(job / 'closed.json', dict(model=model, instance=instance, served_model=served, result=result))
     return result
 
 
@@ -499,19 +529,22 @@ def scene(job, inputs, cfg):
         # to its own Instance, so only a replay corpus needs routes (Codex Turn88's B16 scenes are closed).
         closed_batch = bool(cfg.get('closed_shapes'))
         base = 'http://%s:%d' % (vm.host, cfg.get('port', 8000))
-        config = dict(engine='modelos', protocol='sglang', model=target,
+        # A closed scene does no replay setup at all: its corpus has `shape`/`input_ids`/`references` and
+        # neither `arrival_ns` nor `model_id`, so building replay routes or a replay config would fail on
+        # the very corpus the standard closed client consumes (Codex Turn88).
+        config = None if closed_batch else dict(engine='modelos', protocol='sglang', model=target,
             url=base+'/generate', replay=cfg['corpus'],
             # A recorded trace keeps its arrival SHAPE when every arrival and the duration are scaled by the
             # same factor (loadgen/main.cc:200,206). A scene that wants a bounded diagnostic -- the qwen4 hour
             # trace starts at 166 s and spans 3592 s, so a few minutes of it is almost entirely idle -- sets
             # `replay_time_scale` and states that the arrivals are compressed, not that the trace was shortened.
             replay_time_scale=float(cfg['scene'].get('replay_time_scale') or 1),
-            model_map={} if closed_batch else _model_routes(base, cases, cfg),
+            model_map=_model_routes(base, cases, cfg),
             allow_missing_reference=True, capture_reference=True, diagnostic=True,
             timeout_ms=cfg.get('request_timeout_ms', 120000),
             launcher_manifest=str(vm.run_dir/'launcher.json'),
             qemu_pids=[vm.pid, *map(int, vm.record['vhost_threads'])],
-            output=str(job/'requests.json'), raw_output=str(job/'observed.jsonl'))
+            output=str(job/'requests.json'), raw_output=str(job/'observed.jsonl')) if not closed_batch else None
         def requests(name,corpus=None):
             current=dict(config,output=str(job/(name+'.json')),raw_output=str(job/(name+'-observed.jsonl')))
             if corpus is not None:
@@ -539,7 +572,8 @@ def scene(job, inputs, cfg):
             # The compiled loadgen replays arrivals (`replay`) and knows nothing about closed_shapes,
             # so routing a B16 batch through it produced 16 sequential arrivals and one repeat --
             # sequential open traffic wearing a closed batch's name (Codex Turn88).
-            closed = closed_loop(job, inputs, cfg, vm, instance_of, base)
+            closed = closed_loop(job, inputs, cfg, vm, instance_of, base,
+                                 served_names=cfg['scene'].get('model_names') or {})
         parking=None
         if cfg['scene'].get('park_samples'):
             corpus=cfg['scene'].get('park_corpus') or cfg['scene'].get('reference_corpus')
