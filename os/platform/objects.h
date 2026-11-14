@@ -42,6 +42,7 @@ int mos_role_gpu_poll(u64 ticket);
 int mos_role_wait_word(volatile const u32 *word,u32 expected,u32 cycles);
 /* Fenced live mapping:4096 or2097152; pending/stale returns negative errno. */
 int mos_role_gpu_mapping_granule(u64 ticket);
+#include "../dev/gpu/mapping.h"
 /* Relocate a uniquely mapped object at a work fence. The fresh ticket replaces
  * the old mapping ticket. Poll its temporary alias's MMU fence before reading
  * copy operands; copy ALL bytes with an actual data fence, then commit. Poll

@@ -5,11 +5,11 @@ extern crate modelos_gpu_memory as runtime;
 extern crate self as modelos_gpu_memory;
 use modelos_core::memory::{Error, Location, Tier};
 pub use runtime::*;
-#[path = "../../../../kernel/role/capacity.rs"]
+#[path = "../kernel/role/capacity.rs"]
 mod capacity;
-#[path = "../../../../kernel/role/gpu.rs"]
+#[path = "../kernel/role/gpu.rs"]
 mod gpu;
-#[path = "../src/kernel.rs"]
+#[path = "../serve/hw/runtime/src/kernel.rs"]
 pub mod kernel;
 
 use modelos_core::memory::{Kind, ObjectMemory, Range};
@@ -158,9 +158,14 @@ fn actual_kernel_move_abi_retains_both_ranges_and_rejects_old_tickets() {
             assert_eq!(gpu::mos_role_gpu_map(id, va, &mut ticket), 0);
             assert_eq!(gpu::mos_role_gpu_poll(ticket), 0);
             assert_eq!(gpu::mos_role_gpu_mapping_granule(ticket), -11);
+            let mut view=modelos_core::gpu::device::mapping::MappingView{object:id,va:123,bytes:456,granule:789,ticket:0};
+            let unchanged=view;
+            assert_eq!(gpu::mos_role_gpu_mapping_view(ticket,&mut view),-11);assert_eq!(view,unchanged);
             READY.store(true, Ordering::SeqCst);
             assert_eq!(gpu::mos_role_gpu_poll(ticket), 1);
             assert_eq!(gpu::mos_role_gpu_mapping_granule(ticket), 4096);
+            assert_eq!(gpu::mos_role_gpu_mapping_view(ticket,&mut view),0);
+            assert_eq!(view,modelos_core::gpu::device::mapping::MappingView{object:id,va,bytes:original.bytes,granule:4096,ticket});
             let old_ticket = ticket;
             // Aliases or other users prevent exchanging the mapping lease.
             let user = memory().pin(id).unwrap();
@@ -180,6 +185,8 @@ fn actual_kernel_move_abi_retains_both_ranges_and_rejects_old_tickets() {
             assert_ne!(ticket, old_ticket);
             assert_eq!(gpu::mos_role_gpu_poll(old_ticket), -116);
             assert_eq!(gpu::mos_role_gpu_mapping_granule(old_ticket), -116);
+            let prior=view;assert_eq!(gpu::mos_role_gpu_mapping_view(old_ticket,&mut view),-116);assert_eq!(view,prior);
+            assert_eq!(gpu::mos_role_gpu_mapping_view(ticket,&mut view),-11);assert_eq!(view,prior);
             assert_eq!(gpu::mos_role_object_free(id), -11);
             assert_eq!(gpu::mos_role_gpu_poll(ticket), 0);
             let (mut source, mut destination, mut bytes) = (0, 0, 0);

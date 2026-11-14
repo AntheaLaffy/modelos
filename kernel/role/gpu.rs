@@ -373,27 +373,29 @@ pub unsafe extern "C" fn mos_role_gpu_map(id: ObjectId, va: u64, ticket: *mut u6
     }
 }
 
-/// Hardware granule for a fenced live mapping; pending updates remain busy.
+unsafe fn mapping_view(ticket:u64)->Result<modelos_core::gpu::device::mapping::MappingView,i32> {
+    let o=owner()?;
+    let slot=o.slots.iter().find(|s|s.ticket==ticket&&!matches!(s.state,State::Empty)).ok_or(-116)?;
+    let mapping=match &slot.state {State::Live(mapping)=>mapping,_=>return Err(-11)};
+    let object=memory().get(mapping.object()).map_err(code)?;
+    if object.bytes!=mapping.bytes()||slot.range.address!=mapping.virtual_address()||slot.range.bytes!=mapping.bytes(){return Err(-116);}
+    Ok(modelos_core::gpu::device::mapping::MappingView{object:mapping.object(),va:mapping.virtual_address(),
+        bytes:mapping.bytes(),granule:mapping.granule_bytes(),ticket})
+}
+/// Actual generation-bearing Object and VA extent of this retained mapping.
+/// Pending/uncertain/rebound tickets never publish a nominal Image alias.
 /// # Safety
-/// Serialize this call with the device owner and retain the mapping ticket.
+/// Serialized owner, stable output disjoint from its internal metadata; hold
+/// the exact mapping ticket through all users of the returned identity.
 #[no_mangle]
-pub unsafe extern "C" fn mos_role_gpu_mapping_granule(ticket: u64) -> i32 {
-    let o = match owner() {
-        Ok(o) => o,
-        Err(e) => return e,
-    };
-    match o
-        .slots
-        .iter()
-        .find(|s| s.ticket == ticket && !matches!(s.state, State::Empty))
-    {
-        Some(Slot {
-            state: State::Live(mapping),
-            ..
-        }) => mapping.granule_bytes() as i32,
-        Some(_) => -11,
-        None => -116,
-    }
+pub unsafe extern "C" fn mos_role_gpu_mapping_view(ticket:u64,out:*mut modelos_core::gpu::device::mapping::MappingView)->i32 {
+    if out.is_null(){return -22;}
+    match mapping_view(ticket){Ok(view)=>{out.write(view);0},Err(rc)=>rc}
+}
+/// Hardware granule for a fenced live mapping; same identity check as view.
+#[no_mangle]
+pub unsafe extern "C" fn mos_role_gpu_mapping_granule(ticket:u64)->i32 {
+    match mapping_view(ticket){Ok(view)=>view.granule as i32,Err(rc)=>rc}
 }
 
 /// Exactly as map: the owner proves the virtual interval is quiescent.

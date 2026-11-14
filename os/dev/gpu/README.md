@@ -89,3 +89,10 @@ Fault classification is not a placement or replay completion. First-touch
 service must additionally validate the actual instance/aperture, generation and
 owned range, complete Memory placement and mapping, then issue real replay.
 Those service and hardware first-use receipts remain required.
+
+`mapping::MappingView` is the value ABI for the actual live mapping ticket,
+Object generation, VA, extent and hardware leaf size. The kernel owner returns
+it only after the MMU fence and current Object validation. Pending relocation
+or an old/replaced ticket leaves output untouched. The existing granule query
+uses that same check. First-touch placement and slot projection must check this
+actual identity rather than trusting a nominal Image alias after rebinding.
