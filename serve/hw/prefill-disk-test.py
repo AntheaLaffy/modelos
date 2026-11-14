@@ -26,16 +26,16 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #define READ_ONCE(x) (x)
 #define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
 #define ALIGN(n,a) (((n)+(a)-1)&~((a)-1))
-struct object {struct mos_object_id id;u64 va,bytes,lease,map;void *cpu;};
+struct joint_object {struct mos_object_id id;u64 va,bytes,lease,map;void *cpu;};
 struct prefill_path {
  struct mos_expert_input disk_input;u64 disk_ticket,disk_input_bytes,disk_experts,disk_wait_ns,copy_bytes,copy_count;
  u64 share_gpu_first_ns,ticket,cticket;u32 ring_epoch,disk_groups;bool disk_cc,use_cc,share_gpu_pending,d2h_wait;
- struct object push;struct {bool active;} ple_job;
+ struct joint_object push;struct {bool active;} ple_job;
 };
 struct joint_owner {
  struct prefill_path prefill;struct mos_expert_layer layers[3];
- struct object expert_stage,frame;u64 expert_stride,placement_command_offset,expert_command_offset,release_offset,copy_release_offset;
- struct mos_expert_backing expert_spare[3];u32 expert_slots,expert_keys[3];u64 expert_offsets[3];
+ struct joint_object expert_stage,frame;u64 expert_stride,placement_command_offset,expert_command_offset,release_offset,copy_release_offset;
+ struct mos_expert_backing expert_spare[3];u32 expert_slots,expert_keys[3],expert_layers[3];u64 expert_offsets[3];
  struct {u64 va;} expert_pool;struct mos_native_dma placement_copies[96];
  struct mos_native_channel channel,copy_channel;u64 copy_lease,channel_lease,context_epoch;bool context_current,context_bound;
 };
@@ -45,7 +45,7 @@ static u64 now;static int gpu_error,unknown_post;static bool gpu_hold,gpu_copied
 static u64 role_now_ns(void){return ++now;}
 static void role_pause(void){now++;}
 static int prefill_ple_progress(struct prefill_path *p){assert(!p->ple_job.active);return 1;}
-int mos_role_ram_alloc(u64 owner,u64 bytes,u64 alignment,struct mos_object_id *out) {
+int mos_role_ram_alloc(u32 owner,u64 bytes,u64 alignment,struct mos_object_id *out) {
  (void)owner;assert(bytes<=sizeof(stage_ram)&&alignment==4096);*out=(struct mos_object_id){.slot=5};return 0;
 }
 static void *mos_owner_ram_address(struct mos_object_id id,u64 bytes){assert(id.slot==5&&bytes<=sizeof(stage_ram));return stage_ram;}
