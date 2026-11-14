@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 class PrefixCache(unittest.TestCase):
     def run_check(self, name, sources):
@@ -16,10 +16,10 @@ class PrefixCache(unittest.TestCase):
             subprocess.run([str(exe)], check=True)
 
     def test_radix_index(self):
-        self.run_check("index", ["tests/prefix-index.c", "serve/cache/prefix-index.c"])
+        self.run_check("index", ["serve/cache/prefix-index-test.c", "serve/cache/prefix-index.c"])
 
     def test_tiered_cache(self):
-        self.run_check("cache", ["tests/prefix-cache.c", "serve/cache/prefix-index.c",
+        self.run_check("cache", ["serve/cache/prefix-cache-test.c", "serve/cache/prefix-index.c",
                                  "serve/cache/prefix-cache.c", "serve/cache/prefix-policy.c"])
 
 if __name__ == "__main__":

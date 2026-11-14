@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../serve/cache/prefix-index.h"
+#include "prefix-index.h"
 static unsigned random_state=17;
 static unsigned draw(void){random_state=random_state*1664525U+1013904223U;return random_state;}
 int main(void)

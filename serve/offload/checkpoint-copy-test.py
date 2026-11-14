@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory(prefix='modelos-checkpoint-copy-') as temporary
     subprocess.run(['rustc','--edition=2021','--crate-type=staticlib','-C','opt-level=1',str(d/'native.rs'),'-o',str(d/'native.a')],check=True)
     test='checkpoint-image-test.c' if '--image' in sys.argv else 'checkpoint-copy-test.c'
     subprocess.run(['cc','-std=gnu11','-O1','-g','-Wall','-Wextra','-Werror','-Wno-misleading-indentation',
-                    '-fsanitize=address,undefined',str(ROOT/'serve/hw'/test),
+                    '-fsanitize=address,undefined',str(ROOT/'serve/offload'/test),
                     str(d/'native.a'),'-ldl','-lpthread','-lm','-o',str(d/'check')],check=True)
     subprocess.run([str(d/'check')],check=True)
 print('PASS actual checkpoint '+('Data Image generation/lifetime binding' if '--image' in sys.argv else 'scatter')+

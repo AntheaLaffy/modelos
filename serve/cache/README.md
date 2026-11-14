@@ -12,7 +12,7 @@ reader through restoration. Flash checkpoint bytes and positional plans live in
 `serve/offload`; asynchronous Request restore belongs to `serve/core`. No serving
 cache hit, long-context GPU execution or performance result follows from this index.
 
-Focused CPU check: `python3 -m unittest tests.test_prefix_cache`.
+Focused CPU check: `python3 -m unittest serve.cache.test_prefix_cache`.
 
 The cache wrapper binds exact model/storage generations, tokenizer/layout,
 adapter and sharing scope. Save/move operations reserve physical extent bytes;

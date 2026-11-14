@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <assert.h>
 #include <stdio.h>
-#include "../serve/cache/prefix-cache.h"
+#include "prefix-cache.h"
 int main(void)
 {
  struct mos_prefix_identity id={1,2,3,4,5,6,7,8},bad=id;

@@ -4,8 +4,8 @@
 #define main checkpoint_copy_fixture_main
 #include "checkpoint-copy-test.c"
 #undef main
-#include "../offload/data-image.c"
-#include "../offload/checkpoint-image.c"
+#include "data-image.c"
+#include "checkpoint-image.c"
 static u8 bank_bytes[0x70000];static unsigned generation=7,unmaps,frees,returns;
 static struct mos_data_image image;
 void *mos_owner_ram_address(struct mos_object_id id,mos_u64 bytes)
@@ -48,6 +48,19 @@ int main(void)
  assert(!mos_data_image_unpin(&first)&&image.pins==&second&&!second.next);
  assert(mos_data_image_unpin(&first)==-EINVAL);
  assert(!mos_data_image_unpin(&second)&&!image.pins);
+ /* Restore initial state through the SAME save/restore transport. Only
+  * running state and its moving pooled spare change; unrelated cells stay. */
+ struct mos_checkpoint_image_copy initial={0};reset();
+ assert(!mos_checkpoint_running_plan(&shape,0,regions,32,&region_count,&payload));
+ assert(!mos_checkpoint_image_copy_start(&initial,&image,&channel,regions,region_count,
+  0x20000,sizeof(packed),MOS_CHECKPOINT_SAVE,&io));
+ job=initial.copy;complete();assert(mos_checkpoint_image_copy_poll(&initial)==1&&!image.pins);
+ gdn[0]=99;dead[0]=11;pooled[0]=33;pooled[2]=29;
+ assert(!mos_checkpoint_image_copy_start(&initial,&image,&channel,regions,region_count,
+  0x20000,sizeof(packed),MOS_CHECKPOINT_RESTORE,&io));
+ job=initial.copy;complete();assert(mos_checkpoint_image_copy_poll(&initial)==1&&!image.pins);
+ assert(!gdn[0]&&!dead[0]&&!pooled[0]&&pooled[2]==29);
+ reset();
  assert(!mos_checkpoint_running_plan(&shape,0,regions,32,&region_count,&payload));
  assert(regions[3].mirror==q.pooled); /* version0 moving spare */
  assert(!mos_checkpoint_running_plan(&shape,9,regions,32,&region_count,&payload));

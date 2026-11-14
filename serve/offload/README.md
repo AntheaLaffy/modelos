@@ -219,4 +219,4 @@ old cells outside it are not cleared or made valid. The full-bank ZERO-span
 reset and idle reset have been removed. Prefix versions and disk placement
 will use this same transport; they are not yet serving features.
 
-Focused transport check: python3 serve/hw/checkpoint-copy-test.py --image.
+Focused transport check: python3 serve/offload/checkpoint-copy-test.py --image.
