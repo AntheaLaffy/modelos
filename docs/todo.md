@@ -21,6 +21,18 @@ Stop doing these:
 - rerunning a scene only to add a table column;
 - taking any number whose output was never checked.
 
+## Where the code departs from `docs/design.md` (07:10 UTC on 11-14, quote 260: "我们的设计合理吗? 现在的设计实现是什么样的, 一致吗")
+Each gap below quotes the governing sentence from the Target OS and Framework sections. The lane that closes it works toward that sentence.
+
+| Design says | Code today | Lane |
+|---|---|---|
+| "An **Image** is what a model starts from … An **Instance** is a running model"; "Activating a model is itself a Step of disk and DMA Ops. Small model, offload and many models are the same engine" | `serve/build.py` lines 152 to 230 compile one model family into the kernel, so another model needs a rebuild, and the many-model host can only run copies | `codex` item 1 |
+| "Inside a Step everything dynamic is data … which rules out posting work per layer from the owner"; Join `resident` means "no host rendezvous, decided on the device"; "semaphores at rendezvous" | The Flash prompt path loops over layers from the owner, with 14 host waits in `serve/offload/prefill.c`, around the per-layer readback and the CPU share. This is where the fixed cost of about 200 ms per pass is expected to be | `dma` |
+| "Prefill, decode, prefix reuse and speculation are one rule"; "`Commit(n_keep)` … prompt checkpoints and parking all use it" | Every Flash request resets its whole state, and nothing reuses a prefix | `kv` |
+| M6: "Qwen served with kernels launched for any batch size and prompt length" | The 8B vLLM family composes prefill only at 128 or 2048 rows; chunking is in progress (`2e474a8d`, `bd1efd6d`) | `codex` item 2a |
+| "Policies produce tables. Hooks `fill`, `observe`, `plan`, `route`, `batch`" | `route` and `batch` are declared in `serve/memory/policy.h`, and no call site uses them | `dma` and `kv`, as they reach routing and batching |
+| Agent backbone: "Op registry", "Step replay … evaluated in CPU minutes"; one declarative architecture graph per architecture | None of these exists. Per-model code is compile-time families | after the gaps above |
+
 ## Shared resources: the lanes settle them among themselves
 - **The GPU.** There is one, held through `flock /workspaces/gpu.lock`, which `./modelos bench run` and `./modelos test` take.
 - **The build.** Builds go through `flock /workspaces/core/mtp-build.lock`.
