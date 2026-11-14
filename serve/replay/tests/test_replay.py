@@ -1,0 +1,174 @@
+"""Step replay: the event reader, the cost fit, and the replay itself.
+
+Every test builds its own log, so what is asserted is the module's rule and not
+a particular job's numbers. The last test reads a real retained job when one is
+present, and skips otherwise, so the suite is safe without the data.
+"""
+
+import glob
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from serve.replay import cost, events, replay
+
+# One prompt at 100 tokens costing 1 us per token, one decode window of 20 rows
+# at 2 us per row, and a first token 30 us after the prompt began. The lines are
+# the owner's own format, including the nested phase the replay must not sum.
+LOG = """\
+ROLE_FLASH_PROMPT idx=0 request=1 count=100 tokens=1 2 3 last=4
+ROLE_FLASH_PREFILL_TIME skip_copies=0 status=0 tokens=99 total_ns=100000 ple_ns=7 gpu_wait_ns=40000 runs=9 launches=90 bind_ns=700 copies=9 copy_bytes=90 resident_experts=6 segments=6
+ROLE_FLASH_PREFILL_STAGES upload_ns=4 post_ns=5 complete_wait_ns=39999 cpu_work_ns=900 draft_ns=3000 gpu_expert_ns=60000 gpu_streamed=9
+ROLE_FLASH_FIRST idx=0 first_token=2 position=99
+ROLE_FLASH_DECODE policy=strata workers=8 windows=4 rows=20 routed=96 cpu_rows=20 cpu_experts=9 step_ns=40000 router_wait_ns=9 expert_input_ns=9 expert_cpu_ns=9 ple_ns=9 commit_ns=9 policy_ns=9 metadata_ns=9 poll_ns=9 draft_ns=9 plan_ns=9 device_ns=30000
+ROLE_FLASH_KERNEL program=abc launches=12 ns=3000
+"""
+
+
+def job(directory, log=LOG, observed=None):
+    root = Path(directory)
+    (root / "log").write_text(log)
+    if observed is None:
+        observed = [{"case_id": "c0", "complete": True, "input_tokens": 100,
+                     "ttft_ms": 0.130, "tpot_ms": 0.002, "output_tokens": 20}]
+    (root / "observed.jsonl").write_text("".join(json.dumps(row) + "\n" for row in observed))
+    return root / "log", root / "observed.jsonl"
+
+
+class Parse(unittest.TestCase):
+    def test_values_may_be_lists_and_symbols(self):
+        kind, fields = events.parse_line(
+            "ROLE_FLASH_PROMPT idx=0 tokens=1 2 3 policy=strata last=-1")
+        self.assertEqual(kind, "PROMPT")
+        self.assertEqual(fields["tokens"], (1, 2, 3))
+        self.assertEqual(fields["policy"], "strata")
+        self.assertEqual(fields["last"], -1)
+
+    def test_a_line_that_is_not_a_flash_event_is_not_one(self):
+        self.assertIsNone(events.parse_line("ROLE_FLASH_HTTP_READY"))
+        self.assertIsNone(events.parse_line("ordinary log text"))
+
+    def test_a_prompt_owns_its_following_phase_lines(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            log, _ = job(temporary)
+            records = events.requests(log)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["prompt"]["count"], 100)
+        self.assertEqual(records[0]["prefill"]["total_ns"], 100000)
+        self.assertEqual(len(records[0]["decode"]), 1)
+
+
+class Fit(unittest.TestCase):
+    def test_a_phase_that_tracks_its_unit_gets_a_slope(self):
+        entry = cost.fit([(rows, 5 * rows + 100) for rows in (10, 20, 30, 40, 50)])
+        self.assertEqual(entry["kind"], "linear")
+        self.assertAlmostEqual(entry["slope_ns_per_unit"], 5)
+        self.assertAlmostEqual(entry["intercept_ns"], 100)
+        self.assertAlmostEqual(cost.predict(entry, 60), 400)
+
+    def test_too_few_samples_is_a_constant_not_an_interpolation(self):
+        entry = cost.fit([(1, 10), (2, 20)])
+        self.assertEqual(entry["kind"], "constant")
+        self.assertIsNone(entry.get("slope_ns_per_unit"))
+        # A constant ignores its argument, which is the honest prediction when
+        # the recording cannot separate the phase from its own noise.
+        self.assertEqual(cost.predict(entry, 1000), cost.predict(entry, 1))
+
+    def test_a_scattered_phase_reports_its_spread_rather_than_a_slope(self):
+        entry = cost.fit([(rows, 1000 if rows % 2 else 0) for rows in range(1, 9)])
+        self.assertEqual(entry["kind"], "constant")
+        self.assertEqual(entry["median_ns_max"] - entry["median_ns_min"] > 0, True)
+
+    def test_an_unmeasured_phase_predicts_nothing_not_zero(self):
+        self.assertIsNone(cost.predict(cost.fit([]), 10))
+
+
+class Replay(unittest.TestCase):
+    def test_first_token_is_the_prompt_plus_its_tail_not_a_summed_phase_list(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            log, observed = job(temporary)
+            result = replay.job(log, observed)
+        row = result["paired"][0]
+        # The prompt is 100 us and the tail 30 us; the prompt's own `gpu_wait`
+        # and `complete_wait` are inside it and must not be added again.
+        self.assertAlmostEqual(row["first_ns"], 130000, delta=1)
+        self.assertAlmostEqual(row["first_ratio"], 1.0, places=2)
+
+    def test_per_token_time_is_the_window_cost_over_the_tokens_it_produced(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            log, observed = job(temporary)
+            result = replay.job(log, observed)
+        # One window of 40 us covering 4 windows, over 20 output tokens: the
+        # interval costs 10 us per window, and per token that is 2 us.
+        self.assertAlmostEqual(result["paired"][0]["per_token_ns"], 2000, delta=1)
+
+    def test_a_window_is_priced_by_its_cpu_share_when_one_was_fitted(self):
+        # Two windows, same rows, different CPU share, costs that follow the
+        # share: the replay must reproduce the higher-share one as more costly.
+        lines = []
+        # A line needs MIN_SLOPE_SAMPLES points, so the scene records four
+        # shares along the same relation rather than two.
+        for share, cost_ns in ((0.05, 20000), (0.10, 30000), (0.15, 35000), (0.20, 40000)):
+            routed, cpu = 1000, int(1000 * share)
+            lines.append(
+                f"ROLE_FLASH_PROMPT idx=0 request=1 count=100 tokens=1 last=2\n"
+                f"ROLE_FLASH_PREFILL_TIME skip_copies=0 status=0 tokens=99 total_ns=100000 "
+                f"ple_ns=7 gpu_wait_ns=40000 runs=9 launches=90 bind_ns=700 copies=9 copy_bytes=90 "
+                f"resident_experts=6 segments=6\n"
+                f"ROLE_FLASH_DECODE policy=strata workers=8 windows=2 rows=100 routed={routed} "
+                f"cpu_rows={cpu} cpu_experts=9 step_ns={cost_ns * 2} router_wait_ns=9 device_ns=9\n")
+        with tempfile.TemporaryDirectory() as temporary:
+            log, observed = job(temporary, log="".join(lines),
+                                observed=[{"case_id": f"c{index}", "complete": True,
+                                           "ttft_ms": 0.13, "tpot_ms": 0.0002,
+                                           "output_tokens": 100} for index in range(4)])
+            result = replay.job(log, observed)
+        self.assertEqual(result["cost_table"]["cpu_share"]["kind"], "linear")
+        self.assertLess(result["paired"][0]["per_token_ns"],
+                        result["paired"][-1]["per_token_ns"])
+
+    def test_the_tail_is_measured_from_the_job_and_absent_without_it(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            log, observed = job(temporary)
+            with_observations = replay.table(events.requests(log), replay.observed(observed).values())
+            without = replay.table(events.requests(log))
+        self.assertEqual(with_observations["first_tail_ns"]["median_ns"], 30000)
+        self.assertNotIn("first_tail_ns", without)
+
+    def test_a_scene_with_no_decode_window_predicts_no_per_token_time(self):
+        log_text = LOG.replace("ROLE_FLASH_DECODE", "ROLE_FLASH_OTHER")
+        with tempfile.TemporaryDirectory() as temporary:
+            log, observed = job(temporary, log=log_text)
+            result = replay.job(log, observed)
+        self.assertIsNone(result["paired"][0]["per_token_ns"])
+
+
+class Retained(unittest.TestCase):
+    """Against a real job, when one is on this host."""
+
+    def test_a_retained_flash_job_replays_within_the_range_it_was_measured_at(self):
+        # Any retained job whose serial log carries prompt lines will do: the
+        # test is the module's rule against real text, not one job's numbers.
+        chosen = None
+        for log in sorted(glob.glob("/workspaces/modelos/jobs/*flash*/guest/eval-boot.log"),
+                          reverse=True):
+            observed = Path(log).parent.parent / "requests-observed.jsonl"
+            if observed.exists() and "ROLE_FLASH_PROMPT" in Path(log).read_text(errors="replace"):
+                chosen = (log, str(observed))
+                break
+        if not chosen:
+            self.skipTest("no retained Flash job with prompt lines on this host")
+        result = replay.job(*chosen)
+        paired = [row for row in result["paired"] if row.get("first_ratio")]
+        self.assertTrue(paired, "the job produced no comparable request")
+        # The replay is a ranker, not a clock: its first-token prediction is
+        # within the 0.7 to 1.2 band the recorded jobs show, and a prediction
+        # outside it means a phase was summed that the recording nests.
+        for row in paired:
+            self.assertGreater(row["first_ratio"], 0.6)
+            self.assertLess(row["first_ratio"], 1.3)
+
+
+if __name__ == "__main__":
+    unittest.main()
