@@ -223,6 +223,28 @@ def _copy_model_ids(corpus, copies):
     return ids[1:]
 
 
+def _source_copies(control, wanted, job):
+    """Resolve each scene-named model Image device to the runtime's own source token.
+
+    `POST /modelos/control/copies/post/<source>` takes a source token, which is `slot+1`
+    (`serve/platform/image.c:268`), never the device number the scene thinks in. The token moves with the
+    segment layout, so read it from the guest's enumeration instead of writing a number down. Returns
+    `(source, model, row)` per Image, in the scene's order.
+    """
+    enumeration = control('GET', '/modelos/control/native-images')
+    by_device = {int(row['device']): row for row in enumeration.get('native_sources') or []}
+    rows = []
+    for model, device in wanted.items():
+        row = by_device.get(int(device))
+        if row is None:
+            raise RuntimeError('Scene names model Image device %s and the guest has %s'
+                               % (device, sorted(by_device)))
+        rows.append((int(row['source']), model, row))
+    if job is not None:
+        save(job/'native-sources.json', dict(enumerated=enumeration.get('native_sources'), scene=wanted))
+    return rows
+
+
 def _model_routes(base, cases, cfg):
     """Keep logical trace identity separate from native Image and Instance.
 
@@ -337,9 +359,40 @@ def scene(job, inputs, cfg):
         # `instance`. It runs AFTER the default model is ready: a copy admitted onto an engine with no model bound
         # is accepted, reports ready, and then rejects every Request with EINVAL (measured: SERVE_READY mm=none,
         # four instances, 16 MODEL_REQUEST_ERROR -22).
+        #
+        # A heterogeneous scene needs the same thing from a DIFFERENT Image. `POST
+        # /modelos/control/copies/post/<source>` activates one from a numbered native source
+        # (`activation-control.h:52` -> `mos_engine_native_copy_from_post(source-1, ...)`), where the
+        # source is the runtime's own slot for that Image. `source_copies` maps a logical model to
+        # that slot, so one guest runs an Instance per Image with each request carrying its own
+        # Image name (`model_names`).
         copies = int(cfg['scene'].get('copies') or 0)
         instance_of = {}
         copy_ids = _copy_model_ids(cfg['corpus'], copies) if copies else []
+        #
+        # The scene names the DEVICE of each Image (`source_copies: {model: device}`); the runtime's
+        # source token is not the device, so resolve it from the runtime's own enumeration rather than
+        # hardcoding a number that moves with the segment layout. `native-images` reports
+        # {source, slot, device, bytes} per Image, where `source` is slot+1 (image.c:268).
+        wanted = cfg['scene'].get('source_copies') or {}
+        source_copies = _source_copies(control, wanted, job) if wanted else []
+        for index, (source, model, row) in enumerate(source_copies):
+            op = control('POST', '/modelos/control/copies/post/%d' % source)
+            started = time.monotonic()
+            while True:
+                op = control('GET', '/modelos/control/loads/%d' % op['operation'])
+                if op['state'] == 'ready':
+                    instance_of[model] = op['instance']
+                    break
+                if op['state'] == 'failed':
+                    raise RuntimeError('Scene source copy %s failed: status %d' % (model, op['status']))
+                if time.monotonic() - started >= cfg.get('ready_timeout_s', 600):
+                    raise RuntimeError('Scene source copy %s did not become ready' % model)
+                time.sleep(.1)
+            active, _ = model_state(control, model, 'ready', cfg.get('ready_timeout_s', 600))
+            save(job/'copies.json', dict(instances=instance_of, source_copies=len(source_copies),
+                                         last=dict(operation=op['operation'], state=op['state'],
+                                                   instance=op['instance'], source=source)))
         for n in range(copies):
             op = control('POST', '/modelos/control/copies/post')
             started = time.monotonic()
@@ -356,8 +409,16 @@ def scene(job, inputs, cfg):
             save(job/'copies.json', dict(instances=instance_of,
                                          last=dict(operation=op['operation'], state=op['state'],
                                                    instance=op['instance'], retained=op.get('retained_context'))))
-        if cfg['scene'].get('model_instances') is None and instance_of:
-            cfg['scene']['model_instances'] = instance_of
+        if instance_of:
+            # Merge rather than replace: a scene may name some Instances itself (a source copy's number is
+            # only known after activation) and let activation fill the rest.
+            merged = dict(cfg['scene'].get('model_instances') or {})
+            for model, instance in instance_of.items():
+                if instance is not None:
+                    merged[model] = instance
+            cfg['scene']['model_instances'] = {k: v for k, v in merged.items() if v is not None}
+        if not cfg['scene'].get('model_instances'):
+            cfg['scene'].pop('model_instances', None)
         if cfg['scene'].get('policy'):
             instance = next(row['instance'] for row in active['models'] if row['id'] == target)
             selection = control('POST', '/modelos/control/policy/%d/%s' % (instance, cfg['scene']['policy']))

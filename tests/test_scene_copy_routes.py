@@ -3,7 +3,7 @@ from pathlib import Path
 import json
 import tempfile
 import unittest
-from serve.eval.perf import _copy_model_ids, _model_routes, _scene_client
+from serve.eval.perf import _copy_model_ids, _model_routes, _scene_client, _source_copies
 import os
 import sys
 
@@ -112,6 +112,29 @@ class SceneCopyRoutes(unittest.TestCase):
         routes = _model_routes('http://10.0.2.15:8000', cases, cfg)
         self.assertEqual(routes['qwen3-0.6b-copy1'], dict(url='http://10.0.2.15:8000/generate/1', model='Qwen3-0.6B'))
         self.assertEqual(routes['qwen3-8b-copy1'], dict(url='http://10.0.2.15:8000/generate/2', model='Qwen3-8B'))
+
+    def test_a_source_copy_resolves_its_token_from_the_guest_enumeration(self):
+        # `copies/post/<source>` takes the runtime's source token, which is slot+1, NOT the device the
+        # scene thinks in. The scene names a device; the token must come from the guest's own
+        # `native-images` reply, or a layout change silently activates the wrong Image.
+        calls = []
+        def control(method, path):
+            calls.append((method, path))
+            if path == '/modelos/control/native-images':
+                return {'native_sources': [{'source': 5, 'slot': 4, 'device': 1, 'bytes': 1381466112},
+                                           {'source': 6, 'slot': 5, 'device': 2, 'bytes': 16453160960}],
+                        'status': 0}
+            if path.startswith('/modelos/control/copies/post/'):
+                return {'operation': 7}
+            if path.startswith('/modelos/control/loads/'):
+                return {'state': 'ready', 'instance': 3}
+            if path == '/modelos/control/stats':
+                return {'models': [{'id': 'Qwen3-8B', 'state': 'ready', 'instance': 3}]}
+            return {}
+        row = _source_copies(control, {'qwen3-8b-half': 2}, None)
+        self.assertEqual(row, [(6, 'qwen3-8b-half',
+                                {'source': 6, 'slot': 5, 'device': 2, 'bytes': 16453160960})],
+                         'device 2 must resolve to source token 6, not to 2')
 
 
 if __name__=='__main__':unittest.main()
