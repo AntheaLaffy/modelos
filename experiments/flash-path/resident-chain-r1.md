@@ -43,3 +43,22 @@ native dependent chain and diagnostic tail unchanged. Full prompt image TU
 syntax passes; no build object mutated. Driver AST and official scene
 dry-run pass. These are host/fence checks; actual GPU root removal and
 serving performance remain pending in the one affected scene.
+
+
+Affected PF0 job `/workspaces/modelos/jobs/bench-flash-resident-chain-r1`
+completed5/5 requests/640 tokens on2026-11-14,01:36:08–01:37:52. The driver
+queued on the shared build writer until01:35:31, then built successfully
+in the sole canonical directory. Each prompt retained49 full roots and
+chained43/56/53/140/101 resident groups; actual segment counts were
+717/695/565/473/565. All231 paired GPU/wall observations valid. Independent
+oracle unavailable5. Raw analysis stays in lane `resident-chain-r1-analysis.json`.
+
+TTFT p50 **373.418838ms**, versus prior PF0 run-cache **399.454696ms**;
+TPOT8.341479740 versus8.307549551ms. CPU automatic sharing, traffic and
+residency also changed; this one scene per change does not isolate a
+26.04ms boundary-only gain or establish the full floor. Mean prompt
+350.928898ms, PLE12.985951, pairedGPU154.975066, pairedwall
+189.938912, wall-minusGPU34.963846, remaining148.004035ms.
+These elapsed partitions are not pure kernel/CE durations. Output positions
+versus the preceding cache scene: [{'case': 'sg5-0', 'different': 0}, {'case': 'sg5-1', 'different': 103}, {'case': 'sg5-2', 'different': 0}, {'case': 'sg5-3', 'different': 98}, {'case': 'sg5-4', 'different': 76}]. No independent accuracy claim.
+Goal~213ms median and147.70tok/s four-client throughput remains unfinished.
