@@ -79,7 +79,7 @@ The ten numbers below are the coordinator's proposal. They become the paper's cl
 |---|---|---|---|
 | 1 | Models per GPU at the same SLO | Many-model host, Azure Functions arrivals, Azure LLM lengths | vLLM sleep levels 1 and 2, CRIU restore, ServerlessLLM-style |
 | 2 | Cold start to the first token | Fresh guest, Qwen3-0.6B | CRIU restore, fresh SGLang |
-| 3 | Activation to ready | Parked model to its first token | vLLM sleep |
+| 3 | Activation to ready, including parking the model that was running | Parked model to its first token | vLLM sleep, run for real (its park takes 1.35 to 2.06 s in `bench-vllm-sleep1-*/lifecycle/activation.json`) |
 | 4 | Qwen3-0.6B SLO goodput | Open loop, 128/128 | vLLM, SGLang |
 | 5 | Qwen3-8B first token and time per token | Closed loop, B1 and B16 | vLLM, SGLang |
 | 6 | Flash first token and throughput | 1 and 4 clients, distinct prompts | Strata |
@@ -156,6 +156,13 @@ Every lane now builds its pieces of the design until the code matches `docs/desi
 | `flash` (omp, Workspace) | **E.** Step replay on a null GPU with a cost table; the `route` and `batch` policy hooks wired; the repository in open-source form | CPU wait on a memory address (UMWAIT/MWAIT) for the owner and workers in place of interrupts and busy waits | Superseded code in `docs/perf` (195k lines), `experiments/pre-one-system`, `experiments/archive`, `serve/multi` (the design names it for removal) and other paths the design replaces. Keep evidence that `results/` cites, moved under `results/` if needed |
 
 Designs and cross-lane changes go through COORDINATION.md. The omp lane asks a Codex lane to review a design with one line in that lane's `resume-msg.md`.
+
+**After the 09 UTC audit on 11-14 (`audits/detour-2026-11-14T09.md`, checked by the coordinator):**
+- **One function check on HEAD.** The last ModelOS run with correct model output was at 07:08 (`bench-flash-kv-disk24-r2`). The three function jobs after the audit, `dma-kv-flash-function-r1` to `r3`, failed, and no complete canonical build has finished since 08:46. So the landing's check, "the output matches the reference engine" (quote 265), becomes one smoke test in `./modelos test`. It checks Flash on the five ShareGPT prompts at 128 tokens against cold Strata `output_ids`, and Qwen3-0.6B and Qwen3-8B on one or two requests each against vLLM. It reports the common prefix and the agreement as ratios (quote 157). It runs on HEAD whenever a piece lands. `flash` owns it, and the joint function job of `dma` and `kv` moves onto it. A one-token oracle catches too little: the 47 garbled jobs of 11-13 shared 0 to 3 tokens with Strata.
+- **No git stash in the shared tree** (standing rule). The tree holds 29 stash entries. Each lane lists its own in COORDINATION.md, turns what it still needs into commits, and drops the rest.
+- **B deletes what it replaces.** Host-side code that the device-driven Step removes, such as the per-layer GPU-ready and CPU-finished handshake, is deleted when B lands, rather than translated to Rust first. A hardware probe runs together with its first use, in the same job. B's Programs record a start and an end time at each patch point; E's replay takes its cost table from those times instead of fitting the old records.
+- **Quota.** The local Codex login was at 43% at 10:46 UTC and rises about 8 points an hour, so it reaches 95% near 17:00 UTC. Before then each lane commits its piece in a state that builds.
+- **Notes.** COORDINATION.md sections before the 07:25 restart moved to `COORDINATION-archive-to-20261114T0725.md`. Each lane keeps the end of its `cont.md` and moves older parts to a dated archive file beside it.
 
 
 ## Architecture first (07:30 UTC on 11-14, quote 261: "我们是不是把这个架构做好更好? 不然优化太慢了. 这周看起来没进展")
