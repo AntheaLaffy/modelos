@@ -1,6 +1,48 @@
 /* SPDX-License-Identifier: MIT */
 /* Included by the native owner. Only original production kernels are emitted;
  * all metadata, frame staging, KV pages and final Commit stay owner-held. */
+static bool source_vllm_plan_reuse(struct source_instance *model,const struct mos_vllm8b_step_v1 *p) {
+    const struct source_compute_cache *c=&model->compiled;
+    const struct source_vllm_plan_key *key=&model->vllm_plan;
+    if(model->pending || !c->valid || !model->frame_constants_ready ||
+       !model->storage_owner || key->storage_owner!=model->storage_owner ||
+       key->generation!=model->vllm_generation || key->kernel_times!=model->kernel_times ||
+       c->profiled!=model->profile_step || c->count!=model->count ||
+       c->prefix_words!=model->words || c->prefix_ops!=model->ops || c->prefix_release!=model->release ||
+       c->words>ARRAY_SIZE(c->push) || model->words>source_stream_commands(model)/4 ||
+       c->words>source_stream_commands(model)/4-model->words ||
+       memcmp(&key->step,p,sizeof(*p)) || memcmp(key->layers,p->layers,sizeof(key->layers)) ||
+       memcmp(key->bank,model->vllm_bank,sizeof(key->bank)))return false;
+    memcpy(source_commands(model)+model->words,c->push,c->words*sizeof(u32));
+    model->words+=c->words;model->frames_used=c->frames;model->ops=c->ops;model->release=c->release;
+    model->chain_frame=c->chain_frame;model->chainable=c->chainable;
+    model->chain_system=c->chain_system;model->local_bound=c->local_bound;
+    if(model->profile_step) {
+        model->times[MOS_PROFILE_KERNELS]+=c->frames;
+        model->times[MOS_PROFILE_DMA_BYTES]+=c->copy_bytes;model->times[MOS_PROFILE_ACQUIRES]+=c->acquires;
+    }
+    return true;
+}
+static void source_vllm_plan_save(struct source_instance *model,const struct mos_vllm8b_step_v1 *p,
+    unsigned words,unsigned ops,unsigned release,u64 bytes,u64 acquires) {
+    struct source_compute_cache *c=&model->compiled;c->valid=false;
+    if(model->pending || !model->storage_owner || !model->frames_used || words>model->words ||
+       model->words>source_stream_commands(model)/4 || model->words-words>ARRAY_SIZE(c->push))return;
+    if(model->profile_step && (model->times[MOS_PROFILE_DMA_BYTES]<bytes ||
+       model->times[MOS_PROFILE_ACQUIRES]<acquires))return;
+    struct source_vllm_plan_key *key=&model->vllm_plan;
+    key->step=*p;memcpy(key->layers,p->layers,sizeof(key->layers));
+    memcpy(key->bank,model->vllm_bank,sizeof(key->bank));
+    key->storage_owner=model->storage_owner;key->generation=model->vllm_generation;key->kernel_times=model->kernel_times;
+    c->profiled=model->profile_step;c->count=model->count;
+    c->copy_bytes=c->profiled?model->times[MOS_PROFILE_DMA_BYTES]-bytes:0;
+    c->acquires=c->profiled?model->times[MOS_PROFILE_ACQUIRES]-acquires:0;
+    c->prefix_words=words;c->prefix_ops=ops;c->prefix_release=release;
+    c->words=model->words-words;memcpy(c->push,source_commands(model)+words,c->words*sizeof(u32));
+    c->frames=model->frames_used;c->ops=model->ops;c->release=model->release;
+    c->chain_frame=model->chain_frame;c->chainable=model->chainable;
+    c->chain_system=model->chain_system;c->local_bound=model->local_bound;c->valid=true;
+}
 static int source_vllm_bind(struct source_instance *model,u64 *cursor) {
     struct mos_vllm8b_step_v1 *p=&model->vllm;
     struct mos_native_forward *f=&model->forward;
@@ -124,10 +166,19 @@ static int source_vllm_group(struct source_instance *model,u32 first,u32 count,u
     memset(copy,0,sizeof(*copy));copy->kind=1;copy->source=staging;
     copy->destination=model->attention_metadata;copy->copy_bytes=views.metadata_bytes;
     rc=source_emit(model,copy);if(rc)return rc;
+    /* Only one complete decode group may retain CPU launch input. Fresh
+     * metadata above is never skipped, nor is the final QMD upload/fence. */
+    bool reusable=decode && !first && !group && count==model->count;
+    unsigned prefix_words=model->words,prefix_ops=model->ops,prefix_release=model->release;
+    u64 prefix_bytes=model->times[MOS_PROFILE_DMA_BYTES],prefix_acquires=model->times[MOS_PROFILE_ACQUIRES];
+    if(reusable && source_vllm_plan_reuse(model,&p))return 0;
+    model->compiled.valid=false;
     u64 destination=0;
     rc=mos_native_vllm8b_compose_step_v2(&p,&destination,model,source_vllm_emit);
     if(rc)return rc;
-    return destination==p.tokens?0:-EIO;
+    if(destination!=p.tokens)return -EIO;
+    if(reusable)source_vllm_plan_save(model,&p,prefix_words,prefix_ops,prefix_release,prefix_bytes,prefix_acquires);
+    return 0;
 }
 
 static int source_vllm_post(struct source_instance *model,u64 begin) {
@@ -143,18 +194,20 @@ static int source_vllm_post(struct source_instance *model,u64 begin) {
         model->ends[i]!=model->ends[0])packed=false;
     if((model->forward.phase && model->count==16)||packed)rc=source_vllm_group(model,0,16,0);
     else for(u32 i=0;i<model->count;i++){rc=source_vllm_group(model,i,1,i);if(rc)break;}
-    if(rc){model->ops=0;return rc;}
+    if(rc){model->compiled.valid=false;model->ops=0;return rc;}
     model->profile_timestamp=false;
     if(begin) {
         struct mos_native_model_op *stamp=&model->vllm_op;
         memset(stamp,0,sizeof(*stamp));stamp->kind=1;stamp->source=model->forward.tokens;
         stamp->destination=source_signal_va(model)+32;stamp->copy_bytes=8;
-        rc=source_emit(model,stamp);if(rc){model->ops=0;return rc;}
+        rc=source_emit(model,stamp);if(rc){model->compiled.valid=false;model->ops=0;return rc;}
         u32 *push=source_commands(model);
-        if(model->words<17 || push[model->words-2]!=0x200180c0 || ((push[model->words-1]>>3)&3)!=1)return -EINVAL;
+        if(model->words<17 || push[model->words-2]!=0x200180c0 || ((push[model->words-1]>>3)&3)!=1) {
+            model->compiled.valid=false;model->ops=0;return -EINVAL;
+        }
         push[model->words-1]=(push[model->words-1]&~(3U<<3))|(2U<<3);model->profile_timestamp=true;
     }
-    rc=source_upload_frames(model);if(rc){model->ops=0;return rc;}
+    rc=source_upload_frames(model);if(rc){model->compiled.valid=false;model->ops=0;return rc;}
     if(begin)model->times[MOS_PROFILE_COMPOSE_NS]+=role_now_ns()-begin;
-    return source_post(model);
+    rc=source_post(model);if(rc)model->compiled.valid=false;return rc;
 }

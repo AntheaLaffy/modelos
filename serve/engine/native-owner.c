@@ -17,6 +17,7 @@
 #include "../memory/move.h"
 #include "native-forward.h"
 #include "native-vllm.h"
+#include "native-vllm-plan.h"
 #include "native-image-data.h"
 #include "training-state-data.h"
 #ifndef MOS_NATIVE_PROGRAM_FAMILY
@@ -280,6 +281,7 @@ struct source_instance {
     u64 vllm_arena[2048],vllm_metadata,vllm_generation;
     struct mos_native_model_op vllm_op;
     bool vllm_bank_checked;
+    struct source_vllm_plan_key vllm_plan;
 
     unsigned frames_used,words,ops,quantum,count,chain_frame;
     bool chainable,chain_system,round_cpu_write,local_bound;
