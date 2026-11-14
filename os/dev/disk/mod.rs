@@ -30,8 +30,12 @@ mod role {
         ) -> i32;
         fn mos_strata_object_read_poll(disk: *mut c_void, used: *mut Used) -> i32;
         fn mos_strata_object_read_limit(disk: *mut c_void, source: u64, destination: u64, bytes: u32) -> u32;
+        fn mos_strata_object_write_validate(disk: *mut c_void, destination: u64, bytes: u64) -> i32;
+        fn mos_strata_object_write_limit(disk: *mut c_void, source: u64, destination: u64, bytes: u32) -> u32;
+        fn mos_strata_object_write_post(disk: *mut c_void, cookie: u64, source: u64, destination: u64, bytes: u32) -> i32;
+        fn mos_strata_object_flush_post(disk: *mut c_void, cookie: u64) -> i32;
     }
-    /// The fixed-memory, IRQ-free virtio-blk backend in strata-storage.c.
+    /// The existing fixed-memory, IRQ-free block queue in strata-storage.c.
     pub struct RoleBlockQueue {
         disk: *mut c_void,
         next: u64,
@@ -41,7 +45,7 @@ mod role {
     impl RoleBlockQueue {
         /// # Safety
         /// The caller owns this open role-backend queue exclusively until all
-        /// reads fence. Every DMA target is an admitted, exclusively writable,
+        /// commands fence. Every DMA operand is an admitted, exclusively owned,
         /// physical model-object range valid through completion. No legacy blocking
         /// reader or close may run concurrently with this adapter.
         pub unsafe fn from_raw(disk: *mut c_void) -> Result<Self> {
@@ -56,15 +60,9 @@ mod role {
             })
         }
     }
-    impl BlockQueue for RoleBlockQueue {
-        fn max_bytes(&self, source: u64, destination: u64, bytes: u32) -> u32 {
-            unsafe { mos_strata_object_read_limit(self.disk, source, destination, bytes) }
-        }
-        fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-            let next = self.next.checked_add(1).ok_or(Error::Capacity)?;
-            match unsafe {
-                mos_strata_object_read_post(self.disk, self.next, source, destination, bytes)
-            } {
+    impl RoleBlockQueue {
+        fn posted(&mut self, result: i32, next: u64) -> Result<Posted> {
+            match result {
                 0 => {
                     if self.inflight == 0 { self.first = self.next; }
                     self.inflight += 1;
@@ -72,8 +70,42 @@ mod role {
                     Ok(Posted::Accepted)
                 }
                 -16 => Ok(Posted::Busy),
+                -22 | -30 | -95 => Err(Error::Invalid),
                 _ => Err(Error::Engine),
             }
+        }
+    }
+    impl BlockQueue for RoleBlockQueue {
+        fn max_bytes(&self, source: u64, destination: u64, bytes: u32) -> u32 {
+            unsafe { mos_strata_object_read_limit(self.disk, source, destination, bytes) }
+        }
+        fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
+            let next = self.next.checked_add(1).ok_or(Error::Capacity)?;
+            let result = unsafe {
+                mos_strata_object_read_post(self.disk, self.next, source, destination, bytes)
+            };
+            self.posted(result, next)
+        }
+        fn validate_write(&self, destination: u64, bytes: u64) -> Result<()> {
+            match unsafe { mos_strata_object_write_validate(self.disk, destination, bytes) } {
+                0 => Ok(()),
+                _ => Err(Error::Invalid),
+            }
+        }
+        fn max_write_bytes(&self, source: u64, destination: u64, bytes: u32) -> u32 {
+            unsafe { mos_strata_object_write_limit(self.disk, source, destination, bytes) }
+        }
+        fn post_write(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
+            let next = self.next.checked_add(1).ok_or(Error::Capacity)?;
+            let result = unsafe {
+                mos_strata_object_write_post(self.disk, self.next, source, destination, bytes)
+            };
+            self.posted(result, next)
+        }
+        fn post_flush(&mut self) -> Result<Posted> {
+            let next = self.next.checked_add(1).ok_or(Error::Capacity)?;
+            let result = unsafe { mos_strata_object_flush_post(self.disk, self.next) };
+            self.posted(result, next)
         }
         fn poll(&mut self) -> Result<Option<Result<()>>> {
             if self.inflight == 0 { return Ok(None); }

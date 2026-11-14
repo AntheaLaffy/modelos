@@ -14,12 +14,28 @@ the owner abort while preserving the original Object.
 
 `ExtentQueue` translates immutable logical source extents and drains all
 accepted reads, including out-of-order failures. It is deliberately read-only.
-`RoleBlockQueue` currently binds the existing polled read transport; its real
-NVMe/virtio write/flush binding is unfinished. The generic write contract does
-not establish physical cache offload or NVMe peer-to-peer operation.
+`RoleBlockQueue` binds reads, writes and queued flush to that same polled
+transport. Only an explicit `cache-vdX` open grants cache write authority; it
+requires an advertised writable, FLUSH-capable device. The dedicated device
+is exclusive cache storage, never a promoted boot/Image/model input. The
+transport accepts exact sector-aligned cache objects and rejects unaligned
+writes before admission, without read/modify/write of neighboring sectors.
+Virtio writes and flushes fence on their one-byte status, not read payload
+length. Flush admission waits for prior commands to retire.
+
+The existing boot NVMe Image partition remains read-only: it has no admitted
+writable cache namespace. This binding and its CPU contracts do not establish
+physical NVMe cache offload, peer-to-peer operation or a served prefix hit.
+
 
 Focused check:
 `cargo test --manifest-path serve/core/Cargo.toml --lib disk::`.
 The adjacent fixtures verify byte round trips, delayed flush publication,
 read-only rejection and uncertain ownership against the real ObjectMemory Move.
 They establish transport contracts on CPU, not hardware or model output.
+
+Run `python3 os/dev/disk/test_role_queue.py` for the C/Rust boundary fixture.
+It compiles the production role queue and Rust adapter, emulates device DMA
+and used-ring entries, and checks write/flush/read byte agreement, permission
+and alignment rejection, and retention on malformed completions. It does not
+access a physical disk.

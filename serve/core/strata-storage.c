@@ -11,13 +11,15 @@
 #include "block-ring.h"
 #define ROLE_VQ_MAX 1024
 #define ROLE_BLK_F_SIZE_MAX (1U << 1)
+#define ROLE_BLK_F_RO (1U << 5)
+#define ROLE_BLK_F_FLUSH (1U << 9)
 #define ROLE_BLK_READ_MAX (1U << 20)
 struct role_desc {u64 address;u32 bytes;u16 flags,next;};
 struct role_used {u32 id,bytes;};
 struct mos_strata_disk {
  u16 io,size,available,completed;
  u64 capacity,read_bytes,read_requests;
- bool open,nvme;
+ bool open,nvme,cache;
  u32 read_limit,active,peak;
 };
 /* The virtio timing device and the NVMe boot adapter are separate devices
@@ -62,8 +64,10 @@ int mos_strata_disk_open(const char *name,struct mos_strata_disk **result)
 {
  unsigned bdf,ordinal=0;u32 bar=0;
  if(!name||!result)return -22;
- bool strict=!strncmp(name,"model-",6);
- if(strict)name+=6;
+ bool cache=!strncmp(name,"cache-",6);
+ if(cache)name+=6;
+ bool strict=cache||!strncmp(name,"model-",6);
+ if(strict&&!cache)name+=6;
  bool boot=!strcmp(name,"boot");
  if(strict&&boot)return -22;
  if(!boot&&(strlen(name)!=3||name[0]!='v'||name[1]!='d'||name[2]<'a'||name[2]>'h'))return -22;
@@ -84,9 +88,13 @@ int mos_strata_disk_open(const char *name,struct mos_strata_disk **result)
  if(blk_reset(d))return -5;
  role_out(d->io+18,1);role_out(d->io+18,3);
  /* No indirect descriptors, event-index suppression, MSI-X or IRQs. */
- u32 negotiated=blk_inl(d->io)&ROLE_BLK_F_SIZE_MAX;
+ u32 offered=blk_inl(d->io);
+ if(cache&&(offered&ROLE_BLK_F_RO)){blk_reset(d);return -30;}
+ if(cache&&!(offered&ROLE_BLK_F_FLUSH)){blk_reset(d);return -95;}
+ u32 negotiated=offered&(ROLE_BLK_F_SIZE_MAX|ROLE_BLK_F_RO|ROLE_BLK_F_FLUSH);
+ d->cache=cache;
  d->read_limit=ROLE_BLK_READ_MAX;
- if(negotiated){
+ if(negotiated&ROLE_BLK_F_SIZE_MAX){
   /* Legacy config begins at20 without MSI-X; size_max follows capacity.
    * Zero means no device limit. One contiguous data descriptor is used. */
   u32 maximum=blk_inl(d->io+28);
@@ -129,26 +137,62 @@ u32 mos_strata_object_read_limit(struct mos_strata_disk *d,u64 source,u64 destin
 }
 /* A single owner fills/polls each hardware queue. Both transports retire
  * independent model-object cookies, including out-of-order completions. */
-int mos_strata_disk_post(struct mos_strata_disk *d,u64 cookie,u64 sector,void *destination,size_t bytes)
+static int role_disk_post_command(struct mos_strata_disk *d,u64 cookie,u64 sector,
+ void *buffer,size_t bytes,u32 type)
 {
- if(!role_disk_open(d)||!cookie||!bytes||bytes>d->read_limit||(bytes&511)||!destination||
-    (role_pa(destination)&511)||sector>d->capacity||(bytes>>9)>d->capacity-sector)return -22;
- if(d->nvme)return role_nvme_post(cookie,sector*512,destination,bytes);
+ if(!role_disk_open(d)||!cookie||(type!=0&&type!=1&&type!=4))return -22;
+ if(type&&!d->cache)return -30;
+ if(type==4){
+  if(bytes||buffer||sector)return -22;
+  if(d->active)return -16;
+ }else if(!bytes||bytes>d->read_limit||(bytes&511)||!buffer||
+    (role_pa(buffer)&511)||sector>d->capacity||(bytes>>9)>d->capacity-sector)return -22;
+ if(d->nvme)return type?-30:role_nvme_post(cookie,sector*512,buffer,bytes);
  int slot=role_block_find(role_reads,d->size/3);if(slot<0)return slot;
- int rc=role_block_begin(role_reads+slot,cookie,bytes);if(rc)return rc;
+ int rc=type?role_block_begin_status(role_reads+slot,cookie):role_block_begin(role_reads+slot,cookie,bytes);
+ if(rc)return rc;
  struct role_desc *desc=(void *)role_disk_ring;
  volatile u16 *avail=(void *)(role_disk_ring+d->size*16);
  unsigned head=3*slot;
- role_disk_request[slot].type=0;role_disk_request[slot].priority=0;role_disk_request[slot].sector=sector;
+ role_disk_request[slot].type=type;role_disk_request[slot].priority=0;role_disk_request[slot].sector=sector;
  role_disk_status[slot]=255;role_object_copy[slot].bytes=0;
- desc[head]=(struct role_desc){role_pa(&role_disk_request[slot]),16,1,head+1};
- desc[head+1]=(struct role_desc){role_pa(destination),bytes,3,head+2};
+ desc[head]=(struct role_desc){role_pa(&role_disk_request[slot]),16,1,head+(type==4?2:1)};
+ desc[head+1]=type==4?(struct role_desc){0}:
+  (struct role_desc){role_pa(buffer),bytes,type==0?3:1,head+2};
  desc[head+2]=(struct role_desc){role_pa((const void *)&role_disk_status[slot]),1,2,0};
  avail[2+(d->available%d->size)]=head;
  d->active++;if(d->peak<d->active)d->peak=d->active;
  asm volatile("sfence":::"memory");avail[1]=++d->available;
  asm volatile("mfence":::"memory");blk_outw(d->io+16,0);return 0;
 }
+int mos_strata_disk_post(struct mos_strata_disk *d,u64 cookie,u64 sector,void *destination,size_t bytes)
+{
+ return role_disk_post_command(d,cookie,sector,destination,bytes,0);
+}
+int mos_strata_object_write_validate(struct mos_strata_disk *d,u64 destination,u64 bytes)
+{
+ if(!role_disk_open(d))return -22;
+ if(!d->cache||d->nvme)return -30;
+ if(!bytes||((destination|bytes)&511)||d->capacity>~0UL/512||
+    destination>d->capacity*512||bytes>d->capacity*512-destination)return -22;
+ return 0;
+}
+u32 mos_strata_object_write_limit(struct mos_strata_disk *d,u64 source,u64 destination,u32 bytes)
+{
+ if(mos_strata_object_write_validate(d,destination,bytes)||(source&511))return 0;
+ return d->read_limit;
+}
+int mos_strata_object_write_post(struct mos_strata_disk *d,u64 cookie,u64 source,u64 destination,u32 bytes)
+{
+ int rc=mos_strata_object_write_validate(d,destination,bytes);if(rc)return rc;
+ if(!role_ram_contains(source,bytes))return -22;
+ return role_disk_post_command(d,cookie,destination>>9,role_va(source),bytes,1);
+}
+int mos_strata_object_flush_post(struct mos_strata_disk *d,u64 cookie)
+{
+ return role_disk_post_command(d,cookie,0,NULL,0,4);
+}
+
 int mos_strata_disk_poll(struct mos_strata_disk *d,struct mos_strata_disk_completion *out)
 {
  if(!role_disk_open(d)||!out)return -22;
@@ -164,7 +208,7 @@ int mos_strata_disk_poll(struct mos_strata_disk *d,struct mos_strata_disk_comple
  unsigned slot=head/3;struct role_block_request *r=role_reads+slot;
  int rc=role_block_complete(r,entry->bytes,role_disk_status[slot]);if(rc<0)return rc;
  out->cookie=r->cookie;out->result=rc?-5:0;
- if(!rc){
+ if(!rc&&role_disk_request[slot].type==0){
   if(role_object_copy[slot].bytes)memcpy(role_va(role_object_copy[slot].destination),
    role_va(role_object_bounce+(u64)slot*ROLE_OBJECT_STAGING+role_object_copy[slot].shift),role_object_copy[slot].bytes);
   d->read_bytes+=role_object_copy[slot].bytes?role_object_copy[slot].bytes:r->bytes;d->read_requests++;

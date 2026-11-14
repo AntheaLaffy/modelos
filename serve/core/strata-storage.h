@@ -25,6 +25,17 @@ u32 mos_strata_object_read_limit(struct mos_strata_disk *,u64 source,u64 destina
  * staging for unaligned rows. A completion fences the entire object slice. */
 int mos_strata_object_read_post(struct mos_strata_disk *,u64 cookie,u64 source,u64 destination,u32 bytes);
 int mos_strata_object_read_poll(struct mos_strata_disk *,struct mos_strata_disk_completion *);
+/* Only an explicitly opened cache-vdX device grants write authority. Its
+ * complete capacity is exclusive cache storage, advertised writable and
+ * FLUSH-capable. Model/boot handles cannot be promoted. Exact sector-aligned
+ * cache objects need no read/modify/write or writes outside their range.
+ * Data and queued flush commands retire through the SAME object_read_poll.
+ * Flush waits for outstanding data commands to fence before admission. */
+int mos_strata_object_write_validate(struct mos_strata_disk *,u64 destination,u64 bytes);
+u32 mos_strata_object_write_limit(struct mos_strata_disk *,u64 source,u64 destination,u32 bytes);
+int mos_strata_object_write_post(struct mos_strata_disk *,u64 cookie,u64 source,u64 destination,u32 bytes);
+int mos_strata_object_flush_post(struct mos_strata_disk *,u64 cookie);
+
 int mos_strata_disk_post(struct mos_strata_disk *,u64 cookie,u64 sector,void *,size_t);
 int mos_strata_disk_poll(struct mos_strata_disk *,struct mos_strata_disk_completion *);
 #endif

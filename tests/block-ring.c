@@ -28,6 +28,12 @@ int main(void) {
  assert(role_block_complete(q,1,1)==1&&!q->active); /* I/O error is fenced. */
  assert(role_block_begin(q,0,512)==-22&&!q->active);
  assert(role_block_begin(q,1,513)==-22&&!q->active);
- puts("BLOCK_RING_PASS:341 independent cookies, out-of-order fences, depth backpressure, slot reuse, malformed/duplicate ownership retained");
+ assert(!role_block_begin_status(q,10001)&&q->bytes==0);
+ assert(role_block_complete(q,0,0)==-5&&q->active);
+ assert(role_block_complete(q,513,0)==-5&&q->active);
+ assert(!role_block_complete(q,1,0)&&!q->active);
+ assert(!role_block_begin_status(q,10002));
+ assert(role_block_complete(q,1,1)==1&&!q->active);
+ puts("BLOCK_RING_PASS:341 independent cookies, out-of-order fences, depth backpressure, slot reuse, write/flush status fences, malformed/duplicate ownership retained");
  return 0;
 }
