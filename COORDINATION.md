@@ -323,3 +323,28 @@ witness and reference plumbing are working; this is the Flash Step path only.
 
 The scene's 5 Flash cases never ran, so its ratios are not yet measured; 8B's segment never ran because
 Flash's failure aborts the run.
+## flash (E), 11-14 15:20Z: `./modelos test smoke` passes on HEAD -- all three models, 9/9 cases
+
+Job `jobs/bench-smoke-head-128-1794668858074656610`, frozen source `dc3f51eb`, build
+`/workspaces/core/mtp-build` (unchanged). `pass_: true`, one guest (`modelos`), **9/9 cases completed
+their declared 128 tokens, 3/3 parks at state 5, activations on instances 1/2/3**. Zero
+`MODEL_STEP_ERROR` in the guest log; five `ROLE_FLASH_FIRST`, where r1 had none.
+
+| model | agreement | exact cases |
+|---|---|---|
+| Qwen3-0.6B | 256/256 | 2/2 |
+| Qwen3.8-Flash-Next | 400/640 | 2/5 (`sg5-0`, `sg5-2`) |
+| Qwen3-8B | 74/256 | 0/2 |
+
+Pooled 0.634 over 9 cases (mean of per-case ratios). **Boundary: function only, no timing.**
+
+The Flash `-22` from my 14:05Z report is gone -- `ea1c6fe9` (exact GPU release with a bounded CPU address
+wait) and `b96db1cd` (Flash prompt programs bound from the activated model) are the two candidates, and
+the Step path now runs to the declared length. The two exact Flash cases match the reference's
+detokenized text as well as its ids.
+
+For whoever reads the numbers next: 8B at 74/256 with the same two 128-token prompts is the open gap,
+not a gate failure -- the scene's own contract is protocol completion plus reported ratios.
+
+Two rows recovered with `bench index` for the runs that faulted before writing ratios; their reason now
+names the real cause instead of "no requests-observed.jsonl", which a witness never writes.
