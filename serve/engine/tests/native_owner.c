@@ -1201,6 +1201,31 @@ static void flash_prompt_spans(void) {
  for(unsigned i=0;i<ARRAY_SIZE(context_objects);i++)assert(!context_objects[i].data);
  puts("FLASH_SPAN_OWNER_HOST_PASS prompt_span=8+1 posts=3 borrowed_inputs_and_output_fences=1 next_position=10 no_gpu_math=1");
 }
+static void flash_restored_prompt_suffix(void) {
+ memset(&flash_span,0,sizeof(flash_span));
+ struct engine_instance c={.image_key=2,.format=MOS_IMAGE_GRAPH,.load_phase=4,.flash=&flash_span,.cur=-1,
+  .description={.context=1024,.vocab=2048}};
+ u32 prompt[10];for(u32 i=0;i<10;i++)prompt[i]=20+i;
+ struct mos_work w={.handle={.slot=0,.generation=9},.request=100,.count=10};
+ assert(!mos_engine_instance_reserve_budget(&c,&w,prompt,3));
+ /* Receipt already followed all readback/payload/Commit fences. The actual
+  * owner must accept its nonzero position and preserve that destination. */
+ c.reqs[c.cur].restored=9;c.flash_position=9;c.flash_new=false;w.position=9;
+ assert(mos_engine_instance_prefill_quantum(&c,512,1,&w)==1);
+ assert(!mos_engine_instance_submit(&c,0,1,&w));
+ u32 out=0;int rc=0,polls=0;
+ while((rc=mos_engine_instance_poll(&c,&out))==0&&polls++<24) {
+  assert(!flash_span.state_pending); /* no initialized-version restore */
+  if(flash_span.pending) {
+   assert(flash_span.rows==1&&flash_span.position==9&&*flash_span.tokens==(int)prompt[9]);
+   flash_span.complete=true;
+  }
+ }
+ assert(rc==1&&polls<24&&flash_span.posts==1&&out==1009&&c.flash_position==10);
+ assert(!mos_engine_instance_release(&c,&w));
+ for(unsigned i=0;i<ARRAY_SIZE(context_objects);i++)assert(!context_objects[i].data);
+ puts("FLASH_PREFIX_OWNER_HOST_PASS restored_position=9 suffix_rows=1 initialized_restore=0 no_gpu_math=1");
+}
 static void captured_request_rows(void) {
     struct engine_instance *c=calloc(1,sizeof(*c));assert(c);c->format=MOS_IMAGE_NATIVE;
     struct mos_work work[64],mapped[64];
@@ -1544,6 +1569,7 @@ int main(void) {
     engine_instance_states();
     flash_activation_order();
     flash_prompt_spans();
+    flash_restored_prompt_suffix();
     instance_kv_bindings();
     parking_states(1);parking_states(4);
     instance_mapping_bounds();adjacent_compute_dependencies();prepared_compute_reuse();

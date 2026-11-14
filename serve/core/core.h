@@ -28,6 +28,7 @@ int modelos_serve_worker(unsigned int cpu);
 int modelos_serve_network(void *unused);
 #endif
 #include "../../os/mem/prefix/prefix-cache.h"
+#include "../../os/mem/prefix/snapshot.h"
 int mos_prefix_configure(u32 enabled);
 int mos_prefix_flush(void);
 int mos_engine_prefix_start(void) __attribute__((weak));
@@ -126,6 +127,11 @@ u64 mos_engine_instance_gather_ns(struct engine_instance *context);
 int mos_engine_instance_prefix(struct engine_instance *context,u32 op,const struct mos_work *work);
 long long mos_engine_instance_prefix_lookup(struct engine_instance *,const struct mos_work *,const u32 *,u64 scope);
 int mos_engine_instance_prefix_publish(struct engine_instance *,const struct mos_work *,u64 scope);
+int mos_engine_instance_prefix_restore_start(struct engine_instance *,const struct mos_work *,const u32 *,u64,
+ struct mos_prefix_restore_receipt *);
+int mos_engine_instance_prefix_restore_cancel(struct engine_instance *,u64);
+int mos_engine_instance_prefix_restore_poll(struct engine_instance *,u64,struct mos_prefix_restore_receipt *);
+
 int mos_engine_instance_prefix_invalidate(struct engine_instance *);
 int mos_engine_instance_prefill_quantum(struct engine_instance *context,u32 requested,u32 count,const struct mos_work *work);
 int mos_engine_instance_submit(struct engine_instance *context,u32 phase,u32 count,const struct mos_work *work);

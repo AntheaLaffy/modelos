@@ -13,6 +13,7 @@ struct mos_prefix_snapshot_ports {
  mos_mem_u64 descriptor_bytes;
 };
 struct mos_prefix_restore_receipt {mos_mem_u64 ticket;mos_mem_u32 consumed,tier;};
+int mos_prefix_snapshot_budget(mos_mem_u64 descriptor,mos_mem_u64 tokens,mos_mem_u64 backing,mos_mem_u64 *);
 int mos_prefix_snapshot_create(void *model,const struct mos_prefix_snapshot_ports *,
  const struct mos_prefix_identity *,mos_mem_u64 ram_budget,void **owner);
 int mos_prefix_snapshot_save(void *owner,const mos_mem_u32 *key,mos_mem_u64 length,mos_mem_u64 scope);

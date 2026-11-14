@@ -1838,6 +1838,34 @@ FLASH_API int mos_strata_snapshot_retire(void *model,struct mos_strata_snapshot 
  s->phase=5;int rc=mos_mapped_ram_retire(&s->backing);
  if(rc==1)s->phase=6;return rc;
 }
+static int snapshot_post_port(void *model,void *s){return mos_strata_snapshot_post(model,s);}
+static int snapshot_poll_port(void *model,void *s){return mos_strata_snapshot_poll(model,s);}
+static int snapshot_restore_port(void *model,void *s){return mos_strata_snapshot_restore(model,s);}
+static int snapshot_retire_port(void *model,void *s){return mos_strata_snapshot_retire(model,s);}
+static int snapshot_info_port(void *snapshot,struct mos_prefix_snapshot_info *out) {
+ struct mos_strata_snapshot *s=snapshot;if(!s||!out||s->phase!=3||s->error)return -EINVAL;
+ *out=(struct mos_prefix_snapshot_info){s->checkpoint.version.position,s->frame.space.payload_bytes,s->backing.bytes};return 0;
+}
+FLASH_API int mos_strata_model_prefix_budget(void *model,mos_u64 *budget) {
+ struct joint_owner *o=model;if(!o||o->load_phase!=10||!budget)return -EINVAL;
+ struct mos_image_text_source source;struct mos_checkpoint_schema_workspace space;struct mos_checkpoint_frame_layout frame;
+ int rc=mos_image_directory_state(o->load_raw,o->load_raw_bytes,&source);if(rc)return rc;
+ rc=mos_checkpoint_schema_workspace((const u8 *)o->load_raw+source.offset,source.bytes,0,o->description.context-1,&space);if(rc)return rc;
+ rc=mos_checkpoint_frame_layout(&space,&frame);if(rc)return rc;
+ return mos_prefix_snapshot_budget(sizeof(struct mos_strata_snapshot),o->description.context,frame.bytes,budget);
+}
+FLASH_API int mos_strata_model_prefix_open(void *model,void **owner) {
+ struct joint_owner *o=model;mos_u64 budget;int rc=mos_strata_model_prefix_budget(model,&budget);if(rc)return rc;
+ /* The admitted Image/tokenizer/layout remain owned by this exact Object
+  * generation. Moving data banks does not change this model identity. */
+ u64 generation=((u64)o->id.slot<<32)|o->id.generation;
+ struct mos_prefix_identity identity={o->description.key,generation,o->id.namespace,generation,2,o->description.key,0,1};
+ const struct mos_prefix_snapshot_ports ports={.allocate=mos_role_ram_alloc,.address=mos_owner_ram_address,
+  .free=mos_role_object_free,.post=snapshot_post_port,.poll=snapshot_poll_port,
+  .restore=snapshot_restore_port,.retire=snapshot_retire_port,.info=snapshot_info_port,
+  .descriptor_bytes=sizeof(struct mos_strata_snapshot)};
+ return mos_prefix_snapshot_create(model,&ports,&identity,budget,owner);
+}
 FLASH_API mos_u32 mos_strata_model_capacity(void *model) {
  struct joint_owner *o=model;return o?o->instance.binding.io.max_tokens:0;
 }

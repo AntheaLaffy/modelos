@@ -8,9 +8,11 @@ struct AsyncPrefix {
     retained_prompt: Vec<u32>,
     cancelled: Vec<u64>,
     released: u32,
+    serial_restore: bool,
     steps: Vec<Vec<Work>>,
 }
 impl Engine for AsyncPrefix {
+    fn prefix_restore_serializes_steps(&self)->bool {self.serial_restore}
     fn load(&mut self, image: &Image) -> Result<()> {
         self.cpu.load(image)
     }
@@ -73,6 +75,7 @@ fn owner(start: Result<PrefixRestore>) -> Box<Instance<AsyncPrefix>> {
             retained_prompt: vec![],
             cancelled: vec![],
             released: 0,
+            serial_restore: false,
             steps: vec![],
         },
         Policy::Deadline,
@@ -208,4 +211,17 @@ fn a_ticket_cannot_borrow_two_request_destinations() {
     assert_eq!(c.accounting().live, 2);
     assert_eq!(c.engine.released, 0);
     assert_eq!(c.state(), InstanceState::Failed);
+}
+
+#[test]
+fn exclusive_bank_restore_holds_other_step_writers_until_its_fence() {
+    let mut c=owner(Ok(PrefixRestore::Pending(7)));c.engine.serial_restore=true;
+    let restored=c.admit(admission(1,1),&[1,2,3,4]).unwrap();
+    let mut other=admission(2,2);other.sharing_scope=0;
+    c.admit(other,&[8,9]).unwrap();
+    assert!(!c.submit_step().unwrap());assert!(c.engine.steps.is_empty());
+    c.engine.polls.push_back(Ok(ready(3,PrefixSource::Ram)));
+    c.poll_step(&mut [None;SLOTS]).unwrap();
+    assert_eq!(c.requests[restored.slot as usize].unwrap().position,3);
+    assert!(c.submit_step().unwrap());
 }

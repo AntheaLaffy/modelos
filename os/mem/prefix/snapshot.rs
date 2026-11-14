@@ -56,6 +56,16 @@ unsafe fn evict(s:&mut Owner)->i32 {
     ptr::write_bytes(s.descriptor.cast::<u8>(),0,s.ports.descriptor_bytes as usize);
     1
 }
+/// The same footprint used by create; reserves maximum admitted key/frame
+/// storage in the Instance envelope before any Request is admitted.
+#[no_mangle]
+pub unsafe extern "C" fn mos_prefix_snapshot_budget(descriptor:u64,tokens:u64,backing:u64,out:*mut u64)->i32 {
+    if !storage(out,1) || descriptor==0 || tokens<2 || backing==0{return INVALID;}
+    let result=align(size_of::<Owner>() as u64).and_then(|n|n.checked_add(descriptor).ok_or(OVERFLOW))
+        .and_then(|n|tokens.checked_mul(4).and_then(|k|n.checked_add(k)).ok_or(OVERFLOW))
+        .and_then(|n|n.checked_add(backing).ok_or(OVERFLOW));
+    match result {Ok(n)=>{*out=n;0},Err(rc)=>rc}
+}
 /// Construct one provider owner using the actual metadata allocator. budget is
 /// the Instance's reserved RAM envelope, including descriptor/key/frame bytes.
 /// The two radix nodes are metadata for one retained complete checkpoint;
@@ -155,7 +165,7 @@ pub unsafe extern "C" fn mos_prefix_snapshot_restore(owner:*mut c_void,tokens:*c
     if rc==0{return 2;}if rc!=1{return rc;}
     let rc=s.ports.restore.unwrap()(s.model,s.descriptor);
     if rc!=0 {
-        if rc==BUSY || rc==-11 {
+        if rc==BUSY || rc==-11 || rc==-95 {
             let release=mos_prefix_release(&mut s.lease);return if release!=0{release}else{2};
         }
         s.error=rc;return rc;

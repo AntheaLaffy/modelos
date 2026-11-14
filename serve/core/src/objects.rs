@@ -239,6 +239,9 @@ pub trait Engine {
         -> Result<PrefixRestore> { Ok(PrefixRestore::Miss) }
     /// Pending must echo the exact nonzero ticket. Terminal receipts retire
     /// every data and mapping borrow before Core can dispatch this Request.
+    /// A provider restoring its exclusive session bank also holds that bank's
+    /// Step writer. Providers with independent destination banks leave this false.
+    fn prefix_restore_serializes_steps(&self)->bool { false }
     fn poll_prefix_restore(&mut self, _ticket: u64) -> Result<PrefixRestore> {
         Err(Error::State)
     }
@@ -1067,6 +1070,10 @@ impl<E: Engine> Instance<E> {
         }
         if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
             return Err(Error::State);
+        }
+        if self.engine.prefix_restore_serializes_steps()
+            && self.requests.iter().flatten().any(|r|r.restoring.is_some()) {
+            return Ok(false);
         }
         let eligible = |r: &Request| {
             matches!(

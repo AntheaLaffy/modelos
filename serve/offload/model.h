@@ -6,6 +6,7 @@
 #include "../../os/image/image.h"
 #include "../../os/image/checkpoint.h"
 #include "../../os/mem/mapped.h"
+#include "../../os/mem/prefix/snapshot.h"
 struct mos_text_model;
 /* Image activation is an owner-driven sequence of disk/CPU/MMU Ops.
  * The raw-directory view is exposed first (data=NULL), before opening the
@@ -75,6 +76,8 @@ int mos_strata_snapshot_poll(void *model,struct mos_strata_snapshot *);
  * Only a restored poll==1 can be reported as a prefix hit. */
 int mos_strata_snapshot_restore(void *model,struct mos_strata_snapshot *);
 int mos_strata_snapshot_retire(void *model,struct mos_strata_snapshot *);
+int mos_strata_model_prefix_budget(void *model,mos_u64 *);
+int mos_strata_model_prefix_open(void *model,void **owner);
 
 struct mos_speculation;
 mos_u32 mos_strata_model_capacity(void *model);

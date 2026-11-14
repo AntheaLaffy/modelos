@@ -24,6 +24,8 @@ extern int mos_strata_model_bind_poll(void *) __attribute__((weak));
 extern int mos_strata_model_state_post(void *) __attribute__((weak));
 extern int mos_strata_model_state_poll(void *) __attribute__((weak));
 extern u32 mos_strata_model_capacity(void *) __attribute__((weak));
+extern int mos_strata_model_prefix_open(void *,void **) __attribute__((weak));
+extern int mos_strata_model_prefix_budget(void *,u64 *) __attribute__((weak));
 extern int mos_strata_model_post(void *,u32,const int *,u32,u32,struct mos_speculation *) __attribute__((weak));
 extern int mos_strata_model_poll(void *,const int **,u32 *) __attribute__((weak));
 extern int mos_strata_model_prompt(void *,const int *,u32,u32) __attribute__((weak));
@@ -59,6 +61,7 @@ enum {FLASH_REQS=4,FLASH_QUEUE=160};
 enum {FLASH_MULTI=1,FLASH_MULTI_ROWS=512,FLASH_GATHER_NS=2000000};
 struct flash_req {
     struct mos_request_row row;bool frozen;u32 prompt_count,budget,position,produced,next_pos,qhead,qtail;int next_token;
+    u64 scope,restore_ticket;u32 restored;
     struct mos_work request;struct mos_object_id prompt_owner;u32 *prompt;int *window;int queue[FLASH_QUEUE];
 };
 struct engine_instance {
@@ -66,7 +69,7 @@ struct engine_instance {
     struct mos_object_id owner;
     struct source_instance model;
     struct source_image copy_image; /* immutable checkpoint descriptor, private KV/backend */
-    u64 image_key;struct mos_model_description description;void *flash,*flash_image;
+    u64 image_key;struct mos_model_description description;void *flash,*flash_image,*flash_prefix;
     u32 load_phase,flash_phase,flash_position,flash_prompt_count,flash_quantum,flash_step_rows,flash_step_kind;int load_error;
     u64 flash_placement;u32 flash_placement_mode,flash_placement_phase;
     struct mos_object_id flash_prompt_owner;u32 *flash_prompt;
@@ -263,8 +266,9 @@ int mos_engine_instance_bounds(struct engine_instance *c,u64 out[12]) {
  if(!c||!out||c->format!=MOS_IMAGE_GRAPH||c->load_phase!=4)return -EINVAL;
  u64 model[3],image[2];int rc=mos_strata_model_memory(c->flash,model);if(rc)return rc;
  rc=mos_strata_image_memory(c->flash_image,image);if(rc)return rc;
- out[0]=model[0]+image[0]+FLASH_REQS*model[2];out[1]=model[1]+image[1];   /* host room for FLASH_REQS requests */
- out[2]=model[0]+image[0];out[3]=model[1]+image[1];
+ u64 prefix_budget=0;if(mos_strata_model_prefix_budget){rc=mos_strata_model_prefix_budget(c->flash,&prefix_budget);if(rc)return rc;}
+ out[0]=model[0]+image[0]+prefix_budget+FLASH_REQS*model[2];out[1]=model[1]+image[1];   /* host room for FLASH_REQS requests */
+ out[2]=model[0]+image[0]+prefix_budget;out[3]=model[1]+image[1];
  out[4]=model[2];out[5]=0;
  out[6]=c->description.context-1;out[7]=c->description.context-1;
  out[8]=c->description.context;out[9]=c->description.vocab;
@@ -312,7 +316,7 @@ static int flash_free_bank(const struct engine_instance *c) {
 static void flash_load(struct engine_instance *c,u32 i) {
  struct flash_req *r=&c->reqs[i];
  c->flash_prompt_owner=r->prompt_owner;c->flash_prompt=r->prompt;c->flash_window=r->window;c->flash_prompt_count=r->prompt_count;
- c->flash_request=r->request;c->flash_owned=c->flash_new=true;c->flash_batched=false;c->flash_position=0;c->flash_quantum=1;
+ c->flash_request=r->request;c->flash_owned=true;c->flash_new=!r->restored;c->flash_batched=false;c->flash_position=r->restored;c->flash_quantum=1;
  c->flash_budget=r->budget;c->flash_produced=c->flash_draft_count=c->flash_emit_cursor=c->flash_emit_count=0;
  c->flash_windows=c->flash_rounds=0;c->flash_draft_ns=0;c->flash_drafts=c->flash_emitted=NULL;c->cur=(int)i;
 }
@@ -381,6 +385,10 @@ static int flash_begin_item(struct engine_instance *c) {
  c->flash_work=*w;flash_segment(c);
  pr_info("ROLE_FLASH_PROMPT idx=%d request=%llu count=%u tokens=%u %u %u %u last=%u\n",idx,(u64)w->request,c->flash_prompt_count,c->flash_prompt[0],c->flash_prompt[1],c->flash_prompt[2],c->flash_prompt[3],c->flash_prompt[c->flash_prompt_count-1]);
  c->flash_t_submit=role_now_ns();c->flash_t_reset=c->flash_t_prompt=0;
+ if(c->reqs[idx].restored) {
+  c->flash_new=false;c->flash_t_reset=role_now_ns();c->flash_phase=2;
+  c->reqs[idx].restored=0;return 0;
+ }
  rc=mos_strata_model_state_post(c->flash);if(rc)return rc;
  c->flash_phase=1;return 0;
 }
@@ -411,7 +419,7 @@ static int flash_submit(struct engine_instance *c,u32 phase,u32 count,const stru
   int idx=flash_find(c,w+i);if(idx<0)return -EINVAL;
   const struct flash_req *r=&c->reqs[idx];
   if(phase&&(!r->row.live||!r->row.slotted||w[i].position!=r->position))return -EINVAL;
-  if(!phase&&(r->row.live||r->position||w[i].position)) {
+  if(!phase&&(r->row.live||r->position||w[i].position!=r->restored)) {
    pr_err("ROLE_FLASH_SUBMIT_REJECT idx=%d live=%d rpos=%u wpos=%u count=%u\n",idx,(int)r->row.live,r->position,w[i].position,count);
    return -EINVAL;
   }
@@ -424,7 +432,7 @@ static int flash_submit(struct engine_instance *c,u32 phase,u32 count,const stru
    u32 live=0,rows=0;bool ok=true;
    for(u32 i=0;i<FLASH_REQS;i++)if(c->reqs[i].row.used&&c->reqs[i].row.live)live++;
    for(u32 i=0;i<count;i++){const struct flash_req *r=&c->reqs[flash_find(c,w+i)];
-    if(r->prompt_count<=FLASH_SHORT_READ||r->prompt_count-1>FLASH_MULTI_ROWS){ok=false;break;}rows+=r->prompt_count-1;}
+    if(w[i].position||r->restored||r->prompt_count<=FLASH_SHORT_READ||r->prompt_count-1>FLASH_MULTI_ROWS){ok=false;break;}rows+=r->prompt_count-1;}
    if(ok&&live+count<=FLASH_REQS){c->fb_multi=true;c->flash_phase=15;}
   }
   return 0;
@@ -444,6 +452,11 @@ static int flash_poll_core(struct engine_instance *c,u32 *out) {
  int rc;if(!out)return -EINVAL;
  bool drafting=!c->flash_nodraft&&mos_strata_model_drafts&&mos_strata_model_drafts(c->flash);
  switch(c->flash_phase) {
+ case 12:
+  rc=mos_prefix_snapshot_save_poll(c->flash_prefix);if(!rc)return 0;
+  if(rc!=1&&rc!=2)return rc;
+  pr_info("ROLE_FLASH_PREFIX_SAVE published=%u consumed=%u dependencies=%u tier=0\n",rc==1,c->flash_position,c->flash_prompt_count);
+  *out=0;c->flash_phase=0;return 1;
  case 1:
   rc=mos_strata_model_state_poll(c->flash);if(rc!=1)return rc;
   c->flash_new=false;c->flash_t_reset=role_now_ns();c->flash_phase=2;return 0;
@@ -455,7 +468,13 @@ static int flash_poll_core(struct engine_instance *c,u32 *out) {
    if(rc==-EBUSY||rc==-EAGAIN)return 0;
    if(rc)return rc;
    c->flash_t_prompt=role_now_ns();
-   *out=0;c->flash_position+=rows;c->flash_phase=0;return 1;
+   *out=0;c->flash_position+=rows;
+   if(c->flash_prefix&&!c->flash_nodraft&&c->cur>=0&&c->reqs[c->cur].scope&&
+      c->flash_position+1==c->flash_prompt_count) {
+    rc=mos_prefix_snapshot_save(c->flash_prefix,c->flash_prompt,c->flash_prompt_count,c->reqs[c->cur].scope);
+    if(rc)return rc;c->flash_phase=12;return 0;
+   }
+   c->flash_phase=0;return 1;
   }
   if(c->flash_step_kind) {
    rc=mos_speculation_pack(c->flash_window,mos_strata_model_capacity(c->flash),(int)c->flash_work.token,
@@ -886,6 +905,43 @@ long long mos_engine_instance_prefix_lookup(struct engine_instance *c,const stru
     struct mos_work restore=*w;restore.position=tokens;
     int rc=engine_prefix(c,2,&restore);if(rc)return rc;return (long long)tokens;
 }
+/* Same Core restore contract for both providers. Flash's candidate remains
+ * leased through current-table readback, full payload restore and Commit. */
+int mos_engine_instance_prefix_restore_start(struct engine_instance *c,const struct mos_work *w,
+ const u32 *prompt,u64 scope,struct mos_prefix_restore_receipt *out) {
+ if(!c||!w||!prompt||!scope||!out)return -EINVAL;
+ if(c->format!=MOS_IMAGE_GRAPH) {
+  long long n=mos_engine_instance_prefix_lookup(c,w,prompt,scope);if(n<0)return (int)n;
+  if(!n)return 2;*out=(struct mos_prefix_restore_receipt){0,(u32)n,MOS_TIER_VRAM};return 1;
+ }
+ int idx=flash_find(c,w);if(idx<0)return -EINVAL;
+ struct flash_req *r=&c->reqs[idx];r->scope=scope;
+ /* Only the typed exclusive session bank is supported by StateCopy. */
+ if(c->load_phase!=4||idx!=c->cur||c->flash_phase||c->fb_kind||flash_others_live(c)||!mos_strata_model_prefix_open)return 2;
+ if(!c->flash_prefix) {
+  int rc=mos_strata_model_prefix_open(c->flash,&c->flash_prefix);
+  if(rc==-ENOSPC||rc==-ENOMEM||rc==-EOPNOTSUPP)return 2;if(rc)return rc;
+ }
+ int rc=mos_prefix_snapshot_restore(c->flash_prefix,prompt,w->count,scope,out);
+ if(!rc)r->restore_ticket=out->ticket;return rc;
+}
+int mos_engine_instance_prefix_restore_poll(struct engine_instance *c,u64 ticket,struct mos_prefix_restore_receipt *out) {
+ if(!c||!out||c->format!=MOS_IMAGE_GRAPH||!c->flash_prefix||c->cur<0)return -EINVAL;
+ struct flash_req *r=&c->reqs[c->cur];if(!ticket||r->restore_ticket!=ticket)return -ESTALE;
+ int rc=mos_prefix_snapshot_restore_poll(c->flash_prefix,ticket,out);
+ if(rc==1) {
+  if(!out->consumed||out->consumed>=r->prompt_count)return -EIO;
+  r->restore_ticket=0;r->restored=out->consumed;c->flash_position=out->consumed;c->flash_new=false;
+  pr_info("ROLE_FLASH_PREFIX_RESTORE consumed=%u dependencies=%u tier=%u ticket=%llu fenced=1\n",out->consumed,r->prompt_count,out->tier,ticket);
+ }
+ return rc;
+}
+int mos_engine_instance_prefix_restore_cancel(struct engine_instance *c,u64 ticket) {
+ if(!c||c->format!=MOS_IMAGE_GRAPH||c->cur<0||!ticket||c->reqs[c->cur].restore_ticket!=ticket)return -ESTALE;
+ /* Drain accepted data and mapping work through the same poll. Core keeps
+  * the Request and suppresses a serving hit/output after cancellation. */
+ return 0;
+}
 int mos_engine_instance_prefix_publish(struct engine_instance *c,const struct mos_work *w,u64 scope) {
     if(!c || !w || !scope)return -EINVAL;
     if(c->format==MOS_IMAGE_GRAPH || !role_has_gpu ||
@@ -1045,6 +1101,7 @@ int mos_engine_instance_placement_poll(struct engine_instance *c,u64 step) {
             rc=mos_engine_image_poll(c);if(rc!=1)return rc;
         } else {
             if(c->flash_placement_phase==1) {
+                if(c->flash_prefix){rc=mos_prefix_snapshot_retire(c->flash_prefix);if(rc!=1)return rc;c->flash_prefix=NULL;return 0;}
                 rc=mos_strata_model_close_poll(c->flash);if(rc!=1)return rc;
                 c->flash=NULL;c->flash_placement_phase=2;return 0;
             }
@@ -1060,6 +1117,7 @@ int mos_engine_instance_unload(struct engine_instance *c) {
     if(!c)return -ENODEV;
     if(c->format==MOS_IMAGE_GRAPH) {
         if((c->load_phase!=4&&c->load_phase!=5)||flash_any(c)||c->flash_phase||c->flash_placement)return -EBUSY;
+        if(c->flash_prefix){int rc=mos_prefix_snapshot_retire(c->flash_prefix);if(rc!=1)return rc?rc:-EBUSY;c->flash_prefix=NULL;}
         if(c->flash){int rc=mos_strata_model_close(c->flash);if(rc)return rc;c->flash=NULL;}
         if(c->flash_image){int rc=mos_strata_image_retire(c->flash_image);if(rc!=1)return rc?rc:-EBUSY;c->flash_image=NULL;}
     } else if(role_has_gpu) {int rc=source_unload(&c->model);if(rc)return rc;}

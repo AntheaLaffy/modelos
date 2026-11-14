@@ -98,13 +98,27 @@ impl Engine for Gpu {
         extern "C" {fn mos_engine_instance_prefix_invalidate(context:*mut core::ffi::c_void)->i32;}
         checked(unsafe {mos_engine_instance_prefix_invalidate(self.context)})
     }
+    fn prefix_restore_serializes_steps(&self)->bool {
+        extern "C" {fn mos_engine_instance_format(context:*mut core::ffi::c_void)->u32;}
+        !self.context.is_null() && unsafe {mos_engine_instance_format(self.context)}==image::ImageFormat::Graph as u32
+    }
+    fn cancel_prefix_restore(&mut self,ticket:u64)->Result<()> {
+        extern "C" {fn mos_engine_instance_prefix_restore_cancel(context:*mut core::ffi::c_void,ticket:u64)->i32;}
+        checked(unsafe {mos_engine_instance_prefix_restore_cancel(self.context,ticket)})
+    }
     fn start_prefix_restore(&mut self,w:Work,prompt:&[u32],scope:u64)->Result<PrefixRestore> {
-        extern "C" {fn mos_engine_instance_prefix_lookup(context:*mut core::ffi::c_void,w:*const Work,prompt:*const u32,scope:u64)->i64;}
-        match unsafe {mos_engine_instance_prefix_lookup(self.context,&w,prompt.as_ptr(),scope)} {
-            0=>Ok(PrefixRestore::Miss),
-            n if n>0=>Ok(PrefixRestore::Restored(PrefixReceipt {consumed:u32::try_from(n).map_err(|_|Error::Engine)?,source:PrefixSource::Vram})),
-            _=>Err(Error::Engine),
-        }
+        extern "C" {fn mos_engine_instance_prefix_restore_start(context:*mut core::ffi::c_void,w:*const Work,
+            prompt:*const u32,scope:u64,out:*mut memory::prefix::snapshot::Receipt)->i32;}
+        let mut receipt=memory::prefix::snapshot::Receipt::default();
+        let status=unsafe {mos_engine_instance_prefix_restore_start(self.context,&w,prompt.as_ptr(),scope,&mut receipt)};
+        prefix_restore_receipt(status,receipt)
+    }
+    fn poll_prefix_restore(&mut self,ticket:u64)->Result<PrefixRestore> {
+        extern "C" {fn mos_engine_instance_prefix_restore_poll(context:*mut core::ffi::c_void,ticket:u64,
+            out:*mut memory::prefix::snapshot::Receipt)->i32;}
+        let mut receipt=memory::prefix::snapshot::Receipt {ticket,..Default::default()};
+        let status=unsafe {mos_engine_instance_prefix_restore_poll(self.context,ticket,&mut receipt)};
+        prefix_restore_receipt(status,receipt)
     }
     fn prefix(&mut self, op: PrefixOp, w: Work) -> Result<()> {
         checked(unsafe { mos_engine_instance_prefix(self.context, op as u32, &w) })
@@ -115,6 +129,15 @@ impl Engine for Gpu {
         checked(unsafe { mos_engine_instance_unload(self.context) })?;
         self.context = core::ptr::null_mut();
         Ok(())
+    }
+}
+fn prefix_restore_receipt(status:i32,r:memory::prefix::snapshot::Receipt)->Result<PrefixRestore> {
+    match status {
+        2=>Ok(PrefixRestore::Miss),
+        0 if r.ticket!=0=>Ok(PrefixRestore::Pending(r.ticket)),
+        1 if r.consumed!=0=>Ok(PrefixRestore::Restored(PrefixReceipt {consumed:r.consumed,
+            source:match r.tier {0=>PrefixSource::Ram,1=>PrefixSource::Vram,2=>PrefixSource::Disk,_=>return Err(Error::Engine)}})),
+        _=>Err(Error::Engine),
     }
 }
 #[path = "registry.rs"]
