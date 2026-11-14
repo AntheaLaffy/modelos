@@ -194,13 +194,23 @@ finally:os.close(fd)
             return dict(models=[dict(id='target',state=state),dict(id='other',state='retained',instance=2)],
                 bytes=dict(ram=[ram,0,0,0,0],vram=[100,0,0,0,0],disk=[0]*5))
         requested=[]
-        def traffic(name):
-            self.assertEqual(state,'ready');requested.append(name)
+        def traffic(name,corpus=None):
+            # The real `requests(name, corpus)` takes the corpus the wake must complete; the fake records
+            # the name and ignores it, so the count assertion below still measures one call per sample.
+            self.assertEqual(state,'ready');requested.append((name,corpus))
             return dict(complete=1,mismatch_rate_complete=1.0)
         with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder);result=parked_cost(control,traffic,'target',5,root,10)
+            root=Path(folder)
+            # A wake is proved against a bounded corpus, so the helper requires one: without it the traffic
+            # call would replay the scene's whole trace once per sample. Two cases is all this fake serves.
+            corpus=root/'corpus.jsonl'
+            corpus.write_text('{"case_id": "c0"}\n{"case_id": "c1"}\n')
+            result=parked_cost(control,traffic,'target',5,root,10,str(corpus))
             self.assertEqual(len(result['samples']),5)
             self.assertEqual(len(requested),5)
+            # Every wake must carry the scene's own bounded corpus, not the name alone: that is the whole
+            # point of the argument, and a fake that ignored it would pass on the old replay-the-scene path.
+            self.assertTrue(all(corpus==str(root/'corpus.jsonl') for _,corpus in requested),requested)
             self.assertEqual(result['unloaded']['models'][1]['state'],'retained')
             for row in result['samples']:
                 self.assertEqual(row['observed_parked_instances'],2)

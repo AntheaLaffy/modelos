@@ -10,16 +10,18 @@ import unittest
 
 class ExternalModelGuest(unittest.TestCase):
     def test_actual_nonperf_submission_block_freezes_model_disks(self):
-        from serve.eval.artifacts import freeze_perf
+        from serve.eval.artifacts import freeze_perf, snapshot_file
         source=Path('serve/eval/job.py').read_text()
         begin=source.index('        if system_image and suite != "perf":')
         end=source.index('        if suite == "perf":',begin)
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);model=root/'model';model.write_bytes(b'MOSNAT01'+bytes(504))
             storage=root/'storage';storage.mkdir();job=root/'job';job.mkdir()
+            # The block under test calls snapshot_file, so the exec context must provide the module-level
+            # names it uses, not just the ones the test happens to know about.
             context=dict(system_image=True,suite='gpu',build=dict(model_disk=dict(
                 device='vda',path=str(model),bytes=512)),inputs={},owned_storage=storage,
-                job=job,freeze_perf=freeze_perf)
+                job=job,freeze_perf=freeze_perf,snapshot_file=snapshot_file)
             exec(textwrap.dedent(source[begin:end]),context)
             self.assertEqual(context['inputs']['data_disks'],[dict(path=str(model),model_image=True)])
             self.assertEqual(model.read_bytes()[:8],b'MOSNAT01')
