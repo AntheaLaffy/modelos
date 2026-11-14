@@ -18,7 +18,9 @@ struct mos_checkpoint_shape {
 };
 enum mos_checkpoint_role {
  MOS_CHECKPOINT_GDN,MOS_CHECKPOINT_PLE,MOS_CHECKPOINT_INDEX_TAIL,
- MOS_CHECKPOINT_INDEX_DEAD,MOS_CHECKPOINT_INDEX_POSITION
+ MOS_CHECKPOINT_INDEX_DEAD,MOS_CHECKPOINT_INDEX_POSITION,MOS_CHECKPOINT_KEY,
+ MOS_CHECKPOINT_VALUE,MOS_CHECKPOINT_KEY_SCALE,MOS_CHECKPOINT_VALUE_SCALE,
+ MOS_CHECKPOINT_INDEX_POOLED
 };
 struct mos_checkpoint_region {
  mos_u64 address,bytes,offset,mirror;
@@ -33,4 +35,28 @@ struct mos_checkpoint_region {
  * Planning never submits GPU work, mutates state or proves a cache hit. */
 int mos_checkpoint_running_plan(const struct mos_checkpoint_shape *,mos_u64 tokens,
  struct mos_checkpoint_region *regions,mos_u32 capacity,mos_u32 *count,mos_u64 *bytes);
+/* Original Q8 append/gather layout [physical page][head][cell][dim], scales
+ * are FP16 per64values. page_table is the actual owner-held CPU page map,
+ * not a presumed identity. All prefix pages must be resident and exclusive;
+ * a negative/non-injective map needs its backing restored before planning.
+ * Caller supplies admitted payload extents via physical_slots/geometry.
+ * Draft has pooled/index fields zero; main pooled excludes its moving spare
+ * (running DEAD restores that separately). No page-table contents are saved
+ * into a different bank: restore uses that bank's own authoritative map.
+ */
+struct mos_checkpoint_q8 {
+ mos_u64 key,value,key_scale,value_scale,pooled;
+ const int *page_table;
+ mos_u32 logical_pages,physical_slots,page_size,kv_heads,head_dim;
+ mos_u32 index_width,index_block,pooled_rows,layer;
+};
+/* Canonical packed payload order is K,V,Kscale,Vscale,completed pooled rows,
+ * always by LOGICAL page. Consecutive physical pages coalesce, so different
+ * save/restore maps may have different region counts but identical offsets
+ * and payload bytes. Four-byte-aligned original page granules are required.
+ * Query and whole-validation/no-output-on-error match running_plan. This is
+ * a positional payload plan, not a lineage/format/consumed-position proof.
+ */
+int mos_checkpoint_q8_plan(const struct mos_checkpoint_q8 *,mos_u64 tokens,
+ struct mos_checkpoint_region *,mos_u32 capacity,mos_u32 *count,mos_u64 *bytes);
 #endif
