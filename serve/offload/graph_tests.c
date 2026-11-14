@@ -17,10 +17,12 @@ static struct mos_strata_graph_fence fences[2];
 /* The actual channel admits several Ops at once; `pending` is the oldest and
  * the only ticket a FIFO retire may poll. A graph may therefore post ahead. */
 static mos_u64 queue[8];static unsigned queued;
+unsigned depth_limit;   /* 0 = unbounded; the actual channel is min(entries-1,4) */
 int mos_native_post(struct mos_native_channel *c,mos_u64 push,mos_u32 n,mos_u32 *r,mos_u32 v,mos_u64 *t)
 {
  assert(c&&push&&n&&r&&v&&queued<8);*t=0;
  if(busy){int rc=busy;busy=0;return rc;}
+ if(depth_limit&&queued>=depth_limit)return -11;   /* no FIFO credit: try again */
  if(post_error==-22)return -22;
  *t=++next_ticket;queue[queued++]=*t;pending=queue[0];posts++;
  if(posts==2)words[0]=early_tail?48:1;
@@ -54,7 +56,7 @@ static int ready(void *p,mos_u32 layer){assert(p&&layer==puts);borrowed=1;return
 static int put(void *p,mos_u32 layer){assert(p&&layer==puts&&borrowed&&!cpu_ticket);borrowed=0;puts++;return 0;}
 static mos_u64 clock_now(void *p){static mos_u64 t;assert(p);return ++t;}
 static void reset(void)
-{memset((void *)words,0,sizeof(words));memset(queue,0,sizeof(queue));queued=0;pending=cpu_ticket=0;posts=polls=computes=puts=0;busy=post_error=poll_error=cpu_error=borrowed=tail_delay=early_tail=0;model_tail=model_tail64=0;}
+{memset((void *)words,0,sizeof(words));memset(queue,0,sizeof(queue));queued=0;depth_limit=0;pending=cpu_ticket=0;posts=polls=computes=puts=0;busy=post_error=poll_error=cpu_error=borrowed=tail_delay=early_tail=0;model_tail=model_tail64=0;}
 static struct mos_strata_graph_binding binding(void)
 {
  static float data;static int ids;static mos_u32 releases[2];
@@ -109,6 +111,20 @@ int main(void)
  assert(rc==1&&posts==2&&computes==48&&puts==48&&!pending&&!cpu_ticket&&!borrowed);
  assert(g.cpu_complete&&g.cursor==2&&words[1]==48);
  assert(!mos_strata_graph_retire(&g)&&g.state==MOS_GRAPH_IDLE);
+ /* The channel's FIFO credit bounds the post-ahead, and running out of it is
+  * "try again", not a failure: the graph keeps the Op it already has. */
+ reset();g=(struct mos_strata_graph){0};depth_limit=1;
+ assert(!mos_strata_graph_start(&g,&b));
+ /* One post fits the credit; the second is refused with -11 and the graph
+  * keeps waiting rather than failing. The first is then retired, which the
+  * mock allows, giving the credit back for the next. */
+ int a1=mos_strata_graph_poll(&g);
+ assert(a1==0&&posts==1&&(g.retired==0||g.retired==1));
+ depth_limit=0;
+ model_tail=9;model_tail64=11;
+ {int rc2=0;for(unsigned i=0;i<4000&&!rc2;i++)rc2=mos_strata_graph_poll(&g);
+  assert(rc2==1&&posts==2&&g.retired==2);}
+ assert(!mos_strata_graph_retire(&g));
  /* The inverse completion order must also retain all borrowed operands. */
  reset();g=(struct mos_strata_graph){0};early_tail=1;
  assert(!mos_strata_graph_start(&g,&b));
