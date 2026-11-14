@@ -120,7 +120,12 @@ refreshes maps, validates lineage and waits for the actual StateCopy receipt.
 The Flash snapshot provider uses a per-version frame layout from the same
 footprint: Q8/Regions, complete current-map RAM, CE descriptors/commands and
 release, then the logical payload, all in one charged mapped RAM Object.
-Restore capacity covers mirrors and 1GiB CE chunks. Binding requires a real
+Region metadata covers every possible prefix run. CE descriptor/command
+capacity covers mirrors and 1GiB chunks up to the existing 21-bit native packet
+limit; the actual coalesced plan must fit that packet. Maximum-context budget
+queries therefore keep all Q8/Region metadata without rejecting activation for
+an unobserved worst-case fragment count. Multiple-packet copies remain future
+work; this does not claim arbitrary fragmentation fits a single post. Binding requires a real
 completed mapping and creates no Commit or cache receipt. The provider saves
 only the unchanged described bank version, then waits for both StateCopy
 fences. Retirement waits for every copy user and the real unmap fence. This

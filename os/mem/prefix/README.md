@@ -54,4 +54,15 @@ tier only after all restore fences. Scope/lookahead mismatches miss; unknown
 restore errors retain the reader and all backing. Replacing a checkpoint
 waits for the previous mapping's retirement before freeing its key.
 This module is storage ownership, not an additional cache or byte transport.
-The serving adapter still must call it at the actual prefill/bank fence.
+The Flash serving adapter now calls it between the batched prefill fence
+(main consumed n, dependency key n+1) and the first emitting window. Core's
+restore receipt carries the actual consumed position and RAM tier; the owner
+skips version-zero restoration and computes the remaining prompt suffix.
+A pending exclusive-bank restore holds every Step writer, while independent
+providers retain their existing concurrency. Cancellation drains the restore
+and Core suppresses a serving hit after cancellation. The RAM envelope is
+reserved in the Instance bounds before admission. Multi-slot snapshot views
+are not implemented; those candidates miss before any copy is accepted. The
+current provider retires its checkpoint before model parking or destruction.
+Actual GPU SAVE/RESTORE and served-hit qualification remain pending; these
+source and CPU checks are not a physical NVMe or three-tier parking result.
