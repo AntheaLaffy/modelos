@@ -7,12 +7,12 @@ import copy
 import json
 import math
 from pathlib import Path
-import subprocess
 import tempfile
 import unittest
 
-from serve.image.native_image import layout, emit_header, HEADER
-from serve.image.native_model import groups
+from serve.image.native_image import layout, HEADER
+from serve.image.native_descriptor import encode, HEADER as DIRECTORY_HEADER, FIELDS, TENSOR
+from models.qwen3.producer import groups
 from serve.image.native_rotary import admit
 from serve.image.vllm_image import admit_rotary, NUMERICAL, ROTARY_SOURCE_CLASS, validate_numerical
 from serve.image.vllm_programs import FAMILY, CONFIGURATION, collect
@@ -39,7 +39,7 @@ class VllmImageInputs(unittest.TestCase):
         cls.programs=dict(format='modelos-native-programs-v1',family=FAMILY,
             payload=dict(bytes=cursor),programs=rows)
 
-    def test_full_8b_metadata_uses_bf16_rotary_and_explicit_family_c_header(self):
+    def test_full_8b_metadata_uses_bf16_rotary_and_runtime_directory(self):
         image=layout(self.weights,self.programs)
         self.assertEqual(image['family'],FAMILY)
         self.assertEqual(len(image['tensors']),292)
@@ -47,34 +47,25 @@ class VllmImageInputs(unittest.TestCase):
         self.assertEqual((rope['dtype'],rope['shape'],rope['bytes']),('BF16',[40960,128],10485760))
         self.assertEqual(image['rope_bytes'],10485760)
         self.assertEqual(image['programs_offset'],(image['rope_offset']+10485760+4095)&~4095)
-        manifest=dict(layout=image,configuration=CONFIGURATION,numerical=NUMERICAL)
-        with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary);emit_header(manifest,root/'data.h')
-            (root/'check.c').write_text('#include <stdint.h>\n#include <string.h>\n'
-                'typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n'
-                '#include "os/image/image.h"\n#include "data.h"\n'
-                '_Static_assert(MOS_NATIVE_PROGRAM_FAMILY==1,"family");\n'
-                '_Static_assert(MOS_NATIVE_LAYERS==36,"layers");\n'
-                '_Static_assert(sizeof(struct mos_native_model_header)==216,"disk header unchanged");\n'
-                'int main(void){return sizeof(native_program_sources)/sizeof(native_program_sources[0])!=22 || '
-                'native_tensor_sources[291].dtype!=0 || native_tensor_sources[291].bytes!=10485760 || '
-                'strlen(native_program_sources[0].origin)==0;}\n')
-            subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-I',str(Path.cwd()),str(root/'check.c'),'-o',str(root/'check')],check=True)
-            subprocess.run([str(root/'check')],check=True)
+        manifest=dict(layout=image,configuration=CONFIGURATION,numerical=NUMERICAL,
+            catalog=dict(key=3,name='Qwen3-8B'),
+            serving=dict(context=8192,batch=16,prefill_rows=2048,kv_tokens=32768))
+        directory=encode(manifest)
+        header=DIRECTORY_HEADER.unpack_from(directory)
+        fields=dict(zip(FIELDS,header[5:]))
+        self.assertEqual((header[4],fields['family'],fields['layers']),(3,1,36))
+        self.assertEqual((fields['tensor_count'],fields['program_count']),(292,22))
+        rotary=TENSOR.unpack_from(directory,fields['tensors']+291*TENSOR.size)
+        self.assertEqual((rotary[3],rotary[-1]),(10485760,0))
         self.assertEqual(HEADER.size,216)
 
-    def test_mixed_family_wrong_model_and_legacy_rope_cannot_enter_vllm_header(self):
+    def test_mixed_family_and_wrong_configuration_are_rejected(self):
         programs=copy.deepcopy(self.programs);programs['family']='unknown'
         with self.assertRaisesRegex(ValueError,'family'):layout(self.weights,programs)
         programs=copy.deepcopy(self.programs);programs.pop('family')
         with self.assertRaises(ValueError):layout(self.weights,programs)
         weights=copy.deepcopy(self.weights);weights['configuration']=dict(CONFIGURATION,hidden_size=1024)
         with self.assertRaisesRegex(ValueError,'configuration'):layout(weights,self.programs)
-        image=layout(self.weights,self.programs)
-        next(t for t in image['tensors'] if t['name']=='rotary.cos_sin')['dtype']='F32'
-        with tempfile.TemporaryDirectory() as temporary:
-            with self.assertRaisesRegex(ValueError,'BF16'):
-                emit_header(dict(layout=image,configuration=CONFIGURATION,numerical=NUMERICAL),Path(temporary)/'bad.h')
         for value in (None,dict(NUMERICAL,backend='triton'),dict(NUMERICAL,max_kv_splits=1),dict(NUMERICAL,device_sms=True)):
             with self.assertRaises(ValueError):validate_numerical(value)
 

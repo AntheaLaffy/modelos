@@ -722,7 +722,7 @@ def enqueue(job, inputs, wait, commit):
         if inputs['native_producer'].get('format') == 'modelos-vllm8b-rotary-producer-v1':
             names += ['serve/gpu-native/rotary_producer.py','serve/gpu-native/model_oracle.py',
                 'serve/image/vllm_image.py','serve/image/vllm_programs.py','serve/image/vllm8b-programs.json',
-                'serve/image/native_model.py','serve/image/native_programs.py','serve/image/native_rotary.py']
+                'serve/image/metadata.py','models/qwen3/producer.py','serve/image/native_programs.py','serve/image/native_rotary.py']
     for name in names:
         dest = source / name
         dest.parent.mkdir(parents=True, exist_ok=True)

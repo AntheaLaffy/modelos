@@ -9,7 +9,8 @@ import math
 from pathlib import Path
 import struct
 
-from serve.image.native_model import groups, producer_commit, read_json
+from serve.image.metadata import producer_commit, read_json
+from models.qwen3.producer import groups
 from serve.image.native_programs import PRODUCTION, FLASHINFER, module_origin
 from serve.image.native_rotary import admit as admit_rotary
 from serve.image.native_numerics import (
@@ -454,73 +455,3 @@ def apply_catalog(manifest, path):
     catalog=tomllib.loads(Path(path).read_text())
     manifest=dict(manifest,catalog=catalog,serving=catalog.get("serving",{}))
     return manifest
-
-
-def emit_header(manifest, output):
-    """Emit checked input descriptors, without ELF offsets or device layout."""
-    from serve.image.native_admission import reject_retired_programs
-    reject_retired_programs(manifest)
-    image = manifest["layout"]
-    family = image.get("family")
-    if family is not None:
-        from serve.image.vllm_programs import FAMILY, validate_programs
-        from serve.image.vllm_image import validate_numerical
-        if family != FAMILY:
-            raise ValueError("Unsupported native program family")
-        validate_programs(dict(format="modelos-native-programs-v1",family=family,programs=image["programs"]),manifest["configuration"])
-        numerical = validate_numerical(manifest.get("numerical"))
-        rope = next((t for t in image["tensors"] if t["name"]=="rotary.cos_sin"),None)
-        if rope is None or rope["dtype"]!="BF16" or rope["shape"]!=[40960,128] or rope["bytes"]!=40960*128*2:
-            raise ValueError("vLLM8B header requires BF16 rotary input")
-    else:
-        numerical = validate_numerics(manifest.get("numerical"))
-    capacity = serving_capacity(manifest)
-    geometry=manifest["configuration"]
-    lines = [
-        "#define MOS_NATIVE_PROGRAM_FAMILY " + ("1U" if family is not None else "0U"),
-        "#define MOS_NATIVE_CATALOG_KEY " + str(manifest.get("catalog",{}).get("key",1)) + "ULL",
-        "#define MOS_NATIVE_MODEL_NAME " + json.dumps(manifest.get("catalog",{}).get("name",geometry.get("model_type","native"))),
-        "#define MOS_NATIVE_BATCH " + str(capacity["batch"]) + "U",
-        "#define MOS_NATIVE_ROWS " + str(capacity["rows"]) + "U",
-        "#define MOS_NATIVE_LAYERS " + str(geometry["num_hidden_layers"]) + "U",
-        "#define MOS_NATIVE_HIDDEN " + str(geometry["hidden_size"]) + "U",
-        "#define MOS_NATIVE_INTERMEDIATE " + str(geometry["intermediate_size"]) + "U",
-        "#define MOS_NATIVE_QUERY_HEADS " + str(geometry["num_attention_heads"]) + "U",
-        "#define MOS_NATIVE_KV_HEADS " + str(geometry["num_key_value_heads"]) + "U",
-        "#define MOS_NATIVE_HEAD_DIM " + str(geometry["head_dim"]) + "U",
-        "#define MOS_NATIVE_EPSILON_BITS " + str(struct.unpack("<I",struct.pack("<f",geometry.get("rms_norm_eps",1e-6)))[0]) + "U",
-        "#define MOS_NATIVE_MAX_SEQUENCE " + str(capacity["sequence"]) + "U",
-        "#define MOS_NATIVE_MAX_OUTPUT " + str(capacity["output"]) + "U",
-        "#define MOS_NATIVE_KV_SLOTS " + str(capacity["kv_slots"]) + "U",
-        "#define MOS_NATIVE_KV_CELL_BYTES " + str(manifest["configuration"]["num_key_value_heads"] * manifest["configuration"]["head_dim"] * 2) + "U",
-        "#define MOS_NATIVE_VOCAB " + str(capacity["vocab"]) + "U",
-        "#define MOS_NATIVE_ATTENTION_MAXIMUM " + str(numerical["max_kv_splits"]) + "U",
-        "/* Native ModelImage input descriptors; owner chooses all GPU storage. */",
-        "#define MOS_NATIVE_IMAGE_BYTES " + str(image["bytes"]) + "ULL",
-        "static const struct mos_native_tensor_source native_tensor_sources[]={",
-    ]
-    for row in image["tensors"]:
-        shape = row["shape"]
-        rows, columns = (1, shape[0]) if len(shape) == 1 else shape
-        lines.append(
-            "{"
-            + json.dumps(row["name"])
-            + f",{row['offset']}ULL,{row['bytes']}ULL,{rows},{columns},{int(row['dtype'] == 'F32')}"
-            + "},"
-        )
-    lines.append(
-        "};\nstatic const struct mos_native_program_source native_program_sources[]={"
-    )
-    for row in image["programs"]:
-        origin = module_origin(row)
-        lines.append(
-            "{"
-            + json.dumps(row["role"])
-            + ","
-            + json.dumps(row["entry"])
-            + f",{row['offset']}ULL,{row['bytes']}ULL,{row.get('max_sequences', 0)},{row.get('dynamic_shared', 0)},{int(row['role'] in ('assertfail', 'assertfail_asm'))}"
-            + "," + (json.dumps(origin) if origin else "0")
-            + "},"
-        )
-    lines.append("};")
-    Path(output).write_text("\n".join(lines) + "\n")

@@ -7,7 +7,7 @@ import unittest
 
 from serve.image.native_descriptor import publication
 from serve.image.native_image import HEADER, align
-from serve.image.native_model import groups
+from models.qwen3.producer import groups
 from serve.image.native_numerics import from_command
 
 

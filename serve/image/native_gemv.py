@@ -6,7 +6,7 @@ addresses, per-run records and whole programs are not copied into the Image.
 
 import json
 from pathlib import Path
-from serve.image.native_model import read_json
+from serve.image.metadata import read_json
 from serve.image.native_programs import select_module
 
 ENTRY = "_ZN8internal5gemvx6kernelIii13__nv_bfloat16S2_S2_fLb0ELb1ELb1ELb0ELi6ELb0E18cublasGemvParamsExIi30cublasGemvTensorStridedBatchedIKS2_ES6_S4_IS2_EfEEENSt9enable_ifIXntT5_EvE4typeET11_"

@@ -7,7 +7,7 @@ QMDs or a model graph. Runtime ELF loading still validates the actual entries.
 import json
 from pathlib import Path
 
-from serve.image.native_model import producer_commit, read_json
+from serve.image.metadata import producer_commit, read_json
 
 ROOT = Path(__file__).resolve().parents[2]
 

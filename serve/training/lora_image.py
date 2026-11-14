@@ -10,7 +10,7 @@ from pathlib import Path
 import shutil
 
 from serve.image.native_image import HEADER, PAGE, align
-from serve.image.native_model import producer_commit
+from serve.image.metadata import producer_commit
 
 
 ENTRY = "triton_poi_fused_add_mul_slice_0"

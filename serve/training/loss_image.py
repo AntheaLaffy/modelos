@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 
 from serve.image.native_image import HEADER, PAGE, align
-from serve.image.native_model import producer_commit
+from serve.image.metadata import producer_commit
 
 ROLES = ["loss_partial", "loss_reduce", "loss_gradient"]
 

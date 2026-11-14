@@ -1,38 +1,15 @@
-"""Pack an architecture's named BF16 objects from a checkpoint, without a CUDA graph.
+"""Qwen3 checkpoint tensors and byte packing; no GPU work or placement.
 
-Offsets describe immutable input bytes only. The serving owner chooses every
-RAM/VRAM/VA placement and KV extent at runtime. No GPU address is in this pack.
+The checkpoint supplies model dimensions and storage. This architecture owns
+named tensor groups; the Image runtime only sees the resulting directory.
 """
-
 import json
 from contextlib import ExitStack
 import math
 from pathlib import Path
 import struct
-import subprocess
 
-
-def producer_commit():
-    return subprocess.check_output(
-        ["git", "-C", str(Path(__file__).resolve().parents[2]), "rev-parse", "HEAD"],
-        text=True,
-    ).strip()
-
-
-def unique_object(pairs):
-    result = {}
-    for name, value in pairs:
-        if name in result:
-            raise ValueError("Duplicate checkpoint/config field: " + name)
-        result[name] = value
-    return result
-
-
-def read_json(data):
-    def invalid(value):
-        raise ValueError("Non-finite JSON number: " + value)
-
-    return json.loads(data, object_pairs_hook=unique_object, parse_constant=invalid)
+from serve.image.metadata import producer_commit, read_json
 
 
 def groups(config):

@@ -5,7 +5,7 @@ from the legacy SGLang role table; the live owner binds original module/file ori
 """
 from pathlib import Path
 
-from serve.image.native_model import read_json
+from serve.image.metadata import read_json
 from serve.image.native_programs import pack
 
 CONTRACT = read_json(Path(__file__).with_name('vllm8b-programs.json').read_bytes())

@@ -229,7 +229,7 @@ def publish_v3(source, output, catalog):
     and no build invokes it implicitly or copies a model Image on each build.
     """
     from serve.image.native_image import HEADER as IMAGE_HEADER, apply_catalog, copy_input
-    from serve.image.native_model import producer_commit
+    from serve.image.metadata import producer_commit
     source, output = Path(source), Path(output)
     manifest = apply_catalog(json.loads((source/'image.json').read_text()), catalog)
     payload = source/manifest['payload']['file']

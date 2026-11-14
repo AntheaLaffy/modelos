@@ -54,3 +54,16 @@ bring-up objects is serialized by the canonical build writer. Existing tapes
 and job recordings stay untouched; no second active base is created. The
 adjacent `test_native_boot_promotion.py` checks preservation on both a valid
 replacement and an incomplete-recording rejection.
+
+
+Architecture-specific checkpoint packing belongs to `models/<architecture>`.
+Qwen3's public builder is `models.qwen3.producer`; immutable input JSON and
+source labels share `metadata.py`. The former `native_model.py` and its
+duplicate location for Qwen tensor semantics are removed.
+
+
+Native runtime publication uses `native_descriptor.encode` and the v3 model
+disk directory. The unused `native_image.emit_header` path, which baked model
+geometry and tensor/program tables into C, has been deleted together with
+its old fixture path. Metadata checks use the actual runtime directory;
+the Rust/C decoder checks remain the serving ABI evidence.
