@@ -1,39 +1,43 @@
 /* SPDX-License-Identifier: MIT */
-/* Expert RAM bank sizing, replayed from the kernel368 activation that failed
- * with ROLE_FLASH_HTTP_LOAD_ERROR status=-28 while 1.1 GiB of RAM was free.
- * The banks and the layout's total are the guest's own recorded numbers. */
+/* Actual member packer: physical padding never consumes logical Expert bytes. */
 #include <assert.h>
+#include <stdint.h>
 #include <stdio.h>
-#include "os/image/image.h"
-#include "serve/offload/model.h"
-
-static const mos_u64 granule=2ULL<<20;
+typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
+#include "serve/offload/expert-set.h"
+#define EXPERT_SET_API
+#include "expert-pack-body.inc"
 int main(void) {
- /* ROLE_FLASH_RAM_BUDGET ... experts=24702899200 */
- const mos_u64 budget=24702899200;
- /* ROLE_FLASH_RAM_MAPPING bank=0..5 bytes=... */
- const mos_u64 recorded[]={10731126784ULL,4024434688ULL,3212836864ULL,
-                           2680160256ULL,2147483648ULL,1912602624ULL};
- const unsigned banks=sizeof(recorded)/sizeof(*recorded);
- /* Every bank the guest asked for is granule aligned, and no bank may ask for
-  * more than the layout still needs at that point: that is what wrapped. */
- mos_u64 remaining=budget;
- for(unsigned n=0;n<banks;n++) {
-  mos_u64 bytes=mos_strata_expert_bank_bytes(remaining,recorded[n],granule);
-  assert(bytes%granule==0);
-  assert(bytes<=remaining);            /* the wrap in kernel368 was here */
-  assert(bytes<=recorded[n]);          /* never more than one free region */
-  remaining-=bytes;
+ const u64 granule=2ULL<<20;
+ struct mos_strata_expert_format formats[2]={{.blob_bytes=3*granule/2+4096},{.blob_bytes=5*granule/2+8192}};
+ struct mos_expert_layer layers[2]={{.format=formats,.experts=3,.ram_slots=3},{.format=formats+1,.experts=2,.ram_slots=2}};
+ struct mos_expert_set set={.layers=layers,.layer_count=2};struct mos_expert_cursor cursor={0};
+ const u64 logical=3*formats[0].blob_bytes+2*formats[1].blob_bytes;
+ u64 remaining=logical,physical=0,consumed=0;u32 banks=0;
+ while(remaining) {
+  u64 bytes=mos_mem_bank_bytes(remaining,4*granule,granule);
+  assert(bytes&&bytes<=4*granule&&bytes%granule==0);
+  struct mos_expert_backing bank={.bytes=bytes};
+  u64 used=mos_expert_set_pack(&set,&cursor,&bank,0);
+  assert(used&&used<=remaining&&used<=bytes);remaining-=used;consumed+=used;physical+=bytes;
+  assert(++banks<10);
  }
- /* The sixth bank is the one that used to overshoot: 1906856960 remained
-  * against a 1912602624 largest region. Rounding up asked for all of it. */
- assert(mos_strata_expert_bank_bytes(1906856960ULL,1912602624ULL,granule)==1906311168ULL);
- /* A remaining smaller than one granule retires the loop instead of asking
-  * for a full granule it does not have. */
- assert(mos_strata_expert_bank_bytes(granule-1,1ULL<<30,granule)==0);
- /* A free region smaller than the need is taken as a whole. */
- assert(mos_strata_expert_bank_bytes(8ULL<<20,3ULL<<20,granule)==3ULL<<20);
- printf("expert bank sizing: %u recorded banks, %llu bytes left of %llu\n",
-        banks,(unsigned long long)remaining,(unsigned long long)budget);
+ assert(cursor.layer==2&&cursor.view==5&&consumed==logical&&physical>logical);
+ /* kernel372's failure: a valid final Expert larger than a 2MiB floor bank.
+  * Prove the old rounding fails through the REAL packer, not an invented
+  * subtraction of allocated bank sizes. */
+ cursor=(struct mos_expert_cursor){.layer=1,.slot=1,.view=4};
+ remaining=formats[1].blob_bytes;
+ struct mos_expert_backing truncated={.bytes=(remaining/granule)*granule};
+ struct mos_expert_cursor old=cursor;
+ assert(!mos_expert_set_pack(&set,&old,&truncated,0)&&old.slot==1);
+ struct mos_expert_backing final={.bytes=mos_mem_bank_bytes(remaining,597688320,granule)};
+ assert(final.bytes>=remaining&&mos_expert_set_pack(&set,&cursor,&final,0)==remaining&&cursor.layer==2);
+ assert(mos_mem_bank_bytes(granule-1,1ULL<<30,granule)==granule);
+ assert(mos_mem_bank_bytes(8ULL<<20,3ULL<<20,granule)==granule);
+ assert(!mos_mem_bank_bytes(1,0,granule)&&!mos_mem_bank_bytes(0,granule,granule));
+ assert(!mos_mem_bank_bytes(1,granule,0)&&!mos_mem_bank_bytes(1,granule,3));
+ assert(mos_mem_bank_bytes(UINT64_MAX,1ULL<<30,granule)==1ULL<<30);
+ printf("actual Expert pack: %u physical banks, %llu logical bytes, %llu padding bytes; final complete member retained\n",banks,(unsigned long long)logical,(unsigned long long)(physical-logical));
  return 0;
 }

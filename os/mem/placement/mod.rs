@@ -465,3 +465,14 @@ pub unsafe extern "C" fn mos_move_finish(op: *mut MoveOp, result: i32) -> i32 {
     (*op).result = result;
     result
 }
+
+/// Aligned physical bank capacity for a logical amount of unplaced data.
+/// The packer consumes only complete members and reports their actual bytes;
+/// rounding padding is reserved physical capacity, never logical consumption.
+#[no_mangle]
+pub extern "C" fn mos_mem_bank_bytes(remaining:u64,largest:u64,granule:u64)->u64 {
+    if remaining==0 || !granule.is_power_of_two(){return 0;}
+    let available=largest & !(granule-1);
+    let need=remaining.checked_add(granule-1).map(|n|n&!(granule-1)).unwrap_or(available);
+    need.min(available)
+}

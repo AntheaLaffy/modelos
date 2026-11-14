@@ -137,11 +137,4 @@ int mos_strata_model_policy_knob(void *model,mos_u32 knob,mos_u64 value);
 int mos_strata_model_layer_routes(void *model,mos_u64 *routed,mos_u64 *cpu,mos_u32 n,mos_u64 *moves);
 int mos_strata_model_memory(void *model,mos_u64 output[3]);
 struct mos_text_model *mos_strata_model_text(void *model);
-/* Bytes for the next Expert RAM bank: never more than what the layout still
- * needs, and never more than one granule-aligned region of what is free.
- * The align is DOWN on purpose — rounding a non-multiple remainder up asks
- * for more than `remaining`, and the unsigned subtract then wraps, which
- * makes every later bank request the whole free pool. */
-static inline mos_u64 mos_strata_expert_bank_bytes(mos_u64 remaining,mos_u64 largest,mos_u64 granule)
-{mos_u64 need=(remaining/granule)*granule;return need<largest?need:largest;}
 #endif

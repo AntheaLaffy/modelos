@@ -44,6 +44,9 @@ int mos_group_slots(const struct mos_group *,int *,mos_mem_u64 bytes);
 /* Both backings and immutable items survive the complete data/MMU fence. */
 int mos_move_begin(struct mos_move_op *,struct mos_move_item *,mos_mem_u64 count);
 int mos_move_finish(struct mos_move_op *,int fenced_result);
+/* Physical capacity rounds UP to hold the final complete member. Only the
+ * actual packer's consumed bytes are subtracted from logical remaining. */
+mos_mem_u64 mos_mem_bank_bytes(mos_mem_u64 remaining,mos_mem_u64 largest,mos_mem_u64 granule);
 #ifdef __cplusplus
 }
 #endif
