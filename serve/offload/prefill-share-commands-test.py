@@ -53,10 +53,12 @@ struct prefill_path {
  struct {bool active;} ple_job;
  struct mos_expert_input disk_input;u64 disk_ticket;bool disk_cc;u32 ring_epoch;
  u32 share_wall_route,share_wall_set,d2h,d2h_rows;bool counts_readback;u64 cnt;u64 ticket,cticket,upload_ticket;
+ int inputs;bool walk_closed;
  u32 share_gpu_pending;
  u64 gpu_last_ns,runs;
  struct buffer hmix;struct {u64 mixed;} buf;
 };
+static int mos_inputs_end(int *inputs,u32 fenced){assert(fenced==1);*inputs=0;return 0;}
 static int mos_expert_input_poll_unused(struct mos_expert_input *i) {assert(!i);return -117;}
 #define mos_expert_input_poll mos_expert_input_poll_unused
 static int mos_expert_input_retire_unused(struct mos_expert_input *i) {assert(!i);return -16;}

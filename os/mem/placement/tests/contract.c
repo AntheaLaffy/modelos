@@ -102,6 +102,17 @@ int main(void)
  b[1].moving=1;
  assert(mos_group_acquire(&gb,1,&s)==-11&&!b[1].readers);
  assert(!mos_group_select(&ga,0,~0U,&s)&&s.variant==MOS_SELECT_WAIT);
+ /* Placement/source pins do not Select an execution variant: disk-only
+  * inputs still exclude Move until the exact epoch is released. */
+ a[0].flags=MOS_MEMORY_DISK;a[0].epoch=17;mos_mem_u64 epoch=99;
+ assert(!mos_group_pin(&ga,0,&epoch)&&epoch==17&&a[0].readers==1);
+ assert(!mos_group_release(&ga,0,epoch)&&!a[0].readers);
+ a[0].moving=1;epoch=99;assert(mos_group_pin(&ga,0,&epoch)==-11&&epoch==99&&!a[0].readers);
+ a[0].moving=0;a[0].readers=~0U;
+ assert(mos_group_pin(&ga,0,&epoch)==-28&&epoch==99&&a[0].readers==~0U);a[0].readers=0;
+ assert(mos_group_pin(&ga,0,&a[0].epoch)==-22&&a[0].epoch==17&&!a[0].readers);
+ a[0]=(struct mos_residency){0};
+
  assert(mos_group_select(&ga,ga.count,~0U,&s)==-22);
  assert(mos_group_bind(&ga,&routed,a,sizeof(a)-1,0)==-28);
  b[1].moving=0;

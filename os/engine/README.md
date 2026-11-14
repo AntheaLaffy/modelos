@@ -44,3 +44,13 @@ and independent MODEL counters before retirement. These are the sole Rust
 implementations; the former `serve/offload` source paths are removed. The
 remaining C ABI declarations and Instance adapter there still provide their
 existing ports. The adjacent serving C fixtures link these files directly.
+
+`inputs.rs` owns a Step's list of borrowed placement epochs. Memory's
+canonical `mos_group_pin` admits each record without selecting CPU/GPU
+execution, so disk-only sources are protected too. Records use charged
+Instance scratch. Admission errors roll back unpublished pins; uncertain
+retirement retains exact epochs. Closing descriptor construction or draining
+one disk segment does not release inputs. Only the complete CPU/compute/copy
+fence permits release. The Flash prompt adapter uses this owner and deletes
+its former raw C reader loops. Tests are next to the implementation in
+`inputs_tests.rs`; the serving handoff fixture links actual Rust and C glue.

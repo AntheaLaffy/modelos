@@ -386,3 +386,11 @@ The route fixture checks the saved cubin's original 80-byte placement ABI and
 actual encoder, the QSA workspace fixture checks repeated publication against
 a nonzero device slot, and the handoff fixture executes the actual CPU gather
 with poisoned source rows until its exact device generation arrives.
+
+Prompt Expert operands now use the Engine's epoch-bearing input borrow and
+Memory's canonical placement pins. Resident GPU blobs, RAM inputs and disk
+source metadata stay pinned through the final Run and both copy-channel
+receipts. A disk flush preserves an open walk's borrow. Descriptor close
+only marks it for retirement; failed posts/timeouts keep it until actual
+drain, and an epoch mismatch retains the uncertain lease. The old C reader
+increments/decrements and release during descriptor construction are removed.

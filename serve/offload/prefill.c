@@ -607,21 +607,18 @@ static int prefill_moe_route(struct joint_owner *o,u32 l,u32 rows,bool normed) {
  * placement) between two reads of the residency table. A swapped-out Expert
  * loses its RAM view under the walk, which then finds flags=DISK mid-chunk
  * (g186: layer 18, expert 214). The walk pins every Expert it may stream and
- * releases them together after its combine, so a plan never moves them. */
-static void prefill_walk_pin(struct joint_owner *o,u32 layer,u32 e_count,const u32 *order,u32 n) {
- for(u32 j=0;j<n;j++) {
-  struct mos_strata_residency *r=o->instance.tier.residency+(u64)layer*e_count+order[j];
-  if(r->flags&MOS_STRATA_GPU)continue;
-  __atomic_fetch_add(&r->readers,1,__ATOMIC_RELAXED);
- }
+ * retains their epochs until the real compute/copy fence, so a plan never
+ * moves either RAM sources or resident GPU blobs while they are in use. */
+static int prefill_walk_pin(struct joint_owner *o,u32 layer,u32 e_count,const u32 *order,u32 n) {
+ struct prefill_path *p=&o->prefill;
+ int rc=mos_inputs_begin(&p->inputs,&o->instance.tier.group,order,n,(u64)layer*e_count,
+  (struct mos_input_lease *)((u8 *)p->host.cpu+p->pins),e_count);
+ if(!rc)p->walk_closed=false;
+ return rc;
 }
-static void prefill_walk_unpin(struct joint_owner *o,u32 layer,u32 e_count,const u32 *order,u32 n) {
- for(u32 j=0;j<n;j++) {
-  struct mos_strata_residency *r=o->instance.tier.residency+(u64)layer*e_count+order[j];
-  if(r->flags&MOS_STRATA_GPU)continue;
-  __atomic_fetch_sub(&r->readers,1,__ATOMIC_RELAXED);
- }
-}
+/* Closing descriptor construction does not release any input. Disk flushes
+ * keep an open walk; a closed walk retires only after its final Run fence. */
+static void prefill_walk_close(struct joint_owner *o) {o->prefill.walk_closed=true;}
 /* Copy-free groups read their resident blobs and may follow the current
  * chain, including a preceding streamed group. Its pending copies still
  * precede that complete chain. Close BEFORE adding a new group's copies. */
@@ -719,12 +716,10 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
  if(counted!=entries)return -ERANGE;
  /* Resident groups need no ring reuse or copy wait. Keep them together so
   * their launches can stay on one dependency chain before streamed groups. */
+ rc=prefill_walk_pin(o,l,e_count,order,n);if(rc)return rc;
  if(p->resident_prefix)mos_prefill_resident_first(o->instance.tier.residency+(u64)l*e_count,order,off,n);
- /* The walk now reads the residency table many times per group; a tier plan
-  * must not move an Expert out from under it, so every Expert this chunk may
-  * stream stays put until the layer's combine is launched. */
- prefill_walk_pin(o,l,e_count,order,n);
- bool pinned_walk=true;
+ /* Every selected CPU/GPU/disk source is pinned through the actual final
+  * compute/copy fence, including resident blobs read without a ring copy. */
 /* The CPU share (Strata's STRATA_PREFILL_CPU_SHARE, prefill.cpp:219-262). Of the Experts that are not in
  * VRAM, the CPU takes the ones fewest tokens route to, from their RAM copy, instead of streaming 2 MiB each
  * over PCIe. Their rows go LAST in the row space, so the GPU groups' rows stay contiguous.
@@ -754,7 +749,7 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&rows<1
  for(u32 j=0,r=0;j<n;j++){u32 e=order[j];off[e]=r;fill[e]=r;r+=cnt[e];}
  /* Row placement is produced once on the device, independent of later
   * disk-flush descriptor publications. */
- rc=prefill_moe_place(o,rows);if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}
+ rc=prefill_moe_place(o,rows);if(rc){prefill_walk_close(o);return rc;}
  for(u32 j=0;j<n;j++)bounds[j]=off[order[j]];bounds[n]=entries;
  rows_gpu=ng<n?bounds[ng]:entries;
  u32 groups=DIV_ROUND_UP(ng,PF_MMQ_GROUP);
@@ -762,17 +757,17 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&rows<1
   bounds[n+1+q*(PF_MMQ_GROUP+1)+i]=bounds[min_t(u32,ng,q*PF_MMQ_GROUP+i)]-bounds[q*PF_MMQ_GROUP];
 
  /* The shared Expert, on the half's input. */
- rc=prefill_native(o,PF_WEIGHT(l,FFN_GATE_SHEXP),b->mixed_h,g->n,b->sgate,ff,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
- rc=prefill_native(o,PF_WEIGHT(l,FFN_UP_SHEXP),b->mixed_h,g->n,b->sup,ff,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
+ rc=prefill_native(o,PF_WEIGHT(l,FFN_GATE_SHEXP),b->mixed_h,g->n,b->sgate,ff,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
+ rc=prefill_native(o,PF_WEIGHT(l,FFN_UP_SHEXP),b->mixed_h,g->n,b->sup,ff,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
  a=(struct prefill_args){0};PA64(&a,b->sgate);PA64(&a,b->sup);PA64(&a,b->sh_h);PA64(&a,rows);
- rc=prefill_launch(o,MOS_PREFILL_SWIGLU_PAIR,DIV_ROUND_UP((u64)rows*ff,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
- rc=prefill_native(o,PF_WEIGHT(l,FFN_DOWN_SHEXP),b->sh_h,ff,b->shared,g->n,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
- rc=prefill_gate(o,PF_WEIGHT(l,FFN_GATE_INP_SHEXP),b->mixed,b->sg,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
+ rc=prefill_launch(o,MOS_PREFILL_SWIGLU_PAIR,DIV_ROUND_UP((u64)rows*ff,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
+ rc=prefill_native(o,PF_WEIGHT(l,FFN_DOWN_SHEXP),b->sh_h,ff,b->shared,g->n,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
+ rc=prefill_gate(o,PF_WEIGHT(l,FFN_GATE_INP_SHEXP),b->mixed,b->sg,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
  /* Each token's activations once to all its grouped rows. */
- rc=prefill_quantize(o,f->gu_type,b->mixed,p->group_tables.va+p->slot,b->xq,g->n,rows,entries,k);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
+ rc=prefill_quantize(o,f->gu_type,b->mixed,p->group_tables.va+p->slot,b->xq,g->n,rows,entries,k);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
  p->share_gpu_experts=streamed-(n-ng);p->share_gpu_layer=l;
  if(p->share_gpu_experts) {
-  rc=prefill_share_boundary(o,PF_SEM_G0,true);if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}
+  rc=prefill_share_boundary(o,PF_SEM_G0,true);if(rc){prefill_walk_close(o);return rc;}
   p->share_gpu_pending=true;
  }
 
@@ -780,12 +775,12 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&rows<1
   u32 j0=q*PF_MMQ_GROUP,count=min_t(u32,PF_MMQ_GROUP,ng-j0),most=0;
   struct {u64 blob[PF_MMQ_GROUP];s64 up,down,gu_stride,d_stride,tail;} ga={0};
   bool disk=mos_prefill_group_needs_disk(o->instance.tier.residency+(u64)l*e_count,order,j0,count);
-  if(disk){rc=prefill_disk_flush(o,q);if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
+  if(disk){rc=prefill_disk_flush(o,q);if(rc){prefill_walk_close(o);return rc;}}
   /* Keep routing/group order. A real copy starts a new dependency;
    * resident groups need no extra root, D release or FE acquire. The
    * dependent QMD chain still orders reuse of the compact group buffers. */
   rc=prefill_group_start(o,o->instance.tier.residency+(u64)l*e_count,order,j0,count);
-  if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
+  if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
   for(u32 i=0;i<count;i++) {
    /* The residency table names an Expert's place; the set's CPU view is for
     * the windows' CPU work and is not borrowed here. */
@@ -795,56 +790,56 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&rows<1
    if(!(r->flags&(MOS_STRATA_GPU|MOS_STRATA_RAM))) {
     u64 ring=b->ring+(u64)prefill_ring_slot(q,i,PF_STAGE_GROUP,PF_MMQ_GROUP)*p->ring_stride;
     rc=prefill_disk_copy(o,l,order[j0+i],ring);
-    if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}
+    if(rc){prefill_walk_close(o);return rc;}
     ga.blob[i]=ring;continue;
    }
-   if(!(r->flags&MOS_STRATA_RAM)||!r->ram_gpu_va){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u expert=%u flags=%x\n",-ENODATA,__LINE__,l,order[j0+i],r->flags);{prefill_walk_unpin(o,l,e_count,order,n);return -ENODATA;}}
+   if(!(r->flags&MOS_STRATA_RAM)||!r->ram_gpu_va){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u expert=%u flags=%x\n",-ENODATA,__LINE__,l,order[j0+i],r->flags);{prefill_walk_close(o);return -ENODATA;}}
    /* One group per half; the CE waits only for q-2's gather reader. */
    p->ring_wait=prefill_ring_reuse_wait(q,p->ring_epoch);
    u64 ring=b->ring+(u64)prefill_ring_slot(q,i,PF_STAGE_GROUP,PF_MMQ_GROUP)*p->ring_stride;
-   rc=prefill_copy(p,r->ram_gpu_va,ring,f->blob_bytes);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
+   rc=prefill_copy(p,r->ram_gpu_va,ring,f->blob_bytes);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
    ga.blob[i]=ring;
   }
   ga.up=f->up_offset/16;ga.down=f->down_offset/16;ga.gu_stride=gub/16;ga.d_stride=db/16;
   u64 half=gub/2/16,down=db/16,zero=PF_MMQ_TAIL/16;
   a=(struct prefill_args){0};prefill_arg(&a,&ga,sizeof(ga));PA32(&a,0);PA32(&a,count);PA64(&a,half);PA64(&a,down);PA64(&a,zero);
   PA64(&a,b->grp_gu);PA64(&a,b->grp_d);PA64(&a,0);
-  rc=prefill_launch(o,MOS_PREFILL_GROUP_GATHER,DIV_ROUND_UP(2*half+down+2*zero,PF_BLOCK),count,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
+  rc=prefill_launch(o,MOS_PREFILL_GROUP_GATHER,DIV_ROUND_UP(2*half+down+2*zero,PF_BLOCK),count,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
   if(p->use_cc){
    rc=mos_native_secondary_release(p->run.last,p->push.va+PF_SEM_RING,q+1,0);
-   if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}p->ring_release_count++;
+   if(rc){prefill_walk_close(o);return rc;}p->ring_release_count++;
   }
   u32 r0=bounds[j0],rn=bounds[j0+count]-r0;
   struct prefill_product gu={.type=f->gu_type,.w_rows=two,.w_cols=g->n,.n=count,.total_rows=entries,.max_rows=most,.ld_dst=two,
    .w=b->grp_gu,.expert_bytes=gub,.xq=b->xq,.bounds=p->group_tables.va+p->bounds+(u64)j0*4,.ids=p->group_tables.va+p->identity,.dst=b->gu};
-  rc=prefill_mmq(o,&gu);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
+  rc=prefill_mmq(o,&gu);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
   a=(struct prefill_args){0};PA64(&a,b->gu+(u64)r0*two*4);PA64(&a,b->h+(u64)r0*ff*4);PA64(&a,rn);PA64(&a,ff);PA8(&a,0);
-  rc=prefill_launch(o,MOS_PREFILL_MMQ_SWIGLU,DIV_ROUND_UP((u64)rn*ff,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
-  rc=prefill_quantize(o,f->down_type,b->h+(u64)r0*ff*4,0,b->hq,ff,rn,rn,0);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
+  rc=prefill_launch(o,MOS_PREFILL_MMQ_SWIGLU,DIV_ROUND_UP((u64)rn*ff,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
+  rc=prefill_quantize(o,f->down_type,b->h+(u64)r0*ff*4,0,b->hq,ff,rn,rn,0);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
   struct prefill_product dn={.type=f->down_type,.w_rows=g->n,.w_cols=ff,.n=count,.total_rows=rn,.max_rows=most,.ld_dst=g->n,
    .w=b->grp_d,.expert_bytes=db,.xq=b->hq,.bounds=p->group_tables.va+p->bounds+(u64)(n+1+q*(PF_MMQ_GROUP+1))*4,
    .ids=p->group_tables.va+p->identity,.dst=b->dm+(u64)r0*g->n*4};
-  rc=prefill_mmq(o,&dn);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
+  rc=prefill_mmq(o,&dn);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
  }
  rc=p->share_gpu_pending?prefill_share_boundary(o,PF_SEM_G1,true):prefill_segment(o);
- if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
+ if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
  if(ng<n) {   /* the CPU Experts: tasks of <= 8 tokens, run after this layer's run is posted; their rows go to dm once the CPU flag is set */
   u32 nt=0;
   for(u32 j=ng;j<n;j++) {
    u32 e=order[j],row0=bounds[j];
    for(u32 t0=0;t0<cnt[e];t0+=8) {
-    if(nt>=PF_CPU_TASKS_MAX){prefill_walk_unpin(o,l,e_count,order,n);return -ENOSPC;}
+    if(nt>=PF_CPU_TASKS_MAX){prefill_walk_close(o);return -ENOSPC;}
     p->cpu_task[nt++]=(struct prefill_cpu_task){NULL,l,e,row0+t0,min_t(u32,8,cnt[e]-t0)};
    }
   }
   p->cpu_n_tasks=nt;p->cpu_rows_gpu=rows_gpu;p->cpu_experts+=n-ng;p->cpu_rows_total+=entries-rows_gpu;
   p->cpu_layer=l;p->cpu_experts_layer=n-ng;
   rc=prefill_cpu_join(o,b->dm+(u64)rows_gpu*g->n*sizeof(float),(entries-rows_gpu)*g->n*sizeof(float));
-  if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}
+  if(rc){prefill_walk_close(o);return rc;}
  }
  if(p->share_wall_active&&streamed&&(!p->share_wall_arm||ng<n)&&l+1!=p->share_gate.first_layer1) {
   rc=prefill_share_mark(o,PF_SEM_WALL+32*p->share_wall_set+16);
-  if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}
+  if(rc){prefill_walk_close(o);return rc;}
   p->share_wall_pending=true;p->share_wall_pending_set=p->share_wall_set;
   p->share_wall_pending_arm=p->share_wall_arm?2:1;
   p->share_wall_layer=l;p->share_wall_streamed=streamed;
@@ -856,11 +851,11 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&rows<1
   PA64(&a,b->dm);PA64(&a,p->group_tables.va+p->slot);PA64(&a,b->w);PA64(&a,b->shared);PA64(&a,b->sg);PA64(&a,0);PA64(&a,b->R);
   PA64(&a,b->inj);PA64(&a,PF_INJ_LD);PA64(&a,next->data);PAF(&a,g->eps);PA64(&a,b->grs);PA64(&a,b->xn16);PA64(&a,0);
   PA64(&a,d);PA32(&a,0);
-  {prefill_walk_unpin(o,l,e_count,order,n);return prefill_launch(o,MOS_PREFILL_MOE_COMBINE_WRITE_NORM_RS,rows,1,1,PF_BLOCK,1,1,0,&a);}
+  {prefill_walk_close(o);return prefill_launch(o,MOS_PREFILL_MOE_COMBINE_WRITE_NORM_RS,rows,1,1,PF_BLOCK,1,1,0,&a);}
  }
  PA64(&a,b->dm);PA64(&a,p->group_tables.va+p->slot);PA64(&a,b->w);PA64(&a,b->shared);PA64(&a,b->sg);PA64(&a,b->emb);PA64(&a,rows);PA64(&a,0);
- rc=prefill_launch(o,MOS_PREFILL_MOE_COMBINE4,DIV_ROUND_UP((u64)rows*(g->n/4),PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
- {prefill_walk_unpin(o,l,e_count,order,n);return prefill_hc_write(o,NULL,rows);}
+ rc=prefill_launch(o,MOS_PREFILL_MOE_COMBINE4,DIV_ROUND_UP((u64)rows*(g->n/4),PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
+ {prefill_walk_close(o);return prefill_hc_write(o,NULL,rows);}
 }
 
 /* rms_rows: rows of `cols` values normed in place, each row's weights the same vector. */
@@ -1120,7 +1115,7 @@ static int prefill_workspace(struct joint_owner *o) {
  struct {u64 *at,bytes;} host[]={{&p->identity,tk*4},
   {&p->bounds,(e+1+groups*(PF_MMQ_GROUP+1))*4},{&p->steps,t*4*4},
   {&p->cnt,e*4},{&p->fill,e*4},{&p->ids,tk*4},{&p->src,tk*4},
-  {&p->off,(e+1)*4},{&p->order,e*4},{&p->ple,t*g->n*4}};
+  {&p->off,(e+1)*4},{&p->order,e*4},{&p->pins,e*sizeof(struct mos_input_lease)},{&p->ple,t*g->n*4}};
  end=0;for(u32 i=0;i<ARRAY_SIZE(host);i++){*host[i].at=end;end=ALIGN(end+host[i].bytes,256);}
  rc=joint_object_new(&p->host,0,ALIGN(end,4096),4096);if(rc)return rc;
  /* LIST includes both histogram zeros and placement offsets. Device slot
@@ -1386,6 +1381,7 @@ static int prefill_submit(struct joint_owner *o) {
  {u64 w=role_now_ns()-begin;p->wait_ns+=w;p->runs++;
  }
  if(!rc){prefill_share_observe_gpu(o);prefill_share_observe_wall(o);}
+ if(!rc&&p->walk_closed){rc=mos_inputs_end(&p->inputs,1);if(!rc)p->walk_closed=false;}
  return rc;
 }
 /* PLE is not read by embedding/first-layer attention or routing. Post
@@ -1648,12 +1644,14 @@ static int prefill_drain(struct joint_owner *o) {
  if(p->ticket){rc=mos_native_poll(&o->channel,p->ticket);if(rc!=1)return rc;p->ticket=0;}
  if(p->cticket){rc=mos_native_poll(mos_ce_transfer_channel(&o->copy_transfer),p->cticket);if(rc!=1)return rc;p->cticket=0;}
  if(p->upload_ticket){rc=mos_native_poll(mos_ce_transfer_channel(&o->upload_transfer),p->upload_ticket);if(rc!=1)return rc;p->upload_ticket=0;}
+ rc=mos_inputs_end(&p->inputs,1);if(rc)return rc;p->walk_closed=false;
  return 1;
 }
 /* Retire after every prompt launch fenced (close runs with no Step). */
 static int prefill_retire(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;int rc;
  if(p->ple_job.active||p->disk_ticket||p->disk_input.state!=MOS_EXPERT_EMPTY)return -EBUSY;
+ if(p->inputs.group||p->inputs.count)return -EBUSY;
  p->ready=false;
  struct joint_object *objects[]={&p->metadata,&p->tpl,&p->list,&p->stage,&p->cpush,&p->hmix,&p->hout,&p->cpuws,&p->push,&p->group_tables,&p->host,&p->work,&p->code};
  for(u32 i=0;i<ARRAY_SIZE(objects);i++)if(objects[i]->bytes&&(rc=joint_object_retire(objects[i])))return rc;

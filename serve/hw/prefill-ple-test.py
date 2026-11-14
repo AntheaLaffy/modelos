@@ -25,6 +25,7 @@ typedef uint8_t u8;typedef uint16_t u16;typedef uint32_t u32;typedef uint64_t u6
 #include "serve/offload/prefill-ple.h"
 #include "serve/offload/expert-input.h"
 struct prefill_path {
+ int inputs;bool walk_closed;
  struct mos_flash_prompt_source source;
  struct prefill_ple_job ple_job;
  struct mos_expert_input disk_input;u64 disk_ticket;bool disk_cc;u64 ple_finished_at,ple_wait_ns,ple_ns;u32 ple_gpu_polls;
@@ -33,6 +34,7 @@ struct prefill_path {
 struct mos_strata_instance_binding {
  const struct mos_source_object *ple_source;const unsigned char *ple_buffer;u64 ple_buffer_physical;
 };
+static int mos_inputs_end(int *inputs,u32 fenced){assert(fenced==1);*inputs=0;return 0;}
 static int mos_expert_input_poll_unused(struct mos_expert_input *i) {assert(!i);return -117;}
 #define mos_expert_input_poll mos_expert_input_poll_unused
 static int mos_expert_input_retire_unused(struct mos_expert_input *i) {assert(!i);return -16;}
@@ -129,9 +131,9 @@ int main(void) {
  assert(!owner.prefill.ple_job.active&&!ticket&&!rows_active);
  assert(!memcmp(before,histories,sizeof(before))&&prefill_drain(&owner)==1);
  for(unsigned lost=0;lost<2;lost++) {
-  fresh();if(lost)rows_unknown=1;else poll_unknown=1;
+  fresh();owner.prefill.inputs=1;if(lost)rows_unknown=1;else poll_unknown=1;
   assert(prefill_submit_ple(&owner,tokens,counts,histories,2)==-117);
-  assert(owner.prefill.ple_job.active&&prefill_drain(&owner)==-117);
+  assert(owner.prefill.ple_job.active&&prefill_drain(&owner)==-117&&owner.prefill.inputs==1);
   assert(!memcmp(before,histories,sizeof(before)));
   assert(prefill_ple_job_start(&owner.prefill.ple_job,&table,tokens,counts,
    (const int (*)[2])histories,2,buffer,(uintptr_t)buffer,output,sizeof(output))==-16);

@@ -251,13 +251,32 @@ pub unsafe extern "C" fn mos_group_acquire(g: *mut Group, key: u64, out: *mut Se
     if s.variant == Variant::Wait {
         return -11;
     }
-    let r = (*g).table.add(key as usize);
-    if (*r).readers == u32::MAX {
-        return CAPACITY;
+    let mut epoch = 0;
+    let rc = mos_group_pin(g, key, &mut epoch);
+    if rc != 0 { return rc; }
+    ptr::write(out, s);
+    0
+}
+/// Pin published placement without choosing an execution variant. Disk-only
+/// and not-yet-materialized records still carry source identity/placement.
+/// # Safety
+/// Serialized stable group/table; disjoint writable epoch; retain it until
+/// every CPU/GPU/copy user fences. This does not make a backing readable.
+#[no_mangle]
+pub unsafe extern "C" fn mos_group_pin(g: *mut Group, key: u64, epoch: *mut u64) -> i32 {
+    if !valid(epoch, 1) { return INVALID; }
+    let value = match table(g) { Ok(v) => v, Err(e) => return e };
+    if key >= value.count
+        || overlaps(epoch as u64, 8, g as u64, size_of::<Group>() as u64)
+        || overlaps(epoch as u64, 8, value.table as u64, value.count * size_of::<Residency>() as u64) {
+        return INVALID;
     }
+    let r = value.table.add(key as usize);
+    if (*r).moving != 0 { return -11; }
+    if (*r).readers == u32::MAX { return CAPACITY; }
     (*r).readers += 1;
     (*r).observed = (*r).observed.saturating_add(1);
-    ptr::write(out, s);
+    ptr::write(epoch, (*r).epoch);
     0
 }
 /// # Safety

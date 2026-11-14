@@ -22,6 +22,7 @@ prefix = r'''
 #include <stdio.h>
 #include <string.h>
 #include <errno.h>
+#include <assert.h>
 typedef uint32_t u32; typedef uint64_t u64; typedef uint8_t u8;
 #define PF_MEASURE 0
 #define PF_WAIT_NS (20ULL*1000000000ULL)
@@ -39,7 +40,7 @@ struct prefill_path {
  struct {void *cpu;} push;
  u32 d_value,c_value;
  u64 wait_ns,runs,run_us[64],run_mb[64],copy_bytes,last_bytes,copy_count;
- u64 upload_ns,post_ns,complete_wait_ns;
+ u64 upload_ns,post_ns,complete_wait_ns;int inputs;bool walk_closed;
  u64 share_last_copies,share_gpu_ns[48],share_gpu_n[48];u32 walk_layer;
 };
 struct fixture_ce {int channel;};
@@ -71,6 +72,13 @@ static int prefill_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
 static void prefill_share_observe_gpu(struct joint_owner *o) {(void)o;}
 static void prefill_share_observe_wall(struct joint_owner *o) {(void)o;}
 static int mos_native_poll(void *channel,u64 ticket) {(void)channel;if(ticket==8){upload_polls++;return upload_result;}if(ticket!=7)return -EINVAL;copy_polls++;return copy_result;}
+static u32 input_releases;static int input_error;
+static int mos_inputs_end(int *inputs,u32 fenced) {
+ assert(fenced==1);input_releases++;
+ if(input_error)return input_error;
+ *inputs=0;return 0;
+}
+
 '''
 main = r'''
 int main(void) {
@@ -118,6 +126,22 @@ int main(void) {
   p->run.count=1;p->push.cpu=sem;p->use_cc=1;
   int rc=prefill_submit(&owner);
   if(rc!=-EUCLEAN||p->cticket||p->upload_ticket!=8||copy_polls!=1||upload_polls!=1||waits!=1)return 1;
+ }
+ /* A partial disk-flush Run leaves input leases held. Descriptor close
+  * alone is insufficient; the final Run joins compute and both CE tickets. */
+ for(u32 closed=0;closed<2;closed++) {
+  struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
+  need_cpu=hold_readback=0;use_upload=1;copy_result=upload_result=1;
+  input_releases=0;p->run.count=1;p->push.cpu=sem;p->use_cc=1;p->inputs=1;p->walk_closed=closed;
+  assert(!prefill_submit(&owner));
+  assert(input_releases==closed&&p->inputs==(closed?0:1)&&!p->walk_closed);
+ }
+ for(u32 failure=0;failure<2;failure++) {
+  struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
+  copy_result=failure?1:0;upload_result=1;input_error=failure?-116:0;input_releases=0;
+  p->run.count=1;p->push.cpu=sem;p->use_cc=1;p->inputs=1;p->walk_closed=true;
+  assert(prefill_submit(&owner)==(failure?-116:-EUCLEAN));
+  assert(p->inputs==1&&p->walk_closed&&input_releases==failure);
  }
  puts("PASS: CPU-before-next-H liveness and real readback timeout preservation");
  return 0;
@@ -243,3 +267,53 @@ with tempfile.TemporaryDirectory(prefix='modelos-group-worker-') as directory:
     subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',
                     '-x','c','-','-o',str(binary)],input=worker_prefix+worker+run_ports+cpu_run+worker_main,text=True,check=True)
     subprocess.run([str(binary)],check=True)
+
+# Link the actual C walk borrow adapter to the actual Rust Engine and Memory.
+def actual_function(name,kind):
+    a=source.index('static '+kind+' '+name+'(');b=source.index('\n}',a)+2
+    return source[a:b]+'\n'
+# close is deliberately a one-line descriptor marker.
+a=source.index('static void prefill_walk_close(');b=source.index('\n',a)
+close=source[a:b]+'\n'
+root=Path(__file__).resolve().parents[2]
+leases_prefix=r"""
+#include <stdint.h>
+#include <stdbool.h>
+#include <assert.h>
+#include "os/engine/inputs.h"
+typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
+struct prefill_path {struct mos_inputs inputs;struct {void *cpu;} host;u64 pins;bool walk_closed;};
+struct joint_owner {struct prefill_path prefill;struct {struct {struct mos_group group;} tier;} instance;};
+"""
+leases_main=r"""
+int main(void){
+ struct mos_residency rows[6]={0};rows[5].flags=MOS_MEMORY_GPU;rows[5].gpu_va=0x30000;rows[5].epoch=9;
+ rows[3].flags=MOS_MEMORY_DISK;rows[3].epoch=17;
+ struct mos_input_lease storage[3];struct joint_owner owner={0};
+ owner.instance.tier.group=(struct mos_group){.table=rows,.count=6};
+ owner.prefill.host.cpu=storage;u32 order[]={2,0};
+ assert(!prefill_walk_pin(&owner,1,3,order,2));
+ assert(rows[5].readers==1&&rows[3].readers==1&&!owner.prefill.walk_closed);
+ assert(storage[0].key==5&&storage[0].epoch==9&&storage[1].key==3&&storage[1].epoch==17);
+ prefill_walk_close(&owner);assert(owner.prefill.walk_closed&&rows[5].readers==1&&rows[3].readers==1);
+ assert(mos_inputs_end(&owner.prefill.inputs,0)==-16&&rows[5].readers==1);
+ struct mos_move_item item={.group=&owner.instance.tier.group,.key=5,.target=rows[5]};
+ struct mos_move_op move={0};assert(mos_move_begin(&move,&item,1)==-16);
+ assert(!mos_inputs_end(&owner.prefill.inputs,1)&&!rows[5].readers&&!rows[3].readers);
+ assert(!mos_move_begin(&move,&item,1)&&!mos_move_finish(&move,0));
+ rows[5].moving=1;
+ assert(prefill_walk_pin(&owner,1,3,order,2)==-11&&!rows[3].readers&&!owner.prefill.inputs.group);
+ return 0;
+}
+"""
+with tempfile.TemporaryDirectory(prefix='modelos-input-epochs-') as directory:
+    directory=Path(directory);rust=directory/'inputs.rs';obj=directory/'inputs.o';binary=directory/'inputs'
+    rust.write_text('#![no_std]\nmod memory {#[path="'+str(root/'os/mem/placement/mod.rs')+'"]pub mod placement;}\n'
+                    '#[path="'+str(root/'os/engine/inputs.rs')+'"]mod inputs;\n')
+    subprocess.run(['rustc','--edition=2021','--crate-type=lib','--emit=obj','-Copt-level=1','-Cpanic=abort',
+                    '-Awarnings',str(rust),'-o',str(obj)],check=True)
+    c=directory/'inputs.c';c.write_text(leases_prefix+actual_function('prefill_walk_pin','int')+close+leases_main)
+    subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',
+                    '-I',str(root),str(c),str(obj),'-o',str(binary)],check=True)
+    subprocess.run([str(binary)],check=True)
+print('PASS actual C walk -> Rust Engine -> Memory epochs: resident GPU + disk keys stay pinned after descriptor close and block Move until the full fence')

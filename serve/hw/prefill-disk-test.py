@@ -50,6 +50,7 @@ static void expected(const void *ram,unsigned model,unsigned expert) {
 #define ALIGN(n,a) (((n)+(a)-1)&~((a)-1))
 struct joint_object {struct mos_object_id id;u64 va,bytes,lease,map;void *cpu;};
 struct prefill_path {
+ int inputs;bool walk_closed;
  struct mos_expert_input disk_input;u64 disk_ticket,disk_input_bytes,disk_experts,disk_wait_ns,copy_bytes,copy_count;
  u64 share_gpu_first_ns,ticket,cticket,upload_ticket;u32 ring_epoch,disk_groups;bool disk_cc,use_cc,share_gpu_pending;
  struct joint_object push;struct {bool active;} ple_job;
@@ -76,6 +77,7 @@ int mos_native_release_word(const struct mos_native_channel *c,unsigned **word,u
 int mos_role_wait_word(volatile const u32 *word,u32 expected,u32 cycles) {
  assert(word==(u32 *)sem&&expected==1&&cycles==4096);address_waits++;now+=2;return 0;
 }
+static int mos_inputs_end(int *inputs,u32 fenced){assert(fenced==1);*inputs=0;return 0;}
 static int prefill_ple_progress(struct prefill_path *p){assert(!p->ple_job.active);return 1;}
 int mos_role_ram_alloc(u32 owner,u64 bytes,u64 alignment,struct mos_object_id *out) {
  (void)owner;assert(bytes<=sizeof(stage_ram)&&alignment==4096);*out=(struct mos_object_id){.slot=5};return 0;
@@ -150,13 +152,14 @@ int main(void) {
  assert(!prefill_disk_copy(&owner,0,1,(uintptr_t)ring[0]));expected(ring[0],0,1);
  /* A pending/unknown copy keeps the prefix, ring and exact selected channel.
   * Reentry cannot overwrite the prefix; a lease is not returned early. */
- fresh();gpu_hold=true;
+ fresh();gpu_hold=true;owner.prefill.inputs=1;
  assert(prefill_disk_copy(&owner,0,1,(uintptr_t)ring[0])==-ETIMEDOUT);
  assert(address_waits);
  assert(owner.prefill.disk_ticket==88&&joint_copy_put(&owner)==-EBUSY&&!release_calls&&owner.prefill.use_cc);
  unsigned char saved[48];memcpy(saved,stage_ram,48);
  assert(prefill_disk_copy(&owner,0,0,(uintptr_t)ring[1])==-EBUSY&&!memcmp(saved,stage_ram,48));
- gpu_hold=false;assert(prefill_drain(&owner)==1&&!owner.prefill.disk_ticket);expected(ring[0],0,1);
+ assert(prefill_drain(&owner)==0&&owner.prefill.inputs==1);
+ gpu_hold=false;assert(prefill_drain(&owner)==1&&!owner.prefill.disk_ticket&&!owner.prefill.inputs);expected(ring[0],0,1);
  assert(!joint_copy_put(&owner)&&release_calls==1);
  fresh();owner.prefill.use_cc=false;unknown_post=1;
  assert(prefill_disk_copy(&owner,0,1,(uintptr_t)ring[0])==-EIO);
@@ -170,11 +173,11 @@ int main(void) {
  assert(prefill_disk_copy(&owner,0,0,(uintptr_t)ring[1])==-EBUSY);
  /* Split-run accounting retains the actual first completion time in scalar
   * owner metadata, never fabricates a new semaphore completion. */
- fresh();owner.prefill.share_gpu_pending=true;owner.prefill.ticket=owner.prefill.cticket=1;
+ fresh();owner.prefill.inputs=1;owner.prefill.share_gpu_pending=true;owner.prefill.ticket=owner.prefill.cticket=1;
  assert(!prefill_disk_flush(&owner,5));assert(owner.prefill.share_gpu_pending&&owner.prefill.share_gpu_first_ns==55);
  assert(!sem[(PF_SEM_G0+8)/8]&&owner.prefill.ring_epoch==5);
  assert(prefill_ring_reuse_wait(5,5)==0&&prefill_ring_reuse_wait(6,5)==0&&prefill_ring_reuse_wait(7,5)==6);
- assert(!prefill_disk_flush(&owner,8)&&owner.prefill.share_gpu_first_ns==55&&owner.prefill.disk_groups==2);
+ assert(!prefill_disk_flush(&owner,8)&&owner.prefill.share_gpu_first_ns==55&&owner.prefill.disk_groups==2&&owner.prefill.inputs==1);
  return 0;
 }
 '''

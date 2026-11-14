@@ -102,3 +102,9 @@ Versioned model state is owned by `state/mod.rs`, with public C interfaces
 `state/checkpoint.h` and `state/commit.h`. Pure layout and Commit code have
 moved out of the GPU directory; CE transfer stays in the GPU adapter. See
 `state/README.md` for its single runtime assembly and lifetime contract.
+
+`mos_group_pin` borrows a published placement epoch without choosing an
+execution variant or asserting that its payload is already readable. This
+also protects disk-only source records. Select's existing acquire uses the
+same pin implementation. Moving records, reader overflow and aliased epoch
+outputs fail before mutation; release still requires the exact live epoch.
