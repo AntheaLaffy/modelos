@@ -3,7 +3,7 @@
 //! never become GPU addresses by adding an unchecked canonical bank alias.
 use super::{FileRange, NativeDirectory, Tensor};
 use crate::memory::ObjectId;
-use crate::gpu::mapping::MappingView;
+use crate::gpu::device::mapping::MappingView;
 /// The owner retains this exact Object generation and its mapping through the
 /// last Step using the binding. A Move/unmap requires ending that borrow first.
 pub struct MappedPart<'a> {
