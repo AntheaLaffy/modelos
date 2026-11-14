@@ -492,7 +492,20 @@ def output_agreement(scene, output, receipt):
             return measured
     observed = output / "requests-observed.jsonl"
     if not observed.is_file():
-        return dict(measured=False, reason="no requests-observed.jsonl: the run's rows were not retained")
+        # A witness scene keeps its answers in `progress.json`, so its absence
+        # means the run never reached a segment. The recovered-row path has no
+        # scene to ask, so the job's own frozen inputs are the source.
+        witness = bool((scene.get("capabilities") or {}).get("witness") or scene.get("witness"))
+        if not witness:
+            try:
+                inputs = json.loads((Path(output) / "inputs.json").read_text())
+                witness = bool((inputs.get("capabilities") or {}).get("witness"))
+            except (OSError, ValueError):
+                witness = False
+        return dict(measured=False, reason=(
+            "the witness saved no segment: the run failed before its first answer"
+            if witness else
+            "no requests-observed.jsonl: the run's rows were not retained"))
     reference = (scene.get("scene") or {}).get("strata_baseline_reference") or scene.get("strata_baseline_reference")
     if not reference:
         return dict(measured=False, reason="no reference named: scene.strata_baseline_reference is unset")

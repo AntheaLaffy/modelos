@@ -2237,8 +2237,13 @@ except BlockingIOError:sys.exit(7)
         guest = (root / "eval/job.py").read_text()
         # The capabilities block is read BEFORE the case selection, and the
         # eight standard rows are skipped when it carries a witness.
+        # Any spelling of the same test: the line must derive `witness` from
+        # the capabilities block rather than repeat the eight standard cases.
+        witness_line = re.search(r'^ *witness = bool\(.*capabilities\.get\("witness"\).*\)$',
+                                 guest, re.MULTILINE)
+        self.assertIsNotNone(witness_line, "no witness derivation in the guest")
         order = [guest.index('capabilities = json.loads((job / "inputs.json")'),
-                 guest.index('witness = bool(capabilities and capabilities.get("witness"))'),
+                 witness_line.start(),
                  guest.index("assert witness or len(cases) == 8")]
         self.assertEqual(order, sorted(order))
         self.assertIn("[] if witness else", guest)
