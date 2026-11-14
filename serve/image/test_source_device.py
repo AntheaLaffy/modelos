@@ -38,14 +38,17 @@ class SourceDevice(unittest.TestCase):
             for i in range(2):
                 path=root/f'native{i}.bin';path.write_bytes(bytes(512))
                 native.append(dict(disk=dict(path=str(path),device='vd'+chr(97+i),bytes=512)))
-            pack=root/'pack.bin';pack.write_bytes(bytes(2048))
+            from serve.image.test_flash_container import inputs
+            pack,code,init=inputs(root)
             manifest=root/'model.json';manifest.write_text(json.dumps(dict(source_pack=str(pack))))
-            source=source_input(dict(manifest=str(manifest)),native)
-            self.assertEqual((source['path'],source['device'],source['bytes']),(str(pack),'vdc',2048))
+            source=source_input(dict(manifest=str(manifest)),native,code,init,root/'container')
+            self.assertEqual(source['device'],'vdc')
+            self.assertEqual(source['replaced_path'],str(pack))
+            self.assertGreater(source['bytes'],pack.stat().st_size)
             result=attach_all(dict(data_disks=[dict(path=str(pack))]),
                 [r['disk'] for r in native]+[source],insert_scene_inputs=True)
             self.assertEqual([r['path'] for r in result['data_disks']],
-                [r['disk']['path'] for r in native]+[str(pack)])
+                [r['disk']['path'] for r in native]+[source['path']])
             self.assertTrue(all(r['immutable'] for r in result['artifacts']))
 
     def test_actual_platform_port_uses_the_selected_descriptor(self):
@@ -69,6 +72,9 @@ int main(void) {
  assert(!strcmp(held,"model-vdb")&&!strcmp(role_image_source_name(2),"model-vdb"));
  assert(!role_image_source_name(1)&&!role_image_source_name(3));
  image.segment[2].source_device=9;assert(!role_image_source_name(2));
+ image.version=4;assert(!strcmp(role_image_source_name(0),"model-vdd"));
+ assert(mos_model_disk_external(4,7,3,0,1,22)&&mos_model_disk_external(4,8,3,0,9,33));
+ assert(!mos_model_disk_external(3,7,3,0,1,22)&&!mos_model_disk_external(4,8,3,0,0,33));
  image.version=2;assert(!role_image_source_name(0));
  assert(mos_model_disk_external(3,6,1,0,0,0));
  assert(mos_model_disk_source_valid(3,8,2)&&!mos_model_disk_source_valid(3,8,0));

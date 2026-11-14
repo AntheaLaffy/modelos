@@ -13,7 +13,7 @@ import tempfile
 import zlib
 
 
-def prepare(output, directory, segments, arenas, reuse_only=False, *, external_native=None, external_natives=None, source_disks=None):
+def prepare(output, directory, segments, arenas, reuse_only=False, *, external_native=None, external_natives=None, source_disks=None, external_parts=None):
     output, directory = Path(output), Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     metadata = output / "image.json"
@@ -50,10 +50,22 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
             if kind!=8 or len(rows)!=1 or Path(disk['path']).stat().st_size!=disk['bytes']:
                 raise ValueError('Companion source disk differs from its Image descriptor')
             rows[0]['source_device']=device_index(disk['device'])+1
+    external_parts=external_parts or {}
+    if external_parts and (set(external_parts)!={7,8} or 8 not in source_disks):
+        raise ValueError('External Flash Image needs both parts and its source identity')
+    for kind,disk in external_parts.items():
+        rows=[r for r in layout if r['kind']==kind]
+        if kind not in (7,8) or len(rows)!=1:raise ValueError('Missing external Flash part')
+        if disk['path']!=source_disks[8]['path'] or disk['device']!=source_disks[8]['device'] or disk['bytes']!=source_disks[8]['bytes']:
+            raise ValueError('Flash parts must belong to the selected model disk')
+        row=rows[0];part=disk['part'];device=device_index(disk['device'])+1
+        if row['physical'] or part['bytes']!=row['bytes'] or not part['offset'] or part['offset']%512 or part['offset']+part['bytes']>disk['bytes']:
+            raise ValueError('External Flash part differs from its model disk')
+        row.update(device=device,component_sector=part['offset']//512,component_crc=part['crc32'])
     arenas = [list(a) for a in arenas]
     cached = json.loads(metadata.read_text()) if metadata.exists() else None
     old_disk = Path(cached.get("disk", output / "image.raw")) if cached else None
-    keys = ("kind", "physical", "bytes", "path", "device", "source_device")
+    keys = ("kind", "physical", "bytes", "path", "device", "source_device", "component_sector", "component_crc")
     reusable = (
         cached
         and cached.get("arenas") == arenas
@@ -96,7 +108,7 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
             )
         header = bytearray(512)
         struct.pack_into(
-            "<8sIIII", header, 0, b"MOSGPU01", 3 if source_disks else 2 if native_disks else 1, 0, len(layout), len(arenas)
+            "<8sIIII", header, 0, b"MOSGPU01", 4 if external_parts else 3 if source_disks else 2 if native_disks else 1, 0, len(layout), len(arenas)
         )
         if len(layout) > 8 or len(arenas) > 6:
             raise ValueError("MOSGPU01 descriptor capacity exceeded")
@@ -120,8 +132,8 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
                 for index, row in enumerate(layout):
                     if row.get('device'):
                         struct.pack_into('<IIQQQII', header, 24+index*40,
-                            row['kind'], row['device'], 0, row['bytes'], 0, 0, 0)
-                        row['sector'] = 0
+                            row['kind'], row['device'], 0, row['bytes'], row.get('component_sector',0), row.get('component_crc',0), row.get('source_device',0))
+                        row['sector'] = row.get('component_sector',0)
                         continue
                     crc, copied = 0, 0
                     assert stream.tell() == sector * 512

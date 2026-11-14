@@ -66,22 +66,17 @@ def catalog_inputs(inputs, default_catalog=None):
     return result
 
 
-def source_input(data_report, native_catalog):
-    """The selected initializer's original companion disk, explicitly attached.
-
-    This binds identity only. The original Programs and initializer still
-    occupy their typed boot extents until the standalone container migration.
-    """
-    if data_report is None:
-        return None
+def source_input(data_report, native_catalog, programs, initializer, output):
+    """The selected Flash Image owns its weights, Programs and initializer."""
+    if data_report is None:return None
     manifest=json.loads(Path(data_report['manifest']).read_text())
-    path=Path(manifest['source_pack']).resolve()
-    index=len(native_catalog);device='vd'+chr(ord('a')+index)
-    device_index(device)
-    size=path.stat().st_size
-    if not size or size%512 or str(path) in {r['disk']['path'] for r in native_catalog}:
-        raise ValueError('Invalid companion source disk')
-    return dict(path=str(path),device=device,bytes=size,source_only=True)
+    from serve.image.flash_container import prepare
+    disk=prepare(manifest['source_pack'],programs,initializer,output)
+    disk['device']='vd'+chr(ord('a')+len(native_catalog))
+    device_index(disk['device'])
+    if disk['path'] in {r['disk']['path'] for r in native_catalog}:
+        raise ValueError('Flash and Native Images must name distinct model disks')
+    return disk
 
 
 def text_inputs(catalog, tokenizer):
@@ -132,6 +127,10 @@ def attach(config, model_disk, *, insert_scene_inputs=False):
     if not model_disk:
         return dict(config)
     index = device_index(model_disk['device'])
+    replaced=model_disk.get('replaced_path')
+    if replaced:
+        config=dict(config,data_disks=[d for d in config.get('data_disks',[])
+                    if Path(d['path']).resolve()!=Path(replaced).resolve()])
     disks = [dict(d) for d in config.get('data_disks', [])]
     path = Path(model_disk['path']).resolve()
     matches = [i for i, disk in enumerate(disks) if Path(disk['path']).resolve() == path]

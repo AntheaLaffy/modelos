@@ -168,7 +168,10 @@ int role_image_source_restore_post(u32 slot) {
     rc=s->reserved?mos_strata_disk_open(mos_model_disk_name(s->reserved),&native_disk):image_disk_open(&native_disk);
     if(rc)return rc;
     native_active_slot=slot;native_result=0;
-    if(s->reserved && mos_strata_disk_bytes(native_disk)!=s->bytes){rc=-EINVAL;goto close;}
+    if(s->reserved) {
+        u64 capacity=mos_strata_disk_bytes(native_disk),offset=s->sector*512;
+        if((s->kind==6 && capacity!=s->bytes) || offset>capacity || ALIGN(s->bytes,512)>capacity-offset){rc=-EINVAL;goto close;}
+    }
     rc=mos_offload_image_bind(native_disk);if(rc)goto close;
     if(!native_planned[slot]) {
         rc=mos_offload_image_reserve(slot,s->sector*512,0,ALIGN(s->bytes,512));
@@ -251,7 +254,7 @@ int role_image_source_release(u32 slot) {
 /* A source's companion disk is explicit Image data. Another descriptor or
  * the default Native model cannot redirect an already selected source. */
 static const char *role_image_source_name(u32 slot) {
-    if(slot>=image.segments||image.segment[slot].kind!=8||image.version!=3)return NULL;
+    if(slot>=image.segments||image.segment[slot].kind!=8||(image.version!=3&&image.version!=4))return NULL;
     return mos_model_disk_name(image.segment[slot].source_device);
 }
 /* Enumerate only native model sources. token0 starts iteration; the returned
@@ -362,7 +365,7 @@ int role_gpu_image_load(void) {
         return rc;
     u32 crc = image.crc32;
     image.crc32 = 0;
-    if (memcmp(image.magic, "MOSGPU01", 8) || (image.version != 1 && image.version != 2 && image.version != 3) || (image.segments < 5 || image.segments > 8) ||
+    if (memcmp(image.magic, "MOSGPU01", 8) || (image.version != 1 && image.version != 2 && image.version != 3 && image.version != 4) || (image.segments < 5 || image.segments > 8) ||
         image.arenas != 4 || crc32(&image, 512) != crc) {
         rc = -EINVAL;
         goto out;
