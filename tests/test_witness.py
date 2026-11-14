@@ -77,6 +77,65 @@ class WitnessProtocol(unittest.TestCase):
                 self.assertEqual(stages[-3:], ['generation_start', 'generation_headers', 'generation_complete'])
                 self.assertIn(b'data: ', (root/'witness.sse').read_bytes())
 
+    def test_three_models_route_and_park_through_actual_http_receipts(self):
+        source = Path(__file__).with_name('owner.py').read_text()
+        node = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == 'witness')
+        env = dict(json=json, time=time, traceback=traceback, save=save)
+        exec(compile(ast.Module(body=[node], type_ignores=[]), str(Path(__file__).with_name('owner.py')), 'exec'), env)
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);received=[];states={11:1,22:0,33:0}
+            class Handler(BaseHTTPRequestHandler):
+                def log_message(self,*args): pass
+                def respond(self,body,kind='application/json'):
+                    data=body if isinstance(body,bytes) else json.dumps(body).encode()
+                    self.send_response(200);self.send_header('Content-Type',kind)
+                    self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+                def do_GET(self):
+                    received.append(self.path)
+                    if self.path=='/modelos/control/native-images':
+                        self.respond(dict(native_sources=[dict(device=2,source=9)]));return
+                    self.respond(dict(models=[dict(id='small',state='ready',default_instance=11),
+                                              dict(id='flash',state='ready' if states[22]==1 else 'retained',instance=22)],
+                                      instance_profiles=[dict(instance=i,state=v) for i,v in states.items()]))
+                def do_POST(self):
+                    body=self.rfile.read(int(self.headers.get('Content-Length',0)));received.append(self.path)
+                    if self.path=='/modelos/control/load/flash':states[22]=1;self.respond({});return
+                    if self.path=='/modelos/control/copies/retain/9':
+                        states[33]=5;self.respond(dict(state='retained',status=0,instance=33,image=3));return
+                    parks={'/modelos/control/park':11,'/modelos/control/park/flash':22,
+                           '/modelos/control/copies/33/park':33}
+                    if self.path in parks:states[parks[self.path]]=5;self.respond({});return
+                    payload=json.loads(body);tokens={'/generate/11':[11,12,13],'/generate':[21,99,23],
+                                                    '/generate/33':[31,32,33]}[self.path]
+                    expected={'/generate/11':'small','/generate':'flash','/generate/33':'large'}[self.path]
+                    if payload['text']!=[expected]:self.send_error(400);return
+                    line=dict(index=0,output_ids=tokens,text='done',meta_info=dict(completion_tokens=3))
+                    self.respond(b'data: '+json.dumps(line).encode()+b'\n\ndata: [DONE]\n\n','text/event-stream')
+            segments=[]
+            for name,tokens in [('small',[11,12,13]),('flash',[21,22,23]),('large',[31,32,33])]:
+                ref=root/(name+'.json');ref.write_text(json.dumps(dict(cases=[dict(input_ids=[7,8],
+                    output_ids=tokens,text=name,output_text='done')])))
+                segment=dict(model=name,reference_corpus=str(ref))
+                if name=='flash':segment['activate']=dict(model=name)
+                if name=='large':segment['activate']=dict(model=name,device=2)
+                segments.append(segment)
+            server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+            thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+            try:
+                (root/'start.json').write_text(json.dumps(dict(base='http://127.0.0.1:'+str(server.server_port))))
+                cfg=dict(text_reference='unused-default-reference',gate_library='',timeout_s=2,
+                         witness=dict(segments=segments))
+                result=env['witness'](root,cfg)
+            finally:server.shutdown();server.server_close();thread.join()
+            self.assertTrue(result['pass_'],result)
+            self.assertEqual([row['activation']['instance'] for row in result['segments']],[11,22,33])
+            self.assertEqual([row['park']['ready']['state'] for row in result['segments']],[5,5,5])
+            self.assertEqual(result['segments'][1]['shapes'][0]['streams'][0]['agreement'],'2/3')
+            self.assertLess(received.index('/modelos/control/park'),received.index('/modelos/control/load/flash'))
+            self.assertLess(received.index('/modelos/control/park/flash'),received.index('/modelos/control/copies/retain/9'))
+            self.assertNotIn('/modelos/control/copies/retain/2',received)
+            self.assertEqual([p for p in received if p.startswith('/generate')],['/generate/11','/generate','/generate/33'])
+
     def test_segment_references_are_frozen_with_their_inputs(self):
         from eval.artifacts import freeze_capabilities, verify
         with tempfile.TemporaryDirectory() as temporary:

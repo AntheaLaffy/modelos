@@ -10,6 +10,12 @@
  "witness": {
   "segments": [
    {
+    "model": "Qwen3-0.6B",
+    "prompts": "two ShareGPT prompts at 128 output tokens",
+    "reference_corpus": "bench/corpora/qwen3-0.6b-smoke-reference.json",
+    "comment": "every case is answered once at its own input length; the case list is the workload"
+   },
+   {
     "model": "Qwen3.8-Flash-Next",
     "prompts": "five ShareGPT prompts at 128 output tokens",
     "reference_corpus": "bench/corpora/flash-sharegpt-5-128-reference.json",
@@ -19,10 +25,14 @@
     "comment": "every case is answered once at its own input length; the case list is the workload"
    },
    {
-    "model": "Qwen3-0.6B",
+    "model": "Qwen3-8B",
     "prompts": "two ShareGPT prompts at 128 output tokens",
-    "reference_corpus": "bench/corpora/qwen3-0.6b-smoke-reference.json",
-    "comment": "every case is answered once at its own input length; the case list is the workload"
+    "reference_corpus": "bench/corpora/qwen3-8b-smoke-reference.json",
+    "activate": {
+     "model": "Qwen3-8B",
+     "device": 2
+    },
+    "comment": "The source is resolved from the guest device enumeration; the retained Instance is selected by its activation receipt."
    }
   ]
  },
@@ -42,6 +52,10 @@
   },
   {
    "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/qwen3-8b-smoke-reference.json",
    "immutable": true
   }
  ],

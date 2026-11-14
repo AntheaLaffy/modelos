@@ -293,8 +293,13 @@ def witness(job, cfg):
                 from eval.perf import _source_copies
 
                 wanted = {activate["model"]: activate["device"]}
+                # `_source_copies` calls `control(method, path)`; this witness's
+                # helper takes `(path, method="POST")`. Without the adapter the
+                # enumeration asks for the URL "GET" with method
+                # "/modelos/control/native-images".
+                adapt = lambda method, path: control(path, method)
                 sources = {name: source for source, name, _ in
-                           _source_copies(control, wanted, job)}
+                           _source_copies(adapt, wanted, job)}
                 posted = control("/modelos/control/copies/retain/%d" % sources[activate["model"]])
                 deadline = time.monotonic() + 300
                 created = posted
@@ -313,6 +318,16 @@ def witness(job, cfg):
                 # for a routed closed scene. Setting `base` to the instance root
                 # instead would produce `/generate/<id>/generate`.
                 endpoint_override = "/generate/%d" % created["instance"]
+            elif listed:
+                # Resolve the carrier Instance by its actual model name. A
+                # parked Flash text component can still own the body route.
+                snapshot = control("/modelos/control/stats", "GET")
+                carrier = next((row for row in snapshot["models"]
+                                if row["id"] == segment["model"] and row.get("default_instance")), None)
+                if carrier is None:
+                    raise RuntimeError(("No carrier Instance for witness model", segment["model"], snapshot))
+                activation = dict(instance=carrier["default_instance"], ready=carrier)
+                endpoint_override = "/generate/%d" % activation["instance"]
 
             cases_by_shape = {}
             for row in gate.cases:
@@ -408,6 +423,32 @@ def witness(job, cfg):
                             f"{exact_streams}/{batch} exact, counts={counts}, "
                             f"protocol_completed={protocol_completed}, "
                             f"exact_required={not listed}")
+            if listed:
+                # Retire each model's live GPU state before the next model
+                # activates. The controls differ for the named Flash Image,
+                # the carrier and retained native copies; identity comes from
+                # the activation receipt, never an assumed instance number.
+                instance = activation["instance"]
+                if activate and "device" not in activate:
+                    from urllib.parse import quote
+                    path = "/modelos/control/park/" + quote(activate["model"], safe="")
+                elif activate:
+                    path = "/modelos/control/copies/%d/park" % instance
+                else:
+                    path = "/modelos/control/park"
+                posted = control(path)
+                deadline = time.monotonic() + 300
+                while True:
+                    snapshot = control("/modelos/control/stats", "GET")
+                    parked = next((row for row in snapshot["instance_profiles"]
+                                   if row["instance"] == instance), None)
+                    if parked is not None and parked["state"] == 5:
+                        break
+                    if (parked is not None and parked["state"] == 4) or time.monotonic() >= deadline:
+                        raise RuntimeError(("Witness park failed or timed out", instance, snapshot))
+                    time.sleep(0.001)
+                segmented["park"] = dict(posted=posted, ready=parked)
+                save(job / "progress.json", result)
         result["pass_"] = True
     except BaseException as error:
         result.update(error=repr(error), traceback=traceback.format_exc())
