@@ -171,11 +171,15 @@ def parked_cost(control, requests, target, samples, job, timeout, corpus):
         save(job/'parking.json',result)
 
 
-def activation_cost(control,requests,target,resident_corpus,samples,storage,job,timeout):
+def activation_cost(control,requests,target,resident_corpus,samples,storage,job,timeout,activation_corpus=None):
     """Activate one Instance, after another Model has served over HTTP when
     resident_corpus names that Model's requests; without one the Model is alone."""
     from urllib.parse import quote
     verb,state={'ram':('park','retained'),'disk':('unload','unloaded')}[storage]
+    # The activation corpus is a FIXED set of wake cases, and its count is what a sample must complete.
+    # `resident_corpus` is the other Model's traffic and never measures this activation.
+    corpus=activation_corpus
+    cases=len([line for line in Path(corpus).read_text().splitlines() if line.strip()]) if corpus else None
     result=dict(diagnostic=True,storage=storage,samples=[],
         boundary='Control POST to ready and to first observed HTTP token; includes client launch and fresh prefill. '+
             ('Another configured Model serves after deactivation and before each activation. ' if resident_corpus else 'No other Model serves between activations. ')+
@@ -197,7 +201,10 @@ def activation_cost(control,requests,target,resident_corpus,samples,storage,job,
             row['ready'],row['activation_completion_observation']=model_state(control,target,'ready',timeout)
             row['activate_to_ready_ns']=time.monotonic_ns()-begin
             name='activation-'+str(index)+'-loaded'
-            row['traffic']=requests(name)
+            # A wake is proved by completed Requests. Without its own corpus this replayed the scene's whole
+            # trace -- 178 requests per activation sample -- and then compared that count to the sample's cases.
+            row['cases']=cases
+            row['traffic']=requests(name,corpus) if corpus else requests(name)
             observed=[json.loads(line) for line in (job/(name+'-observed.jsonl')).read_text().splitlines() if line.strip()]
             tokens=[item['first_token_monotonic_ns'] for item in observed if item.get('first_token_monotonic_ns')]
             row['activate_to_first_token_ns']=min(tokens)-begin if tokens else None
@@ -408,14 +415,15 @@ def scene(job, inputs, cfg):
         activation=None
         if cfg['scene'].get('activation_samples'):
             activation=activation_cost(control,requests,target,cfg['scene'].get('resident_corpus'),
-                cfg['scene']['activation_samples'],cfg['scene']['activation_storage'],job,cfg.get('ready_timeout_s',600))
+                cfg['scene']['activation_samples'],cfg['scene']['activation_storage'],job,cfg.get('ready_timeout_s',600),
+                cfg['scene'].get('activation_corpus'))
         stats = control('GET', '/modelos_stats')
         management = control('GET', '/modelos/control/stats')
         scoped = decode_instances(profile_start.get('instance_profiles', []),
                                   management.get('instance_profiles', []))
         save(job/'profile.json', dict(stats=stats, counters=decode(stats),
                                     instance_profiles=scoped, management=management))
-        return dict(pass_=measured['complete']==len(cases) and (parking is None or all(row['traffic']['complete']==parking['cases'] for row in parking['samples'])) and (activation is None or all(row['traffic']['complete']==len(cases) and (row['resident_traffic'] is None or row['resident_traffic']['complete']==row['resident_traffic']['requests']) for row in activation['samples'])), diagnostic=True,
+        return dict(pass_=measured['complete']==len(cases) and (parking is None or all(row['traffic']['complete']==parking['cases'] for row in parking['samples'])) and (activation is None or all(row['traffic']['complete']==row['cases'] and (row['resident_traffic'] is None or row['resident_traffic']['complete']==row['resident_traffic']['requests']) for row in activation['samples'])), diagnostic=True,
             measurements=measured, counters=decode(stats),instance_profiles=scoped,parking=parking,activation=activation,
             boundary='Configured model traffic only, shared canonical owner and compiled HTTP client; activation excluded, other resident models listed in activation.json; request counts accepted and mismatches observed')
 
