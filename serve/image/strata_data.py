@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 import shutil
-from serve.image.prefill_modules import prepare as prefill_modules
+from models.flash.programs import prepare as prefill_modules
 from serve.image.prefill_weights import prepare as prefill_weights
 from serve.image.prefill_state import prepare as prefill_state
 

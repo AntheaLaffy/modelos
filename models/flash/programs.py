@@ -19,7 +19,6 @@ from pathlib import Path
 from serve.image.nvidia_device import extract as nvidia_device
 from tools.paths import paths
 
-SOURCES = []   # nothing of ours: every prompt kernel is Strata's or NVIDIA's own
 # The expert products are ggml's MMQ kernels as Strata's build instantiated
 # them; tools/offload/mmq_table.cu prints ggml's launch table for them, built
 # against the same overlay headers Strata's MMQ target used.
@@ -177,11 +176,6 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk):
         for scatter in (0, 1):
             kernels.append((f'quantize_{layout}_{scatter}', '',
                             f'_Z17quantize_mmq_q8_1IL18mmq_q8_1_ds_layout{layout}ELb{scatter}EE', ''))
-    for source in SOURCES:
-        cubin = Path(directory) / (source.stem + '.cubin')
-        subprocess.run([str(paths['cuda'] / 'bin/nvcc'), '-cubin', f'-arch=sm_{device}', '-O3', '-o', str(cubin),
-                        str(source)], check=True)
-        found.append(cubin.read_bytes())
     # NVIDIA's vprintf and __assertfail, with the syscall table they call, from libcuda.
     found.extend(nvidia_device(device))
     names = [functions(m) for m in found]

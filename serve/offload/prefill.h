@@ -3,7 +3,7 @@
 #define MODELOS_OFFLOAD_PREFILL_H
 /* Strata's batched prompt path (Prefill::run_impl, src/prefill/prefill.cpp)
  * on the Flash owner. Its kernels are Strata's own modules, carried by the
- * Image (serve/image/prefill_modules.py) and loaded into VRAM once when the
+ * Image (models/flash/programs.py) and loaded into VRAM once when the
  * Model binds. Each launch then binds fresh arguments to a kernel's entry. */
 #if defined(MOS_PREFILL_LAYERS)
 #include "../../models/flash/prompt.h"

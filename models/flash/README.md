@@ -15,3 +15,7 @@ module addresses and template offsets to one RAM Object through retirement.
 Run `python3 -m unittest models.flash.test_prompt` for the encoder/actual Rust
 ABI checks. This checks host metadata; real output agreement is reported by
 the shared three-model smoke, not inferred from metadata admission.
+
+programs.py selects the original opaque Strata/NVIDIA modules and binds
+them to these operation roles. It never compiles device code. prompt.py
+encodes the immutable catalogue that the Rust reader admits.
