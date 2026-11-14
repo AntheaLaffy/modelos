@@ -275,3 +275,17 @@ original-sized parameters, root/dependent cache flags and error retention.
 The existing `bind_ns` aggregate now covers the complete append operation.
 This replaces the descriptor builder; the remaining host route/walk schedule
 still needs replacement by one device-driven Step.
+
+Committed CPU state uses the Rust version record in gpu-native/src/commit.rs.
+It records consumed input position, committed PLE history, epoch and lineage
+validity. Single windows, accepted speculative rows, chunked/multi prompts and
+slot banks publish through the same batched Commit after their full producing
+fences. PLE gathers mutate scratch history only. Reset, parking, bank remapping
+and clone transfer that same version record after the respective data fence;
+the separate slot_hist/slot_history arrays are deleted.
+A discontinuous padded-bank write marks lineage invalid for prefix publication.
+This does not prove an inactive-row GPU mask or a positional/draft snapshot.
+Focused checks are cargo test --manifest-path serve/gpu-native/Cargo.toml
+--test commit, and the adjacent instance-test.c fixture linked by the existing
+FrameworkReview test. The latter holds PLE output before the graph release and
+checks that committed single/slot histories remain unchanged until that fence.

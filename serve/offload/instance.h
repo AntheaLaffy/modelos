@@ -6,6 +6,7 @@
 #include "expert-set.h"
 #include "ple-input.h"
 #include "sequence.h"
+#include "commit.h"
 /* These are this Instance's admitted READY Tensor views. The caller owns all
  * mappings/programs/control templates and channel through the MODEL fence. */
 struct mos_strata_live_io {
@@ -67,11 +68,13 @@ struct mos_strata_instance {
   * time (plan to CPU done); empty polls and the longest poll gap. */
  mos_u64 resident_layers,resident_ns,waits,gap_max;mos_u32 layer_cpu_rows;
  const int *tokens; /* Request-held immutable span through retirement. */
- int history[2],ple_history[2],cpu_error,result;
+ struct mos_committed_version version;
+ /* PLE output is scratch until the complete Step commits. */
+ int ple_history[16],cpu_error,result;
  mos_u32 rows,kept,ple_cursor,commit_phase,leased;
  /* Slot window (rows of different slots, one token each): per-row positions, per-slot token history for the PLE
   * hashes, and the per-slot commit ports (16 ints each: keep, index, positions[8]) the cloned commit launches read. */
- const mos_u64 *row_positions;int *slot_history;int *slot_ports;
+ const mos_u64 *row_positions;struct mos_committed_version *slot_versions;int *slot_ports;
  enum mos_strata_instance_state state;
 };
 /* Only owner progress posts; C++ production setup/staging runs on the existing
@@ -81,9 +84,9 @@ int mos_strata_instance_open(struct mos_strata_instance *,const struct mos_strat
 int mos_strata_instance_start(struct mos_strata_instance *,const struct mos_strata_instance_step *,
  const int *,mos_u32 rows,mos_u64 position);
 /* A window whose row s is slot s's next token at positions[s] (no drafts, no verification: every row is kept).
- * slot_history: 2 ints per slot (the slot's last two tokens, advanced here); ports: 16 ints per slot. */
+ * slot_versions: committed per-bank records, published only after the whole Step fence; ports: 16 ints per slot. */
 int mos_strata_instance_start_slots(struct mos_strata_instance *,const struct mos_strata_instance_step *,
- const int *tokens,mos_u32 rows,const mos_u64 *positions,int *slot_history,int *ports);
+ const int *tokens,mos_u32 rows,const mos_u64 *positions,struct mos_committed_version *slot_versions,int *ports);
 /*0 pending,1 READY/DONE/CLOSED,negative failure. Unknown CPU/GPU ownership
  * quarantines the entire caller-owned context. No synthetic GPU flags. */
 int mos_strata_instance_poll(struct mos_strata_instance *);

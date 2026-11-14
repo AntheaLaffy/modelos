@@ -119,12 +119,12 @@ struct joint_owner {
  /* The chosen Program's rows: the Step's rows, then the last one repeated at
   * the following positions. Commit and acceptance read only the Step's rows. */
  int step_window[MOS_STRATA_LIVE_MAX_T];
- bool step_slots;mos_u64 step_row_positions[MOS_STRATA_LIVE_MAX_T];int slot_hist[2*MOS_STRATA_LIVE_MAX_T];struct mos_data_view slot_ports;
+ bool step_slots;mos_u64 step_row_positions[MOS_STRATA_LIVE_MAX_T];struct mos_data_view slot_ports;
 #if MOS_STRATA_DRAFT_HEAD
  struct mos_data_view draft_views[6];struct mos_mtp_inputs draft_inputs;
  int draft_tokens[MOS_STRATA_DRAFT_ROWS],draft_out[MOS_STRATA_DRAFT_ROWS];
  /* draft_sure: the leading drafts at or above min_p, the ones a window takes. */
- u32 slot_current,slot_bank[MOS_STRATA_SLOT_RANGES][MOS_STRATA_SLOTS];int slot_history[MOS_STRATA_SLOTS][2];bool slot_ready;
+ u32 slot_current,slot_bank[MOS_STRATA_SLOT_RANGES][MOS_STRATA_SLOTS];struct mos_committed_version slot_versions[MOS_STRATA_SLOTS];bool slot_ready;
  u64 task_calls,task_ns,task_rows,task_max_ns,task_hist[6];  /* measurement: CPU row phases (joint_tasks) */
  u32 draft_phase,draft_kind,draft_rows,draft_kept,draft_position,draft_steps,draft_posts,draft_cursor,draft_sure;
  int draft_error;u64 draft_ticket;
@@ -1086,7 +1086,7 @@ static int joint_step_start_slots(struct joint_owner *o,const int *tokens,u32 ro
  if(o->step_phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
 #if defined(MOS_STRATA_SLOT_PORTS)&&MOS_STRATA_SLOT_PORTS
  const struct strata_graph_template *t=joint_template(STRATA_PROGRAM_WINDOW_SLOTS,rows);
- if(!tokens||!rows||!positions||!t||!o->slot_ports.cpu||t->rows>o->instance.binding.io.max_tokens){
+ if(!tokens||!rows||!positions||!t||!o->slot_ports.cpu||t->rows>MOS_STRATA_SLOTS||t->rows>o->instance.binding.io.max_tokens){
   pr_err("ROLE_FLASH_SLOT_START_FAIL tokens=%d rows=%u positions=%d template=%d ports_cpu=%d template_rows=%u max_tokens=%u\n",!!tokens,rows,!!positions,!!t,!!o->slot_ports.cpu,t?t->rows:0,o->instance.binding.io.max_tokens);return -EINVAL;}
  for(u32 n=0;n<t->rows;n++){o->step_window[n]=tokens[n<rows?n:rows-1];o->step_row_positions[n]=positions[n<rows?n:rows-1];}
  o->step_tokens=o->step_window;o->step_rows=t->rows;o->step_commit=rows;o->step_verify=NULL;o->step_template=t;o->step_slots=true;o->policy.slot_windows=true;
@@ -1112,7 +1112,7 @@ static int joint_step_poll(struct joint_owner *o) {
  case 3: {
   struct mos_strata_instance_step step={.submissions=o->submissions,.count=o->step_publications,
    .fences=o->fences,.fence_count=o->step_fences,.verify=o->step_verify,.rows=o->step_commit};
-  rc=o->step_slots?mos_strata_instance_start_slots(&o->instance,&step,o->step_tokens,o->step_commit,o->step_row_positions,o->slot_hist,(int *)o->slot_ports.cpu)
+  rc=o->step_slots?mos_strata_instance_start_slots(&o->instance,&step,o->step_tokens,o->step_commit,o->step_row_positions,o->slot_versions,(int *)o->slot_ports.cpu)
    :mos_strata_instance_start(&o->instance,&step,o->step_tokens,o->step_rows,o->step_position);
   if(rc)return rc;o->step_phase=4;return 0;
  }
@@ -1331,7 +1331,7 @@ static int joint_bind_poll(struct joint_owner *o) {
 #if defined(MOS_STRATA_SLOT_PORTS)&&MOS_STRATA_SLOT_PORTS
  /* the slot commit ports sit in the commit live role (CPU-written, GPU-visible), MOS_STRATA_SLOT_PORTS bytes past io.commit */
  JOINT_CHECK(mos_data_image_view(data,strata_live_roles[MOS_STRATA_ROLE_COMMIT].va+MOS_STRATA_SLOT_PORTS,MOS_STRATA_SLOT_PORTS_BYTES,&o->slot_ports));
- for(unsigned n=0;n<ARRAY_SIZE(o->slot_hist);n++)o->slot_hist[n]=-1;
+ for(unsigned n=0;n<ARRAY_SIZE(o->slot_versions);n++)JOINT_CHECK(mos_commit_initialize(o->slot_versions+n));
 #endif
 #if MOS_STRATA_DRAFT_HEAD
  {
@@ -1666,7 +1666,6 @@ static int joint_slot_prepare(struct joint_owner *o) {
   int b=joint_slot_bank(source,k?strata_slot_ranges[r].destination[k-1]:strata_slot_ranges[r].source);
   if(b<0)return -ENODEV;o->slot_bank[r][k]=b;
  }
- for(u32 k=0;k<MOS_STRATA_SLOTS;k++)o->slot_history[k][0]=o->slot_history[k][1]=-1;
  o->slot_current=0;o->slot_ready=true;return 0;
 }
 static int joint_slot_switch(struct joint_owner *o,u32 to) {
@@ -1695,8 +1694,10 @@ static int joint_slot_switch(struct joint_owner *o,u32 to) {
   do{rc=mos_role_gpu_poll(map->ticket);if(!rc)role_pause();}while(!rc);
   if(rc<0)return rc;
  }
- memcpy(o->slot_history[o->slot_current],o->instance.history,sizeof(o->instance.history));
- memcpy(o->instance.history,o->slot_history[to],sizeof(o->instance.history));
+ int committed=0;
+ if(!o->policy.slot_windows)committed=mos_commit_clone(o->slot_versions+o->slot_current,&o->instance.version);
+ if(!committed)committed=mos_commit_clone(&o->instance.version,o->slot_versions+to);
+ if(committed)return committed;o->policy.slot_windows=false;
  o->slot_current=to;o->context_current=false;
  pr_info("ROLE_FLASH_SLOT_SWITCH slot=%u ranges=%u ns=%llu\n",to,(unsigned)MOS_STRATA_SLOT_RANGES,role_now_ns()-begin);
  return 0;
@@ -1732,7 +1733,7 @@ FLASH_API int mos_strata_model_state_poll(void *model) {
  rc=mos_checkpoint_image_copy_poll(&o->state_move);if(!rc)return 0;
  if(rc!=1)return o->state_error=rc;
  rc=joint_channel_put(o);if(rc)return o->state_error=rc;
- o->instance.history[0]=o->instance.history[1]=-1;
+ rc=mos_commit_initialize(&o->instance.version);if(rc)return o->state_error=rc;
  o->policy.slot_windows=false;o->state_epoch++;
  o->state_phase=0;o->state_initial=true;
  pr_info("ROLE_FLASH_STATE_RESTORE version=0 epoch=%llu bytes=%llu positional_valid=0\n",o->state_epoch,o->state_payload_bytes);
@@ -1774,18 +1775,18 @@ FLASH_API int mos_strata_model_slot_park(void *model,mos_u32 slot) {
   rc=prefill_slot_clone(o,slot);
   int put=joint_channel_put(o);if(!rc)rc=put;
  }
- if(!rc)memcpy(o->slot_hist+2*slot,o->instance.history,2*sizeof(int));
+ if(!rc)rc=mos_commit_clone(o->slot_versions+slot,&o->instance.version);
  return rc;
 }
 /* A slot-mode request sits in bank 0 and a prompt is about to overwrite it: copy bank 0 to slot bank `to` (1..3); its PLE token
- * history is slot 0's slot_hist (the slot windows keep it), not the session's. */
+ * history is slot 0's slot_versions (the slot windows keep them), not the session's. */
 FLASH_API int mos_strata_model_slot_move(void *model,mos_u32 to) {
  struct joint_owner *o=model;if(!o||o->load_phase!=10||to==0||to>=MOS_STRATA_SLOTS)return -EINVAL;
  if(o->step_phase||joint_drafting(o)||o->state_phase||o->close_phase)return -EBUSY;
  int rc=joint_channel_get(o);if(rc)return rc;
  rc=prefill_slot_clone(o,to);
  int put=joint_channel_put(o);if(!rc)rc=put;
- if(!rc)memcpy(o->slot_hist+2*to,o->slot_hist,2*sizeof(int));
+ if(!rc)rc=mos_commit_clone(o->slot_versions+to,o->slot_versions);
  return rc;
 }
 FLASH_API int mos_strata_model_slot_clone(void *model) {
@@ -1793,7 +1794,7 @@ FLASH_API int mos_strata_model_slot_clone(void *model) {
  if(o->step_phase||joint_drafting(o)||o->state_phase||o->close_phase)return -EBUSY;
  int rc=joint_channel_get(o);if(rc)return rc;
  rc=prefill_slot_clone(o,0);
- for(u32 k=0;k<MOS_STRATA_LIVE_MAX_T;k++)memcpy(o->slot_hist+2*k,o->instance.history,2*sizeof(int));   /* every slot's PLE token history = the sequence's */
+ if(!rc)for(u32 k=0;k<MOS_STRATA_SLOTS&&!rc;k++)rc=mos_commit_clone(o->slot_versions+k,&o->instance.version);
  int put=joint_channel_put(o);return rc?rc:put;
 }
 FLASH_API int mos_strata_model_slot_diff(void *model,mos_u32 slot,mos_u32 tag) {
@@ -1843,18 +1844,22 @@ FLASH_API int mos_strata_model_prompt(void *model,const int *tokens,mos_u32 coun
 }
 /* Several fresh prompts in one read (prefill.c): sequence i = counts[i] tokens (one after another in `tokens`) into slot bank
  * banks[i]. The session bank was reset and copied to the banks (mos_strata_model_slot_park) first. The sequences' PLE token
- * histories become slot_hist[bank]. */
+ * versions are published after the full prompt fence. */
 FLASH_API int mos_strata_model_prompt_multi(void *model,const int *tokens,const mos_u32 *counts,const mos_u32 *banks,mos_u32 n) {
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES && defined(MOS_STRATA_SLOT_PORTS) && MOS_STRATA_SLOT_PORTS
- if(!model||!tokens||!counts||!banks||!n||n>MOS_STRATA_SLOTS)return -EINVAL;struct joint_owner *o=model;int hist[MOS_STRATA_SLOTS][2];
+ if(!model||!tokens||!counts||!banks||!n||n>MOS_STRATA_SLOTS)return -EINVAL;struct joint_owner *o=model;
  if(o->step_phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
  o->state_initial=false;
  joint_prefill_knobs(o);
  u64 begin=role_now_ns();
  int rc=joint_channel_get(o);if(rc)return rc;
  joint_copy_get(o);
- rc=prefill_prompt_multi(o,tokens,counts,banks,n,hist);
- if(!rc){o->context_current=true;for(u32 i=0;i<n;i++)memcpy(o->slot_hist+2*banks[i],hist[i],sizeof(hist[i]));}
+ rc=prefill_prompt_multi(o,tokens,counts,banks,n);
+ if(!rc) {
+  struct mos_state_commit committed[MOS_STRATA_SLOTS];u32 row=0;
+  for(u32 i=0;i<n;i++){committed[i]=(struct mos_state_commit){o->slot_versions+banks[i],tokens+row,counts[i],counts[i],0};row+=counts[i];}
+  rc=mos_commit_batch(committed,n);if(!rc)o->context_current=true;
+ }
  int cput=joint_copy_put(o);
  int put=joint_channel_put(o);if(!put)put=cput;
  o->times[MOS_PROFILE_PREFILL_STEP_NS]+=role_now_ns()-begin;o->times[MOS_PROFILE_PREFILL_STEPS]++;

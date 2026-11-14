@@ -1598,13 +1598,15 @@ except BlockingIOError:sys.exit(7)
 
     def test_offload_instance_orders_two_owners_and_prefill_commit_fences(self):
         repo = Path(__file__).resolve().parents[1]
+        from serve.offload.checkpoint_test_support import library
         with tempfile.TemporaryDirectory() as temporary:
             executable = Path(temporary) / "instance"
             subprocess.run([
                 "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
                 "-I", str(repo), str(repo / "serve/offload/instance.c"),
                 str(repo / "serve/offload/window.c"), str(repo / "serve/offload/graph.c"),
-                str(repo / "tests/strata-instance.c"), str(repo / "serve/memory/placement.c"), "-o", str(executable),
+                str(repo / "serve/offload/instance-test.c"), str(repo / "serve/memory/placement.c"),
+                library(temporary), "-ldl", "-lpthread", "-lm", "-o", str(executable),
             ], check=True)
             subprocess.run([str(executable)], check=True)
 

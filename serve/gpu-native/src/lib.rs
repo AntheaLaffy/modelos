@@ -631,6 +631,7 @@ pub mod attention;
 pub mod channel;
 pub mod checkpoint;
 pub mod checkpoint_copy;
+pub mod commit;
 pub mod copy;
 pub mod dma;
 pub mod ffi;
