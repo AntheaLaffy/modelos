@@ -268,5 +268,26 @@ class BenchSubmission(unittest.TestCase):
             self.assertIn('| p | b | 97 | 0.97 |', text)
             self.assertIn('**1 of 2 models held at the interactive SLO**', text)
 
+    def test_a_fields_table_prints_its_note(self):
+        # A boundary that lives only in the TOML is invisible to whoever reads the table.
+        import tempfile
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'bench/tables').mkdir(parents=True)
+            (root / 'bench/tables/t.toml').write_text(
+                'title = "t"\n'
+                'line = ["p"]\n'
+                'columns = ["Line", "A"]\n'
+                'fields = ["requests"]\n'
+                'note = "CORPUS MISMATCH: the rows are not one measurement."\n')
+            (root / 'results').mkdir()
+            (root / 'results/index.jsonl').write_text(
+                json.dumps({'case': 'p', 'values': {'requests': 1}}) + '\n')
+            out = []
+            with patch.object(bench, 'ROOT', root), patch.object(bench, 'BENCH', root / 'bench'), \
+                    patch('builtins.print', lambda *a, **k: out.append(' '.join(map(str, a)))):
+                bench.cmd_report(argparse.Namespace(table='t'))
+            self.assertIn('CORPUS MISMATCH', '\n'.join(out))
+
 
 if __name__=='__main__':unittest.main()

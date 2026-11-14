@@ -674,6 +674,10 @@ def cmd_report(a):
                 current = round(current, 2)
             values.append("-" if current is None else str(current))
         print(f"| {line_case} | " + " | ".join(values) + " |")
+    # A caveat that only lives in the TOML is invisible to whoever reads the table, and the whole
+    # point of a boundary note is that the reader of the numbers sees it.
+    if tables.get("note"):
+        print("\n" + tables["note"])
 
 
 def report_per_model(tables, by_case):
