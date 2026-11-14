@@ -28,6 +28,15 @@ tolerance = "absolute tok/s within 15%; the count of models that fit is exact"
 backs = "docs/design.md 'Headline: a many-model GPU host (quote 225)'; docs/osdi/plan.md line 57"
 baseline = "bench-headline-qwen4-vllm-sleep1: four ALWAYS-RESIDENT vLLM 0.32 processes (together: true, no sleep mode) on one immutable model dir, one 32 GiB guest, 178/178 complete, TTFT p99 38.48 ms (dispatch-based). Its README-level bound: nearest-rank original due->first p99 is 92.83 ms on the same 178 rows, so do not treat 38.48 as a matched compiled-client figure."
 
+[experiment.probe-qwen2-mixed-modelos]
+claim = "Load path: an Instance from the second Image"
+kind = "perf"
+case = "bench-probe-qwen2-mixed-modelos"
+runtime = "~8 min (four requests, two per Image)"
+tolerance = "does the second Image activate and serve: the served count per Image is exact; its timings are not a measurement"
+backs = "docs/design.md 'Headline: a many-model GPU host (quote 225)'"
+baseline = "none; this probe only says whether the heterogeneous path works before spending a full run on it"
+
 [experiment.headline-qwen2-mixed-modelos]
 claim = "Many-model host, two different Images"
 kind = "perf"
