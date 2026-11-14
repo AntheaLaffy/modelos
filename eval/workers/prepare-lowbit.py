@@ -53,7 +53,7 @@ with (base/'mixed-quantize.log').open('w') as log:
 files = []
 for index, path in enumerate(sorted(destination.glob('*.gguf')), 1):
     files.append(dict(file='mixed/'+path.name, bytes=path.stat().st_size))
-    subprocess.run(['python3', str(repo/'serve/perf/gguf-inventory.py'), str(path),
+    subprocess.run(['python3', str(repo/'eval/workers/gguf-inventory.py'), str(path),
                     '--out', str(out/f'mixed-shard{index}-tensors.json')], check=True)
 assert len(files) == 9
 total = sum(x['bytes'] for x in files)

@@ -35,5 +35,5 @@ subprocess.run(['mkfs.ext4','-q','-F','-m','0','-T','largefile4','-d',str(src),s
 receipt={'image':str(image),'logical_bytes':image.stat().st_size,'allocated_bytes':image.stat().st_blocks*512,'source':str(src),'prepare_wall_seconds':time.monotonic()-start,'cache_boundary':'QEMU cache=none; guest filesystem cache is inside guest RAM budget. No loop mount or host cache dropping.'}
 (base/'flash-disk.json').write_text(json.dumps(receipt,indent=2)+'\n')
 PY
-python3 serve/perf/prepare-flash.py
-bash serve/perf/prepare-fio.sh
+python3 eval/workers/prepare-flash.py
+bash eval/workers/prepare-fio.sh

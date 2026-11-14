@@ -26,7 +26,7 @@ for name in ('virtio_blk','ext4'):
         p=Path(line.split()[1]);target=root/p.name.removesuffix('.xz')
         if target.name in modules:continue
         target.write_bytes(lzma.decompress(p.read_bytes()) if p.suffix=='.xz' else p.read_bytes());modules.append(target.name)
-init=(repo/'serve/perf/init.sh').read_text()
+init=(repo/'eval/workers/init.sh').read_text()
 insert='\n'.join('insmod /'+name+' || { echo PERF_DISK_MODULE_FAIL; poweroff -f; }' for name in modules)
 insert+='\nmkdir -p /sysroot/tmp/offload\nmount -t ext4 -o ro,noload /dev/vda /sysroot/tmp/offload || { echo PERF_DISK_MOUNT_FAIL; poweroff -f; }\n'
 assert init.count('ip link set lo up')==1

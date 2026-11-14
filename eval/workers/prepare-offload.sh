@@ -4,7 +4,7 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 source "$repo/tools/paths.sh"
 python=$(mos_path venvs)/perf-vllm/bin/python
-"$python" "$repo/serve/perf/prepare-offload.py"
+"$python" "$repo/eval/workers/prepare-offload.py"
 base=/tmp/modelos-perf
 mkdir -p "$base/llama"
 cd "$base"

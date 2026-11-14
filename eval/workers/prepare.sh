@@ -125,7 +125,7 @@ for module in 9p 9pnet_virtio; do
   xz -dc "$path" > "$init/$(basename "$path" .xz)"
  done < <(modprobe --show-depends -S 6.12.113+deb13-amd64 "$module")
 done
-cp "$repo/serve/perf/init.sh" "$init/init"
+cp "$repo/eval/workers/init.sh" "$init/init"
 chmod +x "$init/init"
 mkdir -p "$init"/{sysroot,workspaces}
 (cd "$init" && find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -1) > "$base/init.cpio.gz"
