@@ -18,6 +18,33 @@ from eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_witness_status_queries_reuse_one_tcp_connection(self):
+        import ast
+        import http.client
+        from urllib.parse import urlsplit
+        root=Path(__file__).resolve().parents[1]
+        source=(root/"tests/owner.py").read_text()
+        witness=next(n for n in ast.parse(source).body if isinstance(n,ast.FunctionDef) and n.name=="witness")
+        control=next(n for n in ast.walk(witness) if isinstance(n,ast.FunctionDef) and n.name=="control")
+        peers=[]
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version="HTTP/1.1"
+            def do_GET(self):
+                peers.append(self.client_address)
+                body=json.dumps(dict(query=len(peers))).encode()
+                self.send_response(200);self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
+            def log_message(self,*args):pass
+        with ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
+            thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+            connection=http.client.HTTPConnection("127.0.0.1",server.server_port,timeout=5)
+            env=dict(connection=connection,address=urlsplit("http://127.0.0.1"),json=json,
+                     progress=lambda *a,**kw:None,RemoteDisconnected=http.client.RemoteDisconnected)
+            exec(compile(ast.Module(body=[control],type_ignores=[]),"actual witness control","exec"),env)
+            try:
+                for count in range(1,257):self.assertEqual(env["control"]("/modelos/control/stats","GET")["query"],count)
+                self.assertEqual(len(set(peers)),1)
+            finally:connection.close();server.shutdown();thread.join()
+
     def test_lifecycle_control_drains_body_before_large_reply(self):
         from eval.lifecycle import discard_request_body,request
         class Handler(BaseHTTPRequestHandler):

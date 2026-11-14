@@ -233,7 +233,10 @@ def witness(job, cfg):
         with (job / "client.jsonl").open("a") as log:
             log.write(json.dumps(dict(stage=stage, **fields)) + "\n")
 
+    connection = None
     try:
+        from http.client import HTTPConnection, HTTPSConnection, RemoteDisconnected
+        from urllib.parse import urlsplit
         from eval.boundary import parse_stream
         from urllib.request import Request, build_opener, ProxyHandler
         opener = build_opener(ProxyHandler({}))
@@ -243,15 +246,30 @@ def witness(job, cfg):
             time.sleep(0.1)
         start = json.loads((job / "start.json").read_text())
         base = start["base"]
+        address = urlsplit(base)
+        connection = (HTTPSConnection if address.scheme == "https" else HTTPConnection)(address.netloc, timeout=60)
 
         def control(path, method="POST"):
-            url = base + path
             progress("control_start", method=method, path=path)
-            request = Request(url, data=b"" if method == "POST" else None, method=method)
-            with opener.open(request, timeout=60) as reply:
-                body = reply.read()
-                progress("control_reply", method=method, path=path, status=reply.status,
-                         bytes=len(body))
+            # Status polling keeps one TCP connection throughout activation.
+            # Mutations start fresh, so an idle-closed socket cannot hide
+            # whether a POST was accepted; POSTs are never replayed here.
+            if method != "GET":
+                connection.close()
+            target = address.path.rstrip("/") + path
+            try:
+                connection.request(method, target, body=b"" if method == "POST" else None)
+                reply = connection.getresponse()
+            except (ConnectionResetError, BrokenPipeError, RemoteDisconnected):
+                connection.close()
+                if method != "GET":
+                    raise
+                connection.request(method, target)
+                reply = connection.getresponse()
+            body = reply.read()
+            progress("control_reply", method=method, path=path, status=reply.status, bytes=len(body))
+            if reply.status >= 400:
+                raise RuntimeError(("Control failed", method, path, reply.status, body.decode(errors="replace")))
             return json.loads(body) if body else {}
 
         if block.get("cache_bytes"):
@@ -485,6 +503,9 @@ def witness(job, cfg):
         result["pass_"] = True
     except BaseException as error:
         result.update(error=repr(error), traceback=traceback.format_exc())
+    finally:
+        if connection is not None:
+            connection.close()
     save(job / "done.json", result)
     return result
 
