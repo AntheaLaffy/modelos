@@ -934,6 +934,24 @@ static void kernel_registry_states(void) {
     assert(mos_stats_for(a,&stats)==-ESTALE && mos_instance_next(0,&info)==0);
     assert(mos_init(0)==0);u64 newer=mos_instance_default();assert(newer>a && newer>b);
     assert(mos_stop()==0 && mos_instance_destroy(newer)==0);
+    /* Adoption takes the prepared input's key/identity/envelope, not IMAGE_ID
+     * or its factory's max_batch=8 fixture. No GPU arithmetic is exercised. */
+    struct engine_instance *adopted=NULL;assert(!mos_engine_instance_create(&adopted));
+    struct source_image actual=source_default_image;actual.key=9;actual.name="CPU-adopted-input";
+    actual.batch=2;actual.rows=16;actual.sequence=16;actual.output=15;actual.kv_slots=33;
+    adopted->image_key=actual.key;adopted->model.input=&actual;adopted->model.live=true;
+    assert(!source_layout_derive(&actual,&adopted->model.layout));
+    u64 labels[11],held[11];for(unsigned i=0;i<11;i++)labels[i]=held[i]=0xdeadbeef;
+    role_fixture_outputs=0;assert(mos_engine_instance_identity(adopted,labels)==-EBUSY&&!memcmp(labels,held,sizeof(labels)));
+    u64 prepared=99;assert(mos_instance_adopt(9,adopted,0,&prepared)==-EBUSY&&!prepared);
+    role_fixture_outputs=2;
+    assert(mos_instance_adopt(3,adopted,0,&prepared)==-EINVAL&&!prepared);
+    assert(!mos_engine_instance_identity(adopted,labels)&&labels[0]==9&&labels[8]==9&&labels[4]==1);
+    assert(!mos_instance_adopt(9,adopted,0,&prepared)&&prepared>newer);
+    assert(mos_instance_next(0,&info)==1&&info.id==prepared&&info.image==9);
+    assert(!strcmp(mos_instance_model_name(prepared),actual.name));
+    assert(mos_admission_capacity_for(prepared)==2);
+    assert(!mos_stop_for(prepared)&&!mos_instance_destroy(prepared));
     for(unsigned i=0;i<ARRAY_SIZE(context_objects);i++)assert(!context_objects[i].data);
     puts("KERNEL_REGISTRY_HOST_PASS actual Rust/C multi-Instance API, scoped handles, default compatibility, retirement and no ID reuse; no GPU arithmetic");
 }
