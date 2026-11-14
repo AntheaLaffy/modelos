@@ -556,103 +556,43 @@ int role_model_image_poll(void) {
 }
 
 
-#if defined(MOS_STRATA_LIVE_RESIDENCY) && MOS_STRATA_LIVE_RESIDENCY
 #include "../offload/model.h"
-#endif
-#if defined(MOS_STRATA_DATA_BANKS) && MOS_STRATA_DATA_BANKS
-/* Activation metadata belongs to the Model's RAM object, including raw
- * source borrows and the source1 port. Each poll advances existing Ops. */
-struct strata_image_activation {
- struct mos_object_id owner,raw_object;struct mos_data_image data;
- struct mos_program_resident banks[MOS_STRATA_DATA_BANKS];
- struct mos_program_mapping maps[MOS_STRATA_DATA_MAPS];
- struct mos_strata_disk *disk;const void *raw;u64 raw_bytes;
- u32 slot,phase;bool borrowed,bound;int error;
+#include "../core/image-loader.h"
+/* Thin Linux/provider ports. Model metadata and activation ownership are Rust. */
+static int flash_source_find(u32 *slot) {
+ if(!role_has_gpu||!image_timing_adapter||!offload_source)return -ENODEV;
+ return role_image_source_find(8,slot);
+}
+static int flash_source_view(u64 *capacity,u64 *logical,
+ const struct mos_disk_extent **extents,u32 *count) {
+ if(!offload_source)return -ENODEV;
+ *capacity=offload_source->capacity;*logical=offload_source->logical_bytes;
+ *extents=(const void *)((const u8 *)offload_source+offload_source->extents_offset);
+ *count=offload_source->extents;return 0;
+}
+static const struct mos_image_activation_ports flash_activation_ports={
+ .source_find=flash_source_find,.source_location=mos_offload_image_location,
+ .restore_post=role_image_source_restore_post,.restore_poll=role_image_source_restore_poll,
+ .acquire=role_image_source_acquire,.put=role_image_source_put,.release=role_image_source_release,
+ .allocate=mos_role_ram_alloc,.address=mos_owner_ram_address,.free=mos_role_object_free,
+ .object_location=mos_role_object_location,.source_name=native_scene_disk_name,.source_view=flash_source_view,
+ .disk_open=mos_strata_disk_open,.disk_bytes=mos_strata_disk_bytes,.disk_close=mos_strata_disk_close,
+ .bind_view=mos_offload_image_bind_view,.unbind_view=mos_offload_image_unbind_view,
+ .data_start=mos_data_image_start,.data_poll=mos_data_image_poll,.data_retire=mos_data_image_retire,
+ .data_bytes=sizeof(struct mos_data_image),.bank_stride=sizeof(struct mos_program_resident),
+ .map_stride=sizeof(struct mos_program_mapping),.source_index=MOS_OFFLOAD_SOURCE_PACK,
+ .scratch_slot=MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,
 };
 #define STRATA_IMAGE_API __attribute__((used,retain,visibility("default")))
-STRATA_IMAGE_API int mos_strata_image_post(void **out) {
- if(!out||*out)return -EINVAL;
- if(!role_has_gpu||!image_timing_adapter||!offload_source)return -ENODEV;
- struct mos_object_id owner;int rc=mos_role_ram_alloc(4,sizeof(struct strata_image_activation),64,&owner);if(rc)return rc;
- struct strata_image_activation *a=mos_owner_ram_address(owner,sizeof(*a));if(!a)return -EINVAL;
- memset(a,0,sizeof(*a));a->owner=owner;*out=a;
- rc=role_image_source_find(8,&a->slot);if(rc){a->error=rc;return rc;}
- a->phase=1;return 0;
+STRATA_IMAGE_API int mos_strata_image_post(void **out) {return mos_image_activation_post(&flash_activation_ports,out);}
+STRATA_IMAGE_API int mos_strata_image_poll(void *image) {return mos_image_activation_poll(image);}
+STRATA_IMAGE_API int mos_strata_image_view(void *image,struct mos_data_image **data,const void **raw,u64 *bytes) {
+ return mos_image_activation_view(image,data,raw,bytes);
 }
-STRATA_IMAGE_API int mos_strata_image_poll(void *activation) {
- struct strata_image_activation *a=activation;if(!a)return -EINVAL;if(a->error)return a->error;
- int rc;
- switch(a->phase) {
- case 1: {
-  u64 address,bytes;
-  if(!mos_offload_image_location(a->slot,&address,&bytes)) {
-   rc=role_image_source_acquire(a->slot,&a->raw_object,&a->raw_bytes);if(rc)break;
-   a->borrowed=true;a->raw=mos_owner_ram_address(a->raw_object,a->raw_bytes);
-   if(!a->raw||a->raw_bytes!=strata_data_source.raw_bytes){rc=-EINVAL;break;}
-   a->phase=3;return 0;
-  }
-  rc=role_image_source_restore_post(a->slot);
-  if(rc==-EBUSY||rc==-EAGAIN)return 0;
-  if(rc)break;a->phase=2;return 0;
- }
- case 2:
-  rc=role_image_source_restore_poll(a->slot);if(!rc)return 0;
-  if(rc<0)break;a->phase=1;return 0;
- case 3: {
-  if(!a->disk){
-   const char *device=native_scene_disk_name();if(!device){rc=-ENODEV;break;}
-   rc=mos_strata_disk_open(device,&a->disk);if(rc)break;
-  }
-  if(mos_strata_disk_bytes(a->disk)!=offload_source->capacity){rc=-EINVAL;break;}
-  const struct mos_disk_extent *extents=(const void *)((const u8 *)offload_source+offload_source->extents_offset);
-  rc=mos_offload_image_bind_view(a->disk,MOS_OFFLOAD_SOURCE_PACK,extents,offload_source->extents);
-  if(rc==-EBUSY||rc==-EAGAIN)return 0;
-  if(rc)break;a->bound=true;a->phase=4;return 0;
- }
- case 4:
-  rc=mos_data_image_start(&a->data,&strata_data_source,a->raw,a->raw_bytes,MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,
-   a->banks,ARRAY_SIZE(a->banks),a->maps,ARRAY_SIZE(a->maps));
-  if(rc)break;a->phase=5;return 0;
- case 5:
-  rc=mos_data_image_poll(&a->data);if(!rc)return 0;
-  if(rc<0)break;a->phase=6;return 1;
- case 6:return 1;
- default:return -EBUSY;
- }
- a->error=rc;return rc;
-}
-STRATA_IMAGE_API int mos_strata_image_view(void *activation,struct mos_data_image **data,const void **raw,mos_u64 *raw_bytes) {
- struct strata_image_activation *a=activation;
- if(!a||!data||!raw||!raw_bytes)return -EINVAL;
- if((a->phase!=3&&a->phase!=6)||a->error)return -EBUSY;
- *data=a->phase==6?&a->data:NULL;*raw=a->raw;*raw_bytes=a->raw_bytes;return 0;
-}
-STRATA_IMAGE_API int mos_strata_image_memory(void *activation,mos_u64 out[2]) {
- struct strata_image_activation *a=activation;if(!a||!out||a->phase!=6)return -EINVAL;
- u64 physical,bytes;u32 tier;int rc=mos_role_object_location(a->owner,&physical,&bytes,&tier);if(rc)return rc;
- out[0]=bytes;out[1]=0;
- rc=mos_role_object_location(a->raw_object,&physical,&bytes,&tier);if(rc)return rc;out[0]+=bytes;
- for(u32 n=0;n<strata_data_source.count;n++) {
-  rc=mos_role_object_location(a->banks[n].object,&physical,&bytes,&tier);if(rc)return rc;out[tier]+=bytes;
- }
- return 0;
-}
-STRATA_IMAGE_API int mos_strata_image_retire(void *activation) {
- struct strata_image_activation *a=activation;if(!a)return -EINVAL;
- /* A restore accepted on the shared disk port must finish before unbind. */
- if(a->phase==2)return -EBUSY;
- if(a->phase<7) {
-  int rc=mos_data_image_retire(&a->data);if(rc!=1)return rc;
-  a->phase=7;
- }
- if(a->bound){int rc=mos_offload_image_unbind_view(MOS_OFFLOAD_SOURCE_PACK);if(rc==-EBUSY)return 0;if(rc)return rc;a->bound=false;}
- if(a->disk){mos_strata_disk_close(a->disk);a->disk=NULL;}
- if(a->borrowed){int rc=role_image_source_put(a->slot);if(rc)return rc;a->borrowed=false;}
- if(a->phase==7){int rc=role_image_source_release(a->slot);if(rc)return rc;a->phase=8;}
- int rc=mos_role_object_free(a->owner);return rc?rc:1;
-}
+STRATA_IMAGE_API int mos_strata_image_memory(void *image,u64 out[2]) {return mos_image_activation_memory(image,out);}
+STRATA_IMAGE_API int mos_strata_image_retire(void *image) {return mos_image_activation_retire(image);}
 #undef STRATA_IMAGE_API
-#endif
+
 #if defined(MOS_STRATA_LIVE_RESIDENCY) && MOS_STRATA_LIVE_RESIDENCY
 /* Whole-Image RAM materialization still needed by captured placements and
  * embedded legacy native sources. External kind6 banks use bounded staging;

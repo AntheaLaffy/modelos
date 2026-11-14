@@ -30,8 +30,9 @@ struct joint_owner {
  struct mos_program_resident *program_banks;
  struct mos_program_mapping *program_maps;
  struct mos_data_image controls;
- struct mos_program_resident control_banks[MOS_STRATA_CONTROL_BANKS];
- struct mos_program_mapping control_maps[MOS_STRATA_CONTROL_MAPS];
+ struct mos_data_source control_source;
+ struct mos_program_resident *control_banks;
+ struct mos_program_mapping *control_maps;
  struct mos_strata_instance instance;
  struct mos_data_image *load_data;const void *load_raw;u64 load_raw_bytes,load_ticket;
  u32 load_phase,state_phase,close_phase;int load_error,state_error,close_error;u64 close_ticket;
@@ -672,8 +673,8 @@ static int joint_native_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
  return rc==1?0:rc;
 }
 static int joint_program_start(struct joint_owner **out,const void *raw,u64 raw_bytes) {
- struct mos_flash_program_binding binding;
- int rc=mos_flash_image_bind_programs(raw,raw_bytes,sizeof(struct joint_owner),
+ struct mos_flash_owner_binding binding;
+ int rc=mos_flash_image_bind_owner(raw,raw_bytes,sizeof(struct joint_owner),
      sizeof(struct mos_program_resident),sizeof(struct mos_program_mapping),&binding);if(rc)return rc;
  struct mos_object_id id;u64 bytes=binding.owner_bytes;
  rc=mos_role_ram_alloc(4,bytes,4096,&id);if(rc)return rc;
@@ -681,6 +682,9 @@ static int joint_program_start(struct joint_owner **out,const void *raw,u64 raw_
  o->program_source=binding.source;
  o->program_banks=(void *)((u8 *)o+binding.banks_offset);
  o->program_maps=(void *)((u8 *)o+binding.maps_offset);
+ o->control_source=binding.controls;
+ o->control_banks=(void *)((u8 *)o+binding.control_banks_offset);
+ o->control_maps=(void *)((u8 *)o+binding.control_maps_offset);
  o->frequency=(struct mos_frequency_state){&mos_image_frequency_policy,o->priorities,ARRAY_SIZE(o->priorities)};
  o->policy=(struct mos_policy_table){.cpu_share_permille=mos_image_policy_knobs.cpu_share_permille,
   .cpu_task_wave=mos_image_policy_knobs.cpu_task_wave,.use_copy_channel=mos_image_policy_knobs.use_copy_channel,
@@ -1317,8 +1321,8 @@ static int joint_bind_poll(struct joint_owner *o) {
 #define JOINT_CHECK(expr) do{rc=(expr);if(rc)goto failed;}while(0)
  switch(o->load_phase) {
  case 1:
-  JOINT_CHECK(mos_data_image_start(&o->controls,&strata_control_source,o->load_raw,o->load_raw_bytes,
-   MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,o->control_banks,ARRAY_SIZE(o->control_banks),o->control_maps,ARRAY_SIZE(o->control_maps)));
+  JOINT_CHECK(mos_data_image_start(&o->controls,&o->control_source,o->load_raw,o->load_raw_bytes,
+   MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,o->control_banks,o->control_source.count,o->control_maps,o->control_source.maps));
   o->load_phase=2;return 0;
  case 2:
   rc=mos_data_image_poll(&o->controls);if(!rc)return 0;if(rc!=1)goto failed;
@@ -1984,7 +1988,7 @@ FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
  out[1]+=o->prefill.code.bytes;
 #endif
- for(u32 n=0;n<strata_control_source.count;n++)out[1]+=strata_control_source.banks[n].bytes;
+ for(u32 n=0;n<o->control_source.count;n++)out[1]+=o->control_source.banks[n].bytes;
  out[2]+=o->description.context*sizeof(mos_u32);
  return 0;
 }

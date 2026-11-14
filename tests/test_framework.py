@@ -1659,9 +1659,21 @@ except BlockingIOError:sys.exit(7)
             else:
                 subprocess.run(["rustc", "--edition=2021", "--crate-type=staticlib",
                                 "-Cpanic=abort", "-Copt-level=1",
-                                str(repo / "serve/core/tests/image_host.rs"),
+                                str(repo / "serve/core/tests/support/image_host.rs"),
                                 "-o", str(root / "image.a")], check=True)
                 link = [str(root / "image.a"), "-ldl", "-lpthread", "-lm"]
+            # The actual Rust CE owner replaced the former inline C helper.
+            # Use its production types, retaining this fixture's hardware ports.
+            subprocess.run(["rustc", "--edition=2021", "--crate-name=native",
+                            "--crate-type=rlib", "-Cpanic=abort", "-Copt-level=2",
+                            str(repo / "serve/gpu-native/src/lib.rs"),
+                            "-o", str(root / "libnative.rlib")], check=True)
+            subprocess.run(["rustc", "--edition=2021", "--crate-type=lib",
+                            "--emit=obj", "-Cpanic=abort", "-Copt-level=2",
+                            "--extern", f"native={root / 'libnative.rlib'}",
+                            str(repo / "serve/engine/tests/transfer_host.rs"),
+                            "-o", str(root / "transfer.o")], check=True)
+            link.append(str(root / "transfer.o"))
             subprocess.run(
                 [
                     "cc",

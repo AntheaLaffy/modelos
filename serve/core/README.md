@@ -19,6 +19,9 @@ boots with a GPU or with the CPU suite's explicitly recorded fixture.
   `image/activation.rs` sequences the borrowed directory, Program loading,
   Tensor initialization, provider binding and state fence. Failed activation
   retains both model and Image owners; park/wake uses the same sequence.
+  `image/tensors.rs` validates initialized extents and aliases;
+  `image/loader.rs` owns disk/source borrows, charged metadata, Tensor fences
+  and retirement through the existing Linux/provider ABI.
   Failure never publishes an incomplete descriptor or replaces its source.
 - `src/worker.rs`, `src/disk.rs`: worker Ops and polled storage contracts.
 - `kernel.rs`, `http-owner.c`, `engine.c`: the owner binding, text HTTP/SSE and

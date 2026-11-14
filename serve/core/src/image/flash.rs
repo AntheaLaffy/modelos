@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Flash identity and original Program banks carried by initialized model data.
 //! Every returned table/string borrows that immutable Image through retirement.
-use super::record;
+use super::{
+    record,
+    tensors::{self, Source, Tensors},
+};
 use core::{
     ffi::{c_char, c_void},
     mem::size_of,
@@ -25,7 +28,9 @@ struct Root {
     map_count: u32,
     banks: u32,
     maps: u32,
-    reserved: [u8; 24],
+    data: u32,
+    controls: u32,
+    reserved: [u8; 16],
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -47,9 +52,9 @@ pub struct ProgramBank {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Alias {
-    bank: u32,
-    reserved: u32,
-    va: u64,
+    pub bank: u32,
+    pub reserved: u32,
+    pub va: u64,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -62,11 +67,14 @@ pub struct ProgramSource {
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct ProgramBinding {
+pub struct OwnerBinding {
     source: ProgramSource,
+    controls: Source,
     owner_bytes: u64,
     banks_offset: u64,
     maps_offset: u64,
+    control_banks_offset: u64,
+    control_maps_offset: u64,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -81,6 +89,8 @@ pub struct Flash<'a> {
     root: Root,
     directory: &'a [u8],
     name: &'a [u8],
+    pub tensors: Tensors<'a>,
+    controls: Tensors<'a>,
 }
 fn align(n: u64, a: u64) -> Result<u64, i32> {
     if !a.is_power_of_two() {
@@ -110,9 +120,9 @@ impl<'a> Flash<'a> {
         }
         let r: Root = record(directory, 0)?;
         let maps = u64::from(r.banks) + u64::from(r.bank_count) * size_of::<ProgramBank>() as u64;
-        let name = u64::from(r.maps) + u64::from(r.map_count) * size_of::<Alias>() as u64;
+        let data = u64::from(r.maps) + u64::from(r.map_count) * size_of::<Alias>() as u64;
         if r.magic != *b"MOSFLS01"
-            || r.version != 2
+            || r.version != 3
             || r.header_bytes != ROOT_BYTES as u32
             || r.payload_bytes == 0
             || align(r.payload_bytes, 8)? != loc.offset
@@ -124,11 +134,20 @@ impl<'a> Flash<'a> {
             || r.map_count == 0
             || r.banks != ROOT_BYTES as u32
             || u64::from(r.maps) != maps
-            || u64::from(r.name) != name
-            || r.reserved != [0; 24]
+            || u64::from(r.data) != data
+            || r.reserved != [0; 16]
         {
             return Err(-22);
         }
+        let tensors = Tensors::parse(directory, r.data, input.len() as u64, r.payload_bytes)?;
+        if u64::from(r.controls) != tensors.end() {
+            return Err(-22);
+        }
+        let controls = Tensors::parse(directory, r.controls, input.len() as u64, r.payload_bytes)?;
+        if u64::from(r.name) != controls.end() || controls.pack_bytes() != tensors.pack_bytes() {
+            return Err(-22);
+        }
+        tensors.disjoint(&controls)?;
         let strings = directory.get(r.name as usize..).ok_or(-22)?;
         let end = strings.iter().position(|&b| b == 0).ok_or(-22)?;
         if end == 0 || end + 1 != strings.len() {
@@ -138,6 +157,8 @@ impl<'a> Flash<'a> {
             root: r,
             directory,
             name: &strings[..end],
+            tensors,
+            controls,
         };
         let mut cursor = 0u64;
         let mut alias_cursor = 0u32;
@@ -177,6 +198,21 @@ impl<'a> Flash<'a> {
         if cursor != r.program_bytes || alias_cursor != r.map_count {
             return Err(-22);
         }
+        for group in [&image.tensors, &image.controls] {
+            for n in 0..group.maps() {
+                let alias = group.alias(n)?;
+                let bank = group.bank(alias.bank)?;
+                for i in 0..r.map_count {
+                    let program = image.alias(i)?;
+                    let program_bank = image.bank(program.bank)?;
+                    if alias.va < program.va + program_bank.bytes
+                        && program.va < alias.va + bank.bytes
+                    {
+                        return Err(-22);
+                    }
+                }
+            }
+        }
         Ok(image)
     }
     fn bank(&self, index: u32) -> Result<ProgramBank, i32> {
@@ -204,12 +240,7 @@ impl<'a> Flash<'a> {
             vocab: self.root.vocab,
         }
     }
-    fn programs(
-        &self,
-        prefix: u64,
-        bank_stride: u32,
-        map_stride: u32,
-    ) -> Result<ProgramBinding, i32> {
+    fn owner(&self, prefix: u64, bank_stride: u32, map_stride: u32) -> Result<OwnerBinding, i32> {
         if bank_stride == 0
             || map_stride == 0
             || bank_stride & 7 != 0
@@ -226,11 +257,13 @@ impl<'a> Flash<'a> {
         let maps_bytes = u64::from(self.root.map_count)
             .checked_mul(u64::from(map_stride))
             .ok_or(-22)?;
-        let owner_bytes = align(maps_offset.checked_add(maps_bytes).ok_or(-22)?, 4096)?;
-        if owner_bytes > isize::MAX as u64 {
-            return Err(-22);
-        }
-        Ok(ProgramBinding {
+        let control = tensors::workspace(
+            self.controls.source()?,
+            maps_offset.checked_add(maps_bytes).ok_or(-22)?,
+            bank_stride,
+            map_stride,
+        )?;
+        Ok(OwnerBinding {
             source: ProgramSource {
                 bytes: self.root.program_bytes,
                 banks: self.directory[self.root.banks as usize..].as_ptr().cast(),
@@ -238,9 +271,12 @@ impl<'a> Flash<'a> {
                 count: self.root.bank_count,
                 maps: self.root.map_count,
             },
-            owner_bytes,
+            controls: control.source,
+            owner_bytes: control.bytes,
             banks_offset,
             maps_offset,
+            control_banks_offset: control.banks_offset,
+            control_maps_offset: control.maps_offset,
         })
     }
 }
@@ -280,18 +316,18 @@ pub unsafe extern "C" fn mos_flash_image_describe(
 /// describe the caller's actual owner ABI, not model-selected object sizes.
 /// No allocation occurs here; output is published only after complete checks.
 #[no_mangle]
-pub unsafe extern "C" fn mos_flash_image_bind_programs(
+pub unsafe extern "C" fn mos_flash_image_bind_owner(
     raw: *const c_void,
     bytes: u64,
     prefix: u64,
     bank_stride: u32,
     map_stride: u32,
-    out: *mut ProgramBinding,
+    out: *mut OwnerBinding,
 ) -> i32 {
     if out.is_null() {
         return -22;
     }
-    match input(raw, bytes).and_then(|image| image.programs(prefix, bank_stride, map_stride)) {
+    match input(raw, bytes).and_then(|image| image.owner(prefix, bank_stride, map_stride)) {
         Ok(binding) => {
             out.write(binding);
             0
@@ -309,7 +345,7 @@ mod tests {
         assert_eq!(size_of::<ProgramBank>(), 24);
         assert_eq!(size_of::<Alias>(), 16);
         assert_eq!(size_of::<ProgramSource>(), 32);
-        assert_eq!(size_of::<ProgramBinding>(), 56);
+        assert_eq!(size_of::<OwnerBinding>(), 136);
         assert_eq!(size_of::<Description>(), 24);
     }
     #[test]

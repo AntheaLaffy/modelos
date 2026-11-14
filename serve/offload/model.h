@@ -19,11 +19,12 @@ int mos_strata_image_memory(void *activation,mos_u64 output[2]);
  * controls, CPU state, text and frame, including a failed/uncertain open.
  * Every successful poll joins MODEL/native/CPU fences and returns the exclusive
  * device channel. Owner serializes all calls; there is no model singleton. */
-struct mos_flash_program_binding {
- struct mos_program_source source;mos_u64 owner_bytes,banks_offset,maps_offset;
+struct mos_flash_owner_binding {
+ struct mos_program_source source;struct mos_data_source controls;
+ mos_u64 owner_bytes,banks_offset,maps_offset,control_banks_offset,control_maps_offset;
 };
-int mos_flash_image_bind_programs(const void *,mos_u64,mos_u64,mos_u32,mos_u32,
-    struct mos_flash_program_binding *);
+int mos_flash_image_bind_owner(const void *,mos_u64,mos_u64,mos_u32,mos_u32,
+    struct mos_flash_owner_binding *);
 int mos_strata_model_create(void **model,const void *raw,mos_u64 bytes);
 int mos_strata_model_describe(void *model,struct mos_model_description *description);
 int mos_flash_image_describe(const void *,mos_u64,mos_u64,mos_u32,struct mos_model_description *);

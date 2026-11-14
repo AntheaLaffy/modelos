@@ -10,6 +10,15 @@ from serve.image.prefill_state import prepare as prefill_state
 SLOTS = 4  # concurrent slots: the solo session and the first three slot sessions; the fifth member is shared
 
 
+
+def data_source(banks, spans, aliases, pack_bytes, initialized, raw_bytes):
+    """Typed, pointer-free metadata for the runtime Image directory."""
+    return dict(raw_bytes=raw_bytes,pack_bytes=pack_bytes,initialized_bytes=initialized,
+        banks=[dict(bytes=n,first=first,count=count,alias=alias,aliases=maps,tier=tier)
+               for n,first,count,alias,maps,tier in banks],
+        spans=[dict(offset=at,bytes=n,source=source,kind=kind) for at,n,source,kind in spans],
+        aliases=[dict(bank=bank,va=va) for bank,va,n in aliases])
+
 def slot_map(m, config):
     """Per-slot state banks. The capture ran Strata with --batch 4, so every per-session buffer exists
     five times: banks of identical size and span layout (family), the lowest allocation id being the solo
@@ -59,7 +68,7 @@ def slot_map(m, config):
 def prepare(config, header, *, programs=None):
     header = Path(header)
     if config is None:
-        header.write_text('#define MOS_STRATA_DATA_BANKS 0U\n')
+        header.write_text('/* No Flash model input selected. */\n')
         return None, None
     manifest = Path(config['manifest'])
     m = json.loads(manifest.read_text())
@@ -175,6 +184,7 @@ def prepare(config, header, *, programs=None):
         finally:
             temporary.unlink(missing_ok=True)
         payload = combined
+    tensor_source = data_source(banks,spans,aliases,m['source_logical_bytes'],initialized,payload.stat().st_size)
     description = None
     if text_meta is not None:
         from serve.image.flash_descriptor import encode as flash_descriptor
@@ -182,7 +192,8 @@ def prepare(config, header, *, programs=None):
         arguments = settings['args']
         context = int(arguments[arguments.index('--max-context')+1])
         description = dict(key=2, name=text_meta['model'], context=context, vocab=text_meta['vocab'])
-        footer = flash_descriptor(payload_bytes=payload.stat().st_size, programs=programs, **description)
+        footer = flash_descriptor(payload_bytes=payload.stat().st_size, programs=programs,
+            data=tensor_source,controls=control_report['source'] if control_report else None,**description)
         combined = header.parent/'strata-model-initialization.bin'
         temporary = combined.with_suffix('.next')
         try:
@@ -194,15 +205,9 @@ def prepare(config, header, *, programs=None):
         finally:
             temporary.unlink(missing_ok=True)
         payload = combined
-    lines = ['#include "data-image.h"', f'#define MOS_STRATA_DATA_BANKS {len(banks)}U',
-             f'#define MOS_STRATA_DATA_MAPS {len(aliases)}U', 'static const struct mos_data_bank strata_data_banks[]={']
-    lines += ['{%dULL,%dU,%dU,%dU,%dU,%dU},' % row for row in banks]
-    lines += ['};', 'static const struct mos_data_span strata_data_spans[]={']
-    lines += ['{%dULL,%dULL,%dULL,%dU,0},' % row for row in spans]
-    lines += ['};', 'static const struct mos_program_alias strata_data_aliases[]={']
-    lines += ['{%dU,0,%dULL},' % (bank, va) for bank, va, size in aliases]
-    lines += ['};', 'static const struct mos_data_source strata_data_source={strata_data_banks,strata_data_spans,strata_data_aliases,%dULL,%dULL,%dULL,%dU,%dU,%dU};' %
-              (payload.stat().st_size, m['source_logical_bytes'], initialized, len(banks), len(spans), len(aliases))]
+    tensor_source['raw_bytes']=payload.stat().st_size
+    if control_report:control_report['source']['raw_bytes']=payload.stat().st_size
+    lines = ['#include "data-image.h"']
     lines += control_lines
     rows = slot_map(m, config)
     lines += [f'#define MOS_STRATA_SLOTS {SLOTS}U', f'#define MOS_STRATA_SLOT_RANGES {len(rows)}U',
@@ -215,7 +220,7 @@ def prepare(config, header, *, programs=None):
     lines += [f'#define MOS_STRATA_TEXT_BYTES {text_bytes}ULL',
               f'#define MOS_STRATA_TEXT_OFFSET {text_offset}ULL']
     header.write_text('\n'.join(lines)+'\n')
-    return payload, dict(manifest=str(manifest), controls=control_report, description=description,
+    return payload, dict(manifest=str(manifest), controls=control_report, description=description,source=tensor_source,
                      tokenizer=dict(directory=str(text_directory), bytes=text_bytes, offset=text_offset,
                                     producer_commit=text_meta.get('producer_commit')) if text_meta else None,
                      prefill=prefill_report, model_raw_bytes=m['raw_bytes'], producer_commit=m['producer_commit'],
@@ -231,7 +236,7 @@ def controls(directory, model, raw, header, model_aliases, extra_raw_bytes=0):
     descriptors. No live model activation, routing, or KV is imported here.
     """
     if directory is None:
-        return raw, ['#define MOS_STRATA_CONTROL_BANKS 0U'], None
+        return raw, [], None
     directory = Path(directory)
     m = json.loads((directory/'image.json').read_text())
     if m.get('format') != 'modelos-strata-driver-control-objects-v1':
@@ -260,14 +265,7 @@ def controls(directory, model, raw, header, model_aliases, extra_raw_bytes=0):
         raise ValueError('Overlapping model/control aliases')
     ports = m.get('slot_ports')
     lines = [f'#define MOS_STRATA_SLOT_PORTS {ports["offset"]}ULL' if ports else '#define MOS_STRATA_SLOT_PORTS 0ULL',
-             f'#define MOS_STRATA_SLOT_PORTS_BYTES {ports["bytes"]}ULL' if ports else '#define MOS_STRATA_SLOT_PORTS_BYTES 0ULL',
-             f'#define MOS_STRATA_CONTROL_BANKS {len(banks)}U',
-             f'#define MOS_STRATA_CONTROL_MAPS {len(aliases)}U',
-             'static const struct mos_data_bank strata_control_banks[]={']
-    lines += ['{%dULL,%dU,%dU,%dU,%dU,%dU},' % b for b in banks]
-    lines += ['};', 'static const struct mos_program_alias strata_control_aliases[]={']
-    lines += ['{%dU,0,%dULL},' % (b,va) for b,va,size in aliases]
-    lines += ['};']
+             f'#define MOS_STRATA_SLOT_PORTS_BYTES {ports["bytes"]}ULL' if ports else '#define MOS_STRATA_SLOT_PORTS_BYTES 0ULL']
     # Every template's parameter blocks live in disjoint regions of the same
     # objects. The first observed version serves all Programs: later versions
     # only add the regions of Programs instantiated after it.
@@ -280,10 +278,7 @@ def controls(directory, model, raw, header, model_aliases, extra_raw_bytes=0):
         if [v['allocation'] for v in versions] != [b['allocation'] for b in m['objects']]:
             raise ValueError('Incomplete driver-control template')
         if not end:
-            lines += ['static const struct mos_data_span strata_control_spans[]={']
-            lines += ['{0,%dULL,%dULL,MOS_DATA_RAW,0},' % (v['bytes'], model['raw_bytes']+v['source_offset']) for v in versions]
-            lines += ['};', 'static const struct mos_data_source strata_control_source={strata_control_banks,strata_control_spans,strata_control_aliases,%dULL,%dULL,%dULL,%dU,%dU,%dU};' %
-                      (model['raw_bytes']+m['payload_bytes']+extra_raw_bytes,model['source_logical_bytes'],sum(b[0] for b in banks),len(banks),len(banks),len(aliases))]
+            initial=[(0,v['bytes'],model['raw_bytes']+v['source_offset'],1) for v in versions]
         for v,b in zip(versions,banks):
             if v['bytes'] != b[0] or v['source_offset'] != end:
                 raise ValueError('Invalid driver source coverage')
@@ -307,7 +302,10 @@ def controls(directory, model, raw, header, model_aliases, extra_raw_bytes=0):
         temporary.replace(payload)
     finally:
         temporary.unlink(missing_ok=True)
-    return payload, lines, dict(directory=str(directory),producer_commit=m['producer_commit'],objects=len(banks),aliases=len(aliases),payload_bytes=m['payload_bytes'],bindings=counts,boundary=m['boundary'])
+    return payload, lines, dict(directory=str(directory),producer_commit=m['producer_commit'],
+        source=data_source(banks,initial,aliases,model['source_logical_bytes'],sum(b[0] for b in banks),
+                           model['raw_bytes']+m['payload_bytes']+extra_raw_bytes),
+        objects=len(banks),aliases=len(aliases),payload_bytes=m['payload_bytes'],bindings=counts,boundary=m['boundary'])
 
 
 def live_roles(model, aliases):

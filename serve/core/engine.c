@@ -172,7 +172,7 @@ int mos_engine_native_copy(struct engine_instance **out) {
 u64 mos_engine_instance_image(struct engine_instance *c) {return c?c->image_key:0;}
 const char *mos_engine_instance_name(struct engine_instance *c) {
  if(!c)return NULL;
- if(c->image_key==2)return c->load_phase==4?c->description.name:NULL;
+ if(c->image_key==2)return c->load_phase==4&&c->flash?c->description.name:NULL;
  if(c->model.input)return c->model.input->name;
  return !role_has_gpu&&role_fixture_inputs&&role_fixture_outputs?"checked-CPU-fixture":NULL;
 }

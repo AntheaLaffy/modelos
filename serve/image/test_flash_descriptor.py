@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
-from serve.image.flash_descriptor import encode, ROOT, BANK, ALIAS, LOCATOR
+from serve.image.flash_descriptor import encode, ROOT, BANK, ALIAS, LOCATOR, DATA_SOURCE, DATA_BANK, SPAN
 from serve.image.strata_data import prepare
 from serve.image.strata_programs import prepare as prepare_programs
 
@@ -15,6 +15,13 @@ from serve.image.strata_programs import prepare as prepare_programs
 def programs():
     return dict(bytes=4096,banks=[dict(source=0,bytes=4096,first=0,count=1)],
                 aliases=[dict(bank=0,va=0x6000000000)])
+
+
+def tensors(va, source=0):
+    return dict(pack_bytes=100,initialized_bytes=1,
+        banks=[dict(bytes=4096,first=0,count=1,alias=0,aliases=1,tier=0)],
+        spans=[dict(offset=0,bytes=1,source=source,kind=1)],
+        aliases=[dict(bank=0,va=va)])
 
 
 class Description(c.Structure):
@@ -26,8 +33,19 @@ class Alias(c.Structure):
 class Source(c.Structure):
     _fields_ = [('bytes',c.c_uint64),('banks',c.POINTER(ProgramBank)),('aliases',c.POINTER(Alias)),
                 ('count',c.c_uint32),('maps',c.c_uint32)]
+class DataBank(c.Structure):
+    _fields_=[('bytes',c.c_uint64),('first',c.c_uint32),('count',c.c_uint32),
+              ('alias',c.c_uint32),('aliases',c.c_uint32),('tier',c.c_uint32),('reserved',c.c_uint32)]
+class DataSpan(c.Structure):
+    _fields_=[('offset',c.c_uint64),('bytes',c.c_uint64),('source',c.c_uint64),('kind',c.c_uint32),('reserved',c.c_uint32)]
+class DataSource(c.Structure):
+    _fields_=[('banks',c.POINTER(DataBank)),('spans',c.POINTER(DataSpan)),('aliases',c.POINTER(Alias)),
+              ('raw_bytes',c.c_uint64),('pack_bytes',c.c_uint64),('initialized_bytes',c.c_uint64),
+              ('count',c.c_uint32),('parts',c.c_uint32),('maps',c.c_uint32)]
 class Binding(c.Structure):
-    _fields_ = [('source',Source),('owner_bytes',c.c_uint64),('banks_offset',c.c_uint64),('maps_offset',c.c_uint64)]
+    _fields_ = [('source',Source),('controls',DataSource),('owner_bytes',c.c_uint64),
+                ('banks_offset',c.c_uint64),('maps_offset',c.c_uint64),
+                ('control_banks_offset',c.c_uint64),('control_maps_offset',c.c_uint64)]
 
 
 class FlashDescriptor(unittest.TestCase):
@@ -36,13 +54,13 @@ class FlashDescriptor(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory()
         cls.root = Path(cls.temp.name)
         subprocess.run(['rustc', '--edition=2021', '--crate-type=cdylib',
-                        'serve/gpu-native/tests/image_host.rs', '-Cpanic=abort',
+                        'serve/core/tests/support/image_host.rs', '-Cpanic=abort',
                         '-Copt-level=1', '-o', str(cls.root/'image.so')], check=True)
         cls.native = c.CDLL(str(cls.root/'image.so'))
         cls.native.mos_flash_image_describe.argtypes = [c.c_void_p,c.c_uint64,c.c_uint64,c.c_uint32,c.POINTER(Description)]
         cls.native.mos_flash_image_describe.restype = c.c_int
-        cls.native.mos_flash_image_bind_programs.argtypes = [c.c_void_p,c.c_uint64,c.c_uint64,c.c_uint32,c.c_uint32,c.POINTER(Binding)]
-        cls.native.mos_flash_image_bind_programs.restype = c.c_int
+        cls.native.mos_flash_image_bind_owner.argtypes = [c.c_void_p,c.c_uint64,c.c_uint64,c.c_uint32,c.c_uint32,c.POINTER(Binding)]
+        cls.native.mos_flash_image_bind_owner.restype = c.c_int
 
     @classmethod
     def tearDownClass(cls):
@@ -54,14 +72,15 @@ class FlashDescriptor(unittest.TestCase):
         rc = self.native.mos_flash_image_describe(raw,len(payload),capacity,vocab,c.byref(out))
         return rc,out,raw
 
-    def bind(self,payload,prefix=123,bank_stride=16,map_stride=16):
+    def bind(self,payload,prefix=123,bank_stride=24,map_stride=16):
         raw = c.create_string_buffer(payload)
         out = Binding();out.owner_bytes=999
-        rc = self.native.mos_flash_image_bind_programs(raw,len(payload),prefix,bank_stride,map_stride,c.byref(out))
+        rc = self.native.mos_flash_image_bind_owner(raw,len(payload),prefix,bank_stride,map_stride,c.byref(out))
         return rc,out,raw
 
     def suffix(self,**fields):
-        values=dict(payload_bytes=8,name='Flash',context=8192,vocab=151936,programs=programs())
+        values=dict(payload_bytes=8,name='Flash',context=8192,vocab=151936,programs=programs(),
+                    data=tensors(0x7000000000),controls=tensors(0x7100000000,1))
         values.update(fields)
         return b'original'+encode(**values)
 
@@ -94,10 +113,20 @@ class FlashDescriptor(unittest.TestCase):
                 spans=[dict(allocation=1,offset=0,bytes=128,kind='raw',source=0),
                        dict(allocation=1,offset=128,bytes=3968,kind='zero',source=0)])
             (root/'model.json').write_text(json.dumps(manifest))
+            controls=root/'controls';controls.mkdir()
+            (controls/'controls.bin').write_bytes(b'C'*4096)
+            (controls/'image.json').write_text(json.dumps(dict(
+                format='modelos-strata-driver-control-objects-v1',model=manifest['model'],
+                producer_commit='retained-producer',source_run=str(run),source_pack=manifest['source_pack'],
+                payload='controls.bin',payload_bytes=4096,boundary='original controls',
+                objects=[dict(allocation=2,kind='driver-control',tier=0,bytes=4096,
+                    aliases=[dict(va=0x710000000000,offset=0,bytes=4096)])],
+                templates=[dict(name='decode',versions=[dict(allocation=2,source_offset=0,bytes=4096)],
+                    constant_buffers=[])])))
             payload,report=prepare(dict(manifest=str(root/'model.json'),
-                tokenizer_directory=str(tokenizer)),root/'data.h',programs=program_report['source'])
+                tokenizer_directory=str(tokenizer),control_directory=str(controls)),root/'data.h',programs=program_report['source'])
             raw=payload.read_bytes()
-            self.assertEqual(raw[:144],b'R'*128+b'vocabulary-bytes')
+            self.assertEqual(raw[:4240],b'R'*128+b'C'*4096+b'vocabulary-bytes')
             rc,description,backing=self.decode(raw)
             self.assertEqual(rc,0)
             self.assertEqual(c.string_at(description.name),b'Flash-runtime-model')
@@ -109,7 +138,10 @@ class FlashDescriptor(unittest.TestCase):
             rc,binding,hold=self.bind(raw)
             self.assertEqual(rc,0)
             self.assertEqual((binding.source.bytes,binding.source.count,binding.source.maps),(8192,2,2))
-            self.assertEqual((binding.banks_offset,binding.maps_offset,binding.owner_bytes),(128,160,4096))
+            self.assertEqual((binding.banks_offset,binding.maps_offset,binding.owner_bytes),(128,176,4096))
+            self.assertEqual((binding.control_banks_offset,binding.control_maps_offset),(208,232))
+            self.assertEqual((binding.controls.count,binding.controls.maps,binding.controls.raw_bytes),(1,1,len(raw)))
+            self.assertEqual(binding.controls.spans[0].source,128)
             self.assertEqual(binding.source.banks[1].source,4096)
             self.assertEqual(binding.source.aliases[1].va,0x6000001000)
             self.assertTrue(c.addressof(hold)<=c.addressof(binding.source.banks.contents)<c.addressof(hold)+len(raw))
@@ -132,9 +164,31 @@ class FlashDescriptor(unittest.TestCase):
             changed=bytearray(payload);changed[at+offset]^=1
             rc,out,_=self.bind(bytes(changed))
             self.assertLess(rc,0);self.assertEqual(out.owner_bytes,999)
-        for prefix,bank_stride,map_stride in [(2**64-1,16,16),(123,3,16)]:
+        for prefix,bank_stride,map_stride in [(2**64-1,24,16),(123,3,16)]:
             rc,out,_=self.bind(payload,prefix,bank_stride,map_stride)
             self.assertLess(rc,0);self.assertEqual(out.owner_bytes,999)
+
+    def test_tensor_and_control_sources_are_checked_before_owner_publication(self):
+        payload=self.suffix()
+        base=LOCATOR.unpack(payload[-LOCATOR.size:])[1]
+        root=ROOT.unpack_from(payload,base)
+        data,control=root[13:15]
+        for offset in (0,16,24,28,32,36,40,44,DATA_SOURCE.size,DATA_SOURCE.size+28):
+            changed=bytearray(payload);changed[base+data+offset]^=1
+            rc,out,_=self.bind(bytes(changed))
+            self.assertLess(rc,0);self.assertEqual(out.owner_bytes,999)
+        fields=DATA_SOURCE.unpack_from(payload,base+data)
+        span_at=fields[7]
+        for offset,value in [(span_at+16,8),(span_at+24,3),(span_at+28,1)]:
+            changed=bytearray(payload)
+            struct.pack_into('<Q' if offset==span_at+16 else '<I',changed,base+offset,value)
+            rc,out,_=self.bind(bytes(changed))
+            self.assertLess(rc,0);self.assertEqual(out.owner_bytes,999)
+        alias_at=DATA_SOURCE.unpack_from(payload,base+control)[8]
+        changed=bytearray(payload)
+        struct.pack_into('<Q',changed,base+alias_at+8,0x7000000000)
+        rc,out,_=self.bind(bytes(changed))
+        self.assertLess(rc,0);self.assertEqual(out.owner_bytes,999)
 
     def test_admission_uses_actual_program_context_and_embedding_capacity(self):
         payload=self.suffix(context=16384)
