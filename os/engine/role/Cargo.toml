@@ -5,7 +5,7 @@ edition = "2021"
 license = "MIT"
 
 [lib]
-path = "../role-step.rs"
+path = "step.rs"
 crate-type = ["staticlib"]
 
 [features]
@@ -13,7 +13,7 @@ cpu-worker = []
 expert-workers = ["cpu-worker"]
 
 [dependencies]
-modelos-core = { path = "../../../os", features = ["role-block"] }
+modelos-core = { path = "../..", features = ["role-block"] }
 
 [profile.release]
 opt-level = 2

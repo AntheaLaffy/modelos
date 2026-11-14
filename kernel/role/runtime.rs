@@ -5,7 +5,7 @@ extern crate modelos_gpu_native;
 mod capacity;
 mod training;
 mod gpu;
-#[path = "../../serve/offload/native.rs"]
+#[path = "../../os/engine/role/native.rs"]
 mod offload;
 #[path = "../../serve/offload/image-moves.rs"]
 mod image_moves;

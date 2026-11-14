@@ -11,7 +11,7 @@ pub mod engine;
 pub use engine::{policy,step,window,worker};
 #[path = "dev/disk/mod.rs"]
 pub mod disk;
-#[path = "../serve/offload/mailbox.rs"]
+#[path = "engine/mailbox.rs"]
 pub mod mailbox;
 #[path = "../serve/core/src/training.rs"]
 pub mod training;

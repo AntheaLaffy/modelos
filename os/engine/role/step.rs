@@ -20,7 +20,7 @@ use modelos_core::{
     worker::{enable_role_fpu, CpuDevice, CpuKernels, CpuQueue, Worker},
 };
 #[cfg(feature = "expert-workers")]
-#[path = "role-experts.rs"]
+#[path = "experts.rs"]
 mod experts;
 const MAX: usize = 8;
 #[cfg(feature = "cpu-worker")]

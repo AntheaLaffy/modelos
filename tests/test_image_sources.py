@@ -42,7 +42,7 @@ fn main(){unsafe{
  assert_eq!(mos_offload_image_reserve(7,(5u64<<48)+4096,0,4096),0);
  assert_eq!(mos_offload_image_reserve(6,(2u64<<48)+4096,0,4096),-22);
 }}
-'''.replace('NATIVE',str(ROOT/'serve/offload/native.rs')).replace('MOVES',str(ROOT/'serve/offload/image-moves.rs'))
+'''.replace('NATIVE',str(ROOT/'os/engine/role/native.rs')).replace('MOVES',str(ROOT/'serve/offload/image-moves.rs'))
         with tempfile.TemporaryDirectory() as directory:
             d=Path(directory);(d/'check.rs').write_text(code)
             subprocess.run(['rustc','--edition=2021','--crate-name=modelos_core','--crate-type=rlib',
