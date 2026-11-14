@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 #ifndef MODELOS_PREFILL_GEMM_H
 #define MODELOS_PREFILL_GEMM_H
-/* The captured parallel producer/reducer ABI is functional, but its affected
- * serving scene did not establish a gain. Normal dispatch uses the original
- * direct CUTLASS path; retain the captured path for explicit diagnostics. */
+/* Both captured dispatch paths are functional. Retiring parallel dispatch
+ * did not improve the affected serving scene, so keep its prior default.
+ * Value0 retains the original direct CUTLASS path for explicit diagnosis. */
 #ifndef MOS_PREFILL_PARALLEL_DISPATCH
-#define MOS_PREFILL_PARALLEL_DISPATCH 0
+#define MOS_PREFILL_PARALLEL_DISPATCH 1
 #endif
 /* HOST ABI for existing captured cuBLAS modules, not GPU code. Matrix M is
  * tokens, N weight rows. Initial choices are the captured common projections;

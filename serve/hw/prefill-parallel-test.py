@@ -96,7 +96,7 @@ int main(void){
  assert(prefill_gemm(&o,true,0x10000,10240,0x20000,0x30000,320,157,256,10240,0)==17&&calls==0);
  assert(prefill_gemm(&o,true,0x10000,10240,0x20000,0x30000,320,512,320,10240,0)==17&&calls==0);
 #else
- /* Capability is present, but the production default sends this exact
+ /* Capability is present, but an explicit direct setting sends this exact
   * previously-parallel shape to the direct path, including beta1. */
  assert(prefill_gemm(&o,true,0x10000,10240,0x20000,0x30000,320,157,320,10240,0)==17);
  assert(prefill_gemm(&o,true,0x10000,10240,0x20000,0x30000,320,157,320,10240,1)==17);
@@ -108,8 +108,8 @@ int main(void){
 '''
 with tempfile.TemporaryDirectory(prefix='modelos-prefill-parallel-') as directory:
     binary=Path(directory)/'check'
-    for enabled in (False,True):
-        flags=['-DMOS_PREFILL_PARALLEL_DISPATCH=1'] if enabled else []
+    for direct in (False,True):
+        flags=['-DMOS_PREFILL_PARALLEL_DISPATCH=0'] if direct else []
         subprocess.run(['cc',*flags,'-std=gnu11','-Wall','-Wextra','-Werror','-I',str(root),'-x','c','-','-o',str(binary)],input=code,text=True,check=True)
         subprocess.run([str(binary)],check=True)
-print('PASS production direct fallback + retained parallel host ABI:20 captured GEMMs,45 reducers, actual producer->reduce ordering, beta and lifetime/capacity')
+print('PASS default parallel + explicit direct fallback host ABI:20 captured GEMMs,45 reducers, actual producer->reduce ordering, beta and lifetime/capacity')
