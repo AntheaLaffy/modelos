@@ -650,7 +650,7 @@ fn frame_layout(space: crate::state::SchemaWorkspace) -> Result<FrameLayout, i32
     let copies = mul(2, add(regions, (largest - 1) / (1 << 30))?)?;
     let words = add(mul(copies, 11)?, 6)?;
     if words >= 1 << 21 { return Err(-28); }
-    let align = |n, a| -> Result<u64, i32> { Ok(add(n, a - 1)? & !(a - 1)) };
+    let align = |n: u64, a: u64| -> Result<u64, i32> { Ok(add(n, a - 1)? & !(a - 1)) };
     let maps = align(space.bytes, 8)?;
     let copy_at = align(add(maps, space.map_bytes)?, 8)?;
     let commands = align(add(copy_at, mul(copies, size_of::<DmaCopy>() as u64)?)?, 8)?;
