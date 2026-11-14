@@ -60,7 +60,7 @@ static void role_pause(void){}
 #include "serve/engine/native-descriptor-qwen.h"
 #include "native-image-data.h"
 struct mos_native_layer_tape {u64 unused;};
-struct mos_object_id;
+struct mos_object_id {u64 namespace;u32 slot,generation;};
 #include "source-record.h"
 struct object {u64 physical,bytes;bool allocated,mapped;};
 struct transfer {u64 lease;};
@@ -77,6 +77,10 @@ static int source_lora_programs(const struct source_image *s){(void)s;return 0;}
 static int source_loss_programs(const struct source_image *s){(void)s;return 0;}
 static struct mos_native_model_header expected_header;
 #define native_expected_header ((const u8 *)&expected_header)
+static const struct source_image source_default_image={.bytes=MOS_NATIVE_IMAGE_BYTES};
+static int mos_role_object_location(struct mos_object_id id,u64 *physical,u64 *bytes,u32 *tier){
+ (void)id;(void)physical;(void)bytes;(void)tier;abort();
+}
 static u8 legacy[4096],page[4096],*directory;static u64 directory_bytes;
 static unsigned opens,reads,allocations,selected,closed,retired;
 static int open_error,read_error,close_error,retire_error;static bool corrupt,runtime;
@@ -114,6 +118,7 @@ static int role_native_image_stream_read(void *reader,u64 offset,void *out,u32 b
 #include "serve/engine/native-image-binding.c"
 #include "stream.h"
 #include "drop.h"
+#include "present.h"
 static struct source_image base(void){
  return (struct source_image){.bytes=expected_header.bytes,.program_family=MOS_NATIVE_PROGRAM_FAMILY,
   .tensors=native_tensor_sources,.programs=native_program_sources,
@@ -128,6 +133,10 @@ int main(int argc,char **argv){
  assert(!mos_native_descriptor_locate(page,version3.bytes,&loc));directory_bytes=ALIGN(loc.bytes,512);
  directory=malloc(directory_bytes);assert(directory);load_file(argv[3],directory,directory_bytes);
  capacity=expected_header.bytes;
+ unsigned presence_reads=reads,presence_closed=closed;
+ assert(source_image_present()==1&&reads==presence_reads&&closed==presence_closed+1);
+ capacity=version3.bytes;assert(source_image_present()==1&&reads==presence_reads);
+ open_error=-EBUSY;assert(source_image_present()==-EBUSY);open_error=0;capacity=expected_header.bytes;
  /* Old v2 sources retain exact descriptor matching and full-u64 offsets. */
  for(u32 family=0;family<2;family++){
   struct source_image input=base();input.program_family=family;
@@ -194,6 +203,8 @@ class NativeStreamImage(unittest.TestCase):
         end=source.index('#if MOS_NATIVE_PROGRAM_FAMILY == 1\nstatic int source_vllm_post',begin)
         drop=source.index('static int source_image_drop(')
         drop_end=source.index('/* The component input',drop)
+        present=source.index('static int source_image_present(')
+        present_end=source.index('static int source_program_load(',present)
         record=source[source.index('struct source_image {'):source.index('static int source_default_acquire(')]
         manifest,header=inputs()
         page,data,info=publication(manifest,header)
@@ -203,6 +214,7 @@ class NativeStreamImage(unittest.TestCase):
             (root/'source-record.h').write_text(record)
             (root/'stream.h').write_text(source[begin:end])
             (root/'drop.h').write_text(source[drop:drop_end])
+            (root/'present.h').write_text(source[present:present_end])
             (root/'legacy.bin').write_bytes(header.ljust(4096,b'\0'))
             (root/'page.bin').write_bytes(page)
             (root/'directory.bin').write_bytes(data.ljust((len(data)+511)&~511,b'\0'))
