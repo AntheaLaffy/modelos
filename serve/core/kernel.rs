@@ -7,6 +7,8 @@ mod image;
 mod objects;
 #[path = "src/memory.rs"]
 mod memory;
+#[path = "src/policy.rs"]
+mod policy;
 #[path = "src/step.rs"]
 mod step;
 use objects::*;

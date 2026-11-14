@@ -251,7 +251,15 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                     )
             r["qemu_to_ready_s"] = (ready - r["qemu_start_monotonic_ns"]) / 1e9
             r["resume_to_ready_s"] = (ready - r["resume_monotonic_ns"]) / 1e9
+            # A witness scene answers one question -- does this build still
+            # produce the reference tokens -- and must not run the eight
+            # standard shapes first, because those are the timed shapes a
+            # no-speed-test pass forbids. Its cases come from its own block, and
+            # tests/owner.py judges them.
+            capabilities = json.loads((job / "inputs.json").read_text()).get("capabilities")
+            witness = bool(capabilities and capabilities.get("witness"))
             cases = (
+                [] if witness else
                 [ORACLE.cases[0]] * 8
                 if cpu
                 else [
@@ -261,7 +269,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                     in [(1, 128, 128), (64, 128, 128), (1, 64, 1), (1, 512, 1)]
                 ]
             )
-            assert len(cases) == 8
+            assert witness or len(cases) == 8
             with client_affinity():
                 paths = boot["build"].get("gpu_paths", []) if not cpu and role else []
                 r["cases"], r["gpu_paths"] = [], {}
@@ -282,10 +290,10 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                     r["cases"].extend(checked)
                     if path is not None:
                         r["gpu_paths"][path] = checked
-            first = r["cases"][0]["first_token_monotonic_ns"]
-            r["qemu_to_first_token_s"] = (first - r["qemu_start_monotonic_ns"]) / 1e9
-            r["resume_to_first_token_s"] = (first - r["resume_monotonic_ns"]) / 1e9
-            capabilities = json.loads((job / "inputs.json").read_text()).get("capabilities")
+            if r["cases"]:
+                first = r["cases"][0]["first_token_monotonic_ns"]
+                r["qemu_to_first_token_s"] = (first - r["qemu_start_monotonic_ns"]) / 1e9
+                r["resume_to_first_token_s"] = (first - r["resume_monotonic_ns"]) / 1e9
             if not cpu and role and capabilities:
                 capability_dir = root / "capabilities"
                 capability_dir.mkdir()

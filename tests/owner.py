@@ -203,11 +203,12 @@ def witness(job, cfg):
     a latency must say so with a perf scene and a table entry.
     """
     block = cfg["witness"]
-    cases = [json.loads(line) for line in Path(cfg["corpus"]).read_text().splitlines() if line.strip()]
-    if not cases:
-        raise AssertionError("witness corpus is empty")
+    # The reference rows come from the Oracle (job/oracle.json), not from the
+    # corpus: the corpus names the workload, the oracle names the expected
+    # tokens. So the corpus is optional, and `model` is what the request sends.
+    model = block.get("model") or "perf"
     result = dict(pass_=False, diagnostic=True, boundary="function-only agreement; no SLO",
-                  cases=len(cases), shapes=[], model=block.get("model"))
+                  cases=0, shapes=[], model=model, reference=cfg["text_reference"])
     try:
         from serve.eval.boundary import measure
         from serve.eval.gates import Oracle
@@ -230,6 +231,7 @@ def witness(job, cfg):
                     text=row["text"][i] if batch > 1 else row["text"],
                     **({"output_text": row["output_text"][i] if batch > 1 else row["output_text"]}
                        if "output_text" in row else {})))
+        result["cases"] = sum(len(v) for v in cases_by_shape.values())
         for shape in map(tuple, block.get("shapes") or sorted(cases_by_shape)):
             group = cases_by_shape.get(shape)
             if not group:
@@ -239,7 +241,7 @@ def witness(job, cfg):
                 selected = group[begin : begin + batch]
                 row, _ = measure(base, selected, shape[0], shape[1],
                                  job / "witness.jsonl", "witness" + str(shape),
-                                 strict_gate=False)
+                                 strict_gate=False, model_name=model)
                 passed = row["exact_streams"] == row["expected_streams"] == batch
                 result["shapes"].append(dict(shape=list(shape), start=begin,
                     exact_streams=row["exact_streams"], expected_streams=row["expected_streams"],

@@ -2442,6 +2442,43 @@ except BlockingIOError:sys.exit(7)
             subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined","-I",str(root),str(root/"tests/source-catalog.c"),"-o",str(executable)],check=True)
             subprocess.run([str(executable),str(catalog)],check=True)
 
+    def test_a_witness_scene_skips_the_standard_cases_and_sends_its_model(self):
+        """The three gaps KV found in the witness, each of which made it useless.
+
+        The guest selected the eight standard ORACLE rows before it ever looked
+        at the capabilities block, so a witness job ran the timed shapes it
+        exists to avoid. The witness also read its cases from a corpus that the
+        judge never consults -- the reference rows come from the oracle -- and
+        passed no model name, so a Qwen3-8B selection was recorded as metadata
+        and never sent. All three are behaviour a reader cannot see in the scene
+        file, so they are asserted here.
+        """
+        import re
+        root = Path(__file__).resolve().parents[1]
+        guest = (root / "serve/eval/job.py").read_text()
+        # The capabilities block is read BEFORE the case selection, and the
+        # eight standard rows are skipped when it carries a witness.
+        order = [guest.index('capabilities = json.loads((job / "inputs.json")'),
+                 guest.index('witness = bool(capabilities and capabilities.get("witness"))'),
+                 guest.index("assert witness or len(cases) == 8")]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("[] if witness else", guest)
+        # A witness job has no standard case, so the first-token read is guarded.
+        self.assertIn('if r["cases"]:', guest)
+        # owner.witness sends the model and takes its rows from the oracle.
+        owner = (root / "tests/owner.py").read_text()
+        body = owner[owner.index("def witness(job, cfg):"):]
+        self.assertIn("model_name=model", body)
+        self.assertIn("gate.cases", body)
+        self.assertNotIn('Path(cfg["corpus"]).read_text()', body)
+        # A scene that carries a witness must not also promote to perf, or the
+        # guest would run the timed measurement before the witness.
+        scene = json.loads((root / "bench/experiments/serving-correctness/"
+                            "witness-qwen3-8b.json").read_text())
+        self.assertIn("witness", scene)
+        for key in ("scene", "replay", "replays", "closed_shapes", "open_rates"):
+            self.assertNotIn(key, scene)
+
     def test_group_selection_and_leases_share_the_same_residency_mechanism(self):
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
