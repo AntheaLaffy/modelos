@@ -39,7 +39,7 @@ roots+=(mos_native_requirements mos_native_prepare mos_native_qmd mos_native_pus
         mos_native_attention_parameters mos_native_metadata_parameters mos_native_tensor_parameters
         mos_native_copy_parameters mos_native_dma_pushbuffer mos_native_dma_batch_pushbuffer mos_native_dma_batch_pipelined_pushbuffer mos_native_pushbuffer_with_windows
         mos_native_argmax_parameters mos_native_acquire_pushbuffer mos_native_acquire_external_pushbuffer
-        mos_native_timestamp_pushbuffer mos_native_secondary_release mos_native_wait_chain_ranked
+        mos_native_timestamp_pushbuffer mos_native_secondary_release mos_native_program_append mos_native_program_root mos_native_wait_chain_ranked
         mos_native_qmd_with_local mos_native_local_requirements mos_native_local_pushbuffer mos_native_chain_qmd mos_native_qmd_reuse)
 flags=()
 for root in "${roots[@]}"; do flags+=(-u "$root"); done

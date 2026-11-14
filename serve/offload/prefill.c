@@ -64,7 +64,7 @@ static int prefill_dequant(u32 type,u32 *kernel,u32 *elements,u32 *bytes) {
 /* A launch's arguments as the flat parameter block the cubin declares: each
  * at the offset its alignment gives (checked against every kernel's layout in
  * the Strata executable), padding zero. */
-struct prefill_args {u8 data[1024];u32 n,used;};
+struct prefill_args {u8 data[1144];u32 n,used;};
 static void prefill_arg(struct prefill_args *p,const void *v,size_t bytes) {
  u32 align=bytes%8==0?8:bytes%4==0?4:bytes%2==0?2:1,at=ALIGN(p->used,align);
  if(p->n>=32||at+bytes>sizeof(p->data)){p->n=33;return;}
@@ -83,42 +83,19 @@ static int prefill_run_start(struct joint_owner *o);
 static int prefill_push(struct prefill_path *p,const u32 *w,u32 n);
 static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 bx,u32 by,u32 bz,u32 dynamic,
  const struct prefill_args *args) {
- struct prefill_path *p=&o->prefill;struct prefill_list *l=&p->run;
- const struct mos_prefill_entry *e=mos_prefill_entries+k;
- struct mos_native_windows windows={strata_graph_context.shared_window,strata_graph_context.local_window};
- struct mos_native_prepared d;
- u64 bank=ALIGN(l->used,256),qmd;
- const struct mos_native_prepared *proto=p->kernels+k;
- u64 t_bind=role_now_ns();
- if(args->n>32||args->used>proto->parameter_bytes||proto->parameter_bytes>sizeof(args->data)){
-  pr_err("ROLE_FLASH_PREFILL_LAUNCH_ERROR arguments kernel=%s args=%u used=%u declared=%u\n",e->name,args->n,args->used,proto->parameter_bytes);return -EINVAL;
- }
- if(bank>=p->stage.bytes||proto->constant0_bytes>p->stage.bytes-bank)return -ENOSPC;
- /* The kernel's constant bank template, then this launch's parameters and the driver's words. */
- memcpy((u8 *)p->stage.cpu+bank,(u8 *)p->tpl.cpu+p->tpl_off[k],proto->constant0_bytes);
- int rc=mos_native_rebind(proto,p->list.va+bank,(u8 *)p->stage.cpu+bank,p->stage.bytes-bank,args->data,proto->parameter_bytes,&windows,&d);
- if(rc){pr_err("ROLE_FLASH_PREFILL_LAUNCH_ERROR rebind status=%d kernel=%s args=%u\n",rc,e->name,args->n);return rc;}
- p->bind_ns+=role_now_ns()-t_bind;p->launches++;
- qmd=ALIGN(bank+d.constant0_bytes,256);
- if(qmd+96*sizeof(u32)>p->stage.bytes)return -ENOSPC;
- struct mos_native_launch launch={.program=d.program,.code_bytes=d.code_bytes,.registers=d.registers,
-  .shared_bytes=d.shared_section_bytes+dynamic,.local_bytes=d.local_bytes,.grid={gx,gy,gz},.block={bx,by,bz},
-  .release_address=p->push.va+PF_SEM_D,.release_value=p->d_value+1};
- memcpy(launch.constants,d.constants,sizeof(launch.constants));
- u32 *words=(u32 *)((u8 *)p->stage.cpu+qmd);
- /* Local memory is the context's own (joint_device.local, set by the context registers). */
- rc=mos_native_qmd_with_local(&launch,&p->local,words,(u8 *)p->stage.cpu+bank,d.constant0_bytes);
- if(rc){pr_err("ROLE_FLASH_PREFILL_LAUNCH_ERROR qmd status=%d kernel=%s grid=%u,%u,%u block=%u,%u,%u shared=%u local=%u regs=%u\n",rc,e->name,gx,gy,gz,bx,by,bz,launch.shared_bytes,launch.local_bytes,launch.registers);return rc;}
- if(l->count){
-  rc=mos_native_chain_qmd(l->last,p->list.va+qmd,words,0);if(rc)return rc;
- }else{
-  /* The first root's GLOBAL code/constant refresh covers all of this
-   * already-published run, including resident gathers in later chains. */
-  prefill_cache_qmd(words,p->d_value==0);l->root=p->list.va+qmd;
- }
- l->last=words;l->used=qmd+96*sizeof(u32);l->count++;
-
- return 0;
+ struct prefill_path *p=&o->prefill;
+ const struct mos_native_prepared *entry=p->kernels+k;
+ struct mos_native_program_op op={.prototype=entry,
+  .bank_template=(const u8 *)p->tpl.cpu+p->tpl_off[k],.template_bytes=entry->constant0_bytes,
+  .parameters=args->data,.parameter_capacity=sizeof(args->data),.parameter_used=args->used,.argument_count=args->n,
+  .grid={gx,gy,gz},.block={bx,by,bz},.dynamic_shared=dynamic,
+  .windows={strata_graph_context.shared_window,strata_graph_context.local_window},.local=p->local,
+  .release_address=p->push.va+PF_SEM_D,.release_value=p->d_value+1,.first_root=p->d_value==0};
+ u64 begin=role_now_ns();
+ int rc=mos_native_program_append(&p->run,p->stage.cpu,p->stage.bytes,p->list.va,&op);
+ if(rc)pr_err("ROLE_FLASH_PREFILL_LAUNCH_ERROR status=%d kernel=%s args=%u used=%u\n",rc,mos_prefill_entries[k].name,args->n,args->used);
+ else {p->bind_ns+=role_now_ns()-begin;p->launches++;}
+ return rc;
 }
 /* A run: chains of launches (segments) and the pushbuffer that orders them
  * with the Expert copies they read. The registers come first when another
@@ -126,7 +103,7 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
 static int prefill_run_start(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
  if(p->ticket||p->cticket||p->d2h_wait)return -EBUSY;
- p->run=(struct prefill_list){0};p->d_value=p->c_value=0;p->copies=0;p->cwords=p->use_cc?PF_PUBLISH_WORDS:0;p->cticket=0;
+ p->run=(struct mos_native_program_list){0};p->d_value=p->c_value=0;p->copies=0;p->cwords=p->use_cc?PF_PUBLISH_WORDS:0;p->cticket=0;
  p->share_gpu_pending=false;memset((u8 *)p->push.cpu+PF_SEM_G0,0,32);
  p->gpu_last_ns=0;p->ring_wait=0;p->ring_epoch=0;p->drain_tail=false;
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_RING),0);
@@ -154,7 +131,7 @@ static int prefill_copy(struct prefill_path *p,u64 source,u64 destination,u32 by
  * the previous segment computes), then the wait for that segment and for
  * the copies, then the chain, whose tail releases the next D value. */
 static int prefill_segment(struct joint_owner *o) {
- struct prefill_path *p=&o->prefill;struct prefill_list *l=&p->run;u32 w[32];int rc;size_t n;
+ struct prefill_path *p=&o->prefill;struct mos_native_program_list *l=&p->run;u32 w[32];int rc;size_t n;
  if(!l->count)return p->copies?-EINVAL:0;
  if(p->copies) {
   p->c_value++;for(u32 i=0;i<p->copies;i++)p->copy[i].value=p->c_value;
@@ -187,8 +164,7 @@ static int prefill_segment(struct joint_owner *o) {
   if(rc)return rc;
  }
 
- rc=mos_native_pushbuffer(l->root,w);if(rc)return rc;
- prefill_cache_root(w,p->d_value==0);
+ rc=mos_native_program_root(l->root,p->d_value==0,w);if(rc)return rc;
  rc=prefill_push(p,w,8);if(rc)return rc;
  if(p->d_value)p->cache_reused_roots++;else p->cache_full_roots++;
 
@@ -1512,22 +1488,21 @@ static int prefill_chunk_multi(struct joint_owner *o,const int *tokens,struct pr
  rc=prefill_submit(o);if(rc)PF_FAIL(rc);
  return 0;
 }
-/* Prompts [tokens: the counts' tokens one after another] of fresh sequences (position 0) into banks[i]; history_out[i] is the PLE
- * history after sequence i's last token. The caller already reset bank 0 and copied it to the other banks. */
-static int prefill_prompt_multi(struct joint_owner *o,const int *tokens,const u32 *counts,const u32 *banks,u32 n,int (*history_out)[2]) {
+/* Fresh prompts into banks[i]. Local PLE histories are scratch; the caller
+ * publishes their version records only after this complete prompt fence. */
+static int prefill_prompt_multi(struct joint_owner *o,const int *tokens,const u32 *counts,const u32 *banks,u32 n) {
  struct prefill_path *p=&o->prefill;struct prefill_seq seq[MOS_STRATA_SLOTS];u32 total=0;int rc;
  if(!p->ready)return -ENODEV;
  if(p->ple_job.active||p->disk_ticket||p->disk_input.state!=MOS_EXPERT_EMPTY)return -EBUSY;
  if(!n||n>MOS_STRATA_SLOTS)return -EINVAL;
  for(u32 i=0;i<n;i++){if(!counts[i]||banks[i]>=MOS_STRATA_SLOTS)return -EINVAL;seq[i]=(struct prefill_seq){.row0=total,.rows=counts[i],.bank=banks[i]};
-  memcpy(seq[i].history,o->instance.history,sizeof(seq[i].history));total+=counts[i];}
+  memcpy(seq[i].history,o->slot_versions[banks[i]].history,sizeof(seq[i].history));total+=counts[i];}
  if(total>MOS_PREFILL_CHUNK)return -EINVAL;
  u64 begin=role_now_ns();
 
  p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->segments=p->cpu_ns=p->cpu_experts=p->cpu_rows_total=0;
  prefill_stage_reset(p);
  rc=prefill_chunk_multi(o,tokens,seq,n,total);
- if(!rc)for(u32 i=0;i<n;i++)memcpy(history_out[i],seq[i].history,sizeof(seq[i].history));
  p->delta=0;
 
  pr_info("ROLE_FLASH_PREFILL_MULTI status=%d seqs=%u tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu launches=%llu copies=%llu copy_bytes=%llu resident_experts=%llu segments=%llu\n",
@@ -1576,7 +1551,7 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
 
  p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->segments=p->cpu_ns=p->cpu_experts=p->cpu_rows_total=0;
  prefill_stage_reset(p);
- memcpy(history,o->instance.history,sizeof(history));
+ memcpy(history,o->instance.version.history,sizeof(history));
  for(u32 c0=0;c0<n&&!rc;c0+=MOS_PREFILL_CHUNK) {
   u32 rows=min_t(u32,MOS_PREFILL_CHUNK,n-c0);
   rc=prefill_chunk(o,tokens+c0,rows,(u64)position+c0,history);
@@ -1584,7 +1559,7 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
   if(!rc&&mos_strata_model_drafts(o)){u64 dt=role_now_ns();rc=prefill_draft_cells(o,tokens+c0,tokens+c0+rows,rows,(u64)position+c0);p->draft_ns+=role_now_ns()-dt;}
 #endif
  }
- if(!rc)memcpy(o->instance.history,history,sizeof(history));
+ if(!rc){struct mos_state_commit committed={&o->instance.version,tokens,n,n,position};rc=mos_commit_batch(&committed,1);}
 
  pr_info("ROLE_FLASH_PREFILL_TIME status=%d tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu launches=%llu bind_ns=%llu copies=%llu copy_bytes=%llu resident_experts=%llu segments=%llu\n",rc,n,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs,p->launches,p->bind_ns,p->copy_count,p->copy_bytes,p->resident,p->segments);
  pr_info("ROLE_FLASH_PREFILL_CPU_SHARE experts=%llu rows=%llu cpu_ns=%llu permille=%u wave=%u disk_experts=%llu resident_prefix=%d\n",p->cpu_experts,p->cpu_rows_total,p->cpu_ns,o->policy.cpu_share_permille,p->cpu_wave,p->disk_experts,(int)p->resident_prefix);

@@ -75,7 +75,7 @@ with tempfile.TemporaryDirectory(prefix='modelos-ring-release-') as directory:
     d = Path(directory)
     native=d/'libnative.rlib'
     subprocess.run(['rustc','--edition=2021','--crate-name','modelos_gpu_native','--crate-type','rlib',str(root/'serve/gpu-native/src/lib.rs'),'-O','-o',str(native)],check=True)
-    shim=d/'shim.rs';shim.write_text('extern crate modelos_gpu_native;\n#[no_mangle] pub extern "C" fn retain()->usize{modelos_gpu_native::ffi::mos_native_secondary_release as *const () as usize}\n')
+    shim=root/'serve/gpu-native/tests/support/command_link.rs'
     subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(shim),'--extern','modelos_gpu_native='+str(native),'-o',str(d/'libnative.so')],check=True)
     subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-I', str(root),
                     '-x', 'c', '-', '-x','none','-L'+str(d),'-lnative','-Wl,-rpath,'+str(d),'-o', str(d / 'host')], input=c, text=True, check=True)

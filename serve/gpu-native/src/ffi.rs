@@ -244,6 +244,43 @@ pub unsafe extern "C" fn mos_native_entry_template(
     })())
 }
 
+pub(crate) fn rebind(p: &Prepared, constant_va: u64, bank: &mut [u8],
+                     data: &[u8], windows: &DriverWindows) -> Result<Prepared> {
+    let begin = p.parameter_base as usize;
+    let end = begin
+        .checked_add(p.parameter_bytes as usize)
+        .ok_or(Error::Bounds)?;
+    if begin < 0x380
+        || end > p.constant0_bytes
+        || p.constant0_bytes > bank.len()
+        || p.constant0_bytes > 131056
+        || data.len() != p.parameter_bytes as usize
+        || constant_va == 0
+        || constant_va & 63 != 0
+        || constant_va
+            .checked_add(p.constant0_bytes as u64)
+            .is_none_or(|n| n > 1 << 57)
+    {
+        return Err(Error::Bounds);
+    }
+    // Validate pointer arithmetic before changing any caller staging bytes.
+    let parameter_end = constant_va.checked_add(end as u64).ok_or(Error::Bounds)?;
+    if parameter_end >= 1 << 57 {
+        return Err(Error::Bounds);
+    }
+    bank[begin..end].copy_from_slice(data);
+    driver_bank(
+        bank,
+        constant_va,
+        p.parameter_base,
+        p.parameter_bytes,
+        windows,
+    )?;
+    let mut out = *p;
+    out.constants[0].address = constant_va;
+    Ok(out)
+}
+
 /// # Safety
 /// prototype is the owner-held descriptor returned by entry_template. bank
 /// contains that immutable constant template and is writable for capacity
@@ -267,42 +304,10 @@ pub unsafe extern "C" fn mos_native_rebind(
         if prototype.is_null() || windows.is_null() || prepared.is_null() {
             return Err(Error::Invalid);
         }
-        let p = unsafe { &*prototype };
-        let begin = p.parameter_base as usize;
-        let end = begin
-            .checked_add(p.parameter_bytes as usize)
-            .ok_or(Error::Bounds)?;
-        if begin < 0x380
-            || end > p.constant0_bytes
-            || p.constant0_bytes > capacity
-            || p.constant0_bytes > 131056
-            || parameter_bytes != p.parameter_bytes as usize
-            || constant_va == 0
-            || constant_va & 63 != 0
-            || constant_va
-                .checked_add(p.constant0_bytes as u64)
-                .is_none_or(|n| n > 1 << 57)
-        {
-            return Err(Error::Bounds);
-        }
-        let data = unsafe { input(parameters, parameter_bytes)? };
-        let bank = unsafe { output(bank, capacity)? };
-        // Validate pointer arithmetic before changing any caller staging bytes.
-        let parameter_end = constant_va.checked_add(end as u64).ok_or(Error::Bounds)?;
-        if parameter_end >= 1 << 57 {
-            return Err(Error::Bounds);
-        }
-        bank[begin..end].copy_from_slice(data);
-        driver_bank(
-            bank,
-            constant_va,
-            p.parameter_base,
-            p.parameter_bytes,
-            unsafe { &*windows },
-        )?;
-        let mut out = *p;
-        out.constants[0].address = constant_va;
-        unsafe { ptr::write(prepared, out) };
+        let out=rebind(unsafe { &*prototype },constant_va,
+            unsafe { output(bank,capacity)? },unsafe { input(parameters,parameter_bytes)? },
+            unsafe { &*windows })?;
+        unsafe { ptr::write(prepared,out) };
         Ok(())
     })())
 }
@@ -561,20 +566,8 @@ pub unsafe extern "C" fn mos_native_chain_qmd(
             return Err(Error::Invalid);
         }
         let child = unsafe { &mut *dependent.cast::<[u32; 96]>() };
-        if (child[14] >> 20) & 15 != 5 || (child[19] >> 16) & 3 != 1 || child[9] & 1 == 0 {
-            return Err(Error::Invalid);
-        }
-        launch::chain(unsafe { &mut *qmd.cast::<[u32; 96]>() }, consumer)?;
-        // All program/constant uploads precede the root's refresh and every
-        // constant bank stays immutable throughout this chain. Re-invalidating
-        // each dependent discards cached code and constants across all layers.
-        // Preserve shader-data invalidation and CWD/final release barriers.
-        child[14] &= !((1 << 28) | (1 << 29)); // clcec0qmd.h bits476/477
-                                 // clcec0qmd.h CWD L1_MEMBAR=3 for GPU-only producer data;
-                                 // RAM producers keep L1_SYSMEMBAR=1. Tail FE_SYSMEMBAR is unchanged.
-        if system_dependency == 0 {
-            child[19] |= 2 << 16;
-        }
+        launch::chain_dependent(unsafe { &mut *qmd.cast::<[u32;96]>() },consumer,
+                                child,system_dependency!=0)?;
         Ok(())
     })())
 }
@@ -1405,5 +1398,34 @@ pub unsafe extern "C" fn mos_native_secondary_release(qmd: *mut u32, address: u6
         if qmd.is_null() || qmd as usize & 3 != 0 || timestamp>1 { return Err(Error::Invalid); }
         let qmd=unsafe { &mut *(qmd as *mut [u32;96]) };
         crate::dma::secondary_release(qmd,address,value,timestamp!=0)
+    })())
+}
+
+/// # Safety
+/// List and Op are aligned owner-held objects. Stage is exclusive unpublished
+/// writable storage. Template/parameters/prototype and every pointed-to device
+/// Object remain borrowed and disjoint from stage through final retirement.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_program_append(list: *mut crate::program::List,
+    stage: *mut u8, capacity: usize, device_va: u64, op: *const crate::program::Append) -> i32 {
+    status((|| {
+        if list.is_null() || op.is_null() { return Err(Error::Invalid); }
+        let op=unsafe { &*op };
+        if op.prototype.is_null() { return Err(Error::Invalid); }
+        crate::program::append(unsafe { &mut *list },unsafe { output(stage,capacity)? },device_va,
+            unsafe { &*op.prototype },unsafe { input(op.bank_template,op.template_bytes)? },
+            unsafe { input(op.parameters,op.parameter_capacity)? },op)
+    })())
+}
+
+/// # Safety
+/// Push names eight writable words; the root names a live, fully uploaded QMD.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_program_root(address:u64,first:u32,push:*mut u32)->i32 {
+    status((|| {
+        if push.is_null() || first>1 { return Err(Error::Invalid); }
+        let words=crate::program::root(address,first!=0)?;
+        unsafe { ptr::copy_nonoverlapping(words.as_ptr(),push,words.len()); }
+        Ok(())
     })())
 }

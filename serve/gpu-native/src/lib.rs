@@ -635,6 +635,7 @@ pub mod copy;
 pub mod dma;
 pub mod ffi;
 pub mod launch;
+pub mod program;
 
 pub mod extend;
 pub mod flashinfer;

@@ -247,6 +247,23 @@ int mos_native_copy_parameters(const struct mos_native_copy *,
  * fenced the captured provider. Failure retains objects/channel until reset;
  * do not continue serving after a nonzero return. Build includes tests/gpu_native/fixture.c and
  * generates native-fixture-data.h from the pinned asset bundle. */
+/* An unpublished original-kernel Program. Mutable staging and immutable entry
+ * templates/argument targets stay owned through the actual completion fence. */
+struct mos_native_program_list {u64 used,root;u32 count;u32 *last;};
+struct mos_native_program_op {
+ const struct mos_native_prepared *prototype;
+ const u8 *bank_template,*parameters;
+ size_t template_bytes,parameter_capacity;
+ u32 parameter_used,argument_count,grid[3],block[3],dynamic_shared;
+ struct mos_native_windows windows;
+ struct mos_native_local local;
+ u64 release_address;
+ u32 release_value,first_root;
+};
+int mos_native_program_append(struct mos_native_program_list *,u8 *stage,size_t capacity,
+ u64 device_va,const struct mos_native_program_op *);
+int mos_native_program_root(u64 qmd_va,u32 first,u32 push[8]);
+
 #endif
 /* The address the GPU writes when `ticket`'s release completes, and the value
  * it writes; the caller waits on the ADDRESS (mos_role_wait_word). Returns 1

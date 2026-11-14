@@ -210,6 +210,29 @@ pub fn chain(qmd: &mut [u32; 96], consumer: u64) -> Result<()> {
     Ok(())
 }
 
+/// Reuse immutable Program/CB uploads after their first root refresh. Data
+/// invalidation and final SYS releases remain intact; RAM producers keep
+/// system-scope CWD ordering.
+pub(crate) fn immutable_inputs(qmd: &mut [u32; 96], system_dependency: bool) -> Result<()> {
+    if (qmd[14] >> 20) & 15 != 5 || (qmd[19] >> 16) & 3 != 1 || qmd[9] & 1 == 0 {
+        return Err(Error::Invalid);
+    }
+    qmd[14] &= !((1 << 28) | (1 << 29));
+    if !system_dependency { qmd[19] |= 2 << 16; }
+    Ok(())
+}
+
+/// Link unpublished descriptors, preserving each real completion release.
+/// Neither descriptor changes if validation fails.
+pub fn chain_dependent(parent: &mut [u32; 96], address: u64,
+                       child: &mut [u32; 96], system_dependency: bool) -> Result<()> {
+    let mut next=*child;
+    immutable_inputs(&mut next,system_dependency)?;
+    chain(parent,address)?;
+    *child=next;
+    Ok(())
+}
+
 /// A root launch on an already initialized compute subchannel 1. Owner must
 /// publish Program/CB/QMD writes before this pushbuffer, then GPPut, then ring
 /// the inherited channel token. QMD address is a 32-bit count of 256-byte units.

@@ -24,7 +24,6 @@ typedef uint8_t u8;typedef uint16_t u16;typedef uint32_t u32;typedef uint64_t u6
 #include "serve/gpu-native/native.h"
 #include "serve/offload/prefill-share.h"
 #include "serve/offload/expert-input.h"
-#include "serve/offload/prefill-cache.h"
 #include "serve/offload/prefill-resident.h"
 #define PF_PUSH 4096
 #define PF_PUBLISH_WORDS 28
@@ -43,9 +42,8 @@ typedef uint8_t u8;typedef uint16_t u16;typedef uint32_t u32;typedef uint64_t u6
 #define WRITE_ONCE(x,v) ((x)=(v))
 #define READ_ONCE(x) (x)
 struct buffer {void *cpu;u64 va,bytes;};
-struct prefill_list {u32 count;u64 root;u32 *last;u64 used;};
 struct prefill_path {
- struct buffer push,cpush,hout,stage,list,host,group_tables;u32 table_bytes;u64 table_dma_bytes;struct prefill_list run;
+ struct buffer push,cpush,hout,stage,list,host,group_tables;u32 table_bytes;u64 table_dma_bytes;struct mos_native_program_list run;
  u32 push_words,cwords,copies,c_value,d_value,cpu_seq,use_cc,ring_wait,ring_wait_count,pipelined_batches;
  struct mos_native_dma copy[32];u64 copy_bytes,copy_count,segments;
  u32 cache_full_roots,cache_reused_roots,resident_chain_groups;
@@ -252,7 +250,7 @@ with tempfile.TemporaryDirectory(prefix='modelos-share-commands-') as tmp:
  binary=str(Path(tmp)/'check')
  native=Path(tmp)/'libnative.rlib'
  subprocess.run(['rustc','--edition=2021','--crate-name','modelos_gpu_native','--crate-type','rlib',str(ROOT/'serve/gpu-native/src/lib.rs'),'-O','-o',str(native)],check=True)
- shim=Path(tmp)/'shim.rs';shim.write_text('extern crate modelos_gpu_native;\n#[no_mangle] pub fn retain()->[usize;3]{[modelos_gpu_native::ffi::mos_native_acquire_external_pushbuffer as *const () as usize,modelos_gpu_native::ffi::mos_native_timestamp_pushbuffer as *const () as usize,modelos_gpu_native::ffi::mos_native_secondary_release as *const () as usize]}\n')
+ shim=ROOT/'serve/gpu-native/tests/support/command_link.rs'
  subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(shim),'--extern','modelos_gpu_native='+str(native),'-o',str(Path(tmp)/'libnative.so')],check=True)
  subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-I',str(ROOT),'-x','c','-','-x','none','-L'+tmp,'-lnative','-Wl,-rpath,'+tmp,'-o',binary],input=code,text=True,check=True)
  subprocess.run([binary],check=True)

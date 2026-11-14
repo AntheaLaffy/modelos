@@ -267,3 +267,11 @@ machine. It validates every source and restore mirror against the live Data
 Image, pins its real Objects/maps through the CE fence, and unpins only EMPTY
 or DONE jobs. Source retirement, unknown completion and cancellation are
 covered by the existing real Data Image/Rust-channel fixture.
+
+The Flash append adapter now calls the Rust `program` builder; its C layout,
+rebind, QMD chaining and cache-policy implementation have been deleted.
+`prefill-program-test.py` links the actual adapter to the Rust ABI and checks
+original-sized parameters, root/dependent cache flags and error retention.
+The existing `bind_ns` aggregate now covers the complete append operation.
+This replaces the descriptor builder; the remaining host route/walk schedule
+still needs replacement by one device-driven Step.

@@ -8,7 +8,6 @@
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
 #include "prefill-resident.h"
 #include "prefill-share.h"
-#include "prefill-cache.h"
 #include "prefill-ple.h"
 /* One chunk's device buffers (Prefill::carve), as GPU addresses. */
 #define PF_USE_COPY_CHANNEL 1
@@ -26,7 +25,6 @@ struct prefill_buffers {
 };
 /* The chain being written: launches written by the CPU into a RAM stage,
  * each bank 0 and QMD at the offset it keeps in the VRAM list. */
-struct prefill_list {u64 used,root;u32 count,*last;};
 struct prefill_path {
  bool resident_prefix;   /* copied from the Instance policy before a prompt */
  struct joint_object code;   /* every module's relocated image, in VRAM */
@@ -44,7 +42,7 @@ struct prefill_path {
  struct joint_object host;       /* routing and grouping tables, RAM */
  u64 ids,slot,src,identity,bounds,cnt,off,order,ple,steps,fill;   /* offsets in host */
  struct prefill_buffers buf;
- struct prefill_list run;
+ struct mos_native_program_list run;
  struct mos_native_dma copy[32];  /* Expert copies the next segment reads */
  u64 scratch_elements,ticket,ring_stride,fixup_bytes;
  u32 units,copies,push_words,d_value,c_value;

@@ -102,7 +102,7 @@ class StrataWaits(unittest.TestCase):
             subprocess.run(['cc','-shared','-fPIC','-O1','-I',str(repo),str(repo/'serve/offload/graph-relocate.c'),'-o',str(folder/'relocate.so')],check=True)
             subprocess.run(['rustc','--edition=2021','--crate-name','modelos_gpu_native','--crate-type','rlib',str(repo/'serve/gpu-native/src/lib.rs'),'-O','-o',str(folder/'libnative.rlib')],check=True)
             # A tiny host-only linkage shim, not another runtime/source tree.
-            shim=folder/'shim.rs';shim.write_text('extern crate modelos_gpu_native;\n#[no_mangle] pub extern "C" fn retain_wait_api()->usize {modelos_gpu_native::ffi::mos_native_wait_chain_ranked as *const () as usize}\n')
+            shim=repo/'serve/gpu-native/tests/support/command_link.rs'
             subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(shim),'--extern','modelos_gpu_native='+str(folder/'libnative.rlib'),'-o',str(folder/'native.so')],check=True)
             relocate=c.CDLL(str(folder/'relocate.so'));native=c.CDLL(str(folder/'native.so'))
             # A distinct symbol prevents stale C objects from silently using

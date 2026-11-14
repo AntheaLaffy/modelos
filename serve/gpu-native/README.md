@@ -455,3 +455,13 @@ the common launch encoder. C callers supply live mappings and keep all
 reader/writer leases through the actual final release; packet preparation
 never supplies a completion receipt. The adjacent `rendezvous_tests` cover
 address/ABI rejection and preservation of an occupied reader signal.
+
+The `program` module appends original entry templates and live argument blocks
+to owner-held staging. It uses the same rebind/QMD/local/chain functions as
+single launches, validates all extents before advancing the list, preserves
+secondary readers and emits the immutable-input root policy. No allocations,
+uploads or doorbells occur during append. Scratch remains unpublished on
+failure; the existing prefix and list state remain usable. Template pointers,
+argument targets and stage/local objects stay leased through the final fence.
+The module's adjacent tests cover the original 1144-byte fused ABI, dependent
+chains, next-segment refresh, capacity errors and malformed existing chains.
