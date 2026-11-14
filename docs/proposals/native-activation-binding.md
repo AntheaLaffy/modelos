@@ -112,3 +112,44 @@ default 0.6B, private 8B, and private 0.6B. The original corpus, request count
 and lifecycle boundaries remain intact. No full SLO or capacity claim follows
 from that test. The compiled default factory/image.rs and explicit version-2
 bootstrap remain unfinished work; the first todo item is still open.
+
+## Factory and capability progress, Turn 85
+
+The production Rust owner no longer includes generated `image.rs`,
+`IMAGE_ID`, or `IMAGE_BOUNDS`. Its default factory owns registry storage before
+materializing the selected source, then constructs identity and the resource
+envelope from that fenced context. A failed or uncertain context remains
+reachable. Reload checks actual identity before accepting the old Image
+again. The absent-GPU fixture supplies its own input/output contract through
+the same metadata port. Backend storage and bounded per-Request metadata
+capacity are separate; physical inventory remains a different observation.
+
+The first mixed capability job compiled kernel #311, served its ordinary
+default-model conformance preamble, bound and uploaded the actual 8B input,
+and reached its registered initial parking operation. It failed there before
+the six capability Requests. Its old client lost the HTTP status body. Error
+receipts now preserve that body and the posted operation, and native
+placement reports its exact stage/status and free/largest RAM. This is not
+yet a successful mixed-model inference result.
+
+The original vLLM varlen attention and predicated CUTLASS entries now take
+actual monolithic prompt lengths from 1 to 2048, including the observed
+43-token probe. No padding tokens or device code are introduced. The staging
+limit is an upper bound, not a required prompt length. Incremental/cached
+prefill remains unsupported; its prefix capability stays disabled.
+
+Resident streaming does not require a whole model disk in RAM. Whole-weight
+parking currently requires one contiguous RAM object. With the existing
+fixed boot arenas, even a generous physical upper bound for the 32 GiB guest
+cannot allocate the actual 16,393,437,184-byte 8B weight object: the largest
+remaining extent is at most 15,569,256,448 bytes. The actual allocator
+reproduces this geometry despite aggregate free space exceeding the object.
+The next affected functional job explicitly requests 44 GiB guest RAM through
+`role_memory_mib`; the ordinary default stays 32 GiB. This is a recorded test
+resource boundary, not a model-disk RAM reservation or a 32 GiB capacity claim.
+Its actual parking result is still pending.
+
+Remaining first-item work is the model-dependent legacy C header/default
+source and captured-provider vocabulary input, plus actual unified-kernel
+execution evidence. The full same-SLO trace and final floors are not repeated
+for these component checks.
