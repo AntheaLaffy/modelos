@@ -35,8 +35,18 @@ unsafe extern "C" fn restore(_: *mut c_void,s:*mut c_void)->i32 {
     let s=&mut *s.cast::<Snapshot>();assert_eq!(s.phase,3);s.phase=4;0
 }
 unsafe extern "C" fn retire(m:*mut c_void,s:*mut c_void)->i32 {
-    let m=&mut *m.cast::<Model>();let s=&mut *s.cast::<Snapshot>();
+    let s=&mut *s.cast::<Snapshot>();
+    if m.is_null(){assert!(s.phase==8||s.phase==0);s.phase=0;return 1;}
+    let m=&mut *m.cast::<Model>();
     if !m.retire_ready{return 0;}assert!(s.phase==0||s.phase==3);s.phase=0;1
+}
+unsafe extern "C" fn suspend(m:*mut c_void,s:*mut c_void)->i32 {
+    let m=&mut *m.cast::<Model>();let s=&mut *s.cast::<Snapshot>();
+    if !m.retire_ready{return 0;}assert!(s.phase==0||s.phase==3);s.phase=8;1
+}
+unsafe extern "C" fn resume(m:*mut c_void,s:*mut c_void)->i32 {
+    let m=&mut *m.cast::<Model>();let s=&mut *s.cast::<Snapshot>();
+    if !m.restore_ready{return 0;}assert_eq!(s.phase,8);s.phase=3;1
 }
 unsafe extern "C" fn info(s:*mut c_void,out:*mut SnapshotInfo)->i32 {
     let s=&mut *s.cast::<Snapshot>();assert_eq!(s.phase,3);
@@ -55,7 +65,7 @@ fn snapshot_radix_async_lifetimes_and_dependency_keys() {unsafe {
     *A.lock().unwrap()=Some(Allocator {memory});
     let mut model=Model {consumed:9,value:77,save_ready:false,restore_ready:false,retire_ready:true,error:0,restored:0};
     let ports=Ports {allocate:Some(allocate),address:Some(address),free:Some(free),post:Some(post),poll:Some(poll),
-        restore:Some(restore),retire:Some(retire),info:Some(info),descriptor_bytes:size_of::<Snapshot>() as u64};
+        restore:Some(restore),retire:Some(retire),info:Some(info),suspend:Some(suspend),resume:Some(resume),descriptor_bytes:size_of::<Snapshot>() as u64};
     let id=Identity {image:1,model_generation:2,storage_owner:3,storage_generation:4,layout:5,tokenizer:6,adapter:0,scope:7};
     let mut owner=ptr::null_mut();
     assert_eq!(mos_prefix_snapshot_create((&mut model as *mut Model).cast(),&ports,&id,4<<20,&mut owner),0);
@@ -81,6 +91,29 @@ fn snapshot_radix_async_lifetimes_and_dependency_keys() {unsafe {
     model.restore_ready=true;assert_eq!(mos_prefix_snapshot_restore_poll(owner,ticket,&mut receipt),1);
     assert_eq!((receipt.consumed,receipt.tier,model.restored),(9,RAM as u32,77));
     assert_eq!((*owner.cast::<Owner>()).entry.readers,0);
+    // Drain the old backend's unmap and retain the same published entry/key.
+    model.retire_ready=false;
+    assert_eq!(mos_prefix_snapshot_park(owner),0);
+    assert_eq!(mos_prefix_snapshot_restore(owner,key.as_ptr(),10,7,&mut receipt),2);
+    assert_eq!(A.lock().unwrap().as_ref().unwrap().memory.objects().count(),2);
+    model.retire_ready=true;assert_eq!(mos_prefix_snapshot_park(owner),1);
+    assert!((*owner.cast::<Owner>()).model.is_null());
+    // The old model may disappear entirely. A fresh backend must match the
+    // logical Instance/Image identity and its actual remapping fence.
+    let mut replacement=Model {consumed:0,value:99,save_ready:true,restore_ready:false,retire_ready:true,error:0,restored:0};
+    let mut bad=id;bad.model_generation+=1;
+    assert_eq!(mos_prefix_snapshot_rebind(owner,(&mut replacement as *mut Model).cast(),&bad),STALE);
+    assert!((*owner.cast::<Owner>()).model.is_null());
+    assert_eq!(mos_prefix_snapshot_rebind(owner,(&mut replacement as *mut Model).cast(),&id),0);
+    assert_eq!(mos_prefix_snapshot_restore(owner,key.as_ptr(),10,7,&mut receipt),2);
+    replacement.restore_ready=true;
+    assert_eq!(mos_prefix_snapshot_rebind(owner,(&mut replacement as *mut Model).cast(),&id),1);
+    assert_eq!(mos_prefix_snapshot_restore(owner,key.as_ptr(),10,7,&mut receipt),0);
+    assert_eq!(mos_prefix_snapshot_restore_poll(owner,receipt.ticket,&mut receipt),1);
+    assert_eq!((receipt.consumed,replacement.restored),(9,77));
+    // Restore the fixture's original backend through the same park/rebind.
+    assert_eq!(mos_prefix_snapshot_park(owner),1);
+    assert_eq!(mos_prefix_snapshot_rebind(owner,(&mut model as *mut Model).cast(),&id),1);
     // Exact immutable key supports a complete 256K dependency sequence.
     let long:Vec<u32>=(0..262144).collect();model.consumed=262143;model.value=88;
     model.retire_ready=false;

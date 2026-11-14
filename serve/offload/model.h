@@ -68,7 +68,7 @@ struct mos_strata_snapshot {
  struct mos_strata_checkpoint checkpoint;
  struct mos_checkpoint_frame_layout frame;
  struct mos_mapped_ram backing;
- mos_u32 phase;int error;
+ mos_u64 schema_bytes;mos_u32 phase;int error;
 };
 int mos_strata_snapshot_post(void *model,struct mos_strata_snapshot *);
 int mos_strata_snapshot_poll(void *model,struct mos_strata_snapshot *);
@@ -77,7 +77,8 @@ int mos_strata_snapshot_poll(void *model,struct mos_strata_snapshot *);
 int mos_strata_snapshot_restore(void *model,struct mos_strata_snapshot *);
 int mos_strata_snapshot_retire(void *model,struct mos_strata_snapshot *);
 int mos_strata_model_prefix_budget(void *model,mos_u64 *);
-int mos_strata_model_prefix_open(void *model,void **owner);
+int mos_strata_model_prefix_open(void *model,const struct mos_object_id *logical_owner,void **owner);
+int mos_strata_model_prefix_rebind(void *model,const struct mos_object_id *logical_owner,void *owner);
 
 struct mos_speculation;
 mos_u32 mos_strata_model_capacity(void *model);

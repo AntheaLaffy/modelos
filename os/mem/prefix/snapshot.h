@@ -10,6 +10,7 @@ struct mos_prefix_snapshot_ports {
  int (*post)(void *,void *);int (*poll)(void *,void *);
  int (*restore)(void *,void *);int (*retire)(void *,void *);
  int (*info)(void *,struct mos_prefix_snapshot_info *);
+ int (*suspend)(void *,void *);int (*resume)(void *,void *);
  mos_mem_u64 descriptor_bytes;
 };
 struct mos_prefix_restore_receipt {mos_mem_u64 ticket;mos_mem_u32 consumed,tier;};
@@ -24,4 +25,6 @@ int mos_prefix_snapshot_restore(void *owner,const mos_mem_u32 *key,mos_mem_u64 l
  mos_mem_u64 scope,struct mos_prefix_restore_receipt *);
 int mos_prefix_snapshot_restore_poll(void *owner,mos_mem_u64 ticket,struct mos_prefix_restore_receipt *);
 int mos_prefix_snapshot_retire(void *owner);
+int mos_prefix_snapshot_park(void *owner);
+int mos_prefix_snapshot_rebind(void *owner,void *model,const struct mos_prefix_identity *);
 #endif

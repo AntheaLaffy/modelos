@@ -1810,12 +1810,20 @@ static const struct mos_mapped_ram_ports checkpoint_ram_ports={
  .allocate=mos_role_ram_alloc,.address=mos_owner_ram_address,.location=mos_role_object_location,
  .free=mos_role_object_free,.acquire=mos_role_gpu_va_acquire,.release=mos_role_gpu_va_release,
  .map=mos_role_gpu_map,.unmap=mos_role_gpu_unmap,.poll=mos_role_gpu_poll};
+static int snapshot_schema(struct joint_owner *o,struct mos_image_text_source *source) {
+ if(!o||o->load_phase!=10)return -EINVAL;
+ return mos_image_directory_state(o->load_raw,o->load_raw_bytes,source);
+}
 FLASH_API int mos_strata_snapshot_post(void *model,struct mos_strata_snapshot *s) {
  if(!s||s->phase)return -EINVAL;
  int rc=mos_strata_model_checkpoint_describe(model,&s->checkpoint.version,&s->frame.space);if(rc)return rc;
- /* frame_layout inputs/outputs are deliberately disjoint. */
- struct mos_checkpoint_schema_workspace space=s->frame.space;
+ struct joint_owner *o=model;struct mos_image_text_source source;
+ rc=snapshot_schema(o,&source);if(rc)return rc;
+ struct mos_checkpoint_schema_workspace space;
+ rc=mos_checkpoint_schema_workspace((const u8 *)o->load_raw+source.offset,source.bytes,source.bytes,
+  s->checkpoint.version.position,&space);if(rc)return rc;
  rc=mos_checkpoint_frame_layout(&space,&s->frame);if(rc)return rc;
+ s->schema_bytes=source.bytes;
  s->phase=1;s->error=0;
  rc=mos_mapped_ram_post(&s->backing,&checkpoint_ram_ports,s->frame.bytes);
  if(rc)s->error=rc;return rc;
@@ -1828,6 +1836,9 @@ FLASH_API int mos_strata_snapshot_poll(void *model,struct mos_strata_snapshot *s
   int rc=mos_mapped_ram_poll(&s->backing);if(rc!=1){if(rc<0)s->error=rc;return rc;}
   /* A bank writer never advances while staging is being mapped. */
   if(memcmp(&s->checkpoint.version,&o->instance.version,sizeof(s->checkpoint.version)))return s->error=-ESTALE;
+  struct mos_image_text_source source;rc=snapshot_schema(o,&source);if(rc)return s->error=rc;
+  if(source.bytes!=s->schema_bytes||source.bytes>s->frame.space.q8)return s->error=-ESTALE;
+  memcpy(s->backing.cpu,(const u8 *)o->load_raw+source.offset,source.bytes);
   rc=mos_checkpoint_frame_bind(&s->frame,s->backing.cpu,s->backing.va,s->backing.bytes,&s->checkpoint.copy);
   if(rc)return s->error=rc;
   s->checkpoint.copy.direction=MOS_CHECKPOINT_SAVE;
@@ -1847,8 +1858,9 @@ FLASH_API int mos_strata_snapshot_restore(void *model,struct mos_strata_snapshot
  s->phase=4;return 0;
 }
 FLASH_API int mos_strata_snapshot_retire(void *model,struct mos_strata_snapshot *s) {
- struct joint_owner *o=model;if(!o||!s)return -EINVAL;
- if(o->state_target==&s->checkpoint&&o->state_phase)return -EBUSY;
+ struct joint_owner *o=model;if(!s)return -EINVAL;
+ if(!o&&s->phase!=8&&s->phase!=6&&s->phase!=0)return -EINVAL;
+ if(o&&o->state_target==&s->checkpoint&&o->state_phase)return -EBUSY;
  if(s->phase==2||s->phase==4)return -EBUSY;
  if(!s->phase||s->phase==6)return 1;
  s->phase=5;int rc=mos_mapped_ram_retire(&s->backing);
@@ -1858,6 +1870,29 @@ static int snapshot_post_port(void *model,void *s){return mos_strata_snapshot_po
 static int snapshot_poll_port(void *model,void *s){return mos_strata_snapshot_poll(model,s);}
 static int snapshot_restore_port(void *model,void *s){return mos_strata_snapshot_restore(model,s);}
 static int snapshot_retire_port(void *model,void *s){return mos_strata_snapshot_retire(model,s);}
+static int snapshot_suspend_port(void *model,void *snapshot) {
+ struct joint_owner *o=model;struct mos_strata_snapshot *s=snapshot;
+ if(!s)return -EINVAL;if(!s->phase||s->phase==8)return 1;
+ if(!o||s->error)return s->error?s->error:-EINVAL;
+ if(o->state_phase||o->execution.phase||joint_drafting(o))return -EBUSY;
+ if(s->phase!=3&&s->phase!=7)return -EBUSY;
+ s->phase=7;int rc=mos_mapped_ram_suspend(&s->backing);
+ if(rc==1)s->phase=8;return rc;
+}
+static int snapshot_resume_port(void *model,void *snapshot) {
+ struct joint_owner *o=model;struct mos_strata_snapshot *s=snapshot;
+ if(!s||!o)return -EINVAL;if(!s->phase||s->phase==3)return 1;
+ if(s->error)return s->error;
+ if(s->phase!=8&&s->phase!=9)return -EBUSY;
+ if(s->phase==8) {
+  struct mos_image_text_source source;int rc=snapshot_schema(o,&source);if(rc)return rc;
+  if(!s->schema_bytes||source.bytes!=s->schema_bytes||source.bytes>s->frame.space.q8||
+     memcmp(s->backing.cpu,(const u8 *)o->load_raw+source.offset,source.bytes))return -ESTALE;
+ }
+ s->phase=9;int rc=mos_mapped_ram_resume(&s->backing);if(rc!=1)return rc;
+ rc=mos_checkpoint_frame_bind(&s->frame,s->backing.cpu,s->backing.va,s->backing.bytes,&s->checkpoint.copy);if(rc)return rc;
+ s->phase=3;return 1;
+}
 static int snapshot_info_port(void *snapshot,struct mos_prefix_snapshot_info *out) {
  struct mos_strata_snapshot *s=snapshot;if(!s||!out||s->phase!=3||s->error)return -EINVAL;
  *out=(struct mos_prefix_snapshot_info){s->checkpoint.version.position,s->frame.space.payload_bytes,s->backing.bytes};return 0;
@@ -1866,22 +1901,30 @@ FLASH_API int mos_strata_model_prefix_budget(void *model,mos_u64 *budget) {
  struct joint_owner *o=model;if(!o||o->load_phase!=10||!budget)return -EINVAL;
  struct mos_image_text_source source;struct mos_checkpoint_schema_workspace space;struct mos_checkpoint_frame_layout frame;
  int rc=mos_image_directory_state(o->load_raw,o->load_raw_bytes,&source);if(rc)return rc;
- rc=mos_checkpoint_schema_workspace((const u8 *)o->load_raw+source.offset,source.bytes,0,o->description.context-1,&space);if(rc)return rc;
+ rc=mos_checkpoint_schema_workspace((const u8 *)o->load_raw+source.offset,source.bytes,source.bytes,o->description.context-1,&space);if(rc)return rc;
  rc=mos_checkpoint_frame_layout(&space,&frame);if(rc)return rc;
  return mos_prefix_snapshot_budget(sizeof(struct mos_strata_snapshot),o->description.context,frame.bytes,budget);
 }
-FLASH_API int mos_strata_model_prefix_open(void *model,void **owner) {
+static int snapshot_identity(struct joint_owner *o,const struct mos_object_id *logical_owner,struct mos_prefix_identity *id) {
+ if(!o||o->load_phase!=10||!logical_owner||!logical_owner->generation||!id)return -EINVAL;
+ u64 generation=((u64)logical_owner->slot<<32)|logical_owner->generation;
+ *id=(struct mos_prefix_identity){o->description.key,generation,logical_owner->namespace,generation,2,o->description.key,0,1};return 0;
+}
+FLASH_API int mos_strata_model_prefix_open(void *model,const struct mos_object_id *logical_owner,void **owner) {
  struct joint_owner *o=model;mos_u64 budget;int rc=mos_strata_model_prefix_budget(model,&budget);if(rc)return rc;
- /* The admitted Image/tokenizer/layout remain owned by this exact Object
-  * generation. Moving data banks does not change this model identity. */
- u64 generation=((u64)o->id.slot<<32)|o->id.generation;
- struct mos_prefix_identity identity={o->description.key,generation,o->id.namespace,generation,2,o->description.key,0,1};
+ struct mos_prefix_identity identity;rc=snapshot_identity(o,logical_owner,&identity);if(rc)return rc;
  const struct mos_prefix_snapshot_ports ports={.allocate=mos_role_ram_alloc,.address=mos_owner_ram_address,
   .free=mos_role_object_free,.post=snapshot_post_port,.poll=snapshot_poll_port,
   .restore=snapshot_restore_port,.retire=snapshot_retire_port,.info=snapshot_info_port,
+  .suspend=snapshot_suspend_port,.resume=snapshot_resume_port,
   .descriptor_bytes=sizeof(struct mos_strata_snapshot)};
  return mos_prefix_snapshot_create(model,&ports,&identity,budget,owner);
 }
+FLASH_API int mos_strata_model_prefix_rebind(void *model,const struct mos_object_id *logical_owner,void *owner) {
+ struct mos_prefix_identity identity;int rc=snapshot_identity(model,logical_owner,&identity);if(rc)return rc;
+ return mos_prefix_snapshot_rebind(owner,model,&identity);
+}
+
 FLASH_API mos_u32 mos_strata_model_capacity(void *model) {
  struct joint_owner *o=model;return o?o->instance.binding.io.max_tokens:0;
 }

@@ -17,7 +17,7 @@ pub struct SnapshotInfo { pub consumed:u64, pub payload_bytes:u64, pub backing_b
 #[derive(Clone,Copy)]
 pub struct Ports {
     allocate:Option<Allocate>, address:Option<Address>, free:Option<Free>,
-    post:Option<Post>, poll:Option<Post>, restore:Option<Post>, retire:Option<Post>, info:Option<Info>,
+    post:Option<Post>, poll:Option<Post>, restore:Option<Post>, retire:Option<Post>, info:Option<Info>, suspend:Option<Post>, resume:Option<Post>,
     descriptor_bytes:u64,
 }
 #[repr(C)]
@@ -38,6 +38,9 @@ const SAVE:u32=3;
 const RESTORE:u32=4;
 const DISCARD:u32=5;
 const RETIRE:u32=6;
+const SUSPEND:u32=7;
+const PARKED:u32=8;
+const RESUME:u32=9;
 fn align(n:u64)->Result<u64,i32> {n.checked_add(7).map(|n|n&!7).ok_or(OVERFLOW)}
 unsafe fn ptr_ok(p:*mut c_void)->bool {storage(p.cast::<Owner>(),1)}
 unsafe fn key_free(s:&mut Owner)->i32 {
@@ -78,7 +81,7 @@ pub unsafe extern "C" fn mos_prefix_snapshot_create(model:*mut c_void,ports:*con
     let p=ptr::read(ports);
     if p.allocate.is_none() || p.address.is_none() || p.free.is_none() || p.post.is_none()
         || p.poll.is_none() || p.restore.is_none() || p.retire.is_none() || p.info.is_none()
-        || p.descriptor_bytes==0 {return INVALID;}
+        || p.suspend.is_none() || p.resume.is_none() || p.descriptor_bytes==0 {return INVALID;}
     let offset=match align(size_of::<Owner>() as u64) {Ok(n)=>n,Err(rc)=>return rc};
     let bytes=match offset.checked_add(p.descriptor_bytes) {Some(n) if n<=isize::MAX as u64=>n,_=>return OVERFLOW};
     if bytes>budget{return SPACE;}
@@ -184,13 +187,45 @@ pub unsafe extern "C" fn mos_prefix_snapshot_restore_poll(owner:*mut c_void,tick
     let rc=mos_prefix_release(&mut s.lease);if rc!=0{s.error=rc;return rc;}
     s.phase=IDLE;*out=Receipt {ticket,consumed,tier:RAM as u32};1
 }
+/// Park the same cache in RAM. No candidate/epoch/key is replaced. Actual
+/// provider unmap fences retire before the old backend pointer is detached.
+#[no_mangle]
+pub unsafe extern "C" fn mos_prefix_snapshot_park(owner:*mut c_void)->i32 {
+    if !ptr_ok(owner){return INVALID;}
+    let s=&mut *owner.cast::<Owner>();if s.error!=0{return s.error;}
+    if s.phase==PARKED{return 1;}
+    if s.phase!=IDLE && s.phase!=SUSPEND{return BUSY;}
+    s.phase=SUSPEND;
+    let rc=s.ports.suspend.unwrap()(s.model,s.descriptor);
+    if rc<0{s.error=rc;return rc;}
+    if rc==1{s.model=ptr::null_mut();s.phase=PARKED;}
+    rc
+}
+/// The logical Instance/Image identity survives physical backend retirement.
+/// Rebinding requires exactly that identity (scope remains the entry's), and
+/// the provider separately compares its retained immutable state schema before
+/// any remap. Neither a new pointer nor a completed map is a restore receipt.
+#[no_mangle]
+pub unsafe extern "C" fn mos_prefix_snapshot_rebind(owner:*mut c_void,model:*mut c_void,id:*const Identity)->i32 {
+    if !ptr_ok(owner)||model.is_null()||!storage(id,1){return INVALID;}
+    let s=&mut *owner.cast::<Owner>();if s.error!=0{return s.error;}
+    let mut identity=ptr::read(id);identity.scope=s.cache.identity.scope;
+    if identity!=s.cache.identity{return STALE;}
+    if s.phase==IDLE && s.model==model{return 1;}
+    if s.phase!=PARKED && (s.phase!=RESUME || s.model!=model){return BUSY;}
+    s.model=model;s.phase=RESUME;
+    let rc=s.ports.resume.unwrap()(model,s.descriptor);
+    if rc<0{s.error=rc;return rc;}
+    if rc==1{s.phase=IDLE;}
+    rc
+}
 /// Called only after all Requests/Flights are drained. Hide the candidate,
 /// retire its mapping/payload, free the immutable key, then its metadata owner.
 #[no_mangle]
 pub unsafe extern "C" fn mos_prefix_snapshot_retire(owner:*mut c_void)->i32 {
     if !ptr_ok(owner){return INVALID;}
     let s=&mut *owner.cast::<Owner>();
-    if s.phase!=IDLE && s.phase!=RETIRE{return BUSY;}
+    if s.phase!=IDLE && s.phase!=PARKED && s.phase!=RETIRE{return BUSY;}
     if s.error!=0{return s.error;}
     s.phase=RETIRE;
     let rc=evict(s);if rc!=1{return rc;}

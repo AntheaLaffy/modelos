@@ -24,7 +24,8 @@ extern int mos_strata_model_bind_poll(void *) __attribute__((weak));
 extern int mos_strata_model_state_post(void *) __attribute__((weak));
 extern int mos_strata_model_state_poll(void *) __attribute__((weak));
 extern u32 mos_strata_model_capacity(void *) __attribute__((weak));
-extern int mos_strata_model_prefix_open(void *,void **) __attribute__((weak));
+extern int mos_strata_model_prefix_open(void *,const struct mos_object_id *,void **) __attribute__((weak));
+extern int mos_strata_model_prefix_rebind(void *,const struct mos_object_id *,void *) __attribute__((weak));
 extern int mos_strata_model_prefix_budget(void *,u64 *) __attribute__((weak));
 extern int mos_strata_model_post(void *,u32,const int *,u32,u32,struct mos_speculation *) __attribute__((weak));
 extern int mos_strata_model_poll(void *,const int **,u32 *) __attribute__((weak));
@@ -919,7 +920,7 @@ int mos_engine_instance_prefix_restore_start(struct engine_instance *c,const str
  /* Only the typed exclusive session bank is supported by StateCopy. */
  if(c->load_phase!=4||idx!=c->cur||c->flash_phase||c->fb_kind||flash_others_live(c)||!mos_strata_model_prefix_open)return 2;
  if(!c->flash_prefix) {
-  int rc=mos_strata_model_prefix_open(c->flash,&c->flash_prefix);
+  int rc=mos_strata_model_prefix_open(c->flash,&c->owner,&c->flash_prefix);
   if(rc==-ENOSPC||rc==-ENOMEM||rc==-EOPNOTSUPP)return 2;if(rc)return rc;
  }
  int rc=mos_prefix_snapshot_restore(c->flash_prefix,prompt,w->count,scope,out);
@@ -1099,9 +1100,11 @@ int mos_engine_instance_placement_poll(struct engine_instance *c,u64 step) {
         int rc;
         if(c->flash_placement_mode) {
             rc=mos_engine_image_poll(c);if(rc!=1)return rc;
+            if(c->flash_prefix){if(!mos_strata_model_prefix_rebind)return -EOPNOTSUPP;
+                rc=mos_strata_model_prefix_rebind(c->flash,&c->owner,c->flash_prefix);if(rc!=1)return rc;}
         } else {
             if(c->flash_placement_phase==1) {
-                if(c->flash_prefix){rc=mos_prefix_snapshot_retire(c->flash_prefix);if(rc!=1)return rc;c->flash_prefix=NULL;return 0;}
+                if(c->flash_prefix){rc=mos_prefix_snapshot_park(c->flash_prefix);if(rc!=1)return rc;}
                 rc=mos_strata_model_close_poll(c->flash);if(rc!=1)return rc;
                 c->flash=NULL;c->flash_placement_phase=2;return 0;
             }
