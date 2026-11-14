@@ -11,8 +11,6 @@ def device_index(device):
 
 def describe(model, manifest):
     device = model.get('disk_device')
-    if device is None:
-        return None  # Existing embedded inputs remain readable.
     device_index(device)
     path = (Path(model['directory']) / manifest['payload']['file']).resolve()
     size = manifest['payload']['bytes']
@@ -24,9 +22,8 @@ def describe(model, manifest):
 def catalog_inputs(inputs, default_catalog=None):
     """A complete ordered native catalogue, with the first entry as default.
 
-    Legacy manifests retain their one native_model entry. Additional models
-    carry self-describing v3 inputs; their geometry is never emitted as another
-    set of C/Rust model constants or used to rebuild the kernel per scene.
+    Every model carries a self-describing v3 disk. Geometry is read at
+    activation, never emitted as C/Rust constants or rebuilt per scene.
     """
     rows = inputs.get('native_models')
     if rows is None:
@@ -51,17 +48,16 @@ def catalog_inputs(inputs, default_catalog=None):
         if disk['path'] in paths:
             raise ValueError('One native Image is shared by Instances, not duplicated catalogue devices')
         paths.add(disk['path'])
-        if ordinal or manifest.get('runtime_descriptor'):
-            from serve.image.native_descriptor import read_published
-            from serve.image.native_image import HEADER
-            with Path(disk['path']).open('rb') as stream:
-                header = read_published(manifest, stream)
-            if HEADER.unpack(header)[1] != 3:
-                raise ValueError('Additional native models require self-describing v3 inputs')
+        from serve.image.native_descriptor import read_published
+        from serve.image.native_image import HEADER
+        with Path(disk['path']).open('rb') as stream:
+            header = read_published(manifest, stream)
+        if HEADER.unpack(header)[1] != 3:
+            raise ValueError('Native activation requires a self-describing v3 model disk')
         catalog = manifest.get('catalog', {})
         key, name = catalog.get('key'), catalog.get('name')
-        if ordinal and (key is None or name is None):
-            raise ValueError('Additional native model has no catalogue identity')
+        if key is None or name is None:
+            raise ValueError('Native model has no catalogue identity')
         if key == 2 or (key is not None and key in keys) or (name is not None and name in names):
             raise ValueError('Native catalogue identities must be unique; key 2 belongs to Flash')
         if key is not None:keys.add(key)

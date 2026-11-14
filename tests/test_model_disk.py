@@ -138,7 +138,8 @@ class ModelDisk(unittest.TestCase):
             with self.assertRaises(ValueError): describe(dict(directory=str(root), disk_device='vdb'), manifest)
 
     def test_legacy_payload_and_device_names(self):
-        self.assertIsNone(describe({}, {}))
+        with self.assertRaisesRegex(ValueError, "model disk device"):
+            describe({}, {})
         self.assertEqual(device_index('vda'), 0)
         self.assertEqual(device_index('vdh'), 7)
         for bad in [None, '', 'vdi', 'vdaa', 'boot', '../vda', 'nvme0']:

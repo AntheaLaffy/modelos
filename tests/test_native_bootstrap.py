@@ -27,18 +27,13 @@ class NativeBootstrap(unittest.TestCase):
                 binding({}, first[:216], output, training=True)
             self.assertEqual(a, output.read_bytes())
 
-    def test_v2_compatibility_is_explicit_and_carries_its_own_expected_header(self):
+    def test_legacy_native_metadata_cannot_create_a_model_specific_kernel_header(self):
         manifest, old = inputs()
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)/'native-image-data.h'
-            self.assertEqual(binding(manifest, old, output), 'legacy-v2')
-            content = output.read_text()
-            self.assertIn('native_expected_header[216]', content)
-            self.assertIn('MOS_NATIVE_MODEL_NAME "CPU-Qwen"', content)
-            self.assertNotIn('MOS_NATIVE_RUNTIME_ONLY', content)
-            self.assertNotIn('MOS_CAPTURED_KV_SLOTS', content)
-            binding(manifest, old, output, captured=True)
-            self.assertIn('MOS_CAPTURED_KV_SLOTS', output.read_text())
+            with self.assertRaisesRegex(ValueError, 'self-describing v3'):
+                binding(manifest, old, output)
+            self.assertFalse(output.exists())
 
 
 if __name__ == '__main__':
