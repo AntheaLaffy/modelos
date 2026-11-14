@@ -332,7 +332,7 @@ static int expert_ram_poll(struct joint_owner *o) {
  int rc;
  if(!pool->bytes) {
   u64 largest=mos_role_memory_largest_ram_bytes(2ULL<<20)&~((2ULL<<20)-1);
-  u64 bytes=min_t(u64,ALIGN(o->ram_remaining,2ULL<<20),largest);o->ram_request=bytes;
+  u64 bytes=mos_strata_expert_bank_bytes(o->ram_remaining,largest,2ULL<<20);o->ram_request=bytes;
   if(!bytes)return expert_ram_error(o,"physical_extent",-ENOSPC);
   const struct mos_expert_backing extent={.bytes=bytes};
   struct mos_expert_cursor planned=o->ram_layout;

@@ -1598,6 +1598,20 @@ except BlockingIOError:sys.exit(7)
             ], check=True)
             subprocess.run([str(executable)], check=True)
 
+    def test_offload_expert_ram_bank_never_asks_for_more_than_remains(self):
+        """kernel368 asked for the sixth bank with 1906856960 left against a
+        1912602624 largest region; rounding the non-multiple remainder up let
+        the unsigned subtract wrap, and the next allocation failed -28 with
+        1.1 GiB free. The recorded banks must fit the recorded layout."""
+        repo = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temporary:
+            executable = Path(temporary) / "expert-bank"
+            subprocess.run([
+                "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
+                "-I", str(repo), str(repo / "serve/offload/expert-bank-test.c"), "-o", str(executable),
+            ], check=True)
+            subprocess.run([str(executable)], check=True)
+
     def test_offload_instance_orders_two_owners_and_prefill_commit_fences(self):
         repo = Path(__file__).resolve().parents[1]
         from serve.offload.window_test_support import library as window_library
