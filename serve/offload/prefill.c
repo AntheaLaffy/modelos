@@ -641,6 +641,15 @@ static void prefill_walk_unpin(struct joint_owner *o,u32 layer,u32 e_count,const
   __atomic_fetch_sub(&r->readers,1,__ATOMIC_RELAXED);
  }
 }
+/* Copy-free groups read their resident blobs and may follow the current
+ * chain, including a preceding streamed group. Its pending copies still
+ * precede that complete chain. Close BEFORE adding a new group's copies. */
+static int prefill_group_start(struct joint_owner *o,const struct mos_residency *table,
+ const u32 *order,u32 first,u32 count) {
+ if(mos_prefill_group_needs_copy(table,order,first,count))return prefill_segment(o);
+ if(o->prefill.run.count)o->prefill.resident_chain_groups++;
+ return 0;
+}
 static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mos_prefill_weight *next) {
  const struct mos_prefill_geometry *g=&mos_prefill_geometry;struct prefill_path *p=&o->prefill;
  const struct prefill_buffers *b=&p->buf;struct prefill_args a;
@@ -678,7 +687,7 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
  }
  /* Resident groups need no ring reuse or copy wait. Keep them together so
   * their launches can stay on one dependency chain before streamed groups. */
- u32 resident_prefix=p->resident_prefix?mos_prefill_resident_first(o->instance.tier.residency+(u64)l*e_count,order,off,n):0;
+ if(p->resident_prefix)mos_prefill_resident_first(o->instance.tier.residency+(u64)l*e_count,order,off,n);
  /* The walk now reads the residency table many times per group; a tier plan
   * must not move an Expert out from under it, so every Expert this chunk may
   * stream stays put until the layer's combine is launched. */
@@ -737,13 +746,11 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->se
  for(u32 q=0;q<groups;q++) {
   u32 j0=q*PF_MMQ_GROUP,count=min_t(u32,PF_MMQ_GROUP,ng-j0),most=0;
   struct {u64 blob[PF_MMQ_GROUP];s64 up,down,gu_stride,d_stride,tail;} ga={0};
-  /* Resident groups share a chain; a streamed group needs its own copy
-   * dependency and the original two-half ring lifetime. */
-  /* Two16-slot halves in the32-slot ring. Close each streamed group:
-   * groupq reuses q-2's half only after its actual D release. */
-  if(!p->resident_prefix||mos_prefill_group_streamed(resident_prefix,j0,count)) {
-   rc=prefill_segment(o);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
-  }
+  /* Keep routing/group order. A real copy starts a new dependency;
+   * resident groups need no extra root, D release or FE acquire. The
+   * dependent QMD chain still orders reuse of the compact group buffers. */
+  rc=prefill_group_start(o,o->instance.tier.residency+(u64)l*e_count,order,j0,count);
+  if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
   for(u32 i=0;i<count;i++) {
    /* The residency table names an Expert's place; the set's CPU view is for
     * the windows' CPU work and is not borrowed here. */
@@ -1492,7 +1499,7 @@ static int prefill_copy_bench_experts(struct joint_owner *o) {
  * from one MoE half's route to its readback; the CPU groups; the walk and
  * the layers after it are the next run. */
 static void prefill_stage_reset(struct prefill_path *p) {
- p->table_dma_bytes=0;p->cache_full_roots=p->cache_reused_roots=0;
+ p->table_dma_bytes=0;p->cache_full_roots=p->cache_reused_roots=p->resident_chain_groups=0;
  p->serial_gemms=0;p->gemm_semaphore_bytes=0;
  p->parallel_gemms=0;p->gemm_partial_output_bytes=0;p->ring_release_count=p->ring_wait_count=p->pipelined_batches=0;
  p->upload_ns=p->post_ns=p->complete_wait_ns=p->cpu_work_ns=p->draft_ns=p->gpu_expert_ns=p->gpu_streamed=0;
@@ -1519,7 +1526,7 @@ static void prefill_segment_report(struct prefill_path *p) {
 }
 static void prefill_stage_report(struct prefill_path *p) {
  if(PF_MEASURE==6)prefill_segment_report(p);
- pr_info("ROLE_FLASH_PREFILL_CACHE full_roots=%u reused_roots=%u\n",p->cache_full_roots,p->cache_reused_roots);
+ pr_info("ROLE_FLASH_PREFILL_CACHE full_roots=%u reused_roots=%u chained_resident_groups=%u\n",p->cache_full_roots,p->cache_reused_roots,p->resident_chain_groups);
  pr_info("ROLE_FLASH_PREFILL_TABLES bytes_per_run=%u published_bytes=%llu gpu_resident=1\n",p->table_bytes,p->table_dma_bytes);
  pr_info("ROLE_FLASH_PREFILL_GEMM serial_split_launches=%u semaphore_bytes=%llu\n",p->serial_gemms,p->gemm_semaphore_bytes);
  pr_info("ROLE_FLASH_PREFILL_PARALLEL gemms=%u workspace_bytes=%llu partial_output_bytes=%llu\n",p->parallel_gemms,p->gemm_partial_bytes,p->gemm_partial_output_bytes);

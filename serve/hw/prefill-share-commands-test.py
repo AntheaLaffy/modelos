@@ -28,6 +28,7 @@ typedef uint8_t u8;typedef uint16_t u16;typedef uint32_t u32;typedef uint64_t u6
 #include "serve/offload/prefill-share.h"
 #include "serve/offload/prefill-profile.h"
 #include "serve/offload/prefill-cache.h"
+#include "serve/offload/prefill-resident.h"
 #define PF_CC_STRICT 0
 #define PF_PUSH 4096
 #define PF_PUBLISH_WORDS 28
@@ -50,7 +51,7 @@ struct prefill_path {
  struct buffer push,cpush,hout,stage,list,stamp,host,group_tables;u32 table_bytes;u64 table_dma_bytes;struct prefill_list run;
  u32 push_words,cwords,copies,c_value,d_value,cpu_seq,use_cc,ring_wait,ring_wait_count,pipelined_batches;bool serial;
  struct mos_native_dma copy[32];u64 copy_bytes,copy_count,segments;
- u32 cache_full_roots,cache_reused_roots;
+ u32 cache_full_roots,cache_reused_roots,resident_chain_groups;
  u32 stamp_armed,stamp_n,profile_layer;u32 **stamp_q;
  u16 stamp_k[5461],stamp_layer[5461];u8 stamp_phase[5461];
  u32 share_wall_route,share_wall_set,d2h,d2h_rows,d2h_wait;u64 ticket,cticket;
@@ -199,10 +200,30 @@ int main(void) {
  assert(!prefill_run_start(&owner));p->run.count=1;p->run.root=0x60000;
  assert(!prefill_segment(&owner));
  assert(push[PF_PUSH/4+6+3]==0x1011 && p->cache_full_roots==1);
+ /* Resident groups can follow PENDING earlier copies without changing
+  * the order. A mixed group closes that predecessor before new copies. */
+ struct mos_residency table[9]={0};u32 order[9]={0,1,2,3,4,5,6,7,8},saved[9];
+ memcpy(saved,order,sizeof(order));
+ for(u32 i=0;i<9;i++){table[i].flags=MOS_MEMORY_GPU;table[i].gpu_va=0x100000+i*4096;table[i].slot=i;}
+ assert(!prefill_run_start(&owner));p->run.count=5;p->run.root=0x60000;
+ p->copies=2;p->ring_wait=3;u32 before_words=p->push_words;
+ assert(!prefill_group_start(&owner,table,order,0,3));
+ assert(!prefill_group_start(&owner,table,order,3,3));
+ assert(p->run.count==5 && p->copies==2 && p->push_words==before_words && p->resident_chain_groups==2);
+ table[7].flags=MOS_MEMORY_RAM;
+ assert(!prefill_group_start(&owner,table,order,6,3));
+ assert(!p->run.count && !p->copies && p->c_value==1 && p->cwords==51);
+ assert(!memcmp(order,saved,sizeof(order)));
+ table[7].flags=MOS_MEMORY_GPU;table[7].gpu_va=0;
+ assert(mos_prefill_group_needs_copy(table,order,6,3));
+ table[7].gpu_va=0x200000;table[7].slot=-1;
+ assert(mos_prefill_group_needs_copy(table,order,6,3));
+ table[7].slot=7;assert(!mos_prefill_group_needs_copy(table,order,6,3));
+
  return 0;
 }
 '''
-functions=function('prefill_push')+function('prefill_acquire_geq','void')+function('prefill_run_start')+function('prefill_cpu_join')+function('prefill_segment_mark')+function('prefill_segment')+function('prefill_run_copy')+function('prefill_run_post')+function('prefill_drain')
+functions=function('prefill_push')+function('prefill_acquire_geq','void')+function('prefill_run_start')+function('prefill_cpu_join')+function('prefill_segment_mark')+function('prefill_segment')+function('prefill_group_start')+function('prefill_run_copy')+function('prefill_run_post')+function('prefill_drain')
 code=prefix+functions+main
 with tempfile.TemporaryDirectory(prefix='modelos-share-commands-') as tmp:
  binary=str(Path(tmp)/'check')
@@ -229,7 +250,7 @@ static void record(const char *format,...) {
 #define pr_info(...) record(__VA_ARGS__)
 ''' +function('prefill_segment_report','void')+r'''
 int main(void) {
- (void)prefill_cpu_join;(void)prefill_run_copy;
+ (void)prefill_cpu_join;(void)prefill_run_copy;(void)prefill_group_start;
  u32 push[4096]={0},cpush[1024]={0},stamps[16384*4]={0};
  struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
  p->push=(struct buffer){push,0x10000,sizeof(push)};p->cpush=(struct buffer){cpush,0x40000,sizeof(cpush)};

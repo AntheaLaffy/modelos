@@ -21,6 +21,18 @@ static inline u32 mos_prefill_resident_first(const struct mos_residency *table,
  for(u32 i=0;i<count;i++)order[i]=scratch[i];
  return resident;
 }
+/* Inspect the CURRENT group without partitioning order or changing routing.
+ * Only a real GPU home avoids a copy; inconsistent flags retain the streamed
+ * boundary and the walk's existing error handling. */
+static inline bool mos_prefill_group_needs_copy(const struct mos_residency *table,
+ const u32 *order,u32 first,u32 count)
+{
+ for(u32 i=0;i<count;i++) {
+  const struct mos_residency *r=table+order[first+i];
+  if(!((r->flags&MOS_MEMORY_GPU)&&r->gpu_va&&r->slot>=0))return true;
+ }
+ return false;
+}
 static inline bool mos_prefill_group_streamed(u32 resident,u32 first,u32 count)
 {return first+count>resident;}
 #endif
