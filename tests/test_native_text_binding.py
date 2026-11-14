@@ -23,6 +23,7 @@ static int (*work)(void *,mos_u32);static void *argument;static bool ready;
 static const char *expected;static int rejected_post;
 static u64 role_now_ns(void){return 1;}
 #define role_panic(...) abort()
+#define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
 const char *mos_engine_native_model_name(void){return "Qwen3-0.6B";}
 static int mos_offload_coordinator_post(int (*fn)(void *,mos_u32),void *p,u64 *ticket){
  if(rejected_post)return rejected_post;work=fn;argument=p;*ticket=77;return 0;
