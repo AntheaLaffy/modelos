@@ -25,6 +25,7 @@ roots=(mos_role_sort_u32 mos_role_high_ram_probe mos_role_dma_alloc mos_role_dma
        mos_role_gpu_move_post mos_role_gpu_move_copy mos_role_gpu_move_commit
        mos_role_wait_word)
 roots+=(mos_role_training_bind mos_role_training_release)
+roots+=(mos_strata_window_start mos_strata_window_poll mos_strata_window_retire)
 roots+=(mos_commit_initialize mos_commit_clone mos_commit_batch)
 roots+=(mos_checkpoint_running_plan mos_checkpoint_q8_plan mos_checkpoint_state_plan
         mos_checkpoint_copy_start mos_checkpoint_copy_poll mos_checkpoint_copy_cancel

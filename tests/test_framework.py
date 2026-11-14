@@ -1576,37 +1576,40 @@ except BlockingIOError:sys.exit(7)
 
     def test_offload_window_orders_owner_inputs_cpu_children_and_ple_fences(self):
         repo = Path(__file__).resolve().parents[1]
+        from serve.offload.window_test_support import library as window_library
         with tempfile.TemporaryDirectory() as temporary:
             executable = Path(temporary) / "window"
             subprocess.run([
                 "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
-                str(repo / "serve/offload/window.c"), str(repo / "serve/offload/window_tests.c"),
+                str(repo / "serve/offload/window_tests.c"), window_library(temporary),
                 "-o", str(executable),
             ], check=True)
             subprocess.run([str(executable)], check=True)
 
     def test_offload_graph_polls_native_gpu_and_full_cpu_window_before_release(self):
         repo = Path(__file__).resolve().parents[1]
+        from serve.offload.window_test_support import library as window_library
         with tempfile.TemporaryDirectory() as temporary:
             executable = Path(temporary) / "graph"
             subprocess.run([
                 "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
-                str(repo / "serve/offload/window.c"), str(repo / "serve/offload/graph.c"),
-                str(repo / "serve/offload/graph_tests.c"), "-o", str(executable),
+                str(repo / "serve/offload/graph.c"),
+                str(repo / "serve/offload/graph_tests.c"), window_library(temporary), "-o", str(executable),
             ], check=True)
             subprocess.run([str(executable)], check=True)
 
     def test_offload_instance_orders_two_owners_and_prefill_commit_fences(self):
         repo = Path(__file__).resolve().parents[1]
+        from serve.offload.window_test_support import library as window_library
         from serve.offload.checkpoint_test_support import library
         with tempfile.TemporaryDirectory() as temporary:
             executable = Path(temporary) / "instance"
             subprocess.run([
                 "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
                 "-I", str(repo), str(repo / "serve/offload/instance.c"),
-                str(repo / "serve/offload/window.c"), str(repo / "serve/offload/graph.c"),
+                str(repo / "serve/offload/graph.c"),
                 str(repo / "serve/offload/instance-test.c"), str(repo / "serve/memory/placement.c"),
-                library(temporary), "-ldl", "-lpthread", "-lm", "-o", str(executable),
+                library(temporary), window_library(temporary), "-ldl", "-lpthread", "-lm", "-o", str(executable),
             ], check=True)
             subprocess.run([str(executable)], check=True)
 

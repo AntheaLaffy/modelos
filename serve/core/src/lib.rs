@@ -5,6 +5,8 @@ pub use objects::*;
 pub mod disk;
 #[path = "../../offload/mailbox.rs"]
 pub mod mailbox;
+#[path = "../../offload/window.rs"]
+pub mod window;
 pub mod memory;
 pub mod policy;
 pub mod step;

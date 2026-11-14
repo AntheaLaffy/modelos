@@ -160,14 +160,6 @@ def prepare(repo, output, source_catalog=None):
             "cpu-ple/ple.o",
         )
     ]
-    # The same owner-polled GPU/CPU handshake is part of the one Image.
-    window = output / "window.o"
-    subprocess.run([
-        "clang", "-O2", "-ffreestanding", "-fno-pic", "-fno-pie",
-        "-mcmodel=kernel", "-mno-red-zone", "-fno-stack-protector",
-        "-fno-asynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections",
-        "-c", str(repo / "serve/offload/window.c"), "-o", str(window),
-    ], check=True)
     instance = output / "instance.o"
     subprocess.run([
         "clang", "-O2", "-ffreestanding", "-fno-pic", "-fno-pie",
@@ -189,7 +181,7 @@ def prepare(repo, output, source_catalog=None):
         "-fno-asynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections",
         "-c", str(repo / "serve/offload/graph-relocate.c"), "-o", str(relocate),
     ], check=True)
-    private = [window, instance, graph, relocate]
+    private = [instance, graph, relocate]
     for path in objects:
         destination = output / path.name
         shutil.copyfile(path, destination)
