@@ -283,6 +283,57 @@ def _scene_client(command, vm, log):
                 pass
 
 
+def closed_loop(job, inputs, cfg, vm, instance_of, base):
+    """The standard closed batch, five repeats, routed to the Instance a scene selected.
+
+    `perf_client.py` is the client the standard closed measurements use: it reads `closed_shapes` and
+    `closed_repeats`, issues each batch as one request carrying every prompt, and gates each stream against
+    the original worker's reference. It addresses an endpoint named by `http_endpoint`, which is how a batch
+    reaches a selected Instance (`/generate/<id>`) rather than the default one.
+    """
+    import http.client
+    routes = {}
+    for model, instance in (instance_of or {}).items():
+        routes[model] = instance
+    for model, instance in (cfg['scene'].get('model_instances') or {}).items():
+        routes.setdefault(model, instance)
+    if not routes:
+        raise ValueError('A closed batch needs the Instance it should be routed to')
+    # One Instance per closed run: a single HTTP endpoint cannot fan out, and the standard closed
+    # measurement is one model. The scene names which.
+    model = cfg['scene'].get('closed_model') or next(iter(routes))
+    if model not in routes:
+        raise ValueError('closed_model %r is not an Instance this scene activated: %s' % (model, sorted(routes)))
+    instance = routes[model]
+    current = dict(cfg, engine='modelos', protocol='sglang', model=model,
+                   url=base + '/generate', http_endpoint='/generate/%d' % instance,
+                   corpus=cfg['corpus'])
+    # The standard client reads `job.json`, and it is launched below for this job alone, so the closed
+    # configuration replaces it. The replay configuration the scene wrote earlier is kept beside it.
+    save(job / 'job.json', current)
+    log_path = job / 'closed.log'
+    with log_path.open('w') as log, client_affinity():
+        child = subprocess.Popen([cfg['python'], str(Path(__file__).with_name('perf_client.py')), str(job)],
+                                 stdout=log, stderr=subprocess.STDOUT,
+                                 env=dict(os.environ, MODELOS_GATE_LIBRARY=str(job / 'libmodelos_gate.so')),
+                                 start_new_session=True)
+        deadline = time.monotonic() + 180
+        while not (job / 'client-ready.json').exists():
+            if child.poll() is not None or time.monotonic() > deadline:
+                raise RuntimeError('Closed client failed initialization: ' + log_path.read_text(errors='replace')[-2000:])
+            time.sleep(.05)
+        while child.poll() is None:
+            if vm.poll() is not None:
+                raise RuntimeError('Scene guest exited%d during the closed batch' % vm.poll())
+            time.sleep(.05)
+    done = job / 'client-done.json'
+    if not done.exists():
+        raise RuntimeError('Closed client wrote no result: ' + log_path.read_text(errors='replace')[-2000:])
+    result = json.loads(done.read_text())
+    save(job / 'closed.json', dict(model=model, instance=instance, result=result))
+    return result
+
+
 def scene(job, inputs, cfg):
     """One configured ModelOS Request scene, using the canonical compiled client.
 
@@ -471,7 +522,15 @@ def scene(job, inputs, cfg):
                 raise RuntimeError('Scene client exited%d (%s): %s' %
                     (code,log_path,log_path.read_text(errors='replace')[-3000:]))
             return json.loads(Path(current['output']).read_text())
-        measured=requests('requests')
+        measured = requests('requests')
+        closed = None
+        if cfg.get('closed_shapes'):
+            # A closed-loop batch is NOT a replay: the standard client issues the whole batch at one
+            # instant, repeats it, and compares each stream against the original worker's reference.
+            # The compiled loadgen replays arrivals (`replay`) and knows nothing about closed_shapes,
+            # so routing a B16 batch through it produced 16 sequential arrivals and one repeat --
+            # sequential open traffic wearing a closed batch's name (Codex Turn88).
+            closed = closed_loop(job, inputs, cfg, vm, instance_of, base)
         parking=None
         if cfg['scene'].get('park_samples'):
             corpus=cfg['scene'].get('park_corpus') or cfg['scene'].get('reference_corpus')

@@ -136,5 +136,52 @@ class SceneCopyRoutes(unittest.TestCase):
                                 {'source': 6, 'slot': 5, 'device': 2, 'bytes': 16453160960})],
                          'device 2 must resolve to source token 6, not to 2')
 
+    def test_closed_batch_keeps_its_shapes_and_repeats_and_routes_to_the_selected_instance(self):
+        # Codex Turn88: a scene that says `closed_shapes` must execute a closed batch. The replay path issues
+        # sequential arrivals and reads neither closed_shapes nor closed_repeats, so a B16 "closed" scene routed
+        # through it ran sixteen open arrivals once -- open traffic wearing a closed batch's name.
+        import serve.eval.perf as perf
+        with tempfile.TemporaryDirectory() as directory:
+            job = Path(directory)
+            (job / 'client-ready.json').write_text('{}')
+            (job / 'client-done.json').write_text(json.dumps({'pass_': True}))
+            cfg = dict(python=sys.executable, corpus='bench/corpora/qwen3-8b-closed.jsonl',
+                       closed_shapes=[['128/128', 16]], closed_repeats=5,
+                       scene=dict(model='Qwen3-0.6B', closed_model='qwen3-8b-half'))
+            class Gone:
+                def poll(self): return None
+            perf.closed_loop(job, {}, cfg, Gone(), {'qwen3-8b-half': 2}, 'http://guest:8000')
+            written = json.loads((job / 'job.json').read_text())
+            self.assertEqual(written['closed_shapes'], [['128/128', 16]])
+            self.assertEqual(written['closed_repeats'], 5)
+            self.assertEqual(written['http_endpoint'], '/generate/2')
+            self.assertEqual(written['corpus'], 'bench/corpora/qwen3-8b-closed.jsonl')
+
+    def test_closed_batch_refuses_an_instance_the_scene_did_not_activate(self):
+        import serve.eval.perf as perf
+        with tempfile.TemporaryDirectory() as directory:
+            # A different model was activated, so the scene's closed_model has no Instance to route to.
+            cfg = dict(python=sys.executable, corpus='bench/corpora/qwen3-8b-closed.jsonl',
+                       closed_shapes=[['128/128', 16]], scene=dict(closed_model='qwen3-8b-half'))
+            with self.assertRaisesRegex(ValueError, 'not an Instance this scene activated'):
+                perf.closed_loop(Path(directory), {}, cfg, None, {'qwen3-0.6b-half': 1}, 'http://guest:8000')
+            # Nothing activated at all is a different, earlier error.
+            with self.assertRaisesRegex(ValueError, 'needs the Instance'):
+                perf.closed_loop(Path(directory), {}, cfg, None, {}, 'http://guest:8000')
+
+    def test_the_standard_closed_corpus_holds_the_original_sixteen_inputs(self):
+        # The measurement only compares with the standard B16 numbers if it uses the same sixteen inputs
+        # and their original references. This is the corpus the standard closed client already uses.
+        cases = [json.loads(line) for line in
+                 Path('bench/corpora/qwen3-8b-closed.jsonl').read_text().splitlines() if line.strip()]
+        short = [c for c in cases if c['shape'] == '128/128']
+        self.assertEqual(len(short), 16)
+        self.assertTrue(all(len(c['input_ids']) == 128 for c in short))
+        self.assertTrue(all('sglang-stock' in c['references'] for c in short))
+        scene = json.loads(Path('bench/experiments/headline/qwen3-8b-source-b16.json').read_text())
+        self.assertEqual(scene['corpus'], 'bench/corpora/qwen3-8b-closed.jsonl')
+        self.assertEqual([list(x) for x in scene['closed_shapes']], [['128/128', 16]])
+        self.assertEqual(scene['closed_repeats'], 5)
+
 
 if __name__=='__main__':unittest.main()
