@@ -145,7 +145,7 @@ def mirror(source,target,base):
     if h[4]!=prefix['bytes']:raise ValueError('Model prefix identity differs from container')
     cached=target.with_suffix('.prefix.json');old=json.loads(cached.read_text()) if cached.exists() else {}
     seed=None
-    if target.exists() and old.get('prefix')==prefix and target.stat().st_size>=h[4]:
+    if target.exists() and old.get('prefix')==prefix and target.stat().st_size>=h[4] and target.stat().st_nlink==1:
         seed=target
     else:
         origin=base/Path(prefix['path']).relative_to('/')

@@ -75,9 +75,14 @@ class FlashContainer(unittest.TestCase):
             source=Path(data['path']);base=root/'local';cached=base/pack.relative_to('/')
             cached.parent.mkdir(parents=True);shutil.copy2(pack,cached);target=base/source.relative_to('/')
             before=cached.read_bytes()
-            with patch('serve.image.flash_container._opened',return_value=True):
-                with self.assertRaisesRegex(ValueError,'borrowed'):
-                    mirror(source,target,base)
+            import subprocess,sys
+            reader=subprocess.Popen([sys.executable,'-c',
+                'import sys;f=open(sys.argv[1],"rb");print("ready",flush=True);sys.stdin.readline()',str(cached)],
+                stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+            try:
+                self.assertEqual(reader.stdout.readline().strip(),'ready')
+                with self.assertRaisesRegex(ValueError,'borrowed'):mirror(source,target,base)
+            finally:reader.communicate('\n',timeout=10)
             self.assertEqual(cached.read_bytes(),before);self.assertFalse(target.exists())
 
     def test_local_mirror_failed_tail_write_restores_the_original_prefix_cache(self):
