@@ -14,3 +14,7 @@ path = "src/lib.rs"
 name = "forward-fixture"
 path = "examples/forward-fixture.rs"
 crate-type = ["cdylib"]
+
+[[test]]
+name = "inventory"
+path = "../../tests/gpu_inventory.rs"

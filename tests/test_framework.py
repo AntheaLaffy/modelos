@@ -1686,17 +1686,11 @@ except BlockingIOError:sys.exit(7)
             (root / "training-state-data.h").write_text("#define MOS_TRAINING_PARAMETERS 0U\n")
             repo = Path(__file__).resolve().parents[1]
             link = []
-            if registry:
-                # Production Rust now obtains Image metadata from the actual
-                # prepared C context; no generated model Rust input exists.
-                os_library(root / "core.a", kernel=True)
-                link = [str(root / "core.a")]
-            else:
-                subprocess.run(["rustc", "--edition=2021", "--crate-type=staticlib",
-                                "-Cpanic=abort", "-Copt-level=1",
-                                str(repo / "tests/image_host.rs"),
-                                "-o", str(root / "image.a")], check=True)
-                link = [str(root / "image.a"), "-ldl", "-lpthread", "-lm"]
+            # Both paths use the same OS library. The macro below selects
+            # direct C-provider versus registry admission; it no longer selects
+            # a second compilation of Memory/Image types.
+            os_library(root / "core.a", kernel=True)
+            link = [str(root / "core.a"), "-ldl", "-lpthread", "-lm"]
             # The actual Rust CE owner replaced the former inline C helper.
             # Use its production types, retaining this fixture's hardware ports.
             native_library(str(root / "libnative.rlib"), crate_name='native')
@@ -1708,33 +1702,33 @@ except BlockingIOError:sys.exit(7)
             # Core may already own engine components. Retain the actual
             # host adapter exports only when the primary archive lacks them.
             from tools.runtime import exports, partial_link
-            provided = root / ("core.a" if registry else "image.a")
+            provided = root / "core.a"
             if exports([root / "transfer.o"], "nm") - exports([provided], "nm"):
                 partial_link([root / "transfer.o"], root / "native-owner.o",
                              provided_by=[provided], nm="nm", linker="ld")
                 link.append(str(root / "native-owner.o"))
-            subprocess.run(
-                [
-                    "cc",
-                    *(["-DKERNEL_REGISTRY_TEST"] if registry else []),
-                    "-std=gnu11",
-                    "-O1",
-                    "-g",
-                    "-ffunction-sections",
-                    "-fdata-sections",
-                    "-Wl,--gc-sections",
-                    "-fsanitize=address,undefined",
-                    "-I",
-                    str(root),
-                    "-I",
-                    str(repo),
-                    str(repo / "serve/engine/tests/native_owner.c"),
-                    *link,
-                    "-o",
-                    str(root / "check"),
-                ],
-                check=True,
-            )
+            compiler=["cc", *(["-DKERNEL_REGISTRY_TEST"] if registry else []),
+                      "-std=gnu11","-O1","-g","-ffunction-sections","-fdata-sections",
+                      "-Wl,--gc-sections","-fsanitize=address,undefined",
+                      "-I",str(root),"-I",str(repo)]
+            caller=root/"caller.o"
+            subprocess.run([*compiler,"-c",str(repo/"serve/engine/tests/native_owner.c"),
+                            "-o",str(caller)],check=True)
+            # This host fixture supplies its hardware/compute ports explicitly.
+            # Bind those strong C definitions over the library's port exports,
+            # while retaining the one real OS implementation for every other API.
+            ports=exports([caller],"nm")
+            bound=[]
+            for entry in link:
+                if entry.endswith(".a"):
+                    overlap=ports & exports([entry],"nm")
+                    if overlap:
+                        target=root/(Path(entry).stem+"-fixture-ports.a")
+                        subprocess.run(["objcopy",*["--weaken-symbol="+n for n in sorted(overlap)],
+                                        entry,str(target)],check=True)
+                        entry=str(target)
+                bound.append(entry)
+            subprocess.run([*compiler,str(caller),*bound,"-o",str(root/"check")],check=True)
             subprocess.run([str(root / "check")], check=True)
 
     def test_linear_fixture_uses_the_actual_forward_abi_and_staging(self):

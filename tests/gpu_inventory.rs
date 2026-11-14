@@ -76,6 +76,12 @@ int main(void) {
  unsigned bad[]={4096,8};
  assert(modelos_bind_function_layout((void*)3,"same",30,0,bad,1)!=0);
  assert(find_kernel((void*)3,"same")->count==3);
+ find_kernel((void*)1,"same")->module_id=31;
+ bind_module_abi((void*)20,31);
+ assert(bind_function_abi((void*)4,(void*)20,"same"));
+ assert(find_kernel((void*)4,"same")->count==1);
+ bind_module_abi((void*)20,32);
+ assert(find_kernel((void*)4,"same")==NULL);
  return 0;
 }
 "#;
