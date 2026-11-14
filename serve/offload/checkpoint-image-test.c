@@ -7,9 +7,12 @@
 #include "data-image.c"
 #include "checkpoint-image.h"
 static u8 bank_bytes[0x70000];static unsigned generation=7,unmaps,frees,returns;
-static struct mos_data_image image;
+static struct mos_data_image image;static unsigned resident_tier;
 void *mos_owner_ram_address(struct mos_object_id id,mos_u64 bytes)
-{return id.namespace==123&&id.slot==3&&id.generation==generation&&bytes<=sizeof(bank_bytes)?bank_bytes:NULL;}
+{return !resident_tier&&id.namespace==123&&id.slot==3&&id.generation==generation&&bytes<=sizeof(bank_bytes)?bank_bytes:NULL;}
+int mos_role_object_location(struct mos_object_id id,u64 *physical,u64 *bytes,u32 *tier)
+{if(id.namespace!=123||id.slot!=3||id.generation!=generation)return -EINVAL;
+ *physical=0x800000;*bytes=sizeof(bank_bytes);*tier=resident_tier;return 0;}
 int mos_role_ram_alloc(u32 kind,u64 bytes,u64 align,struct mos_object_id *id)
 {(void)kind;(void)bytes;(void)align;(void)id;return -EOPNOTSUPP;}
 int mos_role_object_free(struct mos_object_id id)
@@ -50,6 +53,12 @@ int main(void)
  assert(!mos_data_image_unpin(&second)&&!image.pins);
  /* Restore initial state through the SAME save/restore transport. Only
   * running state and its moving pooled spare change; unrelated cells stay. */
+ /* The actual activation first Moves state to VRAM. CPU view must fail,
+  * but the generation-bearing mapped region remains a valid CE operand. */
+ resident_tier=1;resident.tier=1;
+ struct mos_data_view gpu_region;
+ assert(mos_data_image_view(&image,0x10000,16,&gpu_region)==-EINVAL);
+ assert(!mos_data_image_region(&image,0x10000,16,&gpu_region)&&!gpu_region.cpu);
  struct mos_checkpoint_image_copy initial={0};reset();
  assert(!mos_checkpoint_running_plan(&shape,0,regions,32,&region_count,&payload));
  assert(!mos_checkpoint_image_copy_start(&initial,&image,&channel,regions,region_count,

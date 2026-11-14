@@ -75,7 +75,7 @@ int mos_data_image_poll(struct mos_data_image *i) {
  }
 }
 __attribute__((used,retain,visibility("default")))
-int mos_data_image_view(const struct mos_data_image *i,mos_u64 va,mos_u64 bytes,
+int mos_data_image_region(const struct mos_data_image *i,mos_u64 va,mos_u64 bytes,
  struct mos_data_view *view) {
  if(!i||!view||!va||!bytes||va>=1ULL<<47||bytes>(1ULL<<47)-va)return -22;
  if(i->phase!=MOS_DATA_IMAGE_READY||!i->source)return -16;
@@ -87,12 +87,24 @@ int mos_data_image_view(const struct mos_data_image *i,mos_u64 va,mos_u64 bytes,
   if(bytes>capacity-offset)return -22;
   if(!i->banks[a->bank].allocated||!i->maps[n].lease||!i->maps[n].ticket)return -16;
   struct mos_object_id object=i->banks[a->bank].object;
-  unsigned long base=(unsigned long)mos_owner_ram_address(object,capacity);
-  if(!base||capacity>~0UL-base)return -22;
-  *view=(struct mos_data_view){.object=object,.cpu=(void *)(base+offset),
+  mos_u64 physical,owned;mos_u32 tier;
+  int rc=mos_role_object_location(object,&physical,&owned,&tier);if(rc)return rc;
+  if(owned<capacity||tier>1)return -22;
+  *view=(struct mos_data_view){.object=object,.cpu=NULL,
    .offset=offset,.bytes=bytes,.va=va,.bank=a->bank};return 0;
  }
  return -2;
+}
+__attribute__((used,retain,visibility("default")))
+int mos_data_image_view(const struct mos_data_image *i,mos_u64 va,mos_u64 bytes,
+ struct mos_data_view *view) {
+ if(!view)return -22;
+ struct mos_data_view region;
+ int rc=mos_data_image_region(i,va,bytes,&region);if(rc)return rc;
+ mos_u64 capacity=i->source->banks[region.bank].bytes;
+ unsigned long base=(unsigned long)mos_owner_ram_address(region.object,capacity);
+ if(!base||capacity>~0UL-base)return -22;
+ region.cpu=(void *)(base+region.offset);*view=region;return 0;
 }
 __attribute__((used,retain,visibility("default")))
 int mos_data_image_pin(struct mos_data_image *i,struct mos_data_pin *pin) {

@@ -18,13 +18,16 @@ int mos_offload_coordinator_post(int (*fn)(void *,mos_u32),void *opaque,mos_u64 
 int mos_offload_coordinator_poll(mos_u64 ticket){assert(ticket==1);if(!ready)return 0;int rc=task(context,0);assert(!rc);copied++;return 1;}
 int mos_role_ram_alloc(u32 kind,u64 bytes,u64 alignment,struct mos_object_id *id){assert(!kind&&bytes==expected_bytes&&allocated<2&&alignment==expected_alignment[allocated]);*id=(struct mos_object_id){1,allocated++,1};return 0;}
 void *mos_owner_ram_address(struct mos_object_id id,u64 bytes){assert(id.slot<2&&bytes==expected_bytes);return objects[id.slot];}
+int mos_role_object_location(struct mos_object_id id,u64 *physical,u64 *bytes,u32 *tier){
+ if(id.namespace!=1||id.slot>=allocated||id.generation!=1)return -22;
+ *physical=(uintptr_t)objects[id.slot];*bytes=expected_bytes;*tier=0;return 0;}
 int mos_role_gpu_va_acquire_at(u64 va,u64 bytes,u64 *ticket){assert(va>=0x7fa600000000ULL&&bytes==expected_bytes);*ticket=++leases;return 0;}
 int mos_role_gpu_map(struct mos_object_id id,u64 va,u64 *ticket){(void)va;assert(copied==id.slot+1&&!memcmp(objects[id.slot]+17,raw+3,3000));if(fail&&id.slot==1)return unknown?-5:-11;*ticket=100+id.slot;return 0;}
 int mos_role_gpu_poll(u64 ticket){assert(ticket>=100);return ready?1:0;}
 int mos_role_gpu_unmap(u64 ticket){assert(ticket>=100);unmapped++;return 0;}
 int mos_role_gpu_va_release(u64 ticket){assert(ticket&&leases);leases--;return 0;}
 int mos_role_object_free(struct mos_object_id id){assert(id.slot<2&&!leases);freed++;return 0;}
-static const struct mos_data_bank banks[]={{4096,0,1,0,1,0,0},{4096,1,1,1,1,0,0}};
+static const struct mos_data_bank banks[]={{4096,0,1,0,1,0},{4096,1,1,1,1,0}};
 static const struct mos_data_span spans[]={{17,3000,3,MOS_DATA_RAW,0},{17,3000,3,MOS_DATA_RAW,0}};
 static const struct mos_program_alias aliases[]={{0,0,0x7fa600000000ULL},{1,0,0x7fa600001000ULL}};
 static const struct mos_data_source source={banks,spans,aliases,4096,0,6000,2,2,2};
@@ -65,7 +68,7 @@ static void run(unsigned failure,unsigned uncertain,const struct mos_data_source
 int main(void){
  for(unsigned n=0;n<sizeof(raw);n++)raw[n]=(n*11+7)%251;
  run(0,0,&source);run(1,0,&source);run(1,1,&source);
- const struct mos_data_bank large_banks[]={{2<<20,0,1,0,1,0,0},{2<<20,1,1,1,1,0,0}};
+ const struct mos_data_bank large_banks[]={{2<<20,0,1,0,1,0},{2<<20,1,1,1,1,0}};
  struct mos_program_alias large_aliases[]={{0,0,0x7fa600000000ULL},{1,0,0x7fa600400000ULL}};
  struct mos_data_source large=source;large.banks=large_banks;large.aliases=large_aliases;
  expected_bytes=2<<20;expected_alignment[0]=expected_alignment[1]=2<<20;run(0,0,&large);

@@ -24,7 +24,7 @@ pub extern "C" fn mos_data_image_unpin(_: *mut c_void) -> i32 {
     panic!("Image unpin is outside the native command fixture")
 }
 #[no_mangle]
-pub extern "C" fn mos_data_image_view(_: *const c_void, _: u64, _: u64, _: *mut c_void) -> i32 {
+pub extern "C" fn mos_data_image_region(_: *const c_void, _: u64, _: u64, _: *mut c_void) -> i32 {
     panic!("Image lookup is outside the native command fixture")
 }
 #[no_mangle]

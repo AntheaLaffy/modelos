@@ -303,3 +303,11 @@ Graph state machine/object are deleted. Publication backpressure retains the
 prepared patch data, and retirement joins native tails, the full CPU service
 and independent MODEL counters. The existing Graph/Instance fixtures link
 both Rust modules and exercise these same boundaries.
+
+
+Checkpoint operands use the Image's generation-bearing mapped region lookup,
+which validates actual Object extent/residency without requiring a RAM CPU
+address. The stricter CPU view API remains RAM-only. This distinction matters
+after activation Moves state banks to VRAM: CE SAVE/RESTORE uses the same Image
+pin across its fence and must not reject a valid VRAM source for lacking a CPU
+mapping. The adjacent checkpoint-image fixture exercises both contracts.

@@ -357,7 +357,7 @@ pub struct ImageCopy {
     pub pin: DataPin,
 }
 extern "C" {
-    fn mos_data_image_view(
+    fn mos_data_image_region(
         image: *const core::ffi::c_void,
         address: u64,
         bytes: u64,
@@ -443,12 +443,12 @@ pub unsafe extern "C" fn mos_checkpoint_image_copy_start(
     for n in 0..count {
         let r = ptr::read(regions.add(n as usize));
         let mut view = core::mem::MaybeUninit::<DataView>::uninit();
-        let rc = mos_data_image_view(image, r.address, r.bytes, view.as_mut_ptr());
+        let rc = mos_data_image_region(image, r.address, r.bytes, view.as_mut_ptr());
         if rc != 0 {
             return rc;
         }
         if r.mirror != 0 {
-            let rc = mos_data_image_view(image, r.mirror, r.bytes, view.as_mut_ptr());
+            let rc = mos_data_image_region(image, r.mirror, r.bytes, view.as_mut_ptr());
             if rc != 0 {
                 return rc;
             }

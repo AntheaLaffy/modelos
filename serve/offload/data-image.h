@@ -39,6 +39,12 @@ int mos_data_image_poll(struct mos_data_image *);
 struct mos_data_view {
  struct mos_object_id object;void *cpu;mos_u64 offset,bytes,va;mos_u32 bank;
 };
+/* Mapped Object identity/extent lookup, independent of CPU addressability.
+ * Validates the live Object generation and RAM/VRAM extent. cpu is NULL;
+ * only mos_data_image_view may promise a CPU-dereferenceable RAM address.
+ * The existing Image pin and separate writer lease protect a CE reader. */
+int mos_data_image_region(const struct mos_data_image *,mos_u64 va,mos_u64 bytes,
+ struct mos_data_view *);
 int mos_data_image_view(const struct mos_data_image *,mos_u64 va,mos_u64 bytes,
  struct mos_data_view *);
 /* Explicit parent lifetime for asynchronous readers/copies. A pin keeps all
