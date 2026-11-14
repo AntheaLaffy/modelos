@@ -353,6 +353,9 @@ class Guest:
             timing_disk=str(self.disk),
             data_disks=[str(path) for path in self.data_disks],
             writable_disks=[str(path) for path in self.writable_disks],
+            cache_devices=[dict(name="vd"+chr(ord("a")+len(self.data_disks)+index+
+                    (1 if self.disk and not self.nvme else 0)),path=str(path),bytes=path.stat().st_size)
+                for index,path in enumerate(self.writable_disks)],
             vcpus=[],
             io_threads={},
             vhost_threads={},
@@ -748,6 +751,12 @@ class Guest:
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait(timeout=15)
+        # Writes are raw evidence, not disposable input mirrors. Retain the
+        # actual post-QEMU volume in this job before any input cleanup.
+        for index,path in enumerate(self.writable_disks):
+            output=self.run_dir/("cache-output-%d.raw"%index)
+            subprocess.run(["cp","--reflink=auto","--sparse=always",str(path),str(output)],check=True)
+            self.record["cache_devices"][index]["output"]=str(output)
         for f in [self.qmp_file, self.qmp_socket, self.log]:
             if f:
                 f.close()

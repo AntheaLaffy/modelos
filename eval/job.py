@@ -203,6 +203,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
             firmware_disk=firmware_disk,
             nvme=nvme,
             data_disks=[row["path"] for row in settings.get("data_disks",[])],
+            writable_disks=[row["path"] for row in settings.get("writable_disks",[])],
         ) as vm:
             boot_started = time.monotonic()
             deadline = boot_started + 90
@@ -1039,6 +1040,14 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
                 immutable=immutable.get(str(Path(row["path"]).resolve()), False)))
                 for index,row in enumerate(native_inputs.get("data_disks",[]))]
             inputs["native_model_inputs"] = dict(native_inputs,data_disks=inputs["data_disks"])
+            cache_bytes=(declared.get("witness") or {}).get("cache_bytes",0)
+            if cache_bytes:
+                # A per-job state volume, never a model/boot Image or a source
+                # snapshot. Its written output remains raw job evidence.
+                cache=job/"cache-input.raw"
+                with cache.open("xb") as volume:volume.truncate(cache_bytes)
+                inputs["writable_disks"]=[dict(path=str(cache),bytes=cache_bytes)]
+
         if suite == "perf":
             if system_image:
                 # A many-model scene names several model Images; a single-model scene names one. `attach_all`

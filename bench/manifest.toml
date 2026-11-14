@@ -578,3 +578,12 @@ runtime = "~2 min"
 tolerance = "affected B1 closed groups and separate device counters"
 backs = "8B live frame upload intervals"
 baseline = "core-qwen8b-codex-native-vllm032-r6 B1, unchanged original reference"
+
+[experiment.witness-flash-prefix-park-disk]
+claim = "Diagnostic: committed state moves through a writable disk cache across model parking"
+kind = "gpu"
+case = "bench-witness-flash-prefix-park-disk"
+runtime = "~4 min plus GPU queue"
+tolerance = "four complete 2048/1 streams across two activations; report output ratios and actual tier fences without timing thresholds"
+backs = "One ObjectMemory/Move and one prefix radix; RAM released after write+flush and refreshed after read before GPU remap"
+baseline = "existing two independent Strata references, no new reference run or speed claim"

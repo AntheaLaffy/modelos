@@ -254,6 +254,14 @@ def witness(job, cfg):
                          bytes=len(body))
             return json.loads(body) if body else {}
 
+        if block.get("cache_bytes"):
+            launcher=json.loads(Path(start["launcher"]).read_text())
+            devices=launcher.get("cache_devices",[])
+            if len(devices)!=1:raise RuntimeError("Witness needs its declared cache volume")
+            device=devices[0]
+            result["cache"]=dict(device=device,admission=control("/modelos/control/cache/"+device["name"]))
+            save(job/"progress.json",result)
+
         for segment in segments:
             # Which reference judges this segment. `job/oracle.json` is the
             # DEFAULT fixture copied from the build (job.py:986), and the guest

@@ -1,0 +1,65 @@
+{
+  "schema": "modelos-bench-scene-v1",
+  "kind": "gpu",
+  "python": "{data:venv_sglang}/bin/python",
+  "client_environment": "{data:venv_sglang}",
+  "profile": "small",
+  "timeout_s": 600,
+  "reference_corpus": "bench/corpora/flash-state-2k1-reference.json",
+  "witness": {
+    "segments": [
+      {
+        "model": "Qwen3.8-Flash-Next",
+        "reference_corpus": "bench/corpora/flash-state-2k1-reference.json",
+        "shapes": [
+          [
+            2048,
+            1,
+            1
+          ]
+        ],
+        "activate": {
+          "model": "Qwen3.8-Flash-Next"
+        },
+        "label": "before-disk-park"
+      },
+      {
+        "model": "Qwen3.8-Flash-Next",
+        "reference_corpus": "bench/corpora/flash-state-2k1-reference.json",
+        "shapes": [
+          [
+            2048,
+            1,
+            1
+          ]
+        ],
+        "activate": {
+          "model": "Qwen3.8-Flash-Next"
+        },
+        "label": "after-disk-park"
+      }
+    ],
+    "cache_bytes": 536870912
+  },
+  "artifacts": [
+    {
+      "path": "{data:venv_sglang}",
+      "directory": true,
+      "immutable": true
+    },
+    {
+      "path": "bench/corpora/flash-state-2k1-reference.json",
+      "immutable": true
+    },
+    {
+      "path": "{data:strata_pack}",
+      "immutable": true
+    }
+  ],
+  "comment": "Function only: existing four2048/1 requests across two activations, same logical Instance and retained snapshot/key. Explicit dedicated writable cache volume; actual write+flush/read+MMU fences, tier counters and output ratios. The guest virtio cache is backed by local NVMe; no direct-controller NVMe/P2P, multi-slot or speed claim.",
+  "data_disks": [
+    {
+      "path": "{data:strata_pack}"
+    }
+  ]
+}

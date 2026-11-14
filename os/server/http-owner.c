@@ -5,6 +5,7 @@ void get_random_bytes(void *, size_t);
  * existing smoltcp/virtio boundary owns TCP buffers and retransmission. */
 #include "bridge.h"
 #include "core.h"
+#include "../dev/disk/cache.h"
 #include "net.h"
 #include "../../os/platform/objects.h"
 #include "../../os/platform/profile.h"
@@ -617,6 +618,20 @@ static void control(unsigned index) {
         }
         scnprintf(json+n,BODY_BYTES-n,"],\"status\":%d}",rc);
         control_response(index,rc<0?503:200,json);return;
+    }
+    static const char cache_path[]="POST /modelos/control/cache/";
+    if(!strncmp(head,cache_path,sizeof(cache_path)-1)) {
+        const char *tail=head+sizeof(cache_path)-1;
+        if(tail[0]!='v'||tail[1]!='d'||tail[2]<'a'||tail[2]>'h'||tail[3]!=' ') {
+            control_response(index,400,"{\"error\":\"expected cache device vdX\"}");return;
+        }
+        if(any_flight()||any_placement()||model_loading||flash_loading) {
+            control_response(index,409,"{\"error\":\"cache admission needs drained placement and requests\"}");return;
+        }
+        char name[10]="cache-vda";name[8]=tail[2];
+        int rc=mos_role_cache_open(name);char *json=clients[index].body;
+        scnprintf(json,BODY_BYTES,"{\"status\":%d,\"bytes\":%llu}",rc,mos_role_cache_bytes());
+        control_response(index,rc?503:200,json);return;
     }
     static const char retained_path[]="POST /modelos/control/copies/retain";
     if(!strncmp(head,retained_path,sizeof(retained_path)-1)) {
