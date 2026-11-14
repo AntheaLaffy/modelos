@@ -61,3 +61,12 @@ before a new capture's model-data layout is assembled. It reads actual indexed
 Program parameter blocks and takes allocation attributes from that same final
 checkpoint. The family assembler calls it rather than maintaining another
 control writer. Run python3 -m unittest tools.offload.test_program_controls.
+
+checkpoint_state.py binds the original window/draft Program operands to that
+same capture's Q8 atlas, forming one running + main + draft checkpoint layout.
+GDN stride comes from its original commit kernel, model dimensions from the
+source protocol, and PLE uses the pinned nine-row history ABI. Main indexer
+pointers must match their own positional pool. The draft has no semantic
+indexer state. Selection never relies on allocation order, and cross-capture
+layouts fail. Initial page maps stay initial; this does not publish a Commit
+or a restored prefix receipt. Run python3 -m unittest tools.offload.test_checkpoint_state.
