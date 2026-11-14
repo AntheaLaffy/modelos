@@ -106,6 +106,11 @@ def prepare(config, header, programs=None):
                 out.write(f'static const mos_u32 strata_graph_{name}_fence_of[]={{' +
                           ','.join('%dU' % order.index(f['va']) for f in t['model_fences']) + '};\n')
                 waits = classify(qmd_rows, publication_bytes, plain_heads) if t['kind'] in ('window', 'window-slots') else []
+                if t['kind'] in ('window', 'window-slots'):
+                    required = sum((((w[33] & 0x1fffff) << 32 | w[32]) << 4) in plain_heads
+                                   for _, w in qmd_rows)
+                    if not required or len(waits) != required:
+                        raise ValueError('Every window wait must lower to a device semaphore')
                 _, ranks = topology(qmd_rows)
                 out.write(f'static const mos_u32 strata_graph_{name}_ranks[]={{' + ','.join('%dU' % r for r in ranks) + '};\n')
                 out.write(f'static const struct strata_wait_source strata_graph_{name}_waits[]={{\n')

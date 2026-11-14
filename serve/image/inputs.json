@@ -22,7 +22,11 @@
     }
   },
   "offload_programs": {
-    "directory": "/workspaces/core/mtp-family/family/programs"
+    "directory": "/workspaces/core/mtp-family/family/programs",
+    "wait_program": {
+      "module": "/workspaces/build/core-strata/runs/20261111T074843Z-matrix/kernels/module-352-88.cubin",
+      "entry": "_ZN6strata7kernels50_GLOBAL__N__f2d4ec6a_17_verify_kernels_cu_54ee8a6919wait_flag_ge_kernelEPVKjj"
+    }
   },
   "offload_data": {
     "manifest": "/workspaces/core/mtp-family/family/data.json",

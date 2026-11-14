@@ -21,3 +21,22 @@ The runtime owner is in ../engine; the core Image/Instance contract is in
 ../core. CPU producer tests validate layouts and directories without qualifying
 GPU arithmetic. Functional GPU acceptance must compare actual outputs with the
 reference engine; it is separate from timing.
+
+## Flash device rendezvous
+
+`strata_waits.py` binds the Image's `offload_programs.wait_program` descriptor
+(`module`, `entry`) to the original ELF ptr/u32 parameter ABI and compares its
+complete text directly with the loaded Program banks. `strata_graphs.py` requires
+all plain window waits to lower. It emits causal ranks, publication ownership
+and live parameter patch points; the native wait-chain backend posts hardware
+semaphore acquires with TSG switching. Runtime operands come from the live slot's
+controls and must name that Instance's bounded handshake flags. A malformed
+binding fails preparation. There is no policy knob or spin fallback.
+
+Run the adjacent CPU functional checks with
+`python3 -m unittest serve.image.test_strata_waits`. They compile the actual
+owner translation unit, relocate every retained window publication, and exercise
+the native lowering against its original QMD/CB operands. Device execution and
+reference-output acceptance are separate functional checks; this is no timing
+qualification. Conditional and copy-with-wait Programs retain their original
+semantics until their effects can be expressed by the same Program compiler.

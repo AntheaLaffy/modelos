@@ -1,23 +1,31 @@
-"""Recognize unchanged production wait code and partition direct graph edges.
+"""Lower declared original wait Programs to native device semaphores.
 
-The fingerprint is the complete 512-byte .text of Strata 0.1.45.3's original
-wait_flag_ge_kernel, module-352-88.cubin. Its original ELF declares (ptr,u32)
-at CB0+0x380. No GPU code is generated, modified or embedded here.
+The Image producer supplies the original module and entry with its ptr/u32 ABI.
+Complete text bytes are compared directly with the retained code banks. No
+replacement GPU code or executable byte constants are generated here.
 """
-import hashlib
 import heapq
 import json
 from pathlib import Path
 import struct
 
-PLAIN_SHA = 'ce4c761466ff50c4d3ddbd2b192d7b94979b5f2a96d202de5cd4e2e25938bc5c'
-CODE_BYTES = 512
 PARAMETER_BASE = 0x380
 
 
 def heads(config):
     if not config:
         return set()
+    from serve.kernels.inventory import elf_sections, parameter_layout
+    source = config['wait_program']
+    sections, _ = elf_sections(Path(source['module']))
+    entry = source['entry']
+    if parameter_layout(sections, entry) != [(0, 0, 8), (1, 8, 4)]:
+        raise ValueError('Device semaphore requires the original ptr/u32 wait ABI')
+    if sections['.nv.constant0.'+entry]['bytes'] != PARAMETER_BASE+12:
+        raise ValueError('Changed original wait parameter base')
+    code = sections['.text.'+entry]['data']
+    if not code:
+        raise ValueError('Empty original wait Program')
     root = Path(config['directory'])
     manifest = json.loads((root/'image.json').read_text())
     if manifest.get('format') != 'modelos-strata-program-objects-v1':
@@ -27,10 +35,10 @@ def heads(config):
     with (root/manifest['payload']).open('rb') as stream:
         for entry in manifest['entries']:
             bank = banks[entry['allocation']]
-            if entry['offset'] < 0 or entry['offset']+CODE_BYTES > bank['bytes']:
+            if entry['offset'] < 0 or entry['offset']+len(code) > bank['bytes']:
                 continue
             stream.seek(bank['source_offset']+entry['offset'])
-            if hashlib.sha256(stream.read(CODE_BYTES)).hexdigest() == PLAIN_SHA:
+            if stream.read(len(code)) == code:
                 if not any(a['va']+entry['offset'] == entry['va'] for a in bank['aliases']):
                     raise ValueError('Wait entry is not in its production bank')
                 result.add(entry['va'])
@@ -77,7 +85,7 @@ def classify(qmds, publications, plain_heads):
     Original QMD addresses retain capture order; ranks prove causal order.
     All incoming root publications are propagated, including decrement edges.
     A cut is admitted only if its whole ancestry belongs to one publication.
-    Unsupported topology remains on the unchanged spin path.
+    The Image producer must reject incomplete coverage of required waits.
     """
     if not plain_heads:
         return []

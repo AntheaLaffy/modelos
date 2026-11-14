@@ -1,16 +1,14 @@
 """CPU-only metadata and retained original-production witnesses."""
 import ctypes as c
-import hashlib
 import json
 from pathlib import Path
 import shlex
 import struct
 import subprocess
 import tempfile
-import time
 import unittest
 
-from serve.image.strata_waits import classify, heads, topology, PLAIN_SHA, PARAMETER_BASE
+from serve.image.strata_waits import classify, heads, topology, PARAMETER_BASE
 
 
 class StrataWaits(unittest.TestCase):
@@ -18,7 +16,7 @@ class StrataWaits(unittest.TestCase):
         # Syntax only with the sole canonical kernel's existing compile flags.
         # The VFS overlay supplies freshly generated configuration, never a
         # copied source tree, another kernel build or a compiled GPU kernel.
-        repo=Path(__file__).resolve().parents[1]
+        repo=Path(__file__).resolve().parents[2]
         build=Path('/workspaces/core/mtp-build')
         command=build/'init/modelos_role/.gpu-image.o.cmd'
         compiler=Path('/workspaces/modelos/toolchain/usr/lib/llvm-19/bin/clang')
@@ -67,22 +65,8 @@ class StrataWaits(unittest.TestCase):
             topology(q)
         self.assertEqual(classify(q,[joined],{0x100000}),[])
 
-    def test_policy_is_peer_aware_and_has_an_explicit_spin_control(self):
-        code='''#include <stdbool.h>
-#include "serve/memory/policy.h"
-#include <assert.h>
-int main(void){struct mos_policy_table t={0};
-assert(!mos_policy_device_wait(&t,false));assert(mos_policy_device_wait(&t,true));
-t.device_wait_mode=1;assert(!mos_policy_device_wait(&t,false));assert(!mos_policy_device_wait(&t,true));
-t.device_wait_mode=2;assert(mos_policy_device_wait(&t,false));assert(mos_policy_device_wait(&t,true));}
-'''
-        with tempfile.TemporaryDirectory() as folder:
-            exe=Path(folder)/'policy'
-            subprocess.run(['cc','-std=gnu11','-Werror','-I','.', '-x','c','-','-o',str(exe)],input=code,text=True,check=True)
-            subprocess.run([str(exe)],check=True)
-
     def test_original_bank_and_all_window_publications_lower_without_gpu(self):
-        repo=Path(__file__).resolve().parents[1]
+        repo=Path(__file__).resolve().parents[2]
         root=Path('/workspaces/core/mtp-family/family2/graphs')
         programs=Path('/workspaces/core/mtp-family/family/programs')
         controls=Path('/workspaces/core/mtp-family/family2/controls')
@@ -94,8 +78,7 @@ t.device_wait_mode=2;assert(mos_policy_device_wait(&t,false));assert(mos_policy_
         entry=next(k[6:] for k in sections if k.startswith('.text.') and 'wait_flag_ge_kernelEPVKjj' in k)
         self.assertEqual(inventory.parameter_layout(sections,entry),[(0,0,8),(1,8,4)])
         self.assertEqual(sections['.nv.constant0.'+entry]['bytes']-12,PARAMETER_BASE)
-        self.assertEqual(hashlib.sha256(sections['.text.'+entry]['data']).hexdigest(),PLAIN_SHA)
-        plain=heads(dict(directory=str(programs)));self.assertTrue(plain)
+        plain=heads(dict(directory=str(programs),wait_program=dict(module=str(original),entry=entry)));self.assertTrue(plain)
         manifest=json.loads((root/'image.json').read_text());blob=(root/manifest['payload']).read_bytes()
         cm=json.loads((controls/'image.json').read_text());cb=(controls/cm['payload']).read_bytes()
         mappings=[];offset=0
@@ -160,11 +143,8 @@ t.device_wait_mode=2;assert(mos_policy_device_wait(&t,false));assert(mos_policy_
                     push=(c.c_uint32*(used+20*len(selected)))();push[:used]=original_words
                     signals=(c.c_uint64*(2*len(selected)))();out=c.c_size_t(999)
                     before=bytes(q)
-                    started=time.perf_counter_ns()
                     status=native.mos_native_wait_chain_ranked(q,count,target.qmd_va,push,used,len(push),signals,c.sizeof(signals),0x400000000+pub*0x100000,rank_array,operands,len(selected),c.byref(out))
-                    elapsed=time.perf_counter_ns()-started
                     self.assertEqual(status,0,(template['name'],pub,len(selected)))
-                    print('ORIGINAL_WAIT_HOST_PREPARE_NS',template['name'],pub,elapsed,flush=True)
                     self.assertEqual(out.value,len(push));self.assertEqual(list(push[:used-5]),list(original_words[:-5]));self.assertEqual(list(push[-5:]),list(original_words[-5:]))
                     after=bytes(q)
                     for _,consumer,_,_,_ in selected:self.assertEqual(before[consumer*512:(consumer+1)*512],after[consumer*512:(consumer+1)*512])

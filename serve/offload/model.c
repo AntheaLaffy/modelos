@@ -98,7 +98,7 @@ struct joint_owner {
  u64 times[MOS_PROFILE_WORDS],step_begin,phase_at,step_source_bytes;u32 phase_kind,step_kind;
  u64 arena_used,qb,command_bytes,init_command_bytes,release_offset,copy_release_offset,counter_offset;
 #if defined(MOS_STRATA_WAIT_MAX) && MOS_STRATA_WAIT_MAX
- u64 wait_offset,wait_windows,wait_gates,wait_declined;
+ u64 wait_offset;
  struct mos_native_wait_cut wait_cuts[MOS_STRATA_WAIT_MAX];
  struct mos_native_wait_cut wait_selected[MOS_STRATA_WAIT_MAX];
 #endif
@@ -399,7 +399,6 @@ FLASH_API int mos_strata_model_policy_get(void *model,mos_u64 *out,u32 count) {
  out[3]=o->policy.tier_interval;out[4]=o->policy.tier_interval_slots;out[5]=o->policy.swap_budget;
  out[6]=o->policy.move_limit;out[7]=o->policy.tier_floor;
  if(count>8)out[8]=o->policy.prefill_resident_prefix;
- if(count>9)out[9]=o->policy.device_wait_mode;
  return 0;
 }
 FLASH_API int mos_strata_model_policy(void *model,mos_u32 kind) {
@@ -425,9 +424,6 @@ FLASH_API int mos_strata_model_policy_knob(void *model,mos_u32 knob,mos_u64 valu
  case MOS_POLICY_KNOB_RESIDENT_PREFIX:
   if(value>1)return -EINVAL;
   o->policy.prefill_resident_prefix=(mos_mem_u32)value;break;
- case MOS_POLICY_KNOB_DEVICE_WAIT_MODE:
-  if(value>2)return -EINVAL;
-  o->policy.device_wait_mode=(mos_mem_u32)value;break;
  default:return -EINVAL;
  }
  return 0;
@@ -800,8 +796,7 @@ static const struct strata_graph_template *joint_template(u32 kind,u32 rows) {
 }
 #if defined(MOS_STRATA_WAIT_MAX) && MOS_STRATA_WAIT_MAX
 static int joint_wait_prepare(struct joint_owner *o,const struct strata_graph_template *t) {
- if(!t->wait_count || !mos_policy_device_wait(&o->policy,
-    mos_owner_peer_requests && mos_owner_peer_requests()))return 0;
+ if(!t->wait_count)return 0;
  if(t->wait_count>ARRAY_SIZE(o->wait_cuts))return -ENOSPC;
  /* Only the bounded 0..layers handshake owned by window.c is admitted.
   * Live CB values follow slot switching; no captured flag address is copied
@@ -810,16 +805,16 @@ static int joint_wait_prepare(struct joint_owner *o,const struct strata_graph_te
  for(u32 n=0;n<t->wait_count;n++) {
   const struct strata_wait_source *w=t->waits+n;
   struct mos_data_view args,flag;
-  if(mos_data_image_view(&o->controls,w->parameters,12,&args))goto declined;
+  if(mos_data_image_view(&o->controls,w->parameters,12,&args))return -EINVAL;
   u64 address;u32 value;memcpy(&address,args.cpu,8);memcpy(&value,(u8 *)args.cpu+8,4);
   if(mos_data_image_view(o->load_data,address,4,&flag) ||
      (flag.cpu!=(const void *)io->flag && flag.cpu!=(const void *)io->a && flag.cpu!=(const void *)io->b) ||
      !value || value>o->instance.binding.image->layers ||
      o->instance.binding.image->layers>=1U<<31 ||
-     READ_ONCE(*(volatile u32 *)flag.cpu)>o->instance.binding.image->layers)goto declined;
+     READ_ONCE(*(volatile u32 *)flag.cpu)>o->instance.binding.image->layers)return -EINVAL;
   /* The owner advances these three handshake flags one layer at a time.
    * A later layer's host wait must not block publication of an earlier one. */
-  if(n && o->wait_cuts[n-1].value>value)goto declined;
+  if(n && o->wait_cuts[n-1].value>value)return -EINVAL;
   o->wait_cuts[n]=(struct mos_native_wait_cut){w->producer,w->consumer,address,value,w->mode};
  }
  /* Make room backwards, preserving all original publications and tails.
@@ -852,10 +847,7 @@ static int joint_wait_prepare(struct joint_owner *o,const struct strata_graph_te
    (u8 *)o->frame.cpu+(signal-o->frame.va),(size_t)count*16,signal,t->ranks,selected,count,&words);
   if(rc)return rc;s->words=words;signal_index+=count;
  }
- o->wait_windows++;o->wait_gates+=signal_index;
  return 0;
-declined:
- o->wait_declined++;return 0;
 }
 #endif
 static int joint_frame_prepare(struct joint_owner *o,const struct strata_graph_template *t) {
@@ -1847,11 +1839,6 @@ FLASH_API int mos_strata_model_close_poll(void *model) {return model?joint_close
 FLASH_API int mos_strata_model_close(void *model) {return model?joint_close(model):-EINVAL;}
 FLASH_API int mos_strata_model_profile(void *model,mos_u32 op,mos_u64 *out) {
  struct joint_owner *o=model;if(!o)return -EINVAL;
-#if defined(MOS_STRATA_WAIT_MAX) && MOS_STRATA_WAIT_MAX
- if(!op && (o->wait_windows||o->wait_declined))
-  pr_info("ROLE_FLASH_DEVICE_WAITS windows=%llu gates=%llu declined=%llu mode=%u scope=since_open\n",
-   o->wait_windows,o->wait_gates,o->wait_declined,o->policy.device_wait_mode);
-#endif
  if(op==1)memset(o->times,0,sizeof(o->times));
  if(out) {
   memcpy(out,o->times,sizeof(o->times));out[MOS_PROFILE_FORMAT]=MOS_PROFILE_VERSION;
