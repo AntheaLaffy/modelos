@@ -39,3 +39,13 @@ Actual PLE state-machine/wait/join/drain tests and whole-image syntax follow
 the implementation push. One existing affected PF0 automatic-share scene
 will validate execution. The unchanged full c1/c4 scenes are not repeated
 until the next batch-end confirmation.
+
+After79dc9833 implementation andba15ee5b fixture correction, actual PLE
+state-machine plus actual prefill wait/join/drain passes with ASan/UBSan.
+It exercises early/late GPU completion, whole-chunk token snapshots,
+independent histories across a9+3-token grouped batch, failed GPU post,
+fenced row failure and unknown CPU/disk receipt quarantine. The initial
+fixture incorrectly expected progress after PLE had already finished; its
+assertion now requires actual progress only during the active job. Actual
+transport PF0/PF2/PF6 and observer/reset tests pass. Whole image TU syntax
+passes PF0/PF2/PF6 (about1.89s total). No GPU speedup is inferred.
