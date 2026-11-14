@@ -10,6 +10,24 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## Landing the architecture (08:00 UTC on 11-14, quote 265)
+The operator: "你去吧这些架构都落地, 我们说的这些也都用上, 所有 lane 转去落地, 确保只有一个 代码. 按照良好的开源项目的形态去做. 速度先不测试. 旧的不合理的删掉, 确保完整符合设计先."
+
+Every lane now builds its pieces of the design until the code matches `docs/design.md`.
+- **One codebase.** Each piece replaces the old path in its area, and the old path is deleted in the same change. Git history keeps it. Raw data (`results/`, jobs, captures, logs) is never deleted.
+- **Open-source form.** Clear module boundaries, a README per top-level directory, tests next to the code, no dead code, no copies, no ad hoc scripts in the tree.
+- **No speed tests for now.** A piece is checked for function: it runs, and the output matches the reference engine. Timing waits until the design is complete.
+- **Every hardware mechanism in `docs/osdi/story.md` §3.4 is supported** ("这些都要支持"). Each gets one probe that it works, then its use in the piece that owns it.
+
+| Lane | Pieces (governing sentences in "Architecture first" below) | Mechanisms | Old code to delete in its area |
+|---|---|---|---|
+| `codex` (local Codex) | **A.** Models bound at activation: one build serves Qwen3-0.6B, Qwen3-8B and Flash. **D.** Any batch and prompt length through native composition | GPU large pages for weights, in the OS's GPU page tables | Compile-time model constants and per-family build paths in `serve/build.py`, `serve/image` and `serve/gpu-native`; fixed-shape compositions |
+| `dma` (local Codex) | **B.** A device-driven Step: decisions and the hit and CPU split on the device, no per-layer host wait, rows as data, Programs with patch points | Device semaphores at every rendezvous; several copy engines, each on its own runlist; runlist priorities and compute preemption, so a latency-sensitive model goes ahead of batch work; direct GPFIFO doorbells | Spin waits, per-layer host loops and the probe hooks in `serve/offload` and `serve/hw` |
+| `kv` (local Codex) | **C.** Versioned state and tiers: `Commit(n_keep)`, prefix reuse, checkpoints and parking across VRAM, RAM and NVMe, `Move` as a batched Op at its fence, Experts streamed from NVMe | GPU replayable page faults (KV first touch, n-gram rows); GPU access counters (KV hotness); full-VRAM BAR with NVMe peer-to-peer | Whole-state resets per request, and any second cache or offload path |
+| `flash` (omp, Workspace) | **E.** Step replay on a null GPU with a cost table; the `route` and `batch` policy hooks wired; the repository in open-source form | CPU wait on a memory address (UMWAIT/MWAIT) for the owner and workers in place of interrupts and busy waits | Superseded code in `docs/perf` (195k lines), `experiments/pre-one-system`, `experiments/archive`, `serve/multi` (the design names it for removal) and other paths the design replaces. Keep evidence that `results/` cites, moved under `results/` if needed |
+
+Designs and cross-lane changes go through COORDINATION.md. The omp lane asks a Codex lane to review a design with one line in that lane's `resume-msg.md`.
+
 ## Architecture first (07:30 UTC on 11-14, quote 261: "我们是不是把这个架构做好更好? 不然优化太慢了. 这周看起来没进展")
 This week went into tuning and re-measuring on a structure that departs from `docs/design.md` in the places listed in the next section. From now on every lane builds one piece of the design's architecture.
 
