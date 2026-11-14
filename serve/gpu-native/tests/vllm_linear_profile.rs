@@ -64,7 +64,7 @@ fn unsupported_shapes_and_invalid_full_spans_fail_before_emission() {
     for rows in [2, 8, 15, 17, 43, 128, 2047] {
         assert_eq!(linear(Stage::Qkv,rows).build().unwrap().entry,Entry::TensorOther);
     }
-    for rows in [16, 2048] {
+    for rows in [2, 43, 128, 2048] {
         assert!(matches!(
             linear(Stage::Head, rows).build(),
             Err(Error::Unsupported)
