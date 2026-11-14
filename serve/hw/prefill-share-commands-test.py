@@ -185,20 +185,6 @@ int main(void) {
   p->stamp_n=0;
  }
  assert(!prefill_run_post(&owner));assert(posted_done==push+PF_SEM_D/4 && posted_value==p->d_value);
- /* Disk flush cannot retire at D while the stream's trailing G0 acquire
-  * still owns its timestamp/commands. Simulate D already published but the
-  * tail not yet executed: the actual chosen completion must remain pending. */
- assert(!prefill_run_start(&owner));p->run.count=1;p->run.root=0x60000;
- p->drain_tail=true;p->run.used=4096;p->share_wall_route=0;
- assert(!prefill_run_post(&owner));
- assert(posted_done==push+PF_SEM_END/4&&posted_value==1);
- push[PF_SEM_D/4]=p->d_value;push[PF_SEM_END/4]=~1U;
- assert(*posted_done!=posted_value); /* old D ticket would already retire */
- u32 *tail=push+PF_PUSH/4+p->push_words-14;
- assert(tail[0]==0x20050017&&tail[1]==0x10000+PF_SEM_D&&tail[3]==p->d_value);
- assert(tail[6]==0x20018000&&tail[10]==0x10000+PF_SEM_END&&tail[11]==1);
- push[PF_SEM_END/4]=1;assert(*posted_done==posted_value);
- assert(prefill_drain(&owner)==1);assert(!prefill_run_start(&owner)&&!p->drain_tail);
  /* Resident-only run still publishes descriptors and retires LIST, not C0. */
  p->c_value=0;p->cwords=28;
  assert(!prefill_run_post(&owner));assert(copy_done==push+PF_SEM_LIST/4 && copy_value==1);
@@ -267,6 +253,20 @@ int main(void) {
 
 
 
+ /* Disk flush cannot retire at D while the stream's trailing G0 acquire
+  * still owns its timestamp/commands. Simulate D already published but the
+  * tail not yet executed: the actual chosen completion must remain pending. */
+ assert(!prefill_run_start(&owner));p->run.count=1;p->run.root=0x60000;
+ p->drain_tail=true;p->run.used=4096;p->share_wall_route=0;
+ assert(!prefill_run_post(&owner));
+ assert(posted_done==push+PF_SEM_END/4&&posted_value==1);
+ push[PF_SEM_D/4]=p->d_value;push[PF_SEM_END/4]=~1U;
+ assert(*posted_done!=posted_value); /* old D ticket would already retire */
+ u32 *tail=push+PF_PUSH/4+p->push_words-14;
+ assert(tail[0]==0x20050017&&tail[1]==0x10000+PF_SEM_D&&tail[3]==p->d_value);
+ assert(tail[6]==0x20018000&&tail[10]==0x10000+PF_SEM_END&&tail[11]==1);
+ push[PF_SEM_END/4]=1;assert(*posted_done==posted_value);
+ assert(prefill_drain(&owner)==1);assert(!prefill_run_start(&owner)&&!p->drain_tail);
  return 0;
 }
 '''
