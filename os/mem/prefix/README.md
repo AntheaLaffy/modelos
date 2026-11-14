@@ -93,3 +93,22 @@ The first restore after materialization reports Disk as its origin; subsequent
 resident restores report RAM. Moving and reactivating do not increment the
 publication count. CPU tests cover these contracts; actual served Disk reuse
 requires the disk parking witness's data fences, outputs and tier counters.
+
+`provider.rs` is the full-state provider behind that same opaque descriptor.
+Memory owns its save/restore, immutable schema copy, suspend/resume and retire
+phases in Rust. The descriptor includes the Native checkpoint's opaque storage
+in the original charged prefix allocation. Model callbacks borrow admitted
+fields and bind the original Native Frame/StateCopy; they contain no provider
+phase loop. The provider compares the actual Commit after mapping, publishes
+only after the complete Native copy fence, and retains accepted errors.
+Parking preserves the same Mapped Object and uses its existing Move/flush
+ports. Resume verifies schema before a fresh mapping; Native frame operands
+are rebound before the next actual restore post. No old Image pointer is
+dereferenced while parked, and no separate codec, cache or transport exists.
+
+`python3 serve/offload/checkpoint-parking-test.py` compiles the actual C model
+adapters with this Rust provider and the original mapping/schema/frame code.
+It covers stale Commit, busy admission, no early publication, immutable saved
+Version, schema mismatch before remap, new fenced VA, pending ownership and
+RAM/Disk roundtrips. Its RAM/MMU/copy/Disk completions are emulated; serving
+and physical device claims require the corresponding actual guest receipt.

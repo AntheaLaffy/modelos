@@ -5,7 +5,7 @@
 #include "../../os/image/graphs.h"
 #include "../../os/image/image.h"
 #include "../../os/image/checkpoint.h"
-#include "../../os/mem/mapped.h"
+#include "../../os/mem/prefix/provider.h"
 #include "../../os/mem/prefix/snapshot.h"
 struct mos_text_model;
 /* Image activation is an owner-driven sequence of disk/CPU/MMU Ops.
@@ -60,22 +60,6 @@ struct mos_strata_checkpoint {
 int mos_strata_model_checkpoint_describe(void *model,struct mos_committed_version *,
  struct mos_checkpoint_schema_workspace *);
 int mos_strata_model_checkpoint_post(void *model,struct mos_strata_checkpoint *);
-/* One provider-owned committed snapshot. Metadata and payload live in one
- * charged mapped RAM Object. This descriptor, model, source bank and request
- * remain held throughout post/poll; only poll==1 permits radix publication.
- * No index, key allocation, transport or cache policy is duplicated here. */
-struct mos_strata_snapshot {
- struct mos_strata_checkpoint checkpoint;
- struct mos_checkpoint_frame_layout frame;
- struct mos_mapped_ram backing;
- mos_u64 schema_bytes;mos_u32 phase;int error;
-};
-int mos_strata_snapshot_post(void *model,struct mos_strata_snapshot *);
-int mos_strata_snapshot_poll(void *model,struct mos_strata_snapshot *);
-/* Existing snapshot version/payload stay immutable through complete restore.
- * Only a restored poll==1 can be reported as a prefix hit. */
-int mos_strata_snapshot_restore(void *model,struct mos_strata_snapshot *);
-int mos_strata_snapshot_retire(void *model,struct mos_strata_snapshot *);
 int mos_strata_model_prefix_budget(void *model,mos_u64 *);
 int mos_strata_model_prefix_open(void *model,const struct mos_object_id *logical_owner,void **owner);
 int mos_strata_model_prefix_rebind(void *model,const struct mos_object_id *logical_owner,void *owner);

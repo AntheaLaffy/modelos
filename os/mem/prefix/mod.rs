@@ -803,3 +803,5 @@ pub unsafe extern "C" fn mos_prefix_victim(c: *const Cache, tier: u32) -> *mut E
 }
 
 pub mod snapshot;
+
+pub mod provider;

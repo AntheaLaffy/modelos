@@ -1179,3 +1179,6 @@ pub mod placement;
 pub mod prefix;
 
 pub mod mapped;
+
+#[path="state/abi.rs"]
+pub mod state_abi;
