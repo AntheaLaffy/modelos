@@ -237,7 +237,7 @@ int main(void) {
  memset(timed,0,sizeof(timed));timed[9]=11;timed[14]=5U<<20;
  p->run.count=1;p->run.root=0x60000;p->run.last=timed;
  assert(!prefill_share_boundary(&owner,PF_SEM_WALL,false));
- p->share_wall_route=1;p->share_wall_set=0;
+ p->share_wall_route=1;p->share_wall_set=0;p->run.used=4096;
  assert(!prefill_run_post(&owner));
  assert(posted_done==push+PF_SEM_WALL/4 && posted_value==1);
  assert(prefill_drain(&owner)==1);
@@ -309,6 +309,17 @@ int main(void) {
  *(u64 *)((u8 *)stamps+8)=100;*(u64 *)((u8 *)stamps+24)=200;*(u64 *)((u8 *)stamps+40)=600;
  *(u64 *)((u8 *)stamps+48+8)=300;*(u64 *)((u8 *)stamps+48+24)=200;
  prefill_segment_report(p);prefill_segment_report(p);assert(seen_summary==2 && seen_rows==2);
+ /* Diagnostic bridges must complete BEFORE the route's CE time fence. */
+ u32 route[96]={0};route[9]=11;route[14]=5U<<20;
+ p->run.count=1;p->run.root=0x60000;p->run.last=route;
+ p->qmd_time_marks=p->ce_time_marks=0;
+ assert(!prefill_share_boundary(&owner,PF_SEM_WALL+32,false));
+ assert(!p->qmd_time_marks && p->ce_time_marks==1 && !(route[9]>>16));
+ u32 *route_wait=push+PF_PUSH/4+p->push_words-6;
+ assert(route_wait[0]==0x20050017 && route_wait[1]==0x10000+PF_SEM_WALL+32 && route_wait[3]==1);
+ p->run.used=4096;assert(!prefill_run_post(&owner));
+ assert(posted_done==push+(PF_SEM_WALL+32)/4 && posted_value==1);
+ assert(prefill_drain(&owner)==1);
  p->share_wall_route=0;p->stamp_n=16384*16/48;p->run.count=1;
  assert(prefill_segment(&owner)==-ENOSPC);
  return 0;
