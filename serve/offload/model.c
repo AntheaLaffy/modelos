@@ -41,7 +41,8 @@ struct joint_owner {
  struct mos_data_image *load_data;const void *load_raw;u64 load_raw_bytes,load_ticket;
  u32 load_phase,state_phase,close_phase;int load_error,state_error,close_error;u64 close_ticket;
  bool state_initial;
- struct joint_object state_base;
+ struct joint_object state_base,state_maps;
+ struct mos_checkpoint_layout state_layout;
  struct mos_checkpoint_image_copy state_move;
  struct mos_checkpoint_region *state_regions;u32 state_regions_capacity;
  struct mos_checkpoint_q8 *state_q8;u32 state_q8_capacity;
@@ -1406,8 +1407,27 @@ static int joint_bind_poll(struct joint_owner *o) {
   o->load_phase=22;return 0;
  case 22:
   rc=joint_device_banks_poll(o);if(rc!=1){if(rc<0){pr_err("ROLE_FLASH_BIND_ERROR operation=move_banks bank=%u phase=%u ticket=%llu dma_ticket=%llu status=%d\n",o->tensor_bank,o->tensor_phase,o->tensor_ticket,o->tensor_dma_ticket,rc);goto failed;}return 0;}
+  {u64 bytes;
+   JOINT_CHECK(joint_state_maps_plan(o,&bytes));
+   if(bytes) {
+    JOINT_CHECK(joint_object_new(&o->state_maps,0,ALIGN(bytes,4096),4096));
+    JOINT_CHECK(joint_state_copy_start(o,o->state_maps.va,o->state_maps.bytes,MOS_CHECKPOINT_SAVE));
+   }
+  }
+  o->load_phase=24;return 0;
+ case 24:
+  if(o->state_maps.bytes) {
+   rc=mos_checkpoint_image_copy_poll(&o->state_move);if(rc!=1){if(rc<0)goto failed;return 0;}
+  }
+  /* Restore the running plan after map readback reused its Region staging.
+   * Binding below publishes CPU map views only after the actual CE fence. */
+  JOINT_CHECK(joint_state_schema(o));
+  JOINT_CHECK(mos_checkpoint_maps_bind(&o->state_layout,o->state_maps.cpu,o->state_maps.bytes,
+   o->state_q8,o->state_q8_capacity,&o->state_layout));
+  pr_info("ROLE_FLASH_STATE_MAPS tables=%u ram_bytes=%llu readback_fenced=%u\n",
+   o->state_layout.positional_count,o->state_maps.bytes,!!o->state_maps.bytes);
   JOINT_CHECK(joint_object_new(&o->state_base,0,ALIGN(o->state_payload_bytes,4096),4096));
-  JOINT_CHECK(joint_state_copy_start(o,MOS_CHECKPOINT_SAVE));
+  JOINT_CHECK(joint_state_copy_start(o,o->state_base.va,o->state_base.bytes,MOS_CHECKPOINT_SAVE));
   o->load_phase=23;return 0;
  case 23:
   rc=mos_checkpoint_image_copy_poll(&o->state_move);if(rc!=1){if(rc<0)goto failed;return 0;}
@@ -1571,6 +1591,7 @@ static int joint_close_poll(struct joint_owner *o) {
   if(rc!=1)break;o->frame.map=0;o->close_phase=10;return 0;
  case 10:
   rc=joint_object_retire(&o->state_base);if(rc)break;
+  rc=joint_object_retire(&o->state_maps);if(rc)break;
   rc=joint_object_retire(&o->qmds);if(rc)break;
   rc=joint_object_retire(&o->ple_rows);if(rc)break;
   rc=joint_object_retire(&o->frame);if(rc)break;
@@ -1706,7 +1727,7 @@ FLASH_API int mos_strata_model_state_poll(void *model) {
   if(rc)return o->state_error=rc;o->state_phase=2;return 0;
  }
  if(o->state_phase==2) {
-  rc=joint_state_copy_start(o,MOS_CHECKPOINT_RESTORE);
+  rc=joint_state_copy_start(o,o->state_base.va,o->state_base.bytes,MOS_CHECKPOINT_RESTORE);
   if(rc)return o->state_error=rc;o->state_phase=3;return 0;
  }
  if(o->state_phase!=3)return -EINVAL;
@@ -1928,7 +1949,7 @@ FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  struct joint_owner *o=model;if(!o||!out||o->load_phase!=10)return -EINVAL;if(o->close_phase)return -EBUSY;
  u64 owner_physical,owner_bytes;u32 owner_tier;
  int rc=mos_role_object_location(o->id,&owner_physical,&owner_bytes,&owner_tier);if(rc)return rc;
- out[0]=owner_bytes+o->arena.bytes+o->frame.bytes+o->state_base.bytes;
+ out[0]=owner_bytes+o->arena.bytes+o->frame.bytes+o->state_base.bytes+o->state_maps.bytes;
  out[0]+=o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes;
  out[0]+=joint_device.headers.bytes+joint_device.samplers.bytes+joint_device.zero.bytes+joint_device.zero_dev.bytes;
  out[0]+=o->expert_stage.bytes;

@@ -32,6 +32,7 @@ struct joint_owner {
  struct mos_model_description description;
  struct mos_checkpoint_region *state_regions;u32 state_regions_capacity,state_regions_count;u64 state_payload_bytes;
  struct mos_checkpoint_q8 *state_q8;u32 state_q8_capacity;
+ struct mos_checkpoint_layout state_layout;
  struct {void *cpu;u64 va;} frame;
  u64 state_copies_offset,state_copies,state_command_offset,release_offset,copy_release_offset;
  struct mos_checkpoint_image_copy state_move;struct mos_data_image *load_data;
@@ -50,6 +51,11 @@ int main(int argc,char**argv){
  assert(owner.state_regions[0].address==0x10000&&owner.state_regions[0].bytes==64);
  assert(owner.state_regions[1].address==0x20000&&owner.state_regions[1].bytes==144);
  assert(owner.state_regions[3].mirror==0x31000);
+ u64 map_bytes=99;assert(!joint_state_maps_plan(&owner,&map_bytes)&&!map_bytes&&!owner.state_regions_count);
+ assert(!joint_state_schema(&owner)&&owner.state_regions_count==5);
+ assert(!mos_checkpoint_maps_bind(&owner.state_layout,NULL,0,NULL,0,&owner.state_layout));
+ assert(!owner.state_layout.positional_count);
+
  owner.description.context=129;owner.state_regions_count=91;owner.state_payload_bytes=92;
  assert(joint_state_schema(&owner)==-EINVAL&&owner.state_regions_count==91&&owner.state_payload_bytes==92);
  owner.description.context=128;
@@ -62,6 +68,16 @@ int main(int argc,char**argv){
  assert(!joint_state_schema(&owner)&&owner.state_regions_count==5);
  assert(scratch[0].page_table[0]==1&&scratch[0].page_table[1]==0);
  assert(scratch[1].layer==1&&!scratch[1].pooled);
+ assert(!joint_state_maps_plan(&owner,&map_bytes)&&map_bytes==16&&owner.state_regions_count==2);
+ assert(owner.state_regions[0].address==0x62000&&owner.state_regions[1].address==0x92000);
+ int current_pages[4]={0,1,1,0};
+ /* Activation's real CE fence precedes this same metadata publication. */
+ assert(!joint_state_schema(&owner)&&owner.state_regions_count==5);
+ assert(!mos_checkpoint_maps_bind(&owner.state_layout,current_pages,sizeof(current_pages),scratch,2,&owner.state_layout));
+ assert(scratch[0].page_table==current_pages&&scratch[1].page_table==current_pages+2);
+ u32 count=0;u64 bytes=0;
+ assert(!mos_checkpoint_state_plan(&owner.state_layout,65,NULL,0,&count,&bytes)&&count&&bytes);
+
  free((void*)owner.load_raw);return 0;
 }
 """

@@ -188,6 +188,11 @@ int main(void)
  assert(!mos_checkpoint_copy_poll(&job)&&!read_maps[0]);
  complete();assert(mos_checkpoint_copy_poll(&job)==1);
  assert(!memcmp(read_maps,gpu_pages,sizeof(gpu_pages))&&!memcmp(read_maps+3,gpu_draft_pages,sizeof(gpu_draft_pages)));
+ struct mos_checkpoint_q8 bound[2];struct mos_checkpoint_layout current;
+ assert(!mos_checkpoint_maps_bind(&layout,read_maps,sizeof(read_maps),bound,2,&current));
+ assert(current.positional==bound&&bound[0].page_table==read_maps&&bound[1].page_table==read_maps+3);
+ assert(bound[0].page_table[0]==2&&bound[1].page_table[0]==1&&bound[1].page_table_va==0x17000);
+
 
  return 0;
 }

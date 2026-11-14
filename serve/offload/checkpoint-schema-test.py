@@ -65,6 +65,18 @@ int main(int argc,char **argv){
  assert(mos_checkpoint_map_plan(&layout,map_regions,1,&map_count,&map_bytes)==-28);
  assert(mos_checkpoint_map_plan(&layout,(void *)scratch,2,&map_count,&map_bytes)==-22);
  assert(map_count==71&&map_bytes==72&&!memcmp(old_maps,map_regions,sizeof(old_maps)));
+ int readback[5]={0,1,1,0,99};struct mos_checkpoint_q8 live_q8[2];
+ struct mos_checkpoint_layout current,untouched;memset(&current,0x5a,sizeof(current));untouched=current;
+ assert(mos_checkpoint_maps_bind(&layout,readback,15,live_q8,2,&current)==-22);
+ assert(mos_checkpoint_maps_bind(&layout,(char *)readback+1,16,live_q8,2,&current)==-22);
+ assert(mos_checkpoint_maps_bind(&layout,readback,sizeof(readback),live_q8,1,&current)==-28);
+ assert(!memcmp(&current,&untouched,sizeof(current)));
+ assert(!mos_checkpoint_maps_bind(&layout,readback,sizeof(readback),live_q8,2,&current));
+ assert(current.positional==live_q8&&live_q8[0].page_table==readback&&live_q8[1].page_table==readback+2);
+ assert(live_q8[1].page_table_va==0x92000&&!scratch[0].page_table&&!scratch[1].page_table);
+ assert(mos_checkpoint_maps_bind(&layout,readback,sizeof(readback),live_q8,2,(void *)live_q8)==-22);
+ assert(!mos_checkpoint_maps_bind(&current,readback,sizeof(readback),live_q8,2,&current));
+
  assert(!mos_checkpoint_schema_bind(raw,n,scratch,2,&layout));
  /* Version1 is historical data, never silently decoded as the new pool ABI. */
  uint32_t *version=(void *)(raw+8);*version=1;

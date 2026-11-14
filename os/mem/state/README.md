@@ -79,3 +79,16 @@ and draft bytes, pre-fence invisibility and exact-ticket retirement. Source
 and schema fixtures check operand mismatch, old-version rejection and complete
 validation before any output changes. Physical GPU readback and prefix reuse
 still require the provider's actual producing and copy fences.
+
+
+maps_bind projects the packed completed readback into private Q8 records;
+it allows exact in-place rebinding, rejects partial overlap/short or unaligned
+RAM, and publishes the Layout only after whole validation. It does not inspect
+the table values or invent a fence: the canonical state planner validates the
+consumed prefix. Flash activation now uses its existing ImageCopy Job to read
+the source tables after the model banks reach READY. Phase24 joins that exact
+CE ticket before maps_bind publishes the independent RAM views, then the same
+Job saves initialized running state. Initial-only Images have no tables and
+post no readback transfer. The RAM Object is charged and retired with that
+owner. A later checkpoint must refresh maps at its own bank/mapping fence;
+these activation views alone do not establish prefix reuse.

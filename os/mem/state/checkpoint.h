@@ -120,4 +120,14 @@ int mos_checkpoint_schema_plan(const void *,mos_mem_u64,
  * Query/no-output-on-error match state_plan; initial-only layouts yield0. */
 int mos_checkpoint_map_plan(const struct mos_checkpoint_layout *,
  struct mos_checkpoint_region *,mos_mem_u32 capacity,mos_mem_u32 *count,mos_mem_u64 *bytes);
+
+/* After the actual table-readback fence, borrow its independent RAM in Q8
+ * scratch. No table contents are read here; state_plan checks the consumed
+ * prefix's residency/injectivity. Exact in-place Layout/Q8 binding is allowed.
+ * Partial overlap, short/unaligned RAM or short scratch leaves out unchanged;
+ * scratch is private staging. Source/Image/RAM owners outlive the result.
+ * This does not wait for or establish any hardware/mapping fence. */
+int mos_checkpoint_maps_bind(const struct mos_checkpoint_layout *,
+ const void *ram,mos_mem_u64 bytes,struct mos_checkpoint_q8 *,mos_mem_u32 capacity,
+ struct mos_checkpoint_layout *);
 #endif

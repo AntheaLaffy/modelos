@@ -1052,3 +1052,64 @@ pub unsafe extern "C" fn mos_checkpoint_map_plan(
     })();
     result.err().unwrap_or(0)
 }
+
+
+/// Project an actual completed table readback into private Q8 records.
+/// This is metadata only: the caller has already joined the read/mapping
+/// fence and holds the source bank, RAM backing and descriptors.
+/// # Safety
+/// Stable admitted source, readable aligned RAM and exclusive output/scratch.
+/// Exact in-place Q8/Layout rebinding is allowed; partial aliasing is not.
+#[no_mangle]
+pub unsafe extern "C" fn mos_checkpoint_maps_bind(
+    descriptor: *const Layout, ram: *const u8, ram_bytes: u64,
+    scratch: *mut Q8, capacity: u32, out: *mut Layout,
+) -> i32 {
+    let result = (|| {
+        storage(descriptor, 1)?;
+        let l = ptr::read(descriptor);
+        let mut n = 0;
+        let mut bytes = 0;
+        let rc = mos_checkpoint_map_plan(descriptor, ptr::null_mut(), 0, &mut n, &mut bytes);
+        if rc != 0 { return Err(rc); }
+        if capacity < n { return Err(SPACE); }
+        storage(ram, ram_bytes)?;
+        storage(scratch, n as u64)?;
+        storage(out, 1)?;
+        if bytes > ram_bytes || (bytes != 0 && ram as usize % 4 != 0) {
+            return Err(INVALID);
+        }
+        let qbytes = mul(n as u64, size_of::<Q8>() as u64)?;
+        let output = out as usize as u64;
+        let target = scratch as usize as u64;
+        let source = l.positional as usize as u64;
+        let layout_bytes = size_of::<Layout>() as u64;
+        if overlap(target, qbytes, ram as usize as u64, ram_bytes)
+            || (target != source && overlap(target, qbytes, source, qbytes))
+            || input_overlap(target, qbytes, descriptor, 1)
+            || input_overlap(target, qbytes, l.running.qsa, l.running.qsa_layers as u64)
+            || overlap(output, layout_bytes, target, qbytes)
+            || overlap(output, layout_bytes, source, qbytes)
+            || overlap(output, layout_bytes, ram as usize as u64, ram_bytes)
+            || input_overlap(output, layout_bytes, l.running.qsa, l.running.qsa_layers as u64)
+            || (out != descriptor.cast_mut()
+                && input_overlap(output, layout_bytes, descriptor, 1))
+        {
+            return Err(INVALID);
+        }
+        let mut offset = 0;
+        for i in 0..n {
+            let mut q = ptr::read(l.positional.add(i as usize));
+            q.page_table = ram.add(offset as usize).cast::<i32>();
+            offset += q.logical_pages as u64 * 4;
+            ptr::write(scratch.add(i as usize), q);
+        }
+        ptr::write(out, Layout {
+            running: l.running,
+            positional: if n == 0 {ptr::null()} else {scratch},
+            positional_count: n,
+        });
+        Ok(())
+    })();
+    result.err().unwrap_or(0)
+}
