@@ -328,6 +328,24 @@ def witness(job, cfg):
                     raise RuntimeError(("No carrier Instance for witness model", segment["model"], snapshot))
                 activation = dict(instance=carrier["default_instance"], ready=carrier)
                 endpoint_override = "/generate/%d" % activation["instance"]
+            # A segment may name the policy and its knobs, exactly as a perf
+            # scene does (`eval/perf.py:519`), so a fixed share table is a
+            # second segment of the same scene rather than another scene that
+            # could drift from this one. What ran is saved beside the ratios,
+            # because the knobs are what a reader has to know to read them.
+            if segment.get("policy") and activation and activation.get("instance") is not None:
+                instance = activation["instance"]
+                selection = control("/modelos/control/policy/%d/%s" % (instance, segment["policy"]))
+                for name, value in (segment.get("policy_knobs") or {}).items():
+                    selection = control("/modelos/control/policy/%d/knob/%s/%d"
+                                        % (instance, name, int(value)))
+                # Re-state after the knobs: the reply is the table as the
+                # Instance holds it now, and that is what gets recorded.
+                if segment.get("policy_knobs"):
+                    selection = control("/modelos/control/policy/%d/%s" % (instance, segment["policy"]))
+                segmented_policy = selection
+            else:
+                segmented_policy = None
 
             cases_by_shape = {}
             for row in gate.cases:
@@ -344,8 +362,9 @@ def witness(job, cfg):
                         **({"output_text": row["output_text"][i] if batch > 1 else row["output_text"]}
                            if "output_text" in row else {})))
             segmented = dict(model=segment.get("model"), reference=str(reference),
+                             label=segment.get("label"),
                              cases=sum(len(v) for v in cases_by_shape.values()),
-                             activation=activation, shapes=[])
+                             activation=activation, policy=segmented_policy, shapes=[])
             result["cases"] += segmented["cases"]
             result["segments"].append(segmented)
             for shape in map(tuple, segment.get("shapes") or sorted(cases_by_shape)):

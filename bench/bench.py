@@ -77,6 +77,39 @@ def scene_path(name):
         raise SystemExit(f"ambiguous experiment {name}: " + ", ".join(str(m) for m in matches))
     return matches[0]
 
+def reference_self_agreement(path):
+    """A reference corpus's two sources scored against each other, or None.
+
+    `flash-sharegpt-5-128-reference.json` carries `output_ids` (cold Strata)
+    and `original_worker_ids` (the separate original worker, identical inputs),
+    which is two runs of the same engine on the same prompts. That pair is the
+    bar a ModelOS ratio has to be read against: demanding token equality would
+    fail an engine that agrees with itself on 352 of 640 tokens.
+
+    Returned as counts, not fractions, so the line can print them the way the
+    per-model totals print theirs. None when the corpus holds no second source.
+    """
+    try:
+        corpus = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return None
+    agreement = prefix = tokens = 0
+    for case in corpus.get("cases") or []:
+        left, right = case.get("output_ids"), case.get("original_worker_ids")
+        if not isinstance(left, list) or not isinstance(right, list) or not left:
+            continue
+        n = min(len(left), len(right))
+        agreement += sum(1 for a, b in zip(left, right) if a == b)
+        for a, b in zip(left, right):
+            if a != b:
+                break
+            prefix += 1
+        tokens += len(left)
+    if not tokens:
+        return None
+    return dict(agreement=agreement, prefix=prefix, tokens=tokens)
+
+
 def report_witness(receipt, output):
     """Print a witness run's per-model ratios. Silence would be the old failure.
 
@@ -92,16 +125,50 @@ def report_witness(receipt, output):
         if not receipt.get("segments"):
             print(f"\nfunction check {output.name}: no segment finished; nothing to score", flush=True)
             return
-    print(f"\nfunction check {output.name}: {verdict}", flush=True)
-    for segment in receipt["segments"]:
-        print(f"\n{segment.get('model')}  reference {Path(segment.get('reference') or '?').name}", flush=True)
+    segments = receipt["segments"]
+    finished = sum(1 for segment in segments
+                   if (segment.get("shapes") or []) and segment.get("error") is None)
+    # "9/9 completed" is a count, and a reader needs it beside the ratios:
+    # nine streams that ran and nine that ran and answered are different facts.
+    print(f"\nfunction check {output.name}: {verdict}"
+          f"  {finished}/{len(segments)} segments answered", flush=True)
+    for segment in segments:
+        label = segment.get("label") or segment.get("model")
+        policy = (segment.get("policy") or {}).get("policy")
+        print(f"\n{label}  reference {Path(segment.get('reference') or '?').name}"
+              + (f"  policy {policy}" if policy else ""), flush=True)
         print(f"  {'case':44s} {'agreement':>10s} {'prefix':>8s}  exact", flush=True)
+        lengths = agreement = prefix = exact = 0
         for shape in segment.get("shapes") or []:
             for index, stream in enumerate(shape.get("streams") or []):
                 case = stream.get("case_id") or stream.get("case") or "case " + str(index)
+                # The witness records the reference's length as
+                # `completion_tokens`; `common_prefix` is the shared id list, so
+                # taking its length would count the prefix, not the case.
+                n = stream.get("completion_tokens") or 0
+                lengths += n
+                agreement += round((stream.get("agreement_rate") or 0) * n)
+                prefix += round((stream.get("common_prefix_fraction") or 0) * n)
+                exact += bool(stream.get("exact"))
                 print(f"  {str(case):44s} "
                       f"{str(stream.get('agreement')):>10s} "
                       f"{str(stream.get('common_prefix')):>8s}  {stream.get('exact')}", flush=True)
+        if lengths:
+            streams = sum(len(shape.get("streams") or [])
+                          for shape in segment.get("shapes") or [])
+            print(f"  {'model total':44s} {agreement:5d}/{lengths:<5d}"
+                  f"{prefix:5d}/{lengths:<5d}  {exact}/{streams}", flush=True)
+        # The reference engine's own two runs, where its corpus carries a
+        # second source. Shown beside the ratio because a reader deciding
+        # "is 439 of 640 good" needs the bar the engine itself clears: Strata
+        # against its own independent worker is 352 of 640 on this corpus, so
+        # Flash's 439/640 agreement is closer to Strata than Strata is to
+        # itself. A number without that bar reads as a failure.
+        self_agreement = reference_self_agreement(segment.get("reference"))
+        if self_agreement:
+            print(f"  {'reference engine against its own second run':44s}"
+                  f" {self_agreement['agreement']:5d}/{self_agreement['tokens']:<5d}"
+                  f"{self_agreement['prefix']:5d}/{self_agreement['tokens']:<5d}", flush=True)
     if receipt.get("error"):
         print(f"\nerror: {receipt['error']}", flush=True)
 
@@ -435,6 +502,7 @@ def witness_agreement(receipt):
     if not (receipt or {}).get("segments"):
         return None
     rows = [dict(model=segment.get("model"), reference=segment.get("reference"),
+                  label=segment.get("label"), policy=segment.get("policy"),
                   cases=segment.get("cases"),
                   shapes=[dict(shape=s["shape"], exact_streams=s["exact_streams"],
                                expected_streams=s["expected_streams"],
