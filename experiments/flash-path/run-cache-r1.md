@@ -41,3 +41,22 @@ DATA-only packet selection. Actual metric observers/reset pass, and the
 complete prompt image TU syntax check passes. No GPU/device code authored;
 no runtime gain inferred. Driver AST and official existing-scene dry-run
 pass before the one pending PF0 build/scene.
+
+
+The PF0 affected scene completed5/5 requests and640 tokens on2026-11-14,
+01:16:08–01:17:33, after its successful01:13:16–01:16:08 build. Raw job
+`/workspaces/modelos/jobs/bench-flash-run-cache-r1`; analysis retained as
+lane `run-cache-r1-analysis.json`. Every prompt had49 full roots and
+704/700/637/631/612 reused roots. All230 paired GPU/wall observations valid.
+Foreground resets remained0.202–0.218ms.
+
+TTFT p50 **399.454696ms**, versus prior PF0 pipeline **438.709393ms**;
+TPOT8.307549551 versus7.483504843ms. This is one affected scene each;
+CPU automatic sharing, traffic and residency also change. Do not assign
+39.25ms wholly to cache invalidation or call this the full floor. Mean prompt
+371.892191ms, PLE12.206915, paired GPU179.897606, paired wall
+209.658688, wall-minus-GPU29.761082, remainder150.026587ms.
+The paired-wall subset excludes one layer on the fourth prompt; it is not
+a complete all-layer disjoint time partition. Output position differences
+versus the previous PF0 scene: [{'case': 'sg5-0', 'different': 0}, {'case': 'sg5-1', 'different': 42}, {'case': 'sg5-2', 'different': 0}, {'case': 'sg5-3', 'different': 103}, {'case': 'sg5-4', 'different': 0}]. Independent oracle unavailable5.
+Goal~213ms median and147.70tok/s four-client throughput remain unfinished.
