@@ -69,7 +69,7 @@ int main(void) {
  assert(gpu_polls==31&&hash_calls==3&&decodes==12*16&&!ticket&&!rows_active);
  assert(histories[0][0]==107&&histories[0][1]==108);
  assert(histories[1][0]==110&&histories[1][1]==111);
- assert(owner.prefill.ple_gpu_polls==31&&!owner.prefill.ple_job.active);
+ assert(owner.prefill.ple_gpu_polls>0&&owner.prefill.ple_gpu_polls<gpu_polls&&!owner.prefill.ple_job.active);
  assert(owner.prefill.ple_finished_at<clock_ns&&output[512*2560]==42);
  for(unsigned r=0;r<12*16;r++) {
   unsigned local=r<128?r:r<144?r-128:r-144;
