@@ -31,8 +31,30 @@ python3 experiments/headline-sim/simulate.py --json       # machine-readable
 | Qwen3-0.6B 128/128 complete latency | B1 179.4, B4 196.3, B16 225.8, B32 285.5, B64 377.2, B128 653.1 ms (`docs/capabilities.md`, native rows) | same model, same kernels' bracket | same | same |
 
 Capacity, as for the headline row in the plan: one 32 GiB guest of RAM and one
-32 GiB RTX 5090. (Flash is left out of this simulation on purpose: it needs
-about 50 GB of Experts, so at most one fits and it sets no model count.)
+32 GiB RTX 5090. A set containing Flash uses the Flash guest's own budget,
+which is smaller than a Qwen-only guest's, from `core-flash-mtp-g187`:
+`ROLE_FLASH_RAM_BUDGET` free 24.07 GiB with `experts=23.89 GiB`, and
+`ROLE_FLASH_VRAM_POOL` 22.04 GiB of slots.
+
+**Flash is in the model table, and it cannot separate the systems.** Its Expert
+bank is resident across both tiers from activation, 23.89 GiB in RAM and 22.04
+GiB in VRAM, so it nearly fills both pools on its own: one Flash fits and a
+second does not, and parking it changes nothing because a resident bank is what
+"parked" means for it. Two honest consequences, both of which the default 500 ms
+SLO hides:
+
+- A Flash **wake** is a 46 GiB move. At the measured 50 GB/s that is 973 ms, so
+  every arrival after a park misses a 500 ms SLO and ModelOS scores 0 while the
+  resident systems keep the model. At a 1200 ms SLO the same scene ties at 1:
+  the wake is no longer the binding constraint.
+- A Flash **warm first token is 556 to 693 ms** measured
+  (`docs/capabilities.md` row 2), already above 500 ms. So a 500 ms SLO is
+  unreachable for Flash whatever the system does, and a scene that reports 0
+  there is reporting Flash's own latency, not a scheduling loss.
+
+Use `--model flash` and `--mix ... ,flash:1`; report the SLO beside the count.
+The earlier note that Flash "sets no model count" is still right, for the
+narrower reason that a model which needs 46 GiB sets the count at 1 by itself.
 
 ## Model
 

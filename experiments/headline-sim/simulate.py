@@ -66,7 +66,25 @@ GUEST_VRAM_GIB = 31680487424 / 2**30    # 29.50 GiB free
 MODEL_GIB = {
     "qwen3-0.6b": dict(weights=1.21, serving_ram=1.21, serving_vram=1.96),
     "qwen3-8b": dict(weights=16.0, serving_ram=16.0, serving_vram=16.8),
+    # Qwen3.8-Flash-Next IQ3_S: 100 GB on disk, and its Expert bank is resident
+    # from activation, split across the two tiers (docs/design.md:75). From the
+    # guest's own budget lines (`core-flash-mtp-g187`):
+    #   ROLE_FLASH_RAM_BUDGET ... experts=25653632000   -> 23.89 GiB of Experts in RAM
+    #   ROLE_FLASH_VRAM_POOL  bytes=23670554624          -> 22.04 GiB of slots in VRAM
+    # `weights` is the resident total, 23.89 + 22.04 = 45.93 GiB, which is what
+    # a load has to move; the disk Image is 100 GB because the pack carries
+    # more than the resident set. Flash nearly fills both pools on its own, so
+    # it sets the model count: one fits and a second does not.
+    # Values are GiB, like the pools they are compared against.
+    "flash": dict(weights=23.89 + 22.04, serving_ram=23.89, serving_vram=22.04,
+                  # The bank stays resident, so parked and serving are the same
+                  # footprint; that is the whole point of parking it.
+                  park_ram=23.89, park_vram=22.04),
 }
+# A Flash guest reports its own budget, which is smaller than a Qwen-only
+# guest's: `core-flash-mtp-g187` ROLE_FLASH_RAM_BUDGET / VRAM_POOL.
+FLASH_GUEST_RAM_GIB = 25843204096 / 2**30    # 24.07 GiB
+FLASH_GUEST_VRAM_GIB = 23670554624 / 2**30   # 22.04 GiB
 
 SYSTEMS = {
     # park_* is what an idle model costs; wake_ms is parked -> serving.
@@ -218,8 +236,10 @@ def simulate(system, model_count, trace, generated, *, park_when_idle, model="qw
         w = (sizes or {}).get(name, MODEL_GIB[model])["weights"]
         return wake_fixed + wake_per_gb * w
     wake_scales = spec.get("always_active") and base_wake > 100
-    capacity_ram = GUEST_RAM_GIB
-    capacity_vram = GUEST_VRAM_GIB
+    # A set containing Flash runs in the Flash guest, whose Image and Expert
+    # bookkeeping leave less free than a Qwen-only one.
+    capacity_ram = FLASH_GUEST_RAM_GIB if "flash" in model else GUEST_RAM_GIB
+    capacity_vram = FLASH_GUEST_VRAM_GIB if "flash" in model else GUEST_VRAM_GIB
     names = sorted(trace)[:model_count]
     # Warm start: the experiment loads its model set before the measured window
     # (an operator brings the host up with N models), so the first boot of each
@@ -256,6 +276,12 @@ def simulate(system, model_count, trace, generated, *, park_when_idle, model="qw
                 if "park_ram_fixed" in spec:
                     ram += spec["park_ram_fixed"] + size["weights"]
                     vram += (spec.get("park_vram_fixed") or 0) + size["weights"]
+                elif "park_ram" in size:
+                    # A model with a measured parked split keeps it; scaling
+                    # Qwen's numbers would assume the two tiers divide the
+                    # weights like Qwen's do, which Flash's Expert bank does not.
+                    ram += size["park_ram"]
+                    vram += size["park_vram"]
                 else:
                     scale = size["weights"] / MODEL_GIB["qwen3-0.6b"]["weights"]
                     ram += spec["park_ram"] * scale
