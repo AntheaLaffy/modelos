@@ -332,7 +332,8 @@ elif any(start<end and begin<start+native_bytes for begin,end in occupied):
 # Cover every fixed physical input/arena plus the working RAM allowance;
 # parked Instances subsequently admit backing from the actual free RAM pool.
 physical_end=max(0 if model_disk else start+native_bytes,*(end for _,end in occupied))
-required_memory_mib=max(32768,((physical_end+(4<<30)+(1<<30)-1)//(1<<30))*1024)
+from serve.image.boot_memory import required_memory_mib as required_boot_memory
+required_memory_mib=required_boot_memory(physical_end,image_inputs.get("role_memory_mib"))
 image = prepare_disk(
     OUT, paths["images"], segments, arenas, a.code_only, external_natives=model_disks
 )
@@ -481,6 +482,7 @@ receipt.write_text(
             kernel=str(OUT / "arch/x86/boot/bzImage"),
             disk=str(image),
             required_memory_mib=required_memory_mib,
+            requested_memory_mib=image_inputs.get("role_memory_mib"),
             catalog=model_manifest.get("catalog"),
             image_cleanup=image_cleanup,
             oracle=str(oracle),

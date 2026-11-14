@@ -961,9 +961,10 @@ static void kernel_registry_states(void) {
     assert(mos_instance_next(0,&info)==1&&info.id==prepared&&info.image==9);
     assert(!strcmp(mos_instance_model_name(prepared),actual.name));
     u64 actual_bounds[12];assert(!mos_engine_instance_bounds(adopted,actual_bounds));
-    /* This stripped CPU context has no allocated metadata pool. Its finite
-     * host envelope may admit fewer than max_batch; keep that distinction. */
-    assert(mos_admission_capacity_for(prepared)==min_t(u64,2,actual_bounds[0]/actual_bounds[4]));
+    /* Owned engine metadata and declared per-Request capacity are separate;
+     * neither is a claim that future Request backing is already physical. */
+    assert(actual_bounds[0]==actual_bounds[2]+2*actual_bounds[4]);
+    assert(actual_bounds[4]==4096&&mos_admission_capacity_for(prepared)==2);
     assert(!mos_stop_for(prepared)&&!mos_instance_destroy(prepared));
     for(unsigned i=0;i<ARRAY_SIZE(context_objects);i++)assert(!context_objects[i].data);
     puts("KERNEL_REGISTRY_HOST_PASS actual Rust/C multi-Instance API, scoped handles, default compatibility, retirement and no ID reuse; no GPU arithmetic");

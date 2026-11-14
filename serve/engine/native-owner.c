@@ -2117,11 +2117,12 @@ static int source_working_poll(struct source_instance *model) {
  * to quarantine. Error-only receipts have no polling/timing side effects. */
 static int source_placement_failed(struct source_instance *model,const char *stage,int status) {
     const struct source_object *o=source_working_object(model,model->placement_cursor);
-    pr_err("MODEL_PLACEMENT_ERROR key=%llu family=%u step=%llu resident=%u stage=%s status=%d cursor=%u storage_phase=%u move_stage=%u object_bytes=%llu object_map=%llu object_allocated=%u object_mapped=%u kv_table=%u kv_chunks=%u ce_lease=%llu\n",
+    pr_err("MODEL_PLACEMENT_ERROR key=%llu family=%u step=%llu resident=%u stage=%s status=%d cursor=%u storage_phase=%u move_stage=%u object_bytes=%llu object_map=%llu object_allocated=%u object_mapped=%u kv_table=%u kv_chunks=%u ce_lease=%llu free_ram=%llu largest_ram=%llu\n",
         model->input->key,model->input->program_family,model->placement_id,model->placement_target,
         stage,status,model->placement_cursor,model->placement_storage_phase,model->move_stage,
         o?o->bytes:0,o?o->map:0,o?o->allocated:0,o?o->mapped:0,model->kv_table.allocated,
-        model->kv_chunks,model->ce_move.lease);
+        model->kv_chunks,model->ce_move.lease,mos_role_memory_free_bytes(),
+        mos_role_memory_largest_ram_bytes(2ULL<<20));
     return status;
 }
 static int source_placement_poll(struct source_instance *model,u64 step) {

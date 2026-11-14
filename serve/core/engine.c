@@ -245,14 +245,18 @@ int mos_engine_instance_bounds(struct engine_instance *c,u64 out[12]) {
   u64 device=m->kv.bytes+m->scratch.bytes+m->frames.bytes+m->local.bytes;
   for(unsigned i=0;i<ARRAY_SIZE(m->program);i++) {
    const struct source_object *o=&m->program[i].object;
-   if(o->tier)device+=o->bytes;else host+=o->bytes;
+   // Immutable code can occupy either tier on a later load. This is the
+   // declared capacity envelope, not the current physical inventory.
+   host+=o->bytes;device+=o->bytes;
   }
-  // Admit promotion and parking of the same weights, rather than charging
-  // only whichever tier happened to hold them at activation.
-  out[0]=host+m->weights.bytes;out[1]=device+m->weights.bytes;
-  out[2]=m->weights.bytes;out[3]=m->weights.bytes;
   const struct source_layout *l=source_layout_for(m);
-  out[4]=1<<20;out[5]=0;
+  // Request metadata is allocated lazily: at most one u32 prompt and one
+  // u32 KV-cell index per sequence token, rounded to its actual RAM pages.
+  // Backend-owned metadata is not free capacity for fictitious1MiB Requests.
+  u64 request=ALIGN((u64)l->sequence*2*sizeof(u32),4096);
+  out[2]=host+m->weights.bytes;out[3]=device+m->weights.bytes;
+  out[0]=out[2]+request*l->batch;out[1]=out[3];
+  out[4]=request;out[5]=0;
   out[6]=m->input->program_family?min_t(u32,l->rows,l->sequence-1):l->sequence-1;
   out[7]=m->input->output?m->input->output:l->sequence-1;out[8]=l->sequence;
   out[9]=m->input->vocab_size;out[10]=l->batch;out[11]=l->rows;
