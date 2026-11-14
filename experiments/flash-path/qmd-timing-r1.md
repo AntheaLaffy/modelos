@@ -37,3 +37,15 @@ rejection, primary D/SYS preservation and survival through the real native
 chain and diagnostic tail. Counters `qmd_marks`/`ce_marks` reset per prompt.
 One existing affected PF0 five-request scene checks actual markers/pairs and
 outputs; full c1/c4 waits until the next implementation batch ends.
+
+
+After push, actual command fixtures pass PF0/PF2/PF6, including ordered GPU
+start/end, route completion on an unshared/no-H arm, diagnostic final-marker
+precedence and both tickets. The first added route fixture needed its mock
+descriptor extent initialized;08c4c8c2 fixes the fixture and adds the explicit
+PF6 bridge-retirement case. Actual secondary timestamp/ring helpers pass
+high-address, occupied-slot rejection, native chain/profile preservation.
+Actual metric observers/reset pass. Complete image TU syntax passes PF0,
+PF2 andPF6. Driver AST and official existing-scene dry-run pass. Actual GPU
+time validity, counts, output and serving effect remain pending; no gain
+is inferred from CPU tests or fewer CE methods.
