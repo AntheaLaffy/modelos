@@ -107,6 +107,7 @@ KERNELS = [
     ('dequant_iq4_xs', '6strata7kernels', 'dequant_kernel', 'ILi23ENS1_3H16ELb0EE'),
     ('dequant_iq4_nl', '6strata7kernels', 'dequant_kernel', 'ILi20ENS1_3H16ELb0EE'),
     ('group_count', '6strata7prefill5fused', 'count_kernel', ''),
+    ('group_place', '6strata7prefill5fused', 'place_kernel', ''),
 ]
 
 # Optional existing cuBLAS modules. Input presence determines the catalogue;

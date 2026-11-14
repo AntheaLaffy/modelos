@@ -95,15 +95,26 @@ code += layout + '\n return 0;\n}\n' + qsa
 code += r'''
 int main(void){
  struct joint_owner o={0};o.prefill.source.weights.geometry=&mos_prefill_geometry;struct prefill_path *p=&o.prefill;assert(!allocate(&o));
- assert(p->steps==86272&&p->group_tables.bytes>=p->table_bytes);
+ assert(p->group_tables.bytes>=p->slot+512*10*sizeof(s32));
+ assert(p->slot==p->table_bytes&&p->ids>=p->table_bytes&&p->src>=p->table_bytes);
  assert(p->steps+512*16<=p->cnt&&p->cnt+512*sizeof(u32)<=p->table_bytes);
  assert(p->off>=p->table_bytes&&p->table_bytes<=p->host.bytes);
+ assert(p->fill+512*sizeof(u32)<=p->table_bytes);
  /* VRAM is not zeroed by allocation. The REAL published prefix must carry
   * every histogram zero, including when counters land in allocation padding. */
  assert(((u8 *)p->group_tables.cpu)[p->cnt]==0xa5);
  memcpy(p->group_tables.cpu,p->host.cpu,p->table_bytes);
  for(u32 e=0;e<512;e++)assert(!((u32 *)((u8 *)p->group_tables.cpu+p->cnt))[e]);
  assert(((u8 *)p->group_tables.cpu)[p->table_bytes]==0xa5);
+ /* A device-produced slot survives every later LIST publication, even
+  * though the same host offset now contains unrelated router output. */
+ memset((u8 *)p->group_tables.cpu+p->slot,0x37,512*10*sizeof(s32));
+ memset((u8 *)p->host.cpu+p->ids,0x66,512*10*sizeof(s32));
+ memset((u8 *)p->host.cpu+p->src,0x55,512*10*sizeof(s32));
+ for(u32 epoch=0;epoch<3;epoch++) {
+  memcpy(p->group_tables.cpu,p->host.cpu,p->table_bytes);
+  for(u32 i=0;i<512*10*sizeof(s32);i++)assert(((u8 *)p->group_tables.cpu)[p->slot+i]==0x37);
+ }
  for(u32 test=0;test<2;test++){
   u32 rows=test?349:141;u64 p0=test?100:0;tc=tail=topk=attention=0;
   assert(!prefill_qsa(&o,0,0,p0,rows));

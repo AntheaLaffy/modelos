@@ -161,7 +161,7 @@ class Prompt(unittest.TestCase):
             raw=c.create_string_buffer(bytes(broken));out=Source();out.chunk=91
             self.assertEqual(self.lib.mos_model_flash_prompt_parse(raw,len(broken),c.byref(out)),-22,(offset,value))
             self.assertEqual(out.chunk,91)
-        for version in (1,2):
+        for version in (1,2,3):
             broken=bytearray(data);struct.pack_into('<I',broken,8,version)
             raw=c.create_string_buffer(bytes(broken));out=Source();out.chunk=91
             self.assertEqual(self.lib.mos_model_flash_prompt_parse(raw,len(broken),c.byref(out)),-22)

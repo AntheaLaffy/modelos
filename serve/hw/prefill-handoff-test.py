@@ -127,4 +127,78 @@ with tempfile.TemporaryDirectory(prefix='modelos-handoff-') as directory:
     binary = Path(directory) / 'handoff'
     subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-x','c','-',
                     '-o',str(binary)], input=prefix+function+main, text=True, check=True)
-    raise SystemExit(subprocess.run([str(binary)]).returncode)
+    subprocess.run([str(binary)],check=True)
+
+# The actual CPU Expert task must acquire the GPU placement generation before
+# reading src. Poison source rows make an early gather fail under ASan.
+a=source.index('static int prefill_cpu_task(void *opaque,u32 idx) {')
+b=source.index('\n}',a)+2
+worker=source[a:b]
+worker_prefix=r"""
+#include <stdint.h>
+#include <stddef.h>
+#include <stdbool.h>
+#include <string.h>
+#include <assert.h>
+#include <errno.h>
+#include <stdio.h>
+typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;typedef int32_t s32;
+#define ALIGN(x,a) (((x)+(a)-1)&~((a)-1))
+#define PF_SEM_GROUP 400
+#define PF_WAIT_NS 3
+struct mos_prefill_geometry {u32 n;};
+struct mos_strata_expert_format {u64 act_bytes,hidden_bytes;u32 n_ff;};
+struct mos_strata_expert_workspace {void *a,*h;float *f;u64 astride,hstride,fstride;};
+struct prefill_path {
+ struct {struct {const struct mos_prefill_geometry *geometry;} weights;} source;
+ struct {void *cpu;} cpuws,host,hmix,hout,push;
+ struct prefill_cpu_task {const void *blob;u32 layer,expert,row0,nt;} cpu_task[4];
+ u32 cpu_wave0,cpu_ws_stride,cpu_rows_gpu,group_seq;u64 src;
+};
+struct joint_owner {struct prefill_path prefill;
+ struct {struct {struct {struct mos_strata_expert_format formats[1];} *image;} binding;} instance;
+};
+static u32 sem[104],waits,mode,computed;static u64 ticks;
+static s32 sources[16];static float input[64],output[64];static u8 scratch[4096];
+static u64 role_now_ns(void){return ticks++;}
+static int mos_role_wait_word(const u32 *word,u32 expected,u32 cycles){
+ assert(word==sem+100&&expected==9&&cycles==4096);waits++;
+ if(mode==1)return -EINVAL;
+ if(mode==2)return 0;
+ if(waits==2){for(u32 i=0;i<8;i++)sources[8+i]=(i*3)%8;sem[100]=9;}
+ return *word==expected;
+}
+static int mos_strata_expert_iq(const struct mos_strata_expert_format *f,const void *blob,
+ const float *gather,u32 nt,float *out,struct mos_strata_expert_workspace *w){
+ assert(sem[100]==9&&waits==2&&f->n_ff==8&&blob==(void *)1&&nt==8&&out==output&&w->a==scratch);
+ for(u32 i=0;i<8;i++)for(u32 n=0;n<8;n++)assert(gather[8*i+n]==100*((i*3)%8)+n);
+ computed++;return 0;
+}
+"""
+worker_main=r"""
+int main(void){
+ struct joint_owner owner={0};struct mos_prefill_geometry geometry={8};
+ typeof(*owner.instance.binding.image) image={.formats={{8,8,8}}};
+ struct prefill_path *p=&owner.prefill;
+ owner.instance.binding.image=&image;p->source.weights.geometry=&geometry;
+ p->cpuws.cpu=scratch;p->host.cpu=sources;p->hmix.cpu=input;p->hout.cpu=output;p->push.cpu=sem;
+ p->cpu_ws_stride=sizeof(scratch);p->cpu_rows_gpu=8;p->group_seq=9;
+ p->cpu_task[0]=(struct prefill_cpu_task){(void *)1,0,3,8,8};
+ for(u32 i=0;i<8;i++)for(u32 n=0;n<8;n++)input[8*i+n]=100*i+n;
+ for(mode=0;mode<3;mode++){
+  for(u32 i=0;i<16;i++)sources[i]=-999;
+  sem[100]=8;ticks=waits=computed=0;
+  int rc=prefill_cpu_task(&owner,0);
+  if(!mode)assert(!rc&&computed==1);
+  if(mode==1)assert(rc==-EINVAL&&!computed&&waits==1);
+  if(mode==2)assert(rc==-ETIMEDOUT&&!computed&&waits==3);
+ }
+ puts("PASS actual CPU Expert task: exact GPU placement generation before gather; timeout/error never read poisoned rows");
+ return 0;
+}
+"""
+with tempfile.TemporaryDirectory(prefix='modelos-group-worker-') as directory:
+    binary=Path(directory)/'worker'
+    subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',
+                    '-x','c','-','-o',str(binary)],input=worker_prefix+worker+worker_main,text=True,check=True)
+    subprocess.run([str(binary)],check=True)

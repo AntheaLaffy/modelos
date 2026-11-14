@@ -359,10 +359,28 @@ The prompt route chains the original Strata `fused::count_kernel` after its
 router. Counts are initialized through LIST and written in VRAM. The existing
 Run readback copies the per-Expert counters and any CPU-share activations at
 one H fence before END; it adds no owner wait. The old CPU histogram over
-routed IDs is removed. The current host Expert ordering, placement and split
-still remain and prevent this from being a complete device-driven prompt.
+routed IDs is removed. The current host Expert ordering and CPU split still remain and prevent
+this from being a complete device-driven prompt.
 
 `python3 serve/offload/prefill-route-test.py` executes the production route
 encoder and count admission checks. `prefill-share-commands-test.py` covers
 count-only and count-plus-HMIX readback through the real Run terminal join.
 These host checks do not replace the GPU smoke's output ratios.
+
+The original `fused::place_kernel` now consumes published per-Expert fill
+positions and produces the slot table in VRAM and source row IDs in coherent
+RAM. The CPU loop that permuted each routed ID is removed. The slot table is
+outside the LIST publication prefix, so later disk-flush epochs preserve its
+GPU-written contents; it has no host shadow. Each CPU Expert worker acquires
+the placement QMD's exact generation through a SYS release before gathering
+its source rows. That generation survives descriptor Run resets. The owner
+adds no post or wait for this dependency. The existing per-layer owner
+route/walk and host Expert selection are still pending replacement.
+
+The new operation role changes catalogue ordinals. Prompt wire version 4
+rejects earlier catalogues rather than interpreting an old optional GEMM role
+as placement. Opaque module bytes and the outer Image root remain unchanged.
+The route fixture checks the saved cubin's original 80-byte placement ABI and
+actual encoder, the QSA workspace fixture checks repeated publication against
+a nonzero device slot, and the handoff fixture executes the actual CPU gather
+with poisoned source rows until its exact device generation arrives.
