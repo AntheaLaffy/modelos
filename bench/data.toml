@@ -74,8 +74,17 @@ size_gib = 0.00005
 path = "bench/corpora/qwen4-trace-hour.jsonl"
 kind = "corpus"
 source = "derived from {functions2021} and {azure_conv}"
-revision = "busiest hour, 4 identities, 178 requests, Azure lengths"
+revision = "busiest hour, 4 identities, 178 requests; text rebuilt 2026-11-14 as a real azure-conv prompt round-tripped at each row's declared length"
 size_gib = 0.00007
+note = "Until 2026-11-14 every one of the 178 rows carried the SAME 218-character placeholder while declaring 27..1024 tokens. `input_tokens` is metadata -- loadgen sends `text` verbatim (serve/eval/loadgen/main.cc:181) -- so the whole hour really issued 43-token requests; the headline run reports corpus_unique_prompts 1, corpus_reused_requests 177. Rebuilt from serve/eval/traces/azure-conv.jsonl: one contiguous real prefix per row at its declared length, checked by tokenizer round-trip, so declared shape and issued shape now agree."
+
+[data.corpus_qwen2_mixed_trace_hour]
+path = "bench/corpora/qwen2-mixed-trace-hour.jsonl"
+kind = "corpus"
+source = "derived from {functions2021} and {azure_conv}; the 111/67 split is the trace's own copy index"
+revision = "178 requests, two model identities; text rebuilt 2026-11-14"
+size_gib = 0.00007
+note = "The 8B half uses 128-token prompts because the family composes prefill only at 128 or 2048 rows (serve/engine/native-vllm-owner.c:81): a 181-token prompt lands on a 53-row final chunk and returns -EOPNOTSUPP however well it loaded. The 0.6B half keeps the trace's real 27..1024 lengths."
 
 [data.qwen3-8b-hf]
 path = "/workspaces/models/qwen3-8b-hf"
