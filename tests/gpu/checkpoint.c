@@ -2,13 +2,13 @@
 /* CPU transport fixture over the real Rust DMA encoder and channel ABI.
  * Completing the fixture copies opaque CPU bytes, never GPU arithmetic. */
 #include <assert.h>
-#include "../../../mem/state/checkpoint.h"
+#include "../../os/mem/state/checkpoint.h"
 #include <errno.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
 typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
-#include "../checkpoint.h"
+#include "../../os/dev/gpu/checkpoint.h"
 int real_native_post(struct mos_native_channel *,u64,u32,u32 *,u32,u64 *);
 int real_native_poll(struct mos_native_channel *,u64);
 static struct mos_native_channel channel;

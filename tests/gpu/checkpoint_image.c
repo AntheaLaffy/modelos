@@ -5,8 +5,8 @@
 #define main checkpoint_copy_fixture_main
 #include "checkpoint.c"
 #undef main
-#include "../../../../serve/offload/data-image.c"
-#include "../../../image/checkpoint.h"
+#include "../../serve/offload/data-image.c"
+#include "../../os/image/checkpoint.h"
 static u8 bank_bytes[0x70000];static unsigned generation=7,unmaps,frees,returns;
 static struct mos_data_image image;static unsigned resident_tier;
 void *mos_owner_ram_address(struct mos_object_id id,mos_u64 bytes)

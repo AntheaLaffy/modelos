@@ -4,7 +4,7 @@
 #define CHECKPOINT_IMAGE_MAIN image_fixture_main
 #include "checkpoint_image.c"
 #undef CHECKPOINT_IMAGE_MAIN
-#include "../../../../serve/offload/model.h"
+#include "../../serve/offload/model.h"
 struct joint_owner {
  struct {struct mos_committed_version version;} instance;
  struct mos_strata_checkpoint *state_target;

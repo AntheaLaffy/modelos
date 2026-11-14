@@ -77,7 +77,7 @@ unsafe fn post(m: *mut Linear) -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn mos_ce_linear_start(
     m: *mut Linear,
-    c: *mut c_void,
+    c: *mut Channel,
     source: u64,
     destination: u64,
     bytes: u64,

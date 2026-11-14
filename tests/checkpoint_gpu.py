@@ -37,10 +37,10 @@ with tempfile.TemporaryDirectory(prefix='modelos-checkpoint-copy-') as temporary
         for name in ['joint_state_acquire','joint_state_release','joint_state_prepare','joint_state_notify','mos_strata_model_state_poll']:
             signature=('FLASH_API int ' if name.startswith('mos_') else 'static int ')+name+'('
             a,b=function_span(source,signature);bodies.append(source[a:b])
-        fixture=(Path(__file__).parent/test).read_text().replace('/* ACTUAL_MODEL_ADAPTER */','\n'.join(bodies))
+        fixture=(ROOT/'tests/gpu'/test).read_text().replace('/* ACTUAL_MODEL_ADAPTER */','\n'.join(bodies))
         (d/'owner.c').write_text(fixture);test=str(d/'owner.c')
     subprocess.run(['cc','-std=gnu11','-O1','-g','-Wall','-Wextra','-Werror','-Wno-misleading-indentation',
-                    '-fsanitize=address,undefined','-Wl,--gc-sections','-I',str(Path(__file__).parent),str(Path(__file__).parent/test),
+                    '-fsanitize=address,undefined','-Wl,--gc-sections','-I',str(ROOT/'tests/gpu'),str(ROOT/'tests/gpu'/test),
                     str(d/'native.a'),'-ldl','-lpthread','-lm','-o',str(d/'check')],check=True)
     subprocess.run([str(d/'check')],check=True)
 print('PASS actual checkpoint '+('model adapter and Rust owner' if '--owner' in sys.argv else 'Data Image generation/lifetime binding' if '--image' in sys.argv else 'scatter')+
