@@ -15,15 +15,20 @@ struct mos_flash_live_plan {
  u32 staging_cap,cap,pcie_mode,pcie_num;
 };
 struct mos_flash_residency {u64 va,bytes;u32 layers,experts;};
+struct mos_flash_draft {
+ struct mos_flash_live_role_view tokens,steps,positions,row,drafts,probabilities;
+ u64 context,window;u32 heads,max_rows,max_drafts,min_p_bits,hc,embedding;
+};
 struct mos_flash_live {
  u8 magic[8];u32 version,header;u64 bytes;u32 max_tokens,top_k;
  u64 shape[9];struct mos_flash_live_plan plan;
  struct mos_flash_live_role_view roles[MOS_STRATA_LIVE_ROLES];
  struct mos_flash_residency residency;
+ struct mos_flash_draft draft;
 };
 struct mos_flash_live_workspace {
  const struct mos_flash_live *source;
- u64 window,positions,bytes;
+ u64 window,positions,bytes,draft_tokens,draft_out;
 };
 int mos_model_flash_live_layout(const void *,u64,u64,struct mos_flash_live_workspace *);
 #endif

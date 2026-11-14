@@ -130,7 +130,7 @@ struct joint_owner {
  bool step_slots;mos_u64 *step_row_positions;struct mos_data_view slot_ports;
 #if MOS_STRATA_DRAFT_HEAD
  struct mos_data_view draft_views[6];struct mos_mtp_inputs draft_inputs;
- int draft_tokens[MOS_STRATA_DRAFT_ROWS],draft_out[MOS_STRATA_DRAFT_ROWS];
+ int *draft_tokens,*draft_out;
  /* draft_sure: the leading drafts at or above min_p, the ones a window takes. */
  u32 slot_current,slot_bank[MOS_STRATA_SLOT_RANGES][MOS_STRATA_SLOTS];struct mos_committed_version slot_versions[MOS_STRATA_SLOTS];bool slot_ready;
  u64 task_calls,task_ns,task_rows,task_max_ns,task_hist[6];  /* measurement: CPU row phases (joint_tasks) */
@@ -683,6 +683,9 @@ static int joint_program_start(struct joint_owner **out,const void *raw,u64 raw_
  rc=mos_role_ram_alloc(4,bytes,4096,&id);if(rc)return rc;
  struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,bytes);o->id=id;
  o->live=live.source;
+#if MOS_STRATA_DRAFT_HEAD
+ o->draft_tokens=(void *)((u8 *)o+live.draft_tokens);o->draft_out=(void *)((u8 *)o+live.draft_out);
+#endif
  o->step_window=(void *)((u8 *)o+live.window);o->step_row_positions=(void *)((u8 *)o+live.positions);
  o->state_q8=(void *)((u8 *)o+state.q8);o->state_q8_capacity=state.positional_capacity;
  o->state_regions=(void *)((u8 *)o+state.regions);o->state_regions_capacity=state.region_capacity;
@@ -1169,15 +1172,15 @@ static int joint_draft_cpu(void *opaque,mos_u32 child) {
 static int joint_draft_start(struct joint_owner *o,u32 kind,const int *tokens,u32 rows,u32 position) {
  if(o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
  const struct mos_image_graph *t=joint_template(o,kind,rows);
- if(!tokens||!rows||!t||t->rows>ARRAY_SIZE(o->draft_tokens))return -EINVAL;
+ if(!tokens||!rows||!t||t->rows>o->live->draft.max_rows)return -EINVAL;
  for(u32 n=0;n<t->rows;n++)o->draft_tokens[n]=tokens[n<rows?n:rows-1];
  o->draft_kind=kind;o->draft_rows=t->rows;o->draft_kept=rows;o->draft_position=position;
  o->draft_posts=t->source->count;o->draft_steps=0;
  if(kind==MOS_IMAGE_PROGRAM_DRAFT) {
   /* MtpDrafter::draft: min(max_t-1, max_drafts) chain steps, none past the context. */
   u64 last=(u64)position+rows-1;
-  if(last>=strata_draft_head.context)return -EINVAL;
-  o->draft_steps=min_t(u64,min_t(u32,strata_draft_head.max_rows-1,strata_draft_head.max_drafts),strata_draft_head.context-last);
+  if(last>=o->live->draft.context)return -EINVAL;
+  o->draft_steps=min_t(u64,min_t(u32,o->live->draft.max_rows-1,o->live->draft.max_drafts),o->live->draft.context-last);
   if(!o->draft_steps||o->draft_steps>o->draft_posts)return -EINVAL;
   o->draft_posts=o->draft_steps;
  }
@@ -1222,7 +1225,7 @@ static int joint_draft_poll(struct joint_owner *o) {
    * probability reaches min_p, and the next window takes those drafts only. */
   if(o->draft_kind==MOS_IMAGE_PROGRAM_DRAFT) {
    u32 p=READ_ONCE(((const u32 *)o->draft_views[5].cpu)[o->draft_cursor]);
-   if(p<strata_draft_head.min_p_bits)o->draft_posts=o->draft_cursor+1;
+   if(p<o->live->draft.min_p_bits)o->draft_posts=o->draft_cursor+1;
    else o->draft_sure=o->draft_cursor+1;
   }
   if(++o->draft_cursor<o->draft_posts){o->draft_phase=5;return 0;}
@@ -1345,13 +1348,13 @@ static int joint_bind_poll(struct joint_owner *o) {
 #endif
 #if MOS_STRATA_DRAFT_HEAD
  {
-  const struct strata_draft_port *ports[]={&strata_draft_head.tokens,&strata_draft_head.steps,&strata_draft_head.positions,
-   &strata_draft_head.row,&strata_draft_head.drafts,&strata_draft_head.probabilities};
+  const struct mos_flash_live_role_view *ports[]={&o->live->draft.tokens,&o->live->draft.steps,&o->live->draft.positions,
+   &o->live->draft.row,&o->live->draft.drafts,&o->live->draft.probabilities};
   for(unsigned n=0;n<ARRAY_SIZE(ports);n++)JOINT_CHECK(mos_data_image_view(data,ports[n]->va,ports[n]->bytes,&o->draft_views[n]));
   struct mos_data_view *v=o->draft_views;
   o->draft_inputs=(struct mos_mtp_inputs){.tokens=v[0].cpu,.steps=v[1].cpu,.positions=v[2].cpu,.row=v[3].cpu,.drafts=v[4].cpu,
    .token_bytes=v[0].bytes,.step_bytes=v[1].bytes,.position_bytes=v[2].bytes,.row_bytes=v[3].bytes,.draft_bytes=v[4].bytes,
-   .context=strata_draft_head.context,.max_rows=strata_draft_head.max_rows,.heads=strata_draft_head.heads};
+   .context=o->live->draft.context,.max_rows=o->live->draft.max_rows,.heads=o->live->draft.heads};
  }
 #endif
  const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
@@ -2027,7 +2030,7 @@ FLASH_API int mos_strata_model_layer_routes(void *model,mos_u64 *routed,mos_u64 
 }
 FLASH_API mos_u32 mos_strata_model_drafts(void *model) {
 #if MOS_STRATA_DRAFT_HEAD
- return model?min_t(u32,strata_draft_head.max_rows-1,strata_draft_head.max_drafts):0;
+ const struct joint_owner *o=model;return o&&o->live->draft.max_rows?min_t(u32,o->live->draft.max_rows-1,o->live->draft.max_drafts):0;
 #else
  return 0;
 #endif

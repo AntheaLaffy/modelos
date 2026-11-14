@@ -1646,12 +1646,12 @@ static int prefill_prompt_multi(struct joint_owner *o,const int *tokens,const u3
 static int prefill_draft_cells(struct joint_owner *o,const int *tokens,const int *next,u32 rows,u64 position) {
  const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;struct prefill_path *p=&o->prefill;
  u64 row_bytes=(u64)g->n*g->hc*4;int rc;
- if(!strata_draft_head.window||row_bytes!=(u64)strata_draft_head.hc*strata_draft_head.embedding*4)return -EINVAL;
- for(u32 s=0;s<rows;s+=strata_draft_head.max_rows) {
-  u32 m=min_t(u32,strata_draft_head.max_rows,rows-s);int nx[8];
+ if(!o->live->draft.window||row_bytes!=(u64)o->live->draft.hc*o->live->draft.embedding*4)return -EINVAL;
+ for(u32 s=0;s<rows;s+=o->live->draft.max_rows) {
+  u32 m=min_t(u32,o->live->draft.max_rows,rows-s);int *nx=o->draft_tokens;
   for(u32 t=0;t<m;t++)nx[t]=s+t+1<rows?tokens[s+t+1]:next[0];
   WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),0);
-  struct mos_native_dma copy={p->buf.R+s*row_bytes,strata_draft_head.window,p->push.va+PF_SEM_LIST,m*row_bytes,1};
+  struct mos_native_dma copy={p->buf.R+s*row_bytes,o->live->draft.window,p->push.va+PF_SEM_LIST,m*row_bytes,1};
   rc=mos_native_dma_pushbuffer(&copy,(u32 *)((u8 *)p->push.cpu+PF_LIST_PUSH));if(rc)return rc;
   p->ticket=0;
   rc=mos_native_post(&o->channel,p->push.va+PF_LIST_PUSH,17,(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),1,&p->ticket);if(rc)return rc;

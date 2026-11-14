@@ -104,14 +104,7 @@ def prepare(config, header, programs=None):
             head = m.get('draft_head')
             if head is not None:
                 ports = ('tokens', 'steps', 'positions', 'row', 'drafts', 'probabilities')
-                out.write('#define MOS_STRATA_DRAFT_HEAD 1U\n#define MOS_STRATA_DRAFT_ROWS %dU\n' % head['max_rows'])
-                out.write('struct strata_draft_port {mos_u64 va,bytes;};\n')
-                # min_p as float32 bits: probabilities are >= 0, so their bits order as the floats do.
-                out.write('struct strata_draft_head_binding {struct strata_draft_port tokens,steps,positions,row,drafts,probabilities;mos_u64 context,window;mos_u32 heads,max_rows,max_drafts,min_p_bits,hc,embedding;};\n')
-                out.write('static const struct strata_draft_head_binding strata_draft_head={' +
-                          ','.join('{%dULL,%dULL}' % (head[p], head['bytes'][p]) for p in ports) +
-                          ',%dULL,%dULL,%dU,%dU,%dU,%dU,%dU,%dU};\n' % (head['context'], head['window'], head['heads'], head['max_rows'], head['max_drafts'],
-                                                         struct.unpack('<I', struct.pack('<f', head['min_p']))[0], head['hc'], head['embedding']))
+                out.write('#define MOS_STRATA_DRAFT_HEAD 1U\n')
             else:
                 out.write('#define MOS_STRATA_DRAFT_HEAD 0U\n')
             if live is not None:
@@ -128,7 +121,7 @@ def prepare(config, header, programs=None):
         temporary.unlink(missing_ok=True)
     return dict(directory=str(directory), producer_commit=m['producer_commit'], templates=rows,
                 source=dict(payload=str(payload), payload_bytes=m['payload_bytes'], context=m['context'], templates=graph_sources,
-                            residency=live['residency'] if live is not None else None),
+                            residency=live['residency'] if live is not None else None,draft=head),
                 live_bindings=dict(manifest=str(config['live_bindings']), residency=live['residency']) if live is not None else None,
                 source_run=m['source_run'], source_pack=m['source_pack'], context=m['context'], draft_head=m.get('draft_head'),
                 boundary='Actual Program QMDs/PBs and native tail descriptors of one capture; context/window bindings, '

@@ -239,7 +239,8 @@ def prepare(config, header, *, programs=None, graphs=None):
         if r['layers']!=geometry['layers'] or r['experts']!=geometry['experts']:
             raise ValueError('Live routing geometry differs from selected model weights')
         live_report['residency']=residency
-        live_binding=encode_live(live_report['roles'],live_report['shape'],live_report['max_t'],live_report['plan'],residency)
+        live_report['draft']=graphs.get('draft')
+        live_binding=encode_live(live_report['roles'],live_report['shape'],live_report['max_t'],live_report['plan'],residency,graphs.get('draft'))
     if text_meta is not None:
         from serve.image.flash_descriptor import encode as flash_descriptor
         arguments=source_arguments(m['source_run'])

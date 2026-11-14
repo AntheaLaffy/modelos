@@ -19,20 +19,26 @@ pub struct Plan {
 pub struct Residency {pub va:u64,pub bytes:u64,pub layers:u32,pub experts:u32}
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct Draft {
+    pub ports:[Role;6], pub context:u64, pub window:u64,
+    pub heads:u32,pub max_rows:u32,pub max_drafts:u32,pub min_p_bits:u32,pub hc:u32,pub embedding:u32,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Live {
     magic: [u8;8], version: u32, header: u32, bytes: u64,
     pub max_tokens: u32, pub top_k: u32,
-    pub shape: [u64;9], pub plan: Plan, pub roles: [Role;ROLES], pub residency: Residency,
+    pub shape: [u64;9], pub plan: Plan, pub roles: [Role;ROLES], pub residency: Residency, pub draft:Draft,
 }
 #[repr(C)]
-pub struct Workspace { pub source: *const Live, pub window: u64, pub positions: u64, pub bytes: u64 }
+pub struct Workspace { pub source: *const Live, pub window: u64, pub positions: u64, pub bytes: u64, pub draft_tokens:u64, pub draft_out:u64 }
 fn interval(at:u64, bytes:u64)->Result<(),i32> {
     if at==0 || at&3!=0 || bytes==0 || at>=1<<47 || bytes>(1<<47)-at {Err(-22)} else {Ok(())}
 }
 fn layout(data:&[u8],base:u64)->Result<Workspace,i32> {
     if data.as_ptr() as usize & 7 != 0 || data.len()!=size_of::<Live>() {return Err(-22);}
     let l:Live=record(data,0)?;
-    if l.magic!=*b"MOSLIV01" || l.version!=2 || l.header!=32 || l.bytes!=data.len() as u64
+    if l.magic!=*b"MOSLIV01" || l.version!=3 || l.header!=32 || l.bytes!=data.len() as u64
         || l.max_tokens==0 || l.top_k==0 || l.shape.iter().any(|&n|n==0)
         || l.plan.cap==0 || l.plan.staging_cap==0 || !matches!(l.plan.pcie_mode,1|2)
     {return Err(-22);}
@@ -65,10 +71,31 @@ fn layout(data:&[u8],base:u64)->Result<Workspace,i32> {
             if at<p+l.plan.sizes[k] && p<at+bytes {return Err(-22);}
         }
     }
+    let draft_rows=u64::from(l.draft.max_rows);
+    if draft_rows==0 {
+        if data[size_of::<Live>()-size_of::<Draft>()..].iter().any(|&b|b!=0) {return Err(-22);}
+    } else {
+        let d=&l.draft;
+        if draft_rows<2 || d.max_drafts==0 || d.heads==0 || d.hc==0 || d.embedding==0
+            || d.context<2 || d.min_p_bits>0x3f800000 {return Err(-22);}
+        for r in &d.ports {interval(r.va,r.bytes)?;}
+        let pos=u64::from(d.heads).checked_mul(2).and_then(|n|n.checked_add(2))
+            .and_then(|n|n.checked_mul(draft_rows)).and_then(|n|n.checked_mul(4)).ok_or(-22)?;
+        for (i,n) in [(0,draft_rows*4),(1,draft_rows*16),(2,pos),(3,draft_rows*4),
+                      (4,u64::from(d.max_drafts)*4),(5,u64::from(d.max_drafts)*4)] {
+            if d.ports[i].bytes<n {return Err(-22);}
+        }
+        let rows=draft_rows.checked_mul(u64::from(d.hc)).and_then(|n|n.checked_mul(u64::from(d.embedding)))
+            .and_then(|n|n.checked_mul(4)).ok_or(-22)?;
+        interval(d.window,rows)?;
+    }
     let window=base.checked_add(7).ok_or(-22)? & !7;
     let positions=window.checked_add(t.checked_mul(4).ok_or(-22)?).and_then(|n|n.checked_add(7)).ok_or(-22)? & !7;
     let bytes=positions.checked_add(t.checked_mul(8).ok_or(-22)?).ok_or(-22)?;
-    Ok(Workspace{source:data.as_ptr().cast(),window,positions,bytes})
+    let draft_tokens=bytes;
+    let draft_out=draft_tokens.checked_add(draft_rows*4).ok_or(-22)?;
+    let bytes=draft_out.checked_add(draft_rows*4).ok_or(-22)?;
+    Ok(Workspace{source:data.as_ptr().cast(),window,positions,bytes,draft_tokens,draft_out})
 }
 /// # Safety
 /// The immutable source lives through owner retirement. out is disjoint writable storage.

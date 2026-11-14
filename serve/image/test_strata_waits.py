@@ -68,7 +68,12 @@ class StrataWaits(unittest.TestCase):
             self.assertEqual((live.plan.staging,live.plan.staging_cap,live.plan.cap,live.plan.pcie_mode,
                               live.plan.cache_base,live.plan.cache_blob,live.plan.pcie_num),
                              (plan[8],plan[9],plan[10],plan[11],plan[12],plan[13],plan[14]))
-            self.assertEqual(workspace.bytes,workspace.positions+live.max_tokens*8)
+            draft=expected['draft'];ports=('tokens','steps','positions','row','drafts','probabilities')
+            self.assertEqual([(r.va,r.bytes) for r in live.draft.ports],[(draft[k],draft['bytes'][k]) for k in ports])
+            self.assertEqual({k:getattr(live.draft,k) for k in ('context','window','heads','max_rows','max_drafts','hc','embedding')},
+                             {k:draft[k] for k in ('context','window','heads','max_rows','max_drafts','hc','embedding')})
+            self.assertEqual(live.draft.min_p_bits,struct.unpack('<I',struct.pack('<f',draft['min_p']))[0])
+            self.assertEqual(workspace.bytes,workspace.positions+live.max_tokens*8+live.draft.max_rows*8)
             execution=data['prefill']['state']['execution']
             rotary=execution['rotary']
             self.assertEqual({k:getattr(source.weights.state.contents.rotary,k) for k in rotary},rotary)
