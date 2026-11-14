@@ -28,6 +28,20 @@ pub struct Commit {
     pub keep: u32,
     pub position: u64,
 }
+impl Version {
+    /// An immutable checkpoint may only name a fenced initialized/committed
+    /// bank, with its consumed-input history and a real owner epoch.
+    pub fn checkpoint(&self) -> Result<Self, i32> {
+        checked(self)?;
+        if self.valid != 1 || self.epoch == 0
+            || (self.position == 0 && self.history != [-1, -1])
+            || (self.position != 0 && self.history[1] < 0)
+            || (self.position > 1 && self.history[0] < 0) {
+            return Err(-22);
+        }
+        Ok(*self)
+    }
+}
 fn checked(v: &Version) -> Result<(), i32> {
     if v.valid > 1 || v.reserved != 0 || v.history.iter().any(|&t| t < -1) {
         return Err(-22);

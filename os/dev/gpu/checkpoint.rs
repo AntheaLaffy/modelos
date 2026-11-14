@@ -489,3 +489,138 @@ pub unsafe extern "C" fn mos_checkpoint_image_copy_cancel(job: *mut ImageCopy) {
         mos_checkpoint_copy_cancel(&mut (*job).copy)
     }
 }
+
+// The state transaction owns one existing ImageCopy child, used first for
+// current page-table readback and then for the logical state payload.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct StateInput {
+    pub image: *mut core::ffi::c_void,
+    pub channel: *mut Channel,
+    pub layout: crate::state::Layout,
+    pub version: *const crate::state::Version,
+    pub scratch: *mut crate::state::Q8,
+    pub regions: *mut Region,
+    pub scratch_capacity: u32,
+    pub region_capacity: u32,
+    pub maps_cpu: *mut core::ffi::c_void,
+    pub maps_va: u64,
+    pub maps_bytes: u64,
+    pub snapshot: u64,
+    pub snapshot_bytes: u64,
+    pub io: Io,
+    pub direction: u32,
+}
+#[repr(C)]
+pub struct StateCopy {
+    pub transfer: ImageCopy,
+    pub input: StateInput,
+    pub version: crate::state::Version,
+    pub layout: crate::state::Layout,
+    pub payload_bytes: u64,
+    pub phase: u32,
+    pub cancel: u32,
+    pub error: i32,
+}
+unsafe fn state_payload(j: &mut StateCopy) -> i32 {
+    let mut count = 0;
+    let mut bytes = 0;
+    let rc = crate::state::mos_checkpoint_state_plan(
+        &j.layout, j.version.position, j.input.regions, j.input.region_capacity,
+        &mut count, &mut bytes);
+    if rc != 0 { return rc; }
+    j.payload_bytes = bytes;
+    j.phase = 2;
+    mos_checkpoint_image_copy_start(&mut j.transfer, j.input.image, j.input.channel,
+        j.input.regions, count, j.input.snapshot, j.input.snapshot_bytes,
+        j.input.direction, &j.input.io)
+}
+/// # Safety
+/// Stable exclusive job and private, charged staging. All layout/schema/map
+/// owners, version, bank writer lease, snapshot, Image, channel and IO stay
+/// borrowed through terminal poll or recovery. Source version is immutable:
+/// SAVE uses the producing bank's actual Commit, RESTORE the saved Commit.
+/// RAM/VRAM mappings must exclude physical aliases. No key/cache publication
+/// is implied by start or a page-table fence.
+#[no_mangle]
+pub unsafe extern "C" fn mos_checkpoint_state_copy_start(
+    job: *mut StateCopy, input: *const StateInput,
+) -> i32 {
+    if storage(job, 1).is_err() || storage(input, 1).is_err() { return -22; }
+    let i = ptr::read(input);
+    if storage(i.version, 1).is_err() || i.direction > 1 { return -22; }
+    let version = match (*i.version).checkpoint() { Ok(v) => v, Err(rc) => return rc };
+    let j = &mut *job;
+    if matches!(j.phase, 1 | 2) || !j.transfer.pin.image.is_null()
+        || matches!(j.transfer.copy.phase, POST | POLL | UNKNOWN) { return -16; }
+    if version.position != 0 && (i.layout.positional_count == 0
+        || i.scratch_capacity < i.layout.positional_count) { return -22; }
+    j.input = i;
+    j.version = version;
+    j.layout = i.layout;
+    j.payload_bytes = 0;
+    j.cancel = 0;
+    j.error = 0;
+    let rc = if version.position == 0 {
+        j.layout.positional = ptr::null();
+        j.layout.positional_count = 0;
+        state_payload(j)
+    } else {
+        let mut count = 0;
+        let mut bytes = 0;
+        let rc = crate::state::mos_checkpoint_map_plan(
+            &j.layout, i.regions, i.region_capacity, &mut count, &mut bytes);
+        if rc != 0 { j.phase = 3; j.error = rc; return rc; }
+        if storage(i.maps_cpu.cast::<u32>(), bytes / 4).is_err()
+            || i.maps_bytes < bytes { j.phase = 3; j.error = -22; return -22; }
+        j.phase = 1;
+        mos_checkpoint_image_copy_start(&mut j.transfer, i.image, i.channel,
+            i.regions, count, i.maps_va, i.maps_bytes, 0, &i.io)
+    };
+    if rc != 0 {
+        j.error = rc;
+        if !matches!(j.transfer.copy.phase, POST | POLL | UNKNOWN) { j.phase = 3; }
+    }
+    rc
+}
+/// # Safety
+/// Same complete ownership as start. Only 1 proves BOTH readback and payload
+/// fences and an unchanged source Commit. Negative/uncertain completion never
+/// permits publication or bank reuse; actual child pins survive its ticket.
+#[no_mangle]
+pub unsafe extern "C" fn mos_checkpoint_state_copy_poll(job: *mut StateCopy) -> i32 {
+    if storage(job, 1).is_err() { return -22; }
+    let j = &mut *job;
+    if j.phase == 3 { return if j.error == 0 { 1 } else { j.error }; }
+    if !matches!(j.phase, 1 | 2) { return -22; }
+    let rc = mos_checkpoint_image_copy_poll(&mut j.transfer);
+    if rc != 1 {
+        if rc < 0 { j.error = rc; }
+        if j.transfer.copy.phase == DONE { j.phase = 3; }
+        return if j.error != 0 { j.error } else { 0 };
+    }
+    let rc = if j.error != 0 { j.error }
+        else if j.cancel != 0 { -125 }
+        else if ptr::read(j.input.version) != j.version { -116 }
+        else { 0 };
+    if rc != 0 { j.phase = 3; j.error = rc; return rc; }
+    if j.phase == 2 { j.phase = 3; return 1; }
+    let rc = crate::state::mos_checkpoint_maps_bind(
+        &j.input.layout, j.input.maps_cpu.cast::<u8>(), j.input.maps_bytes,
+        j.input.scratch, j.input.scratch_capacity, &mut j.layout);
+    let rc = if rc != 0 { rc } else { state_payload(j) };
+    if rc != 0 {
+        j.error = rc;
+        if !matches!(j.transfer.copy.phase, POST | POLL | UNKNOWN) { j.phase = 3; }
+    }
+    rc
+}
+/// # Safety
+/// Cancellation drains the actual child and never publishes a partial restore.
+#[no_mangle]
+pub unsafe extern "C" fn mos_checkpoint_state_copy_cancel(job: *mut StateCopy) {
+    if storage(job, 1).is_ok() && matches!((*job).phase, 1 | 2) {
+        (*job).cancel = 1;
+        mos_checkpoint_image_copy_cancel(&mut (*job).transfer);
+    }
+}

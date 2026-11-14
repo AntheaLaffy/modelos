@@ -4,6 +4,7 @@
 #include "data-image.h"
 #include "../../os/image/graphs.h"
 #include "../../os/image/image.h"
+#include "../../os/image/checkpoint.h"
 struct mos_text_model;
 /* Image activation is an owner-driven sequence of disk/CPU/MMU Ops.
  * The raw-directory view is exposed first (data=NULL), before opening the
@@ -40,6 +41,18 @@ int mos_strata_model_slot(void *model,mos_u32 slot);
  * commands remain owned through poll; no idle reset or whole-KV clear. */
 int mos_strata_model_state_post(void *model);
 int mos_strata_model_state_poll(void *model);
+/* Provider-owned mapped payload and charged private copy/map/Region staging.
+ * copy.image/channel/layout/version are bound by this model, not the caller.
+ * SAVE freezes the current bank Commit; RESTORE borrows target.version.
+ * Hold this descriptor, source version, payload/mappings and staging through
+ * state_poll==1 or recovery. Only then is SAVE version publishable.
+ * Currently admits the exclusive session bank, not slot-window banks.
+ */
+struct mos_strata_checkpoint {
+ struct mos_committed_version version;
+ struct mos_checkpoint_state_input copy;
+};
+int mos_strata_model_checkpoint_post(void *model,struct mos_strata_checkpoint *);
 struct mos_speculation;
 mos_u32 mos_strata_model_capacity(void *model);
 /* Post copies the input rows and pins the optional verification descriptor

@@ -65,3 +65,16 @@ the same command with --image. The existing C fixtures link actual Rust
 state/DMA/channel code and cover full logical payload permutation, pooled
 spare repair, exact tickets, uncertain retirement and Data Image generation
 pins. They emulate byte movement on CPU, not GPU arithmetic or cache hits.
+
+The existing checkpoint module also sequences a versioned state transaction.
+Its one ImageCopy child first reads current main/draft page tables into private
+RAM, then uses Memory's canonical logical state plan for SAVE or RESTORE.
+The frozen Commit is checked at both fences. Version zero uses the same
+transaction with running state only. Caller-owned staging is charged for that
+version, rather than assuming activation's smaller descriptor capacity.
+Cancellation drains the child; stale versions and uncertain copies never
+publish a snapshot. The adjacent Data Image fixture saves and restores actual
+opaque main/draft bytes under changed physical maps and tests both fences.
+Flash's normal initialized restore now uses this transaction. Its checkpoint
+port accepts provider-owned payload/staging for an exclusive session bank;
+slot-window projection and cache-key publication are separate owner work.

@@ -18,6 +18,7 @@ static struct mos_native_dma copies[64];static u32 commands[1024],release_word;
 static struct mos_checkpoint_copy_io io={copies,64,commands,1024,0x2000,0x3000,&release_word,7};
 static u32 gdn[16],ple[9],tail[6],dead[2],position,pooled[18];static u8 packed[136];
 static u8 key[2048],value[2048],key_scale[64],value_scale[64],whole[3320];
+static u8 draft_key[2048],draft_value[2048],draft_ks[64],draft_vs[64],state_snapshot[6504];
 static struct mos_checkpoint_qsa q={0x12000,0x13000,0x14000,0x15000,32,9};
 static struct mos_checkpoint_shape shape={0x10000,32,0x11000,sizeof(ple),2,1,2,4,&q};
 static struct mos_checkpoint_region regions[32];static u32 region_count;static u64 payload;
@@ -40,7 +41,10 @@ static void *mapped(u64 a,u32 n)
   {0x20000,packed,sizeof(packed)},{0x40000,key,sizeof(key)},{0x50000,value,sizeof(value)},
   {0x60000,key_scale,sizeof(key_scale)},{0x70000,value_scale,sizeof(value_scale)},
   {0x80000,whole,sizeof(whole)},{0x16000,gpu_pages,sizeof(gpu_pages)},
-  {0x17000,gpu_draft_pages,sizeof(gpu_draft_pages)},{0x19000,read_maps,sizeof(read_maps)}};
+  {0x17000,gpu_draft_pages,sizeof(gpu_draft_pages)},{0x19000,read_maps,sizeof(read_maps)},
+  {0x22000,draft_key,sizeof(draft_key)},{0x23000,draft_value,sizeof(draft_value)},
+  {0x24000,draft_ks,sizeof(draft_ks)},{0x25000,draft_vs,sizeof(draft_vs)},
+  {0x90000,state_snapshot,sizeof(state_snapshot)}};
  for(unsigned i=0;i<sizeof(maps)/sizeof(*maps);i++)if(a>=maps[i].va&&
     a-maps[i].va<=maps[i].bytes&&n<=maps[i].bytes-(a-maps[i].va))
   return (u8 *)maps[i].cpu+(a-maps[i].va);

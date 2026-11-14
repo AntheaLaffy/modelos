@@ -94,6 +94,90 @@ int main(void)
  assert(!mos_checkpoint_image_copy_start(&copy,&image,&channel,regions,region_count,0x20000,sizeof(packed),MOS_CHECKPOINT_SAVE,&io));
  poll_error=1;assert(mos_checkpoint_image_copy_poll(&copy)==-EIO&&image.pins==&copy.pin);
  poll_error=0;release_word=io.value;assert(mos_checkpoint_image_copy_poll(&copy)==-EIO&&!image.pins);
+
+ /* The versioned state transaction refreshes BOTH current tables with the
+  * existing child before copying the complete logical main/draft payload. */
+ struct mos_checkpoint_q8 pools[2]={
+  {0x40000,0x50000,0x60000,0x70000,0x15000,NULL,3,4,4,2,64,2,4,9,0,0x16000},
+  {0x22000,0x23000,0x24000,0x25000,0,NULL,3,4,4,2,64,0,0,0,1,0x17000}};
+ struct mos_checkpoint_q8 scratch[2];
+ struct mos_checkpoint_layout layout={shape,pools,2};
+ struct mos_committed_version version={4,9,{5,6},1,0};
+ struct mos_checkpoint_state_copy state={0};
+ struct mos_checkpoint_state_input input={.image=&image,.channel=&channel,
+  .layout=layout,.version=&version,.scratch=scratch,.regions=regions,
+  .scratch_capacity=2,.region_capacity=32,.maps_cpu=read_maps,
+  .maps_va=0x19000,.maps_bytes=sizeof(read_maps),.snapshot=0x90000,
+  .snapshot_bytes=sizeof(state_snapshot),.io=io,.direction=MOS_CHECKPOINT_SAVE};
+ reset();
+ for(unsigned i=0;i<sizeof(key);i++) {key[i]=i%251;value[i]=i%239;draft_key[i]=i%233;draft_value[i]=i%229;}
+ for(unsigned i=0;i<sizeof(key_scale);i++){key_scale[i]=i;value_scale[i]=i+99;draft_ks[i]=i+11;draft_vs[i]=i+19;}
+ u8 saved_key[2048],saved_value[2048],saved_draft_key[2048],saved_draft_value[2048];
+ u8 saved_ks[64],saved_vs[64],saved_draft_ks[64],saved_draft_vs[64];
+ memcpy(saved_ks,key_scale,sizeof(saved_ks));memcpy(saved_vs,value_scale,sizeof(saved_vs));
+ memcpy(saved_draft_ks,draft_ks,sizeof(saved_draft_ks));memcpy(saved_draft_vs,draft_vs,sizeof(saved_draft_vs));
+ memcpy(saved_key,key,sizeof(key));memcpy(saved_value,value,sizeof(value));
+ memcpy(saved_draft_key,draft_key,sizeof(draft_key));memcpy(saved_draft_value,draft_value,sizeof(draft_value));
+ int main_before[3],draft_before[3];
+ memcpy(main_before,gpu_pages,sizeof(main_before));memcpy(draft_before,gpu_draft_pages,sizeof(draft_before));
+ assert(!mos_checkpoint_state_copy_start(&state,&input)&&state.phase==1&&image.pins);
+ assert(!mos_checkpoint_state_copy_poll(&state)&&posts==1);
+ assert(mos_data_image_retire(&image)==-EBUSY);
+ job=state.transfer.copy;complete();
+ assert(!mos_checkpoint_state_copy_poll(&state)&&state.phase==2&&posts==2&&image.pins);
+ assert(!memcmp(read_maps,gpu_pages,sizeof(gpu_pages)));
+ assert(state.layout.positional[0].page_table==read_maps&&state.version.position==9);
+ assert(mos_data_image_retire(&image)==-EBUSY);
+ job=state.transfer.copy;complete();
+ assert(mos_checkpoint_state_copy_poll(&state)==1&&!image.pins&&state.payload_bytes==6488);
+ assert(mos_checkpoint_state_copy_poll(&state)==1);
+ /* Restore scatters into the destination's NEW maps, including draft,
+  * instead of reusing either activation maps or the SAVE map readback. */
+ gpu_pages[0]=1;gpu_pages[1]=3;gpu_pages[2]=0;
+ gpu_draft_pages[0]=2;gpu_draft_pages[1]=0;gpu_draft_pages[2]=3;
+ memset(key,0xa5,sizeof(key));memset(value,0xa5,sizeof(value));
+ memset(draft_key,0xa5,sizeof(draft_key));memset(draft_value,0xa5,sizeof(draft_value));
+ input.direction=MOS_CHECKPOINT_RESTORE;
+ assert(!mos_checkpoint_state_copy_start(&state,&input)&&state.phase==1);
+ job=state.transfer.copy;complete();assert(!mos_checkpoint_state_copy_poll(&state)&&state.phase==2);
+ job=state.transfer.copy;complete();assert(mos_checkpoint_state_copy_poll(&state)==1&&!image.pins);
+ for(unsigned i=0;i<3;i++) {
+  assert(!memcmp(key+gpu_pages[i]*512,saved_key+main_before[i]*512,512));
+  assert(!memcmp(value+gpu_pages[i]*512,saved_value+main_before[i]*512,512));
+  assert(!memcmp(draft_key+gpu_draft_pages[i]*512,saved_draft_key+draft_before[i]*512,512));
+  assert(!memcmp(draft_value+gpu_draft_pages[i]*512,saved_draft_value+draft_before[i]*512,512));
+  assert(!memcmp(key_scale+gpu_pages[i]*16,saved_ks+main_before[i]*16,16));
+  assert(!memcmp(value_scale+gpu_pages[i]*16,saved_vs+main_before[i]*16,16));
+  assert(!memcmp(draft_ks+gpu_draft_pages[i]*16,saved_draft_ks+draft_before[i]*16,16));
+  assert(!memcmp(draft_vs+gpu_draft_pages[i]*16,saved_draft_vs+draft_before[i]*16,16));
+ }
+ /* Source Commit changes and cancellation never start/publish payload. */
+ reset();state=(struct mos_checkpoint_state_copy){0};input.direction=MOS_CHECKPOINT_SAVE;
+ assert(!mos_checkpoint_state_copy_start(&state,&input));
+ version.epoch++;job=state.transfer.copy;complete();
+ assert(mos_checkpoint_state_copy_poll(&state)==-ESTALE&&!image.pins&&posts==1);
+ reset();state=(struct mos_checkpoint_state_copy){0};
+ assert(!mos_checkpoint_state_copy_start(&state,&input));
+ mos_checkpoint_state_copy_cancel(&state);assert(!mos_checkpoint_state_copy_poll(&state)&&image.pins);
+ job=state.transfer.copy;complete();
+ assert(mos_checkpoint_state_copy_poll(&state)==-ECANCELED&&!image.pins&&posts==1);
+ reset();state=(struct mos_checkpoint_state_copy){0};
+ assert(!mos_checkpoint_state_copy_start(&state,&input));
+ job=state.transfer.copy;complete();assert(!mos_checkpoint_state_copy_poll(&state)&&state.phase==2);
+ version.history[1]++;job=state.transfer.copy;complete();
+ assert(mos_checkpoint_state_copy_poll(&state)==-ESTALE&&!image.pins&&posts==2);
+ reset();state=(struct mos_checkpoint_state_copy){0};
+ version.valid=0;assert(mos_checkpoint_state_copy_start(&state,&input)==-EINVAL&&!posts);
+ version.valid=1;version.history[0]=-1;
+ assert(mos_checkpoint_state_copy_start(&state,&input)==-EINVAL&&!posts);
+ version.history[0]=5;
+ /* Version zero restores use this SAME transaction without positional cells. */
+ version.position=0;version.history[0]=version.history[1]=-1;
+ input.snapshot=0x20000;input.snapshot_bytes=sizeof(packed);input.direction=MOS_CHECKPOINT_RESTORE;
+ assert(!mos_checkpoint_state_copy_start(&state,&input)&&state.phase==2&&posts==1);
+ job=state.transfer.copy;complete();
+ assert(mos_checkpoint_state_copy_poll(&state)==1&&state.payload_bytes==136&&!image.pins);
+
  /* Only after the exact data fence can normal unmap/MMU/lease/free run. */
  int rc=0;for(unsigned n=0;n<16&&!rc;n++)rc=mos_data_image_retire(&image);
  assert(rc==1&&unmaps==1&&returns==1&&frees==1&&generation==8&&!image.phase);
@@ -103,9 +187,11 @@ int main(void)
  resident=(struct mos_program_resident){.object={123,3,8},.allocated=1};
  mapping=(struct mos_program_mapping){.lease=100,.ticket=99};
  image=(struct mos_data_image){.source=&source,.banks=&resident,.maps=&mapping,.phase=MOS_DATA_IMAGE_READY};
- copy=(struct mos_checkpoint_image_copy){0};reset();unknown_post=1;
- assert(mos_checkpoint_image_copy_start(&copy,&image,&channel,regions,region_count,0x20000,sizeof(packed),MOS_CHECKPOINT_SAVE,&io)==-EIO);
- assert(copy.copy.phase==MOS_CHECKPOINT_COPY_UNKNOWN&&image.pins==&copy.pin);
- assert(mos_checkpoint_image_copy_poll(&copy)==-EIO&&mos_data_image_retire(&image)==-EBUSY&&frees==1);
+ state=(struct mos_checkpoint_state_copy){0};reset();unknown_post=1;
+ version=(struct mos_committed_version){9,9,{5,6},1,0};
+ input.snapshot=0x90000;input.snapshot_bytes=sizeof(state_snapshot);input.direction=MOS_CHECKPOINT_SAVE;
+ assert(mos_checkpoint_state_copy_start(&state,&input)==-EIO);
+ assert(state.transfer.copy.phase==MOS_CHECKPOINT_COPY_UNKNOWN&&image.pins==&state.transfer.pin);
+ assert(mos_checkpoint_state_copy_poll(&state)==-EIO&&mos_data_image_retire(&image)==-EBUSY&&frees==1);
  return 0;
 }

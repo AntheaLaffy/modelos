@@ -35,7 +35,7 @@ struct joint_owner {
  struct mos_checkpoint_layout state_layout;
  struct {void *cpu;u64 va;} frame;
  u64 state_copies_offset,state_copies,state_command_offset,release_offset,copy_release_offset;
- struct mos_checkpoint_image_copy state_move;struct mos_data_image *load_data;
+ struct mos_checkpoint_state_copy state_move;struct mos_data_image *load_data;
  struct mos_native_channel channel;struct {u64 va,bytes;} state_base;
 };
 #include "serve/offload/state-image.h"

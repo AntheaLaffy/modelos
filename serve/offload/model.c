@@ -44,7 +44,9 @@ struct joint_owner {
  bool state_initial;
  struct joint_object state_base,state_maps;
  struct mos_checkpoint_layout state_layout;
- struct mos_checkpoint_image_copy state_move;
+ struct mos_checkpoint_state_copy state_move;
+ struct mos_committed_version state_initial_version;
+ struct mos_strata_checkpoint *state_target;
  struct mos_checkpoint_region *state_regions;u32 state_regions_capacity;
  struct mos_checkpoint_q8 *state_q8;u32 state_q8_capacity;
  mos_u32 state_regions_count;mos_u64 state_payload_bytes,state_epoch;
@@ -1416,7 +1418,7 @@ static int joint_bind_poll(struct joint_owner *o) {
   o->load_phase=24;return 0;
  case 24:
   if(o->state_maps.bytes) {
-   rc=mos_checkpoint_image_copy_poll(&o->state_move);if(rc!=1){if(rc<0)goto failed;return 0;}
+   rc=mos_checkpoint_image_copy_poll(&o->state_move.transfer);if(rc!=1){if(rc<0)goto failed;return 0;}
   }
   /* Restore the running plan after map readback reused its Region staging.
    * Binding below publishes CPU map views only after the actual CE fence. */
@@ -1429,7 +1431,8 @@ static int joint_bind_poll(struct joint_owner *o) {
   JOINT_CHECK(joint_state_copy_start(o,o->state_base.va,o->state_base.bytes,MOS_CHECKPOINT_SAVE));
   o->load_phase=23;return 0;
  case 23:
-  rc=mos_checkpoint_image_copy_poll(&o->state_move);if(rc!=1){if(rc<0)goto failed;return 0;}
+  rc=mos_checkpoint_image_copy_poll(&o->state_move.transfer);if(rc!=1){if(rc<0)goto failed;return 0;}
+  JOINT_CHECK(mos_commit_initialize(&o->state_initial_version));
   o->state_initial=true;
   JOINT_CHECK(prefill_load(o));
   JOINT_CHECK(joint_channel_put(o));o->load_phase=5;return 0;
@@ -1708,29 +1711,61 @@ FLASH_API int mos_strata_model_state_post(void *model) {
  if(o->execution.phase||joint_drafting(o)||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
  if(o->state_phase)return -EBUSY;
  if(o->state_initial)return 0;
- o->state_error=0;o->state_phase=1;return 0;
+ o->state_target=NULL;o->state_error=0;o->state_phase=1;return 0;
+}
+FLASH_API int mos_strata_model_checkpoint_post(void *model,struct mos_strata_checkpoint *target) {
+ struct joint_owner *o=model;if(!o||o->load_phase!=10||!target||target->copy.direction>1)return -EINVAL;
+ if(o->execution.phase||joint_drafting(o)||o->close_phase||o->state_phase||
+    o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ /* Canonical addresses currently describe the exclusive session bank. Slot
+  * views need their own generation-bearing layout before they can be saved. */
+ if(o->slot_current||o->policy.slot_windows)return -EOPNOTSUPP;
+ o->state_target=target;o->state_error=0;o->state_phase=1;return 0;
 }
 FLASH_API int mos_strata_model_state_poll(void *model) {
  struct joint_owner *o=model;if(!o)return -EINVAL;int rc;
  if(o->state_error)return o->state_error;
- if(!o->state_phase)return o->state_initial?1:-EINVAL;
+ if(!o->state_phase)return (o->state_initial||o->state_target)?1:-EINVAL;
  if(o->state_phase==1) {
   rc=joint_channel_get(o);if(rc==-EBUSY||rc==-EAGAIN)return 0;
   if(rc)return o->state_error=rc;o->state_phase=2;return 0;
  }
  if(o->state_phase==2) {
-  rc=joint_state_copy_start(o,o->state_base.va,o->state_base.bytes,MOS_CHECKPOINT_RESTORE);
+  struct mos_checkpoint_state_input input;
+  if(o->state_target) {
+   input=o->state_target->copy;
+   input.version=input.direction==MOS_CHECKPOINT_SAVE?&o->instance.version:&o->state_target->version;
+  } else {
+   input=(struct mos_checkpoint_state_input){
+    .version=&o->state_initial_version,.scratch=o->state_q8,.scratch_capacity=o->state_q8_capacity,
+    .regions=o->state_regions,.region_capacity=o->state_regions_capacity,
+    .snapshot=o->state_base.va,.snapshot_bytes=o->state_base.bytes,
+    .io=joint_state_copy_io(o),.direction=MOS_CHECKPOINT_RESTORE};
+  }
+  input.image=o->load_data;input.channel=&o->channel;input.layout=o->state_layout;
+  rc=mos_checkpoint_state_copy_start(&o->state_move,&input);
   if(rc)return o->state_error=rc;o->state_phase=3;return 0;
  }
  if(o->state_phase!=3)return -EINVAL;
- rc=mos_checkpoint_image_copy_poll(&o->state_move);if(!rc)return 0;
+ rc=mos_checkpoint_state_copy_poll(&o->state_move);if(!rc)return 0;
  if(rc!=1)return o->state_error=rc;
  rc=joint_channel_put(o);if(rc)return o->state_error=rc;
- rc=mos_commit_initialize(&o->instance.version);if(rc)return o->state_error=rc;
- o->policy.slot_windows=false;o->state_epoch++;
- o->state_phase=0;o->state_initial=true;
- pr_info("ROLE_FLASH_STATE_RESTORE version=0 epoch=%llu bytes=%llu positional_valid=0\n",o->state_epoch,o->state_payload_bytes);
- return 1;
+ if(o->state_target) {
+  if(o->state_move.input.direction==MOS_CHECKPOINT_SAVE)
+   o->state_target->version=o->state_move.version;
+  else {
+   rc=mos_commit_clone(&o->instance.version,&o->state_move.version);if(rc)return o->state_error=rc;
+   o->context_current=false;o->state_initial=false;o->policy.slot_windows=false;
+  }
+  pr_info("ROLE_FLASH_CHECKPOINT direction=%u epoch=%llu consumed=%llu bytes=%llu maps_fenced=%u\n",
+   o->state_move.input.direction,o->state_move.version.epoch,o->state_move.version.position,
+   o->state_move.payload_bytes,!!o->state_move.version.position);
+ } else {
+  rc=mos_commit_initialize(&o->instance.version);if(rc)return o->state_error=rc;
+  o->policy.slot_windows=false;o->state_epoch++;o->state_initial=true;
+  pr_info("ROLE_FLASH_STATE_RESTORE version=0 epoch=%llu bytes=%llu positional_valid=0\n",o->state_epoch,o->state_payload_bytes);
+ }
+ o->state_phase=0;return 1;
 }
 FLASH_API mos_u32 mos_strata_model_capacity(void *model) {
  struct joint_owner *o=model;return o?o->instance.binding.io.max_tokens:0;

@@ -100,3 +100,8 @@ self-aliased readback cannot publish views. Later bank versions use the generic
 current-map projection and their own producing/mapping fences; they are not
 compared against obsolete initialization values. Flash logs initial_match only
 when a nonempty transfer fenced and passed this comparison.
+
+Version.checkpoint admits only a real nonzero owner epoch, valid lineage and
+consistent consumed-input history. The CE state transaction freezes that
+record and checks it again after both data fences; a changed epoch/history is
+a stale source, never a reusable prefix. Position zero has initialized history.
