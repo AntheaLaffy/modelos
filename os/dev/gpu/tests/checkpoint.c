@@ -34,8 +34,20 @@ int mos_native_post(struct mos_native_channel *c,u64 push,u32 words,u32 *release
 }
 int mos_native_poll(struct mos_native_channel *c,u64 ticket)
 {return poll_error?-EIO:real_native_poll(c,ticket);}
+#ifdef CHECKPOINT_SLOT_FIXTURE
+static u8 slot_bytes[2][0x70000];static unsigned canonical_accesses;
+#endif
 static void *mapped(u64 a,u32 n)
 {
+#ifdef CHECKPOINT_SLOT_FIXTURE
+ const u64 base[2][2]={{0x1000000,0x1400000},{0x2000000,0x2800000}};
+ for(unsigned slot=0;slot<2;slot++)for(unsigned r=0;r<2;r++) {
+  u64 length=r?0x60000:0x10000;
+  if(a>=base[slot][r]&&a-base[slot][r]<=length&&n<=length-(a-base[slot][r]))
+   return slot_bytes[slot]+(r?0x10000:0)+a-base[slot][r];
+ }
+ if(a>=0x10000&&a<0x80000)canonical_accesses++;
+#endif
  struct {u64 va;void *cpu;size_t bytes;} maps[]={
   {0x10000,gdn,sizeof(gdn)},{0x11000,ple,sizeof(ple)},{0x12000,tail,sizeof(tail)},
   {0x13000,dead,sizeof(dead)},{0x14000,&position,4},{0x15000,pooled,sizeof(pooled)},

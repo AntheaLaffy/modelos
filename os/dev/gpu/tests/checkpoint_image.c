@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Reuse the real encoder/channel fixture; this part checks actual Data Image
  * ownership/retirement with CPU ObjectMemory ports, no device execution. */
+#define CHECKPOINT_SLOT_FIXTURE
 #define main checkpoint_copy_fixture_main
 #include "checkpoint.c"
 #undef main
@@ -11,8 +12,9 @@ static struct mos_data_image image;static unsigned resident_tier;
 void *mos_owner_ram_address(struct mos_object_id id,mos_u64 bytes)
 {return !resident_tier&&id.namespace==123&&id.slot==3&&id.generation==generation&&bytes<=sizeof(bank_bytes)?bank_bytes:NULL;}
 int mos_role_object_location(struct mos_object_id id,u64 *physical,u64 *bytes,u32 *tier)
-{if(id.namespace!=123||id.slot!=3||id.generation!=generation)return -EINVAL;
- *physical=0x800000;*bytes=sizeof(bank_bytes);*tier=resident_tier;return 0;}
+{const u32 extra[]={31,47,61,73,89};
+ if(id.namespace!=123||id.slot<3||id.slot>8||id.generation!=(id.slot==3?generation:extra[id.slot-4]))return -EINVAL;
+ *physical=0x800000+(id.slot-3)*0x100000;*bytes=sizeof(bank_bytes);*tier=resident_tier;return 0;}
 int mos_role_ram_alloc(u32 kind,u64 bytes,u64 align,struct mos_object_id *id)
 {(void)kind;(void)bytes;(void)align;(void)id;return -EOPNOTSUPP;}
 int mos_role_object_free(struct mos_object_id id)
@@ -201,6 +203,61 @@ int main(void)
  assert(!mos_checkpoint_state_copy_start(&state,&input)&&state.phase==2&&posts==1);
  job=state.transfer.copy;complete();
  assert(mos_checkpoint_state_copy_poll(&state)==1&&state.payload_bytes==136&&!image.pins);
+
+ /* Typed bank projection: two independent address deltas, distinct real
+  * Data Image Object generations, main+draft PTEs and full KV/scales. */
+ struct mos_data_image original=image;
+ struct mos_data_bank slot_banks[6];struct mos_program_alias slot_aliases[6];
+ struct mos_program_resident slot_residents[6];struct mos_program_mapping slot_maps[6];
+ const u64 slot_va[6]={0x10000,0x20000,0x1000000,0x1400000,0x2000000,0x2800000};
+ const u32 slot_gen[6]={7,31,47,61,73,89};
+ for(unsigned i=0;i<6;i++) {
+  slot_banks[i]=(struct mos_data_bank){.bytes=i%2?0x60000:0x10000};
+  slot_aliases[i]=(struct mos_program_alias){.bank=i,.va=slot_va[i]};
+  slot_residents[i]=(struct mos_program_resident){.object={123,3+i,slot_gen[i]},.allocated=1,.tier=1};
+  slot_maps[i]=(struct mos_program_mapping){.lease=100+i,.ticket=99+i};
+ }
+ struct mos_data_source slot_source={.banks=slot_banks,.aliases=slot_aliases,.count=6,.maps=6};
+ image=(struct mos_data_image){.source=&slot_source,.banks=slot_residents,.maps=slot_maps,.phase=MOS_DATA_IMAGE_READY};
+ u64 slot_rows[]={0x10000,0x10000,0x1000000,0x2000000,0x60000,0x20000,0x1400000,0x2800000};
+ struct mos_checkpoint_bank selected={slot_rows,sizeof(slot_rows),3,2,1,0};
+ for(unsigned i=0;i<sizeof(slot_bytes[0]);i++)slot_bytes[0][i]=i%251;
+ memset(slot_bytes[1],0xa5,sizeof(slot_bytes[1]));
+ const int src_main[]={2,0,1},src_draft[]={1,2,0},dest_main[]={1,3,0},dest_draft[]={2,0,3};
+ memcpy(slot_bytes[0]+0x6000,src_main,sizeof(src_main));memcpy(slot_bytes[0]+0x7000,src_draft,sizeof(src_draft));
+ memcpy(slot_bytes[1]+0x6000,dest_main,sizeof(dest_main));memcpy(slot_bytes[1]+0x7000,dest_draft,sizeof(dest_draft));
+ static u8 saved_slot[sizeof(slot_bytes[0])];memcpy(saved_slot,slot_bytes[0],sizeof(saved_slot));
+ version=(struct mos_committed_version){19,9,{5,6},1,0};reset();state=(struct mos_checkpoint_state_copy){0};
+ assert(!mos_checkpoint_frame_bind(&frame,frame_ram,0xb0000,sizeof(frame_ram),&input));
+ input.image=&image;input.channel=&channel;input.layout=layout;input.version=&version;input.direction=MOS_CHECKPOINT_SAVE;input.bank=selected;
+ canonical_accesses=0;
+ assert(!mos_checkpoint_state_copy_start(&state,&input)&&image.pins&&state.phase==1);
+ assert(mos_data_image_retire(&image)==-EBUSY);
+ job=state.transfer.copy;complete();assert(!mos_checkpoint_state_copy_poll(&state)&&state.phase==2);
+ assert(!memcmp(input.maps_cpu,src_main,sizeof(src_main))&&!memcmp((u8 *)input.maps_cpu+sizeof(src_main),src_draft,sizeof(src_draft)));
+ job=state.transfer.copy;complete();assert(mos_checkpoint_state_copy_poll(&state)==1&&!image.pins&&state.payload_bytes==6488);
+ selected.selected=2;input.bank=selected;input.direction=MOS_CHECKPOINT_RESTORE;
+ assert(!mos_checkpoint_state_copy_start(&state,&input)&&state.phase==1);
+ job=state.transfer.copy;complete();assert(!mos_checkpoint_state_copy_poll(&state)&&state.phase==2);
+ assert(!memcmp(input.maps_cpu,dest_main,sizeof(dest_main))&&!memcmp((u8 *)input.maps_cpu+sizeof(dest_main),dest_draft,sizeof(dest_draft)));
+ job=state.transfer.copy;complete();assert(mos_checkpoint_state_copy_poll(&state)==1&&!image.pins);
+ struct mos_checkpoint_region expected[32];u32 expected_n=0;u64 expected_bytes=0;
+ assert(!mos_checkpoint_state_plan(&state.layout,version.position,expected,32,&expected_n,&expected_bytes));
+ assert(!mos_checkpoint_bank_project(&selected,expected,expected_n));
+ for(unsigned i=0;i<expected_n;i++) {
+  const struct mos_checkpoint_region *r=expected+i;
+  assert(!memcmp(mapped(r->address,r->bytes),frame_ram+frame.payload+r->offset,r->bytes));
+  if(r->mirror)assert(!memcmp(mapped(r->mirror,r->bytes),frame_ram+frame.payload+r->offset,r->bytes));
+ }
+ assert(!memcmp(slot_bytes[0],saved_slot,sizeof(saved_slot))&&!canonical_accesses);
+ // A stale selected Object generation after readback must never post payload.
+ reset();state=(struct mos_checkpoint_state_copy){0};input.direction=MOS_CHECKPOINT_SAVE;input.bank.selected=1;
+ assert(!mos_checkpoint_state_copy_start(&state,&input));slot_residents[3].object.generation--;
+ job=state.transfer.copy;complete();assert(mos_checkpoint_state_copy_poll(&state)==-EINVAL&&posts==1&&!image.pins);
+ slot_residents[3].object.generation++;
+ reset();state=(struct mos_checkpoint_state_copy){0};input.bank.selected=3;
+ assert(mos_checkpoint_state_copy_start(&state,&input)==-EINVAL&&!posts&&!image.pins);
+ image=original;input.bank=(struct mos_checkpoint_bank){0};
 
  /* Only after the exact data fence can normal unmap/MMU/lease/free run. */
  int rc=0;for(unsigned n=0;n<16&&!rc;n++)rc=mos_data_image_retire(&image);
