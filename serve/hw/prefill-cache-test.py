@@ -45,11 +45,14 @@ int main(void) {
   for(u32 i=0;i<104;i++){
    u32 want=original[i];
    if(!first&&i==14)want&=~((1U<<28)|(1U<<29));
+   if(!first&&i==19)want=(want&~(3U<<16))|(3U<<16);
    if(!first&&i==99)want&=~0x1001U;
    assert(actual[i]==want);
   }
   assert((actual[14]&(15U<<24))==(15U<<24)); /* texture/shader data */
-  assert(actual[9]==original[9] && actual[19]==original[19]); /* SYS/CWD/R/D */
+  assert(actual[9]==original[9]); /* both FE SYS releases, R/D */
+  assert((actual[19]&~(3U<<16))==(original[19]&~(3U<<16)));
+  assert(((actual[19]>>16)&3)==(first?1U:3U)); /* first SYS, later device L1 */
   assert(!memcmp(actual+24,original+24,4*sizeof(u32)));
   assert(actual[99]==(first?0x1011U:0x10U));
  }
@@ -67,4 +70,4 @@ with tempfile.TemporaryDirectory(prefix='modelos-prefill-cache-') as directory:
     subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-I', str(root),
                     '-x', 'c', '-', '-o', str(d/'check')], input=c, text=True, check=True)
     subprocess.run([str(d/'check')], input=encoded, check=True)
-print('PASS actual native encoders + host policy: first global refresh, later immutable code/CB reuse, DATA/SYS/R/D unchanged')
+print('PASS actual native encoders + host policy: first global refresh, later immutable code/CB reuse, DATA/FE_SYS/R/D unchanged; later roots use device CWD')

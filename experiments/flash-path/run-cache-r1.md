@@ -60,3 +60,22 @@ The paired-wall subset excludes one layer on the fourth prompt; it is not
 a complete all-layer disjoint time partition. Output position differences
 versus the previous PF0 scene: [{'case': 'sg5-0', 'different': 0}, {'case': 'sg5-1', 'different': 42}, {'case': 'sg5-2', 'different': 0}, {'case': 'sg5-3', 'different': 103}, {'case': 'sg5-4', 'different': 0}]. Independent oracle unavailable5.
 Goal~213ms median and147.70tok/s four-client throughput remain unfinished.
+
+
+## Subsequent-root CWD scope
+
+A later source audit finds the generated root retains CWD L1_SYSMEMBAR=1
+although it follows the previous segment's D FE_SYSMEMBAR and the current
+C/LIST SYS acquires. Original captured window QMDs predominantly use
+L1_MEMBAR=3, which the existing dependent-QMD encoder also selects for
+GPU-only producer data. Subsequent prefill roots now use this device L1
+scope too. The first root of every run keeps L1_SYSMEMBAR; every primary
+and secondary FE_SYSMEMBAR, data-cache invalidation, ring-reader release,
+CPU join and both actual channel tickets remains unchanged. No NONE
+barrier, device code or generic native-launch change is introduced.
+
+This removes a redundant system scope at a specific already-fenced boundary;
+it does not establish how much of the cold prompt gap it costs. The existing
+actual-encoder fixture checks the scope and unchanged unrelated words. GPU
+execution/performance remains pending in the fixed long-prompt batch, rather
+than another five-request c1 scene per small change.

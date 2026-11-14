@@ -10,7 +10,14 @@
  * Data caches, CWD membars and QMD release0/release1 are never relaxed. */
 static inline void prefill_cache_qmd(u32 *q,bool first)
 {
- if(!first)q[14]&=~((1U<<28)|(1U<<29)); /* QMDv5 instruction/constant, bits476/477 */
+ if(!first){
+  q[14]&=~((1U<<28)|(1U<<29)); /* QMDv5 instruction/constant, bits476/477 */
+  /* This root follows the previous segment's D FE_SYSMEMBAR and the
+   * current C/LIST SYS acquires. L1_MEMBAR orders device dependencies,
+   * just as for the existing dependent QMDs. Keep the FIRST root's
+   * L1_SYSMEMBAR and every tail/secondary FE_SYSMEMBAR unchanged. */
+  q[19]=(q[19]&~(3U<<16))|(3U<<16); /* clcec0qmd.h CWD_MEMBAR_TYPE625:624 */
+ }
 }
 /* The existing mos_native_pushbuffer eight-word root packet has method021c
  * at words2/3. Keep every unrelated bit; the QMD/root address is untouched. */
