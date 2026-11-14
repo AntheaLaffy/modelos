@@ -83,3 +83,32 @@ This proposal is implementation discussion, not an edit to `docs/design.md`.
 The version-3 format is explicit until runtime binding is implemented. If its
 record schema cannot represent a required original program ABI, extend the
 schema version before publishing that input; do not silently reinterpret it.
+
+## Runtime progress, Turn 84
+
+The sole dual-disk build #304 compiled and linked both original host families.
+The runtime now derives per-Instance geometry and selects original role tables
+from its decoded directory. Native catalogue keys are input-owned; key 2 stays
+reserved for Flash. A prepared context supplies its own semantic identity and
+actual resource envelope to Rust adoption. These explicit labels are not
+payload hashes. Copy operation receipts retain the loaded key, and scoped HTTP
+copy, idle and wake controls recognize native keys beyond the default.
+
+Text dispatch copies the selected Instance name into the posted CPU call. The
+current native text service deliberately supports one shared immutable codec:
+packaging resolves each native input's checkpoint tokenizer and compares its
+actual JSON bytes with the selected boot tokenizer. The real 0.6B and 8B JSONs
+are byte-for-byte equal at 11,422,654 bytes. Equal vocabulary sizes alone are
+insufficient, and a different codec is rejected rather than silently using
+the default. Flash keeps its separate text model. This is not a general
+per-Image tokenizer loader.
+
+CPU checks cover foreign catalogue adoption, retained operation labels,
+actual C/Rust ownership, decoder-name lifetime and tokenizer compatibility.
+They do not establish heterogeneous GPU execution. The existing short
+three-Instance/six-Request/48-token capability can select explicit native
+devices and verify their returned keys; its next affected execution uses
+default 0.6B, private 8B, and private 0.6B. The original corpus, request count
+and lifecycle boundaries remain intact. No full SLO or capacity claim follows
+from that test. The compiled default factory/image.rs and explicit version-2
+bootstrap remain unfinished work; the first todo item is still open.
