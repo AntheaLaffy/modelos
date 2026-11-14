@@ -174,7 +174,8 @@ int main(void) {
      * while another reader is open cannot change its extent or device. */
     image.segment[1].reserved=2;image.segment[1].physical=0;
     image.segment[1].sector=image.segment[1].crc32=0;
-    assert(!strcmp(native_scene_disk_name(),"model-vdc"));
+    image.version=4;image.segment[5].kind=8;image.segment[5].source_device=3;
+    assert(!strcmp(role_image_source_name(5),"model-vdc"));
     u64 descriptor[3]={99,99,99};
     assert(role_native_image_source_next(0,descriptor)==2&&descriptor[0]==1&&descriptor[1]==2&&descriptor[2]==8192);
     assert(role_native_image_source_next(2,descriptor)==6&&descriptor[0]==5);

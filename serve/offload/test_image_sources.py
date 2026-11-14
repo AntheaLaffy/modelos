@@ -16,6 +16,7 @@ use modelos_core::memory::{ObjectMemory,Range,Tier};
 static mut MEMORY:ObjectMemory<32,64>=ObjectMemory::new(71);
 unsafe fn memory()->&'static mut ObjectMemory<32,64>{&mut *addr_of_mut!(MEMORY)}
 #[no_mangle] extern "C" fn mos_strata_disk_bytes(d:*mut c_void)->u64{unsafe{*(d as *const u64)}}
+#[no_mangle] extern "C" fn role_runtime_fault()->!{std::process::abort()}
 #[no_mangle] extern "C" fn mos_strata_disk_read_limit(_: *mut c_void)->u32{4096}
 fn main(){unsafe{
  use image_moves::*;
