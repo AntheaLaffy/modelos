@@ -32,6 +32,25 @@ So:
 2. **A review of the software architecture and code quality runs every six hours.** It runs at 00:41, 06:41, 12:41 and 18:41 UTC, from `/workspaces/.agent-state/lanes/REVIEW/review-loop.sh`: a fresh `claude -p` with the Agent tool disallowed, beside the detour audit, whose prompt stays fixed (quote 219). It writes `REVIEW/review-<UTC hour>.md` with four parts: design match per piece and per mechanism, duplication and dead code, layout and coupling, and a cleanup list per owning lane. The first one ran at about 21:10 UTC on 11-14. The coordinator checks each review, and moves its cleanup steps into the lanes' lists here.
 3. **Cleanup is landing work, now.** Each lane deletes the old C that its Rust has replaced, starting with the largest. Owner loops: `flash` (B) folds the C loops into `os/engine`, and `codex` moves the native Qwen path onto it, then both delete the C loops. Capture paths: `codex` keeps one. Code nothing calls is deleted by whoever owns it. Git keeps history; raw data stays.
 
+**First architecture review, 21 UTC on 11-14** (`/workspaces/.agent-state/lanes/REVIEW/review-2026-11-14T21.md`; the coordinator spot-checked three findings). None of A to E is done, so optimization stays off. The cleanup list, each item with its owner, starting with what can be done now:
+
+| # | Cleanup | Removes | Owner | First needs |
+|---|---|---|---|---|
+| 1 | Build `os/` as one crate. Today `serve/core/kernel.rs` and `serve/core/src/lib.rs` both pull `os/image`, `os/mem`, `os/engine` and `models` in through `#[path]`, so the image holds two copies of their types and static state. `serve/gpu-native` pulls in `os/mem/state` a third time | part of `kernel.rs` (642 lines) | `codex` | nothing |
+| 2 | One prefix cache: delete `PrefixCache`, `SLOTS` and `PREFIX_TOKENS` in `serve/core/src/objects.rs`, and use `os/mem/prefix` | unknown | `kv` | nothing |
+| 3 | Delete probes nothing calls: `serve/hw/observer.c`, `capacity-probe.c`, `remap-*`, `m3/diff.py`, `m3/pte_capture.py`; plus `serve/prepare_model.py` (owner `codex`) | 575 lines | `flash` | nothing |
+| 4 | Delete the three symlinks in `serve/` that point into `experiments/`, and `serve/gpu/`, which holds only a README | — | `flash` | nothing |
+| 5 | Model facts from the Image, in the 8 places of review section 3.4 (`os/image/layout.rs`, `os/platform/service.c`, `native-vllm-owner.c`, `vllm_linear.rs`, `vllm_embedding.rs`, `loss.rs`, `instance.h`, `build.py`) | small; it is part of finishing A and D | `codex` (`objects.rs`: `kv`) | nothing |
+| 6 | Rename the `strata` and `flash` symbols under `os/` to what they do | — | each file's owner | do it with item 7 |
+| 7 | One owner loop in Rust in `os/engine`, replacing `engine.c`, `native-owner.c`, `native-vllm-owner.c`, `native-relocation.c`, `native-image-binding.c`, `model.c` and `prefill.c` | about 8,500 lines of C | `flash` (B, the loop and `prefill.c`), `codex` (the native Qwen path) | B's Programs join on the device, and the smoke stays at r11 or better |
+| 8 | One CPU worker entry: `role-step.rs`, `role-experts.rs`, `offload/native.rs` and `mailbox.rs` into `os/engine/worker.rs` | 1,141 lines | `flash` | with item 7 |
+| 9 | One capture tool, out of `serve/kernels`, `serve/gpu-l1`, `bootstrap`, `serve/hw/m3` and `tools/offload`; the runtime parts of `gpu-l1/generic` move to `os/dev/gpu` | thousands of lines | `codex` | the kept tool rebuilds every capture input that `inputs.json` names |
+| 10 | Delete the `serve/core/strata-*.c` recorder fragments nothing calls | 1,839 lines | `codex` | confirm the recorder outside the tree reads none of them; if it does, move them into the one capture tool |
+| 11 | The missing mechanisms: access counters, runlist priorities and preemption, BAR with NVMe peer-to-peer, replayable faults put to use | new code | `kv` (faults, counters, BAR), `flash` (runlists, preemption) | nothing |
+| 12 | Move the rest of `serve/` into the target layout (about 63,000 lines, a move only) | — | each owner | item 7 |
+
+**Where tests live (decided, review 3.1):** a module's unit tests stay beside it (Rust `#[cfg(test)]` modules and `*_tests.rs`). Fixtures, probes, job runners and tests that span modules go to `tests/`. So the 146 test files in runtime directories split by that line, and each owner moves its own share when it next touches the directory.
+
 ## Lanes since 19:10 UTC on 11-14
 - The local Codex login reached 96%, so `dma` stops after its running turn (operator: "本地可以用到剩下 5%"). **B passes to `flash` (omp)**, together with dma's part of the code. It starts from the handover at the end of `ws/dma/cont.md`. The first target is the 83 to 89% of each prompt the GPU sits idle between patch points (`51694d26`): the per-layer host waits the device-driven Step removes.
 - `codex` and `kv` run in the Workspace on the cluster Codex login (yusen356) since 18:25 and 18:37, in fresh sessions from `ws/<lane>/brief.md`.
