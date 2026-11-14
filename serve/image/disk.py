@@ -13,7 +13,7 @@ import tempfile
 import zlib
 
 
-def prepare(output, directory, segments, arenas, reuse_only=False, *, external_native=None):
+def prepare(output, directory, segments, arenas, reuse_only=False, *, external_native=None, external_natives=None):
     output, directory = Path(output), Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     metadata = output / "image.json"
@@ -27,12 +27,21 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
         )
         for kind, pa, path in segments
     ]
-    if external_native is not None:
+    if external_native is not None and external_natives is not None:
+        raise ValueError('Name either the legacy model disk or the complete native catalogue')
+    native_disks = list(external_natives) if external_natives is not None else ([external_native] if external_native else [])
+    if native_disks:
         from serve.image.model_disk import device_index
         models = [r for r in layout if r['kind'] == 6]
-        if len(models) != 1 or models[0]['physical'] or models[0]['path'] != external_native['path'] or models[0]['bytes'] != external_native['bytes']:
+        if len(models) != len(native_disks):
             raise ValueError('External native descriptor differs from the model disk')
-        models[0]['device'] = device_index(external_native['device']) + 1
+        used = set()
+        for model, disk in zip(models, native_disks):
+            device = device_index(disk['device']) + 1
+            if model['physical'] or model['path'] != disk['path'] or model['bytes'] != disk['bytes'] or device in used:
+                raise ValueError('External native descriptor differs from the model disk')
+            used.add(device)
+            model['device'] = device
     arenas = [list(a) for a in arenas]
     cached = json.loads(metadata.read_text()) if metadata.exists() else None
     old_disk = Path(cached.get("disk", output / "image.raw")) if cached else None
@@ -79,7 +88,7 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
             )
         header = bytearray(512)
         struct.pack_into(
-            "<8sIIII", header, 0, b"MOSGPU01", 2 if external_native else 1, 0, len(layout), len(arenas)
+            "<8sIIII", header, 0, b"MOSGPU01", 2 if native_disks else 1, 0, len(layout), len(arenas)
         )
         if len(layout) > 8 or len(arenas) > 6:
             raise ValueError("MOSGPU01 descriptor capacity exceeded")

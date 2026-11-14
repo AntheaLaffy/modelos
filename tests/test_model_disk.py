@@ -11,6 +11,44 @@ from serve.image.model_disk import attach, describe, device_index
 
 
 class ModelDisk(unittest.TestCase):
+    def test_two_directory_images_publish_one_boot_catalogue_without_copying_models(self):
+        from serve.image.native_descriptor import append_to_unpublished
+        from serve.image.model_disk import catalog_inputs, attach_all
+        from tests.test_native_descriptor import fixture, image_header
+        import io
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);rows=[]
+            for family, device in [(0,'vda'),(1,'vdb')]:
+                target=root/device;target.mkdir()
+                manifest=fixture(family)
+                manifest['payload']=dict(file='image.bin',bytes=manifest['layout']['bytes'])
+                stream=io.BytesIO(image_header(manifest).ljust(4096,b'\0')+b'X'*(manifest['layout']['bytes']-4096))
+                manifest=append_to_unpublished(stream,manifest)
+                (target/'image.bin').write_bytes(stream.getvalue())
+                (target/'image.json').write_text(json.dumps(manifest))
+                rows.append(dict(directory=str(target),disk_device=device))
+            bound=catalog_inputs(dict(native_models=rows))
+            self.assertEqual([r['manifest']['catalog']['key'] for r in bound],[1,3])
+            self.assertEqual([r['disk']['device'] for r in bound],['vda','vdb'])
+            tiny=root/'bootstrap';tiny.write_bytes(b'B'*512)
+            segments=[(1,4096,tiny)]+[(6,0,Path(r['disk']['path'])) for r in bound]
+            out=root/'out';out.mkdir()
+            disk=prepare(out,root/'images',segments,[],external_natives=[r['disk'] for r in bound])
+            data=disk.read_bytes();self.assertEqual(len(data),1024)
+            for index, row in enumerate(bound,1):
+                self.assertEqual(struct.unpack_from('<IIQQQII',data,24+index*40),
+                                 (6,index,0,row['disk']['bytes'],0,0,0))
+            self.assertEqual(prepare(out,root/'images',segments,[],reuse_only=True,
+                external_natives=[r['disk'] for r in bound]),disk)
+            scene=attach_all(dict(data_disks=[dict(path=str(tiny))]),[r['disk'] for r in bound],insert_scene_inputs=True)
+            self.assertEqual([d['path'] for d in scene['data_disks']],
+                             [str(root/'vda/image.bin'),str(root/'vdb/image.bin'),str(tiny)])
+            with self.assertRaises(ValueError):catalog_inputs(dict(native_models=[rows[0],dict(rows[1],disk_device='vda')]))
+            with self.assertRaises(ValueError):catalog_inputs(dict(native_models=[rows[0],dict(rows[0],disk_device='vdb')]))
+            manifest=json.loads((root/'vdb/image.json').read_text());manifest['catalog']['key']=1
+            (root/'vdb/image.json').write_text(json.dumps(manifest))
+            with self.assertRaises(ValueError):catalog_inputs(dict(native_models=rows))
+
     def test_compiled_model_ordinals_precede_scene_inputs_without_reordering_them(self):
         from serve.image.model_disk import attach_all
         with tempfile.TemporaryDirectory() as directory:

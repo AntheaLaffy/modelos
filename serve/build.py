@@ -43,7 +43,9 @@ OUT.mkdir(parents=True, exist_ok=True)
 output_lock = (OUT / ".build.lock").open("a")
 fcntl.flock(output_lock, fcntl.LOCK_EX)
 image_inputs = json.loads(a.inputs.read_text())
-catalog_path=a.catalog or image_inputs.get("catalog") or json.loads((REPO/"serve/image/inputs.json").read_text()).get("catalog")
+catalog_path=a.catalog or image_inputs.get("catalog")
+if not catalog_path and not image_inputs.get('native_models'):
+    catalog_path=json.loads((REPO/"serve/image/inputs.json").read_text()).get("catalog")
 source_path = Path(a.linux_source or paths["sources"] / "linux").resolve()
 def current_build_state():
     return build_state(REPO, a.inputs, catalog_path, source_path)
@@ -149,7 +151,10 @@ else:
 from serve.hw.m3.program import hardware_header
 bringup = boot_report["named_program"]
 hardware_header(bringup["parameters"], GPU / "bringup-parameters.h")
-model = dict(image_inputs["native_model"])
+from serve.image.model_disk import catalog_inputs as native_catalog_inputs
+native_catalog = native_catalog_inputs(image_inputs, default_catalog=catalog_path)
+model = native_catalog[0]['model']
+model_disks = [row['disk'] for row in native_catalog]
 # All new native weights live on model disks. Older input manifests remain
 # usable without silently embedding a whole checkpoint in the boot Image.
 if not model.get("disk_device"):
@@ -296,6 +301,7 @@ segments = [
     (5, 0x600000000, offload_payload),
     (6, 0x380000000, model_dir / model_manifest["payload"]["file"]),
 ]
+segments += [(6, 0, Path(row['disk']['path'])) for row in native_catalog[1:]]
 if captured_payload:
     segments.insert(2,(3, 0x100000000, captured_payload))
 if strata_program_payload:
@@ -327,7 +333,7 @@ elif any(start<end and begin<start+native_bytes for begin,end in occupied):
 physical_end=max(0 if model_disk else start+native_bytes,*(end for _,end in occupied))
 required_memory_mib=max(32768,((physical_end+(4<<30)+(1<<30)-1)//(1<<30))*1024)
 image = prepare_disk(
-    OUT, paths["images"], segments, arenas, a.code_only, external_native=model_disk
+    OUT, paths["images"], segments, arenas, a.code_only, external_natives=model_disks
 )
 shutil.copyfile(REPO / "kernel/modelos.config", OUT / ".config")
 run(
@@ -501,6 +507,9 @@ receipt.write_text(
             gpu_placement_progress=True,
             native_model=model,
             model_disk=model_disk,
+            model_disks=model_disks,
+            native_catalog=[dict(device=row['disk']['device'],bytes=row['disk']['bytes'],
+                catalog=row['manifest'].get('catalog'),directory=row['model']['directory']) for row in native_catalog],
             training_state=training_state,
             nic_firmware=nic_firmware,
             role_source_patch=str(role_patch),

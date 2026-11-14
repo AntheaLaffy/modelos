@@ -1,5 +1,6 @@
 """Explicit native model disks, separate from the system boot Image."""
 from pathlib import Path
+import json
 
 
 def device_index(device):
@@ -18,6 +19,55 @@ def describe(model, manifest):
     if type(size) is not int or size <= 0 or size % 512 or path.stat().st_size != size:
         raise ValueError('Missing or truncated native model disk')
     return dict(path=str(path), device=device, bytes=size)
+
+
+def catalog_inputs(inputs, default_catalog=None):
+    """A complete ordered native catalogue, with the first entry as default.
+
+    Legacy manifests retain their one native_model entry. Additional models
+    carry self-describing v3 inputs; their geometry is never emitted as another
+    set of C/Rust model constants or used to rebuild the kernel per scene.
+    """
+    rows = inputs.get('native_models')
+    if rows is None:
+        rows = [inputs['native_model']]
+    if not isinstance(rows, list) or not rows:
+        raise ValueError('Missing native model catalogue')
+    result, devices, names, keys, paths = [], set(), set(), set(), set(), set()
+    for ordinal, original in enumerate(rows):
+        model = dict(original)
+        if not model.get('disk_device'):model['disk_device'] = 'vd'+chr(ord('a')+ordinal)
+        index = device_index(model['disk_device'])
+        if index != ordinal or index in devices:
+            raise ValueError('Native catalogue devices must be contiguous and unique')
+        devices.add(index)
+        directory = Path(model['directory'])
+        manifest = json.loads((directory/'image.json').read_text())
+        catalog_path = model.get('catalog') or (default_catalog if not ordinal else None)
+        if catalog_path:
+            from serve.image.native_image import apply_catalog
+            manifest = apply_catalog(manifest, catalog_path)
+        disk = describe(model, manifest)
+        if disk['path'] in paths:
+            raise ValueError('One native Image is shared by Instances, not duplicated catalogue devices')
+        paths.add(disk['path'])
+        if ordinal or manifest.get('runtime_descriptor'):
+            from serve.image.native_descriptor import read_published
+            from serve.image.native_image import HEADER
+            with Path(disk['path']).open('rb') as stream:
+                header = read_published(manifest, stream)
+            if HEADER.unpack(header)[1] != 3:
+                raise ValueError('Additional native models require self-describing v3 inputs')
+        catalog = manifest.get('catalog', {})
+        key, name = catalog.get('key'), catalog.get('name')
+        if ordinal and (key is None or name is None):
+            raise ValueError('Additional native model has no catalogue identity')
+        if key == 2 or (key is not None and key in keys) or (name is not None and name in names):
+            raise ValueError('Native catalogue identities must be unique; key 2 belongs to Flash')
+        if key is not None:keys.add(key)
+        if name is not None:names.add(name)
+        result.append(dict(model=model, manifest=manifest, disk=disk))
+    return result
 
 
 def attach_all(config, model_disks, *, insert_scene_inputs=False):
