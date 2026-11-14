@@ -49,3 +49,20 @@ Actual metric observers/reset pass. Complete image TU syntax passes PF0,
 PF2 andPF6. Driver AST and official existing-scene dry-run pass. Actual GPU
 time validity, counts, output and serving effect remain pending; no gain
 is inferred from CPU tests or fewer CE methods.
+
+
+Affected GPU scene completed5/5 requests and640 tokens on2026-11-14,
+02:51:27–02:52:52, after successful02:48:31–02:51:27 build. Every prompt
+recorded140 QMD marks; CE marks46/46/46/47/46. All230 paired GPU/wall samples
+were valid, with no GPU/wall invalid counters. Actual QMD/CE clock boundaries
+work in this scene. Raw job `/workspaces/modelos/jobs/bench-flash-qmd-timing-r1`,
+analysis lane `qmd-timing-r1-analysis.json` retained.
+
+TTFT median429.227465ms versus full standard c1435.903418ms. TPOT12.616174386
+versus7.892315748ms; dispatch qualification false and oracle unavailable5.
+This does not demonstrate a clean serving improvement. Mean prompt
+391.788252ms,PLE16.366231,pairedGPU178.829280,pairedwall218.654835ms;
+one fourth-prompt wall layer is unpaired, and these intervals include
+copies/dependencies. Output differences versus fullc1: [{'case': 'sg5-0', 'different': 0}, {'case': 'sg5-1', 'different': 103}, {'case': 'sg5-2', 'different': 21}, {'case': 'sg5-3', 'different': 106}, {'case': 'sg5-4', 'different': 0}]. No accuracy
+claim. Keep the functional mechanism, avoid a timing-mode campaign, and
+continue from the current full435.903418ms/101.363826tok/s boundary.
