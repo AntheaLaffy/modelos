@@ -26,6 +26,7 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;typedef int32_t s32
 #define DIV_ROUND_UP(x,y) (((x)+(y)-1)/(y))
 #define ARRAY_SIZE(a) (sizeof(a)/sizeof(*(a)))
 #define min_t(t,a,b) ((t)(a)<(t)(b)?(t)(a):(t)(b))
+#define max_t(t,a,b) ((t)(a)>(t)(b)?(t)(a):(t)(b))
 enum {PF_MMQ_GROUP=16,PF_QUANT_BLOCK=128,PF_IDX_BLOCK=4,PF_IDX_THREADS=256,
  PF_SEL_BATCH=256,PF_TC_NB=32,PF_TC_ITER=4,PF_TC_QT=16,PF_TC_THREADS=128,
  PF_KV_APPEND_Z=8,PF_KV_APPEND_BLOCK=64,PF_TOPK_THREADS=1024,PF_ATTN_THREADS=128,
@@ -105,11 +106,15 @@ static int allocate(struct joint_owner *o){
  struct prefill_path *p=&o->prefill;const struct mos_prefill_geometry *g=&mos_prefill_geometry;
  u64 t=512,tk=t*10,end=0;int rc;
 '''
+start=source.index(' u64 qz=(u64)g->heads*g->head_dim,cap=g->idx_top_k+PF_IDX_BLOCK-1,max_blocks=0;')
+end=source.index('pooled_rows);',start)+len('pooled_rows);')
+capacity=source[start:end]
 code += layout + '\n return 0;\n}\n' + qsa
+code += '\nstatic u64 actual_capacity(struct joint_owner *o){const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;\n'+capacity+'\n(void)qz;(void)cap;return max_blocks;}\n'
 code += r'''
 int main(void){
  struct joint_owner o={0};o.prefill.source.weights.geometry=&mos_prefill_geometry;
- o.state_layout.running.qsa=indexers;o.state_layout.running.qsa_layers=2;o.state_layout.positional=pools;o.state_layout.positional_count=3;struct prefill_path *p=&o.prefill;assert(!allocate(&o));
+ o.state_layout.running.qsa=indexers;o.state_layout.running.qsa_layers=2;o.state_layout.positional=pools;o.state_layout.positional_count=3;assert(actual_capacity(&o)==4098);struct prefill_path *p=&o.prefill;assert(!allocate(&o));
  assert(p->group_tables.bytes>=p->slot+512*10*sizeof(s32));
  assert(p->slot==p->table_bytes&&p->ids>=p->table_bytes&&p->src>=p->table_bytes);
  assert(p->steps+512*16<=p->cnt&&p->cnt+512*sizeof(u32)<=p->table_bytes);

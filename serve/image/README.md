@@ -22,8 +22,9 @@ from original engine binaries; these tools describe and package it.
   and fences through retirement. These tables have no generated C binding.
   Original graph templates, context, counters, ranks and wait patch points
   also enter the runtime directory; no Graph C arrays or shape maxima remain.
-  Draft/live ports, prefill geometry, tokenizer offsets and Expert topology
-  still need migration from generated C tables. Paired training requires a runtime Job descriptor before admission.
+  Draft/live ports, slot mapping and Expert topology still need migration
+  from generated C tables. Prompt/weight geometry, text and state operands bind
+  from the selected Image and Memory layout at activation. Paired training requires a runtime Job descriptor before admission.
 - text.py and strata_tokenizer.py bind the actual tokenizer inputs.
 
 The runtime owner is in ../engine; the core Image/Instance contract is in

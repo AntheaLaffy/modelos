@@ -36,7 +36,9 @@ The Weights subrecord version 3 carries original rotary operands and the
 execution-only GDN convolution offset and PLE convolution address. Versions 1
 and 2 are rejected. GDN base/stride and PLE history borrow Memory's canonical
 bound running layout after its initialization fence. Their old generated C
-constants are deleted. QSA pools still need their runtime binding migration;
+constants are deleted. QSA pool and indexer operands borrow that same canonical Memory layout, including
+the original GPU page-table address. Workspace capacity uses every bound layer.
+No generated GDN, PLE or QSA state tables or model-count compile guards remain;
 checkpoint encoding and Commit belong to Memory.
 
 The charged prompt workspace also owns the per-layer CPU/GPU observations.

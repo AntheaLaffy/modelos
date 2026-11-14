@@ -5,7 +5,6 @@
  * on the Flash owner. Its kernels are Strata's own modules, carried by the
  * Image (models/flash/programs.py) and loaded into VRAM once when the
  * Model binds. Each launch then binds fresh arguments to a kernel's entry. */
-#if defined(MOS_PREFILL_QSA_LAYERS)
 #include "../../models/flash/prompt.h"
 #include "prefill-resident.h"
 #include "prefill-share.h"
@@ -92,5 +91,4 @@ struct prefill_path {
  s64 delta;   /* session addresses of the sequence being launched (bank s: -s*0x10000000); 0 = the session bank */
  bool ready;
 };
-#endif
 #endif
