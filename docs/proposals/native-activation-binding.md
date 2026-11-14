@@ -424,6 +424,16 @@ GPU confirmation is prepared as r2; no long-prompt GPU success, independent
 numerical agreement or performance gain is established yet. Raw failed r1
 and targeted red/green logs remain in the lane and result index.
 
+The repaired r2 witness passes as a whole: both43/8 and2092/8 return
+HTTP200 and8tokens,16outputs total. Source binding is Image3/Instance2;
+the inactive0.6B default admits no traffic. The8B Instance admits/releases
+two Requests and records17Steps, comprising3prefill and14decode Steps,
+consistent with one43-row chunk and2048+44rows for the long prompt.
+Independent references are unavailable for both requests. This establishes
+natural-length/chunked functionality within the8192sequence bound, not
+numerical parity, cross-Request prefix restoration or a performance floor.
+All failedr1 and successfulr2 raw data remain retained.
+
 ## Stock references and per-entry evidence (2026-11-14)
 
 Offline receipt and readers: /workspaces/.agent-state/lanes/ws/codex/native8b-offline-reference-r1-comparison.json and native8b-offline-{reference,comparison}-r1.py. This uses existing raw jobs only; no new GPU job or build.
