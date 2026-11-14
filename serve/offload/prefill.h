@@ -10,6 +10,7 @@
 #include "prefill-share.h"
 #include "prefill-profile.h"
 #include "prefill-cache.h"
+#include "prefill-ple.h"
 /* One chunk's device buffers (Prefill::carve), as GPU addresses. */
 #define PF_USE_COPY_CHANNEL 1
 #define PF_CPU_TASKS_MAX 1024U
@@ -83,6 +84,8 @@ struct prefill_path {
  struct joint_object cpush;     /* the copy channel's pushbuffer for one run (RAM) */
  u32 cache_full_roots,cache_reused_roots,resident_chain_groups;
  u32 qmd_time_marks,ce_time_marks;
+ struct prefill_ple_job ple_job;
+ u64 ple_finished_at,ple_wait_ns;u32 ple_gpu_polls;
  u32 ring_wait,ring_release_count,ring_wait_count,pipelined_batches; /* per-group gather reader release, independent of product-chain D */
  u32 cwords;u64 cticket;bool use_cc;   /* Expert copies on the copy-engine channel (m3 context 2) while compute runs on its own */
  s64 delta;   /* session addresses of the sequence being launched (bank s: -s*0x10000000); 0 = the session bank */

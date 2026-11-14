@@ -988,25 +988,22 @@ static int prefill_embed(struct joint_owner *o,const int *tokens,u32 rows) {
  PA64(&a,b->emb);PA64(&a,b->R);PA64(&a,rows);
  return prefill_launch(o,MOS_PREFILL_BROADCAST,DIV_ROUND_UP((u64)rows*d,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);
 }
-/* The PLE rows of tokens [0,rows) into the host table the GPU reads
- * (Prefill::ple_gather): the n-gram hashes, the rows read from the model
- * disk and decoded, eight tokens a request. history is the two tokens
- * before the first and is advanced past the last. */
-static int prefill_ple_rows(struct joint_owner *o,const int *tokens,u32 rows,int history[2]) {
- const struct mos_prefill_geometry *g=&mos_prefill_geometry;struct prefill_path *p=&o->prefill;
- const struct mos_strata_instance_binding *b=&o->instance.binding;
- float *out=(float *)((u8 *)p->host.cpu+p->ple);
- for(u32 at=0;at<rows;) {
-  struct mos_ple_input in={0};u32 n=min_t(u32,rows-at,ARRAY_SIZE(in.tokens));u64 end=role_now_ns()+10000000000ULL;int rc;
-  rc=mos_ple_input_start(&in,b->ple_source,tokens+at,n,history,b->ple_buffer,b->ple_buffer_physical,
-   out+(u64)at*g->n,(u64)n*g->n*sizeof(float));
-  if(rc)return rc;
-  while(!(rc=mos_ple_input_poll(&in))){if(role_now_ns()>=end){rc=-ETIMEDOUT;break;}role_pause();}
-  if(rc==1)rc=mos_ple_input_retire(&in);
-  if(rc<0)return rc;
-  at+=n;
- }
- return 0;
+/* Progress the existing PLE CPU/Move dependency on the owner while the
+ * first route is executing. It uses the same single window and queue; the
+ * Expert walk cannot start until the complete PLE job has retired. */
+static int prefill_ple_progress(struct prefill_path *p) {
+ bool active=p->ple_job.active;int rc=prefill_ple_job_poll(&p->ple_job);
+ if(active&&!p->ple_job.active)p->ple_finished_at=role_now_ns();
+ return rc;
+}
+static int prefill_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
+ struct prefill_path *p=&o->prefill;u64 end=role_now_ns()+timeout;int rc;
+ do {
+  rc=mos_native_poll(&o->channel,ticket);
+  if(p->ple_job.active){p->ple_gpu_polls++;prefill_ple_progress(p);}
+  if(!rc){if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();}
+ }while(!rc);
+ return rc==1?0:rc;
 }
 /* The PLE block at layer 1 (run_impl ple_batch): the key and value
  * projections as products over a sub-batch of the chunk's rows, then
@@ -1343,7 +1340,7 @@ static int prefill_submit(struct joint_owner *o) {
  }
  if(!p->use_cc) {
   rc=prefill_run_copy(o);if(rc)return rc;
-  rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);if(rc)return rc;
+  rc=prefill_wait(o,p->ticket,PF_WAIT_NS);if(rc)return rc;
   p->ticket=0;
  }
  p->upload_ns+=role_now_ns()-begin;u64 posted=role_now_ns();
@@ -1351,7 +1348,7 @@ static int prefill_submit(struct joint_owner *o) {
  p->post_ns+=role_now_ns()-posted;
  if(p->cpu_n_tasks){int cr=prefill_cpu_run(o);if(cr)return cr;}   /* the CPU share runs while the GPU works on the same run */
  u64 waiting=role_now_ns();
- rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);
+ rc=prefill_wait(o,p->ticket,PF_WAIT_NS);
  if(!rc)p->ticket=0;
  if(!rc&&p->d2h_wait) {   /* the MoE input rows reached the host */
   u64 end=role_now_ns()+PF_WAIT_NS;
@@ -1369,6 +1366,33 @@ static int prefill_submit(struct joint_owner *o) {
  }
  if(!rc){prefill_share_observe_gpu(o);prefill_share_observe_wall(o);}
  return rc;
+}
+/* PLE is not read by embedding/first-layer attention or routing. Post
+ * its hash now, overlap that first GPU run, then join before Expert inputs
+ * can reuse the disk/coordinator and before layer1 can consume PLE output. */
+static int prefill_submit_ple(struct joint_owner *o,const int *tokens,const u32 *counts,
+ int (*history)[2],u32 sequences) {
+ struct prefill_path *p=&o->prefill;
+ const struct mos_strata_instance_binding *b=&o->instance.binding;
+ if(mos_prefill_geometry.n!=2560)return -EINVAL; /* existing PLE decoder ABI */
+ u32 rows=0;for(u32 n=0;n<sequences;n++)rows+=counts[n];
+ u64 began=role_now_ns();p->ple_finished_at=0;
+ int rc=prefill_ple_job_start(&p->ple_job,b->ple_source,tokens,counts,
+  (const int (*)[2])history,sequences,b->ple_buffer,b->ple_buffer_physical,
+  (float *)((u8 *)p->host.cpu+p->ple),(u64)rows*mos_prefill_geometry.n*sizeof(float));
+ if(rc)return rc;
+ prefill_ple_progress(p); /* post only; never wait on the coordinator */
+ rc=prefill_submit(o);
+ u64 join=role_now_ns(),end=join+PF_WAIT_NS;int pr;
+ while(!(pr=prefill_ple_progress(p))){
+  if(role_now_ns()>=end){pr=-ETIMEDOUT;break;}role_pause();
+ }
+ p->ple_wait_ns+=role_now_ns()-join;
+ p->ple_ns+=(p->ple_finished_at?p->ple_finished_at:role_now_ns())-began;
+ /* Even an unsuccessful GPU post must fence its posted CPU/disk work.
+  * A timeout/unknown ticket stays in the owned job for prefill_drain. */
+ if(!rc&&pr==1)memcpy(history,p->ple_job.history,sequences*sizeof(*history));
+ return rc?rc:pr==1?0:pr;
 }
 /* Measurement: one pushbuffer of copies timed (ns). */
 static u64 prefill_time_copies(struct joint_owner *o,struct mos_native_dma *c,u32 n) {
@@ -1523,6 +1547,7 @@ static int prefill_copy_bench_experts(struct joint_owner *o) {
  * from one MoE half's route to its readback; the CPU groups; the walk and
  * the layers after it are the next run. */
 static void prefill_stage_reset(struct prefill_path *p) {
+ p->ple_wait_ns=0;p->ple_gpu_polls=0;
  p->qmd_time_marks=p->ce_time_marks=0;
  p->table_dma_bytes=0;p->cache_full_roots=p->cache_reused_roots=p->resident_chain_groups=0;
  p->serial_gemms=0;p->gemm_semaphore_bytes=0;
@@ -1551,6 +1576,7 @@ static void prefill_segment_report(struct prefill_path *p) {
 }
 static void prefill_stage_report(struct prefill_path *p) {
  if(PF_MEASURE==6)prefill_segment_report(p);
+ pr_info("ROLE_FLASH_PREFILL_PLE wait_ns=%llu gpu_polls=%u first_route_overlap=1\n",p->ple_wait_ns,p->ple_gpu_polls);
  pr_info("ROLE_FLASH_PREFILL_TIMING qmd_marks=%u ce_marks=%u\n",p->qmd_time_marks,p->ce_time_marks);
  pr_info("ROLE_FLASH_PREFILL_CACHE full_roots=%u reused_roots=%u chained_resident_groups=%u\n",p->cache_full_roots,p->cache_reused_roots,p->resident_chain_groups);
  pr_info("ROLE_FLASH_PREFILL_TABLES bytes_per_run=%u published_bytes=%llu gpu_resident=1\n",p->table_bytes,p->table_dma_bytes);
@@ -1568,9 +1594,6 @@ static void prefill_stage_report(struct prefill_path *p) {
 static int prefill_chunk(struct joint_owner *o,const int *tokens,u32 rows,u64 p0,int history[2]) {
  const struct mos_prefill_geometry *g=&mos_prefill_geometry;
  u32 qsa=0,gdn=0;bool normed=false;int rc;
- /* The PLE rows come from the disk before the first launch; layer 1 reads them. */
- u64 t0=role_now_ns();
- rc=prefill_ple_rows(o,tokens,rows,history);o->prefill.ple_ns+=role_now_ns()-t0;if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
  rc=prefill_run_start(o);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
  o->prefill.profile_layer=MOS_PREFILL_LAYERS;o->prefill.profile_phase=PF_PHASE_SETUP;
  rc=prefill_embed(o,tokens,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
@@ -1586,7 +1609,8 @@ static int prefill_chunk(struct joint_owner *o,const int *tokens,u32 rows,u64 p0
   rc=prefill_hc_write(o,PF_WEIGHT(l,HC_FFN_NORM),rows);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
   o->prefill.profile_phase=PF_PHASE_ROUTE;
   rc=prefill_moe_route(o,l,rows,true);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
-  rc=prefill_submit(o);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
+  rc=l?prefill_submit(o):prefill_submit_ple(o,tokens,&rows,(int (*)[2])history,1);
+  if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
   rc=prefill_run_start(o);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
   rc=prefill_moe_walk(o,l,rows,next_attn);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
   normed=next_attn!=NULL;
@@ -1616,13 +1640,8 @@ static void prefill_leave(struct prefill_path *p,const struct prefill_saved *v) 
 static int prefill_chunk_multi(struct joint_owner *o,const int *tokens,struct prefill_seq *seq,u32 n,u32 total) {
  const struct mos_prefill_geometry *g=&mos_prefill_geometry;struct prefill_path *p=&o->prefill;struct prefill_saved v;
  u32 qsa=0,gdn=0;bool normed=false;int rc;
- u64 t0=role_now_ns();
- for(u32 i=0;i<n;i++) {
-  prefill_enter(p,&v,seq[i].row0,seq[i].bank);
-  rc=prefill_ple_rows(o,tokens+seq[i].row0,seq[i].rows,seq[i].history);
-  prefill_leave(p,&v);if(rc)PF_FAIL(rc);
- }
- p->ple_ns+=role_now_ns()-t0;
+ u32 counts[MOS_STRATA_SLOTS];int histories[MOS_STRATA_SLOTS][2];
+ for(u32 i=0;i<n;i++){counts[i]=seq[i].rows;memcpy(histories[i],seq[i].history,sizeof(histories[i]));}
  rc=prefill_run_start(o);if(rc)PF_FAIL(rc);
  p->profile_layer=MOS_PREFILL_LAYERS;p->profile_phase=PF_PHASE_SETUP;
  rc=prefill_embed(o,tokens,total);if(rc)PF_FAIL(rc);
@@ -1644,7 +1663,8 @@ static int prefill_chunk_multi(struct joint_owner *o,const int *tokens,struct pr
   rc=prefill_hc_write(o,PF_WEIGHT(l,HC_FFN_NORM),total);if(rc)PF_FAIL(rc);
   p->profile_phase=PF_PHASE_ROUTE;
   rc=prefill_moe_route(o,l,total,true);if(rc)PF_FAIL(rc);
-  rc=prefill_submit(o);if(rc)PF_FAIL(rc);
+  rc=l?prefill_submit(o):prefill_submit_ple(o,tokens,counts,histories,n);if(rc)PF_FAIL(rc);
+  if(!l)for(u32 i=0;i<n;i++)memcpy(seq[i].history,histories[i],sizeof(histories[i]));
   rc=prefill_run_start(o);if(rc)PF_FAIL(rc);
   rc=prefill_moe_walk(o,l,total,next_attn);if(rc)PF_FAIL(rc);
   normed=next_attn!=NULL;
@@ -1658,6 +1678,7 @@ static void prefill_stamp_report(struct joint_owner *o);
 static int prefill_prompt_multi(struct joint_owner *o,const int *tokens,const u32 *counts,const u32 *banks,u32 n,int (*history_out)[2]) {
  struct prefill_path *p=&o->prefill;struct prefill_seq seq[MOS_STRATA_SLOTS];u32 total=0;int rc;
  if(!p->ready)return -ENODEV;
+ if(p->ple_job.active)return -EBUSY;
  if(!n||n>MOS_STRATA_SLOTS)return -EINVAL;
  for(u32 i=0;i<n;i++){if(!counts[i]||banks[i]>=MOS_STRATA_SLOTS)return -EINVAL;seq[i]=(struct prefill_seq){.row0=total,.rows=counts[i],.bank=banks[i]};
   memcpy(seq[i].history,o->instance.history,sizeof(seq[i].history));total+=counts[i];}
@@ -1749,6 +1770,7 @@ static void prefill_stamp_report(struct joint_owner *o) {
 static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 position) {
  struct prefill_path *p=&o->prefill;int history[2],rc=0;
  if(!p->ready)return -ENODEV;
+ if(p->ple_job.active)return -EBUSY;
  u64 begin=role_now_ns();p->serial=PF_MEASURE==1&&!p->profiled;p->profiled=true;p->skip_copies=(PF_MEASURE==1&&++p->prompts==3)||PF_SKIP_ALL_COPIES;if(PF_MEASURE!=1)p->prompts++;
  if(PF_MEASURE==2||PF_MEASURE==6){memset(p->stamp.cpu,0,(u64)16384*16);p->stamp_n=p->stamp_armed=0;}
  if(PF_MEASURE==5&&p->prompts==3){int sp=prefill_spread_probe(o);if(sp)pr_err("ROLE_FLASH_SPREAD_COPY_BENCH_ERROR status=%d\n",sp);}
@@ -1796,6 +1818,7 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
  * D can precede the activation H readback, which needs its own final check. */
 static int prefill_drain(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;int rc;
+ if(p->ple_job.active){rc=prefill_ple_progress(p);if(p->ple_job.active)return rc<0?rc:0;}
  if(p->ticket){rc=mos_native_poll(&o->channel,p->ticket);if(rc!=1)return rc;p->ticket=0;}
  if(p->cticket){rc=mos_native_poll(&o->copy_channel,p->cticket);if(rc!=1)return rc;p->cticket=0;}
  if(p->d2h_wait){if(READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_H))!=1)return 0;p->d2h_wait=false;}
@@ -1804,6 +1827,7 @@ static int prefill_drain(struct joint_owner *o) {
 /* Retire after every prompt launch fenced (close runs with no Step). */
 static int prefill_retire(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;int rc;
+ if(p->ple_job.active)return -EBUSY;
  p->ready=false;
  struct joint_object *objects[]={&p->tpl,&p->list,&p->stage,&p->cpush,&p->stamp,&p->hmix,&p->hout,&p->cpuws,&p->push,&p->group_tables,&p->host,&p->work,&p->code};
  for(u32 i=0;i<ARRAY_SIZE(objects);i++)if(objects[i]->bytes&&(rc=joint_object_retire(objects[i])))return rc;
