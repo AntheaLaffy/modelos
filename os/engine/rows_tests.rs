@@ -23,7 +23,7 @@ fn empty() -> Request {
 #[test]
 fn generation_and_request_identity_ignore_retired_records() {
     unsafe {
-        let mut requests: Vec<Request> = (0..65).map(|_| empty()).collect();
+        let mut requests: [Request; 65] = core::array::from_fn(|_| empty());
         requests[48].row = Row {
             used: 1,
             live: 0,
