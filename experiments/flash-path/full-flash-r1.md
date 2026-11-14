@@ -48,3 +48,36 @@ passes default/PF0 zero-RPC and diagnostic success/error cases; full engine
 TU syntax passes PF0 andPF2. No build object mutated by these checks.
 Detached driver AST and both original-scene official dry-runs pass. The
 canonical build and two full scenes remain pending; no result is invented.
+
+
+The canonical PF0 build completed0 at02:24:47 on2026-11-14. Both requested
+standard scenes then completed: c1 at02:24:47–02:26:12 and c4 at02:26:12–
+02:26:59. Raw jobs are `/workspaces/modelos/jobs/bench-flash-full-r1-c1` and
+`/workspaces/modelos/jobs/bench-flash-full-r1-c4`; lane analysis stays in
+`full-flash-r1-analysis.json`.
+
+| Standard scene | Completion | Current result | Goal |
+|---|---|---|---|
+|flash-sharegpt-1client|5/5 requests,640 tokens|TTFT median435.903418ms, p99477.412816ms; TPOT7.892315748ms|~213ms median|
+|flash-sharegpt-4clients|4/4 requests,512 tokens|101.363826tok/s; TTFT median947.119892ms; TPOT32.312533244ms|147.70tok/s|
+
+The c4 throughput denominator is the last common due-to-end wall interval,
+**5.051111633s**, not the1ns arrival window's meaningless request rate.
+All four rows were due together; each output128 tokens. C4 dispatch
+qualification was **false** (154.242us p999); c1 was true. Both remain
+diagnostic for exact output: independent oracle unavailable5/4. These
+limits prevent an independently qualified correctness/fairness claim.
+Both raw targets remain unmet; earlier affected best373.42ms is not the
+current standard result. No freeze or task-complete claim.
+
+Both guests reported other_models0 and Expert RAM24,580,556,800B. No
+ROLE_FLASH_CLOCKS RPC receipt appeared. C1 parallel GEMMs336/prompt;
+c4 used144 in the433-row three-sequence prompt and336 in the154-row final
+single-sequence prompt (small internal projection shapes still qualify).
+Both c4 prompt batches completed, followed by all output streams. Captured
+source weights/data banks are promoted to their device tier during bind;
+initial RAM views alone do not prove that dense GPU weights stayed in RAM.
+Continue with source-backed control/compute differences, not another full
+run without changes. The next candidate is replacing three standalone CE
+timestamp markers per eligible layer with existing QMD completion timestamps,
+preserving the route/readback and before-CPU-join boundaries.
