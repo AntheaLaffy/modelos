@@ -7,37 +7,18 @@ uncertain mailbox ownership. Workers keep the FPU enabled from boot.
 `mailbox.h` exposes the production row callback binding. The serialized owner
 passes a shared role boundary and changes worker count between drained phases.
 
-The canonical `./modelos build` includes the retained layer-47 IQ expert
-component in the same disk and image. `prepare.py` rebuilds the unchanged
-production dispatch/math objects and validates the retained oracle's CRC and
-payload structure. CPU acceptance checks 102400 output bytes through actual AP mailboxes,
-plus a 16-row port check at one and two workers. The independent source inputs
-live under `/workspaces/build/core-step/role-expert`; no weights enter Git.
-`expert-probe.c` reports each row phase's selected worker count and wall time;
-these different-sized phases are functional diagnostics, not a speedup pair.
+`cpu-runtime.c` supplies the production dispatcher ABI and the admitted expert
+catalogue. Dispatcher and PLE arithmetic come from the unchanged reference
+source. Targeted mailbox, Expert and PLE checks live beside these components;
+the serving boot no longer runs embedded layer-47 or PLE fixture probes.
 
-`image-moves.rs` now activates payload objects through DiskDevice Move Steps
-in the original M4 ObjectMemory. Both tiers remain reserved through DMA; only
-the Step fence publishes the RAM placement. Aligned objects use the negotiated
-bulk descriptor size, while unaligned cold slices use bounded bounce staging.
-The expert activation graph chains its disk Move to a coordinator CPU Op;
-its unchanged production dispatcher builds child CPU row Steps on other cores.
-The owner keeps polling, and RAM placement commits after both Ops fence.
-The continuation verifies the payload CRC before expert arithmetic; a corrupted
-expert payload is a CPU rejection case. Read time ends at the actual Move
-completion, with continuation time reported separately.
-The production PLE hash resolves 16 real cold source rows into 90-byte Move→CPU
-decode Steps; 10240 decoded bytes must match retained source-engine inputs.
-`ple-probe.c` uses an admitted bounded row manifest for this component; it does
-not replace the full model pack or its complete extent map.
-CPU acceptance checks actual unaligned disk Moves, byte equality,
-fenced port rebinding and recovery of the scratch RAM. GPU-absent boots retain
-unloaded GPU objects on disk with their RAM destinations reserved.
-
-This qualifies CPU and disk components only. Full-model GPU/CPU/disk Steps, the exact
-128/128 C1 pair, hot-expert GPU mapping, and second-model activation still need
-their own gates on this image. The existing archived native offload remains
-the control until that pair passes.
+`image-moves.rs` activates payload objects through DiskDevice Moves in the
+shared ObjectMemory. Source and destination stay reserved through the actual
+fence; only then is RAM placement visible. The boot loader validates each
+payload's CRC before admitting its catalogue. Its existing kind-5 payload still
+carries the retained fixture bytes beside the catalogue for disk compatibility;
+those bytes and the original evidence remain intact. They are not executed as
+part of activation. Full serving output is checked through `./modelos test smoke`.
 
 `oracle.py` packages the existing stock Linux/Strata runtime and joins the
 canonical `gpu --config` adapter as `offload_oracle`. It acquires the independent

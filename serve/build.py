@@ -234,10 +234,7 @@ if strata_data_report and Path(strata_data_report["source_catalog"]).resolve() !
 
 (GPU / "image.c").write_text(
     '#include "'
-    + str(REPO / "serve/offload/expert-probe.c")
-    + '"\n'
-    + '#include "'
-    + str(REPO / "serve/offload/ple-probe.c")
+    + str(REPO / "serve/offload/cpu-runtime.c")
     + '"\n'
     + '#include "'
     + str(REPO / "serve/offload/catalog.c")
