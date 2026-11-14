@@ -36,7 +36,8 @@ pub struct Layer {
 }
 impl Layer {
     pub fn rows(&self)->u32 {
-        match self.attention.shape {Shape::Decode{sequences}=>sequences,Shape::Prefill{tokens}=>tokens}
+        match self.attention.shape {Shape::Decode{sequences}=>sequences,Shape::Prefill{tokens}=>tokens,
+            Shape::PackedPrefill{tokens_per_sequence}=>tokens_per_sequence*16}
     }
     /// Receives the actual preceding state; callers do not independently bind
     /// the residual inputs of each Op. next_norm is the FOLLOWING input norm,

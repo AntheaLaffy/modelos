@@ -289,3 +289,20 @@ for file in ['provenance-r2.json','prefill-provenance-r1.json']:
         counts
     );
 }
+
+#[test]
+fn packed_fresh_queries_keep_independent_varlen_batches() {
+    for rows in [1,43,128] {
+        let shape=Shape::PackedPrefill{tokens_per_sequence:rows};
+        let mut attention=fresh(shape);attention.buffers.query_cu_lengths=0x700000000;
+        let a=attention.build().unwrap();
+        assert_eq!(a.forward.entry,Entry::Prefill);assert!(a.combine.is_none());
+        assert_eq!(a.forward.grid,[rows.div_ceil(64),16,32]);
+        for(at,value)in[(176,16),(180,rows),(184,rows),(212,rows*16),(444,0)] {
+            assert_eq!(word(&a.parameters,at),value);
+        }
+        assert_eq!(a.plan.query_output_bytes,rows as u64*16*8192);
+        assert_eq!(a.parameters[441],1);assert_eq!(a.parameters[465],0);
+    }
+    assert!(Shape::PackedPrefill{tokens_per_sequence:129}.plan(170).is_err());
+}

@@ -10,7 +10,10 @@ struct mos_vllm8b_layer_v1 {
     u64 cache; /* BF16 [blocks,16,8,2,128], interleaved K/V. */
 };
 struct mos_vllm8b_step_v1 {
-    u32 version,structure_bytes,phase,rows; /* phase0 decode1/16; phase1 ONE128/2048 prompt */
+    u32 version,structure_bytes,phase,rows; /* phase0 decode1/16; phase1 total fresh rows */
+    /* version1 reserved={0,0}: single fresh prompt or decode.
+     * version2 reserved={16,0}:16 equal fresh prompts, total rows<=2048.
+     * group_query becomes an owned16-row last-hidden gather output. */
     u32 device_sms,cache_blocks,reserved[2];
     u64 ids_i32,embedding,positions_i64,rope,slots_i64,k_scale,v_scale;
     u64 query_cu,key_cu,used_key,block_table;
@@ -48,9 +51,9 @@ struct mos_vllm8b_sequence_v1 {
 struct mos_vllm8b_metadata_v1 {
     u32 version,structure_bytes,phase,rows,cache_blocks,reserved;
     const struct mos_vllm8b_sequence_v1 *sequences;
-    size_t sequence_count; /* phase1:1; phase0:rows */
+    size_t sequence_count; /* v1 phase1:1; phase0:rows; v2 phase1:16 */
     const u32 *prefill_tokens;
-    size_t prefill_count; /* phase1:rows; phase0:0 */
+    size_t prefill_count; /* phase1:rows packed in sequence order; phase0:0 */
     u8 *staging;
     size_t staging_bytes;
     u64 gpu_base,gpu_bytes,generation; /* separate mapped GPU object; owner Step epoch */
@@ -62,7 +65,8 @@ struct mos_vllm8b_metadata_views_v1 {
 /* CPU pointers/arrays stay initialized and immutable during preparation;
  * staging/views are exclusive and disjoint from each other and ALL inputs.
  * Readonly pages may be shared. Rejection leaves both payload/views unchanged.
- * Owner provides staging capacity (<=43056 bytes needed for these shapes),
+ * Version2 fresh packed metadata uses reserved=16, matching Step version2.
+ * Owner provides staging capacity (128KiB aperture for packed shapes),
  * retains writable-page/COW leases and orders visibility/transfer before GPU.
  * Success prepares bytes/views only. No GPU transfer, publication or Commit. */
 int mos_native_vllm8b_prepare_metadata_v1(const struct mos_vllm8b_metadata_v1 *,

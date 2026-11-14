@@ -51,3 +51,26 @@ fn invalid_data_and_aliasing_writes_leave_all_staging_unchanged(){
     // One2048-token prefill never means sixteen independent128-token prompts.
     assert!(Metadata{shape:Shape::Prefill{tokens:2048},cache_blocks:512,sequences:&collision,prefill_tokens:&tokens}.write(&mut out).is_err());assert_eq!(out,original);
 }
+
+#[test]
+fn packed_metadata_resets_positions_and_isolates_all_writable_pages() {
+    for rows in [1u32,43,128] {
+        let pages=(0..16).map(|i|(0..rows.div_ceil(16)).map(|j|i*16+j).collect::<Vec<_>>()).collect::<Vec<_>>();
+        let seq=pages.iter().map(|p|Sequence{token_id:0,length:rows,pages:p}).collect::<Vec<_>>();
+        let tokens=(0..16).flat_map(|i|vec![100+i;rows as usize]).collect::<Vec<_>>();
+        let m=Metadata{shape:Shape::PackedPrefill{tokens_per_sequence:rows},cache_blocks:512,sequences:&seq,prefill_tokens:&tokens};
+        let l=Layout::for_shape(m.shape).unwrap();let mut out=vec![0xa5;l.bytes as usize+16];m.write(&mut out).unwrap();
+        assert!(l.bytes<=131072);assert_eq!(l.sequences,16);
+        for i in 0..16u32 {
+            assert_eq!(word(&out,l.query_cu+i*4),i*rows);assert_eq!(word(&out,l.used_key+i*4),rows);
+            for j in 0..rows {
+                let index=i*rows+j;
+                assert_eq!(word(&out,l.ids+index*4),100+i);assert_eq!(wide(&out,l.positions+index*8),j as u64);
+                assert_eq!(wide(&out,l.slots+index*8),(pages[i as usize][(j/16)as usize]*16+j%16)as u64);
+            }
+        }
+        assert_eq!(word(&out,l.query_cu+16*4),rows*16);assert_eq!(&out[l.bytes as usize..],&[0xa5;16]);
+        let shared=seq.iter().map(|_|Sequence{token_id:0,length:rows,pages:&pages[0]}).collect::<Vec<_>>();
+        let old=out.clone();assert!(Metadata{sequences:&shared,..m}.write(&mut out).is_err());assert_eq!(out,old);
+    }
+}

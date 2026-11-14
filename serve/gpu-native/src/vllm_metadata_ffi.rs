@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! C owner metadata staging, CPU-only. No GPU transfer, allocation or Commit.
 use core::{mem::{align_of,size_of,MaybeUninit},slice};
-use crate::{vllm_attention::Shape,vllm_metadata::{Layout,Metadata,Sequence},
-    vllm_ffi::{range,overlap,StepV1}};
+use crate::{vllm_metadata::{Layout,Metadata,Sequence},
+    vllm_ffi::{range,overlap,step_shape,StepV1}};
 #[repr(C)]
 pub struct SequenceV1 {pub token_id:u32,pub length:u32,pub pages:*const u32,pub page_count:usize}
 #[repr(C)]
@@ -22,11 +22,9 @@ pub struct MetadataViewsV1 {
     pub ids_i32:u64,pub positions_i64:u64,pub slots_i64:u64,pub query_cu:u64,
     pub key_cu:u64,pub used_key:u64,pub block_table:u64,
 }
-fn shape(phase:u32,rows:u32)->Option<Shape>{match(phase,rows){
-    (0,1|16)=>Some(Shape::Decode{sequences:rows}),(1,1..=2048)=>Some(Shape::Prefill{tokens:rows}),_=>None}}
 fn gpu_range(base:u64,bytes:u64)->bool{base!=0 && base&15==0 && base.checked_add(bytes).is_some_and(|end|end<=1<<57)}
 fn views(c:&MetadataV1,l:Layout)->MetadataViewsV1 {
-    MetadataViewsV1{version:1,structure_bytes:size_of::<MetadataViewsV1>()as u32,
+    MetadataViewsV1{version:c.version,structure_bytes:size_of::<MetadataViewsV1>()as u32,
         phase:c.phase,rows:c.rows,cache_blocks:c.cache_blocks,metadata_bytes:l.bytes,gpu_base:c.gpu_base,generation:c.generation,
         ids_i32:c.gpu_base+u64::from(l.ids),positions_i64:c.gpu_base+u64::from(l.positions),
         slots_i64:c.gpu_base+u64::from(l.slots),query_cu:if c.phase==1{c.gpu_base+u64::from(l.query_cu)}else{0},
@@ -46,9 +44,9 @@ pub unsafe extern "C" fn mos_native_vllm8b_prepare_metadata_v1(input:*const Meta
     let Some(input_region)=range(input as usize,size_of::<MetadataV1>(),align_of::<MetadataV1>())else{return -22;};
     let Some(output_region)=range(out as usize,size_of::<MetadataViewsV1>(),align_of::<MetadataViewsV1>())else{return -22;};
     let c=unsafe{&*input};
-    if c.version!=1 || c.structure_bytes as usize!=size_of::<MetadataV1>() || c.reserved!=0
+    if c.structure_bytes as usize!=size_of::<MetadataV1>()
         || c.cache_blocks==0 || c.cache_blocks>i32::MAX as u32{return -22;}
-    let Some(shape)=shape(c.phase,c.rows)else{return -22;};
+    let Some(shape)=step_shape(c.version,c.phase,c.rows,[c.reserved,0])else{return -22;};
     let Ok(layout)=Layout::for_shape(shape)else{return -22;};
     if c.sequence_count!=layout.sequences as usize || c.staging_bytes<layout.bytes as usize
         || c.gpu_bytes<u64::from(layout.bytes) || !gpu_range(c.gpu_base,c.gpu_bytes){return -22;}
@@ -88,11 +86,11 @@ pub unsafe extern "C" fn mos_native_vllm8b_bind_metadata_v1(step:*mut StepV1,met
     let Some(b)=range(metadata as usize,size_of::<MetadataViewsV1>(),align_of::<MetadataViewsV1>())else{return -22;};
     if overlap(a,b){return -22;}
     let c=unsafe{&mut*step};let m=unsafe{&*metadata};
-    if c.version!=1 || c.structure_bytes as usize!=size_of::<StepV1>() || c.reserved!=[0;2]
-        || m.version!=1 || m.structure_bytes as usize!=size_of::<MetadataViewsV1>()
+    if c.structure_bytes as usize!=size_of::<StepV1>()
+        || m.version!=c.version || m.structure_bytes as usize!=size_of::<MetadataViewsV1>()
         || (c.phase,c.rows,c.cache_blocks)!=(m.phase,m.rows,m.cache_blocks)
         || m.generation!=expected_generation{return -22;}
-    let Some(shape)=shape(m.phase,m.rows)else{return -22;};let Ok(l)=Layout::for_shape(shape)else{return -22;};
+    let Some(shape)=step_shape(c.version,m.phase,m.rows,c.reserved)else{return -22;};let Ok(l)=Layout::for_shape(shape)else{return -22;};
     if m.cache_blocks==0 || m.cache_blocks>i32::MAX as u32 || m.metadata_bytes!=l.bytes
         || !gpu_range(m.gpu_base,u64::from(l.bytes)){return -22;}
     let expected=[m.gpu_base+u64::from(l.ids),m.gpu_base+u64::from(l.positions),m.gpu_base+u64::from(l.slots),

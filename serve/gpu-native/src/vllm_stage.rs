@@ -36,6 +36,7 @@ impl Stage {
         let rows = match self.attention.shape {
             Shape::Decode { sequences } => sequences,
             Shape::Prefill { tokens } => tokens,
+            Shape::PackedPrefill { tokens_per_sequence } => tokens_per_sequence*16,
         };
         let kv = self.cache_write;
         if kv.rows != rows

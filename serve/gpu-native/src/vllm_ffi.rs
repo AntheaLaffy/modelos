@@ -3,7 +3,7 @@
 use core::{ffi::c_void,mem::{align_of,size_of,MaybeUninit}};
 use crate::{vllm_attention::{Attention,Buffers,Shape},vllm_embedding::EmbeddingRms,
     vllm_forward::{Forward,Layer,Weights,Workspace,State,Destination},
-    vllm_output::{Greedy,Selection,Step},Error};
+    vllm_output::{Greedy,Selection,Step,PackedStep},Error};
 const LAYERS:usize=36;
 #[repr(C)]
 #[derive(Clone,Copy)]
@@ -44,6 +44,14 @@ pub(super) fn range(pointer:usize,bytes:usize,alignment:usize)->Option<(usize,us
     Some((pointer,pointer.checked_add(bytes)?))
 }
 pub(super) fn overlap(a:(usize,usize),b:(usize,usize))->bool{a.0<b.1 && b.0<a.1}
+pub(super) fn step_shape(version:u32,phase:u32,rows:u32,reserved:[u32;2])->Option<Shape> {
+    match(version,phase,rows,reserved) {
+        (1,0,1|16,[0,0])=>Some(Shape::Decode{sequences:rows}),
+        (1,1,1..=2048,[0,0])=>Some(Shape::Prefill{tokens:rows}),
+        (2,1,16..=2048,[16,0]) if rows%16==0=>Some(Shape::PackedPrefill{tokens_per_sequence:rows/16}),
+        _=>None,
+    }
+}
 
 /// # Safety
 /// C owner supplies readable stable StepV1+36 LayerV1s, exclusive aligned arena
@@ -61,10 +69,9 @@ pub unsafe extern "C" fn mos_native_vllm8b_compose_step_v2(input:*const StepV1,
     let Some(input_range)=range(input as usize,size_of::<StepV1>(),align_of::<StepV1>())else{return -22;};
     let Some(out_range)=range(token_destination as usize,8,8)else{return -22;};
     let c=unsafe{&*input};
-    if c.version!=1 || c.structure_bytes as usize!=size_of::<StepV1>() || c.reserved!=[0;2]
+    if c.structure_bytes as usize!=size_of::<StepV1>()
         || c.layer_count!=LAYERS || c.cache_blocks==0 || c.arena_bytes<mos_native_vllm8b_arena_bytes_v1(){return -22;}
-    let shape=match(c.phase,c.rows){(0,1|16)=>Shape::Decode{sequences:c.rows},
-        (1,1..=2048)=>Shape::Prefill{tokens:c.rows},_=>return -22};
+    let Some(shape)=step_shape(c.version,c.phase,c.rows,c.reserved)else{return -22;};
     let Some(layer_range)=range(c.layers as usize,size_of::<LayerV1>()*LAYERS,align_of::<LayerV1>())else{return -22;};
     let Some(arena_range)=range(c.arena as usize,mos_native_vllm8b_arena_bytes_v1(),align_of::<Layer>())else{return -22;};
     let regions=[input_range,layer_range,arena_range,out_range];
@@ -95,19 +102,22 @@ pub unsafe extern "C" fn mos_native_vllm8b_compose_step_v2(input:*const StepV1,
         embedding_weight:c.embedding,norm_weight:source[0].input_norm,
         raw_embedding:c.residual_a,normalized:c.normalized},layers,
         positions_i64:c.positions_i64,cos_sin:c.rope,final_norm:c.final_norm};
-    let output=Greedy{selection:Selection{hidden:c.down,hidden_rows:c.rows,
-        first_row:if c.phase==1{c.rows-1}else{0},outputs:if c.phase==1{1}else{c.rows}},
+    let packed=matches!(shape,Shape::PackedPrefill{..});
+    let output=Greedy{selection:Selection{hidden:if packed{c.group_query}else{c.down},hidden_rows:if packed{16}else{c.rows},
+        first_row:if c.phase==1&&!packed{c.rows-1}else{0},outputs:if packed{16}else if c.phase==1{1}else{c.rows}},
         head_weight:c.head,logits_bf16:c.logits,logits_f32:c.logits_f32,tokens_i64:c.tokens,
         reduction_workspace:c.reduce_workspace,counters:c.counters,counter_zero:c.counter_zero};
     let mut callback_error=0;
-    let result=Step{forward:&forward,output:&output}.build(|call|{
+    let mut callback=|call:crate::vllm_stage::Call<'_>|{
         let record=CallV2{version:2,structure_bytes:size_of::<CallV2>()as u32,grid:call.grid,block:call.block,
             dynamic_shared:call.dynamic_shared,parameter_bytes:call.parameters.len()as u32,
             origin_bytes:call.module_origin.len()as u32,entry_bytes:call.entry.len()as u32,
             origin:call.module_origin.as_ptr(),entry:call.entry.as_ptr(),parameters:call.parameters.as_ptr()};
         let status=unsafe{emit(context,&record)};
         if status!=0{callback_error=status;Err(Error::Busy)}else{Ok(())}
-    });
+    };
+    let result=if packed{PackedStep{forward:&forward,output:&output,tokens_per_sequence:c.rows/16}.build(&mut callback)}
+        else{Step{forward:&forward,output:&output}.build(&mut callback)};
     if callback_error!=0{return callback_error;}
     match result{Ok(destination)=>{unsafe{token_destination.write(destination);};0},
         Err(Error::Unsupported)=>-95,Err(_)=>-22}

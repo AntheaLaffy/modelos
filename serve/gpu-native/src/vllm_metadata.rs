@@ -28,6 +28,8 @@ impl Layout {
         let(rows,sequences)=match shape{Shape::Decode{sequences:1|16}=>{
             let Shape::Decode{sequences}=shape else{unreachable!()};(sequences,sequences)},
             Shape::Prefill{tokens:1..=2048}=>{let Shape::Prefill{tokens}=shape else{unreachable!()};(tokens,1)},
+            Shape::PackedPrefill{tokens_per_sequence:1..=128}=>{
+                let Shape::PackedPrefill{tokens_per_sequence}=shape else{unreachable!()};(tokens_per_sequence*16,16)},
             _=>return Err(Error::Unsupported)};
         let mut cursor=0;
         let ids=place(&mut cursor,rows*4);let positions=place(&mut cursor,rows*8);
@@ -52,12 +54,13 @@ impl Metadata<'_,'_> {
         if out.len()<l.bytes as usize{return Err(Error::Bounds);}
         if self.cache_blocks==0 || self.cache_blocks>i32::MAX as u32
             || self.sequences.len()!=l.sequences as usize{return Err(Error::Invalid);}
-        let prefill=matches!(self.shape,Shape::Prefill{..});
+        let prefill=!matches!(self.shape,Shape::Decode{..});
+        let per_sequence=if prefill{l.rows/l.sequences}else{0};
         if prefill {
-            if self.prefill_tokens.len()!=l.rows as usize || self.sequences[0].length!=l.rows
+            if self.prefill_tokens.len()!=l.rows as usize || self.sequences.iter().any(|s|s.length!=per_sequence)
                 || self.prefill_tokens.iter().any(|&t|t>=151936){return Err(Error::Invalid);}
         }else if !self.prefill_tokens.is_empty(){return Err(Error::Invalid);}
-        for sequence in self.sequences {
+        for (i,sequence) in self.sequences.iter().enumerate() {
             if sequence.length==0 || sequence.length>8192 || sequence.pages.len()>PAGES_PER_SEQUENCE as usize
                 || (!prefill && sequence.token_id>=151936){return Err(Error::Invalid);}
             let used=sequence.length.div_ceil(PAGE_TOKENS)as usize;
@@ -68,6 +71,14 @@ impl Metadata<'_,'_> {
                 // a repeated page would alias two different new token rows.
                 for(i,&p)in sequence.pages[..used].iter().enumerate(){
                     if sequence.pages[..i].contains(&p){return Err(Error::Invalid);}
+                }
+                // Every fresh prefill row writes its KV. Sharing ANY page
+                // across these sequences would overwrite another Request.
+                for previous in &self.sequences[..i] {
+                    let n=previous.length.div_ceil(PAGE_TOKENS)as usize;
+                    if sequence.pages[..used].iter().any(|p|previous.pages[..n].contains(p)) {
+                        return Err(Error::Invalid);
+                    }
                 }
             }
         }
@@ -80,7 +91,7 @@ impl Metadata<'_,'_> {
         let out=&mut out[..l.bytes as usize];out.fill(0);
         // Query-cu is NULL in GQA-swapped decode. Its unused owned backing and
         // dummy key-cu remain canonical zero; used_key carries real lengths.
-        if prefill{word(out,l.query_cu+4,l.rows);}
+        if prefill{for i in 1..=l.sequences{word(out,l.query_cu+i*4,i*per_sequence);}}
         for(i,sequence)in self.sequences.iter().enumerate(){
             word(out,l.used_key+i as u32*4,sequence.length);
             for(j,&page)in sequence.pages[..sequence.length.div_ceil(PAGE_TOKENS)as usize].iter().enumerate(){
@@ -88,7 +99,7 @@ impl Metadata<'_,'_> {
             }
         }
         for row in 0..l.rows {
-            let(sequence,position,token)=if prefill{(&self.sequences[0],row,self.prefill_tokens[row as usize])}
+            let(sequence,position,token)=if prefill{(&self.sequences[(row/per_sequence)as usize],row%per_sequence,self.prefill_tokens[row as usize])}
                 else{let s=&self.sequences[row as usize];(s,s.length-1,s.token_id)};
             word(out,l.ids+row*4,token);wide(out,l.positions+row*8,u64::from(position));
             wide(out,l.slots+row*8,slot(sequence,position));

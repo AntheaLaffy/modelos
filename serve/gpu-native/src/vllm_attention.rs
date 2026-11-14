@@ -8,6 +8,8 @@ use crate::{Error, Result};
 pub enum Shape {
     Decode { sequences: u32 },
     Prefill { tokens: u32 },
+    /// Sixteen independent, equal-length fresh queries in one varlen batch.
+    PackedPrefill { tokens_per_sequence: u32 },
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StorageLayout {
@@ -80,6 +82,10 @@ impl Shape {
             Self::Prefill { tokens: 1..=2048 } => {
                 let Self::Prefill{tokens}=self else {unreachable!()};
                 (tokens, 0, StorageLayout::HeadMajor)
+            },
+            Self::PackedPrefill { tokens_per_sequence: 1..=128 } => {
+                let Self::PackedPrefill{tokens_per_sequence}=self else {unreachable!()};
+                (tokens_per_sequence*16,0,StorageLayout::HeadMajor)
             },
             _ => return Err(Error::Unsupported),
         };
@@ -182,6 +188,8 @@ impl Attention {
                     false,
                 ),
                 Shape::Prefill { tokens } => (1, tokens, tokens, 32, tokens, 0, 4096, 128, true),
+                Shape::PackedPrefill { tokens_per_sequence } =>
+                    (16,tokens_per_sequence,tokens_per_sequence,32,tokens_per_sequence*16,0,4096,128,true),
             };
         span(b.query, plan.query_output_bytes, 16)?;
         span(b.output, plan.query_output_bytes, 16)?;
@@ -194,7 +202,7 @@ impl Attention {
         span(b.used_key_lengths, u64::from(batch) * 4, 4)?;
         span(b.block_table, u64::from(batch) * 512 * 4, 4)?;
         if causal {
-            span(b.query_cu_lengths, 8, 4)?;
+            span(b.query_cu_lengths, u64::from(batch+1)*4, 4)?;
         } else if b.query_cu_lengths != 0 {
             return Err(Error::Invalid);
         }

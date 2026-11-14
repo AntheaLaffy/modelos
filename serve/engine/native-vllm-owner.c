@@ -77,10 +77,14 @@ static int source_vllm_group(struct source_instance *model,u32 first,u32 count,u
     struct mos_vllm8b_step_v1 p=model->vllm;
     const struct mos_work *work=&model->work[first];
     bool decode=work->position>=work->count;
-    p.phase=decode?0:1;p.rows=decode?count:model->ends[first]-work->position;
-    if((!decode && (count!=1 || work->position || (!p.rows || p.rows>2048))) ||
+    bool packed=!decode&&count==16;
+    u32 per=model->ends[first]-work->position;
+    if(packed && (group || !per || per>128))return -EOPNOTSUPP;
+    p.phase=decode?0:1;p.rows=decode?count:packed?per*16:per;
+    if((!decode && ((count!=1&&!packed) || work->position || (!p.rows || p.rows>2048))) ||
        (decode && count!=1 && count!=16))return -EOPNOTSUPP;
-    if(decode && count==16) {p.group_query=model->vllm.group_query;p.group_output=model->vllm.group_output;}
+    p.version=packed?2:1;p.reserved[0]=packed?16:0;p.reserved[1]=0;
+    if((decode && count==16)||packed) {p.group_query=model->vllm.group_query;p.group_output=packed?0:model->vllm.group_output;}
     else p.group_query=p.group_output=0;
     if(!decode)p.partial_output=p.partial_lse=0;
     p.tokens=model->forward.tokens+(u64)first*8;
@@ -89,6 +93,10 @@ static int source_vllm_group(struct source_instance *model,u32 first,u32 count,u
         if(owner>=SOURCE_OWNERS || model->owners[owner]!=w->request ||
            length>8192 || length>model->credits[owner] || !model->slot[owner] ||
            (decode && w->position<w->count))return -EINVAL;
+        if(packed) {
+            if(w->position || w->count!=per || length!=per || !model->prompt[owner])return -EOPNOTSUPP;
+            memcpy(model->vllm_prefill_tokens+(u64)i*per,model->prompt[owner],per*sizeof(u32));
+        }
         u32 pages=(length+15)/16;
         for(u32 j=0;j<pages;j++) {
             u32 slot=model->slot[owner][j*16];
@@ -102,12 +110,13 @@ static int source_vllm_group(struct source_instance *model,u32 first,u32 count,u
             .pages=model->vllm_pages[i],.page_count=pages};
     }
     u64 staging=model->vllm_metadata+(u64)group*65536;
-    struct mos_vllm8b_metadata_v1 metadata={.version=1,.structure_bytes=sizeof(metadata),
+    u32 metadata_capacity=packed?131072:65536;
+    struct mos_vllm8b_metadata_v1 metadata={.version=p.version,.structure_bytes=sizeof(metadata),.reserved=packed?16:0,
         .phase=p.phase,.rows=p.rows,.cache_blocks=p.cache_blocks,
         .sequences=model->vllm_sequences,.sequence_count=count,
-        .prefill_tokens=decode?NULL:model->prompt[work->handle.slot],.prefill_count=decode?0:p.rows,
-        .staging=source_meta_cpu(model,staging),.staging_bytes=65536,
-        .gpu_base=model->attention_metadata,.gpu_bytes=65536,.generation=group+1};
+        .prefill_tokens=decode?NULL:packed?model->vllm_prefill_tokens:model->prompt[work->handle.slot],.prefill_count=decode?0:p.rows,
+        .staging=source_meta_cpu(model,staging),.staging_bytes=metadata_capacity,
+        .gpu_base=model->attention_metadata,.gpu_bytes=metadata_capacity,.generation=group+1};
     struct mos_vllm8b_metadata_views_v1 views;
     int rc=mos_native_vllm8b_prepare_metadata_v1(&metadata,&views);if(rc)return rc;
     rc=mos_native_vllm8b_bind_metadata_v1(&p,&views,group+1);if(rc)return rc;
@@ -129,7 +138,10 @@ static int source_vllm_post(struct source_instance *model,u64 begin) {
     u32 *scales=source_meta_cpu(model,model->forward.counter_zero+512);
     scales[0]=scales[1]=0x3f800000U; /* original BF16 cache's owned FP32 scale inputs */
     model->round_cpu_write=true;
-    if(model->forward.phase && model->count==16)rc=source_vllm_group(model,0,16,0);
+    bool packed=!model->forward.phase && model->count==16 && model->ends[0] && model->ends[0]<=128;
+    for(u32 i=0;packed&&i<16;i++)if(model->work[i].position || model->work[i].count!=model->ends[0] ||
+        model->ends[i]!=model->ends[0])packed=false;
+    if((model->forward.phase && model->count==16)||packed)rc=source_vllm_group(model,0,16,0);
     else for(u32 i=0;i<model->count;i++){rc=source_vllm_group(model,i,1,i);if(rc)break;}
     if(rc){model->ops=0;return rc;}
     model->profile_timestamp=false;

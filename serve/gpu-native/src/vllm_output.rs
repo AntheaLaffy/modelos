@@ -94,3 +94,42 @@ impl Step<'_,'_> {
         self.output.build(sink)
     }
 }
+
+/// One shared fresh-prefill forward, then the original tensor-copy kernel
+/// gathers each Request's last hidden row before ONE original Head16 Op.
+/// The selected16-row object is separate from all forward state and is held
+/// through head/cast/reduction completion by the same owner Program.
+pub struct PackedStep<'a,'b> {
+    pub forward:&'b Forward<'a>,pub output:&'b Greedy,pub tokens_per_sequence:u32,
+}
+impl PackedStep<'_,'_> {
+    fn gather(&self,hidden:u64,mut sink:impl FnMut(Call<'_>)->Result<()>)->Result<()> {
+        let rows=self.tokens_per_sequence.checked_mul(16).ok_or(Error::Bounds)?;
+        if !(1..=128).contains(&self.tokens_per_sequence) || self.forward.embedding.rows!=rows
+            || self.output.selection.outputs!=16 || self.output.selection.hidden_rows!=16
+            || self.output.selection.first_row!=0{return Err(Error::Invalid);}
+        let source=span(hidden,u64::from(rows)*8192,16)?;
+        let destination=span(self.output.selection.hidden,16*8192,16)?;
+        if overlaps(source,destination){return Err(Error::Invalid);}
+        for sequence in 0..16u64 {
+            let row=(sequence+1)*u64::from(self.tokens_per_sequence)-1;
+            let copy=CounterCopy{source:hidden+row*8192,
+                destination:self.output.selection.hidden+sequence*8192,rows:1024,reserved:0}.build()?;
+            sink(Call{module_origin:RESET_ORIGIN,entry:RESET_ENTRY,parameters:&copy.data,
+                grid:copy.grid,block:copy.block,dynamic_shared:copy.dynamic_shared})?;
+        }
+        Ok(())
+    }
+    pub fn build(&self,mut sink:impl FnMut(Call<'_>)->Result<()>)->Result<u64> {
+        if self.forward.layers.iter().any(|l|l.attention.shape!=
+            crate::vllm_attention::Shape::PackedPrefill{tokens_per_sequence:self.tokens_per_sequence}) {
+            return Err(Error::Invalid);
+        }
+        let hidden=self.forward.build(|_|Ok(()))?;
+        self.gather(hidden,|_|Ok(()))?;
+        self.output.build(|_|Ok(()))?;
+        self.forward.build(&mut sink)?;
+        self.gather(hidden,&mut sink)?;
+        self.output.build(sink)
+    }
+}

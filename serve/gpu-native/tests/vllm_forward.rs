@@ -122,3 +122,29 @@ fn complete_greedy_step_checks_the_tail_before_exposing_any_forward_call() {
         assert!(Step{forward:&forward,output:&output}.build(|_|panic!("foreign hidden state exposed")).is_err());
     }
 }
+
+#[test]
+fn packed_forward_gathers_only_each_last_row_then_one_original_head16() {
+    use modelos_gpu_native::vllm_output::{Greedy,Selection,PackedStep,RESET_ENTRY};
+    let mut layers=(0..36).map(|i|layer(2048,i)).collect::<Vec<_>>();
+    for l in &mut layers{l.attention.shape=Shape::PackedPrefill{tokens_per_sequence:128};}
+    let forward=graph(2048,&layers);
+    let mut output=Greedy{selection:Selection{hidden:0x900000000000,hidden_rows:16,first_row:0,outputs:16},
+        head_weight:0x200000000000,logits_bf16:0x300000000000,logits_f32:0x400000000000,
+        tokens_i64:0x500000000000,reduction_workspace:0x600000000000,counters:0x700000000000,counter_zero:0x800000000000};
+    let mut calls=Vec::new();
+    assert_eq!(PackedStep{forward:&forward,output:&output,tokens_per_sequence:128}.build(|c|{
+        calls.push((c.entry,c.parameters.to_vec()));Ok(())}).unwrap(),output.tokens_i64);
+    assert_eq!(calls.len(),381);
+    let hidden=layers[35].workspace.down;
+    for i in 0..16usize{
+        let(name,p)=&calls[361+i];assert_eq!(*name,RESET_ENTRY);
+        assert_eq!(wide(p,0),hidden+(((i+1)*128-1)*8192)as u64);
+        assert_eq!(wide(p,24),output.selection.hidden+(i*8192)as u64);
+        assert_eq!(u32::from_le_bytes(p[48..52].try_into().unwrap()),1024);
+    }
+    output.counter_zero=output.counters;
+    let mut n=0;assert!(PackedStep{forward:&forward,output:&output,tokens_per_sequence:128}.build(|_|{n+=1;Ok(())}).is_err());assert_eq!(n,0);
+    output.counter_zero=0x800000000000;output.selection.hidden=hidden;
+    assert!(PackedStep{forward:&forward,output:&output,tokens_per_sequence:128}.build(|_|panic!("aliased gather exposed")).is_err());
+}

@@ -276,6 +276,7 @@ struct source_instance {
     struct mos_vllm8b_loaded_v2 vllm_bank[20];
     struct mos_vllm8b_sequence_v1 vllm_sequences[SOURCE_VLLM_GROUPS];
     u32 vllm_pages[SOURCE_VLLM_GROUPS][512];
+    u32 vllm_prefill_tokens[2048]; /* private packed metadata input, disjoint from staging */
     u64 vllm_arena[2048],vllm_metadata,vllm_generation;
     struct mos_native_model_op vllm_op;
     bool vllm_bank_checked;

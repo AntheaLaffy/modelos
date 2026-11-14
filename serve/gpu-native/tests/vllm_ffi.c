@@ -266,7 +266,7 @@ int main(int argc,char **argv){
         struct mos_vllm8b_step_v1 c=fresh(1,layers,arena,bytes);struct checks x={.c=&c};u64 out=0xabcdef;
         switch(failure){
         case 0:c.version=0;break;case 1:c.structure_bytes--;break;case 2:c.phase=2;break;
-        case 3:c.rows=128;break;case 4:c.phase=1;break;case 5:c.reserved[0]=1;break;
+        case 3:c.rows=128;break;case 4:c.phase=1;c.rows=2049;break;case 5:c.reserved[0]=1;break;
         case 6:c.layer_count=35;break;case 7:c.layers=NULL;break;case 8:c.arena_bytes=bytes-1;break;
         case 9:c.arena=(u8*)arena+1;break;case 10:c.arena=&c;break;
         case 11:c.layers=arena;break;case 12:layers[35].down_weight=0;break;
