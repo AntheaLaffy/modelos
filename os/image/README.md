@@ -107,3 +107,10 @@ part records remain owned until all copies, mappings and retirement finish.
 This replaces the single contiguous physical weight allocation, so parking
 does not require a16GB contiguous RAM extent. The GPU VA and original weight
 bytes are unchanged; no alternate allocator or device program is involved.
+
+External native readers use the selected device's actual capacity. The system
+Image's old length does not constrain a new model disk. The Rust header reader
+still admits its own directory and payload against that capacity, and every
+transport read remains sector-aligned and bounded by the same opened device.
+The adjacent disk-port fixture covers stale boot lengths, both size directions,
+real device bounds and stale reader generations.

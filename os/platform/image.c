@@ -282,10 +282,12 @@ int role_native_image_stream_open_for(u32 slot,void **reader,u64 *bytes) {
     if(!mos_model_disk_external(image.version,s->kind,s->reserved,s->physical,s->sector,s->crc32))return -EOPNOTSUPP;
     struct mos_strata_disk *disk;
     int rc=mos_strata_disk_open(mos_model_disk_name(s->reserved),&disk);if(rc)return rc;
-    if(mos_strata_disk_bytes(disk)!=s->bytes){mos_strata_disk_close(disk);return -EINVAL;}
-    native_stream.disk=disk;native_stream.slot=slot;native_stream.bytes=s->bytes;
+    u64 capacity=mos_strata_disk_bytes(disk);
+    if(!capacity||(capacity&511)){mos_strata_disk_close(disk);return -EINVAL;}
+    native_stream.disk=disk;native_stream.slot=slot;native_stream.bytes=capacity;
     native_stream.token=++native_stream_next;
-    *reader=(void *)(unsigned long)native_stream.token;*bytes=s->bytes;return 0;
+    pr_info("ROLE_NATIVE_IMAGE_SOURCE slot=%u bytes=%llu capacity_from_device=1\n",slot,capacity);
+    *reader=(void *)(unsigned long)native_stream.token;*bytes=capacity;return 0;
 }
 int role_native_image_stream_open(void **reader,u64 *bytes) {
     return native_slot<0?-ENODEV:role_native_image_stream_open_for(native_slot,reader,bytes);
