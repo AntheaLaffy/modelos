@@ -19,7 +19,7 @@ fn checked(status: i32) -> Result<()> {
         Err(Error::Engine)
     }
 }
-#[path = "../../serve/gpu-l1/generic/gpu-step.rs"]
+#[path = "gpu-step/step.rs"]
 mod gpu_step;
 use gpu_step::Gpu;
 impl Gpu {
@@ -134,7 +134,7 @@ fn prefix_restore_receipt(status:i32,r:memory::prefix::snapshot::Receipt)->Resul
         _=>Err(Error::Engine),
     }
 }
-#[path = "../../serve/core/registry.rs"]
+#[path = "registry/registry.rs"]
 mod registry;
 static mut DEFAULT_INSTANCE:u64 = 0;
 extern "C" { fn mos_engine_instance_select(context:*mut core::ffi::c_void)->i32; }

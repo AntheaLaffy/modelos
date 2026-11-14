@@ -1454,5 +1454,5 @@ impl<E: Engine> Instance<E> {
 }
 
 #[cfg(test)]
-#[path = "tests.rs"]
+#[path = "objects-tests/tests.rs"]
 mod tests;

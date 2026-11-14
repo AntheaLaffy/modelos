@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+extern crate std;
 use super::*;
 use self::std::{collections::VecDeque, vec::Vec};
 struct Saving {
