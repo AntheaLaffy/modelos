@@ -55,8 +55,9 @@ fn split_count(batch_heads: u32, sms: u32, n_blocks: u32) -> u32 {
     1
 }
 impl Shape {
-    /// Only the observed shape classes on the captured 170-SM device
-    /// are admitted. Extending this is a source/ABI qualification task.
+    /// Original varlen prefill uses real query lengths and predicated tiles;
+    /// the owner staging admits1..2048 tokens. Decode retains its original
+    /// B1/B16 storage contracts on this170-SM device.
     pub fn plan(self, device_sms: u32) -> Result<Plan> {
         if device_sms != 170 {
             return Err(Error::Unsupported);
@@ -76,7 +77,7 @@ impl Shape {
                     },
                 )
             }
-            Self::Prefill { tokens: 128 | 2048 } => {
+            Self::Prefill { tokens: 1..=2048 } => {
                 let Self::Prefill{tokens}=self else {unreachable!()};
                 (tokens, 0, StorageLayout::HeadMajor)
             },

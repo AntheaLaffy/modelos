@@ -23,7 +23,7 @@ pub struct MetadataViewsV1 {
     pub key_cu:u64,pub used_key:u64,pub block_table:u64,
 }
 fn shape(phase:u32,rows:u32)->Option<Shape>{match(phase,rows){
-    (0,1|16)=>Some(Shape::Decode{sequences:rows}),(1,128|2048)=>Some(Shape::Prefill{tokens:rows}),_=>None}}
+    (0,1|16)=>Some(Shape::Decode{sequences:rows}),(1,1..=2048)=>Some(Shape::Prefill{tokens:rows}),_=>None}}
 fn gpu_range(base:u64,bytes:u64)->bool{base!=0 && base&15==0 && base.checked_add(bytes).is_some_and(|end|end<=1<<57)}
 fn views(c:&MetadataV1,l:Layout)->MetadataViewsV1 {
     MetadataViewsV1{version:1,structure_bytes:size_of::<MetadataViewsV1>()as u32,

@@ -78,7 +78,7 @@ static int source_vllm_group(struct source_instance *model,u32 first,u32 count,u
     const struct mos_work *work=&model->work[first];
     bool decode=work->position>=work->count;
     p.phase=decode?0:1;p.rows=decode?count:model->ends[first]-work->position;
-    if((!decode && (count!=1 || work->position || (p.rows!=128 && p.rows!=2048))) ||
+    if((!decode && (count!=1 || work->position || (!p.rows || p.rows>2048))) ||
        (decode && count!=1 && count!=16))return -EOPNOTSUPP;
     if(decode && count==16) {p.group_query=model->vllm.group_query;p.group_output=model->vllm.group_output;}
     else p.group_query=p.group_output=0;

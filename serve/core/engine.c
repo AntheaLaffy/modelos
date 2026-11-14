@@ -252,7 +252,8 @@ int mos_engine_instance_bounds(struct engine_instance *c,u64 out[12]) {
   out[0]=host+m->weights.bytes;out[1]=device+m->weights.bytes;
   out[2]=m->weights.bytes;out[3]=m->weights.bytes;
   const struct source_layout *l=source_layout_for(m);
-  out[4]=1<<20;out[5]=0;out[6]=l->sequence-1;
+  out[4]=1<<20;out[5]=0;
+  out[6]=m->input->program_family?min_t(u32,l->rows,l->sequence-1):l->sequence-1;
   out[7]=m->input->output?m->input->output:l->sequence-1;out[8]=l->sequence;
   out[9]=m->input->vocab_size;out[10]=l->batch;out[11]=l->rows;
   return 0;

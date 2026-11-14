@@ -1721,6 +1721,9 @@ static int source_admit_check(struct source_instance *model,u32 count,const stru
     if(!model->live || model->retained || model->placement_queued || !count || count>SOURCE_REQUESTS || !items)return -EINVAL;
     u64 need=0;
     for(unsigned i=0;i<count;i++) {
+        /* The original vLLM path currently takes a complete monolithic prompt
+         * in its bounded metadata staging; refuse before accepting its Step. */
+        if(model->input->program_family && items[i].count>source_layout_for(model)->rows)return -EMSGSIZE;
         if(!items[i].count || items[i].count>=source_layout_for(model)->sequence || !items[i].budget ||
            items[i].budget>source_layout_for(model)->sequence-items[i].count)return -EINVAL;
         need+=source_kv_charge(items[i].count+items[i].budget-1);

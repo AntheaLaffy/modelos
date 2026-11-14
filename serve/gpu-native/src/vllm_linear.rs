@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Owner-bound Qwen3-8B linear lowering to unchanged vLLM 0.32 entries.
-//! Only the original source-qualified row shapes are admitted. No device code.
+//! Fresh row counts use original predicated GEMM entries. No device code.
 use crate::{
     gemm::WmmaGemm,
     gemv::Gemv,
@@ -88,6 +88,9 @@ impl Linear {
             (128, Stage::Qkv | Stage::Output | Stage::GateUp | Stage::Down) => TensorOther,
             (2048, Stage::Qkv) => TensorQkv,
             (2048, Stage::Output | Stage::GateUp | Stage::Down) => TensorOther,
+            // The original CUTLASS kernel predicates the M tail. Pack the
+            // actual row count; never append synthetic tokens to a Request.
+            (2..=2048, Stage::Qkv | Stage::Output | Stage::GateUp | Stage::Down) => TensorOther,
             _ => return Err(Error::Unsupported),
         };
         let (n, k) = self.stage.dimensions();

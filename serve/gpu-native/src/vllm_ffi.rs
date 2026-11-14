@@ -64,7 +64,7 @@ pub unsafe extern "C" fn mos_native_vllm8b_compose_step_v2(input:*const StepV1,
     if c.version!=1 || c.structure_bytes as usize!=size_of::<StepV1>() || c.reserved!=[0;2]
         || c.layer_count!=LAYERS || c.cache_blocks==0 || c.arena_bytes<mos_native_vllm8b_arena_bytes_v1(){return -22;}
     let shape=match(c.phase,c.rows){(0,1|16)=>Shape::Decode{sequences:c.rows},
-        (1,128|2048)=>Shape::Prefill{tokens:c.rows},_=>return -22};
+        (1,1..=2048)=>Shape::Prefill{tokens:c.rows},_=>return -22};
     let Some(layer_range)=range(c.layers as usize,size_of::<LayerV1>()*LAYERS,align_of::<LayerV1>())else{return -22;};
     let Some(arena_range)=range(c.arena as usize,mos_native_vllm8b_arena_bytes_v1(),align_of::<Layer>())else{return -22;};
     let regions=[input_range,layer_range,arena_range,out_range];

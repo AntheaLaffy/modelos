@@ -47,7 +47,7 @@ static inline int source_layout_derive(const struct source_image *in,struct sour
     if(query>~0U/2 || kv>SOURCE_CELL_CAPACITY/2 || ((query+2*kv)*2)>~0U ||
        SOURCE_KV_CHUNK_BYTES%(kv*2))return -EOPNOTSUPP;
     /* This is the existing original 8B host ABI, not another model's shape. */
-    if(in->program_family && (in->layer_count!=36 || in->hidden_size!=4096 ||
+    if(in->program_family && (rows>2048 || in->layer_count!=36 || in->hidden_size!=4096 ||
        in->intermediate_size!=12288 || in->query_heads!=32 || in->kv_heads!=8 ||
        in->head_dim!=128 || in->vocab_size!=151936 || in->attention_maximum!=32 || batch>16))return -EOPNOTSUPP;
     struct source_layout l={.valid=true,.rows=rows,.sequence=sequence,.batch=batch,.kv_slots=slots,

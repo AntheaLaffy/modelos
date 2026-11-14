@@ -27,7 +27,7 @@ impl Layout {
     pub fn for_shape(shape:Shape)->Result<Self>{
         let(rows,sequences)=match shape{Shape::Decode{sequences:1|16}=>{
             let Shape::Decode{sequences}=shape else{unreachable!()};(sequences,sequences)},
-            Shape::Prefill{tokens:128|2048}=>{let Shape::Prefill{tokens}=shape else{unreachable!()};(tokens,1)},
+            Shape::Prefill{tokens:1..=2048}=>{let Shape::Prefill{tokens}=shape else{unreachable!()};(tokens,1)},
             _=>return Err(Error::Unsupported)};
         let mut cursor=0;
         let ids=place(&mut cursor,rows*4);let positions=place(&mut cursor,rows*8);
