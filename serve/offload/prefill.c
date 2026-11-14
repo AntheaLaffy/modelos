@@ -1580,7 +1580,7 @@ static int prefill_copy_bench_experts(struct joint_owner *o) {
  * the layers after it are the next run. */
 static void prefill_stage_reset(struct prefill_path *p) {
  p->ple_wait_ns=0;p->ple_gpu_polls=0;
- p->disk_groups=0;p->disk_input_bytes=p->disk_wait_ns=p->share_gpu_first_ns=0;
+ p->disk_groups=0;p->disk_experts=0;p->disk_input_bytes=p->disk_wait_ns=p->share_gpu_first_ns=0;
  p->qmd_time_marks=p->ce_time_marks=0;
  p->table_dma_bytes=0;p->cache_full_roots=p->cache_reused_roots=p->resident_chain_groups=0;
  p->serial_gemms=0;p->gemm_semaphore_bytes=0;

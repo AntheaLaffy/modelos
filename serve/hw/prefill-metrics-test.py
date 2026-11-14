@@ -35,7 +35,7 @@ struct prefill_path {
  u64 table_dma_bytes,gemm_semaphore_bytes;u32 qmd_time_marks,ce_time_marks;u64 ple_wait_ns;u32 ple_gpu_polls;
  u32 cache_full_roots,cache_reused_roots,resident_chain_groups,serial_gemms,parallel_gemms,ring_release_count,ring_wait_count,pipelined_batches;u64 gemm_partial_bytes,gemm_partial_output_bytes;
  u64 upload_ns,post_ns,complete_wait_ns,cpu_work_ns,draft_ns,gpu_expert_ns,gpu_streamed;
- u64 share_gpu_first_ns,disk_input_bytes,disk_wait_ns;u32 disk_groups;
+ u64 share_gpu_first_ns,disk_experts,disk_input_bytes,disk_wait_ns;u32 disk_groups;
  u64 gpu_last_ns,wall_ns,paired_wall_ns,paired_gpu_ns;u32 paired_samples;
  u32 gpu_samples,gpu_invalid,wall_samples,wall_invalid,wall_shared,wall_gate_on;
 };
@@ -63,11 +63,12 @@ int main(void) {
   * metadata, while its old semaphore memory is legitimately cleared. */
  p->share_gpu_pending=1;p->share_gpu_first_ns=400;sem[(PF_SEM_G0+8)/8]=0;sem[(PF_SEM_G1+8)/8]=600;
  prefill_share_observe_gpu(&owner);assert(p->gpu_samples==2&&p->gpu_expert_ns==400);
+ p->disk_experts=17;
  p->qmd_time_marks=140;p->ce_time_marks=46;
  p->cache_full_roots=49;p->cache_reused_roots=500;p->resident_chain_groups=99;
  p->ring_release_count=17;p->ring_wait_count=15;p->pipelined_batches=11;
  prefill_stage_reset(p);
- assert(!p->qmd_time_marks && !p->ce_time_marks);
+ assert(!p->qmd_time_marks && !p->ce_time_marks && !p->disk_experts);
  assert(!p->cache_full_roots && !p->cache_reused_roots && !p->resident_chain_groups);
  assert(!p->ring_release_count && !p->ring_wait_count && !p->pipelined_batches);
  assert(!p->gpu_samples && !p->gpu_invalid && !p->wall_samples && !p->wall_invalid && !p->gpu_expert_ns);

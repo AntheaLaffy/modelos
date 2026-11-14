@@ -80,3 +80,8 @@ After that affected test, restore the original32GiB input and run the two
 original standard c1/c4 scenes once at batch end. If an actual job fails,
 preserve its evidence and repair it; it does not become a timing value.
 All canonical builds replace the same Image/base under normal locks.
+
+The per-prompt reset now also clears disk_experts alongside source bytes
+and split-group/wait counters. The old eager path left that counter cumulative;
+its zeros concealed the boundary until real disk traffic. The actual metric
+fixture asserts reset rather than letting later prompts count earlier inputs.
