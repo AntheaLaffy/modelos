@@ -225,28 +225,137 @@ pub unsafe extern "C" fn mos_model_flash_prompt_parse(
         Err(e) => e,
     }
 }
-/// source is an unchanged parse result with its immutable backing still alive.
+
+// The Engine supplies its actual native prepared-entry ABI. Model counts are
+// admitted from the Image; allocation and its physical lifetime remain ports.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PromptLayout {
+    pub bytes: u64,
+    pub module_va: u64,
+    pub module_offset: u64,
+    pub entries: u64,
+    pub kernels: u64,
+    pub template_offset: u64,
+    pub tokens: u64,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PromptBound {
+    pub module_va: *mut u64,
+    pub module_offset: *mut u64,
+    pub entries: *mut PromptEntry,
+    pub kernels: *mut c_void,
+    pub template_offset: *mut u64,
+    pub tokens: *mut i32,
+}
+fn layout(source: &PromptSource, stride: u32, alignment: u32) -> Result<PromptLayout, i32> {
+    let alignment = u64::from(alignment);
+    if source.modules < 2
+        || source.kernels == 0
+        || source.chunk == 0
+        || stride == 0
+        || !alignment.is_power_of_two()
+        || alignment > 4096
+        || u64::from(stride) % alignment != 0
+    {
+        return Err(-22);
+    }
+    let mut end = 0u64;
+    let mut carve = |count: u32, width: u64, align: u64| -> Result<u64, i32> {
+        let at = end.checked_add(align - 1).ok_or(-22)? & !(align - 1);
+        end = at
+            .checked_add(u64::from(count).checked_mul(width).ok_or(-22)?)
+            .ok_or(-22)?;
+        Ok(at)
+    };
+    let module_va = carve(source.modules, 8, 8)?;
+    let module_offset = carve(source.modules, 8, 8)?;
+    let entries = carve(source.kernels, size_of::<PromptEntry>() as u64, 8)?;
+    let kernels = carve(source.kernels, u64::from(stride), alignment)?;
+    let template_offset = carve(source.kernels, 8, 8)?;
+    let tokens = carve(source.chunk, 4, 4)?;
+    let bytes = end.checked_add(4095).ok_or(-22)? & !4095;
+    if bytes > isize::MAX as u64 {
+        return Err(-22);
+    }
+    Ok(PromptLayout {
+        bytes,
+        module_va,
+        module_offset,
+        entries,
+        kernels,
+        template_offset,
+        tokens,
+    })
+}
+/// source is an unchanged parse result. Output is disjoint writable storage.
 #[no_mangle]
-pub unsafe extern "C" fn mos_model_flash_prompt_entry(
+pub unsafe extern "C" fn mos_model_flash_prompt_layout(
     source: *const PromptSource,
-    index: u32,
-    out: *mut PromptEntry,
+    stride: u32,
+    alignment: u32,
+    out: *mut PromptLayout,
+) -> i32 {
+    let Some(source) = source.as_ref() else {
+        return -22;
+    };
+    if out.is_null() {
+        return -22;
+    }
+    match layout(source, stride, alignment) {
+        Ok(v) => {
+            out.write(v);
+            0
+        }
+        Err(e) => e,
+    }
+}
+/// RAM is one disjoint writable charged Object. It and the immutable Image
+/// outlive all returned views and every Engine use of the prepared entries.
+#[no_mangle]
+pub unsafe extern "C" fn mos_model_flash_prompt_bind(
+    source: *const PromptSource,
+    stride: u32,
+    alignment: u32,
+    ram: *mut c_void,
+    bytes: u64,
+    out: *mut PromptBound,
 ) -> i32 {
     let Some(s) = source.as_ref() else {
         return -22;
     };
-    if out.is_null() || index >= s.kernels {
+    if ram.is_null() || ram as usize & 4095 != 0 || out.is_null() || bytes > isize::MAX as u64 {
         return -22;
     }
-    let e = s.entry.add(index as usize).read();
-    out.write(PromptEntry {
-        module: e.module,
-        reserved: 0,
-        name: if e.module == u32::MAX {
-            ptr::null()
-        } else {
-            s.raw.add(e.name as usize).cast()
-        },
+    let l = match layout(s, stride, alignment) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    if bytes < l.bytes {
+        return -22;
+    }
+    let ram = ram.cast::<u8>();
+    let entries = ram.add(l.entries as usize).cast::<PromptEntry>();
+    for k in 0..s.kernels {
+        let e = s.entry.add(k as usize).read();
+        entries.add(k as usize).write(PromptEntry {
+            module: e.module,
+            reserved: 0,
+            name: if e.module == u32::MAX {
+                ptr::null()
+            } else {
+                s.raw.add(e.name as usize).cast()
+            },
+        });
+    }
+    out.write(PromptBound {
+        module_va: ram.add(l.module_va as usize).cast(),
+        module_offset: ram.add(l.module_offset as usize).cast(),
+        entries,
+        kernels: ram.add(l.kernels as usize).cast(),
+        template_offset: ram.add(l.template_offset as usize).cast(),
+        tokens: ram.add(l.tokens as usize).cast(),
     });
     0
 }

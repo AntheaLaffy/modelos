@@ -658,7 +658,12 @@ static int prefill_disk_copy(struct joint_owner *o,u32 layer,u32 expert,u64 ring
  rc=mos_native_post(channel,push,17,(u32 *)((u8 *)o->frame.cpu+o->release_offset+o->copy_release_offset),1,&p->disk_ticket);
  if(rc)return rc;
  end=role_now_ns()+PF_WAIT_NS;
- while(!(rc=mos_native_poll(channel,p->disk_ticket))){if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();}
+ while(!(rc=mos_native_poll(channel,p->disk_ticket))){
+  if(role_now_ns()>=end)return -ETIMEDOUT;
+  u32 *word=NULL,expected=0;
+  if(mos_native_release_word(channel,&word,&expected)!=1||!word)return -EUCLEAN;
+  mos_role_wait_word(word,expected,4096);
+ }
  if(rc!=1)return rc;
  p->disk_ticket=0;p->disk_experts++;p->copy_count++;p->copy_bytes+=copy.bytes;
  p->disk_wait_ns+=role_now_ns()-begin;return 0;
@@ -980,7 +985,12 @@ static int prefill_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
  do {
   rc=mos_native_poll(&o->channel,ticket);
   if(p->ple_job.active){p->ple_gpu_polls++;prefill_ple_progress(p);}
-  if(!rc){if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();}
+  if(!rc){
+   if(role_now_ns()>=end)return -ETIMEDOUT;
+   u32 *word=NULL,expected=0;
+   if(mos_native_release_word(&o->channel,&word,&expected)!=1||!word)return -EUCLEAN;
+   mos_role_wait_word(word,expected,4096);
+  }
  }while(!rc);
  return rc==1?0:rc;
 }
@@ -1117,24 +1127,14 @@ static int prefill_load(struct joint_owner *o) {
  modules=(const u8 *)o->load_raw+source.offset;
  rc=mos_model_flash_prompt_parse(modules,source.bytes,&p->source);if(rc)return rc;
  if(p->source.kernels<MOS_PREFILL_ROLE_COUNT)return -EINVAL;
- /* All counts are u32 and each ABI stride is bounded by sizeof on this
-  * target. One charged Object owns these arrays through final retirement. */
- u64 at=0,mv=at;at+=8ULL*p->source.modules;
- u64 mo=at;at+=8ULL*p->source.modules;
- u64 en=at;at+=sizeof(*p->entries)*(u64)p->source.kernels;
- u64 ke=at;at+=sizeof(*p->kernels)*(u64)p->source.kernels;
- u64 to=at;at+=8ULL*p->source.kernels;
- u64 tt=at;at+=sizeof(int)*(u64)p->source.chunk;
- rc=joint_object_new(&p->metadata,0,ALIGN(at,4096),4096);if(rc)return rc;
- p->module_va=(void *)((u8 *)p->metadata.cpu+mv);
- offset=p->module_offset=(void *)((u8 *)p->metadata.cpu+mo);
- p->entries=(void *)((u8 *)p->metadata.cpu+en);
- p->kernels=(void *)((u8 *)p->metadata.cpu+ke);
- p->tpl_off=(void *)((u8 *)p->metadata.cpu+to);
- p->ple_job.tokens=(void *)((u8 *)p->metadata.cpu+tt);p->ple_job.capacity=p->source.chunk;
- for(u32 k=0;k<p->source.kernels;k++) {
-  rc=mos_model_flash_prompt_entry(&p->source,k,p->entries+k);if(rc){line=__LINE__;goto out;}
- }
+ struct mos_flash_prompt_layout layout;struct mos_flash_prompt_bound bound;
+ rc=mos_model_flash_prompt_layout(&p->source,sizeof(*p->kernels),__alignof__(*p->kernels),&layout);if(rc)return rc;
+ rc=joint_object_new(&p->metadata,0,layout.bytes,4096);if(rc)return rc;
+ rc=mos_model_flash_prompt_bind(&p->source,sizeof(*p->kernels),__alignof__(*p->kernels),
+  p->metadata.cpu,p->metadata.bytes,&bound);if(rc){line=__LINE__;goto out;}
+ p->module_va=bound.module_va;offset=p->module_offset=bound.module_offset;
+ p->entries=bound.entries;p->kernels=bound.kernels;p->tpl_off=bound.template_offset;
+ p->ple_job.tokens=bound.tokens;p->ple_job.capacity=p->source.chunk;
  for(u32 m=0;m<p->source.modules;m++) {
   size_t bytes;
   rc=mos_native_module_bytes(modules+p->source.module[m].offset,p->source.module[m].bytes,&bytes);if(rc){line=__LINE__;goto out;}

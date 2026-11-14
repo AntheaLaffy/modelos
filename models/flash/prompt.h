@@ -82,5 +82,13 @@ struct mos_flash_prompt_source {
  u32 modules,kernels,mmq_rows,quantize_rows,nv_module,nv_asm,chunk,flags;
 };
 int mos_model_flash_prompt_parse(const void *,u64,struct mos_flash_prompt_source *);
-int mos_model_flash_prompt_entry(const struct mos_flash_prompt_source *,u32,struct mos_prefill_entry *);
+struct mos_flash_prompt_layout {
+ u64 bytes,module_va,module_offset,entries,kernels,template_offset,tokens;
+};
+struct mos_flash_prompt_bound {
+ u64 *module_va,*module_offset;struct mos_prefill_entry *entries;
+ void *kernels;u64 *template_offset;int *tokens;
+};
+int mos_model_flash_prompt_layout(const struct mos_flash_prompt_source *,u32,u32,struct mos_flash_prompt_layout *);
+int mos_model_flash_prompt_bind(const struct mos_flash_prompt_source *,u32,u32,void *,u64,struct mos_flash_prompt_bound *);
 #endif

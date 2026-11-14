@@ -8,7 +8,10 @@ rows, NVIDIA device-symbol ownership, and the source engine's prompt chunk.
 empty when the selected Image does not carry them; variable MMQ entries follow
 those slots. No generated C model table participates in this binding.
 
-The Rust reader checks the full part before publishing borrowed views. The
+The Rust reader checks the full part before publishing borrowed views. Its
+layout and binding functions size the charged RAM Object from the admitted
+counts and the Engine's actual prepared-entry size and alignment, then
+materialize the entry views into that same Object. The
 Engine retains its immutable Image and charges its per-Image prepared entries,
 module addresses and template offsets to one RAM Object through retirement.
 
