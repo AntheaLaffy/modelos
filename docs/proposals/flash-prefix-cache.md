@@ -47,8 +47,8 @@ suffice. This plan adds no cache admission policy or fixed safety gate.
 Generic core/native coordination is needed for variable-length longest-prefix
 lookup and restoring a private Flash bank without a simultaneous writer.
 The current fixed single-key Publish/Restore interface cannot represent that
-entire lifetime. DMA owns the Flash state/movement side; Codex owns the core
-contract. Proposed extension keeps candidate lookup separate from successful
+entire lifetime. Following the 2026-11-14 lane handoff, kv owns Flash checkpoint/cache,
+context capture and disk integration; Codex owns the core contract. Proposed extension keeps candidate lookup separate from successful
 activation/restore and counts skipped tokens only after a fenced restoration.
 No borrowed descriptor pointer outlives the admitted Image. A later allocation
 phase must expand actual KV/page-table/RoPE capacity and three-tier backing;
@@ -141,3 +141,58 @@ The new optional provider contract in
 pending work to core scheduling. Restore candidates, IDs, bank provenance,
 owned/accounted backing, tier placement and end-to-end reuse remain next;
 none of these components advertises256K or a successful serving cache hit.
+
+## 2026-11-14 implementation and actual GPU failures
+
+The exact-token compressed radix index and tier metadata are published in
+\`serve/cache\` (a096e6eb, 41f80d2e). The owner supplies immutable token storage
+and a node arena. Only complete saved consumed positions match; lookup retains
+the final prompt row without saved logits. Exact Image/storage generations,
+tokenizer/layout, adapter and sharing scope are separate identity fields.
+Pending saves and moves are invisible, reader leases prevent replacement,
+and moves charge both extents until a known completion. RAM budgets include
+keys, entry metadata and index storage. Focused ASan/UBSan CPU checks pass,
+including 256K keys and 20,000 randomized insert/remove/free operations. None
+of this is connected to a serving restore or establishes a cache speedup.
+
+The original source capture at 262144 context/slot-context and four slots
+loaded Strata successfully, but failed with engine exit206:
+\`STRATA_CAPTURE_UNJOURNALED bank=38 offset=217088\`. The retained job is
+\`/workspaces/modelos/jobs/bench-flash-context-capture-r1\`. Its outer
+\`done.json.pass_=true\` contradicts the nested source \`pass_=false\`; the latter
+is the actual capture outcome. No 256K source Image or native execution was
+delivered. The adapter now preserves its own capture-result.json and propagates
+failure to the official parent (24b5337c, 8a32340c); ordinary optional oracles
+are unchanged. Source inspection also found that the initialized-state hook
+runs in Verify at position zero, while a normal batched prompt first reaches
+Verify after prefill. The worker now performs one untimed single-row bootstrap
+before the original 128/128 capture request (780a32b6). This repairs the missed
+initial boundary; the GPU retry must still establish whether the journal
+failure is resolved. Recorder coverage checks were not relaxed.
+
+The fixed low-RAM job
+\`/workspaces/modelos/jobs/bench-flash-kv-disk24-r1\` used exactly24576MiB in
+\`guest/launcher.json\` (the generic memory receipt still labels32768).
+Actual Expert RAM allocation was18,585,472,000B. The warmup prompt read
+1,767,398,400B for844Experts from disk; the next prompt read606,745,600B for309
+Experts before timing out. Its final observation was D=4294967289 (the normal
+native-post pending marker for6), C=2 with target6. The official whole job
+failed; these partial reads prove exercised transport, not completed offload
+serving, TTFT, throughput or output agreement.
+
+Disk epoch retirement previously used a QMD completion even when trailing FE
+waits still referred to G0/G1 that the next epoch clears. The disk-only path
+now appends an existing ordered SYS timestamp after the chosen endpoint and
+all emitted methods, and uses that distinct final cell for its native ticket
+(9a3a0fc2, d015be89). Ordinary runs retain their existing endpoint. The actual
+CPU command fixture shows that D-only completion cannot retire that disk
+epoch; typed-input and diagnostic-tail checks pass. Causality and completed
+24GiB serving remain for the single affected retry. All failed raw data stays.
+
+The next serving integration must retain CPU PLE previous-token/slot history,
+main/draft consumed positions, positional bank lineage and source writer
+exclusion as well as Data Image retirement pins. Prefix NVMe publication also
+needs a writable cache backing and real write fences: current input disks and
+the existing Expert transport are read-only. Those interfaces are being
+coordinated with the launcher and core owners. Agent-trace results remain
+unmeasured.
