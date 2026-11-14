@@ -10,6 +10,17 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## Priority across lanes (06:00 UTC on 11-14, quote 259: "你现在最高收益的是啥? 是不是在绕圈这几天?")
+1. **Numbers that can be trusted** (`flash` item 0a). Every results line reports its output agreement with the reference engine. Baselines are measured cold, tables compare medians, and corpora are real text. In the last three days, decisions rested on garbled outputs, a warm Strata, a minimum against a median, and a 43-token placeholder corpus.
+2. **One kernel for every model** (`codex` item 1), then the **heterogeneous many-model host as a capacity search** on real traces at 100 and 500 ms (`flash`, the many-model host). This is the system result the paper still lacks, and it builds on the OS advantages already measured: cold start 7.00 s against 28.54 (CRIU) and 58.67 s (SGLang), and activation 0.30 s against 1.57 s (vLLM sleep).
+3. **Flash on agent traces**: long context and the prefix cache (`kv`), and the fixed cost of each prompt pass (`dma`). Both sides are measured cold.
+4. **The remaining 8B gaps**: the B16 first token at 0.55x, and prompts of any length.
+
+Stop doing these:
+- running one full scene for each small change;
+- rerunning a scene only to add a table column;
+- taking any number whose output was never checked.
+
 ## Shared resources: the lanes settle them among themselves
 - **The GPU.** There is one, held through `flock /workspaces/gpu.lock`, which `./modelos bench run` and `./modelos test` take.
 - **The build.** Builds go through `flock /workspaces/core/mtp-build.lock`.
