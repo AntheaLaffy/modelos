@@ -30,7 +30,7 @@ scripts = {
     "audit": "tools/audit.py",
     "perf": "serve/eval/compare.py",
     "bench": "bench/bench.py",
-    "replay": "serve/replay/main.py",
+    "replay": "eval/replay/main.py",
 }
 script = ROOT / scripts[args.command]
 sys.argv = [str(script), *args.arguments]

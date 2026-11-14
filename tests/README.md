@@ -2,7 +2,7 @@
 
 Unit tests for the C and Rust that runs in the image, and the Python that
 checks it. Tests live next to the code they test where the code has its own
-module (`serve/*/tests/`, `serve/replay/tests/`); this directory holds the
+module (`serve/*/tests/`, `eval/replay/tests/`); this directory holds the
 tests that cross modules and the C object tests built as small programs.
 
 ```sh

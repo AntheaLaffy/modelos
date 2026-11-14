@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from serve.replay import cost, events, replay
+from eval.replay import cost, events, replay
 
 # One prompt at 100 tokens costing 1 us per token, one decode window of 20 rows
 # at 2 us per row, and a first token 30 us after the prompt began. The lines are

@@ -14,7 +14,7 @@ import argparse
 import json
 import sys
 
-from serve.replay import replay
+from eval.replay import replay
 
 
 def main(argv=None):

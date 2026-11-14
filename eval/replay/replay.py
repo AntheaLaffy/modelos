@@ -19,7 +19,7 @@ the replay's own error.
 
 import json
 
-from serve.replay import cost, events
+from eval.replay import cost, events
 
 # A decode window's own duration, which spans its phases for the same reason the
 # prompt's does: summing the phases overcounts the window by 1.29 to 1.38x on

@@ -5,6 +5,6 @@ cost table fitted from the recording. A policy change is ranked by replaying it
 in CPU minutes before it costs a GPU run.
 """
 
-from serve.replay import cost, events, replay
+from eval.replay import cost, events, replay
 
 __all__ = ("cost", "events", "replay")
