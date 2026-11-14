@@ -244,29 +244,48 @@ def witness(job, cfg):
                 body = reply.content
                 return json.loads(body) if body else {}
 
-            from serve.eval.perf import _source_copies
-
-            wanted = {activate["model"]: activate["device"]}
-            sources = {model: source for source, model, _ in
-                       _source_copies(control, wanted, job)}
-            posted = control("/modelos/control/copies/retain/%d" % sources[activate["model"]])
-            deadline = time.monotonic() + 300
-            created = posted
-            while created.get("state") == "loading":
-                if time.monotonic() >= deadline:
-                    raise RuntimeError(("Copy activation timed out", created))
-                created = control("/modelos/control/loads/%d" % posted["operation"], "GET")
-                if created.get("state") == "loading":
+            if "device" not in activate:
+                # An Image already declared by the carrier has a named load
+                # control. The existing /generate body route selects it after
+                # its own published model state becomes ready.
+                from urllib.parse import quote
+                posted = control("/modelos/control/load/" + quote(activate["model"], safe=""))
+                deadline = time.monotonic() + 300
+                while True:
+                    snapshot = control("/modelos/control/stats", "GET")
+                    created = next((row for row in snapshot["models"]
+                                    if row["id"] == activate["model"]), {})
+                    if created.get("state") == "ready":
+                        break
+                    if created.get("state") == "failed" or time.monotonic() >= deadline:
+                        raise RuntimeError(("Image activation failed or timed out", created))
                     time.sleep(0.001)
-            if created.get("state") != "retained" or created.get("status") != 0:
-                raise RuntimeError(("Copy activation failed", created))
-            result["activation"] = dict(posted=posted, ready=created,
-                                        instance=created["instance"], image=created.get("image"))
-            # The harness builds `url + "/generate"` itself, so the Instance
-            # is selected by rewriting that suffix, exactly as perf.py:316 does
-            # for a routed closed scene. Setting `base` to the instance root
-            # instead would produce `/generate/<id>/generate`.
-            endpoint_override = "/generate/%d" % created["instance"]
+                result["activation"] = dict(posted=posted, ready=created,
+                                            instance=created.get("instance"))
+            else:
+                from serve.eval.perf import _source_copies
+
+                wanted = {activate["model"]: activate["device"]}
+                sources = {model: source for source, model, _ in
+                           _source_copies(control, wanted, job)}
+                posted = control("/modelos/control/copies/retain/%d" % sources[activate["model"]])
+                deadline = time.monotonic() + 300
+                created = posted
+                while created.get("state") == "loading":
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError(("Copy activation timed out", created))
+                    created = control("/modelos/control/loads/%d" % posted["operation"], "GET")
+                    if created.get("state") == "loading":
+                        time.sleep(0.001)
+                if created.get("state") != "retained" or created.get("status") != 0:
+                    raise RuntimeError(("Copy activation failed", created))
+                result["activation"] = dict(posted=posted, ready=created,
+                                            instance=created["instance"], image=created.get("image"))
+                # The harness builds `url + "/generate"` itself, so the Instance
+                # is selected by rewriting that suffix, exactly as perf.py:316 does
+                # for a routed closed scene. Setting `base` to the instance root
+                # instead would produce `/generate/<id>/generate`.
+                endpoint_override = "/generate/%d" % created["instance"]
         cases_by_shape = {}
         for row in gate.cases:
             if row.get("phase") == "warmup":
