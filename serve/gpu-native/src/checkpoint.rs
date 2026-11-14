@@ -591,3 +591,265 @@ pub unsafe extern "C" fn mos_checkpoint_state_plan(
     })();
     result.err().unwrap_or(0)
 }
+
+/// Immutable Image state schema. QSA records retain their existing C layout;
+/// Q8 page maps use relative offsets on disk and owner-held decoded records.
+/// A bound layout borrows the Image bytes AND the supplied private scratch.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Schema {
+    magic: [u8; 8],
+    version: u32,
+    header_bytes: u32,
+    context: u64,
+    gdn: u64,
+    gdn_layer_bytes: u64,
+    ple: u64,
+    ple_bytes: u64,
+    gdn_layers: u32,
+    qsa_count: u32,
+    index_width: u32,
+    index_block: u32,
+    qsa_offset: u32,
+    positional_count: u32,
+    positional_offset: u32,
+    page_map_bytes: u32,
+    page_map_offset: u32,
+    bytes: u32,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct WireQ8 {
+    key: u64,
+    value: u64,
+    key_scale: u64,
+    value_scale: u64,
+    pooled: u64,
+    page_map_offset: u32,
+    logical_pages: u32,
+    physical_slots: u32,
+    page_size: u32,
+    kv_heads: u32,
+    head_dim: u32,
+    index_width: u32,
+    index_block: u32,
+    pooled_rows: u32,
+    layer: u32,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct SchemaInfo {
+    pub context: u64,
+    pub bytes: u32,
+    pub qsa_count: u32,
+    pub positional_count: u32,
+    pub reserved: u32,
+}
+unsafe fn schema(raw: *const u8, bytes: u64) -> Result<(Schema, Shape)> {
+    storage(raw, bytes)?;
+    if raw.is_null() || raw as usize % 8 != 0 || bytes < size_of::<Schema>() as u64 {
+        return Err(INVALID);
+    }
+    let h = ptr::read(raw.cast::<Schema>());
+    if &h.magic != b"MOSCKPT1"
+        || h.version != 1
+        || h.header_bytes as usize != size_of::<Schema>()
+        || h.context == 0
+        || h.bytes < h.header_bytes
+        || h.bytes as u64 > bytes
+    {
+        return Err(INVALID);
+    }
+    let qbytes = mul(h.qsa_count as u64, size_of::<Qsa>() as u64)?;
+    let pbytes = mul(h.positional_count as u64, size_of::<WireQ8>() as u64)?;
+    let section = |offset: u32, n: u64, alignment: u32| -> Result<()> {
+        if offset < h.header_bytes
+            || offset % alignment != 0
+            || offset as u64 > h.bytes as u64
+            || n > h.bytes as u64 - offset as u64
+        {
+            Err(INVALID)
+        } else {
+            Ok(())
+        }
+    };
+    section(h.qsa_offset, qbytes, 8)?;
+    if h.positional_count == 0 {
+        if h.positional_offset != 0 || h.page_map_bytes != 0 || h.page_map_offset != 0 {
+            return Err(INVALID);
+        }
+    } else {
+        if Some(h.positional_count) != h.qsa_count.checked_add(1) || h.page_map_bytes % 4 != 0 {
+            return Err(INVALID);
+        }
+        section(h.positional_offset, pbytes, 8)?;
+        section(h.page_map_offset, h.page_map_bytes as u64, 4)?;
+        if overlap(
+            h.qsa_offset as u64,
+            qbytes,
+            h.positional_offset as u64,
+            pbytes,
+        ) || overlap(
+            h.qsa_offset as u64,
+            qbytes,
+            h.page_map_offset as u64,
+            h.page_map_bytes as u64,
+        ) || overlap(
+            h.positional_offset as u64,
+            pbytes,
+            h.page_map_offset as u64,
+            h.page_map_bytes as u64,
+        ) {
+            return Err(INVALID);
+        }
+    }
+    let shape = Shape {
+        gdn: h.gdn,
+        gdn_layer_bytes: h.gdn_layer_bytes,
+        ple: h.ple,
+        ple_bytes: h.ple_bytes,
+        gdn_layers: h.gdn_layers,
+        qsa_layers: h.qsa_count,
+        index_width: h.index_width,
+        index_block: h.index_block,
+        qsa: raw.add(h.qsa_offset as usize).cast::<Qsa>(),
+    };
+    running_meta(&shape, 0)?;
+    for i in 0..shape.qsa_layers {
+        if (qsa(&shape, i).max_cells as u64) < h.context {
+            return Err(INVALID);
+        }
+    }
+    Ok((h, shape))
+}
+/// # Safety
+/// Readable immutable Image storage; output is exclusive and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn mos_checkpoint_schema_info(
+    raw: *const u8,
+    bytes: u64,
+    out: *mut SchemaInfo,
+) -> i32 {
+    let result = (|| {
+        let (h, _) = schema(raw, bytes)?;
+        storage(out, 1)?;
+        if out.is_null()
+            || overlap(
+                raw as usize as u64,
+                bytes,
+                out as usize as u64,
+                size_of::<SchemaInfo>() as u64,
+            )
+        {
+            return Err(INVALID);
+        }
+        ptr::write(
+            out,
+            SchemaInfo {
+                context: h.context,
+                bytes: h.bytes,
+                qsa_count: h.qsa_count,
+                positional_count: h.positional_count,
+                reserved: 0,
+            },
+        );
+        Ok(())
+    })();
+    result.map_or_else(|e| e, |_| 0)
+}
+/// # Safety
+/// Raw Image bytes and scratch remain live through every use of the returned
+/// layout. Scratch is private staging and MAY change on failure; out is only
+/// published after complete validation. No allocation, transfer or Commit.
+#[no_mangle]
+pub unsafe extern "C" fn mos_checkpoint_schema_bind(
+    raw: *const u8,
+    bytes: u64,
+    scratch: *mut Q8,
+    capacity: u32,
+    out: *mut Layout,
+) -> i32 {
+    let result = (|| {
+        let (h, shape) = schema(raw, bytes)?;
+        if capacity < h.positional_count {
+            return Err(SPACE);
+        }
+        storage(scratch, h.positional_count as u64)?;
+        storage(out, 1)?;
+        let n = mul(h.positional_count as u64, size_of::<Q8>() as u64)?;
+        if out.is_null()
+            || overlap(
+                raw as usize as u64,
+                bytes,
+                out as usize as u64,
+                size_of::<Layout>() as u64,
+            )
+            || overlap(scratch as usize as u64, n, raw as usize as u64, bytes)
+            || overlap(
+                scratch as usize as u64,
+                n,
+                out as usize as u64,
+                size_of::<Layout>() as u64,
+            )
+        {
+            return Err(INVALID);
+        }
+        for i in 0..h.positional_count {
+            let w = ptr::read(
+                raw.add(h.positional_offset as usize + i as usize * size_of::<WireQ8>())
+                    .cast::<WireQ8>(),
+            );
+            let map_bytes = mul(w.logical_pages as u64, 4)?;
+            let map_end = add(h.page_map_offset as u64, h.page_map_bytes as u64)?;
+            if w.page_map_offset % 4 != 0
+                || w.page_map_offset < h.page_map_offset
+                || w.page_map_offset as u64 > map_end
+                || map_bytes > map_end - w.page_map_offset as u64
+                || h.context > mul(w.logical_pages as u64, w.page_size as u64)?
+            {
+                return Err(INVALID);
+            }
+            let q = Q8 {
+                key: w.key,
+                value: w.value,
+                key_scale: w.key_scale,
+                value_scale: w.value_scale,
+                pooled: w.pooled,
+                page_table: raw.add(w.page_map_offset as usize).cast::<i32>(),
+                logical_pages: w.logical_pages,
+                physical_slots: w.physical_slots,
+                page_size: w.page_size,
+                kv_heads: w.kv_heads,
+                head_dim: w.head_dim,
+                index_width: w.index_width,
+                index_block: w.index_block,
+                pooled_rows: w.pooled_rows,
+                layer: w.layer,
+            };
+            for p in 0..q.logical_pages {
+                let value = ptr::read(q.page_table.add(p as usize));
+                if value < 0 || value as u32 >= q.physical_slots {
+                    return Err(INVALID);
+                }
+            }
+            ptr::write(scratch.add(i as usize), q);
+        }
+        let layout = Layout {
+            running: shape,
+            positional: scratch,
+            positional_count: h.positional_count,
+        };
+        if h.positional_count != 0 {
+            let mut count = 0;
+            let mut payload = 0;
+            let rc =
+                mos_checkpoint_state_plan(&layout, 1, ptr::null_mut(), 0, &mut count, &mut payload);
+            if rc != 0 {
+                return Err(rc);
+            }
+        }
+        ptr::write(out, layout);
+        Ok(())
+    })();
+    result.map_or_else(|e| e, |_| 0)
+}

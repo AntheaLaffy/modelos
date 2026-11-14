@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Actual Image encoder -> Rust state schema binding -> canonical state planner."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+ROOT=Path(__file__).resolve().parents[2];sys.path.insert(0,str(ROOT))
+from serve.image.checkpoint import encode
+from serve.offload.checkpoint_test_support import library
+
+qsa=dict(tail=0x30000,dead=0x30180,block_position=0x30200,pooled=0x31000,max_cells=128,pooled_rows=34)
+running=dict(gdn=0x10000,gdn_layer_bytes=64,gdn_layers=1,ple=0x20000,ple_bytes=144,
+             qsa_layers=1,index_width=32,index_block=4,qsa=[qsa])
+main=dict(key=0x40000,value=0x50000,key_scale=0x60000,value_scale=0x61000,pooled=0x31000,
+          logical_pages=2,physical_slots=2,page_size=64,kv_heads=1,head_dim=64,
+          index_width=32,index_block=4,pooled_rows=34,layer=0,page_map_offset=0,page_map_bytes=8)
+draft=dict(main,key=0x70000,value=0x80000,key_scale=0x90000,value_scale=0x91000,pooled=0,
+           index_width=0,index_block=0,pooled_rows=0,layer=1,page_map_offset=8)
+import struct
+layout=dict(running=running,positional=[main,draft],page_map_bytes=16)
+blob=encode(layout,struct.pack("<4i",1,0,0,1),128)
+initial=encode(dict(running=running,positional=[],page_map_bytes=0),b"",128)
+C=r"""
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "serve/offload/checkpoint-plan.h"
+static unsigned char *read_file(const char *path,size_t *n){
+ FILE*f=fopen(path,"rb");assert(f);assert(!fseek(f,0,SEEK_END));long size=ftell(f);assert(size>0);rewind(f);
+ unsigned char *p=malloc(size);assert(p);assert(fread(p,size,1,f)==1);fclose(f);*n=size;return p;
+}
+int main(int argc,char **argv){
+ assert(argc==3);size_t n;unsigned char *raw=read_file(argv[1],&n);
+ struct mos_checkpoint_schema_info info={0};assert(sizeof(info)==24);
+ assert(!mos_checkpoint_schema_info(raw,n,&info));
+ assert(info.context==128&&info.qsa_count==1&&info.positional_count==2&&info.bytes==n);
+ struct mos_checkpoint_q8 scratch[2];struct mos_checkpoint_layout layout;
+ assert(!mos_checkpoint_schema_bind(raw,n,scratch,2,&layout));
+ assert(layout.running.qsa==(void*)(raw+96));
+ assert(layout.positional_count==2&&scratch[0].page_table[0]==1&&scratch[0].page_table[1]==0);
+ assert(!scratch[1].pooled&&!scratch[1].index_width);
+ unsigned regions=0;uint64_t bytes=0;
+ assert(!mos_checkpoint_state_plan(&layout,65,NULL,0,&regions,&bytes)&&regions&&bytes);
+ struct mos_checkpoint_layout out,unchanged;memset(&out,0x5a,sizeof(out));unchanged=out;
+ assert(mos_checkpoint_schema_bind(raw,n,scratch,1,&out)==-28&&!memcmp(&out,&unchanged,sizeof(out)));
+ int32_t *pages=(int32_t *)scratch[0].page_table;int32_t saved=pages[0];pages[0]=3;
+ assert(mos_checkpoint_schema_bind(raw,n,scratch,2,&out)==-22&&!memcmp(&out,&unchanged,sizeof(out)));pages[0]=saved;
+ assert(mos_checkpoint_schema_bind(raw,n,(void*)raw,2,&out)==-22&&!memcmp(&out,&unchanged,sizeof(out)));
+ assert(mos_checkpoint_schema_info(raw+1,n-1,&info)==-22);
+ uint32_t *offset=(void*)(raw+72);uint32_t old=*offset;*offset=0xfffffff8;
+ assert(mos_checkpoint_schema_bind(raw,n,scratch,2,&out)==-22&&!memcmp(&out,&unchanged,sizeof(out)));*offset=old;
+ assert(mos_checkpoint_schema_info(raw,n-1,&info)==-22);
+ free(raw);raw=read_file(argv[2],&n);
+ assert(!mos_checkpoint_schema_info(raw,n,&info)&&!info.positional_count);
+ assert(!mos_checkpoint_schema_bind(raw,n,NULL,0,&layout)&&!layout.positional_count);
+ assert(!mos_checkpoint_state_plan(&layout,0,NULL,0,&regions,&bytes)&&regions==5);
+ free(raw);return 0;
+}
+"""
+with tempfile.TemporaryDirectory(prefix="modelos-checkpoint-schema-") as temporary:
+ d=Path(temporary);(d/"full.bin").write_bytes(blob);(d/"initial.bin").write_bytes(initial);(d/"check.c").write_text(C)
+ archive=library(d)
+ subprocess.run(["cc","-std=gnu11","-Wall","-Wextra","-Werror","-I",str(ROOT),str(d/"check.c"),archive,
+                 "-ldl","-lpthread","-lm","-o",str(d/"check")],check=True)
+ subprocess.run([str(d/"check"),str(d/"full.bin"),str(d/"initial.bin")],check=True)
+print("PASS actual encoder/Rust schema/C ABI/state planner; initial/full views, nonidentity maps and unpublished failures")

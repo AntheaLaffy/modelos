@@ -334,3 +334,24 @@ one copy channel is available, the same descriptor publication precedes its
 Expert transfers there. Every ticket survives a later publication error;
 lease return waits for all credits, and uncertain initialization stays owned.
 The adjacent channel and command fixtures cover these lifetime boundaries.
+
+The immutable checkpoint wire format is encoded by
+`../image/checkpoint.py` and decoded once by the production Rust checkpoint
+module. `MOSCKPT1` version 1 has a 96-byte little-endian header, 40-byte running
+QSA records and 80-byte positional pool records. All wire pointers to tables
+are relative offsets; device addresses remain admitted original operands.
+The header carries context, explicit typed geometry and total section bytes.
+Initial-only schemas have no positional records or page maps. Full schemas
+carry every main pool followed by the original draft pool and exact initial
+page maps. These maps describe initialized placement; a running provider must
+supply its current authoritative maps before saving a later version.
+
+`mos_checkpoint_schema_info` checks section bounds and running geometry;
+`mos_checkpoint_schema_bind` additionally decodes private Q8 scratch and
+validates the full planner contract. Its resulting layout borrows both the
+immutable Image bytes and scratch through every use. Only successful binding
+publishes the output; failed private staging may be overwritten. Neither
+operation allocates, copies payload, advances Commit nor establishes a cache
+hit. `python3 serve/offload/checkpoint-schema-test.py` exercises the actual
+Python encoder, Rust implementation and C ABI, including nonidentity maps and
+failure publication boundaries.
