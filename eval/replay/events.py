@@ -126,3 +126,49 @@ def patchpoints(path):
         duration = end - start if isinstance(start, int) and isinstance(end, int) else None
         yield (fields.get("step"), fields.get("kind"), fields.get("rows"),
                fields.get("point"), duration if fields.get("valid") == 1 else None)
+
+
+def idle(path):
+    """Per request, the time the device sits idle between patch points.
+
+    A patch point is one interval the device stamps between a producer's
+    publication and a consumer's observation. What a Step costs is more than
+    their sum: between one point's end and the next one's start the device sits
+    waiting, and a table fitted only from durations cannot see that. It is the
+    first input a cost table needs, because a policy that shortens a wait
+    changes the Step without changing any point's duration.
+
+    Records attach to a request the way `requests` attaches its lines: by the
+    order the owner served them. A Step's `step` ordinal is a running count
+    across the whole log, and a `DECODE` line's `windows` says how many Steps
+    that request owns, so the ordinals split at the cumulative window count. A
+    multi-client scene needs its own attribution.
+    """
+    by_step = {}
+    for kind, fields in read(path):
+        if kind != _PATCHPOINT:
+            continue
+        step = fields.get("step")
+        start, end = fields.get("start_ns"), fields.get("end_ns")
+        if not isinstance(step, int) or not isinstance(start, int) or not isinstance(end, int):
+            continue
+        by_step.setdefault(step, []).append((start, end))
+    records = requests(path)
+    out = []
+    index = 0
+    for record in records:
+        windows = sum(window.get("windows") or 1 for window in record["decode"])
+        span = total = 0
+        for _ in range(windows):
+            one = by_step.get(index)
+            index += 1
+            if one:
+                span += max(end for _, end in one) - min(start for start, _ in one)
+                total += sum(end - start for start, end in one)
+        out.append({"count": record["prompt"].get("count"), "windows": windows,
+                    "span_ns": span, "points_ns": total, "idle_ns": span - total,
+                    # The fraction of the recorded span no point covers. The
+                    # span is not the Step's whole wall time: the owner's poll
+                    # sits outside the first and last point as well.
+                    "idle_fraction": (span - total) / span if span else None})
+    return out

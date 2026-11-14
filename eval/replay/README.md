@@ -53,12 +53,24 @@ it is the only point whose median is above 100 us. The other 143 sum to about
 the kernel, not kernel cost. **Boundary:** one job, one `ProgramKind`; the
 records say nothing about speed, only what the device stamped.
 
-What the table does **not** cover, measured on the same job: the 144 points of
-one Step span 19.2 ms from first start to last end, the point durations sum to
-2.9 ms, and the 16.2 ms between them is the host polling while the device runs.
-The decode window itself is ~143 ms. So the table prices the Ops a policy moves
-and leaves the poll outside it; a replay that adds the table up and calls the sum
-a Step would be short by an order of magnitude. That gap is row 179's open item.
+The idle **between** the points is its own measurement, and the first input a
+cost table needs: a policy that shortens a wait changes the Step without
+changing any point's duration. `events.idle` sums each request's spans minus
+its point durations, and `./modelos replay` prints one row per prompt:
+
+| prompt | windows | span | points | idle | of span |
+|---|---|---|---|---|---|
+| 1 | 47 | 989.5 ms | 144.2 ms | 845.3 ms | 85% |
+| 2 | 52 | 945.2 ms | 156.8 ms | 788.3 ms | 83% |
+| 3 | 55 | 922.5 ms | 149.7 ms | 772.7 ms | 84% |
+| 4 | 36 | 942.2 ms | 101.7 ms | 840.4 ms | 89% |
+| 5 | 65 | 995.7 ms | 162.4 ms | 833.3 ms | 84% |
+
+Per prompt on `dma-head-smoke-r7` (36 720 records, all `valid=1`), 4.08 s of
+the 4.80 s the records span is idle, and the span itself excludes the owner's
+poll outside the first and last point. So the table prices the Ops a policy
+moves and leaves the waiting outside it; a replay that adds the table up and
+calls the sum a Step would be short by an order of magnitude.
 
 ## Four facts the replay has to get right, each measured
 

@@ -204,6 +204,50 @@ class Patchpoints(unittest.TestCase):
         self.assertEqual(result["paired"], [])
         self.assertIn("0:6:1", result["patchpoints"])
 
+
+IDLELOG = """\
+ROLE_FLASH_PROMPT idx=0 request=1 count=10 tokens=1 2 last=3
+ROLE_FLASH_DECODE policy=strata workers=6 windows=24 rows=6 routed=96 cpu_rows=20 step_ns=24000
+ROLE_FLASH_PATCHPOINT step=0 kind=0 rows=6 publication=0 point=0 producer=1 consumer=2 start_ns=1000 end_ns=2100 valid=1
+ROLE_FLASH_PATCHPOINT step=0 kind=0 rows=6 publication=0 point=1 producer=3 consumer=4 start_ns=6000 end_ns=9000 valid=1
+ROLE_FLASH_PATCHPOINT step=1 kind=0 rows=6 publication=0 point=0 producer=1 consumer=2 start_ns=10000 end_ns=11000 valid=1
+ROLE_FLASH_PATCHPOINT step=1 kind=0 rows=6 publication=0 point=1 producer=3 consumer=4 start_ns=12000 end_ns=13000 valid=1
+"""
+
+
+class Idle(unittest.TestCase):
+    def test_idle_is_the_time_between_points_not_inside_them(self):
+        # Two steps, one request. Step 0 spans 1000 to 9000 with 1100 and 3000
+        # ns inside points, so 4900 ns of it is idle; step 1 is contiguous and
+        # has none. A table fitted from durations alone cannot see the 4900.
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "idle.log"
+            path.write_text(IDLELOG)
+            rows = events.idle(path)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["windows"], 24)
+        self.assertEqual(rows[0]["span_ns"], 8000 + 3000)
+        self.assertEqual(rows[0]["points_ns"], 1100 + 3000 + 1000 + 1000)
+        self.assertEqual(rows[0]["idle_ns"], 4900)
+        self.assertAlmostEqual(rows[0]["idle_fraction"], 4900 / 11000, places=6)
+
+    def test_a_step_split_across_requests_follows_the_window_counts(self):
+        # The step ordinal runs across the whole log, so a request's steps are
+        # its own cumulative window count, not every step in the file.
+        # The first request owns steps 0 and 1, so its window count is 2; the
+        # second request's steps therefore start at ordinal 2, not at 0.
+        text = IDLELOG.replace("windows=24", "windows=2") + (
+            "ROLE_FLASH_PROMPT idx=0 request=2 count=20 tokens=1 2 last=3\n"
+            "ROLE_FLASH_DECODE policy=strata workers=6 windows=10 rows=6 routed=96 cpu_rows=20 step_ns=24000\n"
+            "ROLE_FLASH_PATCHPOINT step=2 kind=0 rows=6 publication=0 point=0 producer=1 consumer=2 start_ns=20000 end_ns=21000 valid=1\n")
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "idle.log"
+            path.write_text(text)
+            rows = events.idle(path)
+        self.assertEqual([row["count"] for row in rows], [10, 20])
+        self.assertEqual(rows[1]["span_ns"], 1000)
+        self.assertEqual(rows[1]["idle_ns"], 0)
+
 class Retained(unittest.TestCase):
     """Against a real job, when one is on this host."""
 

@@ -90,6 +90,19 @@ def main(argv=None):
         print("\nthe points are the device's own intervals; a decode window costs"
               " more than their sum,\nbecause the host polls between them and"
               " nothing here covers that time")
+    # The idle between the points is the first input a cost table needs: a
+    # policy that shortens a wait changes the Step without changing any point's
+    # duration, so the table alone cannot rank it.
+    idle = result.get("idle") or []
+    if idle:
+        print(f"\n{'prompt':>7}{'windows':>9}{'span':>10}{'points':>10}{'idle':>10}{'of span':>9}")
+        for index, row in enumerate(idle, 1):
+            fraction = row["idle_fraction"]
+            print(f"{index:>7}{row['windows']:>9}{row['span_ns'] / 1e6:>9.1f}ms"
+                  f"{row['points_ns'] / 1e6:>9.1f}ms{row['idle_ns'] / 1e6:>9.1f}ms"
+                  f"{'-' if fraction is None else format(100 * fraction, '.0f') + '%':>9}")
+        print("span is first point start to last point end; the owner's poll"
+              " sits outside it too")
     return 0
 
 
