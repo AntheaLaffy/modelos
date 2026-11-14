@@ -254,11 +254,14 @@ pub unsafe extern "C" fn mos_group_acquire(g: *mut Group, key: u64, out: *mut Se
     let mut epoch = 0;
     let rc = mos_group_pin(g, key, &mut epoch);
     if rc != 0 { return rc; }
+    let r = (*g).table.add(key as usize);
+    (*r).observed = (*r).observed.saturating_add(1);
     ptr::write(out, s);
     0
 }
 /// Pin published placement without choosing an execution variant. Disk-only
 /// and not-yet-materialized records still carry source identity/placement.
+/// Metadata borrowing alone is not a usage observation.
 /// # Safety
 /// Serialized stable group/table; disjoint writable epoch; retain it until
 /// every CPU/GPU/copy user fences. This does not make a backing readable.
@@ -275,7 +278,6 @@ pub unsafe extern "C" fn mos_group_pin(g: *mut Group, key: u64, epoch: *mut u64)
     if (*r).moving != 0 { return -11; }
     if (*r).readers == u32::MAX { return CAPACITY; }
     (*r).readers += 1;
-    (*r).observed = (*r).observed.saturating_add(1);
     ptr::write(epoch, (*r).epoch);
     0
 }

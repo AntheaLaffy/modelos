@@ -44,10 +44,10 @@ struct prefill_path {
  struct joint_object stage,list; /* launch descriptors: RAM as written, VRAM as run */
  struct joint_object push;       /* the run pushbuffer and its semaphores, RAM */
  struct joint_object host;       /* routing and grouping tables, RAM */
- u64 ids,slot,src,identity,bounds,cnt,off,order,ple,steps,fill,pins;   /* slot: device offset; others: host/published-prefix offsets */
+ u64 ids,slot,src,identity,bounds,cnt,off,order,ple,steps,fill,pins,input_keys;   /* slot: device offset; others: host/published-prefix offsets */
  u32 group_seq; /* monotonic GPU placement -> CPU worker generation, never reset by run_start */
  u64 cpu_ready_ns; /* first worker after the input fence, for CPU-compute observation */
- struct mos_inputs inputs;bool walk_closed; /* retained until the terminal Run/drain fence */
+ struct mos_inputs inputs;u32 input_count; /* one frozen Expert placement per main prompt chunk */
  struct prefill_buffers buf;
  struct mos_native_program_list run;
  struct mos_native_dma copy[32];  /* Expert copies the next segment reads */

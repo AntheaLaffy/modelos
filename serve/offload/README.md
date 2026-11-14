@@ -387,13 +387,16 @@ actual encoder, the QSA workspace fixture checks repeated publication against
 a nonzero device slot, and the handoff fixture executes the actual CPU gather
 with poisoned source rows until its exact device generation arrives.
 
-Prompt Expert operands now use the Engine's epoch-bearing input borrow and
-Memory's canonical placement pins. Resident GPU blobs, RAM inputs and disk
-source metadata stay pinned through the final Run and both copy-channel
-receipts. A disk flush preserves an open walk's borrow. Descriptor close
-only marks it for retirement; failed posts/timeouts keep it until actual
-drain, and an epoch mismatch retains the uncertain lease. The old C reader
-increments/decrements and release during descriptor construction are removed.
+Prompt Expert operands use one Engine epoch borrow per main prompt chunk.
+Every possible Expert placement is frozen before embedding and routing, so
+future device decisions see the same source operands as their consumers.
+Keys and epochs occupy charged Instance scratch, seeded at activation.
+Intermediate layer Runs and disk flushes preserve the borrow; only the final
+main chunk fence and both copy receipts release it, before the separate MTP
+draft Op. Failed posts/timeouts retain inputs until actual drain; epoch
+mismatches retain uncertain leases. Per-layer pin/close bookkeeping and raw
+C reader loops are removed. Metadata pins do not fabricate usage observations;
+Select's existing acquire keeps its explicit observation.
 
 Expert products use one global row numbering through GU, H/Hq and D. Each
 layer first gathers/executes its GU planes, quantizes the complete GPU row

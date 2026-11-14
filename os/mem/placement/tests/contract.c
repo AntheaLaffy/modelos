@@ -93,7 +93,7 @@ int main(void)
  b[1]=(struct mos_residency){.flags=MOS_MEMORY_RAM,.ram_gpu_va=0x40000,.cpu=0x50000,.slot=-1};
  struct mos_selection s;
  assert(!mos_group_acquire(&ga,1,&s)&&s.variant==MOS_SELECT_GPU&&s.gpu==0x30000&&s.bytes==4096);
- assert(a[1].readers==1&&!b[1].readers);
+ assert(a[1].readers==1&&a[1].observed==1&&!b[1].readers);
  assert(mos_group_release(&ga,1,s.epoch+1)==-116&&a[1].readers==1);
  assert(!mos_group_release(&ga,1,s.epoch)&&!a[1].readers);
  assert(!mos_group_select(&gb,1,~0U,&s)&&s.variant==MOS_SELECT_PCIE&&s.gpu==0x40000&&s.bytes==8192);
@@ -105,12 +105,13 @@ int main(void)
  /* Placement/source pins do not Select an execution variant: disk-only
   * inputs still exclude Move until the exact epoch is released. */
  a[0].flags=MOS_MEMORY_DISK;a[0].epoch=17;mos_mem_u64 epoch=99;
- assert(!mos_group_pin(&ga,0,&epoch)&&epoch==17&&a[0].readers==1);
+ assert(!mos_group_pin(&ga,0,&epoch)&&epoch==17&&a[0].readers==1&&!a[0].observed);
  assert(!mos_group_release(&ga,0,epoch)&&!a[0].readers);
  a[0].moving=1;epoch=99;assert(mos_group_pin(&ga,0,&epoch)==-11&&epoch==99&&!a[0].readers);
  a[0].moving=0;a[0].readers=~0U;
  assert(mos_group_pin(&ga,0,&epoch)==-28&&epoch==99&&a[0].readers==~0U);a[0].readers=0;
  assert(mos_group_pin(&ga,0,&a[0].epoch)==-22&&a[0].epoch==17&&!a[0].readers);
+ a[0]=(struct mos_residency){0};
  a[0]=(struct mos_residency){0};
 
  assert(mos_group_select(&ga,ga.count,~0U,&s)==-22);

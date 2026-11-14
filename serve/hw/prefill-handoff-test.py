@@ -40,7 +40,7 @@ struct prefill_path {
  struct {void *cpu;} push;
  u32 d_value,c_value;
  u64 wait_ns,runs,run_us[64],run_mb[64],copy_bytes,last_bytes,copy_count;
- u64 upload_ns,post_ns,complete_wait_ns;int inputs;bool walk_closed;
+ u64 upload_ns,post_ns,complete_wait_ns;int inputs;
  u64 share_last_copies,share_gpu_ns[48],share_gpu_n[48];u32 walk_layer;
 };
 struct fixture_ce {int channel;};
@@ -72,13 +72,6 @@ static int prefill_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
 static void prefill_share_observe_gpu(struct joint_owner *o) {(void)o;}
 static void prefill_share_observe_wall(struct joint_owner *o) {(void)o;}
 static int mos_native_poll(void *channel,u64 ticket) {(void)channel;if(ticket==8){upload_polls++;return upload_result;}if(ticket!=7)return -EINVAL;copy_polls++;return copy_result;}
-static u32 input_releases;static int input_error;
-static int mos_inputs_end(int *inputs,u32 fenced) {
- assert(fenced==1);input_releases++;
- if(input_error)return input_error;
- *inputs=0;return 0;
-}
-
 '''
 main = r'''
 int main(void) {
@@ -127,21 +120,14 @@ int main(void) {
   int rc=prefill_submit(&owner);
   if(rc!=-EUCLEAN||p->cticket||p->upload_ticket!=8||copy_polls!=1||upload_polls!=1||waits!=1)return 1;
  }
- /* A partial disk-flush Run leaves input leases held. Descriptor close
-  * alone is insufficient; the final Run joins compute and both CE tickets. */
- for(u32 closed=0;closed<2;closed++) {
+ /* A Run receipt is not the complete main chunk's input lifetime. */
+ {
   struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
   need_cpu=hold_readback=0;use_upload=1;copy_result=upload_result=1;
-  input_releases=0;p->run.count=1;p->push.cpu=sem;p->use_cc=1;p->inputs=1;p->walk_closed=closed;
-  assert(!prefill_submit(&owner));
-  assert(input_releases==closed&&p->inputs==(closed?0:1)&&!p->walk_closed);
- }
- for(u32 failure=0;failure<2;failure++) {
-  struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
-  copy_result=failure?1:0;upload_result=1;input_error=failure?-116:0;input_releases=0;
-  p->run.count=1;p->push.cpu=sem;p->use_cc=1;p->inputs=1;p->walk_closed=true;
-  assert(prefill_submit(&owner)==(failure?-116:-EUCLEAN));
-  assert(p->inputs==1&&p->walk_closed&&input_releases==failure);
+  p->run.count=1;p->push.cpu=sem;p->use_cc=1;p->inputs=1;
+  assert(!prefill_submit(&owner)&&p->inputs==1);
+  copy_result=0;p->run.count=1;
+  assert(prefill_submit(&owner)==-EUCLEAN&&p->inputs==1);
  }
  puts("PASS: CPU-before-next-H liveness and real readback timeout preservation");
  return 0;
@@ -272,37 +258,65 @@ with tempfile.TemporaryDirectory(prefix='modelos-group-worker-') as directory:
 def actual_function(name,kind):
     a=source.index('static '+kind+' '+name+'(');b=source.index('\n}',a)+2
     return source[a:b]+'\n'
-# close is deliberately a one-line descriptor marker.
-a=source.index('static void prefill_walk_close(');b=source.index('\n',a)
-close=source[a:b]+'\n'
 root=Path(__file__).resolve().parents[2]
 leases_prefix=r"""
+#include <errno.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <assert.h>
 #include "os/engine/inputs.h"
 typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
-struct prefill_path {struct mos_inputs inputs;struct {void *cpu;} host;u64 pins;bool walk_closed;};
+#include <stddef.h>
+#include "models/flash/weights.h"
+struct prefill_path {struct mos_inputs inputs;struct {void *cpu;} host;u64 pins,input_keys;u32 input_count;struct {struct {const struct mos_prefill_geometry *geometry;} weights;} source;};
 struct joint_owner {struct prefill_path prefill;struct {struct {struct mos_group group;} tier;} instance;};
 """
+chunk_ports=r"""
+#define PF_WEIGHT(l,role) ((const struct mos_prefill_weight *)1)
+#define pr_err(...) ((void)0)
+static int submitted,fail_submit;
+static int hold(struct joint_owner *o){
+ assert(o->prefill.inputs.count==6);
+ for(unsigned i=0;i<6;i++)assert(o->instance.tier.group.table[i].readers==1);
+ return 0;
+}
+static int prefill_submit(struct joint_owner *o){hold(o);return ++submitted==fail_submit?-5:0;}
+static int prefill_submit_ple(struct joint_owner *o,const int *tokens,const u32 *counts,int (*history)[2],u32 n){
+ (void)tokens;(void)counts;(void)history;(void)n;return prefill_submit(o);
+}
+"""
+chunk_ports+='static int prefill_run_start(struct joint_owner *o){return hold(o);}\nstatic int prefill_embed(struct joint_owner *o,const int *tokens,u32 rows){(void)tokens;(void)rows;return hold(o);}\nstatic int prefill_ple(struct joint_owner *o,u32 rows){(void)rows;return hold(o);}\nstatic int prefill_hc_read(struct joint_owner *o,u32 l,u32 half,u32 rows,bool normed){(void)l;(void)half;(void)rows;(void)normed;return hold(o);}\nstatic int prefill_qsa(struct joint_owner *o,u32 l,u32 q,u64 position,u32 rows){(void)l;(void)q;(void)position;(void)rows;return hold(o);}\nstatic int prefill_gdn(struct joint_owner *o,u32 l,u32 d,u32 rows){(void)l;(void)d;(void)rows;return hold(o);}\nstatic int prefill_hc_write(struct joint_owner *o,const struct mos_prefill_weight *w,u32 rows){(void)w;(void)rows;return hold(o);}\nstatic int prefill_moe_route(struct joint_owner *o,u32 l,u32 rows,bool normed){(void)l;(void)rows;(void)normed;return hold(o);}\nstatic int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mos_prefill_weight *next){(void)l;(void)rows;(void)next;return hold(o);}\n'
 leases_main=r"""
 int main(void){
  struct mos_residency rows[6]={0};rows[5].flags=MOS_MEMORY_GPU;rows[5].gpu_va=0x30000;rows[5].epoch=9;
  rows[3].flags=MOS_MEMORY_DISK;rows[3].epoch=17;
- struct mos_input_lease storage[3];struct joint_owner owner={0};
- owner.instance.tier.group=(struct mos_group){.table=rows,.count=6};
- owner.prefill.host.cpu=storage;u32 order[]={2,0};
- assert(!prefill_walk_pin(&owner,1,3,order,2));
- assert(rows[5].readers==1&&rows[3].readers==1&&!owner.prefill.walk_closed);
- assert(storage[0].key==5&&storage[0].epoch==9&&storage[1].key==3&&storage[1].epoch==17);
- prefill_walk_close(&owner);assert(owner.prefill.walk_closed&&rows[5].readers==1&&rows[3].readers==1);
+ struct {u32 keys[6];struct mos_input_lease records[6];} storage;
+ for(unsigned i=0;i<6;i++)storage.keys[i]=i;
+ struct joint_owner owner={0};owner.instance.tier.group=(struct mos_group){.table=rows,.count=6};
+ owner.prefill.host.cpu=&storage;owner.prefill.input_keys=offsetof(typeof(storage),keys);
+ owner.prefill.pins=offsetof(typeof(storage),records);owner.prefill.input_count=5;
+ assert(prefill_inputs_begin(&owner)==-EINVAL&&!rows[0].readers);owner.prefill.input_count=6;
+ assert(!prefill_inputs_begin(&owner));
+ for(unsigned i=0;i<6;i++)assert(rows[i].readers==1&&!rows[i].observed);
+ assert(storage.records[5].key==5&&storage.records[5].epoch==9&&storage.records[3].epoch==17);
  assert(mos_inputs_end(&owner.prefill.inputs,0)==-16&&rows[5].readers==1);
  struct mos_move_item item={.group=&owner.instance.tier.group,.key=5,.target=rows[5]};
  struct mos_move_op move={0};assert(mos_move_begin(&move,&item,1)==-16);
- assert(!mos_inputs_end(&owner.prefill.inputs,1)&&!rows[5].readers&&!rows[3].readers);
+ assert(!mos_inputs_end(&owner.prefill.inputs,1));
  assert(!mos_move_begin(&move,&item,1)&&!mos_move_finish(&move,0));
  rows[5].moving=1;
- assert(prefill_walk_pin(&owner,1,3,order,2)==-11&&!rows[3].readers&&!owner.prefill.inputs.group);
+ assert(prefill_inputs_begin(&owner)==-11&&!owner.prefill.inputs.group);
+ for(unsigned i=0;i<6;i++)assert(!rows[i].readers);
+ rows[5].moving=0;
+ struct mos_prefill_geometry geometry={.layers=2,.experts=3,.attention_interval=1};
+ owner.prefill.source.weights.geometry=&geometry;int tokens[2]={1,2},history[2]={0};
+ submitted=fail_submit=0;
+ assert(!prefill_chunk(&owner,tokens,1,0,history)&&submitted==3);
+ for(unsigned i=0;i<6;i++)assert(!rows[i].readers&&!rows[i].observed);
+ submitted=0;fail_submit=2;
+ assert(prefill_chunk(&owner,tokens,1,0,history)==-5&&submitted==2&&owner.prefill.inputs.count==6);
+ for(unsigned i=0;i<6;i++)assert(rows[i].readers==1);
+ assert(!mos_inputs_end(&owner.prefill.inputs,1));
  return 0;
 }
 """
@@ -312,8 +326,8 @@ with tempfile.TemporaryDirectory(prefix='modelos-input-epochs-') as directory:
                     '#[path="'+str(root/'os/engine/inputs.rs')+'"]mod inputs;\n')
     subprocess.run(['rustc','--edition=2021','--crate-type=lib','--emit=obj','-Copt-level=1','-Cpanic=abort',
                     '-Awarnings',str(rust),'-o',str(obj)],check=True)
-    c=directory/'inputs.c';c.write_text(leases_prefix+actual_function('prefill_walk_pin','int')+close+leases_main)
+    c=directory/'inputs.c';c.write_text(leases_prefix+actual_function('prefill_inputs_begin','int')+chunk_ports+actual_function('prefill_chunk','int')+leases_main)
     subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',
                     '-I',str(root),str(c),str(obj),'-o',str(binary)],check=True)
     subprocess.run([str(binary)],check=True)
-print('PASS actual C walk -> Rust Engine -> Memory epochs: resident GPU + disk keys stay pinned after descriptor close and block Move until the full fence')
+print('PASS actual C chunk -> Rust Engine -> Memory epochs: placement frozen before embedding, retained across all layer Runs/errors, and released once after final fence')

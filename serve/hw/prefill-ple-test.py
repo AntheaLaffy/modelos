@@ -25,7 +25,7 @@ typedef uint8_t u8;typedef uint16_t u16;typedef uint32_t u32;typedef uint64_t u6
 #include "serve/offload/prefill-ple.h"
 #include "serve/offload/expert-input.h"
 struct prefill_path {
- int inputs;bool walk_closed;
+ int inputs;
  struct mos_flash_prompt_source source;
  struct prefill_ple_job ple_job;
  struct mos_expert_input disk_input;u64 disk_ticket;bool disk_cc;u64 ple_finished_at,ple_wait_ns,ple_ns;u32 ple_gpu_polls;

@@ -50,7 +50,7 @@ static void expected(const void *ram,unsigned model,unsigned expert) {
 #define ALIGN(n,a) (((n)+(a)-1)&~((a)-1))
 struct joint_object {struct mos_object_id id;u64 va,bytes,lease,map;void *cpu;};
 struct prefill_path {
- int inputs;bool walk_closed;
+ int inputs;
  struct mos_expert_input disk_input;u64 disk_ticket,disk_input_bytes,disk_experts,disk_wait_ns,copy_bytes,copy_count;
  u64 share_gpu_first_ns,ticket,cticket,upload_ticket;u32 ring_epoch,disk_groups;bool disk_cc,use_cc,share_gpu_pending;
  struct joint_object push;struct {bool active;} ple_job;

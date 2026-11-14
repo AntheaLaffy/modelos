@@ -9,6 +9,7 @@ fn cpu_gpu_and_disk_operands_block_move_until_full_fence() {unsafe {
  let mut g=group(&mut rows);let mut records=[Lease::default();3];let mut s=Inputs::default();
  assert_eq!(mos_inputs_begin(&mut s,&mut g,[0,1,2].as_ptr(),3,0,records.as_mut_ptr(),3),0);
  assert_eq!(rows.map(|r|r.readers),[1,1,1]);assert_eq!(records.map(|r|r.epoch),[7,8,9]);
+ assert_eq!(rows.map(|r|r.observed),[0,0,0]);
  let mut target=rows[0];target.readers=0;
  let mut item=MoveItem {group:&mut g,key:0,target};
  let mut movement=MoveOp {items:ptr::null_mut(),count:0,active:0,result:0};

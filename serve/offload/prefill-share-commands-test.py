@@ -53,7 +53,7 @@ struct prefill_path {
  struct {bool active;} ple_job;
  struct mos_expert_input disk_input;u64 disk_ticket;bool disk_cc;u32 ring_epoch;
  u32 share_wall_route,share_wall_set,d2h,d2h_rows;bool counts_readback;u64 cnt;u64 ticket,cticket,upload_ticket;
- int inputs;bool walk_closed;
+ int inputs;
  u32 share_gpu_pending;
  u64 gpu_last_ns,runs;
  struct buffer hmix;struct {u64 mixed;} buf;

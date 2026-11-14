@@ -36,7 +36,7 @@ extern "C" {
 int mos_group_bind(struct mos_group *,const struct mos_group_image *,struct mos_residency *,mos_mem_u64 capacity,mos_mem_u64 table_va);
 int mos_group_select(const struct mos_group *,mos_mem_u64 key,mos_mem_u32 variants,struct mos_selection *);
 int mos_group_acquire(struct mos_group *,mos_mem_u64 key,struct mos_selection *);
-/* Pin placement/source metadata without Select; supports disk-only records.
+/* Pin placement/source metadata without Select or usage observation; supports disk-only records.
  * Output is disjoint; no readable backing is implied. Release at the user fence. */
 int mos_group_pin(struct mos_group *,mos_mem_u64 key,mos_mem_u64 *epoch);
 int mos_group_release(struct mos_group *,mos_mem_u64 key,mos_mem_u64 epoch);

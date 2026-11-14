@@ -10,7 +10,7 @@ source = (root / 'serve/offload/prefill.c').read_text()
 start = source.index('static int prefill_qsa(')
 end = source.index('\n}', start) + 2
 qsa = source[start:end]
-start = source.index(' u64 e=g->experts;')
+start = source.index(' u64 e=g->experts,members=')
 end = source.index(' rc=joint_object_new(&p->push,', start)
 layout = source[start:end]
 code = r'''
@@ -38,7 +38,7 @@ enum {MOS_PREFILL_KV_APPEND,MOS_PREFILL_SPLIT_Q,MOS_PREFILL_INDEXER_FIRST,
 #include "os/engine/inputs.h"
 #include "os/mem/state/checkpoint.h"
 static const struct mos_prefill_geometry mos_prefill_geometry={
- .experts=512,.n=2560,.heads=16,.head_dim=256,.kv_heads=2,.idx_heads=4,.idx_dim=128,.idx_top_k=128,
+ .layers=8,.experts=512,.n=2560,.heads=16,.head_dim=256,.kv_heads=2,.idx_heads=4,.idx_dim=128,.idx_top_k=128,
  .eps=1e-6,.attn_scale=0x3d3504f3};
 static const struct mos_prefill_weight weight={.data=0x800000};
 #define PF_WEIGHT(l,kind) ((void)(l),&weight)
@@ -52,7 +52,7 @@ struct prefill_buffers {u64 mixed_h,kc,vc,qf,mixed_bf,mixed_bf_lo,idx_raw,q_idx,
 struct buffer {void *cpu;u64 va,bytes;};
 struct prefill_path {
  struct {struct mos_flash_weights weights;} source;
- struct buffer host,group_tables;u64 ids,slot,src,identity,bounds,cnt,off,order,ple,steps,fill,pins;
+ struct buffer host,group_tables;u64 ids,slot,src,identity,bounds,cnt,off,order,ple,steps,fill,pins,input_keys;u32 input_count;
  u32 table_bytes;struct prefill_buffers buf;s64 delta;
 };
 struct joint_owner {struct prefill_path prefill;struct mos_checkpoint_layout state_layout;};
@@ -120,9 +120,11 @@ int main(void){
  assert(p->steps+512*16<=p->cnt&&p->cnt+512*sizeof(u32)<=p->table_bytes);
  assert(p->off>=p->table_bytes&&p->table_bytes<=p->host.bytes);
  assert(p->fill+512*sizeof(u32)<=p->table_bytes);
- assert(p->pins>=p->table_bytes&&p->pins+512*sizeof(struct mos_input_lease)<=p->host.bytes);
+ assert(p->pins>=p->table_bytes&&p->pins+p->input_count*sizeof(struct mos_input_lease)<=p->host.bytes);
  _Static_assert(sizeof(struct mos_input_lease)==16,"input epoch ABI");
  _Static_assert(sizeof(struct mos_inputs)==24,"input borrow ABI");
+ assert(p->input_count==8*512&&p->input_keys>=p->table_bytes);
+ for(u32 i=0;i<p->input_count;i++)assert(((u32 *)((u8 *)p->host.cpu+p->input_keys))[i]==i);
  /* VRAM is not zeroed by allocation. The REAL published prefix must carry
   * every histogram zero, including when counters land in allocation padding. */
  assert(((u8 *)p->group_tables.cpu)[p->cnt]==0xa5);

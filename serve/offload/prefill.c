@@ -606,19 +606,17 @@ static int prefill_moe_route(struct joint_owner *o,u32 l,u32 rows,bool normed) {
 /* While a chunk's walk runs, the tier may swap its Experts (policy plan ->
  * placement) between two reads of the residency table. A swapped-out Expert
  * loses its RAM view under the walk, which then finds flags=DISK mid-chunk
- * (g186: layer 18, expert 214). The walk pins every Expert it may stream and
- * retains their epochs until the real compute/copy fence, so a plan never
- * moves either RAM sources or resident GPU blobs while they are in use. */
-static int prefill_walk_pin(struct joint_owner *o,u32 layer,u32 e_count,const u32 *order,u32 n) {
+ * (g186: layer 18, expert 214). A chunk freezes every possible Expert input
+ * before routing, retaining epochs through the final compute/copy fence. */
+/* Freeze placement before the first route, so device decisions and every
+ * later layer use the same operands. MTP draft is a separate fenced Op. */
+static int prefill_inputs_begin(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
- int rc=mos_inputs_begin(&p->inputs,&o->instance.tier.group,order,n,(u64)layer*e_count,
-  (struct mos_input_lease *)((u8 *)p->host.cpu+p->pins),e_count);
- if(!rc)p->walk_closed=false;
- return rc;
+ if(!p->input_count||o->instance.tier.group.count!=p->input_count)return -EINVAL;
+ return mos_inputs_begin(&p->inputs,&o->instance.tier.group,
+  (const u32 *)((const u8 *)p->host.cpu+p->input_keys),p->input_count,0,
+  (struct mos_input_lease *)((u8 *)p->host.cpu+p->pins),p->input_count);
 }
-/* Closing descriptor construction does not release any input. Disk flushes
- * keep an open walk; a closed walk retires only after its final Run fence. */
-static void prefill_walk_close(struct joint_owner *o) {o->prefill.walk_closed=true;}
 /* Copy-free groups read their resident blobs and may follow the current
  * chain, including a preceding streamed group. Its pending copies still
  * precede that complete chain. Close BEFORE adding a new group's copies. */
@@ -791,7 +789,6 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
  if(counted!=entries)return -ERANGE;
  /* Resident groups need no ring reuse or copy wait. Keep them together so
   * their launches can stay on one dependency chain before streamed groups. */
- rc=prefill_walk_pin(o,l,e_count,order,n);if(rc)return rc;
  if(p->resident_prefix)mos_prefill_resident_first(o->instance.tier.residency+(u64)l*e_count,order,off,n);
  /* Every selected CPU/GPU/disk source is pinned through the actual final
   * compute/copy fence, including resident blobs read without a ring copy. */
@@ -824,46 +821,46 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&rows<1
  for(u32 j=0,r=0;j<n;j++){u32 e=order[j];off[e]=r;fill[e]=r;r+=cnt[e];}
  /* Row placement is produced once on the device, independent of later
   * disk-flush descriptor publications. */
- rc=prefill_moe_place(o,rows);if(rc){prefill_walk_close(o);return rc;}
+ rc=prefill_moe_place(o,rows);if(rc)return rc;
  for(u32 j=0;j<n;j++)bounds[j]=off[order[j]];bounds[n]=entries;
  rows_gpu=ng<n?bounds[ng]:entries;
 
  /* The shared Expert, on the half's input. */
- rc=prefill_native(o,PF_WEIGHT(l,FFN_GATE_SHEXP),b->mixed_h,g->n,b->sgate,ff,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
- rc=prefill_native(o,PF_WEIGHT(l,FFN_UP_SHEXP),b->mixed_h,g->n,b->sup,ff,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
+ rc=prefill_native(o,PF_WEIGHT(l,FFN_GATE_SHEXP),b->mixed_h,g->n,b->sgate,ff,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
+ rc=prefill_native(o,PF_WEIGHT(l,FFN_UP_SHEXP),b->mixed_h,g->n,b->sup,ff,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
  a=(struct prefill_args){0};PA64(&a,b->sgate);PA64(&a,b->sup);PA64(&a,b->sh_h);PA64(&a,rows);
- rc=prefill_launch(o,MOS_PREFILL_SWIGLU_PAIR,DIV_ROUND_UP((u64)rows*ff,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
- rc=prefill_native(o,PF_WEIGHT(l,FFN_DOWN_SHEXP),b->sh_h,ff,b->shared,g->n,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
- rc=prefill_gate(o,PF_WEIGHT(l,FFN_GATE_INP_SHEXP),b->mixed,b->sg,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
+ rc=prefill_launch(o,MOS_PREFILL_SWIGLU_PAIR,DIV_ROUND_UP((u64)rows*ff,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
+ rc=prefill_native(o,PF_WEIGHT(l,FFN_DOWN_SHEXP),b->sh_h,ff,b->shared,g->n,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
+ rc=prefill_gate(o,PF_WEIGHT(l,FFN_GATE_INP_SHEXP),b->mixed,b->sg,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
  /* Each token's activations once to all its grouped rows. */
- rc=prefill_quantize(o,f->gu_type,b->mixed,p->group_tables.va+p->slot,b->xq,g->n,rows,entries,k);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
+ rc=prefill_quantize(o,f->gu_type,b->mixed,p->group_tables.va+p->slot,b->xq,g->n,rows,entries,k);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
  p->share_gpu_experts=streamed-(n-ng);p->share_gpu_layer=l;
  if(p->share_gpu_experts) {
-  rc=prefill_share_boundary(o,PF_SEM_G0,true);if(rc){prefill_walk_close(o);return rc;}
+  rc=prefill_share_boundary(o,PF_SEM_G0,true);if(rc)return rc;
   p->share_gpu_pending=true;
  }
 
  rc=prefill_moe_products(o,l,order,cnt,ng,rows_gpu,entries,gub,db);
- if(rc){prefill_walk_close(o);return rc;}
+ if(rc)return rc;
  rc=p->share_gpu_pending?prefill_share_boundary(o,PF_SEM_G1,true):prefill_segment(o);
- if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
+ if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
  if(ng<n) {   /* the CPU Experts: tasks of <= 8 tokens, run after this layer's run is posted; their rows go to dm once the CPU flag is set */
   u32 nt=0;
   for(u32 j=ng;j<n;j++) {
    u32 e=order[j],row0=bounds[j];
    for(u32 t0=0;t0<cnt[e];t0+=8) {
-    if(nt>=PF_CPU_TASKS_MAX){prefill_walk_close(o);return -ENOSPC;}
+    if(nt>=PF_CPU_TASKS_MAX)return -ENOSPC;
     p->cpu_task[nt++]=(struct prefill_cpu_task){NULL,l,e,row0+t0,min_t(u32,8,cnt[e]-t0)};
    }
   }
   p->cpu_n_tasks=nt;p->cpu_rows_gpu=rows_gpu;p->cpu_experts+=n-ng;p->cpu_rows_total+=entries-rows_gpu;
   p->cpu_layer=l;p->cpu_experts_layer=n-ng;
   rc=prefill_cpu_join(o,b->dm+(u64)rows_gpu*g->n*sizeof(float),(entries-rows_gpu)*g->n*sizeof(float));
-  if(rc){prefill_walk_close(o);return rc;}
+  if(rc)return rc;
  }
  if(p->share_wall_active&&streamed&&(!p->share_wall_arm||ng<n)&&l+1!=p->share_gate.first_layer1) {
   rc=prefill_share_mark(o,PF_SEM_WALL+32*p->share_wall_set+16);
-  if(rc){prefill_walk_close(o);return rc;}
+  if(rc)return rc;
   p->share_wall_pending=true;p->share_wall_pending_set=p->share_wall_set;
   p->share_wall_pending_arm=p->share_wall_arm?2:1;
   p->share_wall_layer=l;p->share_wall_streamed=streamed;
@@ -875,11 +872,11 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&rows<1
   PA64(&a,b->dm);PA64(&a,p->group_tables.va+p->slot);PA64(&a,b->w);PA64(&a,b->shared);PA64(&a,b->sg);PA64(&a,0);PA64(&a,b->R);
   PA64(&a,b->inj);PA64(&a,PF_INJ_LD);PA64(&a,next->data);PAF(&a,g->eps);PA64(&a,b->grs);PA64(&a,b->xn16);PA64(&a,0);
   PA64(&a,d);PA32(&a,0);
-  {prefill_walk_close(o);return prefill_launch(o,MOS_PREFILL_MOE_COMBINE_WRITE_NORM_RS,rows,1,1,PF_BLOCK,1,1,0,&a);}
+  return prefill_launch(o,MOS_PREFILL_MOE_COMBINE_WRITE_NORM_RS,rows,1,1,PF_BLOCK,1,1,0,&a);
  }
  PA64(&a,b->dm);PA64(&a,p->group_tables.va+p->slot);PA64(&a,b->w);PA64(&a,b->shared);PA64(&a,b->sg);PA64(&a,b->emb);PA64(&a,rows);PA64(&a,0);
- rc=prefill_launch(o,MOS_PREFILL_MOE_COMBINE4,DIV_ROUND_UP((u64)rows*(g->n/4),PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
- {prefill_walk_close(o);return prefill_hc_write(o,NULL,rows);}
+ rc=prefill_launch(o,MOS_PREFILL_MOE_COMBINE4,DIV_ROUND_UP((u64)rows*(g->n/4),PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
+ return prefill_hc_write(o,NULL,rows);
 }
 
 /* rms_rows: rows of `cols` values normed in place, each row's weights the same vector. */
@@ -1139,11 +1136,13 @@ static int prefill_workspace(struct joint_owner *o) {
  for(u32 i=0;i<ARRAY_SIZE(carve);i++)*carve[i].at+=p->work.va;
  /* The published CPU inputs form one prefix. Routing IDs and source rows
   * are coherent RAM outputs; slot is a separate device-owned tail. */
- u64 e=g->experts;
+ u64 e=g->experts,members=(u64)g->layers*e;
+ if(!members||members>0xffffffffU)return -EINVAL;
+ p->input_count=(u32)members;
  struct {u64 *at,bytes;} host[]={{&p->identity,tk*4},
   {&p->bounds,(e+1)*4},{&p->steps,t*4*4},
   {&p->cnt,e*4},{&p->fill,e*4},{&p->ids,tk*4},{&p->src,tk*4},
-  {&p->off,(e+1)*4},{&p->order,e*4},{&p->pins,e*sizeof(struct mos_input_lease)},{&p->ple,t*g->n*4}};
+  {&p->off,(e+1)*4},{&p->order,e*4},{&p->pins,members*sizeof(struct mos_input_lease)},{&p->input_keys,members*sizeof(u32)},{&p->ple,t*g->n*4}};
  end=0;for(u32 i=0;i<ARRAY_SIZE(host);i++){*host[i].at=end;end=ALIGN(end+host[i].bytes,256);}
  rc=joint_object_new(&p->host,0,ALIGN(end,4096),4096);if(rc)return rc;
  /* LIST includes both histogram zeros and placement offsets. Device slot
@@ -1152,6 +1151,7 @@ static int prefill_workspace(struct joint_owner *o) {
  p->table_bytes=ALIGN(p->fill+e*sizeof(u32),256);p->slot=p->table_bytes;
  rc=joint_object_new(&p->group_tables,1,ALIGN(p->slot+tk*sizeof(s32),4096),4096);if(rc)return rc;
  for(u64 i=0;i<tk;i++)((s32 *)((u8 *)p->host.cpu+p->identity))[i]=i;
+ for(u32 i=0;i<p->input_count;i++)((u32 *)((u8 *)p->host.cpu+p->input_keys))[i]=i;
  rc=joint_object_new(&p->push,0,512ULL<<10,4096);if(rc)return rc;
  rc=joint_object_new(&p->cpush,0,256ULL<<10,4096);if(rc)return rc;
  /* CPU share: the MoE input rows (<= one chunk), the CPU Experts' outputs, scratch for the policy's concurrent tasks */
@@ -1418,7 +1418,6 @@ static int prefill_submit(struct joint_owner *o) {
  {u64 w=role_now_ns()-begin;p->wait_ns+=w;p->runs++;
  }
  if(!rc){prefill_share_observe_gpu(o);prefill_share_observe_wall(o);}
- if(!rc&&p->walk_closed){rc=mos_inputs_end(&p->inputs,1);if(!rc)p->walk_closed=false;}
  return rc;
 }
 /* PLE is not read by embedding/first-layer attention or routing. Post
@@ -1509,6 +1508,7 @@ static void prefill_stage_report(struct prefill_path *p) {
 static int prefill_chunk(struct joint_owner *o,const int *tokens,u32 rows,u64 p0,int history[2]) {
  const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;
  u32 qsa=0,gdn=0;bool normed=false;int rc;
+ rc=prefill_inputs_begin(o);if(rc)return rc;
  rc=prefill_run_start(o);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
 
  rc=prefill_embed(o,tokens,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
@@ -1531,7 +1531,7 @@ static int prefill_chunk(struct joint_owner *o,const int *tokens,u32 rows,u64 p0
   normed=next_attn!=NULL;
  }
  rc=prefill_submit(o);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
- return 0;
+ return mos_inputs_end(&o->prefill.inputs,1);
 }
 /* Several prompts in one read: the chunk holds whole sequences one after another (rows [row0, row0+rows) of every per-row
  * buffer); the sequence-specific launches (PLE history, GDN conv and scan, the QSA layers) run once per sequence on its slice of
@@ -1557,6 +1557,7 @@ static int prefill_chunk_multi(struct joint_owner *o,const int *tokens,struct pr
  u32 qsa=0,gdn=0;bool normed=false;int rc;
  u32 counts[MOS_STRATA_SLOTS];int histories[MOS_STRATA_SLOTS][2];
  for(u32 i=0;i<n;i++){counts[i]=seq[i].rows;memcpy(histories[i],seq[i].history,sizeof(histories[i]));}
+ rc=prefill_inputs_begin(o);if(rc)return rc;
  rc=prefill_run_start(o);if(rc)PF_FAIL(rc);
 
  rc=prefill_embed(o,tokens,total);if(rc)PF_FAIL(rc);
@@ -1585,7 +1586,7 @@ static int prefill_chunk_multi(struct joint_owner *o,const int *tokens,struct pr
   normed=next_attn!=NULL;
  }
  rc=prefill_submit(o);if(rc)PF_FAIL(rc);
- return 0;
+ return mos_inputs_end(&o->prefill.inputs,1);
 }
 /* Fresh prompts into banks[i]. Local PLE histories are scratch; the caller
  * publishes their version records only after this complete prompt fence. */
@@ -1681,7 +1682,7 @@ static int prefill_drain(struct joint_owner *o) {
  if(p->ticket){rc=mos_native_poll(&o->channel,p->ticket);if(rc!=1)return rc;p->ticket=0;}
  if(p->cticket){rc=mos_native_poll(mos_ce_transfer_channel(&o->copy_transfer),p->cticket);if(rc!=1)return rc;p->cticket=0;}
  if(p->upload_ticket){rc=mos_native_poll(mos_ce_transfer_channel(&o->upload_transfer),p->upload_ticket);if(rc!=1)return rc;p->upload_ticket=0;}
- rc=mos_inputs_end(&p->inputs,1);if(rc)return rc;p->walk_closed=false;
+ rc=mos_inputs_end(&p->inputs,1);if(rc)return rc;
  return 1;
 }
 /* Retire after every prompt launch fenced (close runs with no Step). */
