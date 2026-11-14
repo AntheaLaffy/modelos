@@ -24,7 +24,7 @@ flowchart TD
 
 `./modelos build` invokes `serve/build.py`. Linux source must match
 `serve/sources.env`; the success manifest identifies the kernel and disk. The
-canonical CPU adapter is `serve/platform/restore.c`; generated headers contain
+canonical CPU adapter is `os/platform/restore.c`; generated headers contain
 captured data, not copied service implementations. Opaque GPU programs and
 licensed firmware/cuBLAS assets remain local. Capture still requires ordinary
 Linux/CUDA and a hardware-specific producer; this is not an arbitrary CUDA ABI.
@@ -60,7 +60,7 @@ while a device or mapping still owns the storage.
 
 `serve/hw/runtime` writes VER3 GPU page tables using that same allocator.
 `kernel/role/gpu.rs` exposes its single-owner C API in
-`serve/platform/objects.h`: allocate, map/unmap, post/poll MMU completion, then
+`os/platform/objects.h`: allocate, map/unmap, post/poll MMU completion, then
 release. Hardware PTE alignment is private to the device adapter. The owner
 must fence work before a mapping change and register a producer-owned VRAM pool;
 unused-looking BAR space is not an allocator arena. Errors retain leases and

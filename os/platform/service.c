@@ -1,17 +1,17 @@
 /* SPDX-License-Identifier: MIT */
 #include "platform.h"
-#include "../hw/m3/runtime.h"
+#include "../../serve/hw/m3/runtime.h"
 #include "objects.h"
 #include "training.h"
-#include "../offload/program-image.h"
-#include "../offload/data-image.h"
-#include "../offload/mailbox.h"
-#include "../offload/window.h"
-#include "../offload/graph.h"
-#include "../offload/expert-input.h"
-#include "../offload/expert-set.h"
-#include "../offload/ple-input.h"
-#include "../core/strata-ple.h"
+#include "../../serve/offload/program-image.h"
+#include "../../serve/offload/data-image.h"
+#include "../../serve/offload/mailbox.h"
+#include "../../serve/offload/window.h"
+#include "../../serve/offload/graph.h"
+#include "../../serve/offload/expert-input.h"
+#include "../../serve/offload/expert-set.h"
+#include "../../serve/offload/ple-input.h"
+#include "../../serve/core/strata-ple.h"
 /* Immutable CPU export of an explicitly requested training step. The
  * production owner retains it through guest exit for the job collector. */
 static struct mos_object_id training_forward_receipt;

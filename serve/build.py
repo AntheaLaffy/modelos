@@ -26,7 +26,7 @@ from serve.training.lora_state import emit as emit_training_state
 
 os.sched_setaffinity(0, {20, 21, 22, 23})
 REPO = Path(__file__).resolve().parents[1]
-HERE = REPO / "serve/platform"
+HERE = REPO / "os/platform"
 p = argparse.ArgumentParser()
 p.add_argument("--out", type=Path, default=paths["build"])
 p.add_argument("--code-only", action="store_true")

@@ -39,7 +39,7 @@ Optional profiling is implemented in the same image: after draining, POST
 `/modelos_profile/reset`; after the exact complete request, GET `/modelos_stats`.
 It adds owner_ns, engine_profile, text_profile, profile_tokens/loops without
 removing existing fields. All vector indices and overlap/clock boundaries are
-in `serve/platform/README.md`. Default service leaves timing disabled. Boot
+in `os/platform/README.md`. Default service leaves timing disabled. Boot
 ROLE_GPU_DISK records read_ns and crc_ns separately. The old control remains
 unchanged and has binary7373 ops8(reset)/7(read16u64), plus its existing HTTP
 gateway profile endpoint. Please retain these counter snapshots per request

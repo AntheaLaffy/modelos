@@ -24,7 +24,7 @@ class IdlePolicy(unittest.TestCase):
 #include <string.h>
 #include <stdio.h>
 #include "serve/core/core.h"
-#include "serve/platform/objects.h"
+#include "os/platform/objects.h"
 #include "serve/core/instance-path.h"
 static void *allocations[16];static u64 sizes[16],clock_ns;
 static unsigned allocated,quiesces;static int alloc_error,quiesce_error;

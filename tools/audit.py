@@ -41,7 +41,7 @@ def report():
         path = ROOT / name
         if path.is_symlink() or not path.is_file():
             continue
-        runtime = name.startswith(("serve/core/", "serve/engine/", "serve/platform/", "serve/gpu-native/src/", "os/"))
+        runtime = name.startswith(("serve/core/", "serve/engine/", "os/platform/", "serve/gpu-native/src/", "os/"))
         generated = path.suffix in {".raw", ".bin", ".o", ".so", ".cubin", ".log", ".jsonl"} or "/results/" in name
         if generated:
             findings["generated_output_in_source"].append(dict(path=name, line=None))

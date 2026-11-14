@@ -66,7 +66,7 @@ static int mos_role_object_location(struct mos_object_id id,u64 *p,u64 *n,u32 *t
 static void *role_va(u64 p){return (void *)(uintptr_t)p;}
 '''
 code = prefix
-code += function('serve/platform/image.c', 'int role_native_image_stream_read(')
+code += function('os/platform/image.c', 'int role_native_image_stream_read(')
 code += function('serve/engine/native-owner.c', 'static int source_image_present(')
 code += function('serve/engine/native-image-binding.c', 'static int source_image_header_poll(')
 code += r'''

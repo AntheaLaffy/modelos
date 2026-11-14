@@ -27,7 +27,7 @@ boots with a GPU or with the CPU suite's explicitly recorded fixture.
 - `kernel.rs`, `http-owner.c`, `engine.c`: the owner binding, text HTTP/SSE and
   single GPU-or-absent-device ABI. GPU Ops do not block the owner loop.
 - `serve/gpu-l1/generic/gpu-step.rs`: captured GPU work through the same Step
-  interface. `serve/platform/objects.h` binds runtime GPU memory to the same
+  interface. `os/platform/objects.h` binds runtime GPU memory to the same
   object table, without a second allocator.
 
 Linux tasks, threaded transport, Linux TCP and RM are superseded paths, not

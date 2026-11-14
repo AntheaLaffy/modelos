@@ -11,7 +11,7 @@ NATIVE = ('step_elapsed_ns', 'steps', 'metadata_ns', 'compose_ns', 'emit_ns', 's
           'poll_ns', 'move_ns', 'move_bytes', 'kernels', 'dma_bytes', 'acquires',
           'device_intervals', 'device_ns', 'invalid_device_intervals')
 
-# serve/platform/profile.h is the common producer wire contract.
+# os/platform/profile.h is the common producer wire contract.
 FIELDS = ('steps', 'step_elapsed_ns', 'metadata_ns', 'compose_ns', 'emit_ns',
           'submit_ns', 'poll_ns', 'move_ns', 'move_bytes', 'kernels', 'dma_bytes',
           'acquires', 'device_intervals', 'device_ns', 'invalid_device_intervals',

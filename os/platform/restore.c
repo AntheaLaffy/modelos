@@ -1,7 +1,7 @@
 #include "platform.h"
 #include "native.h"
 #include "objects.h"
-#include "../hw/m3/runtime.h"
+#include "../../serve/hw/m3/runtime.h"
 // SPDX-License-Identifier: MIT
 // Canonical CPU restore/submission adapter. GPU bytes stay in generated data headers.
 typedef u32 NvU32;
@@ -117,7 +117,7 @@ static bool state_queue_allocation(unsigned allocation) {
             return true;
     return false;
 }
-#include "../gpu-l1/generic/snapshot.h"
+#include "../../serve/gpu-l1/generic/snapshot.h"
 static NV_STATUS state_copy_snapshot(void *source, bool keep_queues) {
     u64 start = role_now_ns(), zero_bytes = 0, copy_bytes = 0;
     for (unsigned i = 0; i < ARRAY_SIZE(state_chunks); i++) {
@@ -172,7 +172,7 @@ static NvU32 state_put[ARRAY_SIZE(state_channels)];
 /* A USERD fetch cursor is not a work-completion fence and need not be freshly
  * written back. Record completion of the exact published tail instead. */
 static NvU32 state_fenced[ARRAY_SIZE(state_channels)];
-#include "../gpu-l1/generic/setup.h"
+#include "../../serve/gpu-l1/generic/setup.h"
 /* Check the exact GPFIFO-reachable bytes, not an unrelated stream chunk.
  * Setup publications copy these command bytes and their release words before
  * posting. With register-only work proven, generic_attach can perform the

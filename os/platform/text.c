@@ -3,7 +3,7 @@
 #include "bridge.h"
 #include "kernel-memory.h"
 #include "platform.h"
-#include "../offload/mailbox.h"
+#include "../../serve/offload/mailbox.h"
 extern const char *mos_engine_native_model_name(void);
 void *mos_text_reserved_memory(unsigned table) {
     return role_va(table ? role_table_phys : role_linear_phys);

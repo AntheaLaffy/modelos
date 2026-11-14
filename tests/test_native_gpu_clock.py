@@ -11,7 +11,7 @@ import unittest
 
 class NativeGpuClock(unittest.TestCase):
     def test_native_early_return_has_a_clock_and_map_failures_cannot_be_hidden(self):
-        source = Path('serve/platform/restore.c').read_text()
+        source = Path('os/platform/restore.c').read_text()
         start = source.index('static u64 state_gpu_time(')
         reader = source[start:source.index('struct state_resource {', start)]
         start = source.index('int m3_generic_start(struct pci_dev *gpu) {')

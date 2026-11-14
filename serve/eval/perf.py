@@ -227,7 +227,7 @@ def _source_copies(control, wanted, job):
     """Resolve each scene-named model Image device to the runtime's own source token.
 
     `POST /modelos/control/copies/post/<source>` takes a source token, which is `slot+1`
-    (`serve/platform/image.c:268`), never the device number the scene thinks in. The token moves with the
+    (`os/platform/image.c:268`), never the device number the scene thinks in. The token moves with the
     segment layout, so read it from the guest's enumeration instead of writing a number down. Returns
     `(source, model, row)` per Image, in the scene's order.
     """

@@ -25,7 +25,7 @@ fn native_consumer_checks_owned_pages_geometry_and_empty_fifo() {
 typedef uint64_t u64; typedef uint32_t u32;
 #include "serve/hw/m3/native-context.h"
 #include "serve/hw/m3/placement.h"
-#include "serve/platform/native.h"
+#include "os/platform/native.h"
 #define ARRAY_SIZE(x) (sizeof(x)/sizeof((x)[0]))
 #define READ_ONCE(x) (x)
 #define pr_info(...) ((void)0)

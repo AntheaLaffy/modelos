@@ -164,7 +164,7 @@ class ModelDisk(unittest.TestCase):
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
-#include "serve/platform/model-disk.h"
+#include "os/platform/model-disk.h"
 typedef uint32_t u32;
 struct mos_strata_disk {int open;};
 static struct mos_strata_disk role_vda;

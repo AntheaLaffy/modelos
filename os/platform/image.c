@@ -1,15 +1,15 @@
 /* SPDX-License-Identifier: MIT */
 #include "kernel-memory.h"
-#include "../memory/placement.c"
-#include "../memory/move.c"
-#include "../memory/policy.c"
+#include "../../serve/memory/placement.c"
+#include "../../serve/memory/move.c"
+#include "../../serve/memory/policy.c"
 #include "platform.h"
-#include "../hw/m3/runtime.h"
+#include "../../serve/hw/m3/runtime.h"
 #include "strata-storage.h"
-#include "../offload/moves.h"
+#include "../../serve/offload/moves.h"
 #include "native.h"
-#include "../gpu-native/native.h"
-#include "../core/strata-ple.h"
+#include "../../serve/gpu-native/native.h"
+#include "../../serve/core/strata-ple.h"
 #include "model-disk.h"
 u64 role_linear_phys, role_table_phys, role_tokenizer_phys, role_tokenizer_bytes;
 const u32 *role_fixture_input, *role_fixture_output;
@@ -556,7 +556,7 @@ int role_model_image_poll(void) {
 }
 
 
-#include "../offload/model.h"
+#include "../../serve/offload/model.h"
 #include "../../os/image/loader.h"
 /* Thin Linux/provider ports. Model metadata and activation ownership are Rust. */
 static int flash_source_find(u32 *slot) {
@@ -609,5 +609,5 @@ static u64 role_image_activation_ram_bytes(void) {
     }
     return bytes;
 }
-#include "../offload/model.c"
+#include "../../serve/offload/model.c"
 #endif

@@ -19,7 +19,7 @@ read; `events.py` reads them back. Nothing in the guest changed for this.
 
 ## Three facts the replay has to get right, each measured
 
-1. **A phase line is not a second interval.** `serve/platform/profile.h` says so
+1. **A phase line is not a second interval.** `os/platform/profile.h` says so
    at the top ("Elapsed CPU/owner/device intervals overlap"). Summing a request's
    prompt phases predicts 3.2 to 4.1 s where the GPU took 0.87 to 1.42 s;
    `complete_wait_ns` equals `gpu_wait_ns` to within 1% because they are one

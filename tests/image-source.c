@@ -7,7 +7,7 @@
 #include <string.h>
 #include <assert.h>
 #include <errno.h>
-#include "serve/platform/model-disk.h"
+#include "os/platform/model-disk.h"
 typedef uint8_t u8;
 typedef uint32_t u32;
 typedef uint64_t u64;

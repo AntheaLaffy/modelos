@@ -15,7 +15,7 @@ Q1–Q6 acceptance.
 
 | Design / milestone element | Status | Implementation | Evidence and limit |
 |---|---|---|---|
-| Image identity, bounds and initial placement | partial | `serve/core/src/objects.rs`, `serve/platform/image.c` | Core identity/bounds tests; disk CRC and range checks. Full portable input-bundle validation is unfinished. |
+| Image identity, bounds and initial placement | partial | `serve/core/src/objects.rs`, `os/platform/image.c` | Core identity/bounds tests; disk CRC and range checks. Full portable input-bundle validation is unfinished. |
 | Instance exclusive Engine and request lifetime | implemented and measured | `serve/core/src/objects.rs` | Existing ownership, cancellation, generation, drain and quarantine tests; one live GPU image, no general reset recovery. |
 | Request admission, output budget, acknowledgement and cancellation | implemented and measured | `objects.rs`, `kernel.rs`, `http-owner.c` | Core tests; exact HTTP/SSE Qwen gates. Production disconnect/drain cases still need migration into the unified suite. |
 | Round-built Step and post/poll Ops | implemented and measured | `serve/core/src/step.rs`, generic GPU Op, owner | Core Step tests and asynchronous GPU execution under the owner; no immutable whole-model DAG assumption. |
@@ -34,8 +34,8 @@ Q1–Q6 acceptance.
 | Native cubin loading, QMD and channel post/poll | partial | `serve/gpu-native`, shared object/PTE owner and exclusive channel lease | Source83fe6269 passes source-compiled affine1739/1739 and uncaptured B3 production attention12288/12288 bytes against identical-cubin CUDA. Qwen itself still executes captured programs; full M6 is not complete. |
 | RM-free GPU bring-up and GSP path | implemented and measured | `serve/hw/m3/boot.c`, canonical restore adapter | Fresh bring-up: 254 sends / 270 checked replies, followed by complete Qwen text gates. GSP firmware stays; host RM is not linked. |
 | Polled NIC, TCP stack, no Linux socket path | implemented and measured | Linux role NIC, `serve/net`, owner `mos_net_flush` | Combined GPU and CPU exact HTTP/SSE gates over tap/vhost-net. The full CPU suite includes 5% packet loss, reconnect/stream checks and malformed/absent Image cases. |
-| HTTP/tokenizer/decoder in owner loop | implemented and measured | `http-owner.c`, `serve/platform/text.c`, `serve/cpu-text` AOT | Independent final-text and output-ID gates; CPU arithmetic is a recorded fixture when GPU absent. No external serving gateway. |
-| Image read from disk, no QEMU loader | implemented and measured | `serve/platform/image.c`, `serve/core/strata-storage.c` | Combined image reads tokenizer, original GPU payload and bring-up tape through polled virtio-blk. Frozen comparator still uses its original loader. |
+| HTTP/tokenizer/decoder in owner loop | implemented and measured | `http-owner.c`, `os/platform/text.c`, `serve/cpu-text` AOT | Independent final-text and output-ID gates; CPU arithmetic is a recorded fixture when GPU absent. No external serving gateway. |
+| Image read from disk, no QEMU loader | implemented and measured | `os/platform/image.c`, `serve/core/strata-storage.c` | Combined image reads tokenizer, original GPU payload and bring-up tape through polled virtio-blk. Frozen comparator still uses its original loader. |
 | Exceptions/NMI print and halt | implemented and measured | Role IDT/IST | CPU suite NMI prints and halts all eight cores. No Linux panic stub is used as a replacement for a removed service. |
 | Stable device ownership, memory fences and cancellation | partial | Core leases/Step fences, GPU MMU API | Existing unit/standalone hardware witnesses; no comprehensive arbitrary-GPU-fault recovery or hostile isolation. |
 | Image activation, parking and restoration | partial | Initial disk load; historical multi-model work archived | Initial activation works. Multiple live models and load-driven replacement must return through this engine at M5. |

@@ -47,7 +47,7 @@ The new2MiB path needs its own numerical gate. Other large/sparse formats
 remain unsupported.
 
 The unified role image exposes the single-owner C binding in
-`serve/platform/objects.h`, implemented by `kernel/role/gpu.rs`. It uses the
+`os/platform/objects.h`, implemented by `kernel/role/gpu.rs`. It uses the
 same `ObjectMemory` as RAM objects and CPU moves, retains mapping leases across
 MMU post/poll, rejects stale tickets, and retains state after incomplete or
 failed fences. `m3_gpu_root` supplies the live bring-up root; the caller must

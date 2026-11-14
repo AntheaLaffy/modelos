@@ -3,7 +3,7 @@
 #define MODELOS_EXPERT_SET_H
 #include "expert-input.h"
 #include "../memory/placement.h"
-#include "../platform/objects.h"
+#include "../../os/platform/objects.h"
 struct mos_expert_layer {
  const struct mos_strata_expert_format *format;
  const struct mos_source_object *tensors[3];

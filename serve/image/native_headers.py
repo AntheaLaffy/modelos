@@ -1,6 +1,6 @@
 """Model-independent native bootstrap and device initialization aliases.
 
-`serve/platform/restore.c` is compiled into every image. Its channel
+`os/platform/restore.c` is compiled into every image. Its channel
 aliases, token handoff and doorbell are read only when no native context
 exists: `m3_generic_start` returns through `native_context_start` first. A
 build whose `gpu_path` is native therefore needs the header to exist with the

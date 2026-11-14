@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /* One source-defined provider behind core/engine.c. All device storage comes
  * from the same ObjectMemory/PTE writer and actual producer-owned arena. */
-#include "../platform/objects.h"
-#include "../platform/profile.h"
-#include "../platform/native.h"
-#include "../platform/training.h"
+#include "../../os/platform/objects.h"
+#include "../../os/platform/profile.h"
+#include "../../os/platform/native.h"
+#include "../../os/platform/training.h"
 #include "../hw/m3/runtime.h"
 #include "../gpu-native/native.h"
 #include "../hw/copy-engine-transfer.h"

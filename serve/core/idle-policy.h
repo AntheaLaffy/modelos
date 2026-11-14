@@ -2,7 +2,7 @@
 #ifndef MODELOS_IDLE_POLICY_H
 #define MODELOS_IDLE_POLICY_H
 #include "core.h"
-#include "../platform/objects.h"
+#include "../../os/platform/objects.h"
 /* Owner-only records retain stable Instance identities. Time chooses when to
  * ask for quiescence; only the existing placement owner can release storage. */
 struct mos_idle_policy {

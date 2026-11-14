@@ -3,8 +3,8 @@
 #include "platform.h"
 #include "objects.h"
 #include "../../serve/gpu-native/native.h"
-#include "../../serve/platform/native.h"
-#include "../../serve/platform/training.h"
+#include "../../../os/platform/native.h"
+#include "../../../os/platform/training.h"
 #include "../../serve/hw/m3/runtime.h"
 
 struct native_input { const u8 *data; size_t bytes; };

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #ifndef MODELOS_ACTIVATION_CONTROL_H
 #define MODELOS_ACTIVATION_CONTROL_H
-#include "../platform/objects.h"
+#include "../../os/platform/objects.h"
 #include "instance-control.h"
 /* Owner-thread operations outlive the submitting HTTP connection. Only a
  * completely fenced engine enters the Instance registry. Operation receipts

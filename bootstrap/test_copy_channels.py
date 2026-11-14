@@ -77,7 +77,7 @@ static int modelos_rm_control(void*s,u32 c,u32 h,u32 op,void*a,unsigned n){
 static u64 second_physical(void*p){return (uintptr_t)p;}
 static void l2_record(unsigned k,u64 a,const void*p,unsigned n){assert(k==42&&!a&&n==sizeof(saved[0])&&records<2);saved[records++]=*(const struct m3_native_context*)p;}
 '''
-        runtime = Path(__file__).resolve().parents[1]/'serve/platform/restore.c'
+        runtime = Path(__file__).resolve().parents[1]/'os/platform/restore.c'
         runtime = runtime.read_text()
         body += '\n#define NATIVE_COMPUTE_CHANNELS 2U\nstatic int native_context_ready=1;\nstatic u32 native_context_count=4;\nstatic int native_channel_held[4];\n'
         body += runtime[runtime.index('u32 m3_native_copy_channel('):runtime.index('static void state_prepare_counters(')]

@@ -17,7 +17,7 @@ class ActivationControl(unittest.TestCase):
 #include <stdlib.h>
 #include <string.h>
 #include "serve/core/core.h"
-#include "serve/platform/objects.h"
+#include "os/platform/objects.h"
 static int post_status,poll_status,adopt_status,quiesce_status,park_status,placement_status;
 static bool placement_ready;static u64 states[64];static unsigned parks,placement_polls;
 static unsigned polls,adopts,posted,freed;

@@ -366,7 +366,7 @@ finally:os.close(fd)
             source.write_text("#include <stdint.h>\n#include <stddef.h>\n#include <stdbool.h>\n"
                 "#include <assert.h>\n#include <string.h>\n"
                 "typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n"
-                '#include "serve/engine/native-forward.h"\n#include "serve/platform/training.h"\n'
+                '#include "serve/engine/native-forward.h"\n#include "os/platform/training.h"\n'
                 + table + "int main(void){\n"
                 "assert(MOS_TRAINING_PROGRAMS==1 && MOS_TRAINING_EXTRA_ROLES==2);\n"
                 "const struct mos_training_program *p=&training_programs[0];\n"
@@ -429,7 +429,7 @@ finally:os.close(fd)
             root=Path(temporary);source=root/"check.c"
             source.write_text("#include <stdint.h>\n#include <stddef.h>\n#include <stdbool.h>\n#include <assert.h>\n#include <string.h>\n"
                 "typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n"
-                '#include "serve/engine/native-forward.h"\n#include "serve/platform/training.h"\n'
+                '#include "serve/engine/native-forward.h"\n#include "os/platform/training.h"\n'
                 +emit_programs(programs)+"int main(void){\n"
                 "assert(MOS_TRAINING_PROGRAMS==3 && MOS_TRAINING_EXTRA_ROLES==2 && MOS_TRAINING_LAUNCHES==3);\n"
                 'assert(!strcmp(training_programs[0].role,"backbone_layer_1"));\n'
@@ -1624,7 +1624,7 @@ except BlockingIOError:sys.exit(7)
 
     def test_platform_image_sources_keep_slot_and_terminal_completion_ownership(self):
         repo = Path(__file__).resolve().parents[1]
-        source = (repo / "serve/platform/image.c").read_text()
+        source = (repo / "os/platform/image.c").read_text()
         # Compile the actual production declarations and reader port, with
         # explicit host completions instead of a VM/disk/GPU implementation.
         state = source[source.index("struct segment {"):source.index("static u32 crc32(")]

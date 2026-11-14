@@ -2,7 +2,7 @@
 #ifndef MODELOS_PROGRAM_IMAGE_H
 #define MODELOS_PROGRAM_IMAGE_H
 #include "../core/strata-cpu.h"
-#include "../platform/objects.h"
+#include "../../os/platform/objects.h"
 struct mos_program_bank {mos_u64 source,bytes;mos_u32 first,count;};
 struct mos_program_alias {mos_u32 bank,reserved;mos_u64 va;};
 struct mos_program_source {

@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 root=Path(__file__).resolve().parents[2]
-source=(root/'serve/platform/image.c').read_text()
+source=(root/'os/platform/image.c').read_text()
 start=source.index('static u64 role_image_activation_ram_bytes(')
 opening=source.index('{',start);depth,end=1,opening+1
 while depth:
@@ -19,7 +19,7 @@ prefix=r'''
 #include <string.h>
 typedef uint64_t u64;
 #define ALIGN(n,a) (((n)+(a)-1)&~((u64)(a)-1))
-#include "serve/platform/model-disk.h"
+#include "os/platform/model-disk.h"
 struct segment {unsigned kind,reserved,crc32;u64 physical,sector,bytes;};
 static struct {unsigned version,segments;struct segment segment[8];} image;
 static bool unloaded[8],unmaterialized[8];

@@ -14,7 +14,7 @@ captures with different mappings cannot be concatenated into a family.
 posts submissions and polls root plus dependent completion words. `gpu-step.rs`
 exposes this as an asynchronous Step Op; `backend.h` binds the one C ABI.
 
-The canonical CPU adapter is `serve/platform/restore.c`. Paired bring-up
+The canonical CPU adapter is `os/platform/restore.c`. Paired bring-up
 metadata is compiled by `serve/image/aliases.py`; it supplies data headers,
 never another copied owner or runtime source. RM-free initialization comes
 from `serve/hw/m3/boot.c`. Runtime object allocation and page-table updates use

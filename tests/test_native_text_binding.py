@@ -7,7 +7,7 @@ import unittest
 
 class NativeTextBinding(unittest.TestCase):
     def test_actual_text_call_copies_the_instance_name_before_cpu_dispatch(self):
-        source=Path('serve/platform/text.c').read_text()
+        source=Path('os/platform/text.c').read_text()
         actual=source[source.index('struct text_call {'):]
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);(root/'actual.h').write_text(actual)

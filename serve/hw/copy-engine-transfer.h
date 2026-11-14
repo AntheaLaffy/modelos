@@ -5,7 +5,7 @@
  * wraps the existing platform lease, not another engine/channel allocator.
  * Include after platform types, size_t and errno definitions.
  */
-#include "../platform/native.h"
+#include "../../os/platform/native.h"
 #include "copy-engine-linear.h"
 
 struct mos_ce_transfer {

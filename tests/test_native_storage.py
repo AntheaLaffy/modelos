@@ -21,7 +21,7 @@ class NativeStorage(unittest.TestCase):
 #include <stdint.h>
 #include <string.h>
 #include "serve/core/core.h"
-#include "serve/platform/objects.h"
+#include "os/platform/objects.h"
 struct source_object {bool allocated;u32 tier;u64 bytes;};
 struct source_kv_piece {struct mos_object_id id;u64 map;};
 struct source_image {u32 layer_count;};
