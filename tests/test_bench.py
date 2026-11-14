@@ -215,13 +215,19 @@ class BenchSubmission(unittest.TestCase):
                 'title = "t"\n'
                 'mode = "images"\n'
                 'line = ["p"]\n'
-                'columns = ["Line", "Model", "Published", "Image", "Forward"]\n'
-                'fields = ["line", "logical", "published", "image", "forward"]\n')
+                'columns = ["Line", "Model", "Published", "Image", "Requests", "Complete", "Forward"]\n'
+                'fields = ["line", "logical", "published", "image", "requests", "complete", "forward"]\n')
             row = {'case': 'p', 'values': {
                 'error': "GuestFault('MODEL_STEP_COMPOSE_ERROR stage=forward status=-95')",
-                'measurements': {'copies': {'instances': {'qwen3-8b-half': 2},
-                                            'published': 'native-copy-2', 'bound_image': 3,
-                                            'last': {'instance': 2, 'state': 'ready', 'source': 6}}}}}
+                'measurements': {
+                    'copies': {'instances': {'qwen3-8b-half': 2},
+                               'published': 'native-copy-2', 'bound_image': 3,
+                               'last': {'instance': 2, 'state': 'ready', 'source': 6}},
+                    # The default Instance is not a copy, so it is absent from `instances`; it must still
+                    # get a row, or a two-Image run reads as a one-model run.
+                    'measurements': {'models': [
+                        {'model_id': 'qwen3-0.6b-half', 'requests': 2, 'complete': 2},
+                        {'model_id': 'qwen3-8b-half', 'requests': 2, 'complete': 2}]}}}}
             (root / 'results').mkdir()
             (root / 'results/index.jsonl').write_text(json.dumps(row) + '\n')
             out = []
@@ -229,8 +235,10 @@ class BenchSubmission(unittest.TestCase):
                     patch('builtins.print', lambda *a, **k: out.append(' '.join(map(str, a)))):
                 bench.cmd_report(argparse.Namespace(table='t'))
             text = '\n'.join(out)
-            self.assertIn('| p | qwen3-8b-half | native-copy-2 | 3 |', text)
             self.assertIn('status=-95', text)
+            self.assertIn('| p | qwen3-0.6b-half | default | 1 |', text)
+            self.assertIn('| p | qwen3-0.6b-half | default | 1 | 2 | 2 |', text)
+            self.assertIn('| p | qwen3-8b-half | native-copy-2 | 3 | 2 | 2 |', text)
 
 
 if __name__=='__main__':unittest.main()

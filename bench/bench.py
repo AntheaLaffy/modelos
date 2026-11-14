@@ -732,7 +732,15 @@ def report_images(tables, by_case):
             print(f"| {line_case} |" + " not measured |" * (len(tables["columns"]) - 1))
             continue
         forward = (row.get("values") or {}).get("error")
-        for logical, instance in sorted(copies["instances"].items()):
+        # The default Instance is not a copy, so `instances` never lists it -- but it is one of the two
+        # Images in the guest, and omitting it would leave the table looking like a one-model run.
+        rows_by_model = {m.get("model_id") for m in
+                         ((row.get("values") or {}).get("measurements", {}).get("measurements", {})
+                          .get("models") or [])}
+        published = dict(copies["instances"])
+        for logical in sorted(rows_by_model - set(published)):
+            published[logical] = 0
+        for logical, instance in sorted(published.items()):
             cells = []
             for field in tables["fields"]:
                 if field == "line":
@@ -740,9 +748,17 @@ def report_images(tables, by_case):
                 elif field == "logical":
                     value = logical
                 elif field == "published":
-                    value = "native-copy-%d" % instance
+                    value = "native-copy-%d" % instance if instance else "default"
                 elif field == "image":
-                    value = copies.get("bound_image") if instance == copies.get("last", {}).get("instance") else None
+                    if not instance:
+                        value = 1  # the compiled default Image's catalogue key
+                    else:
+                        value = copies.get("bound_image") if instance == copies.get("last", {}).get("instance") else None
+                elif field in ("requests", "complete"):
+                    # Per-model counts come from the run's own traffic report, keyed by the logical model.
+                    report = (row.get("values") or {}).get("measurements", {}).get("measurements", {})
+                    model = next((m for m in report.get("models", []) if m.get("model_id") == logical), {})
+                    value = model.get(field)
                 elif field == "forward":
                     value = "failed: %s" % forward if forward else "ok"
                 else:
