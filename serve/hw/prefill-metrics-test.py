@@ -32,7 +32,7 @@ struct prefill_path {
  struct prefill_share_gate share_gate;
  u64 share_cpu_ns[48],share_gpu_ns[48],share_c_ema,share_g_ema;
  u32 share_gpu_n[48];
- u64 table_dma_bytes,gemm_semaphore_bytes;u32 serial_gemms,parallel_gemms,ring_release_count,ring_wait_count;u64 gemm_partial_bytes,gemm_partial_output_bytes;
+ u64 table_dma_bytes,gemm_semaphore_bytes;u32 serial_gemms,parallel_gemms,ring_release_count,ring_wait_count,pipelined_batches;u64 gemm_partial_bytes,gemm_partial_output_bytes;
  u64 upload_ns,post_ns,complete_wait_ns,cpu_work_ns,draft_ns,gpu_expert_ns,gpu_streamed;
  u64 gpu_last_ns,wall_ns,paired_wall_ns,paired_gpu_ns;u32 paired_samples;
  u32 gpu_samples,gpu_invalid,wall_samples,wall_invalid,wall_shared,wall_gate_on;
@@ -57,9 +57,9 @@ int main(void) {
  assert(p->gpu_invalid==1 && p->gpu_samples==1 && p->share_g_ema==100);
  p->share_wall_pending=1;sem[(PF_SEM_WALL+24)/8]=100;
  prefill_share_observe_wall(&owner);assert(p->wall_invalid==1 && errors==2);
- p->ring_release_count=17;p->ring_wait_count=15;
+ p->ring_release_count=17;p->ring_wait_count=15;p->pipelined_batches=11;
  prefill_stage_reset(p);
- assert(!p->ring_release_count && !p->ring_wait_count);
+ assert(!p->ring_release_count && !p->ring_wait_count && !p->pipelined_batches);
  assert(!p->gpu_samples && !p->gpu_invalid && !p->wall_samples && !p->wall_invalid && !p->gpu_expert_ns);
  assert(!p->wall_ns && !p->paired_gpu_ns && !p->paired_wall_ns && !p->paired_samples);
  assert(p->share_g_ema==100 && p->share_gate.first_layer1==1); /* policy spans prompts */

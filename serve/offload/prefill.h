@@ -80,7 +80,7 @@ struct prefill_path {
  struct prefill_cpu_task {const void *blob;u32 layer,expert,row0,nt;} cpu_task[PF_CPU_TASKS_MAX];
  u32 d2h_rows,cpu_seq,   /* cpu_seq: the CPU release counter the compute output join waits on */ cpu_n_tasks,cpu_rows_gpu,cpu_ws_stride,cpu_wave0,cpu_wave;bool d2h,d2h_wait;u64 cpu_ns,cpu_experts,cpu_rows_total,disk_experts;
  struct joint_object cpush;     /* the copy channel's pushbuffer for one run (RAM) */
- u32 ring_wait,ring_release_count,ring_wait_count; /* per-group gather reader release, independent of product-chain D */
+ u32 ring_wait,ring_release_count,ring_wait_count,pipelined_batches; /* per-group gather reader release, independent of product-chain D */
  u32 cwords;u64 cticket;bool use_cc;   /* Expert copies on the copy-engine channel (m3 context 2) while compute runs on its own */
  s64 delta;   /* session addresses of the sequence being launched (bank s: -s*0x10000000); 0 = the session bank */
  bool ready;

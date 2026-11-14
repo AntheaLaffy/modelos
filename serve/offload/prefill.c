@@ -194,7 +194,11 @@ static int prefill_segment(struct joint_owner *o) {
     prefill_acquire_geq(p->push.va+(whole?PF_SEM_D:PF_SEM_RING),whole?p->d_value:p->ring_wait,at);
     at+=6;cap-=6;p->cwords+=6;if(!whole)p->ring_wait_count++;
    }
-   rc=mos_native_dma_batch_pushbuffer(p->copy,p->copies,at,cap,&n);if(rc)return rc;   /* ordered transfers: g154 480-505 ms per prompt against 520-543 ms with pipelined ones (g155) */
+   /* Every item reads stable RAM and writes a distinct slot in this ring
+    * half. Pipeline only these independent transfers; the existing final
+    * NONE+SYS C release fences the batch. Descriptor and join copies stay ordered. */
+   rc=mos_native_dma_batch_pipelined_pushbuffer(p->copy,p->copies,at,cap,&n);if(rc)return rc;
+   p->pipelined_batches++;
    p->cwords+=n;p->copies=0;p->ring_wait=0;
   } else {
   u32 *at=(u32 *)((u8 *)p->push.cpu+PF_PUSH)+p->push_words;
@@ -1467,7 +1471,7 @@ static int prefill_copy_bench_experts(struct joint_owner *o) {
 static void prefill_stage_reset(struct prefill_path *p) {
  p->table_dma_bytes=0;
  p->serial_gemms=0;p->gemm_semaphore_bytes=0;
- p->parallel_gemms=0;p->gemm_partial_output_bytes=0;p->ring_release_count=p->ring_wait_count=0;
+ p->parallel_gemms=0;p->gemm_partial_output_bytes=0;p->ring_release_count=p->ring_wait_count=p->pipelined_batches=0;
  p->upload_ns=p->post_ns=p->complete_wait_ns=p->cpu_work_ns=p->draft_ns=p->gpu_expert_ns=p->gpu_streamed=0;
  p->gpu_last_ns=p->wall_ns=p->paired_wall_ns=p->paired_gpu_ns=0;p->paired_samples=0;
  p->gpu_samples=p->gpu_invalid=p->wall_samples=p->wall_invalid=p->wall_shared=p->wall_gate_on=0;
@@ -1477,6 +1481,7 @@ static void prefill_stage_report(struct prefill_path *p) {
  pr_info("ROLE_FLASH_PREFILL_GEMM serial_split_launches=%u semaphore_bytes=%llu\n",p->serial_gemms,p->gemm_semaphore_bytes);
  pr_info("ROLE_FLASH_PREFILL_PARALLEL gemms=%u workspace_bytes=%llu partial_output_bytes=%llu\n",p->parallel_gemms,p->gemm_partial_bytes,p->gemm_partial_output_bytes);
  pr_info("ROLE_FLASH_PREFILL_RING gather_releases=%u reuse_waits=%u\n",p->ring_release_count,p->ring_wait_count);
+ pr_info("ROLE_FLASH_PREFILL_CE pipelined_batches=%u\n",p->pipelined_batches);
  pr_info("ROLE_FLASH_PREFILL_STAGES upload_ns=%llu post_ns=%llu complete_wait_ns=%llu cpu_work_ns=%llu draft_ns=%llu gpu_expert_ns=%llu gpu_streamed=%llu\n",
   p->upload_ns,p->post_ns,p->complete_wait_ns,p->cpu_work_ns,p->draft_ns,p->gpu_expert_ns,p->gpu_streamed);
  pr_info("ROLE_FLASH_PREFILL_EXPERT_PHASE wall_ns=%llu paired_wall_ns=%llu paired_gpu_ns=%llu paired_samples=%u\n",

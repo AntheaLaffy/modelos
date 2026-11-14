@@ -47,7 +47,7 @@ struct buffer {void *cpu;u64 va,bytes;};
 struct prefill_list {u32 count;u64 root;u32 *last;u64 used;};
 struct prefill_path {
  struct buffer push,cpush,hout,stage,list,stamp,host,group_tables;u32 table_bytes;u64 table_dma_bytes;struct prefill_list run;
- u32 push_words,cwords,copies,c_value,d_value,cpu_seq,use_cc,ring_wait,ring_wait_count;bool serial;
+ u32 push_words,cwords,copies,c_value,d_value,cpu_seq,use_cc,ring_wait,ring_wait_count,pipelined_batches;bool serial;
  struct mos_native_dma copy[32];u64 copy_bytes,copy_count,segments;
  u32 stamp_armed,stamp_n;u32 **stamp_q;
  u32 share_wall_route,share_wall_set,d2h,d2h_rows,d2h_wait;u64 ticket,cticket;
@@ -59,7 +59,7 @@ struct joint_owner {struct prefill_path prefill;struct mos_native_channel channe
 struct mos_prefill_geometry {u32 n;};
 static const struct mos_prefill_geometry mos_prefill_geometry={2048};
 static u32 *posted_done;static u32 posted_value;
-static u32 *copy_done;static u32 copy_value;
+static u32 *copy_done;static u32 copy_value,expert_pipelines,ordered_publish;
 static int compute_poll=1,copy_poll=1;
 static int joint_context_registers(struct joint_owner *o,u32 *words,u32 cap) {
  (void)o;(void)words;(void)cap;return 0;
@@ -81,7 +81,7 @@ int mos_native_acquire_pushbuffer(u64 address,u32 value,u32 out[6]) {
 }
 int mos_native_dma_batch_pushbuffer(const struct mos_native_dma *c,size_t n,u32 *out,size_t cap,size_t *words) {
  assert(n==1||n==2);assert(cap>=17);
- if(n==2 && c[0].source==0x90000){
+ if(n==2 && c[0].source==0x90000){ordered_publish++;
   assert(cap>=28 && c[0].destination==0xa0000 && c[0].release==0x10000+PF_SEM_LIST && c[0].bytes==4096 && c[0].value==1);
   assert(c[1].source==0xc0000 && c[1].destination==0xb0000 && c[1].bytes==8192);
   assert(c[1].release==c[0].release && c[1].value==1);
@@ -92,6 +92,10 @@ int mos_native_dma_batch_pushbuffer(const struct mos_native_dma *c,size_t n,u32 
  for(u32 i=0;i<17;i++)out[i]=0xc0ff0000+i;*words=17;return 0;
 }
 int mos_native_dma_batch_pipelined_pushbuffer(const struct mos_native_dma *c,size_t n,u32 *out,size_t cap,size_t *words) {
+ assert(n==2&&c[0].release==0x10000+PF_SEM_C);expert_pipelines++;
+ for(size_t i=0;i<n;i++)for(size_t j=i+1;j<n;j++){
+  assert(c[i].destination+c[i].bytes<=c[j].destination || c[j].destination+c[j].bytes<=c[i].destination);
+ }
  return mos_native_dma_batch_pushbuffer(c,n,out,cap,words);
 }
 '''
@@ -119,11 +123,11 @@ int main(void) {
  assert(w[23]==0x20050017 && w[24]==0x10000+PF_SEM_Y && w[26]==42 && w[28]==3);
  p->push_words=0;p->cwords=28;p->copies=2;p->use_cc=1;p->d_value=2;p->ring_wait=1;
  p->run.count=1;p->run.root=0x60000;
- p->copy[0]=(struct mos_native_dma){0x70000,0x80000,0x10000+PF_SEM_C,4096,0};p->copy[1]=p->copy[0];
+ p->copy[0]=(struct mos_native_dma){0x70000,0x80000,0x10000+PF_SEM_C,4096,0};p->copy[1]=p->copy[0];p->copy[1].source=0x71000;p->copy[1].destination=0x82000;
  assert(!prefill_segment(&owner));
  assert(p->cwords==51 && cpush[28]==0x20050017 && cpush[29]==0x10000+PF_SEM_RING);
  assert(cpush[31]==1 && cpush[33]==3 && cpush[34]==0xc0ff0000);
- assert(p->ring_wait_count==1 && !p->ring_wait);
+ assert(p->ring_wait_count==1 && !p->ring_wait && p->pipelined_batches==1 && expert_pipelines==1);
  for(u32 i=0;i<p->cwords;i++)if(cpush[i]==0x20050017)assert(cpush[i+1]!=0x10000+PF_SEM_X);
  /* First two ring halves can be copied without waiting on product-chain D.
   * A gather release counts every group, including resident-only prefixes. */
@@ -170,6 +174,7 @@ int main(void) {
  p->c_value=0;p->cwords=28;
  assert(!prefill_run_post(&owner));assert(copy_done==push+PF_SEM_LIST/4 && copy_value==1);
  assert(prefill_drain(&owner)==1 && !p->ticket && !p->cticket);
+ assert(ordered_publish>0 && p->pipelined_batches==expert_pipelines);
  /* The compute-attached fallback publishes the SAME two transfers and
   * waits LIST1, so table consumers never see an older CPU grouping. */
  assert(!prefill_run_copy(&owner));

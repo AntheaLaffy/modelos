@@ -333,6 +333,7 @@ static int expert_ram_poll(struct joint_owner *o) {
   return rc?expert_ram_error(o,"map",rc):0;
  }
  rc=mos_role_gpu_poll(pool->map);if(rc!=1)return rc<0?expert_ram_error(o,"map_fence",rc):0;
+ pr_info("ROLE_FLASH_RAM_MAPPING bank=%u bytes=%llu granule=%d\n",o->ram_cursor,pool->bytes,mos_role_gpu_mapping_granule(pool->map));
  struct mos_expert_backing *backing=o->expert_backing+o->ram_cursor;
  *backing=(struct mos_expert_backing){pool->id,pool->cpu,pool->bytes,pool->va,0};
  o->ram_remaining-=mos_expert_set_pack(&o->instance.experts,&o->ram_layout,backing,0);
