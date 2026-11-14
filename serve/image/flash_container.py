@@ -109,3 +109,78 @@ def prepare(pack,programs,initializer,directory):
     pending=receipt.with_suffix('.next');pending.write_text(json.dumps(data,indent=2)+'\n');pending.replace(receipt)
     print(f'FLASH_MODEL_CONTAINER bytes={total} prefix_reused={int(reused)} external_parts=2',flush=True)
     return data
+
+
+def _opened(path):
+    """A cache inode with an active reader cannot be repurposed."""
+    own=os.getpid();wanted=path.stat()
+    for process in Path('/proc').iterdir():
+        if not process.name.isdigit() or int(process.name)==own:continue
+        try:descriptors=list((process/'fd').iterdir())
+        except (FileNotFoundError,PermissionError):continue
+        for descriptor in descriptors:
+            try:state=descriptor.stat()
+            except (FileNotFoundError,PermissionError):continue
+            if (state.st_dev,state.st_ino)==(wanted.st_dev,wanted.st_ino):return True
+    return False
+
+
+def mirror(source,target,base):
+    """Refresh only a container's tail in the existing local data mirror.
+
+    Caller holds the mirror lock and the canonical Image read lease. A cached
+    original prefix may move here only with one link and no active readers.
+    Raw inputs and job outputs are never candidates for this cache migration.
+    """
+    import shutil
+    source,target,base=map(Path,(source,target,base))
+    if not source.is_file():return False
+    with source.open('rb') as f:header=f.read(512)
+    if len(header)!=512 or header[:8]!=b'MOSFLC01':return False
+    h=HEADER.unpack_from(header)
+    saved=bytearray(header);struct.pack_into('<I',saved,72,0)
+    if h[1:3]!=(1,512) or h[3]!=source.stat().st_size or zlib.crc32(saved)!=h[-1]:
+        raise ValueError('Invalid local model container header')
+    report=json.loads(source.with_suffix('.json').read_text());prefix=report['prefix']
+    if h[4]!=prefix['bytes']:raise ValueError('Model prefix identity differs from container')
+    cached=target.with_suffix('.prefix.json');old=json.loads(cached.read_text()) if cached.exists() else {}
+    seed=None
+    if target.exists() and old.get('prefix')==prefix and target.stat().st_size>=h[4]:
+        seed=target
+    else:
+        origin=base/Path(prefix['path']).relative_to('/')
+        if origin.exists():
+            state=origin.stat()
+            if (state.st_size,state.st_mtime_ns)==(prefix['bytes'],prefix['modified_ns']) and state.st_nlink==1:
+                seed=origin
+    if seed is None:return False
+    target.parent.mkdir(parents=True,exist_ok=True)
+    # This is the real incremental allocation, not the shared weight prefix.
+    needed=h[3]-h[4]
+    if shutil.disk_usage(target.parent).free<needed:
+        raise ValueError(f'Local model tail needs {needed} free bytes')
+    held=target.with_name(target.name+'.refresh')
+    if held.exists():raise ValueError('Previous model mirror refresh needs retirement')
+    os.replace(seed,held)
+    if _opened(held):
+        os.replace(held,seed)
+        raise ValueError('Local model prefix is still borrowed by a reader')
+    try:
+        with source.open('rb') as src,held.open('r+b') as out:
+            src.seek(h[4]);out.seek(h[4])
+            while block:=src.read(4<<20):out.write(block)
+            out.truncate(h[3]);out.seek(0);out.write(header);out.flush();os.fsync(out.fileno())
+        os.replace(held,target)
+    except BaseException:
+        # A seed's weight bytes were untouched. Restore its original cache
+        # shape if a tail write fails, rather than mislabel a changed prefix.
+        if seed!=target:
+            with Path(prefix['path']).open('rb') as src,held.open('r+b') as out:
+                out.seek(0);out.write(src.read(512));out.truncate(h[4]);out.flush();os.fsync(out.fileno())
+            os.utime(held,ns=(prefix['modified_ns'],prefix['modified_ns']))
+        if held.exists():os.replace(held,seed)
+        raise
+    next_meta=cached.with_suffix('.next');next_meta.write_text(json.dumps(dict(prefix=prefix))+'\n');next_meta.replace(cached)
+    current=source.stat();os.utime(target,ns=(current.st_atime_ns,current.st_mtime_ns))
+    print(f'FLASH_MODEL_LOCAL_MIRROR prefix_reused=1 tail_bytes={needed}',flush=True)
+    return True

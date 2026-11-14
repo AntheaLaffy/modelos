@@ -668,6 +668,7 @@ def enqueue(job, inputs, wait, commit):
         "tests/test_boundary.py",
         "serve/image/esp.py",
         "serve/image/disk.py",
+        "serve/image/flash_container.py",
         # A witness scores its answers with the one agreement module. It lives
         # under bench/ (it is a reporting concern, not job plumbing), and a job
         # freezes only the names it lists, so it must be named here or the

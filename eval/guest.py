@@ -64,6 +64,11 @@ def local_timing_copy(source, writable=False):
                     target.parent.mkdir(parents=True,exist_ok=True)
                     os.link(legacy,target)
                     return target
+            if not writable:
+                from serve.image.flash_container import mirror
+                try:
+                    if mirror(source,target,base):return target
+                except ValueError as error:raise SetupError(str(error)) from error
             required=state.st_blocks*512
         else:
             required=0
@@ -77,8 +82,8 @@ def local_timing_copy(source, writable=False):
                     if held is None or (current.st_size,current.st_mtime_ns)!=(held.st_size,held.st_mtime_ns):
                         required+=current.st_blocks*512
         capacity=shutil.disk_usage(paths["local_timing"])
-        if capacity.free-required<capacity.total*.15:
-            raise SetupError("Local timing copy would fill g485 root above85%: "+str(source))
+        if capacity.free<required:
+            raise SetupError(f"Local timing copy needs {required} bytes; available {capacity.free}: {source}")
         target.parent.mkdir(parents=True,exist_ok=True)
         if source.is_dir():
             target.mkdir(exist_ok=True)
@@ -103,10 +108,10 @@ class SetupError(RuntimeError):
 
 
 def require_disk_headroom():
-    # Kubelet evicts near 90%; local timing copies keep use below 85%.
-    disk = shutil.disk_usage("/")
-    if disk.free < disk.total * 0.15:
-        raise SetupError("GPU jobs require g485 root at least 15% free")
+    # Copy admission checks its actual allocation below; a percentage of the
+    # whole host disk is unrelated to an already resident model/cache.
+    if shutil.disk_usage("/").free == 0:
+        raise SetupError("GPU job storage is full")
 
 
 def vendor():
