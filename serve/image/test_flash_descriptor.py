@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
-from serve.image.flash_descriptor import encode, ROOT, BANK, ALIAS, LOCATOR, DATA_SOURCE, DATA_BANK, SPAN
+from serve.image.flash_descriptor import encode as encode_directory, ROOT, BANK, ALIAS, LOCATOR, DATA_SOURCE, DATA_BANK, SPAN
 from serve.image.strata_data import prepare
 from serve.image.strata_programs import prepare as prepare_programs
 
@@ -22,6 +22,33 @@ def tensors(va, source=0):
         banks=[dict(bytes=4096,first=0,count=1,alias=0,aliases=1,tier=0)],
         spans=[dict(offset=0,bytes=1,source=source,kind=1)],
         aliases=[dict(bank=0,va=va)])
+
+
+def graph_source(directory):
+    """Zeroed host-only backing, never submitted as device instructions."""
+    path = Path(directory)/'graph-input.bin'
+    path.write_bytes(struct.pack('<Q',0x1000)+bytes(384)+bytes(20))
+    from serve.image.flash_descriptor import CONTEXT_FIELDS
+    context = dict.fromkeys(CONTEXT_FIELDS,0)
+    context.update(local_window=0x200000000,shared_window=0x300000000,
+                   local_bytes=4096,valid_bytes=4096,pool_bytes=4096)
+    return dict(payload=str(path),payload_bytes=path.stat().st_size,context=context,
+        templates=[dict(kind=0,rows=1,qmd_offset=0,qmds=1,
+            counters=[(0x9000,0,16,0)],fences=[(0,1,4,0)],fence_of=[0],waits=[],ranks=[0],
+            publications=[dict(push=[dict(source_offset=392,bytes=20)],
+                               completion=dict(va=0x9000,expected=1))])])
+
+
+def encode(**fields):
+    with tempfile.TemporaryDirectory() as directory:
+        fields.setdefault('graphs',graph_source(directory))
+        return encode_directory(**fields)
+
+
+class GraphAbi(c.Structure):
+    _fields_=[('submissions',c.c_uint32),('fences',c.c_uint32),('counters',c.c_uint32),('waits',c.c_uint32)]
+class GraphWorkspace(c.Structure):
+    _fields_=[(key,c.c_uint64) for key in ('tables','submissions','fences','counters','waits','selected','end')]
 
 
 class Description(c.Structure):
@@ -45,7 +72,24 @@ class DataSource(c.Structure):
 class Binding(c.Structure):
     _fields_ = [('source',Source),('controls',DataSource),('owner_bytes',c.c_uint64),
                 ('banks_offset',c.c_uint64),('maps_offset',c.c_uint64),
-                ('control_banks_offset',c.c_uint64),('control_maps_offset',c.c_uint64)]
+                ('control_banks_offset',c.c_uint64),('control_maps_offset',c.c_uint64),('graphs',GraphWorkspace)]
+
+
+class GraphQmd(c.Structure):
+    _fields_=[('source',c.c_uint64),('words',c.c_uint32*96)]
+class GraphPush(c.Structure):
+    _fields_=[('data',c.c_void_p),('tail',c.c_uint64),('bytes',c.c_uint32),('value',c.c_uint32)]
+class GraphFrame(c.Structure):
+    _fields_=[('qmds',c.POINTER(GraphQmd)),('pushes',c.POINTER(GraphPush)),('qmd_count',c.c_uint32),('count',c.c_uint32)]
+class GraphTemplate(c.Structure):
+    _fields_=[('kind',c.c_uint32),('rows',c.c_uint32),('counters',c.c_uint32),
+              ('source',c.POINTER(GraphFrame)),('counter',c.c_void_p),('fence',c.c_void_p),
+              ('fence_of',c.POINTER(c.c_uint32)),('waits',c.c_void_p),('wait_count',c.c_uint32),
+              ('ranks',c.POINTER(c.c_uint32))]
+class GraphView(c.Structure):
+    _fields_=[('context',c.c_void_p),('templates',c.POINTER(GraphTemplate)),
+              ('count',c.c_uint32),('max_publications',c.c_uint32),
+              ('max_counters',c.c_uint32),('max_waits',c.c_uint32)]
 
 
 class FlashDescriptor(unittest.TestCase):
@@ -59,7 +103,7 @@ class FlashDescriptor(unittest.TestCase):
         cls.native = c.CDLL(str(cls.root/'image.so'))
         cls.native.mos_flash_image_describe.argtypes = [c.c_void_p,c.c_uint64,c.c_uint64,c.c_uint32,c.POINTER(Description)]
         cls.native.mos_flash_image_describe.restype = c.c_int
-        cls.native.mos_flash_image_bind_owner.argtypes = [c.c_void_p,c.c_uint64,c.c_uint64,c.c_uint32,c.c_uint32,c.POINTER(Binding)]
+        cls.native.mos_flash_image_bind_owner.argtypes = [c.c_void_p,c.c_uint64,c.c_uint64,c.c_uint32,c.c_uint32,c.POINTER(GraphAbi),c.POINTER(Binding)]
         cls.native.mos_flash_image_bind_owner.restype = c.c_int
 
     @classmethod
@@ -75,7 +119,8 @@ class FlashDescriptor(unittest.TestCase):
     def bind(self,payload,prefix=123,bank_stride=24,map_stride=16):
         raw = c.create_string_buffer(payload)
         out = Binding();out.owner_bytes=999
-        rc = self.native.mos_flash_image_bind_owner(raw,len(payload),prefix,bank_stride,map_stride,c.byref(out))
+        abi=GraphAbi(48,24,24,24)
+        rc = self.native.mos_flash_image_bind_owner(raw,len(payload),prefix,bank_stride,map_stride,c.byref(abi),c.byref(out))
         return rc,out,raw
 
     def suffix(self,**fields):
@@ -124,7 +169,7 @@ class FlashDescriptor(unittest.TestCase):
                 templates=[dict(name='decode',versions=[dict(allocation=2,source_offset=0,bytes=4096)],
                     constant_buffers=[])])))
             payload,report=prepare(dict(manifest=str(root/'model.json'),
-                tokenizer_directory=str(tokenizer),control_directory=str(controls)),root/'data.h',programs=program_report['source'])
+                tokenizer_directory=str(tokenizer),control_directory=str(controls)),root/'data.h',programs=program_report['source'],graphs=graph_source(root))
             raw=payload.read_bytes()
             self.assertEqual(raw[:4240],b'R'*128+b'C'*4096+b'vocabulary-bytes')
             rc,description,backing=self.decode(raw)
@@ -138,7 +183,9 @@ class FlashDescriptor(unittest.TestCase):
             rc,binding,hold=self.bind(raw)
             self.assertEqual(rc,0)
             self.assertEqual((binding.source.bytes,binding.source.count,binding.source.maps),(8192,2,2))
-            self.assertEqual((binding.banks_offset,binding.maps_offset,binding.owner_bytes),(128,176,4096))
+            self.assertEqual((binding.banks_offset,binding.maps_offset),(128,176))
+            self.assertEqual(binding.owner_bytes,binding.graphs.end)
+            self.assertGreater(binding.graphs.tables,binding.control_maps_offset)
             self.assertEqual((binding.control_banks_offset,binding.control_maps_offset),(208,232))
             self.assertEqual((binding.controls.count,binding.controls.maps,binding.controls.raw_bytes),(1,1,len(raw)))
             self.assertEqual(binding.controls.spans[0].source,128)
@@ -210,6 +257,65 @@ class FlashDescriptor(unittest.TestCase):
         for i,row in enumerate(report['source']['banks']):
             self.assertEqual((binding.source.banks[i].source,binding.source.banks[i].bytes),
                              (row['source'],row['bytes']))
+
+    def test_retained_graph_bytes_and_all_wait_patchpoints_bind_from_image(self):
+        from serve.image.strata_graphs import prepare as prepare_graphs
+        from serve.image.flash_descriptor import CONTEXT_FIELDS,GRAPH_CONTEXT
+        repo=Path(__file__).resolve().parents[2]
+        inputs=json.loads((repo/'serve/image/inputs.json').read_text())
+        with tempfile.TemporaryDirectory() as directory:
+            report=prepare_graphs(inputs['offload_graphs'],Path(directory)/'ports.h',
+                                  programs=inputs['offload_programs'])
+            source=report['source']
+            raw=self.suffix(graphs=source)
+            rc,owner,backing=self.bind(raw)
+            self.assertEqual(rc,0)
+            workspace=c.create_string_buffer(owner.graphs.submissions-owner.graphs.tables)
+            view=GraphView()
+            self.native.mos_image_graph_bind.argtypes=[c.c_void_p,c.c_uint64,c.c_void_p,c.c_uint64,c.POINTER(GraphView)]
+            rc=self.native.mos_image_graph_bind(backing,len(raw),workspace,c.sizeof(workspace),c.byref(view))
+            self.assertEqual(rc,0)
+            self.assertEqual(view.count,len(source['templates']))
+            self.assertEqual(c.string_at(view.context,72),GRAPH_CONTEXT.pack(*(source['context'][k] for k in CONTEXT_FIELDS)))
+            cuts=0
+            with Path(source['payload']).open('rb') as original:
+                for index,wanted in enumerate(source['templates']):
+                    actual=view.templates[index];frame=actual.source.contents
+                    self.assertEqual((actual.kind,actual.rows,frame.qmd_count,frame.count),
+                                     (wanted['kind'],wanted['rows'],wanted['qmds'],len(wanted['publications'])))
+                    original.seek(wanted['qmd_offset'])
+                    self.assertEqual(c.string_at(frame.qmds,frame.qmd_count*392),
+                                     original.read(frame.qmd_count*392))
+                    self.assertEqual(list(actual.ranks[:frame.qmd_count]),wanted['ranks'])
+                    self.assertEqual(actual.wait_count,len(wanted['waits']));cuts+=actual.wait_count
+                    for n,p in enumerate(wanted['publications']):
+                        expected=b''
+                        for part in p['push']:
+                            original.seek(part['source_offset']);expected+=original.read(part['bytes'])
+                        push=frame.pushes[n]
+                        self.assertEqual(c.string_at(push.data,push.bytes),expected)
+                        self.assertEqual((push.tail,push.value),(p['completion']['va'],p['completion']['expected']))
+            self.assertEqual(cuts,sum(t['device_waits'] for t in report['templates']))
+            self.assertGreater(cuts,0)
+
+    def test_graph_ranges_and_reification_failures_leave_views_unpublished(self):
+        payload=self.suffix()
+        base=LOCATOR.unpack(payload[-LOCATOR.size:])[1]
+        graph_at=ROOT.unpack_from(payload,base)[15]
+        _,templates,context,_=struct.unpack_from('<4I',payload,base+graph_at)
+        template=struct.unpack_from('<16I',payload,base+templates)
+        for offset,value in [(graph_at,0),(templates+8,0),(template[4],1),
+                             (template[6],0),(template[8]+8,1),(template[10],1)]:
+            changed=bytearray(payload);struct.pack_into('<I',changed,base+offset,value)
+            rc,out,_=self.bind(bytes(changed))
+            self.assertLess(rc,0);self.assertEqual(out.owner_bytes,999)
+        rc,owner,backing=self.bind(payload);self.assertEqual(rc,0)
+        workspace=c.create_string_buffer(owner.graphs.submissions-owner.graphs.tables)
+        view=GraphView();view.count=999
+        self.native.mos_image_graph_bind.argtypes=[c.c_void_p,c.c_uint64,c.c_void_p,c.c_uint64,c.POINTER(GraphView)]
+        for storage,size in [(workspace,c.sizeof(workspace)-1),(backing,c.sizeof(workspace))]:
+            rc=self.native.mos_image_graph_bind(backing,len(payload),storage,size,c.byref(view))
+            self.assertLess(rc,0);self.assertEqual(view.count,999)
 
     def test_invalid_identity_is_rejected_at_publication(self):
         for fields in [dict(name=''),dict(name='bad\0name'),dict(context=0),dict(vocab=0),dict(key=3)]:

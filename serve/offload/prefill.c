@@ -89,7 +89,7 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
   .bank_template=(const u8 *)p->tpl.cpu+p->tpl_off[k],.template_bytes=entry->constant0_bytes,
   .parameters=args->data,.parameter_capacity=sizeof(args->data),.parameter_used=args->used,.argument_count=args->n,
   .grid={gx,gy,gz},.block={bx,by,bz},.dynamic_shared=dynamic,
-  .windows={strata_graph_context.shared_window,strata_graph_context.local_window},.local=p->local,
+  .windows={o->graphs.context->shared_window,o->graphs.context->local_window},.local=p->local,
   .release_address=p->push.va+PF_SEM_D,.release_value=p->d_value+1,.first_root=p->d_value==0};
  u64 begin=role_now_ns();
  int rc=mos_native_program_append(&p->run,p->stage.cpu,p->stage.bytes,p->list.va,&op);
@@ -1148,7 +1148,7 @@ static int prefill_load(struct joint_owner *o) {
    p->tpl_off[k]=total;total=ALIGN(total+p->kernels[k].constant0_bytes,64);
   }
   rc=joint_object_new(&p->tpl,0,ALIGN(total,4096),4096);if(rc){line=__LINE__;goto out;}
-  struct mos_native_windows windows={strata_graph_context.shared_window,strata_graph_context.local_window};
+  struct mos_native_windows windows={o->graphs.context->shared_window,o->graphs.context->local_window};
   for(u32 k=0;k<MOS_PREFILL_KERNELS;k++) {
    const struct mos_prefill_entry *e=mos_prefill_entries+k;
    const struct mos_prefill_module *m=mos_prefill_modules+e->module;
@@ -1502,7 +1502,7 @@ static int prefill_draft_cells(struct joint_owner *o,const int *tokens,const int
   rc=mos_native_post(&o->channel,p->push.va+PF_LIST_PUSH,17,(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),1,&p->ticket);if(rc)return rc;
   rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);if(rc)return rc;
   p->ticket=0;
-  rc=joint_draft_start(o,STRATA_PROGRAM_DRAFT_PROMPT,nx,m,position+s);if(rc)return rc;
+  rc=joint_draft_start(o,MOS_IMAGE_PROGRAM_DRAFT_PROMPT,nx,m,position+s);if(rc)return rc;
   u64 end=role_now_ns()+PF_WAIT_NS;
   while(!(rc=joint_draft_poll(o))){if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();}
   if(rc!=1)return rc;

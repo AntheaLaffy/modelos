@@ -18,8 +18,10 @@ from original engine binaries; these tools describe and package it.
   Rust checks Program and Tensor/control bank/span/alias tables and sizes
   mutable metadata from admitted counts. The Image loader owns source borrows
   and fences through retirement. These tables have no generated C binding.
-  Flash graph templates, prefill geometry, tokenizer offsets and Expert
-  topology still need migration from generated C tables. Paired training requires a runtime Job descriptor before admission.
+  Original graph templates, context, counters, ranks and wait patch points
+  also enter the runtime directory; no Graph C arrays or shape maxima remain.
+  Draft/live ports, prefill geometry, tokenizer offsets and Expert topology
+  still need migration from generated C tables. Paired training requires a runtime Job descriptor before admission.
 - text.py and strata_tokenizer.py bind the actual tokenizer inputs.
 
 The runtime owner is in ../engine; the core Image/Instance contract is in

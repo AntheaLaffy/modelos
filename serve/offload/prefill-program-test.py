@@ -19,6 +19,7 @@ prefix=r'''
 #include <string.h>
 typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #include "serve/gpu-native/native.h"
+#include "os/image/graphs.h"
 #define ALIGN(n,a) (((n)+(a)-1)&~((a)-1))
 #define PF_SEM_D 0
 static void pr_err(const char *format,...){(void)format;}
@@ -28,15 +29,15 @@ struct prefill_path {
  struct mos_native_program_list run;struct mos_native_local local;
  u32 d_value;u64 bind_ns,launches;
 };
-struct joint_owner {struct prefill_path prefill;};
+struct joint_owner {struct prefill_path prefill;struct mos_image_graphs graphs;};
 static const struct {const char *name;} mos_prefill_entries[]={{"original-entry"}};
-static const struct {u64 shared_window,local_window;} strata_graph_context={0x5000000000ULL,0x6000000000ULL};
+static const struct mos_image_context fixture_context={.shared_window=0x5000000000ULL,.local_window=0x6000000000ULL};
 static u64 role_now_ns(void){static u64 n;return ++n;}
 '''
 main=r'''
 int main(void) {
  static u8 stage[8192] __attribute__((aligned(256))),template[0x380+1144];
- struct joint_owner o={0};struct prefill_path*p=&o.prefill;
+ struct joint_owner o={0};o.graphs.context=&fixture_context;struct prefill_path*p=&o.prefill;
  p->stage=(struct object){stage,0,8192};p->tpl=(struct object){template,0,sizeof(template)};
  p->list.va=0x500000000ULL;p->push.va=0x60000a000ULL;
  p->kernels[0]=(struct mos_native_prepared){.program=0x400008000ULL,.code_bytes=8192,.registers=32,

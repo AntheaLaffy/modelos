@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from serve.image.flash_descriptor import encode
+from serve.image.test_flash_descriptor import encode
 from serve.image.test_flash_descriptor import DataSource,programs,tensors
 
 

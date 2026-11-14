@@ -65,7 +65,7 @@ def slot_map(m, config):
     return sorted(rows)
 
 
-def prepare(config, header, *, programs=None):
+def prepare(config, header, *, programs=None, graphs=None):
     header = Path(header)
     if config is None:
         header.write_text('/* No Flash model input selected. */\n')
@@ -193,7 +193,7 @@ def prepare(config, header, *, programs=None):
         context = int(arguments[arguments.index('--max-context')+1])
         description = dict(key=2, name=text_meta['model'], context=context, vocab=text_meta['vocab'])
         footer = flash_descriptor(payload_bytes=payload.stat().st_size, programs=programs,
-            data=tensor_source,controls=control_report['source'] if control_report else None,**description)
+            data=tensor_source,controls=control_report['source'] if control_report else None,graphs=graphs,**description)
         combined = header.parent/'strata-model-initialization.bin'
         temporary = combined.with_suffix('.next')
         try:

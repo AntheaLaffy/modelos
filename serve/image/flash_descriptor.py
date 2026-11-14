@@ -1,13 +1,76 @@
 """Immutable Flash identity, Program and Tensor/control initialization directory."""
 import struct
 
-ROOT = struct.Struct('<8sIIQQQIIQIIIIII16x')
+ROOT = struct.Struct('<8sIIQQQIIQIIIIIIII8x')
 BANK = struct.Struct('<QQII')
 ALIAS = struct.Struct('<IIQ')
 DATA_SOURCE = struct.Struct('<QQQIIIIII')
 DATA_BANK = struct.Struct('<QIIIIII')
 SPAN = struct.Struct('<QQQII')
 LOCATOR = struct.Struct('<8sQQII')
+
+
+GRAPH_HEADER = struct.Struct('<IIII')
+GRAPH_CONTEXT = struct.Struct('<5Q8I')
+GRAPH = struct.Struct('<16I')
+GRAPH_PUSH = struct.Struct('<IIQII')
+GRAPH_COUNTER = struct.Struct('<QQII')
+GRAPH_FENCE = struct.Struct('<QQII')
+GRAPH_WAIT = struct.Struct('<IIIIQ')
+CONTEXT_FIELDS = ('local_window','shared_window','local_bytes','valid_bytes','pool_bytes',
+                  'local_size_hi','local_size_lo','local_count','qmd_version','spa_version',
+                  'texture_version','header_limit','sampler_limit')
+
+
+def _graphs(source, at):
+    """Copy original opaque templates; encode only their host patch metadata."""
+    from pathlib import Path
+    templates = source['templates']
+    if not templates:
+        raise ValueError('Flash Image requires Program templates')
+    payload = Path(source['payload'])
+    if payload.is_symlink() or payload.stat().st_size != source['payload_bytes']:
+        raise ValueError('Changed Program template payload')
+    context_at = at + GRAPH_HEADER.size
+    templates_at = context_at + GRAPH_CONTEXT.size
+    blob = bytearray(GRAPH_HEADER.pack(len(templates),templates_at,context_at,0))
+    blob += GRAPH_CONTEXT.pack(*(source['context'][key] for key in CONTEXT_FIELDS))
+    blob += bytes(len(templates)*GRAPH.size)
+
+    def append(data):
+        offset = at + len(blob)
+        blob.extend(data)
+        blob.extend(bytes((-len(blob)) & 7))
+        return offset
+
+    with payload.open('rb') as stream:
+        def read(offset, size):
+            if offset < 0 or size <= 0 or size > source['payload_bytes'] - offset:
+                raise ValueError('Program template extent exceeds immutable payload')
+            stream.seek(offset)
+            data = stream.read(size)
+            if len(data) != size:
+                raise ValueError('Incomplete Program template payload')
+            return data
+        for index, t in enumerate(templates):
+            qmd_at = append(read(t['qmd_offset'],t['qmds']*392))
+            publications = t['publications']
+            push_at = append(bytes(len(publications)*GRAPH_PUSH.size))
+            counter_at = append(b''.join(GRAPH_COUNTER.pack(*row) for row in t['counters']))
+            fence_at = append(b''.join(GRAPH_FENCE.pack(*row) for row in t['fences']))
+            fence_of = append(struct.pack('<%dI' % len(t['fence_of']),*t['fence_of']))
+            waits = append(b''.join(GRAPH_WAIT.pack(w[0],w[1],w[2],w[4],w[3]) for w in t['waits']))
+            ranks = append(struct.pack('<%dI' % len(t['ranks']),*t['ranks']))
+            for n, p in enumerate(publications):
+                commands = b''.join(read(part['source_offset'],part['bytes']) for part in p['push'])
+                data_at = append(commands)
+                tail = p['completion']
+                GRAPH_PUSH.pack_into(blob,push_at-at+n*GRAPH_PUSH.size,
+                                     data_at,0,tail['va'],len(commands),tail['expected'])
+            GRAPH.pack_into(blob,templates_at-at+index*GRAPH.size,
+                t['kind'],t['rows'],len(t['counters']),0,qmd_at,t['qmds'],push_at,len(publications),
+                counter_at,fence_at,fence_of,waits,len(t['waits']),ranks,0,0)
+    return blob
 
 
 def _data(source, at):
@@ -26,7 +89,7 @@ def _data(source, at):
     return bytearray(header+bank_data+span_data+alias_data)
 
 
-def encode(*, payload_bytes, name, context, vocab, programs, data, controls, key=2):
+def encode(*, payload_bytes, name, context, vocab, programs, data, controls, graphs, key=2):
     """Return the append-only directory suffix, with no kernel C binding."""
     if (type(payload_bytes) is not int or not 0 < payload_bytes <= 0xffffffffffffffff or
             type(key) is not int or key != 2 or
@@ -44,15 +107,17 @@ def encode(*, payload_bytes, name, context, vocab, programs, data, controls, key
         tensors = _data(data, data_at)
         control_at = data_at + len(tensors)
         control = _data(controls, control_at)
-        name_at = control_at + len(control)
-        root = ROOT.pack(b'MOSFLS01',3,ROOT.size,payload_bytes,key,context,vocab,name_at,
-                         programs['bytes'],len(banks),len(aliases),bank_at,alias_at,data_at,control_at)
+        graphs_at = control_at + len(control)
+        graph_data = _graphs(graphs,graphs_at)
+        name_at = graphs_at + len(graph_data)
+        root = ROOT.pack(b'MOSFLS01',4,ROOT.size,payload_bytes,key,context,vocab,name_at,
+                         programs['bytes'],len(banks),len(aliases),bank_at,alias_at,data_at,control_at,graphs_at,0)
         bank_data = b''.join(BANK.pack(b['source'],b['bytes'],b['first'],b['count']) for b in banks)
         alias_data = b''.join(ALIAS.pack(a['bank'],0,a['va']) for a in aliases)
     except (struct.error, OverflowError) as error:
         raise ValueError('Flash directory field exceeds its wire type') from error
     label = name.encode('utf-8')+b'\0'
-    size = len(root)+len(bank_data)+len(alias_data)+len(tensors)+len(control)+len(label)
+    size = len(root)+len(bank_data)+len(alias_data)+len(tensors)+len(control)+len(graph_data)+len(label)
     offset = (payload_bytes+7)&~7
     total = (offset+size+LOCATOR.size+511)&~511
     if total>0xffffffffffffffff:
@@ -61,6 +126,6 @@ def encode(*, payload_bytes, name, context, vocab, programs, data, controls, key
     # RAW extents remain restricted to the original prefix before directory.
     struct.pack_into('<Q',tensors,0,total)
     struct.pack_into('<Q',control,0,total)
-    directory = root+bank_data+alias_data+tensors+control+label
+    directory = root+bank_data+alias_data+tensors+control+graph_data+label
     return (bytes(offset-payload_bytes)+directory+
             bytes(total-offset-size-LOCATOR.size)+LOCATOR.pack(b'MOSFLEND',offset,size,1,0))

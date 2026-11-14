@@ -2,6 +2,7 @@
 #ifndef MODELOS_STRATA_MODEL_H
 #define MODELOS_STRATA_MODEL_H
 #include "data-image.h"
+#include "../../os/image/graphs.h"
 #include "../core/core.h"
 struct mos_text_model;
 /* Image activation is an owner-driven sequence of disk/CPU/MMU Ops.
@@ -22,9 +23,10 @@ int mos_strata_image_memory(void *activation,mos_u64 output[2]);
 struct mos_flash_owner_binding {
  struct mos_program_source source;struct mos_data_source controls;
  mos_u64 owner_bytes,banks_offset,maps_offset,control_banks_offset,control_maps_offset;
+ struct mos_image_graph_workspace graphs;
 };
 int mos_flash_image_bind_owner(const void *,mos_u64,mos_u64,mos_u32,mos_u32,
-    struct mos_flash_owner_binding *);
+    const struct mos_image_graph_abi *,struct mos_flash_owner_binding *);
 int mos_strata_model_create(void **model,const void *raw,mos_u64 bytes);
 int mos_strata_model_describe(void *model,struct mos_model_description *description);
 int mos_flash_image_describe(const void *,mos_u64,mos_u64,mos_u32,struct mos_model_description *);

@@ -3,6 +3,7 @@
 //! Every returned table/string borrows that immutable Image through retirement.
 use super::{
     record,
+    graphs::{Abi, Graphs, Workspace},
     tensors::{self, Source, Tensors},
 };
 use core::{
@@ -30,7 +31,9 @@ struct Root {
     maps: u32,
     data: u32,
     controls: u32,
-    reserved: [u8; 16],
+    graphs: u32,
+    state: u32,
+    reserved: [u8; 8],
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -75,6 +78,7 @@ pub struct OwnerBinding {
     maps_offset: u64,
     control_banks_offset: u64,
     control_maps_offset: u64,
+    graphs: Workspace,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -91,6 +95,7 @@ pub struct Flash<'a> {
     name: &'a [u8],
     pub tensors: Tensors<'a>,
     controls: Tensors<'a>,
+    pub graphs: Graphs<'a>,
 }
 fn align(n: u64, a: u64) -> Result<u64, i32> {
     if !a.is_power_of_two() {
@@ -122,7 +127,7 @@ impl<'a> Flash<'a> {
         let maps = u64::from(r.banks) + u64::from(r.bank_count) * size_of::<ProgramBank>() as u64;
         let data = u64::from(r.maps) + u64::from(r.map_count) * size_of::<Alias>() as u64;
         if r.magic != *b"MOSFLS01"
-            || r.version != 3
+            || r.version != 4
             || r.header_bytes != ROOT_BYTES as u32
             || r.payload_bytes == 0
             || align(r.payload_bytes, 8)? != loc.offset
@@ -135,7 +140,8 @@ impl<'a> Flash<'a> {
             || r.banks != ROOT_BYTES as u32
             || u64::from(r.maps) != maps
             || u64::from(r.data) != data
-            || r.reserved != [0; 16]
+            || r.reserved != [0; 8]
+            || r.state != 0
         {
             return Err(-22);
         }
@@ -144,10 +150,12 @@ impl<'a> Flash<'a> {
             return Err(-22);
         }
         let controls = Tensors::parse(directory, r.controls, input.len() as u64, r.payload_bytes)?;
-        if u64::from(r.name) != controls.end() || controls.pack_bytes() != tensors.pack_bytes() {
+        if u64::from(r.graphs) != controls.end() || controls.pack_bytes() != tensors.pack_bytes() {
             return Err(-22);
         }
         tensors.disjoint(&controls)?;
+        let graphs = Graphs::parse(directory, r.graphs)?;
+        if u64::from(r.name) != graphs.end() { return Err(-22); }
         let strings = directory.get(r.name as usize..).ok_or(-22)?;
         let end = strings.iter().position(|&b| b == 0).ok_or(-22)?;
         if end == 0 || end + 1 != strings.len() {
@@ -159,6 +167,7 @@ impl<'a> Flash<'a> {
             name: &strings[..end],
             tensors,
             controls,
+            graphs,
         };
         let mut cursor = 0u64;
         let mut alias_cursor = 0u32;
@@ -240,7 +249,7 @@ impl<'a> Flash<'a> {
             vocab: self.root.vocab,
         }
     }
-    fn owner(&self, prefix: u64, bank_stride: u32, map_stride: u32) -> Result<OwnerBinding, i32> {
+    fn owner(&self, prefix: u64, bank_stride: u32, map_stride: u32, abi: Abi) -> Result<OwnerBinding, i32> {
         if bank_stride == 0
             || map_stride == 0
             || bank_stride & 7 != 0
@@ -263,6 +272,7 @@ impl<'a> Flash<'a> {
             bank_stride,
             map_stride,
         )?;
+        let graphs = self.graphs.workspace(control.bytes, abi)?;
         Ok(OwnerBinding {
             source: ProgramSource {
                 bytes: self.root.program_bytes,
@@ -272,11 +282,12 @@ impl<'a> Flash<'a> {
                 maps: self.root.map_count,
             },
             controls: control.source,
-            owner_bytes: control.bytes,
+            owner_bytes: graphs.end,
             banks_offset,
             maps_offset,
             control_banks_offset: control.banks_offset,
             control_maps_offset: control.maps_offset,
+            graphs,
         })
     }
 }
@@ -322,12 +333,13 @@ pub unsafe extern "C" fn mos_flash_image_bind_owner(
     prefix: u64,
     bank_stride: u32,
     map_stride: u32,
+    abi: *const Abi,
     out: *mut OwnerBinding,
 ) -> i32 {
-    if out.is_null() {
+    if out.is_null() || abi.is_null() {
         return -22;
     }
-    match input(raw, bytes).and_then(|image| image.owner(prefix, bank_stride, map_stride)) {
+    match input(raw, bytes).and_then(|image| image.owner(prefix, bank_stride, map_stride, *abi)) {
         Ok(binding) => {
             out.write(binding);
             0
@@ -345,7 +357,7 @@ mod tests {
         assert_eq!(size_of::<ProgramBank>(), 24);
         assert_eq!(size_of::<Alias>(), 16);
         assert_eq!(size_of::<ProgramSource>(), 32);
-        assert_eq!(size_of::<OwnerBinding>(), 136);
+        assert_eq!(size_of::<OwnerBinding>(), 192);
         assert_eq!(size_of::<Description>(), 24);
     }
     #[test]

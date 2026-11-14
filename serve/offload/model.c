@@ -28,6 +28,7 @@ struct joint_owner {
  struct mos_model_description description;
  struct mos_program_image programs;
  struct mos_program_source program_source;
+ struct mos_image_graphs graphs;
  struct mos_program_resident *program_banks;
  struct mos_program_mapping *program_maps;
  struct mos_data_image controls;
@@ -103,11 +104,9 @@ struct joint_owner {
  u64 placement_batch_ns,placement_batched;
  u64 times[MOS_PROFILE_WORDS],step_begin,phase_at,step_source_bytes;u32 phase_kind,step_kind;
  u64 arena_used,qb,command_bytes,init_command_bytes,release_offset,copy_release_offset,counter_offset;
-#if defined(MOS_STRATA_WAIT_MAX) && MOS_STRATA_WAIT_MAX
  u64 wait_offset;
- struct mos_native_wait_cut wait_cuts[MOS_STRATA_WAIT_MAX];
- struct mos_native_wait_cut wait_selected[MOS_STRATA_WAIT_MAX];
-#endif
+ struct mos_native_wait_cut *wait_cuts;
+ struct mos_native_wait_cut *wait_selected;
  u64 channel_lease,window_lease,context_epoch;
  struct joint_object qmds,ple_rows;u64 qmd_copy_offset,qmd_copy_ticket;
  u64 tensor_command_offset,tensor_alias,tensor_alias_span,tensor_alias_lease,tensor_ticket,tensor_dma_ticket;
@@ -116,7 +115,7 @@ struct joint_owner {
  bool context_bound,context_current;
  struct mos_execution execution;u32 step_kept,step_position,completed_layers,steps_done,last_output,workers_active;
  const int *step_tokens;u32 step_rows,step_commit,step_publications,step_fences;
- const struct strata_graph_template *step_template;
+ const struct mos_image_graph *step_template;
  struct mos_speculation *step_verify;
  /* The chosen Program's rows: the Step's rows, then the last one repeated at
   * the following positions. Commit and acceptance read only the Step's rows. */
@@ -141,8 +140,9 @@ struct joint_owner {
  * totals go to the unified counters, the per-program split to the log. */
  struct joint_object kprof;u32 kprof_qmds,kstat_count;u64 kprof_windows,kprof_kernels,kprof_span;
  struct {u64 program,launches,ns;} kstat[256];
- struct mos_strata_graph_submission submissions[MOS_STRATA_GRAPH_PUBLICATIONS_MAX];
- struct mos_strata_graph_fence fences[MOS_STRATA_GRAPH_COUNTERS_MAX];
+ struct mos_strata_graph_submission *submissions;
+ struct mos_strata_graph_fence *fences;
+ struct mos_strata_counter_binding *counter_scratch;
 };
 static bool joint_drafting(const struct joint_owner *o) {
 #if MOS_STRATA_DRAFT_HEAD
@@ -675,8 +675,11 @@ static int joint_native_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
 }
 static int joint_program_start(struct joint_owner **out,const void *raw,u64 raw_bytes) {
  struct mos_flash_owner_binding binding;
+ const struct mos_image_graph_abi graph_abi={sizeof(struct mos_strata_graph_submission),
+     sizeof(struct mos_strata_graph_fence),sizeof(struct mos_strata_counter_binding),
+     sizeof(struct mos_native_wait_cut)};
  int rc=mos_flash_image_bind_owner(raw,raw_bytes,sizeof(struct joint_owner),
-     sizeof(struct mos_program_resident),sizeof(struct mos_program_mapping),&binding);if(rc)return rc;
+     sizeof(struct mos_program_resident),sizeof(struct mos_program_mapping),&graph_abi,&binding);if(rc)return rc;
  struct mos_object_id id;u64 bytes=binding.owner_bytes;
  rc=mos_role_ram_alloc(4,bytes,4096,&id);if(rc)return rc;
  struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,bytes);o->id=id;
@@ -691,6 +694,13 @@ static int joint_program_start(struct joint_owner **out,const void *raw,u64 raw_
   .cpu_task_wave=mos_image_policy_knobs.cpu_task_wave,.use_copy_channel=mos_image_policy_knobs.use_copy_channel,
   .prefill_resident_prefix=mos_image_policy_knobs.prefill_resident_prefix};
  joint_policy_adopt(o,mos_image_policy_knobs.kind);*out=o;
+ o->submissions=(void *)((u8 *)o+binding.graphs.submissions);
+ o->fences=(void *)((u8 *)o+binding.graphs.fences);
+ o->counter_scratch=(void *)((u8 *)o+binding.graphs.counters);
+ o->wait_cuts=(void *)((u8 *)o+binding.graphs.waits);
+ o->wait_selected=(void *)((u8 *)o+binding.graphs.selected);
+ rc=mos_image_graph_bind(raw,raw_bytes,(u8 *)o+binding.graphs.tables,
+     binding.graphs.submissions-binding.graphs.tables,&o->graphs);if(rc)return rc;
  u32 slot;rc=role_image_source_find(7,&slot);if(rc)return rc;
  rc=mos_program_image_start(&o->programs,&o->program_source,slot,o->program_banks,o->program_source.count,o->program_maps,o->program_source.maps);if(rc)return rc;
  return 0;
@@ -767,11 +777,18 @@ static void joint_text_ready(struct joint_owner *o) {
 /* Bounded zero source reused by device-initialization copy Ops. */
 static u64 joint_zero_chunk_bytes(void) {return 4ULL<<20;}
 static int joint_device_initialize(struct joint_owner *o) {
- if(joint_device.ready)return 0;int rc;
- rc=joint_object_new(&joint_device.local,1,strata_graph_context.local_bytes,2ULL<<20);if(rc)return rc;
- rc=joint_object_new(&joint_device.valid,1,ALIGN(strata_graph_context.valid_bytes,2ULL<<20),2ULL<<20);if(rc)return rc;
- rc=joint_object_new(&joint_device.headers,0,strata_graph_context.pool_bytes,2ULL<<20);if(rc)return rc;
- rc=joint_object_new(&joint_device.samplers,0,strata_graph_context.pool_bytes,2ULL<<20);if(rc)return rc;
+ if(joint_device.ready) {
+  if(o->graphs.context->local_bytes>joint_device.local.bytes ||
+     o->graphs.context->valid_bytes>joint_device.valid.bytes ||
+     o->graphs.context->pool_bytes>joint_device.headers.bytes ||
+     o->graphs.context->pool_bytes>joint_device.samplers.bytes)return -ENOSPC;
+  return 0;
+ }
+ int rc;
+ rc=joint_object_new(&joint_device.local,1,o->graphs.context->local_bytes,2ULL<<20);if(rc)return rc;
+ rc=joint_object_new(&joint_device.valid,1,ALIGN(o->graphs.context->valid_bytes,2ULL<<20),2ULL<<20);if(rc)return rc;
+ rc=joint_object_new(&joint_device.headers,0,o->graphs.context->pool_bytes,2ULL<<20);if(rc)return rc;
+ rc=joint_object_new(&joint_device.samplers,0,o->graphs.context->pool_bytes,2ULL<<20);if(rc)return rc;
  struct joint_object *zero=&joint_device.zero;
  rc=joint_object_new(zero,0,joint_zero_chunk_bytes(),2ULL<<20);if(rc)return rc;
  /* The reset's zero source in VRAM: a session reset then copies device to device, not over PCIe. */
@@ -801,15 +818,15 @@ static int joint_device_initialize(struct joint_owner *o) {
 static int joint_context_registers(struct joint_owner *o,u32 *p,u32 capacity) {
  u32 at=0;
  if(!o->context_current) {
- JOINT_REG(0,0xcec0);JOINT_REG(0x288,strata_graph_context.qmd_version);JOINT_REG(0x310,strata_graph_context.spa_version);
- JOINT_REG(0x7ac,strata_graph_context.texture_version);
- JOINT_REG(0x2a0,strata_graph_context.shared_window>>32);JOINT_REG(0x2a4,strata_graph_context.shared_window);
- JOINT_REG(0x7b0,strata_graph_context.local_window>>32);JOINT_REG(0x7b4,strata_graph_context.local_window);
+ JOINT_REG(0,0xcec0);JOINT_REG(0x288,o->graphs.context->qmd_version);JOINT_REG(0x310,o->graphs.context->spa_version);
+ JOINT_REG(0x7ac,o->graphs.context->texture_version);
+ JOINT_REG(0x2a0,o->graphs.context->shared_window>>32);JOINT_REG(0x2a4,o->graphs.context->shared_window);
+ JOINT_REG(0x7b0,o->graphs.context->local_window>>32);JOINT_REG(0x7b4,o->graphs.context->local_window);
  JOINT_REG(0x790,joint_device.local.va>>32);JOINT_REG(0x794,joint_device.local.va);
- JOINT_REG(0x2e4,strata_graph_context.local_size_hi);JOINT_REG(0x2e8,strata_graph_context.local_size_lo);JOINT_REG(0x2ec,strata_graph_context.local_count);
- JOINT_REG(0x200,joint_device.valid.va>>32);JOINT_REG(0x204,joint_device.valid.va);JOINT_REG(0x208,strata_graph_context.valid_bytes);
- JOINT_REG(0x1574,joint_device.headers.va>>32);JOINT_REG(0x1578,joint_device.headers.va);JOINT_REG(0x157c,strata_graph_context.header_limit);
- JOINT_REG(0x155c,joint_device.samplers.va>>32);JOINT_REG(0x1560,joint_device.samplers.va);JOINT_REG(0x1564,strata_graph_context.sampler_limit);
+ JOINT_REG(0x2e4,o->graphs.context->local_size_hi);JOINT_REG(0x2e8,o->graphs.context->local_size_lo);JOINT_REG(0x2ec,o->graphs.context->local_count);
+ JOINT_REG(0x200,joint_device.valid.va>>32);JOINT_REG(0x204,joint_device.valid.va);JOINT_REG(0x208,o->graphs.context->valid_bytes);
+ JOINT_REG(0x1574,joint_device.headers.va>>32);JOINT_REG(0x1578,joint_device.headers.va);JOINT_REG(0x157c,o->graphs.context->header_limit);
+ JOINT_REG(0x155c,joint_device.samplers.va>>32);JOINT_REG(0x1560,joint_device.samplers.va);JOINT_REG(0x1564,o->graphs.context->sampler_limit);
  /* CWD reference counters belong to the adopted device context, not this
   * model. Native fixtures/Steps already used group63; a model binding
   * must not rewind another context's scheduler initialization.
@@ -860,24 +877,23 @@ static int joint_context_prefix(struct joint_owner *o,u32 *p,u32 capacity) {
  * fresh descriptors while its Tensor, KV, programs and PLE history stay owned. */
 /* The Image's Program of this kind with the fewest rows that still holds the
  * Step's rows. Row count selects the template; no shape is assumed. */
-static const struct strata_graph_template *joint_template(u32 kind,u32 rows) {
- const struct strata_graph_template *best=NULL;
- for(u32 n=0;n<ARRAY_SIZE(strata_graph_templates);n++) {
-  const struct strata_graph_template *t=strata_graph_templates+n;
+static const struct mos_image_graph *joint_template(struct joint_owner *o,u32 kind,u32 rows) {
+ const struct mos_image_graph *best=NULL;
+ for(u32 n=0;n<o->graphs.count;n++) {
+  const struct mos_image_graph *t=o->graphs.templates+n;
   if(t->kind==kind&&t->rows>=rows&&(!best||t->rows<best->rows))best=t;
  }
  return best;
 }
-#if defined(MOS_STRATA_WAIT_MAX) && MOS_STRATA_WAIT_MAX
-static int joint_wait_prepare(struct joint_owner *o,const struct strata_graph_template *t) {
+static int joint_wait_prepare(struct joint_owner *o,const struct mos_image_graph *t) {
  if(!t->wait_count)return 0;
- if(t->wait_count>ARRAY_SIZE(o->wait_cuts))return -ENOSPC;
+ if(t->wait_count>o->graphs.max_waits)return -ENOSPC;
  /* Only the bounded 0..layers handshake owned by window.c is admitted.
   * Live CB values follow slot switching; no captured flag address is copied
   * into a runtime wait. These Images and mappings outlive the MODEL fence. */
  const struct mos_strata_live_io *io=&o->instance.binding.io;
  for(u32 n=0;n<t->wait_count;n++) {
-  const struct strata_wait_source *w=t->waits+n;
+  const struct mos_image_wait *w=t->waits+n;
   struct mos_data_view args,flag;
   if(mos_data_image_view(&o->controls,w->parameters,12,&args))return -EINVAL;
   u64 address;u32 value;memcpy(&address,args.cpu,8);memcpy(&value,(u8 *)args.cpu+8,4);
@@ -923,24 +939,21 @@ static int joint_wait_prepare(struct joint_owner *o,const struct strata_graph_te
  }
  return 0;
 }
-#endif
-static int joint_frame_prepare(struct joint_owner *o,const struct strata_graph_template *t) {
+static int joint_frame_prepare(struct joint_owner *o,const struct mos_image_graph *t) {
  const struct mos_strata_frame_source *source=t->source;
  const struct mos_strata_counter_binding *input=t->counter;
  const struct mos_strata_graph_fence *fences=t->fence;
  u32 count=t->counters;
  u64 signal=o->frame.va+o->release_offset;u8 *cpu=o->frame.cpu,*release=cpu+o->release_offset;
  struct mos_strata_frame_target target={.qmds=cpu,.commands=cpu+o->qb+4096,.releases=release+16,.qmd_va=o->qmds.va,.command_va=o->frame.va+o->qb+4096,.release_va=signal+16,
-  .qmd_bytes=o->qb,.command_bytes=o->command_bytes-4096,.release_bytes=ARRAY_SIZE(o->submissions)*16,.channel=&o->channel,.submissions=o->submissions,.capacity=ARRAY_SIZE(o->submissions)};
- struct mos_strata_counter_binding counters[MOS_STRATA_GRAPH_COUNTERS_MAX];
+  .qmd_bytes=o->qb,.command_bytes=o->command_bytes-4096,.release_bytes=o->graphs.max_publications*16,.channel=&o->channel,.submissions=o->submissions,.capacity=o->graphs.max_publications};
+ struct mos_strata_counter_binding *counters=o->counter_scratch;
  for(u32 n=0;n<count;n++) {
   counters[n]=input[n];counters[n].target=signal+o->counter_offset+n*16;
   o->fences[n]=fences[n];o->fences[n].cpu=release+o->counter_offset+n*16;
  }
  int rc=mos_strata_frame_prepare_counters(source,&target,counters,count);if(rc)return rc;
-#if defined(MOS_STRATA_WAIT_MAX) && MOS_STRATA_WAIT_MAX
  rc=joint_wait_prepare(o,t);if(rc)return rc;
-#endif
  o->step_publications=source->count;o->step_fences=count;return 0;
 }
 /* Owner-facing post/poll. Context binding, descriptor invalidation and the
@@ -995,7 +1008,7 @@ static int joint_context_prefix(struct joint_owner *o,u32 *p,u32 capacity);
  * four-word semaphore (payload, GPU timestamp) when its grid completes.
  * Sorted by completion, each kernel is charged the time since the previous
  * completion; the window span runs from the first to the last. */
-static void joint_kprof_arm(struct joint_owner *o,const struct strata_graph_template *t) {
+static void joint_kprof_arm(struct joint_owner *o,const struct mos_image_graph *t) {
  u32 n=min_t(u32,t->source->qmd_count,o->kprof_qmds);
  memset(o->kprof.cpu,0,(u64)n*16);
  for(u32 k=0;k<n;k++) {
@@ -1028,10 +1041,10 @@ static void joint_kprof_collect(struct joint_owner *o) {
  o->times[MOS_PROFILE_KERNELS]+=m;o->times[MOS_PROFILE_DEVICE_INTERVALS]++;
  o->times[MOS_PROFILE_DEVICE_NS]+=span;o->times[MOS_PROFILE_DECODE_DEVICE_NS]+=span;
 }
-static int joint_program_bind(struct joint_owner *o,const struct strata_graph_template *t) {
+static int joint_program_bind(struct joint_owner *o,const struct mos_image_graph *t) {
  int rc=joint_channel_get(o);if(rc)return rc;
  rc=joint_frame_prepare(o,t);if(rc)return rc;
- if(t->kind==STRATA_PROGRAM_WINDOW)joint_kprof_arm(o,t);
+ if(t->kind==MOS_IMAGE_PROGRAM_WINDOW)joint_kprof_arm(o,t);
  int words=joint_context_prefix(o,(void *)((u8 *)o->frame.cpu+o->qb),4096/sizeof(u32));
  if(words<0)return words;
  return mos_program_prepend(o->submissions,o->frame.va+o->qb,(u8 *)o->frame.cpu+o->qb,
@@ -1066,7 +1079,7 @@ static u32 joint_policy_batch(struct joint_owner *o,u32 rows,u32 *chunk) {
 }
 static int joint_step_start(struct joint_owner *o,const int *tokens,u32 rows,u32 position,struct mos_speculation *verify) {
  if(o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
- const struct strata_graph_template *t=joint_template(STRATA_PROGRAM_WINDOW,rows);
+ const struct mos_image_graph *t=joint_template(o,MOS_IMAGE_PROGRAM_WINDOW,rows);
  if(!tokens||!rows||!t||t->rows>o->instance.binding.io.max_tokens)return -EINVAL;
  /* `batch` may change the row plan, and the window is bound to a template, so
   * the template is chosen again for the row count the hook returns. A hook
@@ -1075,7 +1088,7 @@ static int joint_step_start(struct joint_owner *o,const int *tokens,u32 rows,u32
  u32 chunk=rows;u32 planned=joint_policy_batch(o,rows,&chunk);
  if(planned!=rows) {
   if(!planned||planned>o->instance.binding.io.max_tokens)return -EINVAL;
-  const struct strata_graph_template *planned_template=joint_template(STRATA_PROGRAM_WINDOW,planned);
+  const struct mos_image_graph *planned_template=joint_template(o,MOS_IMAGE_PROGRAM_WINDOW,planned);
   if(!planned_template||planned_template->rows>o->instance.binding.io.max_tokens)return -EINVAL;
   rows=planned;t=planned_template;
  }
@@ -1090,7 +1103,7 @@ static int joint_step_start(struct joint_owner *o,const int *tokens,u32 rows,u32
 static int joint_step_start_slots(struct joint_owner *o,const int *tokens,u32 rows,const u64 *positions) {
  if(o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
 #if defined(MOS_STRATA_SLOT_PORTS)&&MOS_STRATA_SLOT_PORTS
- const struct strata_graph_template *t=joint_template(STRATA_PROGRAM_WINDOW_SLOTS,rows);
+ const struct mos_image_graph *t=joint_template(o,MOS_IMAGE_PROGRAM_WINDOW_SLOTS,rows);
  if(!tokens||!rows||!positions||!t||!o->slot_ports.cpu||t->rows>MOS_STRATA_SLOTS||t->rows>o->instance.binding.io.max_tokens){
   pr_err("ROLE_FLASH_SLOT_START_FAIL tokens=%d rows=%u positions=%d template=%d ports_cpu=%d template_rows=%u max_tokens=%u\n",!!tokens,rows,!!positions,!!t,!!o->slot_ports.cpu,t?t->rows:0,o->instance.binding.io.max_tokens);return -EINVAL;}
  for(u32 n=0;n<t->rows;n++){o->step_window[n]=tokens[n<rows?n:rows-1];o->step_row_positions[n]=positions[n<rows?n:rows-1];}
@@ -1157,7 +1170,7 @@ static int joint_step_retire(struct joint_owner *o) {
  * token and residual the previous step left. No CPU window takes part. */
 static int joint_draft_cpu(void *opaque,mos_u32 child) {
  struct joint_owner *o=opaque;if(child)return -EINVAL;
- int rc=o->draft_kind==STRATA_PROGRAM_DRAFT_PROMPT?
+ int rc=o->draft_kind==MOS_IMAGE_PROGRAM_DRAFT_PROMPT?
   mos_mtp_prompt_stage(&o->draft_inputs,o->draft_tokens,o->draft_rows,o->draft_position):
   mos_mtp_stage(&o->draft_inputs,o->draft_tokens,o->draft_rows,o->draft_kept,o->draft_position,o->draft_steps);
  for(u32 n=0;n<o->step_fences;n++) {
@@ -1169,12 +1182,12 @@ static int joint_draft_cpu(void *opaque,mos_u32 child) {
 }
 static int joint_draft_start(struct joint_owner *o,u32 kind,const int *tokens,u32 rows,u32 position) {
  if(o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
- const struct strata_graph_template *t=joint_template(kind,rows);
+ const struct mos_image_graph *t=joint_template(o,kind,rows);
  if(!tokens||!rows||!t||t->rows>ARRAY_SIZE(o->draft_tokens))return -EINVAL;
  for(u32 n=0;n<t->rows;n++)o->draft_tokens[n]=tokens[n<rows?n:rows-1];
  o->draft_kind=kind;o->draft_rows=t->rows;o->draft_kept=rows;o->draft_position=position;
  o->draft_posts=t->source->count;o->draft_steps=0;
- if(kind==STRATA_PROGRAM_DRAFT) {
+ if(kind==MOS_IMAGE_PROGRAM_DRAFT) {
   /* MtpDrafter::draft: min(max_t-1, max_drafts) chain steps, none past the context. */
   u64 last=(u64)position+rows-1;
   if(last>=strata_draft_head.context)return -EINVAL;
@@ -1221,7 +1234,7 @@ static int joint_draft_poll(struct joint_owner *o) {
   if(value!=f->value)return 0;
   /* MtpDrafter::draft with min_p: the chain goes on while the newest draft's
    * probability reaches min_p, and the next window takes those drafts only. */
-  if(o->draft_kind==STRATA_PROGRAM_DRAFT) {
+  if(o->draft_kind==MOS_IMAGE_PROGRAM_DRAFT) {
    u32 p=READ_ONCE(((const u32 *)o->draft_views[5].cpu)[o->draft_cursor]);
    if(p<strata_draft_head.min_p_bits)o->draft_posts=o->draft_cursor+1;
    else o->draft_sure=o->draft_cursor+1;
@@ -1366,13 +1379,11 @@ static int joint_bind_poll(struct joint_owner *o) {
   * separate region so fetched copy commands are never overwritten. One
   * Program is prepared at a time, so the largest template sizes both. */
  u32 qmds=0;
- for(u32 n=0;n<ARRAY_SIZE(strata_graph_templates);n++) {
-  const struct mos_strata_frame_source *source=strata_graph_templates[n].source;
+ for(u32 n=0;n<o->graphs.count;n++) {
+  const struct mos_strata_frame_source *source=o->graphs.templates[n].source;
   u64 bytes=4096; /* Context prefix occupies its own aligned page. */
   for(u32 k=0;k<source->count;k++)bytes+=ALIGN((u64)source->publications[k].bytes,8);
-#if defined(MOS_STRATA_WAIT_MAX) && MOS_STRATA_WAIT_MAX
-  bytes+=(u64)strata_graph_templates[n].wait_count*80+8*source->count;
-#endif
+  bytes+=(u64)o->graphs.templates[n].wait_count*80+8*source->count;
   o->command_bytes=max_t(u64,o->command_bytes,ALIGN(bytes,4096));
   qmds=max_t(u32,qmds,source->qmd_count);
  }
@@ -1380,8 +1391,8 @@ static int joint_bind_poll(struct joint_owner *o) {
  /* Native REPORT_SEMAPHORE owns16 bytes including its timestamp. Keep
   * initialization, publication tails, Expert copies and MODEL counters in
   * separate extents sized from this Program family, not fixed offsets. */
- u64 copies=DIV_ROUND_UP_ULL(strata_graph_context.local_bytes,joint_zero_chunk_bytes())+
-            DIV_ROUND_UP_ULL(ALIGN(strata_graph_context.valid_bytes,2ULL<<20),joint_zero_chunk_bytes());
+ u64 copies=DIV_ROUND_UP_ULL(o->graphs.context->local_bytes,joint_zero_chunk_bytes())+
+            DIV_ROUND_UP_ULL(ALIGN(o->graphs.context->valid_bytes,2ULL<<20),joint_zero_chunk_bytes());
  o->init_command_bytes=ALIGN(copies*17*sizeof(u32),4096);
  o->tensor_command_offset=o->qb+o->command_bytes+o->init_command_bytes;
  o->qmd_copy_offset=o->tensor_command_offset+(u64)(data->source->count+o->programs.source->count+o->controls.source->count)*expert_copy_stride();
@@ -1393,13 +1404,11 @@ static int joint_bind_poll(struct joint_owner *o) {
  }
  o->state_command_offset=o->state_copies_offset+ALIGN(o->state_copies*sizeof(struct mos_native_dma),4096);
  o->release_offset=o->state_command_offset+ALIGN(o->state_copies*17*sizeof(u32),4096);
- o->copy_release_offset=16+ARRAY_SIZE(o->submissions)*16;
+ o->copy_release_offset=16+o->graphs.max_publications*16;
  o->counter_offset=o->copy_release_offset+16;
- u64 releases=ALIGN(o->counter_offset+ARRAY_SIZE(o->fences)*16,4096);
-#if defined(MOS_STRATA_WAIT_MAX) && MOS_STRATA_WAIT_MAX
- o->wait_offset=o->counter_offset+ARRAY_SIZE(o->fences)*16;
- releases=ALIGN(o->wait_offset+(u64)MOS_STRATA_WAIT_MAX*16,4096);
-#endif
+ u64 releases=ALIGN(o->counter_offset+o->graphs.max_counters*16,4096);
+ o->wait_offset=o->counter_offset+o->graphs.max_counters*16;
+ releases=ALIGN(o->wait_offset+(u64)o->graphs.max_waits*16,4096);
  JOINT_CHECK(joint_object_new(&o->frame,0,o->release_offset+releases,4096));
  /* SKED chases every QMD pointer, so QMDs live in VRAM as in the source
   * engine; commands and fences stay in RAM. One CE copy per Step publishes
@@ -1416,8 +1425,8 @@ static int joint_bind_poll(struct joint_owner *o) {
  case 4:
   rc=joint_channel_get(o);if(rc==-EBUSY||rc==-EAGAIN)return 0;if(rc)goto failed;
   JOINT_CHECK(joint_device_initialize(o));
-  if(strata_graph_context.local_window>=strata_graph_context.shared_window){rc=-EINVAL;goto failed;}
-  JOINT_CHECK(mos_role_gpu_va_acquire_at(strata_graph_context.local_window,strata_graph_context.shared_window-strata_graph_context.local_window+(1ULL<<32),&o->window_lease));
+  if(o->graphs.context->local_window>=o->graphs.context->shared_window){rc=-EINVAL;goto failed;}
+  JOINT_CHECK(mos_role_gpu_va_acquire_at(o->graphs.context->local_window,o->graphs.context->shared_window-o->graphs.context->local_window+(1ULL<<32),&o->window_lease));
   /* CPU setup and tokenizer parsing do not own a GPU execution interval. */
   o->load_phase=22;return 0;
  case 22:
@@ -1924,7 +1933,7 @@ FLASH_API int mos_strata_model_draft_post(void *model,mos_u32 kind,const int *to
 #if MOS_STRATA_DRAFT_HEAD
  if(!model||kind>1)return -EINVAL;
  ((struct joint_owner *)model)->state_initial=false;
- return joint_draft_start(model,kind?STRATA_PROGRAM_DRAFT:STRATA_PROGRAM_DRAFT_PROMPT,tokens,rows,position);
+ return joint_draft_start(model,kind?MOS_IMAGE_PROGRAM_DRAFT:MOS_IMAGE_PROGRAM_DRAFT_PROMPT,tokens,rows,position);
 #else
  return -EOPNOTSUPP;
 #endif
@@ -1960,7 +1969,9 @@ FLASH_API int mos_strata_model_profile(void *model,mos_u32 op,mos_u64 *out) {
 }
 FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  struct joint_owner *o=model;if(!o||!out||o->load_phase!=10)return -EINVAL;if(o->close_phase)return -EBUSY;
- out[0]=ALIGN(sizeof(*o),4096)+o->arena.bytes+o->frame.bytes+o->state_base.bytes;
+ u64 owner_physical,owner_bytes;u32 owner_tier;
+ int rc=mos_role_object_location(o->id,&owner_physical,&owner_bytes,&owner_tier);if(rc)return rc;
+ out[0]=owner_bytes+o->arena.bytes+o->frame.bytes+o->state_base.bytes;
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
  out[0]+=o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes;
 #endif
