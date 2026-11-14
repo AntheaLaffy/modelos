@@ -671,6 +671,9 @@ def cmd_report(a):
         return report_images(tables, by_case)
     if tables.get("mode") == "activation":
         return report_activation(tables, by_case)
+    if tables.get("mode") == "wake":
+        report_wake(tables, by_case)
+        return
     if tables.get("mode") == "parking":
         return report_parking(tables, by_case)
     if tables.get("mode") == "per-model":
@@ -926,6 +929,56 @@ def report_activation(tables, by_case):
                     value = round((sample.get("activate_to_first_token_ns") or 0) / 1e6, 1)
                 elif field == "wake_complete":
                     value = "%s/%s" % (traffic.get("complete"), traffic.get("requests"))
+                else:
+                    value = sample.get(field)
+                cells.append("-" if value is None else str(value))
+            print("| " + " | ".join(cells) + " |")
+    if tables.get("note"):
+        print("\n" + tables["note"])
+
+
+def report_wake(tables, by_case):
+    """One row per park/wake sample of an engine's own sleep mode, from its lifecycle receipt.
+
+    Two bases, both stated because both are real and they differ by forty times. `wake` is control begin
+    to the first token of a completed request -- what a user waits for. `wake_increment` subtracts the
+    control process's own park-to-ready time, which is the part attributable to the engine's wake. A table
+    quoting only the smaller number without saying which base it is invites exactly the 44.5 ms against
+    1798 ms confusion these two runs produced.
+    """
+    print(f"# {tables['title']}\n")
+    print("| " + " | ".join(tables["columns"]) + " |")
+    print("|" + "---|" * len(tables["columns"]))
+    for line_case in tables["line"]:
+        row = by_case.get(line_case)
+        lifecycle = None
+        for prefix in ("", "values.", "values.measurements."):
+            found = at(row, prefix + "lifecycle") if row else None
+            if isinstance(found, dict) and found.get("lifecycle"):
+                lifecycle = found
+                break
+        if not lifecycle:
+            print(f"| {line_case} |" + " not measured |" * (len(tables["columns"]) - 1))
+            continue
+        for sample in lifecycle["lifecycle"]:
+            cells = []
+            for field in tables["fields"]:
+                if field == "line":
+                    value = line_case
+                elif field == "sample":
+                    value = sample.get("sample")
+                elif field == "wake_ms":
+                    value = round((sample.get("activation_to_first_ns") or 0) / 1e6, 1)
+                elif field == "control_ms":
+                    value = round((sample.get("control_to_ready_ns") or 0) / 1e6, 1)
+                elif field == "wake_increment_ms":
+                    wake = sample.get("activation_to_first_ns")
+                    control = sample.get("control_to_ready_ns")
+                    value = round((wake - control) / 1e6, 1) if wake and control else None
+                elif field == "mismatches":
+                    value = sample.get("token_mismatches")
+                elif field == "completed":
+                    value = sample.get("completed")
                 else:
                     value = sample.get(field)
                 cells.append("-" if value is None else str(value))
