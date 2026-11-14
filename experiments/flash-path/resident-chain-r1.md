@@ -33,3 +33,13 @@ per-prompt `chained_resident_groups` counter resets with other counters.
 One ordinary PF0 scene will establish actual root counts, output and timing;
 no speedup is inferred before that result. Full standard c1/c4 remains after
 the implementation batch, with no reordering/ring-size/mode sweep.
+
+
+After push, actual transport fixtures pass PF0/PF2 and PF6, including pending
+previous copies followed by two copy-free groups and then a mixed group,
+unchanged order, preserved ring wait and first-root refresh. Actual metric
+observers/reset pass. The actual gather release1 helper survives the actual
+native dependent chain and diagnostic tail unchanged. Full prompt image TU
+syntax passes; no build object mutated. Driver AST and official scene
+dry-run pass. These are host/fence checks; actual GPU root removal and
+serving performance remain pending in the one affected scene.
