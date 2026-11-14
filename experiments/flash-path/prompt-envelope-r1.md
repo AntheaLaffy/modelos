@@ -120,3 +120,21 @@ at top level, passes the actual freezer, and reuses the canonical build;
 no extra build or five-request c1 scene is required. Raw failed evidence
 remains under `bench-flash-long-pair-r1-strata`. No long-prompt number or
 CWD performance gain follows from that failed preparation.
+
+
+The corrected r2 attempt completed Strata's **2048-input / 1-output** cold
+cell: HTTP TTFT **1364.437299 ms**, with the untimed reference afterwards
+and public prompt cache disabled. This valid individual cell is retained
+in `bench-flash-long-pair-r2-strata/strata-baseline/http-matrix.json` even
+though the whole job failed on its next cell. It is one sample, not a median
+population or a ModelOS comparison.
+
+The 8191-token cell was rejected before inference. The production server
+reserves `CTX_SLACK = 8` (`serve/server.py:255`, room calculation at 4640),
+so 8192 context permits **8183 input + 1 output + 8 slack**. The next fixed
+comparison uses actual 8183 on both sides; it changes no engine admission
+rule or context allocation. Only the three still-unmeasured cells are
+queued: ModelOS 2048/1, Strata 8183/1 and ModelOS 8183/1, each in its own
+engine boot. The completed Strata 2048 cell is not repeated. Their metadata
+uses separate long-prompt identifiers so one-output diagnostics cannot
+replace the ordinary ShareGPT floor.
