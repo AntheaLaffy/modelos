@@ -41,7 +41,7 @@ enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_SEM_Y=56,
 
 /* GGUF block geometry of a format (elements and bytes per block). */
 static int prefill_slot_address(struct joint_owner *o,u64 *address) {
- return mos_model_flash_slot_address(o->live,o->prefill.slot,*address,address);
+ return mos_model_flash_slot_address(o->live,o->prefill.state_slot,*address,address);
 }
 static int prefill_blocks(struct joint_owner *o,u32 type,u32 *elements,u32 *bytes) {
  for(u32 n=0;n<o->prefill.source.weights.block_count;n++)
@@ -1571,19 +1571,19 @@ static int prefill_chunk(struct joint_owner *o,const int *tokens,u32 rows,u64 p0
  * buffer); the sequence-specific launches (PLE history, GDN conv and scan, the QSA layers) run once per sequence on its slice of
  * the buffers and on its own session bank (addresses shifted by -bank*0x10000000), the generic ones (norms, projections, the
  * Expert walk) once over all rows, so every Expert is read once for all prompts. */
-struct prefill_saved {struct prefill_buffers b;u64 steps,ple;u32 slot;};
+struct prefill_saved {struct prefill_buffers b;u64 steps,ple;u32 state_slot;};
 static void prefill_enter(struct prefill_path *p,struct prefill_saved *v,u32 row0,u32 bank) {
  const struct mos_prefill_geometry *g=p->source.weights.geometry;struct prefill_buffers *b=&p->buf;
  u64 c=g->zv+2ULL*g->hk*g->s,d=(u64)g->n*g->hc,qz=(u64)g->heads*g->head_dim,kvw=(u64)g->kv_heads*g->head_dim,iq=(u64)g->idx_heads*g->idx_dim;
  u64 cap=g->idx_top_k+PF_IDX_BLOCK-1,r=row0;
- v->b=*b;v->steps=p->steps;v->ple=p->ple;v->slot=p->slot;
+ v->b=*b;v->steps=p->steps;v->ple=p->ple;v->state_slot=p->state_slot;
  b->emb+=r*g->n*4;b->R+=r*d*4;b->mixed_bf+=r*g->n*2;b->mixed_bf_lo+=r*g->n*2;b->mixed_h+=r*g->n*2;
  b->qkv+=r*c*4;b->z+=r*g->zv*4;b->ab+=r*2*g->hv*4;b->gate+=r*g->hv*4;b->beta+=r*g->hv*4;b->hbuf+=r*c*4;b->y+=r*g->zv*4;b->y_h+=r*g->zv*2;
  b->qf+=r*qz*2*4;b->kc+=r*kvw*4;b->vc+=r*kvw*4;b->q+=r*qz*4;b->idx_raw+=r*g->idx_dim*4;b->q_idx+=r*iq*4;b->sel_ids+=r*cap*4;
  b->attn+=r*qz*4;b->attn_h+=r*qz*2;
- p->steps+=r*16;p->ple+=r*g->n*4;p->slot=bank;
+ p->steps+=r*16;p->ple+=r*g->n*4;p->state_slot=bank;
 }
-static void prefill_leave(struct prefill_path *p,const struct prefill_saved *v) {p->buf=v->b;p->steps=v->steps;p->ple=v->ple;p->slot=v->slot;}
+static void prefill_leave(struct prefill_path *p,const struct prefill_saved *v) {p->buf=v->b;p->steps=v->steps;p->ple=v->ple;p->state_slot=v->state_slot;}
 #define PF_FAIL(rc) do{pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u seqs=%u\n",(rc),__LINE__,total,n);return (rc);}while(0)
 static int prefill_chunk_multi(struct joint_owner *o,const int *tokens,struct prefill_seq *seq,u32 n,u32 total) {
  const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;struct prefill_path *p=&o->prefill;struct prefill_saved v;
@@ -1636,7 +1636,7 @@ static int prefill_prompt_multi(struct joint_owner *o,const int *tokens,const u3
  p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->segments=p->cpu_ns=p->cpu_experts=p->cpu_rows_total=0;
  prefill_stage_reset(p);
  rc=prefill_chunk_multi(o,tokens,seq,n,total);
- p->slot=0;
+ p->state_slot=0;
 
  pr_info("ROLE_FLASH_PREFILL_MULTI status=%d seqs=%u tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu launches=%llu copies=%llu copy_bytes=%llu resident_experts=%llu segments=%llu\n",
   rc,n,total,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs,p->launches,p->copy_count,p->copy_bytes,p->resident,p->segments);

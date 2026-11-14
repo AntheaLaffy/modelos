@@ -1356,7 +1356,7 @@ static int joint_bind_poll(struct joint_owner *o) {
  JOINT_CHECK(mos_data_image_view(data,o->live->residency.va,o->live->residency.bytes,&o->slots));
 #if defined(MOS_STRATA_SLOT_PORTS)&&MOS_STRATA_SLOT_PORTS
  /* the slot commit ports sit in the commit live role (CPU-written, GPU-visible), MOS_STRATA_SLOT_PORTS bytes past io.commit */
- JOINT_CHECK(mos_data_image_view(data,o->live->roles[MOS_STRATA_ROLE_COMMIT].va+o->live->slots.port_offset,o->live->slots.port_bytes,&o->slot_ports));
+ JOINT_CHECK(mos_data_image_view(data,o->live->slots.port_va,o->live->slots.port_bytes,&o->slot_ports));
  for(unsigned n=0;n<o->live->slots.count;n++)JOINT_CHECK(mos_commit_initialize(o->slot_versions+n));
 #endif
 #if MOS_STRATA_DRAFT_HEAD

@@ -18,7 +18,7 @@ class SlotWorkspace(c.Structure):
 
 
 def slots(count):
-    return dict(count=count,port_offset=0,port_bytes=count*8,ranges=[
+    return dict(count=count,port_va=0x40000000,port_bytes=count*8,ranges=[
         (0x10000000,4096,[0x10000000-k*0x100000 for k in range(1,count)]),
         (0x30000000,8192,[0x30000000+k*0x210000 for k in range(1,count)])])
 
@@ -63,7 +63,7 @@ class SlotBinding(unittest.TestCase):
             self.assertEqual(value.value,91)
 
     def test_invalid_extents_aliases_port_capacity_and_overflow_preserve_outputs(self):
-        for at,fmt,value in [(720,'<I',0),(724,'<I',0),(728,'<Q',1),(736,'<Q',4096),
+        for at,fmt,value in [(720,'<I',0),(724,'<I',0),(728,'<Q',1),(736,'<Q',(1<<64)-1),
                              (744,'<I',0),(748,'<I',1),(752,'<Q',4097),
                              (760,'<Q',0),(768,'<Q',0x10000000)]:
             data=bytearray(source(tokens=16,slots=slots(2)));struct.pack_into(fmt,data,at,value)

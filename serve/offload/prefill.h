@@ -91,7 +91,7 @@ struct prefill_path {
  u64 share_gpu_first_ns;u32 disk_groups,ring_epoch;bool disk_cc;
  u32 ring_wait,ring_release_count,ring_wait_count,pipelined_batches; /* per-group gather reader release, independent of product-chain D */
  u32 cwords;u64 cticket,upload_ticket;bool use_cc;   /* Expert copies on the copy-engine channel (m3 context 2) while compute runs on its own */
- u32 slot;   /* selected Image slot; every state address uses its admitted view */
+ u32 state_slot;   /* selected Image slot; every state address uses its admitted view */
  bool ready;
 };
 #endif

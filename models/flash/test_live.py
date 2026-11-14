@@ -29,7 +29,7 @@ class Draft(c.Structure):
 
 
 class Slots(c.Structure):
-    _fields_=[('count',c.c_uint32),('ranges',c.c_uint32),('port_offset',c.c_uint64),('port_bytes',c.c_uint64),('rows',c.c_uint32),('reserved',c.c_uint32)]
+    _fields_=[('count',c.c_uint32),('ranges',c.c_uint32),('port_va',c.c_uint64),('port_bytes',c.c_uint64),('rows',c.c_uint32),('reserved',c.c_uint32)]
 
 
 class Live(c.Structure):

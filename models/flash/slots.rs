@@ -5,7 +5,7 @@ use super::{live::Live, record};
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Slots {
-    pub count:u32, pub ranges:u32, pub port_offset:u64, pub port_bytes:u64,
+    pub count:u32, pub ranges:u32, pub port_va:u64, pub port_bytes:u64,
     pub rows:u32, reserved:u32,
 }
 #[repr(C)]
@@ -23,11 +23,10 @@ pub(super) fn validate(data:&[u8],l:&Live)->Result<(),i32> {
     if count==0 || s.reserved!=0 || s.rows as usize!=size_of::<Live>()
         || (s.rows as u64).checked_add(bytes)!=Some(data.len() as u64)
         || (ranges==0 && (count!=1 || s.port_bytes!=0))
-        || s.port_offset&3!=0 || s.port_offset>l.roles[3].bytes
-        || s.port_bytes>l.roles[3].bytes-s.port_offset
-        || (s.port_bytes==0 && s.port_offset!=0)
+        || (s.port_bytes==0 && s.port_va!=0)
         || (s.port_bytes!=0 && s.port_bytes<count.checked_mul(8).ok_or(-22)?)
     {return Err(-22);}
+    if s.port_bytes!=0 && (s.port_va==0 || s.port_va&3!=0 || s.port_va>=1<<47 || s.port_bytes>(1<<47)-s.port_va) {return Err(-22);}
     let word=|r:u64,k:u64|record::<u64>(data,u64::from(s.rows)+(r*words+k)*8);
     for r in 0..ranges {
         let n=word(r,0)?;

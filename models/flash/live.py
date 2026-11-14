@@ -29,10 +29,10 @@ def encode(roles, shape, max_tokens, plan, residency, draft=None, slots=None):
     top_k, rem = divmod(roles['ids']['bytes'], max_tokens*4)
     if rem or top_k == 0:
         raise ValueError('Expert role size differs from the live window')
-    slots = slots or dict(count=1,ranges=[],port_offset=0,port_bytes=0)
+    slots = slots or dict(count=1,ranges=[],port_va=0,port_bytes=0)
     count=slots['count'];rows=slots['ranges']
     if count<1 or any(len(dest)!=count-1 for _,_,dest in rows):
         raise ValueError('Slot view count differs from the Image slot geometry')
-    body += struct.pack('<IIQQII',count,len(rows),slots['port_offset'],slots['port_bytes'],752,0)
+    body += struct.pack('<IIQQII',count,len(rows),slots['port_va'],slots['port_bytes'],752,0)
     body += b''.join(struct.pack('<'+'Q'*(count+1),size,base,*dest) for base,size,dest in rows)
     return HEADER.pack(b'MOSLIV01', 4, HEADER.size, HEADER.size+len(body), max_tokens, top_k)+body

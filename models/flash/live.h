@@ -19,7 +19,7 @@ struct mos_flash_draft {
  struct mos_flash_live_role_view tokens,steps,positions,row,drafts,probabilities;
  u64 context,window;u32 heads,max_rows,max_drafts,min_p_bits,hc,embedding;
 };
-struct mos_flash_slots {u32 count,ranges;u64 port_offset,port_bytes;u32 rows,reserved;};
+struct mos_flash_slots {u32 count,ranges;u64 port_va,port_bytes;u32 rows,reserved;};
 struct mos_flash_slots_abi {u32 version,commit,sequence,copy;};
 struct mos_flash_slots_workspace {u64 bytes,banks,versions,commits,copies,counts,histories,sequences,ple_counts,ple_histories;};
 struct mos_flash_live {

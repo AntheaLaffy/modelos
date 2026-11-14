@@ -243,7 +243,12 @@ def prepare(config, header, *, programs=None, graphs=None):
         count=int(args[args.index('--batch')+1])
         ports=control_report['slot_ports']
         slot_views=dict(count=count,ranges=slot_map(m,config,count),
-                        port_offset=ports['offset'] if ports else 0,port_bytes=ports['bytes'] if ports else 0)
+                        port_va=live_report['roles']['commit']['va']+ports['offset'] if ports else 0,port_bytes=ports['bytes'] if ports else 0)
+        if slot_views['port_bytes']:
+            va,size=slot_views['port_va'],slot_views['port_bytes']
+            views=[(bank,base) for bank,base,capacity in aliases if base<=va and va+size<=base+capacity]
+            if len(views)!=1:
+                raise ValueError('Slot commit port lacks its own admitted Tensor view')
         live_report['slots']=slot_views
         live_binding=encode_live(live_report['roles'],live_report['shape'],live_report['max_t'],live_report['plan'],residency,graphs.get('draft'),slot_views)
     if text_meta is not None:
