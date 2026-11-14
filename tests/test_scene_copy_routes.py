@@ -90,6 +90,11 @@ class SceneCopyRoutes(unittest.TestCase):
         # The wake must reach the Instance parked_cost parks: the default model. A case with no model_id
         # raises KeyError in _model_routes, and one naming a copy would wake a copy instead.
         self.assertEqual({case['model_id'] for case in cases}, {'qwen3-0.6b-copy0'})
+        # The loadgen rejects a case with no arrival_ns ("Nonnegative integer arrival_ns required"),
+        # which failed the first parking run after the park and wake were already measured.
+        self.assertEqual({type(case.get('arrival_ns')) for case in cases}, {int})
+        self.assertEqual([case['arrival_ns'] for case in cases],
+                         sorted(case['arrival_ns'] for case in cases))
         routes = _model_routes('http://guest:8000', cases, dict(scene=dict(
             model='Qwen3-0.6B', copies=3,
             model_instances={'qwen3-0.6b-copy1': 19, 'qwen3-0.6b-copy2': 27, 'qwen3-0.6b-copy3': 31})))
