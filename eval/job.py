@@ -376,10 +376,18 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                             break
                         time.sleep(0.01)
                     r["nmi_print_halt_cores"] = text.count("ROLE_EXCEPTION vector/error/rip/cr2=0x0000000000000002")
-            r["completed_tokens"] = sum(c["tokens"] for c in r["cases"])
-            r["matched_tokens"] = sum(c["matched_tokens"] for c in r["cases"])
-            compared = sum(c["compared_tokens"] for c in r["cases"])
-            r["token_mismatches"] = sum(c["token_mismatches"] for c in r["cases"])
+            if witness:
+                streams = [stream for row in r["capabilities"]["shapes"] for stream in row["streams"]]
+                r["completed_tokens"] = sum(stream["completion_tokens"] for stream in streams)
+                r["matched_tokens"] = sum(sum(a == b for a, b in zip(stream["output_ids"], stream["reference_ids"]))
+                                          for stream in streams)
+                compared = sum(max(len(stream["output_ids"]), len(stream["reference_ids"])) for stream in streams)
+                r["token_mismatches"] = compared - r["matched_tokens"]
+            else:
+                r["completed_tokens"] = sum(c["tokens"] for c in r["cases"])
+                r["matched_tokens"] = sum(c["matched_tokens"] for c in r["cases"])
+                compared = sum(c["compared_tokens"] for c in r["cases"])
+                r["token_mismatches"] = sum(c["token_mismatches"] for c in r["cases"])
             r["token_mismatch_rate"] = r["token_mismatches"]/compared if compared else None
             if boot_adapter:
                 r["boot_adapter_input"] = dict(
@@ -390,26 +398,29 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                     firmware_disk=str(firmware_disk),
                     boundary="same-image CPU fixture; separate readonly virtio timing input and NVMe metadata/EFI adapter; no model arithmetic",
                 )
-            if not cpu and role and boot["build"].get("gpu_relocation"):
-                import importlib
+            # A function witness has already run its complete declared workload.
+            # Placement/native/training collectors belong to the regular suite.
+            if not witness:
+                if not cpu and role and boot["build"].get("gpu_relocation"):
+                    import importlib
 
-                native = importlib.import_module("serve.gpu-native.gpu")
-                if boot["build"].get("gpu_placement_steps") and not cold:
-                    r["placement"] = native.placement_cycle(vm, cases[0], root, request, autonomous=bool(boot["build"].get("gpu_placement_progress")))
-                r["relocation"] = native.relocation_summary(
-                    (root / "eval-boot.log").read_text(errors="replace"), full=not cold
-                )
-            if not cpu and role and boot.get("native_kernel"):
-                import importlib
+                    native = importlib.import_module("serve.gpu-native.gpu")
+                    if boot["build"].get("gpu_placement_steps") and not cold:
+                        r["placement"] = native.placement_cycle(vm, cases[0], root, request, autonomous=bool(boot["build"].get("gpu_placement_progress")))
+                    r["relocation"] = native.relocation_summary(
+                        (root / "eval-boot.log").read_text(errors="replace"), full=not cold
+                    )
+                if not cpu and role and boot.get("native_kernel"):
+                    import importlib
 
-                native = importlib.import_module("serve.gpu-native.gpu")
-                r["native_output"] = native.collect(vm, boot["native_kernel"])
-            training = boot["build"].get("training_state")
-            if not cpu and role and training and training.get("forward"):
-                import importlib
+                    native = importlib.import_module("serve.gpu-native.gpu")
+                    r["native_output"] = native.collect(vm, boot["native_kernel"])
+                training = boot["build"].get("training_state")
+                if not cpu and role and training and training.get("forward"):
+                    import importlib
 
-                native = importlib.import_module("serve.gpu-native.gpu")
-                r["training_forward"] = native.collect_training_forward(vm, training)
+                    native = importlib.import_module("serve.gpu-native.gpu")
+                    r["training_forward"] = native.collect_training_forward(vm, training)
             r["pass_"] = True
     except BaseException as error:
         r["error"] = repr(error)
