@@ -34,6 +34,33 @@ How the shared spots work:
 - **Every lane builds whatever is in the one tree, including the other lanes' uncommitted edits.** So each step is committed and pushed as soon as it builds (the standing rule "commit and push every step"), and no lane ends a turn or starts a long step with edits in the tree that break the build.
 - **No lane waits on another.** If your piece needs a change in another lane's part, make the smallest change yourself, say so in COORDINATION.md, and carry on; the owner reviews it at its next turn. If a lane's edits break your build, write the exact file and line to that lane's `resume-msg.md`, then work on the parts of your piece that need no full build.
 
+## Merging lanes and the repository layout (10:15 UTC on 11-14, quote 272)
+The operator: "我觉得要不要合并一下? 另外代码库的组织结构要不要整理?"
+
+**No merge.** The four pieces A/D, B, C and E land in four different parts of the target layout below. Lanes touched each other's work in three spots only: `serve/offload/model.c`, `serve/core/engine.c` and the build. They meet there because the Flash code was laid out by model (`serve/offload`), while the rest of the repository is laid out by lane history. The two C files get split by function, and the build learns to find modules by itself. After that, the coordinator checks the commits each hour. If `kv` and `dma` still keep changing the same files, `kv` merges into `dma`.
+
+**Yes, the layout is reorganized**, to the target layout in `docs/engineering.md`, where every part is named for what it is. Each lane moves its own code into the directories below:
+
+| Lane | Target directories |
+|---|---|
+| `codex` | `os/image` (Image, Programs, activation, binding); `models/<architecture>` and `models/catalog/`; `kernels/`; in `os/dev/gpu`, page tables and large pages; the build |
+| `dma` | `os/engine` (Request, Job, Step, Op, Instance registry, the owner loop), except `os/engine/policy`; in `os/dev/gpu`, semaphores, copy engines, runlists and doorbells |
+| `kv` | `os/mem` (model objects, versioned state, Commit, the prefix cache, tiers, placement, `Move`); `os/dev/disk` (NVMe, BAR with peer-to-peer); in `os/dev/gpu`, replayable faults and access counters |
+| `flash` | `os/engine/policy`; `os/platform` and `os/boot` (cores, UMWAIT); `os/server`; `eval/` (bench, baselines, Step replay, tables); the test framework in `tests/`; READMEs and `docs/` except the coordinator's files |
+
+How the moves happen:
+- **One directory per commit**, with `git mv` so that history follows. A directory moves only after its code is committed and builds (`docs/engineering.md`: "No big-bang rename while three lanes share the tree").
+- **A lane moves its own code**, at the time it lands that code in Rust. So the move costs no extra round.
+- **The first move belongs to `dma`.** It splits `serve/offload/model.c` and `serve/core/engine.c` by function:
+  - the owner loop and the Step go to `os/engine` (`dma`);
+  - state and checkpoints go to `os/mem` (`kv`);
+  - Image and Program parts go to `os/image` (`codex`);
+  - policy calls go to `os/engine/policy` (`flash`).
+
+  It does this one file per commit, at a moment when neither file has uncommitted edits, and writes the new paths in COORDINATION.md. Until then, a lane changes those two files only to move its own code out, as one small committed step.
+- **`codex` makes the build find modules by directory**, so that a move needs no edit to a build script.
+- **The ownership table above names today's paths.** It follows the files as they move.
+
 ## Landing the architecture (08:00 UTC on 11-14, quote 265)
 The operator: "你去吧这些架构都落地, 我们说的这些也都用上, 所有 lane 转去落地, 确保只有一个 代码. 按照良好的开源项目的形态去做. 速度先不测试. 旧的不合理的删掉, 确保完整符合设计先."
 
