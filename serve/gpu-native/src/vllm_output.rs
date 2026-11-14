@@ -116,11 +116,11 @@ impl PackedStep<'_,'_> {
             || self.output.selection.outputs!=16 || self.output.selection.hidden_rows!=16
             || self.output.selection.first_row!=0{return Err(Error::Invalid);}
         let source=span(hidden,u64::from(rows)*row_bytes,16)?;
-        let destination=span(self.output.selection.hidden,16*8192,16)?;
+        let destination=span(self.output.selection.hidden,16*row_bytes,16)?;
         if overlaps(source,destination){return Err(Error::Invalid);}
         for sequence in 0..16u64 {
             let row=(sequence+1)*u64::from(self.tokens_per_sequence)-1;
-            let copy=CounterCopy{source:hidden+row*8192,
+            let copy=CounterCopy{source:hidden+row*row_bytes,
                 destination:self.output.selection.hidden+sequence*row_bytes,rows:(row_bytes/8) as u32,reserved:0}.build()?;
             sink(Call{module_origin:RESET_ORIGIN,entry:RESET_ENTRY,parameters:&copy.data,
                 grid:copy.grid,block:copy.block,dynamic_shared:copy.dynamic_shared})?;
