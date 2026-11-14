@@ -28,9 +28,10 @@ impl<'a, R: Ram> Mmu<'a, R> {
     /// The caller has fenced bring-up and owns these MMIO aliases exclusively.
     /// This borrow excludes concurrent aperture selectors or invalidations.
     pub fn inherit(bar: &'a mut [u32], vram_bytes: u64, ram: R) -> Result<Self, Error> {
-        if bar.len() <= INVALIDATE || vram_bytes == 0 || vram_bytes > 1 << 52 {
+        if bar.len() <= INVALIDATE || vram_bytes == 0 || vram_bytes > 1 << 48 {
             return Err(Error::Invalid);
         }
+        if unsafe { read_volatile(bar.as_ptr().add(INVALIDATE)) } & TRIGGER != 0 { return Err(Error::Busy); }
         Ok(Self { bar, ram, vram_bytes, next: 0, completed: 0 })
     }
     fn get(&self, at: usize) -> u32 { unsafe { read_volatile(self.bar.as_ptr().add(at)) } }
@@ -81,6 +82,7 @@ impl<'a, R: Ram> Mmu<'a, R> {
         self.flush()?;
         self.put(PDB_LO, ((root.address >> 12) as u32) << 4 | if root.tier == Tier::Vram {0} else {2});
         self.put(PDB_HI, (root.address >> 40) as u32);
+        fence(Ordering::SeqCst);
         // ALL_VA, SYS_MEMBAR, global ACK, all caches/TLBs, TRIGGER.
         self.put(INVALIDATE, 0x800000c1 | if replay {2 << 3} else {0});
         fence(Ordering::SeqCst);

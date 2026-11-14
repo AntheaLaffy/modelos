@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+//! CPU fixture using actual ObjectMemory, PageTables and Rust MMIO adapter.
+//! Volatile writes emulate a device clearing TRIGGER, not a real GPU fence.
+#[path = "../os/mem/mod.rs"] mod memory;
+#[path = "../os/dev/gpu/page_tables.rs"] mod page_tables;
+use memory::{Error, Kind, Location, ObjectMemory, Range, Tier};
+use page_tables::{Hardware, PageTables, Quiescent, mmu::{Mmu, Ram}};
+use std::{collections::BTreeMap, ptr::{read_volatile, write_volatile}};
+#[derive(Default)] struct Tables { words:BTreeMap<u64,u64>, fail_flush:bool }
+impl Ram for Tables {
+    fn read(&mut self,address:u64,words:&mut[u64])->Result<(),Error> {
+        if address < 4096 || address+words.len() as u64*8 > 0x1000000 {return Err(Error::Invalid);}
+        for (i,v) in words.iter_mut().enumerate() {*v=*self.words.get(&(address+i as u64*8)).unwrap_or(&0);} Ok(())
+    }
+    fn write(&mut self,address:u64,words:&[u64])->Result<(),Error> {
+        if address < 4096 || address+words.len() as u64*8 > 0x1000000 {return Err(Error::Invalid);}
+        for (i,v) in words.iter().enumerate() {self.words.insert(address+i as u64*8,*v);} Ok(())
+    }
+    fn flush(&mut self)->Result<(),Error> {if self.fail_flush {Err(Error::Uncertain)} else {Ok(())}}
+}
+const INVALIDATE:usize=0xb830b0/4;
+fn main() {
+    let mut bar=vec![0u32;INVALIDATE+1];let hwbar=bar.as_mut_ptr();
+    let mut hw=Mmu::inherit(&mut bar,32<<30,Tables::default()).unwrap();
+    let root=Location {tier:Tier::Ram,address:0x1000};
+    let mut m=ObjectMemory::<32,32>::new(99);
+    m.add_range(Tier::Ram,Range {address:0x20000,bytes:0x800000}).unwrap();
+    m.add_range(Tier::Vram,Range {address:0x200000,bytes:0x800000}).unwrap();
+    let mut pt=PageTables::<16>::new_in(root,Range {address:0x4000000,bytes:0x2000000},Tier::Ram).unwrap();
+    let q=unsafe {Quiescent::after_work_fence()};
+    let id=m.allocate(Kind::Tensor,Tier::Vram,2<<20,2<<20).unwrap();
+    let pending=pt.map(&mut m,&mut hw,id,0x4000000,&q).unwrap();
+    assert_eq!(m.free(id),Err(Error::Busy));
+    assert_eq!(unsafe {read_volatile(hwbar.add(0xb830a0/4))},0x12);
+    let (error,pending)=match pending.finish(&mut pt,&mut hw) {Err(e)=>e,Ok(_)=>panic!("published before MMU fence")};
+    assert_eq!(error,Error::Busy);
+    assert_eq!(hw.invalidate(root),Err(Error::Busy));
+    unsafe {write_volatile(hwbar.add(INVALIDATE),0);}
+    let mapping=pending.finish(&mut pt,&mut hw).ok().unwrap();
+    assert_eq!(mapping.object(),id);assert_eq!(mapping.granule_bytes(),2<<20);
+    let pending=pt.unmap(&mut m,&mut hw,mapping,&q).ok().unwrap();
+    assert_eq!(m.free(id),Err(Error::Busy));
+    unsafe {write_volatile(hwbar.add(INVALIDATE),0);}
+    pending.finish(&mut m,&mut pt,&mut hw).ok().unwrap();m.free(id).unwrap();
+    assert!(hw.completed(&1).unwrap());assert_eq!(hw.completed(&0),Err(Error::Stale));
+    assert_eq!(hw.completed(&99),Err(Error::Stale));
+    let root=Location {tier:Tier::Ram,address:0x123456789000};
+    let t=hw.replay(root).unwrap();
+    assert_eq!(unsafe {read_volatile(hwbar.add(0xb830a4/4))},0x12);
+    assert_eq!(unsafe {read_volatile(hwbar.add(INVALIDATE))},0x800000d1);
+    assert!(!hw.completed(&t).unwrap());unsafe {write_volatile(hwbar.add(INVALIDATE),0);}
+    assert!(hw.completed(&t).unwrap());
+    assert_eq!(hw.read(Location {tier:Tier::Disk,address:0}),Err(Error::Invalid));
+    assert_eq!(hw.write(Location {tier:Tier::Vram,address:32<<30},1),Err(Error::Invalid));
+    assert_eq!(hw.write(Location {tier:Tier::Ram,address:3},1),Err(Error::Invalid));
+    drop(hw);
+    // Inherited outstanding work is refused, never assigned a fresh ticket.
+    bar[INVALIDATE]=1<<31;
+    assert!(matches!(Mmu::inherit(&mut bar,32<<30,Tables::default()),Err(Error::Busy)));
+    bar[INVALIDATE]=0;
+    let mut hw=Mmu::inherit(&mut bar,32<<30,Tables {fail_flush:true,..Tables::default()}).unwrap();
+    assert_eq!(hw.invalidate(root),Err(Error::Uncertain));
+    assert_eq!(unsafe {read_volatile(hwbar.add(INVALIDATE))},0);
+    println!("PASS actual ObjectMemory/PTE/MMIO map+unmap fences, replay descriptor, stale/busy and flush failure; CPU only");
+}
