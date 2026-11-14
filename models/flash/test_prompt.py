@@ -13,9 +13,18 @@ class Geometry(c.Structure):
         ('eps',c.c_float),('rope_base',c.c_float),('ple_scale',c.c_uint32),('attn_scale',c.c_uint32)]
 class Weight(c.Structure):
     _fields_=[('data',c.c_uint64),('native',c.c_uint64)]+[(name,c.c_uint32) for name in ('ne0','ne1','kind','reserved')]
+class Rotary(c.Structure):
+    _fields_=[(name,c.c_uint32) for name in ('theta_scale','freq_scale','corr_low','corr_high',
+        'ext_factor','attn_factor','max_pos','reserved')]+[(name,c.c_uint64) for name in ('mrope','cos','sin')]
+
+def rotary_data(width):
+    return dict(theta_scale=0x3f1a1b1c,freq_scale=0x3f800000,corr_low=0,corr_high=0,
+                ext_factor=0,attn_factor=0x3f800000,max_pos=width*256,
+                mrope=0,cos=0x400000+width*4096,sin=0x500000+width*4096)
+
 class Weights(c.Structure):
     _fields_=[('geometry',c.POINTER(Geometry)),('tensor',c.POINTER(Weight)),('global_',c.POINTER(Weight)),
-        ('source',c.c_void_p),('blocks',c.c_void_p),('sources',c.c_uint32),('block_count',c.c_uint32)]
+        ('source',c.c_void_p),('blocks',c.c_void_p),('rotary',c.POINTER(Rotary)),('sources',c.c_uint32),('block_count',c.c_uint32)]
 
 def weight_data(layers,width):
     geometry=dict.fromkeys((name for name,_ in GEOMETRY),1)
@@ -24,7 +33,7 @@ def weight_data(layers,width):
     tensors[0][0]=(0x2000,0,width,1,0)
     return encode_weights(tensors,[(0x1000,0,width,512,0)]*len(GLOBALS),
         [(0,1,bytes(range(16)))],geometry,eps=1e-6,rope_base=1e6,
-        ple_scale=0x3d000000,attn_scale=0x3d3504f3,blocks=[(0,1,4),(12,256,144)])
+        ple_scale=0x3d000000,attn_scale=0x3d3504f3,blocks=[(0,1,4),(12,256,144)],rotary=rotary_data(width))
 
 
 class Source(c.Structure):
@@ -61,7 +70,9 @@ class Prompt(unittest.TestCase):
             nv_module=0,nv_asm=1,chunk=chunk,parallel=False,weights=weight_data(3 if extra else 2,64 if extra else 32))
     def test_two_catalogues_bind_their_own_counts_names_and_bytes(self):
         self.assertEqual(HEADER.size,96)
-        self.assertEqual(c.sizeof(Source),128)
+        self.assertEqual(c.sizeof(Source),136)
+        self.assertEqual(c.sizeof(Rotary),56)
+        self.assertEqual(c.sizeof(Weights),56)
         self.assertEqual(c.sizeof(Entry),16)
         for chunk,extra in ((128,False),(2048,True)):
             data=self.data(chunk,extra);raw=c.create_string_buffer(data);out=Source()
@@ -78,6 +89,9 @@ class Prompt(unittest.TestCase):
             self.assertEqual(out.weights.geometry.contents.n,64 if extra else 32)
             self.assertEqual(out.weights.tensor[0].data,0x2000)
             self.assertEqual(out.weights.global_[0].ne1,512)
+            rotary=out.weights.rotary.contents
+            for name,value in rotary_data(64 if extra else 32).items():
+                self.assertEqual(getattr(rotary,name),value)
             self.assertEqual(c.string_at(out.weights.source+8,16),bytes(range(16)))
             for field,width in [('share_cpu_ns',8),('share_gpu_ns',8),('share_cpu_n',4),('share_gpu_n',4),('share_take',2)]:
                 self.assertEqual(getattr(bound,field),base+getattr(layout,field))
@@ -136,9 +150,11 @@ class Prompt(unittest.TestCase):
     def test_weight_geometry_tables_are_checked_before_publication(self):
         data=self.data();head=HEADER.unpack_from(data);weight_at=head[-2]
         weights=BINDING_HEADER.unpack_from(data,weight_at)
-        for offset,value in [(8,1),(weight_at+8,2),(weight_at+24,0xffffffff),
+        for offset,value in [(8,1),(weight_at+8,1),(weight_at+24,0xffffffff),
                 (weight_at+28,len(ROLES)+1),(weight_at+32,0),(weight_at+40,0),
-                (weight_at+44,1),(weight_at+weights[10],3),
+                (weight_at+44,1),(weight_at+68,weights[-1]+8),
+                (weight_at+weights[-1]+24,0),(weight_at+weights[-1]+28,1),
+                (weight_at+weights[10],3),
                 (weight_at+weights[10]+len(GEOMETRY)*4,0x7f800001),
                 (weight_at+weights[11]+28,1)]:
             broken=bytearray(data);struct.pack_into('<I',broken,offset,value)
@@ -150,3 +166,45 @@ class Prompt(unittest.TestCase):
             raw=c.create_string_buffer(bytes(broken));out=Source();out.chunk=91
             self.assertEqual(self.lib.mos_model_flash_prompt_parse(raw,len(broken),c.byref(out)),-22)
             self.assertEqual(out.chunk,91)
+
+    def test_rotary_parameters_use_the_activated_images_original_bits(self):
+        # Compile the actual host encoder and argument-packing function.
+        runtime=Path('serve/offload/prefill.c').read_text()
+        start=runtime.index('struct prefill_args {')
+        end=runtime.index('\n\n',runtime.index('#define PAF(',start))
+        args=runtime[start:end]
+        start=runtime.index('static void prefill_rope_args(')
+        end=runtime.index('\n}',start)+2
+        rotary=runtime[start:end]
+        code=r'''
+#include <stdint.h>
+#include <string.h>
+#include <errno.h>
+typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
+#define ALIGN(x,a) (((x)+(a)-1)&~((a)-1))
+#include "models/flash/weights.h"
+struct joint_owner {struct {struct {struct mos_flash_weights weights;} source;} prefill;};
+'''+args+'\n'+rotary+r'''
+int rotary_arguments(const struct mos_flash_weights *weights,u8 *bytes) {
+ struct joint_owner owner={0};owner.prefill.source.weights=*weights;
+ struct prefill_args args={0};prefill_rope_args(&owner,&args);
+ if(args.error)return args.error;
+ memcpy(bytes,args.data,args.used);return args.used;
+}
+'''
+        temporary=Path(self.temp.name);shim=temporary/'rotary.c';shim.write_text(code)
+        shared=temporary/'rotary.so'
+        subprocess.run(['cc','-shared','-fPIC','-Werror','-I','.',str(shim),'-o',str(shared)],check=True)
+        host=c.CDLL(str(shared))
+        host.rotary_arguments.argtypes=[c.POINTER(Weights),c.c_void_p]
+        for chunk,extra in ((128,False),(2048,True)):
+            data=self.data(chunk,extra);raw=c.create_string_buffer(data);source=Source()
+            self.assertEqual(self.lib.mos_model_flash_prompt_parse(raw,len(data),c.byref(source)),0)
+            out=c.create_string_buffer(64);c.memset(out,0xa5,64)
+            self.assertEqual(host.rotary_arguments(c.byref(source.weights),out),56)
+            r=rotary_data(64 if extra else 32)
+            expected=struct.pack('<6I3Q2I',*(r[k] for k in
+                ('theta_scale','freq_scale','corr_low','corr_high','ext_factor','attn_factor',
+                 'mrope','cos','sin','max_pos')),0)
+            self.assertEqual(out.raw[:56],expected)
+            self.assertEqual(out.raw[56:],b'\xa5'*8)

@@ -126,7 +126,7 @@ class Placement:
         return {name: places.pop() for name, places in found.items() if len(places) == 1}
 
 
-def prepare(pack_disk, catalog, manifest):
+def prepare(pack_disk, catalog, manifest, *, rotary):
     pack = Ext4(pack_disk)
     rows = {}
     for line in pack.lookup('pack/index.txt').decode().splitlines():
@@ -191,7 +191,7 @@ def prepare(pack_disk, catalog, manifest):
     scale=struct.unpack('<I',struct.pack('<f',f32(1.0/f32(n**0.5))))[0]
     attn=struct.unpack('<I',struct.pack('<f',f32(f32(1.4426950408889634)/f32(head**0.5))))[0]
     binding=encode(table,globals_,sources,geometry,
-        eps=float(meta[arch+'.'+FLOATS[0][1]]),rope_base=float(meta[arch+'.'+FLOATS[1][1]]),
+        rotary=rotary,eps=float(meta[arch+'.'+FLOATS[0][1]]),rope_base=float(meta[arch+'.'+FLOATS[1][1]]),
         ple_scale=scale,attn_scale=attn,blocks=[(t,e,size) for t,(e,size) in sorted(BLOCKS.items())])
     present=sum(w is not None for row in table for w in row)
     return binding,dict(layers=layers,roles=len(ROLES),tensors=present+len(globals_),
@@ -201,9 +201,11 @@ BINDING_HEADER = struct.Struct('<8sIIQ12I')
 BINDING_WEIGHT = struct.Struct('<QQIIII')
 BINDING_SOURCE = struct.Struct('<II16s')
 BINDING_BLOCK = struct.Struct('<III')
+ROTARY_FIELDS = ('theta_scale','freq_scale','corr_low','corr_high','ext_factor','attn_factor','max_pos')
+BINDING_ROTARY = struct.Struct('<8I3Q')
 BINDING_GEOMETRY = struct.Struct('<'+'I'*len(GEOMETRY)+'ffII')
 
-def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, attn_scale, blocks):
+def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, attn_scale, blocks, rotary):
     """Original tensor views and scalar bits, independent of kernel compilation."""
     if not table or len(globals_) != len(GLOBALS) or not blocks:
         raise ValueError('Incomplete Flash weight binding')
@@ -221,5 +223,8 @@ def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, att
           b''.join(BINDING_SOURCE.pack(layer,role,key) for layer,role,key in sources)+
           b''.join(BINDING_BLOCK.pack(*b) for b in blocks))
     blob+=bytes(-len(blob)%8)
-    return BINDING_HEADER.pack(b'MOSWGT01',1,BINDING_HEADER.size,BINDING_HEADER.size+len(blob),
-        len(table),len(ROLES),len(globals_),len(sources),len(blocks),0,ga,ta,wa,sa,ba,0)+blob
+    ra=BINDING_HEADER.size+len(blob)
+    blob+=BINDING_ROTARY.pack(*(rotary[k] for k in ROTARY_FIELDS),0,
+                             *(rotary[k] for k in ('mrope','cos','sin')))
+    return BINDING_HEADER.pack(b'MOSWGT01',2,BINDING_HEADER.size,BINDING_HEADER.size+len(blob),
+        len(table),len(ROLES),len(globals_),len(sources),len(blocks),0,ga,ta,wa,sa,ba,ra)+blob

@@ -76,7 +76,7 @@ static int prefill_rope(struct joint_owner *o,u64 x,u32 r,u32 h,u32 d,u32 l,u64 
  (void)o;(void)x;(void)r;(void)h;(void)d;(void)l;(void)p;return 0;
 }
 static int prefill_fwht(struct joint_owner *o,u64 x,u32 rows){(void)o;(void)x;(void)rows;return 0;}
-static void prefill_rope_args(struct prefill_args *a){(void)a;}
+static void prefill_rope_args(struct joint_owner *o,struct prefill_args *a){(void)o;(void)a;}
 static u32 tc,tail,topk,attention;
 static int prefill_launch(struct joint_owner *o,u32 kernel,u32 x,u32 y,u32 z,u32 bx,u32 by,u32 bz,u32 shared,const struct prefill_args *a){
  (void)x;(void)y;(void)z;(void)bx;(void)by;(void)bz;(void)shared;

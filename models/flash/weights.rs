@@ -20,7 +20,7 @@ struct Header {
     global_at: u32,
     source_at: u32,
     block_at: u32,
-    pad: u32,
+    rotary: u32,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -76,12 +76,28 @@ pub struct Block {
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct Rotary {
+    pub theta_scale: u32,
+    pub freq_scale: u32,
+    pub corr_low: u32,
+    pub corr_high: u32,
+    pub ext_factor: u32,
+    pub attn_factor: u32,
+    pub max_pos: u32,
+    reserved: u32,
+    pub mrope: u64,
+    pub cos: u64,
+    pub sin: u64,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Weights {
     pub geometry: *const Geometry,
     pub tensor: *const Weight,
     pub global: *const Weight,
     pub source: *const WeightSource,
     pub blocks: *const Block,
+    pub rotary: *const Rotary,
     pub sources: u32,
     pub block_count: u32,
 }
@@ -89,7 +105,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights, i32> {
     let h: Header = read(data, 0)?;
     if data.as_ptr() as usize & 7 != 0
         || h.magic != *b"MOSWGT01"
-        || h.version != 1
+        || h.version != 2
         || h.header as usize != size_of::<Header>()
         || h.bytes != data.len() as u64
         || h.layers == 0
@@ -97,7 +113,6 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights, i32> {
         || h.globals != GLOBAL_COUNT
         || h.blocks == 0
         || h.reserved != 0
-        || h.pad != 0
     {
         return Err(-22);
     }
@@ -131,7 +146,15 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights, i32> {
             return Err(-22);
         }
     }
-    if h.bytes - cursor >= 8 || data[cursor as usize..].iter().any(|&b| b != 0) {
+    let rotary_at = cursor.checked_add(7).ok_or(-22)? & !7;
+    if u64::from(h.rotary) != rotary_at
+        || rotary_at.checked_add(size_of::<Rotary>() as u64).ok_or(-22)? != h.bytes
+        || data[cursor as usize..rotary_at as usize].iter().any(|&b| b != 0)
+    {
+        return Err(-22);
+    }
+    let rotary: Rotary = read(data, rotary_at)?;
+    if rotary.reserved != 0 || rotary.max_pos == 0 {
         return Err(-22);
     }
     let g: Geometry = read(data, u64::from(h.geometry))?;
@@ -226,6 +249,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights, i32> {
         global: unsafe { data.as_ptr().add(h.global_at as usize).cast() },
         source: unsafe { data.as_ptr().add(h.source_at as usize).cast() },
         blocks: unsafe { data.as_ptr().add(h.block_at as usize).cast() },
+        rotary: unsafe { data.as_ptr().add(h.rotary as usize).cast() },
         sources: h.sources,
         block_count: h.blocks,
     })

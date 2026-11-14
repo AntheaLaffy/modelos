@@ -75,10 +75,16 @@ struct mos_prefill_geometry {
 };
 struct mos_prefill_source {u32 layer,role;u8 key[16];};
 struct mos_prefill_block {u32 type,elements,bytes;};
+/* Original rotary execution operands. Scalar fields retain their raw bits. */
+struct mos_flash_rotary {
+ u32 theta_scale,freq_scale,corr_low,corr_high,ext_factor,attn_factor,max_pos,reserved;
+ u64 mrope,cos,sin;
+};
 struct mos_flash_weights {
  const struct mos_prefill_geometry *geometry;
  const struct mos_prefill_weight *tensor,*global;
  const struct mos_prefill_source *source;const struct mos_prefill_block *blocks;
+ const struct mos_flash_rotary *rotary;
  u32 sources,block_count;
 };
 #endif

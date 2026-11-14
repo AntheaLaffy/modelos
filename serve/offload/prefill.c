@@ -854,15 +854,16 @@ static int prefill_rms_rows(struct joint_owner *o,u64 x,const struct mos_prefill
 /* The rotary constants the window launched its kernels with, as the
  * arguments rope_kernel and the indexer's appends take (RopeKernelArgs, the
  * angle table and the position table). */
-static void prefill_rope_args(struct prefill_args *a) {
- struct {u64 cos,sin;u32 max_pos,pad;} table={MOS_PREFILL_ROPE_COS,MOS_PREFILL_ROPE_SIN,MOS_PREFILL_ROPE_MAX_POS,0};
- PA32(a,MOS_PREFILL_ROPE_THETA);PA32(a,MOS_PREFILL_ROPE_FREQ_SCALE);PA32(a,MOS_PREFILL_ROPE_CORR_LOW);
- PA32(a,MOS_PREFILL_ROPE_CORR_HIGH);PA32(a,MOS_PREFILL_ROPE_EXT_FACTOR);PA32(a,MOS_PREFILL_ROPE_ATTN_FACTOR);
- PA64(a,MOS_PREFILL_ROPE_MROPE);prefill_arg(a,&table,sizeof(table));
+static void prefill_rope_args(struct joint_owner *o,struct prefill_args *a) {
+ const struct mos_flash_rotary *r=o->prefill.source.weights.rotary;
+ struct {u64 cos,sin;u32 max_pos,pad;} table={r->cos,r->sin,r->max_pos,0};
+ PA32(a,r->theta_scale);PA32(a,r->freq_scale);PA32(a,r->corr_low);
+ PA32(a,r->corr_high);PA32(a,r->ext_factor);PA32(a,r->attn_factor);
+ PA64(a,r->mrope);prefill_arg(a,&table,sizeof(table));
 }
 static int prefill_rope(struct joint_owner *o,u64 x,u32 rows,u32 heads,u32 dim,u32 ld,u64 p0) {
  struct prefill_args a={0};
- PA64(&a,x);PA64(&a,heads);PA64(&a,dim);PA64(&a,ld);PA64(&a,p0);prefill_rope_args(&a);
+ PA64(&a,x);PA64(&a,heads);PA64(&a,dim);PA64(&a,ld);PA64(&a,p0);prefill_rope_args(o,&a);
  return prefill_launch(o,MOS_PREFILL_ROPE,rows*heads,1,1,PF_ROPE_BLOCK,1,1,0,&a);
 }
 /* fwht256_inplace_cuda: the orthonormal Walsh-Hadamard transform of rows of 256 (kv_rot: the
@@ -923,13 +924,13 @@ static int prefill_qsa(struct joint_owner *o,u32 l,u32 qsa,u64 p0,u32 rows) {
   s64 hi=p0+rows-1>=PF_IDX_BLOCK-1?(s64)(p0+rows-1-(PF_IDX_BLOCK-1))/PF_IDX_BLOCK:-1;
   if(p0==0) {
    a=(struct prefill_args){0};
-   PA64(&a,b->idx_raw);PA64(&a,gamma->data);PAF(&a,g->eps);PA64(&a,kv->idx_dead);PA64(&a,kv->idx_pooled);prefill_rope_args(&a);
+   PA64(&a,b->idx_raw);PA64(&a,gamma->data);PAF(&a,g->eps);PA64(&a,kv->idx_dead);PA64(&a,kv->idx_pooled);prefill_rope_args(o,&a);
    rc=prefill_launch(o,MOS_PREFILL_INDEXER_FIRST,1,1,1,PF_IDX_THREADS,1,1,0,&a);if(rc)return rc;
   }
   if(hi>=first) {
    a=(struct prefill_args){0};
    PA64(&a,b->idx_raw);PA64(&a,rows);PA64(&a,p0);PA32(&a,0);PA64(&a,gamma->data);PAF(&a,g->eps);PA64(&a,kv->idx_tail);
-   PA64(&a,kv->idx_dead);PA64(&a,kv->idx_pooled);PA64(&a,kv->idx_block_pos);PA64(&a,first);PA64(&a,hi);prefill_rope_args(&a);
+   PA64(&a,kv->idx_dead);PA64(&a,kv->idx_pooled);PA64(&a,kv->idx_block_pos);PA64(&a,first);PA64(&a,hi);prefill_rope_args(o,&a);
    rc=prefill_launch(o,MOS_PREFILL_INDEXER_BLOCKS,hi-first+1,1,1,PF_IDX_THREADS,1,1,0,&a);if(rc)return rc;
   }
   a=(struct prefill_args){0};

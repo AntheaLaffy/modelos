@@ -54,6 +54,8 @@ class StrataWaits(unittest.TestCase):
                 catalogue=stream.read(data['prefill']['bytes'])
             raw=c.create_string_buffer(catalogue);source=Source()
             self.assertEqual(native.mos_model_flash_prompt_parse(raw,len(catalogue),c.byref(source)),0)
+            rotary=data['prefill']['state']['rotary']
+            self.assertEqual({k:getattr(source.weights.rotary.contents,k) for k in rotary},rotary)
             self.assertEqual((source.modules,source.kernels),
                 (data['prefill']['modules'],data['prefill']['kernels']))
 

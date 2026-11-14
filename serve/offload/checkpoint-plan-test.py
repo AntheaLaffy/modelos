@@ -9,7 +9,7 @@ from models.flash.weights import prepare as weights
 inputs=json.loads((ROOT/'serve/image/inputs.json').read_text())['offload_data']
 state=json.loads(Path(inputs['prefill_state']).read_text())
 manifest=json.loads(Path(inputs['manifest']).read_text())
-_,report=weights(manifest['source_pack'],Path(manifest['source_catalog']).with_name('catalog.json'),manifest)
+_,report=weights(manifest['source_pack'],Path(manifest['source_catalog']).with_name('catalog.json'),manifest,rotary=state['rope'])
 g=report['geometry']
 # Existing Flash consumers use this original ABI: indexer block4; PLE9 rows
 # (ngram.hpp NG_HIST), not a guessed ZERO bank/cell byte quotient.
