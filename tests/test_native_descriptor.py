@@ -268,8 +268,8 @@ class NativeDescriptor(unittest.TestCase):
             publication(manifest, IMAGE_HEADER.pack(*changed))
 
     def test_actual_retained_model_manifests_roundtrip_without_reading_weight_or_module_payloads(self):
-        sources = [('qwen3-0.6b-native-image-upstream-r2', 'qwen3-0.6b.toml', 0, 28, 1024, 128),
-                   ('qwen3-8b-native-image-vllm032-r1', 'qwen3-8b.toml', 1, 36, 4096, 16)]
+        sources = [('qwen3-0.6b-native-image-runtime-v3-r1', 'qwen3-0.6b.toml', 0, 28, 1024, 128),
+                   ('qwen3-8b-native-image-runtime-v3-r1', 'qwen3-8b.toml', 1, 36, 4096, 16)]
         for name, catalog, family, layers, hidden, batch in sources:
             path = Path('/workspaces/modelos/assets')/name/'image.json'
             manifest = apply_catalog(json.loads(path.read_text()), Path('models/catalog')/catalog)

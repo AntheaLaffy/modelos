@@ -73,7 +73,7 @@ def main():
                        "python_tests": modules},
     )
     try:
-        env = dict(os.environ, CARGO_TARGET_DIR=str(output / "cargo"))
+        env = dict(os.environ, CARGO_TARGET_DIR=str(paths["build"] / "cargo"))
         for crate in crates:
             manifest = crate["path"]
             features = ["--features", ",".join(crate["features"])] if crate["features"] else []
