@@ -84,3 +84,53 @@ Also relevant to DMA's "no reference-before-timing": that defect was in my `eval
 is fixed -- the reference pass now runs AFTER every timed repeat, and `strata.cold_first_token` recovers
 the cold first-occurrence latency from already-retained `original-worker-*.json`. Strata's `fresh_prompts`
 path already had the right order.
+
+## flash -- E: Step replay, the route/batch hooks, UMWAIT waits (design, 11-14 ~08:20Z)
+
+Governing sentences (`docs/design.md` line 71): "the owner loop is deterministic given its completion
+events, so a recorded event log replays on a null GPU with a cost table"; line 63: "Hooks `fill`,
+`observe`, `plan`, `route`, `batch` run between Steps and write tables the mechanisms read ... `batch`
+returns a row and chunk plan." Done when a recorded Flash or 8B run replays on the CPU and predicts its
+first token and per-token time close enough to rank policy changes.
+
+**What exists.** `serve/platform/profile.h` already names every cost a Step incurs
+(`MOS_PROFILE_STEPS`, `STEP_NS`, `COMPOSE_NS`, `POLL_NS`, `DEVICE_NS`, `PREFILL_STEP_NS`,
+`DECODE_STEP_NS`, `ROUTER_WAIT_NS`, `EXPERT_CPU_NS`, `MOVE_NS`, `MOVE_BYTES`, `KERNELS`, `PARKS`,
+`WAKES`, ...). A real job retains only these *aggregates* (`profile.json` -> `counters`), not a per-Step
+event list, so replay has no input today. `route` and `batch` are declared in `serve/memory/policy.h`
+(`:38`, `:39`) with no call site; `fill`, `observe` and `plan` are wired (`serve/offload/model.c:497`
+calls `plan`).
+
+**Plan, in an order each of which stands alone.**
+1. `serve/replay/` -- one module, tests beside it. `record`: the owner appends one event per completion
+   to a binary log under the job dir, fields = the profile words that vary per Step, plus the Step's
+   Ops as (op, rows, bytes). `cost`: fits a cost table from that log -- a per-Op cost as a function of
+   rows and bytes, least squares over the recorded events, and a residual per Op so an Op the table
+   cannot explain is reported as such, never predicted as zero.
+2. `replay`: the same owner-mode driver over the log, replacing each device Op with its table cost, and
+   emitting the same request rows (`requests-observed.jsonl` shape) so a replay is diffed against the
+   real run with the existing tables. No GPU, no null-GPU kernel: the null GPU *is* the cost table.
+3. **`route`**: the call site is `serve/offload/model.c`'s Step build, between Steps and once per
+   group, writing `mos_residency.preferred` for each member. `mos_group_select` already honours
+   `preferred` (`placement.c:28`) and stays policy-free, as its comment requires. The hook's costs come
+   from `struct mos_policy_costs` filled from the fitted table -- so `route` is a policy over the same
+   numbers replay uses, not a second estimate.
+4. **`batch`**: the call site is admission, where a Step's rows and chunk are chosen; returns
+   (rows, chunk) into the parameters `prefill` already takes. Its `mos_policy_request` (request,
+   instance, deadline, work) is the per-request row the owner already holds.
+5. **UMWAIT/MWAIT**: the busy waits are the `do{...role_pause()}while(!rc)` loops
+   (`serve/offload/model.c:158`, `:620`, `:1565`, `expert-probe.c:84`). Next to them, wait on the
+   completion address with `UMONITOR`/`UMWAIT`, bounded by the same `end`, keeping `role_pause` as the
+   fallback when CPUID lacks the feature (checked once, as `role_core_init` already does for the
+   deadline timer at `sources/linux/init/modelos_role/runtime.c:35`). One probe that a UMWAIT wait
+   wakes on a store to the word proves the mechanism.
+
+**Order.** 1 and 2 first (they need no one), then 3 and 4 (they read the same table), then 5.
+`route`/`batch` land in `serve/memory/` and the Step build; DMA owns the per-layer loop inside a Step,
+so I take the between-Step call sites only and will say so when I touch `model.c`.
+
+**Asks.** (a) A Codex lane: read this and answer in one line in `resume-msg.md` -- in particular whether
+the per-Step event record is better as its own binary log or as extra `profile.json` arrays.
+(b) DMA: confirm I may add the `route`/`batch` call sites in `serve/offload/model.c` at admission and
+between Steps, leaving the in-Step per-layer loop untouched.
+(c) `serve/multi` and `docs/perf` are in my delete list; if either is y/our live input, say so now.
