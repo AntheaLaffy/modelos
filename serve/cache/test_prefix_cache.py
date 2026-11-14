@@ -10,17 +10,20 @@ class PrefixCache(unittest.TestCase):
     def run_check(self, name, sources):
         with tempfile.TemporaryDirectory(prefix=f"prefix-{name}-") as directory:
             exe = Path(directory) / "check"
+            wrapper=Path(directory)/"prefix-host.rs";archive=Path(directory)/"prefix-host.a"
+            wrapper.write_text('#[path="'+str(ROOT/"serve/cache/prefix.rs")+'"] mod prefix;\n')
+            subprocess.run(["rustc","--edition=2021","--crate-type=staticlib","-C","opt-level=1",
+                            str(wrapper),"-o",str(archive)],check=True)
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                             "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
-                            "-fno-pie", "-no-pie", *[str(ROOT / source) for source in sources], "-o", str(exe)], check=True)
+                            "-fno-pie", "-no-pie", *[str(ROOT / source) for source in sources], str(archive), "-ldl", "-lpthread", "-lm", "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
 
     def test_radix_index(self):
-        self.run_check("index", ["serve/cache/prefix-index-test.c", "serve/cache/prefix-index.c"])
+        self.run_check("index", ["serve/cache/prefix-index-test.c"])
 
     def test_tiered_cache(self):
-        self.run_check("cache", ["serve/cache/prefix-cache-test.c", "serve/cache/prefix-index.c",
-                                 "serve/cache/prefix-cache.c", "serve/cache/prefix-policy.c"])
+        self.run_check("cache", ["serve/cache/prefix-cache-test.c"])
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,8 +17,8 @@ void mos_prefix_index_init(struct mos_prefix_index *,struct mos_prefix_node *,mo
 /* At most two arena nodes per key, no heap allocation. Error leaves tree intact.
  * Zero-length keys and NULL payloads are invalid. */
 int mos_prefix_index_insert(struct mos_prefix_index *,const mos_mem_u32 *,mos_mem_u64,void *);
-/* Maximum saved consumed position, normally prompt_length-1 without logits.
- * Result borrows the tree until mutation. */
+/* Maximum dependency-key length to compare; consumed position belongs to the
+ * checkpoint value. Result borrows the tree until mutation. */
 const struct mos_prefix_node *mos_prefix_index_longest(const struct mos_prefix_index *,
  const mos_mem_u32 *,mos_mem_u64 limit);
 void *mos_prefix_index_remove(struct mos_prefix_index *,const mos_mem_u32 *,mos_mem_u64);

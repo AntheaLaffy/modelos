@@ -16,3 +16,6 @@ pub mod worker;
 pub mod training;
 
 pub mod image;
+
+#[path = "../../cache/prefix.rs"]
+pub mod prefix;

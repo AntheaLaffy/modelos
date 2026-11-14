@@ -18,7 +18,7 @@ struct mos_prefix_entry {
  struct mos_prefix_cache *cache;
  struct mos_prefix_entry *next;
  const mos_mem_u32 *tokens;
- mos_mem_u64 length,metadata_bytes,payload_bytes,epoch,next_epoch,last_used;
+ mos_mem_u64 length,consumed,metadata_bytes,payload_bytes,epoch,next_epoch,last_used;
  struct mos_prefix_backing backing,target;
  mos_mem_u32 readers;
  enum mos_prefix_phase phase;
@@ -38,23 +38,29 @@ int mos_prefix_cache_init(struct mos_prefix_cache *,struct mos_prefix_node *,mos
  * entry metadata, cache+node arena AND any RAM snapshot. Backing already belongs
  * to the provider. Index insertion/budget failures leave the entry untouched.
  * Provider holds source writer, destination, keys and Image generation until a
- * terminal fenced save_finish; unknown transfer results must not call finish. */
+ * terminal fenced save_finish; unknown transfer results must not call finish.
+ * length includes ALL running/main/draft dependencies; consumed is the actual
+ * main Commit position (0<consumed<=length), not the latest emitted token. */
 int mos_prefix_save_begin(struct mos_prefix_cache *,struct mos_prefix_entry *,
  const struct mos_prefix_identity *,const mos_mem_u32 *,mos_mem_u64 length,mos_mem_u64 key_bytes,
- mos_mem_u64 payload_bytes,struct mos_prefix_backing);
+ mos_mem_u64 consumed,mos_mem_u64 payload_bytes,struct mos_prefix_backing);
 int mos_prefix_save_finish(struct mos_prefix_entry *,int fenced_result);
-/* Returns 1 candidate, 0 miss or negative error. Retains final prompt input row
- * unless the provider has separately retained logits (not supported here). */
+/* Dependency key may include MTP lookahead beyond main consumed position.
+ * Returns1 candidate,0miss/negative error. Even a full prompt-key match keeps
+ * its final MAIN input row: candidate.consumed must be < prompt_length. */
 int mos_prefix_acquire(struct mos_prefix_cache *,const struct mos_prefix_identity *,
  const mos_mem_u32 *,mos_mem_u64 prompt_length,struct mos_prefix_lease *);
 int mos_prefix_release(struct mos_prefix_lease *);
 int mos_prefix_remove(struct mos_prefix_entry *);
-/* Move reserves BOTH extents and excludes readers. Caller drives existing
- * CE/NVMe transport. Finish only after terminal fences; fenced failure retains
- * the source and frees target accounting. Caller frees physical storage after
- * the matching finish receipt, not when this metadata method is invoked. */
-int mos_prefix_move_begin(struct mos_prefix_entry *,struct mos_prefix_backing);
-int mos_prefix_move_finish(struct mos_prefix_entry *,int fenced_result);
+/* One metadata publication for a complete batched Move. Caller submits the
+ * actual existing CE/NVMe Ops and retains immutable items + BOTH backings
+ * through all data/mapping fences. A fenced failure rolls every target back;
+ * uncertain completion retains the active Op and never calls finish.
+ * No per-entry early publication, allocator, or second byte-transport path. */
+struct mos_prefix_move_item {struct mos_prefix_entry *entry;struct mos_prefix_backing target;};
+struct mos_prefix_move_op {const struct mos_prefix_move_item *items;mos_mem_u64 count;mos_mem_u32 active;int result;};
+int mos_prefix_move_begin(struct mos_prefix_move_op *,const struct mos_prefix_move_item *,mos_mem_u64 count);
+int mos_prefix_move_finish(struct mos_prefix_move_op *,int fenced_result);
 /* Policy only: fastest fitting tier; LRU unpinned victim for demotion/eviction.
  * Mechanism and byte transport are independent of this default policy. */
 int mos_prefix_choose_tier(const struct mos_prefix_cache *,mos_mem_u64 bytes,mos_mem_u64 extra_ram,

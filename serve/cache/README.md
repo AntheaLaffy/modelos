@@ -1,31 +1,37 @@
 # Prefix checkpoints
 
-The exact-token compressed radix index stores complete saved checkpoint positions.
-It borrows immutable keys until removal and uses caller-owned node storage, with no
-hashes or token-length ceiling. Lookup with `prompt_length - 1` leaves the final
-input row to compute when logits were not saved. It does not truncate a recurrent
-Flash checkpoint to a shorter common prefix.
+The allocation-free Rust implementation is `prefix.rs`; the C headers expose
+the same owner ABI. The compressed radix index borrows complete immutable token
+keys and caller-owned node storage. It has no token-length ceiling and never
+slices a recurrent checkpoint to a shorter common prefix.
 
-This module is metadata only. The provider must bind the model, tokenizer/layout,
-adapter version and sharing scope, publish only after its save fence, and hold a
-reader through restoration. Flash checkpoint bytes and positional plans live in
-`serve/offload`; asynchronous Request restore belongs to `serve/core`. No serving
-cache hit, long-context GPU execution or performance result follows from this index.
+A dependency key and its consumed main input position are separate. MTP draft
+state can depend on the next token beyond the main Commit. For a saved main
+position n, that state needs a key through token n. Lookup compares the entire
+dependency key and restores only a positive consumed position below the prompt
+length, leaving a main input row to compute without cached logits. An exact
+prompt-key match can therefore reuse n = prompt_length - 1. A different lookahead
+token invalidates that candidate even when the main consumed tokens match.
 
-Focused CPU check: `python3 -m unittest serve.cache.test_prefix_cache`.
+The cache binds exact model/storage generations, tokenizer/layout, adapter and
+sharing scope. Save reserves physical extent accounting; RAM also includes the
+immutable key allocation, entry metadata and node arena. Only a terminal save
+fence publishes a candidate. Reader leases protect it through restoration.
 
-The cache wrapper binds exact model/storage generations, tokenizer/layout,
-adapter and sharing scope. Save/move operations reserve physical extent bytes;
-RAM also includes the exact key allocation, entry metadata and node arena.
-Only a terminal fenced save publishes a checkpoint. A pending move retains both
-source and destination accounting, hides that candidate and forbids readers;
-a fenced failure retains the original extent. An uncertain transfer keeps its
-operation and every allocation live. Read leases prevent eviction until restore
-retires. The module never submits or manufactures a hardware completion.
+A Move is a whole batch. Preflight checks every entry, reader lease, destination,
+aggregate tier budget and epoch before changing any entry. Both extents remain
+accounted and all moving candidates are hidden until the common data and mapping
+fence. A fenced failure rolls the entire batch back; uncertain completion retains
+the active Op and both backings. There is no per-entry early publication.
 
-The default policy chooses VRAM, then RAM, then NVMe when an extent fits. It
-returns unpinned LRU victims for the provider to demote to the next tier, or to
-evict at the final tier. Policy does not itself copy bytes or free an Object.
-The provider still validates positional lineage and its private writer lease,
-submits CE/NVMe operations and emits hit/token-tier receipts only after restore.
-Serving integration is pending; these CPU checks prove metadata, not disk I/O.
+The default policy selects VRAM, then RAM, then NVMe when an extent fits and
+returns unpinned LRU victims for demotion or final-tier eviction. The provider
+owns real Objects, writer leases and existing CE/NVMe Ops; metadata never copies
+bytes, allocates a second transport or manufactures a hardware completion.
+
+Focused CPU check: `python3 -m unittest serve.cache.test_prefix_cache`. Actual
+Rust is linked into the C fixtures, which cover exact 256K keys, randomized key
+lifetimes, MTP dependency matching, identities, read leases and atomic batched
+Move publication. These prove metadata contracts, not serving cache hits or
+physical disk I/O. Request restoration belongs to `serve/core`; Flash state
+plans and transfer leases live in `serve/gpu-native` and `serve/offload`.
