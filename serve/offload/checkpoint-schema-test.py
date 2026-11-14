@@ -38,6 +38,13 @@ int main(int argc,char **argv){
  struct mos_checkpoint_schema_info info={0};assert(sizeof(info)==24);
  assert(!mos_checkpoint_schema_info(raw,n,&info));
  assert(info.context==128&&info.qsa_count==1&&info.positional_count==2&&info.bytes==n);
+ struct mos_checkpoint_schema_workspace space;
+ assert(sizeof(space)==32&&!mos_checkpoint_schema_workspace(raw,n,123,&space));
+ assert(space.q8==128&&space.regions==128+2*sizeof(struct mos_checkpoint_q8));
+ assert(space.region_capacity==5&&space.positional_capacity==2);
+ assert(space.bytes==space.regions+5*sizeof(struct mos_checkpoint_region));
+ struct mos_checkpoint_schema_workspace unchanged_space=space;
+ assert(mos_checkpoint_schema_workspace(raw,n,UINT64_MAX,&space)==-22&&!memcmp(&space,&unchanged_space,sizeof(space)));
  struct mos_checkpoint_q8 scratch[2];struct mos_checkpoint_layout layout;
  assert(!mos_checkpoint_schema_bind(raw,n,scratch,2,&layout));
  assert(layout.running.qsa==(void*)(raw+96));

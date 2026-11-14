@@ -12,10 +12,9 @@ static int joint_state_schema(struct joint_owner *o)
  /* Initial restoration has no valid positional cells. Full schemas carry
   * pools for later versions, but their live maps belong to that provider. */
  struct mos_checkpoint_layout layout;
- struct mos_checkpoint_q8 scratch[MOS_PREFILL_QSA_LAYERS+1];
- rc=mos_checkpoint_schema_bind(raw,source.bytes,scratch,ARRAY_SIZE(scratch),&layout);if(rc)return rc;
+ rc=mos_checkpoint_schema_bind(raw,source.bytes,o->state_q8,o->state_q8_capacity,&layout);if(rc)return rc;
  layout.positional=NULL;layout.positional_count=0;
- return mos_checkpoint_state_plan(&layout,0,o->state_regions,ARRAY_SIZE(o->state_regions),
+ return mos_checkpoint_state_plan(&layout,0,o->state_regions,o->state_regions_capacity,
   &o->state_regions_count,&o->state_payload_bytes);
 }
 static int joint_state_copy_start(struct joint_owner *o,enum mos_checkpoint_direction direction)

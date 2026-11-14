@@ -27,11 +27,11 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #include "os/image/image.h"
 #include "serve/offload/checkpoint-image.h"
 #define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
-#define MOS_PREFILL_QSA_LAYERS 1
 struct joint_owner {
  const void *load_raw;u64 load_raw_bytes;
  struct mos_model_description description;
- struct mos_checkpoint_region state_regions[5];u32 state_regions_count;u64 state_payload_bytes;
+ struct mos_checkpoint_region *state_regions;u32 state_regions_capacity,state_regions_count;u64 state_payload_bytes;
+ struct mos_checkpoint_q8 *state_q8;u32 state_q8_capacity;
  struct {void *cpu;u64 va;} frame;
  u64 state_copies_offset,state_copies,state_command_offset,release_offset,copy_release_offset;
  struct mos_checkpoint_image_copy state_move;struct mos_data_image *load_data;
@@ -44,6 +44,7 @@ static void *read_file(const char *path,u64 *n){
 }
 int main(int argc,char**argv){
  assert(argc==3);struct joint_owner owner={0};owner.description.context=128;
+ struct mos_checkpoint_region regions[5];owner.state_regions=regions;owner.state_regions_capacity=5;
  owner.load_raw=read_file(argv[1],&owner.load_raw_bytes);
  assert(!joint_state_schema(&owner)&&owner.state_regions_count==5);
  assert(owner.state_regions[0].address==0x10000&&owner.state_regions[0].bytes==64);

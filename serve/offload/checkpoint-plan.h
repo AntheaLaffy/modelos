@@ -85,6 +85,12 @@ int mos_checkpoint_state_plan(const struct mos_checkpoint_layout *,mos_u64 token
  * may be changed on failure. Neither API moves bytes or creates a Commit. */
 struct mos_checkpoint_schema_info {mos_u64 context;mos_u32 bytes,qsa_count,positional_count,reserved;};
 int mos_checkpoint_schema_info(const void *,mos_u64,struct mos_checkpoint_schema_info *);
+/* Checked charged metadata tail, after an existing owner prefix. */
+struct mos_checkpoint_schema_workspace {
+ mos_u64 q8,regions,bytes;mos_u32 region_capacity,positional_capacity;
+};
+int mos_checkpoint_schema_workspace(const void *,mos_u64,mos_u64 prefix,
+ struct mos_checkpoint_schema_workspace *);
 int mos_checkpoint_schema_bind(const void *,mos_u64,struct mos_checkpoint_q8 *,mos_u32 capacity,
  struct mos_checkpoint_layout *);
 #endif

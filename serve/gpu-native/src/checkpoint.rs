@@ -853,3 +853,58 @@ pub unsafe extern "C" fn mos_checkpoint_schema_bind(
     })();
     result.map_or_else(|e| e, |_| 0)
 }
+
+/// Charged owner storage for an initialized running plan and decoded pool maps.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct SchemaWorkspace {
+    pub q8: u64,
+    pub regions: u64,
+    pub bytes: u64,
+    pub region_capacity: u32,
+    pub positional_capacity: u32,
+}
+/// # Safety
+/// Immutable readable schema; disjoint exclusive output. The prefix describes
+/// existing owner storage. This only sizes metadata, never allocates or binds.
+#[no_mangle]
+pub unsafe extern "C" fn mos_checkpoint_schema_workspace(
+    raw: *const u8,
+    bytes: u64,
+    prefix: u64,
+    out: *mut SchemaWorkspace,
+) -> i32 {
+    let result = (|| {
+        let (h, shape) = schema(raw, bytes)?;
+        storage(out, 1)?;
+        if out.is_null()
+            || overlap(
+                raw as usize as u64,
+                bytes,
+                out as usize as u64,
+                size_of::<SchemaWorkspace>() as u64,
+            )
+        {
+            return Err(INVALID);
+        }
+        let (count, _) = running_meta(&shape, 0)?;
+        let q8 = add(prefix, 7)? & !7;
+        let regions = add(q8, mul(h.positional_count as u64, size_of::<Q8>() as u64)?)?;
+        let end = add(regions, mul(count as u64, size_of::<Region>() as u64)?)?;
+        if end > isize::MAX as u64 {
+            return Err(INVALID);
+        }
+        ptr::write(
+            out,
+            SchemaWorkspace {
+                q8,
+                regions,
+                bytes: end,
+                region_capacity: count,
+                positional_capacity: h.positional_count,
+            },
+        );
+        Ok(())
+    })();
+    result.map_or_else(|e| e, |_| 0)
+}

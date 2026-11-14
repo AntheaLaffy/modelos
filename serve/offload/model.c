@@ -42,7 +42,8 @@ struct joint_owner {
  bool state_initial;
  struct joint_object state_base;
  struct mos_checkpoint_image_copy state_move;
- struct mos_checkpoint_region state_regions[2+3*MOS_PREFILL_QSA_LAYERS];
+ struct mos_checkpoint_region *state_regions;u32 state_regions_capacity;
+ struct mos_checkpoint_q8 *state_q8;u32 state_q8_capacity;
  mos_u32 state_regions_count;mos_u64 state_payload_bytes,state_epoch;
  struct mos_strata_residency residency[ARRAY_SIZE(strata_image_initial)];
  int selected[ARRAY_SIZE(strata_image_initial)];
@@ -677,9 +678,16 @@ static int joint_program_start(struct joint_owner **out,const void *raw,u64 raw_
      sizeof(struct mos_native_wait_cut)};
  int rc=mos_image_owner_layout(raw,raw_bytes,sizeof(struct joint_owner),
      sizeof(struct mos_program_resident),sizeof(struct mos_program_mapping),&graph_abi,&binding);if(rc)return rc;
- struct mos_object_id id;u64 bytes=binding.owner_bytes;
+ struct mos_image_text_source state_source;struct mos_checkpoint_schema_workspace state;
+ rc=mos_image_directory_state(raw,raw_bytes,&state_source);if(rc)return rc;
+ if(!state_source.bytes)return -ENODATA;
+ rc=mos_checkpoint_schema_workspace((const u8 *)raw+state_source.offset,state_source.bytes,
+     binding.owner_bytes,&state);if(rc)return rc;
+ struct mos_object_id id;u64 bytes=state.bytes;
  rc=mos_role_ram_alloc(4,bytes,4096,&id);if(rc)return rc;
  struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,bytes);o->id=id;
+ o->state_q8=(void *)((u8 *)o+state.q8);o->state_q8_capacity=state.positional_capacity;
+ o->state_regions=(void *)((u8 *)o+state.regions);o->state_regions_capacity=state.region_capacity;
  o->program_source=binding.source;
  o->program_banks=(void *)((u8 *)o+binding.banks_offset);
  o->program_maps=(void *)((u8 *)o+binding.maps_offset);

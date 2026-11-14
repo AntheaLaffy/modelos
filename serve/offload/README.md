@@ -365,3 +365,10 @@ The former C reconstruction from compiled prompt constants is removed.
 through the actual Image and Memory implementations, including missing,
 context-mismatched and corrupt descriptors. This still does not establish
 nonzero snapshot publication or prefix reuse.
+
+The schema workspace API sizes decoded pool and initial Region arrays after
+the existing charged owner prefix, with checked alignment and overflow.
+The provider allocates that entire tail in its existing owner Object and uses
+its actual capacities. Fixed arrays sized by the compiled QSA count are
+removed; model state dimensions now come from the admitted schema. These
+tables are metadata, not another state payload or allocator.
