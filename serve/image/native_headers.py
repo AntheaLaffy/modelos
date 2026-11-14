@@ -13,19 +13,15 @@ engine reads their tables at run time through `serve/gpu-l1/generic/engine.h`
 those two still come from the captured input.
 """
 
-from pathlib import Path
 
-
-def binding(manifest, header, output, *, training=False):
-    """The kernel has one model-free bootstrap; geometry comes from the disk."""
+def validate_directory(header, *, training=False):
+    """Admit directory metadata without producing model-specific kernel input."""
     from serve.image.native_image import HEADER
     values = HEADER.unpack(header)
     if values[0] != b"MOSNAT01" or values[1] != 3:
         raise ValueError("Native activation requires a self-describing v3 model disk")
     if training:
         raise ValueError("Paired training state requires a runtime Job descriptor")
-    Path(output).write_text("/* Model metadata is read from the selected v3 disk. */\n"
-                            "#define MOS_NATIVE_RUNTIME_ONLY 1\n")
     return "runtime-directory"
 
 

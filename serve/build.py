@@ -168,8 +168,8 @@ native_text_catalog = native_text_inputs(native_catalog, native_tokenizer)
 from serve.image.native_descriptor import read_published as read_native_header
 with (model_dir / model_manifest["payload"]["file"]).open("rb") as stream:
     model_header = read_native_header(model_manifest, stream)
-from serve.image.native_headers import binding as emit_native_binding
-native_binding = emit_native_binding(model_manifest, model_header, GPU / "native-image-data.h",
+from serve.image.native_headers import validate_directory
+native_binding = validate_directory(model_header,
     training=bool(image_inputs.get("training_state", {}).get("directory")))
 training_state = emit_training_state(image_inputs.get("training_state", {}).get("directory"), GPU,
     image_inputs.get("training_state", {}).get("forward"))
@@ -223,6 +223,7 @@ core = GPU / "core"
 # The canonical Rust owner obtains identity/accounting from the fenced runtime
 # context. Retire the old model-dependent generated Rust input from this build.
 (GPU / "image.rs").unlink(missing_ok=True)
+(GPU / "native-image-data.h").unlink(missing_ok=True)
 offload_payload, offload_objects, offload_provenance = prepare_offload(REPO, GPU / "offload", image_inputs.get("offload_source"))
 if strata_data_report and Path(strata_data_report["source_catalog"]).resolve() != (Path(offload_provenance["source_catalog"]["directory"]) / "catalog.bin").resolve():
     raise ValueError("Fresh data must use the canonical offload source catalog")
