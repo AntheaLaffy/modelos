@@ -455,7 +455,7 @@ class FlashDescriptor(unittest.TestCase):
 
 
     def test_source_catalogue_is_borrowed_from_each_selected_image(self):
-        self.assertEqual(ROOT.size,104)
+        self.assertEqual(ROOT.size,112)
         holders=[]
         for physical,key in ((0,1),(256,2)):
             catalog=source_catalog(1000,physical,key)

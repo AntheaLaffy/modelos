@@ -221,7 +221,7 @@ def prepare(config, header, *, programs=None, graphs=None):
         payload = combined
     tensor_source = data_source(banks,spans,aliases,m['source_logical_bytes'],initialized,payload.stat().st_size)
     description = None
-    live_binding = live_report = None
+    live_binding = live_report = expert_binding = None
     if prefill_source is not None:
         live_report = live_roles(m,aliases)
         residency=graphs['residency']
@@ -237,6 +237,8 @@ def prepare(config, header, *, programs=None, graphs=None):
         geometry=weight_report['geometry']
         if r['layers']!=geometry['layers'] or r['experts']!=geometry['experts']:
             raise ValueError('Live routing geometry differs from selected model weights')
+        from models.flash.tier import encode as encode_experts
+        expert_binding=encode_experts(m,geometry,catalog)
         live_report['residency']=residency
         live_report['draft']=graphs.get('draft')
         args=source_arguments(m['source_run'])
@@ -258,7 +260,7 @@ def prepare(config, header, *, programs=None, graphs=None):
         context = int(arguments[arguments.index('--max-context')+1])
         description = dict(key=2, name=text_meta['model'], context=context, vocab=text_meta['vocab'])
         footer = flash_descriptor(payload_bytes=payload.stat().st_size, programs=programs,
-            data=tensor_source,catalog=catalog_source,live=live_binding,controls=control_report['source'] if control_report else None,graphs=graphs,
+            data=tensor_source,catalog=catalog_source,live=live_binding,experts=expert_binding,controls=control_report['source'] if control_report else None,graphs=graphs,
             prompt=dict(offset=prompt_offset,bytes=prefill_bytes) if prefill_bytes else None,
             text=dict(offset=text_offset,bytes=text_bytes),state=checkpoint_source,initialization=payload,**description)
         combined = header.parent/'strata-model-initialization.bin'

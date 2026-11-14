@@ -1,7 +1,7 @@
 """Immutable Flash identity, Program and Tensor/control initialization directory."""
 import struct
 
-ROOT = struct.Struct('<8sIIQQQIIQIIIIIIIIIIII')
+ROOT = struct.Struct('<8sIIQQQIIQIIIIIIIIIIIIII')
 TEXT = struct.Struct('<QQ')
 BANK = struct.Struct('<QQII')
 ALIAS = struct.Struct('<IIQ')
@@ -130,7 +130,7 @@ def _data(source, at):
     return bytearray(header+bank_data+span_data+alias_data)
 
 
-def encode(*, payload_bytes, name, context, vocab, programs, data, controls, graphs, text=None, state=None, prompt=None, catalog=None, live=None, key=2, initialization=None):
+def encode(*, payload_bytes, name, context, vocab, programs, data, controls, graphs, text=None, state=None, prompt=None, catalog=None, live=None, experts=None, key=2, initialization=None):
     """Return the append-only directory suffix, with no kernel C binding."""
     if (type(payload_bytes) is not int or not 0 < payload_bytes <= 0xffffffffffffffff or
             type(key) is not int or not 0 < key <= 0xffffffffffffffff or
@@ -188,15 +188,17 @@ def encode(*, payload_bytes, name, context, vocab, programs, data, controls, gra
             catalog_data=TEXT.pack(offset,size)
         live_data = bytes(live) if live is not None else b''
         live_at = graphs_at+len(graph_data)+len(state_data)+len(text_data)+len(prompt_data)+len(catalog_data) if live_data else 0
-        name_at = graphs_at + len(graph_data) + len(state_data) + len(text_data) + len(prompt_data) + len(catalog_data) + len(live_data)
-        root = ROOT.pack(b'MOSFLS01',10,ROOT.size,payload_bytes,key,context,vocab,name_at,
-                         programs['bytes'],len(banks),len(aliases),bank_at,alias_at,data_at,control_at,graphs_at,state_at,text_at,prompt_at,catalog_at,live_at)
+        expert_data=bytes(experts) if experts is not None else b''
+        expert_at=graphs_at+len(graph_data)+len(state_data)+len(text_data)+len(prompt_data)+len(catalog_data)+len(live_data) if expert_data else 0
+        name_at = graphs_at + len(graph_data) + len(state_data) + len(text_data) + len(prompt_data) + len(catalog_data) + len(live_data) + len(expert_data)
+        root = ROOT.pack(b'MOSFLS01',11,ROOT.size,payload_bytes,key,context,vocab,name_at,
+                         programs['bytes'],len(banks),len(aliases),bank_at,alias_at,data_at,control_at,graphs_at,state_at,text_at,prompt_at,catalog_at,live_at,expert_at,0)
         bank_data = b''.join(BANK.pack(b['source'],b['bytes'],b['first'],b['count']) for b in banks)
         alias_data = b''.join(ALIAS.pack(a['bank'],0,a['va']) for a in aliases)
     except (struct.error, OverflowError) as error:
         raise ValueError('Flash directory field exceeds its wire type') from error
     label = name.encode('utf-8')+b'\0'
-    size = len(root)+len(bank_data)+len(alias_data)+len(tensors)+len(control)+len(graph_data)+len(state_data)+len(text_data)+len(prompt_data)+len(catalog_data)+len(live_data)+len(label)
+    size = len(root)+len(bank_data)+len(alias_data)+len(tensors)+len(control)+len(graph_data)+len(state_data)+len(text_data)+len(prompt_data)+len(catalog_data)+len(live_data)+len(expert_data)+len(label)
     offset = (payload_bytes+7)&~7
     total = (offset+size+LOCATOR.size+511)&~511
     if total>0xffffffffffffffff:
@@ -205,6 +207,6 @@ def encode(*, payload_bytes, name, context, vocab, programs, data, controls, gra
     # RAW extents remain restricted to the original prefix before directory.
     struct.pack_into('<Q',tensors,0,total)
     struct.pack_into('<Q',control,0,total)
-    directory = root+bank_data+alias_data+tensors+control+graph_data+state_data+text_data+prompt_data+catalog_data+live_data+label
+    directory = root+bank_data+alias_data+tensors+control+graph_data+state_data+text_data+prompt_data+catalog_data+live_data+expert_data+label
     return (bytes(offset-payload_bytes)+directory+
             bytes(total-offset-size-LOCATOR.size)+LOCATOR.pack(b'MOSFLEND',offset,size,1,0))

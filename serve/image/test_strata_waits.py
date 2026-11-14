@@ -80,6 +80,29 @@ class StrataWaits(unittest.TestCase):
                              {k:draft[k] for k in ('context','window','heads','max_rows','max_drafts','hc','embedding')})
             self.assertEqual(live.draft.min_p_bits,struct.unpack('<I',struct.pack('<f',draft['min_p']))[0])
             self.assertEqual(workspace.bytes,workspace.positions+live.max_tokens*8+live.draft.max_rows*8)
+            # Expert geometry and source keys are carried by this same Image,
+            # independent of any generated C tier catalogue.
+            from models.flash.test_tier import Source as ExpertSource
+            native.mos_image_directory_experts.argtypes=[c.c_void_p,c.c_uint64,c.POINTER(TextSource)]
+            native.mos_model_flash_expert_source.argtypes=[c.c_void_p,c.c_uint64,c.POINTER(ExpertSource)]
+            expert_part=TextSource();expert_source=ExpertSource()
+            self.assertEqual(native.mos_image_directory_experts(image,len(image)-1,c.byref(expert_part)),0)
+            self.assertEqual(native.mos_model_flash_expert_source(c.addressof(image)+expert_part.offset,
+                             expert_part.bytes,c.byref(expert_source)),0)
+            geometry=data['prefill']['weights']['geometry'];e=expert_source.image
+            self.assertEqual((e.layers,e.experts),(geometry['layers'],geometry['experts']))
+            from models.flash.tier import encode as encode_experts
+            manifest=json.loads(Path(data['manifest']).read_text())
+            objects=json.loads(Path(manifest['source_catalog']).with_name('catalog.json').read_text())['objects']
+            expected_experts=encode_experts(manifest,geometry,objects)
+            self.assertEqual(c.string_at(c.addressof(image)+expert_part.offset,expert_part.bytes),expected_experts)
+            from serve.offload.catalog import key
+            self.assertEqual(c.string_at(expert_source.ple,16),key('tensor/per_layer_token_embd.weight',objects))
+            for layer in range(e.layers):
+                self.assertEqual((e.formats[layer].n,e.formats[layer].ff),(geometry['n'],geometry['ff']))
+                for k,name in enumerate(('gate','up','down')):
+                    self.assertEqual(c.string_at(expert_source.keys+layer*48+k*16,16),
+                        key('tensor/blk.'+str(layer)+'.ffn_'+name+'_exps.weight',objects))
             execution=data['prefill']['state']['execution']
             rotary=execution['rotary']
             self.assertEqual({k:getattr(source.weights.state.contents.rotary,k) for k in rotary},rotary)

@@ -1,11 +1,7 @@
 /* SPDX-License-Identifier: MIT */
-/* Production CPU dispatcher ABI and the admitted expert catalogue. */
+/* Production CPU dispatcher ABI. Model geometry belongs to the activated Image. */
 #include "platform.h"
 #include "residency.c"
-#include "strata-tier-data.h"
-#include "offload-fixtures.h"
-__attribute__((used,retain,visibility("default")))
-const struct mos_strata_tier_image *mos_strata_initial_tier_image(void) {return &strata_tier_image;}
 
 char *mos_strata_getenv(const char *name){return NULL;}
 long mos_strata_strtol(const char *s,char **end,int base){role_panic("ROLE_CPU_RUNTIME_FATAL unexpected parser\n");__builtin_unreachable();}

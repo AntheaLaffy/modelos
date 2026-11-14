@@ -27,3 +27,6 @@ pub use slots::{mos_model_flash_slots_layout,mos_model_flash_slot_address};
 
 mod expert;
 pub use expert::mos_model_flash_expert_layout;
+
+mod tier;
+pub use tier::mos_model_flash_expert_source;

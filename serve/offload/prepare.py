@@ -15,7 +15,6 @@ import shutil
 import struct
 import subprocess
 import zlib
-from serve.offload.catalog import key
 
 
 def prepare(repo, output, source_catalog=None):
@@ -99,33 +98,6 @@ def prepare(repo, output, source_catalog=None):
         # Do not accept paths chosen by input metadata outside its asset.
         if catalog_provenance["file"] != "catalog.bin":
             raise ValueError("Unsupported catalog payload path")
-        header += (
-            "static const unsigned char mos_offload_ple_source_key[16]={"
-            + ",".join(
-                map(
-                    str,
-                    key(
-                        "tensor/per_layer_token_embd.weight",
-                        catalog_provenance["objects"],
-                    ),
-                )
-            )
-            + "};\n"
-        )
-    else:
-        header += "static const unsigned char mos_offload_ple_source_key[16]={0};\n"
-    # The retained production Image has48 mixed-quant expert layers. Keep
-    # semantic names in this producer; runtime gets only typed source keys.
-    layer_keys = []
-    for layer in range(48):
-        roles = []
-        for role in ("gate", "up", "down"):
-            roles.append(key(
-                "tensor/blk." + str(layer) + ".ffn_" + role + "_exps.weight",
-                catalog_provenance["objects"],
-            ) if catalog_provenance else bytes(16))
-        layer_keys.append("{" + ",".join("{" + ",".join(map(str, k)) + "}" for k in roles) + "}")
-    header += "static const unsigned char mos_offload_expert_source_keys[48][3][16]={" + ",".join(layer_keys) + "};" + chr(10)
     header += (
         "static const unsigned mos_offload_source_experts[]={"
         + ",".join(map(str, metadata["ram_experts"]))
@@ -138,7 +110,7 @@ def prepare(repo, output, source_catalog=None):
     if not (target.is_file() and target.stat().st_size == len(payload)
             and target.read_bytes() == payload):
         target.write_bytes(payload)
-    for name in ("strata-tier-data.h", "strata-dispatch-data.h"):
+    for name in ("strata-dispatch-data.h",):
         shutil.copyfile(source / name, output / name)
     subprocess.run(
         ["python3", str(repo / "tools/offload/build_dispatch.py")], check=True

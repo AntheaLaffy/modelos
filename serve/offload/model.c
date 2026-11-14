@@ -32,6 +32,7 @@ struct joint_owner {
  const struct mos_source_catalog *source_catalog; /* borrowed from this Image through retirement */
  struct mos_image_text_source text_source;
  const struct mos_flash_live *live;
+ struct mos_flash_expert_source expert_source;
  struct mos_program_image programs;
  struct mos_program_source program_source;
  struct mos_image_graphs graphs;
@@ -700,6 +701,11 @@ static int joint_program_start(struct joint_owner **out,const void *raw,u64 raw_
  const struct mos_flash_expert_abi expert_abi={sizeof(struct mos_strata_residency),sizeof(struct mos_expert_entry),sizeof(struct mos_expert_layer),sizeof(struct joint_object),sizeof(struct mos_expert_backing),sizeof(struct mos_move_item),sizeof(struct expert_placement_pair),sizeof(struct mos_native_dma),sizeof(struct mos_strata_pair),sizeof(struct mos_policy_observation),sizeof(struct mos_policy_row)};
  struct mos_flash_expert_workspace experts;
  rc=mos_model_flash_expert_layout((const u8 *)raw+live_source.offset,live_source.bytes,slots.bytes,&expert_abi,&experts);if(rc)return rc;
+ struct mos_image_text_source expert_source;struct mos_flash_expert_source tier;
+ rc=mos_image_directory_experts(raw,raw_bytes,&expert_source);if(rc)return rc;
+ if(!expert_source.bytes)return -ENODATA;
+ rc=mos_model_flash_expert_source((const u8 *)raw+expert_source.offset,expert_source.bytes,&tier);if(rc)return rc;
+ if(tier.image.layers!=experts.layer_count||(u64)tier.image.layers*tier.image.experts!=experts.count)return -EINVAL;
  struct mos_image_text_source state_source;struct mos_checkpoint_schema_workspace state;
  rc=mos_image_directory_state(raw,raw_bytes,&state_source);if(rc)return rc;
  if(!state_source.bytes)return -ENODATA;
@@ -708,7 +714,7 @@ static int joint_program_start(struct joint_owner **out,const void *raw,u64 raw_
  struct mos_object_id id;u64 bytes=state.bytes;
  rc=mos_role_ram_alloc(4,bytes,4096,&id);if(rc)return rc;
  struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,bytes);o->id=id;
- o->live=live.source;
+ o->live=live.source;o->expert_source=tier;
  o->expert_count=experts.count;o->layer_count=experts.layer_count;
  o->residency=(void *)((u8 *)o+experts.residency);
  o->selected=(void *)((u8 *)o+experts.selected);
@@ -1417,13 +1423,13 @@ static int joint_bind_poll(struct joint_owner *o) {
    .context=o->live->draft.context,.max_rows=o->live->draft.max_rows,.heads=o->live->draft.heads};
  }
 #endif
- const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
+ const struct mos_strata_tier_image *image=&o->expert_source.image;
  if(image->layers!=o->layer_count||(u64)image->layers*image->experts!=o->expert_count){rc=-EINVAL;goto failed;}
  for(unsigned l=0;l<o->layer_count;l++) {
   o->layers[l].format=&image->formats[l];o->layers[l].experts=image->experts;
-  for(unsigned k=0;k<3;k++){o->layers[l].tensors[k]=mos_source_object_find(o->source_catalog,mos_offload_expert_source_keys[l][k]);if(!o->layers[l].tensors[k]){rc=-ENODATA;goto failed;}}
+  for(unsigned k=0;k<3;k++){o->layers[l].tensors[k]=mos_source_object_find(o->source_catalog,o->expert_source.keys[l][k]);if(!o->layers[l].tensors[k]){rc=-ENODATA;goto failed;}}
  }
- const struct mos_source_object *ple=mos_source_object_find(o->source_catalog,mos_offload_ple_source_key);if(!ple){rc=-ENODATA;goto failed;}
+ const struct mos_source_object *ple=mos_source_object_find(o->source_catalog,o->expert_source.ple);if(!ple){rc=-ENODATA;goto failed;}
  /* Each publication receives aligned command storage and its native tail.
   * Work and the binding prefix share this region; CE initialization has a
   * separate region so fetched copy commands are never overwritten. One
@@ -1509,8 +1515,8 @@ static int joint_bind_poll(struct joint_owner *o) {
   JOINT_CHECK(prefill_load(o));
   JOINT_CHECK(joint_channel_put(o));o->load_phase=5;return 0;
  case 5: {
-  const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
-  const struct mos_source_object *ple=mos_source_object_find(o->source_catalog,mos_offload_ple_source_key);
+  const struct mos_strata_tier_image *image=&o->expert_source.image;
+  const struct mos_source_object *ple=mos_source_object_find(o->source_catalog,o->expert_source.ple);
 #define JV(n) (o->views[MOS_STRATA_ROLE_##n].cpu)
  struct mos_strata_instance_binding binding={.image=image,.ple_buffer=o->ple_rows.cpu,.ple_buffer_physical=o->ple_rows.physical,.residency=o->residency,.residency_bytes=((u64)o->expert_count*sizeof(*o->residency)),.layers=o->layers,.entries=o->entries,.entry_count=o->expert_count,.selected=o->selected,.selected_capacity=o->expert_count,.scratch_slot=MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,.ple_source=ple,
   .io={.tokens=JV(TOK),.steps=JV(STEP),.positions=JV(POS),.commit=JV(COMMIT),.output=JV(OUT),.ids=JV(IDS),.gpu_slots=o->slots.cpu,

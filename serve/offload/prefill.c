@@ -1127,7 +1127,7 @@ static int prefill_ple(struct joint_owner *o,u32 rows) {
 static int prefill_workspace(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;struct prefill_buffers *b=&p->buf;
  const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;
- const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
+ const struct mos_strata_tier_image *image=&o->expert_source.image;
  u64 t=p->source.chunk,d=(u64)g->n*g->hc,c=g->zv+2ULL*g->hk*g->s,tk=t*g->top_k,end=0,gub=0,db=0,blob=0;
  u64 nb=DIV_ROUND_UP(min_t(u64,PF_GSB,t),PF_GCH),max_j=0,max_i=0;int rc;
  u64 qz=(u64)g->heads*g->head_dim,cap=g->idx_top_k+PF_IDX_BLOCK-1,max_blocks=0;
