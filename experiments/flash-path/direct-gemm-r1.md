@@ -47,3 +47,19 @@ AST and official existing-scene dry-run pass. No build object was mutated
 by these CPU checks. The next detached build uses the existing two-disk
 inputs under the normal writer/GPU locks; no time-window takeover or mixed
 execution claim accompanies the Flash affected scene.
+
+
+The first attempt failed at kernel link, before any guest or request:
+`undefined symbol: mos_instance_model_name`, called from the new native text
+routing path. No `bench-flash-direct-gemm-r1` job directory was created.
+Its build/phase/stdout logs remain in the DMA lane, along with the new
+`direct-gemm-r1-failure.json`; there is no GEMM latency/output result.
+
+Peer commit21b7f834 already fixes the missing Rust partial-link root, and
+replaces the new freestanding `strcpy` call with the guarded `memcpy`.
+Inspection confirms the public C ABI remains rooted alongside
+`mos_instance_text`, and name copying retains its bounded owned buffer.
+The actual posted-name CPU fixture passes1 test in0.083s after the fix.
+No duplicate repair or peer-file edit was needed. The same affected scene
+will retry as direct-gemm-r2 with the same two-disk input and PF0 settings;
+this is recovery from a pre-guest integration failure, not another timing arm.
