@@ -1,0 +1,17 @@
+# Original-engine Image tools
+
+These build-time tools describe the original Flash Programs and state, and
+prepare source captures for the shared ModelOS Image. They retain original
+kernel payloads and typed ABI metadata.
+
+context_capture.py runs the annotated reference engine with explicit context
+and slot capacities. context_recorder.py rebuilds the existing host interposer
+atomically, using the canonical executable-ownership port from
+serve/core/strata-model-memory.c. Ownership follows the running ELF file,
+including a renamed or linked engine, while shared-library allocations stay
+outside that model classification.
+
+Run python3 serve/core/strata-model-memory-test.py for that host ABI check.
+A successful rebuild or ownership check does not establish complete capture
+coverage or ModelOS output agreement. Missing source-write coverage still
+fails the capture; failed recordings are retained.

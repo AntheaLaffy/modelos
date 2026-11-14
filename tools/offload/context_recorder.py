@@ -9,7 +9,24 @@ build/GPU locks. Streaming output and actual I/O errors remain authoritative.
 from pathlib import Path
 import argparse,subprocess,os
 
+def function_span(text, signature):
+    start = text.index(signature)
+    body = text.index('{', start)
+    depth, end = 1, body + 1
+    while depth:
+        depth += (text[end] == '{') - (text[end] == '}')
+        end += 1
+    return start, end
+
+
 def source(text):
+    # The retained recorder skeleton is a build input. Bind its executable
+    # ownership port to the ONE canonical source, rather than an older copy.
+    signature = 'static int mos_model_caller(void *address)'
+    canonical = (Path(__file__).resolve().parents[2] / 'serve/core/strata-model-memory.c').read_text()
+    begin, end = function_span(canonical, signature)
+    old_begin, old_end = function_span(text, signature)
+    text = text[:old_begin] + canonical[begin:end] + text[old_end:]
     start=text.index('static void write_all(const void *p, size_t n)\n{')
     end=text.index('\nstatic void event(',start)
     return text[:start]+'''static void write_all(const void *p, size_t n)

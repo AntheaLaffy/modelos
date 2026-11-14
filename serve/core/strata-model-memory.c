@@ -3,15 +3,21 @@
  * allocation calls made by the source engine belong to model data. Driver
  * graph/program heaps remain untouched when a fresh Instance is initialized.
  */
+/* The capture launcher may rename/hardlink the source executable to
+ * /out/engine. File identity proves main-module ownership without relying
+ * on argv, a basename whitelist, or any content fingerprint. */
+#include <sys/stat.h>
 static int mos_model_caller(void *address)
 {
-    Dl_info info;
+    Dl_info info;struct stat executable,module;
     int previous=inside;inside=1;
-    int found=dladdr(address,&info);inside=previous;
-    if(!found || !info.dli_fname)return 0;
-    const char *name=strrchr(info.dli_fname,'/');name=name?name+1:info.dli_fname;
-    return !strcmp(name,"strata");
+    int found=dladdr(address,&info);
+    int model=found && info.dli_fname &&
+        !stat("/proc/self/exe",&executable) && !stat(info.dli_fname,&module) &&
+        executable.st_dev==module.st_dev && executable.st_ino==module.st_ino;
+    inside=previous;return model;
 }
+
 void modelos_strata_model_range(unsigned add,unsigned host,void *pointer,uint64_t bytes)
 {
     if(inside || !pointer || (add && !bytes))return;
