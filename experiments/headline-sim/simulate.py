@@ -417,7 +417,11 @@ def main():
     out = dict(rows=rows, slo=dict(first_token_ms=a.slo_first_token_ms, per_token_ms=a.slo_per_token_ms),
                trace_models=len(trace), hours=a.hours, scale=a.scale, copies=a.copies,
                park_when_idle=not a.no_park,
-               capacity=dict(ram_gib=GUEST_RAM_GIB, vram_gib=GUEST_VRAM_GIB))
+               # The pools the run actually used: a Flash set leaves less free.
+               capacity=dict(ram_gib=(FLASH_GUEST_RAM_GIB if "flash" in a.model
+                                      else GUEST_RAM_GIB),
+                             vram_gib=(FLASH_GUEST_VRAM_GIB if "flash" in a.model
+                                       else GUEST_VRAM_GIB)))
     if a.json:
         print(json.dumps(out, indent=1))
         return
