@@ -145,7 +145,7 @@ none of these components advertises256K or a successful serving cache hit.
 ## 2026-11-14 implementation and actual GPU failures
 
 The exact-token compressed radix index and tier metadata are published in
-\`serve/cache\` (a096e6eb, 41f80d2e). The owner supplies immutable token storage
+`serve/cache` (a096e6eb, 41f80d2e). The owner supplies immutable token storage
 and a node arena. Only complete saved consumed positions match; lookup retains
 the final prompt row without saved logits. Exact Image/storage generations,
 tokenizer/layout, adapter and sharing scope are separate identity fields.
@@ -157,9 +157,9 @@ of this is connected to a serving restore or establishes a cache speedup.
 
 The original source capture at 262144 context/slot-context and four slots
 loaded Strata successfully, but failed with engine exit206:
-\`STRATA_CAPTURE_UNJOURNALED bank=38 offset=217088\`. The retained job is
-\`/workspaces/modelos/jobs/bench-flash-context-capture-r1\`. Its outer
-\`done.json.pass_=true\` contradicts the nested source \`pass_=false\`; the latter
+`STRATA_CAPTURE_UNJOURNALED bank=38 offset=217088`. The retained job is
+`/workspaces/modelos/jobs/bench-flash-context-capture-r1`. Its outer
+`done.json.pass_=true` contradicts the nested source `pass_=false`; the latter
 is the actual capture outcome. No 256K source Image or native execution was
 delivered. The adapter now preserves its own capture-result.json and propagates
 failure to the official parent (24b5337c, 8a32340c); ordinary optional oracles
@@ -171,8 +171,8 @@ initial boundary; the GPU retry must still establish whether the journal
 failure is resolved. Recorder coverage checks were not relaxed.
 
 The fixed low-RAM job
-\`/workspaces/modelos/jobs/bench-flash-kv-disk24-r1\` used exactly24576MiB in
-\`guest/launcher.json\` (the generic memory receipt still labels32768).
+`/workspaces/modelos/jobs/bench-flash-kv-disk24-r1` used exactly24576MiB in
+`guest/launcher.json` (the generic memory receipt still labels32768).
 Actual Expert RAM allocation was18,585,472,000B. The warmup prompt read
 1,767,398,400B for844Experts from disk; the next prompt read606,745,600B for309
 Experts before timing out. Its final observation was D=4294967289 (the normal
