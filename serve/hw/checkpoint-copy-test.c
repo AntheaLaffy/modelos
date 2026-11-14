@@ -8,6 +8,7 @@
 #include <string.h>
 typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #include "../offload/checkpoint-plan.c"
+#include "../offload/checkpoint-position.c"
 #include "../offload/checkpoint-copy.c"
 int real_native_post(struct mos_native_channel *,u64,u32,u32 *,u32,u64 *);
 int real_native_poll(struct mos_native_channel *,u64);
@@ -17,9 +18,10 @@ static struct mos_checkpoint_copy job;
 static struct mos_native_dma copies[64];static u32 commands[1024],release_word;
 static struct mos_checkpoint_copy_io io={copies,64,commands,1024,0x2000,0x3000,&release_word,7};
 static u32 gdn[16],ple[9],tail[6],dead[2],position,pooled[18];static u8 packed[136];
+static u8 key[2048],value[2048],key_scale[64],value_scale[64],whole[3320];
 static struct mos_checkpoint_qsa q={0x12000,0x13000,0x14000,0x15000,32,9};
 static struct mos_checkpoint_shape shape={0x10000,32,0x11000,sizeof(ple),2,1,2,4,&q};
-static struct mos_checkpoint_region regions[8];static u32 region_count;static u64 payload;
+static struct mos_checkpoint_region regions[32];static u32 region_count;static u64 payload;
 static unsigned posts,busy,post_error,unknown_post,poll_error;
 int mos_native_post(struct mos_native_channel *c,u64 push,u32 words,u32 *release,u32 value,u64 *ticket)
 {
@@ -35,7 +37,9 @@ static void *mapped(u64 a,u32 n)
  struct {u64 va;void *cpu;size_t bytes;} maps[]={
   {0x10000,gdn,sizeof(gdn)},{0x11000,ple,sizeof(ple)},{0x12000,tail,sizeof(tail)},
   {0x13000,dead,sizeof(dead)},{0x14000,&position,4},{0x15000,pooled,sizeof(pooled)},
-  {0x20000,packed,sizeof(packed)}};
+  {0x20000,packed,sizeof(packed)},{0x40000,key,sizeof(key)},{0x50000,value,sizeof(value)},
+  {0x60000,key_scale,sizeof(key_scale)},{0x70000,value_scale,sizeof(value_scale)},
+  {0x80000,whole,sizeof(whole)}};
  for(unsigned i=0;i<sizeof(maps)/sizeof(*maps);i++)if(a>=maps[i].va&&
     a-maps[i].va<=maps[i].bytes&&n<=maps[i].bytes-(a-maps[i].va))
   return (u8 *)maps[i].cpu+(a-maps[i].va);
@@ -134,5 +138,41 @@ int main(void)
  assert(copies[4].destination==0x1000000000ULL+(4ULL<<30));
  mos_checkpoint_copy_cancel(&job);release_word=io.value;
  assert(mos_checkpoint_copy_poll(&job)==-ECANCELED&&job.completed_bytes==large.bytes);
+ /* Compose positional and running plans. The completed pooled prefix ends
+  * exactly where DEAD's restore-only spare begins. A new private bank map
+  * can scatter the canonical payload differently without changing its key. */
+ reset();int pages[]={2,0,1};struct mos_checkpoint_q8 kv={0x40000,0x50000,0x60000,0x70000,0x15000,
+  pages,3,4,4,2,64,2,4,9,0};
+ for(unsigned i=0;i<sizeof(key);i++){key[i]=i%251;value[i]=i%239;}
+ for(unsigned i=0;i<sizeof(key_scale);i++){key_scale[i]=i;value_scale[i]=i+99;}
+ u8 saved_key[2048],saved_value[2048],saved_scale[64],saved_vscale[64];
+ memcpy(saved_key,key,sizeof(key));memcpy(saved_value,value,sizeof(value));
+ memcpy(saved_scale,key_scale,sizeof(key_scale));memcpy(saved_vscale,value_scale,sizeof(value_scale));
+ assert(!mos_checkpoint_running_plan(&shape,9,regions,32,&region_count,&payload));
+ u32 pos_count;u64 pos_bytes;
+ assert(!mos_checkpoint_q8_plan(&kv,9,regions+region_count,32-region_count,&pos_count,&pos_bytes));
+ for(unsigned i=0;i<pos_count;i++)regions[region_count+i].offset+=payload;
+ region_count+=pos_count;
+ assert(payload+pos_bytes==sizeof(whole));
+ assert(!mos_checkpoint_copy_start(&job,&channel,regions,region_count,0x80000,sizeof(whole),MOS_CHECKPOINT_SAVE,&io));
+ complete();assert(mos_checkpoint_copy_poll(&job)==1);
+ memset(key,0xa5,sizeof(key));memset(value,0xa5,sizeof(value));
+ memset(key_scale,0xa5,sizeof(key_scale));memset(value_scale,0xa5,sizeof(value_scale));
+ memset(gdn,0,sizeof(gdn));memset(pooled,0xa5,sizeof(pooled));
+ pages[0]=1;pages[1]=3;pages[2]=0;
+ assert(!mos_checkpoint_running_plan(&shape,9,regions,32,&region_count,&payload));
+ assert(!mos_checkpoint_q8_plan(&kv,9,regions+region_count,32-region_count,&pos_count,&pos_bytes));
+ for(unsigned i=0;i<pos_count;i++)regions[region_count+i].offset+=payload;
+ region_count+=pos_count;
+ assert(!mos_checkpoint_copy_start(&job,&channel,regions,region_count,0x80000,sizeof(whole),MOS_CHECKPOINT_RESTORE,&io));
+ complete();assert(mos_checkpoint_copy_poll(&job)==1);
+ int old_pages[]={2,0,1};
+ for(unsigned i=0;i<3;i++){
+  assert(!memcmp(key+pages[i]*512,saved_key+old_pages[i]*512,512));
+  assert(!memcmp(value+pages[i]*512,saved_value+old_pages[i]*512,512));
+  assert(!memcmp(key_scale+pages[i]*16,saved_scale+old_pages[i]*16,16));
+  assert(!memcmp(value_scale+pages[i]*16,saved_vscale+old_pages[i]*16,16));
+ }
+ assert(gdn[0]==100&&pooled[0]==0x55555555&&pooled[4]==401&&pooled[5]==402&&pooled[6]==0xa5a5a5a5);
  return 0;
 }
