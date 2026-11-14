@@ -146,5 +146,34 @@ class BenchSubmission(unittest.TestCase):
                 'fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB); print("exclusive")\n', str(path)],
                 capture_output=True, text=True).stdout)
 
+    def test_parking_report_reads_completed_requests_not_a_state_field(self):
+        # A parked model that reports `ready` and serves nothing is the failure this table exists to
+        # catch: the wake column is the traffic's completed count, and a sample with no traffic must
+        # not read as a success.
+        import tempfile
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'bench/tables').mkdir(parents=True)
+            (root / 'bench/tables/t.toml').write_text(
+                'title = "t"\n'
+                'mode = "parking"\n'
+                'line = ["p"]\n'
+                'columns = ["Line", "Cycle", "Park", "Wake", "Complete"]\n'
+                'fields = ["line", "sample", "park_ms", "wake_ms", "wake_complete"]\n')
+            row = {'case': 'p', 'values': {'measurements': {'parking': {'cases': 4, 'samples': [
+                {'sample': 0, 'park_to_retained_ns': 63096417, 'wake_to_ready_ns': 45620000,
+                 'traffic': {'complete': 4, 'requests': 4}},
+                {'sample': 1, 'park_to_retained_ns': 67773828, 'wake_to_ready_ns': 45540000,
+                 'traffic': {'complete': 0, 'requests': 4}}]}}}}
+            (root / 'results').mkdir()
+            (root / 'results/index.jsonl').write_text(json.dumps(row) + '\n')
+            out = []
+            with patch.object(bench, 'ROOT', root), patch.object(bench, 'BENCH', root / 'bench'), \
+                    patch('builtins.print', lambda *a, **k: out.append(' '.join(map(str, a)))):
+                bench.cmd_report(argparse.Namespace(table='t'))
+            text = '\n'.join(out)
+            self.assertIn('| p | 0 | 63.1 | 45.62 | 4/4 |', text)
+            self.assertIn('| p | 1 | 67.77 | 45.54 | 0/4 |', text)
+
 
 if __name__=='__main__':unittest.main()

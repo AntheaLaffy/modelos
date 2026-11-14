@@ -554,6 +554,8 @@ def cmd_report(a):
         if tables.get("note"):
             print("\n" + tables["note"])
         return
+    if tables.get("mode") == "parking":
+        return report_parking(tables, by_case)
     if tables.get("mode") == "per-model":
         return report_per_model(tables, by_case)
     if tables.get("mode") == "static":
@@ -698,6 +700,54 @@ def report_per_model(tables, by_case):
                 value = entry.get("line", line_case) if field == "line" else at(entry, field)
                 if isinstance(value, float):
                     value = round(value, 2)
+                cells.append("-" if value is None else str(value))
+            print("| " + " | ".join(cells) + " |")
+    if tables.get("note"):
+        print("\n" + tables["note"])
+
+
+def report_parking(tables, by_case):
+    """One row per park/wake sample, from the scene's own parking receipts.
+
+    A parked model must be proved to wake by completed Requests, not by a state field, and the
+    cost must be the guest's own phases rather than host wall time: park and wake each split
+    into submit, copy, map and fence, over the model's real weight bytes. `parked_delta_bytes`
+    is the object-tier difference against the final unloaded state, so it says whether the
+    weights actually left the tier they parked out of.
+    """
+    print(f"# {tables['title']}\n")
+    print("| " + " | ".join(tables["columns"]) + " |")
+    print("|" + "---|" * len(tables["columns"]))
+    for line_case in tables["line"]:
+        row = by_case.get(line_case)
+        parking = None
+        for prefix in ("", "values.", "values.measurements."):
+            found = at(row, prefix + "parking") if row else None
+            if isinstance(found, dict):
+                parking = found
+                break
+        if not parking or not parking.get("samples"):
+            print(f"| {line_case} |" + " not measured |" * (len(tables["columns"]) - 1))
+            continue
+        for sample in parking["samples"]:
+            park, wake = sample.get("park_profile") or {}, sample.get("wake_profile") or {}
+            traffic = sample.get("traffic") or {}
+            cells = []
+            for field in tables["fields"]:
+                if field == "line":
+                    value = line_case
+                elif field == "park_ms":
+                    value = round((sample.get("park_to_retained_ns") or 0) / 1e6, 2)
+                elif field == "wake_ms":
+                    value = round((sample.get("wake_to_ready_ns") or 0) / 1e6, 2)
+                elif field == "park_copy_ms":
+                    value = round((park.get("park_copy_ns") or 0) / 1e6, 2)
+                elif field == "wake_copy_ms":
+                    value = round((wake.get("wake_copy_ns") or 0) / 1e6, 2)
+                elif field == "wake_complete":
+                    value = "%s/%s" % (traffic.get("complete"), traffic.get("requests"))
+                else:
+                    value = sample.get(field)
                 cells.append("-" if value is None else str(value))
             print("| " + " | ".join(cells) + " |")
     if tables.get("note"):

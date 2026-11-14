@@ -156,6 +156,8 @@ kind = "perf"
 case = "bench-headline-qwen4-parkwake"
 runtime = "~30 min (the many-model scene plus two retained park/wake cycles)"
 tolerance = "wake within 15%; the completed count of the 4 wake cases is exact"
+# Measured 2026-11-14 00:30 UTC, two cycles: park->retained 63.10 and 67.77 ms, wake->ready 45.62 and 45.54 ms,
+# each wake 4/4 complete. Rendered by `bench report many-model-parkwake`.
 backs = "docs/osdi/plan.md line 64 (wake after park: ModelOS 36.7 ms, vLLM sleep 1 44.5 ms); docs/design.md quote 225"
 baseline = "bench-headline-qwen4-modelos: the same four Instances with no park cycle; the 36.7 ms retained figure is park->retained and is not a cold-activation number"
 
