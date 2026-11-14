@@ -121,6 +121,9 @@ def freeze(config, storage):
     if config.get("prompt_ids"):
         # The Request's own input IDs, so the reference answers the same prompt.
         result["prompt_ids"] = str(shutil.copy2(config["prompt_ids"], Path(storage) / "prompt-ids.json"))
+    if config.get('capture'):
+        from importlib import import_module
+        result['capture']=import_module('serve.offload.source_capture').freeze(config['capture'],Path(storage))
     return result
 
 
@@ -139,6 +142,9 @@ def validate_reference(row):
 
 def execute(job, config):
     """Acquire source tokens, releasing the GPU before the next queue item."""
+    if config.get('capture'):
+        import runpy
+        return runpy.run_path(config['capture']['adapter'])['execute'](job,config)
     bundle, disk = Path(config["bundle"]), Path(config["disk"])
     root = job / "offload-source"
     root.mkdir()

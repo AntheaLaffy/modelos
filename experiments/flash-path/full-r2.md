@@ -74,3 +74,12 @@ extra RAM. The32GiB guest's observed high-RAM Object at0x87fffff00 confirms
 the34GiB physical top. Native affected CPU geometry tests pass; the eval
 launcher must independently honor explicit RAM and name its existing q35
 max-ram-below-4g=2G layout before the fixed24GiB guest can exercise NVMe.
+
+Advisor audit027f9991 subsequently withdraws the47garbled historical jobs,
+including24.96ms/token. It is not a valid c4 regression target. The retained
+output differences above explain the workload distinction; they are not a
+claim that new rows match Strata. Flash owns reporting that direct agreement.
+The Strata213ms/147.70tok/s table is warm/decode based: cold first-occurrence
+HTTP is about234ms, and its whole-span c4 throughput about138.8tok/s. Compare
+the100.834300 whole-span value on the same basis. No newly inferred cold
+floor or exact-output qualification is claimed for these existing jobs.
