@@ -74,6 +74,7 @@ static int modelos_rm_control(void*s,u32 c,u32 h,u32 op,void*a,unsigned n){
  if(op==7){NV2080_CTRL_GR_SET_CTXSW_PREEMPTION_MODE_PARAMS*p=a;assert(p->flags==1&&p->hChannel>=20&&p->hChannel<=21&&p->cilpPreemptMode==1);preemptions++;if(deny_preempt)return -EIO;}
  if(op==8){assert(h>=10&&h<=11);((NVA06C_CTRL_INTERLEAVE_LEVEL_PARAMS*)a)->tsgInterleaveLevel=priority[h-10];}
  if(op==4){((NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN_PARAMS*)a)->workSubmitToken=0x400d0003+(duplicate?0:tokens*0x10001);tokens++;}return 0;}
+static int capture_fault_record(struct modelos_nv*c,u32 channel,int replay){assert(c&&channel&&!replay);return 0;}
 static u64 second_physical(void*p){return (uintptr_t)p;}
 static void l2_record(unsigned k,u64 a,const void*p,unsigned n){assert(k==42&&!a&&n==sizeof(saved[0])&&records<2);saved[records++]=*(const struct m3_native_context*)p;}
 '''
@@ -91,7 +92,7 @@ int main(void){struct modelos_nv c={.copy_class=9,.group=10,.channel=20};struct 
  assert(m3_native_copy_channel()==2);
  assert(!capture_copy_objects(&c));assert(allocations==6&&memories==4);
  assert(engines[0]==0x104&&engines[1]==0x105);
- assert(!capture_copy_token(&c));assert(!capture_copy_record(&first));assert(records==2);
+ assert(!capture_copy_token(&c));assert(!capture_copy_record(&c,&first));assert(records==2);
  assert(!saved[0].compute_class&&!saved[1].compute_class&&saved[0].token!=saved[1].token);
  assert(saved[0].arena_va+2*ARENA_SIZE==saved[1].arena_va);
  assert(saved[0].arena_pages[0]!=saved[1].arena_pages[0]);

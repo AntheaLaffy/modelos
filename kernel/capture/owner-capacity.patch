@@ -93,7 +93,7 @@
       * usermode aperture does not traverse the system-memory mapping hook. */
      l2_map(c->doorbell, context.doorbell_bytes, context.doorbell_physical);
      l2_record(42, 0, &context, sizeof(context));
-+    ret = capture_second_record(&context); if (ret) goto cleanup;
++    ret = capture_second_record(c,&context); if (ret) goto cleanup;
      modelos_m3_snapshot_inputs();
      l2_record(11, 0, "ready-to-submit", 15);
      pr_info("MODELOS_NATIVE_CONTEXT_READY channel=%x class=%x token=%x put=0 launches=0\n",

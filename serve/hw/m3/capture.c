@@ -4,7 +4,7 @@
  * not reused, so their identities and snapshots remain available to analysis.
  */
 #include <linux/modelos_m3.h>
-#include "../../../bootstrap/channel.h"
+#include "../../../kernels/capture/channel.h"
 #include <linux/memblock.h>
 #include <linux/spinlock.h>
 #include <linux/ktime.h>

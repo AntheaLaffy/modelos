@@ -50,6 +50,32 @@ pub unsafe extern "C" fn mos_gpu_fault_take(ring:*mut Ring,words:*mut u32,put:u3
     ptr::write_volatile(entry.add(7),info&!(1<<31));fence(Ordering::Release);
     (*ring).get=(r.get+1)%r.entries;1
 }
+/// Optional producer binding (record43/boot32). NativeContextv2 stays intact.
+/// roots==0 explicitly records identity only, with no replay permission.
+#[repr(C)]
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub struct Binding {pub version:u64,pub channel:u64,pub instance:u64,pub bytes:u64,
+    pub aperture:u32,pub roots:u32,pub owned:u32,pub reserved:u32}
+impl Binding {
+    pub fn validate(&self)->Result<(),i32> {
+        if self.version!=1||self.channel==0||self.channel>u32::MAX as u64
+            ||self.instance==0||self.instance&4095!=0||self.bytes<0x208
+            ||self.instance.checked_add(self.bytes).is_none_or(|n|n>1u64<<52)
+            ||!matches!(self.aperture,0|2|3)||self.roots>65||self.owned!=1||self.reserved!=0 {return Err(-22);}Ok(())
+    }
+    pub fn accepts(&self,fault:&Fault)->Result<(),i32> {
+        self.validate()?;
+        if self.roots==0||!fault.missing_translation(){return Err(-95);}
+        if fault.instance!=self.instance||fault.instance_aperture!=self.aperture{return Err(-116);}Ok(())
+    }
+}
+/// # Safety
+/// One initialized immutable descriptor, disjoint from device DMA writers.
+#[no_mangle]
+pub unsafe extern "C" fn mos_gpu_fault_binding_validate(binding:*const Binding)->i32 {
+    if storage(binding,1).is_err(){return -22;}match (*binding).validate(){Ok(())=>0,Err(rc)=>rc}
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,6 +107,17 @@ mod tests {
         assert_eq!(words,before);r=saved;r.get=2;
         assert_eq!(mos_gpu_fault_take(&mut r,words.as_mut_ptr(),0,&mut out),-22);
     }}
+    #[test]
+    fn actual_channel_aperture_is_required_and_identity_only_is_not_replay() {
+        let mut binding=Binding{version:1,channel:9,instance:0x400000,bytes:4096,aperture:0,roots:1,owned:1,reserved:0};
+        let fault=Fault{instance:0x400000,instance_aperture:0,info:0xc0000082,..Fault::default()};
+        assert_eq!(binding.accepts(&fault),Ok(()));
+        binding.aperture=2;assert_eq!(binding.accepts(&fault),Err(-116));
+        binding.aperture=0;binding.instance+=4096;assert_eq!(binding.accepts(&fault),Err(-116));
+        binding.instance=fault.instance;binding.roots=0;assert_eq!(binding.accepts(&fault),Err(-95));
+        binding.owned=0;assert_eq!(binding.validate(),Err(-22));
+        assert_eq!(core::mem::size_of::<Binding>(),48);
+    }
     #[test]
     fn permissions_nonreplayable_and_protected_faults_are_not_first_touch() {
         let fault=|info|Fault{info,..Fault::default()};

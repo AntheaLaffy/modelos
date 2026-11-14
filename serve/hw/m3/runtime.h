@@ -35,6 +35,8 @@ int m3_gpu_fault_snapshot(u32 words[5]);
 int m3_gpu_fault_buffer_bind(struct mos_gpu_fault_ring *,u64 physical,u64 bytes);
 int m3_gpu_fault_buffer_poll(struct mos_gpu_fault_ring *,struct mos_gpu_fault *);
 int m3_gpu_fault_buffer_disable(struct mos_gpu_fault_ring *);
+/* Exact original channel instance binding; absent optional handoff=-ENOENT. */
+int m3_gpu_fault_context(u64 channel,struct mos_gpu_fault_binding *);
 /* Same MMU completion sequence as invalidate, with replay START_ACK_ALL.
  * Caller first completes and publishes its Move/mapping fence. */
 int m3_gpu_replay_post(u64 root,u32 tier,u64 *fence);

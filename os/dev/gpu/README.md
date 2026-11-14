@@ -96,3 +96,14 @@ it only after the MMU fence and current Object validation. Pending relocation
 or an old/replaced ticket leaves output untouched. The existing granule query
 uses that same check. First-touch placement and slot projection must check this
 actual identity rather than trusting a nominal Image alias after rebinding.
+
+A separate optional producer binding carries the channel's original instance
+allocation and aperture, from RM `GET_CHANNEL_MEM_INFO`. This is not the PDB
+or a logical Instance ID. Compute bindings include the original replay-root
+updates/readbacks and the explicit fault-ownership handoff; copy bindings
+record identity with roots0 and grant no replay capability. NativeContextv2
+stays288B. Paired record43 becomes boot operation32 only after channel,
+aperture, producer allocation and both replay-root readbacks agree. Legacy
+inputs lacking this record still load, but cannot admit first-touch faults.
+`tests/test_fault_bindings.py` compiles actual producer functions against the
+pinned original RM headers and tests the paired admission; it is CPU-only.

@@ -3,27 +3,52 @@
 #include "ctrl/ctrl2080/ctrl2080fifo.h"
 #include "ctrl/ctrl2080/ctrl2080mc.h"
 #include "channel.h"
-static int capture_channel_replay(struct modelos_nv *c)
+#include "../../os/dev/gpu/fault.h"
+/* Bind a fault's INST to the actual channel allocation, never its PDB/root.
+ * RM uses aperture1 for VID, whereas C369 uses0; keep that conversion explicit.
+ * Copy channels record identity only: KV first touch uses compute channels. */
+static int capture_fault_describe(struct modelos_nv *c,u32 channel,int replay,
+ struct mos_gpu_fault_binding *binding)
 {
-    NV2080_CTRL_CMD_FIFO_GET_CHANNEL_MEM_INFO_PARAMS memory={.hChannel=c->channel};
+    NV2080_CTRL_CMD_FIFO_GET_CHANNEL_MEM_INFO_PARAMS memory={.hChannel=channel};
     int ret=rm_status("channel-instance",modelos_rm_control(c->stack,c->client,c->subdevice,
         NV2080_CTRL_CMD_FIFO_GET_CHANNEL_MEM_INFO,&memory,sizeof(memory)));
     if(ret)return ret;
     const NV2080_CTRL_FIFO_MEM_INFO *instance=&memory.chMemInfo.inst;
-    u32 tier,roots=0;
+    u32 aperture,tier,roots=0;
     switch(instance->aperture){
-    case NV2080_CTRL_CMD_FIFO_GET_CHANNEL_MEM_APERTURE_VIDMEM:tier=1;break;
-    case NV2080_CTRL_CMD_FIFO_GET_CHANNEL_MEM_APERTURE_SYSMEM_COH:
-    case NV2080_CTRL_CMD_FIFO_GET_CHANNEL_MEM_APERTURE_SYSMEM_NCOH:tier=0;break;
+    case NV2080_CTRL_CMD_FIFO_GET_CHANNEL_MEM_APERTURE_VIDMEM:aperture=0;tier=1;break;
+    case NV2080_CTRL_CMD_FIFO_GET_CHANNEL_MEM_APERTURE_SYSMEM_COH:aperture=2;tier=0;break;
+    case NV2080_CTRL_CMD_FIFO_GET_CHANNEL_MEM_APERTURE_SYSMEM_NCOH:aperture=3;tier=0;break;
     default:return -EOPNOTSUPP;
     }
-    ret=modelos_capture_channel_replay(instance->base,instance->size,tier,&roots);
-    pr_info("MODELOS_CHANNEL_REPLAY channel=%x physical=%llx bytes=%llu tier=%u roots=%u status=%d\n",
-        c->channel,instance->base,instance->size,tier,roots,ret);
-    if(ret)return ret;
+    if(!instance->base||(instance->base&4095)||instance->size<0x208||
+       instance->base>~0ULL-instance->size||instance->base+instance->size>(1ULL<<52))return -EINVAL;
+    if(replay){
+        ret=modelos_capture_channel_replay(instance->base,instance->size,tier,&roots);
+        if(ret)return ret;if(!roots||roots>65)return -EIO;
+    }
+    *binding=(struct mos_gpu_fault_binding){.version=1,.channel=channel,
+        .instance=instance->base,.bytes=instance->size,.aperture=aperture,.roots=roots};
+    return 0;
+}
+static int capture_channel_replay(struct modelos_nv *c)
+{
+    struct mos_gpu_fault_binding binding;
+    int ret=capture_fault_describe(c,c->channel,1,&binding);if(ret)return ret;
     NV2080_CTRL_MC_CHANGE_REPLAYABLE_FAULT_OWNERSHIP_PARAMS faults={.bOwnedByRm=NV_FALSE};
-    return rm_status("owner-replayable-faults",modelos_rm_control(c->stack,c->client,c->subdevice,
+    ret=rm_status("owner-replayable-faults",modelos_rm_control(c->stack,c->client,c->subdevice,
         NV2080_CTRL_CMD_MC_CHANGE_REPLAYABLE_FAULT_OWNERSHIP,&faults,sizeof(faults)));
+    if(ret)return ret;
+    binding.owned=1;l2_record(43,0,&binding,sizeof(binding));
+    return 0;
+}
+/* Called only after the first channel transferred the GPU-wide ownership. */
+static int capture_fault_record(struct modelos_nv *c,u32 channel,int replay)
+{
+    struct mos_gpu_fault_binding binding;
+    int ret=capture_fault_describe(c,channel,replay,&binding);if(ret)return ret;
+    binding.owned=1;l2_record(43,0,&binding,sizeof(binding));return 0;
 }
 
 /* A second idle compute channel in its own TSG on the first one's VAS: its
@@ -170,8 +195,8 @@ static int capture_copy_token(struct modelos_nv *c)
 fail:
     return ret;
 }
-static int capture_copy_record(const struct m3_native_context *first);
-static int capture_second_record(const struct m3_native_context *first)
+static int capture_copy_record(struct modelos_nv *c,const struct m3_native_context *first);
+static int capture_second_record(struct modelos_nv *c,const struct m3_native_context *first)
 {
     struct m3_native_context context=*first;
     if(!second.channel||!second.token||second.token==U32_MAX)return -ENODEV;
@@ -183,13 +208,14 @@ static int capture_second_record(const struct m3_native_context *first)
     context.error_va=second.error.va;context.error_bytes=second.error.size;
     context.error_physical=second_physical(second.error.cpu);
     context.copy_handle=second.copy;
+    int rc=capture_fault_record(c,context.channel,1);if(rc)return rc;
     l2_record(42,0,&context,sizeof(context));
     pr_info("MODELOS_NATIVE_SECOND_CONTEXT channel=%x token=%x\n",second.channel,second.token);
-    return capture_copy_record(first);
+    return capture_copy_record(c,first);
 }
 
 /* Both copy contexts are recorded after the two compute contexts. */
-static int capture_copy_record(const struct m3_native_context *first)
+static int capture_copy_record(struct modelos_nv *c,const struct m3_native_context *first)
 {
     for(unsigned n=0;n<COPY_ENGINES;n++) {
         const struct capture_copy_channel *q=copych+n;
@@ -203,6 +229,7 @@ static int capture_copy_record(const struct m3_native_context *first)
         context.error_va=q->error.va;context.error_bytes=q->error.size;
         context.error_physical=second_physical(q->error.cpu);
         context.copy_handle=q->copy;
+        int rc=capture_fault_record(c,context.channel,0);if(rc)return rc;
         l2_record(42,0,&context,sizeof(context));
         pr_info("MODELOS_NATIVE_COPY_CONTEXT engine=%u channel=%x token=%x\n",4+n,q->channel,q->token);
     }

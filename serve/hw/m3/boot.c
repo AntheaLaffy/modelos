@@ -30,6 +30,8 @@ static struct m3_owner_placement owner_placement;
 static bool have_owner_placement;
 static struct m3_native_context native_contexts[M3_NATIVE_CONTEXTS];
 static u32 native_context_count;
+static struct mos_gpu_fault_binding fault_bindings[M3_NATIVE_CONTEXTS];
+static u32 fault_binding_count;
 #define native_context native_contexts[0]
 #define have_native_context (native_context_count != 0)
 static u32 next_rpc_sequence;
@@ -86,6 +88,12 @@ int m3_gpu_native_contexts(struct m3_native_context *contexts, u32 capacity) {
     for (u32 i = 0; i < native_context_count; i++)
         contexts[i] = native_contexts[i];
     return native_context_count;
+}
+/* Optional data from the same producer/channel, not the PDB/root address. */
+int m3_gpu_fault_context(u64 channel,struct mos_gpu_fault_binding *out) {
+    if(!gpu_ready)return -ENODEV;if(!out||!channel)return -EINVAL;
+    for(u32 i=0;i<fault_binding_count;i++)if(fault_bindings[i].channel==channel){*out=fault_bindings[i];return 0;}
+    return -ENOENT;
 }
 static int table_read(u64 physical, u32 aperture, u64 *value) {
     /* Aperture values are VER3 PDE encodings: VID1,SYS_COH2,SYS_NCOH3.
@@ -1204,6 +1212,18 @@ int m3_role_boot(void) {
                 rc = -EINVAL; break;
             }
             have_image_domain = true;
+        } else if (op.kind == 32) {
+            if(op.address||op.value||op.bytes!=sizeof(struct mos_gpu_fault_binding)||fault_binding_count>=M3_NATIVE_CONTEXTS){rc=-EINVAL;break;}
+            struct mos_gpu_fault_binding binding;memcpy(&binding,p,sizeof(binding));
+            rc=mos_gpu_fault_binding_validate(&binding);if(rc)break;
+            if(binding.aperture ? !arena(binding.instance,binding.bytes) :
+                binding.instance>=M3_VRAM_BYTES||binding.bytes>M3_VRAM_BYTES-binding.instance){rc=-EINVAL;break;}
+            bool found=false,duplicate=false;
+            for(u32 i=0;i<native_context_count;i++)if(native_contexts[i].channel==binding.channel)
+                found=!!native_contexts[i].compute_class==!!binding.roots;
+            for(u32 i=0;i<fault_binding_count;i++)if(fault_bindings[i].channel==binding.channel)duplicate=true;
+            if(!found||duplicate){rc=-EINVAL;break;}
+            fault_bindings[fault_binding_count++]=binding;
         } else if (op.kind == 28) {
             struct m3_image_domain live_domain;
             bool live = m3_domain_finish(&domain_trace, model_root, model_root_tier, &live_domain);

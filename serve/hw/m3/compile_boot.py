@@ -119,6 +119,54 @@ def private_domain(tape, peer, identity, root):
     return left
 
 
+def native_fault_bindings(tape, peer, contexts):
+    """Optional exact channel INST ownership from the same paired producer.
+
+    Legacy NativeContextv2 stays288B. No binding is inferred from its PDB,
+    token, BAR or allocation pattern. A present record needs its actual
+    replay-root readback records; copy channels explicitly have roots0.
+    """
+    left=[(a,d) for _,_,a,k,d in records(tape) if k==43]
+    right=[(a,d) for _,_,a,k,d in records(peer) if k==43] if peer else []
+    if not left and not right:return {}
+    if not peer or left!=right or len(left)!=len(contexts):
+        raise ValueError('Unpaired native fault channel bindings')
+    channels={c['channel']:c for c in contexts};result={};seen=[]
+    writes={}
+    peer_writes={(k,a):struct.unpack("<Q",d)[0] for _,_,a,k,d in records(peer) if k in (34,37) and len(d)==8}
+    for _,_,a,k,d in records(tape):
+        if k in (34,37) and len(d)==8:writes[k,a]=struct.unpack('<Q',d)[0]
+    allocations=[(a,struct.unpack('<4Q',d)[0]) for _,_,a,k,d in records(tape) if k==13 and len(d)==32]
+    for address,data in left:
+        if address or len(data)!=48:raise ValueError('Invalid native fault binding extent')
+        version,channel,instance,size,aperture,roots,owned,reserved=struct.unpack('<4Q4I',data)
+        context=channels.get(channel)
+        if (version!=1 or context is None or channel in result or not instance or instance&4095
+            or size<0x208 or instance+size>1<<52 or aperture not in (0,2,3) or roots>65
+            or owned!=1 or reserved or bool(roots)!=bool(context['compute_class'])):
+            raise ValueError('Invalid native fault channel identity')
+        if any(a==aperture and instance<p+n and p<instance+size for a,p,n in seen):
+            raise ValueError('Aliased native channel instances')
+        seen.append((aperture,instance,size))
+        if aperture and not any(p<=instance and instance+size<=p+n for p,n in allocations):
+            raise ValueError('Native fault instance has no producer allocation')
+        if roots:
+            kind=34 if aperture==0 else 37
+            observed=[]
+            for offset in [0x200,*[0x2a0+16*i for i in range(64)]]:
+                if offset+8>size:continue
+                value=writes.get((kind,instance+offset))
+                if value is not None:
+                    if peer_writes.get((kind,instance+offset))!=value:raise ValueError("Unpaired replay root readback")
+                    if value&0x30!=0x30 or not value&0x000ffffffffff000:
+                        raise ValueError('Unpublished native replay root')
+                    observed.append(value)
+            if len(observed)!=roots:raise ValueError('Native replay roots lack readback ownership')
+        result[channel]=dict(version=version,channel=channel,instance=instance,bytes=size,
+            aperture=aperture,roots=roots,owned=owned,reserved=reserved)
+    return result
+
+
 def native_context(tape, peer, owners, full):
     """Admit only paired, explicitly owned idle native channel handoffs.
 
@@ -129,6 +177,7 @@ def native_context(tape, peer, owners, full):
     contexts = [(a, d) for _, _, a, k, d in records(tape) if k == 42]
     other = [(a, d) for _, _, a, k, d in records(peer) if k == 42] if peer else []
     if not contexts:
+        native_fault_bindings(tape,peer,[])
         if other:
             raise ValueError("Unpaired native context")
         return None
@@ -236,6 +285,9 @@ def native_context(tape, peer, owners, full):
             copy_handle=copy_handle,
             boundary="paired offline RM allocations; idle channel, no kernel launch",
         ))
+    bindings=native_fault_bindings(tape,peer,results)
+    for context in results:
+        if context['channel'] in bindings:context['fault_binding']=bindings[context['channel']]
     if len(results) == 1:
         return results[0]
     return dict(results[0], channels=results)
@@ -433,6 +485,8 @@ def compile(
                     # rather than consulting a separate historical Image table.
                     for context in (d for _, _, _, k, d in records(tape) if k == 42):
                         op(30, 0, 0, context)
+                    for binding in (d for _,_,_,k,d in records(tape) if k==43):
+                        op(32,0,0,binding)
                 op(28)
                 break
             if k in (
@@ -454,6 +508,7 @@ def compile(
                 37,
                 38,
                 41,
+                43,
                 1,
                 9,
                 2,
