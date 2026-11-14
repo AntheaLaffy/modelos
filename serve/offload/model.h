@@ -23,15 +23,13 @@ int mos_offload_image_describe(struct mos_model_description *description);
 int mos_strata_model_prepare_poll(void *model);
 int mos_strata_model_bind(void *model,struct mos_data_image *,const void *,mos_u64);
 int mos_strata_model_bind_poll(void *model);
-/* Select the slot (0..3) whose session state the next reset, prompt and windows use; between requests,
+/* Select the slot (0..3) whose session state the next state restore, prompt and windows use; between requests,
  * with nothing in flight. Slot 0 is the Image's own session. */
 int mos_strata_model_slot(void *model,mos_u32 slot);
-int mos_strata_model_reset_post(void *model);
-int mos_strata_model_reset_poll(void *model);
-/* After the final drained Request, prepare full sequence state asynchronously.
- * The owner calls idle_poll each pass and stays awake while it returns >0. */
-int mos_strata_model_reset_idle_post(void *model);
-int mos_strata_models_idle_poll(void);
+/* Restore the immutable initialized state version. Snapshot storage and all
+ * commands remain owned through poll; no idle reset or whole-KV clear. */
+int mos_strata_model_state_post(void *model);
+int mos_strata_model_state_poll(void *model);
 struct mos_speculation;
 mos_u32 mos_strata_model_capacity(void *model);
 /* Post copies the input rows and pins the optional verification descriptor

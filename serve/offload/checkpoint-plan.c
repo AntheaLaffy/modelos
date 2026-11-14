@@ -22,7 +22,7 @@ __attribute__((used,retain,visibility("default")))
 int mos_checkpoint_running_plan(const struct mos_checkpoint_shape *s,mos_u64 tokens,
  struct mos_checkpoint_region *regions,mos_u32 capacity,mos_u32 *count,mos_u64 *bytes)
 {
- if(!s||!tokens||!s->gdn_layers||!s->gdn_layer_bytes||s->index_block<2||!s->index_width||
+ if(!s||!s->gdn_layers||!s->gdn_layer_bytes||s->index_block<2||!s->index_width||
     s->qsa_layers>(~(mos_u32)0-2)/3||(!regions&&capacity)||
     !checkpoint_pointer(count,sizeof(*count))||!checkpoint_pointer(bytes,sizeof(*bytes)))return -22;
  if(s->gdn_layer_bytes>~(mos_u64)0/s->gdn_layers||

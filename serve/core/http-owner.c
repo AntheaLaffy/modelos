@@ -88,7 +88,6 @@ static bool park_requested, model_placing;
 static struct engine_instance *copy_failed_context;
 static bool copy_control_failed;
 extern int role_model_image_release(void), role_model_image_post(void), role_model_image_poll(void);
-extern int mos_strata_models_idle_poll(void) __attribute__((weak));
 extern int mos_owner_text_core(void);
 static u64 max_busy_poll_ns, max_encode_ns, max_busy_encode_ns, max_event_ns,
     max_busy_event_ns, max_net_poll_ns, max_post_ns;
@@ -1758,10 +1757,8 @@ int modelos_serve_worker(unsigned int cpu) {
                 profile_flushes++;
             profile_since(FLUSH, stage_start);
         }
-        int reset_pending=mos_strata_models_idle_poll?mos_strata_models_idle_poll():0;
-        if(reset_pending<0)panic("owner idle reset failed status=%d; buffers retained",reset_pending);
         poll_idle_models(ktime_get_ns());
-        bool quiet = !reset_pending && !mos_copy_activation_pending() && !flash_loading && !flash_unload && !flash_park_requested && !flash_placing && !model_loading && !unload_requested && !park_requested && !model_placing && !any_flight() && !any_placement() && text_connection < 0;
+        bool quiet = !mos_copy_activation_pending() && !flash_loading && !flash_unload && !flash_park_requested && !flash_placing && !model_loading && !unload_requested && !park_requested && !model_placing && !any_flight() && !any_placement() && text_connection < 0;
         if (quiet) {
             struct mos_instance_info info;u64 after=0;
             while (mos_instance_next(after,&info)>0) {after=info.id;if(info.live){quiet=false;break;}}

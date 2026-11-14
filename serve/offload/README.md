@@ -206,3 +206,17 @@ window, followed by a draft round. Every later window verifies the last
 emitted token plus the drafts, commits the accepted prefix and the target's
 next token, and one draft round (MtpDrafter::draft from the accepted row)
 proposes the next drafts. Committed outputs go out one per decode Step.
+
+
+### State versions
+
+The model owner captures initialized GDN, PLE history and indexer running state
+once into an immutable Object. New Requests restore that version through
+checkpoint-image's existing batched CE transport and real Image pin. Restore
+also repairs the moving pooled spare and publishes CPU previous-token state
+only after the native fence. Positional KV validity is its committed position;
+old cells outside it are not cleared or made valid. The full-bank ZERO-span
+reset and idle reset have been removed. Prefix versions and disk placement
+will use this same transport; they are not yet serving features.
+
+Focused transport check: python3 serve/hw/checkpoint-copy-test.py --image.

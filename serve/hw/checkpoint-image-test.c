@@ -48,6 +48,8 @@ int main(void)
  assert(!mos_data_image_unpin(&first)&&image.pins==&second&&!second.next);
  assert(mos_data_image_unpin(&first)==-EINVAL);
  assert(!mos_data_image_unpin(&second)&&!image.pins);
+ assert(!mos_checkpoint_running_plan(&shape,0,regions,32,&region_count,&payload));
+ assert(regions[3].mirror==q.pooled); /* version0 moving spare */
  assert(!mos_checkpoint_running_plan(&shape,9,regions,32,&region_count,&payload));
  struct mos_checkpoint_image_copy copy={0};reset();
  resident.object.generation=6;

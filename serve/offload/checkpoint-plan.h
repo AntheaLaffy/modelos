@@ -26,7 +26,8 @@ struct mos_checkpoint_region {
  mos_u64 address,bytes,offset,mirror;
  mos_u32 role,layer;
 };
-/* Packed four-byte-aligned running payload, matching the producer's scalar
+/* Position zero is the immutable initialized-state version, not a prefix hit.
+ * Packed four-byte-aligned running payload, matching the producer's scalar
  * types. DEAD has a restore-only mirror: pooled[tokens/index_block], which
  * must be reconstructed when rewinding. It adds no saved payload bytes.
  * regions==NULL/capacity==0 queries size/count; otherwise emit a whole plan.
