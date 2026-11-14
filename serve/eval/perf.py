@@ -389,8 +389,14 @@ def scene(job, inputs, cfg):
                 if time.monotonic() - started >= cfg.get('ready_timeout_s', 600):
                     raise RuntimeError('Scene source copy %s did not become ready' % model)
                 time.sleep(.1)
-            active, _ = model_state(control, model, 'ready', cfg.get('ready_timeout_s', 600))
+            # An admitted copy is published as `native-copy-<id>` (http-owner.c:400), not under the logical
+            # trace name, so wait on that row rather than on the scene's own name. Its `image` field is the
+            # catalogue key of the Image it actually bound, which is what says the copy is the one asked for.
+            published = 'native-copy-%d' % op['instance']
+            row_ready, _ = model_state(control, published, 'ready', cfg.get('ready_timeout_s', 600))
+            bound = next(row for row in row_ready['models'] if row['id'] == published)
             save(job/'copies.json', dict(instances=instance_of, source_copies=len(source_copies),
+                                         published=published, bound_image=bound.get('image'),
                                          last=dict(operation=op['operation'], state=op['state'],
                                                    instance=op['instance'], source=source)))
         for n in range(copies):
