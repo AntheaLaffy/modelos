@@ -41,6 +41,7 @@ This lane owns `serve/gpu-native`, except `dma.rs`, and the model-binding parts 
    - The time to first token at B16 is 275.6 ms against vLLM's 151.9 (0.55x).
    - Then the per-token overhead: 128/128 B1 is at 10.80 against 10.16 ms after the frame fix, a subset measurement.
    - Then compare kernel by kernel, and run the stock SGLang 8B reference.
+2a. **Any prompt length on 8B.** The native vLLM family composes prefill only at 128 or 2048 rows (`native-vllm-owner.c:81`), so a real 43-token prompt fails with -EOPNOTSUPP. vLLM serves any length. Real traces need every length, and so does the many-model host.
 3. Qwen3-0.6B at batch 128, at or above vLLM. It is 0.935x today.
 4. At the end, run `qwen3-8b-modelos`, `qwen3-8b-vllm` and `qwen3-8b-sglang` in full, once.
 
@@ -51,6 +52,10 @@ This lane owns `serve/offload`, `tools/offload`, `serve/hw/` and `serve/gpu-nati
 - The floor table's 186.47 ms is Strata's fastest prompt, so the target was stricter than a fair comparison. `flash` fixes the table.
 - ModelOS is at 489 ms today (`2e62f3d9`), down from 668. The automatic share measured 555 against 645 ms for the fixed 450 per mille, 3+3 on one build.
 - On `flash-sharegpt-4clients`, aggregate throughput at or above Strata's 147.70 tok/s.
+
+**Full confirmation at 02:35 UTC on 11-14** (`experiments/flash-path/full-flash-r1.md`):
+- `flash-sharegpt-1client`: median first token 435.9 ms, p99 477.4 ms, against Strata's 213 ms median (0.49x).
+- `flash-sharegpt-4clients`: 101.4 tok/s, against Strata's 147.70 (0.69x), at 32.3 ms per token. The fixed 450 build measured 24.96 ms per token in this scene, so 4-client decode regressed. Find which change did it before going on.
 
 Next, from the comparison table (`experiments/flash-path/strata-vs-modelos.md`) in order of cost:
 1. **Move the reset off the first-token path.** `flash_begin_item` copies 464.5 MB of zeros at the start of every prompt: 57 to 69 ms in `ROLE_FLASH_FIRST_TOKEN_PHASES`, 12 to 14% of the first token. Post it after the previous request completes. Check: `reset_ns` near 0 on one prompt, with unchanged output.
@@ -66,7 +71,7 @@ This lane owns `bench/` and `serve/eval/`.
    - One GPU serves many models under bursty real traces, and the measure is how many models it holds at the same SLO.
    - The comparisons are vLLM sleep mode (rows exist in `headline-real`), CRIU restore and a one-process multi-model engine.
    - Build it on the runtime pieces Codex made this morning. Use different models once `codex` item 1 lands; until then, copies are a stopgap only. Before any large change, write the design in COORDINATION.md and ask the Codex lanes to review it (one line in their `resume-msg.md`).
-   - At the end, run the `headline-real` table once.
+   - At the end, run the `headline-real` table once. The vLLM sleep rows there were measured on the placeholder corpus: every prompt was the same 43-token sentence (`7280b01f`). Rerun them on the rebuilt corpora as well.
 4. The producer side of the zero-fill, if the reset still matters after `dma` item 1.
 
 ## All lanes
