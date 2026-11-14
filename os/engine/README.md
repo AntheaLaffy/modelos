@@ -14,3 +14,10 @@ pending final channel return; retiring the Instance is never repeated.
 Adjacent unit checks: `rustc --edition=2021 --test execution.rs -o /tmp/execution-test`
 then run the resulting test binary. These check protocol ownership, not GPU
 arithmetic or model output agreement.
+
+`rows.rs` owns Request identity lookup and row/bank occupancy. Row metadata is
+embedded in each Instance-owned Request record; record stride, row count and
+bank capacity come from that backing. Keys include handle generation, so a
+reused slot cannot select an earlier Request. Inactive slotted Requests still
+hold their banks until retirement clears their records. The old C lookup and
+bank selection loops are deleted. This does not supply a new batching policy.
