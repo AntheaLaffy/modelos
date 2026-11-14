@@ -60,7 +60,7 @@ The decode window itself is ~143 ms. So the table prices the Ops a policy moves
 and leaves the poll outside it; a replay that adds the table up and calls the sum
 a Step would be short by an order of magnitude. That gap is row 179's open item.
 
-## Three facts the replay has to get right, each measured
+## Four facts the replay has to get right, each measured
 
 1. **A phase line is not a second interval.** `os/platform/profile.h` says so
    at the top ("Elapsed CPU/owner/device intervals overlap"). Summing a request's
@@ -78,6 +78,14 @@ a Step would be short by an order of magnitude. That gap is row 179's open item.
    236-window deployment, `per_window_ms = 8.08 + 102.5 * cpu_rows / routed`,
    R² 0.81. `route` decides that share, so the replay prices it.
 
+4. **A decode window's `rows` is not its token count.** A speculative window
+   emits several tokens per row: on `bench-flash-full-r1-c1` the ratio ran 2.0
+   to 3.5, so dividing a window's cost by `rows` overprices a token by exactly
+   that factor. Measured per-token ratios against the recording were 0.72 to
+   0.89 with rows and 0.86 to 0.99 with `SPECULATION`'s `emitted` count, which
+   is what the replay divides by now. The line is emitted only under a
+   speculative policy; without it one token per row is the stated assumption.
+
 ## What it predicts
 
 First-token time and per-token time, both compared against the job's own
@@ -85,13 +93,21 @@ First-token time and per-token time, both compared against the job's own
 constant cannot rank a change -- the table says which of its numbers are
 predictions.
 
-Over two retained jobs, reproducible with `./modelos replay <job>`:
+Over three retained jobs, reproducible with `./modelos replay <job>`:
 first token 0.72-1.17x (the worst row is one inflight request, `sg5-0` in
-`bench-flash-kv-disk24-r2`), per token 0.69-0.93x. Per request on
-`bench-flash-share-strata-r2-auto-ab-1`: first 0.98, 1.02, 1.03, 0.99, 0.99
-and per token 0.88, 0.80, 0.74, 0.70, 0.78. The per-token side is
-consistently under 1: the fit prices a window from its row count, and the
-observed step also carries the CPU share, which `route` sets.
+`bench-flash-kv-disk24-r2`), per token 0.86-0.99x.
+
+Per request on `bench-flash-full-r1-c1` after the emitted-count fix: first
+0.94, 1.03, 1.05, 0.99, 0.97 and per token 0.96, 0.99, 0.93, 0.86, 0.91.
+Per request on `bench-flash-share-strata-r2-auto-ab-1`, a job that predates the
+fix: first 0.98, 1.02, 1.03, 0.99, 0.99 and per token 0.88, 0.80, 0.74, 0.70,
+0.78 -- those tokens came out before the denominator was right, and a re-run of
+that job would move them.
+
+**Boundary:** the replay prices Ops from recorded intervals. A decode window
+still costs ~143 ms while its 144 patch points sum to 2.9 ms, so the table
+covers the Ops a policy moves and the host's poll between them is priced from
+the `DECODE` line's own `step_ns` instead.
 
 ## Limits
 

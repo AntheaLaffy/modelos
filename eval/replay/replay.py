@@ -205,15 +205,19 @@ def replay(records, fitted):
         else:
             first += tail
         # Per-token: each window's cost over the tokens it actually produced.
-        # A window whose token count the line omits is priced at its rows, the
-        # only count the produce side records.
+        # NOT over `rows`: `rows` is the sequence count a window writes, and a
+        # speculative window emits several tokens per row -- measured on
+        # bench-flash-full-r1-c1, 3.5 tokens per row on one request and 2.0 on
+        # another, so a per-row denominator overprices a token by that factor
+        # (ratios 0.72 to 0.89 against observed) where emitted tokens give 0.92
+        # to 0.94. The speculation line is the count of what came out.
+        emitted = record.get("speculation", {}).get("emitted")
         total_ns = 0.0
         total_tokens = 0
         for window in windows:
             # A report interval spans `windows` decode windows; the table prices
             # ONE window, so the interval costs windows times that.
             count = window.get("windows") or 1
-            rows = window.get("rows") or 0
             # A window is priced by the CPU share recorded for it when the table
             # fitted one, because that share is what a routing policy changes;
             # otherwise by the window's own constant cost.
@@ -225,9 +229,12 @@ def replay(records, fitted):
                 value = cost.predict(fitted.get(DECODE_TOTAL, {}), 0)
             if value is not None:
                 total_ns += value * count
-            total_tokens += rows
+            total_tokens += window.get("rows") or 0
+        # A request's windows share one emitted count, so it divides once:
+        # `speculation.emitted` is the request's total, not a per-window figure.
+        tokens_out = emitted if isinstance(emitted, int) and emitted else total_tokens
         predicted.append({"index": index, "input_tokens": tokens, "first_ns": first,
-                          "per_token_ns": total_ns / total_tokens if total_tokens else None,
+                          "per_token_ns": total_ns / tokens_out if tokens_out else None,
                           "unmeasured": unmeasured})
     return predicted
 

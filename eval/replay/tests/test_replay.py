@@ -103,6 +103,21 @@ class Replay(unittest.TestCase):
         # interval costs 10 us per window, and per token that is 2 us.
         self.assertAlmostEqual(result["paired"][0]["per_token_ns"], 2000, delta=1)
 
+    def test_per_token_time_divides_by_tokens_emitted_not_by_rows(self):
+        # A speculative window emits several tokens per row: 20 rows produced
+        # 40 tokens on this request. Dividing the window's 40 us by rows gives
+        # 2 us per token; by tokens emitted it is 1 us, which is what the
+        # recording's own per-token time is. Measured on
+        # bench-flash-full-r1-c1, where rows over emitted ran 2.0 to 3.5.
+        log_text = LOG.replace(
+            "ROLE_FLASH_FIRST idx=0 first_token=2 position=99",
+            "ROLE_FLASH_FIRST idx=0 first_token=2 position=99\n"
+            "ROLE_FLASH_SPECULATION windows=4 emitted=40 draft_rounds=3 draft_ns=9")
+        with tempfile.TemporaryDirectory() as temporary:
+            log, observed = job(temporary, log=log_text)
+            result = replay.job(log, observed)
+        self.assertAlmostEqual(result["paired"][0]["per_token_ns"], 1000, delta=1)
+
     def test_a_window_is_priced_by_its_cpu_share_when_one_was_fitted(self):
         # Two windows, same rows, different CPU share, costs that follow the
         # share: the replay must reproduce the higher-share one as more costly.

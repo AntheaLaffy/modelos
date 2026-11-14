@@ -20,6 +20,11 @@ _PREFILL_TIME = "PREFILL_TIME"
 _PREFILL_STAGES = "PREFILL_STAGES"
 _DECODE = "DECODE"
 _FIRST = "FIRST"
+# The speculation line says how many tokens a request's windows actually
+# emitted, which is what a per-token time divides by: the decode line's `rows`
+# is the sequence count a window writes, and a speculative window emits several
+# tokens per row, so dividing by rows overprices a token by the accept length.
+_SPECULATION = "SPECULATION"
 # One paired device record per (Step, publication, wait); see `patchpoints`.
 # `ROLE_FLASH_PATCHPOINTS` (plural) is the owner's own total line for these.
 _PATCHPOINT = "PATCHPOINT"
@@ -79,7 +84,7 @@ def requests(path):
     for kind, fields in read(path):
         if kind == _PROMPT:
             current = {"prompt": fields, "prefill": {}, "stages": {},
-                       "first": {}, "decode": []}
+                       "first": {}, "speculation": {}, "decode": []}
             order.append(current)
         elif kind == _PREFILL_TIME:
             if current is not None:
@@ -90,6 +95,9 @@ def requests(path):
         elif kind == _FIRST:
             if current is not None:
                 current["first"] = fields
+        elif kind == _SPECULATION:
+            if current is not None:
+                current["speculation"].update(fields)
         elif kind == _DECODE:
             if current is not None:
                 current["decode"].append(fields)
