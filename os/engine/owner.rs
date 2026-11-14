@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Serialized Instance C ABI over the one runtime registry.
-use crate::{objects::*, image, memory, engine};
+use crate::{objects::*, image, memory};
 extern "C" {
     fn mos_engine_instance_create(context: *mut *mut core::ffi::c_void) -> i32;
     fn mos_engine_instance_load(context: *mut core::ffi::c_void) -> i32;
