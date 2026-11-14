@@ -277,9 +277,13 @@ class NativeDescriptor(unittest.TestCase):
             raw = encode(manifest)
             header = HEADER.unpack(raw[:HEADER.size])
             self.assertEqual((header[5], header[6], header[7], header[16]), (family, layers, hidden, batch))
-            # Relocate the directory only in the CPU protocol fixture. The
-            # real disk offsets inside its records stay exactly unchanged.
-            page, data, info = publication(manifest, image_header(manifest))
+            # Read the already-published v3 header/directory from the current
+            # sole Image, never republish it or read weights/module payloads.
+            with (path.parent/manifest['payload']['file']).open('rb') as stream:
+                page=read_published(manifest,stream)
+                info=manifest['runtime_descriptor'];stream.seek(info['offset'])
+                data=stream.read(info['bytes'])
+            self.assertEqual(data,raw)
             cfile = self.root/'real.c'
             cfile.write_text('''#include <assert.h>\n#include <stdbool.h>\n#include <stdint.h>\n#include <stddef.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\ntypedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n#include "os/image/image.h"\n#include "models/qwen3/qwen3.h"\nint main(int argc,char **argv){assert(argc==3);FILE*f=fopen(argv[1],"rb");assert(f);struct mos_native_model_header h;assert(fread(&h,1,sizeof(h),f)==sizeof(h));fclose(f);f=fopen(argv[2],"rb");assert(f);fseek(f,0,SEEK_END);long n=ftell(f);rewind(f);u8*b=malloc(n);assert(b&&fread(b,1,n,f)==(size_t)n);fclose(f);struct mos_native_descriptor d;assert(!mos_native_descriptor_parse(b,n,&h,&d));assert(d.header.tensor_count==h.tensors&&d.header.program_count==h.programs);assert(!mos_model_qwen3_admit(&d));free(b);return 0;}\n''')
             (self.root/'page.bin').write_bytes(page)
