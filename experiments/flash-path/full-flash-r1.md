@@ -29,3 +29,14 @@ affected-scene bests, old fastest-prompt Strata186.47ms, native mixed-image
 functional results or unavailable exact-output gates into those claims.
 Further mechanism work follows actual remaining differences. Full results
 will be recorded when the detached driver completes; none is claimed here.
+
+
+One final serving cleanup: the Flash completion path previously queried
+GSP/PMU synchronously for every request in PF0. The existing query can poll
+up to1s; this diagnostic may stall subsequent owner work. It now runs only
+under existing `MOS_PREFILL_PROFILE` instrumentation, while normal CPU/
+kernel summary counters stay. No GPU clock setting, new profile, native
+family binding or device program changes. Existing PMU rows did not prove
+low GPU clocks; the helper removes avoidable serving control traffic,
+without attributing the earlier latency gap to it. Actual helper checks
+cover default/PF0 absence of RPC and diagnostic success/error receipts.

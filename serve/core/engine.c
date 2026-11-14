@@ -290,6 +290,17 @@ static bool flash_any(const struct engine_instance *c) {
 }
 /* Release itself stays infallible once its Request storage is gone. Cleanup
  * is a bounded provider post, progressed by the serialized HTTP owner. */
+/* GSP/PMU reads are synchronous diagnostics, not serving Ops. Keep them
+ * in existing instrumented builds; PF0 must not block unrelated Requests
+ * after one stream completes merely to collect a clock observation. */
+static void flash_clock_report(void) {
+#if defined(MOS_PREFILL_PROFILE) && MOS_PREFILL_PROFILE
+    u32 k[12];int clocks=m3_gpu_clock_samples(k);
+    if(clocks)pr_info("ROLE_FLASH_CLOCKS status=%d\n",clocks);
+    else pr_info("ROLE_FLASH_CLOCKS samples=%u span_us=%u gpc_khz=%u/%u/%u active_gpc_khz=%u/%u/%u dram_khz=%u/%u/%u other_frames=%u\n",
+        k[0],k[10],k[1],k[2],k[3],k[4],k[5],k[6],k[7],k[8],k[9],k[11]);
+#endif
+}
 static void flash_idle_prepare(struct engine_instance *c) {
  if(!flash_any(c)&&!c->flash_phase&&!c->fb_kind&&mos_strata_model_reset_idle_post){
   int rc=mos_strata_model_reset_idle_post(c->flash);
@@ -814,13 +825,8 @@ int mos_engine_instance_release(struct engine_instance *c,const struct mos_work 
         }
         pr_info("ROLE_FLASH_SPECULATION windows=%u emitted=%u draft_rounds=%u draft_ns=%llu\n",
             c->flash_windows,c->flash_produced,c->flash_rounds,c->flash_draft_ns);
-        {   /* The GPU's clocks over this request, as RM's PMU sampled them. */
-            u32 k[12];int clocks=m3_gpu_clock_samples(k);
-            if(clocks)pr_info("ROLE_FLASH_CLOCKS status=%d\n",clocks);
-            else pr_info("ROLE_FLASH_CLOCKS samples=%u span_us=%u gpc_khz=%u/%u/%u active_gpc_khz=%u/%u/%u dram_khz=%u/%u/%u other_frames=%u\n",
-                k[0],k[10],k[1],k[2],k[3],k[4],k[5],k[6],k[7],k[8],k[9],k[11]);
-            if(mos_strata_model_kernel_report)mos_strata_model_kernel_report(c->flash);
-        }
+        flash_clock_report();
+        if(mos_strata_model_kernel_report)mos_strata_model_kernel_report(c->flash);
         if(c->flash_decoding) {
             u64 p[MOS_PROFILE_WORDS],r[12];const u64 *q=c->flash_decode_profile,*s=c->flash_decode_routes;
             if(!mos_strata_model_profile(c->flash,0,p)&&!mos_strata_model_windows(c->flash,r))
