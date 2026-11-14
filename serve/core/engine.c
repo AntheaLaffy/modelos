@@ -130,16 +130,17 @@ int mos_engine_native_copy_post(struct engine_instance **out) {
  if(rc)c->load_error=rc;
  return rc;
 }
-/* Additional catalogue sources currently use the compiled native ABI/layout;
- * a different program family/shape is rejected, never cast to these kernels. */
+/* The selected disk is probed by the owner before any Program publication.
+ * Legacy v2 still matches the compiled descriptor; v3 has its own directory
+ * and is checked against the currently supported owner ABI there. */
 int mos_engine_native_copy_from_post(u32 slot,struct engine_instance **out) {
  if(!role_has_gpu)return -ENODEV;
  u64 descriptor[3];int rc=role_native_image_source_next(slot,descriptor);
  if(rc<=0 || descriptor[0]!=slot)return rc<0?rc:-ENODEV;
- if(descriptor[2]!=source_default_image.bytes)return -EOPNOTSUPP;
  rc=mos_engine_instance_create(out);if(rc)return rc;
  struct engine_instance *c=*out;
  c->copy_image=source_default_image;c->copy_image.captured_kv=false;c->gpu_path=2;
+ c->copy_image.bytes=descriptor[2];
  c->copy_image.disk_slot=slot;c->copy_image.disk_slot_valid=true;
  c->copy_image.reader=&c->copy_image.disk_slot;
  c->copy_image.acquire=source_slot_acquire;c->copy_image.put=source_slot_put;
@@ -193,7 +194,7 @@ int mos_engine_instance_storage(struct engine_instance *c,u64 out[MOS_STORAGE_WO
 int mos_engine_instance_bounds(struct engine_instance *c,u64 out[12]) {
  if(c && out && c->image_key==MOS_NATIVE_CATALOG_KEY && c->model.live) {
   struct source_instance *m=&c->model;
-  u64 host=sizeof(*c)+m->metadata.bytes+m->frame_input.bytes;
+  u64 host=sizeof(*c)+m->metadata.bytes+m->frame_input.bytes+m->descriptor.bytes;
   u64 device=m->kv.bytes+m->scratch.bytes+m->frames.bytes+m->local.bytes;
   for(unsigned i=0;i<ARRAY_SIZE(m->program);i++) {
    const struct source_object *o=&m->program[i].object;

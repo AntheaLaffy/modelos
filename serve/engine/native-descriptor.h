@@ -52,6 +52,8 @@ static inline int mos_native_descriptor_locate(const void *page,u64 disk_bytes,
     if(end>~0ULL-4095)return -22;
     if(memcmp(d.magic,"MOSDESC1",8) || d.version!=1 || d.reserved ||
        d.offset!=((end+4095)&~4095ULL) || d.bytes<sizeof(struct mos_native_descriptor_header) ||
+       (u64)sizeof(struct mos_native_descriptor_header)+(u64)h.tensors*sizeof(struct mos_native_descriptor_tensor)+
+           (u64)h.programs*sizeof(struct mos_native_descriptor_program)>=d.bytes ||
        d.bytes>~0U || !mos_native_descriptor_extent(d.offset,d.bytes,d.offset,h.bytes) ||
        h.bytes-d.offset-d.bytes>=4096)return -22;
     *out=d;return 0;

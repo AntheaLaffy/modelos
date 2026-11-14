@@ -10,6 +10,8 @@
 #include "../hw/copy-engine-transfer.h"
 #include "native-image.h"
 #include "native-descriptor.h"
+#include "native-descriptor-read.h"
+#include "native-descriptor-qwen.h"
 #include "native-image-read.h"
 #include "../memory/placement.h"
 #include "../memory/move.h"
@@ -120,6 +122,8 @@ struct source_image {
     const struct mos_native_program_source *programs;
     u32 tensor_count,program_count,attention_maximum,program_family;
     u32 layer_count,hidden_size,intermediate_size,query_heads,kv_heads,head_dim,vocab_size,epsilon_bits,kv_slots;
+    u32 sequence,output,batch,rows;
+    u64 key;const char *name;
     bool captured_kv;
     const u8 *training_initial;
     u64 training_initial_bytes;
@@ -165,6 +169,8 @@ static const struct source_image source_default_image={
     .layer_count=MOS_NATIVE_LAYERS,.hidden_size=MOS_NATIVE_HIDDEN,.intermediate_size=MOS_NATIVE_INTERMEDIATE,
     .query_heads=MOS_NATIVE_QUERY_HEADS,.kv_heads=MOS_NATIVE_KV_HEADS,.head_dim=MOS_NATIVE_HEAD_DIM,
     .vocab_size=MOS_NATIVE_VOCAB,.epsilon_bits=MOS_NATIVE_EPSILON_BITS,.kv_slots=MOS_NATIVE_KV_SLOTS,
+    .sequence=MOS_NATIVE_MAX_SEQUENCE,.output=MOS_NATIVE_MAX_OUTPUT,.batch=MOS_NATIVE_BATCH,.rows=MOS_NATIVE_ROWS,
+    .key=MOS_NATIVE_CATALOG_KEY,.name=MOS_NATIVE_MODEL_NAME,
     .acquire=source_default_acquire,.put=source_default_put,.release=source_default_release,
 #if MOS_TRAINING_PARAMETERS
     .training_initial=mos_training_initial_weights,
@@ -205,6 +211,12 @@ struct source_compute_cache {
  * serialized lease; the emit callback carries this same Instance explicitly. */
 struct source_instance {
     const struct source_image *input;
+    const struct source_image *binding_input;
+    struct source_image runtime_image;
+    struct source_object image_header,descriptor;
+    struct mos_native_descriptor_read descriptor_read;
+    u64 image_disk_bytes;
+    bool image_header_read,descriptor_bound;
     u64 weight_file_offset,storage_owner;
     bool live,pending,image_held,image_release_pending,context,step_queued;
     bool image_streamed;void *image_reader;
@@ -333,7 +345,11 @@ static int source_bind_image(struct source_instance *model,const struct source_i
     if(input->training_derivative_count>ARRAY_SIZE(model->training_derivatives) ||
        (input->training_derivative_count && !input->training_derivatives))return -ENOSPC;
     /* A partially loaded or retained Instance keeps its original Image too. */
-    if(model->input && model->input!=input)return -EBUSY;
+    if(model->input && model->input!=input) {
+        /* A live v3 binding retains its original source identity while the
+         * immutable tables come from its own lifetime-held directory. */
+        return model->descriptor_bound && model->binding_input==input?0:-EBUSY;
+    }
     if(input->captured_kv) {
 #ifndef MOS_CAPTURED_KV_SLOTS
         return -EOPNOTSUPP;
@@ -344,7 +360,7 @@ static int source_bind_image(struct source_instance *model,const struct source_i
         source_captured_owner=model;
 #endif
     }
-    model->input=input;return 0;
+    model->binding_input=input;model->input=input;return 0;
 }
 static int source_retire_object(struct source_object *o);
 #if MOS_NATIVE_PROGRAM_FAMILY == 1
@@ -924,28 +940,38 @@ static const u8 *source_program_input(struct source_instance *model,const struct
     if(offset>model->image.bytes || input->bytes>model->image.bytes-offset)return NULL;
     return role_va(model->image.physical+offset);
 }
+#include "native-image-binding.c"
 static int source_stream_image_acquire_poll(struct source_instance *model) {
     if(model->image_held)return 1;
-    struct mos_native_model_header expected;
-    memcpy(&expected,native_expected_header,sizeof(expected));
-    u64 bytes=model->input->bytes;
     if(!model->image_reader) {
+        u64 bytes=model->input->bytes;
         int rc=model->input->disk_slot_valid?
             role_native_image_stream_open_for(model->input->disk_slot,&model->image_reader,&bytes):
-            role_native_image_stream_open(&model->image_reader,&bytes);if(rc)return rc;
-        model->image_streamed=true;
-        if(bytes!=expected.bytes)return -EINVAL;
+            role_native_image_stream_open(&model->image_reader,&bytes);
+        if(model->image_reader)model->image_streamed=true;
+        if(rc)return rc;if(!model->image_reader)return -EIO;
+        model->image_disk_bytes=bytes;
     }
-    if(expected.bytes!=model->input->bytes || expected.programs_offset>expected.bytes ||
+    int rc=source_image_header_poll(model);if(rc!=1)return rc;
+    /* A completed directory read consumes this pass's transport operation.
+     * Return once after binding, before any program-bank read is issued. */
+    bool bound=model->descriptor_bound;
+    rc=source_image_directory_poll(model);if(rc!=1)return rc;
+    if(!bound && model->descriptor_bound)return 0;
+    struct mos_native_model_header expected;
+    memcpy(&expected,role_va(model->image_header.physical),sizeof(expected));
+    if(expected.programs_offset>expected.bytes ||
        expected.programs_bytes>expected.bytes-expected.programs_offset || expected.programs_bytes>~0U-4096)return -EINVAL;
     if(!model->image.allocated) {
-        int rc=source_backing(model,&model->image,0,4,4096+ALIGN(expected.programs_bytes,4096));if(rc)return rc;
+        rc=source_backing(model,&model->image,0,4,4096+ALIGN(expected.programs_bytes,4096));if(rc)return rc;
+        memcpy(role_va(model->image.physical),role_va(model->image_header.physical),4096);
+        model->image_read.cursor=4096; /* this exact header already fenced */
     }
-    int rc=mos_native_image_read_poll(&model->image_read,model->image_reader,&expected,
+    rc=mos_native_image_read_poll(&model->image_read,model->image_reader,&expected,
         role_va(model->image.physical),model->image.bytes);
     if(rc!=1)return rc;
     model->weight_file_offset=expected.weights_offset;model->image_held=true;
-    pr_info("ROLE_NATIVE_IMAGE_STREAM bytes=%llu program_ram=%llu weight_stage=1048576\n",bytes,model->image.bytes);
+    pr_info("ROLE_NATIVE_IMAGE_STREAM bytes=%llu program_ram=%llu weight_stage=1048576\n",model->image_disk_bytes,model->image.bytes);
     return 1;
 }
 /* Legacy callers drive the same bounded cursor. Owner activation uses poll
@@ -996,8 +1022,9 @@ static int source_image_drop(struct source_instance *model) {
     if(model->image_streamed) {
         if(model->pending)return -EBUSY;
         int rc=source_retire_object(&model->image);if(rc)return rc;
-        if(model->image_reader){rc=role_native_image_stream_close(model->image_reader);if(rc)return rc;}
-        model->image_reader=NULL;model->image_streamed=model->image_held=false;
+        if(model->image_reader){rc=role_native_image_stream_close(model->image_reader);if(rc)return rc;model->image_reader=NULL;}
+        rc=source_retire_object(&model->image_header);if(rc)return rc;
+        model->image_streamed=model->image_held=model->image_header_read=false;
         memset(&model->image_read,0,sizeof(model->image_read));
         memset(&model->image,0,sizeof(model->image));return 0;
     }
@@ -1017,8 +1044,19 @@ static int source_image_present(void) {
     void *reader=NULL;u64 streamed_bytes;
     int streamed=role_native_image_stream_open(&reader,&streamed_bytes);
     if(!streamed) {
+        /* Presence is not admission. Read the actual header instead of
+         * rejecting a directory-bearing input for its new total byte count. */
+        u8 page[512];int present=role_native_image_stream_read(reader,0,page,sizeof(page));
+        if(!present) {
+            struct mos_native_model_header h;memcpy(&h,page,sizeof(h));
+            if(!memcmp(h.magic,"MOSNAT01",8) && h.version==3) {
+                struct mos_native_descriptor_locator d;
+                present=mos_native_descriptor_locate(page,streamed_bytes,&d)?-EINVAL:1;
+            } else present=streamed_bytes==source_default_image.bytes &&
+                !memcmp(page,native_expected_header,sizeof(h))?1:0;
+        }
         int closed=role_native_image_stream_close(reader);
-        return closed?closed:streamed_bytes==source_default_image.bytes;
+        return closed?closed:present;
     }
     if(streamed!=-EOPNOTSUPP || source_default_image.program_family)return streamed;
     struct mos_object_id id;u64 bytes,physical,capacity;u32 tier;
@@ -2128,6 +2166,9 @@ static int source_unload(struct source_instance *model) {
     else if(model->va_lease){rc=mos_role_gpu_va_release(model->va_lease);if(rc)return rc;}
     /* Release shared banks only after every private mapping/VA fence too. */
     if(source_captured_owner==model)source_captured_owner=NULL;
+    /* Name/origin/table pointers remain valid through every Program and
+     * placement/VA teardown above. A partial teardown never frees them early. */
+    rc=source_retire_object(&model->descriptor);if(rc)return rc;
     memset(model,0,sizeof(*model));return 0;
 }
 
