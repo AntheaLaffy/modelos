@@ -138,26 +138,38 @@ async def main(a):
     quality_rows = {}
     for cell_index, cell in enumerate(manifest['cells']):
         references = []
+        # When the reference is taken BEFORE the timed cohort, the cohort's first request finds its
+        # prefix already resident and the measurement is warm -- exactly what the seventeenth audit found
+        # (about 224 ms at each prompt's first occurrence, against the 213 ms the table showed as if
+        # cold). The reference pass therefore runs AFTER every timed repeat, so the timed cohort meets a
+        # cold cache. `fresh-prompts` scenes already took theirs after the cohort and are unchanged.
+        repeats = []
+        for repeat in range(a.repeats):
+            row = await cohort(cell, model, a.url, a.out)
+            row['repeat'] = repeat
+            repeats.append(row)
+            if a.reference_comparison:
+                # Written as each repeat completes, so a crash keeps what was measured.
+                (a.out/f'observed-cell-{cell_index}-repeat-{repeat}.json').write_text(json.dumps(row)+'\n')
+            if a.reference_comparison and manifest.get('fresh_prompts'):
+                # A fresh prompt each repeat: its reference must be taken for that same prompt.
+                for item in cell:
+                    reference = await cohort([item], model, a.url, a.out)
+                    references.append(reference['requests'][0])
+                (a.out/f'original-worker-{cell_index}.json').write_text(json.dumps(references)+'\n')
         if a.reference_comparison and not manifest.get('fresh_prompts'):
-            # Each B1 original-worker request is untimed and independent of
-            # the measured cohort. Observer IDs remain an explicit boundary.
+            # AFTER every timed repeat, so the timed cohort met a cold cache (see above).
             for item in cell:
                 reference = await cohort([item], model, a.url, a.out)
                 references.append(reference['requests'][0])
             (a.out/f'original-worker-{cell_index}.json').write_text(json.dumps(references)+'\n')
-        for repeat in range(a.repeats):
-            row = await cohort(cell, model, a.url, a.out)
-            row['repeat'] = repeat
-            if a.reference_comparison:
-                if manifest.get('fresh_prompts'):
-                    for item in cell:
-                        reference = await cohort([item], model, a.url, a.out)
-                        references.append(reference['requests'][0])
-                    (a.out/f'original-worker-{cell_index}.json').write_text(json.dumps(references)+'\n')
-                (a.out/f'observed-cell-{cell_index}-repeat-{repeat}.json').write_text(json.dumps(row)+'\n')
-                matches = [actual['output_ids'] == reference['output_ids'] and
-                           actual['sglang_client']['generated_text'] == reference['sglang_client']['generated_text']
-                           for actual, reference in zip(row['requests'], references)]
+        for row in repeats:
+            repeat = row['repeat']
+            if a.reference_comparison and len(references) == len(row['requests']):
+                pairs = list(zip(row['requests'], references))
+                matches = [actual['output_ids'] == ref['output_ids'] and
+                           actual['sglang_client']['generated_text'] == ref['sglang_client']['generated_text']
+                           for actual, ref in pairs]
                 row['exact_original_worker'] = all(matches)
                 row['reference_request_mismatch_rate'] = sum(not x for x in matches)/len(matches) if matches else None
             if manifest['kind'] != 'quality':

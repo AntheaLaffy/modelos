@@ -60,6 +60,34 @@ def freeze(config, storage, job):
     return result
 
 
+def cold_first_token(root):
+    """Each prompt's first token time the first time that prompt was sent, in seconds.
+
+    The frozen client's reference pass ran BEFORE its timed cohort, so every timed request found its
+    prompt's prefix already resident and the matrix's `ttft_p50_s` is a warm number. The retained
+    `original-worker-*.json` holds those first, untimed-but-timed requests; the queue properly waited for
+    the first one, so its latency is the cold one. Both are kept: a reader needs to see which is which
+    rather than one number pretending to be the other.
+    """
+    found = []
+    for path in sorted(root.glob("original-worker-*.json")):
+        try:
+            requests = json.loads(path.read_text())
+        except ValueError:
+            continue
+        for request in requests:
+            if isinstance(request.get("ttft_s"), (int, float)):
+                found.append(dict(case=path.stem, ttft_s=request["ttft_s"]))
+                break
+    if not found:
+        return dict(samples=[], median_s=None, count=0)
+    values = sorted(sample["ttft_s"] for sample in found)
+    middle = len(values) // 2
+    median = values[middle] if len(values) % 2 else (values[middle - 1] + values[middle]) / 2
+    # A list of samples is its median; keep both so a reader can see the spread it came from.
+    return dict(samples=found, median_s=median, count=len(values))
+
+
 def execute(job, config):
     bundle, disk = Path(config["bundle"]), Path(config["disk"])
     root = job / "strata-baseline"
@@ -177,6 +205,7 @@ def execute(job, config):
                 else:
                     rows = json.loads((root / "http-matrix.json").read_text())
                     result.update(pass_=True, rows=rows,
+                                  first_occurrence_s=cold_first_token(root),
                                   quality="not_run; separate BF16/integer observations")
     except BaseException as error:
         result["error"] = repr(error)

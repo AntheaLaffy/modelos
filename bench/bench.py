@@ -495,6 +495,10 @@ def cmd_report(a):
         rows = [row for row in rows
                 if not any(str(path).split("/jobs/")[-1].split("/")[0] in marked
                            for path in (row.get("raw_data") or []))]
+    # The file is append-ordered, not time-ordered: `bench index` recovers a lost row by appending it, so
+    # an 11-12 measurement can sit after an 11-14 one. "The newest line wins" must mean the newest by the
+    # row's own date, or a recovered line silently outranks a later measurement.
+    rows.sort(key=lambda row: str(row.get("date") or ""))
     # The newest line wins: a case can be run more than once, and every result
     # is appended, so the table must read the latest measurement. But a line can
     # be appended with no measurement (a recovered row from a job whose receipt

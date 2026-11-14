@@ -308,5 +308,19 @@ class BenchSubmission(unittest.TestCase):
         for name in marked | unindexed:
             self.assertTrue((Path("/workspaces/modelos/jobs") / name).is_dir(), name + " must still exist")
 
+    def test_a_recovered_line_does_not_outrank_a_later_measurement(self):
+        # `bench index` appends a recovered row, so results/index.jsonl is append-ordered, not
+        # time-ordered: the Flash first-token row read an 11-12 23:15 line as current against an
+        # 11-14 04:37 measurement of 360.22 ms. "Newest wins" must mean newest by the row's own date.
+        import subprocess
+        from pathlib import Path
+        root = Path(__file__).resolve().parent.parent
+        text = subprocess.run(["./modelos", "bench", "report", "single-model-floor"],
+                              capture_output=True, text=True, cwd=str(root)).stdout
+        row = next(line for line in text.splitlines() if line.startswith("| Flash, distinct prompts, 1 client"))
+        cells = [cell.strip() for cell in row.strip("|").split("|")]
+        self.assertEqual(cells[1], "360.22", "the 11-14 measurement must outrank the recovered 11-12 line")
+        self.assertIn("71.2%", cells[5])
 
-if __name__=='__main__':unittest.main()
+
+if __name__=="__main__":unittest.main()
