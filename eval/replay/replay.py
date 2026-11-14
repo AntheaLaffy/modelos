@@ -18,6 +18,7 @@ the replay's own error.
 """
 
 import json
+from pathlib import Path
 
 from eval.replay import cost, events
 
@@ -41,6 +42,14 @@ FIRST_TAIL = "first_tail_ns"
 # The share of routed rows served from CPU memory, which is the number `route`
 # decides and the decode window's cost tracks. Recorded per window.
 CPU_SHARE = "cpu_share"
+# The paired device records: one interval per (Step, publication, wait), which
+# is the only per-Op cost the guest itself stamps. Keyed "kind:rows:point" --
+# two points of one Step measure different things, and a kernel's cost changes
+# with rows. `step` is not part of the key: it identifies the observation, not
+# the operation. `publication` is not either: it is the point's own index
+# inside a publication, so (point) already names the wait.
+PATCHPOINT = "patchpoint"
+PATCHPOINT_KEY = "{}:{}:{}"
 DECODE_PHASES = ("router_wait_ns", "expert_input_ns", "expert_cpu_ns", "ple_ns",
                  "commit_ns", "policy_ns", "metadata_ns", "poll_ns", "draft_ns",
                  "plan_ns", "device_ns")
@@ -85,8 +94,17 @@ def prompt_ns(record):
 
 
 def observed(path):
-    """The GPU's own request times, keyed by case id, from requests-observed.jsonl."""
-    with open(path) as rows:
+    """The GPU's own request times, keyed by case id, from requests-observed.jsonl.
+
+    A witness scene scores itself and writes no such file (bench/bench.py reads
+    the run's `progress.json` instead), so a missing file is no observation
+    rather than an error: the replay then reports its own predictions and the
+    patchpoint table, and pairs nothing.
+    """
+    path = Path(path)
+    if not path.is_file():
+        return {}
+    with path.open() as rows:
         return {row["case_id"]: row for row in map(json.loads, rows) if row.get("complete")}
 
 
@@ -128,6 +146,29 @@ def table(records, observed_rows=()):
     for name, x, ns in prompt_rows + decode_rows + tail_rows:
         fitted.setdefault(name, []).append((x, ns))
     return {name: cost.fit(samples) for name, samples in fitted.items()}
+
+
+def patches(records):
+    """Fit one cost per (kind, rows, point) from the guest's paired records.
+
+    Each record is one interval the device stamped between a producer's
+    publication and a consumer's observation, so the fit needs nothing the
+    recording does not carry: no kernel names, no assumed completion spacing.
+
+    The table is a dict keyed `kind:rows:point`, each entry `cost.fit`'s own
+    shape. A record whose pair the owner could not observe has no duration; it
+    is counted in `invalid` and never averaged, because an unobserved interval
+    is a gap, and a table that cannot name a gap prices it at its neighbours'.
+    """
+    samples, invalid = {}, 0
+    for _, kind, rows, point, duration in records:
+        if kind is None or rows is None or point is None:
+            continue
+        if duration is None:
+            invalid += 1
+            continue
+        samples.setdefault(PATCHPOINT_KEY.format(kind, rows, point), []).append((rows, duration))
+    return {name: cost.fit(values) for name, values in samples.items()}, invalid
 
 
 def replay(records, fitted):
@@ -226,5 +267,7 @@ def job(log, observed_path):
     rows = observed(observed_path)
     fitted = table(records, list(rows.values()))
     predicted = replay(records, fitted)
+    patch_table, unobserved = patches(events.patchpoints(log))
     return {"log": str(log), "requests": len(records), "cost_table": fitted,
-            "replay": predicted, "paired": compare(predicted, observed(observed_path))}
+            "patchpoints": patch_table, "patchpoints_unobserved": unobserved,
+            "replay": predicted, "paired": compare(predicted, rows)}

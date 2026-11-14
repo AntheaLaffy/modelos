@@ -34,13 +34,18 @@ def main(argv=None):
     if args.json:
         print(json.dumps(result, indent=1, default=str))
         return 0
+    # Pairing needs the job's own observed rows. A witness scene scores itself
+    # and writes none, so a replay of it still reports its table and its own
+    # predictions; only the ratio column is absent.
     if not result["paired"]:
-        print(f"{root}: no comparable request (the log carries no prompt line)")
-        return 1
-    print(f"{root.name}: {result['requests']} recorded requests, "
-          f"{len(result['cost_table'])} priced phases")
-    print(f"{'case':<12}{'first pred':>12}{'first obs':>11}{'ratio':>7}"
-          f"{'tok pred':>11}{'tok obs':>9}{'ratio':>7}")
+        print(f"{root.name}: {result['requests']} recorded requests, no observed "
+              f"request times to pair them with",
+              file=sys.stderr if not result["patchpoints"] else sys.stdout)
+    else:
+        print(f"{root.name}: {result['requests']} recorded requests, "
+              f"{len(result['cost_table'])} priced phases")
+        print(f"{'case':<12}{'first pred':>12}{'first obs':>11}{'ratio':>7}"
+              f"{'tok pred':>11}{'tok obs':>9}{'ratio':>7}")
     for row in result["paired"]:
         def ms(value):
             return "-" if value is None else f"{value / 1e6:.1f}"
@@ -56,6 +61,28 @@ def main(argv=None):
                        if entry.get("kind") == "constant")
     if constants:
         print(f"\nconstant, not token- or row-dependent: {', '.join(constants)}")
+    # The guest's own paired records: one interval per (Step, publication,
+    # wait). The point whose wait fences the Program's output is the kernel; the
+    # rest are the owner's handshake around it, so they are summed separately
+    # rather than as one "device cost".
+    patch_table = result.get("patchpoints") or {}
+    if patch_table:
+        by_rows = {}
+        for name, entry in patch_table.items():
+            kind, rows, point = name.split(":")
+            by_rows.setdefault(int(rows), []).append((int(point), entry))
+        print(f"\npaired device records: {result['patchpoints_unobserved']} unobserved")
+        print(f"{'rows':>5}{'points':>8}{'fenced':>12}{'handshake':>13}")
+        for rows in sorted(by_rows):
+            points = by_rows[rows]
+            # The fenced point carries the Program's duration: on every
+            # recorded Step it is the only point whose median is above 100 us,
+            # the rest being a few microseconds each.
+            fenced = max(points, key=lambda item: item[1].get("median_ns") or 0)
+            handshake = sum(entry.get("median_ns") or 0 for point, entry in points
+                            if point != fenced[0])
+            print(f"{rows:>5}{len(points):>8}{fenced[1]['median_ns'] / 1e6:>11.3f}ms"
+                  f"{handshake / 1e6:>12.3f}ms")
     return 0
 
 

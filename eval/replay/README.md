@@ -1,4 +1,4 @@
-# serve/replay — Step replay on a null GPU
+# eval/replay — Step replay on a null GPU
 
 `docs/design.md` line 71: "the owner loop is deterministic given its completion
 events, so a recorded event log replays on a null GPU with a cost table;
@@ -7,15 +7,51 @@ scheduling, batching and placement changes are then evaluated in CPU minutes".
 This directory is that null GPU. It reads a recorded Flash job, fits what each
 Op cost, and replays the job with no device present.
 
-    modelos replay /workspaces/modelos/jobs/<job>
+    modelos replay /workspaces/modelos/jobs/<job> --log modelos/eval-boot.log
 
 ## Where the recording comes from
 
 The owner already writes it. `serve/core/engine.c` emits one `ROLE_FLASH_PROMPT`
 line per request, one `ROLE_FLASH_PREFILL_TIME` and `ROLE_FLASH_PREFILL_STAGES`
-line for its phases, one `ROLE_FLASH_DECODE` line per report interval, and one
-`ROLE_FLASH_KERNEL` line per Program. Those lines were written for a human to
-read; `events.py` reads them back. Nothing in the guest changed for this.
+line for its phases, and one `ROLE_FLASH_DECODE` line per report interval.
+`serve/offload/model.c` emits one `ROLE_FLASH_PATCHPOINT` line per (Step,
+publication, wait). Those lines were written for a human to read; `events.py`
+reads them back. Nothing in the guest changed for this.
+
+## The per-Op cost table: paired device records
+
+`ROLE_FLASH_PATCHPOINT` is the only per-Op cost the guest itself stamps. Each
+line is one interval between a producer's publication and the consumer's
+observation of it, both clocked on the device:
+
+    step=<u32> kind=<ProgramKind> rows=<template rows> publication=<p>
+    point=<wait index> producer=<qmd> consumer=<wait qmd>
+    start_ns=<u64> end_ns=<u64> valid=1
+
+`valid=0` means the owner could not observe the pair. That is a gap, not a
+zero: `replay.patches` counts those lines in `patchpoints_unobserved` and never
+averages over them, because a table that cannot name a gap prices it at its
+neighbours'.
+
+The table key is `kind:rows:point`. Two points of one Step measure different
+things, and a kernel's cost moves with rows; `step` identifies the observation
+rather than the operation, so it is not part of the key. Nothing here is a
+fitted kernel time or a completion-spacing estimate: every number is an interval
+the device stamped.
+
+Reading `dma-head-smoke-r7` (36 720 records, all `valid=1`, `kind=0`, 255
+Steps, 144 points each):
+
+| rows | points per Step | fenced point | other 143 points |
+|---|---|---|---|
+| 1 | 144 | 0.594 ms | 1.173 ms |
+| 6 | 144 | 1.480 ms | 1.507 ms |
+
+The fenced point is the wait where the Program's own output is published, and
+it is the only point whose median is above 100 us. The other 143 sum to about
+1.2 to 1.5 ms per Step at 3 to 8 us each: that is the owner's handshake around
+the kernel, not kernel cost. **Boundary:** one job, one `ProgramKind`; the
+records say nothing about speed, only what the device stamped.
 
 ## Three facts the replay has to get right, each measured
 
@@ -61,10 +97,10 @@ observed step also carries the CPU share, which `route` sets.
 
 ## Layout
 
-- `events.py` -- the line grammar and `requests()`.
+- `events.py` -- the line grammar, `requests()` and `patchpoints()`.
 - `cost.py` -- the fit, its residual, and the rule that a thin fit is a
   constant rather than an interpolation.
-- `replay.py` -- the walk, the pricing, and the comparison.
+- `replay.py` -- the walk, the pricing, the patchpoint table and the comparison.
 - `main.py` -- the command line behind `./modelos replay`.
 - `tests/test_replay.py` -- beside the code; the last test uses a retained job
   when one is present and skips otherwise.

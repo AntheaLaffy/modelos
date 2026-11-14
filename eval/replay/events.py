@@ -20,7 +20,9 @@ _PREFILL_TIME = "PREFILL_TIME"
 _PREFILL_STAGES = "PREFILL_STAGES"
 _DECODE = "DECODE"
 _FIRST = "FIRST"
-_KERNEL = "KERNEL"
+# One paired device record per (Step, publication, wait); see `patchpoints`.
+# `ROLE_FLASH_PATCHPOINTS` (plural) is the owner's own total line for these.
+_PATCHPOINT = "PATCHPOINT"
 
 # A value is one integer or a space-separated list of them (`tokens=248045 846 198`).
 # Symbolic values (`policy=strata`) are kept as text, because a cost table keys on
@@ -77,7 +79,7 @@ def requests(path):
     for kind, fields in read(path):
         if kind == _PROMPT:
             current = {"prompt": fields, "prefill": {}, "stages": {},
-                       "first": {}, "decode": [], "kernels": []}
+                       "first": {}, "decode": []}
             order.append(current)
         elif kind == _PREFILL_TIME:
             if current is not None:
@@ -91,20 +93,28 @@ def requests(path):
         elif kind == _DECODE:
             if current is not None:
                 current["decode"].append(fields)
-        elif kind == _KERNEL:
-            if current is not None:
-                current["kernels"].append(fields)
     return order
 
 
-def programs(path):
-    """Program cost as the model reports it: {program: (launches, ns)}.
+def patchpoints(path):
+    """Every paired device record, as (step, kind, rows, point, duration_ns or None).
 
-    `ROLE_FLASH_KERNEL` is a running total per reporting window and may repeat
-    a Program across windows, so the last report wins rather than summing twice.
+    `ROLE_FLASH_PATCHPOINT` is written once per (Step, publication, wait) after
+    the Step's full Program fence, so each line is one interval the device
+    itself stamped: `start_ns` when the producer published, `end_ns` when the
+    consumer observed it. A line with `valid=0` is the owner saying it could
+    not observe the pair; it is yielded with a duration of None rather than
+    dropped, so a table can name a gap instead of averaging over it.
+
+    `point` is the wait's index within the Step's template, and two points of
+    one Step measure different things: the wait at the point the Program's
+    output is fenced scales with rows, the rest are the owner's own handshake.
+    `rows` is the Step's row count, which is what a kernel's cost scales with.
     """
-    totals = {}
     for kind, fields in read(path):
-        if kind == _KERNEL and "program" in fields:
-            totals[fields["program"]] = (fields.get("launches", 0), fields.get("ns", 0))
-    return totals
+        if kind != _PATCHPOINT:
+            continue
+        start, end = fields.get("start_ns"), fields.get("end_ns")
+        duration = end - start if isinstance(start, int) and isinstance(end, int) else None
+        yield (fields.get("step"), fields.get("kind"), fields.get("rows"),
+               fields.get("point"), duration if fields.get("valid") == 1 else None)

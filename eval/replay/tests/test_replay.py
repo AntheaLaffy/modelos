@@ -143,6 +143,51 @@ class Replay(unittest.TestCase):
             result = replay.job(log, observed)
         self.assertIsNone(result["paired"][0]["per_token_ns"])
 
+PATCHLOG = """\
+ROLE_FLASH_PATCHPOINT step=0 kind=0 rows=1 publication=0 point=0 producer=44 consumer=45 start_ns=1000 end_ns=1100 valid=1
+ROLE_FLASH_PATCHPOINT step=0 kind=0 rows=1 publication=0 point=1 producer=48 consumer=49 start_ns=1000 end_ns=1600 valid=1
+ROLE_FLASH_PATCHPOINT step=1 kind=0 rows=6 publication=0 point=0 producer=44 consumer=45 start_ns=2000 end_ns=2100 valid=1
+ROLE_FLASH_PATCHPOINT step=1 kind=0 rows=6 publication=0 point=1 producer=48 consumer=49 start_ns=2000 end_ns=4000 valid=1
+ROLE_FLASH_PATCHPOINT step=2 kind=0 rows=6 publication=0 point=0 producer=44 consumer=45 start_ns=5000 valid=0
+"""
+
+
+class Patchpoints(unittest.TestCase):
+    def _log(self, temporary, text=PATCHLOG):
+        path = Path(temporary) / "patch.log"
+        path.write_text(text)
+        return path
+
+    def test_a_patchpoint_is_the_interval_the_device_stamped(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            records = list(events.patchpoints(self._log(temporary)))
+        self.assertEqual([row[4] for row in records], [100, 600, 100, 2000, None])
+
+    def test_two_points_of_one_step_are_priced_separately(self):
+        # A Step's kernel and its owner handshake are different costs at the
+        # same row count; one key for both would average them.
+        with tempfile.TemporaryDirectory() as temporary:
+            table, invalid = replay.patches(events.patchpoints(self._log(temporary)))
+        self.assertEqual(invalid, 1)
+        self.assertEqual(sorted(table), ["0:1:0", "0:1:1", "0:6:0", "0:6:1"])
+        self.assertEqual(table["0:6:1"]["median_ns"], 2000)
+        self.assertEqual(table["0:1:1"]["median_ns"], 600)
+
+    def test_an_unobserved_pair_is_counted_not_averaged(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            table, invalid = replay.patches(events.patchpoints(self._log(temporary)))
+        self.assertEqual(invalid, 1)
+        self.assertEqual(table["0:6:0"]["samples"], 1)
+
+    def test_a_job_without_observed_rows_still_prices_its_patchpoints(self):
+        # A witness scene scores itself and writes no requests-observed.jsonl;
+        # reading the serial log alone must still yield the table.
+        with tempfile.TemporaryDirectory() as temporary:
+            log, _ = job(temporary)
+            Path(log).write_text(LOG + PATCHLOG)
+            result = replay.job(log, Path(temporary) / "absent.jsonl")
+        self.assertEqual(result["paired"], [])
+        self.assertIn("0:6:1", result["patchpoints"])
 
 class Retained(unittest.TestCase):
     """Against a real job, when one is on this host."""
