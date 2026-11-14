@@ -86,6 +86,18 @@ MODEL_GIB = {
 FLASH_GUEST_RAM_GIB = 25843204096 / 2**30    # 24.07 GiB
 FLASH_GUEST_VRAM_GIB = 23670554624 / 2**30   # 22.04 GiB
 
+def capacity_for(models):
+    """The free pools for a model set: a Flash set leaves less than a Qwen one.
+
+    Measured, not assumed: the same 32 GiB guest reports 26.89 GiB RAM and
+    29.50 GiB VRAM free with a Qwen Image loaded, and 24.07 / 22.04 GiB with
+    Flash's Expert bookkeeping in place (`core-flash-mtp-g187`).
+    """
+    if any("flash" in str(name) for name in models):
+        return FLASH_GUEST_RAM_GIB, FLASH_GUEST_VRAM_GIB
+    return GUEST_RAM_GIB, GUEST_VRAM_GIB
+
+
 SYSTEMS = {
     # park_* is what an idle model costs; wake_ms is parked -> serving.
     # ModelOS: an idle model parks (its state in RAM, 1.21 GB + the 0.12 GB of
@@ -237,9 +249,9 @@ def simulate(system, model_count, trace, generated, *, park_when_idle, model="qw
         return wake_fixed + wake_per_gb * w
     wake_scales = spec.get("always_active") and base_wake > 100
     # A set containing Flash runs in the Flash guest, whose Image and Expert
-    # bookkeeping leave less free than a Qwen-only one.
-    capacity_ram = FLASH_GUEST_RAM_GIB if "flash" in model else GUEST_RAM_GIB
-    capacity_vram = FLASH_GUEST_VRAM_GIB if "flash" in model else GUEST_VRAM_GIB
+    # bookkeeping leave less free than a Qwen-only one. A mix names its models
+    # in `sizes`; a single-model run names it in `model`.
+    capacity_ram, capacity_vram = capacity_for(sizes if sizes is not None else [model])
     names = sorted(trace)[:model_count]
     # Warm start: the experiment loads its model set before the measured window
     # (an operator brings the host up with N models), so the first boot of each
@@ -418,10 +430,8 @@ def main():
                trace_models=len(trace), hours=a.hours, scale=a.scale, copies=a.copies,
                park_when_idle=not a.no_park,
                # The pools the run actually used: a Flash set leaves less free.
-               capacity=dict(ram_gib=(FLASH_GUEST_RAM_GIB if "flash" in a.model
-                                      else GUEST_RAM_GIB),
-                             vram_gib=(FLASH_GUEST_VRAM_GIB if "flash" in a.model
-                                       else GUEST_VRAM_GIB)))
+               capacity=dict(zip(("ram_gib", "vram_gib"),
+                                 capacity_for(sizes if sizes is not None else [a.model]))))
     if a.json:
         print(json.dumps(out, indent=1))
         return
