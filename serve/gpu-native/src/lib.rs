@@ -628,9 +628,9 @@ impl<'a> Kernel<'a> {
 }
 
 pub mod attention;
-pub mod checkpoint;
+#[path = "../../../os/mem/state/mod.rs"]
+pub mod state;
 pub mod checkpoint_copy;
-pub mod commit;
 pub mod copy;
 pub mod ffi;
 pub mod program;

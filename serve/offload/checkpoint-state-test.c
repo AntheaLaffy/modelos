@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <assert.h>
-#include "checkpoint-plan.h"
+#include "../../os/mem/state/checkpoint.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -42,7 +42,7 @@ int main(void)
  struct mos_checkpoint_q8 ps[2],pt[2];
  describe(&a,map,&source,&qs,ps);describe(&b,other,&target,&qt,pt);
  struct mos_checkpoint_region saved[40],loaded[40];
- mos_u32 ns=0,nt=0;mos_u64 bytes=0,target_bytes=0;
+ mos_mem_u32 ns=0,nt=0;mos_mem_u64 bytes=0,target_bytes=0;
  assert(!mos_checkpoint_state_plan(&source,5,saved,40,&ns,&bytes));
  assert(ns==30&&bytes==1728);
  assert(!mos_checkpoint_state_plan(&target,5,loaded,40,&nt,&target_bytes));
@@ -67,7 +67,7 @@ int main(void)
  assert(mos_checkpoint_state_plan(&source,5,saved,40,&ns,&bytes)==-22);
  source.positional_count=2;
  assert(mos_checkpoint_state_plan(&source,5,saved,29,&ns,&bytes)==-28);
- mos_u64 original=ps[1].key;ps[1].key=ps[0].key;
+ mos_mem_u64 original=ps[1].key;ps[1].key=ps[0].key;
  assert(mos_checkpoint_state_plan(&source,5,saved,40,&ns,&bytes)==-22);ps[1].key=original;
  ps[0].pooled+=4;
  assert(mos_checkpoint_state_plan(&source,5,saved,40,&ns,&bytes)==-22);ps[0].pooled-=4;

@@ -441,12 +441,13 @@ GPU acceptance must identify native Steps and reject captured-bucket markers.
 Canonical promotion requires its own complete build/CPU/GPU validation; the
 earlier native-context measurements alone do not qualify that promotion.
 
-Flash checkpoint geometry is implemented in src/checkpoint.rs. It validates
+Flash checkpoint geometry and Commit are owned by ../../os/mem/state. It validates
 running state and original paged Q8 main/draft pools without allocation or GPU
 access. The owner supplies its admitted descriptors and page maps; planning
 does not imply a committed or reusable prefix. The exported C ABI keeps the
-current owner call sites on this single Rust implementation while the owner
-migration proceeds. Adjacent integration fixtures live with the checkpoint
+current owner call sites on this single Memory implementation. This crate
+assembles that allocation-free Memory module once; its CE adapter consumes
+the public state interface and contains no state layout or Commit copy. Adjacent integration fixtures live with the checkpoint
 transport under serve/offload.
 
 The DMA module also encodes SYS timestamp signals and owner-held QMDv5

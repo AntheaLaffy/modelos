@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory(prefix="modelos-state-image-") as temporary:
     (d/"full.bin").write_bytes(image(dict(offset=0,bytes=len(schema))))
     (d/"missing.bin").write_bytes(image(None));(d/"check.c").write_text(C)
     modules={"image":"os/image/mod.rs","memory":"os/mem/mod.rs","models":"models/mod.rs",
-             "checkpoint":"serve/gpu-native/src/checkpoint.rs","commit":"serve/gpu-native/src/commit.rs"}
+             "state":"os/mem/state/mod.rs"}
     (d/"host.rs").write_text("\n".join('#[path="'+str(ROOT/path)+'"] mod '+name+';' for name,path in modules.items()))
     subprocess.run(["rustc","--edition=2021","--crate-type=staticlib","-Awarnings","-Copt-level=1",
                     str(d/"host.rs"),"-o",str(d/"host.a")],check=True)

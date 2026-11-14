@@ -3,7 +3,7 @@
 //! after the shadow-state GPU/CPU fences; emitted tokens are never inputs here.
 //! A discontinuous physical-bank write loses prefix lineage instead of
 //! manufacturing a reusable prefix. No allocation, transport or device code.
-use crate::checkpoint::{add, mul, overlap, storage};
+use super::checkpoint::{add, mul, overlap, storage};
 use core::{
     mem::size_of,
     ptr,

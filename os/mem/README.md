@@ -97,3 +97,8 @@ reader lifetimes, whole-batch publication/failure, aliased table entries and
 epoch exhaustion. The ObjectMemory unit checks run through Core's ordinary
 Cargo tests. These establish CPU ownership contracts, not GPU arithmetic or
 physical NVMe cache writes.
+
+Versioned model state is owned by `state/mod.rs`, with public C interfaces
+`state/checkpoint.h` and `state/commit.h`. Pure layout and Commit code have
+moved out of the GPU directory; CE transfer stays in the GPU adapter. See
+`state/README.md` for its single runtime assembly and lifetime contract.

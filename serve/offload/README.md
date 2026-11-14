@@ -221,7 +221,7 @@ will use this same transport; they are not yet serving features.
 
 Focused transport check: python3 serve/offload/checkpoint-copy-test.py --image.
 
-The same Rust state planner (gpu-native/src/checkpoint.rs) packs the running state, every
+The same Rust state planner (../../os/mem/state/checkpoint.rs) packs the running state, every
 main QSA paged Q8 pool and the draft pool into one canonical checkpoint.
 A nonzero version requires all of them. It uses the actual physical page maps
 for each save/restore; offsets remain logical and do not depend on placement.
@@ -276,7 +276,7 @@ The existing `bind_ns` aggregate now covers the complete append operation.
 This replaces the descriptor builder; the remaining host route/walk schedule
 still needs replacement by one device-driven Step.
 
-Committed CPU state uses the Rust version record in gpu-native/src/commit.rs.
+Committed CPU state uses the Rust version record in ../../os/mem/state/commit.rs.
 It records consumed input position, committed PLE history, epoch and lineage
 validity. Single windows, accepted speculative rows, chunked/multi prompts and
 slot banks publish through the same batched Commit after their full producing
@@ -286,7 +286,7 @@ the separate slot_hist/slot_history arrays are deleted.
 A discontinuous padded-bank write marks lineage invalid for prefix publication.
 This does not prove an inactive-row GPU mask or a positional/draft snapshot.
 Focused checks are cargo test --manifest-path serve/gpu-native/Cargo.toml
---test commit, and the adjacent instance-test.c fixture linked by the existing
+--lib state::tests, and the adjacent instance-test.c fixture linked by the existing
 FrameworkReview test. The latter holds PLE output before the graph release and
 checks that committed single/slot histories remain unchanged until that fence.
 

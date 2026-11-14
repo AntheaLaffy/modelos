@@ -2,14 +2,15 @@
 # SPDX-License-Identifier: MIT
 """Actual running-state planner, original captured geometry and CPU copy receipts."""
 from pathlib import Path
-import json,re,subprocess,tempfile,sys
+import json,subprocess,tempfile,sys
 from checkpoint_test_support import library
 ROOT=Path(__file__).resolve().parents[2];sys.path.insert(0,str(ROOT))
-from serve.image.prefill_weights import GEOMETRY
-state=json.loads(Path('/workspaces/core/mtp-family/family/prefill-state.json').read_text())
-header=Path('/workspaces/core/mtp-build/init/modelos_role/gpu/strata-data.h').read_text()
-values=re.search(r'static const struct mos_prefill_geometry mos_prefill_geometry=\{([^}]+)\}',header)[1].split(',')
-g={name:int(value.rstrip('U')) for (name,_),value in zip(GEOMETRY,values)}
+from serve.image.prefill_weights import prepare as weights
+inputs=json.loads((ROOT/'serve/image/inputs.json').read_text())['offload_data']
+state=json.loads(Path(inputs['prefill_state']).read_text())
+manifest=json.loads(Path(inputs['manifest']).read_text())
+_,report=weights(manifest['source_pack'],Path(manifest['source_catalog']).with_name('catalog.json'),manifest)
+g=report['geometry']
 # Existing Flash consumers use this original ABI: indexer block4; PLE9 rows
 # (ngram.hpp NG_HIST), not a guessed ZERO bank/cell byte quotient.
 qsa=',\n'.join('{%dULL,%dULL,%dULL,%dULL,%dU,%dU}'%(q['idx_tail'],q['idx_dead'],q['idx_block_pos'],q['idx_pooled'],q['max_cells'],q['max_cells']//4+2) for q in state['qsa'])
@@ -17,13 +18,13 @@ prefix=r'''
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
-#include "serve/offload/checkpoint-plan.h"
+#include "os/mem/state/checkpoint.h"
 '''
 captured='static struct mos_checkpoint_qsa actual_qsa[]={'+qsa+'};\n'
 captured+='static struct mos_checkpoint_shape actual={%dULL,%dULL,%dULL,%dULL,%dU,%dU,%dU,4,actual_qsa};\n'%(state['gdn_state'],state['gdn_layer_floats']*4,state['ple_history'],9*g['n']*g['hc']*4,g['layers']-len(state['qsa']),len(state['qsa']),g['idx_dim'])
 main=r'''
 int main(void) {
- struct mos_checkpoint_region regions[64];mos_u32 count=0;mos_u64 bytes=0;
+ struct mos_checkpoint_region regions[64];mos_mem_u32 count=0;mos_mem_u64 bytes=0;
  assert(!mos_checkpoint_running_plan(&actual,157,regions,64,&count,&bytes));
  assert(count==38&&bytes==118063152); /* original running state, not464MB reset */
  assert(regions[0].bytes==117669888&&regions[1].bytes==368640);
@@ -58,7 +59,7 @@ int main(void) {
  count=77;bytes=88;
  assert(mos_checkpoint_running_plan(&shape,9,regions,4,&count,&bytes)==-28);
  assert(count==77&&bytes==88&&!memcmp(regions,before,sizeof(before)));
- mos_u64 original=q.dead;q.dead=q.tail+4;
+ mos_mem_u64 original=q.dead;q.dead=q.tail+4;
  assert(mos_checkpoint_running_plan(&shape,9,regions,64,&count,&bytes)==-22);
  assert(count==77&&bytes==88&&!memcmp(regions,before,sizeof(before)));q.dead=original;
  original=shape.gdn;shape.gdn=UINT64_MAX-3;
@@ -66,7 +67,7 @@ int main(void) {
  q.pooled_rows=0;assert(mos_checkpoint_running_plan(&shape,9,regions,64,&count,&bytes)==-22);q.pooled_rows=9;
  struct mos_checkpoint_shape saved=shape;
  assert(mos_checkpoint_running_plan(&shape,9,(void *)&shape,64,&count,&bytes)==-22&&!memcmp(&shape,&saved,sizeof(shape)));
- mos_u64 both=0;
+ mos_mem_u64 both=0;
  assert(mos_checkpoint_running_plan(&shape,9,regions,64,(void *)&both,&both)==-22&&!both);
  assert(!mos_checkpoint_running_plan(&shape,0,regions,64,&count,&bytes));
  assert(count==5&&bytes==136&&regions[3].mirror==(uintptr_t)pooled);

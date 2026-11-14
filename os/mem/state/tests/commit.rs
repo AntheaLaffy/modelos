@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 use core::{mem::MaybeUninit, ptr};
-use modelos_gpu_native::commit::*;
+use super::*;
 fn initial() -> Version {
     let mut v = Version::default();
     assert_eq!(unsafe { mos_commit_initialize(&mut v) }, 0);

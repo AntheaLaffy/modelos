@@ -2,7 +2,7 @@
 #ifndef MODELOS_FLASH_CHECKPOINT_COPY_H
 #define MODELOS_FLASH_CHECKPOINT_COPY_H
 /* Include after the platform's u8/u32/u64/size_t and errno definitions. */
-#include "checkpoint-plan.h"
+#include "../../os/mem/state/checkpoint.h"
 #include "../gpu-native/native.h"
 
 enum mos_checkpoint_direction {MOS_CHECKPOINT_SAVE,MOS_CHECKPOINT_RESTORE};
@@ -10,14 +10,14 @@ enum mos_checkpoint_copy_phase {MOS_CHECKPOINT_COPY_EMPTY,MOS_CHECKPOINT_COPY_PO
  MOS_CHECKPOINT_COPY_POLL,MOS_CHECKPOINT_COPY_DONE,MOS_CHECKPOINT_COPY_UNKNOWN};
 struct mos_checkpoint_copy_io {
  struct mos_native_dma *copies;size_t copy_capacity;
- mos_u32 *commands;size_t command_capacity;
- mos_u64 push,release;mos_u32 *release_cpu,value;
+ mos_mem_u32 *commands;size_t command_capacity;
+ mos_mem_u64 push,release;mos_mem_u32 *release_cpu,value;
 };
 struct mos_checkpoint_copy {
  struct mos_native_channel *channel;
  struct mos_checkpoint_copy_io io;
- mos_u64 ticket,payload_bytes,transfer_bytes,completed_bytes;
- mos_u32 copies,words,phase,cancel;int error;
+ mos_mem_u64 ticket,payload_bytes,transfer_bytes,completed_bytes;
+ mos_mem_u32 copies,words,phase,cancel;int error;
 };
 /* Zero-initialized owner storage; start returns0 for posted OR pending.
  * regions is the admitted running-state plan (packed offsets). snapshot is
@@ -36,8 +36,8 @@ struct mos_checkpoint_copy {
  * No token/KV provenance, snapshot publication or cache hit is implied.
  */
 int mos_checkpoint_copy_start(struct mos_checkpoint_copy *,
- struct mos_native_channel *,const struct mos_checkpoint_region *,mos_u32 count,
- mos_u64 snapshot,mos_u64 snapshot_bytes,enum mos_checkpoint_direction,
+ struct mos_native_channel *,const struct mos_checkpoint_region *,mos_mem_u32 count,
+ mos_mem_u64 snapshot,mos_mem_u64 snapshot_bytes,enum mos_checkpoint_direction,
  const struct mos_checkpoint_copy_io *);
 /*0pending,1complete,negative failure. A negative result with phase POLL or
  * UNKNOWN still owns all operands. Poll errors retain the exact ticket and

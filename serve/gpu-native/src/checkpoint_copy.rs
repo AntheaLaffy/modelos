@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Batched checkpoint Move on the existing native CE/channel ports.
 //! Unknown completion retains operands; cancellation drains its actual ticket.
-use crate::checkpoint::{add, extent, mul, overlap, storage, Region};
+use crate::state::{add, extent, mul, overlap, storage, Region};
 use crate::{
     channel::Channel,
     dma::{self, DmaCopy},

@@ -6,7 +6,7 @@
 #include "expert-set.h"
 #include "ple-input.h"
 #include "sequence.h"
-#include "commit.h"
+#include "../../os/mem/state/commit.h"
 /* These are this Instance's admitted READY Tensor views. The caller owns all
  * mappings/programs/control templates and channel through the MODEL fence. */
 struct mos_strata_live_io {

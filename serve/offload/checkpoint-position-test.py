@@ -10,14 +10,14 @@ source=r'''
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
-#include "serve/offload/checkpoint-plan.h"
+#include "os/mem/state/checkpoint.h"
 static int actual_pages[2048];
 static struct mos_checkpoint_q8 actual={ACTUAL,actual_pages,2048,2048,4,2,256,128,4,2050,0};
 static unsigned char k[2048],v[2048],ks[64],vs[64],k2[2048],v2[2048],ks2[64],vs2[64];
 static uint32_t pool[64],pool2[64];
 int main(void) {
  for(unsigned i=0;i<2048;i++)actual_pages[i]=i;
- struct mos_checkpoint_region plan[64],target[64];mos_u32 n=0,m=0;mos_u64 bytes=0,other=0;
+ struct mos_checkpoint_region plan[64],target[64];mos_mem_u32 n=0,m=0;mos_mem_u64 bytes=0,other=0;
  assert(!mos_checkpoint_q8_plan(&actual,157,plan,64,&n,&bytes)&&n==5&&bytes==188928);
  assert(plan[0].address==actual.key&&plan[0].bytes==81920);
  assert(plan[2].bytes==2560&&plan[4].bytes==39*512);
@@ -60,7 +60,7 @@ int main(void) {
  assert(n==77&&bytes==88&&!memcmp(before,plan,sizeof(plan)));
  assert(mos_checkpoint_q8_plan(&a,9,(void *)&a,64,&n,&bytes)==-22);
  assert(mos_checkpoint_q8_plan(&a,9,(void *)map,64,&n,&bytes)==-22);
- mos_u64 shared=0;assert(mos_checkpoint_q8_plan(&a,9,plan,64,(void *)&shared,&shared)==-22);
+ mos_mem_u64 shared=0;assert(mos_checkpoint_q8_plan(&a,9,plan,64,(void *)&shared,&shared)==-22);
  a.key=UINT64_MAX-3;assert(mos_checkpoint_q8_plan(&a,9,plan,64,&n,&bytes)==-22);
  return 0;
 }

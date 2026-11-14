@@ -2,7 +2,7 @@
 /* CPU transport fixture over the real Rust DMA encoder and channel ABI.
  * Completing the fixture copies opaque CPU bytes, never GPU arithmetic. */
 #include <assert.h>
-#include "checkpoint-plan.h"
+#include "../../os/mem/state/checkpoint.h"
 #include <errno.h>
 #include <stdint.h>
 #include <stddef.h>
