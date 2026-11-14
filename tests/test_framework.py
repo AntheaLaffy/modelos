@@ -2189,9 +2189,10 @@ except BlockingIOError:sys.exit(7)
             self.assertEqual(report["model_raw_bytes"],128);self.assertEqual(report["raw_bytes"],8320)
             self.assertEqual(report["controls"]["bindings"],dict(decode=1,prefill=1))
             self.assertNotIn("live_roles",report) # data-only restoration has no graph dependency
-            role_lines,roles=live_roles(model,[(0,0x700000000000,4096)])
+            role_data,roles=live_roles(model,[(0,0x700000000000,4096)])
             self.assertEqual(len(roles["roles"]),18);self.assertEqual(roles["max_t"],1)
-            self.assertIn("#define MOS_STRATA_LIVE_MAX_T 1U",role_lines)
+            self.assertEqual(struct.unpack_from("<8s",role_data)[0],b"MOSLIV01")
+            self.assertEqual(struct.unpack_from("<I",role_data,24)[0],1)
             with self.assertRaisesRegex(ValueError,"unique admitted Tensor view"):
                 live_roles(model,[])
 

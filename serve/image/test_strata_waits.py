@@ -38,7 +38,7 @@ class StrataWaits(unittest.TestCase):
             import ctypes as c
             lib=folder/'prompt.so'
             subprocess.run(['rustc','--edition=2021','--crate-type=cdylib',
-                'models/flash/mod.rs','-Awarnings','-Cpanic=abort','-o',str(lib)],cwd=repo,check=True)
+                'os/image/tests/image_host.rs','-Awarnings','-Cpanic=abort','-o',str(lib)],cwd=repo,check=True)
             native=c.CDLL(str(lib))
             native.mos_model_flash_prompt_parse.argtypes=[c.c_void_p,c.c_uint64,c.POINTER(Source)]
             with payload.open('rb') as stream:
@@ -46,6 +46,27 @@ class StrataWaits(unittest.TestCase):
                 catalogue=stream.read(data['prefill']['bytes'])
             raw=c.create_string_buffer(catalogue);source=Source()
             self.assertEqual(native.mos_model_flash_prompt_parse(raw,len(catalogue),c.byref(source)),0)
+            # The actual initialized Image chooses its own opaque live part.
+            from models.flash.test_live import Workspace, Live
+            from serve.image.test_flash_descriptor import TextSource
+            native.mos_image_directory_live.argtypes=[c.c_void_p,c.c_uint64,c.POINTER(TextSource)]
+            native.mos_model_flash_live_layout.argtypes=[c.c_void_p,c.c_uint64,c.c_uint64,c.POINTER(Workspace)]
+            image=c.create_string_buffer(payload.read_bytes());part=TextSource()
+            self.assertEqual(native.mos_image_directory_live(image,len(image)-1,c.byref(part)),0)
+            workspace=Workspace()
+            self.assertEqual(native.mos_model_flash_live_layout(c.addressof(image)+part.offset,part.bytes,131,c.byref(workspace)),0)
+            self.assertEqual(part.bytes,c.sizeof(Live))
+            live=workspace.source.contents;expected=data['live_roles']
+            self.assertEqual((live.max_tokens,list(live.shape)),(expected['max_t'],list(expected['shape'])))
+            from models.flash.live import NAMES
+            self.assertEqual([(r.va,r.bytes) for r in live.roles],
+                [(expected['roles'][name]['va'],expected['roles'][name]['bytes']) for name in NAMES])
+            plan=expected['plan']
+            self.assertEqual(list(live.plan.arrays),list(plan[:8]))
+            self.assertEqual((live.plan.staging,live.plan.staging_cap,live.plan.cap,live.plan.pcie_mode,
+                              live.plan.cache_base,live.plan.cache_blob,live.plan.pcie_num),
+                             (plan[8],plan[9],plan[10],plan[11],plan[12],plan[13],plan[14]))
+            self.assertEqual(workspace.bytes,workspace.positions+live.max_tokens*8)
             execution=data['prefill']['state']['execution']
             rotary=execution['rotary']
             self.assertEqual({k:getattr(source.weights.state.contents.rotary,k) for k in rotary},rotary)

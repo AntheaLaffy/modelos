@@ -259,7 +259,7 @@ def prepare(config, header, *, programs=None, graphs=None):
     lines += ['};']
     lines += prefill_lines
     header.write_text('\n'.join(lines)+'\n')
-    return payload, dict(manifest=str(manifest), live_roles=live_report, controls=control_report, description=description,source=tensor_source,
+    return payload, dict(manifest=str(manifest), **(dict(live_roles=live_report) if live_report else {}), controls=control_report, description=description,source=tensor_source,
                      checkpoint=checkpoint_source,catalog=catalog_source,
                      tokenizer=dict(directory=str(text_directory), bytes=text_bytes, offset=text_offset,
                                     producer_commit=text_meta.get('producer_commit')) if text_meta else None,

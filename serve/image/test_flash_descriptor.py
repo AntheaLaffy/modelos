@@ -125,6 +125,8 @@ class FlashDescriptor(unittest.TestCase):
         cls.native.mos_image_directory_prompt.restype=c.c_int
         cls.native.mos_image_directory_catalog.argtypes=[c.c_void_p,c.c_uint64,c.POINTER(TextSource)]
         cls.native.mos_image_directory_catalog.restype=c.c_int
+        cls.native.mos_image_directory_live.argtypes=[c.c_void_p,c.c_uint64,c.POINTER(TextSource)]
+        cls.native.mos_image_directory_live.restype=c.c_int
         shim=cls.root/'source.c'
         shim.write_text('#include <string.h>\n#include "serve/offload/catalog.c"\n')
         subprocess.run(['cc','-shared','-fPIC','-Werror','-I','.',str(shim),'-o',str(cls.root/'catalog.so')],check=True)
@@ -281,6 +283,25 @@ class FlashDescriptor(unittest.TestCase):
             self.assertEqual(binding.source.banks[1].source,4096)
             self.assertEqual(binding.source.aliases[1].va,0x6000001000)
             self.assertTrue(c.addressof(hold)<=c.addressof(binding.source.banks.contents)<c.addressof(hold)+len(raw))
+
+    def test_live_part_borrows_selected_image_and_rejects_bad_directory_offsets(self):
+        from models.flash.test_live import source
+        held=[]
+        for tokens in (2,9):
+            part=source(tokens); payload=self.suffix(live=part)
+            raw=c.create_string_buffer(payload); out=TextSource(91,92)
+            self.assertEqual(self.native.mos_image_directory_live(raw,len(payload),c.byref(out)),0)
+            self.assertEqual(c.string_at(c.addressof(raw)+out.offset,out.bytes),part)
+            held.append((raw,out,part))
+        raw,out,part=held[0]
+        self.assertEqual(c.string_at(c.addressof(raw)+out.offset,out.bytes),part)
+        original=self.suffix(live=source())
+        at=LOCATOR.unpack_from(original,len(original)-LOCATOR.size)[1]
+        for live_at in (1,104,0xffffffff):
+            broken=bytearray(original);struct.pack_into('<I',broken,at+100,live_at)
+            raw=c.create_string_buffer(bytes(broken));out=TextSource(91,92)
+            self.assertLess(self.native.mos_image_directory_live(raw,len(broken),c.byref(out)),0)
+            self.assertEqual((out.offset,out.bytes),(91,92))
 
     def test_foreign_or_incomplete_directory_preserves_output(self):
         payload=self.suffix()
