@@ -8,6 +8,20 @@ use crate::gpu::{
     Error, Result,
 };
 
+/// Checked value view copied from the selected Image's tensor geometry.
+/// Argument construction does not admit a cubin's specialization or its leases.
+#[repr(C)]
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct Dimensions {pub hidden:u32,pub query:u32,pub kv:u32,pub intermediate:u32,pub vocabulary:u32}
+impl Dimensions {
+    pub fn validate(self)->Result<()> {
+        if [self.hidden,self.query,self.kv,self.intermediate,self.vocabulary].contains(&0){return Err(Error::Invalid);}
+        self.kv.checked_mul(2).and_then(|v|v.checked_add(self.query)).ok_or(Error::Bounds)?;
+        self.intermediate.checked_mul(2).ok_or(Error::Bounds)?;
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     Qkv,
@@ -17,14 +31,16 @@ pub enum Stage {
     Head,
 }
 impl Stage {
-    pub fn dimensions(self) -> (u32, u32) {
-        match self {
-            Self::Qkv => (6144, 4096),
-            Self::Output => (4096, 4096),
-            Self::GateUp => (24576, 4096),
-            Self::Down => (4096, 12288),
-            Self::Head => (151936, 4096),
-        }
+    pub fn dimensions(self,geometry:Dimensions) -> Result<(u32,u32)> {
+        geometry.validate()?;
+        let g=geometry;
+        Ok(match self {
+            Self::Qkv => (g.query+2*g.kv,g.hidden),
+            Self::Output => (g.hidden,g.query),
+            Self::GateUp => (2*g.intermediate,g.hidden),
+            Self::Down => (g.hidden,g.intermediate),
+            Self::Head => (g.vocabulary,g.hidden),
+        })
     }
 }
 
@@ -53,6 +69,7 @@ impl Entry {
 }
 
 pub struct Linear {
+    pub dimensions:Dimensions,
     pub stage: Stage,
     pub rows: u32,
     pub input: u64,
@@ -93,7 +110,7 @@ impl Linear {
             (2..=2048, Stage::Qkv | Stage::Output | Stage::GateUp | Stage::Down) => TensorOther,
             _ => return Err(Error::Unsupported),
         };
-        let (n, k) = self.stage.dimensions();
+        let (n, k) = self.stage.dimensions(self.dimensions)?;
         // Check the whole fresh operand spans, including weights, before
         // constructing arguments. This is address arithmetic, not lease proof.
         for (pointer, elements) in [

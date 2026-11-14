@@ -5,6 +5,7 @@
  * never cast an old mos_native_forward or a separate-K/V Image into this. */
 #define MOS_VLLM8B_ABI_V1 1U
 #define MOS_VLLM8B_CALL_ABI_V2 2U
+struct mos_vllm_dimensions {u32 hidden,query,kv,intermediate,vocabulary;};
 struct mos_vllm8b_layer_v1 {
     u64 input_norm,qkv_weight,q_norm,k_norm,output_weight,post_norm,gate_up_weight,down_weight;
     u64 cache; /* BF16 [blocks,16,8,2,128], interleaved K/V. */
@@ -27,6 +28,7 @@ struct mos_vllm8b_step_v1 {
     size_t layer_count;
     void *arena;
     size_t arena_bytes;
+    struct mos_vllm_dimensions dimensions;
 };
 struct mos_vllm8b_call_v2 {
     u32 version,structure_bytes,grid[3],block[3],dynamic_shared,parameter_bytes;

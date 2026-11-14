@@ -5,7 +5,7 @@ use crate::gpu::{
     vllm::{self, FlashKvCache, RmsNorm0, SiluMul},
     vllm_attention::{Attention, Shape},
     vllm_embedding::{self, EmbeddingRms},
-    vllm_linear::{Linear, Stage as LinearStage},
+    vllm_linear::{Dimensions,Linear, Stage as LinearStage},
     vllm_qk_rope::{self, QkRope},
     vllm_residual::{self, Inputs, Outputs, ResidualRms, Variant},
     vllm_stage::{Call, Stage}, Error, Result,
@@ -42,10 +42,10 @@ impl Layer {
     /// Receives the actual preceding state; callers do not independently bind
     /// the residual inputs of each Op. next_norm is the FOLLOWING input norm,
     /// or the model's final norm for the last block.
-    pub fn build(&self,input:State,positions_i64:u64,cos_sin:u64,next_norm:u64,
+    pub fn build(&self,dimensions:Dimensions,input:State,positions_i64:u64,cos_sin:u64,next_norm:u64,
         mut sink:impl FnMut(Call<'_>)->Result<()>)->Result<Product> {
         let rows=self.rows();let w=&self.weights;let b=&self.workspace;
-        let linear=|stage,input,weight,output|Linear{stage,rows,input,weight,output}.build();
+        let linear=|stage,input,weight,output|Linear{dimensions,stage,rows,input,weight,output}.build();
         let qkv=linear(LinearStage::Qkv,input.normalized,w.qkv,b.qkv)?;
         let qk=QkRope{rows,qkv:b.qkv,q_weight:w.q_norm,k_weight:w.k_norm,
             positions_i64,cos_sin,query:b.query,key:b.key}.build()?;
@@ -98,6 +98,7 @@ fn emit_linear(sink:&mut impl FnMut(Call<'_>)->Result<()>,l:&crate::gpu::vllm_li
 /// Produces final normalized hidden rows, NOT logits/samples or a ready server.
 /// Owner supplies layers in checkpoint order. No old helper kernel is selected.
 pub struct Forward<'a> {
+    pub dimensions:Dimensions,
     pub embedding:EmbeddingRms,pub layers:&'a[Layer],
     pub positions_i64:u64,pub cos_sin:u64,pub final_norm:u64,
 }
@@ -109,7 +110,7 @@ impl Forward<'_> {
         let mut state=State{normalized:self.embedding.normalized,residual:self.embedding.raw_embedding};
         for(i,layer)in self.layers.iter().enumerate(){
             let norm=if i+1==self.layers.len(){self.final_norm}else{self.layers[i+1].weights.input_norm};
-            match layer.build(state,self.positions_i64,self.cos_sin,norm,&mut *sink)? {
+            match layer.build(self.dimensions,state,self.positions_i64,self.cos_sin,norm,&mut *sink)? {
                 Product::Next(next)=>state=next,
                 Product::Final{normalized}=>return Ok(normalized),
             }
@@ -121,7 +122,9 @@ impl Forward<'_> {
     /// Sink failure aborts construction; the owner discards its partial Program.
     /// Publishing/reclaiming anything before its final fence is not permitted.
     pub fn build(&self,mut sink:impl FnMut(Call<'_>)->Result<()>)->Result<u64> {
-        if self.layers.len()!=36 || self.embedding.norm_weight!=self.layers[0].weights.input_norm {
+        self.dimensions.validate()?;
+        if self.embedding.hidden!=self.dimensions.hidden || self.embedding.vocabulary!=self.dimensions.vocabulary
+            || self.layers.len()!=36 || self.embedding.norm_weight!=self.layers[0].weights.input_norm {
             return Err(Error::Invalid);
         }
         for(i,layer)in self.layers.iter().enumerate(){

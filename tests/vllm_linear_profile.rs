@@ -1,10 +1,12 @@
+#[path="support/native_dimensions.rs"]
+mod dimensions;
 // SPDX-License-Identifier: MIT
 use modelos_gpu_native::{
     vllm_linear::{Entry, Linear, Stage},
     Error,
 };
 fn linear(stage: Stage, rows: u32) -> Linear {
-    Linear {
+    Linear {dimensions:dimensions::original(),
         stage,
         rows,
         input: 0x100000000,

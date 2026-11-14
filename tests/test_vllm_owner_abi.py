@@ -20,7 +20,7 @@ class VllmOwnerAbiTests(unittest.TestCase):
                             'modelos_gpu_native='+str(library), '-o', str(out/'libvllm_fixture.so'), '-Ldependency='+str(Path(str(library)).parent), '-Cpanic=abort'],
                            cwd=ROOT, check=True)
             subprocess.run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
-                            '-I', str(ROOT), 'serve/gpu-native/tests/vllm_ffi.c',
+                            '-I', str(ROOT), 'tests/gpu/vllm_ffi.c',
                             '-L', str(out), '-lvllm_fixture', '-Wl,-rpath,'+str(out),
                             '-o', str(out/'owner')], cwd=ROOT, check=True)
             # Original retained resources only: no recapture, compilation or

@@ -1,3 +1,5 @@
+#[path="support/native_dimensions.rs"]
+mod dimensions;
 // SPDX-License-Identifier: MIT
 // CPU integration: state dependencies, original call identities and layouts.
 use modelos_gpu_native::{vllm_attention::{Attention,Buffers,Shape},
@@ -19,7 +21,7 @@ fn layer(rows:u32,index:u64)->Layer {
         attention:Attention{shape,device_sms:170,buffers:b},slots:ptr(n+29),k_scale:ptr(n+30),v_scale:ptr(n+31)}
 }
 fn graph<'a>(rows:u32,layers:&'a[Layer])->Forward<'a> {
-    Forward{embedding:EmbeddingRms{rows,token_ids_i32:ptr(2),embedding_weight:0x100000000000,
+    Forward{dimensions:dimensions::original(),embedding:EmbeddingRms{hidden:4096,vocabulary:151936,rows,token_ids_i32:ptr(2),embedding_weight:0x100000000000,
         norm_weight:ptr(100),raw_embedding:ptr(0),normalized:ptr(1)},layers,
         positions_i64:ptr(3),cos_sin:ptr(4),final_norm:ptr(5)}
 }
@@ -108,7 +110,7 @@ fn complete_greedy_step_checks_the_tail_before_exposing_any_forward_call() {
     use modelos_gpu_native::vllm_output::{Greedy,Selection,Step};
     for rows in [1,16,128,2048] {
         let layers=(0..36).map(|i|layer(rows,i)).collect::<Vec<_>>();let forward=graph(rows,&layers);
-        let mut output=Greedy{selection:Selection{hidden:layers[35].workspace.down,hidden_rows:rows,
+        let mut output=Greedy{dimensions:dimensions::original(),device_sms:170,selection:Selection{hidden:layers[35].workspace.down,hidden_rows:rows,
             first_row:if rows>16{rows-1}else{0},outputs:if rows>16{1}else{rows}},
             head_weight:0x200000000000,logits_bf16:0x300000000000,logits_f32:0x400000000000,
             tokens_i64:0x500000000000,reduction_workspace:0x600000000000,counters:0x700000000000,counter_zero:0x800000000000};
@@ -129,7 +131,7 @@ fn packed_forward_gathers_only_each_last_row_then_one_original_head16() {
     let mut layers=(0..36).map(|i|layer(2048,i)).collect::<Vec<_>>();
     for l in &mut layers{l.attention.shape=Shape::PackedPrefill{tokens_per_sequence:128};}
     let forward=graph(2048,&layers);
-    let mut output=Greedy{selection:Selection{hidden:0x900000000000,hidden_rows:16,first_row:0,outputs:16},
+    let mut output=Greedy{dimensions:dimensions::original(),device_sms:170,selection:Selection{hidden:0x900000000000,hidden_rows:16,first_row:0,outputs:16},
         head_weight:0x200000000000,logits_bf16:0x300000000000,logits_f32:0x400000000000,
         tokens_i64:0x500000000000,reduction_workspace:0x600000000000,counters:0x700000000000,counter_zero:0x800000000000};
     let mut calls=Vec::new();

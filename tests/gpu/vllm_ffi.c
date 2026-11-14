@@ -76,7 +76,7 @@ static struct mos_vllm8b_step_v1 fresh(unsigned rows,struct mos_vllm8b_layer_v1 
         .group_query=va(22),.group_output=va(23),.lse=va(24),.partial_output=va(25),.partial_lse=va(26),
         .final_norm=va(27),.head=0x200000000000ULL,.logits=va(28),.logits_f32=va(29),.tokens=va(30),
         .reduce_workspace=va(31),.counters=va(32),.counter_zero=va(33),.layers=layers,.layer_count=36,
-        .arena=arena,.arena_bytes=bytes};
+        .arena=arena,.arena_bytes=bytes,.dimensions={4096,4096,1024,12288,151936}};
 }
 static u64 now(void){struct timespec t;assert(!clock_gettime(CLOCK_MONOTONIC,&t));return (u64)t.tv_sec*1000000000ULL+t.tv_nsec;}
 static struct mos_vllm8b_metadata_v1 metadata_input(unsigned rows,struct mos_vllm8b_sequence_v1 *seq,u32 *pages,u32 *tokens,u8 *staging){

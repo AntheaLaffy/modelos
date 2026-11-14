@@ -1,8 +1,10 @@
+#[path="support/native_dimensions.rs"]
+mod dimensions;
 // SPDX-License-Identifier: MIT
 use modelos_gpu_native::{copy::CounterCopy,tensor::{TensorKernel,CAST_LOGITS,ARGMAX},
     vllm_output::*,vllm_linear::{Linear,Stage},Cubin};
 fn config(outputs:u32)->Greedy {
-    Greedy{selection:Selection{hidden:0x100000000,hidden_rows:if outputs==1{2048}else{16},
+    Greedy{dimensions:dimensions::original(),device_sms:170,selection:Selection{hidden:0x100000000,hidden_rows:if outputs==1{2048}else{16},
         first_row:if outputs==1{2047}else{0},outputs},head_weight:0x200000000,
         logits_bf16:0x300000000,logits_f32:0x400000000,tokens_i64:0x500000000,
         reduction_workspace:0x600000000,counters:0x700000000,counter_zero:0x800000000}
@@ -42,7 +44,7 @@ fn invalid_views_late_sampler_objects_and_aliases_expose_no_calls() {
             0=>c.selection.outputs=0,1=>c.selection.outputs=2,2=>c.selection.first_row=2048,
             3=>c.selection.hidden=(1u64<<57)-16,4=>c.head_weight=0,
             5=>c.reduction_workspace=0,6=>c.counters=0,7=>c.counter_zero=c.counters,
-            8=>c.tokens_i64=c.head_weight+16,9=>c.logits_bf16=c.selection.view().unwrap(),
+            8=>c.tokens_i64=c.head_weight+16,9=>c.logits_bf16=c.selection.view(c.dimensions.hidden).unwrap(),
             10=>c.logits_f32=c.logits_bf16+16,11=>c.reduction_workspace=c.logits_f32,
             _=>c.counters=(1u64<<57)-16,
         }
@@ -110,7 +112,7 @@ p=r/'module-326-92.cubin';print(p,'vllm032-r8/'+p.name,l['name'],*l['grid'],*l['
 "#;
     let o=std::process::Command::new("python3").args(["-c",script,root.to_str().unwrap(),repo.to_str().unwrap()]).output().unwrap();
     assert!(o.status.success(),"{}",String::from_utf8_lossy(&o.stderr));let t=std::str::from_utf8(&o.stdout).unwrap();let f=t.split_whitespace().collect::<Vec<_>>();assert_eq!(f.len(),11);
-    let mut p=raw(f[10]);let l=Linear{stage:Stage::Head,rows:16,input:wide(&p,280),weight:wide(&p,288),output:wide(&p,304)}.build().unwrap();
+    let mut p=raw(f[10]);let l=Linear{dimensions:dimensions::original(),stage:Stage::Head,rows:16,input:wide(&p,280),weight:wide(&p,288),output:wide(&p,304)}.build().unwrap();
     assert_eq!(l.entry.identity(),(f[1],f[2]));p[260..264].fill(0); // original unread C++ alignment padding
     assert_eq!(l.parameters(),p);let dims=f[3..10].iter().map(|x|x.parse::<u32>().unwrap()).collect::<Vec<_>>();
     assert_eq!((l.grid,l.block,l.dynamic_shared),([dims[0],dims[1],dims[2]],[dims[3],dims[4],dims[5]],dims[6]));

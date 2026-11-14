@@ -1,3 +1,5 @@
+#[path="support/native_dimensions.rs"]
+mod dimensions;
 // SPDX-License-Identifier: MIT
 // Reuse retained production observations; no new capture, CUDA or GPU work.
 use modelos_gpu_native::{vllm_attention::{Attention,Buffers,Shape,StorageLayout},
@@ -12,7 +14,7 @@ fn causal128_is_distinct_from_unsupported128_row_decode() {
     assert_eq!((p.partial_output_bytes,p.partial_lse_bytes),(0,0));
     assert!(matches!(Shape::Decode{sequences:128}.plan(170),Err(Error::Unsupported)));
     assert_eq!(Shape::Prefill{tokens:64}.plan(170).unwrap().query_output_bytes,64*32*128*2);
-    assert!(matches!(Linear{rows:128,stage:Stage::Head,input:16,weight:32,output:48}.build(),Err(Error::Unsupported)));
+    assert!(matches!(Linear{dimensions:dimensions::original(),rows:128,stage:Stage::Head,input:16,weight:32,output:48}.build(),Err(Error::Unsupported)));
 }
 #[test]
 fn actual128_causal_attention_and_generic_qkv_match_full_original_abis() {
@@ -52,7 +54,7 @@ for correlation,(kind,module) in wanted.items():
         let f=line.split_whitespace().collect::<Vec<_>>();assert_eq!(f.len(),12);
         let mut expected=raw(f[11]);let dims=f[4..11].iter().map(|x|x.parse::<u32>().unwrap()).collect::<Vec<_>>();
         let(actual,identity,grid,block,shared)=if f[0]=="QKV" {
-            let l=Linear{rows:128,stage:Stage::Qkv,input:wide(&expected,344),weight:wide(&expected,352),output:wide(&expected,368)}.build().unwrap();
+            let l=Linear{dimensions:dimensions::original(),rows:128,stage:Stage::Qkv,input:wide(&expected,344),weight:wide(&expected,352),output:wide(&expected,368)}.build().unwrap();
             (l.parameters().to_vec(),l.entry.identity(),l.grid,l.block,l.dynamic_shared)
         }else{
             let l=Attention{shape:Shape::Prefill{tokens:128},device_sms:170,
@@ -82,7 +84,7 @@ fn ragged43_uses_real_lengths_and_original_predicated_tiles() {
     assert_eq!(p.query_output_bytes,43*32*128*2);assert_eq!(p.lse_bytes,43*32*4);
     assert_eq!(p.splits,0);
     for stage in [Stage::Qkv,Stage::Output,Stage::GateUp,Stage::Down] {
-        let launch=Linear{rows:43,stage,input:0x100000000,weight:0x200000000,output:0x300000000}.build().unwrap();
+        let launch=Linear{dimensions:dimensions::original(),rows:43,stage,input:0x100000000,weight:0x200000000,output:0x300000000}.build().unwrap();
         assert_eq!(launch.entry,modelos_gpu_native::vllm_linear::Entry::TensorOther);
         assert_eq!(u32::from_le_bytes(launch.parameters()[0..4].try_into().unwrap()),43);
         assert_eq!(u32::from_le_bytes(launch.parameters()[12..16].try_into().unwrap()),1);

@@ -1,6 +1,8 @@
+#[path="support/native_dimensions.rs"]
+mod dimensions;
 // SPDX-License-Identifier: MIT
-//! Compare standard captured vLLM linear calls to existing native constructors.
-//! CPU-only, using witness bindings in tests; no CUDA or model execution.
+// Compare standard captured vLLM linear calls to existing native constructors.
+// CPU-only, using witness bindings in tests; no CUDA or model execution.
 use modelos_gpu_native::{
     gemm::WmmaGemm,
     gemv::Gemv,
@@ -175,7 +177,7 @@ for file in ['provenance-r2.json','prefill-provenance-r1.json']:
             (151936, 4096) => Stage::Head,
             _ => panic!("unexpected source dimensions"),
         };
-        let lowered = Linear {
+        let lowered = Linear {dimensions:dimensions::original(),
             stage,
             rows,
             input: wide(&expected, input_at),

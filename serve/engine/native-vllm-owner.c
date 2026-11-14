@@ -49,7 +49,7 @@ static int source_vllm_bind(struct source_instance *model,u64 *cursor) {
     if(model->input->layer_count!=36 || model->input->hidden_size!=4096 ||
        model->input->intermediate_size!=12288 || model->input->query_heads!=32 ||
        model->input->kv_heads!=8 || model->input->head_dim!=128 || model->input->vocab_size!=151936 ||
-       f->device_cores!=170 || sizeof(model->vllm_arena)<mos_native_vllm8b_arena_bytes_v1() ||
+       !f->device_cores || sizeof(model->vllm_arena)<mos_native_vllm8b_arena_bytes_v1() ||
        (u64)model->vllm_arena%mos_native_vllm8b_arena_align_v1())return -EINVAL;
     *p=(struct mos_vllm8b_step_v1){.version=1,.structure_bytes=sizeof(*p),.device_sms=f->device_cores,
         .cache_blocks=(source_kv_slots(model)-1)/16,.embedding=f->embedding,.rope=f->rope,
@@ -57,6 +57,8 @@ static int source_vllm_bind(struct source_instance *model,u64 *cursor) {
         .gate_up=f->gate_up,.activated=f->activation,.final_norm=f->final_norm,.head=f->head,
         .logits=f->logits,.logits_f32=f->logits_f32,.tokens=f->tokens,.reduce_workspace=f->partial,
         .counters=f->counters,.counter_zero=f->counter_zero,.k_scale=f->counter_zero+512,.v_scale=f->counter_zero+516,
+        .dimensions={model->input->hidden_size,model->input->query_heads*model->input->head_dim,
+            model->input->kv_heads*model->input->head_dim,model->input->intermediate_size,model->input->vocab_size},
         .layers=model->vllm_layers,.layer_count=36,.arena=model->vllm_arena,.arena_bytes=sizeof(model->vllm_arena)};
 #define VLLM_BUFFER(field,bytes) do{p->field=source_scratch(model,cursor,bytes);if(!p->field)return -ENOSPC;}while(0)
     VLLM_BUFFER(normalized,(u64)source_layout_for(model)->rows*8192);

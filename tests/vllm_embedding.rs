@@ -1,10 +1,12 @@
+#[path="support/native_dimensions.rs"]
+mod dimensions;
 // SPDX-License-Identifier: MIT
 // CPU metadata only. No GPU execution, compiled device code or runtime replay.
 use modelos_gpu_native::{vllm_embedding::*,Cubin,Error};
 fn wide(p:&[u8],at:usize)->u64 {u64::from_le_bytes(p[at..at+8].try_into().unwrap())}
 fn word(p:&[u8],at:usize)->u32 {u32::from_le_bytes(p[at..at+4].try_into().unwrap())}
 fn raw(hex:&str)->Vec<u8> {hex.as_bytes().chunks_exact(2).map(|b|u8::from_str_radix(std::str::from_utf8(b).unwrap(),16).unwrap()).collect()}
-fn descriptor(p:&[u8])->EmbeddingRms {EmbeddingRms{rows:word(p,40),token_ids_i32:wide(p,0),embedding_weight:wide(p,8),norm_weight:wide(p,16),raw_embedding:wide(p,24),normalized:wide(p,32)}}
+fn descriptor(p:&[u8])->EmbeddingRms {EmbeddingRms{hidden:4096,vocabulary:151936,rows:word(p,40),token_ids_i32:wide(p,0),embedding_weight:wide(p,8),norm_weight:wide(p,16),raw_embedding:wide(p,24),normalized:wide(p,32)}}
 // Original r8 cupti-326, module59/function1701068880/correlation217664.
 const WITNESS:&str=concat!("0018bf374e7f0000000000ac497f00000098bf374e7f0000",
     "000000a8497f0000000000a4497f00000020000000100000",

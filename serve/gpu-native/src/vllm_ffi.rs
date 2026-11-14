@@ -3,6 +3,7 @@
 use core::{ffi::c_void,mem::{align_of,size_of,MaybeUninit}};
 use crate::gpu::{vllm_attention::{Attention,Buffers,Shape},vllm_embedding::EmbeddingRms,
     vllm_forward::{Forward,Layer,Weights,Workspace,State,Destination},
+    vllm_linear::Dimensions,
     vllm_output::{Greedy,Selection,Step,PackedStep},Error};
 const LAYERS:usize=36;
 #[repr(C)]
@@ -26,6 +27,7 @@ pub struct StepV1 {
     pub final_norm:u64,pub head:u64,pub logits:u64,pub logits_f32:u64,pub tokens:u64,
     pub reduce_workspace:u64,pub counters:u64,pub counter_zero:u64,
     pub layers:*const LayerV1,pub layer_count:usize,pub arena:*mut c_void,pub arena_bytes:usize,
+    pub dimensions:Dimensions,
 }
 #[repr(C)]
 pub struct CallV2 {
@@ -99,12 +101,12 @@ pub unsafe extern "C" fn mos_native_vllm8b_compose_step_v2(input:*const StepV1,
         unsafe{arena.add(i).write(MaybeUninit::new(layer));}
     }
     let layers=unsafe{core::slice::from_raw_parts(arena.cast::<Layer>(),LAYERS)};
-    let forward=Forward{embedding:EmbeddingRms{rows:c.rows,token_ids_i32:c.ids_i32,
+    let forward=Forward{dimensions:c.dimensions,embedding:EmbeddingRms{hidden:c.dimensions.hidden,vocabulary:c.dimensions.vocabulary,rows:c.rows,token_ids_i32:c.ids_i32,
         embedding_weight:c.embedding,norm_weight:source[0].input_norm,
         raw_embedding:c.residual_a,normalized:c.normalized},layers,
         positions_i64:c.positions_i64,cos_sin:c.rope,final_norm:c.final_norm};
     let packed=matches!(shape,Shape::PackedPrefill{..});
-    let output=Greedy{selection:Selection{hidden:if packed{c.group_query}else{c.down},hidden_rows:if packed{16}else{c.rows},
+    let output=Greedy{dimensions:c.dimensions,device_sms:c.device_sms,selection:Selection{hidden:if packed{c.group_query}else{c.down},hidden_rows:if packed{16}else{c.rows},
         first_row:if c.phase==1&&!packed{c.rows-1}else{0},outputs:if packed{16}else if c.phase==1{1}else{c.rows}},
         head_weight:c.head,logits_bf16:c.logits,logits_f32:c.logits_f32,tokens_i64:c.tokens,
         reduction_workspace:c.reduce_workspace,counters:c.counters,counter_zero:c.counter_zero};
