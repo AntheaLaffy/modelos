@@ -192,12 +192,12 @@ jobs cannot be enumerated from Git, so compatibility paths remain.
 | `serve/kernels/upstream/torch/include/ATen/native` | active | `serve/kernels` | no external literal path found; 4 candidates | hold |
 | `serve/kernels/upstream/torch/include/ATen/native/cuda` | active | `serve/kernels` | no external literal path found; 4 candidates | hold |
 | `serve/megakernel` | retired | `serve/megakernel` | `experiments/gpu-kexec/dps/prepare.py`, `experiments/megakernel/build-batch-native.sh`, `experiments/megakernel/build-native.sh`; 20 candidates | — |
-| `serve/memory` | active | `serve/memory` | `tests/expert-set.c`, `tests/memory-placement.c`, `tests/test_framework.py`; 18 candidates | — |
+| `serve/memory` | moved | `os/engine/policy` | `policy.c`, `policy.h`; `idle-policy.h` came from `serve/core/`; the directory is gone | — |
 | `serve/multi` | active | `serve/multi` | `experiments/pre-one-system/serve/multi/disk-activate.py`, `experiments/pre-one-system/serve/multi/image-parked.py`, `experiments/pre-one-system/serve/multi/job.py`; 11 candidates | hold |
 | `serve/net` | active | `serve/net` | `bootstrap/environment.py`, `experiments/pre-one-system/kernel/build-role.sh`, `experiments/pre-one-system/serve/gpu-l1/generic/install.py`; 43 candidates | — |
 | `serve/net/src` | active | `serve/net/src` | no external literal path found; 0 candidates | — |
 | `serve/offload` | active | `serve/offload` | `kernel/role/runtime.rs`, `serve/build.py`, `serve/core/tests/source_catalog.rs`; 38 candidates | — |
-| `serve/perf` | active | `serve/perf` | `experiments/pre-one-system/serve/engine/traffic.py`, `experiments/pre-one-system/serve/gpu-l1/launch/reference-128.py`, `experiments/pre-one-system/serve/gpu-l1/throughput/freeze-protocol.py`; 28 candidates | hold |
+| `serve/perf` | moved | `eval/workers` | not `eval/perf`, because `eval/perf.py` exists and a `perf` package would shadow it; 20 files | — |
 | `serve/platform` | active | `serve/platform` | `serve/build.py`, `serve/eval/counters.py`, `serve/hw/runtime/tests/native_context.rs`; 22 candidates | — |
 | `serve/training` | active | `serve/training` | `serve/eval/job.py`, `tests/test_framework.py`; 8 candidates | — |
 | `tests` | active | `tests` | `experiments/omp/verify.py`, `experiments/testing/gpu.py`, `experiments/testing/numerics.py`; 52 candidates | — |
