@@ -204,12 +204,77 @@ int mos_policy_strata_plan(struct mos_policy_table *t,const struct mos_policy_vi
  return 0;
 }
 
+/* `route`: choose where one member runs, from measured costs.
+ *
+ * `docs/design.md` line 63 lists `route` with the other hooks that "run between
+ * Steps and write tables the mechanisms read ... on no token path". Its table is
+ * the group's `preferred` field: the mechanism calls it once per member before
+ * Select, writes the answer there, and Select honours it -- which is why Select
+ * itself may never call a policy (placement.c:28).
+ *
+ * The rule is the cheapest tier whose measured cost is a latency, never a
+ * guessed speed: `costs->latency_ns[tier]` zero means unknown (placement.h
+ * says so of the tier struct too), so an unmeasured tier is not free. A tie
+ * keeps the GPU, because the member is already there and a move costs a copy.
+ */
+int mos_policy_route_cheapest(void *state,const struct mos_policy_costs *costs,
+ enum mos_select_variant *variant)
+{
+ /* `latency_ns` has one slot per `mos_select_variant`, indexed by the variant
+  * itself, so a reader of the costs struct never has to learn a second order.
+  * WAIT is not a tier a member can be routed to, so it is skipped. */
+ (void)state;
+ if(!costs||!variant)return -22;
+ int best=-1;mos_mem_u64 best_ns=0;
+ for(unsigned i=MOS_SELECT_GPU;i<=MOS_SELECT_CPU;i++) {
+  mos_mem_u64 ns=costs->latency_ns[i];
+  if(!ns)continue;
+  if(best<0||ns<best_ns){best=(int)i;best_ns=ns;}
+ }
+ if(best<0)return 0;  /* nothing measured: leave the mechanism's own choice */
+ *variant=(enum mos_select_variant)best;
+ return 1;
+}
+
+/* `batch`: the rows and chunk a Step takes, from a per-request work estimate.
+ *
+ * design.md line 63: "`batch` returns a row and chunk plan". The mechanism
+ * passes the request's own row (`mos_policy_request`) and the budget, and reads
+ * back two numbers. The rule is the smallest number of chunks that keeps the
+ * whole plan inside the budget, because a Step that does not fit is split
+ * anyway and each split costs a fence; and it never returns zero rows, which a
+ * caller could not tell from "no plan".
+ */
+int mos_policy_batch_work(void *state,const struct mos_policy_request *request,
+ mos_mem_u64 budget,mos_mem_u32 *rows,mos_mem_u64 chunk_capacity,mos_mem_u64 *chunk)
+{
+ (void)state;
+ if(!request||!rows||!chunk)return -22;
+ /* The plan is the largest row count that fits BOTH the budget and the chunk
+  * capacity the mechanism declares, and never fewer than one row: a Step that
+  * does not fit is split anyway, and each split costs a fence. `request->work`
+  * is what the Step costs, so a Step whose work exceeds the budget takes the
+  * budget's worth and leaves the rest to the next Step. */
+ mos_mem_u64 fit=budget;
+ if(chunk_capacity&&fit>chunk_capacity)fit=chunk_capacity;
+ if(!fit)fit=1;
+ if(fit>request->work)fit=request->work?request->work:fit;
+ if(!fit)fit=1;
+ *rows=(mos_mem_u32)fit;
+ *chunk=fit;
+ return 1;
+}
+
 const struct mos_policy_hooks *mos_policy_find(mos_mem_u32 kind)
 {
- static const struct mos_policy_hooks frequency={.observe=mos_policy_frequency_observe,.plan=mos_policy_score_plan};
- static const struct mos_policy_hooks lru={.plan=mos_policy_score_plan};
- static const struct mos_policy_hooks fixed={0};
- static const struct mos_policy_hooks strata={.observe=mos_policy_strata_observe,.plan=mos_policy_strata_plan};
+ /* route and batch are the same rule for every placement strategy: they read
+  * the measured costs and the request, never the placement history. So every
+  * table the mechanism can select carries them; an unknown kind still has no
+  * hooks at all. */
+ static const struct mos_policy_hooks frequency={.observe=mos_policy_frequency_observe,.plan=mos_policy_score_plan,.route=mos_policy_route_cheapest,.batch=mos_policy_batch_work};
+ static const struct mos_policy_hooks lru={.plan=mos_policy_score_plan,.route=mos_policy_route_cheapest,.batch=mos_policy_batch_work};
+ static const struct mos_policy_hooks fixed={.route=mos_policy_route_cheapest,.batch=mos_policy_batch_work};
+ static const struct mos_policy_hooks strata={.observe=mos_policy_strata_observe,.plan=mos_policy_strata_plan,.route=mos_policy_route_cheapest,.batch=mos_policy_batch_work};
  switch(kind) {
  case MOS_POLICY_FREQUENCY:return &frequency;
  case MOS_POLICY_LRU:return &lru;

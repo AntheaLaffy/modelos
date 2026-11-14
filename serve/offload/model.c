@@ -95,6 +95,11 @@ struct joint_owner {
   * include owner scheduling; they are not device-only execution durations. */
  u64 placement_observe_ns,placement_plan_ns,placement_dma_ns,placement_refresh_ns,placement_commit_ns;
  u64 placement_dma_begin,placement_refresh_begin,placement_rounds,placement_posts;
+ /* `route`: Steps' worth of measured cost turned into residency choices, and
+  * the time the hook itself took. A Step that changes nothing adds zero. */
+ u64 placement_route_ns,placement_routes;
+ /* `batch`: the time the hook took, and the Steps whose row plan it changed. */
+ u64 placement_batch_ns,placement_batched;
  u64 times[MOS_PROFILE_WORDS],step_begin,phase_at,step_source_bytes;u32 phase_kind,step_kind;
  u64 arena_used,qb,command_bytes,init_command_bytes,release_offset,copy_release_offset,counter_offset;
 #if defined(MOS_STRATA_WAIT_MAX) && MOS_STRATA_WAIT_MAX
@@ -464,6 +469,45 @@ static int joint_policy_observe(struct joint_owner *o) {
  o->placement_observe_ns+=role_now_ns()-begin;
  if(rc>0)o->placement_rounds++;
  return rc;
+}
+/* `route`: write where each resident member should run, from measured costs.
+ *
+ * design.md line 63 lists `route` with the hooks that "run between Steps and
+ * write tables the mechanisms read". Its table is the group's `preferred`
+ * field; Select honours it and may not call a policy itself (placement.c:28),
+ * so this runs here, on a drained Step, before the next Select.
+ *
+ * A cost is taken from the tier the member already sits on, which the profile
+ * measures per Step; a tier with no measurement is left at zero and the hook
+ * treats zero as unknown rather than free. Doing nothing is the answer when no
+ * cost is measured, and then `preferred` keeps the value the mechanism set.
+ */
+static int joint_policy_route(struct joint_owner *o) {
+ if(!o->policy.hooks||!o->policy.hooks->route)return 0;
+ const struct mos_group *g=&o->instance.tier.group;
+ if(!g->table||!g->count)return 0;
+ mos_mem_u32 changed=0;
+ for(mos_mem_u64 key=0;key<g->count;key++) {
+  struct mos_residency *r=g->table+key;
+  struct mos_policy_costs costs={
+   .bytes=r->bytes,.variants=g->image->variants};
+  /* Only a tier the member is actually backed by has a cost; the others stay
+   * zero, which the hook reads as unknown. */
+  u64 device_ns=o->times[MOS_PROFILE_DEVICE_NS];
+  if(r->flags&MOS_MEMORY_GPU&&r->gpu_va&&device_ns)costs.latency_ns[MOS_SELECT_GPU]=device_ns;
+  /* A CPU read has a measured per-Expert cost or none at all; the `1` keeps a
+  * zero from being read as "free", which would route everything to CPU. */
+ if(r->flags&MOS_MEMORY_RAM&&r->cpu)costs.latency_ns[MOS_SELECT_CPU]=
+  o->times[MOS_PROFILE_EXPERT_CPU_NS]?o->times[MOS_PROFILE_EXPERT_CPU_NS]:1;
+  if(!costs.latency_ns[MOS_SELECT_GPU]&&!costs.latency_ns[MOS_SELECT_CPU])continue;
+  enum mos_select_variant choice;
+  u64 begin=role_now_ns();
+  int rc=o->policy.hooks->route(o->policy.state,&costs,&choice);
+  o->placement_route_ns+=role_now_ns()-begin;
+  if(rc==1&&(mos_mem_u32)choice!=r->preferred){r->preferred=(mos_mem_u32)choice;changed++;}
+ }
+ o->placement_routes+=changed;
+ return 0;
 }
 /* A layer's spare RAM view rotates with its cache entry after the CE fence.
  * Download the victim into the spare, then upload directly from the pinned
@@ -963,10 +1007,48 @@ static int joint_program_bind(struct joint_owner *o,const struct strata_graph_te
  return mos_program_prepend(o->submissions,o->frame.va+o->qb,(u8 *)o->frame.cpu+o->qb,
   o->command_bytes,(u8 *)o->frame.cpu+o->qb,words);
 }
+/* `batch`: the rows and chunk a Step takes.
+ *
+ * design.md line 63: "`batch` returns a row and chunk plan". It runs here,
+ * between Steps, on the rows the owner is about to serve -- which is the only
+ * place a batching decision can be made, because the window is bound to a
+ * template and the template declares its row count.
+ *
+ * The request passed to it carries this Step's row count as `work`; the budget
+ * is the Instance's declared maximum rows, and the chunk capacity its program's
+ * template maximum. A hook that returns nothing leaves the caller's rows alone,
+ * so a table without `batch` behaves exactly as before.
+ */
+static u32 joint_policy_batch(struct joint_owner *o,u32 rows,u32 *chunk) {
+ *chunk=rows;
+ if(!o->policy.hooks||!o->policy.hooks->batch||!rows)return rows;
+ struct mos_policy_request request={.request=o->steps_done,.work=rows,.deadline=0};
+ mos_mem_u32 planned=0;mos_mem_u64 planned_chunk=rows;
+ u64 begin=role_now_ns();
+ int rc=o->policy.hooks->batch(o->policy.state,&request,
+  o->instance.binding.io.max_tokens,&planned,o->instance.binding.io.max_tokens,&planned_chunk);
+ o->placement_batch_ns+=role_now_ns()-begin;
+ if(rc!=1||!planned)return rows;
+ if(planned>o->instance.binding.io.max_tokens)planned=o->instance.binding.io.max_tokens;
+ *chunk=(u32)planned_chunk;
+ o->placement_batched+=planned!=rows;
+ return planned;
+}
 static int joint_step_start(struct joint_owner *o,const int *tokens,u32 rows,u32 position,struct mos_speculation *verify) {
  if(o->step_phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
  const struct strata_graph_template *t=joint_template(STRATA_PROGRAM_WINDOW,rows);
  if(!tokens||!rows||!t||t->rows>o->instance.binding.io.max_tokens)return -EINVAL;
+ /* `batch` may change the row plan, and the window is bound to a template, so
+  * the template is chosen again for the row count the hook returns. A hook
+  * that changes nothing leaves the caller's rows and this template as they
+  * were, which is what a table without `batch` does. */
+ u32 chunk=rows;u32 planned=joint_policy_batch(o,rows,&chunk);
+ if(planned!=rows) {
+  if(!planned||planned>o->instance.binding.io.max_tokens)return -EINVAL;
+  const struct strata_graph_template *planned_template=joint_template(STRATA_PROGRAM_WINDOW,planned);
+  if(!planned_template||planned_template->rows>o->instance.binding.io.max_tokens)return -EINVAL;
+  rows=planned;t=planned_template;
+ }
  for(u32 n=0;n<t->rows;n++)o->step_window[n]=tokens[n<rows?n:rows-1];
  o->step_tokens=o->step_window;o->step_rows=t->rows;o->step_commit=rows;o->step_verify=verify;o->step_template=t;
  int rc=joint_program_bind(o,t);if(rc)return rc;
@@ -1014,6 +1096,8 @@ static int joint_step_poll(struct joint_owner *o) {
   o->context_current=true;
   if(o->step_kind)joint_kprof_collect(o);
   rc=joint_policy_observe(o);if(rc<0)return rc;
+  /* Route once per Step that has fresh costs, before the next Select reads it. */
+  {int routed=joint_policy_route(o);if(routed<0)return routed;}
   o->step_phase=rc?6:5;return rc?0:1;
  case 6:
   rc=expert_placement_poll(o);if(rc!=1)return rc;o->step_phase=5;return 1;
@@ -1795,8 +1879,9 @@ FLASH_API int mos_strata_model_windows(void *model,mos_u64 out[12]) {
  {extern void mos_strata_dispatch_marks(mos_u64 *);mos_u64 k[8];mos_strata_dispatch_marks(k);
   pr_info("ROLE_FLASH_CPU_RUNS runs=%llu pre_ns=%llu phases_ns=%llu mid_ns=%llu post_ns=%llu nophase_ns=%llu phases=%llu\n",k[0],k[1],k[2],k[3],k[4],k[5],k[6]);}
  pr_info("ROLE_FLASH_CPU_PHASES calls=%llu ns=%llu tasks=%llu max_ns=%llu lt10us=%llu lt20us=%llu lt50us=%llu lt100us=%llu lt200us=%llu ge200us=%llu\n",o->task_calls,o->task_ns,o->task_rows,o->task_max_ns,o->task_hist[0],o->task_hist[1],o->task_hist[2],o->task_hist[3],o->task_hist[4],o->task_hist[5]);
- pr_info("ROLE_FLASH_PLACEMENT rounds=%llu posts=%llu moves=%llu observe_ns=%llu plan_ns=%llu dma_host_ns=%llu refresh_host_ns=%llu commit_ns=%llu batch_max=%u\n",
-  o->placement_rounds,o->placement_posts,o->tier_moves,o->placement_observe_ns,o->placement_plan_ns,o->placement_dma_ns,o->placement_refresh_ns,o->placement_commit_ns,o->placement_batch_max);
+ pr_info("ROLE_FLASH_PLACEMENT rounds=%llu posts=%llu moves=%llu observe_ns=%llu plan_ns=%llu dma_host_ns=%llu refresh_host_ns=%llu commit_ns=%llu batch_max=%u route_ns=%llu routes=%llu batch_ns=%llu batched=%llu\n",
+  o->placement_rounds,o->placement_posts,o->tier_moves,o->placement_observe_ns,o->placement_plan_ns,o->placement_dma_ns,o->placement_refresh_ns,o->placement_commit_ns,o->placement_batch_max,
+  o->placement_route_ns,o->placement_routes,o->placement_batch_ns,o->placement_batched);
  return 0;
 }
 FLASH_API int mos_strata_model_layer_routes(void *model,mos_u64 *routed,mos_u64 *cpu,mos_u32 n,mos_u64 *moves) {

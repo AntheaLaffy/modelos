@@ -110,6 +110,14 @@ enum mos_policy_knob { MOS_POLICY_KNOB_INTERVAL=1,MOS_POLICY_KNOB_INTERVAL_SLOTS
  MOS_POLICY_KNOB_MOVE_LIMIT,MOS_POLICY_KNOB_TIER_FLOOR,MOS_POLICY_KNOB_CPU_SHARE,
  MOS_POLICY_KNOB_CPU_WAVE,MOS_POLICY_KNOB_COPY_CHANNEL,MOS_POLICY_KNOB_RESIDENT_PREFIX };
 const struct mos_policy_hooks *mos_policy_find(mos_mem_u32);
+/* The two hooks every table carries. `route` picks the cheapest tier whose
+ * cost is measured (a zero latency is unknown, not free) and the mechanism
+ * writes its answer to the member's `preferred`; `batch` returns the rows and
+ * chunk a Step takes, never zero. `mos_policy_find` returns a table with both
+ * set, so a mechanism calls through the table and not these names. */
+int mos_policy_route_cheapest(void *,const struct mos_policy_costs *,enum mos_select_variant *);
+int mos_policy_batch_work(void *,const struct mos_policy_request *,mos_mem_u64,mos_mem_u32 *,
+ mos_mem_u64,mos_mem_u64 *);
 struct mos_frequency_config {
  mos_mem_u32 numerator,denominator,interval,move_limit;
  mos_mem_u64 min_gain;

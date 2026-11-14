@@ -184,5 +184,45 @@ int main(void)
   assert(move.key==1&&move.candidate==1&&shuffled[move.candidate]==move.key);
   assert(strata.hooks->plan(&strata,&sv,~0ULL,rows,2,&move)==0);
  }
+ /* `route`: the cheapest MEASURED tier wins, and an unmeasured tier (zero
+  * latency) is unknown rather than free, so it never wins by being zero. */
+ {
+  const struct mos_policy_hooks *hooks=mos_policy_find(MOS_POLICY_STRATA);
+  enum mos_select_variant choice;
+  assert(hooks->route);
+  /* Slots are indexed by the variant, so [GPU], [PCIE], [CPU]. */
+  struct mos_policy_costs costs={.latency_ns={0,500,0,900}};
+  assert(hooks->route(0,&costs,&choice)==1&&choice==MOS_SELECT_GPU);
+  costs.latency_ns[MOS_SELECT_GPU]=2000;
+  assert(hooks->route(0,&costs,&choice)==1&&choice==MOS_SELECT_CPU);
+  /* The RAM copy the guest may read across PCIe is cheaper than a CPU read. */
+  costs.latency_ns[MOS_SELECT_PCIE]=100;
+  assert(hooks->route(0,&costs,&choice)==1&&choice==MOS_SELECT_PCIE);
+  /* Nothing measured: the mechanism's own choice stands, not a silent zero. */
+  struct mos_policy_costs none={0};
+  assert(hooks->route(0,&none,&choice)==0);
+  /* Every table the mechanism can select carries both hooks; an unknown kind
+   * carries none. */
+  for(mos_mem_u32 kind=0;kind<=MOS_POLICY_STRATA;kind++) {
+   const struct mos_policy_hooks *table=mos_policy_find(kind);
+   assert(table&&table->route&&table->batch);
+  }
+  assert(!mos_policy_find(MOS_POLICY_STRATA+1)||!mos_policy_find(MOS_POLICY_STRATA+1)->route);
+ }
+ /* `batch`: rows and chunk inside the budget, never zero. */
+ {
+  const struct mos_policy_hooks *hooks=mos_policy_find(MOS_POLICY_STATIC);
+  struct mos_policy_request request={.work=4};
+  mos_mem_u32 rows=0;mos_mem_u64 chunk=0;
+  /* Room for far more than the request needs: take the request's own work. */
+  assert(hooks->batch(0,&request,64,&rows,16,&chunk)==1);
+  assert(rows==4&&chunk==4);
+  /* A budget smaller than one chunk still yields one row, because zero rows is
+   * indistinguishable from "no plan" to a caller. */
+  assert(hooks->batch(0,&request,1,&rows,16,&chunk)==1&&rows==1);
+  /* The capacity binds when the budget does not. */
+  request.work=64;
+  assert(hooks->batch(0,&request,64,&rows,8,&chunk)==1&&rows==8);
+ }
  return 0;
 }
