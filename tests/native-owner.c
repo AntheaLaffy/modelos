@@ -295,8 +295,8 @@ static u64 initialize_test_instance(struct source_instance *model,u64 base) {
     model->metadata.physical=(uintptr_t)calloc(1,SOURCE_METADATA_BYTES);model->metadata.va=base;
     model->metadata.bytes=SOURCE_METADATA_BYTES;model->metadata.mapped=true;
     model->frame_input=(struct source_object){.allocated=true,.mapped=true,
-        .physical=(uintptr_t)calloc(1,(uint64_t)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096),
-        .va=base+(1ULL<<30),.bytes=(uint64_t)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096};
+        .physical=(uintptr_t)calloc(1,(uint64_t)source_stream_frames(model)*(SOURCE_FRAME_BYTES+16)+source_stream_commands(model)+4096),
+        .va=base+(1ULL<<30),.bytes=(uint64_t)source_stream_frames(model)*(SOURCE_FRAME_BYTES+16)+source_stream_commands(model)+4096};
     model->frames=(struct source_object){.allocated=true,.mapped=true,.tier=1,
         .physical=(uintptr_t)calloc(1,(uint64_t)source_stream_frames(model)*SOURCE_FRAME_BYTES),
         .va=base+(2ULL<<30),.bytes=(uint64_t)source_stream_frames(model)*SOURCE_FRAME_BYTES};
@@ -694,6 +694,27 @@ static void adjacent_compute_dependencies(void) {
     assert(((u64)(first[25]&0x1ffffffU)<<32|first[24])==source_stamp_va(model) && first[26]==1);
     assert(((u64)(second[25]&0x1ffffffU)<<32|second[24])==source_stamp_va(model)+16 && second[26]==2);
     assert(model->frame_role[0]==kernel.role && model->frame_role[1]==kernel.role);
+    /* Phase receipts use adjacent completions only. A missing or reversed
+     * stamp invalidates its interval and the next, rather than assigning
+     * the unknown gap to the following kernel. Legacy totals stay intact. */
+    assert(source_emit(model,&kernel)==0 && source_emit(model,&kernel)==0);
+    source_profile_control(model,1);model->forward.phase=0;model->gpu_start=100;
+    const u64 missing[]={110,0,150,170};
+    for(unsigned i=0;i<4;i++)((u64 *)source_stamps(model))[i*2+1]=missing[i];
+    source_kernel_times(model);
+    assert(model->role_phase_valid[0][kernel.role]==2 && model->role_phase_invalid[0][kernel.role]==2);
+    assert(model->role_phase_ns[0][kernel.role]==30 && !model->role_phase_valid[1][kernel.role]);
+    assert(model->role_launches[kernel.role]==3 && model->role_ns[kernel.role]==70);
+    model->forward.phase=1;model->gpu_start=200;
+    const u64 reversed[]={210,230,220,260};
+    for(unsigned i=0;i<4;i++)((u64 *)source_stamps(model))[i*2+1]=reversed[i];
+    source_kernel_times(model);
+    assert(model->role_phase_valid[1][kernel.role]==2 && model->role_phase_invalid[1][kernel.role]==2);
+    assert(model->role_phase_ns[1][kernel.role]==30 && model->role_phase_ns[0][kernel.role]==30);
+    source_profile_control(model,2);
+    assert(!model->role_phase_valid[0][kernel.role] && !model->role_phase_invalid[1][kernel.role]);
+    assert(!model->role_phase_ns[0][kernel.role] && !model->role_ns[kernel.role]);
+    model->forward.phase=0;
     model->kernel_times=false;
     model->profile_step=false;
     assert(!source_reset_stream(model));

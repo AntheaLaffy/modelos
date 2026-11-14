@@ -310,6 +310,10 @@ struct source_instance {
     bool kernel_times;
     u32 frame_role[SOURCE_FRAME_CAPACITY];
     u64 role_ns[SOURCE_PROGRAM_ROLES+1],role_launches[SOURCE_PROGRAM_ROLES+1];
+    /* Adjacent completion intervals, separated by Request phase. Missing or
+     * nonmonotonic stamps never make the following role inherit their gap. */
+    u64 role_phase_ns[2][SOURCE_PROGRAM_ROLES+1];
+    u64 role_phase_valid[2][SOURCE_PROGRAM_ROLES+1],role_phase_invalid[2][SOURCE_PROGRAM_ROLES+1];
 };
 enum source_placement_phase {SOURCE_PLACEMENT_SUBMIT,SOURCE_PLACEMENT_COPY,
     SOURCE_PLACEMENT_MAP,SOURCE_PLACEMENT_FENCE,SOURCE_PLACEMENT_READY};
@@ -606,18 +610,35 @@ static u8 *source_stamps(struct source_instance *model) {return (u8 *)source_sig
  * shared counter path and the Step's existing final completion timestamp. */
 static void source_profile_control(struct source_instance *model,u32 op) {
     if(op<=1 || op==3)model->compiled.valid=false;
-    else for(unsigned r=0;r<ARRAY_SIZE(model->role_ns);r++) if(model->role_launches[r])
-        pr_info("ROLE_NATIVE_KERNEL role=%s launches=%llu ns=%llu\n",
-            source_program_role(model,r)?source_program_role(model,r):"other",model->role_launches[r],model->role_ns[r]);
+    else {
+        for(unsigned r=0;r<ARRAY_SIZE(model->role_ns);r++) if(model->role_launches[r])
+            pr_info("ROLE_NATIVE_KERNEL role=%s launches=%llu ns=%llu\n",
+                source_program_role(model,r)?source_program_role(model,r):"other",model->role_launches[r],model->role_ns[r]);
+        for(unsigned p=0;p<2;p++)for(unsigned r=0;r<ARRAY_SIZE(model->role_ns);r++)
+            if(model->role_phase_valid[p][r] || model->role_phase_invalid[p][r])
+                pr_info("ROLE_NATIVE_KERNEL_PHASE phase=%s role=%s valid=%llu invalid=%llu ns=%llu boundary=preceding_completion\n",
+                    p?"decode":"prefill",source_program_role(model,r)?source_program_role(model,r):"other",
+                    model->role_phase_valid[p][r],model->role_phase_invalid[p][r],model->role_phase_ns[p][r]);
+    }
     memset(model->role_ns,0,sizeof(model->role_ns));memset(model->role_launches,0,sizeof(model->role_launches));
+    memset(model->role_phase_ns,0,sizeof(model->role_phase_ns));
+    memset(model->role_phase_valid,0,sizeof(model->role_phase_valid));
+    memset(model->role_phase_invalid,0,sizeof(model->role_phase_invalid));
 }
 /* Charge each kernel the GPU time from the previous completion (the Step's
  * post for the first) to its own, so launch gaps go to the later kernel.
  * The native Step's kernels run one after another in frame order. */
 static void source_kernel_times(struct source_instance *model) {
-    const u8 *stamps=source_stamps(model);u64 last=model->gpu_start;
+    const u8 *stamps=source_stamps(model);u64 last=model->gpu_start,previous=last;
+    unsigned phase=model->forward.phase?1:0;
     for(unsigned f=0;f<model->frames_used && f<ARRAY_SIZE(model->frame_role);f++) {
         u64 at=*(const volatile u64 *)(stamps+(u64)f*16+8);unsigned role=model->frame_role[f];
+        if(role<ARRAY_SIZE(model->role_ns)) {
+            if(previous && at>last) {
+                model->role_phase_ns[phase][role]+=at-previous;model->role_phase_valid[phase][role]++;
+            } else model->role_phase_invalid[phase][role]++;
+        }
+        previous=at>last?at:0;
         if(!at || role>=ARRAY_SIZE(model->role_ns))continue;
         model->role_launches[role]++;
         if(last && at>last)model->role_ns[role]+=at-last;

@@ -292,3 +292,29 @@ without calling the ratio pure kernel slowdown. The oldprofile mixes one
 prefill and127decode Steps and lacks a phase tag per role; its first embedding
 also includes the Step's metadata/frame transfers. A new experiment is needed
 before attributing an individual kernel's serving cost.
+
+
+## Turn90: identity link receipt and phase-specific completion counts
+
+The queued public-identity canonical compile completed successfully. Its actual
+neutral header has only `MOS_NATIVE_RUNTIME_ONLY`, and the final Rust partial
+object retains `mos_instance_default`, `mos_instance_model_name` and
+`mos_instance_image_key`. This is compile/link evidence, without a VM or a
+Request. The earlier neutral mixed execution remains a separate functional
+result, not a B16 measurement.
+
+Profile operation3 now additionally records `ROLE_NATIVE_KERNEL_PHASE` rows
+for prefill and decode, with valid/invalid adjacent completion counts and
+`boundary=preceding_completion`. Missing or nonmonotonic stamps invalidate
+their interval and the following ungrounded interval. Existing aggregate rows
+are preserved for old readers; use the new rows for phase-specific comparisons.
+The first interval still includes metadata/frame uploads and launch gaps;
+these are completion envelopes, not CUPTI active-kernel durations.
+
+Actual owner CPU fixtures pass both families (two tests,8.537s, overlapping
+with earlier owner tests), including missing/reversed stamps, phase isolation
+and control-read reset. The first fixture attempt lacked the production
+stamp tail in its fake allocation; ASan caught the fixture write, the fake
+allocation was corrected, and the failed log is retained. No GPU timing or
+serving gain follows from these checks. This profile-only addition will ride
+a later necessary canonical build; ordinary B16 uses the existing binary.
