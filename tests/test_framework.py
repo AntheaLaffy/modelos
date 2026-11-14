@@ -4,6 +4,7 @@ import json
 import lzma
 import os
 from pathlib import Path
+from tests.rust_runtime import native_library, os_library
 import subprocess
 import sys
 import tempfile
@@ -1688,7 +1689,7 @@ except BlockingIOError:sys.exit(7)
             if registry:
                 # Production Rust now obtains Image metadata from the actual
                 # prepared C context; no generated model Rust input exists.
-                subprocess.run(["rustc", "--edition=2021", "--crate-type=staticlib", "-Cpanic=abort", "-Copt-level=1", str(repo / "serve/core/kernel.rs"), "-o", str(root / "core.a")], check=True)
+                os_library(root / "core.a", kernel=True)
                 link = [str(root / "core.a")]
             else:
                 subprocess.run(["rustc", "--edition=2021", "--crate-type=staticlib",
@@ -1698,15 +1699,12 @@ except BlockingIOError:sys.exit(7)
                 link = [str(root / "image.a"), "-ldl", "-lpthread", "-lm"]
             # The actual Rust CE owner replaced the former inline C helper.
             # Use its production types, retaining this fixture's hardware ports.
-            subprocess.run(["rustc", "--edition=2021", "--crate-name=native",
-                            "--crate-type=rlib", "-Cpanic=abort", "-Copt-level=2",
-                            str(repo / "serve/gpu-native/src/lib.rs"),
-                            "-o", str(root / "libnative.rlib")], check=True)
+            native_library(str(root / "libnative.rlib"), crate_name='native')
             subprocess.run(["rustc", "--edition=2021", "--crate-type=lib",
                             "--emit=obj", "-Cpanic=abort", "-Copt-level=2",
                             "--extern", f"native={root / 'libnative.rlib'}",
                             str(repo / "serve/engine/tests/native_host.rs"),
-                            "-o", str(root / "transfer.o")], check=True)
+                            "-o", str(root / "transfer.o"), '-Ldependency='+str(Path(str(root / "libnative.rlib")).parent)], check=True)
             # Core may already own engine components. Retain the actual
             # host adapter exports only when the primary archive lacks them.
             from tools.runtime import exports, partial_link

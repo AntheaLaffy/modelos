@@ -6,9 +6,9 @@ pub(crate) mod inputs;
 pub(crate) mod graph;
 #[path = "rows.rs"]
 pub(crate) mod request_rows;
-pub(crate) mod step;
-pub(crate) mod window;
-pub(crate) mod worker;
+pub mod step;
+pub mod window;
+pub mod worker;
 #[path = "policy/policy.rs"]
 pub mod policy;
 
@@ -16,3 +16,5 @@ pub use step::{Completion, Device, Frame, Node, Op, Posted, Rows, Status, Step, 
 pub use worker::{CpuDevice, CpuPool, CpuQueue, CpuKernels, Worker};
 #[cfg(target_arch = "x86_64")]
 pub use worker::enable_role_fpu;
+
+pub mod owner;

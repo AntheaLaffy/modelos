@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Actual Flash append adapter linked to the Rust Program builder; CPU only."""
 from pathlib import Path
+from tests.rust_runtime import native_library, os_library
 import subprocess,tempfile
 ROOT=Path(__file__).resolve().parents[2]
 source=(ROOT/'serve/offload/prefill.c').read_text()
@@ -71,8 +72,8 @@ int main(void) {
 '''
 with tempfile.TemporaryDirectory(prefix='modelos-program-') as temporary:
  d=Path(temporary);native=d/'libnative.rlib'
- subprocess.run(['rustc','--edition=2021','--crate-name','modelos_gpu_native','--crate-type','rlib',str(ROOT/'serve/gpu-native/src/lib.rs'),'-O','-o',str(native)],check=True)
- subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(ROOT/'serve/gpu-native/tests/support/command_link.rs'),'--extern','modelos_gpu_native='+str(native),'-o',str(d/'libnative.so')],check=True)
+ native_library(str(native), crate_name='modelos_gpu_native')
+ subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(ROOT/'serve/gpu-native/tests/support/command_link.rs'),'--extern','modelos_gpu_native='+str(native),'-o',str(d/'libnative.so'), '-Ldependency='+str(Path(str(native)).parent)],check=True)
  subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-I',str(ROOT),'-x','c','-','-x','none','-L'+str(d),'-lnative','-Wl,-rpath,'+str(d),'-o',str(d/'check')],input=prefix+args+function('prefill_launch')+main,text=True,check=True)
  subprocess.run([str(d/'check')],check=True)
 print('PASS actual Flash adapter/Rust Program ABI, original-sized arguments and immutable dependency chain')

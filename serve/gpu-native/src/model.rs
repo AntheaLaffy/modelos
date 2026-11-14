@@ -2,7 +2,7 @@
 //! Source Qwen3-0.6B forward composition. Inputs are this round's rows,
 //! placement and causal metadata, never captured launches or an Image DAG.
 //! The owner stages the emitted Ops and publishes only after build succeeds.
-use crate::{
+use crate::gpu::{
     attention::{DecodeAttention, Metadata, MAX_KV_SPLITS},
     extend::ExtendAttention,
     gemm::{WmmaGemm, WmmaVariant},

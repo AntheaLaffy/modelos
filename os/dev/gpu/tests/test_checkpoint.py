@@ -17,6 +17,7 @@ rust='''use std::{ptr,slice};
 pub type Result<T> = std::result::Result<T,Error>;
 fn status(r:Result<()>) ->i32 {match r {Ok(())=>0,Err(Error::Busy)=>-16,Err(Error::Bounds)=>-34,Err(Error::Invalid)=>-22}}
 '''
+rust+='pub mod gpu {pub(crate) use crate::{state,checkpoint_copy,state_owner,dma,channel,Error,Result};}\n'
 rust+='#[path="'+str(ROOT/'os/mem/state/mod.rs')+'"] mod state;\n'
 rust+='#[path="'+str(ROOT/'os/dev/gpu/checkpoint.rs')+'"] mod checkpoint_copy;\n'
 rust+='#[path="'+str(ROOT/'os/dev/gpu/state_owner.rs')+'"] mod state_owner;\n'

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Compile actual CPU join/Expert segment functions against CPU transport fixtures."""
 from pathlib import Path
+from tests.rust_runtime import native_library, os_library
 import subprocess
 import tempfile
 ROOT=Path(__file__).resolve().parents[2]
@@ -328,9 +329,9 @@ code=prefix+functions+main
 with tempfile.TemporaryDirectory(prefix='modelos-share-commands-') as tmp:
  binary=str(Path(tmp)/'check')
  native=Path(tmp)/'libnative.rlib'
- subprocess.run(['rustc','--edition=2021','--crate-name','modelos_gpu_native','--crate-type','rlib',str(ROOT/'serve/gpu-native/src/lib.rs'),'-O','-o',str(native)],check=True)
+ native_library(str(native), crate_name='modelos_gpu_native')
  shim=ROOT/'serve/gpu-native/tests/support/command_link.rs'
- subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(shim),'--extern','modelos_gpu_native='+str(native),'-o',str(Path(tmp)/'libnative.so')],check=True)
+ subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(shim),'--extern','modelos_gpu_native='+str(native),'-o',str(Path(tmp)/'libnative.so'), '-Ldependency='+str(Path(str(native)).parent)],check=True)
  subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-I',str(ROOT),'-x','c','-','-x','none','-L'+tmp,'-lnative','-Wl,-rpath,'+tmp,'-o',binary],input=code,text=True,check=True)
  subprocess.run([binary],check=True)
 print('PASS actual commands: Expert CE independent; CPU X -> H2D/Y -> combine')

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Versioned C owner bridge, CPU composition only. No default-family routing.
 use core::{ffi::c_void,mem::{align_of,size_of,MaybeUninit}};
-use crate::{vllm_attention::{Attention,Buffers,Shape},vllm_embedding::EmbeddingRms,
+use crate::gpu::{vllm_attention::{Attention,Buffers,Shape},vllm_embedding::EmbeddingRms,
     vllm_forward::{Forward,Layer,Weights,Workspace,State,Destination},
     vllm_output::{Greedy,Selection,Step,PackedStep},Error};
 const LAYERS:usize=36;
@@ -109,7 +109,7 @@ pub unsafe extern "C" fn mos_native_vllm8b_compose_step_v2(input:*const StepV1,
         head_weight:c.head,logits_bf16:c.logits,logits_f32:c.logits_f32,tokens_i64:c.tokens,
         reduction_workspace:c.reduce_workspace,counters:c.counters,counter_zero:c.counter_zero};
     let mut callback_error=0;
-    let mut callback=|call:crate::vllm_stage::Call<'_>|{
+    let mut callback=|call:crate::gpu::vllm_stage::Call<'_>|{
         let record=CallV2{version:2,structure_bytes:size_of::<CallV2>()as u32,grid:call.grid,block:call.block,
             dynamic_shared:call.dynamic_shared,parameter_bytes:call.parameters.len()as u32,
             origin_bytes:call.module_origin.len()as u32,entry_bytes:call.entry.len()as u32,

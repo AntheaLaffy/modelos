@@ -3,7 +3,7 @@
 //! The selected entry has three fields, but only field0 is launched. The
 //! source and destination are contiguous int64 tensors, not four-byte counters:
 //! callers must own the complete returned byte extent through the GPU fence.
-use crate::{Error, Result};
+use crate::gpu::{Error, Result};
 
 #[repr(C)]
 pub struct CounterCopy {

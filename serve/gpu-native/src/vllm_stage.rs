@@ -2,7 +2,7 @@
 //! Original cache-write/attention substage, composed from admitted binaries.
 //! No GPU code or captured launch/address input; caller stages emitted calls
 //! privately and publishes only on success, retaining objects until its fence.
-use crate::{
+use crate::gpu::{
     vllm::{FlashKvCache, FLASH_KV_ENTRY},
     vllm_attention::{Attention, Shape, StorageLayout},
     vllm_copy::{self, Direction, GroupCopy},
@@ -96,7 +96,7 @@ impl Stage {
                 dynamic_shared: c.dynamic_shared,
             })?;
         }
-        let mut dispatch = |d: &crate::vllm_attention::Dispatch| {
+        let mut dispatch = |d: &crate::gpu::vllm_attention::Dispatch| {
             let (module_origin, entry) = d.entry.identity();
             sink(Call {
                 module_origin,

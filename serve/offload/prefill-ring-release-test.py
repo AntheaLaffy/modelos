@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Actual host gather release survives actual native QMD chaining and chain publication."""
 from pathlib import Path
+from tests.rust_runtime import native_library, os_library
 import subprocess
 import tempfile
 
@@ -74,9 +75,9 @@ fn main(){
 with tempfile.TemporaryDirectory(prefix='modelos-ring-release-') as directory:
     d = Path(directory)
     native=d/'libnative.rlib'
-    subprocess.run(['rustc','--edition=2021','--crate-name','modelos_gpu_native','--crate-type','rlib',str(root/'serve/gpu-native/src/lib.rs'),'-O','-o',str(native)],check=True)
+    native_library(str(native), crate_name='modelos_gpu_native')
     shim=root/'serve/gpu-native/tests/support/command_link.rs'
-    subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(shim),'--extern','modelos_gpu_native='+str(native),'-o',str(d/'libnative.so')],check=True)
+    subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(shim),'--extern','modelos_gpu_native='+str(native),'-o',str(d/'libnative.so'), '-Ldependency='+str(Path(str(native)).parent)],check=True)
     subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-I', str(root),
                     '-x', 'c', '-', '-x','none','-L'+str(d),'-lnative','-Wl,-rpath,'+str(d),'-o', str(d / 'host')], input=c, text=True, check=True)
     qmd = subprocess.check_output([str(d / 'host')])

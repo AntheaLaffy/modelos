@@ -53,7 +53,7 @@ type Result<T> = core::result::Result<T, Error>;
             (d / "role.c").write_text(c)
             subprocess.run(["rustc", "--edition=2021", "--crate-name=modelos_core", "--crate-type=rlib",
                             "--cfg", 'feature="role-block"', "-C", "opt-level=1", "-C", "panic=abort",
-                            str(ROOT / "serve/core/src/lib.rs"), "-o", str(d / "libmodelos_core.rlib")], check=True)
+                            str(ROOT / "os/lib.rs"), "-o", str(d / "libmodelos_core.rlib")], check=True)
             subprocess.run(["rustc", "--edition=2021", "--crate-type=staticlib",
                             "-C", "opt-level=1", "-C", "panic=abort",
                             "--extern", "modelos_core="+str(d / "libmodelos_core.rlib"),

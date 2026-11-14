@@ -2,7 +2,7 @@
 //! CPU arguments for unchanged vLLM Qwen3-8B residual/RMSNorm resources.
 //! One symbol has TWO ABIs. Match the exact loaded binary, never its name alone.
 //! No GPU implementation, arithmetic, launch, captured-address replay or tuning.
-use crate::{Error, Result};
+use crate::gpu::{Error, Result};
 
 pub const ENTRY: &str = "triton_red_fused_fused_add_rms_norm_2";
 pub const SEPARATE_RANGES: [[u32; 2]; 10] = [

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! C owner metadata staging, CPU-only. No GPU transfer, allocation or Commit.
 use core::{mem::{align_of,size_of,MaybeUninit},slice};
-use crate::{vllm_metadata::{Layout,Metadata,Sequence},
+use crate::gpu::{vllm_metadata::{Layout,Metadata,Sequence},
     vllm_ffi::{range,overlap,step_shape,StepV1}};
 #[repr(C)]
 pub struct SequenceV1 {pub token_id:u32,pub length:u32,pub pages:*const u32,pub page_count:usize}

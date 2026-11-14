@@ -2,7 +2,7 @@
 //! The single checkpoint owner's channel/copy/publication state machine.
 //! Model adapters supply borrowed operands and bookkeeping, never a loop.
 use core::{ffi::c_void,mem::size_of,ptr};
-use crate::{checkpoint_copy::{StateCopy,StateInput,mos_checkpoint_state_copy_start,mos_checkpoint_state_copy_poll},
+use crate::gpu::{checkpoint_copy::{StateCopy,StateInput,mos_checkpoint_state_copy_start,mos_checkpoint_state_copy_poll},
  state::{Version,mos_commit_clone,mos_commit_initialize,storage,overlap}};
 #[repr(C)]#[derive(Clone,Copy)]
 pub struct Publication {pub target:*mut Version,pub kind:u32}

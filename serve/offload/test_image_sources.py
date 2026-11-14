@@ -45,7 +45,7 @@ fn main(){unsafe{
         with tempfile.TemporaryDirectory() as directory:
             d=Path(directory);(d/'check.rs').write_text(code)
             subprocess.run(['rustc','--edition=2021','--crate-name=modelos_core','--crate-type=rlib',
-                '--cfg','feature="role-block"','-Copt-level=2',str(ROOT/'serve/core/src/lib.rs'),
+                '--cfg','feature="role-block"','-Copt-level=2',str(ROOT/'os/lib.rs'),
                 '-o',str(d/'libmodelos_core.rlib')],check=True)
             subprocess.run(['rustc','--edition=2021','-Copt-level=2','--extern',
                 'modelos_core='+str(d/'libmodelos_core.rlib'),str(d/'check.rs'),'-o',str(d/'check')],check=True)

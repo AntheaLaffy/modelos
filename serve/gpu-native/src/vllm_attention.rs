@@ -2,7 +2,7 @@
 //! CPU lowering for unchanged vLLM FA2 Qwen3-8B entries, never device code.
 //! Contract: vllm-project/flash-attention@9cd61de3 flash.h, flash_api.cpp,
 //! and flash_fwd_launch_template.h; verified against the original r7 calls.
-use crate::{Error, Result};
+use crate::gpu::{Error, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {

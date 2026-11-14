@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Instance-lifetime metadata in ObjectMemory, serialized by the model owner.
-use crate::{checked, memory::ObjectId, Engine, Error, Gpu, Image, Instance, InstanceState, Policy, Result};
+use super::{checked,Gpu};
+use crate::{memory::ObjectId, Engine, Error, Image, Instance, InstanceState, Policy, Result};
 use core::{mem::{align_of, size_of, MaybeUninit}, ptr::{addr_of, addr_of_mut, null_mut}};
 extern "C" {
     fn mos_role_ram_alloc(kind:u32, bytes:u64, alignment:u64, id:*mut ObjectId)->i32;

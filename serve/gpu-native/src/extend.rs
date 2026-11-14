@@ -2,7 +2,7 @@
 //! Unmodified SGLang Triton causal extend-attention ABI: BF16 Q16/KV8,
 //! head128, PAGE_SIZE1, block64x128, prefix and new-token stages enabled.
 //! The owner supplies each current Request's query/prefix indptr and slots.
-use crate::{Error, Result};
+use crate::gpu::{Error, Result};
 #[repr(C)]
 pub struct ExtendAttention {
     pub rows: u32,
@@ -69,7 +69,7 @@ impl ExtendAttention {
             p[i * 8..i * 8 + 8].copy_from_slice(&value.to_le_bytes());
         }
         for (i, value) in [
-            crate::attention::scale(self.head_dim).to_bits(),
+            crate::gpu::attention::scale(self.head_dim).to_bits(),
             1f32.to_bits(),
             1f32.to_bits(),
             self.query_heads/self.kv_heads,

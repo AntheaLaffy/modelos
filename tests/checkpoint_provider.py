@@ -10,8 +10,10 @@ source=(ROOT/'serve/offload/model.c').read_text();bodies=[]
 for name in ('snapshot_schema_port','snapshot_current_port','snapshot_prepare_port','snapshot_result_port','snapshot_guard_port','snapshot_observe_port','snapshot_post_port'):
     a,b=function_span(source,('static void ' if name=='snapshot_observe_port' else 'static int ')+name+'(');bodies.append(source[a:b])
 rust='#![allow(dead_code,unused_imports)]\n#[derive(Debug)] pub enum Error {Bounds,Invalid,Busy}\npub type Result<T> = core::result::Result<T,Error>;\n'
-for name,path in [('memory','os/mem/mod.rs'),('state','os/mem/state/mod.rs'),('dma','os/dev/gpu/dma.rs'),('channel','os/dev/gpu/channel.rs'),('checkpoint_copy','os/dev/gpu/checkpoint.rs')]:
+for name,path in [('memory','os/mem/mod.rs'),('dma','os/dev/gpu/dma.rs'),('channel','os/dev/gpu/channel.rs'),('checkpoint_copy','os/dev/gpu/checkpoint.rs')]:
     rust+='#[path="'+str(ROOT/path)+'"] mod '+name+';\n'
+rust+='pub use memory::state;\n'
+rust+='pub mod gpu {pub(crate) use crate::{state,checkpoint_copy,dma,channel,Error,Result};}\n'
 qsa=dict(tail=0x30000,dead=0x30180,block_position=0x30200,pooled=0x31000,max_cells=128,pooled_rows=34)
 running=dict(gdn=0x10000,gdn_layer_bytes=64,gdn_layers=1,ple=0x20000,ple_bytes=144,qsa_layers=1,index_width=32,index_block=4,qsa=[qsa])
 main=dict(key=0x40000,value=0x50000,key_scale=0x60000,value_scale=0x61000,pooled=0x31000,page_table=0x62000,logical_pages=2,physical_slots=2,page_size=64,kv_heads=1,head_dim=64,index_width=32,index_block=4,pooled_rows=34,layer=0,page_map_offset=0,page_map_bytes=8)

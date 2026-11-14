@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Batched checkpoint Move on the existing native CE/channel ports.
 //! Unknown completion retains operands; cancellation drains its actual ticket.
-use crate::state::{add, extent, mul, overlap, storage, Region};
-pub use crate::state::abi::FrameLayout;
-use crate::{
+use crate::gpu::state::{add, extent, mul, overlap, storage, Region};
+pub use crate::gpu::state::abi::FrameLayout;
+use crate::gpu::{
     channel::Channel,
     dma::{self, DmaCopy},
 };
@@ -50,10 +50,10 @@ extern "C" {
     ) -> i32;
     fn mos_native_poll(channel: *mut Channel, ticket: u64) -> i32;
 }
-fn status(e: crate::Error) -> i32 {
+fn status(e: crate::gpu::Error) -> i32 {
     match e {
-        crate::Error::Busy => -16,
-        crate::Error::Bounds => -34,
+        crate::gpu::Error::Busy => -16,
+        crate::gpu::Error::Bounds => -34,
         _ => -22,
     }
 }
@@ -498,9 +498,9 @@ pub unsafe extern "C" fn mos_checkpoint_image_copy_cancel(job: *mut ImageCopy) {
 pub struct StateInput {
     pub image: *mut core::ffi::c_void,
     pub channel: *mut Channel,
-    pub layout: crate::state::Layout,
-    pub version: *const crate::state::Version,
-    pub scratch: *mut crate::state::Q8,
+    pub layout: crate::gpu::state::Layout,
+    pub version: *const crate::gpu::state::Version,
+    pub scratch: *mut crate::gpu::state::Q8,
     pub regions: *mut Region,
     pub scratch_capacity: u32,
     pub region_capacity: u32,
@@ -511,14 +511,14 @@ pub struct StateInput {
     pub snapshot_bytes: u64,
     pub io: Io,
     pub direction: u32,
-    pub bank: crate::state::Bank,
+    pub bank: crate::gpu::state::Bank,
 }
 #[repr(C)]
 pub struct StateCopy {
     pub transfer: ImageCopy,
     pub input: StateInput,
-    pub version: crate::state::Version,
-    pub layout: crate::state::Layout,
+    pub version: crate::gpu::state::Version,
+    pub layout: crate::gpu::state::Layout,
     pub payload_bytes: u64,
     pub phase: u32,
     pub cancel: u32,
@@ -527,11 +527,11 @@ pub struct StateCopy {
 unsafe fn state_payload(j: &mut StateCopy) -> i32 {
     let mut count = 0;
     let mut bytes = 0;
-    let rc = crate::state::mos_checkpoint_state_plan(
+    let rc = crate::gpu::state::mos_checkpoint_state_plan(
         &j.layout, j.version.position, j.input.regions, j.input.region_capacity,
         &mut count, &mut bytes);
     if rc != 0 { return rc; }
-    let rc=crate::state::mos_checkpoint_bank_project(&j.input.bank,j.input.regions,count);
+    let rc=crate::gpu::state::mos_checkpoint_bank_project(&j.input.bank,j.input.regions,count);
     if rc!=0{return rc;}
     j.payload_bytes = bytes;
     j.phase = 2;
@@ -553,7 +553,7 @@ pub unsafe extern "C" fn mos_checkpoint_state_copy_start(
     if storage(job, 1).is_err() || storage(input, 1).is_err() { return -22; }
     let i = ptr::read(input);
     if storage(i.version, 1).is_err() || i.direction > 1 { return -22; }
-    let rc=crate::state::mos_checkpoint_bank_validate(&i.bank);if rc!=0{return rc;}
+    let rc=crate::gpu::state::mos_checkpoint_bank_validate(&i.bank);if rc!=0{return rc;}
     let version = match (*i.version).checkpoint() { Ok(v) => v, Err(rc) => return rc };
     let j = &mut *job;
     if matches!(j.phase, 1 | 2) || !j.transfer.pin.image.is_null()
@@ -573,10 +573,10 @@ pub unsafe extern "C" fn mos_checkpoint_state_copy_start(
     } else {
         let mut count = 0;
         let mut bytes = 0;
-        let rc = crate::state::mos_checkpoint_map_plan(
+        let rc = crate::gpu::state::mos_checkpoint_map_plan(
             &j.layout, i.regions, i.region_capacity, &mut count, &mut bytes);
         if rc != 0 { j.phase = 3; j.error = rc; return rc; }
-        let rc=crate::state::mos_checkpoint_bank_project(&j.input.bank,i.regions,count);
+        let rc=crate::gpu::state::mos_checkpoint_bank_project(&j.input.bank,i.regions,count);
         if rc!=0 {j.phase=3;j.error=rc;return rc;}
         if storage(i.maps_cpu.cast::<u32>(), bytes / 4).is_err()
             || i.maps_bytes < bytes { j.phase = 3; j.error = -22; return -22; }
@@ -612,7 +612,7 @@ pub unsafe extern "C" fn mos_checkpoint_state_copy_poll(job: *mut StateCopy) -> 
         else { 0 };
     if rc != 0 { j.phase = 3; j.error = rc; return rc; }
     if j.phase == 2 { j.phase = 3; return 1; }
-    let rc = crate::state::mos_checkpoint_maps_bind(
+    let rc = crate::gpu::state::mos_checkpoint_maps_bind(
         &j.input.layout, j.input.maps_cpu.cast::<u8>(), j.input.maps_bytes,
         j.input.scratch, j.input.scratch_capacity, &mut j.layout);
     let rc = if rc != 0 { rc } else { state_payload(j) };
@@ -634,9 +634,9 @@ pub unsafe extern "C" fn mos_checkpoint_state_copy_cancel(job: *mut StateCopy) {
 
 /// All private staging and payload for one committed version, in one charged
 /// mapped RAM Object. No maximum-context allocation or initial-map assumption.
-fn frame_layout(space: crate::state::SchemaWorkspace) -> Result<FrameLayout, i32> {
+fn frame_layout(space: crate::gpu::state::SchemaWorkspace) -> Result<FrameLayout, i32> {
     use core::mem::size_of;
-    let q8_end = add(space.q8, mul(space.positional_capacity as u64, size_of::<crate::state::Q8>() as u64)?)?;
+    let q8_end = add(space.q8, mul(space.positional_capacity as u64, size_of::<crate::gpu::state::Q8>() as u64)?)?;
     let end = add(space.regions, mul(space.region_capacity as u64, size_of::<Region>() as u64)?)?;
     if space.q8 & 7 != 0 || space.regions & 7 != 0 || q8_end > space.regions
         || end != space.bytes || space.region_capacity == 0 || space.payload_bytes == 0
@@ -668,10 +668,10 @@ fn frame_layout(space: crate::state::SchemaWorkspace) -> Result<FrameLayout, i32
 /// Pure layout query; out publishes only after complete checked sizing.
 #[no_mangle]
 pub unsafe extern "C" fn mos_checkpoint_frame_layout(
-    space: *const crate::state::SchemaWorkspace, out: *mut FrameLayout,
+    space: *const crate::gpu::state::SchemaWorkspace, out: *mut FrameLayout,
 ) -> i32 {
     if storage(space, 1).is_err() || storage(out, 1).is_err()
-        || overlap(space as usize as u64, size_of::<crate::state::SchemaWorkspace>() as u64,
+        || overlap(space as usize as u64, size_of::<crate::gpu::state::SchemaWorkspace>() as u64,
             out as usize as u64, size_of::<FrameLayout>() as u64) { return -22; }
     match frame_layout(ptr::read(space)) { Ok(v) => { ptr::write(out, v); 0 }, Err(rc) => rc }
 }
@@ -693,7 +693,7 @@ pub unsafe extern "C" fn mos_checkpoint_frame_bind(
     let push = match add(va, f.commands) { Ok(v) => v, Err(rc) => return rc };
     if extent(push, f.command_capacity as u64 * 4, 1 << 40).is_err() { return -22; }
     let mut input: StateInput = core::mem::zeroed();
-    input.bank = crate::state::Bank::IDENTITY;
+    input.bank = crate::gpu::state::Bank::IDENTITY;
     input.scratch = cpu.add(f.space.q8 as usize).cast();
     input.regions = cpu.add(f.space.regions as usize).cast();
     input.scratch_capacity = f.space.positional_capacity;

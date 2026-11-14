@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Blackwell compute-B QMD v5.0, generated from launch arguments, not replayed.
-use crate::{Error, Result};
+use crate::gpu::{Error, Result};
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
 pub struct ConstantBank {

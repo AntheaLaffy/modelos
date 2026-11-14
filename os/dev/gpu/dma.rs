@@ -6,7 +6,7 @@
 //! Register fields follow NVIDIA clc8b5.h/clcab5.h; subchannel 4 follows
 //! cla06fsubch.h. Like UVM's CE path, a separate SYS-flushing semaphore
 //! release follows the non-pipelined transfer. Never use physical CE writes.
-use crate::{Error, Result};
+use crate::gpu::{Error, Result};
 
 #[repr(C)]
 pub struct DmaCopy {

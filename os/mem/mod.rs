@@ -1180,5 +1180,5 @@ pub mod prefix;
 
 pub mod mapped;
 
-#[path="state/abi.rs"]
-pub mod state_abi;
+pub mod state;
+pub use state::abi as state_abi;

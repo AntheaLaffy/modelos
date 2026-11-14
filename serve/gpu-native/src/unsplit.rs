@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Fresh arguments for the measured static-N/K, matrix kernels; one sequential FP32 accumulator.
-use crate::{Error, Result};
+use crate::gpu::{Error, Result};
 pub struct Matrix {
     pub rows: u32, pub columns: u32, pub inner: u32,
     pub input: u64, pub weight: u64, pub output: u64,

@@ -5,7 +5,7 @@ edition = "2021"
 license = "MIT"
 
 [dependencies]
-modelos-core = { path = "../../core" }
+modelos-core = { path = "../../../os" }
 
 [lib]
 path = "src/lib.rs"

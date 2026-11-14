@@ -3,7 +3,7 @@
 //! Wait kernels are not scheduled: FE commands continue their original edge.
 //! Owners admit the production entry,
 //! live CB operands, publication partition and bounded flag domain separately.
-use crate::{dma, launch, Error, Result};
+use crate::gpu::{dma, launch, Error, Result};
 
 /// FE packets per patch and bytes per paired SYS timestamp record.
 pub const COMMAND_WORDS: usize = 34;

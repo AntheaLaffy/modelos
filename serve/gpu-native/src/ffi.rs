@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! C owner's bridge to the same cubin parser/packer/QMD builder; no second loader.
-use crate::{
+use crate::gpu::{
     launch::{self, ConstantBank, Launch},
     Cubin, Error, Kernel, Result,
 };
@@ -641,14 +641,14 @@ pub unsafe extern "C" fn mos_native_pushbuffer(qmd_address: u64, push: *mut u32)
 /// not prove completion; no GPGet writeback is assumed.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_channel_init(
-    out: *mut crate::channel::Channel,
-    aliases: *const crate::channel::Aliases,
+    out: *mut crate::gpu::channel::Channel,
+    aliases: *const crate::gpu::channel::Aliases,
 ) -> i32 {
     status((|| {
         if out.is_null() || aliases.is_null() {
             return Err(Error::Invalid);
         }
-        let channel = unsafe { crate::channel::Channel::inherit_fenced(ptr::read(aliases)) }?;
+        let channel = unsafe { crate::gpu::channel::Channel::inherit_fenced(ptr::read(aliases)) }?;
         unsafe { ptr::write(out, channel) };
         Ok(())
     })())
@@ -658,7 +658,7 @@ pub unsafe extern "C" fn mos_native_channel_init(
 /// GPU object and release-word lease requirements. ticket is writable/aligned.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_post(
-    channel: *mut crate::channel::Channel,
+    channel: *mut crate::gpu::channel::Channel,
     push: u64,
     words: u32,
     release: *mut u32,
@@ -679,7 +679,7 @@ pub unsafe extern "C" fn mos_native_post(
 /// held. Returns 0 pending,1 complete,negative errno; timeout does not retire it.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_poll(
-    channel: *mut crate::channel::Channel,
+    channel: *mut crate::gpu::channel::Channel,
     ticket: u64,
 ) -> i32 {
     if channel.is_null() {
@@ -700,7 +700,7 @@ pub unsafe extern "C" fn mos_native_poll(
 /// channel is a valid initialized Channel on the serialized owner.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_release_word(
-    channel: *const crate::channel::Channel,
+    channel: *const crate::gpu::channel::Channel,
     word: *mut *mut u32,
     value: *mut u32,
 ) -> i32 {
@@ -719,7 +719,7 @@ pub unsafe extern "C" fn mos_native_release_word(
 /// channel is a valid initialized Channel. Pass the result to the platform's
 /// fenced channel return; this read alone does not release the platform lease.
 #[no_mangle]
-pub unsafe extern "C" fn mos_native_put(channel: *const crate::channel::Channel) -> u32 {
+pub unsafe extern "C" fn mos_native_put(channel: *const crate::gpu::channel::Channel) -> u32 {
     unsafe { (&*channel).put() }
 }
 
@@ -729,7 +729,7 @@ pub unsafe extern "C" fn mos_native_put(channel: *const crate::channel::Channel)
 /// writable, aligned where typed, and disjoint from each other/config.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_wmma_parameters(
-    config: *const crate::gemm::WmmaGemm,
+    config: *const crate::gpu::gemm::WmmaGemm,
     params: *mut u8,
     grid: *mut u32,
     workspace_bytes: *mut u64,
@@ -754,8 +754,8 @@ pub unsafe extern "C" fn mos_native_wmma_parameters(
 /// call leaves out unchanged. This does not publish or launch GPU work.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_helper_parameters(
-    config: *const crate::helpers::Helper,
-    out: *mut crate::helpers::HelperLaunch,
+    config: *const crate::gpu::helpers::Helper,
+    out: *mut crate::gpu::helpers::HelperLaunch,
 ) -> i32 {
     status((|| {
         if config.is_null() || out.is_null() {
@@ -775,7 +775,7 @@ pub unsafe extern "C" fn mos_native_helper_parameters(
 /// output the partial workspace. Failed calls leave both outputs unchanged.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_splitk_parameters(
-    config: *const crate::gemm::WmmaGemm,
+    config: *const crate::gpu::gemm::WmmaGemm,
     params: *mut u8,
     grid: *mut u32,
 ) -> i32 {
@@ -798,9 +798,9 @@ pub unsafe extern "C" fn mos_native_splitk_parameters(
 /// out unchanged. Data buffers/fences remain the owner responsibility.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_attention_parameters(
-    config: *const crate::attention::DecodeAttention,
+    config: *const crate::gpu::attention::DecodeAttention,
     stage: u32,
-    out: *mut crate::attention::AttentionLaunch,
+    out: *mut crate::gpu::attention::AttentionLaunch,
 ) -> i32 {
     status((|| {
         if config.is_null() || out.is_null() {
@@ -820,7 +820,7 @@ pub unsafe extern "C" fn mos_native_attention_parameters(
 /// its compiler receipt supplies dynamic shared, rather than a shape guess.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_metadata_parameters(
-    config: *const crate::attention::Metadata,
+    config: *const crate::gpu::attention::Metadata,
     params: *mut u8,
 ) -> i32 {
     status((|| {
@@ -841,8 +841,8 @@ pub unsafe extern "C" fn mos_native_metadata_parameters(
 /// workspace/mappings until the actual GPU release. Failed output is unchanged.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_tensor_parameters(
-    config: *const crate::tensor::TensorKernel,
-    out: *mut crate::tensor::TensorLaunch,
+    config: *const crate::gpu::tensor::TensorKernel,
+    out: *mut crate::gpu::tensor::TensorLaunch,
 ) -> i32 {
     status((|| {
         if config.is_null() || out.is_null() {
@@ -864,8 +864,8 @@ pub unsafe extern "C" fn mos_native_tensor_parameters(
 /// unchanged, and this call neither publishes nor launches any GPU work.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_copy_parameters(
-    config: *const crate::copy::CounterCopy,
-    out: *mut crate::copy::CopyLaunch,
+    config: *const crate::gpu::copy::CounterCopy,
+    out: *mut crate::gpu::copy::CopyLaunch,
 ) -> i32 {
     status((|| {
         if config.is_null() || out.is_null() {
@@ -883,7 +883,7 @@ pub unsafe extern "C" fn mos_native_copy_parameters(
 /// Failure leaves out unchanged. This does not post work or establish leases.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_dma_pushbuffer(
-    config: *const crate::dma::DmaCopy,
+    config: *const crate::gpu::dma::DmaCopy,
     out: *mut u32,
 ) -> i32 {
     status((|| {
@@ -902,7 +902,7 @@ pub unsafe extern "C" fn mos_native_dma_pushbuffer(
 /// descriptors and commands remain leased until the final GPU release.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_dma_batch_pushbuffer(
-    copies: *const crate::dma::DmaCopy, count: usize,
+    copies: *const crate::gpu::dma::DmaCopy, count: usize,
     out: *mut u32, capacity: usize, written: *mut usize,
 ) -> i32 {
     status((|| {
@@ -911,7 +911,7 @@ pub unsafe extern "C" fn mos_native_dma_batch_pushbuffer(
         }
         let copies = unsafe { slice::from_raw_parts(copies, count) };
         let output = unsafe { slice::from_raw_parts_mut(out, capacity) };
-        let words = crate::dma::batch(copies, output)?;
+        let words = crate::gpu::dma::batch(copies, output)?;
         unsafe { written.write(words) };
         Ok(())
     })())
@@ -925,7 +925,7 @@ pub unsafe extern "C" fn mos_native_dma_batch_pushbuffer(
 /// descriptors and commands remain leased until the final GPU release.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_dma_batch_pipelined_pushbuffer(
-    copies: *const crate::dma::DmaCopy, count: usize,
+    copies: *const crate::gpu::dma::DmaCopy, count: usize,
     out: *mut u32, capacity: usize, written: *mut usize,
 ) -> i32 {
     status((|| {
@@ -934,7 +934,7 @@ pub unsafe extern "C" fn mos_native_dma_batch_pipelined_pushbuffer(
         }
         let copies = unsafe { slice::from_raw_parts(copies, count) };
         let output = unsafe { slice::from_raw_parts_mut(out, capacity) };
-        let words = crate::dma::batch_pipelined(copies, output)?;
+        let words = crate::gpu::dma::batch_pipelined(copies, output)?;
         unsafe { written.write(words) };
         Ok(())
     })())
@@ -968,7 +968,7 @@ pub unsafe extern "C" fn mos_native_pushbuffer_with_windows(
 /// shared memory. No work is posted; failure preserves parameters.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_argmax_parameters(
-    config: *const crate::tensor::Bf16Argmax,
+    config: *const crate::gpu::tensor::Bf16Argmax,
     parameters: *mut u8,
 ) -> i32 {
     status((|| {
@@ -1034,7 +1034,7 @@ pub unsafe extern "C" fn mos_native_wait_chain_ranked(
     qmds: *mut u8, count: u32, qmd_va: u64,
     commands: *mut u32, used: usize, capacity: usize,
     signals: *mut u8, signal_bytes: usize, signal_va: u64,
-    ranks: *const u32, cuts: *const crate::wait_chain::Cut, cut_count: usize, words: *mut usize,
+    ranks: *const u32, cuts: *const crate::gpu::wait_chain::Cut, cut_count: usize, words: *mut usize,
 ) -> i32 {
     status((|| {
         if commands as usize%4!=0 || ranks as usize%4!=0 || cuts as usize%8!=0 ||
@@ -1043,7 +1043,7 @@ pub unsafe extern "C" fn mos_native_wait_chain_ranked(
         }
         let qbytes=(count as usize).checked_mul(512).ok_or(Error::Bounds)?;
         let pbytes=capacity.checked_mul(4).ok_or(Error::Bounds)?;
-        let cbytes=cut_count.checked_mul(core::mem::size_of::<crate::wait_chain::Cut>()).ok_or(Error::Bounds)?;
+        let cbytes=cut_count.checked_mul(core::mem::size_of::<crate::gpu::wait_chain::Cut>()).ok_or(Error::Bounds)?;
         let rbytes=(count as usize).checked_mul(4).ok_or(Error::Bounds)?;
         let ranges=[(qmds as usize,qbytes),(commands as usize,pbytes),
             (signals as usize,signal_bytes),(cuts as usize,cbytes),
@@ -1056,7 +1056,7 @@ pub unsafe extern "C" fn mos_native_wait_chain_ranked(
                 if a<b+m && b<a+n {return Err(Error::Invalid);}
             }
         }
-        let result=crate::wait_chain::apply(
+        let result=crate::gpu::wait_chain::apply(
             unsafe {slice::from_raw_parts_mut(qmds,qbytes)},count as usize,qmd_va,
             unsafe {slice::from_raw_parts_mut(commands,capacity)},used,
             unsafe {slice::from_raw_parts_mut(signals,signal_bytes)},signal_va,
@@ -1090,7 +1090,7 @@ pub struct ModelOp {
 /// On ANY error discard the staged round: never post a partial forward graph.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_model_forward_image(
-    forward: *const crate::model::ForwardImage,
+    forward: *const crate::gpu::model::ForwardImage,
     last_rows: *const u32,
     outputs: usize,
     context: *mut core::ffi::c_void,
@@ -1114,8 +1114,8 @@ pub unsafe extern "C" fn mos_native_model_forward_image(
 /// `outputs` counts selected logits; forward.outputs remains causal Requests.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_model_lora_forward_image(
-    forward: *const crate::model::ForwardImage,
-    lora: *const crate::model::Lora,
+    forward: *const crate::gpu::model::ForwardImage,
+    lora: *const crate::gpu::model::Lora,
     last_rows: *const u32,
     outputs: usize,
     context: *mut core::ffi::c_void,
@@ -1131,9 +1131,9 @@ pub unsafe extern "C" fn mos_native_model_lora_forward_image(
 /// owner-held, disjoint activation Tensor that lives through all consumers.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_model_lora_tape_forward_image(
-    forward: *const crate::model::ForwardImage,
-    lora: *const crate::model::Lora,
-    tape: *const crate::model::LoraTape,
+    forward: *const crate::gpu::model::ForwardImage,
+    lora: *const crate::gpu::model::Lora,
+    tape: *const crate::gpu::model::LoraTape,
     last_rows: *const u32,
     outputs: usize,
     context: *mut core::ffi::c_void,
@@ -1143,9 +1143,9 @@ pub unsafe extern "C" fn mos_native_model_lora_tape_forward_image(
     unsafe { model_forward(forward, lora, tape, last_rows, outputs, context, emit) }
 }
 unsafe fn model_forward(
-    forward: *const crate::model::ForwardImage,
-    lora: *const crate::model::Lora,
-    tape: *const crate::model::LoraTape,
+    forward: *const crate::gpu::model::ForwardImage,
+    lora: *const crate::gpu::model::Lora,
+    tape: *const crate::gpu::model::LoraTape,
     last_rows: *const u32,
     outputs: usize,
     context: *mut core::ffi::c_void,
@@ -1189,7 +1189,7 @@ unsafe fn model_forward(
         record.destination = 0;
         record.copy_bytes = 0;
         let used = match op {
-            crate::model::Op::Write { destination, bytes } => {
+            crate::gpu::model::Op::Write { destination, bytes } => {
                 if bytes.is_empty() || bytes.len() > record.parameters.len() {
                     return Err(Error::Bounds);
                 }
@@ -1199,7 +1199,7 @@ unsafe fn model_forward(
                 record.parameters[..bytes.len()].copy_from_slice(bytes);
                 bytes.len()
             }
-            crate::model::Op::Kernel(k) => {
+            crate::gpu::model::Op::Kernel(k) => {
                 record.role = k.role as u32;
                 record.grid = k.grid;
                 record.block = k.block;
@@ -1211,7 +1211,7 @@ unsafe fn model_forward(
                 record.parameters[..k.parameters.len()].copy_from_slice(k.parameters);
                 k.parameters.len()
             }
-            crate::model::Op::Copy {
+            crate::gpu::model::Op::Copy {
                 source,
                 destination,
                 bytes,
@@ -1245,7 +1245,7 @@ unsafe fn model_forward(
 /// The owner leases all operands until the real final GPU/readback fence.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_training_loss_gradient(
-    loss: *const crate::loss::LossGradient,
+    loss: *const crate::gpu::loss::LossGradient,
     context: *mut core::ffi::c_void,
     emit: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const ModelOp) -> i32>,
 ) -> i32 {
@@ -1265,7 +1265,7 @@ pub unsafe extern "C" fn mos_native_training_loss_gradient(
 /// The owner leases all operands until the real final GPU/readback fence.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_training_head_gradient(
-    loss: *const crate::loss::HeadGradient,
+    loss: *const crate::gpu::loss::HeadGradient,
     context: *mut core::ffi::c_void,
     emit: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const ModelOp) -> i32>,
 ) -> i32 {
@@ -1285,7 +1285,7 @@ pub unsafe extern "C" fn mos_native_training_head_gradient(
 /// The owner leases all operands until the real final GPU/readback fence.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_training_norm_gradient(
-    loss: *const crate::loss::FinalNormGradient,
+    loss: *const crate::gpu::loss::FinalNormGradient,
     context: *mut core::ffi::c_void,
     emit: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const ModelOp) -> i32>,
 ) -> i32 {
@@ -1305,7 +1305,7 @@ pub unsafe extern "C" fn mos_native_training_norm_gradient(
 /// The owner leases all operands until the real final GPU/readback fence.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_training_down_gradient(
-    loss: *const crate::loss::MlpDownGradient,
+    loss: *const crate::gpu::loss::MlpDownGradient,
     context: *mut core::ffi::c_void,
     emit: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const ModelOp) -> i32>,
 ) -> i32 {
@@ -1326,7 +1326,7 @@ pub unsafe extern "C" fn mos_native_training_down_gradient(
 /// The owner leases all operands until the real final GPU/readback fence.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_training_silu_gradient(
-    loss: *const crate::loss::SiluGradient,
+    loss: *const crate::gpu::loss::SiluGradient,
     context: *mut core::ffi::c_void,
     emit: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const ModelOp) -> i32>,
 ) -> i32 {
@@ -1347,7 +1347,7 @@ pub unsafe extern "C" fn mos_native_training_silu_gradient(
 /// The owner leases all operands until the real final GPU/readback fence.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_training_gate_up_gradient(
-    loss: *const crate::loss::GateUpGradient,
+    loss: *const crate::gpu::loss::GateUpGradient,
     context: *mut core::ffi::c_void,
     emit: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const ModelOp) -> i32>,
 ) -> i32 {
@@ -1383,7 +1383,7 @@ pub unsafe extern "C" fn mos_native_local_requirements(per_thread:u32,tpc_slots:
 pub unsafe extern "C" fn mos_native_timestamp_pushbuffer(address: u64, push: *mut u32) -> i32 {
     status((|| {
         if push.is_null() { return Err(Error::Invalid); }
-        let words=crate::dma::timestamp_pushbuffer(address)?;
+        let words=crate::gpu::dma::timestamp_pushbuffer(address)?;
         unsafe { ptr::copy_nonoverlapping(words.as_ptr(),push,words.len()); }
         Ok(())
     })())
@@ -1397,7 +1397,7 @@ pub unsafe extern "C" fn mos_native_secondary_release(qmd: *mut u32, address: u6
     status((|| {
         if qmd.is_null() || qmd as usize & 3 != 0 || timestamp>1 { return Err(Error::Invalid); }
         let qmd=unsafe { &mut *(qmd as *mut [u32;96]) };
-        crate::dma::secondary_release(qmd,address,value,timestamp!=0)
+        crate::gpu::dma::secondary_release(qmd,address,value,timestamp!=0)
     })())
 }
 
@@ -1406,13 +1406,13 @@ pub unsafe extern "C" fn mos_native_secondary_release(qmd: *mut u32, address: u6
 /// writable storage. Template/parameters/prototype and every pointed-to device
 /// Object remain borrowed and disjoint from stage through final retirement.
 #[no_mangle]
-pub unsafe extern "C" fn mos_native_program_append(list: *mut crate::program::List,
-    stage: *mut u8, capacity: usize, device_va: u64, op: *const crate::program::Append) -> i32 {
+pub unsafe extern "C" fn mos_native_program_append(list: *mut crate::gpu::program::List,
+    stage: *mut u8, capacity: usize, device_va: u64, op: *const crate::gpu::program::Append) -> i32 {
     status((|| {
         if list.is_null() || op.is_null() { return Err(Error::Invalid); }
         let op=unsafe { &*op };
         if op.prototype.is_null() { return Err(Error::Invalid); }
-        crate::program::append(unsafe { &mut *list },unsafe { output(stage,capacity)? },device_va,
+        crate::gpu::program::append(unsafe { &mut *list },unsafe { output(stage,capacity)? },device_va,
             unsafe { &*op.prototype },unsafe { input(op.bank_template,op.template_bytes)? },
             unsafe { input(op.parameters,op.parameter_capacity)? },op)
     })())
@@ -1424,7 +1424,7 @@ pub unsafe extern "C" fn mos_native_program_append(list: *mut crate::program::Li
 pub unsafe extern "C" fn mos_native_program_root(address:u64,first:u32,push:*mut u32)->i32 {
     status((|| {
         if push.is_null() || first>1 { return Err(Error::Invalid); }
-        let words=crate::program::root(address,first!=0)?;
+        let words=crate::gpu::program::root(address,first!=0)?;
         unsafe { ptr::copy_nonoverlapping(words.as_ptr(),push,words.len()); }
         Ok(())
     })())

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Fenced linear copies on an owner-selected channel and the existing CE lease.
 //! Cancellation drains the exact posted chunk; errors never release mappings.
-use crate::{
+use crate::gpu::{
     channel::{Aliases, Channel},
     dma::DmaCopy,
 };

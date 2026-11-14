@@ -13,7 +13,7 @@ cpu-worker = []
 expert-workers = ["cpu-worker"]
 
 [dependencies]
-modelos-core = { path = "..", features = ["role-block"] }
+modelos-core = { path = "../../../os", features = ["role-block"] }
 
 [profile.release]
 opt-level = 2

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! CPU argument construction for unchanged vLLM production entries.
 //! No device code, captured address replay, or runtime kernel selection.
-use crate::{Error, Result};
+use crate::gpu::{Error, Result};
 
 pub const FLASH_KV_ENTRY: &str = "_ZN4vllm30reshape_and_cache_flash_kernelI13__nv_bfloat16S1_LNS_18Fp8KVCacheDataTypeE0EEEvPKT_S5_PT0_S7_PKlllllliiiPKfSB_i";
 pub const SILU_ENTRY: &str = "triton_poi_fused_mul_silu_slice_1";

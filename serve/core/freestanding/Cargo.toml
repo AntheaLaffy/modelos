@@ -6,6 +6,8 @@ license = "MIT"
 [lib]
 path = "../kernel.rs"
 crate-type = ["staticlib"]
+[dependencies]
+modelos-core = { path = "../../../os", features = ["kernel"] }
 [profile.release]
 opt-level = 2
 panic = "abort"

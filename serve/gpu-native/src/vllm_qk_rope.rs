@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! CPU operands for ONE unchanged original vLLM Qwen3-8B QK/RoPE binary.
 //! r8 module61, source cache KKC5...; no authored fusion, device code or dispatch.
-use crate::{Error, Result};
+use crate::gpu::{Error, Result};
 pub const ENTRY: &str = "triton_red_fused_1";
 pub const CUBIN_ORIGIN: &str =
     "vllm032-r8/module-326-61.cubin";

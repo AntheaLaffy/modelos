@@ -4,7 +4,7 @@
 //! address, graph, QMD or launch is a runtime input. Numerical kernels remain
 //! the original compiled programs. Offsets are independently checked against
 //! the original generated C++ structs and actual driver arguments.
-use crate::{flashinfer_plan::Plan, Error, Result};
+use crate::gpu::{flashinfer_plan::Plan, Error, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {

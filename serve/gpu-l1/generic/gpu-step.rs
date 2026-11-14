@@ -2,7 +2,8 @@
 // The generic Image has two GPU entry points: prefill and decode. The native
 // adapter chooses the captured bucket and retains its original segment fences.
 use crate::step::{Completion, Device, Node, Op, Posted, Status, Step, Ticket};
-use crate::{checked, Error, Phase, Result, Work, SLOTS};
+use super::checked;
+use crate::{Error, Phase, Result, Work, SLOTS};
 static PREFILL_STEP: [Node<'static>; 1] = [Node {
     device: 0,
     op: Op::Gpu {

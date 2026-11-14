@@ -4,10 +4,9 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 [lib]
-path = "src/lib.rs"
-
+path = "lib.rs"
 [features]
 role-block = []
-
+kernel = []
 [package.metadata.modelos]
 unit-features = ["role-block"]

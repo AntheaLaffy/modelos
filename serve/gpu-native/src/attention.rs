@@ -2,7 +2,7 @@
 //! Qwen BF16 Triton grouped decode attention, PAGE_SIZE=1, 16 Q/8 KV
 //! heads, head128, MAX_KV_SPLITS=8, no sink/score modifier/forced splits.
 //! Both stages index the batch from CTAID.X, not a captured batch constant.
-use crate::{Error, Result};
+use crate::gpu::{Error, Result};
 /// Partition capacity the decode and metadata kernels were compiled with
 /// (MAX_KV_SPLITS); an Image's split policy may ask for at most this many.
 pub const MAX_KV_SPLITS: u32 = 8;

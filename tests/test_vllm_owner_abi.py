@@ -1,5 +1,6 @@
 """Real C/Rust owner interface checks, without CUDA or a second kernel build."""
 from pathlib import Path
+from tests.rust_runtime import native_library, os_library
 import subprocess
 import tempfile
 import unittest
@@ -12,13 +13,11 @@ class VllmOwnerAbiTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='modelos-vllm-owner-') as directory:
             out = Path(directory)
             library = out / 'libmodelos_gpu_native.rlib'
-            subprocess.run(['rustc', '--edition=2021', '--crate-name', 'modelos_gpu_native',
-                            '--crate-type', 'rlib', '-O', 'serve/gpu-native/src/lib.rs',
-                            '-o', str(library)], cwd=ROOT, check=True)
+            native_library(str(library), crate_name='modelos_gpu_native')
             subprocess.run(['rustc', '--edition=2021', '--crate-type', 'cdylib', '-O',
                             '-Clink-arg=-Wl,--exclude-libs,ALL',
                             'serve/gpu-native/examples/vllm-ffi-fixture.rs', '--extern',
-                            'modelos_gpu_native='+str(library), '-o', str(out/'libvllm_fixture.so')],
+                            'modelos_gpu_native='+str(library), '-o', str(out/'libvllm_fixture.so'), '-Ldependency='+str(Path(str(library)).parent)],
                            cwd=ROOT, check=True)
             subprocess.run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
                             '-I', str(ROOT), 'serve/gpu-native/tests/vllm_ffi.c',

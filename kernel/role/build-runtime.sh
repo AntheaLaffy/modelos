@@ -18,7 +18,6 @@ python3 "$repo/tools/runtime.py" \
   --linker "${LD_LLD:-$toolchain/usr/lib/llvm-19/bin/ld.lld}" \
   "${provided[@]}" --output "$out/role-runtime.o" \
   "$out/target/x86_64-unknown-none/release/libmodelos_role_runtime.a"
-# Rust implementation symbols are private to this partial link. In particular,
-# independently linked core/net archives may retain the same compiler-builtins
-# helper. Keep the default-visibility C ABI global without exporting helpers.
+# The one OS implementation lives in this link closure. Compiler helpers stay
+# private; only the C ABI is shared with separately linked network/math code.
 ${LLVM_OBJCOPY:-$toolchain/usr/bin/llvm-objcopy-19} --localize-hidden "$out/role-runtime.o"

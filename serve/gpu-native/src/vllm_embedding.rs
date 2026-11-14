@@ -2,7 +2,7 @@
 //! CPU arguments for one unchanged Qwen3-8B vLLM production binary.
 //! The actual r8 module59 differs from the compiler-cache cubin. Admit only
 //! this runtime module origin and entry; no source compilation or GPU code.
-use crate::{Error, Result};
+use crate::gpu::{Error, Result};
 
 pub const ENTRY: &str = "triton_red_fused__to_copy_embedding_rms_norm_0";
 pub const CUBIN_ORIGIN: &str =

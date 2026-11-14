@@ -2,7 +2,7 @@
 //! CPU resolution of semantic calls to owner-loaded ORIGINAL program entries.
 //! Never maps a vLLM call through legacy role numbers or binds by symbol alone.
 use core::mem::{align_of,size_of};
-use crate::{ffi::Prepared,vllm_ffi::{CallV2,range,overlap}};
+use crate::gpu::{ffi::Prepared,vllm_ffi::{CallV2,range,overlap}};
 
 #[repr(C)]
 #[derive(Clone,Copy)]

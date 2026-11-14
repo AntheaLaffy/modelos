@@ -1,5 +1,6 @@
 """Actual native C owner plus actual Rust composer and original ELF metadata."""
 from pathlib import Path
+from tests.rust_runtime import native_library, os_library
 import subprocess
 import tempfile
 import unittest
@@ -13,11 +14,10 @@ class NativeVllmOwner(unittest.TestCase):
             '/workspaces/kernels/20261103T040556Z-compose-batch'],'/workspaces/modelos/assets/native-fault-r2')
         with tempfile.TemporaryDirectory(prefix='modelos-native-vllm-owner-') as directory:
             out=Path(directory);library=out/'libmodelos_gpu_native.rlib'
-            subprocess.run(['rustc','--edition=2021','--crate-name','modelos_gpu_native','--crate-type','rlib','-O',
-                'serve/gpu-native/src/lib.rs','-o',str(library)],check=True)
+            native_library(str(library), crate_name='modelos_gpu_native')
             subprocess.run(['rustc','--edition=2021','--crate-type','staticlib','-O',
                 'serve/gpu-native/examples/vllm-ffi-fixture.rs','--extern','modelos_gpu_native='+str(library),
-                '-o',str(out/'libfixture.a')],check=True)
+                '-o',str(out/'libfixture.a'), '-Ldependency='+str(Path(str(library)).parent)],check=True)
             source=Path('serve/engine/native-owner.c').read_text()
             start=source.index('static const char *const source_vllm_roles[SOURCE_PROGRAM_ROLES]')
             stop=source.index(';',start)+1

@@ -16,10 +16,6 @@ use modelos_core::memory::{Kind, Move, ObjectId, ObjectMemory, Range, Tier};
 extern "C" {
     fn role_runtime_fault() -> !;
 }
-#[panic_handler]
-fn panic(_: &core::panic::PanicInfo) -> ! {
-    unsafe { role_runtime_fault() }
-}
 type ModelMemory = ObjectMemory<{ capacity::OBJECTS }, { capacity::RANGES }>;
 static mut MEMORY: ModelMemory = ObjectMemory::new(0x4d4f53);
 static mut DEMO: Option<Move> = None;

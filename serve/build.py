@@ -210,9 +210,6 @@ for name, path in [
     (GPU / (name + ".c")).write_text('#include "' + str(path) + '"\n')
 shutil.copyfile(REPO / "serve/hw/m3/runtime.h", GPU / "runtime.h")
 shutil.copyfile(REPO / "serve/hw/m3/native-context.h", GPU / "native-context.h")
-# Qualified generic bridge; current object/Step implementation and GPU Op.
-core = GPU / "core"
-(core / "freestanding").mkdir(parents=True, exist_ok=True)
 # The canonical Rust owner obtains identity/accounting from the fenced runtime
 # context. Retire the old model-dependent generated Rust input from this build.
 (GPU / "image.rs").unlink(missing_ok=True)
@@ -331,33 +328,11 @@ run(
 nic_firmware = prepare_nic_firmware(DATA / "rtl8126-firmware-data.h")
 text_object, text_provenance = prepare_text(REPO, OUT / "text-component")
 shutil.copyfile(text_object, DATA / "text-aot.o")
-env = dict(
-    os.environ,
-    CARGO_TARGET_DIR=str(OUT / "core-target"),
-    RUSTC_BOOTSTRAP="1",
-    RUSTFLAGS="-Zunstable-options -Zplt=yes -Cforce-unwind-tables=no -Cpanic=immediate-abort -Crelocation-model=static -Ccode-model=kernel -Cno-redzone=yes -Cjump-tables=no -Cforce-frame-pointers=yes",
-)
-run(
-    [
-        "cargo",
-        "build",
-        "--release",
-        "--target=x86_64-unknown-none",
-        "-Zbuild-std=core",
-        "--manifest-path",
-        crate_manifest(REPO, "modelos-kernel-core"),
-    ],
-    env=env,
-)
-# Public C ABI roots come from the compiled components, including newly added
-# modules. Core owns its exports; role excludes those shared-library copies.
-partial_link(
-    [OUT / "core-target/x86_64-unknown-none/release/libmodelos_kernel_core.a",
-     *offload_objects],
-    DATA / "core-runtime.o",
-    nm=paths["toolchain"] / "usr/lib/llvm-19/bin/llvm-nm",
-)
-run(["bash", REPO / "kernel/role/build-runtime.sh", OUT / "role-runtime", DATA / "core-runtime.o"])
+# All runtime Rust shares the os crate in one Cargo dependency graph. The
+# remaining non-Rust oracle objects are linked separately, with no second Core.
+run(["bash", REPO / "kernel/role/build-runtime.sh", OUT / "role-runtime"])
+partial_link(offload_objects, DATA / "core-runtime.o",
+             nm=paths["toolchain"] / "usr/lib/llvm-19/bin/llvm-nm")
 if training_state is not None:
     run(["clang-19", "-c", GPU / "training-state.S", "-o", GPU / "training-state.o"])
     run(["ld.lld", "-r", OUT / "role-runtime/role-runtime.o", GPU / "training-state.o",

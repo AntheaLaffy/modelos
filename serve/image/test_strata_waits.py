@@ -2,6 +2,7 @@
 import ctypes as c
 import json
 from pathlib import Path
+from tests.rust_runtime import native_library, os_library
 import struct
 import subprocess
 import tempfile
@@ -193,10 +194,10 @@ class StrataWaits(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             folder=Path(folder)
             subprocess.run(['cc','-shared','-fPIC','-O1','-I',str(repo),str(repo/'serve/offload/graph-relocate.c'),'-o',str(folder/'relocate.so')],check=True)
-            subprocess.run(['rustc','--edition=2021','--crate-name','modelos_gpu_native','--crate-type','rlib',str(repo/'serve/gpu-native/src/lib.rs'),'-O','-o',str(folder/'libnative.rlib')],check=True)
+            native_library(str(folder/'libnative.rlib'), crate_name='modelos_gpu_native')
             # A tiny host-only linkage shim, not another runtime/source tree.
             shim=repo/'serve/gpu-native/tests/support/command_link.rs'
-            subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(shim),'--extern','modelos_gpu_native='+str(folder/'libnative.rlib'),'-o',str(folder/'native.so')],check=True)
+            subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(shim),'--extern','modelos_gpu_native='+str(folder/'libnative.rlib'),'-o',str(folder/'native.so'), '-Ldependency='+str(Path(str(folder/'libnative.rlib')).parent)],check=True)
             # Execute the real owner prepare function too: moved control
             # Objects reject CPU views, while Instance flag mappings stay RAM.
             owner_source=(repo/'serve/offload/model.c').read_text()

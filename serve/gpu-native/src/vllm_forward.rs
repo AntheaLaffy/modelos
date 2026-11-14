@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Owner-bound Qwen3-8B graph over unchanged production kernel factories.
 //! CPU Program construction only: no GPU code, launch, allocation or activation.
-use crate::{
+use crate::gpu::{
     vllm::{self, FlashKvCache, RmsNorm0, SiluMul},
     vllm_attention::{Attention, Shape},
     vllm_embedding::{self, EmbeddingRms},
@@ -90,7 +90,7 @@ impl Layer {
         Ok(product)
     }
 }
-fn emit_linear(sink:&mut impl FnMut(Call<'_>)->Result<()>,l:&crate::vllm_linear::Launch)->Result<()> {
+fn emit_linear(sink:&mut impl FnMut(Call<'_>)->Result<()>,l:&crate::gpu::vllm_linear::Launch)->Result<()> {
     let(module_origin,entry)=l.entry.identity();
     sink(Call{module_origin,entry,parameters:l.parameters(),grid:l.grid,block:l.block,dynamic_shared:l.dynamic_shared})
 }

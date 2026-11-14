@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Owner-built Programs from original entry templates and live argument data.
 //! Staging is unpublished until LIST upload and the final native channel fence.
-use crate::{align, ffi::{self, DriverWindows, Prepared}, launch, Error, Result};
+use crate::gpu::{align, ffi::{self, DriverWindows, Prepared}, launch, Error, Result};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,7 +122,7 @@ pub fn root(address:u64, first:bool) -> Result<[u32;8]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::launch::{ConstantBank,LocalStorage};
+    use crate::gpu::launch::{ConstantBank,LocalStorage};
     #[repr(align(256))]
     struct Stage([u8;8192]);
     fn prototype() -> Prepared {
@@ -151,7 +151,7 @@ mod tests {
         assert_eq!(list.root,base+2048);assert_eq!(list.used,2432);
         let mut first=read_qmd(&stage.0[2048..2432]);
         assert_eq!(first[14]&(63<<24),63<<24);assert_eq!(first[19]>>16&3,1);
-        crate::dma::secondary_release(&mut first,0x60000b170,123,false).unwrap();
+        crate::gpu::dma::secondary_release(&mut first,0x60000b170,123,false).unwrap();
         write_qmd(&mut stage.0[2048..2432],&first);
         append(&mut list,&mut stage.0,base,&prototype,&template,&parameters,&op).unwrap();
         let parent=read_qmd(&stage.0[2048..2432]);let child=read_qmd(&stage.0[4608..4992]);
