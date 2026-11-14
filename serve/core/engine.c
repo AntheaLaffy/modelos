@@ -101,12 +101,14 @@ int mos_engine_instance_create(struct engine_instance **out) {
     if(rc || tier || bytes<sizeof(struct engine_instance)) {
         int drop=mos_role_object_free(id);return drop?drop:rc?rc:-EINVAL;
     }
-    struct engine_instance *c=role_va(physical);memset(c,0,sizeof(*c));c->owner=id;c->cur=-1;c->image_key=MOS_NATIVE_CATALOG_KEY;
+    struct engine_instance *c=role_va(physical);memset(c,0,sizeof(*c));c->owner=id;c->cur=-1;
+    c->image_key=source_default_image.key;
+    if(!role_has_gpu&&!c->image_key)c->image_key=1; /* independent CPU fixture identity */
     if(!service_engine)service_engine=c;
     *out=c;return 0;
 }
 int mos_engine_image_post(u64 image,struct engine_instance **out) {
- if(image==MOS_NATIVE_CATALOG_KEY && role_has_gpu) {
+ if(image==mos_engine_native_model_key() && role_has_gpu) {
   int rc=mos_engine_instance_create(out);if(rc)return rc;
   rc=source_load_post(&(*out)->model,&source_default_image);
   if(rc)(*out)->load_error=rc;return rc;
@@ -195,10 +197,12 @@ const char *mos_engine_instance_name(struct engine_instance *c) {
 }
 const char *mos_engine_native_model_name(void) {
  const char *name=mos_engine_instance_name(service_engine);
- return name&&mos_image_is_native(service_engine->image_key)?name:MOS_NATIVE_MODEL_NAME;
+ return name&&mos_image_is_native(service_engine->image_key)?name:
+     !role_has_gpu?"checked-CPU-fixture":source_default_image.name;
 }
 u64 mos_engine_native_model_key(void) {
- return service_engine&&mos_image_is_native(service_engine->image_key)?service_engine->image_key:MOS_NATIVE_CATALOG_KEY;
+ return service_engine&&mos_image_is_native(service_engine->image_key)?service_engine->image_key:
+     source_default_image.key?source_default_image.key:!role_has_gpu?1:0;
 }
 /* Explicit semantic catalogue/provider labels, not a payload digest. The
  * directory/role/ABI checks admit the input; these labels scope core objects.

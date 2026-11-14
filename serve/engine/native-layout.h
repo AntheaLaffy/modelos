@@ -23,6 +23,7 @@ struct source_layout {
 /* Legacy bootstrap compatibility only; actual v3 bindings derive the same
  * fields below from their directory before any geometry-dependent storage. */
 static const struct source_layout source_bootstrap_layout={
+#ifndef MOS_NATIVE_RUNTIME_ONLY
     .valid=true,.rows=SOURCE_ROWS,.sequence=SOURCE_SEQUENCE,.batch=MOS_NATIVE_BATCH,
     .kv_slots=SOURCE_KV_SLOTS,.cell_bytes=MOS_NATIVE_KV_CELL_BYTES,
     .chunk_tokens=SOURCE_KV_CHUNK_TOKENS,.frames=SOURCE_FRAMES,.vllm_metadata=SOURCE_VLLM_METADATA,
@@ -32,12 +33,17 @@ static const struct source_layout source_bootstrap_layout={
     .input_slots=SOURCE_INPUT_SLOTS,.input_lengths=SOURCE_INPUT_LENGTHS,.input_qo=SOURCE_INPUT_QO,
     .hidden_bytes=SOURCE_HIDDEN_BYTES,.query_bytes=SOURCE_QUERY_BYTES,.qkv_bytes=SOURCE_QKV_BYTES,
     .gate_bytes=SOURCE_GATE_BYTES,.activation_bytes=SOURCE_ACTIVATION_BYTES,.scratch_bytes=SOURCE_SCRATCH_BYTES,
+#endif
 };
 static inline int source_layout_derive(const struct source_image *in,struct source_layout *out) {
     if(!in || !out)return -EINVAL;
     if(in->program_family>1)return -EOPNOTSUPP;
-    u32 rows=in->rows?in->rows:SOURCE_ROWS,sequence=in->sequence?in->sequence:SOURCE_SEQUENCE;
-    u32 batch=in->batch?in->batch:MOS_NATIVE_BATCH,slots=in->kv_slots?in->kv_slots:SOURCE_KV_SLOTS;
+    u32 rows=in->rows,sequence=in->sequence,batch=in->batch,slots=in->kv_slots;
+#ifndef MOS_NATIVE_RUNTIME_ONLY
+    /* Only the explicitly retained v2 descriptor path has defaults. */
+    if(!rows)rows=SOURCE_ROWS;if(!sequence)sequence=SOURCE_SEQUENCE;
+    if(!batch)batch=MOS_NATIVE_BATCH;if(!slots)slots=SOURCE_KV_SLOTS;
+#endif
     if(!rows || rows>8192 || sequence<2 || sequence>8192 || !batch || batch>MOS_REQUEST_CAPACITY || rows<batch ||
        slots<17 || slots>SOURCE_SLOT_CAPACITY || (slots-1)%16 ||
        !in->layer_count || in->layer_count>=SOURCE_FRAME_CAPACITY/SOURCE_KERNELS ||

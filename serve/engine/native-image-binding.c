@@ -36,7 +36,7 @@ static int source_descriptor_bind(struct source_instance *model,const struct mos
     in.vocab_size=h->vocab;in.epsilon_bits=h->epsilon_bits;in.kv_slots=h->kv_slots;
     in.attention_maximum=h->attention_maximum;in.program_family=h->family;
     in.sequence=h->sequence;in.output=h->output;in.batch=h->batch;in.rows=h->rows;
-    in.key=h->key;in.name=mos_native_descriptor_string(d,h->name);in.captured_kv=false;
+    in.key=h->key;in.name=mos_native_descriptor_string(d,h->name);in.captured_kv=false;in.directory_required=false;
     /* Training has its own paired descriptor schema; do not graft compiled
      * derivative pointers onto a foreign directory's inference weights. */
     if(source_lora_programs(&in)!=0 || source_loss_programs(&in)!=0)return -EOPNOTSUPP;
@@ -58,7 +58,12 @@ static int source_image_header_poll(struct source_instance *model) {
     struct mos_native_model_header h;memcpy(&h,page,sizeof(h));
     if(memcmp(h.magic,"MOSNAT01",8) || h.bytes!=model->image_disk_bytes)return -EINVAL;
     if(h.version==2) {
+#ifdef MOS_NATIVE_RUNTIME_ONLY
+        return -EOPNOTSUPP;
+#else
+        if(model->input->directory_required)return -EOPNOTSUPP;
         if(h.bytes!=model->input->bytes || memcmp(page,native_expected_header,sizeof(h)))return -EINVAL;
+#endif
     } else {
         struct mos_native_descriptor_locator loc;
         rc=mos_native_descriptor_locate(page,model->image_disk_bytes,&loc);if(rc)return rc;

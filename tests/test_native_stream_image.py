@@ -7,6 +7,7 @@ import unittest
 
 from serve.image.native_descriptor import publication
 from serve.image.native_image import HEADER, align, emit_header
+from serve.image.native_headers import binding
 from serve.image.native_model import groups
 from serve.image.native_numerics import from_command
 
@@ -51,6 +52,7 @@ CHECK=r'''
 #include <errno.h>
 typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #define ALIGN(n,a) (((n)+(a)-1)&~((a)-1))
+#define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
 #define pr_info(...) ((void)0)
 #include "serve/engine/native-image.h"
 static int role_native_image_stream_read(void *,u64,void *,u32);
@@ -73,14 +75,28 @@ struct source_instance {
  struct mos_native_image_read image_read;
  bool image_held,image_streamed,image_header_read,descriptor_bound,pending,load_copy_active,image_release_pending;
  bool training_programs,training_loss_programs;
+ bool live,training_head_program,training_norm_program,training_down_program,training_silu_program,training_gate_up_program;
+ u32 load_phase;u64 storage_owner,load_phase_at;u32 training_derivatives[1];
  void *image_reader;u64 image_disk_bytes,weight_file_offset;struct transfer ce_load;
 };
 static struct source_instance *source_captured_owner;
 static int source_lora_programs(const struct source_image *s){(void)s;return 0;}
 static int source_loss_programs(const struct source_image *s){(void)s;return 0;}
+#ifdef MOS_NATIVE_RUNTIME_ONLY
+static u64 role_now_ns(void){return 17;}
+static int source_activation_error(const char *phase,unsigned line,int rc){(void)phase;(void)line;return rc;}
+static u64 source_storage_serial;
+#include "source-bootstrap.h"
+#endif
 static struct mos_native_model_header expected_header;
 #define native_expected_header ((const u8 *)&expected_header)
-static const struct source_image source_default_image={.bytes=MOS_NATIVE_IMAGE_BYTES};
+static const struct source_image source_default_image={
+#ifndef MOS_NATIVE_RUNTIME_ONLY
+ .bytes=MOS_NATIVE_IMAGE_BYTES
+#else
+ .directory_required=true
+#endif
+};
 static int mos_role_object_location(struct mos_object_id id,u64 *physical,u64 *bytes,u32 *tier){
  (void)id;(void)physical;(void)bytes;(void)tier;abort();
 }
@@ -124,13 +140,34 @@ static int role_native_image_stream_read(void *reader,u64 offset,void *out,u32 b
 #include "drop.h"
 #include "present.h"
 static struct source_image base(void){
+#ifdef MOS_NATIVE_RUNTIME_ONLY
+ return (struct source_image){.directory_required=true};
+#else
  return (struct source_image){.bytes=expected_header.bytes,.program_family=MOS_NATIVE_PROGRAM_FAMILY,
   .tensors=native_tensor_sources,.programs=native_program_sources,
   .tensor_count=sizeof(native_tensor_sources)/sizeof(native_tensor_sources[0]),
   .program_count=sizeof(native_program_sources)/sizeof(native_program_sources[0])};
+#endif
 }
+#ifdef MOS_NATIVE_RUNTIME_ONLY
+static int acquire_unused(void *p,struct mos_object_id *id,u64 *bytes){(void)p;(void)id;(void)bytes;abort();}
+static int release_unused(void *p){(void)p;abort();}
+static void bootstrap_test(void){
+ struct source_image source=base();source.acquire=acquire_unused;source.put=source.release=release_unused;
+ struct source_instance m={0};
+ assert(source_load_post(&m,&source)==0&&m.load_phase==1&&!m.layout.valid&&!m.descriptor_bound);
+ assert(m.input==&source&&m.binding_input==&source&&m.storage_owner==1&&m.load_phase_at==17);
+ assert(!m.image.allocated&&!m.image_header.allocated&&!m.descriptor.allocated);
+ struct source_image other=source;assert(source_bind_image(&m,&other)==-EBUSY&&m.input==&source);
+ m=(struct source_instance){0};source.training_parameter_count=1;
+ assert(source_load_post(&m,&source)==-EOPNOTSUPP&&!m.input&&!m.load_phase);
+}
+#endif
 static void load_file(const char *path,u8 *out,size_t n){FILE*f=fopen(path,"rb");assert(f);assert(fread(out,1,n,f)==n);fclose(f);}
 int main(int argc,char **argv){
+#ifdef MOS_NATIVE_RUNTIME_ONLY
+ bootstrap_test();
+#endif
  assert(argc==4);load_file(argv[1],legacy,4096);memcpy(&expected_header,legacy,sizeof(expected_header));
  load_file(argv[2],page,4096);struct mos_native_descriptor_locator loc;
  struct mos_native_model_header version3;memcpy(&version3,page,sizeof(version3));
@@ -141,6 +178,8 @@ int main(int argc,char **argv){
  assert(source_image_present()==1&&reads==presence_reads&&closed==presence_closed+1);
  capacity=version3.bytes;assert(source_image_present()==1&&reads==presence_reads);
  open_error=-EBUSY;assert(source_image_present()==-EBUSY);open_error=0;capacity=expected_header.bytes;
+ unsigned before;
+#ifndef MOS_NATIVE_RUNTIME_ONLY
  /* Old v2 sources retain exact descriptor matching and full-u64 offsets. */
  for(u32 family=0;family<2;family++){
   struct source_image input=base();input.program_family=family;
@@ -156,7 +195,14 @@ int main(int argc,char **argv){
  assert(!source_stream_image_acquire_poll(&m)&&reads&&selected==7&&!m.image_held&&m.image_header_read);
  assert(source_stream_image_acquire_poll(&m)==1&&m.image_held);assert(!source_image_drop(&m));
  open_error=-EOPNOTSUPP;m=(struct source_instance){.input=&input,.binding_input=&input};
- unsigned before=allocations;assert(source_stream_image_acquire(&m)==-EOPNOTSUPP);
+#else
+ struct source_image input=base();input.disk_slot_valid=true;input.disk_slot=7;
+ struct source_instance m={.input=&input,.binding_input=&input};
+ assert(source_stream_image_acquire(&m)==-EOPNOTSUPP&&m.image_reader&&!m.descriptor_bound);
+ assert(!source_image_drop(&m));
+ open_error=-EOPNOTSUPP;m=(struct source_instance){.input=&input,.binding_input=&input};
+#endif
+ before=allocations;assert(source_stream_image_acquire(&m)==-EOPNOTSUPP);
  assert(!m.image_reader&&!m.image_streamed&&!m.image_held&&allocations==before);
  open_error=-EBUSY;assert(source_stream_image_acquire(&m)==-EBUSY&&!m.image_reader);open_error=0;
  corrupt=true;m=(struct source_instance){.input=&input,.binding_input=&input};
@@ -174,7 +220,12 @@ int main(int argc,char **argv){
  before=reads;assert(!source_stream_image_acquire_poll(&m)&&reads-before==1&&!m.descriptor_bound);
  assert(!source_stream_image_acquire_poll(&m)&&reads-before==2&&m.descriptor_bound&&!m.image_held);
  assert(m.input==&m.runtime_image&&m.input->bytes==capacity&&m.input->key==1);
+#ifndef MOS_NATIVE_RUNTIME_ONLY
  assert(m.input->tensors!=native_tensor_sources&&m.input->programs!=native_program_sources);
+#else
+ assert(!input.tensors&&!input.programs&&!input.bytes&&!input.key&&!input.hidden_size);
+ assert(!m.input->directory_required&&m.input->tensors&&m.input->programs);
+#endif
  assert(m.input->hidden_size==4&&m.input->layer_count==2&&m.input->batch==2&&m.input->rows==16);
  assert(!strcmp(m.input->name,"CPU-Qwen")&&!strcmp(m.input->programs[0].origin,"original/module.cubin"));
  u64 tables=m.descriptor.physical;assert(source_stream_image_acquire_poll(&m)==1&&reads-before==3&&m.image_held);
@@ -210,6 +261,12 @@ int main(int argc,char **argv){
 
 class NativeStreamImage(unittest.TestCase):
     def test_actual_stream_acquire_works_for_both_families_without_boot_rebinding(self):
+        self._stream_contract(False)
+
+    def test_actual_stream_acquire_without_any_compiled_model_metadata(self):
+        self._stream_contract(True)
+
+    def _stream_contract(self, neutral):
         source=Path('serve/engine/native-owner.c').read_text()
         begin=source.index('static int source_stream_image_acquire_poll(')
         end=source.index('static int source_vllm_post',begin)
@@ -223,7 +280,12 @@ class NativeStreamImage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             emit_header(manifest,root/'native-image-data.h')
+            if neutral:
+                binding(manifest,page[:HEADER.size],root/'native-image-data.h')
             (root/'source-record.h').write_text(record)
+            bind=source[source.index('static int source_bind_image('):source.index('static int source_retire_object(',source.index('static int source_bind_image('))]
+            post=source[source.index('static int source_load_post('):source.index('static int source_load_prepare(')]
+            (root/'source-bootstrap.h').write_text(bind+post)
             capacities=source[source.index('#ifndef MOS_NATIVE_PROGRAM_FAMILY'):source.index('struct source_object {')]
             (root/'source-capacities.h').write_text(capacities)
             (root/'stream.h').write_text(source[begin:end])

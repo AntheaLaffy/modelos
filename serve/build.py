@@ -14,7 +14,6 @@ from serve.offload.prepare import prepare as prepare_offload
 from serve.boot.firmware import prepare as prepare_nic_firmware
 from serve.image.disk import prepare as prepare_disk, retire_superseded
 from serve.image.source import source_tree
-from serve.image.native_image import emit_header as emit_native_header, HEADER as NATIVE_HEADER
 from serve.image.captured import prepare as prepare_captured
 from serve.eval.result import source_identity
 from serve.eval.build import state as build_state, reusable, metadata
@@ -169,26 +168,16 @@ native_text_catalog = native_text_inputs(native_catalog, native_tokenizer)
 from serve.image.native_descriptor import read_published as read_native_header
 with (model_dir / model_manifest["payload"]["file"]).open("rb") as stream:
     model_header = read_native_header(model_manifest, stream)
-emit_native_header(model_manifest, GPU / "native-image-data.h")
-# The captured engine reads GENERIC_VOCAB (5ce05ab6). programs.py writes it
-# from the logits width of a newly compiled capture; a captured input compiled
-# before that carries none, so its copied header takes the Image's own
-# vocabulary, the width native-image-data.h publishes as MOS_NATIVE_VOCAB.
-from serve.image.native_image import serving_capacity
-family_header = GPU / "family-data.h"
-if family_header.is_file() and "#define GENERIC_VOCAB " not in family_header.read_text():
-    with family_header.open("a") as stream:
-        stream.write("#define GENERIC_VOCAB %d\n" % serving_capacity(model_manifest)["vocab"])
+from serve.image.native_headers import binding as emit_native_binding
+native_binding = emit_native_binding(model_manifest, model_header, GPU / "native-image-data.h",
+    training=bool(image_inputs.get("training_state", {}).get("directory")),
+    captured=not native_boot_selected)
 training_state = emit_training_state(image_inputs.get("training_state", {}).get("directory"), GPU,
     image_inputs.get("training_state", {}).get("forward"))
 if training_state is not None:
     roles = {p["role"] for p in model_manifest["layout"]["programs"]}
     if not {"lora_add_q", "lora_add_v"}.issubset(roles):
         raise ValueError("Initial LoRA state requires the qualified paired-program Image")
-with (GPU / "native-image-data.h").open("a") as stream:
-    if not native_boot_selected:
-        stream.write("#define MOS_CAPTURED_KV_SLOTS (64U*1152U+1U)\n")
-    stream.write(f"static const u8 native_expected_header[{NATIVE_HEADER.size}]={{" + ",".join(map(str, model_header)) + "};\n")
 # The source cache is shared by system and CI builds. Hold this through the
 # complete build so another builder cannot update HEAD under an active make.
 source_path.parent.mkdir(parents=True, exist_ok=True)
@@ -508,6 +497,7 @@ receipt.write_text(
             gpu_placement_steps=True,
             gpu_placement_progress=True,
             native_model=model,
+            native_binding=native_binding,
             model_disk=model_disk,
             model_disks=model_disks,
             native_text_catalog=native_text_catalog,

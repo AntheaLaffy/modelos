@@ -4,6 +4,11 @@
 #include "../../platform/profile.h"
 #include "core.h"
 #include "family-data.h"
+/* Old captured inputs without their own logits-width metadata cannot claim
+ * another native checkpoint's vocabulary. Their provider stays unavailable. */
+#ifndef GENERIC_VOCAB
+#define GENERIC_VOCAB 0U
+#endif
 static struct l1_context generic_context;
 static void *generic_payload;
 static bool generic_ready, generic_index_cache_valid;
@@ -678,6 +683,8 @@ int mos_engine_unload(void) {
     return -EOPNOTSUPP;
 }
 static NV_STATUS generic_attach(struct l1_context *c, void *source) {
+    if (!GENERIC_VOCAB)
+        return NV_ERR_NOT_SUPPORTED;
     for (unsigned i = 0; i < ARRAY_SIZE(state_submissions); i++)
         if (state_submissions[i].setup) {
             NV_STATUS s = state_replay_submission(c, source, &state_submissions[i]);
