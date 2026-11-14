@@ -257,7 +257,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
             # no-speed-test pass forbids. Its cases come from its own block, and
             # tests/owner.py judges them.
             capabilities = json.loads((job / "inputs.json").read_text()).get("capabilities")
-            witness = bool(capabilities and capabilities.get("witness"))
+            witness = bool(not cpu and role and capabilities and capabilities.get("witness"))
             cases = (
                 [] if witness else
                 [ORACLE.cases[0]] * 8
@@ -512,7 +512,11 @@ def run(job):
                             else [("cpu", "cpu", False), ("modelos", "modelos", False)]
                         )
                     )
-                    if suite == "gpu" and (inputs["build"].get("training_state") or {}).get("forward"):
+                    if suite == "gpu" and (inputs.get("capabilities") or {}).get("witness"):
+                        # Its declared workload runs on the serving guest only.
+                        # The CPU traffic/management suite has no witness receipt.
+                        sides = [("modelos", "modelos", False)]
+                    elif suite == "gpu" and (inputs["build"].get("training_state") or {}).get("forward"):
                         samples=inputs.get('training_samples',1)
                         sides = [("modelos", "modelos", False)] if samples==1 else [
                             ("modelos","modelos-"+str(index),False) for index in range(samples)]

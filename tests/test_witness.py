@@ -188,3 +188,31 @@ class WitnessProtocol(unittest.TestCase):
         self.assertEqual((result['completed_tokens'],result['matched_tokens'],result['token_mismatches']),(4,3,1))
         self.assertEqual(result['token_mismatch_rate'],0.25)
         self.assertEqual(result['cases'],[])
+
+    def test_witness_selects_only_the_serving_guest_without_training_flags(self):
+        source=(Path(__file__).resolve().parents[1]/'eval/job.py').read_text()
+        tree=ast.parse(source)
+        run=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='run')
+        assignment=next(n for n in ast.walk(run) if isinstance(n,ast.Assign) and
+                        any(isinstance(t,ast.Name) and t.id=='sides' for t in n.targets))
+        parent=next(n for n in ast.walk(run) if isinstance(getattr(n,'body',None),list) and assignment in n.body)
+        start=parent.body.index(assignment)
+        end=next(i for i in range(start,len(parent.body)) if isinstance(parent.body[i],ast.For))
+        code=compile(ast.Module(body=parent.body[start:end],type_ignores=[]),'actual-guest-selection','exec')
+        for idle in (False,True):
+            for training in ({},dict(forward=True)):
+                inputs=dict(build=dict(training_state=training),capabilities=dict(witness=dict(segments=[{}])),idle=idle)
+                env=dict(inputs=inputs,suite='gpu');exec(code,env)
+                self.assertEqual(env['sides'],[('modelos','modelos',False)])
+        # A normal suite keeps its CPU control and optional boot-adapter sides.
+        for suite,inputs,expected in [
+            ('gpu',dict(build={}),[('cpu','cpu',False),('modelos','modelos',False)]),
+            ('cpu',dict(build={},uefi=True),[('cpu','cpu',False),('cpu','cpu-boot-adapter',True)]),
+        ]:
+            env=dict(inputs=inputs,suite=suite);exec(code,env);self.assertEqual(env['sides'],expected)
+        guest=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='guest')
+        declaration=next(n for n in ast.walk(guest) if isinstance(n,ast.Assign) and
+                         any(isinstance(t,ast.Name) and t.id=='witness' for t in n.targets))
+        expression=compile(ast.Expression(declaration.value),'actual-witness-admission','eval')
+        for cpu,role,expected in [(True,True,False),(False,False,False),(False,True,True)]:
+            self.assertEqual(eval(expression,dict(cpu=cpu,role=role,capabilities=dict(witness={'segments':[{}]}))),expected)
