@@ -137,7 +137,7 @@ def prepare(args):
             raise ValueError(name+" must come from the same exact source capture")
     out.mkdir(parents=True,exist_ok=False)
     for d in ('graphs','programs'):(out/d).mkdir()
-    live.update(source_run=run,graphs=str((out/'graphs').resolve()),templates=[])
+    live.update(source_run=run,graphs=str((out/'graphs').resolve()))
     (out/'live.json').write_text(json.dumps(live,indent=1)+'\n')
 
     # Program banks of this capture.

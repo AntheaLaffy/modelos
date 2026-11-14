@@ -101,6 +101,65 @@ def q8_cache(launches):
                          'no allocation extent, identity page map, consumed position or payload values inferred')
 
 
+
+class OriginalPrograms:
+    """One decoder for original kernel identities, parameter layouts and values."""
+    def __init__(self,executable,qmds,banks,controls):
+        self.found=kernels(executable)
+        self.banks,self.code=regions(Path(banks))
+        self.chunks=[(al["va"],o["bytes"],o["source_offset"]) for o in self.banks["objects"] for al in o["aliases"]]
+        self.controls,self.params=regions(Path(controls))
+        first={}
+        for t in self.controls["templates"]:
+            for v in t["versions"]:first.setdefault(v["allocation"],v["source_offset"])
+        self.windows=[(al["va"],o["bytes"],first[o["allocation"]]) for o in self.controls["objects"] for al in o["aliases"]]
+        self.programs=json.loads((Path(qmds)/"image.json").read_text())
+        self.qmds=(Path(qmds)/"programs.bin").read_bytes()
+        self.layouts={}
+
+    @staticmethod
+    def read(table,blob,va,n):
+        for base,size,off in table:
+            if base<=va and va+n<=base+size:
+                block=blob[off+va-base:off+va-base+n]
+                return block if len(block)==n else None
+        return None
+
+    def launches(self,program_name):
+        rows=[p for p in self.programs["programs"]
+              if p["name"]==program_name or p["name"].rsplit("-",1)[0]==program_name]
+        if len(rows)!=1:raise ValueError(f"{program_name}: {len(rows)} captured Programs")
+        program=rows[0];out=[]
+        for i in range(program["qmds"]):
+            at=program["qmd_offset"]+i*392
+            if at<0 or at+392>len(self.qmds):raise ValueError("Original QMD exceeds its payload")
+            q=int.from_bytes(self.qmds[at+8:at+392],"little")
+            bits=lambda hi,lo:(q>>lo)&((1<<(hi-lo+1))-1)
+            va=bits(1055,1024)<<4|bits(1076,1056)<<36
+            bank=bits(1375,1344)<<6|bits(1394,1376)<<38
+            head=self.read(self.chunks,self.code,va,256)
+            def same(k):
+                if head is None:return False
+                a,b=bytearray(head),bytearray(k[1][:256])
+                for offset in k[3]:a[offset:offset+8]=b[offset:offset+8]=bytes(8)
+                return a==b
+            names=list({k[0]:k for k in self.found.get(head,[])+
+                        [k for k in self.found.get(None,[]) if same(k)]}.values())
+            if not names and head is not None:names=list(similar(self.found,head))
+            if len(names)!=1:continue
+            name,_,layout,_=names[0]
+            if name in self.layouts and self.layouts[name]!=layout:
+                raise ValueError("Original kernel parameter layout changed between launches")
+            self.layouts[name]=layout
+            values=[]
+            for _,offset,size in layout:
+                block=self.read(self.windows,self.params,bank+0x380+offset,size)
+                if block is None:raise ValueError("Original kernel parameter bytes were not captured")
+                values.append(int.from_bytes(block,"little"))
+            out.append((name,values))
+        return out
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--executable', type=Path, required=True)
@@ -112,54 +171,8 @@ def main():
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--list', action='store_true', help='print every named launch and its parameters')
     a = p.parse_args()
-    found = kernels(a.executable)
-    banks, code = regions(a.banks)
-    chunks = [(al['va'], o['bytes'], o['source_offset']) for o in banks['objects'] for al in o['aliases']]
-    controls, params = regions(a.controls)
-    first = {}
-    for t in controls['templates']:
-        for v in t['versions']:
-            first.setdefault(v['allocation'], v['source_offset'])
-    windows = [(al['va'], o['bytes'], first[o['allocation']]) for o in controls['objects'] for al in o['aliases']]
-
-    def read(table, blob, va, n):
-        for base, size, off in table:
-            if base <= va and va + n <= base + size:
-                return blob[off + va - base:off + va - base + n]
-        return None
-
-    programs = json.loads((a.qmds / 'image.json').read_text())
-    qmds = (a.qmds / 'programs.bin').read_bytes()
-    def read_launches(program_name):
-        program = [x for x in programs['programs'] if x['name'].rsplit('-', 1)[0] == program_name]
-        if len(program) != 1:
-            raise SystemExit(f'{program_name}: {len(program)} captured Programs')
-        launches = []
-        for i in range(program[0]['qmds']):
-            q = int.from_bytes(qmds[program[0]['qmd_offset'] + i * 392 + 8:program[0]['qmd_offset'] + i * 392 + 392], 'little')
-            bits = lambda hi, lo: (q >> lo) & ((1 << (hi - lo + 1)) - 1)
-            va = bits(1055, 1024) << 4 | bits(1076, 1056) << 36
-            bank = bits(1375, 1344) << 6 | bits(1394, 1376) << 38
-            head = read(chunks, code, va, 256)
-            # Code past the head may differ where the loader relocated it; the
-            # head names one kernel or the launch stays unnamed.
-            def same(k):
-                if head is None:
-                    return False
-                a, b = bytearray(head), bytearray(k[1][:256])
-                for at in k[3]:
-                    a[at:at + 8] = b[at:at + 8] = bytes(8)
-                return a == b
-            names = list({k[0]: k for k in found.get(head, []) + [k for k in found.get(None, []) if same(k)]}.values())
-            if not names and head is not None:
-                names = list(similar(found, head))
-            if len(names) != 1:
-                continue
-            name, _, layout, _ = names[0]
-            values = [int.from_bytes(read(windows, params, bank + 0x380 + off, size) or b'', 'little') for _, off, size in layout]
-            launches.append((name, values))
-        return launches
-    launches=read_launches(a.program)
+    reader=OriginalPrograms(a.executable,a.qmds,a.banks,a.controls)
+    launches=reader.launches(a.program)
 
     if a.list:
         for i, (name, values) in enumerate(launches):
@@ -189,7 +202,7 @@ def main():
                     program=a.program),
         boundary='Buffer addresses read from the captured decode window launches; no values of the buffers')
     if a.draft_program:
-        state['draft_qsa']=q8_cache(read_launches(a.draft_program))
+        state['draft_qsa']=q8_cache(reader.launches(a.draft_program))
         state['draft_qsa']['source_program']=a.draft_program
     a.output.write_text(json.dumps(state, indent=1) + '\n')
     print(json.dumps({k: v for k, v in state.items() if k not in ('qsa', 'source', 'rope')}), len(state['qsa']), 'QSA layers')

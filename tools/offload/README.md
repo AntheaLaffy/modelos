@@ -95,3 +95,22 @@ Run python3 -m unittest tools.offload.test_initial_sources
 tools.offload.test_program_controls for the indexed raw/file/zero, actual Image
 data-admission and source-identity checks. These do not establish a complete
 MTP prompt family, GPU state restore, prefix hit or ModelOS long-context output.
+
+
+prefill_state.OriginalPrograms is the single original-kernel/CB parameter
+reader used by both state and live-binding producers. It retains parsed
+parameter layouts alongside values and rejects missing parameter bytes
+instead of replacing them with zero. The existing descriptor extraction uses
+this same reader.
+
+live_bindings.py identifies the original nine-argument doorbell residency ABI,
+checks every window's complete layer rows against the original protocol, and
+binds their output pointers through the existing named-host-role validator.
+The residency table must occupy an initialized model interval. Its address is
+not moved from another recording. Same-source file/run metadata is required;
+the family assembler preserves these per-window proof records. Run
+python3 -m unittest tools.offload.test_live_bindings for missing rows,
+discontinuous tables, foreign ABI and unowned host ports. The retained original
+main/draft descriptor fixture also exercises the actual shared decoder.
+This is operand/ownership metadata; it does not prove SASS equivalence, GPU
+execution or the presence of an MTP prompt Program.
