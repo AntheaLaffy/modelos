@@ -19,15 +19,26 @@ pub struct Aliases {
     pub token: u32,
 }
 /// One posted Op that has not yet released. `ticket==0` marks a free slot.
+/// `push`/`words` are kept so a later post cannot be admitted over a region
+/// the GPU has not fetched yet: a released Op proves the GPU finished, not
+/// that it read the words before the CPU rewrote them.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Pending {
     pub ticket: u64,
     pub release: *mut u32,
     pub value: u32,
+    pub push: u64,
+    pub words: u32,
 }
 impl Pending {
-    const FREE: Self = Self { ticket: 0, release: core::ptr::null_mut(), value: 0 };
+    const FREE: Self = Self {
+        ticket: 0,
+        release: core::ptr::null_mut(),
+        value: 0,
+        push: 0,
+        words: 0,
+    };
 }
 /// Deepest overlap this Channel will post. A layer's chain must not reuse a
 /// FIFO entry before the GPU consumed it, so the real bound is `entries-1`.
@@ -132,6 +143,17 @@ impl Channel {
         if self.pending.iter().any(|p| p.ticket != 0 && p.release == release) {
             return Err(Error::Busy);
         }
+        // The GPU fetches a pushbuffer when the Op reaches the front of the
+        // FIFO, not when it is posted, and a release only proves that Op
+        // finished. Rewriting words of a region an outstanding Op has not yet
+        // fetched would run the next Op on a mix of both. Overlap is for
+        // distinct regions; a shared region keeps the old one-at-a-time order.
+        let end = push.saturating_add(words as u64 * 4);
+        if self.pending.iter().any(|p| {
+            p.ticket != 0 && push < p.push + p.words as u64 * 4 && p.push < end
+        }) {
+            return Err(Error::Busy);
+        }
         let put = if self.put + 1 == self.aliases.entries {
             0
         } else {
@@ -158,7 +180,7 @@ impl Channel {
         }
         fence(Ordering::SeqCst);
         self.put = put;
-        self.pending[slot] = Pending { ticket, release, value };
+        self.pending[slot] = Pending { ticket, release, value, push, words };
         unsafe {
             write_volatile(self.aliases.doorbell.add(0x90 / 4), self.aliases.token);
         }
@@ -223,20 +245,30 @@ mod overlap_tests {
         let mut a = 0u32;
         let mut b = 0u32;
         let first = unsafe { channel.post(0x1000, 4, &mut a, 1) }.unwrap();
-        // A second post is accepted while the first is outstanding: this is
-        // what lets two layers' chains overlap without a host fence.
+        // A second post to a DISJOINT region is accepted while the first is
+        // outstanding: this is what lets two layers' chains overlap.
         let second = unsafe { channel.post(0x2000, 4, &mut b, 1) }.unwrap();
+        // The same region must wait: the GPU may not have fetched the first
+        // Op's words yet, so a second encode there would mix both.
+        let mut c = 0u32;
+        assert!(unsafe { channel.post(0x1000, 4, &mut c, 1) }.is_err());
+        assert!(unsafe { channel.post(0x1004, 4, &mut c, 1) }.is_err());
+        // Immediately after the first region ends is free.
+        let third = unsafe { channel.post(0x1010, 4, &mut c, 1) }.unwrap();
         assert_ne!(first, second);
-        assert_eq!(channel.count(), 2);
+        assert_eq!(channel.count(), 3);
         // The same release word twice would make the wait ambiguous.
         assert!(unsafe { channel.post(0x3000, 4, &mut a, 1) }.is_err());
         // Retiring the later Op first leaves the earlier one outstanding.
         b = 1;
         assert!(channel.poll(second).unwrap());
-        assert_eq!(channel.count(), 1);
+        assert_eq!(channel.count(), 2);
         assert!(!channel.poll(first).unwrap());
         a = 1;
         assert!(channel.poll(first).unwrap());
+        assert!(channel.in_flight()); // the last Op is still outstanding
+        c = 1;
+        assert!(channel.poll(third).unwrap());
         assert!(!channel.in_flight());
         // A retired ticket is not reusable as an identity.
         assert!(channel.poll(first).is_err());
@@ -248,13 +280,15 @@ mod overlap_tests {
         let mut words = [0u32; MAX_IN_FLIGHT];
         let mut tickets = [0u64; MAX_IN_FLIGHT];
         for n in 0..MAX_IN_FLIGHT {
-            tickets[n] = unsafe { channel.post(0x1000, 4, &mut words[n], 1) }.unwrap();
+            let push = 0x1000 + n as u64 * 0x100;
+            tickets[n] = unsafe { channel.post(push, 4, &mut words[n], 1) }.unwrap();
         }
-        assert!(unsafe { channel.post(0x1000, 4, &mut words[0], 1) }.is_err());
+        // A fifth post has no FIFO credit left even in a fresh region.
+        assert!(unsafe { channel.post(0x9000, 4, &mut words[0], 1) }.is_err());
         // Retiring an older Op returns its credit for the next post.
         words[0] = 1;
         assert!(channel.poll(tickets[0]).unwrap());
-        assert!(unsafe { channel.post(0x9000, 4, &mut words[0], 1) }.is_ok());
+        assert!(unsafe { channel.post(0x9100, 4, &mut words[0], 1) }.is_ok());
     }
     #[test]
     fn the_earliest_outstanding_op_is_the_one_to_wait_on() {
