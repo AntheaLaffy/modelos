@@ -12,12 +12,12 @@ test "$(git -C "$nv" rev-parse HEAD)" = 3751c47901dccc668830e38f8970c06788a4e314
 git -C "$nv" diff --quiet HEAD --
 test -f "$nv/kernel-open/nvidia/nv-kernel.o_binary"
 test -f "$launch/graph.json"
-python3 "$repo/serve/megakernel/patch-native.py"
+python3 "$repo/experiments/megakernel/patch-native.py"
 if [ ! -e "$src/drivers/modelos-nvidia" ]; then ln -s "$nv/kernel-open" "$src/drivers/modelos-nvidia"; fi
 mkdir -p "$out/init/modelos_l1"
 cp "$repo/serve/gpu-l1/modelos.config" "$out/.config"
 "$src/scripts/config" --file "$out/.config" --enable MODELOS_L1_LAUNCH --enable MODELOS_L1_QWEN
-python3 "$repo/serve/megakernel/header-l1.py" "$launch/graph.json" "$out/init/modelos_l1/l1-launch.h"
+python3 "$repo/experiments/megakernel/header-l1.py" "$launch/graph.json" "$out/init/modelos_l1/l1-launch.h"
 python3 "$repo/serve/gpu-l1/image.py" golden "$repo/docs/minimal-serve/reference.json" "$out/init/modelos_l1/l1-golden.h"
 python3 "$repo/serve/gpu-l1/image.py" golden "$repo/docs/gpu-serve/l1-parallel-128-reference.json" "$out/init/modelos_l1/l1-perf-golden.h"
 sed -i 's/l1_/l1_perf_/g' "$out/init/modelos_l1/l1-perf-golden.h"

@@ -8,7 +8,7 @@ base=/workspaces/kexec
 src="$base/linux-stock"
 out="$base/build-stock"
 mkdir -p "$base/probe" "$base/ram-root/bin" "$base/ram-root/dev" "$base/ram-root/proc" "$base/ram-root/sys"
-cp "$repo/serve/gpu-kexec/probe.c" "$repo/serve/gpu-kexec/Makefile" "$base/probe/"
+cp "$repo/experiments/gpu-kexec/probe.c" "$repo/experiments/gpu-kexec/Makefile" "$base/probe/"
 make -C "$src" O="$out" modules_prepare
 cp "$out/vmlinux.symvers" "$out/Module.symvers"
 make -C "$src" O="$out" M="$base/probe" modules

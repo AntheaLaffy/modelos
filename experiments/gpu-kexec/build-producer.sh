@@ -8,7 +8,7 @@ stock_pin=1a82fbfda8f321b056eb3568850f9316c5e465c5
 patch_pin=84953c21eafc8daa24fa341caa9627a98789aaaf
 patch_tree="$base/nvidia-publish"
 # build.sh checks an existing producer checkout rather than changing its source.
-"$repo/serve/gpu-kexec/build.sh" stock
+"$repo/experiments/gpu-kexec/build.sh" stock
 if [ ! -d "$nv/.git" ]; then
  git clone --no-checkout https://github.com/NVIDIA/open-gpu-kernel-modules.git "$nv"
  git -C "$nv" checkout --detach "$stock_pin"
@@ -26,7 +26,7 @@ else
 fi
 make -C "$nv" -j4 modules SYSSRC="$src" SYSOUT="$out" NV_KERNEL_MODULES='nvidia nvidia-uvm'
 mkdir -p "$base/payload-module"
-cp "$repo/serve/gpu-kexec/producer.c" "$repo/serve/gpu-kexec/request-producer.c" "$base/payload-module/"
+cp "$repo/experiments/gpu-kexec/producer.c" "$repo/experiments/gpu-kexec/request-producer.c" "$base/payload-module/"
 cp "$base/linux-modelos/init/modelos_l1/payload.h" "$base/linux-modelos/init/modelos_l1/request.h" "$base/payload-module/"
 printf 'obj-m += producer.o request-producer.o\n' > "$base/payload-module/Makefile"
 make -C "$src" O="$out" modules_prepare

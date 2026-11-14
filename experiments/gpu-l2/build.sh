@@ -12,4 +12,4 @@ make -C /workspaces/l2/nvidia/kernel-open -j4 modules \
  SYSSRC=/usr/src/linux-headers-6.12.113+deb13-common \
  SYSOUT=/usr/src/linux-headers-6.12.113+deb13-amd64 NV_KERNEL_MODULES='nvidia nvidia-uvm'
 
-gcc -shared -fPIC -O2 -Wall -Wextra "$repo/serve/gpu-l2/vfio-log.c" -ldl -o /workspaces/l2/vfio-log.so
+gcc -shared -fPIC -O2 -Wall -Wextra "$repo/experiments/gpu-l2/vfio-log.c" -ldl -o /workspaces/l2/vfio-log.so

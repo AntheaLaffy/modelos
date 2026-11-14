@@ -54,7 +54,7 @@ PY
 python3 "$inputs/image.py" golden "$inputs/reference.json" "$out/init/modelos_l1/l1-golden.h"
 python3 "$inputs/image.py" golden "$inputs/reference-128.json" "$out/init/modelos_l1/l1-perf-golden.h"
 sed -i 's/l1_/l1_perf_/g' "$out/init/modelos_l1/l1-perf-golden.h"
-cp "$repo/serve/gpu-l2/native.config" "$out/.config"
+cp "$repo/experiments/gpu-l2/native.config" "$out/.config"
 "$src/scripts/config" --file "$out/.config" --set-str EXTRA_FIRMWARE 'nvidia/615.78.08/gsp_ga10x.bin nvidia/615.78.08/ucodes_ga10x.bin' --set-str EXTRA_FIRMWARE_DIR /workspaces/l2/firmware --enable MODELOS_L1_DPS --disable MODELOS_L1_QWEN
 make -C "$nv" -j4 kernel-open/nvidia/nv-kernel.o_binary
 make -C "$src" O="$out" LLVM=1 olddefconfig

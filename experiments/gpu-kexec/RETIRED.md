@@ -8,6 +8,7 @@ recovery. Plan v2 drops kernel replacement from further work.
 
 See the [owner report](../../docs/gpu-serve/kexec.md) and
 [archived runs](../../results/archive/experiments/gpu-kexec/runs/).
-`serve/gpu-kexec` and its result paths remain filesystem compatibility links.
+Its scripts use `experiments/gpu-kexec` directly; the old `serve/gpu-kexec`
+symlink is gone.
 The two queue-poll cubins are preserved cited artifacts; their provenance and
 redistribution status are reported to the coordinator, not silently relabeled.

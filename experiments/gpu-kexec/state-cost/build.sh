@@ -10,7 +10,7 @@ for mode in modelos linux;do
  out=$base/build-state-cost-$mode-3
  [ "$mode" != linux ] || out=$base/build-state-cost-linux-3
  mkdir -p "$out"
- cp "$repo/serve/gpu-kexec/experiments/state-cost/$mode.config" "$out/.config"
+ cp "$repo/experiments/gpu-kexec/experiments/state-cost/$mode.config" "$out/.config"
  make -C "$src" O="$out" LOCALVERSION= olddefconfig
  make -C "$src" O="$out" LOCALVERSION= -j4 bzImage
  cp "$out/arch/x86/boot/bzImage" "$work/target/$mode"

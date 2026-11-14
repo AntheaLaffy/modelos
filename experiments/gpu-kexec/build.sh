@@ -18,12 +18,12 @@ fi
 test "$(git -C "$src" rev-parse HEAD)" = "$pin"
 mkdir -p "$out"
 if [ "$mode" = stock ]; then
- cp "$repo/serve/gpu-kexec/configs/stock-producer.config" "$out/.config"
+ cp "$repo/experiments/gpu-kexec/configs/stock-producer.config" "$out/.config"
 else
  git -C "$repo" show d43a0bc:kernel/configs/modelos-trim-final.config > "$out/.config"
 fi
 fragment=kho.config
 [ "$mode" = stock ] || fragment=receiver.config
-"$src/scripts/kconfig/merge_config.sh" -m -O "$out" "$out/.config" "$repo/serve/gpu-kexec/$fragment"
+"$src/scripts/kconfig/merge_config.sh" -m -O "$out" "$out/.config" "$repo/experiments/gpu-kexec/$fragment"
 make -C "$src" O="$out" olddefconfig
 make -C "$src" O="$out" -j4 bzImage

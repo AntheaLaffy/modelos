@@ -2,7 +2,7 @@
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../../.."&&pwd)
 base=/workspaces/kexec;work=$base/buddy;src=$base/linux-modelos;out=$base/build-buddy
-cmp "$repo/serve/gpu-kexec/buddy/snapshot.h" "$src/include/linux/kexec_free_snapshot.h"
+cmp "$repo/experiments/gpu-kexec/buddy/snapshot.h" "$src/include/linux/kexec_free_snapshot.h"
 mkdir -p "$out" "$work/root" "$work/module" "$work/target"
 cp "$base/build-dps/.config" "$out/.config"
 make -C "$src" O="$out" olddefconfig
@@ -28,8 +28,8 @@ s=s.replace(a,a+'''
 (w/'module/publish.c').write_text(s)
 
 PY
-for name in handoff.h cases.h;do cp "$repo/serve/gpu-kexec/dps/$name" "$work/module/";done
-cp "$repo/serve/gpu-kexec/buddy/snapshot.h" "$work/module/"
+for name in handoff.h cases.h;do cp "$repo/experiments/gpu-kexec/dps/$name" "$work/module/";done
+cp "$repo/experiments/gpu-kexec/buddy/snapshot.h" "$work/module/"
 echo 'obj-m += publish.o' > "$work/module/Makefile"
 make -C "$base/linux-stock" O="$base/build-stock" M="$work/module" -j4 modules
 cp -a "$base/dps/root/." "$work/root/"

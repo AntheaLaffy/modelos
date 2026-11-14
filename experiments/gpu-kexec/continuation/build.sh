@@ -2,19 +2,19 @@
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../../.."&&pwd)
 base=/workspaces/kexec;work=$base/continuation;src=$base/linux-modelos;out=$base/build-continuation
-cmp "$repo/serve/gpu-kexec/continuation/request.h" "$src/include/linux/modelos_dps_request.h"
-python3 "$repo/serve/gpu-kexec/continuation/prepare.py"
+cmp "$repo/experiments/gpu-kexec/continuation/request.h" "$src/include/linux/modelos_dps_request.h"
+python3 "$repo/experiments/gpu-kexec/continuation/prepare.py"
 mkdir -p "$out" "$work/module" "$work/root" "$work/data" "$work/target"
 cp "$base/build-buddy/.config" "$out/.config"
-(cd "$src";scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" "$repo/serve/gpu-kexec/continuation/receiver.config";make O="$out" olddefconfig;make O="$out" -j4 bzImage)
-for name in publish.c request.h;do cp "$repo/serve/gpu-kexec/continuation/$name" "$work/module/";done
-for name in handoff.h cases.h;do cp "$repo/serve/gpu-kexec/dps/$name" "$work/module/";done
-cp "$repo/serve/gpu-kexec/buddy/snapshot.h" "$work/module/"
+(cd "$src";scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" "$repo/experiments/gpu-kexec/continuation/receiver.config";make O="$out" olddefconfig;make O="$out" -j4 bzImage)
+for name in publish.c request.h;do cp "$repo/experiments/gpu-kexec/continuation/$name" "$work/module/";done
+for name in handoff.h cases.h;do cp "$repo/experiments/gpu-kexec/dps/$name" "$work/module/";done
+cp "$repo/experiments/gpu-kexec/buddy/snapshot.h" "$work/module/"
 echo 'obj-m += publish.o' > "$work/module/Makefile"
 make -C "$base/linux-stock" O="$base/build-stock" M="$work/module" -j4 modules
 cp -a "$base/dps/root/." "$work/root/"
 cp "$work/module/publish.ko" "$work/root/"
-gcc -O2 -Wall -Wextra -DREQUEST_LAYOUT_TAG=1 -I"$repo/serve/gpu-kexec/dps" -I"$base/pinned-l1-inputs/serve" -I"$src/init/modelos_l1" -I"$base/repro-headers" "$repo/serve/gpu-kexec/continuation/producer.c" -ldl -o "$work/root/dps-producer"
+gcc -O2 -Wall -Wextra -DREQUEST_LAYOUT_TAG=1 -I"$repo/experiments/gpu-kexec/dps" -I"$base/pinned-l1-inputs/serve" -I"$src/init/modelos_l1" -I"$base/repro-headers" "$repo/experiments/gpu-kexec/continuation/producer.c" -ldl -o "$work/root/dps-producer"
 python3 - "$repo" "$work" <<'PY'
 from pathlib import Path
 import subprocess,sys

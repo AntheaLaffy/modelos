@@ -18,11 +18,11 @@ cp "$package"/firmware/*.bin "$root/lib/firmware/nvidia/615.78.08/"
 cp "$package/libcuda.so.615.78.08" "$package/libnvidia-gpucomp.so.615.78.08" "$root/usr/lib/"
 ln -sf libcuda.so.615.78.08 "$root/usr/lib/libcuda.so.1"
 ln -sf libnvidia-gpucomp.so.615.78.08 "$root/usr/lib/libnvidia-gpucomp.so.1"
-gcc -O2 -Wall -Wextra "$repo/serve/gpu-kexec/warm-reference.c" -ldl -o "$root/reference"
+gcc -O2 -Wall -Wextra "$repo/experiments/gpu-kexec/warm-reference.c" -ldl -o "$root/reference"
 cp /workspaces/build/gpu-serve/reference/smoke.cubin "$root/"
 while read -r dep; do if [ -f "$dep" ]; then cp --parents "$dep" "$root"; fi; done < <(ldd "$root/reference" "$root/request-reference" /sbin/kexec "$package/libcuda.so.615.78.08" "$package/libnvidia-gpucomp.so.615.78.08" | grep -oE '/[^ ()]+' | sort -u)
-gcc -O2 -shared -fPIC "$repo/serve/gpu-kexec/state.c" -o "$root/state.so"
-cp "$repo/serve/gpu-kexec/warm-init.sh" "$root/init";chmod +x "$root/init"
+gcc -O2 -shared -fPIC "$repo/experiments/gpu-kexec/state.c" -o "$root/state.so"
+cp "$repo/experiments/gpu-kexec/warm-init.sh" "$root/init";chmod +x "$root/init"
 (cd "$root"; find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -1) > "$output/warm-init.cpio.gz"
 # Keep this experiment's immutable inputs separate from live L1 compiler output.
 if [ ! -f "$base/disk-files/weights.bin" ]; then cp --reflink=auto /workspaces/models/qwen3-0.6b/qwen3-bf16.bin "$base/disk-files/weights.bin"; fi
@@ -32,7 +32,7 @@ if [ "$output" != "$base" ]; then
   [ -f "$output/disk-files/$file" ] || ln "$base/disk-files/$file" "$output/disk-files/$file"
  done
 fi
-gcc -O3 "$repo/serve/gpu-kexec/hash-file.c" -o "$base/hash-file"
+gcc -O3 "$repo/experiments/gpu-kexec/hash-file.c" -o "$base/hash-file"
 python3 - <<'META'
 from pathlib import Path
 import json,hashlib,subprocess

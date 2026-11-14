@@ -43,7 +43,7 @@ mkdir -p "$out/init/modelos_l1" "$base/disk-files" "$base/firmware/nvidia/615.78
 for f in gsp_ga10x.bin ucodes_ga10x.bin gsp_tu10x.bin ucodes_tu10x.bin; do
  cp "/workspaces/downloads/nvidia-615.78.08/firmware/$f" "$base/firmware/nvidia/615.78.08/"
 done
-cp "$repo/serve/gpu-kexec/configs/gpu-receiver.config" "$out/.config"
+cp "$repo/experiments/gpu-kexec/configs/gpu-receiver.config" "$out/.config"
 "$src/scripts/config" --file "$out/.config" --set-str EXTRA_FIRMWARE_DIR "$base/firmware"
 python3 "$inputs/serve/gpu-l1/image.py" header "$inputs/serve/gpu-l1/workload-image.json" "$out/init/modelos_l1/l1-image.h" --qwen "$base/offline-qwen/image.json"
 python3 "$inputs/serve/gpu-l1/image.py" golden "$inputs/docs/minimal-serve/reference.json" "$out/init/modelos_l1/l1-golden.h"
@@ -54,7 +54,7 @@ fi
 # The checkpoint is a pointer-free q_state from this exact offline compiler ABI.
 layout=$(sha256sum "$inputs/serve/qwen.h" | cut -c1-16)
 mkdir -p "$base/gpu-root"
-gcc -O2 -Wall -Wextra -DREQUEST_LAYOUT_TAG=0x${layout}ULL -I"$inputs/serve" -I"$src/init/modelos_l1" -I"$out/init/modelos_l1" "$repo/serve/gpu-kexec/request-reference.c" -ldl -o "$base/gpu-root/request-reference"
+gcc -O2 -Wall -Wextra -DREQUEST_LAYOUT_TAG=0x${layout}ULL -I"$inputs/serve" -I"$src/init/modelos_l1" -I"$out/init/modelos_l1" "$repo/experiments/gpu-kexec/request-reference.c" -ldl -o "$base/gpu-root/request-reference"
 "$base/gpu-root/request-reference" --layout > "$out/init/modelos_l1/l1-request-layout.h"
 make -C "$src" O="$out" LLVM=1 olddefconfig
 make -C "$src" O="$out" LLVM=1 -j4 prepare

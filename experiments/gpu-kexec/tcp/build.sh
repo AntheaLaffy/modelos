@@ -2,24 +2,24 @@
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../../.."&&pwd)
 base=/workspaces/kexec;work=$base/tcp;src=$base/linux-modelos
-cmp "$repo/serve/gpu-kexec/tcp/request.h" "$src/include/linux/modelos_kexec_tcp_request.h"
+cmp "$repo/experiments/gpu-kexec/tcp/request.h" "$src/include/linux/modelos_kexec_tcp_request.h"
 mkdir -p "$work/root" "$work/module" "$work/target" "$work/linux-root/bin"
 for mode in modelos linux;do
  out=$base/build-tcp-$mode;mkdir -p "$out"
  config=$base/build-continuation/.config
  [ "$mode" != linux ] || config=$base/build-stock-buddy/.config
  cp "$config" "$out/.config"
- (cd "$src";scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" "$repo/serve/gpu-kexec/tcp/network.config";make O="$out" LOCALVERSION= olddefconfig;make O="$out" LOCALVERSION= -j4 bzImage)
+ (cd "$src";scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" "$repo/experiments/gpu-kexec/tcp/network.config";make O="$out" LOCALVERSION= olddefconfig;make O="$out" LOCALVERSION= -j4 bzImage)
  cp "$out/arch/x86/boot/bzImage" "$work/target/$mode"
 done
-for name in publish.c request.h;do cp "$repo/serve/gpu-kexec/tcp/$name" "$work/module/";done
-for name in handoff.h cases.h;do cp "$repo/serve/gpu-kexec/dps/$name" "$work/module/";done
-cp "$repo/serve/gpu-kexec/buddy/snapshot.h" "$work/module/"
+for name in publish.c request.h;do cp "$repo/experiments/gpu-kexec/tcp/$name" "$work/module/";done
+for name in handoff.h cases.h;do cp "$repo/experiments/gpu-kexec/dps/$name" "$work/module/";done
+cp "$repo/experiments/gpu-kexec/buddy/snapshot.h" "$work/module/"
 echo 'obj-m += publish.o' > "$work/module/Makefile"
 make -C "$base/linux-stock" O="$base/build-stock" M="$work/module" -j4 modules
 cp -a "$base/dps/root/." "$work/root/"
 cp "$work/module/publish.ko" "$work/root/"
-gcc -O2 -Wall -Wextra -DREQUEST_LAYOUT_TAG=1 -I"$repo/serve/gpu-kexec/dps" -I"$base/pinned-l1-inputs/serve" -I"$src/init/modelos_l1" -I"$base/repro-headers" "$repo/serve/gpu-kexec/tcp/producer.c" -ldl -o "$work/root/dps-producer"
+gcc -O2 -Wall -Wextra -DREQUEST_LAYOUT_TAG=1 -I"$repo/experiments/gpu-kexec/dps" -I"$base/pinned-l1-inputs/serve" -I"$src/init/modelos_l1" -I"$base/repro-headers" "$repo/experiments/gpu-kexec/tcp/producer.c" -ldl -o "$work/root/dps-producer"
 python3 - "$repo" "$work" <<'PY'
 from pathlib import Path
 import subprocess,sys

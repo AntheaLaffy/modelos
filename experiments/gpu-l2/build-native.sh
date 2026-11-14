@@ -98,7 +98,7 @@ done
 python3 "$base/inputs/image.py" header "$base/inputs/workload-image.json" "$out/init/modelos_l1/l1-image.h"
 if [ -e "$src/drivers/modelos-nvidia" ] && [ ! -L "$src/drivers/modelos-nvidia" ]; then echo 'driver link path is occupied' >&2; exit 1; fi
 ln -sfn "$nv/kernel-open" "$src/drivers/modelos-nvidia"
-cp "$repo/serve/gpu-l2/native.config" "$out/.config"
+cp "$repo/experiments/gpu-l2/native.config" "$out/.config"
 if [ -n "$extra_firmware" ]; then "$src/scripts/config" --file "$out/.config" --set-str EXTRA_FIRMWARE "$extra_firmware"; fi
 if [ -n "$firmware_directory" ]; then "$src/scripts/config" --file "$out/.config" --set-str EXTRA_FIRMWARE_DIR "$firmware_directory"; fi
 # A cached .gen.o must not hide a missing source firmware prerequisite.
