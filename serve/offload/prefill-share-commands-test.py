@@ -23,6 +23,7 @@ prefix=r'''
 typedef uint8_t u8;typedef uint16_t u16;typedef uint32_t u32;typedef uint64_t u64;
 #include "serve/gpu-native/native.h"
 #include "models/flash/prompt.h"
+#include "models/flash/decision.h"
 #include "serve/offload/prefill-share.h"
 #include "serve/offload/expert-input.h"
 #include "serve/offload/prefill-resident.h"
@@ -52,11 +53,11 @@ struct prefill_path {
  u32 qmd_time_marks,ce_time_marks;
  struct {bool active;} ple_job;
  struct mos_expert_input disk_input;u64 disk_ticket;bool disk_cc;u32 ring_epoch;
- u32 share_wall_route,share_wall_set,d2h,d2h_rows;bool counts_readback;u64 cnt;u64 ticket,cticket,upload_ticket;
+ u32 share_wall_route,share_wall_set,d2h,d2h_rows;bool counts_readback,choice_readback;u64 choice_host;struct mos_flash_choice_layout choice;u64 cnt;u64 ticket,cticket,upload_ticket;
  int inputs;
  u32 share_gpu_pending;
  u64 gpu_last_ns,runs;
- struct buffer hmix;struct {u64 mixed;} buf;
+ struct buffer hmix;struct {u64 mixed,gu;} buf;
 };
 static int mos_inputs_end(int *inputs,u32 fenced){assert(fenced==1);*inputs=0;return 0;}
 static int mos_expert_input_poll_unused(struct mos_expert_input *i) {assert(!i);return -117;}
@@ -71,7 +72,7 @@ static int prefill_ple_progress(struct prefill_path *p) {assert(!p->ple_job.acti
 static u32 *posted_done;static u32 posted_value;
 static u32 *copy_done;static u32 copy_value,expert_pipelines,ordered_publish;
 static int compute_poll=1,copy_poll=1,upload_poll=1,fail_compute;
-static unsigned histogram_copies,activation_copies,readback_batches;
+static unsigned histogram_copies,activation_copies,choice_copies,readback_batches;
 static u32 *upload_done;static u32 upload_value;
 static int joint_context_registers(struct joint_owner *o,u32 *words,u32 cap) {
  (void)o;(void)words;(void)cap;return 0;
@@ -95,7 +96,7 @@ int mos_native_acquire_pushbuffer(u64 address,u32 value,u32 out[6]) {
  out[0]=0x20050017;out[1]=(u32)address;out[2]=(u32)(address>>32);out[3]=value;out[4]=out[5]=0;return 0;
 }
 int mos_native_dma_batch_pushbuffer(const struct mos_native_dma *c,size_t n,u32 *out,size_t cap,size_t *words) {
- assert(n==1||n==2);assert(cap>=17);
+ assert(n>=1&&n<=3);assert(cap>=17);
  if(n==2 && c[0].source==0x90000){ordered_publish++;
   assert(cap>=28 && c[0].destination==0xa0000 && c[0].release==0x10000+PF_SEM_LIST && c[0].bytes==4096 && c[0].value==1);
   assert(c[1].source==0xc0000 && c[1].destination==0xb0000 && c[1].bytes==8192);
@@ -108,6 +109,7 @@ int mos_native_dma_batch_pushbuffer(const struct mos_native_dma *c,size_t n,u32 
    assert(c[i].release==c[0].release&&c[i].value==1);
    if(c[i].source==0xb0000+0x100){
     assert(c[i].destination==0xc0000+0x100&&c[i].bytes==512*4);histogram_copies++;
+   } else if(c[i].source==0xf0000) {assert(c[i].destination==0xc0400&&c[i].bytes==513*4);choice_copies++;
    } else {
     assert(c[i].source==0xd0000&&c[i].destination==0xe0000&&c[i].bytes==2*2048*4);activation_copies++;
    }
@@ -277,9 +279,10 @@ int main(void) {
  for(unsigned share=0;share<2;share++) {
   assert(!prefill_run_start(&owner));p->run.count=1;p->run.root=0x60000;p->run.used=4096;
   p->cnt=0x100;p->counts_readback=true;p->d2h=share;
+  p->buf.gu=0xf0000;p->choice_host=0x400;p->choice_readback=true;
   unsigned batches=readback_batches;
   assert(!prefill_run_post(&owner)&&!p->counts_readback&&!p->d2h);
-  assert(histogram_copies==share+1&&activation_copies==share+1&&readback_batches==batches+1);
+  assert(histogram_copies==share+1&&activation_copies==share+1&&choice_copies==share+1&&readback_batches==batches+1);
   u32 *joined=push+PF_PUSH/4+p->push_words-20;
   assert(joined[7]==0x10000+PF_SEM_H&&joined[9]==1);
   assert(posted_done==push+PF_SEM_END/4&&posted_value==1);

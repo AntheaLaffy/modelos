@@ -32,6 +32,7 @@ typedef uint8_t u8;typedef uint16_t u16;typedef uint32_t u32;typedef uint64_t u6
 #define PF_SEM_WALL 288U
 #define PF_SEM_GROUP 400U
 #include "models/flash/prompt.h"
+#include "models/flash/decision.h"
 #include "serve/offload/prefill-share.h"
 struct prefill_args {u8 data[1144];u32 n,used;int error;};
 static struct mos_prefill_weight weight;
@@ -41,7 +42,7 @@ struct prefill_path {
  struct mos_flash_prompt_source source;
  struct {void *cpu;u64 va;} host,group_tables,push,hmix;
  struct prefill_buffers buf;
- u64 ids,cnt,slot,src,fill;u32 group_seq;struct {u32 *last;} run;bool counts_readback,d2h,use_cc,share_wall_active,share_wall_route;
+ u64 ids,cnt,slot,src,fill;u32 group_seq,cpu_n_tasks;u64 choice_host;struct mos_flash_choice_layout choice;struct {u32 *last;} run;bool counts_readback,d2h,use_cc,share_wall_active,share_wall_route;
  u32 d2h_rows,share_wall_arm,share_wall_set;struct prefill_share_gate share_gate;
 };
 struct joint_owner {struct prefill_path prefill;struct {u32 cpu_share_permille;} policy;};
@@ -63,6 +64,7 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
 static int mos_native_secondary_release(u32 *last,u64 address,u32 value,u32 timestamp) {
  assert(last==qmd&&!timestamp);releases++;released_address=address;released_value=value;return release_error;
 }
+static int prefill_choice(struct joint_owner *o,u32 l,bool armed){(void)o;(void)l;(void)armed;return 0;}
 static int prefill_share_boundary(struct joint_owner *o,u32 offset,bool ordered){(void)o;assert(!ordered&&offset>=288);return 0;}
 '''
 macros='\n'.join(t for t in source.splitlines() if t.startswith(('#define PA64(', '#define PA32(')))+'\n'
@@ -70,13 +72,14 @@ walk=source.index('static int prefill_moe_walk(')
 a=source.index(' u32 counted=0;',walk);b=source.index(' /* Resident groups need',a)
 validation='static int actual_counts(u32 *cnt,u32 e_count,u32 entries,u32 *order,u32 *out) {u32 n=0;\n'+source[a:b]+'*out=n;return 0;}\n'
 main=r'''
-static struct joint_owner owner;static u64 table[512],semaphores[64];
+static struct joint_owner owner;static u64 table[1024],semaphores[64];
 static void fresh(void) {
  memset(&owner,0,sizeof(owner));memset(table,77,sizeof(table));memset(semaphores,0,sizeof(semaphores));
  owner.prefill.host.cpu=table;owner.prefill.host.va=0x100000;owner.prefill.group_tables.va=0x200000;
  owner.prefill.push.cpu=semaphores;owner.prefill.cnt=64;owner.prefill.ids=4096;
  owner.prefill.source.weights.geometry=&geometry;launches=fail=releases=release_error=0;
  owner.prefill.push.va=0x300000;owner.prefill.run.last=qmd;
+ owner.prefill.choice_host=4096;
  owner.prefill.fill=4096;owner.prefill.slot=8192;owner.prefill.src=12288;
 }
 static u64 at64(u32 which,u32 offset){u64 v;memcpy(&v,arguments[which].data+offset,8);return v;}

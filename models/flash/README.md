@@ -6,10 +6,10 @@ rows, NVIDIA device-symbol ownership, and the source engine's prompt chunk.
 
 `prompt.h` names stable architecture operations. The catalogue includes the
 original fused device histogram role. Earlier wire versions are rejected;
-original module bytes remain unchanged. Prompt catalogue version 4
+original module bytes remain unchanged. Prompt catalogue version 5
 carries original weight views, GGUF geometry, scalar bit patterns and format
 block geometry, and retains the original fused histogram role introduced by
-version 2, plus the original device placement role. Versions 1, 2 and 3 are
+version 2, plus the original device placement role. Versions 1 through 4 are
 rejected. Optional operation slots remain
 empty when the selected Image does not carry them; variable MMQ entries follow
 those slots. No generated C model table participates in this binding.
@@ -45,3 +45,18 @@ The charged prompt workspace also owns the per-layer CPU/GPU observations.
 Its extents use the admitted layer count, and binding zeroes those arrays
 before their first use. Runtime allocation and retirement stay with the
 Engine's existing Object and fence ports.
+
+`decision.rs` composes the original integer and copy operators into the
+routing Program. The frozen placement policy and a take-by-streamed-count
+lookup table are inputs. GPU counters determine eligibility, stable rank
+(count first, Expert ID second), the CPU row budget, and the resulting CPU
+flags. Unique sparse keys and bounded scans preserve ties without relying on
+atomic placement order. Three ordered interval-marker patches handle equal
+boundaries. Scratch reuses GU storage before products begin; all extents are
+charged to the existing prompt Objects. Flags and streamed count retire at
+the existing H/END receipt with activations and counts. The owner consumes
+these flags as descriptors; the former CPU selection loop is deleted.
+
+Run `python3 -m unittest models.flash.test_decision` for original-operator ABI,
+actual C/Rust composition and stable split checks. Per-layer owner grouping
+and submissions remain until whole-Program composition replaces them.

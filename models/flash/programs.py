@@ -108,6 +108,12 @@ KERNELS = [
     ('dequant_iq4_nl', '6strata7kernels', 'dequant_kernel', 'ILi20ENS1_3H16ELb0EE'),
     ('group_count', '6strata7prefill5fused', 'count_kernel', ''),
     ('group_place', '6strata7prefill5fused', 'place_kernel', ''),
+    ('choice_scan', '6strata7prefill5fused', 'scan_kernel', ''),
+    ('choice_map', '6strata7kernels', 'map_ids_kernel', ''),
+    ('choice_patch', '6strata7kernels', 'res_patch_kernel', ''),
+    ('choice_gather', '6strata7kernels', 'gather_rows_kernel', 'I5uint4E'),
+    ('choice_diagonal', '6strata7kernels', 'copy_rows_strided_kernel', ''),
+    ('choice_copy', '6strata7kernels', 'copy_i32_from_mapped_kernel', ''),
 ]
 
 # Optional existing cuBLAS modules. Input presence determines the catalogue;

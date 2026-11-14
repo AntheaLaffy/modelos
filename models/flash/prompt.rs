@@ -85,7 +85,7 @@ fn parse(data: &[u8]) -> Result<PromptSource, i32> {
     let h: Header = read(data, 0)?;
     if data.as_ptr() as usize & 7 != 0
         || h.magic != *b"MOSPRM01"
-        || h.version != 4
+        || h.version != 5
         || h.header as usize != size_of::<Header>()
         || h.bytes != data.len() as u64
         || h.modules < 2

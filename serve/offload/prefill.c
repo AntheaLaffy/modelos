@@ -109,7 +109,7 @@ static int prefill_run_start(struct joint_owner *o) {
  p->share_gpu_pending=false;memset((u8 *)p->push.cpu+PF_SEM_G0,0,32);
  p->gpu_last_ns=0;p->ring_wait=0;p->ring_epoch=0;
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_RING),0);
- p->share_wall_route=false;p->counts_readback=false;
+ p->share_wall_route=false;p->counts_readback=p->choice_readback=false;
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D),0);WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),0);   /* PF_SEM_X is NOT reset: the CPU release counts up, so a wait for value n cannot be met by an earlier release */
  int words=joint_context_registers(o,(u32 *)((u8 *)p->push.cpu+PF_PUSH),(p->push.bytes-PF_PUSH)/sizeof(u32));
@@ -187,19 +187,20 @@ static int prefill_run_copy(struct joint_owner *o) {
 static int prefill_run_post(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
  int rc=prefill_segment(o);if(rc)return rc;
- bool readback=p->d2h||p->counts_readback;
+ bool readback=p->d2h||p->counts_readback||p->choice_readback;
  if(readback) {
   const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;u32 w[6],count=0;size_t n;
   WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_H),0);
   if(p->d_value){rc=mos_native_acquire_pushbuffer(p->push.va+PF_SEM_D,p->d_value,w);if(rc||(rc=prefill_push(p,w,6)))return rc;}
-  struct mos_native_dma copy[2];
+  struct mos_native_dma copy[3];
   /* The original histogram runs in VRAM. Its counts and optional CPU-share
    * activations become visible at the same H fence and the same Run END. */
   if(p->counts_readback)copy[count++]=(struct mos_native_dma){p->group_tables.va+p->cnt,p->host.va+p->cnt,p->push.va+PF_SEM_H,g->experts*sizeof(u32),1};
+  if(p->choice_readback)copy[count++]=(struct mos_native_dma){p->buf.gu+p->choice.device_flags,p->host.va+p->choice_host+p->choice.flags,p->push.va+PF_SEM_H,(g->experts+1)*sizeof(u32),1};
   if(p->d2h)copy[count++]=(struct mos_native_dma){p->buf.mixed,p->hmix.va,p->push.va+PF_SEM_H,p->d2h_rows*g->n*4,1};
   u32 *at=(u32 *)((u8 *)p->push.cpu+PF_PUSH)+p->push_words;
   rc=mos_native_dma_batch_pushbuffer(copy,count,at,(p->push.bytes-PF_PUSH)/sizeof(u32)-p->push_words,&n);if(rc)return rc;
-  p->push_words+=n;p->d2h=p->counts_readback=false;
+  p->push_words+=n;p->d2h=p->counts_readback=p->choice_readback=false;
  }
  if(p->use_cc) {
   /* LIST publishes immutable descriptors and grouping tables. With two
@@ -561,6 +562,41 @@ static int prefill_gate(struct joint_owner *o,const struct mos_prefill_weight *w
  }
  return 0;
 }
+/* Append Rust's original-operator composition to this same Program list.
+ * Placement policy is frozen by the chunk's canonical input epoch scope. */
+static int prefill_choice_op(void *context,const struct mos_flash_choice_op *op) {
+ struct prefill_args a={0};
+ if(op->used>sizeof(op->args))return -EINVAL;
+ memcpy(a.data,op->args,op->used);a.used=op->used;
+ return prefill_launch(context,op->role,op->grid,1,1,op->block,1,1,op->shared,&a);
+}
+static int prefill_choice(struct joint_owner *o,u32 l,bool armed) {
+ struct prefill_path *p=&o->prefill;const struct mos_prefill_geometry *g=p->source.weights.geometry;
+ u8 *ram=(u8 *)p->host.cpu+p->choice_host;
+ u32 *take=(u32 *)(ram+p->choice.take),*cp=(u32 *)(ram+p->choice.cpu_patch),*gp=(u32 *)(ram+p->choice.gpu_patch);
+ u32 cpu=0,gpu=0;
+ for(u32 e=0;e<g->experts;e++) {
+  const struct mos_strata_residency *r=o->instance.tier.residency+(u64)l*g->experts+e;
+  bool resident=(r->flags&MOS_STRATA_GPU)&&r->gpu_va&&r->slot>=0;
+  if(resident||!(r->flags&MOS_STRATA_RAM)){cp[2*cpu]=e;cp[2*cpu+1]=0;cpu++;}
+  if(resident){gp[2*gpu]=e;gp[2*gpu+1]=0;gpu++;}
+ }
+ /* Only policy parameters are host data. Counts, candidates, stable ranks,
+  * the selected prefix and its row budget are produced on the device. */
+ for(u32 n=0;n<=g->experts;n++) {
+  if(!armed)take[n]=0;
+  else if(o->policy.cpu_share_permille==PF_CPU_SHARE_AUTO)
+   take[n]=prefill_share_take(p->share_c_ema,p->share_g_ema,n,g->experts);
+  else take[n]=min_t(u32,g->experts,((u64)n*o->policy.cpu_share_permille+500)/1000);
+ }
+ struct mos_flash_choice_input input={.experts=g->experts,.entries=p->source.chunk*g->top_k,
+  .cpu_patches=cpu,.gpu_patches=gpu,.host=p->host.va+p->choice_host,.device=p->buf.gu,.counts=p->group_tables.va+p->cnt,
+  .roles={MOS_PREFILL_GROUP_COUNT,MOS_PREFILL_CHOICE_SCAN,MOS_PREFILL_CHOICE_MAP,MOS_PREFILL_CHOICE_PATCH,
+   MOS_PREFILL_CHOICE_GATHER,MOS_PREFILL_CHOICE_DIAGONAL,MOS_PREFILL_CHOICE_COPY}};
+ int rc=mos_flash_choice_compose(&input,o,prefill_choice_op);
+ if(!rc)p->choice_readback=true;
+ return rc;
+}
 /* The MoE half up to its readback (run_impl): the hyper-connection read,
  * the router on the BF16 input and its low half, and the top-k route. */
 static int prefill_moe_route(struct joint_owner *o,u32 l,u32 rows,bool normed) {
@@ -580,7 +616,10 @@ static int prefill_moe_route(struct joint_owner *o,u32 l,u32 rows,bool normed) {
  rc=prefill_launch(o,MOS_PREFILL_GROUP_COUNT,DIV_ROUND_UP(rows*g->top_k,PF_BLOCK),1,1,PF_BLOCK,1,1,g->experts*sizeof(u32),&a);if(rc)return rc;
  p->counts_readback=true;
  p->share_wall_active=false;
+ memset((u8 *)p->host.cpu+p->choice_host+p->choice.flags,0,(g->experts+1)*sizeof(u32));
  bool share=o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&rows<1024;
+ bool choose=share;
+ if(choose&&p->cpu_n_tasks)return -EBUSY;
  if(share&&o->policy.cpu_share_permille==PF_CPU_SHARE_AUTO) {
   p->share_wall_arm=prefill_share_arm(&p->share_gate,l);
   p->share_wall_set=(p->share_gate.layers-1)&1;p->share_wall_active=true;
@@ -592,6 +631,7 @@ static int prefill_moe_route(struct joint_owner *o,u32 l,u32 rows,bool normed) {
   p->share_wall_route=true;
   share=p->share_wall_arm;
  }
+ if(choose){rc=prefill_choice(o,l,share);if(rc)return rc;}
  if(share){p->d2h=true;p->d2h_rows=rows;}
  return 0;
 }
@@ -790,34 +830,17 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
  /* Resident groups need no ring reuse or copy wait. Keep them together so
   * their launches can stay on one dependency chain before streamed groups. */
  if(p->resident_prefix)mos_prefill_resident_first(o->instance.tier.residency+(u64)l*e_count,order,off,n);
- /* Every selected CPU/GPU/disk source is pinned through the actual final
-  * compute/copy fence, including resident blobs read without a ring copy. */
-/* The CPU share (Strata's STRATA_PREFILL_CPU_SHARE, prefill.cpp:219-262). Of the Experts that are not in
- * VRAM, the CPU takes the ones fewest tokens route to, from their RAM copy, instead of streaming 2 MiB each
- * over PCIe. Their rows go LAST in the row space, so the GPU groups' rows stay contiguous.
- * The count is measured, not a percentage: per layer, c = the mean time one CPU Expert took and g = the mean
- * time one streamed Expert cost on the GPU; the next layers hand the CPU g/(c+g) of theirs, so both sides
- * end together. Auto probes both whole-layer arms as in Strata's runtime,
- * instead of treating c < g as a substitute for its wall-cost gate. */
-u32 ng=n,rows_gpu=entries,streamed=0;u32 *fill=(u32 *)(host+p->fill);
-if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&rows<1024) {
- u32 cand=0,take;
- const bool auto_share=o->policy.cpu_share_permille==PF_CPU_SHARE_AUTO;
- u64 c=p->share_c_ema,gn=p->share_g_ema;
- memset(fill,0,e_count*sizeof(*fill));
- for(u32 j=0;j<n;j++) {
-  u32 e=order[j];const struct mos_strata_residency *r=o->instance.tier.residency+(u64)l*e_count+e;
-  if((r->flags&MOS_STRATA_GPU)&&r->gpu_va&&r->slot>=0)continue;
-  streamed++;if((r->flags&MOS_STRATA_RAM)&&cnt[e]<=8)off[cand++]=e;
- }
- if(auto_share)take=p->share_wall_active&&p->share_wall_arm?prefill_share_take(c,gn,streamed,cand):0;
- else take=min_t(u32,cand,((u64)streamed*o->policy.cpu_share_permille+500)/1000);
- struct prefill_share_choice chosen=prefill_share_pick(off,cnt,cand,take,PF_CPU_ROWS_MAX,fill);
- p->share_take[l]=(u16)chosen.experts;
- {u32 m=0;for(u32 j=0;j<n;j++)if(!fill[order[j]])((u32 *)src)[m++]=order[j];ng=m;
-  for(u32 j=0;j<n;j++)if(fill[order[j]])((u32 *)src)[m++]=order[j];
-  for(u32 j=0;j<n;j++)order[j]=((u32 *)src)[j];}
-}
+ /* The existing H/END receipt makes the device's split visible. The
+  * owner consumes flags as row descriptors; it makes no routing choice. */
+ u32 *chosen=(u32 *)(host+p->choice_host+p->choice.flags),*fill=(u32 *)(host+p->fill);
+ u32 ng=0,rows_gpu=entries,streamed=READ_ONCE(chosen[e_count]);
+ if(streamed>n)return -ERANGE;
+ for(u32 e=0;e<e_count;e++)if(chosen[e]>1||(chosen[e]&&(!cnt[e]||cnt[e]>8)))return -ERANGE;
+ for(u32 j=0;j<n;j++)if(!chosen[order[j]])((u32 *)src)[ng++]=order[j];
+ for(u32 j=0,m=ng;j<n;j++)if(chosen[order[j]])((u32 *)src)[m++]=order[j];
+ for(u32 j=0;j<n;j++)order[j]=((u32 *)src)[j];
+ if(n-ng>streamed)return -ERANGE;
+ p->share_take[l]=n-ng;
  for(u32 j=0,r=0;j<n;j++){u32 e=order[j];off[e]=r;fill[e]=r;r+=cnt[e];}
  /* Row placement is produced once on the device, independent of later
   * disk-flush descriptor publications. */
@@ -1107,6 +1130,8 @@ static int prefill_workspace(struct joint_owner *o) {
   gub=max_t(u64,gub,2ULL*f->n_ff*(f->n_embd/ge)*gb);db=max_t(u64,db,(u64)f->n_embd*(f->n_ff/de)*dbb);blob=max_t(u64,blob,f->blob_bytes);
  }
  for(u32 r=0;r<p->source.mmq_rows;r++){max_j=max_t(u64,max_j,p->source.mmq[r].j);max_i=max_t(u64,max_i,p->source.mmq[r].i);}
+ if(tk>0x7fffffffU)return -EINVAL;
+ rc=mos_flash_choice_layout(g->experts,tk,&p->choice);if(rc)return rc;
  rc=m3_gpu_compute_units(&p->units);if(rc)return rc;
  p->gemm_partial_bytes=0;
  p->ring_stride=ALIGN(blob,256);p->fixup_bytes=(u64)p->units*max_i*max_j*sizeof(float);
@@ -1119,7 +1144,7 @@ static int prefill_workspace(struct joint_owner *o) {
   {&b->mixed_h,t*g->n*2},{&b->qkv,t*c*4},{&b->z,t*g->zv*4},{&b->ab,t*2*g->hv*4},{&b->gate,t*g->hv*4},
   {&b->beta,t*g->hv*4},{&b->hbuf,t*c*4},{&b->y,t*g->zv*4},{&b->y_h,t*g->zv*2},
   {&b->chunk,nb*g->hv*(2ULL*PF_GCH*PF_GCH+PF_GCH)*4},{&b->scratch,p->scratch_elements*2},
-  {&b->logits,t*g->experts*4},{&b->w,tk*4},{&b->xq,prefill_q8_bytes(tk,g->n)},{&b->gu,tk*2*g->ff*4},{&b->h,tk*g->ff*4},
+  {&b->logits,t*g->experts*4},{&b->w,tk*4},{&b->xq,prefill_q8_bytes(tk,g->n)},{&b->gu,max_t(u64,tk*2*g->ff*4,p->choice.device_bytes)},{&b->h,tk*g->ff*4},
   {&b->hq,prefill_q8_bytes(tk,g->ff)},{&b->dm,tk*g->n*4},{&b->sgate,t*g->ff*4},{&b->sup,t*g->ff*4},{&b->sh_h,t*g->ff*2},
   {&b->shared,t*g->n*4},{&b->sg,t*4},{&b->grp_gu,PF_MMQ_GROUP*gub+PF_MMQ_TAIL},{&b->grp_d,PF_MMQ_GROUP*db+PF_MMQ_TAIL},
   {&b->fixup,p->fixup_bytes},{&b->ring,PF_STAGE_GROUP*p->ring_stride},
@@ -1141,15 +1166,17 @@ static int prefill_workspace(struct joint_owner *o) {
  p->input_count=(u32)members;
  struct {u64 *at,bytes;} host[]={{&p->identity,tk*4},
   {&p->bounds,(e+1)*4},{&p->steps,t*4*4},
-  {&p->cnt,e*4},{&p->fill,e*4},{&p->ids,tk*4},{&p->src,tk*4},
+  {&p->cnt,e*4},{&p->fill,e*4},{&p->choice_host,p->choice.host_bytes},{&p->ids,tk*4},{&p->src,tk*4},
   {&p->off,(e+1)*4},{&p->order,e*4},{&p->pins,members*sizeof(struct mos_input_lease)},{&p->input_keys,members*sizeof(u32)},{&p->ple,t*g->n*4}};
  end=0;for(u32 i=0;i<ARRAY_SIZE(host);i++){*host[i].at=end;end=ALIGN(end+host[i].bytes,256);}
+ if(ALIGN(p->choice_host+p->choice.host_bytes,256)>0xffffffffU)return -EOVERFLOW;
  rc=joint_object_new(&p->host,0,ALIGN(end,4096),4096);if(rc)return rc;
  /* LIST includes both histogram zeros and placement offsets. Device slot
   * follows the prefix and is NEVER copied from RAM, including disk-flush
   * epochs. No host shadow of the device-produced slot table is allocated. */
- p->table_bytes=ALIGN(p->fill+e*sizeof(u32),256);p->slot=p->table_bytes;
+ p->table_bytes=ALIGN(p->choice_host+p->choice.host_bytes,256);p->slot=p->table_bytes;
  rc=joint_object_new(&p->group_tables,1,ALIGN(p->slot+tk*sizeof(s32),4096),4096);if(rc)return rc;
+ rc=mos_flash_choice_seed(g->experts,tk,PF_CPU_ROWS_MAX,(u8 *)p->host.cpu+p->choice_host,p->choice.host_bytes);if(rc)return rc;
  for(u64 i=0;i<tk;i++)((s32 *)((u8 *)p->host.cpu+p->identity))[i]=i;
  for(u32 i=0;i<p->input_count;i++)((u32 *)((u8 *)p->host.cpu+p->input_keys))[i]=i;
  rc=joint_object_new(&p->push,0,512ULL<<10,4096);if(rc)return rc;

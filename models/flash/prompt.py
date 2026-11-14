@@ -40,7 +40,7 @@ def encode(modules, entries, mmq, quantize, *, nv_module, nv_asm, chunk, paralle
         cursor += len(blobs[-1])
     if nv_module == nv_asm or not all(0 <= i < len(modules) for i in (nv_module,nv_asm)):
         raise ValueError('Invalid NVIDIA prompt module ownership')
-    header = HEADER.pack(b'MOSPRM01',4,HEADER.size,cursor,len(modules),len(entries),
+    header = HEADER.pack(b'MOSPRM01',5,HEADER.size,cursor,len(modules),len(entries),
         len(mmq),len(quantize),ma,ea,qa,za,na,pa,nv_module,nv_asm,chunk,int(parallel),weight_at,len(weights))
     return (header+b''.join(rows)+b''.join(erows)+b''.join(MMQ.pack(*r) for r in mmq)+
             b''.join(QUANTIZE.pack(*r) for r in quantize)+names+weights+b''.join(blobs))

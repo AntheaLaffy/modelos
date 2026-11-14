@@ -35,6 +35,8 @@ enum {MOS_PREFILL_KV_APPEND,MOS_PREFILL_SPLIT_Q,MOS_PREFILL_INDEXER_FIRST,
  MOS_PREFILL_INDEXER_BLOCKS,MOS_PREFILL_INDEXER_TAIL,MOS_PREFILL_SCORES_TC,
  MOS_PREFILL_SCORES_TAIL,MOS_PREFILL_TOPK_REG,MOS_PREFILL_PROMPT_ATTN,MOS_PREFILL_GATE_ATTN};
 #include "models/flash/weights.h"
+#include "models/flash/decision.h"
+#define PF_CPU_ROWS_MAX 1536U
 #include "os/engine/inputs.h"
 #include "os/mem/state/checkpoint.h"
 static const struct mos_prefill_geometry mos_prefill_geometry={
@@ -52,7 +54,7 @@ struct prefill_buffers {u64 mixed_h,kc,vc,qf,mixed_bf,mixed_bf_lo,idx_raw,q_idx,
 struct buffer {void *cpu;u64 va,bytes;};
 struct prefill_path {
  struct {struct mos_flash_weights weights;} source;
- struct buffer host,group_tables;u64 ids,slot,src,identity,bounds,cnt,off,order,ple,steps,fill,pins,input_keys;u32 input_count;
+ struct buffer host,group_tables;u64 ids,slot,src,identity,bounds,cnt,off,order,ple,steps,fill,pins,input_keys;u32 input_count;struct mos_flash_choice_layout choice;u64 choice_host;
  u32 table_bytes;struct prefill_buffers buf;s64 delta;
 };
 struct joint_owner {struct prefill_path prefill;struct mos_checkpoint_layout state_layout;};
@@ -105,6 +107,7 @@ static int prefill_launch(struct joint_owner *o,u32 kernel,u32 x,u32 y,u32 z,u32
 static int allocate(struct joint_owner *o){
  struct prefill_path *p=&o->prefill;const struct mos_prefill_geometry *g=&mos_prefill_geometry;
  u64 t=512,tk=t*10,end=0;int rc;
+ assert(!mos_flash_choice_layout(g->experts,tk,&p->choice));
 '''
 start=source.index(' u64 qz=(u64)g->heads*g->head_dim,cap=g->idx_top_k+PF_IDX_BLOCK-1,max_blocks=0;')
 end=source.index('pooled_rows);',start)+len('pooled_rows);')
@@ -157,7 +160,9 @@ int main(void){
 '''
 with tempfile.TemporaryDirectory(prefix='modelos-qsa-steps-') as directory:
     binary = Path(directory) / 'check'
+    library=Path(directory)/'libdecision.so'
+    subprocess.run(['rustc','--edition=2021','--crate-type=cdylib',str(root/'models/flash/decision.rs'),'-o',str(library)],check=True)
     subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-Wno-misleading-indentation',
-                    '-I', str(root), '-x', 'c', '-', '-o', str(binary)], input=code, text=True, check=True)
+                    '-I', str(root), '-x', 'c', '-', '-x', 'none',str(library),'-Wl,-rpath,'+directory,'-o', str(binary)], input=code, text=True, check=True)
     subprocess.run([str(binary)], check=True)
 print('PASS actual QSA metadata: contiguous published prefix and VRAM scores/tail/top-k/attention steps, including second batch')

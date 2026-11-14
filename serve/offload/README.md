@@ -410,3 +410,10 @@ blob per pass, retaining their existing staging and fence contract. Host
 Expert ordering, CPU split and per-layer owner submissions remain pending;
 this global layout removes host row0/row-count operands from each product
 before the device grouping/whole-Program replacement.
+
+CPU Expert choice is composed in `models/flash/decision.rs` from original
+opaque modules. Placement eligibility and the take policy are published
+before routing; the GPU produces the stable fewest-token split and its row
+budget. The single H/END readback includes split flags and streamed count.
+`prefill_moe_walk` consumes those records and retains the existing CPU task
+and Expert-copy interfaces; its CPU selection algorithm has been removed.

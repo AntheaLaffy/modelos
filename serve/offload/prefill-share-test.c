@@ -36,11 +36,6 @@ int main(void) {
  prefill_share_wall(&upper,3,1,2500,100);
  assert(upper.nratio==2 && !upper.on); /* upper median(.5,2), not their mean */
  prefill_share_wall(&upper,4,2,0,0);assert(upper.nratio==2);
- u32 candidate[]={0,1,2,3,4},counts[]={3,1,2,1,9},selected[5]={0};
- struct prefill_share_choice c=prefill_share_pick(candidate,counts,5,3,10,selected);
- assert(c.experts==3 && c.rows==4 && !selected[0] && selected[1] && selected[2] && selected[3] && !selected[4]);
- u32 limited[5]={0};c=prefill_share_pick(candidate,counts,5,5,3,limited);
- assert(c.experts==2 && c.rows==2 && limited[1] && limited[3]);
  for(u32 group=0;group<32;group++)for(u32 i=0;i<16;i++) {
   u32 slot=prefill_ring_slot(group,i,32,16);
   assert(slot<32);

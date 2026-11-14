@@ -6,6 +6,7 @@
  * Image (models/flash/programs.py) and loaded into VRAM once when the
  * Model binds. Each launch then binds fresh arguments to a kernel's entry. */
 #include "../../models/flash/prompt.h"
+#include "../../models/flash/decision.h"
 #include "prefill-resident.h"
 #include "prefill-share.h"
 #include "prefill-ple.h"
@@ -45,6 +46,7 @@ struct prefill_path {
  struct joint_object push;       /* the run pushbuffer and its semaphores, RAM */
  struct joint_object host;       /* routing and grouping tables, RAM */
  u64 ids,slot,src,identity,bounds,cnt,off,order,ple,steps,fill,pins,input_keys;   /* slot: device offset; others: host/published-prefix offsets */
+ struct mos_flash_choice_layout choice;u64 choice_host;bool choice_readback;
  u32 group_seq; /* monotonic GPU placement -> CPU worker generation, never reset by run_start */
  u64 cpu_ready_ns; /* first worker after the input fence, for CPU-compute observation */
  struct mos_inputs inputs;u32 input_count; /* one frozen Expert placement per main prompt chunk */
