@@ -31,17 +31,22 @@ DEVICES = ("0000:02:00.0", "0000:02:00.1")
 DEFAULT_DISK = paths["default_disk"]
 
 
-def local_timing_copy(source):
+def local_timing_copy(source, writable=False):
     """One local-NVMe mirror for timed files and baseline filesystem trees.
 
     Preserve guest paths beneath inputs/workspaces. Existing flat file copies
     remain valid and are hard-linked into this namespace without another copy.
     Directory refresh uses size/mtime, never content digests.
+
+    `writable` selects the writable namespace: a read-only mirror may HARD-LINK the source, so a guest
+    that wrote to it would write the source inode. A writable disk therefore lives in its own subtree and
+    is copied, never linked, so the input stays immutable and two runs cannot share cache state by
+    accident.
     """
     source = Path(source).resolve()
     if not source.is_relative_to(paths["workspace"]):
         return source
-    base=paths["local_timing"]/"inputs"
+    base=paths["local_timing"]/("writable" if writable else "inputs")
     target=base/source.relative_to("/")
     base.mkdir(parents=True,exist_ok=True)
     with (paths["local_timing"]/".copy.lock").open("a") as lock:
@@ -53,7 +58,7 @@ def local_timing_copy(source):
                 if (held.st_size,held.st_mtime_ns)==(state.st_size,state.st_mtime_ns):
                     return target
             legacy=base/"__".join(source.parts[1:])
-            if not target.exists() and legacy.is_file():
+            if not writable and not target.exists() and legacy.is_file():
                 held=legacy.stat()
                 if (held.st_size,held.st_mtime_ns)==(state.st_size,state.st_mtime_ns):
                     target.parent.mkdir(parents=True,exist_ok=True)
@@ -240,6 +245,7 @@ class Guest:
         nvme=False,
         recovery_health=False,
         data_disks=(),
+        writable_disks=(),
     ):
         if profile not in PROFILES:
             raise SetupError("Unknown guest profile")
@@ -275,6 +281,12 @@ class Guest:
         if self.disk and not self.disk.is_file():
             raise SetupError("Timing disk does not exist: "+str(self.disk))
         self.data_disks=[local_timing_copy(path) for path in data_disks]
+        # A writable disk is a CACHE-only volume (`writable_disks`): the guest writes to its own copy, so
+        # an immutable input can be handed in as a source and a run's cache survives the run without the
+        # source ever being written. Every plain input disk is exported `readonly=on` (below), which is
+        # right for a model and wrong for a cache; `local_timing_copy` already mirrors into local NVMe, so
+        # the copy this exports is the writable one and the original inode is untouched.
+        self.writable_disks=[local_timing_copy(path, writable=True) for path in writable_disks]
         self.firmware_disk = Path(firmware_disk).resolve() if firmware_disk else None
         if self.disk:
             same_device = self.firmware_disk == self.disk
@@ -340,6 +352,7 @@ class Guest:
             host=self.host,
             timing_disk=str(self.disk),
             data_disks=[str(path) for path in self.data_disks],
+            writable_disks=[str(path) for path in self.writable_disks],
             vcpus=[],
             io_threads={},
             vhost_threads={},
@@ -557,6 +570,13 @@ class Guest:
                 identifier="eval-data-"+str(index)
                 self.command += ["-object","iothread,id="+identifier+"-io",
                     "-drive",f"if=none,id={identifier},format=raw,cache=none,aio=io_uring,readonly=on,file={disk}",
+                    "-device",f"virtio-blk-pci,drive={identifier},iothread={identifier}-io,num-queues=4,queue-size=1024"]
+            # A writable disk is exported without `readonly=on` and with a cache mode, so the guest can
+            # write it; it is a copy (see `local_timing_copy`), so the input inode is never touched.
+            for index,disk in enumerate(self.writable_disks):
+                identifier="eval-cache-"+str(index)
+                self.command += ["-object","iothread,id="+identifier+"-io",
+                    "-drive",f"if=none,id={identifier},format=raw,cache=writeback,aio=io_uring,file={disk}",
                     "-device",f"virtio-blk-pci,drive={identifier},iothread={identifier}-io,num-queues=4,queue-size=1024"]
             # Preserve the captured GPU BDF. An extra metadata adapter must
             # follow the frozen VFIO devices rather than consume their slot.
@@ -776,6 +796,7 @@ def launch(
     nvme=False,
     recovery_health=False,
     data_disks=(),
+    writable_disks=(),
 ):
     return Guest(
         command,
@@ -792,4 +813,5 @@ def launch(
         nvme=nvme,
         recovery_health=recovery_health,
         data_disks=data_disks,
+        writable_disks=writable_disks,
     ).start()

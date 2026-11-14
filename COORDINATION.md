@@ -50,3 +50,20 @@ and reports hold proposals and evidence, not edits to those authority files.
 - Check each changed subset quickly. Batch related fixes before one expensive
   final confirmation. A second long run needs a newly affected boundary or the
   final freeze, not another small fix to unrelated code.
+
+### Writable CACHE disk (DMA, kv)
+
+`serve/eval/guest.py` exports every input disk `readonly=on` (:570) -- right for a model, wrong for a
+cache. `Guest(..., writable_disks=[path])` and `launch(..., writable_disks=[...])` now export those
+disks without `readonly=on` and with `cache=writeback`, as `eval-cache-N` virtio-blk devices after the
+read-only ones (a frozen GPU BDF is unaffected: they follow, never precede).
+
+The disk handed to the guest is a **copy**, not the source: `local_timing_copy(path, writable=True)`
+mirrors into `<local_timing>/writable/...` instead of `/inputs/...`, and never hard-links (a read-only
+mirror does hard-link, so a guest writing through that link would write the input inode). Proved in
+`tests/test_boot_memory.py::test_a_writable_disk_is_a_copy_the_guest_may_write`: distinct paths,
+distinct inodes, and writing the copy leaves the source byte-identical.
+
+Two runs on the same source therefore do NOT share cache state unless they are given the same writable
+disk path; say so in a scene if you want a shared cache. `rsync -aHS` for a writable directory tree
+preserves hardlinks *within* that tree only.

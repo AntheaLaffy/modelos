@@ -100,4 +100,29 @@ fn main(){
         self.assertIn('max-ram-below-4g=2G', source)
 
 
-if __name__=='__main__':unittest.main()
+    def test_a_writable_disk_is_a_copy_the_guest_may_write(self):
+        # Every plain input disk is exported `readonly=on`, which is right for a model and wrong for a
+        # cache. A writable disk must therefore be a SEPARATE copy: a read-only mirror may hard-link the
+        # source, and a guest writing through that link would write the input inode (DMA, kv).
+        import os
+        from serve.eval import guest as guest_module
+        from tools.paths import paths
+        root = paths["workspace"] / ".writable-disk-test"
+        root.mkdir(parents=True, exist_ok=True)
+        try:
+            source = root / "cache.raw"
+            source.write_bytes(b"x" * 4096)
+            built = guest_module.Guest(["true"], root / "run", "cpu-only", None, False, False,
+                                       None, None, 2048, data_disks=[source], writable_disks=[source])
+            self.assertNotEqual(str(built.data_disks[0]), str(built.writable_disks[0]))
+            self.assertIn("/writable/", str(built.writable_disks[0]))
+            self.assertNotEqual(os.stat(built.data_disks[0]).st_ino,
+                                os.stat(built.writable_disks[0]).st_ino)
+            built.writable_disks[0].write_bytes(b"y" * 4096)
+            self.assertEqual(source.read_bytes()[:1], b"x", "writing the copy must not touch the input")
+        finally:
+            import shutil
+            shutil.rmtree(root, ignore_errors=True)
+
+
+if __name__=="__main__":unittest.main()
