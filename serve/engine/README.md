@@ -60,7 +60,9 @@ Host tests use simulated GPU fences and do not qualify device arithmetic.
 ## Runtime native activation
 
 Native model identity, geometry and tensor/Program extents come from the
-selected model disk. native-image-binding.c publishes the checked directory
+selected model disk. The allocation-free Rust decoder in ../core/src/image.rs
+checks the complete directory and owns its bounded read cursor.
+native-image-binding.c publishes the checked directory
 and native-layout.h derives storage before any geometry-dependent allocation.
 The owner retains those immutable bytes through Instance teardown. The native
 loader has no compiled default model geometry or embedded v2 input fallback.

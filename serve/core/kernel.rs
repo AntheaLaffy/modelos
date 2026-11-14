@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! C ABI: an Instance owner serializes calls; submit/poll may leave a Task in flight.
 #![no_std]
+#[path = "src/image.rs"]
+mod image;
 #[path = "src/objects.rs"]
 mod objects;
 #[path = "src/memory.rs"]

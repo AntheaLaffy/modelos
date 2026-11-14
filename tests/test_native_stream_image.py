@@ -57,7 +57,7 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 static int role_native_image_stream_read(void *,u64,void *,u32);
 #include "serve/engine/native-image-read.h"
 #include "serve/engine/native-descriptor-read.h"
-#include "serve/engine/native-descriptor-qwen.h"
+#include "serve/engine/native-descriptor.h"
 #define MOS_REQUEST_CAPACITY 128U
 struct mos_object_id {u64 namespace;u32 slot,generation;};
 #include "source-capacities.h"
@@ -240,9 +240,13 @@ class NativeStreamImage(unittest.TestCase):
             (root/'page.bin').write_bytes(page)
             (root/'directory.bin').write_bytes(data.ljust((len(data)+511)&~511,b'\0'))
             (root/'check.c').write_text(CHECK)
+            decoder=root/'image.a'
+            subprocess.run(['rustc','--edition=2021','--crate-type=staticlib',
+                            str(Path('serve/gpu-native/tests/image_host.rs')),'-Cpanic=abort',
+                            '-Copt-level=1','-o',str(decoder)],check=True)
             subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror',
                 '-Wno-misleading-indentation','-I.','-fsanitize=address,undefined',
-                str(root/'check.c'),'-o',str(root/'check')],check=True)
+                str(root/'check.c'),str(decoder),'-ldl','-lpthread','-lm','-o',str(root/'check')],check=True)
             subprocess.run([str(root/'check'),str(root/'legacy.bin'),str(root/'page.bin'),
                             str(root/'directory.bin')],check=True)
 

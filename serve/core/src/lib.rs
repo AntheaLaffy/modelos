@@ -9,3 +9,5 @@ pub mod memory;
 pub mod step;
 pub mod worker;
 pub mod training;
+
+pub mod image;

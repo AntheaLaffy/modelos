@@ -74,7 +74,7 @@ static int source_image_directory_poll(struct source_instance *model) {
     }
     struct mos_native_descriptor d;
     rc=mos_native_descriptor_read_poll(&model->descriptor_read,model->image_reader,page,
-        model->image_disk_bytes,role_va(model->descriptor.physical),model->descriptor.bytes,&d);
+        model->image_disk_bytes,role_va(model->descriptor.physical),model->descriptor.bytes,&d,role_native_image_stream_read);
     if(rc!=1)return rc;
     rc=source_descriptor_bind(model,&d);return rc?rc:1;
 }

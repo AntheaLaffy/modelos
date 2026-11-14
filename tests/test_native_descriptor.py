@@ -78,23 +78,23 @@ int main(int argc,char **argv){
  u64 capacity=(loc.bytes+511)&~511ULL;u8 *ram=malloc(capacity+1);assert(ram);ram[capacity]=0x5a;
  struct mos_native_descriptor_read read={0};view=old;
  /* The selected reader, cursor, backing and output survive errors/pending. */
- failure=-116;assert(mos_native_descriptor_read_poll(&read,(void *)7,disk,disk_size,ram,capacity,&view)==-116);
+ failure=-116;assert(mos_native_descriptor_read_poll(&read,(void *)7,disk,disk_size,ram,capacity,&view,role_native_image_stream_read)==-116);
  assert(!read.cursor&&!read.done&&view.data==old.data);failure=0;unsigned before=calls;
  /* Even a rejected read retains the original source/backing identity. */
- assert(mos_native_descriptor_read_poll(&read,(void *)8,disk,disk_size,ram,capacity,&view)==-22&&calls==before);
- assert(mos_native_descriptor_read_poll(&read,(void *)7,disk,disk_size,ram+1,capacity,&view)==-22&&calls==before);
+ assert(mos_native_descriptor_read_poll(&read,(void *)8,disk,disk_size,ram,capacity,&view,role_native_image_stream_read)==-22&&calls==before);
+ assert(mos_native_descriptor_read_poll(&read,(void *)7,disk,disk_size,ram+1,capacity,&view,role_native_image_stream_read)==-22&&calls==before);
  u8 oldbyte=disk[sizeof(struct mos_native_model_header)+16];
  disk[sizeof(struct mos_native_model_header)+16]^=1;
- assert(mos_native_descriptor_read_poll(&read,(void *)7,disk,disk_size,ram,capacity,&view)==-22&&calls==before);
+ assert(mos_native_descriptor_read_poll(&read,(void *)7,disk,disk_size,ram,capacity,&view,role_native_image_stream_read)==-22&&calls==before);
  disk[sizeof(struct mos_native_model_header)+16]=oldbyte;
- do{status=mos_native_descriptor_read_poll(&read,(void *)7,disk,disk_size,ram,capacity,&view);
+ do{status=mos_native_descriptor_read_poll(&read,(void *)7,disk,disk_size,ram,capacity,&view,role_native_image_stream_read);
   if(!read.done)assert(view.data==old.data);
  }while(status==0);
  assert(status==1&&read.done&&view.data==ram&&ram[capacity]==0x5a);
  assert(calls-before==(capacity+(1U<<20)-1)/(1U<<20));before=calls;
- assert(mos_native_descriptor_read_poll(&read,(void *)7,disk,disk_size,ram,capacity,&view)==1&&calls==before);
+ assert(mos_native_descriptor_read_poll(&read,(void *)7,disk,disk_size,ram,capacity,&view,role_native_image_stream_read)==1&&calls==before);
  struct mos_native_descriptor_read small={0};view=old;
- assert(mos_native_descriptor_read_poll(&small,(void *)7,disk,disk_size,ram,capacity-1,&view)==-22);
+ assert(mos_native_descriptor_read_poll(&small,(void *)7,disk,disk_size,ram,capacity-1,&view,role_native_image_stream_read)==-22);
  assert(!small.cursor&&view.data==old.data&&calls==before);
  printf("%u %u %u %u %u %u %s\n",read.view.header.family,read.view.header.layers,
   read.view.header.hidden,read.view.header.batch,read.view.header.tensor_count,read.view.header.program_count,
@@ -110,9 +110,13 @@ class NativeDescriptor(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.root = Path(cls.temporary.name)
         (cls.root/'check.c').write_text(CHECK)
+        cls.decoder = cls.root/'image.a'
+        subprocess.run(['rustc','--edition=2021','--crate-type=staticlib',
+                        str(Path('serve/gpu-native/tests/image_host.rs')), '-Cpanic=abort',
+                        '-Copt-level=1','-o',str(cls.decoder)],check=True)
         subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
                         '-fsanitize=address,undefined', '-I.', str(cls.root/'check.c'),
-                        '-o', str(cls.root/'check')], check=True)
+                        str(cls.decoder),'-ldl','-lpthread','-lm','-o', str(cls.root/'check')], check=True)
 
     @classmethod
     def tearDownClass(cls):
@@ -132,7 +136,7 @@ class NativeDescriptor(unittest.TestCase):
         data[info['offset']:info['offset']+len(descriptor)] = descriptor
         return data, info
 
-    def test_one_actual_c_reader_accepts_two_families_and_preserves_bank_offsets(self):
+    def test_actual_rust_reader_accepts_two_families_and_preserves_bank_offsets(self):
         for family in (0, 1):
             manifest = fixture(family)
             data, info = self.published(manifest)
@@ -253,11 +257,11 @@ class NativeDescriptor(unittest.TestCase):
             # real disk offsets inside its records stay exactly unchanged.
             page, data, info = publication(manifest, image_header(manifest))
             cfile = self.root/'real.c'
-            cfile.write_text('''#include <assert.h>\n#include <stdbool.h>\n#include <stdint.h>\n#include <stddef.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\ntypedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n#include "serve/engine/native-descriptor-qwen.h"\nint main(int argc,char **argv){assert(argc==3);FILE*f=fopen(argv[1],"rb");assert(f);struct mos_native_model_header h;assert(fread(&h,1,sizeof(h),f)==sizeof(h));fclose(f);f=fopen(argv[2],"rb");assert(f);fseek(f,0,SEEK_END);long n=ftell(f);rewind(f);u8*b=malloc(n);assert(b&&fread(b,1,n,f)==(size_t)n);fclose(f);struct mos_native_descriptor d;assert(!mos_native_descriptor_parse(b,n,&h,&d));assert(d.header.tensor_count==h.tensors&&d.header.program_count==h.programs);assert(!mos_native_descriptor_qwen(&d));free(b);return 0;}\n''')
+            cfile.write_text('''#include <assert.h>\n#include <stdbool.h>\n#include <stdint.h>\n#include <stddef.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\ntypedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n#include "serve/engine/native-descriptor.h"\nint main(int argc,char **argv){assert(argc==3);FILE*f=fopen(argv[1],"rb");assert(f);struct mos_native_model_header h;assert(fread(&h,1,sizeof(h),f)==sizeof(h));fclose(f);f=fopen(argv[2],"rb");assert(f);fseek(f,0,SEEK_END);long n=ftell(f);rewind(f);u8*b=malloc(n);assert(b&&fread(b,1,n,f)==(size_t)n);fclose(f);struct mos_native_descriptor d;assert(!mos_native_descriptor_parse(b,n,&h,&d));assert(d.header.tensor_count==h.tensors&&d.header.program_count==h.programs);assert(!mos_native_descriptor_qwen(&d));free(b);return 0;}\n''')
             (self.root/'page.bin').write_bytes(page)
             (self.root/'directory.bin').write_bytes(data)
             subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
-                            '-fsanitize=address,undefined', '-I.', str(cfile), '-o', str(self.root/'real')], check=True)
+                            '-fsanitize=address,undefined', '-I.', str(cfile), str(self.decoder),'-ldl','-lpthread','-lm','-o', str(self.root/'real')], check=True)
             subprocess.run([str(self.root/'real'), str(self.root/'page.bin'), str(self.root/'directory.bin')], check=True)
 
 

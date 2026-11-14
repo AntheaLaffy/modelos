@@ -11,7 +11,7 @@
 #include "native-image.h"
 #include "native-descriptor.h"
 #include "native-descriptor-read.h"
-#include "native-descriptor-qwen.h"
+#include "native-descriptor.h"
 #include "native-image-read.h"
 #include "../memory/placement.h"
 #include "../memory/move.h"

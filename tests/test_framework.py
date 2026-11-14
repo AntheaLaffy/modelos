@@ -1653,6 +1653,12 @@ except BlockingIOError:sys.exit(7)
                 # prepared C context; no generated model Rust input exists.
                 subprocess.run(["rustc", "--edition=2021", "--crate-type=staticlib", "-Cpanic=abort", "-Copt-level=1", str(repo / "serve/core/kernel.rs"), "-o", str(root / "core.a")], check=True)
                 link = [str(root / "core.a")]
+            else:
+                subprocess.run(["rustc", "--edition=2021", "--crate-type=staticlib",
+                                "-Cpanic=abort", "-Copt-level=1",
+                                str(repo / "serve/gpu-native/tests/image_host.rs"),
+                                "-o", str(root / "image.a")], check=True)
+                link = [str(root / "image.a"), "-ldl", "-lpthread", "-lm"]
             subprocess.run(
                 [
                     "cc",
