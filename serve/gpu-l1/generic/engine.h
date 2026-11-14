@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Opaque production programs; Rust owns admission, lifetime and scheduling. */
 #include "backend.h"
-#include "../../platform/profile.h"
+#include "../../../os/platform/profile.h"
 #include "core.h"
 #include "family-data.h"
 /* Old captured inputs without their own logits-width metadata cannot claim
