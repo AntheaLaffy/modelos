@@ -360,7 +360,8 @@ static int source_bind_image(struct source_instance *model,const struct source_i
         source_captured_owner=model;
 #endif
     }
-    model->binding_input=input;model->input=input;return 0;
+    if(!model->binding_input)model->binding_input=input;
+    model->input=input;return 0;
 }
 static int source_retire_object(struct source_object *o);
 #if MOS_NATIVE_PROGRAM_FAMILY == 1

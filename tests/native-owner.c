@@ -458,6 +458,33 @@ static void image_reader_states(void) {
     assert(source_bind_image(a,&invalid)==-EINVAL && !a->input);
     free(a);free(b);free(other);
 }
+static void directory_lifetime(void) {
+    struct source_instance *m=calloc(1,sizeof(*m));assert(m);
+    struct source_image original=source_default_image,foreign=source_default_image;
+    original.captured_kv=foreign.captured_kv=false;
+    assert(!source_bind_image(m,&original)&&m->binding_input==&original);
+    m->runtime_image=original;m->input=&m->runtime_image;m->descriptor_bound=true;
+    /* Re-entering through either alias must retain the original disk/source
+     * identity, rather than making the decoded descriptor its own source. */
+    assert(!source_bind_image(m,&original)&&m->input==&m->runtime_image);
+    assert(!source_bind_image(m,&m->runtime_image)&&m->binding_input==&original);
+    assert(source_bind_image(m,&foreign)==-EBUSY&&m->binding_input==&original);
+    assert(!mos_role_ram_alloc(4,4096,64,&m->descriptor.id));
+    assert(!mos_role_object_location(m->descriptor.id,&m->descriptor.physical,
+        &m->descriptor.bytes,&m->descriptor.tier));m->descriptor.allocated=true;
+    strcpy(role_va(m->descriptor.physical),"directory-owned-name");
+    m->runtime_image.name=role_va(m->descriptor.physical);
+    u32 slot=m->descriptor.id.slot;
+    m->pending=true;assert(source_unload(m)==-EBUSY&&context_objects[slot].data);m->pending=false;
+    m->program[0].object.mapped=true;
+    assert(source_unload(m)==-EIO&&context_objects[slot].data&&!strcmp(m->input->name,"directory-owned-name"));
+    m->program[0].object.mapped=false;reject_registry_free=2;
+    assert(source_unload(m)==-EIO&&m->descriptor.allocated&&context_objects[slot].data);
+    assert(!strcmp(m->input->name,"directory-owned-name"));reject_registry_free=0;
+    assert(!source_unload(m)&&!m->input&&!m->descriptor_bound&&!context_objects[slot].data);
+    free(m);
+    puts("NATIVE_DIRECTORY_LIFETIME_HOST_PASS original_source_alias=1 pending_program_fence_and_failed_free_retains_directory=1 no_gpu_math=1");
+}
 static void instance_states(void) {
     struct source_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b));
     assert(a && b);
@@ -1260,6 +1287,7 @@ int main(void) {
     parking_states();
     instance_mapping_bounds();adjacent_compute_dependencies();prepared_compute_reuse();
     image_reader_states();
+    directory_lifetime();
     instance_states();
     struct mos_native_forward *f=&source_model.forward;
     u64 cursor=initialize_test_instance(&source_model,0x4500000000);
