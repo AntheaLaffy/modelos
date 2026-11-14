@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(REPO))
 def multi_image_smoke(job, cfg):
-    """Functional copies of one checkpoint, using the existing compiled client."""
+    """Functional private Instances, using the existing compiled client/corpus."""
     deadline = time.monotonic() + cfg.get("timeout_s", 180)
     while not (job / "start.json").exists():
         if time.monotonic() >= deadline:
@@ -43,8 +43,17 @@ def multi_image_smoke(job, cfg):
     native = next(r for r in before['instance_profiles'] if r['image'] == cfg['multi_image_smoke']['image'])
     default = native['instance']
     copies = [default]
+    images=cfg['multi_image_smoke'].get('images') or [dict(
+        image=cfg['multi_image_smoke']['image'],model=cfg['multi_image_smoke']['model'])
+        for _ in range(cfg['multi_image_smoke']['copies'])]
+    assert len(images)==cfg['multi_image_smoke']['copies'] and images[0]['image']==native['image']
+    from serve.eval.perf import _source_copies
+    wanted={entry['model']:entry['device'] for entry in images[1:] if 'device' in entry}
+    sources={model:source for source,model,_ in _source_copies(
+        lambda method,path:control(path,method),wanted,job) } if wanted else {}
+    checkpoint_types=len({entry['image'] for entry in images})
     result = dict(pass_=False, diagnostic=True, copies=copies, traffic=[], transitions=[],
-                  boundary="Functional private native copies of one checkpoint in one guest; no density, independent quality or SLO claim",
+                  boundary="Functional private native Instances in one guest; explicit Image/source selection, no density, independent quality or SLO claim",
                   before=before)
     def transition(instance, wake):
         path = "/modelos/control/" + ("load" if wake else "park") if instance == default else "/modelos/control/copies/%d/%s" % (instance, "wake" if wake else "park")
@@ -62,8 +71,10 @@ def multi_image_smoke(job, cfg):
                                           elapsed_ns=time.monotonic_ns()-begin, snapshot=snap))
         (job / "multi-image-progress.json").write_text(json.dumps(result, indent=2)+"\n")
     result['activation_operations'] = []
-    for _ in range(cfg['multi_image_smoke']['copies']-1):
-        posted = control("/modelos/control/copies/retain")
+    for entry in images[1:]:
+        path="/modelos/control/copies/retain"
+        if 'device' in entry:path+="/%d" % sources[entry['model']]
+        posted = control(path)
         created = posted
         while created['state'] == 'loading':
             if time.monotonic() >= deadline:
@@ -72,6 +83,7 @@ def multi_image_smoke(job, cfg):
             if created['state'] == 'loading':time.sleep(.001)
         assert created['state'] == 'retained' and created['target_state']=='retained' and created['status'] == 0
         assert created['operation'] == posted['operation'] and not created['retained_context']
+        assert created['image']==entry['image'], (entry,created)
         result['activation_operations'].append(dict(posted=posted,ready=created))
         copies.append(created['instance'])
         (job / "multi-image-progress.json").write_text(json.dumps(result, indent=2)+"\n")
@@ -79,6 +91,8 @@ def multi_image_smoke(job, cfg):
     result['loaded'] = snapshot()
     loaded_rows=[next(r for r in result['loaded']['instance_profiles'] if r['instance']==instance) for instance in copies]
     assert all(r['storage_status']==0 for r in loaded_rows)
+    assert [r['image'] for r in loaded_rows]==[entry['image'] for entry in images]
+    result['image_bindings']=[dict(instance=instance,**entry) for instance,entry in zip(copies,images)]
     for row in loaded_rows:
         if row['instance']==default:
             assert row['state']==1 and row['storage']['weights_vram_bytes']>0
@@ -88,7 +102,7 @@ def multi_image_smoke(job, cfg):
     assert len({r['storage']['owner'] for r in loaded_rows})==len(copies)
     result['initial_physical_storage']={str(r['instance']):r['storage'] for r in loaded_rows}
     cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().splitlines() if line.strip()]
-    result.update(distinct_instances=len(copies), checkpoint_types=1, requests=len(cases), complete=0)
+    result.update(distinct_instances=len(copies), checkpoint_types=checkpoint_types, requests=len(cases), complete=0)
     # Functional timer, not an SLO or measured wake budget. Stats polling
     # must not refresh observed Model activity or it would prevent this park.
     result['idle_policy_ns']=10000000
@@ -108,9 +122,10 @@ def multi_image_smoke(job, cfg):
         replay = job / ("multi-image-%d.jsonl" % index)
         replay.write_text(json.dumps(dict(case, arrival_ns=0))+"\n")
         output = job / ("multi-image-%d-requests.json" % index)
-        settings = dict(engine="modelos", protocol="sglang", model=cfg['multi_image_smoke']['model'],
+        model=images[case['copy']]['model']
+        settings = dict(engine="modelos", protocol="sglang", model=model,
                         url=base+"/generate/%d" % instance, replay=str(replay), replay_time_scale=1,
-                        model_map={case['model_id']:dict(url=base+"/generate/%d" % instance, model=cfg['multi_image_smoke']['model'])},
+                        model_map={case['model_id']:dict(url=base+"/generate/%d" % instance, model=model)},
                         timeout_ms=15000, allow_missing_reference=True, capture_reference=True, diagnostic=True,
                         output=str(output), raw_output=str(job/("multi-image-%d-observed.jsonl" % index)),
                         qemu_pids=activation['qemu_pids'], launcher_manifest=activation['launcher'])
@@ -146,7 +161,7 @@ def multi_image_smoke(job, cfg):
     assert next(r for r in result['loaded']['instance_profiles'] if r['instance']==default)['state']==1
     assert all(next(r for r in result['loaded']['instance_profiles'] if r['instance']==instance)['state']==5 for instance in copies[1:])
     result.update(pass_=True, requests=len(cases), complete=len(result['traffic']),
-                  distinct_instances=len(copies), checkpoint_types=1)
+                  distinct_instances=len(copies), checkpoint_types=checkpoint_types)
     return result
 
 
