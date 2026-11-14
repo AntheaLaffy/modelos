@@ -388,7 +388,7 @@ run(
         SRC,
         "O=" + str(OUT),
         "LLVM=1",
-        "MODELOS_TEXT_SOURCE=" + str(REPO / "serve/cpu-text"),
+        "MODELOS_TEXT_SOURCE=" + str(REPO / "os/server/text"),
         "MODELOS_CORE_SOURCE=" + str(REPO / "serve/core"),
         "MODELOS_NET_SOURCE=" + str(REPO / "serve/net"),
         "MODELOS_ROLE_GPU_SOURCE=" + str(HERE),

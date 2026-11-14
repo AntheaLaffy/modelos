@@ -7,7 +7,7 @@ import unittest
 
 class RequestActivation(unittest.TestCase):
     def test_actual_parser_preserves_arrival_and_body_while_native_instance_wakes(self):
-        source=Path('serve/core/http-owner.c').read_text()
+        source=Path('os/server/http-owner.c').read_text()
         begin=source.index('static int routed_request_ready(')
         end=source.index('static int admit(',begin)
         with tempfile.TemporaryDirectory() as directory:

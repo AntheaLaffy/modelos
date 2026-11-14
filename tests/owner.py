@@ -360,7 +360,7 @@ def witness(job, cfg):
                              shape=list(shape), start=begin)
                     # The body's `model` is how the CPU text owner picks the
                     # Image: os/platform/text.c:67 classifies it, and
-                    # serve/cpu-text/src/lib.rs:548 maps a name to native (1)
+                    # os/server/text/src/lib.rs:548 maps a name to native (1)
                     # or Flash (2). Without it every segment lands on the
                     # carrier's default and the other model's ids are scored
                     # against the wrong engine's answers.

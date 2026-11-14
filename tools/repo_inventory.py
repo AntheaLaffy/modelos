@@ -16,7 +16,7 @@ FROZEN = (
     "serve/engine",
     "serve/gpu",
     "serve/hw",
-    "serve/cpu-text",
+    "os/server/text",
     "serve/gpu-l1/production",
     "serve/perf",
 )

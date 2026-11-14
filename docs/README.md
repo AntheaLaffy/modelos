@@ -13,7 +13,7 @@ Start with [getting started](getting-started.md), the
 | [Results](../results/README.md) | Numeric reports, missing provenance and empty final tables |
 | [Rust core](../serve/core/README.md) | Current objects and bindings; historical commands are scoped |
 | [Production adapter](../serve/gpu-l1/generic/README.md) | Image tools and bounded gates |
-| [CPU text component](../serve/cpu-text/README.md) | Native HTTP/tokenizer option; GPU qualification pending |
+| [CPU text component](../os/server/text/README.md) | Native HTTP/tokenizer option; GPU qualification pending |
 | [Strata port](osdi/strata.md) | Offload progress; old setup, incomplete optimization parity |
 | [Kernel build/trim](kernel-trim/README.md) | Pinned forks and historical checkpoints |
 | [Test plan](test-plan.md) | Existing suites; CPU CI is the quick check |

@@ -7,7 +7,7 @@ import unittest
 
 class OwnerRetirement(unittest.TestCase):
     def test_actual_destroy_and_post_keep_rotation_on_live_instances(self):
-        source=Path('serve/core/http-owner.c').read_text()
+        source=Path('os/server/http-owner.c').read_text()
         destroy=source[source.index('static int owner_instance_destroy('):source.index('static bool native_copy_info(')]
         post=source[source.index('static int post_step('):source.index('static void restart_client(')]
         start=source.index('    static const char copy_path[]=')

@@ -15,7 +15,7 @@ import subprocess
 
 def prepare(repo, output):
     repo, output = Path(repo), Path(output)
-    source = repo / "serve/cpu-text"
+    source = repo / "os/server/text"
     output.mkdir(parents=True, exist_ok=True)
     toolchain = Path(
         os.environ.get("MODELOS_TEXT_TOOLCHAIN", str(paths["toolchain"]))

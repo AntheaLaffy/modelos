@@ -7,7 +7,7 @@ The [root README](../README.md), [implementation status](STATUS.md) and
 |---|---|
 | `serve/core` | Rust objects and native bindings; active core lane |
 | `serve/gpu-l1/generic`, `production`, `serve/kernels` | Active production capture, restore and serving |
-| `serve/cpu-text` | Native CPU text/HTTP component |
+| `os/server/text` | Native CPU text/HTTP component |
 | `serve/eval` | Shared plan-v2 guest launcher and quiet-host helper |
 | `serve/gpu`, `engine`, `hw`, `multi`, `perf` | Active hardware/accounting/baseline/lifecycle tools |
 | `kernel` | Public source pins, configs and integration/build tools |

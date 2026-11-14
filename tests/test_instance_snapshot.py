@@ -8,7 +8,7 @@ import unittest
 
 class InstanceSnapshot(unittest.TestCase):
     def test_actual_models_keep_default_control_route_and_unique_instance_states(self):
-        source=Path('serve/core/http-owner.c').read_text()
+        source=Path('os/server/http-owner.c').read_text()
         begin=source.index('static int control_models_snapshot(')
         end=source.index('/* Counts connections,',begin)
         with tempfile.TemporaryDirectory() as directory:
@@ -53,7 +53,7 @@ int main(void){char json[4096];int n=control_models_snapshot(json,sizeof(json));
             self.assertEqual(by_id['native-copy-9']['state'],'failed')
 
     def test_actual_pending_placement_detection_keeps_nondefault_owner_awake(self):
-        source=Path('serve/core/http-owner.c').read_text()
+        source=Path('os/server/http-owner.c').read_text()
         begin=source.index('static bool any_placement(')
         end=source.index('static bool default_drained(',begin)
         with tempfile.TemporaryDirectory() as directory:
@@ -85,7 +85,7 @@ int main(void){
             subprocess.run([str(root/'check')],check=True)
 
     def test_actual_formatter_keeps_models_separate_and_failed_fields_null(self):
-        source=Path('serve/core/http-owner.c').read_text()
+        source=Path('os/server/http-owner.c').read_text()
         begin=source.index('static int control_instance_snapshot(')
         end=source.index('static void control_stats(',begin)
         with tempfile.TemporaryDirectory() as directory:

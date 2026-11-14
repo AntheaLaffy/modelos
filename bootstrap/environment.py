@@ -119,7 +119,7 @@ def install_unit():
     for manifest in [
         "serve/core",
         "serve/hw/runtime",
-        "serve/cpu-text",
+        "os/server/text",
         "serve/net",
         "kernel/role",
     ]:

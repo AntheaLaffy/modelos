@@ -8,7 +8,7 @@ void get_random_bytes(void *, size_t);
 #include "net.h"
 #include "../../os/platform/objects.h"
 #include "../../os/platform/profile.h"
-#include "../memory/policy.h"
+#include "../../serve/memory/policy.h"
 #include "instance-path.h"
 #include "instance-control.h"
 #include "activation-control.h"

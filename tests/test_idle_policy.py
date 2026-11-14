@@ -7,7 +7,7 @@ import unittest
 
 class IdlePolicy(unittest.TestCase):
     def test_actual_owner_parks_only_idle_instances_and_wakes_at_the_deadline(self):
-        source=Path('serve/core/http-owner.c').read_text()
+        source=Path('os/server/http-owner.c').read_text()
         waiting=source[source.index('static void http_waiting_for('):source.index('/* These bytes are budget accounting,')]
         poll=source[source.index('static void poll_idle_models('):source.index('static void control(unsigned index)')]
         start=source.index('    static const char idle_path[]=')

@@ -17,7 +17,7 @@ class NativeTextBinding(unittest.TestCase):
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include "serve/cpu-text/bridge.h"
+#include "os/server/text/bridge.h"
 typedef unsigned long long u64;typedef uint32_t mos_u32;
 static int (*work)(void *,mos_u32);static void *argument;static bool ready;
 static const char *expected;static int rejected_post;

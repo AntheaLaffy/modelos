@@ -133,7 +133,7 @@ How the moves happen:
 | Image code in four places | `os/image` (Rust), `serve/engine/native-image*`, `serve/core/image.h` and `strata-image.c`, `serve/image/*.py` | `os/image` at run time, one build-time tool | `codex` |
 | Runtime files named after another engine | `serve/core/strata-*.c` (about ten files), `serve/engine/native-vllm-*` | Named for what each does, in its module | Each file's owner |
 | GPU code over four directories | `serve/gpu-native`, `serve/gpu-l1`, `serve/hw`, `serve/engine` | `os/dev/gpu` plus `kernels/` | `dma`, `codex`, `kv` by mechanism |
-| Two HTTP and tokenizer paths | `serve/core/http-owner.c`, `serve/cpu-text/` | `os/server` | `flash` |
+| Two HTTP and tokenizer paths | `os/server/http-owner.c`, `os/server/text/` | `os/server` | `flash` |
 | Old bench scripts beside the one entry point | `serve/perf/` (13 files) | `eval/`; evidence that `results/` cites is kept | `flash` |
 | Capture tools in three places | `serve/kernels/`, `serve/gpu-l1/production` and `generic`, `bootstrap/` | One capture tool | `codex` |
 
