@@ -6,7 +6,7 @@ enum mos_image_program_kind {
  MOS_IMAGE_PROGRAM_WINDOW, MOS_IMAGE_PROGRAM_WINDOW_SLOTS,
  MOS_IMAGE_PROGRAM_DRAFT_PROMPT, MOS_IMAGE_PROGRAM_DRAFT
 };
-struct mos_image_wait {mos_u32 producer,consumer,publication,mode;mos_u64 parameters;};
+struct mos_image_wait {mos_u32 producer,consumer,publication,mode;mos_u64 flag;mos_u32 value,reserved;};
 struct mos_image_graph {
  mos_u32 kind,rows,counters;const struct mos_strata_frame_source *source;
  const struct mos_strata_counter_binding *counter;

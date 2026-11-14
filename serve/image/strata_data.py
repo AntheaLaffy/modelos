@@ -194,7 +194,7 @@ def prepare(config, header, *, programs=None, graphs=None):
         description = dict(key=2, name=text_meta['model'], context=context, vocab=text_meta['vocab'])
         footer = flash_descriptor(payload_bytes=payload.stat().st_size, programs=programs,
             data=tensor_source,controls=control_report['source'] if control_report else None,graphs=graphs,
-            text=dict(offset=text_offset,bytes=text_bytes),**description)
+            text=dict(offset=text_offset,bytes=text_bytes),initialization=payload,**description)
         combined = header.parent/'strata-model-initialization.bin'
         temporary = combined.with_suffix('.next')
         try:

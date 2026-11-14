@@ -136,7 +136,7 @@ impl<'a> Directory<'a> {
         let maps = u64::from(r.banks) + u64::from(r.bank_count) * size_of::<ProgramBank>() as u64;
         let data = u64::from(r.maps) + u64::from(r.map_count) * size_of::<Alias>() as u64;
         if r.magic != *b"MOSFLS01"
-            || r.version != 5
+            || r.version != 6
             || r.header_bytes != ROOT_BYTES as u32
             || r.payload_bytes == 0
             || align(r.payload_bytes, 8)? != loc.offset

@@ -38,7 +38,7 @@ struct Counter { source: u64, target: u64, bytes: u32, reserved: u32 }
 struct Fence { cpu: u64, value: u64, width: u32, reserved: u32 }
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct Wait { producer: u32, consumer: u32, publication: u32, mode: u32, parameters: u64 }
+pub struct Wait { producer: u32, consumer: u32, publication: u32, mode: u32, flag: u64, value: u32, reserved: u32 }
 #[repr(C)]
 struct Push { bytes: *const u8, tail: u64, length: u32, value: u32 }
 #[repr(C)]
@@ -145,7 +145,7 @@ impl<'a> Graphs<'a> {
                 let wait: Wait = record(data, w.waits as usize + k as usize * size_of::<Wait>())?;
                 if wait.producer >= w.qmd_count || wait.consumer >= w.qmd_count
                     || wait.publication >= w.push_count || wait.mode > 1
-                    || !address(wait.parameters, 12, 4) { return Err(-22); }
+                    || !address(wait.flag, 4, 4) || wait.value == 0 || wait.value >= 1 << 31 || wait.reserved != 0 { return Err(-22); }
                 let producer: u32 = record(data, w.ranks as usize + wait.producer as usize * 4)?;
                 let consumer: u32 = record(data, w.ranks as usize + wait.consumer as usize * 4)?;
                 if producer >= consumer { return Err(-22); }

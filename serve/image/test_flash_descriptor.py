@@ -85,10 +85,13 @@ class GraphPush(c.Structure):
     _fields_=[('data',c.c_void_p),('tail',c.c_uint64),('bytes',c.c_uint32),('value',c.c_uint32)]
 class GraphFrame(c.Structure):
     _fields_=[('qmds',c.POINTER(GraphQmd)),('pushes',c.POINTER(GraphPush)),('qmd_count',c.c_uint32),('count',c.c_uint32)]
+class GraphWait(c.Structure):
+    _fields_=[('producer',c.c_uint32),('consumer',c.c_uint32),('publication',c.c_uint32),('mode',c.c_uint32),
+              ('flag',c.c_uint64),('value',c.c_uint32),('reserved',c.c_uint32)]
 class GraphTemplate(c.Structure):
     _fields_=[('kind',c.c_uint32),('rows',c.c_uint32),('counters',c.c_uint32),
               ('source',c.POINTER(GraphFrame)),('counter',c.c_void_p),('fence',c.c_void_p),
-              ('fence_of',c.POINTER(c.c_uint32)),('waits',c.c_void_p),('wait_count',c.c_uint32),
+              ('fence_of',c.POINTER(c.c_uint32)),('waits',c.POINTER(GraphWait)),('wait_count',c.c_uint32),
               ('ranks',c.POINTER(c.c_uint32))]
 class GraphView(c.Structure):
     _fields_=[('context',c.c_void_p),('templates',c.POINTER(GraphTemplate)),
@@ -233,6 +236,8 @@ class FlashDescriptor(unittest.TestCase):
             rc,out,_=self.decode(bytes(changed))
             self.assertLess(rc,0)
             self.assertEqual((out.name,out.context,out.vocab),(None,123,456))
+        changed=bytearray(payload);struct.pack_into('<I',changed,at+8,5)
+        rc,out,_=self.decode(bytes(changed));self.assertEqual(rc,-22)
         rc,out,_=self.decode(payload[:-1])
         self.assertLess(rc,0);self.assertEqual(out.context,123)
 
@@ -299,7 +304,16 @@ class FlashDescriptor(unittest.TestCase):
             report=prepare_graphs(inputs['offload_graphs'],Path(directory)/'ports.h',
                                   programs=inputs['offload_programs'])
             source=report['source']
-            raw=self.suffix(graphs=source)
+            # The actual control initializer remains the source of immutable
+            # operands even though activation Moves every control bank to VRAM.
+            from serve.image.strata_data import controls as prepare_controls
+            empty=Path(directory)/'empty.bin';empty.write_bytes(b'')
+            payload,_,controls=prepare_controls(inputs['offload_data']['control_directory'],
+                dict(raw_bytes=0,source_logical_bytes=100),empty,Path(directory)/'controls.h',[])
+            initial=payload.read_bytes()
+            raw=initial+encode_directory(payload_bytes=len(initial),name='Flash',context=8192,vocab=151936,
+                programs=programs(),data=tensors(0x7000000000),controls=controls['source'],
+                graphs=source,initialization=payload)
             rc,owner,backing=self.bind(raw)
             self.assertEqual(rc,0)
             workspace=c.create_string_buffer(owner.graphs.submissions-owner.graphs.tables)
@@ -320,6 +334,15 @@ class FlashDescriptor(unittest.TestCase):
                                      original.read(frame.qmd_count*392))
                     self.assertEqual(list(actual.ranks[:frame.qmd_count]),wanted['ranks'])
                     self.assertEqual(actual.wait_count,len(wanted['waits']));cuts+=actual.wait_count
+                    for n,(producer,consumer,publication,parameters,mode) in enumerate(wanted['waits']):
+                        alias=next(a for a in controls['source']['aliases']
+                                   if a['va']<=parameters< a['va']+controls['source']['banks'][a['bank']]['bytes'])
+                        bank=controls['source']['banks'][alias['bank']]
+                        span=controls['source']['spans'][bank['first']]
+                        flag,value=struct.unpack_from('<QI',initial,span['source']+parameters-alias['va'])
+                        wait=actual.waits[n]
+                        self.assertEqual((wait.producer,wait.consumer,wait.publication,wait.mode,wait.flag,wait.value,wait.reserved),
+                                         (producer,consumer,publication,mode,flag,value,0))
                     for n,p in enumerate(wanted['publications']):
                         expected=b''
                         for part in p['push']:

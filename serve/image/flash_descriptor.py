@@ -17,13 +17,53 @@ GRAPH = struct.Struct('<16I')
 GRAPH_PUSH = struct.Struct('<IIQII')
 GRAPH_COUNTER = struct.Struct('<QQII')
 GRAPH_FENCE = struct.Struct('<QQII')
-GRAPH_WAIT = struct.Struct('<IIIIQ')
+GRAPH_WAIT = struct.Struct('<IIIIQII')
 CONTEXT_FIELDS = ('local_window','shared_window','local_bytes','valid_bytes','pool_bytes',
                   'local_size_hi','local_size_lo','local_count','qmd_version','spa_version',
                   'texture_version','header_limit','sampler_limit')
 
 
-def _graphs(source, at):
+def _waits(waits, controls, initialization, payload_bytes):
+    """Admit immutable CB operands while their Image initializer is readable.
+
+    Runtime control Objects may live in VRAM. Their typed wait operands belong
+    to the Program directory, so preparing a Step needs no CPU control view.
+    """
+    if not waits:
+        return b''
+    from pathlib import Path
+    if initialization is None or controls is None:
+        raise ValueError('Wait operands require their immutable control initializer')
+    path = Path(initialization)
+    if path.is_symlink() or path.stat().st_size != payload_bytes:
+        raise ValueError('Changed wait control initializer')
+    result = bytearray()
+    with path.open('rb') as stream:
+        for producer, consumer, publication, parameters, mode in waits:
+            aliases = [a for a in controls['aliases'] if a['va'] <= parameters and
+                       parameters + 12 <= a['va'] + controls['banks'][a['bank']]['bytes']]
+            if len(aliases) != 1:
+                raise ValueError('Wait parameter block has no unique control alias')
+            alias = aliases[0];bank = controls['banks'][alias['bank']]
+            offset = parameters - alias['va']
+            spans = [p for p in controls['spans'][bank['first']:bank['first']+bank['count']]
+                     if p['offset'] <= offset and offset+12 <= p['offset']+p['bytes']]
+            if len(spans) != 1 or spans[0]['kind'] != 1:
+                raise ValueError('Wait parameter block lacks immutable raw control bytes')
+            span = spans[0];source = span['source'] + offset-span['offset']
+            if source < 0 or source+12 > payload_bytes:
+                raise ValueError('Wait parameter initializer exceeds model input')
+            stream.seek(source);data=stream.read(12)
+            if len(data) != 12:
+                raise ValueError('Incomplete wait parameter initializer')
+            flag,value=struct.unpack('<QI',data)
+            if not flag or flag & 3 or flag+4 > 1<<47 or not 0 < value < 1<<31:
+                raise ValueError('Invalid immutable wait operand')
+            result.extend(GRAPH_WAIT.pack(producer,consumer,publication,mode,flag,value,0))
+    return result
+
+
+def _graphs(source, at, controls, initialization, payload_bytes):
     """Copy original opaque templates; encode only their host patch metadata."""
     from pathlib import Path
     templates = source['templates']
@@ -60,7 +100,7 @@ def _graphs(source, at):
             counter_at = append(b''.join(GRAPH_COUNTER.pack(*row) for row in t['counters']))
             fence_at = append(b''.join(GRAPH_FENCE.pack(*row) for row in t['fences']))
             fence_of = append(struct.pack('<%dI' % len(t['fence_of']),*t['fence_of']))
-            waits = append(b''.join(GRAPH_WAIT.pack(w[0],w[1],w[2],w[4],w[3]) for w in t['waits']))
+            waits = append(_waits(t['waits'],controls,initialization,payload_bytes))
             ranks = append(struct.pack('<%dI' % len(t['ranks']),*t['ranks']))
             for n, p in enumerate(publications):
                 commands = b''.join(read(part['source_offset'],part['bytes']) for part in p['push'])
@@ -90,7 +130,7 @@ def _data(source, at):
     return bytearray(header+bank_data+span_data+alias_data)
 
 
-def encode(*, payload_bytes, name, context, vocab, programs, data, controls, graphs, text=None, key=2):
+def encode(*, payload_bytes, name, context, vocab, programs, data, controls, graphs, text=None, key=2, initialization=None):
     """Return the append-only directory suffix, with no kernel C binding."""
     if (type(payload_bytes) is not int or not 0 < payload_bytes <= 0xffffffffffffffff or
             type(key) is not int or not 0 < key <= 0xffffffffffffffff or
@@ -109,7 +149,7 @@ def encode(*, payload_bytes, name, context, vocab, programs, data, controls, gra
         control_at = data_at + len(tensors)
         control = _data(controls, control_at)
         graphs_at = control_at + len(control)
-        graph_data = _graphs(graphs,graphs_at)
+        graph_data = _graphs(graphs,graphs_at,controls,initialization,payload_bytes)
         text_data = b''
         text_at = 0
         if text is not None:
@@ -120,7 +160,7 @@ def encode(*, payload_bytes, name, context, vocab, programs, data, controls, gra
             text_at = graphs_at + len(graph_data)
             text_data = TEXT.pack(offset,size)
         name_at = graphs_at + len(graph_data) + len(text_data)
-        root = ROOT.pack(b'MOSFLS01',5,ROOT.size,payload_bytes,key,context,vocab,name_at,
+        root = ROOT.pack(b'MOSFLS01',6,ROOT.size,payload_bytes,key,context,vocab,name_at,
                          programs['bytes'],len(banks),len(aliases),bank_at,alias_at,data_at,control_at,graphs_at,0,text_at,0)
         bank_data = b''.join(BANK.pack(b['source'],b['bytes'],b['first'],b['count']) for b in banks)
         alias_data = b''.join(ALIAS.pack(a['bank'],0,a['va']) for a in aliases)

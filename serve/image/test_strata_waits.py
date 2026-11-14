@@ -96,6 +96,8 @@ class StrataWaits(unittest.TestCase):
         class Submission(c.Structure):_fields_=[('channel',c.c_void_p),('push',c.c_uint64),('words',c.c_uint32),('release',c.c_void_p),('value',c.c_uint32),('work',c.c_uint32)]
         class Target(c.Structure):_fields_=[('qmds',c.c_void_p),('commands',c.c_void_p),('releases',c.c_void_p),('qmd_va',c.c_uint64),('command_va',c.c_uint64),('release_va',c.c_uint64),('qmd_bytes',c.c_uint64),('command_bytes',c.c_uint64),('release_bytes',c.c_uint64),('channel',c.c_void_p),('submissions',c.POINTER(Submission)),('capacity',c.c_uint32)]
         class Cut(c.Structure):_fields_=[('producer',c.c_uint32),('consumer',c.c_uint32),('flag',c.c_uint64),('value',c.c_uint32),('mode',c.c_uint32)]
+        class Counter(c.Structure):_fields_=[('source',c.c_uint64),('target',c.c_uint64),('bytes',c.c_uint32),('reserved',c.c_uint32)]
+        class Wait(c.Structure):_fields_=[('producer',c.c_uint32),('consumer',c.c_uint32),('publication',c.c_uint32),('mode',c.c_uint32),('flag',c.c_uint64),('value',c.c_uint32),('reserved',c.c_uint32)]
         self.assertEqual(c.sizeof(Cut),24)
         with tempfile.TemporaryDirectory() as folder:
             folder=Path(folder)
@@ -104,11 +106,75 @@ class StrataWaits(unittest.TestCase):
             # A tiny host-only linkage shim, not another runtime/source tree.
             shim=repo/'serve/gpu-native/tests/support/command_link.rs'
             subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(shim),'--extern','modelos_gpu_native='+str(folder/'libnative.rlib'),'-o',str(folder/'native.so')],check=True)
+            # Execute the real owner prepare function too: moved control
+            # Objects reject CPU views, while Instance flag mappings stay RAM.
+            owner_source=(repo/'serve/offload/model.c').read_text()
+            first=owner_source.index('static int joint_wait_prepare(')
+            owner_function=owner_source[first:owner_source.index('\n}',first)+2]
+            fixture=r'''
+#include <stdint.h>
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include <errno.h>
+typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
+#include "serve/gpu-native/native.h"
+#include "os/image/graphs.h"
+#include "serve/offload/data-image.h"
+#include "serve/offload/instance.h"
+#define ALIGN(n,a) (((n)+(a)-1)&~((a)-1))
+#define READ_ONCE(x) (x)
+struct joint_owner {
+ struct mos_image_graphs graphs;struct mos_data_image controls,*load_data;
+ struct {struct {struct mos_strata_live_io io;struct {u32 layers;} *image;} binding;} instance;
+ struct {void *cpu;u64 va;} frame,qmds;
+ struct mos_strata_graph_submission *submissions;
+ struct mos_native_wait_cut *wait_cuts,*wait_selected;
+ u64 command_bytes,qb,release_offset,wait_offset;
+};
+static struct joint_owner *active;
+static u64 flag_address[3];static u32 flag_word[3];static unsigned control_views;
+int mos_data_image_view(const struct mos_data_image *image,u64 address,u64 bytes,struct mos_data_view *view) {
+ if(image==&active->controls){control_views++;return -EINVAL;} /* already in VRAM */
+ if(image!=active->load_data||bytes!=4)return -EINVAL;
+ for(unsigned i=0;i<3;i++)if(address==flag_address[i]){*view=(struct mos_data_view){.cpu=flag_word+i};return 0;}
+ return -EINVAL;
+}
+'''
+            fixture+=owner_function+r'''
+int owner_prepare(const struct mos_strata_frame_source *source,const struct mos_image_wait *waits,u32 count,
+ const u32 *ranks,const struct mos_strata_counter_binding *counters,u32 nc,const u64 *flags) {
+ struct joint_owner o={0};active=&o;control_views=0;memcpy(flag_address,flags,sizeof(flag_address));memset(flag_word,0,sizeof(flag_word));
+ struct {u32 layers;} image={48};o.instance.binding.image=(void*)&image;
+ o.instance.binding.io.flag=flag_word;o.instance.binding.io.a=flag_word+1;o.instance.binding.io.b=flag_word+2;
+ struct mos_data_image data={0};o.load_data=&data;o.graphs.max_waits=count;
+ o.qb=ALIGN((u64)source->qmd_count*512,4096);o.command_bytes=4096+(u64)count*MOS_NATIVE_WAIT_WORDS*4;
+ for(u32 i=0;i<source->count;i++)o.command_bytes+=ALIGN(source->publications[i].bytes,8)+8;
+ o.command_bytes=ALIGN(o.command_bytes,4096);o.release_offset=o.qb+o.command_bytes;
+ o.wait_offset=(source->count+nc+2)*16;
+ u64 bytes=o.release_offset+o.wait_offset+(u64)count*sizeof(struct mos_native_patchpoint)+4096;
+ o.frame.cpu=calloc(1,bytes);o.frame.va=0x200000000ULL;o.qmds.va=0x100000000ULL;
+ o.submissions=calloc(source->count,sizeof(*o.submissions));o.wait_cuts=calloc(count,sizeof(*o.wait_cuts));o.wait_selected=calloc(count,sizeof(*o.wait_selected));
+ struct mos_strata_frame_target target={.qmds=o.frame.cpu,.commands=(u8*)o.frame.cpu+o.qb+4096,
+  .releases=(u8*)o.frame.cpu+o.release_offset+16,.qmd_va=o.qmds.va,.command_va=o.frame.va+o.qb+4096,
+  .release_va=o.frame.va+o.release_offset+16,.qmd_bytes=o.qb,.command_bytes=o.command_bytes-4096,
+  .release_bytes=source->count*16,.channel=(void*)1,.submissions=o.submissions,.capacity=source->count};
+ struct mos_image_graph graph={.source=source,.waits=waits,.wait_count=count,.ranks=ranks};
+ int rc=mos_strata_frame_prepare_counters(source,&target,counters,nc);
+ if(!rc)rc=joint_wait_prepare(&o,&graph);if(!rc&&control_views)rc=-117;
+ free(o.wait_selected);free(o.wait_cuts);free(o.submissions);free(o.frame.cpu);active=NULL;return rc;
+}
+'''
+            (folder/'owner.c').write_text(fixture)
+            subprocess.run(['cc','-shared','-fPIC','-O1','-I',str(repo),str(folder/'owner.c'),
+                str(repo/'serve/offload/graph-relocate.c'),str(folder/'native.so'),'-Wl,-rpath,'+str(folder),'-o',str(folder/'owner.so')],check=True)
+            owner=c.CDLL(str(folder/'owner.so'))
+            owner.owner_prepare.argtypes=[c.POINTER(Source),c.POINTER(Wait),c.c_uint32,c.POINTER(c.c_uint32),c.POINTER(Counter),c.c_uint32,c.POINTER(c.c_uint64)]
             relocate=c.CDLL(str(folder/'relocate.so'));native=c.CDLL(str(folder/'native.so'))
             # A distinct symbol prevents stale C objects from silently using
             # the former ABI which did not take a rank certificate.
             self.assertFalse(hasattr(native,'mos_native_wait_chain'))
-            relocate.mos_strata_frame_prepare.argtypes=[c.POINTER(Source),c.POINTER(Target)]
+            relocate.mos_strata_frame_prepare_counters.argtypes=[c.POINTER(Source),c.POINTER(Target),c.POINTER(Counter),c.c_uint32]
             native.mos_native_wait_chain_ranked.argtypes=[c.c_void_p,c.c_uint32,c.c_uint64,c.c_void_p,c.c_size_t,c.c_size_t,c.c_void_p,c.c_size_t,c.c_uint64,c.POINTER(c.c_uint32),c.POINTER(Cut),c.c_size_t,c.POINTER(c.c_size_t)]
             total=0
             for template in manifest['templates']:
@@ -131,7 +197,27 @@ class StrataWaits(unittest.TestCase):
                     pusharray[i]=Push(c.addressof(buf),pub['completion']['va'],len(block),pub['completion']['expected'])
                 source=Source(qarray,pusharray,count,len(pubs));q=(c.c_uint64*(count*64))();cmd=(c.c_uint32*(sum(len(b) for b in blocks)//4+len(pubs)*2))();release=(c.c_uint64*(len(pubs)*2))();sub=(Submission*len(pubs))()
                 target=Target(c.addressof(q),c.addressof(cmd),c.addressof(release),0x100000000,0x200000000,0x300000000,c.sizeof(q),c.sizeof(cmd),c.sizeof(release),1,sub,len(pubs))
-                self.assertEqual(relocate.mos_strata_frame_prepare(c.byref(source),c.byref(target)),0)
+                # Serving relocates independent MODEL releases as well as
+                # QMDs. Exercise that real path before native wait lowering.
+                extents={}
+                for _,words in qrows:
+                    for k,low in enumerate((15,24,28)):
+                        control=words[9+k//2]>>(16*(k%2))
+                        if control&1:
+                            address=words[low]|((words[low+1]&0x1ffffff)<<32)
+                            width={0:16,1:4,2:8}[(control>>1)&3]
+                            extents[address]=max(extents.get(address,0),width)
+                counters=(Counter*len(extents))(*(Counter(address,0x500000000+n*16,width,0)
+                                                for n,(address,width) in enumerate(sorted(extents.items()))))
+                self.assertEqual(relocate.mos_strata_frame_prepare_counters(c.byref(source),c.byref(target),counters,len(counters)),0)
+                admitted=(Wait*len(cuts))()
+                flags=set()
+                for i,(producer,consumer,pub,parameters,mode) in enumerate(cuts):
+                    flag,value=read_parameters(parameters);flags.add(flag)
+                    admitted[i]=Wait(producer,consumer,pub,mode,flag,value,0)
+                self.assertEqual(len(flags),3)
+                self.assertEqual(owner.owner_prepare(c.byref(source),admitted,len(admitted),rank_array,
+                    counters,len(counters),(c.c_uint64*3)(*sorted(flags))),0,template['name'])
                 for pub in range(len(pubs)):
                     selected=[r for r in cuts if r[2]==pub]
                     if not selected:continue

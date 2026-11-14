@@ -64,7 +64,7 @@ The remaining Graph/Loader resource headers describe the Linux provider
 bridge while its resource types move into their sole owner modules.
 
 
-The initialized-directory wire version5 carries an optional tokenizer JSON
+The initialized-directory wire version6 carries an optional tokenizer JSON
 extent in the original model input. `mos_image_directory_text` returns that
 checked, immutable span through the public interface. Each Instance borrows
 its own bytes through CPU text initialization and close; the old compiled
@@ -77,3 +77,13 @@ They are independent. The32-byte description carries the admitted model key,
 and the activation ABI is56bytes. Native Images can use key2; graph Images
 can use any nonzero key. Engine and server select operations by the retained
 format, including after backend parking, rather than interpreting model keys.
+
+
+Program wait records carry their immutable flag address and target value,
+admitted from the original control initializer at Image construction. Runtime
+preparation resolves the flag through the Instance's owned RAM mapping and
+emits its native device acquire. It never requests a CPU view of a control
+Object that activation has moved to VRAM. Version6 uses32-byte wait records;
+the older24-byte parameter-address format is rejected. Original GPU code and
+control bytes remain unchanged. The retained-control tests bind every original
+window's operands through the Rust decoder and actual C prepare function.

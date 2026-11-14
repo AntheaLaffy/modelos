@@ -882,15 +882,16 @@ static const struct mos_image_graph *joint_template(struct joint_owner *o,u32 ki
 static int joint_wait_prepare(struct joint_owner *o,const struct mos_image_graph *t) {
  if(!t->wait_count)return 0;
  if(t->wait_count>o->graphs.max_waits)return -ENOSPC;
- /* Only the bounded 0..layers handshake owned by window.c is admitted.
-  * Live CB values follow slot switching; no captured flag address is copied
-  * into a runtime wait. These Images and mappings outlive the MODEL fence. */
+ /* Only bounded 0..layers flags bound to this Instance are admitted.
+  * Resolve each Image operand through its owned live mapping. The flag,
+  * Programs and their mappings outlive the independent MODEL fence. */
  const struct mos_strata_live_io *io=&o->instance.binding.io;
  for(u32 n=0;n<t->wait_count;n++) {
   const struct mos_image_wait *w=t->waits+n;
-  struct mos_data_view args,flag;
-  if(mos_data_image_view(&o->controls,w->parameters,12,&args))return -EINVAL;
-  u64 address;u32 value;memcpy(&address,args.cpu,8);memcpy(&value,(u8 *)args.cpu+8,4);
+  struct mos_data_view flag;
+  /* Immutable wait operands were admitted from the original CB initializer.
+   * Driver controls live in VRAM; no CPU view or copy of them is needed. */
+  u64 address=w->flag;u32 value=w->value;
   if(mos_data_image_view(o->load_data,address,4,&flag) ||
      (flag.cpu!=(const void *)io->flag && flag.cpu!=(const void *)io->a && flag.cpu!=(const void *)io->b) ||
      !value || value>o->instance.binding.image->layers ||
