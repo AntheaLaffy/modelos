@@ -4,6 +4,7 @@
  * shared scratch, retained for later native contexts until device shutdown. */
 #include "instance.h"
 #include "model.h"
+#include "../../os/engine/execution.h"
 #include "checkpoint-image.h"
 #include "../memory/move.h"
 #include "../memory/policy.h"
@@ -113,7 +114,7 @@ struct joint_owner {
  u32 tensor_bank,tensor_phase;
  u64 state_copies_offset,state_command_offset,state_copies;
  bool context_bound,context_current;
- u32 step_phase,step_position,completed_layers,steps_done,last_output,workers_active;
+ struct mos_execution execution;u32 step_kept,step_position,completed_layers,steps_done,last_output,workers_active;
  const int *step_tokens;u32 step_rows,step_commit,step_publications,step_fences;
  const struct strata_graph_template *step_template;
  struct mos_speculation *step_verify;
@@ -407,14 +408,14 @@ FLASH_API int mos_strata_model_policy_get(void *model,mos_u64 *out,u32 count) {
 FLASH_API int mos_strata_model_policy(void *model,mos_u32 kind) {
  struct joint_owner *o=model;if(!o)return -EINVAL;
  if(kind>MOS_POLICY_STRATA||!mos_policy_find(kind))return -EINVAL;
- if(o->step_phase||joint_drafting(o)||o->placement_move.active)return -EBUSY;
+ if(o->execution.phase||joint_drafting(o)||o->placement_move.active)return -EBUSY;
  joint_policy_adopt(o,kind);return 0;
 }
 /* Set one knob of the Instance's policy table (the control path's form of
  * item 3b): the mechanism below reads the field, never a kind. */
 FLASH_API int mos_strata_model_policy_knob(void *model,mos_u32 knob,mos_u64 value) {
  struct joint_owner *o=model;if(!o)return -EINVAL;
- if(o->step_phase||joint_drafting(o)||o->placement_move.active)return -EBUSY;
+ if(o->execution.phase||joint_drafting(o)||o->placement_move.active)return -EBUSY;
  switch(knob) {
  case MOS_POLICY_KNOB_INTERVAL:o->policy.tier_interval=(mos_mem_u32)value;break;
  case MOS_POLICY_KNOB_INTERVAL_SLOTS:o->policy.tier_interval_slots=(mos_mem_u32)value;break;
@@ -1064,7 +1065,7 @@ static u32 joint_policy_batch(struct joint_owner *o,u32 rows,u32 *chunk) {
  return planned;
 }
 static int joint_step_start(struct joint_owner *o,const int *tokens,u32 rows,u32 position,struct mos_speculation *verify) {
- if(o->step_phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ if(o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
  const struct strata_graph_template *t=joint_template(STRATA_PROGRAM_WINDOW,rows);
  if(!tokens||!rows||!t||t->rows>o->instance.binding.io.max_tokens)return -EINVAL;
  /* `batch` may change the row plan, and the window is bound to a template, so
@@ -1083,11 +1084,11 @@ static int joint_step_start(struct joint_owner *o,const int *tokens,u32 rows,u32
  int rc=joint_program_bind(o,t);if(rc)return rc;
  o->step_position=position;
  for(u32 n=0;n<t->rows;n++)o->instance.binding.io.output[n]=-1;
- o->step_phase=1;return 0;
+ return mos_execution_begin(&o->execution);
 }
 /* A slot window: row s = slot s's next token at positions[s] (g4x1 template: no drafts, no verification). */
 static int joint_step_start_slots(struct joint_owner *o,const int *tokens,u32 rows,const u64 *positions) {
- if(o->step_phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ if(o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
 #if defined(MOS_STRATA_SLOT_PORTS)&&MOS_STRATA_SLOT_PORTS
  const struct strata_graph_template *t=joint_template(STRATA_PROGRAM_WINDOW_SLOTS,rows);
  if(!tokens||!rows||!positions||!t||!o->slot_ports.cpu||t->rows>MOS_STRATA_SLOTS||t->rows>o->instance.binding.io.max_tokens){
@@ -1097,51 +1098,57 @@ static int joint_step_start_slots(struct joint_owner *o,const int *tokens,u32 ro
  int rc=joint_program_bind(o,t);if(rc){o->step_slots=false;return rc;}
  o->step_position=positions[0];
  for(u32 n=0;n<t->rows;n++)o->instance.binding.io.output[n]=-1;
- o->step_phase=1;return 0;
+ return mos_execution_begin(&o->execution);
 #else
  return -ENOSYS;
 #endif
 }
+/* Typed model/device ports for the shape-independent Step execution owner. */
+static int joint_execution_upload(void *owner,u64 *ticket) {
+ struct joint_owner *o=owner;
+ return mos_native_post(&o->channel,o->frame.va+o->qmd_copy_offset,17,
+  (u32 *)((u8 *)o->frame.cpu+o->release_offset+o->copy_release_offset),1,ticket);
+}
+static int joint_execution_upload_poll(void *owner,u64 ticket) {
+ struct joint_owner *o=owner;return mos_native_poll(&o->channel,ticket);
+}
+static int joint_execution_start(void *owner) {
+ struct joint_owner *o=owner;
+ struct mos_strata_instance_step step={.submissions=o->submissions,.count=o->step_publications,
+  .fences=o->fences,.fence_count=o->step_fences,.verify=o->step_verify,.rows=o->step_commit};
+ return o->step_slots?mos_strata_instance_start_slots(&o->instance,&step,o->step_tokens,o->step_commit,
+  o->step_row_positions,o->slot_versions,(int *)o->slot_ports.cpu)
+  :mos_strata_instance_start(&o->instance,&step,o->step_tokens,o->step_rows,o->step_position);
+}
+static int joint_execution_poll(void *owner) {
+ struct joint_owner *o=owner;return mos_strata_instance_poll(&o->instance);
+}
+static int joint_execution_observe(void *owner) {
+ struct joint_owner *o=owner;o->context_current=true;o->step_kept=o->instance.kept;
+ o->completed_layers=o->instance.graph.window.served;
+ if(o->step_kind)joint_kprof_collect(o);
+ int rc=joint_policy_observe(o);if(rc<0)return rc;
+ int routed=joint_policy_route(o);return routed<0?routed:rc;
+}
+static int joint_execution_placement(void *owner) {return expert_placement_poll(owner);}
+static int joint_execution_retire(void *owner) {
+ struct joint_owner *o=owner;return mos_strata_instance_retire_step(&o->instance);
+}
+static int joint_execution_release(void *owner) {
+ struct joint_owner *o=owner;int rc=joint_channel_put(o);if(!rc)o->step_slots=false;return rc;
+}
+static struct mos_execution_ports joint_execution_ports(struct joint_owner *o) {
+ return (struct mos_execution_ports){o,joint_execution_upload,joint_execution_upload_poll,
+  joint_execution_start,joint_execution_poll,joint_execution_observe,joint_execution_placement,
+  joint_execution_retire,joint_execution_release};
+}
 static int joint_step_poll(struct joint_owner *o) {
- int rc;
- switch(o->step_phase) {
- case 1:
-  o->qmd_copy_ticket=0;
-  rc=mos_native_post(&o->channel,o->frame.va+o->qmd_copy_offset,17,(u32 *)((u8 *)o->frame.cpu+o->release_offset+o->copy_release_offset),1,&o->qmd_copy_ticket);
-  if((rc==-EBUSY||rc==-EAGAIN)&&!o->qmd_copy_ticket)return 0;
-  if(rc)return rc;o->step_phase=2;return 0;
- case 2:
-  rc=mos_native_poll(&o->channel,o->qmd_copy_ticket);if(rc!=1)return rc;
-  o->qmd_copy_ticket=0;o->step_phase=3;return 0;
- case 3: {
-  struct mos_strata_instance_step step={.submissions=o->submissions,.count=o->step_publications,
-   .fences=o->fences,.fence_count=o->step_fences,.verify=o->step_verify,.rows=o->step_commit};
-  rc=o->step_slots?mos_strata_instance_start_slots(&o->instance,&step,o->step_tokens,o->step_commit,o->step_row_positions,o->slot_versions,(int *)o->slot_ports.cpu)
-   :mos_strata_instance_start(&o->instance,&step,o->step_tokens,o->step_rows,o->step_position);
-  if(rc)return rc;o->step_phase=4;return 0;
- }
- case 4:
-  rc=mos_strata_instance_poll(&o->instance);if(rc!=1)return rc;
-  o->context_current=true;
-  if(o->step_kind)joint_kprof_collect(o);
-  rc=joint_policy_observe(o);if(rc<0)return rc;
-  /* Route once per Step that has fresh costs, before the next Select reads it. */
-  {int routed=joint_policy_route(o);if(routed<0)return routed;}
-  o->step_phase=rc?6:5;return rc?0:1;
- case 6:
-  rc=expert_placement_poll(o);if(rc!=1)return rc;o->step_phase=5;return 1;
- case 5:return 1;
- default:return -EINVAL;
- }
+ struct mos_execution_ports ports=joint_execution_ports(o);
+ return mos_execution_poll(&o->execution,&ports);
 }
 static int joint_step_retire(struct joint_owner *o) {
- if(o->step_phase!=5)return -EBUSY;
- int rc=mos_strata_instance_retire_step(&o->instance);if(rc)return rc;
- /* The row workers stay up between Steps (parked at close): starting 18 workers
-  * every window cost ~80 us per row phase, ~1.9 ms a window (g56: phases 178 ms against 52 ms
-  * inside the mailbox call). */
- rc=joint_channel_put(o);if(rc)return rc;
- o->step_slots=false;o->step_phase=0;return 0;
+ struct mos_execution_ports ports=joint_execution_ports(o);
+ return mos_execution_retire(&o->execution,&ports);
 }
 #if MOS_STRATA_DRAFT_HEAD
 /* Strata's MtpDrafter on the draft-head Programs. The coordinator stages the
@@ -1161,7 +1168,7 @@ static int joint_draft_cpu(void *opaque,mos_u32 child) {
  return o->draft_error=rc;
 }
 static int joint_draft_start(struct joint_owner *o,u32 kind,const int *tokens,u32 rows,u32 position) {
- if(o->step_phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ if(o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
  const struct strata_graph_template *t=joint_template(kind,rows);
  if(!tokens||!rows||!t||t->rows>ARRAY_SIZE(o->draft_tokens))return -EINVAL;
  for(u32 n=0;n<t->rows;n++)o->draft_tokens[n]=tokens[n<rows?n:rows-1];
@@ -1318,7 +1325,7 @@ static int joint_device_banks_poll(struct joint_owner *o) {
 static int joint_bind_poll(struct joint_owner *o) {
  int rc=0;struct mos_data_image *data=o->load_data;
  if(o->load_error)return o->load_error;
-#define JOINT_CHECK(expr) do{rc=(expr);if(rc)goto failed;}while(0)
+#define JOINT_CHECK(expr) do{rc=(expr);if(rc){pr_err("ROLE_FLASH_BIND_ERROR operation=%s phase=%u status=%d\n",#expr,o->load_phase,rc);goto failed;}}while(0)
  switch(o->load_phase) {
  case 1:
   JOINT_CHECK(mos_data_image_start(&o->controls,&o->control_source,o->load_raw,o->load_raw_bytes,
@@ -1414,7 +1421,7 @@ static int joint_bind_poll(struct joint_owner *o) {
   /* CPU setup and tokenizer parsing do not own a GPU execution interval. */
   o->load_phase=22;return 0;
  case 22:
-  rc=joint_device_banks_poll(o);if(rc!=1){if(rc<0)goto failed;return 0;}
+  rc=joint_device_banks_poll(o);if(rc!=1){if(rc<0){pr_err("ROLE_FLASH_BIND_ERROR operation=move_banks bank=%u phase=%u ticket=%llu dma_ticket=%llu status=%d\n",o->tensor_bank,o->tensor_phase,o->tensor_ticket,o->tensor_dma_ticket,rc);goto failed;}return 0;}
   JOINT_CHECK(joint_object_new(&o->state_base,0,ALIGN(o->state_payload_bytes,4096),4096));
   JOINT_CHECK(joint_state_copy_start(o,MOS_CHECKPOINT_SAVE));
   o->load_phase=23;return 0;
@@ -1539,7 +1546,7 @@ static int joint_close_poll(struct joint_owner *o) {
  if(o->close_error)return o->close_error;
  switch(o->close_phase) {
  case 0:
-  if(o->placement_move.active||o->placement_dma_ticket||o->step_phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+  if(o->placement_move.active||o->placement_dma_ticket||o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
   rc=prefill_drain(o);if(rc!=1)return rc?rc:-EBUSY;
 #endif
@@ -1676,7 +1683,7 @@ static int joint_slot_switch(struct joint_owner *o,u32 to) {
  struct mos_data_image *data=o->load_data;const struct mos_data_source *source=data->source;
  if(to>=MOS_STRATA_SLOTS||!o->slot_ready)return -EINVAL;
  if(to==o->slot_current)return 0;
- if(o->step_phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ if(o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
  o->state_initial=false;
  u64 begin=role_now_ns();
  /* All unmaps are issued, then polled; then all maps: the ranges' RM work overlaps. */
@@ -1716,7 +1723,7 @@ FLASH_API int mos_strata_model_slot(void *model,mos_u32 slot) {
  * operation. No whole-bank ZERO span or idle cleanup can erase a checkpoint. */
 FLASH_API int mos_strata_model_state_post(void *model) {
  struct joint_owner *o=model;if(!o||o->load_phase!=10)return -EINVAL;
- if(o->step_phase||joint_drafting(o)||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ if(o->execution.phase||joint_drafting(o)||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
  if(o->state_phase)return -EBUSY;
  if(o->state_initial)return 0;
  o->state_error=0;o->state_phase=1;return 0;
@@ -1750,7 +1757,7 @@ FLASH_API mos_u32 mos_strata_model_capacity(void *model) {
  * execution and owner scheduling; CPU phases include their mailbox waits.
  * They are not device-active time and must not be summed with that counter. */
 static u32 joint_profile_phase(const struct joint_owner *o) {
- if(o->step_phase==6)return MOS_PROFILE_POLICY_NS;
+ if(o->execution.phase==MOS_EXECUTION_PLACEMENT)return MOS_PROFILE_POLICY_NS;
  if(o->instance.state!=MOS_STRATA_INSTANCE_GRAPH)return MOS_PROFILE_METADATA_NS;
  if(o->instance.graph.cpu_complete)return MOS_PROFILE_COMMIT_NS;
  switch(o->instance.graph.window.state) {
@@ -1772,7 +1779,7 @@ FLASH_API int mos_strata_model_post(void *model,mos_u32 phase,const int *tokens,
  * slot 0 only takes the history (the session bank IS bank 0). Between Steps. */
 FLASH_API int mos_strata_model_slot_park(void *model,mos_u32 slot) {
  struct joint_owner *o=model;if(!o||o->load_phase!=10||slot>=MOS_STRATA_SLOTS)return -EINVAL;
- if(o->step_phase||joint_drafting(o)||o->state_phase||o->close_phase)return -EBUSY;
+ if(o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase)return -EBUSY;
  int rc=0;
  if(slot) {
   rc=joint_channel_get(o);if(rc)return rc;
@@ -1786,7 +1793,7 @@ FLASH_API int mos_strata_model_slot_park(void *model,mos_u32 slot) {
  * history is slot 0's slot_versions (the slot windows keep them), not the session's. */
 FLASH_API int mos_strata_model_slot_move(void *model,mos_u32 to) {
  struct joint_owner *o=model;if(!o||o->load_phase!=10||to==0||to>=MOS_STRATA_SLOTS)return -EINVAL;
- if(o->step_phase||joint_drafting(o)||o->state_phase||o->close_phase)return -EBUSY;
+ if(o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase)return -EBUSY;
  int rc=joint_channel_get(o);if(rc)return rc;
  rc=prefill_slot_clone(o,to);
  int put=joint_channel_put(o);if(!rc)rc=put;
@@ -1795,7 +1802,7 @@ FLASH_API int mos_strata_model_slot_move(void *model,mos_u32 to) {
 }
 FLASH_API int mos_strata_model_slot_clone(void *model) {
  struct joint_owner *o=model;if(!o||o->load_phase!=10)return -EINVAL;
- if(o->step_phase||joint_drafting(o)||o->state_phase||o->close_phase)return -EBUSY;
+ if(o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase)return -EBUSY;
  int rc=joint_channel_get(o);if(rc)return rc;
  rc=prefill_slot_clone(o,0);
  if(!rc)for(u32 k=0;k<MOS_STRATA_SLOTS&&!rc;k++)rc=mos_commit_clone(o->slot_versions+k,&o->instance.version);
@@ -1803,7 +1810,7 @@ FLASH_API int mos_strata_model_slot_clone(void *model) {
 }
 FLASH_API int mos_strata_model_slot_diff(void *model,mos_u32 slot,mos_u32 tag) {
  struct joint_owner *o=model;if(!o||o->load_phase!=10)return -EINVAL;
- if(o->step_phase||joint_drafting(o)||o->state_phase||o->close_phase)return -EBUSY;
+ if(o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase)return -EBUSY;
  int rc=joint_channel_get(o);if(rc)return rc;
  {const int *st=o->views[MOS_STRATA_ROLE_STEP].cpu;for(u32 r=0;st&&r<8;r++)pr_info("ROLE_FLASH_SLOT_STEPS tag=%u row=%u pos=%d nkv=%d nbid=%d width=%d\n",tag,r,st[4*r],st[4*r+1],st[4*r+2],st[4*r+3]);}
  rc=prefill_slot_diff(o,slot,tag);
@@ -1829,7 +1836,7 @@ static void joint_prefill_knobs(struct joint_owner *o) {
 FLASH_API int mos_strata_model_prompt(void *model,const int *tokens,mos_u32 count,mos_u32 position) {
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
  if(!model||!tokens||!count)return -EINVAL;struct joint_owner *o=model;
- if(o->step_phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ if(o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
  o->state_initial=false;
  joint_prefill_knobs(o);
  u64 begin=role_now_ns();
@@ -1852,7 +1859,7 @@ FLASH_API int mos_strata_model_prompt(void *model,const int *tokens,mos_u32 coun
 FLASH_API int mos_strata_model_prompt_multi(void *model,const int *tokens,const mos_u32 *counts,const mos_u32 *banks,mos_u32 n) {
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES && defined(MOS_STRATA_SLOT_PORTS) && MOS_STRATA_SLOT_PORTS
  if(!model||!tokens||!counts||!banks||!n||n>MOS_STRATA_SLOTS)return -EINVAL;struct joint_owner *o=model;
- if(o->step_phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ if(o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
  o->state_initial=false;
  joint_prefill_knobs(o);
  u64 begin=role_now_ns();
@@ -1877,20 +1884,12 @@ FLASH_API int mos_strata_model_poll(void *model,const int **output,mos_u32 *rows
  u64 begin=role_now_ns();
  if(o->phase_at)o->times[o->phase_kind]+=begin-o->phase_at;
  int rc=joint_step_poll(o);
- if(rc==0&&o->step_begin&&role_now_ns()-o->step_begin>4000000000ULL){
-  /* a step that does not finish: say how far it got, then fail it (never loop forever) */
-  pr_err("ROLE_FLASH_STEP_STUCK slots=%d step_phase=%u inst_state=%d graph_state=%d window_state=%d served=%u layers=%u cpu_complete=%d seq=%u flag=%u a=%u b=%u\n",(int)o->step_slots,o->step_phase,(int)o->instance.state,(int)o->instance.graph.state,
-   (int)o->instance.graph.window.state,o->instance.graph.window.served,o->instance.binding.image->layers,(int)o->instance.graph.cpu_complete,
-   READ_ONCE(*o->instance.binding.io.seq),READ_ONCE(*o->instance.binding.io.flag),READ_ONCE(*o->instance.binding.io.a),READ_ONCE(*o->instance.binding.io.b));
-  return -ETIMEDOUT;
- }
- if(rc<0)pr_err("ROLE_FLASH_STEP_FAIL rc=%d slots=%d step_phase=%u inst_state=%d cpu_error=%d result=%d graph_state=%d window_state=%d window_result=%d served=%u ple_cursor=%u rows=%u\n",rc,(int)o->step_slots,o->step_phase,(int)o->instance.state,o->instance.cpu_error,o->instance.result,(int)o->instance.graph.state,(int)o->instance.graph.window.state,o->instance.graph.window.result,o->instance.graph.window.served,o->instance.ple_cursor,o->instance.rows);
+ if(rc<0)pr_err("ROLE_FLASH_STEP_FAIL rc=%d slots=%d step_phase=%u inst_state=%d cpu_error=%d result=%d graph_state=%d window_state=%d window_result=%d served=%u ple_cursor=%u rows=%u\n",rc,(int)o->step_slots,o->execution.phase,(int)o->instance.state,o->instance.cpu_error,o->instance.result,(int)o->instance.graph.state,(int)o->instance.graph.window.state,o->instance.graph.window.result,o->instance.graph.window.served,o->instance.ple_cursor,o->instance.rows);
  o->phase_at=role_now_ns();o->times[MOS_PROFILE_POLL_NS]+=o->phase_at-begin;
  o->phase_kind=joint_profile_phase(o);if(rc!=1)return rc;
- const int *tokens=o->instance.binding.io.output;u32 kept=o->instance.kept;
+ const int *tokens=o->instance.binding.io.output;u32 kept=o->step_kept;
  for(u32 n=0;n<kept;n++)if(READ_ONCE(tokens[n])<0)return -EIO;
- o->completed_layers=o->instance.graph.window.served;
- rc=joint_step_retire(o);if(rc)return rc;
+ rc=joint_step_retire(o);if(rc!=1)return rc;
  u64 elapsed=role_now_ns()-o->step_begin;
  o->times[MOS_PROFILE_STEP_NS]+=elapsed;
  o->times[o->step_kind?MOS_PROFILE_DECODE_STEP_NS:MOS_PROFILE_PREFILL_STEP_NS]+=elapsed;
