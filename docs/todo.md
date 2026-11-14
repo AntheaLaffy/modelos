@@ -10,6 +10,23 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## Architecture first (07:30 UTC on 11-14, quote 261: "我们是不是把这个架构做好更好? 不然优化太慢了. 这周看起来没进展")
+This week went into tuning and re-measuring on a structure that departs from `docs/design.md` in the places listed in the next section. From now on every lane builds one piece of the design's architecture.
+
+**What runs on the GPU while the pieces are built.** A check that the piece works runs once, on what it touches. Do not tune and do not run a full scene for a small change. The standard benchmark pass runs once A, B and C have landed (quote 243). Each piece is done when its "done when" holds. Performance numbers come after, from the standard pass.
+
+| Piece | Governing design sentence | Done when | Lane |
+|---|---|---|---|
+| **A. Models bound at activation** | "An Image is what a model starts from … An Instance is a running model"; "Activating a model is itself a Step of disk and DMA Ops" | One build serves Qwen3-0.6B, Qwen3-8B and Flash. In one boot, each is activated from its own Image disk and parked again, with no rebuild | `codex` |
+| **B. A device-driven Flash Step** | "Inside a Step everything dynamic is data … which rules out posting work per layer from the owner"; Join `resident`: "no host rendezvous, decided on the device"; "semaphores at rendezvous"; "Rows are data, so any mix of Requests … runs on one Program" | Prompt and decode passes run as Programs with patch points. The device decides hits and the split, with no per-layer host wait in the pass. Several requests share one Program | `dma` |
+| **C. Versioned state and tiers** | "A Step writes shadow state and `Commit(n_keep)` … prompt checkpoints and parking all use it"; "Tiers are VRAM, pinned RAM and disk … `Move` is a batched Op overlapping compute, published at its fence" | A request that shares a prefix with an earlier one skips that prefix. Checkpoints move between VRAM, RAM and NVMe and come back. Experts stream from NVMe under a RAM limit | `kv` |
+| **D. Any shape** | M6: "Qwen served with kernels launched for any batch size and prompt length" | 8B and 0.6B serve any prompt length and batch through native composition | `codex`, after A |
+| **E. Step replay and policy tables** | "Step replay: … a recorded event log replays on a null GPU with a cost table; scheduling, batching and placement changes are then evaluated in CPU minutes"; "Policies produce tables. Hooks `fill`, `observe`, `plan`, `route`, `batch`" | A recorded Flash or 8B run replays on the CPU and predicts its first token and per-token time, close enough to rank policy changes. `route` and `batch` are wired and read by the mechanisms | `flash` (omp), with designs reviewed by a Codex lane |
+
+E is what makes later optimization fast: a change is ranked in CPU minutes before it costs a GPU run.
+
+**Measurement work in flight** stays at its next natural stop and does not grow: the agent-trace scenes, the many-model capacity search, and the 2K and 8K pairs. The agent-trace scenes are still needed for C, and the capacity search for A.
+
 ## Priority across lanes (06:00 UTC on 11-14, quote 259: "你现在最高收益的是啥? 是不是在绕圈这几天?")
 1. **Numbers that can be trusted** (`flash` item 0a). Every results line reports its output agreement with the reference engine. Baselines are measured cold, tables compare medians, and corpora are real text. In the last three days, decisions rested on garbled outputs, a warm Strata, a minimum against a median, and a 43-token placeholder corpus.
 2. **One kernel for every model** (`codex` item 1), then the **heterogeneous many-model host as a capacity search** on real traces at 100 and 500 ms (`flash`, the many-model host). This is the system result the paper still lacks, and it builds on the OS advantages already measured: cold start 7.00 s against 28.54 (CRIU) and 58.67 s (SGLang), and activation 0.30 s against 1.57 s (vLLM sleep).
