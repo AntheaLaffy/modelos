@@ -2199,7 +2199,7 @@ static int source_unload(struct source_instance *model) {
         rc=source_retire_object(&model->kv_table);if(rc)return rc;
     }
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_hold_object(objects[i]);if(rc)return rc;}
-    for(unsigned i=0;i<model->input->training_derivative_count;i++) {
+    for(unsigned i=0;model->input && i<model->input->training_derivative_count;i++) {
         rc=source_hold_object(&model->training_derivatives[i]);if(rc)return rc;
         rc=source_hold_object(&model->training_workspaces[i]);if(rc)return rc;
     }

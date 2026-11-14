@@ -492,6 +492,9 @@ static void directory_lifetime(void) {
     assert(source_unload(m)==-EIO&&m->descriptor.allocated&&context_objects[slot].data);
     assert(!strcmp(m->input->name,"directory-owned-name"));reject_registry_free=0;
     assert(!source_unload(m)&&!m->input&&!m->descriptor_bound&&!context_objects[slot].data);
+    /* The outer C context's free can fail after backend teardown. Retrying
+     * retirement, or retiring before a descriptor was accepted, has no input. */
+    assert(!source_unload(m)&&!m->input&&!m->descriptor.allocated);
     free(m);
     puts("NATIVE_DIRECTORY_LIFETIME_HOST_PASS original_source_alias=1 pending_program_fence_and_failed_free_retains_directory=1 no_gpu_math=1");
 }
