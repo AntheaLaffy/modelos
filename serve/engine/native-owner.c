@@ -282,6 +282,7 @@ struct source_instance {
     struct mos_native_model_op vllm_op;
     bool vllm_bank_checked;
     struct source_vllm_plan_key vllm_plan;
+    u64 vllm_plan_hits,vllm_plan_misses;
 
     unsigned frames_used,words,ops,quantum,count,chain_frame;
     bool chainable,chain_system,round_cpu_write,local_bound;
@@ -613,6 +614,9 @@ static u8 *source_stamps(struct source_instance *model) {return (u8 *)source_sig
 static void source_profile_control(struct source_instance *model,u32 op) {
     if(op<=1 || op==3)model->compiled.valid=false;
     else {
+        if(model->vllm_plan_hits || model->vllm_plan_misses)
+            pr_info("ROLE_NATIVE_PLAN family=vllm8b prepared_hits=%llu prepared_misses=%llu boundary=cpu_decode_preparation\n",
+                model->vllm_plan_hits,model->vllm_plan_misses);
         for(unsigned r=0;r<ARRAY_SIZE(model->role_ns);r++) if(model->role_launches[r])
             pr_info("ROLE_NATIVE_KERNEL role=%s launches=%llu ns=%llu\n",
                 source_program_role(model,r)?source_program_role(model,r):"other",model->role_launches[r],model->role_ns[r]);
@@ -623,6 +627,7 @@ static void source_profile_control(struct source_instance *model,u32 op) {
                     model->role_phase_valid[p][r],model->role_phase_invalid[p][r],model->role_phase_ns[p][r]);
     }
     memset(model->role_ns,0,sizeof(model->role_ns));memset(model->role_launches,0,sizeof(model->role_launches));
+    model->vllm_plan_hits=model->vllm_plan_misses=0;
     memset(model->role_phase_ns,0,sizeof(model->role_phase_ns));
     memset(model->role_phase_valid,0,sizeof(model->role_phase_valid));
     memset(model->role_phase_invalid,0,sizeof(model->role_phase_invalid));

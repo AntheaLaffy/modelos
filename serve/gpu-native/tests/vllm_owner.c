@@ -57,7 +57,7 @@ struct source_instance {
     struct mos_native_model_op vllm_op;struct source_program program[20];
     bool vllm_bank_checked;
     struct source_vllm_plan_key vllm_plan;struct source_compute_cache compiled;
-    u64 storage_owner;
+    u64 storage_owner,vllm_plan_hits,vllm_plan_misses;
     bool frame_constants_ready,profile_step,kernel_times,chainable,chain_system,local_bound;
     u32 release,chain_frame;
     struct source_object metadata,scratch,kv;u64 attention_metadata;
@@ -201,8 +201,10 @@ int main(int argc,char **argv){
     m->storage_owner++;assert(!source_vllm_post(m,0)&&full_bank_checks==1);
     m->frame_constants_ready=false;assert(!source_vllm_post(m,0)&&full_bank_checks==1);
     m->profile_step=true;assert(!source_vllm_post(m,0)&&full_bank_checks==1);
+    assert(m->vllm_plan_misses==1&&!m->vllm_plan_hits);
     m->kernel_times=true;assert(!source_vllm_post(m,0)&&full_bank_checks==1);
     assert(!source_vllm_post(m,0)&&!full_bank_checks);
+    assert(m->vllm_plan_misses==2&&m->vllm_plan_hits==1);
     m->vllm_bank[19].generation++;assert(source_vllm_post(m,0)==-EINVAL&&!m->compiled.valid&&!m->posted);
     m->vllm_bank[19].generation--;assert(!source_vllm_post(m,0)&&full_bank_checks==1);
     upload_error=-EIO;assert(source_vllm_post(m,0)==-EIO&&!m->compiled.valid&&!m->posted);upload_error=0;

@@ -171,7 +171,11 @@ static int source_vllm_group(struct source_instance *model,u32 first,u32 count,u
     bool reusable=decode && !first && !group && count==model->count;
     unsigned prefix_words=model->words,prefix_ops=model->ops,prefix_release=model->release;
     u64 prefix_bytes=model->times[MOS_PROFILE_DMA_BYTES],prefix_acquires=model->times[MOS_PROFILE_ACQUIRES];
-    if(reusable && source_vllm_plan_reuse(model,&p))return 0;
+    if(reusable && source_vllm_plan_reuse(model,&p)) {
+        if(model->profile_step)model->vllm_plan_hits++;
+        return 0;
+    }
+    if(reusable && model->profile_step)model->vllm_plan_misses++;
     model->compiled.valid=false;
     u64 destination=0;
     rc=mos_native_vllm8b_compose_step_v2(&p,&destination,model,source_vllm_emit);
