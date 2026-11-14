@@ -9,8 +9,6 @@ mod gpu;
 mod native;
 #[path = "../../serve/offload/image-moves.rs"]
 mod image_moves;
-#[path = "../../serve/offload/cache-moves.rs"]
-mod cache_moves;
 use core::ptr::addr_of_mut;
 use modelos_core::memory::{Kind, Move, ObjectId, ObjectMemory, Range, Tier};
 extern "C" {
