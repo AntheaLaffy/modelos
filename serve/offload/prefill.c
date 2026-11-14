@@ -619,7 +619,8 @@ static int prefill_moe_route(struct joint_owner *o,u32 l,u32 rows,bool normed) {
  memset((u8 *)p->host.cpu+p->choice_host+p->choice.flags,0,(g->experts+1)*sizeof(u32));
  bool share=o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&rows<1024;
  bool choose=share;
- if(choose&&p->cpu_n_tasks)return -EBUSY;
+ /* Previous-layer CPU tasks run when this chain is posted in submit().
+  * Choice commands use separate scratch and must preserve those tasks. */
  if(share&&o->policy.cpu_share_permille==PF_CPU_SHARE_AUTO) {
   p->share_wall_arm=prefill_share_arm(&p->share_gate,l);
   p->share_wall_set=(p->share_gate.layers-1)&1;p->share_wall_active=true;

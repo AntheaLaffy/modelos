@@ -103,6 +103,10 @@ int main(void) {
  }
  fresh();owner.policy.cpu_share_permille=500;owner.prefill.use_cc=true;owner.prefill.hmix.cpu=table;
  assert(!prefill_moe_route(&owner,0,141,true)&&owner.prefill.d2h&&owner.prefill.d2h_rows==141&&owner.prefill.counts_readback);
+ fresh();owner.policy.cpu_share_permille=500;owner.prefill.use_cc=true;owner.prefill.hmix.cpu=table;
+ owner.prefill.cpu_n_tasks=4;
+ assert(!prefill_moe_route(&owner,1,141,true)&&owner.prefill.d2h&&owner.prefill.counts_readback);
+ assert(owner.prefill.cpu_n_tasks==4); /* submit owns the preceding layer's CPU work */
  for(fail=1;fail<=2;) {
   int rejected=fail;fresh();fail=rejected;
   assert(prefill_moe_route(&owner,0,141,true)==-EIO&&!owner.prefill.counts_readback);
