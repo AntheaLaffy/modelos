@@ -8,6 +8,7 @@ import argparse
 from pathlib import Path
 import subprocess
 import tempfile
+from transfer_test_support import library
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -239,7 +240,7 @@ def main():
         subprocess.run(['cc', '-std=gnu11', '-O1', '-Wall', '-Wextra',
                         '-Werror', '-Wno-unused-function', '-Wno-unused-parameter',
                         '-Wno-misleading-indentation', '-I', str(ROOT), '-x', 'c', '-',
-                        str(ROOT / 'serve/memory/move.c'), '-o', binary],
+                        str(ROOT / 'serve/memory/move.c'), '-x', 'none', library(tmp), '-ldl', '-lpthread', '-lm', '-o', binary],
                        input=code, text=True, check=True)
         subprocess.run([binary], check=True)
 

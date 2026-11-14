@@ -27,3 +27,16 @@ pub extern "C" fn mos_data_image_unpin(_: *mut c_void) -> i32 {
 pub extern "C" fn mos_data_image_view(_: *const c_void, _: u64, _: u64, _: *mut c_void) -> i32 {
     panic!("Image lookup is outside the native command fixture")
 }
+#[no_mangle]
+pub extern "C" fn m3_native_copy_channel() -> u32 {
+    panic!("CE lease selection is outside the native command fixture")
+}
+#[no_mangle]
+pub extern "C" fn m3_native_channel_acquire_on(_: u32,
+    _: *mut modelos_gpu_native::channel::Aliases, _: *mut u64) -> i32 {
+    panic!("CE lease acquisition is outside the native command fixture")
+}
+#[no_mangle]
+pub extern "C" fn m3_native_channel_release(_: u64, _: u32) -> i32 {
+    panic!("CE lease return is outside the native command fixture")
+}

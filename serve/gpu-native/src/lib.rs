@@ -629,6 +629,7 @@ impl<'a> Kernel<'a> {
 
 pub mod attention;
 pub mod channel;
+pub mod transfer;
 pub mod checkpoint;
 pub mod checkpoint_copy;
 pub mod commit;

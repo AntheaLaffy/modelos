@@ -25,6 +25,7 @@ roots=(mos_role_sort_u32 mos_role_high_ram_probe mos_role_dma_alloc mos_role_dma
        mos_role_gpu_move_post mos_role_gpu_move_copy mos_role_gpu_move_commit
        mos_role_wait_word)
 roots+=(mos_role_training_bind mos_role_training_release)
+roots+=(mos_ce_linear_start mos_ce_linear_poll mos_ce_linear_cancel mos_ce_transfer_acquire mos_ce_transfer_start mos_ce_transfer_poll mos_ce_transfer_cancel mos_ce_transfer_release)
 roots+=(mos_strata_window_start mos_strata_window_poll mos_strata_window_retire
         mos_strata_graph_start mos_strata_graph_poll mos_strata_graph_retire)
 roots+=(mos_commit_initialize mos_commit_clone mos_commit_batch)

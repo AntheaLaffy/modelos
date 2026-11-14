@@ -20,3 +20,10 @@ The former timing-only expert/Flash copy probes and their private C batch
 encoder are deleted. Serving uses the Rust native DMA batch encoder and the
 actual transport above. Retained GPU jobs/results remain the evidence for
 historical copy overlap; no runtime timing hook is needed to keep them.
+
+Linear-copy progress and independent CE lease lifetime are now Rust in
+`../gpu-native/src/transfer.rs`; the C headers retain only ABI declarations
+and contracts. The owner-selected channel and platform's shared CE pool are
+unchanged. `python3 serve/hw/transfer-test.py` exercises the adjacent C contracts against
+that Rust service; `native-ce-relocation-test.py` also checks the actual native
+owner relocation functions through full copy, MMU and residency publication.
