@@ -132,6 +132,17 @@ impl Channel {
         }
         Ok(ticket)
     }
+    /// The word the GPU writes when this channel's release completes, and the
+    /// value it writes. An owner waiting for completion can then wait ON THE
+    /// ADDRESS (UMWAIT) instead of polling this Channel, which is the mechanism
+    /// `story.md` 3.4 lists in place of busy waits. Null before a release is
+    /// pending, because there is nothing to wait on yet.
+    pub fn release_word(&self) -> (*mut u32, u32) {
+        if self.pending_ticket == 0 {
+            return (core::ptr::null_mut(), 0);
+        }
+        (self.release, self.value)
+    }
     pub fn poll(&mut self, ticket: u64) -> Result<bool> {
         if self.pending_ticket == 0 || self.pending_ticket != ticket {
             return Err(Error::Invalid);

@@ -246,3 +246,7 @@ int mos_native_copy_parameters(const struct mos_native_copy *,
  * do not continue serving after a nonzero return. Build includes tests/gpu_native/fixture.c and
  * generates native-fixture-data.h from the pinned asset bundle. */
 #endif
+/* The address the GPU writes when `ticket`'s release completes, and the value
+ * it writes; the caller waits on the ADDRESS (mos_role_wait_word). Returns 1
+ * with both set, or 0 when the channel has no pending release. */
+int mos_native_release_word(const struct mos_native_channel *,unsigned **word,unsigned *value);

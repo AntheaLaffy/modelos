@@ -22,7 +22,8 @@ roots=(mos_role_sort_u32 mos_role_high_ram_probe mos_role_dma_alloc mos_role_dma
        mos_offload_image_load_cpu mos_offload_image_target mos_offload_image_location mos_offload_image_release mos_offload_image_unbind mos_offload_image_unbind_view
        mos_offload_image_post mos_offload_image_post_cpu mos_offload_image_poll mos_offload_image_acquire mos_offload_image_put
        mos_role_gpu_unmap mos_role_gpu_poll mos_role_gpu_mapping_granule mos_role_memory_contains mos_role_object_location mos_role_object_stats
-       mos_role_gpu_move_post mos_role_gpu_move_copy mos_role_gpu_move_commit)
+       mos_role_gpu_move_post mos_role_gpu_move_copy mos_role_gpu_move_commit
+       mos_role_wait_word)
 roots+=(mos_role_training_bind mos_role_training_release)
 roots+=(mos_native_requirements mos_native_prepare mos_native_qmd mos_native_pushbuffer
         mos_native_vllm8b_arena_bytes_v1 mos_native_vllm8b_arena_align_v1 mos_native_vllm8b_compose_step_v2

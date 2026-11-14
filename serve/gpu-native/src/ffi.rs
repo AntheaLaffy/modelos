@@ -698,6 +698,30 @@ pub unsafe extern "C" fn mos_native_poll(
         Err(e) => status(Err(e)),
     }
 }
+/// The address the GPU writes when `ticket`'s release completes, and the value
+/// it writes there. Null when this channel has no pending release. A caller
+/// waits on that ADDRESS (see `mos_role_wait_word`), which is how the owner
+/// sleeps rather than spinning between polls.
+///
+/// # Safety
+/// channel is a valid initialized Channel on the serialized owner.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_release_word(
+    channel: *const crate::channel::Channel,
+    word: *mut *mut u32,
+    value: *mut u32,
+) -> i32 {
+    if channel.is_null() || word.is_null() || value.is_null() {
+        return -22;
+    }
+    let (address, expected) = unsafe { (&*channel).release_word() };
+    unsafe {
+        word.write(address);
+        value.write(expected);
+    }
+    if address.is_null() { 0 } else { 1 }
+}
+
 /// # Safety
 /// channel is a valid initialized Channel. Pass the result to the platform's
 /// fenced channel return; this read alone does not release the platform lease.
