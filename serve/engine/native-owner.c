@@ -202,7 +202,7 @@ static const struct source_image source_default_image={
  * from this CPU input every Step; the hardware-owned copy is never read back. */
 struct source_compute_cache {
     struct mos_native_forward forward;
-    u32 last[SOURCE_REQUESTS],push[SOURCE_COMMAND_CAPACITY/4];
+    u32 last[SOURCE_REQUESTS],push[SOURCE_CACHE_WORDS];
     unsigned count,prefix_words,prefix_ops,prefix_release;
     unsigned words,frames,ops,release,chain_frame;
     u64 copy_bytes,acquires;
@@ -896,7 +896,8 @@ static bool source_compute_cache_reuse(struct source_instance *model,const struc
        (model->profile_step && !c->profiled) ||
        !model->count || model->count>SOURCE_REQUESTS || c->count!=model->count ||
        c->prefix_words!=model->words || c->prefix_ops!=model->ops || c->prefix_release!=model->release ||
-       c->words>SOURCE_COMMAND_BYTES/4-model->words ||
+       c->words>ARRAY_SIZE(c->push) || model->words>source_stream_commands(model)/4 ||
+       c->words>source_stream_commands(model)/4-model->words ||
        memcmp(&c->forward,f,sizeof(*f)) || memcmp(c->last,model->last,model->count*sizeof(u32)))return false;
     memcpy(source_commands(model)+model->words,c->push,c->words*sizeof(u32));
     model->words+=c->words;model->frames_used=c->frames;model->ops=c->ops;model->release=c->release;
@@ -911,7 +912,8 @@ static void source_compute_cache_save(struct source_instance *model,const struct
                                      u64 prefix_copy_bytes,u64 prefix_acquires) {
     struct source_compute_cache *c=&model->compiled;c->valid=false;
     if(model->training_programs || model->pending || model->round_cpu_write || !model->frames_used ||
-       !model->count || model->count>SOURCE_REQUESTS || prefix_words>model->words || model->words>SOURCE_COMMAND_BYTES/4)return;
+       !model->count || model->count>SOURCE_REQUESTS || prefix_words>model->words ||
+       model->words>source_stream_commands(model)/4 || model->words-prefix_words>ARRAY_SIZE(c->push))return;
     if(model->profile_step && (model->times[MOS_PROFILE_DMA_BYTES]<prefix_copy_bytes || model->times[MOS_PROFILE_ACQUIRES]<prefix_acquires))return;
     c->profiled=model->profile_step;
     c->copy_bytes=c->profiled?model->times[MOS_PROFILE_DMA_BYTES]-prefix_copy_bytes:0;
@@ -1121,7 +1123,7 @@ static int source_metadata_bind(struct source_instance *model) {
     SOURCE_META(lengths,source_layout_for(model)->rows*4);SOURCE_META(indptr,(source_layout_for(model)->rows+1)*4);
     SOURCE_META(indices,source_layout_for(model)->index_capacity*8);SOURCE_META(splits,source_layout_for(model)->rows*4);
     SOURCE_META(uneven,4096);SOURCE_META(tokens,SOURCE_REQUESTS*8);SOURCE_META(counter_zero,SOURCE_REQUESTS*4);SOURCE_META(qo,(SOURCE_REQUESTS+1)*8);
-    if(model->input->program_family) {
+    if(source_image_for(model)->program_family) {
     model->vllm_metadata=source_meta(model,&cursor,source_layout_for(model)->vllm_metadata);
     if(!model->vllm_metadata)return -ENOSPC;
     }
@@ -1353,6 +1355,7 @@ static u64 source_storage_serial; /* owner-serialized, distinct from reusable VA
 static int source_load_post(struct source_instance *model,const struct source_image *input) {
     if(!model || !input)return -EINVAL;
     if(input->program_family>1)return -EOPNOTSUPP;
+    struct source_layout layout;int supported=source_layout_derive(input,&layout);if(supported)return supported;
     int training=source_lora_programs(input);if(training<0)return training;
     int loss=source_loss_programs(input);if(loss<0)return loss;
     int rc=source_bind_image(model,input);if(rc)return source_activation_error("source_load",__LINE__,rc);
@@ -1374,7 +1377,7 @@ static int source_load_post(struct source_instance *model,const struct source_im
 static int source_load_prepare(struct source_instance *model) {
     int rc=source_image_acquire_poll(model);
     if(rc!=1)return rc<0?source_activation_error("source_load",__LINE__,rc):0;
-    if(source_stream_frames(model)>SOURCE_FRAME_CAPACITY || source_stream_commands(model)>sizeof(model->compiled.push))return -ENOSPC;
+    if(source_stream_frames(model)>SOURCE_FRAME_CAPACITY || source_stream_commands(model)>SOURCE_COMMAND_CAPACITY)return -ENOSPC;
     rc=m3_gpu_placement(&model->placement);if(rc)return source_activation_error("source_load",__LINE__,rc);
     if(model->placement.version!=M3_OWNER_PLACEMENT_VERSION ||
        model->placement.va&((1ULL<<32)-1) || model->placement.va_bytes<=8ULL<<30 ||

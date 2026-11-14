@@ -501,6 +501,7 @@ static void heterogeneous_layouts(void) {
     big.program_family=1;big.layer_count=36;big.hidden_size=4096;big.intermediate_size=12288;
     big.query_heads=32;big.kv_heads=8;big.head_dim=128;big.vocab_size=151936;
     big.rows=2048;big.sequence=8192;big.batch=16;big.kv_slots=32769;big.key=3;
+    big.attention_maximum=32;
     assert(!source_bind_image(a,&small)&&!source_bind_image(b,&big));
     const struct source_layout *x=source_layout_for(a),*y=source_layout_for(b);
     assert(x->scratch_bytes==SOURCE_SCRATCH_BYTES&&x->metadata_bytes==SOURCE_METADATA_BYTES);

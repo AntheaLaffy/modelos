@@ -5,6 +5,10 @@
  * Actual GPU/metadata allocations and token strides use the loaded Image. */
 #define SOURCE_FRAME_CAPACITY (512U*16U)
 #define SOURCE_COMMAND_CAPACITY (SOURCE_FRAME_CAPACITY*30U*sizeof(u32))
+/* The native composer may miss this bounded preparation cache and compose
+ * normally. The vLLM family does not use it; its full command arena is the
+ * separate, runtime-sized frame_input region. */
+#define SOURCE_CACHE_WORDS (SOURCE_TRAINING_FRAMES*30U)
 #define SOURCE_SLOT_CAPACITY (MOS_REQUEST_CAPACITY*1152U+1U)
 #define SOURCE_CELL_CAPACITY 8192U
 #define SOURCE_BLOCK_CAPACITY ((SOURCE_SLOT_CAPACITY-1)/16U)
@@ -45,7 +49,7 @@ static inline int source_layout_derive(const struct source_image *in,struct sour
     /* This is the existing original 8B host ABI, not another model's shape. */
     if(in->program_family && (in->layer_count!=36 || in->hidden_size!=4096 ||
        in->intermediate_size!=12288 || in->query_heads!=32 || in->kv_heads!=8 ||
-       in->head_dim!=128 || in->vocab_size!=151936 || batch>16))return -EOPNOTSUPP;
+       in->head_dim!=128 || in->vocab_size!=151936 || in->attention_maximum!=32 || batch>16))return -EOPNOTSUPP;
     struct source_layout l={.valid=true,.rows=rows,.sequence=sequence,.batch=batch,.kv_slots=slots,
         .cell_bytes=(u32)(kv*2),.chunk_tokens=(u32)(SOURCE_KV_CHUNK_BYTES/(kv*2)),
         .frames=in->program_family?SOURCE_FRAME_CAPACITY:(in->layer_count+1)*SOURCE_KERNELS,

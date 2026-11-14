@@ -22,6 +22,8 @@ class NativeLoadIdentity(unittest.TestCase):
 #define MOS_NATIVE_PROGRAM_FAMILY 0U
 struct program {const char *role;};
 struct source_image {u32 program_family,program_count;struct program *programs;};
+struct source_layout {bool valid;};
+static int source_layout_derive(const struct source_image *p,struct source_layout *out){(void)p;(void)out;return 0;}
 struct source_instance {bool live;u32 load_phase;u64 storage_owner,load_phase_at,va_lease;
  int training_programs,training_loss_programs;bool training_head_program,training_norm_program,training_down_program,training_silu_program,training_gate_up_program;};
 static int bind_error;

@@ -7,7 +7,7 @@ static int source_descriptor_compatible(const struct mos_native_descriptor *d) {
     struct source_image shape={.program_family=h->family,.layer_count=h->layers,.hidden_size=h->hidden,
         .intermediate_size=h->intermediate,.query_heads=h->query_heads,.kv_heads=h->kv_heads,
         .head_dim=h->head_dim,.vocab_size=h->vocab,.sequence=h->sequence,.output=h->output,
-        .batch=h->batch,.rows=h->rows,.kv_slots=h->kv_slots};
+        .batch=h->batch,.rows=h->rows,.kv_slots=h->kv_slots,.attention_maximum=h->attention_maximum};
     struct source_layout layout;int rc=source_layout_derive(&shape,&layout);if(rc)return rc;
     /* Catalogue adoption/text routing follows this layout batch. Keep its
      * current identity boundary explicit until those consumers are migrated. */

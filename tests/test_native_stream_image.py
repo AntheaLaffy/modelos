@@ -204,7 +204,7 @@ class NativeStreamImage(unittest.TestCase):
     def test_actual_stream_acquire_works_for_both_families_without_boot_rebinding(self):
         source=Path('serve/engine/native-owner.c').read_text()
         begin=source.index('static int source_stream_image_acquire_poll(')
-        end=source.index('#if MOS_NATIVE_PROGRAM_FAMILY == 1\nstatic int source_vllm_post',begin)
+        end=source.index('static int source_vllm_post',begin)
         drop=source.index('static int source_image_drop(')
         drop_end=source.index('/* The component input',drop)
         present=source.index('static int source_image_present(')
