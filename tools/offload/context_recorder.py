@@ -7,7 +7,7 @@ host source from stdin into its existing recorder.so, under the lane's normal
 build/GPU locks. Streaming output and actual I/O errors remain authoritative.
 """
 from pathlib import Path
-import argparse,subprocess
+import argparse,subprocess,os
 
 def source(text):
     start=text.index('static void write_all(const void *p, size_t n)\n{')
@@ -25,10 +25,15 @@ def main():
     p.add_argument('--dry-run',action='store_true');a=p.parse_args()
     text=source(a.recorder.with_suffix('.c').read_text())
     nv=Path('/workspaces/modelos/sources/nvidia-stock')
+    # Replace the live build name atomically; immutable job inputs may be
+    # hardlinks to its old inode. Never truncate old captured evidence.
+    target=a.recorder.with_name(a.recorder.name+'.context-compile')
     command=['gcc','-shared','-fPIC','-O2','-Wall','-Wextra','-pthread','-x','c','-','-ldl',
         '-I/workspaces/kernels','-I'+str(nv/'src/common/sdk/nvidia/inc'),
         '-I'+str(nv/'kernel-open/common/inc'),'-I'+str(nv/'kernel-open/nvidia-uvm'),
-        '-I'+str(nv/'src/nvidia/arch/nvalloc/unix/include'),'-o',str(a.recorder)]
+        '-I'+str(nv/'src/nvidia/arch/nvalloc/unix/include'),'-o',str(target)]
     print(command,flush=True)
-    if not a.dry_run:subprocess.run(command,input=text,text=True,check=True)
+    if not a.dry_run:
+        subprocess.run(command,input=text,text=True,check=True)
+        os.replace(target,a.recorder)
 if __name__=='__main__':main()
