@@ -49,3 +49,13 @@ fixture incorrectly expected progress after PLE had already finished; its
 assertion now requires actual progress only during the active job. Actual
 transport PF0/PF2/PF6 and observer/reset tests pass. Whole image TU syntax
 passes PF0/PF2/PF6 (about1.89s total). No GPU speedup is inferred.
+
+The first affected GPU attempt did not reach Flash: canonical build passed
+03:22:06–03:25:00, guest reached HTTP Ready, then perf control failed with
+StopIteration at03:25:10. No measured Requests/profile/PLE result exists.
+The new neutral native bootstrap loses its public default model name when
+the source context unloads: mos_engine_instance_unload clears service_engine,
+and mos_engine_native_model_name then returns neutral source_default_image.name
+(NULL). The existing unload control poll still seeks Qwen3-0.6B. Native lane
+has the exact lifetime repair request; no harness skip or fabricated name
+is introduced. Failed job bench-flash-ple-overlap-r1 and all evidence stay.
