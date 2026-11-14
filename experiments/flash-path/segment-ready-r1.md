@@ -30,3 +30,13 @@ One existing five-request scene provides affected-path evidence; no mode,
 shape, ring-size, clock or transfer-size sweep. The detached driver restores
 the sole canonical build to PF0 in its finally path; raw diagnostic job
 and logs stay. Full standard c1/c4 serving confirmation remains later.
+
+
+Published host checks pass for actual PF0/PF2 command paths and PF6 segment
+ordering. They check D/C precede the ready marker, original D and final
+marker addresses including high VA bits, mixed phase masks, final-route
+marker precedence, both-ticket retention, bounded record storage, invalid
+interval accounting and repeat-report reset. Two fixture-only omissions
+(the u16 alias and otherwise-unused shared helpers) were repaired and
+pushed; actual complete image TU syntax passed for PF0 and PF6. No GPU
+result is implied. Official existing-scene dry-run and driver AST passed.
