@@ -15,6 +15,9 @@ typedef uint64_t u64;
 /* Image owns the model's immutable description. Engine and provider adapters
  * import it here; Image does not import Engine or Request definitions. */
 struct mos_model_description {const char *name;u64 context;u32 vocab;};
+struct mos_image_text_source {u64 offset,bytes;};
+int mos_image_directory_text(const void *,u64,struct mos_image_text_source *);
+
 struct mos_data_image;
 /* Linux owner adapter to the Rust Image activation state machine.
  * The Image/model pointers and every pending fence remain owned on failure. */

@@ -51,6 +51,10 @@ class GraphWorkspace(c.Structure):
     _fields_=[(key,c.c_uint64) for key in ('tables','submissions','fences','counters','waits','selected','end')]
 
 
+class TextSource(c.Structure):
+    _fields_=[('offset',c.c_uint64),('bytes',c.c_uint64)]
+
+
 class Description(c.Structure):
     _fields_ = [('name', c.c_void_p), ('context', c.c_uint64), ('vocab', c.c_uint32)]
 class ProgramBank(c.Structure):
@@ -103,12 +107,31 @@ class FlashDescriptor(unittest.TestCase):
         cls.native = c.CDLL(str(cls.root/'image.so'))
         cls.native.mos_image_directory_describe.argtypes = [c.c_void_p,c.c_uint64,c.c_uint64,c.c_uint32,c.POINTER(Description)]
         cls.native.mos_image_directory_describe.restype = c.c_int
+        cls.native.mos_image_directory_text.argtypes=[c.c_void_p,c.c_uint64,c.POINTER(TextSource)]
+        cls.native.mos_image_directory_text.restype=c.c_int
         cls.native.mos_image_owner_layout.argtypes = [c.c_void_p,c.c_uint64,c.c_uint64,c.c_uint32,c.c_uint32,c.POINTER(GraphAbi),c.POINTER(Binding)]
         cls.native.mos_image_owner_layout.restype = c.c_int
 
     @classmethod
     def tearDownClass(cls):
         cls.temp.cleanup()
+
+    def test_tokenizer_extent_is_bound_from_the_same_immutable_image(self):
+        for text in [None,dict(offset=2,bytes=5)]:
+            payload=self.suffix(text=text)
+            raw=c.create_string_buffer(payload);out=TextSource(91,92)
+            self.assertEqual(self.native.mos_image_directory_text(raw,len(payload),c.byref(out)),0)
+            self.assertEqual((out.offset,out.bytes),(0,0) if text is None else (2,5))
+            if text:
+                broken=bytearray(payload)
+                directory=LOCATOR.unpack_from(broken,len(broken)-LOCATOR.size)[1]
+                text_at=struct.unpack_from('<I',broken,directory+88)[0]
+                struct.pack_into('<Q',broken,directory+text_at+8,100)
+                bad=c.create_string_buffer(bytes(broken));out=TextSource(91,92)
+                self.assertEqual(self.native.mos_image_directory_text(bad,len(broken),c.byref(out)),-22)
+                self.assertEqual((out.offset,out.bytes),(91,92))
+        with self.assertRaises(ValueError):
+            self.suffix(text=dict(offset=7,bytes=2))
 
     def decode(self, payload, capacity=16384, vocab=151936):
         raw = c.create_string_buffer(payload)

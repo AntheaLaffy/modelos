@@ -193,7 +193,8 @@ def prepare(config, header, *, programs=None, graphs=None):
         context = int(arguments[arguments.index('--max-context')+1])
         description = dict(key=2, name=text_meta['model'], context=context, vocab=text_meta['vocab'])
         footer = flash_descriptor(payload_bytes=payload.stat().st_size, programs=programs,
-            data=tensor_source,controls=control_report['source'] if control_report else None,graphs=graphs,**description)
+            data=tensor_source,controls=control_report['source'] if control_report else None,graphs=graphs,
+            text=dict(offset=text_offset,bytes=text_bytes),**description)
         combined = header.parent/'strata-model-initialization.bin'
         temporary = combined.with_suffix('.next')
         try:
@@ -217,8 +218,6 @@ def prepare(config, header, *, programs=None, graphs=None):
         lines += ['{0,0,{0}}']
     lines += ['};']
     lines += prefill_lines
-    lines += [f'#define MOS_STRATA_TEXT_BYTES {text_bytes}ULL',
-              f'#define MOS_STRATA_TEXT_OFFSET {text_offset}ULL']
     header.write_text('\n'.join(lines)+'\n')
     return payload, dict(manifest=str(manifest), controls=control_report, description=description,source=tensor_source,
                      tokenizer=dict(directory=str(text_directory), bytes=text_bytes, offset=text_offset,

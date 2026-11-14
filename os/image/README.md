@@ -62,3 +62,11 @@ adapters. It includes the private native wire and payload declarations and
 has no Engine dependency. The old `serve/core/image.h` is removed.
 The remaining Graph/Loader resource headers describe the Linux provider
 bridge while its resource types move into their sole owner modules.
+
+
+The initialized-directory wire version5 carries an optional tokenizer JSON
+extent in the original model input. `mos_image_directory_text` returns that
+checked, immutable span through the public interface. Each Instance borrows
+its own bytes through CPU text initialization and close; the old compiled
+text offset/length macros and conditional build paths are deleted. A directory
+without text has a zero span and allocates no model text state.

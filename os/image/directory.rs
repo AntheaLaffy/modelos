@@ -33,7 +33,8 @@ struct Root {
     controls: u32,
     graphs: u32,
     state: u32,
-    reserved: [u8; 8],
+    text: u32,
+    reserved: u32,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -87,6 +88,12 @@ pub struct Description {
     pub context: u64,
     pub vocab: u32,
 }
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct TextSource {
+    pub offset: u64,
+    pub bytes: u64,
+}
 /// Checked metadata is independent of transport, allocation and GPU visibility.
 /// Instance publication still requires its initialization and Program fences.
 pub struct Directory<'a> {
@@ -96,6 +103,7 @@ pub struct Directory<'a> {
     pub tensors: Tensors<'a>,
     controls: Tensors<'a>,
     pub graphs: Graphs<'a>,
+    text: TextSource,
 }
 fn align(n: u64, a: u64) -> Result<u64, i32> {
     if !a.is_power_of_two() {
@@ -127,7 +135,7 @@ impl<'a> Directory<'a> {
         let maps = u64::from(r.banks) + u64::from(r.bank_count) * size_of::<ProgramBank>() as u64;
         let data = u64::from(r.maps) + u64::from(r.map_count) * size_of::<Alias>() as u64;
         if r.magic != *b"MOSFLS01"
-            || r.version != 4
+            || r.version != 5
             || r.header_bytes != ROOT_BYTES as u32
             || r.payload_bytes == 0
             || align(r.payload_bytes, 8)? != loc.offset
@@ -140,7 +148,7 @@ impl<'a> Directory<'a> {
             || r.banks != ROOT_BYTES as u32
             || u64::from(r.maps) != maps
             || u64::from(r.data) != data
-            || r.reserved != [0; 8]
+            || r.reserved != 0
             || r.state != 0
         {
             return Err(-22);
@@ -155,7 +163,22 @@ impl<'a> Directory<'a> {
         }
         tensors.disjoint(&controls)?;
         let graphs = Graphs::parse(directory, r.graphs)?;
-        if u64::from(r.name) != graphs.end() { return Err(-22); }
+        let mut metadata_end = graphs.end();
+        let text = if r.text == 0 {
+            TextSource::default()
+        } else {
+            if u64::from(r.text) != metadata_end { return Err(-22); }
+            let text: TextSource = record(directory, r.text as usize)?;
+            if text.bytes == 0
+                || text.offset > r.payload_bytes
+                || text.bytes > r.payload_bytes - text.offset
+            {
+                return Err(-22);
+            }
+            metadata_end = metadata_end.checked_add(size_of::<TextSource>() as u64).ok_or(-22)?;
+            text
+        };
+        if u64::from(r.name) != metadata_end { return Err(-22); }
         let strings = directory.get(r.name as usize..).ok_or(-22)?;
         let end = strings.iter().position(|&b| b == 0).ok_or(-22)?;
         if end == 0 || end + 1 != strings.len() {
@@ -168,6 +191,7 @@ impl<'a> Directory<'a> {
             tensors,
             controls,
             graphs,
+            text,
         };
         let mut cursor = 0u64;
         let mut alias_cursor = 0u32;
@@ -323,6 +347,25 @@ pub unsafe extern "C" fn mos_image_directory_describe(
     }
 }
 /// # Safety
+/// The original immutable input remains readable through the text consumer.
+#[no_mangle]
+pub unsafe extern "C" fn mos_image_directory_text(
+    raw: *const c_void,
+    bytes: u64,
+    out: *mut TextSource,
+) -> i32 {
+    if out.is_null() {
+        return -22;
+    }
+    match input(raw, bytes) {
+        Ok(image) => {
+            out.write(image.text);
+            0
+        }
+        Err(e) => e,
+    }
+}
+/// # Safety
 /// Same immutable borrowed input contract as describe. prefix and strides
 /// describe the caller's actual owner ABI, not model-selected object sizes.
 /// No allocation occurs here; output is published only after complete checks.
@@ -359,6 +402,7 @@ mod tests {
         assert_eq!(size_of::<ProgramSource>(), 32);
         assert_eq!(size_of::<OwnerBinding>(), 192);
         assert_eq!(size_of::<Description>(), 24);
+        assert_eq!(size_of::<TextSource>(), 16);
     }
     #[test]
     fn truncated_and_overflowing_directory_ranges_are_rejected() {
