@@ -111,6 +111,46 @@ first token 0.72-1.17x (the worst row is one inflight request, `sg5-0` in
 
 Per request on `bench-flash-full-r1-c1` after the emitted-count fix: first
 0.94, 1.03, 1.05, 0.99, 0.97 and per token 0.96, 0.99, 0.93, 0.86, 0.91.
+
+## Ranking a policy change: `--fit`
+
+`job()` fits the table on the job it replays, so every point sits on the line
+fitted from it and the residual is zero by construction. That is a check of
+the arithmetic, not a prediction, and it cannot rank anything. `--fit <job>`
+(repeatable) fits the table on other runs and holds this one out:
+
+```
+./modelos replay <held-out job> --fit <job A> --fit <job B>
+```
+
+Measured with the three retained `cpu_share` deployments (auto, fixed 450,
+off), fitting on two and predicting the third:
+
+| held out | first ratio | per-token ratio |
+|---|---|---|
+| `cpu-share-auto-1794545002679603116` | 1.08 | 1.03 |
+| `cpu-share-fixed450-1794545850926632007` | 1.09 | 1.00 |
+| `cpu-share-off-1794562411936615416` | 0.98 | **0.71** |
+
+The third row is the one to read: with the share off, requests route 11% to
+22% of rows to the CPU, and a rule fitted on the two share-on deployments
+(2% to 7%) extrapolates. **A linear rule predicts inside the range it was
+fitted on.** So each entry carries `x_min`/`x_max`, and the report names the
+requests that leave it:
+
+```
+3 request(s) route a CPU share outside the fitted range (up to 0.217)
+```
+
+Fitted jointly over all three deployments the rule is `7.43 + 104.3 * share`
+ms per window with mean absolute error 1.07 to 1.83 ms on windows of 11.0 and
+20.4 ms. So the relation holds across the policy change; what a single narrow
+fit cannot do is reach the far end of it. Ranking needs the deployments
+spanning the change, which is what a policy sweep records.
+
+**Boundary:** three jobs, one model, five prompts, 128 output tokens, one
+client. The ratios are per request; the pooled figure hides `sg5-3` at 0.82
+under a 1.09 first-token ratio in the fixed-share row.
 Per request on `bench-flash-share-strata-r2-auto-ab-1`, a job that predates the
 fix: first 0.98, 1.02, 1.03, 0.99, 0.99 and per token 0.88, 0.80, 0.74, 0.70,
 0.78 -- those tokens came out before the denominator was right, and a re-run of

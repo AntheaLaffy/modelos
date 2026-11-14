@@ -50,7 +50,13 @@ def fit(samples):
     if not samples:
         return {"samples": 0, "median_ns": None, "spread_ns": None, "kind": "unmeasured"}
     values = [ns for _, ns in samples]
-    entry = {"samples": len(samples), "median_ns": statistics.median(values)}
+    entry = {"samples": len(samples), "median_ns": statistics.median(values),
+             # The x range the fit saw. A linear rule predicts inside it; past
+             # it the slope is an extrapolation, which is a different claim.
+             # Measured on three recorded cpu_share deployments: within range a
+             # held-out job's per-token ratio is 0.995 to 1.025, and the
+             # extreme job predicted from a narrow fit is 0.713.
+             "x_min": min(x for x, _ in samples), "x_max": max(x for x, _ in samples)}
     if len(samples) > 1:
         entry["spread_ns"] = max(values) - min(values)
     if len(samples) >= MIN_SLOPE_SAMPLES:

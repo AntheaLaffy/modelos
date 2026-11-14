@@ -143,6 +143,72 @@ class Replay(unittest.TestCase):
         self.assertLess(result["paired"][0]["per_token_ns"],
                         result["paired"][-1]["per_token_ns"])
 
+    def test_a_table_fitted_elsewhere_predicts_this_job(self):
+        # A table fitted on the job it replays has a zero residual by
+        # construction, so it cannot show that a policy change is ranked. The
+        # held-out job must be predicted by a rule fitted on the OTHER one.
+        def scene(share, cost_ns, path):
+            path.mkdir(parents=True, exist_ok=True)
+            lines = "".join(
+                f"ROLE_FLASH_PROMPT idx={index} request={index + 1} count=100 tokens=1 last=2\n"
+                f"ROLE_FLASH_PREFILL_TIME skip_copies=0 status=0 tokens=99 total_ns=100000 "
+                f"ple_ns=7 gpu_wait_ns=40000 runs=9 launches=90 bind_ns=700 copies=9 copy_bytes=90 "
+                f"resident_experts=6 segments=6\n"
+                f"ROLE_FLASH_DECODE policy=strata workers=8 windows=1 rows=100 "
+                f"routed=1000 cpu_rows={int(1000 * one)} cpu_experts=9 step_ns={total} "
+                f"router_wait_ns=9 device_ns=9\n"
+                for index, (one, total) in enumerate(zip(share, cost_ns)))
+            observed = [{"case_id": f"c{index}", "complete": True, "ttft_ms": 0.13,
+                         "tpot_ms": total / 1e6 / 100, "output_tokens": 100}
+                        for index, total in enumerate(cost_ns)]
+            return job(path, log=lines, observed=observed)
+        with tempfile.TemporaryDirectory() as temporary:
+            # Four shares on one line, which is what a slope needs.
+            fit_log, fit_observed = scene((0.02, 0.04, 0.06, 0.08),
+                                           (300000, 340000, 380000, 420000),
+                                           Path(temporary) / "fit")
+            held_log, held_observed = scene((0.05,), (360000,), Path(temporary) / "held")
+            result = replay.job(held_log, held_observed, [(fit_log, fit_observed)])
+            own = replay.job(held_log, held_observed)
+        # Fit elsewhere: the rule carries a slope and its range.
+        rule = result["cost_table"]["cpu_share"]
+        self.assertEqual(rule["kind"], "linear")
+        self.assertAlmostEqual(rule["x_max"], 0.08)
+        # The held-out prediction lands on the line the other job measured.
+        predicted = result["paired"][0]["per_token_ns"]
+        self.assertAlmostEqual(predicted, 360000 / 100, delta=0.05 * 360000 / 100)
+        # Fit on itself: one point, so no slope, and the constant is its own
+        # cost -- the residual is zero because there was nothing to predict.
+        self.assertEqual(own["cost_table"]["cpu_share"]["kind"], "constant")
+
+    def test_a_share_past_the_fitted_range_is_named(self):
+        # A linear rule predicts inside its range; past it the slope is an
+        # extrapolation. The replay must say which requests left the range.
+        def scene(lines_of, path):
+            path.mkdir(parents=True, exist_ok=True)
+            text = "".join(
+                f"ROLE_FLASH_PROMPT idx=0 request=1 count=100 tokens=1 last=2\n"
+                f"ROLE_FLASH_PREFILL_TIME skip_copies=0 status=0 tokens=99 total_ns=100000 "
+                f"ple_ns=7 gpu_wait_ns=40000 runs=9 launches=90 bind_ns=700 copies=9 copy_bytes=90 "
+                f"resident_experts=6 segments=6\n"
+                f"ROLE_FLASH_DECODE policy=strata workers=8 windows=1 rows=100 routed=1000 "
+                f"cpu_rows={int(1000 * share)} cpu_experts=9 step_ns={cost_ns} "
+                f"router_wait_ns=9 device_ns=9\n"
+                for share, cost_ns in lines_of)
+            return job(path, log=text,
+                       observed=[{"case_id": f"c{index}", "complete": True, "ttft_ms": 0.13,
+                                  "tpot_ms": 0.001, "output_tokens": 100}
+                                 for index in range(len(lines_of))])
+        with tempfile.TemporaryDirectory() as temporary:
+            fit_log, fit_observed = scene(((0.02, 300000), (0.04, 340000),
+                                           (0.06, 380000), (0.08, 420000)),
+                                          Path(temporary) / "fit")
+            held_log, held_observed = scene(((0.30, 900000),), Path(temporary) / "held")
+            result = replay.job(held_log, held_observed, [(fit_log, fit_observed)])
+        flagged = [row for row in result["paired"] if row.get("extrapolated_share")]
+        self.assertEqual(len(flagged), 1)
+        self.assertAlmostEqual(flagged[0]["extrapolated_share"][1], 0.30)
+
     def test_the_tail_is_measured_from_the_job_and_absent_without_it(self):
         with tempfile.TemporaryDirectory() as temporary:
             log, observed = job(temporary)

@@ -25,12 +25,24 @@ def main(argv=None):
                         help="the owner's serial log within the job")
     parser.add_argument("--observed", default="requests-observed.jsonl",
                         help="the request rows the GPU produced within the job")
+    parser.add_argument("--fit", action="append", default=[], metavar="JOB",
+                        help="fit the cost table from this job too (repeatable); "
+                             "with it the replayed job is held out and its residual "
+                             "is a prediction rather than the fit's own")
     parser.add_argument("--json", action="store_true", help="print the replay as JSON")
     args = parser.parse_args(argv)
 
     from pathlib import Path
     root = Path(args.job)
-    result = replay.job(root / args.log, root / args.observed)
+    fit_logs = []
+    for name in args.fit:
+        other = Path(name)
+        log = other / args.log
+        if not log.is_file() and (other / "modelos" / Path(args.log).name).is_file():
+            log = other / "modelos" / Path(args.log).name
+        rows = other / args.observed
+        fit_logs.append((log, rows if rows.is_file() else None))
+    result = replay.job(root / args.log, root / args.observed, fit_logs)
     if args.json:
         print(json.dumps(result, indent=1, default=str))
         return 0
@@ -55,6 +67,15 @@ def main(argv=None):
               f"{ms(row.get('observed_first_ns')):>11}{ratio(row.get('first_ratio')):>7}"
               f"{ms(row.get('per_token_ns')):>11}{ms(row.get('observed_per_token_ns')):>9}"
               f"{ratio(row.get('per_token_ratio')):>7}")
+    # A linear rule predicts inside the x range it was fitted on. Past it the
+    # slope is an extrapolation and the ratio is a different claim, so name the
+    # requests that leave the range instead of leaving it to be discovered.
+    outside = [row for row in result["paired"] if row.get("extrapolated_share")]
+    if outside:
+        worst = max(row["extrapolated_share"][1] for row in outside)
+        print(f"\n{len(outside)} request(s) route a CPU share outside the fitted range"
+              f" (up to {worst:.3f}); a rule predicts inside its range only",
+              flush=True)
     # A phase the table could not fit is a prediction gap, and saying so is the
     # point of the table: a reader must not take a constant for a measurement.
     constants = sorted(name for name, entry in result["cost_table"].items()

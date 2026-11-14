@@ -233,9 +233,22 @@ def replay(records, fitted):
         # A request's windows share one emitted count, so it divides once:
         # `speculation.emitted` is the request's total, not a per-window figure.
         tokens_out = emitted if isinstance(emitted, int) and emitted else total_tokens
+        # A share past the fitted range is an extrapolation, and saying which
+        # request left the range is what keeps a ratio from reading as a
+        # measurement: on the recorded deployments the same rule predicts a
+        # held-out job at 0.995-1.025 inside the range and 0.713 past it.
+        entry = fitted.get(CPU_SHARE) or {}
+        share_out = None
+        for window in windows:
+            share = _cpu_share(window)
+            if share is None or entry.get("x_min") is None:
+                continue
+            if share < entry["x_min"] or share > entry["x_max"]:
+                share_out = (min(share, share_out[0]) if share_out else share,
+                             max(share, share_out[1]) if share_out else share)
         predicted.append({"index": index, "input_tokens": tokens, "first_ns": first,
                           "per_token_ns": total_ns / tokens_out if tokens_out else None,
-                          "unmeasured": unmeasured})
+                          "unmeasured": unmeasured, "extrapolated_share": share_out})
     return predicted
 
 
@@ -268,11 +281,33 @@ def compare(predicted, observed):
     return paired
 
 
-def job(log, observed_path):
-    """Read a job's serial log and its observed rows, and replay it."""
+def job(log, observed_path, fit_logs=()):
+    """Read a job's serial log and its observed rows, and replay it.
+
+    `fit_logs` are other runs whose records fit the cost table, in the shape
+    `[(log path, observed rows path or None)]`. A table fitted on the job it
+    replays cannot rank anything: every point sits on the line it was fitted
+    from, so the residual is zero by construction and says only that the model
+    has as many parameters as the run has cases. Ranking a policy change needs
+    a table fitted on OTHER deployments, and then this job predicted.
+
+    Measured on the three recorded `cpu_share` deployments (auto, fixed 450,
+    off): a table fitted on the other two predicts the held-out job's
+    per-token ratio at 0.995 and 1.025 when its share lies inside the fitted
+    range, and at 0.713 when it does not. So the entry's `x_min`/`x_max` is
+    reported with the prediction rather than left implicit.
+    """
     records = events.requests(log)
     rows = observed(observed_path)
-    fitted = table(records, list(rows.values()))
+    if fit_logs:
+        fit_records, fit_observed = [], []
+        for fit_log, fit_observed_path in fit_logs:
+            fit_records.extend(events.requests(fit_log))
+            if fit_observed_path is not None:
+                fit_observed.extend(observed(fit_observed_path).values())
+        fitted = table(fit_records, fit_observed)
+    else:
+        fitted = table(records, list(rows.values()))
     predicted = replay(records, fitted)
     patch_table, unobserved = patches(events.patchpoints(log))
     # The idle between points is what a table fitted from durations alone
