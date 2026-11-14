@@ -15,3 +15,8 @@ Run only the focused contract for the mechanism being changed. CPU tests do
 not establish GPU execution or model-output equivalence. Hardware probes are
 single functional checks; standard serving acceptance compares actual outputs
 with the reference engine. Timing experiments are currently deferred.
+
+The former timing-only expert/Flash copy probes and their private C batch
+encoder are deleted. Serving uses the Rust native DMA batch encoder and the
+actual transport above. Retained GPU jobs/results remain the evidence for
+historical copy overlap; no runtime timing hook is needed to keep them.
