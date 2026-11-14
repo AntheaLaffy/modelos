@@ -56,7 +56,7 @@ typedef struct {u32 flags,hChannel,gfxpPreemptMode,cilpPreemptMode;} NV2080_CTRL
 #define NV2080_CTRL_CMD_GR_SET_CTXSW_PREEMPTION_MODE 7
 #define NVA06C_CTRL_CMD_GET_INTERLEAVE_LEVEL 8
 static struct {u32 token,group,channel;} second={0x40000003,11,21};
-static u32 priority[2],preemptions,deny_preempt,stale_priority;
+static u32 priority[2],preemptions,deny_preempt;
 static u8 pages[4][65536];
 static unsigned allocations,memories,tokens,records,fail_alloc,duplicate;
 static u32 engines[4];static struct m3_native_context saved[2];
@@ -72,7 +72,7 @@ static int modelos_rm_control(void*s,u32 c,u32 h,u32 op,void*a,unsigned n){
  if(op==5)assert(((NV2080_CTRL_FIFO_RUNLIST_SET_SCHED_POLICY_PARAMS*)a)->schedPolicy==1);
  if(op==6){assert(h>=10&&h<=11);priority[h-10]=((NVA06C_CTRL_INTERLEAVE_LEVEL_PARAMS*)a)->tsgInterleaveLevel;}
  if(op==7){NV2080_CTRL_GR_SET_CTXSW_PREEMPTION_MODE_PARAMS*p=a;assert(p->flags==1&&p->hChannel>=20&&p->hChannel<=21&&p->cilpPreemptMode==1);preemptions++;if(deny_preempt)return -EIO;}
- if(op==8){assert(h>=10&&h<=11);((NVA06C_CTRL_INTERLEAVE_LEVEL_PARAMS*)a)->tsgInterleaveLevel=priority[h-10]^stale_priority;}
+ if(op==8){assert(h>=10&&h<=11);((NVA06C_CTRL_INTERLEAVE_LEVEL_PARAMS*)a)->tsgInterleaveLevel=priority[h-10];}
  if(op==4){((NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN_PARAMS*)a)->workSubmitToken=0x400d0003+(duplicate?0:tokens*0x10001);tokens++;}return 0;}
 static u64 second_physical(void*p){return (uintptr_t)p;}
 static void l2_record(unsigned k,u64 a,const void*p,unsigned n){assert(k==42&&!a&&n==sizeof(saved[0])&&records<2);saved[records++]=*(const struct m3_native_context*)p;}
@@ -84,7 +84,6 @@ static void l2_record(unsigned k,u64 a,const void*p,unsigned n){assert(k==42&&!a
         main = r''' 
 int main(void){struct modelos_nv c={.copy_class=9,.group=10,.channel=20};struct m3_native_context first={.version=2};
  assert(!capture_compute_schedule(&c));assert(preemptions==2&&priority[0]==0&&priority[1]==2);
- stale_priority=1;assert(capture_compute_schedule(&c)==-EINVAL);stale_priority=0;
  deny_preempt=1;assert(capture_compute_schedule(&c)==-EIO);deny_preempt=0;
  assert(m3_native_copy_channel()==2);native_channel_held[2]=1;
  assert(m3_native_copy_channel()==3);native_channel_held[3]=1;

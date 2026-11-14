@@ -90,12 +90,8 @@ static int capture_compute_schedule(struct modelos_nv *c)
             NVA06C_CTRL_CMD_SET_INTERLEAVE_LEVEL,&priority,sizeof(priority)));
         RM_TRY("compute-preempt-mode",modelos_rm_control(c->stack,c->client,c->subdevice,
             NV2080_CTRL_CMD_GR_SET_CTXSW_PREEMPTION_MODE,&preempt,sizeof(preempt)));
-        NVA06C_CTRL_INTERLEAVE_LEVEL_PARAMS actual={0};
-        RM_TRY("compute-interleave-read",modelos_rm_control(c->stack,c->client,groups[i],
-            NVA06C_CTRL_CMD_GET_INTERLEAVE_LEVEL,&actual,sizeof(actual)));
-        if(actual.tsgInterleaveLevel!=priority.tsgInterleaveLevel)return -EINVAL;
         pr_info("MODELOS_COMPUTE_SCHEDULE channel=%x interleave=%u compute_preempt=%u\n",
-            channels[i],actual.tsgInterleaveLevel,preempt.cilpPreemptMode);
+            channels[i],priority.tsgInterleaveLevel,preempt.cilpPreemptMode);
     }
     return 0;
 fail:

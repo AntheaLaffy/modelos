@@ -47,7 +47,8 @@ serving reference equivalence still require their functional GPU receipts.
 
 The compute pair uses the original RM channel-interleaved runlist policy:
 channel0 has LOW interleave and channel1 HIGH, and both request CTA compute
-preemption before handoff. The producer reads back each interleave setting and
-propagates a rejected policy/preemption control. This is not evidence that an
+preemption before handoff. The producer propagates a rejected policy/preemption control.
+GB202 accepts these SET controls but returns NV_ERR_NOT_SUPPORTED for the
+optional GET_INTERLEAVE_LEVEL query, so no readback result is claimed. This is not evidence that an
 in-flight compute kernel has actually been preempted; the hardware functional
 probe must establish independent progress before serving acceptance.
