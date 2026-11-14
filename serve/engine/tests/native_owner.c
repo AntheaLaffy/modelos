@@ -114,6 +114,7 @@ static void bind_object_group(struct source_object *o) {
 static struct source_instance source_model;
 static struct source_instance *channel_model;
 static bool channel_held;
+static unsigned channel_release_busy;
 static u64 channel_generation;
 static u64 context_epoch;
 u64 m3_native_channel_epoch(void){return context_epoch;}
@@ -136,7 +137,8 @@ int role_native_image_stream_open(void **reader,u64 *bytes){(void)reader;(void)b
 int role_native_image_stream_read(void *reader,u64 offset,void *destination,u32 bytes){(void)reader;(void)offset;(void)destination;(void)bytes;return -EOPNOTSUPP;}
 int role_native_image_stream_close(void *reader){(void)reader;return -EOPNOTSUPP;}
 int m3_native_channel_release(u64 lease,u32 put) {
-    assert(channel_held && lease==channel_generation && !channel_model->pending && !channel_model->step_queued);
+    assert(channel_held && lease==channel_generation && !channel_model->pending);
+    if(channel_release_busy){channel_release_busy--;return -EBUSY;}
     channel_held=false;if(context_epoch!=~0ULL)context_epoch++;return 0;
 }
 int mos_native_channel_init(struct mos_native_channel *channel,const struct mos_native_channel_aliases *aliases) {return 0;}
@@ -313,6 +315,10 @@ static void move_until_forward(void) {
         assert(source_poll(&source_model,&out)==0);
         if(stage==3) {free(move_from);move_from=NULL;}
         assert(++cycles<16);
+    }
+    /* Move completion and compute start are separate owner progress calls. */
+    if(!source_model.pending) {
+        u32 out;completion=0;assert(source_poll(&source_model,&out)==0);
     }
     assert(source_model.step_queued && source_model.pending);
 }
@@ -557,7 +563,10 @@ static void instance_states(void) {
     assert(a->owners[0]==7 && !b->owners[0] && a->prompt[0][0]==10);
     *(u64 *)source_meta_cpu(a,a->forward.tokens)=101;
     assert(source_poll(a,&out)==0 && a->positions[0]==0);
-    completion=1;assert(source_poll(a,&out)==1 && out==101);
+    completion=1;channel_release_busy=1;out=77;
+    assert(source_poll(a,&out)==0 && out==77 && a->step_queued && channel_held);
+    assert(source_release(a,&wa)==-EBUSY);
+    assert(source_poll(a,&out)==1 && out==101);
     assert(a->positions[0]==2 && !b->positions[0] && !channel_held);
     assert(source_reserve_budget(b,&wb,pb,2)==0);
     completion=0;assert(source_submit(b,0,1,&wb)==0 && channel_model==b);

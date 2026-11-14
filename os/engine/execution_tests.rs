@@ -8,6 +8,7 @@ struct Device {
     no_ticket: bool,
     upload: i32,
     starts: u32,
+    start_error: i32,
     run: i32,
     observed: u32,
     observe: i32,
@@ -16,6 +17,7 @@ struct Device {
     retires: u32,
     release_busy: u32,
     releases: u32,
+    release_error: i32,
 }
 unsafe fn device<'a>(o: Owner) -> &'a mut Device {
     &mut *o.cast()
@@ -35,8 +37,9 @@ unsafe extern "C" fn upload(o: Owner, ticket: u64) -> i32 {
     device(o).upload
 }
 unsafe extern "C" fn start(o: Owner) -> i32 {
-    device(o).starts += 1;
-    0
+    let d = device(o);
+    d.starts += 1;
+    d.start_error
 }
 unsafe extern "C" fn poll(o: Owner) -> i32 {
     device(o).run
@@ -66,7 +69,7 @@ unsafe extern "C" fn release(o: Owner) -> i32 {
         d.release_busy -= 1;
         -16
     } else {
-        0
+        d.release_error
     }
 }
 fn ports(d: &mut Device) -> Ports {
@@ -187,5 +190,73 @@ fn failed_observation_cannot_repeat_effects() {
         assert_eq!(d.observed, 1);
         assert_eq!(mos_execution_retire(&mut s, &p), -61);
         assert_eq!(d.retires, 0);
+    }
+}
+
+#[test]
+fn synchronous_inputs_have_no_fake_ticket_or_upload_poll() {
+    let mut d = Device {
+        no_ticket: true,
+        post_error: 1,
+        run: 1,
+        ..Default::default()
+    };
+    let p = ports(&mut d);
+    let mut s: Execution = unsafe { core::mem::zeroed() };
+    unsafe {
+        assert_eq!(mos_execution_begin(&mut s), 0);
+        assert_eq!(mos_execution_poll(&mut s, &p), 0);
+        assert_eq!((d.posts, d.starts, s.ticket), (1, 1, 0));
+        assert_eq!(mos_execution_poll(&mut s, &p), 1);
+        assert_eq!(mos_execution_retire(&mut s, &p), 1);
+        assert_eq!((d.observed, d.retires, d.releases), (1, 1, 1));
+    }
+}
+
+#[test]
+fn rejected_start_releases_before_reuse_but_uncertain_start_stays_owned() {
+    unsafe {
+        for error in [-28, -117] {
+            let mut d = Device {
+                no_ticket: true,
+                post_error: 1,
+                start_error: error,
+                release_busy: 1,
+                ..Default::default()
+            };
+            let p = ports(&mut d);
+            let mut s = state();
+            assert_eq!(mos_execution_begin(&mut s), 0);
+            assert_eq!(mos_execution_poll(&mut s, &p), error);
+            if error == -117 {
+                assert_eq!(mos_execution_cancel(&mut s, &p), -16);
+                assert_eq!(d.releases, 0);
+            } else {
+                assert_eq!(mos_execution_cancel(&mut s, &p), 0);
+                assert_eq!(mos_execution_begin(&mut s), -16);
+                assert_eq!(mos_execution_cancel(&mut s, &p), 1);
+                assert_eq!(mos_execution_begin(&mut s), 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn uncertain_cancellation_release_is_not_repeated() {
+    unsafe {
+        let mut d = Device {
+            no_ticket: true,
+            post_error: 1,
+            start_error: -28,
+            release_error: -5,
+            ..Default::default()
+        };
+        let p = ports(&mut d);
+        let mut s = state();
+        assert_eq!(mos_execution_begin(&mut s), 0);
+        assert_eq!(mos_execution_poll(&mut s, &p), -28);
+        assert_eq!(mos_execution_cancel(&mut s, &p), -117);
+        assert_eq!(mos_execution_cancel(&mut s, &p), -16);
+        assert_eq!(d.releases, 1);
     }
 }

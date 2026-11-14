@@ -15,6 +15,7 @@
 #include "native-image-read.h"
 #include "../../os/mem/placement/placement.h"
 #include "native-forward.h"
+#include "../../os/engine/execution.h"
 #include "native-vllm.h"
 #include "native-vllm-plan.h"
 #include "training-state-data.h"
@@ -122,6 +123,7 @@ struct source_instance {
     bool image_header_read,descriptor_bound;
     u64 weight_file_offset,storage_owner;
     bool live,pending,image_held,context,step_queued;
+    struct mos_execution execution;u64 step_move_ticket;
     bool image_streamed;void *image_reader;
     struct mos_native_image_read image_read;
     bool training_programs,training_loss_programs,training_head_program,training_norm_program,training_down_program,training_silu_program,training_gate_up_program;
@@ -1001,11 +1003,15 @@ static int source_take_channel(struct source_instance *model) {
     struct mos_native_channel_aliases aliases;static_assert(sizeof(inherited)==sizeof(aliases));memcpy(&aliases,&inherited,sizeof(aliases));
     return mos_native_channel_init(&model->channel,&aliases);
 }
-static int source_drop_channel(struct source_instance *model) {
-    if(model->pending || model->move_stage || model->step_queued || model->ce_move.lease || model->ce_load.lease || model->load_copy_active || model->move_op.active)return -EBUSY;
+static int source_channel_return(struct source_instance *model) {
+    if(model->pending || model->move_stage || model->ce_move.lease || model->ce_load.lease || model->load_copy_active || model->move_op.active)return -EBUSY;
     if(!model->lease)return 0;
     int rc=m3_native_channel_release(model->lease,mos_native_put(&model->channel));
     if(!rc)model->lease=0;return rc;
+}
+static int source_drop_channel(struct source_instance *model) {
+    if(model->step_queued)return -EBUSY;
+    return source_channel_return(model);
 }
 /* Conservative object footprint including each allocator's rounding and
  * alignment gap. Temporary input and retired staging are counted too: this
@@ -1667,9 +1673,11 @@ static void source_kv_put(struct source_instance *model,const u32 *slots,u32 nee
             }
         }
 }
+static int source_step_cancel(struct source_instance *model);
 static int source_release(struct source_instance *model,const struct mos_work *w) {
     unsigned owner=w->handle.slot;
     if(owner>=SOURCE_OWNERS || model->owners[owner]!=w->request)return -EINVAL;
+    if(model->step_queued)source_step_cancel(model);
     if(model->step_queued)
         for(unsigned i=0;i<model->count;i++)
             if(model->work[i].handle.slot==owner)return -EBUSY;
@@ -1762,6 +1770,66 @@ static int source_prefill_quantum(struct source_instance *model,u32 requested,u3
     model->quantum=min_t(u32,requested,(source_layout_for(model)->rows-(count-prompts))/prompts);
     return model->quantum?model->quantum:-ENOSPC;
 }
+/* Native composition is an Op provider of the same engine as every Image.
+ * Each composite upload keeps its first real MMU ticket through all moves. */
+static int source_step_upload_post(void *owner,u64 *ticket) {
+ struct source_instance *model=owner;
+ int rc=source_move_next(model);
+ if(rc<0)return (model->move_op.active||model->ce_move.lease)?-117:rc;
+ if(!rc)return 1;
+ *ticket=model->move_ticket;model->step_move_ticket=*ticket;
+ return *ticket?0:-117;
+}
+static int source_step_upload_poll(void *owner,u64 ticket) {
+ struct source_instance *model=owner;
+ if(!ticket||ticket!=model->step_move_ticket)return -ESTALE;
+ int rc=source_move_poll(model);if(rc<=0)return rc;
+ rc=source_move_next(model);return rc<0?rc:rc?0:1;
+}
+static int source_step_start(void *owner) {
+ struct source_instance *model=owner;
+ int rc=source_compute_post(model);
+ if(rc)pr_err("MODEL_STEP_COMPOSE_ERROR stage=forward status=%d rows=%u count=%u\n",
+   rc,model->forward.rows,model->count);
+ return rc&&model->pending?-117:rc;
+}
+static int source_step_poll(void *owner) {return source_poll_stream(owner);}
+static int source_step_observe(void *owner) {
+ struct source_instance *model=owner;
+    u64 *tokens=source_meta_cpu(model,model->forward.tokens);
+    for(unsigned i=0;i<model->count;i++)if(tokens[i]>=source_image_for(model)->vocab_size)return -EIO;
+    for(unsigned i=0;i<model->count;i++) {
+        unsigned owner=model->work[i].handle.slot;model->positions[owner]=model->ends[i];
+    }
+    if(model->profile_step) {
+        u64 elapsed=role_now_ns()-model->posted_ns;
+        u64 timestamp=((u64)source_signal(model)[3]<<32)|source_signal(model)[2];
+        model->times[MOS_PROFILE_STEP_NS]+=elapsed;model->times[MOS_PROFILE_STEPS]++;
+        model->times[model->forward.phase?MOS_PROFILE_DECODE_STEPS:MOS_PROFILE_PREFILL_STEPS]++;
+        if(model->profile_timestamp && model->gpu_start &&
+           timestamp>model->gpu_start && timestamp-model->gpu_start<=elapsed+1000000) {
+            model->times[MOS_PROFILE_DEVICE_INTERVALS]++;model->times[MOS_PROFILE_DEVICE_NS]+=timestamp-model->gpu_start;
+            model->times[model->forward.phase?MOS_PROFILE_DECODE_DEVICE_NS:MOS_PROFILE_PREFILL_DEVICE_NS]+=timestamp-model->gpu_start;
+        } else model->times[MOS_PROFILE_INVALID_DEVICE_INTERVALS]++;
+        if(model->kernel_times)source_kernel_times(model);
+        model->profile_step=false;
+    }
+ return 0;
+}
+static int source_step_noop(void *owner) {return 0;}
+static int source_step_placement(void *owner) {return 1;}
+static int source_step_release(void *owner) {return source_channel_return(owner);}
+static struct mos_execution_ports source_step_ports(struct source_instance *model) {
+ return (struct mos_execution_ports){model,source_step_upload_post,source_step_upload_poll,
+  source_step_start,source_step_poll,source_step_observe,source_step_placement,
+  source_step_noop,source_step_release};
+}
+static int source_step_cancel(struct source_instance *model) {
+ struct mos_execution_ports ports=source_step_ports(model);
+ int rc=mos_execution_cancel(&model->execution,&ports);
+ if(rc==1){model->step_queued=false;model->step_move_ticket=0;}
+ return rc;
+}
 static int source_submit(struct source_instance *model,u32 phase,u32 count,const struct mos_work *w) {
     u64 begin=model->profiling?role_now_ns():0;
     if(!model->live || model->retained || model->placement_queued || model->step_queued)return -EBUSY;
@@ -1839,46 +1907,22 @@ static int source_submit(struct source_instance *model,u32 phase,u32 count,const
      * Explicit drained placement Steps still demote and restore the objects. */
     if(begin)model->times[MOS_PROFILE_METADATA_NS]+=role_now_ns()-begin;
     model->wanted_tier=1;
-    rc=source_move_next(model);
-    if(rc<0) {
-        pr_err("MODEL_STEP_COMPOSE_ERROR stage=placement status=%d rows=%u count=%u kv_bytes=%llu kv_tier=%u wanted_tier=%u free_ram=%llu\n",
-            rc,rows,count,model->kv.bytes,model->kv.tier,model->wanted_tier,mos_role_memory_free_bytes());
-        return rc;
-    }
-    if(rc>0){model->step_queued=true;return 0;}
-    rc=source_compute_post(model);
-    if(rc)pr_err("MODEL_STEP_COMPOSE_ERROR stage=forward status=%d rows=%u count=%u\n",rc,rows,count);
-    if(!rc)model->step_queued=true;
+    rc=mos_execution_begin(&model->execution);if(rc)return rc;
+    model->step_move_ticket=0;model->step_queued=true;
+    struct mos_execution_ports ports=source_step_ports(model);
+    rc=mos_execution_poll(&model->execution,&ports);
+    if(rc<0)source_step_cancel(model);
     return rc;
 }
 static int source_poll(struct source_instance *model,u32 *out) {
-    if(model->move_stage) {
-        int moved=source_move_poll(model);if(moved<=0)return moved;
-        moved=source_move_next(model);if(moved<0)return moved;if(moved>0)return 0;
-        moved=source_compute_post(model);if(moved)return moved;
-        return 0;
-    }
-    int rc=source_poll_stream(model);if(rc!=1)return rc;
-    u64 *tokens=source_meta_cpu(model,model->forward.tokens);
-    for(unsigned i=0;i<model->count;i++)if(tokens[i]>=source_image_for(model)->vocab_size)return -EIO;
-    for(unsigned i=0;i<model->count;i++) {
-        out[i]=tokens[i];unsigned owner=model->work[i].handle.slot;model->positions[owner]=model->ends[i];
-    }
-    if(model->profile_step) {
-        u64 elapsed=role_now_ns()-model->posted_ns;
-        u64 timestamp=((u64)source_signal(model)[3]<<32)|source_signal(model)[2];
-        model->times[MOS_PROFILE_STEP_NS]+=elapsed;model->times[MOS_PROFILE_STEPS]++;
-        model->times[model->forward.phase?MOS_PROFILE_DECODE_STEPS:MOS_PROFILE_PREFILL_STEPS]++;
-        if(model->profile_timestamp && model->gpu_start &&
-           timestamp>model->gpu_start && timestamp-model->gpu_start<=elapsed+1000000) {
-            model->times[MOS_PROFILE_DEVICE_INTERVALS]++;model->times[MOS_PROFILE_DEVICE_NS]+=timestamp-model->gpu_start;
-            model->times[model->forward.phase?MOS_PROFILE_DECODE_DEVICE_NS:MOS_PROFILE_PREFILL_DEVICE_NS]+=timestamp-model->gpu_start;
-        } else model->times[MOS_PROFILE_INVALID_DEVICE_INTERVALS]++;
-        if(model->kernel_times)source_kernel_times(model);
-        model->profile_step=false;
-    }
-    model->step_queued=false;
-    rc=source_drop_channel(model);return rc?rc:1;
+ struct mos_execution_ports ports=source_step_ports(model);
+ int rc=mos_execution_poll(&model->execution,&ports);
+ if(rc<0)source_step_cancel(model);
+ if(rc!=1)return rc;
+ rc=mos_execution_retire(&model->execution,&ports);if(rc!=1)return rc;
+ u64 *tokens=source_meta_cpu(model,model->forward.tokens);
+ for(unsigned i=0;i<model->count;i++)out[i]=tokens[i];
+ model->step_move_ticket=0;model->step_queued=false;return 1;
 }
 /* Only allocated backing counts. In particular a chunked KV view reserves
  * a large VA while its physical pieces may all have been retired. */

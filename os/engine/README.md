@@ -12,7 +12,11 @@ to `worker.rs`.
 completion, policy placement and final retirement. Its ports borrow the
 Instance's existing resources; it allocates no device state and performs no
 model arithmetic. Queue-tail completion precedes the independent full graph
-fence. An uncertain upload keeps its ticket and cannot be reposted.
+fence. An uncertain upload keeps its ticket and cannot be reposted. Native and
+captured providers use this same controller. Inputs already ready on the CPU
+complete upload synchronously without inventing a device ticket. Only a proven
+rejection before compute publication can cancel; cancellation retains the
+borrow until channel return finishes, while uncertain acceptance stays owned.
 
 The remaining C owner provides typed device/Instance ports while its other
 Image, state and architecture functions move to their respective modules.

@@ -1674,7 +1674,14 @@ except BlockingIOError:sys.exit(7)
                             "--extern", f"native={root / 'libnative.rlib'}",
                             str(repo / "serve/engine/tests/native_host.rs"),
                             "-o", str(root / "transfer.o")], check=True)
-            link.append(str(root / "transfer.o"))
+            # Core may already own engine components. Retain the actual
+            # host adapter exports only when the primary archive lacks them.
+            from tools.runtime import exports, partial_link
+            provided = root / ("core.a" if registry else "image.a")
+            if exports([root / "transfer.o"], "nm") - exports([provided], "nm"):
+                partial_link([root / "transfer.o"], root / "native-owner.o",
+                             provided_by=[provided], nm="nm", linker="ld")
+                link.append(str(root / "native-owner.o"))
             subprocess.run(
                 [
                     "cc",

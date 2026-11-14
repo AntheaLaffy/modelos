@@ -61,7 +61,7 @@ Host tests use simulated GPU fences and do not qualify device arithmetic.
 ## Runtime native activation
 
 Native model identity, geometry and tensor/Program extents come from the
-selected model disk. The allocation-free Rust decoder in ../core/src/image.rs
+selected model disk. The allocation-free Rust decoder in ../../os/image/mod.rs
 checks the complete directory and owns its bounded read cursor.
 native-image-binding.c publishes the checked directory
 and native-layout.h derives storage before any geometry-dependent allocation.
@@ -75,3 +75,11 @@ execution uncertainty retains every affected object and reader.
 The adjacent tests/native_owner.c fixture exercises the actual C owner and
 Rust registry using explicit runtime fixture data. Its mock completions verify
 ownership, rather than GPU arithmetic or model output.
+
+
+Native submission and polling provide typed ports to the shared
+`os/engine/execution.rs` controller. The old native upload/compute/completion
+control loop is removed. Final output stays borrowed until the device channel
+returns; an unposted composition error can release and retry, while uncertain
+device acceptance remains owned. Adjacent owner and registry checks link the
+actual Rust controller and exercise both paths with simulated device fences.

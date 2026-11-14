@@ -35,6 +35,17 @@ unsafe fn fail(s: *mut Execution, rc: i32) -> i32 {
     (*s).error = if rc < 0 { rc } else { -5 };
     (*s).error
 }
+unsafe fn start(s: *mut Execution, p: &Ports) -> i32 {
+    let rc = (p.start.unwrap())(p.owner);
+    if rc == -16 || rc == -11 {
+        return 0;
+    }
+    if rc != 0 {
+        return fail(s, rc);
+    }
+    (*s).phase = RUN;
+    0
+}
 unsafe fn valid(s: *mut Execution, p: *const Ports) -> bool {
     !s.is_null()
         && !p.is_null()
@@ -75,6 +86,11 @@ pub unsafe extern "C" fn mos_execution_poll(s: *mut Execution, p: *const Ports) 
             if (rc == -16 || rc == -11) && (*s).ticket == 0 {
                 return 0;
             }
+            if rc == 1 && (*s).ticket == 0 {
+                // A provider with no upload has already fenced its CPU inputs.
+                (*s).phase = START;
+                return start(s, p);
+            }
             if rc != 0 {
                 return fail(s, if (*s).ticket != 0 { -117 } else { rc });
             }
@@ -96,17 +112,7 @@ pub unsafe extern "C" fn mos_execution_poll(s: *mut Execution, p: *const Ports) 
             (*s).phase = START;
             0
         }
-        START => {
-            let rc = (p.start.unwrap())(p.owner);
-            if rc == -16 || rc == -11 {
-                return 0;
-            }
-            if rc != 0 {
-                return fail(s, rc);
-            }
-            (*s).phase = RUN;
-            0
-        }
+        START => start(s, p),
         RUN => {
             let rc = (p.poll.unwrap())(p.owner);
             if rc == 0 {
@@ -169,6 +175,32 @@ pub unsafe extern "C" fn mos_execution_retire(s: *mut Execution, p: *const Ports
     }
     if rc != 0 {
         return fail(s, rc);
+    }
+    ptr::write_bytes(s, 0, 1);
+    1
+}
+
+/// Cancel only a proven rejected submission before compute publication.
+/// Accepted/uncertain device work and observation failures remain owned.
+#[no_mangle]
+pub unsafe extern "C" fn mos_execution_cancel(s: *mut Execution, p: *const Ports) -> i32 {
+    if !valid(s, p) {
+        return -22;
+    }
+    if ((*s).phase != UPLOAD && (*s).phase != START)
+        || (*s).ticket != 0
+        || (*s).error >= 0
+        || (*s).error == -117
+    {
+        return -16;
+    }
+    let p = &*p;
+    let rc = (p.release.unwrap())(p.owner);
+    if rc == -16 || rc == -11 {
+        return 0;
+    }
+    if rc != 0 {
+        return fail(s, -117);
     }
     ptr::write_bytes(s, 0, 1);
     1
