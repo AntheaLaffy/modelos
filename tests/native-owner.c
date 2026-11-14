@@ -514,6 +514,12 @@ static void heterogeneous_layouts(void) {
     assert(x->frames==812&&y->frames==8192&&y->cell_bytes==2048&&y->kv_slots==32769);
     assert(y->vllm_metadata==16U*65536U&&x->vllm_metadata==0);
     b->live=true;source_kv_pool_init(b);
+    struct engine_instance *bound=calloc(1,sizeof(*bound));assert(bound);
+    bound->image_key=big.key;bound->model=*b;
+    u64 bounds[12];assert(!mos_engine_instance_bounds(bound,bounds));
+    /* Whole-prompt admission must not inherit the per-Step row arena. */
+    assert(bounds[6]==8191&&bounds[8]==8192&&bounds[11]==2048);
+    free(bound);
     struct mos_submission extended={.count=2092,.budget=8};
     assert(!source_admit_check(b,1,&extended));
     extended.count=8191;extended.budget=2;
