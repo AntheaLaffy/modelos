@@ -33,3 +33,31 @@ TTFT p50 434.036154 ms, mean prompt413.447893 ms, remaining region outside
 PLE and paired Expert wall170.220172 ms. Attention's historical completion
 phase is an elapsed envelope, not a pure-kernel cost assigned to this table.
 The final standard c1/c4 comparison remains after the implementation batch.
+
+
+## First GPU submission: native boot failure before Flash
+
+The r1 canonical build passes (#297,00:06:24–00:09:17 UTC). Its scene
+fails00:09:17–00:09:26 at `ROLE_NATIVE_MODEL_INPUT_ERROR -22`, followed by
+`ROLE_RUNTIME_ERROR`. There are no completed Requests, profile or QSA GPU
+observations. This is a whole-job failure; no QSA gain/failure is inferred.
+The raw job and all original outputs stay intact.
+
+The new native presence probe read into `u8 page[512]` on the stack, while
+the actual platform stream rejects destinations not aligned to512 bytes.
+The native lane had already independently fixed it in `6f53f173` before
+DMA's proposed one-line alignment edit, so DMA left that source unchanged.
+Presence now opens/checks availability/closes without reading; activation
+performs the real header read in its aligned owner RAM object.
+
+The DMA-owned CPU regression exercises the actual presence function,
+actual platform stream read and actual activation header poll. Both v2/v3
+headers pass at64 caller stack offsets; presence does no I/O and activation
+uses a correctly aligned4KiB destination. Initial fixture expectations
+were updated for the concurrently landed repair and v3's complete table
+space; no production input check was relaxed. Commits `5f21aa7e`,
+`e61bc794`, `ad78837b` retain that test history.
+
+A fresh `qsa-steps-r2` submission repeats the same QSA implementation and
+ordinary affected scene after the native boot fix. This is recovery of an
+unreached measurement, not another configuration or a parameter sweep.
