@@ -125,7 +125,7 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
   if(p->resident_prefix&&k==MOS_PREFILL_GROUP_GATHER)words[14]|=refresh;
  }
  else l->root=p->list.va+qmd;
- l->last=words;l->used=qmd+96*sizeof(u32);l->count++;
+ l->last=words;l->used=qmd+96*sizeof(u32);l->count++;if(PF_MEASURE==6)l->phases|=1U<<p->profile_phase;
  if((PF_MEASURE==2||PF_MEASURE==4)&&p->stamp_n<16384){u32 i=p->stamp_n++;
   p->stamp_k[i]=k;p->stamp_q[i]=words;p->stamp_layer[i]=p->profile_layer;p->stamp_phase[i]=p->profile_phase;}
  if(p->serial) {
@@ -176,6 +176,13 @@ static int prefill_copy(struct prefill_path *p,u64 source,u64 destination,u32 by
 static void prefill_acquire_geq(u64 address,u32 value,u32 *w) {
  w[0]=0x20050017;w[1]=(u32)address;w[2]=(u32)(address>>32);w[3]=value;w[4]=0;w[5]=3;
 }
+/* Diagnostic6: a stream marker followed by its own acquire. No kernel or
+ * host wait. The final post must retire the last marker, not the earlier D. */
+static int prefill_segment_mark(struct prefill_path *p,u64 address) {
+ u32 w[8];prefill_share_stamp_words(address,w);
+ int rc=prefill_push(p,w,8);if(rc)return rc;
+ prefill_acquire_geq(address,1,w);return prefill_push(p,w,6);
+}
 /* Close the current chain as a segment: its queued copies (running while
  * the previous segment computes), then the wait for that segment and for
  * the copies, then the chain, whose tail releases the next D value. */
@@ -206,19 +213,30 @@ static int prefill_segment(struct joint_owner *o) {
   p->push_words+=n;p->copies=0;
   }
  }
+ if(PF_MEASURE==6){
+  if(p->stamp_n>=16384*16/48)return -ENOSPC;
+  rc=prefill_segment_mark(p,p->stamp.va+(u64)p->stamp_n*48);if(rc)return rc;
+ }
  if(p->d_value){rc=mos_native_acquire_pushbuffer(p->push.va+PF_SEM_D,p->d_value,w);if(rc||(rc=prefill_push(p,w,6)))return rc;}
  if(p->c_value){
   if(p->use_cc){prefill_acquire_geq(p->push.va+PF_SEM_C,p->c_value,w);rc=prefill_push(p,w,6);}
   else{rc=mos_native_acquire_pushbuffer(p->push.va+PF_SEM_C,p->c_value,w);if(rc||(rc=prefill_push(p,w,6)))return rc;}
   if(rc)return rc;
  }
+ if(PF_MEASURE==6){rc=prefill_segment_mark(p,p->stamp.va+(u64)p->stamp_n*48+16);if(rc)return rc;}
  rc=mos_native_pushbuffer(l->root,w);if(rc||(rc=prefill_push(p,w,8)))return rc;
+ if(PF_MEASURE==6){
+  prefill_acquire_geq(p->push.va+PF_SEM_D,p->d_value+1,w);rc=prefill_push(p,w,6);if(rc)return rc;
+  rc=prefill_segment_mark(p,p->stamp.va+(u64)p->stamp_n*48+32);if(rc)return rc;
+  p->stamp_k[p->stamp_n]=l->count;p->stamp_layer[p->stamp_n]=p->profile_layer;
+  p->stamp_phase[p->stamp_n]=l->phases;p->stamp_n++;
+ }
  if(PF_MEASURE==2||PF_MEASURE==4)for(u32 i=p->stamp_armed;i<p->stamp_n;i++)if(p->stamp_q[i]==l->last){
   if(PF_MEASURE==2){u32 bridge[14];prefill_profile_tail(l->last,p->stamp.va+(u64)i*16,bridge);
    rc=prefill_push(p,bridge,14);if(rc)return rc;}
   p->stamp_q[i]=NULL;
  }
- p->d_value++;p->segments++;l->count=0;l->root=0;l->last=NULL;
+ p->d_value++;p->segments++;l->count=0;l->root=0;l->last=NULL;l->phases=0;
  return 0;
 }
 /* Copy the written descriptors into the VRAM list. */
@@ -264,8 +282,11 @@ static int prefill_run_post(struct joint_owner *o) {
   * Retire that marker too, even on the unshared arm with no H readback,
   * before run_start can reset/rewrite this command storage. */
  u32 done=p->share_wall_route?PF_SEM_WALL+32*p->share_wall_set:PF_SEM_D;
- return mos_native_post(&o->channel,p->push.va+PF_PUSH,p->push_words,(u32 *)((u8 *)p->push.cpu+done),
-  p->share_wall_route?1:p->d_value,&p->ticket);
+ u32 *completed=(u32 *)((u8 *)p->push.cpu+done),value=p->share_wall_route?1:p->d_value;
+ if(PF_MEASURE==6&&!p->share_wall_route&&p->stamp_n){
+  completed=(u32 *)((u8 *)p->stamp.cpu+(u64)(p->stamp_n-1)*48+32);value=1;
+ }
+ return mos_native_post(&o->channel,p->push.va+PF_PUSH,p->push_words,completed,value,&p->ticket);
 }
 
 /* Mark only the GPU Expert span, before the CPU join, using real GPU times.
@@ -1065,7 +1086,7 @@ static int prefill_workspace(struct joint_owner *o) {
  rc=joint_object_new(&p->cpuws,0,(u64)wave*p->cpu_ws_stride,4096);if(rc)return rc;
  }
  rc=joint_object_new(&p->stage,0,8ULL<<20,4096);if(rc)return rc;
- if(PF_MEASURE==2||PF_MEASURE==4){rc=joint_object_new(&p->stamp,0,16384*16,4096);if(rc)return rc;}
+ if(PF_MEASURE==2||PF_MEASURE==4||PF_MEASURE==6){rc=joint_object_new(&p->stamp,0,16384*16,4096);if(rc)return rc;}
  return joint_object_new(&p->list,1,8ULL<<20,4096);
 }
 
@@ -1476,7 +1497,26 @@ static void prefill_stage_reset(struct prefill_path *p) {
  p->gpu_last_ns=p->wall_ns=p->paired_wall_ns=p->paired_gpu_ns=0;p->paired_samples=0;
  p->gpu_samples=p->gpu_invalid=p->wall_samples=p->wall_invalid=p->wall_shared=p->wall_gate_on=0;
 }
+/* Three stream timestamps per segment: before D/C, after D/C, after
+ * root-chain D. Chain intervals include launch/scheduling and marker flushes;
+ * dependency intervals include those marker costs too. No pure-kernel claim. */
+static void prefill_segment_report(struct prefill_path *p) {
+ /* Reporting runs on the serialized owner after real ticket retirement. */
+ static u64 waits[128],chains[128];static u32 counts[128],launches[128];u32 invalid=0;
+ memset(waits,0,sizeof(waits));memset(chains,0,sizeof(chains));
+ memset(counts,0,sizeof(counts));memset(launches,0,sizeof(launches));
+ for(u32 i=0;i<p->stamp_n;i++){
+  const u8 *at=(const u8 *)p->stamp.cpu+(u64)i*48;
+  u64 before=READ_ONCE(*(const u64 *)(at+8)),ready=READ_ONCE(*(const u64 *)(at+24)),done=READ_ONCE(*(const u64 *)(at+40));
+  u32 mask=p->stamp_phase[i];
+  if(!before||ready<before||done<ready||mask>=128){invalid++;continue;}
+  waits[mask]+=ready-before;chains[mask]+=done-ready;counts[mask]++;launches[mask]+=p->stamp_k[i];
+ }
+ pr_info("ROLE_FLASH_PREFILL_SEGMENT_SUMMARY recorded=%u expected=%llu invalid=%u boundary=instrumented_stream_intervals_not_pure_kernels\n",p->stamp_n,p->segments,invalid);
+ for(u32 mask=0;mask<128;mask++)if(counts[mask])pr_info("ROLE_FLASH_PREFILL_SEGMENT phase_mask=%u segments=%u launches=%u dependency_ns=%llu ready_chain_ns=%llu\n",mask,counts[mask],launches[mask],waits[mask],chains[mask]);
+}
 static void prefill_stage_report(struct prefill_path *p) {
+ if(PF_MEASURE==6)prefill_segment_report(p);
  pr_info("ROLE_FLASH_PREFILL_TABLES bytes_per_run=%u published_bytes=%llu gpu_resident=1\n",p->table_bytes,p->table_dma_bytes);
  pr_info("ROLE_FLASH_PREFILL_GEMM serial_split_launches=%u semaphore_bytes=%llu\n",p->serial_gemms,p->gemm_semaphore_bytes);
  pr_info("ROLE_FLASH_PREFILL_PARALLEL gemms=%u workspace_bytes=%llu partial_output_bytes=%llu\n",p->parallel_gemms,p->gemm_partial_bytes,p->gemm_partial_output_bytes);
@@ -1587,7 +1627,7 @@ static int prefill_prompt_multi(struct joint_owner *o,const int *tokens,const u3
   memcpy(seq[i].history,o->instance.history,sizeof(seq[i].history));total+=counts[i];}
  if(total>MOS_PREFILL_CHUNK)return -EINVAL;
  u64 begin=role_now_ns();p->serial=false;p->skip_copies=false;p->prompts++;
- if(PF_MEASURE==2){memset(p->stamp.cpu,0,(u64)16384*16);p->stamp_n=p->stamp_armed=0;}
+ if(PF_MEASURE==2||PF_MEASURE==6){memset(p->stamp.cpu,0,(u64)16384*16);p->stamp_n=p->stamp_armed=0;}
  p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->segments=p->last_bytes=p->cpu_ns=p->cpu_experts=p->cpu_rows_total=0;
  prefill_stage_reset(p);
  rc=prefill_chunk_multi(o,tokens,seq,n,total);
@@ -1674,7 +1714,7 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
  struct prefill_path *p=&o->prefill;int history[2],rc=0;
  if(!p->ready)return -ENODEV;
  u64 begin=role_now_ns();p->serial=PF_MEASURE==1&&!p->profiled;p->profiled=true;p->skip_copies=(PF_MEASURE==1&&++p->prompts==3)||PF_SKIP_ALL_COPIES;if(PF_MEASURE!=1)p->prompts++;
- if(PF_MEASURE==2){memset(p->stamp.cpu,0,(u64)16384*16);p->stamp_n=p->stamp_armed=0;}
+ if(PF_MEASURE==2||PF_MEASURE==6){memset(p->stamp.cpu,0,(u64)16384*16);p->stamp_n=p->stamp_armed=0;}
  if(PF_MEASURE==5&&p->prompts==3){int sp=prefill_spread_probe(o);if(sp)pr_err("ROLE_FLASH_SPREAD_COPY_BENCH_ERROR status=%d\n",sp);}
  if(PF_MEASURE==4&&p->prompts==3){int pr=prefill_overlap_probe(o);if(pr)pr_err("ROLE_FLASH_OVERLAP_PROBE_ERROR status=%d\n",pr);}
  if(((PF_MEASURE==1&&p->prompts==1)||(PF_MEASURE==3&&p->prompts==3))){int br=prefill_copy_bench_experts(o);if(br)pr_err("ROLE_FLASH_EXPERT_COPY_BENCH_ERROR status=%d\n",br);}p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->segments=p->last_bytes=p->cpu_ns=p->cpu_experts=p->cpu_rows_total=0;

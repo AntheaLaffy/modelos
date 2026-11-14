@@ -25,7 +25,7 @@ struct prefill_buffers {
 };
 /* The chain being written: launches written by the CPU into a RAM stage,
  * each bank 0 and QMD at the offset it keeps in the VRAM list. */
-struct prefill_list {u64 used,root;u32 count,*last;};
+struct prefill_list {u64 used,root;u32 count,*last,phases;};
 struct prefill_path {
  bool resident_prefix;   /* copied from the Instance policy before a prompt */
  struct joint_object code;   /* every module's relocated image, in VRAM */
@@ -69,7 +69,7 @@ struct prefill_path {
  u64 upload_ns,post_ns,complete_wait_ns,cpu_work_ns,draft_ns,gpu_expert_ns,gpu_streamed;
  u64 gpu_last_ns,wall_ns,paired_wall_ns,paired_gpu_ns;u32 paired_samples;
  u32 gpu_samples,gpu_invalid,wall_samples,wall_invalid,wall_shared,wall_gate_on;
- struct joint_object stamp;    /* measurement (PF_MEASURE 2): a completion timestamp slot per launch, RAM */
+ struct joint_object stamp;    /* diagnostic completion slots (2), or three timestamp slots per segment (6), RAM */
  struct joint_object group_tables; /* GPU-read grouping and QSA step metadata, published with each descriptor list */
  u32 table_bytes;u64 table_dma_bytes;
  u32 serial_gemms;u64 gemm_semaphore_bytes;

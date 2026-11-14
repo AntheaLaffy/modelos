@@ -44,12 +44,13 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #define WRITE_ONCE(x,v) ((x)=(v))
 #define READ_ONCE(x) (x)
 struct buffer {void *cpu;u64 va,bytes;};
-struct prefill_list {u32 count;u64 root;u32 *last;u64 used;};
+struct prefill_list {u32 count;u64 root;u32 *last;u64 used;u32 phases;};
 struct prefill_path {
  struct buffer push,cpush,hout,stage,list,stamp,host,group_tables;u32 table_bytes;u64 table_dma_bytes;struct prefill_list run;
  u32 push_words,cwords,copies,c_value,d_value,cpu_seq,use_cc,ring_wait,ring_wait_count,pipelined_batches;bool serial;
  struct mos_native_dma copy[32];u64 copy_bytes,copy_count,segments;
- u32 stamp_armed,stamp_n;u32 **stamp_q;
+ u32 stamp_armed,stamp_n,profile_layer;u32 **stamp_q;
+ u16 stamp_k[5461],stamp_layer[5461];u8 stamp_phase[5461];
  u32 share_wall_route,share_wall_set,d2h,d2h_rows,d2h_wait;u64 ticket,cticket;
  u32 share_gpu_pending;
  u64 gpu_last_ns,runs;
@@ -195,10 +196,74 @@ int main(void) {
  return 0;
 }
 '''
-code=prefix+function('prefill_push')+function('prefill_acquire_geq','void')+function('prefill_run_start')+function('prefill_cpu_join')+function('prefill_segment')+function('prefill_run_copy')+function('prefill_run_post')+function('prefill_drain')+main
+functions=function('prefill_push')+function('prefill_acquire_geq','void')+function('prefill_run_start')+function('prefill_cpu_join')+function('prefill_segment_mark')+function('prefill_segment')+function('prefill_run_copy')+function('prefill_run_post')+function('prefill_drain')
+code=prefix+functions+main
 with tempfile.TemporaryDirectory(prefix='modelos-share-commands-') as tmp:
  binary=str(Path(tmp)/'check')
  for mode in (0,2):
   subprocess.run(['cc','-DPF_MEASURE='+str(mode),'-std=gnu11','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-I',str(ROOT),'-x','c','-','-o',binary],input=code,text=True,check=True)
   subprocess.run([binary],check=True)
 print('PASS actual commands: Expert CE independent; CPU X -> H2D/Y -> combine')
+
+# Diagnostic6 retires its last timestamp, so command/object storage cannot be
+# reused at the earlier chain D. It leaves the real D/R/C methods unchanged.
+segment_main=r'''
+#include <stdarg.h>
+static u32 seen_summary,seen_rows;
+static void record(const char *format,...) {
+ va_list a;va_start(a,format);
+ if(strstr(format,"SEGMENT_SUMMARY")){
+  assert(va_arg(a,u32)==2 && va_arg(a,u64)==2 && va_arg(a,u32)==1);seen_summary++;
+ }else{
+  assert(va_arg(a,u32)==12 && va_arg(a,u32)==1 && va_arg(a,u32)==9);
+  assert(va_arg(a,u64)==100 && va_arg(a,u64)==400);seen_rows++;
+ }
+ va_end(a);
+}
+#define pr_info(...) record(__VA_ARGS__)
+''' +function('prefill_segment_report','void')+r'''
+int main(void) {
+ u32 push[4096]={0},cpush[1024]={0},stamps[16384*4]={0};
+ struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
+ p->push=(struct buffer){push,0x10000,sizeof(push)};p->cpush=(struct buffer){cpush,0x40000,sizeof(cpush)};
+ p->stamp=(struct buffer){stamps,0x500060000ULL,sizeof(stamps)};p->use_cc=1;
+ assert(!prefill_run_start(&owner));p->push_words=0;p->d_value=2;p->c_value=3;
+ p->run.count=9;p->run.root=0x60000;p->run.phases=(1U<<2)|(1U<<3);p->profile_layer=7;
+ assert(!prefill_segment(&owner));
+ u32 *w=push+PF_PUSH/4;
+ assert(p->push_words==68 && p->stamp_n==1 && p->d_value==3);
+ assert(p->stamp_k[0]==9 && p->stamp_layer[0]==7 && p->stamp_phase[0]==12 && !p->run.phases);
+ /* before marker, original D2/C3 waits, ready marker, root, D3 wait, done marker */
+ assert(w[0]==0x20018000 && w[3]==5 && w[4]==0x60000);
+ assert(w[8]==0x20050017 && w[10]==5 && w[11]==1);
+ assert(w[14]==0x20050017 && w[15]==0x10000+PF_SEM_D && w[17]==2);
+ assert(w[20]==0x20050017 && w[21]==0x10000+PF_SEM_C && w[23]==3);
+ assert(w[26]==0x20018000 && w[30]==0x60010);
+ assert(w[48]==0x20050017 && w[49]==0x10000+PF_SEM_D && w[51]==3);
+ assert(w[54]==0x20018000 && w[58]==0x60020);
+ p->stage.va=0x90000;p->list.va=0xa0000;p->run.used=4096;
+ p->host.va=0xc0000;p->group_tables.va=0xb0000;p->table_bytes=8192;owner.copy_channel.aliases.token=77;
+ assert(!prefill_run_post(&owner));assert(posted_done==stamps+8 && posted_value==1);
+ assert(copy_done==push+PF_SEM_C/4 && copy_value==3);
+ compute_poll=0;assert(prefill_drain(&owner)==0 && p->ticket && p->cticket);
+ assert(prefill_run_start(&owner)==-EBUSY);
+ compute_poll=1;copy_poll=0;assert(prefill_drain(&owner)==0 && !p->ticket && p->cticket);
+ copy_poll=1;assert(prefill_drain(&owner)==1);
+ /* A later route marker is still the last completion; never retire earlier. */
+ p->share_wall_route=1;p->share_wall_set=1;
+ assert(!prefill_run_post(&owner));assert(posted_done==push+(PF_SEM_WALL+32)/4 && posted_value==1);
+ assert(prefill_drain(&owner)==1);
+ p->stamp_n=2;p->segments=2;p->stamp_phase[1]=12;p->stamp_k[1]=9;
+ *(u64 *)((u8 *)stamps+8)=100;*(u64 *)((u8 *)stamps+24)=200;*(u64 *)((u8 *)stamps+40)=600;
+ *(u64 *)((u8 *)stamps+48+8)=300;*(u64 *)((u8 *)stamps+48+24)=200;
+ prefill_segment_report(p);prefill_segment_report(p);assert(seen_summary==2 && seen_rows==2);
+ p->share_wall_route=0;p->stamp_n=16384*16/48;p->run.count=1;
+ assert(prefill_segment(&owner)==-ENOSPC);
+ return 0;
+}
+'''
+with tempfile.TemporaryDirectory(prefix='modelos-segment-commands-') as tmp:
+ binary=str(Path(tmp)/'check')
+ subprocess.run(['cc','-DPF_MEASURE=6','-std=gnu11','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-I',str(ROOT),'-x','c','-','-o',binary],input=prefix+functions+segment_main,text=True,check=True)
+ subprocess.run([binary],check=True)
+print('PASS actual diagnostic segment: D/C before ready, real D unchanged, final timestamp and both tickets retire')
