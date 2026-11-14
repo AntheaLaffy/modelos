@@ -38,9 +38,17 @@ read; `events.py` reads them back. Nothing in the guest changed for this.
 ## What it predicts
 
 First-token time and per-token time, both compared against the job's own
-`requests-observed.jsonl`. On retained jobs: first token 0.95 to 1.05×, per
-token 0.65 to 0.93×. A constant fit is printed as such, because a constant
-cannot rank a change -- the table says which of its numbers are predictions.
+`requests-observed.jsonl`. A constant fit is printed as such, because a
+constant cannot rank a change -- the table says which of its numbers are
+predictions.
+
+Over two retained jobs, reproducible with `./modelos replay <job>`:
+first token 0.72-1.17x (the worst row is one inflight request, `sg5-0` in
+`bench-flash-kv-disk24-r2`), per token 0.69-0.93x. Per request on
+`bench-flash-share-strata-r2-auto-ab-1`: first 0.98, 1.02, 1.03, 0.99, 0.99
+and per token 0.88, 0.80, 0.74, 0.70, 0.78. The per-token side is
+consistently under 1: the fit prices a window from its row count, and the
+observed step also carries the CPU share, which `route` sets.
 
 ## Limits
 
@@ -57,5 +65,6 @@ cannot rank a change -- the table says which of its numbers are predictions.
 - `cost.py` -- the fit, its residual, and the rule that a thin fit is a
   constant rather than an interpolation.
 - `replay.py` -- the walk, the pricing, and the comparison.
+- `main.py` -- the command line behind `./modelos replay`.
 - `tests/test_replay.py` -- beside the code; the last test uses a retained job
   when one is present and skips otherwise.
