@@ -336,5 +336,19 @@ class BenchSubmission(unittest.TestCase):
         self.assertAlmostEqual(float(cells[2]), 138.83, places=2)
         self.assertEqual(cells[3], "0.73x")
 
+    def test_a_row_that_carries_the_field_outranks_its_unbackfilled_twin(self):
+        # One case indexed twice from one job leaves two rows with the same date; backfilling a receipt
+        # field into one of them must not be undone by the other winning the pick. The Strata row's cold
+        # figure did exactly this twice.
+        import subprocess
+        from pathlib import Path
+        root = Path(__file__).resolve().parent.parent
+        text = subprocess.run(["./modelos", "bench", "report", "single-model-floor"],
+                              capture_output=True, text=True, cwd=str(root)).stdout
+        row = next(line for line in text.splitlines() if line.startswith("| Flash, distinct prompts, 1 client"))
+        cells = [cell.strip() for cell in row.strip("|").split("|")]
+        self.assertEqual(cells[2], "233.29", "the cold first-occurrence median, not the warm 213.08")
+        self.assertEqual(cells[3], "0.65x")
+
 
 if __name__=="__main__":unittest.main()

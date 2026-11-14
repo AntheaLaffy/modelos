@@ -498,10 +498,29 @@ def cmd_report(a):
     # The file is append-ordered, not time-ordered: `bench index` recovers a lost row by appending it, so
     # an 11-12 measurement can sit after an 11-14 one. "The newest line wins" must mean the newest by the
     # row's own date, or a recovered line silently outranks a later measurement.
-    # Two rows can share a timestamp (one case indexed twice from one job), so the date alone leaves the
-    # pick arbitrary -- and an unbackfilled duplicate can displace the row a table means to read. The
-    # later-appended duplicate wins on an equal date, which is its own ordering and not a tiebreak.
-    rows.sort(key=lambda row: str(row.get("date") or ""))
+    # Append order is not time order, and two rows can share a timestamp (one case indexed twice from
+    # one job). Sort by date, then let a row that carries a requested field outrank one that does not:
+    # backfilling a receipt field into one duplicate leaves the other without it, and without this the
+    # unbackfilled twin can displace the row a table means to read.
+    wanted = set()
+    for row in tables.get("rows") or []:
+        for key in ("field", "right_field"):
+            value = row.get(key) or []
+            wanted.update(value if isinstance(value, list) else [value])
+    def carries_wanted(row):
+        for path in wanted:
+            # The full dotted path, tried under each prefix `value_any` itself tries, so "carries" means
+            # the field the table will actually resolve rather than a same-named leaf somewhere.
+            parts = str(path).split(".")
+            for prefix in ([], ["values"], ["values", "measurements"], ["values", "measurements", "measurements"],
+                           ["measurements"], ["measurements", "measurements"]):
+                node = row
+                for part in list(prefix) + parts:
+                    node = node.get(part) if isinstance(node, dict) else None
+                if node is not None:
+                    return True
+        return False
+    rows.sort(key=lambda row: (str(row.get("date") or ""), carries_wanted(row)))
     # The newest line wins: a case can be run more than once, and every result
     # is appended, so the table must read the latest measurement. But a line can
     # be appended with no measurement (a recovered row from a job whose receipt
