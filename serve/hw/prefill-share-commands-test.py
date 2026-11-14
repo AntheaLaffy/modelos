@@ -223,6 +223,7 @@ static void record(const char *format,...) {
 #define pr_info(...) record(__VA_ARGS__)
 ''' +function('prefill_segment_report','void')+r'''
 int main(void) {
+ (void)prefill_cpu_join;(void)prefill_run_copy;
  u32 push[4096]={0},cpush[1024]={0},stamps[16384*4]={0};
  struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
  p->push=(struct buffer){push,0x10000,sizeof(push)};p->cpush=(struct buffer){cpush,0x40000,sizeof(cpush)};
