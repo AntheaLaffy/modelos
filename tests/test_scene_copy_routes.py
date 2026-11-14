@@ -102,5 +102,16 @@ class SceneCopyRoutes(unittest.TestCase):
         self.assertEqual(routes['qwen3-0.6b-copy0']['url'], 'http://guest:8000/generate')
         self.assertEqual(routes['qwen3-0.6b-copy0']['model'], 'Qwen3-0.6B')
 
+    def test_a_heterogeneous_scene_names_each_instance_image(self):
+        # One guest, two Images: a 0.6B and an 8B. Each Instance must send ITS OWN actual model name,
+        # or the guest serves the wrong weights while the trace believes it asked for the other one.
+        cfg = {'scene': {'model': 'Qwen3-0.6B',
+                         'model_instances': {'qwen3-0.6b-copy1': 1, 'qwen3-8b-copy1': 2},
+                         'model_names': {'qwen3-0.6b-copy1': 'Qwen3-0.6B', 'qwen3-8b-copy1': 'Qwen3-8B'}}}
+        cases = [{'model_id': 'qwen3-0.6b-copy1'}, {'model_id': 'qwen3-8b-copy1'}]
+        routes = _model_routes('http://10.0.2.15:8000', cases, cfg)
+        self.assertEqual(routes['qwen3-0.6b-copy1'], dict(url='http://10.0.2.15:8000/generate/1', model='Qwen3-0.6B'))
+        self.assertEqual(routes['qwen3-8b-copy1'], dict(url='http://10.0.2.15:8000/generate/2', model='Qwen3-8B'))
+
 
 if __name__=='__main__':unittest.main()

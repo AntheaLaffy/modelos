@@ -231,8 +231,12 @@ def _model_routes(base, cases, cfg):
         instance = instances.get(model_id)
         url = '%s/generate/%s' % (base, instance) if instance is not None else base + '/generate'
         # The text component selects an Image by its actual model name.
-        # Logical trace IDs remain in each Case; Instance identity is its URL.
-        target = scene.get('model', model_id) if scene.get('copies') or instance is not None else model_id
+        # Logical trace IDs remain in each Case; Instance identity is its URL. A many-model scene whose
+        # Instances carry DIFFERENT Images names each one in `model_names`; without that, `scene.model`
+        # is the single Image every Instance shares, which is the homogeneous case.
+        target = (scene.get('model_names') or {}).get(model_id)
+        if target is None:
+            target = scene.get('model', model_id) if scene.get('copies') or instance is not None else model_id
         routes[model_id] = dict(url=url, model=target)
     return routes
 
