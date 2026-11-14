@@ -80,6 +80,8 @@ Every lane now builds its pieces of the design until the code matches `docs/desi
 
 Designs and cross-lane changes go through COORDINATION.md. The omp lane asks a Codex lane to review a design with one line in that lane's `resume-msg.md`.
 
+**Order inside the landing (10:30 UTC on 11-14, quote 273: "我们现在离投稿还差啥? 实验和系统? 最高价值的是?").** The paper's headline, models per GPU at the same SLO, has only a simulation so far. So the first end-to-end target of the landing is the many-model host scene: Qwen3-0.6B, Qwen3-8B and Flash from one build, each activated and parked as a Step under one VRAM budget. That needs A (`codex`) and C (`kv`) first, then B's runlist priorities and preemption (`dma`). `flash` readies the capacity search now, since it needs no full build: arrivals from the Azure Functions trace, lengths from the Azure LLM trace, and every baseline in `docs/osdi/plan.md` (vLLM sleep levels 1 and 2, CRIU restore, ServerlessLLM-style). The capacity search is the first measurement after the landing, and the floor table follows it.
+
 ## Architecture first (07:30 UTC on 11-14, quote 261: "我们是不是把这个架构做好更好? 不然优化太慢了. 这周看起来没进展")
 This week went into tuning and re-measuring on a structure that departs from `docs/design.md` in the places listed in the next section. From now on every lane builds one piece of the design's architecture.
 
