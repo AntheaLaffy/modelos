@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 #ifndef MODELOS_IMAGE_LOADER_ABI_H
 #define MODELOS_IMAGE_LOADER_ABI_H
-#include "../offload/data-image.h"
-#include "../offload/moves.h"
+#include "../../serve/offload/data-image.h"
+#include "../../serve/offload/moves.h"
 /* Current Linux/provider boundary; Rust owns the complete activation state.
  * Ports are copied at post. No model geometry or object count belongs here. */
 struct mos_image_activation_ports {

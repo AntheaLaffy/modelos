@@ -708,17 +708,12 @@ mod tests {
     }
 }
 
-#[path = "image/layout.rs"]
 pub mod layout;
 
-#[path = "image/flash.rs"]
 pub mod flash;
 
-#[path = "image/activation.rs"]
 pub mod activation;
 
-#[path = "image/tensors.rs"]
 pub mod tensors;
 
-#[path = "image/loader.rs"]
 pub mod loader;

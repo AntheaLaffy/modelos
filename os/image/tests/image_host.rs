@@ -1,4 +1,4 @@
 // SPDX-License-Identifier: MIT
 //! Link the actual Rust directory implementation into host C ABI fixtures.
-#[path = "../../src/image.rs"]
+#[path = "../mod.rs"]
 mod image;

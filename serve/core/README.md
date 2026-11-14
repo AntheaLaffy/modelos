@@ -12,15 +12,15 @@ boots with a GPU or with the CPU suite's explicitly recorded fixture.
 - `src/memory.rs`: one object table and range allocator for RAM, VRAM and disk
   locations, object-sized allocation/free and fenced moves. Image placement
   is an initial condition, not an immutable runtime layout.
-- `src/image.rs`, `src/image/layout.rs`: checked, borrowed model-disk directories,
+- `../../os/image/mod.rs`, `../../os/image/layout.rs`: checked, borrowed model-disk directories,
   bounded activation reads and private storage derived from admitted geometry.
   Flash identity is admitted from its initialization footer and checked
   against actual Program context and embedding Tensor capacities.
-  `image/activation.rs` sequences the borrowed directory, Program loading,
+  `../../os/image/activation.rs` sequences the borrowed directory, Program loading,
   Tensor initialization, provider binding and state fence. Failed activation
   retains both model and Image owners; park/wake uses the same sequence.
-  `image/tensors.rs` validates initialized extents and aliases;
-  `image/loader.rs` owns disk/source borrows, charged metadata, Tensor fences
+  `../../os/image/tensors.rs` validates initialized extents and aliases;
+  `../../os/image/loader.rs` owns disk/source borrows, charged metadata, Tensor fences
   and retirement through the existing Linux/provider ABI.
   Failure never publishes an incomplete descriptor or replaces its source.
 - `src/worker.rs`, `src/disk.rs`: worker Ops and polled storage contracts.

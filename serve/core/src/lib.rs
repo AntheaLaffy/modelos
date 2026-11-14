@@ -16,6 +16,7 @@ pub mod step;
 pub mod worker;
 pub mod training;
 
+#[path = "../../../os/image/mod.rs"]
 pub mod image;
 
 #[path = "../../../os/mem/prefix/prefix.rs"]

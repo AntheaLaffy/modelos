@@ -112,7 +112,7 @@ class NativeDescriptor(unittest.TestCase):
         (cls.root/'check.c').write_text(CHECK)
         cls.decoder = cls.root/'image.a'
         subprocess.run(['rustc','--edition=2021','--crate-type=staticlib',
-                        str(Path('serve/core/tests/support/image_host.rs')), '-Cpanic=abort',
+                        str(Path('os/image/tests/image_host.rs')), '-Cpanic=abort',
                         '-Copt-level=1','-o',str(cls.decoder)],check=True)
         subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
                         '-fsanitize=address,undefined', '-I.', str(cls.root/'check.c'),

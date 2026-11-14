@@ -557,7 +557,7 @@ int role_model_image_poll(void) {
 
 
 #include "../offload/model.h"
-#include "../core/image-loader.h"
+#include "../../os/image/loader.h"
 /* Thin Linux/provider ports. Model metadata and activation ownership are Rust. */
 static int flash_source_find(u32 *slot) {
  if(!role_has_gpu||!image_timing_adapter||!offload_source)return -ENODEV;
