@@ -142,8 +142,11 @@ int main(int argc,char **argv){
     work(m,16,128,false);m->slot[15][0]=0;assert(source_vllm_post(m,0)==-EINVAL&&!m->ops&&!m->posted);
     work(m,1,128,false);m->vllm_bank[19].generation=2;assert(source_vllm_post(m,0)==-EINVAL&&!m->ops&&!m->posted);m->vllm_bank[19].generation=1;
     work(m,1,128,false);m->vllm_bank[19].handle=0;assert(source_vllm_post(m,0)==-EINVAL&&!m->ops&&!m->posted);m->vllm_bank[19].handle=19;
-    work(m,1,129,false);assert(source_vllm_post(m,0)==-EOPNOTSUPP&&!m->ops&&!m->posted);
+    for(unsigned rows=1;rows<=129;rows+=(rows==1?6:rows==7?36:rows==43?21:65)) {
+        work(m,1,rows,false);assert(!source_vllm_post(m,0)&&m->first_rows==rows&&m->frames_used==365);
+    }
+    work(m,1,2049,false);assert(source_vllm_post(m,0)==-EOPNOTSUPP&&!m->ops&&!m->posted);
     work(m,1,128,false);upload_error=-EIO;assert(source_vllm_post(m,0)==-EIO&&!m->ops&&!m->posted);upload_error=0;
-    puts("C_NATIVE_VLLM_OWNER PASS: original20entry bank; independent16prefills,decode16,raggeddecode,128/2048,metadata pages,private failures; no GPU/Commit");
+    puts("C_NATIVE_VLLM_OWNER PASS: original20entry bank; independent16prefills,decode16,raggeddecode,prefill1/7/43/64/129/2048,metadata pages,private failures; no GPU/Commit");
     return 0;
 }

@@ -11,7 +11,7 @@ fn causal128_is_distinct_from_unsupported128_row_decode() {
     assert_eq!(p.query_output_bytes,1048576);assert_eq!(p.lse_bytes,16384);
     assert_eq!((p.partial_output_bytes,p.partial_lse_bytes),(0,0));
     assert!(matches!(Shape::Decode{sequences:128}.plan(170),Err(Error::Unsupported)));
-    assert!(matches!(Shape::Prefill{tokens:64}.plan(170),Err(Error::Unsupported)));
+    assert_eq!(Shape::Prefill{tokens:64}.plan(170).unwrap().query_output_bytes,64*32*128*2);
     assert!(matches!(Linear{rows:128,stage:Stage::Head,input:16,weight:32,output:48}.build(),Err(Error::Unsupported)));
 }
 #[test]
@@ -73,5 +73,19 @@ for correlation,(kind,module) in wanted.items():
         assert_eq!((layout[0].offset as usize,layout[0].bytes as usize),(0,actual.len()));
         let mut cb=vec![0;4096];kernel.arguments(&mut cb,&[&actual]).unwrap();let base=kernel.parameter_base as usize;
         assert_eq!(&cb[base..base+actual.len()],actual.as_slice());
+    }
+}
+
+#[test]
+fn ragged43_uses_real_lengths_and_original_predicated_tiles() {
+    let p=Shape::Prefill{tokens:43}.plan(170).unwrap();
+    assert_eq!(p.query_output_bytes,43*32*128*2);assert_eq!(p.lse_bytes,43*32*4);
+    assert_eq!(p.splits,0);
+    for stage in [Stage::Qkv,Stage::Output,Stage::GateUp,Stage::Down] {
+        let launch=Linear{rows:43,stage,input:0x100000000,weight:0x200000000,output:0x300000000}.build().unwrap();
+        assert_eq!(launch.entry,modelos_gpu_native::vllm_linear::Entry::TensorOther);
+        assert_eq!(u32::from_le_bytes(launch.parameters()[0..4].try_into().unwrap()),43);
+        assert_eq!(u32::from_le_bytes(launch.parameters()[12..16].try_into().unwrap()),1);
+        assert_eq!(launch.entry.identity().0,"vllm032-r8/module-326-81.cubin");
     }
 }

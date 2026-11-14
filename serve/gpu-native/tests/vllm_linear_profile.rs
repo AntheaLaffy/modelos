@@ -55,11 +55,14 @@ fn observed_entry_and_geometry_for_fresh_shapes() {
 }
 #[test]
 fn unsupported_shapes_and_invalid_full_spans_fail_before_emission() {
-    for rows in [0, 2, 8, 15, 17, 128, 2047, 2049, u32::MAX] {
+    for rows in [0, 2049, u32::MAX] {
         assert!(matches!(
             linear(Stage::Qkv, rows).build(),
             Err(Error::Unsupported)
         ));
+    }
+    for rows in [2, 8, 15, 17, 43, 128, 2047] {
+        assert_eq!(linear(Stage::Qkv,rows).build().unwrap().entry,Entry::TensorOther);
     }
     for rows in [16, 2048] {
         assert!(matches!(

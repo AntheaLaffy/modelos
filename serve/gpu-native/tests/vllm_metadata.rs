@@ -4,8 +4,8 @@ fn word(p:&[u8],at:u32)->u32{u32::from_le_bytes(p[at as usize..at as usize+4].tr
 fn wide(p:&[u8],at:u32)->u64{u64::from_le_bytes(p[at as usize..at as usize+8].try_into().unwrap())}
 #[test]
 fn fresh_prefill_maps_actual_tokens_positions_and_paged_slots(){
-    for rows in [128,2048] {
-        let pages=(0..rows/16).map(|i|(i*3+7)%512).collect::<Vec<_>>();let tokens=(0..rows).map(|i|(i*17)%151936).collect::<Vec<_>>();
+    for rows in [1u32,7,43,128,2048] {
+        let pages=(0..rows.div_ceil(16)).map(|i|(i*3+7)%512).collect::<Vec<_>>();let tokens=(0..rows).map(|i|(i*17)%151936).collect::<Vec<_>>();
         let seq=[Sequence{token_id:0,length:rows,pages:&pages}];
         let m=Metadata{shape:Shape::Prefill{tokens:rows},cache_blocks:512,sequences:&seq,prefill_tokens:&tokens};
         let expected=Layout::for_shape(m.shape).unwrap();let mut out=vec![0xa5;expected.bytes as usize+16];

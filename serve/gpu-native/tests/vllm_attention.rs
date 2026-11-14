@@ -125,7 +125,8 @@ fn fresh_object_extents_and_metadata_contract_fail_closed() {
         Shape::Decode { sequences: 0 },
         Shape::Decode { sequences: 2 },
         Shape::Decode { sequences: 128 },
-        Shape::Prefill { tokens: 1 },
+        Shape::Prefill { tokens: 0 },
+        Shape::Prefill { tokens: 2049 },
         Shape::Prefill { tokens: u32::MAX },
     ] {
         assert!(matches!(shape.plan(170), Err(Error::Unsupported)));
