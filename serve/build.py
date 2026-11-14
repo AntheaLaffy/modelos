@@ -30,6 +30,7 @@ HERE = REPO / "os/platform"
 p = argparse.ArgumentParser()
 p.add_argument("--out", type=Path, default=paths["build"])
 p.add_argument("--code-only", action="store_true")
+p.add_argument("--check-file", type=Path, help="Syntax-compile its canonical translation unit")
 p.add_argument("--catalog", type=Path)
 p.add_argument("--inputs", type=Path, default=REPO / "serve/image/inputs.json")
 p.add_argument("--linux-source", type=Path, default=os.environ.get("MODELOS_LINUX_SOURCE"))
@@ -37,6 +38,10 @@ a = p.parse_args()
 # The Workspace has one kernel build. Resource readers and writers serialize
 # its lifetime; a rebuild replaces this directory's outputs in place.
 OUT = a.out.resolve()
+if a.check_file is not None:
+    from tools.compile_target import check_file
+    print(json.dumps(dict(checked=True,**check_file(a.check_file,OUT))),flush=True)
+    raise SystemExit(0)
 OUT.mkdir(parents=True, exist_ok=True)
 # A waiter owns no memory reservation. Recheck under the output lock so
 # simultaneous identical invocations publish only one build.

@@ -2,7 +2,6 @@
 import ctypes as c
 import json
 from pathlib import Path
-import shlex
 import struct
 import subprocess
 import tempfile
@@ -19,8 +18,7 @@ class StrataWaits(unittest.TestCase):
         repo=Path(__file__).resolve().parents[2]
         build=Path('/workspaces/core/mtp-build')
         command=build/'init/modelos_role/.gpu-image.o.cmd'
-        compiler=Path('/workspaces/modelos/toolchain/usr/lib/llvm-19/bin/clang')
-        if not command.exists() or not compiler.exists():
+        if not command.exists():
             self.skipTest('canonical kernel compiler configuration unavailable')
         inputs=json.loads((repo/'serve/image/inputs.json').read_text())
         from serve.image.strata_graphs import prepare
@@ -72,16 +70,9 @@ class StrataWaits(unittest.TestCase):
             self.assertEqual(catalog,Path(data['source_catalog']).read_bytes())
             overlay=folder/'overlay.json'
             overlay.write_text(json.dumps(dict(version=0,roots=[dict(type='file',name=str(build/'init/modelos_role/gpu'/name),**{'external-contents':str(path)}) for name,path in [('strata-graph-data.h',header),('strata-data.h',data_header),('image.c',wrapper)]])))
-            original=shlex.split(command.read_text().splitlines()[0].split(':=',1)[1])
-            args=[];skip=False
-            for arg in original[1:]:
-                if skip:skip=False;continue
-                if arg=='-o':skip=True;continue
-                if arg=='-c' or arg.startswith('-Wp,-MMD,') or arg in ('-flto=thin','-fsplit-lto-unit'):continue
-                args.append(arg)
-            # The sole compiler receipt can predate the server module move.
-            args += ['-I'+str(repo/'os/server/text')]
-            subprocess.run([str(compiler),*args,'-fsyntax-only','-ivfsoverlay',str(overlay)],cwd=build,check=True)
+            from tools.compile_target import check_file
+            result=check_file(repo/'serve/offload/model.c',build,overlay=overlay)
+            self.assertEqual(Path(result['command_file']),command)
 
     def test_metadata_rejects_join_and_cross_publication_ancestry(self):
         q=[]

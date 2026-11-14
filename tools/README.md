@@ -38,3 +38,14 @@ archives use their host adapters. Python test files are loaded by path in a
 source namespace, so moving them under os/ does not shadow Python's standard
 os module. Ignored build outputs and retained results are not source inputs.
 test_runtime.py checks actual archive linking and source-directory moves.
+
+The compiler target for one source file uses the last canonical build's Kbuild flags:
+
+    ./modelos build --check-file serve/offload/model.c
+
+compile_target.py finds the translation unit that includes the requested source,
+including normalized dependency paths. It holds the same shared build leases as
+other readers and runs the actual compiler in syntax-only mode, leaving objects,
+the kernel and Image unchanged. The Image integration fixture uses this same
+API with its generated-input VFS overlay; its separate command parser is removed.
+A new or moved file needs one normal build before its dependency receipt exists.
