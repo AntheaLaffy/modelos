@@ -190,7 +190,8 @@ u64 mos_engine_instance_image(struct engine_instance *c) {return c?c->image_key:
 const char *mos_engine_instance_name(struct engine_instance *c) {
  if(!c)return NULL;
  if(c->image_key==2)return c->description.name;
- return c->model.input?c->model.input->name:NULL;
+ if(c->model.input)return c->model.input->name;
+ return !role_has_gpu&&role_fixture_inputs&&role_fixture_outputs?"checked-CPU-fixture":NULL;
 }
 const char *mos_engine_native_model_name(void) {
  const char *name=mos_engine_instance_name(service_engine);
@@ -210,6 +211,9 @@ int mos_engine_instance_identity(struct engine_instance *c,u64 out[11]) {
  if(c->image_key==2) {
   words[1]=c->description.context;words[2]=c->description.vocab;
   words[4]=2; /* distinct provider, independent of a native family number */
+ } else if(!role_has_gpu && !c->model.live) {
+  words[1]=role_fixture_inputs;words[2]=role_fixture_outputs;
+  words[4]=0;words[9]=words[10]=0; /* explicit CPU protocol fixture */
  } else {
   const struct source_image *in=c->model.input;
   if(!mos_image_is_native(c->image_key) || !in || in->key!=c->image_key)return -EINVAL;
@@ -226,6 +230,15 @@ int mos_engine_instance_storage(struct engine_instance *c,u64 out[MOS_STORAGE_WO
  return source_storage_snapshot(&c->model,out);
 }
 int mos_engine_instance_bounds(struct engine_instance *c,u64 out[12]) {
+ if(c && out && !role_has_gpu && mos_image_is_native(c->image_key) && !c->model.live) {
+  if(!role_fixture_inputs || !role_fixture_outputs)return -ENODEV;
+  u32 vocab=1;
+  for(u32 i=0;i<role_fixture_inputs;i++)vocab=max_t(u32,vocab,role_fixture_input[i]+1);
+  for(u32 i=0;i<role_fixture_outputs;i++)vocab=max_t(u32,vocab,role_fixture_output[i]+1);
+  u64 fixture[12]={sizeof(*c),0,sizeof(*c),0,0,0,role_fixture_inputs,role_fixture_outputs,
+      (u64)role_fixture_inputs+role_fixture_outputs,vocab,MOS_REQUEST_CAPACITY,role_fixture_inputs};
+  memcpy(out,fixture,sizeof(fixture));return 0;
+ }
  if(c && out && mos_image_is_native(c->image_key) && c->model.live && c->model.input) {
   struct source_instance *m=&c->model;
   u64 host=sizeof(*c)+m->metadata.bytes+m->frame_input.bytes+m->descriptor.bytes;
@@ -670,14 +683,17 @@ int mos_engine_instance_load(struct engine_instance *c) {
         if(c->model.live)return source_training_probe(&c->model);
         if(source_default_image.captured_kv){rc=mos_gpu_load();if(rc)return source_activation_error("captured_load",__LINE__,rc);}
         c->last_captured=false;
-        rc=source_load(&c->model,&source_default_image);return rc?rc:source_training_probe(&c->model);}
+        rc=source_load(&c->model,&source_default_image);
+        if(c->model.descriptor_bound)c->image_key=c->model.input->key;
+        return rc?rc:source_training_probe(&c->model);}
     return role_fixture_inputs && role_fixture_outputs ? 0 : -ENODEV;
 }
 int mos_engine_prefix_start(void) {
     if(!role_has_gpu)return 0;
     /* The existing framework owns the exact scoped key and one cache slot;
      * the provider charges only that slot's actual index metadata. */
-    return mos_prefix_layout(1,1024,MOS_NATIVE_MAX_SEQUENCE-1,1024*sizeof(u32),0);
+    if(!service_engine || !service_engine->model.live || !service_engine->model.input)return -ENODEV;
+    return mos_prefix_layout(1,1024,source_layout_for(&service_engine->model)->sequence-1,1024*sizeof(u32),0);
 }
 int mos_engine_instance_policy(struct engine_instance *c,u32 kind) {
     if(!c)return -ENODEV;

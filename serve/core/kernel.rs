@@ -8,10 +8,11 @@ mod memory;
 #[path = "src/step.rs"]
 mod step;
 use objects::*;
-include!(env!("MODELOS_IMAGE_RS"));
 extern "C" {
     fn mos_engine_instance_create(context: *mut *mut core::ffi::c_void) -> i32;
     fn mos_engine_instance_load(context: *mut core::ffi::c_void) -> i32;
+    fn mos_engine_instance_image(context:*mut core::ffi::c_void)->u64;
+    fn mos_engine_native_model_key()->u64;
     fn mos_engine_instance_reserve_budget(context: *mut core::ffi::c_void, w: *const Work, prompt: *const u32, budget: u32) -> i32;
     fn mos_engine_instance_batch(context: *mut core::ffi::c_void, phase: u32, count: u32, w: *const Work, out: *mut u32) -> i32;
     fn mos_engine_instance_release(context: *mut core::ffi::c_void, w: *const Work) -> i32;
@@ -29,24 +30,32 @@ fn checked(status: i32) -> Result<()> {
 #[path = "../gpu-l1/generic/gpu-step.rs"]
 mod gpu_step;
 use gpu_step::Gpu;
-impl Engine for Gpu {
-    fn prefix_uses_request_slot(&self) -> bool { false }
-    fn load(&mut self, image: &Image) -> Result<()> {
-        // An adopted context already owns its Image binding. Only the
-        // compiled default factory creates a context without such a binding.
+impl Gpu {
+    fn materialize(&mut self)->Result<()> {
         if self.context.is_null() {
-            if image.identity() != IMAGE_ID { return Err(Error::Invalid); }
-            checked(unsafe { mos_engine_instance_create(&mut self.context) })?;
+            checked(unsafe {mos_engine_instance_create(&mut self.context)})?;
         }
-        let status = unsafe { mos_engine_instance_load(self.context) };
-        if status != 0 {
-            // A rejected load owns no Request. Retire a clean partial context;
-            // uncertain GPU ownership keeps the context/backing quarantined.
-            if unsafe { mos_engine_instance_unload(self.context) } == 0 {
-                self.context = core::ptr::null_mut();
+        let status=unsafe {mos_engine_instance_load(self.context)};
+        if status!=0 {
+            // No Request was admitted. Uncertain hardware keeps the context
+            // reachable through its registry owner; never discard its pointer.
+            if unsafe {mos_engine_instance_unload(self.context)}==0 {
+                self.context=core::ptr::null_mut();
             }
         }
         checked(status)
+    }
+}
+impl Engine for Gpu {
+    fn prefix_uses_request_slot(&self) -> bool { false }
+    fn load(&mut self, image: &Image) -> Result<()> {
+        self.materialize()?;
+        // A retired private Image may not be silently replaced by the default
+        // source on reload. Its caller must preserve/reselect that source.
+        let key=unsafe {mos_engine_instance_image(self.context)};
+        let prepared=unsafe {prepared_image(self.context,key)}.map_err(|_|Error::Engine)?;
+        if prepared.identity()!=image.identity() {return Err(Error::Invalid);}
+        Ok(())
     }
     fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
         match unsafe { mos_engine_instance_reserve_budget(self.context, &w, prompt.as_ptr(), budget) } {
@@ -106,11 +115,17 @@ unsafe fn bind_default() -> Result<()> {
     checked(mos_engine_instance_select(context))
 }
 unsafe fn create_instance(image_key:u64,round_robin:u32)->Result<u64> {
-    // Only the compiled, qualified Image is currently registered. A new key
-    // must acquire its own descriptor/payload, never alias these model bytes.
-    if image_key!=IMAGE_KEY {return Err(Error::Invalid);}
-    let mut image=Image::candidate(IMAGE_ID,IMAGE_BOUNDS);image.validate(IMAGE_ID)?;
-    let result=registry::create(image_key,image,if round_robin==0 {Policy::Deadline} else {Policy::RoundRobin});
+    // 0 selects the boot catalogue's default source. Explicit other models
+    // use source_copy/adopt and cannot borrow the default model's bytes.
+    if image_key!=0 && image_key!=mos_engine_native_model_key() {return Err(Error::Invalid);}
+    let result=registry::prepare(image_key,
+        if round_robin==0 {Policy::Deadline}else{Policy::RoundRobin},|engine| {
+            engine.materialize()?;
+            let key=mos_engine_instance_image(engine.context);
+            if image_key!=0 && key!=image_key {return Err(Error::Invalid);}
+            let image=prepared_image(engine.context,key).map_err(|_|Error::Engine)?;
+            Ok((key,image))
+        });
     let binding=bind_default();
     match result {Ok(id)=>{binding?;Ok(id)},Err(e)=>Err(e)}
 }
@@ -131,19 +146,18 @@ pub unsafe extern "C" fn mos_instance_create(image:u64,round_robin:u32,out:*mut 
     out.write(0);
     match create_instance(image,round_robin) {Ok(id)=>{out.write(id);0},Err(e)=>errno::<()>(Err(e))}
 }
-#[no_mangle]
-pub unsafe extern "C" fn mos_instance_adopt(image_key:u64,context:*mut core::ffi::c_void,
-    round_robin:u32,out:*mut u64)->i32 {
+/// Both the default factory and source-copy adoption read the same fenced
+/// input metadata. No compiled model identity or resource envelope is used.
+unsafe fn prepared_image(context:*mut core::ffi::c_void,image_key:u64)->core::result::Result<Image,i32> {
     extern "C" {
         fn mos_engine_instance_image(context:*mut core::ffi::c_void)->u64;
         fn mos_engine_instance_bounds(context:*mut core::ffi::c_void,out:*mut u64)->i32;
         fn mos_engine_instance_ready(context:*mut core::ffi::c_void)->bool;
     }
-    if out.is_null() {return -22;}out.write(0);
-    if context.is_null()||mos_engine_instance_image(context)!=image_key {return -22;}
-    if !mos_engine_instance_ready(context) {return -16;}
+    if context.is_null()||mos_engine_instance_image(context)!=image_key {return Err(-22);}
+    if !mos_engine_instance_ready(context) {return Err(-16);}
     let mut values=[0u64;12];let status=mos_engine_instance_bounds(context,values.as_mut_ptr());
-    if status!=0 {return status;}
+    if status!=0 {return Err(status);}
     let bounds=Envelope {host:values[0],device:values[1],weights_host:values[2],
         weights_device:values[3],request_host:values[4],request_device:values[5],
         max_prompt:values[6] as u32,max_output:values[7] as u32,max_sequence:values[8] as u32,
@@ -152,8 +166,8 @@ pub unsafe extern "C" fn mos_instance_adopt(image_key:u64,context:*mut core::ffi
     // These words are semantic identity, not cryptographic content validation.
     extern "C" {fn mos_engine_instance_identity(context:*mut core::ffi::c_void,out:*mut u64)->i32;}
     let mut labels=[0u64;11];let status=mos_engine_instance_identity(context,labels.as_mut_ptr());
-    if status!=0 {return status;}
-    if labels[8]!=image_key {return -22;}
+    if status!=0 {return Err(status);}
+    if labels[8]!=image_key {return Err(-22);}
     let mut weights=[0u8;32];let mut code=[0u8;32];
     for i in 0..4 {
         weights[i*8..i*8+8].copy_from_slice(&labels[i].to_le_bytes());
@@ -161,7 +175,14 @@ pub unsafe extern "C" fn mos_instance_adopt(image_key:u64,context:*mut core::ffi
     }
     let identity=Identity {weights,code,layout:labels[8],platform:labels[9],adapter:labels[10]};
     let mut image=Image::candidate(identity,bounds);
-    if let Err(e)=image.validate(identity) {return errno::<()>(Err(e));}
+    if let Err(e)=image.validate(identity) {return Err(errno::<()>(Err(e)));}
+    Ok(image)
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_instance_adopt(image_key:u64,context:*mut core::ffi::c_void,
+    round_robin:u32,out:*mut u64)->i32 {
+    if out.is_null() {return -22;}out.write(0);
+    let image=match prepared_image(context,image_key) {Ok(image)=>image,Err(status)=>return status};
     let mut engine=Gpu::new();engine.context=context;
     match registry::adopt(image_key,image,engine,if round_robin==0 {Policy::Deadline}else{Policy::RoundRobin}) {
         Ok(id)=>{out.write(id);0},Err(e)=>errno::<()>(Err(e))
@@ -270,7 +291,7 @@ fn errno<T>(r: Result<T>) -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn mos_init(round_robin:u32)->i32 {
     if *core::ptr::addr_of!(DEFAULT_INSTANCE)!=0 {return -16;}
-    match create_instance(IMAGE_KEY,round_robin) {
+    match create_instance(0,round_robin) {
         Ok(id)=>{core::ptr::addr_of_mut!(DEFAULT_INSTANCE).write(id);errno(bind_default())},
         Err(e)=>errno::<()>(Err(e)),
     }

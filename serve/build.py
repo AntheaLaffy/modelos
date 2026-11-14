@@ -14,7 +14,7 @@ from serve.offload.prepare import prepare as prepare_offload
 from serve.boot.firmware import prepare as prepare_nic_firmware
 from serve.image.disk import prepare as prepare_disk, retire_superseded
 from serve.image.source import source_tree
-from serve.image.native_image import emit_header as emit_native_header, emit_core as emit_native_core, HEADER as NATIVE_HEADER
+from serve.image.native_image import emit_header as emit_native_header, HEADER as NATIVE_HEADER
 from serve.image.captured import prepare as prepare_captured
 from serve.eval.result import source_identity
 from serve.eval.build import state as build_state, reusable, metadata
@@ -232,8 +232,9 @@ shutil.copyfile(REPO / "serve/hw/m3/native-context.h", GPU / "native-context.h")
 # Qualified generic bridge; current object/Step implementation and GPU Op.
 core = GPU / "core"
 (core / "freestanding").mkdir(parents=True, exist_ok=True)
-# Compile the canonical Rust source. Identity is the sole generated source.
-emit_native_core(model_manifest, model_header, boot_report["owner"]["vram_bytes"], GPU / "image.rs", captured_bytes=boot_report["captured_device_bytes"])
+# The canonical Rust owner obtains identity/accounting from the fenced runtime
+# context. Retire the old model-dependent generated Rust input from this build.
+(GPU / "image.rs").unlink(missing_ok=True)
 offload_payload, offload_objects, offload_provenance = prepare_offload(REPO, GPU / "offload", image_inputs.get("offload_source"))
 if strata_data_report and Path(strata_data_report["source_catalog"]).resolve() != (Path(offload_provenance["source_catalog"]["directory"]) / "catalog.bin").resolve():
     raise ValueError("Fresh data must use the canonical offload source catalog")
@@ -371,7 +372,6 @@ run(["bash", REPO / "serve/net/build.sh", OUT / "net-runtime"])
 shutil.copyfile(OUT / "net-runtime/net-stack.o", DATA / "net-stack.o")
 env = dict(
     os.environ,
-    MODELOS_IMAGE_RS=str(GPU / "image.rs"),
     CARGO_TARGET_DIR=str(OUT / "core-target"),
     RUSTC_BOOTSTRAP="1",
     RUSTFLAGS="-Zunstable-options -Zplt=yes -Cforce-unwind-tables=no -Cpanic=immediate-abort -Crelocation-model=static -Ccode-model=kernel -Cno-redzone=yes -Cjump-tables=no -Cforce-frame-pointers=yes",
