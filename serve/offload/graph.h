@@ -42,11 +42,12 @@ struct mos_strata_graph_binding {
 enum mos_strata_graph_state {MOS_GRAPH_IDLE,MOS_GRAPH_POST,MOS_GRAPH_POLL,
  MOS_GRAPH_COMPLETE,MOS_GRAPH_FAILED,MOS_GRAPH_QUARANTINED};
 /* Caller-owned Instance state, never a task/thread or another device queue. */
+#define MOS_STRATA_GRAPH_UP_TO 8
 struct mos_strata_graph {
  struct mos_strata_graph_binding binding;
  struct mos_strata_window window;
- mos_u64 ticket;
- mos_u32 cursor,window_live,cpu_complete,fence_cursor,publication_ready;
+ mos_u64 ticket,tickets[MOS_STRATA_GRAPH_UP_TO];
+ mos_u32 cursor,retired,window_live,cpu_complete,fence_cursor,publication_ready;
  enum mos_strata_graph_state state;
  int result,cpu_error,gpu_error;
 };

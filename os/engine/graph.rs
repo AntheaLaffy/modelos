@@ -41,8 +41,16 @@ pub struct Binding {
 pub struct Graph {
     binding: Binding,
     window: Window,
+    /// Earliest Op still outstanding, or 0. Kept in step with `tickets` so the
+    /// failure and retire paths still see "some Op owns the device".
     ticket: u64,
+    /// Tickets of the Ops posted but not yet polled, oldest at `retired`.
+    /// Posting ahead needs each one's own identity: the channel retires Ops in
+    /// FIFO order and a release word alone names no Op.
+    tickets: [u64; UP_TO],
+    /// Submissions posted (`cursor`) minus `retired` are outstanding.
     cursor: u32,
+    retired: u32,
     window_live: u32,
     cpu_complete: u32,
     fence_cursor: u32,
@@ -52,6 +60,10 @@ pub struct Graph {
     cpu_error: i32,
     gpu_error: i32,
 }
+/// Most Ops this graph will leave outstanding. The channel bounds the real
+/// number by its FIFO entries and refuses past it (`-EBUSY`), which the post
+/// path already treats as "try again", so this only sizes the ticket ring.
+const UP_TO: usize = 8;
 const IDLE: i32 = 0;
 const POST: i32 = 1;
 const POLL: i32 = 2;
@@ -175,7 +187,39 @@ pub unsafe extern "C" fn mos_strata_graph_poll(g: *mut Graph) -> i32 {
         }
     }
     let b = (*g).binding;
-    if (*g).cursor == b.count {
+    // Post every publication the window can still take before retiring any:
+    // the point of the ring is that the device work of layer l+1 is already
+    // queued while layer l is still finishing.
+    while (*g).cursor < b.count && (*g).cursor - (*g).retired < UP_TO as u32 {
+        match post_next(g, b) {
+            Post::Posted => {}
+            Post::Busy => break,
+            Post::Failed(rc) => return rc,
+        }
+    }
+    // Retire the oldest outstanding Op, in post order. A later Op's release
+    // says nothing about its predecessor: an Op's tail can complete before an
+    // earlier one's trailing work, and the graph's order is the post order.
+    if (*g).retired < (*g).cursor {
+        let at = *(*g).tickets.as_ptr().add(((*g).retired % UP_TO as u32) as usize);
+        let rc = mos_native_poll((*b.submissions.add((*g).retired as usize)).channel, at);
+        if rc == 0 {
+            return 0;
+        }
+        if rc != 1 {
+            (*g).gpu_error = rc;
+            return fail(g, rc);
+        }
+        (*g).retired += 1;
+        (*g).ticket = if (*g).retired < (*g).cursor {
+            *(*g).tickets.as_ptr().add(((*g).retired % UP_TO as u32) as usize)
+        } else {
+            0
+        };
+        (*g).publication_ready = 0;
+        (*g).state = POST;
+    }
+    if (*g).cursor == b.count && (*g).retired == (*g).cursor {
         if (*g).cpu_complete == 0 {
             return 0;
         }
@@ -190,61 +234,60 @@ pub unsafe extern "C" fn mos_strata_graph_poll(g: *mut Graph) -> i32 {
         (*g).state = COMPLETE;
         return 1;
     }
-    let s = *b.submissions.add((*g).cursor as usize);
-    if (*g).state == POST {
-        if (*g).publication_ready == 0 {
-            if let Some(prepare) = b.publication_prepare {
-                let rc = prepare(b.publication_owner, (*g).cursor);
-                if rc < 0 {
-                    return fail(g, rc);
-                }
-                if rc == 0 {
-                    return 0;
-                }
-                if rc != 1 {
-                    return fail(g, -22);
-                }
-                (*g).publication_ready = 1;
-            }
-        }
-        if s.work != 0 && (*g).window_live == 0 {
-            (*g).window_live = 1
-        }
-        (*g).ticket = 0;
-        let rc = mos_native_post(
-            s.channel,
-            s.push,
-            s.words,
-            s.release,
-            s.value,
-            ptr::addr_of_mut!((*g).ticket),
-        );
-        if (rc == -11 || rc == -16) && (*g).ticket == 0 {
-            return 0;
-        }
-        if rc != 0 {
-            (*g).gpu_error = rc;
-            return fail(g, rc);
-        }
-        if (*g).ticket == 0 {
-            return fail(g, -117);
-        }
-        (*g).state = POLL;
-        return 0;
-    }
-    let rc = mos_native_poll(s.channel, (*g).ticket);
-    if rc == 0 {
-        return 0;
-    }
-    if rc != 1 {
-        (*g).gpu_error = rc;
-        return fail(g, rc);
-    }
-    (*g).ticket = 0;
-    (*g).cursor += 1;
-    (*g).publication_ready = 0;
-    (*g).state = POST;
     0
+}
+enum Post {
+    Posted,
+    /// The channel or the owner's preparation cannot take it yet.
+    Busy,
+    /// A real failure, already recorded; `mos_strata_graph_poll` returns it.
+    Failed(i32),
+}
+/// Post one publication.
+unsafe fn post_next(g: *mut Graph, b: Binding) -> Post {
+    let s = *b.submissions.add((*g).cursor as usize);
+    if (*g).publication_ready == 0 {
+        if let Some(prepare) = b.publication_prepare {
+            let rc = prepare(b.publication_owner, (*g).cursor);
+            if rc < 0 {
+                return Post::Failed(fail(g, rc));
+            }
+            if rc == 0 {
+                return Post::Busy;
+            }
+            if rc != 1 {
+                return Post::Failed(fail(g, -22));
+            }
+            (*g).publication_ready = 1;
+        }
+    }
+    if s.work != 0 && (*g).window_live == 0 {
+        (*g).window_live = 1
+    }
+    let mut posted = 0u64;
+    let rc = mos_native_post(
+        s.channel,
+        s.push,
+        s.words,
+        s.release,
+        s.value,
+        ptr::addr_of_mut!(posted),
+    );
+    if (rc == -11 || rc == -16) && posted == 0 {
+        return Post::Busy;
+    }
+    if rc != 0 {
+        (*g).gpu_error = rc;
+        return Post::Failed(fail(g, rc));
+    }
+    if posted == 0 {
+        return Post::Failed(fail(g, -117));
+    }
+    *(*g).tickets.as_mut_ptr().add(((*g).cursor % UP_TO as u32) as usize) = posted;
+    (*g).cursor += 1;
+    (*g).ticket = *(*g).tickets.as_ptr().add(((*g).retired % UP_TO as u32) as usize);
+    (*g).publication_ready = 0;
+    Post::Posted
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_strata_graph_retire(g: *mut Graph) -> i32 {

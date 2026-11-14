@@ -14,24 +14,27 @@ static struct mos_strata_graph_submission submissions[3];
 static mos_u32 model_tail;
 static mos_u64 model_tail64;
 static struct mos_strata_graph_fence fences[2];
+/* The actual channel admits several Ops at once; `pending` is the oldest and
+ * the only ticket a FIFO retire may poll. A graph may therefore post ahead. */
+static mos_u64 queue[8];static unsigned queued;
 int mos_native_post(struct mos_native_channel *c,mos_u64 push,mos_u32 n,mos_u32 *r,mos_u32 v,mos_u64 *t)
 {
- assert(c&&push&&n&&r&&v&&!pending);*t=0;
+ assert(c&&push&&n&&r&&v&&queued<8);*t=0;
  if(busy){int rc=busy;busy=0;return rc;}
  if(post_error==-22)return -22;
- *t=pending=++next_ticket;posts++;
+ *t=++next_ticket;queue[queued++]=*t;pending=queue[0];posts++;
  if(posts==2)words[0]=early_tail?48:1;
  return post_error;
 }
 int mos_native_poll(struct mos_native_channel *c,mos_u64 ticket)
 {
- assert(c&&ticket==pending);polls++;
+ assert(c&&ticket==pending&&queued);polls++;
  if(poll_error)return poll_error;
  if(posts==2){
   if(!early_tail&&words[1]<48){words[0]=words[1]+1;return 0;}
   if(tail_delay){tail_delay--;return 0;}
  }
- pending=0;return 1;
+ memmove(queue,queue+1,(--queued)*sizeof(*queue));pending=queued?queue[0]:0;return 1;
 }
 int mos_offload_coordinator_post(int (*fn)(void *,mos_u32),void *p,mos_u64 *t)
 {assert(!cpu_ticket);cpu_task=fn;cpu_context=p;*t=cpu_ticket=++next_ticket;return 0;}
@@ -51,7 +54,7 @@ static int ready(void *p,mos_u32 layer){assert(p&&layer==puts);borrowed=1;return
 static int put(void *p,mos_u32 layer){assert(p&&layer==puts&&borrowed&&!cpu_ticket);borrowed=0;puts++;return 0;}
 static mos_u64 clock_now(void *p){static mos_u64 t;assert(p);return ++t;}
 static void reset(void)
-{memset((void *)words,0,sizeof(words));pending=cpu_ticket=0;posts=polls=computes=puts=0;busy=post_error=poll_error=cpu_error=borrowed=tail_delay=early_tail=0;model_tail=model_tail64=0;}
+{memset((void *)words,0,sizeof(words));memset(queue,0,sizeof(queue));queued=0;pending=cpu_ticket=0;posts=polls=computes=puts=0;busy=post_error=poll_error=cpu_error=borrowed=tail_delay=early_tail=0;model_tail=model_tail64=0;}
 static struct mos_strata_graph_binding binding(void)
 {
  static float data;static int ids;static mos_u32 releases[2];
@@ -93,8 +96,12 @@ int main(void)
  busy=-11;tail_delay=3;assert(!mos_strata_graph_poll(&g)&&posts==0&&g.cursor==0);
  busy=-16;assert(!mos_strata_graph_poll(&g)&&posts==0&&g.cursor==0);
  assert(mos_strata_graph_retire(&g)==-16);
- int rc=0;for(unsigned i=0;i<2000&&(!g.cpu_complete||g.cursor<2);i++)assert(!mos_strata_graph_poll(&g));
- assert(g.cpu_complete&&g.cursor==2&&!pending&&!cpu_ticket);
+ /* Both publications are posted before either retires: this is the overlap.
+  * `posts==2 && retired==0` after one poll cannot happen with one ticket. */
+ {int a=mos_strata_graph_poll(&g),b=0;if(!a)b=mos_strata_graph_poll(&g);
+  assert(a==0&&b==0&&posts==2&&g.retired==0);}
+ int rc=0;for(unsigned i=0;i<2000&&(!g.cpu_complete||g.retired<2);i++)assert(!mos_strata_graph_poll(&g));
+ assert(g.cpu_complete&&g.cursor==2&&g.retired==2&&!pending&&!cpu_ticket);
  assert(!mos_strata_graph_poll(&g)&&mos_strata_graph_retire(&g)==-16);
  model_tail=9;assert(!mos_strata_graph_poll(&g)&&g.fence_cursor==1);
  assert(!mos_strata_graph_poll(&g)&&mos_strata_graph_retire(&g)==-16);
@@ -105,7 +112,7 @@ int main(void)
  /* The inverse completion order must also retain all borrowed operands. */
  reset();g=(struct mos_strata_graph){0};early_tail=1;
  assert(!mos_strata_graph_start(&g,&b));
- while(g.cursor<2)assert(!mos_strata_graph_poll(&g));
+ while(g.retired<2)assert(!mos_strata_graph_poll(&g));
  assert(!pending&&!g.cpu_complete&&mos_strata_graph_retire(&g)==-16);
  rc=0;for(unsigned i=0;i<2000&&!rc;i++){
   if(g.cpu_complete){model_tail=9;model_tail64=11;}

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Versioned model state. No device access, allocation or transport.
 //! The runtime assembles this module once; GPU transfers consume its interface.
+pub mod abi;
 mod checkpoint;
 mod commit;
 mod banks;

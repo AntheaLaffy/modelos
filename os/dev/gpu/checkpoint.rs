@@ -2,6 +2,7 @@
 //! Batched checkpoint Move on the existing native CE/channel ports.
 //! Unknown completion retains operands; cancellation drains its actual ticket.
 use crate::state::{add, extent, mul, overlap, storage, Region};
+pub use crate::state::abi::FrameLayout;
 use crate::{
     channel::Channel,
     dma::{self, DmaCopy},
@@ -633,14 +634,6 @@ pub unsafe extern "C" fn mos_checkpoint_state_copy_cancel(job: *mut StateCopy) {
 
 /// All private staging and payload for one committed version, in one charged
 /// mapped RAM Object. No maximum-context allocation or initial-map assumption.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FrameLayout {
-    pub space: crate::state::SchemaWorkspace,
-    pub maps: u64, pub copies: u64, pub commands: u64,
-    pub release: u64, pub payload: u64, pub bytes: u64,
-    pub copy_capacity: u32, pub command_capacity: u32,
-}
 fn frame_layout(space: crate::state::SchemaWorkspace) -> Result<FrameLayout, i32> {
     use core::mem::size_of;
     let q8_end = add(space.q8, mul(space.positional_capacity as u64, size_of::<crate::state::Q8>() as u64)?)?;
@@ -700,6 +693,7 @@ pub unsafe extern "C" fn mos_checkpoint_frame_bind(
     let push = match add(va, f.commands) { Ok(v) => v, Err(rc) => return rc };
     if extent(push, f.command_capacity as u64 * 4, 1 << 40).is_err() { return -22; }
     let mut input: StateInput = core::mem::zeroed();
+    input.bank = crate::state::Bank::IDENTITY;
     input.scratch = cpu.add(f.space.q8 as usize).cast();
     input.regions = cpu.add(f.space.regions as usize).cast();
     input.scratch_capacity = f.space.positional_capacity;

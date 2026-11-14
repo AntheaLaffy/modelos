@@ -2,6 +2,7 @@
 //! Owner-held Flash checkpoint geometry. No allocation, transport or device code.
 //! Descriptors and page maps remain immutable through planning; output is
 //! published only after whole validation. A plan is not a Commit/cache receipt.
+pub use super::abi::SchemaWorkspace;
 use core::{
     mem::{align_of, size_of},
     ptr,
@@ -860,17 +861,6 @@ pub unsafe extern "C" fn mos_checkpoint_schema_bind(
 
 /// Charged metadata for one consumed position, including worst-case physical
 /// fragmentation of its logical prefix. Payload size does not depend on maps.
-#[repr(C)]
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub struct SchemaWorkspace {
-    pub q8: u64,
-    pub regions: u64,
-    pub bytes: u64,
-    pub region_capacity: u32,
-    pub positional_capacity: u32,
-    pub map_bytes: u64,
-    pub payload_bytes: u64,
-}
 /// # Safety
 /// Immutable readable schema; disjoint exclusive output. The prefix describes
 /// existing owner storage. This only sizes metadata, never allocates or binds.

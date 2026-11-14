@@ -4,21 +4,13 @@
 //! A discontinuous physical-bank write loses prefix lineage instead of
 //! manufacturing a reusable prefix. No allocation, transport or device code.
 use super::checkpoint::{add, mul, overlap, storage};
+pub use super::abi::Version;
 use core::{
     mem::size_of,
     ptr,
     sync::atomic::{fence, Ordering},
 };
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Version {
-    pub epoch: u64,
-    pub position: u64,
-    pub history: [i32; 2],
-    pub valid: u32,
-    pub reserved: u32,
-}
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Commit {
