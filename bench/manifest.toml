@@ -361,6 +361,15 @@ tolerance = "one request, exact token ids and final text; no latency threshold"
 backs = "coordinator 2026-11-14: a function-only GPU witness A, B, C and E all reuse instead of a perf scene"
 baseline = "the reference worker's own tokens for the same request; no speed claim"
 
+[experiment.witness-flash-2k1]
+claim = "Diagnostic: serving correctness"
+kind = "gpu"
+case = "bench-witness-flash-2k1"
+runtime = "~4 min plus GPU queue"
+tolerance = "two identical 2048/1 requests, exact token id 332 and final text; no latency threshold"
+backs = "KV and DMA 2026-11-14: one function case that the C version-0/Commit path and the Rust Program/new-base path can both answer"
+baseline = "two independent sources for the same 2048-token request (retained Strata client and original worker); no speed claim"
+
 [experiment.trtllm-short]
 claim = "Why an OS: short requests"
 kind = "perf"

@@ -213,11 +213,60 @@ def witness(job, cfg):
         from serve.eval.boundary import measure
         from serve.eval.gates import Oracle
 
-        gate = Oracle(cfg["text_reference"], cfg["gate_library"])
+        # Which reference judges this witness. `job/oracle.json` is the
+        # DEFAULT fixture copied from the build (job.py:986), and the guest
+        # hands it here as text_reference whether or not it belongs to the
+        # model being asked. A witness that names a reference_corpus binds the
+        # expected tokens of ITS model and shape; the default oracle is only
+        # right for the model it was captured from. So the scene's own
+        # reference wins when present, and falling back stays the old path.
+        reference = cfg.get("reference_corpus") or cfg["text_reference"]
+        result["reference"] = str(reference)
+        gate = Oracle(reference, cfg["gate_library"])
         while not (job / "start.json").exists():
             time.sleep(0.1)
         start = json.loads((job / "start.json").read_text())
         base = start["base"]
+        # Activation: a witness may name the Image to serve from. The body
+        # route is not a model alias -- a request lands on whichever Instance
+        # the URL names -- so a model that is not the carrier's default must be
+        # activated first and then addressed by its numeric Instance id.
+        endpoint = None
+        activate = block.get("activate")
+        if activate:
+            import requests as _requests
+
+            def control(path, method="POST"):
+                url = base + path
+                reply = (_requests.post(url, timeout=60) if method == "POST"
+                         else _requests.get(url, timeout=60))
+                reply.raise_for_status()
+                body = reply.content
+                return json.loads(body) if body else {}
+
+            from serve.eval.perf import _source_copies
+
+            wanted = {activate["model"]: activate["device"]}
+            sources = {model: source for source, model, _ in
+                       _source_copies(control, wanted, job)}
+            posted = control("/modelos/control/copies/retain/%d" % sources[activate["model"]])
+            deadline = time.monotonic() + 300
+            created = posted
+            while created.get("state") == "loading":
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(("Copy activation timed out", created))
+                created = control("/modelos/control/loads/%d" % posted["operation"], "GET")
+                if created.get("state") == "loading":
+                    time.sleep(0.001)
+            if created.get("state") != "retained" or created.get("status") != 0:
+                raise RuntimeError(("Copy activation failed", created))
+            result["activation"] = dict(posted=posted, ready=created,
+                                        instance=created["instance"], image=created.get("image"))
+            # The harness builds `url + "/generate"` itself, so the Instance
+            # is selected by rewriting that suffix, exactly as perf.py:316 does
+            # for a routed closed scene. Setting `base` to the instance root
+            # instead would produce `/generate/<id>/generate`.
+            endpoint_override = "/generate/%d" % created["instance"]
         cases_by_shape = {}
         for row in gate.cases:
             if row.get("phase") == "warmup":
@@ -241,7 +290,8 @@ def witness(job, cfg):
                 selected = group[begin : begin + batch]
                 row, _ = measure(base, selected, shape[0], shape[1],
                                  job / "witness.jsonl", "witness" + str(shape),
-                                 strict_gate=False, model_name=model)
+                                 strict_gate=False, model_name=model,
+                                 endpoint_override=endpoint_override)
                 passed = row["exact_streams"] == row["expected_streams"] == batch
                 result["shapes"].append(dict(shape=list(shape), start=begin,
                     exact_streams=row["exact_streams"], expected_streams=row["expected_streams"],

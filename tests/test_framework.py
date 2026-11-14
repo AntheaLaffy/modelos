@@ -1659,7 +1659,7 @@ except BlockingIOError:sys.exit(7)
             else:
                 subprocess.run(["rustc", "--edition=2021", "--crate-type=staticlib",
                                 "-Cpanic=abort", "-Copt-level=1",
-                                str(repo / "serve/gpu-native/tests/image_host.rs"),
+                                str(repo / "serve/core/tests/image_host.rs"),
                                 "-o", str(root / "image.a")], check=True)
                 link = [str(root / "image.a"), "-ldl", "-lpthread", "-lm"]
             subprocess.run(
@@ -2417,7 +2417,7 @@ except BlockingIOError:sys.exit(7)
             with self.assertRaisesRegex(ValueError,"unique admitted Tensor view"):
                 live_roles(model,[])
 
-            header=(root/"data.h").read_text();self.assertIn("strata_control_source",header)
+            self.assertEqual(report["controls"]["source"]["banks"][0]["bytes"],4096)
             driver["templates"][0]["constant_buffers"][0]["va"]+=64;control_manifest.write_text(json.dumps(driver))
             with self.assertRaisesRegex(ValueError,"Unbound driver"):
                 prepare(config,root/"invalid.h")
@@ -2479,6 +2479,36 @@ except BlockingIOError:sys.exit(7)
         self.assertIn("witness", scene)
         for key in ("scene", "replay", "replays", "closed_shapes", "open_rates"):
             self.assertNotIn(key, scene)
+
+    def test_a_witness_binds_its_own_reference_and_its_instance_route(self):
+        """The reference seam KV and DMA both hit: the default oracle is not the model's.
+
+        `serve/eval/job.py` copies the build's default text-reference to
+        `job/oracle.json` and hands that to the witness as `text_reference`,
+        whatever model the witness names. A witness that declares
+        `reference_corpus` binds the expected tokens of its own model and
+        shape; the default oracle is only right for the model it was captured
+        from. The route is the second half: a model that is not the carrier's
+        default has to be activated and then addressed by its Instance id, and
+        the harness builds `url + "/generate"` itself, so the selection has to
+        be a rewrite of that suffix.
+        """
+        root = Path(__file__).resolve().parents[1]
+        owner = (root / "tests/owner.py").read_text()
+        body = owner[owner.index("def witness(job, cfg):"):]
+        self.assertIn('cfg.get("reference_corpus") or cfg["text_reference"]', body)
+        self.assertIn("_source_copies(control, wanted, job)", body)
+        self.assertIn('"/modelos/control/copies/retain/%d"', body)
+        self.assertIn('endpoint_override = "/generate/%d" % created["instance"]', body)
+        # The rewrite happens at the one place every POST passes through, and
+        # the kind is decided from the harness's own path.
+        boundary = (root / "serve/eval/boundary.py").read_text()
+        measure = boundary[boundary.index("def measure("):]
+        self.assertIn("if endpoint_override and kind:", measure)
+        self.assertIn('str(endpoint).endswith("/v1/completions")', measure)
+        # A rewrite that changed the kind would skip the payload translation,
+        # and the guest would get text where it expects token ids.
+        self.assertNotIn('generation = endpoint.endswith("/generate")', measure)
 
     def test_group_selection_and_leases_share_the_same_residency_mechanism(self):
         root=Path(__file__).resolve().parents[1]

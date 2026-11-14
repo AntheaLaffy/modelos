@@ -164,9 +164,19 @@ def measure(
     ]
 
     def post(endpoint, *args, **kwargs):
+        # A scene may select a native Instance by path. The harness builds
+        # `url + "/generate"` itself, so the selection is applied here, at the
+        # one place every POST passes through -- the same rewrite perf_client
+        # does for a routed closed scene. The kind is decided from the path the
+        # harness asked for, because the selected one ends in an Instance id.
+        kind = ("completions" if str(endpoint).endswith("/v1/completions")
+                else "generate" if str(endpoint).endswith("/generate") else None)
+        if endpoint_override and kind:
+            endpoint = str(endpoint)[: -len("/v1/completions" if kind == "completions"
+                                            else "/generate")] + endpoint_override
         payload = kwargs.get("json")
-        generation = endpoint.endswith("/generate") or endpoint.endswith("/v1/completions")
-        if endpoint.endswith("/v1/completions") and payload:
+        generation = kind is not None
+        if kind == "completions" and payload:
             payload = dict(payload)
             payload["prompt"] = [texts[tuple(ids)] for ids in payload["prompt"]]
             payload["stream_options"] = dict(include_usage=True, continuous_usage_stats=True)
@@ -175,7 +185,7 @@ def measure(
             else:
                 payload["detokenize"] = True
             kwargs["json"] = payload
-        if endpoint.endswith("/generate") and payload and "input_ids" in payload:
+        if kind == "generate" and payload and "input_ids" in payload:
             payload = dict(payload)
             payload["text"] = [texts[tuple(ids)] for ids in payload.pop("input_ids")]
             kwargs["json"] = payload
