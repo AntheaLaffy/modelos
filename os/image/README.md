@@ -117,3 +117,10 @@ still admits its own directory and payload against that capacity, and every
 transport read remains sector-aligned and bounded by the same opened device.
 The adjacent disk-port fixture covers stale boot lengths, both size directions,
 real device bounds and stale reader generations.
+
+MOSGPU01 version3 carries an explicit companion-device ordinal in each kind8
+source descriptor. The Rust loader passes its retained source slot to the
+provider name port. Device order and the default Native model never select a
+Flash companion implicitly. The build attaches that same readonly source
+input with its Native model disks. Programs and initialization still occupy
+boot extents; the standalone Flash container remains unfinished.

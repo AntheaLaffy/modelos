@@ -7,8 +7,13 @@ static inline int mos_model_disk_external(unsigned version,unsigned kind,
     unsigned device,unsigned long long physical,unsigned long long sector,
     unsigned crc)
 {
-    return version==2 && kind==6 && device>=1 && device<=8 &&
+    return (version==2 || version==3) && kind==6 && device>=1 && device<=8 &&
         !physical && !sector && !crc;
+}
+/* v3 kind8 names its own companion data disk; other descriptors keep zero. */
+static inline int mos_model_disk_source_valid(unsigned version,unsigned kind,unsigned device)
+{
+    return version==3 && kind==8 ? device>=1 && device<=8 : device==0;
 }
 static inline const char *mos_model_disk_name(unsigned device)
 {

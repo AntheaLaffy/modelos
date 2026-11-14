@@ -13,7 +13,7 @@ import tempfile
 import zlib
 
 
-def prepare(output, directory, segments, arenas, reuse_only=False, *, external_native=None, external_natives=None):
+def prepare(output, directory, segments, arenas, reuse_only=False, *, external_native=None, external_natives=None, source_disks=None):
     output, directory = Path(output), Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     metadata = output / "image.json"
@@ -42,10 +42,18 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
                 raise ValueError('External native descriptor differs from the model disk')
             used.add(device)
             model['device'] = device
+    source_disks = source_disks or {}
+    if source_disks:
+        from serve.image.model_disk import device_index
+        for kind,disk in source_disks.items():
+            rows=[r for r in layout if r['kind']==kind]
+            if kind!=8 or len(rows)!=1 or Path(disk['path']).stat().st_size!=disk['bytes']:
+                raise ValueError('Companion source disk differs from its Image descriptor')
+            rows[0]['source_device']=device_index(disk['device'])+1
     arenas = [list(a) for a in arenas]
     cached = json.loads(metadata.read_text()) if metadata.exists() else None
     old_disk = Path(cached.get("disk", output / "image.raw")) if cached else None
-    keys = ("kind", "physical", "bytes", "path", "device")
+    keys = ("kind", "physical", "bytes", "path", "device", "source_device")
     reusable = (
         cached
         and cached.get("arenas") == arenas
@@ -88,7 +96,7 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
             )
         header = bytearray(512)
         struct.pack_into(
-            "<8sIIII", header, 0, b"MOSGPU01", 2 if native_disks else 1, 0, len(layout), len(arenas)
+            "<8sIIII", header, 0, b"MOSGPU01", 3 if source_disks else 2 if native_disks else 1, 0, len(layout), len(arenas)
         )
         if len(layout) > 8 or len(arenas) > 6:
             raise ValueError("MOSGPU01 descriptor capacity exceeded")
@@ -137,7 +145,7 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
                         row["bytes"],
                         sector,
                         crc,
-                        0,
+                        row.get("source_device",0),
                     )
                     row["sector"] = sector
                     sector += (row["bytes"] + 511) // 512

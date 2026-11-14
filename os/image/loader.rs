@@ -39,7 +39,7 @@ type Allocate = unsafe extern "C" fn(u32, u64, u64, *mut ObjectId) -> i32;
 type Address = unsafe extern "C" fn(ObjectId, u64) -> *mut c_void;
 type Free = unsafe extern "C" fn(ObjectId) -> i32;
 type ObjectLocation = unsafe extern "C" fn(ObjectId, *mut u64, *mut u64, *mut u32) -> i32;
-type Name = unsafe extern "C" fn() -> *const c_char;
+type Name = unsafe extern "C" fn(u32) -> *const c_char;
 type SourceView = unsafe extern "C" fn(*const c_void, u64, *mut u64, *mut u64, *mut *const Extent, *mut u32) -> i32;
 type Open = unsafe extern "C" fn(*const c_char, *mut *mut c_void) -> i32;
 type DiskBytes = unsafe extern "C" fn(*mut c_void) -> u64;
@@ -201,7 +201,7 @@ impl Image {
                         .cast();
                 }
                 if self.disk.is_null() {
-                    let name = p.source_name.ok_or(-95)?();
+                    let name = p.source_name.ok_or(-95)?(self.slot);
                     if name.is_null() {
                         return Err(-19);
                     }

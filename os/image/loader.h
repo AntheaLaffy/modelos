@@ -15,7 +15,7 @@ struct mos_image_activation_ports {
  void *(*address)(struct mos_object_id,u64);
  int (*free)(struct mos_object_id);
  int (*object_location)(struct mos_object_id,u64 *,u64 *,u32 *);
- const char *(*source_name)(void);
+ const char *(*source_name)(u32);
  int (*source_view)(const void *,u64,u64 *,u64 *,const struct mos_disk_extent **,u32 *);
  int (*disk_open)(const char *,struct mos_strata_disk **);
  u64 (*disk_bytes)(struct mos_strata_disk *);

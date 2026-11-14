@@ -17,7 +17,7 @@ const u8 *m3_boot_begin, *m3_boot_end;
 struct segment {
     u32 kind, reserved;
     u64 physical, bytes, sector;
-    u32 crc32, pad;
+    u32 crc32, source_device;
 } __packed;
 struct arena {
     u64 physical, bytes;
@@ -248,19 +248,11 @@ int role_image_source_release(u32 slot) {
 }
 /* Legacy calls name only the default Image. Other descriptors carry an
  * explicit slot through acquire, restore completion, put and retirement. */
-/* Scene data devices retain their order after the explicitly reserved native
- * model disks. Flash's Expert source is the first unreserved data device,
- * never an accidental native Image and never the boot metadata adapter. */
-static const char *native_scene_disk_name(void) {
-    unsigned used=0;
-    for(u32 slot=0;slot<image.segments;slot++) {
-        const struct segment *s=&image.segment[slot];
-        if(mos_model_disk_external(image.version,s->kind,s->reserved,s->physical,s->sector,s->crc32))
-            used|=1U<<(s->reserved-1);
-    }
-    for(unsigned device=1;device<=8;device++)
-        if(!(used&(1U<<(device-1))))return mos_model_disk_name(device);
-    return NULL;
+/* A source's companion disk is explicit Image data. Another descriptor or
+ * the default Native model cannot redirect an already selected source. */
+static const char *role_image_source_name(u32 slot) {
+    if(slot>=image.segments||image.segment[slot].kind!=8||image.version!=3)return NULL;
+    return mos_model_disk_name(image.segment[slot].source_device);
 }
 /* Enumerate only native model sources. token0 starts iteration; the returned
  * token is slot+1, while descriptor[0] is the explicit zero-based source slot. */
@@ -370,7 +362,7 @@ int role_gpu_image_load(void) {
         return rc;
     u32 crc = image.crc32;
     image.crc32 = 0;
-    if (memcmp(image.magic, "MOSGPU01", 8) || (image.version != 1 && image.version != 2) || (image.segments < 5 || image.segments > 8) ||
+    if (memcmp(image.magic, "MOSGPU01", 8) || (image.version != 1 && image.version != 2 && image.version != 3) || (image.segments < 5 || image.segments > 8) ||
         image.arenas != 4 || crc32(&image, 512) != crc) {
         rc = -EINVAL;
         goto out;
@@ -405,7 +397,7 @@ int role_gpu_image_load(void) {
     for (unsigned i = 0; i < image.segments; i++) {
         struct segment *s = &image.segment[i];
         bool external=mos_model_disk_external(image.version,s->kind,s->reserved,s->physical,s->sector,s->crc32);
-        if (s->kind<1 || s->kind>8 || (!external && (s->reserved || !s->sector)) || s->pad || s->physical & 511 ||
+        if (s->kind<1 || s->kind>8 || (!external && (s->reserved || !s->sector)) || !mos_model_disk_source_valid(image.version,s->kind,s->source_device) || s->physical & 511 ||
             !s->bytes || s->bytes > ~0ULL - 511 ||
             (!external && (s->kind>=7 ? s->physical!=0 : claim(s->physical, ALIGN(s->bytes, 512), false))) ||
             s->sector > ~0ULL / 512 ||
@@ -568,7 +560,7 @@ static const struct mos_image_activation_ports flash_activation_ports={
  .restore_post=role_image_source_restore_post,.restore_poll=role_image_source_restore_poll,
  .acquire=role_image_source_acquire,.put=role_image_source_put,.release=role_image_source_release,
  .allocate=mos_role_ram_alloc,.address=mos_owner_ram_address,.free=mos_role_object_free,
- .object_location=mos_role_object_location,.source_name=native_scene_disk_name,.source_view=flash_source_view,
+ .object_location=mos_role_object_location,.source_name=role_image_source_name,.source_view=flash_source_view,
  .disk_open=mos_strata_disk_open,.disk_bytes=mos_strata_disk_bytes,.disk_close=mos_strata_disk_close,
  .bind_view=mos_offload_image_bind_view,.unbind_view=mos_offload_image_unbind_view,
  .data_start=mos_data_image_start,.data_poll=mos_data_image_poll,.data_retire=mos_data_image_retire,
