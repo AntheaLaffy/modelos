@@ -370,6 +370,15 @@ tolerance = "two identical 2048/1 requests, exact token id 332 and final text; n
 backs = "KV and DMA 2026-11-14: one function case that the C version-0/Commit path and the Rust Program/new-base path can both answer"
 baseline = "two independent sources for the same 2048-token request (retained Strata client and original worker); no speed claim"
 
+[experiment.smoke-fixed-share-128]
+claim = "Diagnostic: serving correctness under one fixed share table"
+kind = "gpu"
+case = "smoke-fixed-share-128"
+runtime = "~4 min plus GPU queue"
+tolerance = "every declared case completes its declared length over a terminated stream; the ratios against the previous HEAD's own output are reported, not thresholded. Its own scene because a SECOND activation of one model in one boot faults the guest (mos_strata_model_layer_routes, rip 0xffffffff81566d92, after the slot=7 restore; smoke r2 11-14)."
+backs = "the 15 UTC audit: a Flash run with a fixed share table against the previous HEAD's ModelOS output, so a token that moved points at a commit. Auto share is the same build against Strata in smoke-head-128."
+baseline = "Qwen3.8-Flash-Next at dc3f51eb on the same five ShareGPT prompts, 128 tokens; no latency claim"
+
 [experiment.smoke-head-128]
 claim = "Diagnostic: serving correctness"
 kind = "gpu"
