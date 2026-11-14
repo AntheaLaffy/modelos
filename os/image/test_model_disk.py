@@ -77,3 +77,60 @@ int main(void){
             subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-I',str(root),
                             '-x','c','-','-o',str(binary)],input=code,text=True,check=True)
             subprocess.run([str(binary)],check=True)
+
+    def test_actual_restore_posts_only_the_admitted_external_flash_extent(self):
+        root=Path(__file__).resolve().parents[2]
+        source=(root/'os/platform/image.c').read_text()
+        a=source.index('int role_image_source_restore_post(');b=source.index('\n}',a)+2
+        code=r'''
+#include <assert.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <errno.h>
+#include <stddef.h>
+#include <string.h>
+typedef uint32_t u32;typedef uint64_t u64;
+#define ALIGN(x,a) (((x)+(a)-1)&~((a)-1))
+#include "os/platform/model-disk.h"
+struct segment {u32 kind,reserved;u64 physical,bytes,sector;u32 crc32,source_device;};
+static struct {u32 segments;struct segment segment[1];} image={1,{{7,3,0,4096,8,19,0}}};
+struct mos_strata_disk {u64 capacity;};
+static struct mos_strata_disk medium={16384},*native_disk;
+static int native_active_slot,native_result;static bool native_planned[1];
+static struct {u64 physical,bytes,begin,read_end,crc_end;u32 crc;} native_activation;
+static unsigned reserved,posted,closed;static u64 source_offset;
+static bool native_source_slot(u32 n){return n<image.segments;}
+static int mos_offload_image_location(u32 n,u64 *p,u64 *bytes){(void)n;(void)p;(void)bytes;return -16;}
+static int role_gpu_image_wait(void){return 0;}
+static int image_disk_open(struct mos_strata_disk **out){*out=&medium;return 0;}
+static int mos_strata_disk_open(const char *name,struct mos_strata_disk **out){assert(!strcmp(name,"model-vdc"));*out=&medium;return 0;}
+static u64 mos_strata_disk_bytes(struct mos_strata_disk *d){return d->capacity;}
+static void mos_strata_disk_close(struct mos_strata_disk *d){assert(d==&medium);closed++;}
+static int mos_offload_image_bind(struct mos_strata_disk *d){assert(d==&medium);return 0;}
+static int mos_offload_image_unbind(void){return 0;}
+static int mos_offload_image_reserve(u32 n,u64 from,u64 into,u64 bytes){assert(!n&&!into&&bytes==4096);source_offset=from;reserved++;return 0;}
+static int mos_offload_image_target(u32 n,u64 *p,u64 *bytes){assert(!n);*p=0x100000;*bytes=4096;return 0;}
+static u64 role_now_ns(void){return 1;}
+static int native_image_crc(void *unused){(void)unused;return 0;}
+static int mos_offload_image_post_cpu(u32 n,int (*fn)(void *),void *arg){assert(!n&&fn==native_image_crc&&arg==&native_activation);posted++;return 0;}
+'''+source[a:b]+r'''
+int main(void){
+ assert(!role_image_source_restore_post(0)&&reserved==1&&posted==1&&source_offset==4096);
+ assert(native_activation.bytes==4096&&native_activation.crc==19);
+ /* Explicit host completion/reset between independent adapter scenarios. */
+ native_disk=NULL;native_planned[0]=false;reserved=posted=0;
+ image.segment[0].kind=8;medium.capacity=8191;
+ assert(role_image_source_restore_post(0)==-EINVAL&&!reserved&&!posted&&closed==1&&!native_disk);
+ medium.capacity=8192;
+ assert(!role_image_source_restore_post(0)&&reserved==1&&posted==1);
+ native_disk=NULL;native_planned[0]=false;reserved=posted=0;
+ image.segment[0].kind=6;image.segment[0].sector=0;medium.capacity=8192;
+ assert(role_image_source_restore_post(0)==-EINVAL&&!reserved&&!posted&&closed==2);
+ return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            binary=Path(directory)/'flash-part'
+            subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-I',str(root),
+                            '-x','c','-','-o',str(binary)],input=code,text=True,check=True)
+            subprocess.run([str(binary)],check=True)

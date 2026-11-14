@@ -179,3 +179,19 @@ that builds the ESP is named for what it builds (`disk.py` here is the MOSGPU01
 payload), and `firmware.py` is the RTL8126 blob `serve/build.py` pins into the
 kernel.
 
+
+Flash model data uses one derived `model-disks/flash.raw` in the canonical
+build directory. Its sparse weight prefix is copied once from the immutable
+original pack; Programs and initialized Image data follow it. The container
+header occupies only the prefix sector that no source extent names. Only
+the derived initializer's catalogue capacity changes; weight extents retain
+their original physical offsets. Later builds reuse the prefix and replace
+the owned tail under the canonical build lease. The original pack and
+producer outputs remain unchanged.
+
+MOSGPU01 v4 carries two small external extent descriptors for that disk,
+kind7 for Programs and kind8 for initialization. Activation reads each extent
+through the existing Move/CRC fences. The boot Image contains neither part,
+and model placement does not allocate the weight disk's full capacity in RAM.
+Scene attachment replaces the original pack's device with its container, so
+model ordinals and an explicitly attached writable cache retain their order.

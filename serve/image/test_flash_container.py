@@ -68,6 +68,7 @@ class FlashContainer(unittest.TestCase):
                 native.append(dict(path=str(p),device='vd'+chr(97+n),bytes=512))
             segments=[(n,0,small) for n in (1,2,4,5)]+[(6,0,Path(d['path'])) for d in native]+[(7,0,code),(8,0,init)]
             parts={n:dict(model,part=model['parts'][str(n)]) for n in (7,8)}
+            (root/'boot').mkdir()
             image=boot_disk(root/'boot',root/'images',segments,[],external_natives=native,
                             source_disks={8:model},external_parts=parts)
             raw=image.read_bytes();self.assertEqual(struct.unpack_from('<I',raw,8)[0],4)
