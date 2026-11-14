@@ -80,7 +80,10 @@ def local_timing_copy(source, writable=False):
         target.parent.mkdir(parents=True,exist_ok=True)
         if source.is_dir():
             target.mkdir(exist_ok=True)
-            subprocess.run(["rsync","-aHS","--delete","--",str(source)+"/",str(target)+"/"],check=True)
+            # A read root may be a repository; its history is not an input the
+            # guest reads, and copying it per submission cost 90 MB each time.
+            subprocess.run(["rsync","-aHS","--delete","--exclude=.git/",
+                            "--",str(source)+"/",str(target)+"/"],check=True)
         else:
             temporary=target.with_name(f"{target.name}.{os.getpid()}")
             try:

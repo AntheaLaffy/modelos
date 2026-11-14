@@ -996,7 +996,17 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
                 build = json.loads((build_dir / "build-done.json").read_text())
                 if not build["pass_"]:
                     raise ValueError("Run ./modelos build --out DIR first")
-                shutil.copyfile(build["kernel"], job / "bzImage")
+                # One kernel build, one copy of it: link the build's image in
+                # rather than writing a second one per job. The build directory
+                # names the build and commit in `build-done.json`, and the job's
+                # `inputs.json` keeps that record, so the job still says which
+                # kernel ran without holding its own bytes.
+                kernel = job / "bzImage"
+                kernel.unlink(missing_ok=True)
+                try:
+                    os.link(build["kernel"], kernel)
+                except OSError:
+                    kernel.symlink_to(build["kernel"])
                 for name, key in [("libmodelos_gate.so", "gate_library"), ("loadgen", "loadgen")]:
                     source = Path(build.get(key, build_dir / "client" / name))
                     shutil.copyfile(source, job / name)
