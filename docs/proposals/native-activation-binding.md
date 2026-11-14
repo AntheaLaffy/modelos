@@ -363,3 +363,49 @@ upload and complete owner-family checks,4tests pass9.858s (overlapping with
 prior checks). No GPU speedup or unchanged output is claimed until the next
 affected B1 subset completes. Native cached/incremental/chunked prefill is
 still unsupported; immutable decode launch input is a separate mechanism.
+
+
+## Turn92: observed decode reuse and prompt chunks
+
+The affected B1 job completed three128-token streams. Median TTFT18.339809ms
+and TPOT10.201451ms compare with retained frame-r1 TPOT10.796508ms:5.5116%
+lower, still0.4316% above retained vLLM10.157610ms. Its three actual output
+arrays are identical to the old implementation; independent reference match
+remains47/128tokens. A separate warmed128-Step component observed126decode
+preparation hits and1miss,128valid/0invalid device intervals, and51,292valid
+phase-tagged kernel intervals with0invalid (365prefill,50,927decode). Mean
+compose9.358microseconds/Step and decode completion envelope10.191630ms are
+diagnostic boundaries, not an additive explanation of the HTTP difference.
+Full floor and independent numerical equivalence are not established here.
+
+2e474a8d extends the remaining prompt-length boundary. Single monolithic
+1..2048prefill and packed16fresh rows remain unchanged. New Step/metadata
+version3 is one1..2048-row query chunk after a fenced prefix in the same
+private paged KV, with actual absolute positions and slots. Current token
+slices start at Work.position, used_key includes prior rows, and the original
+FA2 entry retains its472-byte argument ABI. Its maximum-key field is8192;
+actual valid history comes from metadata, without extra query rows.
+
+The original pinned upstream [BlockInfo constructor](https://raw.githubusercontent.com/vllm-project/flash-attention/9cd61de3/csrc/flash_attn/src/block_info.h)
+uses seqused_k for the actual key length. The original [paged split-KV forward](https://raw.githubusercontent.com/vllm-project/flash-attention/9cd61de3/csrc/flash_attn/src/flash_fwd_kernel.h)
+uses the block table and aligns causal query rows with actualK-minus-actualQ.
+These contracts allow the host to compose existing entries over retained
+history. The source owner still checks and fences each chunk; no kernel,
+module or arithmetic implementation was added.
+
+Admission no longer confuses whole prompt length with the per-Step row arena.
+Sequence/output-budget and physical KV capacity remain checked. Host tests
+cover43rows after128,2048after2048, short tails near8192, real page mappings
+and error-before-output behavior. The real C owner/Rust bridge and ELF ABI
+checks pass; five Rust targets pass20tests, including three new chunk tests.
+The first library-only compilation exposed a missing exhaustive Shape arm
+in Stage, which was fixed before tests and publication.
+
+This is not an advertised reusable prefix cache, an arbitrary tokenizer, or
+context beyond8192. Native prefix restoration remains separately disabled;
+request-owned prior chunks are the new path. GPU confirmation is pending on
+a functional two-request witness:43tokens from the original short text and
+2092tokens from the original2048text plus the same short suffix, verified
+with the real tokenizer. Each asks for8outputtokens. Missing independent
+references are reported explicitly; these requests do not produce a floor
+or a numerical-parity claim.
