@@ -85,9 +85,57 @@ def context(streams, mappings):
                 header_limit=state[0x157c], sampler_limit=state[0x1564])
 
 
+def controls(state, programs, output, source_run, source_pack, forbidden=()):
+    """Materialize actual Program constant-buffer controls, one implementation."""
+    out = Path(output)
+    out.mkdir(parents=True, exist_ok=True)
+    mappings = final_mappings(state)
+    final = next(c for c in reversed(state['checkpoints']) if c['label'].startswith('strata-done'))['label']
+    run, pack = str(source_run), str(source_pack)
+    producer = subprocess.check_output(['git', '-C', str(Path(__file__).resolve().parents[2]),
+                                       'rev-parse', 'HEAD'], text=True).strip()
+    def inside(va, ranges):
+        return any(a <= va < a + n for a, n in ranges)
+    controls, buffers = {}, {}
+    for p in programs['programs']:
+        for pub in p['publications']:
+            for cb in pub['constant_buffers']:
+                m = next(m for m in mappings if m['va'] <= cb['va'] < m['va'] + m['bytes'])
+                if inside(cb['va'], forbidden):
+                    raise ValueError('Constant buffer %x lies in model data or a program bank' % cb['va'])
+                controls[m['va']] = m
+                buffers[(cb['slot'], cb['va'])] = dict(cb=cb['slot'], allocation=m['memory'],
+                                                       offset=cb['va'] - m['va'], bytes=cb['bytes'], va=cb['va'])
+    selected = next(c for c in state['checkpoints'] if c['label'] == final)
+    allocations = {a['memory']: a for a in selected['allocations']}
+
+    def vidmem(memory):
+        # NVOS32 attr bits 26:25: 0 is video memory. Imported host memory has no allocation record.
+        a = allocations.get(memory)
+        return int(a is not None and len(a['params']) >= 64 and not (int.from_bytes(bytes.fromhex(a['params'])[24:28], 'little') >> 25) & 3)
+    objects, versions, cursor = [], [], 0
+    with Checkpoint(state, final) as cp, (out / 'controls.bin').open('wb') as payload:
+        for va in sorted(controls):
+            m = controls[va]
+            payload.write(cp.gpu(va, m['bytes']))
+            objects.append(dict(allocation=m['memory'], bytes=m['bytes'], kind='driver-control', tier=vidmem(m['memory']),
+                                aliases=[dict(va=va, offset=0, bytes=m['bytes'])]))
+            versions.append(dict(allocation=m['memory'], source_offset=cursor, bytes=m['bytes']))
+            cursor += m['bytes']
+    result = dict(
+        format='modelos-strata-driver-control-objects-v1', producer_commit=producer, source_run=run, source_pack=pack,
+        payload='controls.bin', payload_bytes=cursor, objects=objects,
+        templates=[dict(name='programs', checkpoint=final, constant_buffers=sorted(buffers.values(), key=lambda b: (b['va'], b['cb'])),
+                        versions=versions)],
+        boundary='Driver control mappings at the capture\'s final checkpoint: every Program parameter block '
+                 'is written by then and none changes afterwards')
+    (out / 'image.json').write_text(json.dumps(result, indent=1) + '\n')
+    return result
+
+
 def prepare(args):
     out = Path(args.output)
-    for d in ('graphs', 'programs', 'controls'):
+    for d in ('graphs', 'programs'):
         (out / d).mkdir(parents=True, exist_ok=True)
     state = json.loads(Path(args.state).read_text())
     sibling = json.loads(Path(args.sibling_state).read_text())
@@ -127,44 +175,9 @@ def prepare(args):
     (out / 'programs' / 'image.json').write_text(json.dumps(banks, indent=1) + '\n')
     bank_aliases = [(a['va'], a['bytes']) for o in banks['objects'] for a in o['aliases']]
 
-    # Driver controls: every mapping a Program's constant buffer lands in.
+    # The same source control decoder is also used before model-data packing.
     programs = json.loads((Path(args.programs) / 'image.json').read_text())
-
-    def inside(va, ranges):
-        return any(a <= va < a + n for a, n in ranges)
-    controls, buffers = {}, {}
-    for p in programs['programs']:
-        for pub in p['publications']:
-            for cb in pub['constant_buffers']:
-                m = next(m for m in mappings if m['va'] <= cb['va'] < m['va'] + m['bytes'])
-                if inside(cb['va'], data_aliases) or inside(cb['va'], bank_aliases):
-                    raise ValueError('Constant buffer %x lies in model data or a program bank' % cb['va'])
-                controls[m['va']] = m
-                buffers[(cb['slot'], cb['va'])] = dict(cb=cb['slot'], allocation=m['memory'],
-                                                       offset=cb['va'] - m['va'], bytes=cb['bytes'], va=cb['va'])
-    allocations = {a['memory']: a for a in state['allocations']}
-
-    def vidmem(memory):
-        # NVOS32 attr bits 26:25: 0 is video memory. Imported host memory has no allocation record.
-        a = allocations.get(memory)
-        return int(a is not None and len(a['params']) >= 64 and not (int.from_bytes(bytes.fromhex(a['params'])[24:28], 'little') >> 25) & 3)
-    final = state['checkpoints'][-1]['label']
-    objects, versions, cursor = [], [], 0
-    with Checkpoint(state, final) as cp, (out / 'controls' / 'controls.bin').open('wb') as payload:
-        for va in sorted(controls):
-            m = controls[va]
-            payload.write(cp.gpu(va, m['bytes']))
-            objects.append(dict(allocation=m['memory'], bytes=m['bytes'], kind='driver-control', tier=vidmem(m['memory']),
-                                aliases=[dict(va=va, offset=0, bytes=m['bytes'])]))
-            versions.append(dict(allocation=m['memory'], source_offset=cursor, bytes=m['bytes']))
-            cursor += m['bytes']
-    (out / 'controls' / 'image.json').write_text(json.dumps(dict(
-        format='modelos-strata-driver-control-objects-v1', producer_commit=producer, source_run=run, source_pack=pack,
-        payload='controls.bin', payload_bytes=cursor, objects=objects,
-        templates=[dict(name='programs', checkpoint=final, constant_buffers=sorted(buffers.values(), key=lambda b: (b['va'], b['cb'])),
-                        versions=versions)],
-        boundary='Driver control mappings at the capture\'s final checkpoint: every Program parameter block '
-                 'is written by then and none changes afterwards'), indent=1) + '\n')
+    control_report = controls(state, programs, out / 'controls', run, pack, data_aliases + bank_aliases)
 
     # Templates: the linked Programs with their MODEL counters.
     templates, draft = [], None
@@ -210,11 +223,14 @@ def prepare(args):
             at = bisect.bisect_right(starts, v) - 1
             return ranges[at] if at >= 0 and v < ranges[at][0] + ranges[at][1] else None
         return find
-    covered = finder(data_aliases + bank_aliases + [(m['va'], m['bytes']) for m in controls.values()])
+    control_objects = control_report['objects']
+    final = control_report['templates'][0]['checkpoint']
+    control_aliases = [a for obj in control_objects for a in obj['aliases']]
+    covered = finder(data_aliases + bank_aliases + [(a['va'], a['bytes']) for a in control_aliases])
     mapped = finder([(m['va'], m['bytes']) for m in mappings])
     unbound = {}
     with Checkpoint(state, final) as cp:
-        for b in buffers.values():
+        for b in control_report['templates'][0]['constant_buffers']:
             block = cp.gpu(b['va'], b['bytes'])
             for at in range(0, len(block) - 7, 8):
                 v = struct.unpack_from('<Q', block, at)[0]
@@ -222,7 +238,7 @@ def prepare(args):
                 if m is not None and covered(v) is None:
                     unbound[m[0]] = dict(va=m[0], bytes=m[1])
     return dict(templates=[(t['name'], len(t['publications']), t['qmds']) for t in templates],
-                controls=len(objects), control_bytes=cursor, unbound=sorted(unbound.values(), key=lambda m: m['va']),
+                controls=len(control_objects), control_bytes=control_report['payload_bytes'], unbound=sorted(unbound.values(), key=lambda m: m['va']),
                 context=graphs['context'], draft_head=draft)
 
 

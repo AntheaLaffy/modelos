@@ -55,3 +55,9 @@ checked; elastic capacity holes remain explicit. The page map may be nonidentity
 It is the initial source map, not a live residency mirror or a committed
 snapshot. Main/draft selection belongs to the original Program operands.
 Run python3 -m unittest tools.offload.test_checkpoint_layout.
+
+program_family.controls is the single control-block materializer, also usable
+before a new capture's model-data layout is assembled. It reads actual indexed
+Program parameter blocks and takes allocation attributes from that same final
+checkpoint. The family assembler calls it rather than maintaining another
+control writer. Run python3 -m unittest tools.offload.test_program_controls.
