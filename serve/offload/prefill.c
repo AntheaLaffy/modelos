@@ -1352,16 +1352,18 @@ static int prefill_cpu_run(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;int rc=0;u64 t0=role_now_ns(),work_ns=0;
  /* borrow the layer's RAM Experts for the CPU: post their ids, wait ready, acquire; the views are read-only until put */
  {
-  int ids[PF_CPU_TASKS_MAX];u32 ni=0;u32 layer=p->cpu_task[0].layer;
+  const char *operation="cache_post";int ids[PF_CPU_TASKS_MAX];u32 ni=0;u32 layer=p->cpu_task[0].layer;
   for(u32 i=0;i<p->cpu_n_tasks;i++){u32 j=0;for(;j<ni;j++)if(ids[j]==(int)p->cpu_task[i].expert)break;if(j==ni)ids[ni++]=(int)p->cpu_task[i].expert;}
   rc=mos_expert_set_post(&o->instance.experts,layer,ids,ni);
-  if(!rc){u64 end=role_now_ns()+2000000000ULL;int pr;do{pr=mos_expert_set_poll(&o->instance.experts);if(!pr){if(role_now_ns()>=end){pr=-ETIMEDOUT;break;}role_pause();}}while(!pr);rc=pr==1?0:pr;}
-  if(!rc)rc=mos_expert_set_acquire(&o->instance.experts);
+  if(!rc){operation="cache_load";u64 end=role_now_ns()+2000000000ULL;int pr;do{pr=mos_expert_set_poll(&o->instance.experts);if(!pr){if(role_now_ns()>=end){pr=-ETIMEDOUT;break;}role_pause();}}while(!pr);rc=pr==1?0:pr;}
+  if(!rc){operation="cache_acquire";rc=mos_expert_set_acquire(&o->instance.experts);}
   if(!rc) {
+   operation="cache_view";
    for(u32 i=0;i<p->cpu_n_tasks&&!rc;i++){struct mos_strata_expert_view v;
     rc=mos_strata_tier_expert(&o->instance.tier,p->cpu_task[i].layer,p->cpu_task[i].expert,&v);
     if(!rc&&!v.ram)rc=-ENODATA;
     if(!rc)p->cpu_task[i].blob=v.ram;}
+   if(!rc)operation="compute";
    u32 wave=p->cpu_wave?p->cpu_wave:PF_CPU_TASK_WAVE;
    for(u32 at=0;at<p->cpu_n_tasks&&!rc;at+=wave) {
     __atomic_store_n(&p->cpu_ready_ns,0,__ATOMIC_RELAXED);
@@ -1372,9 +1374,17 @@ static int prefill_cpu_run(struct joint_owner *o) {
     if(ready&&finished>=ready)work_ns+=finished-ready;
    }
    p->cpu_work_ns+=work_ns;
-   {int put=mos_expert_set_put(&o->instance.experts);if(!rc)rc=put;}
+   {int put=mos_expert_set_put(&o->instance.experts);if(!rc){operation="cache_put";rc=put;}}
   }
-  if(rc)pr_err("ROLE_FLASH_PREFILL_CPU_SHARE_ERROR status=%d layer=%u experts=%u tasks=%u\n",rc,layer,ni,p->cpu_n_tasks);
+  if(rc) {
+   const struct mos_expert_set *set=&o->instance.experts;
+   u32 found=0,entry_state=0,entry_expert=~0U;
+   for(u32 n=0;n<set->capacity;n++)if(set->entries[n].layer==layer&&set->entries[n].selected==set->cursor+1) {
+    found++;entry_state=set->entries[n].state;entry_expert=set->entries[n].expert;
+   }
+   pr_err("ROLE_FLASH_PREFILL_CPU_SHARE_ERROR status=%d layer=%u experts=%u tasks=%u operation=%s cache_state=%u cursor=%u count=%u active=%u selected_matches=%u selected_state=%u selected_expert=%u input_state=%u input_result=%d\n",
+    rc,layer,ni,p->cpu_n_tasks,operation,set->state,set->cursor,set->count,set->active,found,entry_state,entry_expert,set->input.state,set->input.result);
+  }
  }
  {u32 layer=p->cpu_layer;p->cpu_ns+=role_now_ns()-t0;
   if(!rc&&layer<o->prefill.source.weights.geometry->layers&&p->cpu_experts_layer&&work_ns) {
