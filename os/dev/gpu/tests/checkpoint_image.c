@@ -48,7 +48,10 @@ static int owner_notify(void *context,u32 kind,const struct mos_committed_versio
  assert(t->target->position==(kind==2?0:version->position));t->notifications++;return 0;
 }
 static const struct mos_checkpoint_owner_ports owner_ports={owner_acquire,owner_release,owner_prepare,owner_notify};
-int main(void)
+#ifndef CHECKPOINT_IMAGE_MAIN
+#define CHECKPOINT_IMAGE_MAIN main
+#endif
+int CHECKPOINT_IMAGE_MAIN(void)
 {
  struct mos_data_bank bank={.bytes=sizeof(bank_bytes)};
  struct mos_program_alias alias={.bank=0,.va=0x10000};

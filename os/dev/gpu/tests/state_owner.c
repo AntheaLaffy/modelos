@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /* Native transport/Data Image fixture plus the ACTUAL model adapter bodies.
  * Only model-field storage/channel admission is emulated. No second owner loop. */
-#define main image_fixture_main
+#define CHECKPOINT_IMAGE_MAIN image_fixture_main
 #include "checkpoint_image.c"
-#undef main
+#undef CHECKPOINT_IMAGE_MAIN
 #include "../../../../serve/offload/model.h"
 struct joint_owner {
  struct {struct mos_committed_version version;} instance;
@@ -23,7 +23,8 @@ static int joint_channel_get(struct joint_owner *o){o->channel_gets++;if(o->chan
 static int joint_channel_put(struct joint_owner *o){o->channel_puts++;assert(!image.pins);return 0;}
 static struct mos_checkpoint_copy_io joint_state_copy_io(struct joint_owner *o){(void)o;return io;}
 #define FLASH_API
-#define pr_info(...) ((void)0)
+static void fixture_log(const char *format,...){(void)format;}
+#define pr_info(...) fixture_log(__VA_ARGS__)
 /* ACTUAL_MODEL_ADAPTER */
 int main(void){
  struct mos_data_bank bank={.bytes=sizeof(bank_bytes)};
