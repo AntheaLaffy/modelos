@@ -628,15 +628,11 @@ impl<'a> Kernel<'a> {
 }
 
 pub mod attention;
-pub mod channel;
-pub mod transfer;
 pub mod checkpoint;
 pub mod checkpoint_copy;
 pub mod commit;
 pub mod copy;
-pub mod dma;
 pub mod ffi;
-pub mod launch;
 pub mod program;
 
 pub mod extend;
@@ -668,3 +664,7 @@ pub mod wait_chain;
 
 pub mod loss;
 
+
+#[path = "../../../os/dev/gpu/mod.rs"]
+pub mod device;
+pub use device::{channel, dma, launch, transfer};

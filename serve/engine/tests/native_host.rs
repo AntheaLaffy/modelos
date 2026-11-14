@@ -4,7 +4,7 @@
 //! hardware ports; linking the complete GPU archive would replace those ports.
 extern crate native;
 pub use native::{channel, dma};
-#[path = "../../gpu-native/src/transfer.rs"]
+#[path = "../../../os/dev/gpu/transfer.rs"]
 mod transfer;
 
 #[path = "../../../os/engine/rows.rs"]

@@ -237,7 +237,7 @@ complete cross-map CPU roundtrip including draft scales and untouched cells.
 
 All prompt external waits use the Rust native encoder's circular GEQ acquire
 with SWITCH_TSG. CAB5 SYS timestamp releases and QMDv5 secondary releases are
-also encoded in `../gpu-native/src/dma.rs`; the former C command emitters have
+also encoded in `../../os/dev/gpu/dma.rs`; the former C command emitters have
 been deleted. An occupied secondary reader release cannot be overwritten.
 The existing disk terminal-tail and CPU-result joins retain their real fences.
 

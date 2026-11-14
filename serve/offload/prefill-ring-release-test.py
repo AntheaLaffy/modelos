@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-source = (root / 'serve/gpu-native/src/launch.rs').read_text()
+source = (root / 'os/dev/gpu/launch.rs').read_text()
 
 
 def function(prefix):
