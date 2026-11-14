@@ -38,3 +38,14 @@ CPU fixture executes the actual function with both exact disk sizes, legacy
 captured/native materializations and resident/target states. The same
 ordinary PF0 Flash scene will retry after this repair; a completed scene
 must establish performance and output. Full c1/c4 remains later.
+
+
+Fix d473709a is pushed. The actual budget CPU fixture passes, preserving
+captured/embedded pending materialization and resident-state behavior while
+excluding the two external disk lengths. Complete image TU syntax passes
+in0.51s. No native engine/streaming code changed and no unrelated suite was
+repeated. The failed guest's recorded QEMU is gone and cleanup is present;
+no process was stopped manually. Retry driver AST and official scene
+dry-run pass. The pending direct-gemm-r3 scene keeps the same two-disk
+inputs and direct GEMM code; it verifies the resource-accounting repair
+alongside the still-unmeasured direct-dispatch change.

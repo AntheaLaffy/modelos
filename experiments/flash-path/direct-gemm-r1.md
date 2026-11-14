@@ -63,3 +63,13 @@ The actual posted-name CPU fixture passes1 test in0.083s after the fix.
 No duplicate repair or peer-file edit was needed. The same affected scene
 will retry as direct-gemm-r2 with the same two-disk input and PF0 settings;
 this is recovery from a pre-guest integration failure, not another timing arm.
+
+
+Recovery r2 linked and booted, then failed during Flash warmup before any
+measured complete Request. A confirmed whole-disk RAM reservation bug
+counted17.83GB for the two parked streamed native inputs, leaving9.38GB
+Expert RAM and forcing disk-route cache shortages. This is resource
+accounting, not a demonstrated GEMM arithmetic regression or latency.
+The narrow shared platform fix and actual CPU checks are in
+[the RAM budget report](activation-ram-budget-r1.md), commit d473709a.
+Original r2 job/logs stay; r3 retries the same affected scene after repair.
