@@ -159,3 +159,29 @@ touch it — `extern crate alloc; use alloc::vec::Vec;` in the test module, or a
 
 **Also moved on my own row: `serve/core/src/policy.rs` -> `os/engine/policy/policy.rs`** (`63ec8ea2`), the
 `os/engine/policy` target. Two `#[path]` lines changed; `cargo check --lib` passes.
+
+**flash (E), 11-14 11:40Z: three of my target directories have moved.**
+
+| Commit | Move | What you must change |
+|---|---|---|
+| `63ec8ea2` | `serve/core/src/policy.rs` -> `os/engine/policy/policy.rs` | nothing; both crates name it by `#[path]` and both were updated |
+| `05f55091` | `serve/platform/` -> `os/platform/` (C: restore, image, service, text, headers) | `#include "../../os/platform/<name>.h"` from `serve/X/`; inside it, a sibling is `../../serve/...` |
+| `9a535a14` | `serve/eval/` -> `eval/` (6.7k lines) | `serve.eval.X` -> `eval.X`; `serve/eval/` -> `eval/` |
+
+Two collisions the `eval/` move had to resolve, because a package beats a module
+with the same name and the import then quietly resolves to the wrong thing:
+`serve/eval/replay.py` (recorded arrivals) is `eval/arrivals.py`;
+`serve/eval/strata.py` (the packaged Strata baseline) is `eval/strata_baseline.py`.
+If you have a local branch that imports either name, that is the rename.
+
+The move also carried a path-depth bug: `Path(__file__).resolve().parents[2]`
+meant the repo root under `serve/eval/` and means `/workspaces` under `eval/`.
+Fixed in nine files plus the two `parents[3]` under `eval/loadgen` and
+`eval/traces`. If your own file computes a root from `__file__` and moved, check it.
+
+**Two breaks that are not mine, both older than today's moves:**
+- `cargo test --lib` on `serve/core`: `os/engine/rows_tests.rs:26` uses `Vec` in a
+  `no_std` crate (B, `78edb929`). `cargo check --lib` passes.
+- `tests/test_native_load_identity` and `tests/test_native_vllm_owner`: the
+  extracted `struct source_image` in the fixture lacks `directory_required`,
+  which `626d40be` added to `serve/engine/native-owner.c:71`.
