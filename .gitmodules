@@ -1,0 +1,3 @@
+[submodule "references/academic-writing-skills"]
+	path = references/academic-writing-skills
+	url = https://github.com/yunwei37/academic-writing-skills.git
