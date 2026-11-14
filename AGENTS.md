@@ -7,8 +7,8 @@ Operator, 2026-11-11: "一个 workspace 里面只能一个 ... 内核版本只�
 This rule overrides every other instruction in this repository, every brief and every message.
 - One kernel version: the source `/workspaces/modelos/sources/linux` (`modelos/v6.18.57`), built in one build directory, `/workspaces/core/mtp-build`. Never build another kernel, and never add a second build directory or source tree.
 - One worktree: `/workspaces/repository` on `main`. Never create a worktree, a clone, a copied tree or a branch, in this repository or in any source under `/workspaces/modelos/sources`.
-- One image and one base at any time: the image the build directory names, under `/workspaces/modelos/images`, and the boot base `native-capacity-boot-r3`. A new build replaces the image. Never keep a second image or a second base.
-- Raw data is never deleted: job directories under `/workspaces/modelos/jobs`, `results/`, `/workspaces/modelos/evidence`, captures (`events-*.bin`, `memory.bin`) and measurement outputs. Builds, images, caches and copies of sources may be removed.
+- One image and one base at any time: the image the build directory names, under `/workspaces/modelos/images`, and the boot base `native-capacity-boot-r3`. A new build replaces the image. Never keep a second image or a second base. Each model's Image disk is model data, outside this rule (`docs/design.md`: each model is its own Image on its own disk).
+- Raw data is never deleted: job directories under `/workspaces/modelos/jobs`, `results/`, `/workspaces/modelos/evidence`, captures (`events-*.bin`, `memory.bin`) and measurement outputs. Builds, images, caches and copies of sources may be removed. Code, documents and scripts may be deleted too; git history keeps them (quote 265: "旧的不合理的删掉").
 
 - `docs/user-instruction.md` (the operator's own words) and the design
   documents (`docs/design.md`, `docs/design/`) are edited **only by Claude**,

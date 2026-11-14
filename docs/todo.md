@@ -1,6 +1,6 @@
 # ModelOS todo
 
-The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered todo here, and it is the only one who edits this file. The operator's words (quote 244): "尽可能不需要向你申请和协调, 你要给他们准备好 todo … 你作为 advisor, 去 steer 和管理他们, 给他们设置目标和 todo … 多个的话让他们自己想办法协商".
+The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered todo here; lanes may add their progress and proposals to their own sections. The operator's words (quote 244): "尽可能不需要向你申请和协调, 你要给他们准备好 todo … 你作为 advisor, 去 steer 和管理他们, 给他们设置目标和 todo … 多个的话让他们自己想办法协商".
 
 - Lanes work down their list without asking the coordinator.
 - When a lane finishes an item, it takes the next one and says so in its `cont.md`.
@@ -11,7 +11,7 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - dry-run every job before you submit it.
 
 ## Who owns which code (09:55 UTC on 11-14, quotes 270 and 271)
-The operator: "不要互相等等", and "明确记录, 以后建议每个 lane 负责一部分代码. 所有 research 都生效". Each lane owns one part of the code, so its piece seldom needs another lane's part and no lane waits for another.
+The operator: "不要互相等等", and "明确记录, 以后建议每个 lane 负责一部分代码. 所有 research 都生效". The operator suggests that each lane own one part of the code, so its piece seldom needs another lane's part and no lane waits for another. The table is that suggestion; lanes change it by agreement.
 
 | Lane | Owns |
 |---|---|
@@ -28,16 +28,16 @@ Why this split, from the last two hours of commits:
 - The GPU is a small wait while no speed tests run: three jobs between 08:00 and 09:40, each under five minutes.
 
 How the shared spots work:
-- **`model.c` and `engine.c` belong to `dma`.** Another lane changes them only to move its own code out into its Rust module, in one small commit, and says so in COORDINATION.md.
-- **The build belongs to `codex`.** Its next item is to make the build pick up each lane's Rust modules and tests from that lane's own directories. After that, no other lane edits `serve/build.py` or `kernel/role/build-runtime.sh`. Until then, other lanes add only one-line entries for their own files.
+- **`dma` restructures `model.c` and `engine.c`.** Other lanes change them as their pieces need and say so in COORDINATION.md.
+- **The build is `codex`'s.** Since `cd5441fa` it finds each module and its tests by directory, so most moves need no build-script edit.
 - **`mod` lines in a crate's `lib.rs`** are one-line entries any lane adds for its own module.
-- **Every lane builds whatever is in the one tree, including the other lanes' uncommitted edits.** So each step is committed and pushed as soon as it builds (the standing rule "commit and push every step"), and no lane ends a turn or starts a long step with edits in the tree that break the build.
+- **Every lane builds whatever is in the one tree, including the other lanes' uncommitted edits.** So each step is committed and pushed as soon as it builds (the standing rule "commit and push every step"), which keeps the tree building for the other lanes.
 - **No lane waits on another.** If your piece needs a change in another lane's part, make the smallest change yourself, say so in COORDINATION.md, and carry on; the owner reviews it at its next turn. If a lane's edits break your build, write the exact file and line to that lane's `resume-msg.md`, then work on the parts of your piece that need no full build.
 
 ## Policies that are hard to build on a Linux LLM server (10:45 UTC on 11-14, quote 274)
 The operator: "我们是不是重点也需要考虑各种不同的 policy, 别的很难实现的 policy?"
 
-**This section starts after the design is implemented** (quote 275: "先把设计实现做好"). Until then no lane works on it. The landing only keeps each mechanism drivable from a table, as `docs/design.md` item 7 already requires.
+**This section starts after the design is implemented** (quote 275: "先把设计实现做好"). The landing only keeps each mechanism drivable from a table, as `docs/design.md` item 7 already requires.
 
 `docs/osdi/story.md` §3 makes the argument: our decision algorithms are no more complex than vLLM's, SGLang's or Strata's, and many are borrowed from them. The difference is what a policy can act on. So a policy counts as evidence only when both of these hold:
 - it needs an action that a server on Linux reaches only at a large cost, or never reaches: physical placement, GPU page tables, copy-engine scheduling, runlist priorities, GPU faults and counters, another model's memory;
@@ -111,7 +111,7 @@ The operator: "我觉得要不要合并一下? 另外代码库的组织结构要
 | `flash` | `os/engine/policy`; `os/platform` and `os/boot` (cores, UMWAIT); `os/server`; `eval/` (bench, baselines, Step replay, tables); the test framework in `tests/`; READMEs and `docs/` except the coordinator's files |
 
 How the moves happen:
-- **One directory per commit**, with `git mv` so that history follows. A directory moves only after its code is committed and builds (`docs/engineering.md`: "No big-bang rename while three lanes share the tree").
+- **One directory per commit**, with `git mv` so that history follows. Moving a directory after its code is committed and builds keeps the other lanes' builds working.
 - **A lane moves its own code**, at the time it lands that code in Rust. So the move costs no extra round.
 - **The first move belongs to `dma`.** It splits `serve/offload/model.c` and `serve/core/engine.c` by function:
   - the owner loop and the Step go to `os/engine` (`dma`);
@@ -119,7 +119,7 @@ How the moves happen:
   - Image and Program parts go to `os/image` (`codex`);
   - policy calls go to `os/engine/policy` (`flash`).
 
-  It does this one file per commit, at a moment when neither file has uncommitted edits, and writes the new paths in COORDINATION.md. Until then, a lane changes those two files only to move its own code out, as one small committed step.
+  It writes the new paths in COORDINATION.md. Other lanes keep changing those two files as they need.
 - **`codex` makes the build find modules by directory**, so that a move needs no edit to a build script.
 - **The ownership table above names today's paths.** It follows the files as they move.
 
@@ -159,8 +159,8 @@ Designs and cross-lane changes go through COORDINATION.md. The omp lane asks a C
 
 **After the 09 UTC audit on 11-14 (`audits/detour-2026-11-14T09.md`, checked by the coordinator):**
 - **One function check on HEAD.** The last ModelOS run with correct model output was at 07:08 (`bench-flash-kv-disk24-r2`). The three function jobs after the audit, `dma-kv-flash-function-r1` to `r3`, failed, and no complete canonical build has finished since 08:46. So the landing's check, "the output matches the reference engine" (quote 265), becomes one smoke test in `./modelos test`. It checks Flash on the five ShareGPT prompts at 128 tokens against cold Strata `output_ids`, and Qwen3-0.6B and Qwen3-8B on one or two requests each against vLLM. It reports the common prefix and the agreement as ratios (quote 157). It runs on HEAD whenever a piece lands. `flash` owns it, and the joint function job of `dma` and `kv` moves onto it. A one-token oracle catches too little: the 47 garbled jobs of 11-13 shared 0 to 3 tokens with Strata.
-- **No git stash in the shared tree** (standing rule). The tree holds 29 stash entries. Each lane lists its own in COORDINATION.md, turns what it still needs into commits, and drops the rest.
-- **B deletes what it replaces.** Host-side code that the device-driven Step removes, such as the per-layer GPU-ready and CPU-finished handshake, is deleted when B lands, rather than translated to Rust first. A hardware probe runs together with its first use, in the same job. B's Programs record a start and an end time at each patch point; E's replay takes its cost table from those times instead of fitting the old records.
+- **Stashes.** A git stash in the shared tree can carry other lanes' edits with it, and one broke a build before; small commits avoid that. The tree holds 29 stash entries; each lane looks at its own and keeps what it still needs as commits.
+- **B deletes what it replaces.** Host-side code that the device-driven Step removes, such as the per-layer GPU-ready and CPU-finished handshake, is deleted when B lands, rather than translated to Rust first. Running a hardware probe together with its first use saves a GPU job and a turn. B's Programs record a start and an end time at each patch point; E's replay takes its cost table from those times instead of fitting the old records.
 - **Quota.** The local Codex login was at 43% at 10:46 UTC and rises about 8 points an hour, so it reaches 95% near 17:00 UTC. Before then each lane commits its piece in a state that builds.
 - **Notes.** COORDINATION.md sections before the 07:25 restart moved to `COORDINATION-archive-to-20261114T0725.md`. Each lane keeps the end of its `cont.md` and moves older parts to a dated archive file beside it.
 
@@ -168,7 +168,6 @@ Designs and cross-lane changes go through COORDINATION.md. The omp lane asks a C
 ## Architecture first (07:30 UTC on 11-14, quote 261: "我们是不是把这个架构做好更好? 不然优化太慢了. 这周看起来没进展")
 This week went into tuning and re-measuring on a structure that departs from `docs/design.md` in the places listed in the next section. From now on every lane builds one piece of the design's architecture.
 
-**What runs on the GPU while the pieces are built.** A check that the piece works runs once, on what it touches. Do not tune and do not run a full scene for a small change. The standard benchmark pass runs once A, B and C have landed (quote 243). Each piece is done when its "done when" holds. Performance numbers come after, from the standard pass.
 
 | Piece | Governing design sentence | Done when | Lane |
 |---|---|---|---|
@@ -180,18 +179,6 @@ This week went into tuning and re-measuring on a structure that departs from `do
 
 E is what makes later optimization fast: a change is ranked in CPU minutes before it costs a GPU run.
 
-**Measurement work in flight** stays at its next natural stop and does not grow: the agent-trace scenes, the many-model capacity search, and the 2K and 8K pairs. The agent-trace scenes are still needed for C, and the capacity search for A.
-
-## Priority across lanes (06:00 UTC on 11-14, quote 259: "你现在最高收益的是啥? 是不是在绕圈这几天?")
-1. **Numbers that can be trusted** (`flash` item 0a). Every results line reports its output agreement with the reference engine. Baselines are measured cold, tables compare medians, and corpora are real text. In the last three days, decisions rested on garbled outputs, a warm Strata, a minimum against a median, and a 43-token placeholder corpus.
-2. **One kernel for every model** (`codex` item 1), then the **heterogeneous many-model host as a capacity search** on real traces at 100 and 500 ms (`flash`, the many-model host). This is the system result the paper still lacks, and it builds on the OS advantages already measured: cold start 7.00 s against 28.54 (CRIU) and 58.67 s (SGLang), and activation 0.30 s against 1.57 s (vLLM sleep).
-3. **Flash on agent traces**: long context and the prefix cache (`kv`), and the fixed cost of each prompt pass (`dma`). Both sides are measured cold.
-4. **The remaining 8B gaps**: the B16 first token at 0.55x, and prompts of any length.
-
-Stop doing these:
-- running one full scene for each small change;
-- rerunning a scene only to add a table column;
-- taking any number whose output was never checked.
 
 ## Where the code departs from `docs/design.md` (07:10 UTC on 11-14, quote 260: "我们的设计合理吗? 现在的设计实现是什么样的, 一致吗")
 Each gap below quotes the governing sentence from the Target OS and Framework sections. The lane that closes it works toward that sentence.
@@ -206,6 +193,8 @@ Each gap below quotes the governing sentence from the Target OS and Framework se
 | Agent backbone: "Op registry", "Step replay … evaluated in CPU minutes"; one declarative architecture graph per architecture | None of these exists. Per-model code is compile-time families | after the gaps above |
 
 ## Shared resources: the lanes settle them among themselves
+The lane sections from before the landing (priorities of 06:00 and the old per-lane lists) were removed at 12:10 UTC on 11-14 (quote 284); git history keeps them.
+
 - **The GPU.** There is one, held through `flock /workspaces/gpu.lock`, which `./modelos bench run` and `./modelos test` take.
 - **The build.** Builds go through `flock /workspaces/core/mtp-build.lock`.
 - **Coordination file:** `/workspaces/.agent-state/lanes/ws/COORDINATION.md`. A lane that needs something from another lane writes it there with its lane name and the time, and the other lane answers there. That covers a change in a file the other lane works on, a long hold on the GPU, or an interface. Agree among yourselves.
@@ -224,95 +213,10 @@ Update at 23:20 UTC on 11-13, after the sixteenth audit (`audits/detour-2026-11-
 - Their notes and messages stay in `/workspaces/.agent-state/lanes/ws/<lane>/`. The Workspace loops of `codex` and `dma` have STOP files.
 - `flash` (omp) stays in the Workspace.
 
-## kv (local Codex): Flash for agent traces, meaning longer context, a prefix cache and disk offload
-Quotes 255 and 256: "flash 这个你要加上磁盘 offload 和前缀缓存, 按照标准的办法测试 agent 轨迹吧? 而不是只是 sharegpt?"
-1. Recapture the Flash Image at the largest context the GPU and RAM allow. It was captured at `--max-context 8192` (`serve/image/strata_data.py` line 213).
-2. A prefix cache for Flash: keep finished requests' KV by prefix and reuse the longest match, in three tiers, VRAM, then RAM, then NVMe. Strata reuses checkpoints too (`generate.cpp:15503`).
-3. Disk offload for Flash: stream Experts from NVMe under a guest RAM limit below the model size.
-4. Measure on the agent-trace scenes from `flash` item 0, against Strata in its standard configuration, both sides cold at the start of each run.
-The cache and offload go in their own modules. Agree changes to `dma`'s files in COORDINATION.md.
-
-## codex (Codex, gpt-6.1-sol): one kernel for every model, then Qwen3-8B at or above vLLM and SGLang
-This lane owns `serve/gpu-native`, except `dma.rs`, and the model-binding parts of `serve/build.py` and `serve/image`.
-
-1. **Bind models at activation, not at build time.**
-   - `serve/build.py` lines 152 to 230 compile the current model into the kernel: `native-image-data.h`, `native_expected_header[]`, `family-data.h` with `GENERIC_VOCAB`, and `image.rs`.
-   - So every scene with another model rebuilds the kernel: 32 builds in 6 hours, build number 293 now. A rebuild under another lane's running job breaks it; 8 jobs failed that way. And the many-model host can only hold copies of one model family.
-   - Read these constants from the model disk header at activation. The header already exists: 216 B for 0.6B, checked byte for byte in your Turn 75. Then one kernel serves Qwen3-0.6B, Qwen3-8B and Flash.
-   - `docs/design.md` line 553 already defines the model Image that way.
-   - The many-model runtime pieces you built this morning (activation post/poll `60e69f15`, native source enumeration `e038c822`, streamed external 0.6B `3e6e5cae`, request wake `699b434e`) stay in the tree. `flash` builds the host experiment on them; agree the handover in COORDINATION.md.
-2. **Qwen3-8B.**
-   - The time to first token at B16 is 275.6 ms against vLLM's 151.9 (0.55x).
-   - Then the per-token overhead: 128/128 B1 is at 10.80 against 10.16 ms after the frame fix, a subset measurement.
-   - Then compare kernel by kernel, and run the stock SGLang 8B reference.
-2a. **Any prompt length on 8B.** The native vLLM family composes prefill only at 128 or 2048 rows (`native-vllm-owner.c:81`), so a real 43-token prompt fails with -EOPNOTSUPP. vLLM serves any length. Real traces need every length, and so does the many-model host.
-3. Qwen3-0.6B at batch 128, at or above vLLM. It is 0.935x today.
-4. At the end, run `qwen3-8b-modelos`, `qwen3-8b-vllm` and `qwen3-8b-sglang` in full, once.
-
-## dma (Codex, gpt-6.1-sol): Flash at Strata's level, end to end
-This lane owns `serve/offload`, `tools/offload`, `serve/hw/` and `serve/gpu-native/src/dma.rs`.
-
-**Goal.** On `flash-sharegpt-1client`, the median first token at or under Strata's median of about 213 ms. Strata's five prompts measured 251.4, 236.7, 201.5, 186.5 and 213.1 ms.
-- The floor table's 186.47 ms is Strata's fastest prompt, so the target was stricter than a fair comparison. `flash` fixes the table.
-- ModelOS is at 489 ms today (`2e62f3d9`), down from 668. The automatic share measured 555 against 645 ms for the fixed 450 per mille, 3+3 on one build.
-- On `flash-sharegpt-4clients`, aggregate throughput at or above Strata's 147.70 tok/s.
-
-**Seventeenth audit, 03:41 UTC on 11-14** (`audits/detour-2026-11-14T03.md`):
-- 47 Flash jobs between 11-12 23:16 and 11-13 05:24 produced garbled output, for example `"# C++ `!!add!!_!!_!!_…"`. Their numbers are withdrawn:
-  - the fixed 450 share's 648 against 738 ms;
-  - the 668.25 ms in the floor table;
-  - the 24.96 ms per token at 4 clients, and with it the "4-client regression";
-  - the ModelOS side of E1 in `strata-vs-modelos.md`.
-  Outputs since 07:10 on 11-13 are sound. The valid comparison of the share is the r2 A/B: auto 555 against fixed 450 at 645 ms.
-- The Strata baseline was measured warm. Before each timed request, the frozen client sends the same prompt untimed as a reference (`http_client.py` lines 139 to 147). Strata taken cold, at each prompt's first occurrence: about 224 ms for the prompt (about 234 ms at HTTP), and 6.5 ms per token for decode. The table shows 213 ms and 4.7 ms.
-- Measured cold on both sides: `full-r1-c1` gives 435.9 ms against about 234. At 4 clients the first token is nearly level, 947 against 893 ms. The throughput comparison must use the same basis on both sides: 101.4 against Strata's whole-span 138.8 tok/s (0.73x), or decode only, 123.8 against 147.7.
-
-**Order now:**
-1. **Where the roughly 200 ms per prompt pass goes.** ModelOS moves fewer bytes than Strata and is still slower, and the gap does not grow with rows. From the QMD timestamps you already have (`qmd-timing-r1`), compute ModelOS's GPU kernel union per prompt and set it against Strata's 113 to 118 ms (`matched-clock-r1`). That costs no GPU job. It tells whether the gap is the GPU waiting or the kernels themselves.
-2. **Long prompts.** Run one 2K and one 8K single prompt on each side, to see who leads at the lengths agent traces have.
-3. **Start now** on recapturing the Flash Image at a larger context (it was captured at `--max-context 8192`), and on the prefix cache. The agent traces need both.
-4. Retake E1 in `strata-vs-modelos.md` from `full-r1-c1`.
-5. Stop running one c1 scene per small change. A 5-request scene cannot resolve 5 to 10%.
-
-The prefix cache, disk offload and larger-context capture moved to `kv` at 05:40 UTC on 11-14.
-
-Next, from the comparison table (`experiments/flash-path/strata-vs-modelos.md`) in order of cost:
-1. **Move the reset off the first-token path.** `flash_begin_item` copies 464.5 MB of zeros at the start of every prompt: 57 to 69 ms in `ROLE_FLASH_FIRST_TOKEN_PHASES`, 12 to 14% of the first token. Post it after the previous request completes. Check: `reset_ns` near 0 on one prompt, with unchanged output.
-2. **The grouping metadata.** Quantize, MMQ and combine read the grouping metadata from host-mapped memory, while Strata copies it to VRAM first (`prefill.cpp` lines 4030 and 4199). The ID48 gather alone takes 90.7 ms. Change it directly, without another instrumented run.
-3. The parallel GEMM work (`7013103a`), the prompt copy rate, then copy-engine overlap.
-4. At the end, run the two full scenes once.
-
-## flash (omp, local-large): the many-model GPU host, ModelOS side; free development
-This lane owns `bench/` and `serve/eval/`.
-0. **Agent trajectories, the standard way** (quotes 255 and 256: "按照标准的办法测试 agent 轨迹吧? 而不是只是 sharegpt?"). Add an agent-trace scene family to `./modelos bench`, following the two methods the engines themselves use:
-   - **SemiAnalysis AgentX v1.0**, the trace set vLLM uses for agentic serving. It holds 393 opt-in Claude Code sessions, each of at least 20 requests. Replay each session as a graph of main-agent turns, subagent branches and auxiliary calls, with the recorded tool and think gaps, in closed loop: a client sends its next request only when its dependencies are done.
-     - Content is synthetic, built from 64-token hashed blocks, so prefix relationships hold without the original text.
-     - Run a warmup, then a fixed measured window, then a concurrency sweep. On one GPU, sweep 1, 2 and 4 agents.
-     - Report TTFT p50 and p90, p90 inter-token latency, output and input throughput, and where every prompt token came from: VRAM, RAM, disk or recompute.
-   - **SGLang `bench_serving --dataset-name agentic-trace`** as a cross-check. It replays OpenHands and SWE-smith multi-turn traces round by round, feeding the server's real reply into the next round.
-   - Every engine runs with prefix caching on in its standard configuration: Strata for Flash, and vLLM and SGLang for Qwen3-8B and Qwen3-0.6B. Use `--flush-cache` or `/reset_prefix_cache` so that every run starts cold.
-   - ShareGPT stays as the single-request floor. The many-model host uses the same agent traces.
-0a. **From the seventeenth audit, first:**
-   - Report on every Flash results line the agreement of its output with Strata's output for the same prompts: common prefix length and agreement rate, as a proportion (quote 157). Strata's `output_ids` are in its own `http-requests.jsonl`.
-   - Mark the 47 garbled jobs (11-12 23:16 to 11-13 05:24) as invalid output in `results/dispositions.json`. Mark them; never delete them.
-   - Take them out of the floor table.
-   - Recompute the Strata row from each prompt's first occurrence (cold). From now on, send the reference requests after the timed cohort, or warm both sides the same way.
-   - Make the c4 throughput row compare the same basis on both sides.
-1. **Fix the floor table's comparison.** `bench/bench.py` (`value_of` and `value_any`, lines 357 and 396) takes `min()` over a list. On the Strata side, that picks the fastest of five prompts against ModelOS's median. Report medians on both sides, or pair the prompts one by one. Then put the 8B rows in, from `core-qwen8b-codex-native-vllm032-r6` against `core-qwen8b-codex-vllm-reference-r1`.
-2. **Hold the build lock in shared mode while a job runs**, so that a rebuild waits for running jobs instead of breaking them.
-3. **The many-model host.**
-   - One GPU serves many models under bursty real traces, and the measure is how many models it holds at the same SLO.
-   - The comparisons are vLLM sleep mode (rows exist in `headline-real`), CRIU restore and a one-process multi-model engine.
-   - **Make it a capacity search** (seventeenth audit). For ModelOS, vLLM sleep mode and CRIU, raise the number of models until the SLO fails, at 100 ms and at 500 ms, on the rebuilt corpora. A fixed M of 2 cannot give "models per GPU". `docs/design.md` line 521 predicts a tie at 500 ms and the lead at 100 ms. Compute table columns offline from the raw `requests-observed.jsonl`; run no scene again only to add a column.
-   - Build it on the runtime pieces Codex made this morning. Use different models once `codex` item 1 lands; until then, copies are a stopgap only. Before any large change, write the design in COORDINATION.md and ask the Codex lanes to review it (one line in their `resume-msg.md`).
-   - At the end, run the `headline-real` table once. The vLLM sleep rows there were measured on the placeholder corpus: every prompt was the same 43-token sentence (`7280b01f`). Rerun them on the rebuilt corpora as well.
-4. The producer side of the zero-fill, if the reset still matters after `dma` item 1.
-
 ## All lanes
-Stop only your own processes, by their exact pid. A broad `pgrep | kill` stopped Codex's guest this morning (omp Turn 346).
+Stop processes by their exact pid: a broad `pgrep | kill` once stopped another lane's guest (omp Turn 346).
 
 ## Coordinator (advisor)
 - Every hour: read the lanes' `cont.md`, their results and the coordination file; adjust goals and lists here; message a lane only to steer it.
 - Draft the paper sections that need no results: background, design, implementation and related work. They come from `docs/design.md` and `docs/osdi/plan.md`, and go to the operator in batches (quote 243). Result sections wait for the final pass.
-- Storage: the expansion of the `/workspaces` volume waits for the operator's word.
 - The final standard pass: every paper table once, after the lanes' items land.
