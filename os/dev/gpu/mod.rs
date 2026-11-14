@@ -7,3 +7,5 @@ pub mod dma;
 pub mod launch;
 pub mod transfer;
 pub mod waits;
+
+pub mod fault;

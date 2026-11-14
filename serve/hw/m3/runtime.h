@@ -4,6 +4,7 @@
 #include <linux/types.h>
 #include "placement.h"
 #include "native-context.h"
+#include "../../../os/dev/gpu/fault.h"
 int m3_gpu_native_context(struct m3_native_context *context);
 /* Every recorded idle native channel (the first owns the placement); count or -ENODEV. */
 int m3_gpu_native_contexts(struct m3_native_context *contexts, u32 capacity);
@@ -31,11 +32,9 @@ int m3_gpu_fault_snapshot(u32 words[5]);
  * with the channel quiescent; retain backing until disabled after its work
  * fences. Poll consumes one actual valid entry (1), or returns pending (0).
  * Ring size is derived from bytes; entries are the hardware's32-byte ABI. */
-struct m3_fault_buffer { u64 physical;u32 entries,get; };
-struct m3_gpu_fault {u64 address,instance,timestamp;u32 info,engine;};
-int m3_gpu_fault_buffer_bind(struct m3_fault_buffer *,u64 physical,u64 bytes);
-int m3_gpu_fault_buffer_poll(struct m3_fault_buffer *,struct m3_gpu_fault *);
-int m3_gpu_fault_buffer_disable(struct m3_fault_buffer *);
+int m3_gpu_fault_buffer_bind(struct mos_gpu_fault_ring *,u64 physical,u64 bytes);
+int m3_gpu_fault_buffer_poll(struct mos_gpu_fault_ring *,struct mos_gpu_fault *);
+int m3_gpu_fault_buffer_disable(struct mos_gpu_fault_ring *);
 /* Same MMU completion sequence as invalidate, with replay START_ACK_ALL.
  * Caller first completes and publishes its Move/mapping fence. */
 int m3_gpu_replay_post(u64 root,u32 tier,u64 *fence);

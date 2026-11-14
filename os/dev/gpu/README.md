@@ -78,3 +78,14 @@ opaque main/draft bytes under changed physical maps and tests both fences.
 Flash's normal initialized restore now uses this transaction. Its checkpoint
 port accepts provider-owned payload/staging for an exclusive session bank;
 slot-window projection and cache-key publication are separate owner work.
+
+`fault` owns C369 DMA notification consumption. It follows the producer's
+`clc369.h` and Blackwell `dev_fault.h` layouts from the pinned NVIDIA sources.
+VALID is the release indication; PUT alone does not publish an entry. Overflow
+and aliased outputs retain the entry, while successful consumption preserves
+both instance and address apertures. The old C entry-decoding loop is deleted;
+bring-up supplies only coherent backing and the MMIO GET/PUT doorbell ports.
+Fault classification is not a placement or replay completion. First-touch
+service must additionally validate the actual instance/aperture, generation and
+owned range, complete Memory placement and mapping, then issue real replay.
+Those service and hardware first-use receipts remain required.

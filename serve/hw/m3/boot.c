@@ -439,7 +439,7 @@ int m3_gpu_flush(void) {
     return 0;
 }
 /* Blackwell VF MMU ring1, C369 entries; no RM or interrupt dependency. */
-int m3_gpu_fault_buffer_bind(struct m3_fault_buffer *ring,u64 physical,u64 bytes) {
+int m3_gpu_fault_buffer_bind(struct mos_gpu_fault_ring *ring,u64 physical,u64 bytes) {
     if(!gpu_ready || !bar)return -ENODEV;
     if(!ring || !bytes || (physical&4095) || (bytes&31) || bytes/32>0xfffff ||
         physical>>52 || !mos_role_memory_contains(physical,bytes))return -EINVAL;
@@ -456,29 +456,16 @@ int m3_gpu_fault_buffer_bind(struct m3_fault_buffer *ring,u64 physical,u64 bytes
     writel(get|BIT(30)|BIT(31),bar+0xb83028); /* clear corrupt/overflow */
     writel((u32)(bytes/32)|BIT(31),bar+0xb83030);
     readl(bar+0xb83030);
-    *ring=(struct m3_fault_buffer){physical,bytes/32,get};return 0;
+    *ring=(struct mos_gpu_fault_ring){physical,bytes/32,get};return 0;
 }
-int m3_gpu_fault_buffer_poll(struct m3_fault_buffer *ring,struct m3_gpu_fault *fault) {
+int m3_gpu_fault_buffer_poll(struct mos_gpu_fault_ring *ring,struct mos_gpu_fault *fault) {
     if(!gpu_ready || !bar)return -ENODEV;
-    if(!ring || !fault || !ring->entries || ring->get>=ring->entries)return -EINVAL;
-    u32 put=readl(bar+0xb8302c);
-    if(put&(BIT(30)|BIT(31)))return -EOVERFLOW;
-    u32 *entry=__va(ring->physical+(u64)ring->get*32);
-    u32 info=READ_ONCE(entry[7]);
-    /* VALID is the device's release; PUT can lag or lead the entry write. */
-    if(!(info&BIT(31)))return 0;
-    rmb();
-    *fault=(struct m3_gpu_fault){
-        .address=((u64)READ_ONCE(entry[3])<<32)|(READ_ONCE(entry[2])&~4095U),
-        .instance=((u64)READ_ONCE(entry[1])<<32)|(READ_ONCE(entry[0])&~4095U),
-        .timestamp=((u64)READ_ONCE(entry[5])<<32)|READ_ONCE(entry[4]),
-        .info=info,.engine=READ_ONCE(entry[6])};
-    WRITE_ONCE(entry[7],info&~BIT(31));wmb();
-    ring->get=(ring->get+1)%ring->entries;
-    writel(ring->get,bar+0xb83028);
-    return 1;
+    if(!ring)return -EINVAL;
+    int rc=mos_gpu_fault_take(ring,__va(ring->physical),readl(bar+0xb8302c),fault);
+    if(rc==1)writel(ring->get,bar+0xb83028);
+    return rc;
 }
-int m3_gpu_fault_buffer_disable(struct m3_fault_buffer *ring) {
+int m3_gpu_fault_buffer_disable(struct mos_gpu_fault_ring *ring) {
     if(!gpu_ready || !bar)return -ENODEV;
     if(!ring || !ring->entries)return -EINVAL;
     writel(readl(bar+0xb83030)&~BIT(31),bar+0xb83030);
