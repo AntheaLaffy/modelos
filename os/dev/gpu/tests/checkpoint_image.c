@@ -122,6 +122,15 @@ int main(void)
  assert(!memcmp(&frame,&before_frame,sizeof(frame)));space.bytes--;
  space.payload_bytes=UINT64_MAX-3;assert(mos_checkpoint_frame_layout(&space,&frame)<0);
  assert(!memcmp(&frame,&before_frame,sizeof(frame)));space.payload_bytes=6488;
+ /* Actual 8K Image's worst-fragmented prefix needs more metadata runs
+  * than one 21-bit native packet. Querying its RAM envelope must still work;
+  * the actual coalesced plan determines whether a copy fits that packet. */
+ struct mos_checkpoint_schema_workspace maximum={0,13*sizeof(struct mos_checkpoint_q8),
+  13*sizeof(struct mos_checkpoint_q8)+106510*sizeof(struct mos_checkpoint_region),106510,13,106496,268435456};
+ struct mos_checkpoint_frame_layout largest;
+ assert(!mos_checkpoint_frame_layout(&maximum,&largest));
+ assert(largest.space.region_capacity==106510&&largest.copy_capacity<2*106510);
+ assert(largest.command_capacity<(1U<<21)&&largest.bytes>maximum.payload_bytes);
  input.image=&image;input.channel=&channel;input.layout=layout;input.version=&version;
  input.direction=MOS_CHECKPOINT_SAVE;
  reset();
