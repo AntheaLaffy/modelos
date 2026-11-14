@@ -12,11 +12,12 @@ def function(name):
  return s[start:end]+'\n'
 pair=s[s.index('struct expert_placement_pair {'):s.index('struct joint_owner {')]
 prefix=r'''
+#include <stdint.h>
+typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #define main original_expert_set_test
 #include "tests/expert-set.c"
 #undef main
 #include <errno.h>
-typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #include "serve/memory/move.c"
 #include "serve/offload/residency.h"
 #include "serve/memory/policy.h"
@@ -150,6 +151,6 @@ int main(void) {
 '''
 with tempfile.TemporaryDirectory() as temporary:
  path=Path(temporary);(path/'test.c').write_text(prefix+pair+owner+function('expert_placement_poll')+main)
- subprocess.run(['cc','-std=gnu11','-O1','-g','-Werror','-Wno-incompatible-pointer-types','-fsanitize=address,undefined','-I',str(ROOT),str(path/'test.c'),'-o',str(path/'test')],check=True)
+ subprocess.run(['cc','-std=gnu11','-O1','-g','-Werror','-fsanitize=address,undefined','-I',str(ROOT),str(path/'test.c'),'-o',str(path/'test')],check=True)
  subprocess.run([str(path/'test')],check=True)
 print('PASS actual placement batch + Move + Expert exchange: policy order, repeated-layer boundary, bytes, pending and unknown fences')
