@@ -18,6 +18,7 @@ fn status(r:Result<()>) ->i32 {match r {Ok(())=>0,Err(Error::Busy)=>-16,Err(Erro
 '''
 rust+='#[path="'+str(ROOT/'os/mem/state/mod.rs')+'"] mod state;\n'
 rust+='#[path="'+str(ROOT/'os/dev/gpu/checkpoint.rs')+'"] mod checkpoint_copy;\n'
+rust+='#[path="'+str(ROOT/'os/dev/gpu/state_owner.rs')+'"] mod state_owner;\n'
 for module in ('dma','channel'):
     rust+='#[allow(dead_code)]\n#[path="'+str(ROOT/'os/dev/gpu'/f'{module}.rs')+'"] mod '+module+';\n'
 for name in ('mos_native_dma_batch_pushbuffer','mos_native_channel_init','mos_native_post','mos_native_poll'):

@@ -36,6 +36,18 @@ int mos_data_input_poll(struct mos_data_input *i)
 {(void)i;return -EOPNOTSUPP;}
 int mos_data_input_retire(struct mos_data_input *i)
 {(void)i;return 0;}
+struct owner_test {struct mos_checkpoint_state_input *input;struct mos_committed_version *target;
+ u32 kind,gets,puts,notifications,busy;};
+static int owner_acquire(void *context){struct owner_test *t=context;t->gets++;if(t->busy){t->busy--;return -EBUSY;}return 0;}
+static int owner_release(void *context){struct owner_test *t=context;t->puts++;assert(!image.pins);return 0;}
+static int owner_prepare(void *context,struct mos_checkpoint_state_input *input,struct mos_checkpoint_publication *out){
+ struct owner_test *t=context;*input=*t->input;*out=(struct mos_checkpoint_publication){t->target,t->kind};return 0;
+}
+static int owner_notify(void *context,u32 kind,const struct mos_committed_version *version,u64 bytes){
+ struct owner_test *t=context;assert(kind==t->kind&&bytes&&t->target->valid&&!image.pins);
+ assert(t->target->position==(kind==2?0:version->position));t->notifications++;return 0;
+}
+static const struct mos_checkpoint_owner_ports owner_ports={owner_acquire,owner_release,owner_prepare,owner_notify};
 int main(void)
 {
  struct mos_data_bank bank={.bytes=sizeof(bank_bytes)};
@@ -203,6 +215,49 @@ int main(void)
  assert(!mos_checkpoint_state_copy_start(&state,&input)&&state.phase==2&&posts==1);
  job=state.transfer.copy;complete();
  assert(mos_checkpoint_state_copy_poll(&state)==1&&state.payload_bytes==136&&!image.pins);
+
+ /* The production Rust owner, not a second host loop: actual channel and
+  * Copy child fences precede all SAVE/RESTORE/initialized Commit publication. */
+ struct mos_checkpoint_publication publication={0};u32 owner_phase=1;int owner_error=0;
+ struct mos_committed_version owner_version={3,11,{8,9},1,0};
+ struct owner_test owner={.input=&input,.target=&owner_version,.kind=2,.busy=1};
+ reset();state=(struct mos_checkpoint_state_copy){0};
+ assert(!mos_checkpoint_state_owner_poll(&state,&publication,&owner_phase,&owner_error,&owner,&owner_ports,0)&&owner_phase==1&&!posts);
+ assert(!mos_checkpoint_state_owner_poll(&state,&publication,&owner_phase,&owner_error,&owner,&owner_ports,0)&&owner_phase==2);
+ assert(!mos_checkpoint_state_owner_poll(&state,&publication,&owner_phase,&owner_error,&owner,&owner_ports,0)&&owner_phase==3&&posts==1);
+ assert(owner_version.position==11&&!owner.notifications&&!owner.puts);
+ assert(!mos_checkpoint_state_owner_poll(&state,&publication,&owner_phase,&owner_error,&owner,&owner_ports,0));
+ job=state.transfer.copy;complete();
+ assert(mos_checkpoint_state_owner_poll(&state,&publication,&owner_phase,&owner_error,&owner,&owner_ports,0)==1);
+ assert(!owner_phase&&!owner_error&&owner_version.epoch==4&&!owner_version.position&&owner.notifications==1&&owner.puts==1);
+ assert(mos_checkpoint_state_owner_poll(&state,&publication,&owner_phase,&owner_error,&owner,&owner_ports,1)==1&&owner.notifications==1);
+ // Positive SAVE publication needs BOTH map and payload fences.
+ reset();state=(struct mos_checkpoint_state_copy){0};owner_phase=1;
+ assert(!mos_checkpoint_frame_bind(&frame,frame_ram,0xb0000,sizeof(frame_ram),&input));
+ version=(struct mos_committed_version){31,9,{5,6},1,0};
+ input.image=&image;input.channel=&channel;input.layout=layout;input.version=&version;input.direction=MOS_CHECKPOINT_SAVE;
+ owner_version=(struct mos_committed_version){0};owner=(struct owner_test){.input=&input,.target=&owner_version,.kind=0};
+ assert(!mos_checkpoint_state_owner_poll(&state,&publication,&owner_phase,&owner_error,&owner,&owner_ports,0));
+ assert(!mos_checkpoint_state_owner_poll(&state,&publication,&owner_phase,&owner_error,&owner,&owner_ports,0)&&posts==1);
+ assert(!owner_version.valid&&!owner.notifications);
+ job=state.transfer.copy;complete();
+ assert(!mos_checkpoint_state_owner_poll(&state,&publication,&owner_phase,&owner_error,&owner,&owner_ports,0)&&posts==2);
+ assert(!owner_version.valid&&!owner.notifications&&!owner.puts);
+ job=state.transfer.copy;complete();
+ assert(mos_checkpoint_state_owner_poll(&state,&publication,&owner_phase,&owner_error,&owner,&owner_ports,0)==1);
+ assert(!memcmp(&owner_version,&version,sizeof(version))&&owner.notifications==1&&owner.puts==1);
+ // Stale source and inconsistent publication operands retain the owner;
+ // no release/notification or mutation of a previously published Version.
+ struct mos_committed_version previous_publication=owner_version;
+ reset();state=(struct mos_checkpoint_state_copy){0};owner_phase=1;owner.gets=owner.puts=owner.notifications=0;
+ assert(!mos_checkpoint_state_owner_poll(&state,&publication,&owner_phase,&owner_error,&owner,&owner_ports,0));
+ assert(!mos_checkpoint_state_owner_poll(&state,&publication,&owner_phase,&owner_error,&owner,&owner_ports,0));
+ version.epoch++;job=state.transfer.copy;complete();
+ assert(mos_checkpoint_state_owner_poll(&state,&publication,&owner_phase,&owner_error,&owner,&owner_ports,0)==-ESTALE);
+ assert(owner_phase==3&&owner_error==-ESTALE&&!owner.notifications&&!owner.puts&&!memcmp(&owner_version,&previous_publication,sizeof(owner_version)));
+ reset();state=(struct mos_checkpoint_state_copy){0};owner_phase=1;owner_error=0;owner.kind=2;
+ assert(!mos_checkpoint_state_owner_poll(&state,&publication,&owner_phase,&owner_error,&owner,&owner_ports,0));
+ assert(mos_checkpoint_state_owner_poll(&state,&publication,&owner_phase,&owner_error,&owner,&owner_ports,0)==-EINVAL&&!posts);
 
  /* Typed bank projection: two independent address deltas, distinct real
   * Data Image Object generations, main+draft PTEs and full KV/scales. */
