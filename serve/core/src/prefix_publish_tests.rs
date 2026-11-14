@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: MIT
+use super::*;
+use self::std::{collections::VecDeque, vec::Vec};
+struct Saving {
+    cpu: Cpu,
+    start: Result<PrefixPublish>,
+    replies: VecDeque<Result<PrefixPublish>>,
+    starts: Vec<Work>,
+    pending: Option<(Work,u64)>,
+    compute_polls: u32,
+    released: u32,
+}
+impl Saving {
+    fn finish(&mut self, result: Result<PrefixPublish>) -> Result<PrefixPublish> {
+        if result == Ok(PrefixPublish::Published) {
+            let (work,scope)=self.pending.take().unwrap();
+            self.cpu.start_prefix_publish(work,scope)?;
+        } else if result == Ok(PrefixPublish::Skipped) {
+            self.pending=None;
+        }
+        result
+    }
+}
+impl Engine for Saving {
+    fn load(&mut self, i:&Image)->Result<()> {self.cpu.load(i)}
+    fn reserve(&mut self,w:Work,p:&[u32],n:u32)->Result<()> {self.cpu.reserve(w,p,n)}
+    fn run_batch(&mut self,p:Phase,w:&[Work],out:&mut[u32])->Result<()> {self.cpu.run_batch(p,w,out)}
+    fn submit_batch(&mut self,p:Phase,w:&[Work],out:&mut[u32])->Result<bool> {
+        self.run_batch(p,w,out)?;Ok(false)
+    }
+    fn poll_batch(&mut self,_:&mut[u32])->Result<bool> {
+        self.compute_polls+=1;Ok(true)
+    }
+    fn release(&mut self,w:Work)->Result<()> {self.released+=1;self.cpu.release(w)}
+    fn unload(&mut self)->Result<()> {self.cpu.unload()}
+    fn prefix(&mut self,p:PrefixOp,w:Work)->Result<()> {self.cpu.prefix(p,w)}
+    fn start_prefix_publish(&mut self,w:Work,scope:u64)->Result<PrefixPublish> {
+        assert!(self.pending.is_none());
+        self.starts.push(w);self.pending=Some((w,scope));self.finish(self.start)
+    }
+    fn poll_prefix_publish(&mut self,ticket:u64)->Result<PrefixPublish> {
+        assert_eq!(ticket,7);
+        let result=self.replies.pop_front().unwrap_or(Ok(PrefixPublish::Pending(ticket)));
+        self.finish(result)
+    }
+}
+fn owner()->Box<Instance<Saving>> {
+    let template=instance(Policy::Deadline,2);
+    let id=template.image.identity();
+    let mut image=Image::candidate(id,template.image.bounds());image.validate(id).unwrap();
+    let mut c=load_instance(image,Saving {
+        cpu:Cpu::default(),start:Ok(PrefixPublish::Pending(7)),
+        replies:VecDeque::new(),starts:Vec::new(),pending:None,compute_polls:0,released:0,
+    },Policy::Deadline).unwrap();
+    c.configure_prefix_layout(true,3,16,10,10).unwrap();c
+}
+#[test]
+fn snapshot_fence_holds_flight_outputs_and_request_without_repolling_compute() {
+    let mut c=owner();let h=c.admit(admission(1,1),&[1,2,3,4]).unwrap();
+    assert!(c.submit_step().unwrap());let mut events=[None;SLOTS];
+    for _ in 0..3 {
+        assert_eq!(c.poll_step(&mut events),Ok(None));
+        assert!(events.iter().all(Option::is_none));
+        assert!(c.step_in_flight());
+        assert_eq!(c.submit_step(),Err(Error::State));
+        assert_eq!(c.acknowledge(1,h,0),Err(Error::State));
+        assert_eq!(c.withdraw_admission(1,h),Err(Error::State));
+        assert_eq!(c.requests[h.slot as usize].unwrap().position,0);
+        assert_eq!(c.engine.compute_polls,1);
+        assert_eq!(c.engine.starts.len(),1);
+        assert_eq!(c.engine.released,0);
+        assert_eq!(c.prefix_stats().publishes,0);
+        assert!(c.engine.cpu.key.is_none());
+    }
+    c.engine.replies.push_back(Ok(PrefixPublish::Published));
+    assert_eq!(c.poll_step(&mut events),Ok(Some(1)));
+    assert_eq!(events[0].unwrap().handle,h);assert!(!c.step_in_flight());
+    assert_eq!(c.prefix_stats().publishes,1);
+    assert_eq!(c.engine.cpu.key,Some((1,self::std::vec![1,2,3])));
+    assert_eq!(c.engine.compute_polls,1);
+}
+#[test]
+fn cancellation_drains_save_before_terminal_event_and_transport_release() {
+    let mut c=owner();let h=c.admit(admission(1,1),&[1,2,3,4]).unwrap();
+    c.submit_step().unwrap();let mut events=[None;SLOTS];
+    assert_eq!(c.poll_step(&mut events),Ok(None));
+    c.cancel(1,h).unwrap();c.quiesce().unwrap();
+    assert_eq!(c.park(),Err(Error::State));assert_eq!(c.retire(),Err(Error::State));
+    assert_eq!(c.poll_step(&mut events),Ok(None));
+    assert_eq!(c.engine.released,0);
+    c.engine.replies.push_back(Ok(PrefixPublish::Skipped));
+    assert_eq!(c.poll_step(&mut events),Ok(Some(1)));
+    assert!(events[0].unwrap().cancelled);assert_eq!(c.prefix_stats().publishes,0);
+    assert_eq!(c.engine.released,0);c.acknowledge(1,h,0).unwrap();
+    assert_eq!(c.engine.released,1);assert_eq!(c.state(),InstanceState::Drained);
+}
+#[test]
+fn each_batch_publication_starts_once_and_entire_batch_waits_for_last_fence() {
+    let mut c=owner();
+    c.admit(admission(1,1),&[1,2,3,4]).unwrap();
+    c.admit(admission(2,1),&[5,6,7,8]).unwrap();c.submit_step().unwrap();
+    let mut events=[None;SLOTS];assert_eq!(c.poll_step(&mut events),Ok(None));
+    c.engine.replies.push_back(Ok(PrefixPublish::Published));
+    assert_eq!(c.poll_step(&mut events),Ok(None));
+    assert_eq!(c.engine.starts.len(),2);assert_eq!(c.prefix_stats().publishes,1);
+    assert_eq!(c.engine.compute_polls,1);assert!(events.iter().all(Option::is_none));
+    c.engine.replies.push_back(Ok(PrefixPublish::Skipped));
+    assert_eq!(c.poll_step(&mut events),Ok(Some(2)));
+    assert_eq!(c.engine.starts.len(),2);assert_eq!(c.prefix_stats().publishes,1);
+    assert_eq!(c.accounting().steps,2);
+}
+#[test]
+fn changed_or_zero_ticket_and_uncertain_copies_quarantine_without_freeing() {
+    for start in [Ok(PrefixPublish::Pending(0)),Err(Error::Engine)] {
+        let mut c=owner();c.engine.start=start;
+        c.admit(admission(1,1),&[1,2,3,4]).unwrap();c.submit_step().unwrap();
+        assert_eq!(c.poll_step(&mut[None;SLOTS]),Err(Error::Quarantined));
+        assert!(c.step_in_flight());assert_eq!(c.engine.released,0);
+    }
+    for reply in [Ok(PrefixPublish::Pending(8)),Err(Error::Stale)] {
+        let mut c=owner();let h=c.admit(admission(1,1),&[1,2,3,4]).unwrap();
+        c.submit_step().unwrap();assert_eq!(c.poll_step(&mut[None;SLOTS]),Ok(None));
+        c.engine.replies.push_back(reply);
+        assert_eq!(c.poll_step(&mut[None;SLOTS]),Err(Error::Quarantined));
+        assert_eq!(c.request_state(1,h),Ok(RequestState::Quarantined));
+        assert_eq!(c.accounting().live,1);assert_eq!(c.engine.released,0);
+        assert_eq!(c.retire(),Err(Error::State));assert!(c.step_in_flight());
+    }
+}

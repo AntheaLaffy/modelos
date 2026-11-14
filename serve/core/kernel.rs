@@ -90,9 +90,9 @@ impl Engine for Gpu {
     fn release(&mut self, w: Work) -> Result<()> {
         checked(unsafe { mos_engine_instance_release(self.context, &w) })
     }
-    fn try_publish_prefix(&mut self,w:Work,scope:u64)->Result<bool> {
+    fn start_prefix_publish(&mut self,w:Work,scope:u64)->Result<PrefixPublish> {
         extern "C" {fn mos_engine_instance_prefix_publish(context:*mut core::ffi::c_void,w:*const Work,scope:u64)->i32;}
-        match unsafe {mos_engine_instance_prefix_publish(self.context,&w,scope)} {0=>Ok(true),1=>Ok(false),_=>Err(Error::Engine)}
+        match unsafe {mos_engine_instance_prefix_publish(self.context,&w,scope)} {0=>Ok(PrefixPublish::Published),1=>Ok(PrefixPublish::Skipped),_=>Err(Error::Engine)}
     }
     fn invalidate_prefix(&mut self)->Result<()> {
         extern "C" {fn mos_engine_instance_prefix_invalidate(context:*mut core::ffi::c_void)->i32;}

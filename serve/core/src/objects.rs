@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Allocation-free model ownership; the caller serializes core entry.
-pub use crate::memory::prefix::{PrefixOp, PrefixStats, PrefixSource, PrefixReceipt, PrefixRestore};
+pub use crate::memory::prefix::{PrefixOp, PrefixStats, PrefixSource, PrefixReceipt, PrefixRestore, PrefixPublish};
 pub const SLOTS: usize = 128;
 pub const PREFIX_TOKENS: usize = 64;
 struct PrefixCache {
@@ -254,12 +254,18 @@ pub trait Engine {
     /// Fenced, typed KV transfer. Prefix storage is private to this Instance.
     /// Reserve must roll back on failure; uncertain copies are quarantined.
     fn prefix(&mut self, op: PrefixOp, work: Work) -> Result<()>;
-    /// Called only after the producing Step fenced. A bank-sharing adapter may
-    /// defer replacement while an older immutable extent still has readers.
-    /// Ok(false) leaves the old key and its storage intact; errors quarantine.
-    fn try_publish_prefix(&mut self, work: Work, _scope: u64) -> Result<bool> {
+    /// Called once after the producing Step fenced. Pending retains the full
+    /// Step, output and Request reservations until the exact terminal receipt.
+    /// Skipped leaves any old key/backing intact. Errors retain and quarantine.
+    fn start_prefix_publish(&mut self, work: Work, _scope: u64) -> Result<PrefixPublish> {
         self.prefix(PrefixOp::Publish, work)?;
-        Ok(true)
+        Ok(PrefixPublish::Published)
+    }
+    /// Echo the exact nonzero ticket while pending. Only Published/Skipped
+    /// retire all source-bank, snapshot, data and mapping borrows. Cancellation
+    /// drains this publication before the Request can be acknowledged.
+    fn poll_prefix_publish(&mut self, _ticket: u64) -> Result<PrefixPublish> {
+        Err(Error::State)
     }
 }
 #[derive(Clone, Copy)]
@@ -304,6 +310,8 @@ struct Flight {
     count: usize,
     complete: bool,
     prefill_quantum: u32,
+    publish_cursor: usize,
+    publish_ticket: Option<u64>,
 }
 /// Owner-selected limits for the NEXT round; changing them cannot mutate a
 /// posted Step or its progress. Image bounds limit capacity, not serving policy.
@@ -1190,6 +1198,8 @@ impl<E: Engine> Instance<E> {
             count: n,
             complete: false,
             prefill_quantum: quantum,
+            publish_cursor: 0,
+            publish_ticket: None,
         });
         match self
             .engine
@@ -1200,14 +1210,55 @@ impl<E: Engine> Instance<E> {
         }
         Ok(true)
     }
-    /// Poll once, returning None while the device still owns this step.
+    // Snapshot publication is part of this Flight's lifetime. No next Step
+    // may mutate its producing bank, and transport sees no output until all
+    // selected publications have retired. Providers own storage/key matching.
+    fn poll_prefix_publications(&mut self) -> Result<bool> {
+        let mut flight = self.flight.ok_or(Error::State)?;
+        while flight.publish_cursor < flight.count {
+            let w = self.batch[flight.publish_cursor];
+            let r = self.requests[w.handle.slot as usize].unwrap();
+            let position = r.position.saturating_add(flight.prefill_quantum).min(r.prompt);
+            let eligible = r.state != RequestState::Cancelling
+                && flight.phase == Phase::Prefill && w.position < w.count
+                && r.cacheable
+                && self.prefix.as_ref().is_some_and(|c|
+                    c.enabled && w.position < c.tokens && position >= c.tokens);
+            if flight.publish_ticket.is_none() && !eligible {
+                flight.publish_cursor += 1;
+                continue;
+            }
+            let result = match flight.publish_ticket {
+                Some(ticket) => self.engine.poll_prefix_publish(ticket),
+                None => self.engine.start_prefix_publish(w, r.admission.sharing_scope),
+            };
+            match result {
+                Ok(PrefixPublish::Pending(ticket)) if ticket != 0
+                    && flight.publish_ticket.is_none_or(|old| old == ticket) => {
+                    flight.publish_ticket = Some(ticket);
+                    self.flight = Some(flight);
+                    return Ok(false);
+                }
+                Ok(PrefixPublish::Published) => {
+                    self.prefix.as_mut().unwrap().publishes += 1;
+                }
+                Ok(PrefixPublish::Skipped) => {}
+                _ => return Err(self.quarantine_batch(flight.count)),
+            }
+            flight.publish_cursor += 1;
+            flight.publish_ticket = None;
+        }
+        self.flight = Some(flight);
+        Ok(true)
+    }
+    /// Poll once, returning None while compute or snapshot copies own this Step.
     pub fn poll_step(&mut self, events: &mut [Option<Event>; SLOTS]) -> Result<Option<usize>> {
         events.fill(None);
         if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
             return Err(Error::State);
         }
         self.poll_prefix_restores()?;
-        let Some(flight) = self.flight else {
+        let Some(mut flight) = self.flight else {
             for r in self.requests.iter_mut().flatten() {
                 if r.state == RequestState::Cancelling && r.restoring.is_none() {
                     r.state = RequestState::Draining; // no outstanding device fence
@@ -1233,6 +1284,8 @@ impl<E: Engine> Instance<E> {
                 Ok(true) => {}
                 Err(_) => return Err(self.quarantine_batch(n)),
             }
+            flight.complete = true;
+            self.flight = Some(flight);
         }
         if self.output[..n]
             .iter()
@@ -1240,7 +1293,10 @@ impl<E: Engine> Instance<E> {
         {
             return Err(self.quarantine_batch(n));
         }
-        // All request buffers remain owned until the full step fence passes.
+        if !self.poll_prefix_publications()? {
+            return Ok(None);
+        }
+        // All request buffers remain owned until compute AND snapshot fences.
         self.flight = None;
         let phase = flight.phase;
         let first = flight.first;
@@ -1270,29 +1326,6 @@ impl<E: Engine> Instance<E> {
             } else {
                 r.position + 1
             };
-            if prefill
-                && self
-                    .prefix
-                    .as_ref()
-                    .is_some_and(|c| w.position < c.tokens && r.position >= c.tokens)
-                && r.cacheable
-                && self.prefix.as_ref().is_some_and(|c| c.enabled)
-            {
-                // Publish only a fenced, token-major prefix before decode can
-                // transpose the arena. No request writes the cached extent.
-                match self.engine.try_publish_prefix(*w, r.admission.sharing_scope) {
-                    Ok(true) => {
-                        let c = self.prefix.as_mut().unwrap();
-                        c.publishes += 1;
-                    }
-                    Ok(false) => {} // old readers still own the cached extent
-                    Err(_) => {
-                        r.state = RequestState::Quarantined;
-                        self.state = InstanceState::Failed;
-                        return Err(Error::Quarantined);
-                    }
-                }
-            }
             if r.position < r.prompt {
                 r.state = RequestState::Prefill;
                 continue;

@@ -32,6 +32,14 @@ pub enum PrefixRestore {
     Pending(u64),
     Restored(PrefixReceipt),
 }
+/// The producing Step and its state stay borrowed through Pending's exact
+/// nonzero ticket. Published follows all snapshot data/mapping fences.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrefixPublish {
+    Skipped,
+    Pending(u64),
+    Published,
+}
 use core::{
     ffi::c_void,
     mem::{align_of, size_of},

@@ -77,3 +77,14 @@ exact-token index over a copied key in its existing cache metadata Object.
 Its key and slot metadata are both charged. Core has no fixed1024-token key
 limit; its long-prefix check covers131K keys and a differing final key token.
 This interface does not yet establish Flash nonzero snapshots or tiered reuse.
+
+Prefix publication uses the same asynchronous lifetime as restoration. The
+provider returns Published, Skipped or Pending with an exact nonzero ticket.
+Core retains the producing Flight, all batch buffers and Request reservations
+through its terminal snapshot data/mapping receipt. It polls compute only
+through the compute fence, then polls publication; no next Step or transport
+output can reuse the bank meanwhile. Cancellation drains the accepted save.
+An uncertain copy or changed ticket quarantines the retained batch.
+The native adapter maps its existing synchronous publication into this same
+contract. Adjacent prefix_publish_tests.rs checks delayed copies, cancellation,
+batch progress and failure retention; this alone is no Flash cache-hit receipt.

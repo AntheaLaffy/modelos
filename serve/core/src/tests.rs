@@ -50,13 +50,13 @@ impl Engine for Cpu {
             Ok(())
         }
     }
-    fn try_publish_prefix(&mut self, work: Work, scope: u64) -> Result<bool> {
+    fn start_prefix_publish(&mut self, work: Work, scope: u64) -> Result<PrefixPublish> {
         if self.defer_publish {
-            return Ok(false);
+            return Ok(PrefixPublish::Skipped);
         }
         self.prefix(PrefixOp::Publish, work)?;
         self.key=Some((scope,self.prompts[&work.handle.slot][..self.cache_tokens as usize].to_vec()));
-        Ok(true)
+        Ok(PrefixPublish::Published)
     }
     fn invalidate_prefix(&mut self)->Result<()> {self.key=None;Ok(())}
     fn start_prefix_restore(&mut self,work:Work,prompt:&[u32],scope:u64)->Result<PrefixRestore> {
@@ -802,3 +802,6 @@ fn mixed_engine_runs_a_new_prompt_with_the_decode_rows_in_one_step() {
 
 #[path = "prefix_restore_tests.rs"]
 mod prefix_restore_tests;
+
+#[path = "prefix_publish_tests.rs"]
+mod prefix_publish_tests;
