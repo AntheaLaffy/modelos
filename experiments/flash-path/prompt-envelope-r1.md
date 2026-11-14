@@ -79,3 +79,44 @@ or decode with decode (147.7tok/s). Existing raw evidence stays. The next
 ordered work is the fixed2K/8K prompt pair and a larger-context original
 Image capture alongside the unfinished prefix ownership/tiers. No extra
 instrumented GPU job is submitted to fill in an unobserved union.
+
+
+## Owner rendezvous: measured envelopes and the design gap
+
+The actual short-prompt path posts **49 runs per prompt**. Fourteen textual
+wait sites are not fourteen dynamic waits. The retained uninstrumented
+counters give these means, in milliseconds:
+
+| Job | Whole prompt | Inside submit | Outside submit | Descriptor bind | Complete wait | CPU share inside submit |
+|---|---:|---:|---:|---:|---:|---:|
+|full-r1-c1|408.931790|388.563700|20.368091|0.662956|313.803163|74.196895|
+|full-r2-c1|340.145045|327.527867|12.617178|0.684087|276.983237|50.147159|
+
+`prefill_submit` starts before publication and includes CPU share, GPU
+execution, dependencies and polling. `complete_wait` also includes actual
+GPU work; CPU share runs while GPU work is pending. Bind time is contained
+in outside-submit time. None of these columns is a pure kernel union, and
+neither their difference nor their sum measures 200 ms of owner overhead.
+The complete per-request reduction is retained in lane
+`owner-wait-boundary-r1.json`, from the original guest logs.
+
+The design's device-decided resident Join remains unimplemented by this
+CPU-grouped prompt walk. There is a concrete existing-program path: the
+original annotated Strata binary contains GPU count/scan/place, native
+activation quantization and fused native Expert entries. These construct
+the routing counts, offsets, slot/src and tile list on the GPU, then read
+per-Expert blob pointers. The read-only ELF catalogue in lane
+`original-fused-kernels-r1.json` finds 22 relevant existing entries; native
+Expert parameters occupy 1144 bytes, exceeding this host adapter's current
+1024-byte argument buffer. Reuse therefore requires its actual ABI and
+backing/placement leases, not a renamed CPU loop or a new device kernel.
+This source finding is not a performance result or an activated new path.
+
+The first fixed 2048/1 and 8191/1 attempt built successfully but failed
+before starting a guest: an extra top-level `boundary` became a capability
+client configuration, which lacked `client_environment`. The real Strata
+client environment exists. The corrected retry has only `strata_baseline`
+at top level, passes the actual freezer, and reuses the canonical build;
+no extra build or five-request c1 scene is required. Raw failed evidence
+remains under `bench-flash-long-pair-r1-strata`. No long-prompt number or
+CWD performance gain follows from that failed preparation.
