@@ -5,7 +5,7 @@
 #include "instance.h"
 #include "model.h"
 #include "../../os/engine/execution.h"
-#include "checkpoint-image.h"
+#include "../../os/image/checkpoint.h"
 #include "../../os/mem/placement/placement.h"
 #include "../../os/engine/policy/policy.h"
 #include "../../os/platform/profile.h"

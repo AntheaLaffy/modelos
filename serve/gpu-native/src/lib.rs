@@ -630,7 +630,6 @@ impl<'a> Kernel<'a> {
 pub mod attention;
 #[path = "../../../os/mem/state/mod.rs"]
 pub mod state;
-pub mod checkpoint_copy;
 pub mod copy;
 pub mod ffi;
 pub mod program;
@@ -668,3 +667,4 @@ pub mod loss;
 #[path = "../../../os/dev/gpu/mod.rs"]
 pub mod device;
 pub use device::{channel, dma, launch, transfer};
+pub use device::checkpoint as checkpoint_copy;

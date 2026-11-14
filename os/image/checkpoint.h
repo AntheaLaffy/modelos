@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 #ifndef MODELOS_FLASH_CHECKPOINT_IMAGE_H
 #define MODELOS_FLASH_CHECKPOINT_IMAGE_H
-#include "data-image.h"
-#include "checkpoint-copy.h"
+#include "../../serve/offload/data-image.h"
+#include "../dev/gpu/checkpoint.h"
 struct mos_checkpoint_image_copy {struct mos_checkpoint_copy copy;struct mos_data_pin pin;};
 /* Bind every live region/mirror to the actual READY Data Image's
  * generation-bearing Object view, then pin that Image through the real CE

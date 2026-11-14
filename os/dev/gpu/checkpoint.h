@@ -2,8 +2,8 @@
 #ifndef MODELOS_FLASH_CHECKPOINT_COPY_H
 #define MODELOS_FLASH_CHECKPOINT_COPY_H
 /* Include after the platform's u8/u32/u64/size_t and errno definitions. */
-#include "../../os/mem/state/checkpoint.h"
-#include "../gpu-native/native.h"
+#include "../../mem/state/checkpoint.h"
+#include "../../../serve/gpu-native/native.h"
 
 enum mos_checkpoint_direction {MOS_CHECKPOINT_SAVE,MOS_CHECKPOINT_RESTORE};
 enum mos_checkpoint_copy_phase {MOS_CHECKPOINT_COPY_EMPTY,MOS_CHECKPOINT_COPY_POST,

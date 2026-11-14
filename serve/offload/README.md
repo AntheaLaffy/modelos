@@ -200,7 +200,7 @@ old cells outside it are not cleared or made valid. The full-bank ZERO-span
 reset and idle reset have been removed. Prefix versions and disk placement
 will use this same transport; they are not yet serving features.
 
-Focused transport check: python3 serve/offload/checkpoint-copy-test.py --image.
+Focused transport check: python3 os/dev/gpu/tests/test_checkpoint.py --image.
 
 The same Rust state planner (../../os/mem/state/checkpoint.rs) packs the running state, every
 main QSA paged Q8 pool and the draft pool into one canonical checkpoint.
@@ -236,7 +236,7 @@ Rust encoder and native chaining. Both tests live beside the serving code;
 neither boots a GPU or measures speed.
 
 Checkpoint Move submission/poll/cancel now lives in the same Rust runtime,
-gpu-native/src/checkpoint_copy.rs; the former C state machine is deleted.
+os/dev/gpu/checkpoint.rs; its former C state machine and serving-local Rust path are deleted.
 It retains the first non-pipelined drain and uses the existing independent
 DMA batch encoder for its successors, after validating that
 every checkpoint copy has independent writes, retaining one final SYS release.

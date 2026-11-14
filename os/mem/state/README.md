@@ -14,8 +14,10 @@ owners through their real terminal data and mapping fences.
 
 The runtime currently assembles this module once through the native runtime
 crate. It does not also compile another copy under the Core Memory module.
-No allocator, channel or GPU module is imported here. The GPU's checkpoint_copy
-adapter consumes this interface and owns CE encoding and polling. Model Image
+No allocator, channel or GPU module is imported here. The GPU's os/dev/gpu/checkpoint.rs
+adapter consumes this interface and owns CE encoding and polling. Its public
+CE header is os/dev/gpu/checkpoint.h; os/image/checkpoint.h owns the Image-pin
+copy ABI. Existing transport fixtures live under os/dev/gpu/tests. Model Image
 binding remains in serve/offload/state-image.h until the provider moves.
 
 Run cargo test --manifest-path serve/gpu-native/Cargo.toml --lib state::tests.

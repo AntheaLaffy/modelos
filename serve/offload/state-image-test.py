@@ -25,7 +25,7 @@ C=r"""
 #include <string.h>
 typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #include "os/image/image.h"
-#include "serve/offload/checkpoint-image.h"
+#include "os/image/checkpoint.h"
 #define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
 struct joint_owner {
  const void *load_raw;u64 load_raw_bytes;

@@ -48,3 +48,20 @@ checks both Linear's ticket and the channel's own FIFO credit. Flash uses two
 instances of this owner for LIST and Expert publications; its former C pool
 acquisition/return loop is deleted. An uncertain acquisition or failed return
 retains the lease instead of making it available to another owner.
+
+
+Checkpoint scatter Move uses checkpoint.rs and the public checkpoint.h.
+It consumes Memory's canonical running/main/draft plans, posts through the
+same DMA/channel ports and publishes one terminal SYS release. Cancellation
+drains exact posted tickets; an uncertain post retains all operands. The
+Image-pin adapter exposes os/image/checkpoint.h and uses the existing
+generation-bearing Data Image ports until that owner moves. It does not
+parse model geometry, match prefix keys or provide a second copy path.
+
+The native runtime assembles this mechanism through mod.rs and reexports the
+existing checkpoint_copy module name. The former serving-local implementation
+and headers are removed. Run python3 os/dev/gpu/tests/test_checkpoint.py and
+the same command with --image. The existing C fixtures link actual Rust
+state/DMA/channel code and cover full logical payload permutation, pooled
+spare repair, exact tickets, uncertain retirement and Data Image generation
+pins. They emulate byte movement on CPU, not GPU arithmetic or cache hits.
