@@ -7,7 +7,7 @@ import unittest
 
 class CopyChannels(unittest.TestCase):
     def test_two_copy_tsgs_require_distinct_runlists_and_owned_queues(self):
-        source = Path(__file__).with_name('replay.h').read_text()
+        source = (Path(__file__).resolve().parents[1]/'kernels/capture/replay.h').read_text()
         body = source[source.index('#define COPY_ENGINES'):source.index('static int capture_copy_record(')]
         body += source[source.index('static int capture_copy_record(', source.index('/* Both copy contexts')):]
         body += source[source.index('static int capture_compute_schedule('):source.index('static int capture_second_token(')]
