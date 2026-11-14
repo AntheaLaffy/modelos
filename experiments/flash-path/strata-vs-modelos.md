@@ -212,3 +212,13 @@ complete all-layer partition (one fourth-prompt wall layer is unpaired).
 The next [copy-free group chaining](resident-chain-r1.md) preserves Expert
 order/grouping rather than repeating the old resident-prefix reordering arm.
 Host/transport checks pass; GPU result is pending. Full c1/c4 remains later.
+
+
+The copy-free groups now execute on original-order chains even with
+resident_prefix0: actual43–140 chained groups per prompt, affected PF0
+TTFT373.418838 versus399.454696ms, with CPU share/traffic/output differences
+([report](resident-chain-r1.md)). This is not the old resident-prefix reorder
+arm. The [direct GEMM default](direct-gemm-r1.md) now retires automatic
+parallel producer/reducer dispatch after its lack of a demonstrated serving
+gain; original captured parallel ABI remains diagnostic. Host/default and
+original CUTLASS checks pass; the next ordinary PF0 result remains pending.

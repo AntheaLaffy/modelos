@@ -36,3 +36,14 @@ exactly; only native inputs differ (two original v3 model disks instead of
 the singular legacy0.6B disk). This preserves the shared two-disk publication
 while running the same Flash scene. That publication is not heterogeneous
 execution readiness; native catalogue/Rust/text adoption is still pending.
+
+
+After push, actual dispatcher tests pass both the default direct path and
+retained diagnostic producer/reducer path, with all captured ABI checks.
+The first default fixture compile exposed an unused shared argument helper;
+ea1ce442 retains its reference and the final checks pass. Actual direct
+CUTLASS dispatcher fixtures pass, and full image TU syntax passes. Driver
+AST and official existing-scene dry-run pass. No build object was mutated
+by these CPU checks. The next detached build uses the existing two-disk
+inputs under the normal writer/GPU locks; no time-window takeover or mixed
+execution claim accompanies the Flash affected scene.
