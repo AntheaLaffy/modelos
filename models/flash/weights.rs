@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: MIT
+//! Flash weight roles and GGUF facts admitted from the selected Image.
+use super::record as read;
+use core::mem::size_of;
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Header {
+    magic: [u8; 8],
+    version: u32,
+    header: u32,
+    bytes: u64,
+    layers: u32,
+    roles: u32,
+    globals: u32,
+    sources: u32,
+    blocks: u32,
+    reserved: u32,
+    geometry: u32,
+    tensor_at: u32,
+    global_at: u32,
+    source_at: u32,
+    block_at: u32,
+    pad: u32,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Geometry {
+    pub layers: u32,
+    pub n: u32,
+    pub hc: u32,
+    pub lr: u32,
+    pub s: u32,
+    pub hk: u32,
+    pub hv: u32,
+    pub zv: u32,
+    pub conv: u32,
+    pub experts: u32,
+    pub top_k: u32,
+    pub ff: u32,
+    pub heads: u32,
+    pub kv_heads: u32,
+    pub head_dim: u32,
+    pub idx_heads: u32,
+    pub idx_dim: u32,
+    pub idx_top_k: u32,
+    pub attention_interval: u32,
+    pub rope_dims: u32,
+    pub eps: f32,
+    pub rope_base: f32,
+    pub ple_scale: u32,
+    pub attn_scale: u32,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Weight {
+    pub data: u64,
+    pub native: u64,
+    pub ne0: u32,
+    pub ne1: u32,
+    pub kind: u32,
+    reserved: u32,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct WeightSource {
+    pub layer: u32,
+    pub role: u32,
+    pub key: [u8; 16],
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Block {
+    pub kind: u32,
+    pub elements: u32,
+    pub bytes: u32,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Weights {
+    pub geometry: *const Geometry,
+    pub tensor: *const Weight,
+    pub global: *const Weight,
+    pub source: *const WeightSource,
+    pub blocks: *const Block,
+    pub sources: u32,
+    pub block_count: u32,
+}
+pub(super) fn parse(data: &[u8]) -> Result<Weights, i32> {
+    let h: Header = read(data, 0)?;
+    if data.as_ptr() as usize & 7 != 0
+        || h.magic != *b"MOSWGT01"
+        || h.version != 1
+        || h.header as usize != size_of::<Header>()
+        || h.bytes != data.len() as u64
+        || h.layers == 0
+        || h.roles != ROLE_COUNT
+        || h.globals != GLOBAL_COUNT
+        || h.blocks == 0
+        || h.reserved != 0
+        || h.pad != 0
+    {
+        return Err(-22);
+    }
+    let mut cursor = size_of::<Header>() as u64;
+    for (at, count, stride) in [
+        (h.geometry, 1u64, size_of::<Geometry>() as u64),
+        (
+            h.tensor_at,
+            u64::from(h.layers) * u64::from(h.roles),
+            size_of::<Weight>() as u64,
+        ),
+        (
+            h.global_at,
+            u64::from(h.globals),
+            size_of::<Weight>() as u64,
+        ),
+        (
+            h.source_at,
+            u64::from(h.sources),
+            size_of::<WeightSource>() as u64,
+        ),
+        (h.block_at, u64::from(h.blocks), size_of::<Block>() as u64),
+    ] {
+        if u64::from(at) != cursor {
+            return Err(-22);
+        }
+        cursor = cursor
+            .checked_add(count.checked_mul(stride).ok_or(-22)?)
+            .ok_or(-22)?;
+        if cursor > h.bytes {
+            return Err(-22);
+        }
+    }
+    if h.bytes - cursor >= 8 || data[cursor as usize..].iter().any(|&b| b != 0) {
+        return Err(-22);
+    }
+    let g: Geometry = read(data, u64::from(h.geometry))?;
+    if g.layers != h.layers
+        || g.layers == 0
+        || g.n == 0
+        || g.hc == 0
+        || g.lr == 0
+        || g.s == 0
+        || g.hk == 0
+        || g.hv == 0
+        || g.zv == 0
+        || g.conv == 0
+        || g.experts == 0
+        || g.top_k == 0
+        || g.ff == 0
+        || g.heads == 0
+        || g.kv_heads == 0
+        || g.head_dim == 0
+        || g.idx_heads == 0
+        || g.idx_dim == 0
+        || g.idx_top_k == 0
+        || g.attention_interval == 0
+        || g.rope_dims == 0
+        || g.top_k > g.experts
+        || g.rope_dims > g.head_dim
+        || g.attention_interval > g.layers
+    {
+        return Err(-22);
+    }
+    // Scalar admission uses integer bit patterns, so it needs no kernel FPU.
+    for value in [
+        g.eps.to_bits(),
+        g.rope_base.to_bits(),
+        g.ple_scale,
+        g.attn_scale,
+    ] {
+        if value == 0 || value >= 0x7f800000 {
+            return Err(-22);
+        }
+    }
+    for (at, count) in [
+        (h.tensor_at, u64::from(h.layers) * u64::from(h.roles)),
+        (h.global_at, u64::from(h.globals)),
+    ] {
+        for n in 0..count {
+            let w: Weight = read(data, u64::from(at) + n * size_of::<Weight>() as u64)?;
+            if w.reserved != 0
+                || (w.ne0 == 0 && (w.data != 0 || w.native != 0 || w.ne1 != 0 || w.kind != 0))
+            {
+                return Err(-22);
+            }
+        }
+    }
+    for n in 0..h.sources {
+        let s: WeightSource = read(
+            data,
+            u64::from(h.source_at) + u64::from(n) * size_of::<WeightSource>() as u64,
+        )?;
+        if s.layer > h.layers
+            || s.role
+                >= if s.layer == h.layers {
+                    h.globals
+                } else {
+                    h.roles
+                }
+        {
+            return Err(-22);
+        }
+    }
+    for n in 0..h.blocks {
+        let b: Block = read(
+            data,
+            u64::from(h.block_at) + u64::from(n) * size_of::<Block>() as u64,
+        )?;
+        if b.elements == 0 || b.bytes == 0 {
+            return Err(-22);
+        }
+        for previous in 0..n {
+            let p: Block = read(
+                data,
+                u64::from(h.block_at) + u64::from(previous) * size_of::<Block>() as u64,
+            )?;
+            if p.kind == b.kind {
+                return Err(-22);
+            }
+        }
+    }
+    Ok(Weights {
+        geometry: unsafe { data.as_ptr().add(h.geometry as usize).cast() },
+        tensor: unsafe { data.as_ptr().add(h.tensor_at as usize).cast() },
+        global: unsafe { data.as_ptr().add(h.global_at as usize).cast() },
+        source: unsafe { data.as_ptr().add(h.source_at as usize).cast() },
+        blocks: unsafe { data.as_ptr().add(h.block_at as usize).cast() },
+        sources: h.sources,
+        block_count: h.blocks,
+    })
+}
+const ROLE_COUNT: u32 = 37;
+const GLOBAL_COUNT: u32 = 4;

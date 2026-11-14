@@ -53,7 +53,7 @@ struct joint_owner {
  struct mos_expert_entry entries[ARRAY_SIZE(strata_image_initial)];struct mos_expert_layer layers[ARRAY_SIZE(strata_image_formats)];
  struct mos_data_view views[MOS_STRATA_LIVE_ROLES],plans[8],slots;
  struct joint_object arena,frame;
-#if defined(MOS_PREFILL_LAYERS)
+#if defined(MOS_PREFILL_QSA_LAYERS)
  struct prefill_path prefill;
 #endif
  /* One mapping contains the Model's typed Expert slots. Independent copies
@@ -1412,7 +1412,7 @@ static int joint_bind_poll(struct joint_owner *o) {
  case 23:
   rc=mos_checkpoint_image_copy_poll(&o->state_move);if(rc!=1){if(rc<0)goto failed;return 0;}
   o->state_initial=true;
-#if defined(MOS_PREFILL_LAYERS)
+#if defined(MOS_PREFILL_QSA_LAYERS)
   JOINT_CHECK(prefill_load(o));
 #endif
   JOINT_CHECK(joint_channel_put(o));o->load_phase=5;return 0;
@@ -1520,7 +1520,7 @@ static int joint_close_poll(struct joint_owner *o) {
  switch(o->close_phase) {
  case 0:
   if(o->placement_move.active||o->placement_dma_ticket||o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
-#if defined(MOS_PREFILL_LAYERS)
+#if defined(MOS_PREFILL_QSA_LAYERS)
   rc=prefill_drain(o);if(rc!=1)return rc?rc:-EBUSY;
 #endif
   o->close_phase=1;return 0;
@@ -1574,7 +1574,7 @@ static int joint_close_poll(struct joint_owner *o) {
   rc=joint_object_retire(&o->qmds);if(rc)break;
   rc=joint_object_retire(&o->ple_rows);if(rc)break;
   rc=joint_object_retire(&o->frame);if(rc)break;
-#if defined(MOS_PREFILL_LAYERS)
+#if defined(MOS_PREFILL_QSA_LAYERS)
   rc=prefill_retire(o);if(rc)break;
 #endif
   o->close_phase=11;return 0;
@@ -1617,9 +1617,13 @@ FLASH_API int mos_strata_model_prepare_poll(void *model) {return model?joint_pro
 FLASH_API int mos_strata_model_bind(void *model,struct mos_data_image *data,const void *raw,mos_u64 raw_bytes) {
  if(!model||!data||data->phase!=MOS_DATA_IMAGE_READY)return -EINVAL;
  struct joint_owner *o=model;if(!o->arena.cpu||o->load_phase)return -EBUSY;
-#if defined(MOS_PREFILL_LAYERS)
- int rc=mos_image_directory_describe(raw,raw_bytes,MOS_PREFILL_ROPE_MAX_POS,
-     mos_prefill_globals[MOS_PREFILL_G_TOKEN_EMBD].ne1,&o->description);if(rc)return rc;
+#if defined(MOS_PREFILL_QSA_LAYERS)
+ struct mos_image_text_source prompt;
+ int rc=mos_image_directory_prompt(raw,raw_bytes,&prompt);if(rc)return rc;
+ if(!prompt.bytes)return -EOPNOTSUPP;
+ rc=mos_model_flash_prompt_parse((const u8 *)raw+prompt.offset,prompt.bytes,&o->prefill.source);if(rc)return rc;
+ rc=mos_image_directory_describe(raw,raw_bytes,MOS_PREFILL_ROPE_MAX_POS,
+     o->prefill.source.weights.global[MOS_PREFILL_G_TOKEN_EMBD].ne1,&o->description);if(rc)return rc;
 #else
  return -EOPNOTSUPP;
 #endif
@@ -1783,7 +1787,7 @@ static void joint_prefill_knobs(struct joint_owner *o) {
  o->prefill.resident_prefix=!!o->policy.prefill_resident_prefix;
 }
 FLASH_API int mos_strata_model_prompt(void *model,const int *tokens,mos_u32 count,mos_u32 position) {
-#if defined(MOS_PREFILL_LAYERS)
+#if defined(MOS_PREFILL_QSA_LAYERS)
  if(!model||!tokens||!count)return -EINVAL;struct joint_owner *o=model;
  if(o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
  o->state_initial=false;
@@ -1806,7 +1810,7 @@ FLASH_API int mos_strata_model_prompt(void *model,const int *tokens,mos_u32 coun
  * banks[i]. The session bank was reset and copied to the banks (mos_strata_model_slot_park) first. The sequences' PLE token
  * versions are published after the full prompt fence. */
 FLASH_API int mos_strata_model_prompt_multi(void *model,const int *tokens,const mos_u32 *counts,const mos_u32 *banks,mos_u32 n) {
-#if defined(MOS_PREFILL_LAYERS) && defined(MOS_STRATA_SLOT_PORTS) && MOS_STRATA_SLOT_PORTS
+#if defined(MOS_PREFILL_QSA_LAYERS) && defined(MOS_STRATA_SLOT_PORTS) && MOS_STRATA_SLOT_PORTS
  if(!model||!tokens||!counts||!banks||!n||n>MOS_STRATA_SLOTS)return -EINVAL;struct joint_owner *o=model;
  if(o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
  o->state_initial=false;
@@ -1930,7 +1934,7 @@ FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  out[0]+=o->expert_stage.bytes;
  for(u32 l=0;l<o->ram_banks;l++)out[0]+=o->expert_ram[l].bytes;
  out[1]=joint_device.local.bytes+joint_device.valid.bytes+o->expert_pool.bytes+o->program_source.bytes;out[2]=0;
-#if defined(MOS_PREFILL_LAYERS)
+#if defined(MOS_PREFILL_QSA_LAYERS)
  out[0]+=o->prefill.metadata.bytes;out[1]+=o->prefill.code.bytes;
 #endif
  for(u32 n=0;n<o->control_source.count;n++)out[1]+=o->control_source.banks[n].bytes;

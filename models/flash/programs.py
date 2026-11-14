@@ -106,6 +106,7 @@ KERNELS = [
     ('dequant_q6_k', '6strata7kernels', 'dequant_kernel', 'ILi14ENS1_3H16ELb0EE'),
     ('dequant_iq4_xs', '6strata7kernels', 'dequant_kernel', 'ILi23ENS1_3H16ELb0EE'),
     ('dequant_iq4_nl', '6strata7kernels', 'dequant_kernel', 'ILi20ENS1_3H16ELb0EE'),
+    ('group_count', '6strata7prefill5fused', 'count_kernel', ''),
 ]
 
 # Optional existing cuBLAS modules. Input presence determines the catalogue;
@@ -157,7 +158,7 @@ def modules(executable):
     return out
 
 
-def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk):
+def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weights):
     """Write one runtime catalogue of the original prompt modules.
 
     gemm_modules are cuBLASLt's own device modules (the CUPTI capture of Strata's
@@ -218,7 +219,7 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk):
                 for layout in range(max(row[8] for row in table)+1)]
     from models.flash.prompt import encode
     data = encode([found[m] for m in chosen],bindings,mmq,quantize,
-                  nv_module=len(chosen)-2,nv_asm=len(chosen)-1,chunk=chunk,parallel=parallel)
+                  nv_module=len(chosen)-2,nv_asm=len(chosen)-1,chunk=chunk,parallel=parallel,weights=weights)
     payload = Path(directory)/'flash-prompt-modules.bin'
     if not (payload.is_file() and payload.read_bytes()==data):
         payload.write_bytes(data)

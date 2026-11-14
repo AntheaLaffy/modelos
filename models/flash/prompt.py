@@ -1,13 +1,13 @@
 """Flash prompt Program catalogue. Opaque device modules stay byte for byte."""
 import struct
 
-HEADER = struct.Struct('<8sIIQ14I')
+HEADER = struct.Struct('<8sIIQ14IQQ')
 MODULE = struct.Struct('<QQ')
 ENTRY = struct.Struct('<II')
 MMQ = struct.Struct('<10I')
 QUANTIZE = struct.Struct('<II')
 
-def encode(modules, entries, mmq, quantize, *, nv_module, nv_asm, chunk, parallel):
+def encode(modules, entries, mmq, quantize, *, nv_module, nv_asm, chunk, parallel, weights):
     """One immutable part: typed host metadata, names, then original ELF bytes."""
     if not modules or not entries or not mmq or not quantize or chunk <= 0:
         raise ValueError('Incomplete Flash prompt catalogue')
@@ -29,7 +29,8 @@ def encode(modules, entries, mmq, quantize, *, nv_module, nv_asm, chunk, paralle
             erows.append(ENTRY.pack(module, na+len(names)))
             names.extend(name.encode('ascii')+b'\0')
     names.extend(bytes(-len(names) % 8))
-    pa = na+len(names)
+    weight_at=na+len(names)
+    pa=weight_at+len(weights)
     blobs, rows, cursor = [], [], pa
     for blob in modules:
         if not blob:
@@ -39,7 +40,7 @@ def encode(modules, entries, mmq, quantize, *, nv_module, nv_asm, chunk, paralle
         cursor += len(blobs[-1])
     if nv_module == nv_asm or not all(0 <= i < len(modules) for i in (nv_module,nv_asm)):
         raise ValueError('Invalid NVIDIA prompt module ownership')
-    header = HEADER.pack(b'MOSPRM01',1,HEADER.size,cursor,len(modules),len(entries),
-        len(mmq),len(quantize),ma,ea,qa,za,na,pa,nv_module,nv_asm,chunk,int(parallel))
+    header = HEADER.pack(b'MOSPRM01',3,HEADER.size,cursor,len(modules),len(entries),
+        len(mmq),len(quantize),ma,ea,qa,za,na,pa,nv_module,nv_asm,chunk,int(parallel),weight_at,len(weights))
     return (header+b''.join(rows)+b''.join(erows)+b''.join(MMQ.pack(*r) for r in mmq)+
-            b''.join(QUANTIZE.pack(*r) for r in quantize)+names+b''.join(blobs))
+            b''.join(QUANTIZE.pack(*r) for r in quantize)+names+weights+b''.join(blobs))

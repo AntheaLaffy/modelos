@@ -179,53 +179,47 @@ def prepare(pack_disk, catalog, manifest):
     globals_ = [weight(name) for name in GLOBALS]
     if any(g is None for g in globals_):
         raise ValueError('A whole-model prompt tensor is missing')
-    empty = (0, 0, 0, 0, 0)
-    lines = [f'#define MOS_PREFILL_LAYERS {layers}U',
-             'struct mos_prefill_weight {mos_u64 data,native;mos_u32 ne0,ne1,type;};', 'enum mos_prefill_role {']
-    lines += ['MOS_PREFILL_W_' + re.sub(r'\W', '_', r.replace('.weight', '')).upper() + ',' for r in ROLES]
-    lines += ['MOS_PREFILL_ROLES};', 'enum mos_prefill_global {']
-    lines += ['MOS_PREFILL_G_' + re.sub(r'\W', '_', g.replace('.weight', '')).upper() + ',' for g in GLOBALS]
-    lines += ['MOS_PREFILL_GLOBALS};',
-              'static const struct mos_prefill_weight mos_prefill_weights[MOS_PREFILL_LAYERS][MOS_PREFILL_ROLES]={']
-    for row in table:
-        lines.append('{' + ','.join('{%dULL,%dULL,%dU,%dU,%dU}' % (w or empty) for w in row) + '},')
-    lines += ['};', 'static const struct mos_prefill_weight mos_prefill_globals[MOS_PREFILL_GLOBALS]={']
-    lines += ['{%dULL,%dULL,%dU,%dU,%dU},' % g for g in globals_]
-    lines += ['};']
-    # Quantized tensors whose GGUF blocks the Image does not place are read
-    # from the model disk at bind, by catalog key (layer MOS_PREFILL_LAYERS
-    # names a whole-model tensor, role its row in GLOBALS).
-    where = {f'blk.{l}.{role}': (l, r) for l in range(layers) for r, role in enumerate(ROLES)}
-    where.update({g: (layers, r) for r, g in enumerate(GLOBALS)})
-    lines += ['struct mos_prefill_source {mos_u32 layer,role;unsigned char key[16];};',
-              f'#define MOS_PREFILL_SOURCES {len(unplaced)}U',
-              'static const struct mos_prefill_source mos_prefill_sources[MOS_PREFILL_SOURCES+1]={']
-    lines += ['{%dU,%dU,{%s}},' % (*where[n], ','.join(map(str, objects['tensor/' + n]['key'].to_bytes(16, 'big'))))
-              for n in unplaced]
-    lines += ['{0}};']
-    # Geometry from the GGUF header of the file holding the layer tensors.
-    path = files[objects['tensor/blk.0.hc_attn_norm.weight']['source']][0]
-    meta = metadata(pack, path)
-    arch = meta['general.architecture']
-    lines += ['struct mos_prefill_geometry {' + ''.join(f'mos_u32 {f};' for f, _ in GEOMETRY) +
-              ''.join(f'float {f};' for f, _ in FLOATS) + '};',
-              'static const struct mos_prefill_geometry mos_prefill_geometry={' +
-              ','.join(f"{int(meta[arch + '.' + k])}U" for _, k in GEOMETRY) + ',' +
-              ','.join(f"{float(meta[arch + '.' + k])!r}f" for _, k in FLOATS) + '};']
-    # The PLE gate's scale, 1/sqrt(n) rounded as Strata's float expression
-    # (native_ple_postops: 1.0f / std::sqrt(float(N))), as its bits.
-    f32 = lambda x: struct.unpack('<f', struct.pack('<f', x))[0]
-    n = int(meta[arch + '.embedding_length'])
-    scale = struct.unpack('<I', struct.pack('<f', f32(1.0 / f32(n ** 0.5))))[0]
-    lines += [f'#define MOS_PREFILL_PLE_SCALE_BITS {scale}U']
-    # The prompt attention's log2 softmax scale, 1.4426950408889634f / sqrtf(head_dim), as its bits.
-    head = int(meta[arch + '.attention.key_length'])
-    attn = struct.unpack('<I', struct.pack('<f', f32(f32(1.4426950408889634) / f32(head ** 0.5))))[0]
-    lines += [f'#define MOS_PREFILL_ATTN_SCALE_BITS {attn}U']
-    # GGUF block geometry (elements, bytes) of each format.
-    lines += ['static const struct {mos_u32 type,elements,bytes;} mos_prefill_blocks[]={']
-    lines += ['{%dU,%dU,%dU},' % (t, e, n) for t, (e, n) in sorted(BLOCKS.items())]
-    lines += ['};']
-    present = sum(w is not None for row in table for w in row)
-    return lines, dict(layers=layers, roles=len(ROLES), tensors=present + len(globals_), from_disk=unplaced,
-                       geometry={field:int(meta[arch+'.'+key]) for field,key in GEOMETRY})
+    # Facts remain in the model Image; no generated C table or scalar.
+    where = {f'blk.{l}.{role}':(l,r) for l in range(layers) for r,role in enumerate(ROLES)}
+    where.update({name:(layers,r) for r,name in enumerate(GLOBALS)})
+    sources=[(*where[name],objects['tensor/'+name]['key'].to_bytes(16,'big')) for name in unplaced]
+    path=files[objects['tensor/blk.0.hc_attn_norm.weight']['source']][0]
+    meta=metadata(pack,path);arch=meta['general.architecture']
+    geometry={field:int(meta[arch+'.'+key]) for field,key in GEOMETRY}
+    f32=lambda value:struct.unpack('<f',struct.pack('<f',value))[0]
+    n=geometry['n'];head=geometry['head_dim']
+    scale=struct.unpack('<I',struct.pack('<f',f32(1.0/f32(n**0.5))))[0]
+    attn=struct.unpack('<I',struct.pack('<f',f32(f32(1.4426950408889634)/f32(head**0.5))))[0]
+    binding=encode(table,globals_,sources,geometry,
+        eps=float(meta[arch+'.'+FLOATS[0][1]]),rope_base=float(meta[arch+'.'+FLOATS[1][1]]),
+        ple_scale=scale,attn_scale=attn,blocks=[(t,e,size) for t,(e,size) in sorted(BLOCKS.items())])
+    present=sum(w is not None for row in table for w in row)
+    return binding,dict(layers=layers,roles=len(ROLES),tensors=present+len(globals_),
+                        from_disk=unplaced,geometry=geometry,binding_bytes=len(binding))
+
+BINDING_HEADER = struct.Struct('<8sIIQ12I')
+BINDING_WEIGHT = struct.Struct('<QQIIII')
+BINDING_SOURCE = struct.Struct('<II16s')
+BINDING_BLOCK = struct.Struct('<III')
+BINDING_GEOMETRY = struct.Struct('<'+'I'*len(GEOMETRY)+'ffII')
+
+def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, attn_scale, blocks):
+    """Original tensor views and scalar bits, independent of kernel compilation."""
+    if not table or len(globals_) != len(GLOBALS) or not blocks:
+        raise ValueError('Incomplete Flash weight binding')
+    if geometry['layers'] != len(table) or any(len(row)!=len(ROLES) for row in table):
+        raise ValueError('Weight role table differs from architecture geometry')
+    ga=BINDING_HEADER.size
+    ta=ga+BINDING_GEOMETRY.size
+    wa=ta+len(table)*len(ROLES)*BINDING_WEIGHT.size
+    sa=wa+len(globals_)*BINDING_WEIGHT.size
+    ba=sa+len(sources)*BINDING_SOURCE.size
+    empty=(0,0,0,0,0)
+    blob=(BINDING_GEOMETRY.pack(*(geometry[field] for field,_ in GEOMETRY),eps,rope_base,ple_scale,attn_scale)+
+          b''.join(BINDING_WEIGHT.pack(*(w or empty),0) for row in table for w in row)+
+          b''.join(BINDING_WEIGHT.pack(*(w or empty),0) for w in globals_)+
+          b''.join(BINDING_SOURCE.pack(layer,role,key) for layer,role,key in sources)+
+          b''.join(BINDING_BLOCK.pack(*b) for b in blocks))
+    blob+=bytes(-len(blob)%8)
+    return BINDING_HEADER.pack(b'MOSWGT01',1,BINDING_HEADER.size,BINDING_HEADER.size+len(blob),
+        len(table),len(ROLES),len(globals_),len(sources),len(blocks),0,ga,ta,wa,sa,ba,0)+blob

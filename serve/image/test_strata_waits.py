@@ -66,6 +66,8 @@ class StrataWaits(unittest.TestCase):
                 if arg=='-o':skip=True;continue
                 if arg=='-c' or arg.startswith('-Wp,-MMD,') or arg in ('-flto=thin','-fsplit-lto-unit'):continue
                 args.append(arg)
+            # The sole compiler receipt can predate the server module move.
+            args += ['-I'+str(repo/'os/server/text')]
             subprocess.run([str(compiler),*args,'-fsyntax-only','-ivfsoverlay',str(overlay)],cwd=build,check=True)
 
     def test_metadata_rejects_join_and_cross_publication_ancestry(self):

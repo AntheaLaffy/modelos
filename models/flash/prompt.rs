@@ -1,3 +1,4 @@
+use super::record as read;
 // SPDX-License-Identifier: MIT
 use core::{
     ffi::{c_char, c_void},
@@ -25,6 +26,8 @@ struct Header {
     nv_asm: u32,
     chunk: u32,
     flags: u32,
+    weights: u64,
+    weight_bytes: u64,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -76,18 +79,13 @@ pub struct PromptSource {
     pub nv_asm: u32,
     pub chunk: u32,
     pub flags: u32,
-}
-fn read<T: Copy>(data: &[u8], at: u64) -> Result<T, i32> {
-    let at = usize::try_from(at).map_err(|_| -22)?;
-    let end = at.checked_add(size_of::<T>()).ok_or(-22)?;
-    let bytes = data.get(at..end).ok_or(-22)?;
-    Ok(unsafe { ptr::read_unaligned(bytes.as_ptr().cast()) })
+    pub weights: super::weights::Weights,
 }
 fn parse(data: &[u8]) -> Result<PromptSource, i32> {
     let h: Header = read(data, 0)?;
     if data.as_ptr() as usize & 7 != 0
         || h.magic != *b"MOSPRM01"
-        || h.version != 1
+        || h.version != 3
         || h.header as usize != size_of::<Header>()
         || h.bytes != data.len() as u64
         || h.modules < 2
@@ -116,7 +114,11 @@ fn parse(data: &[u8]) -> Result<PromptSource, i32> {
         cursor = cursor.checked_add(u64::from(count) * stride).ok_or(-22)?;
     }
     if cursor != u64::from(h.names)
-        || cursor > u64::from(h.payload)
+        || cursor > h.weights
+        || h.weights > u64::from(h.payload)
+        || h.weights & 7 != 0
+        || h.weight_bytes != u64::from(h.payload) - h.weights
+        || h.weight_bytes == 0
         || h.payload as usize > data.len()
         || h.payload & 7 != 0
     {
@@ -137,20 +139,21 @@ fn parse(data: &[u8]) -> Result<PromptSource, i32> {
             }
             continue;
         }
-        if e.module >= h.modules || u64::from(e.name) != cursor || cursor >= u64::from(h.payload) {
+        if e.module >= h.modules || u64::from(e.name) != cursor || cursor >= h.weights {
             return Err(-22);
         }
-        let bytes = &data[cursor as usize..h.payload as usize];
+        let bytes = &data[cursor as usize..h.weights as usize];
         let n = bytes.iter().position(|&b| b == 0).ok_or(-22)?;
         if n == 0 || !bytes[..n].iter().all(|&b| b.is_ascii() && b != 0) {
             return Err(-22);
         }
         cursor += n as u64 + 1;
     }
-    let padding = &data[cursor as usize..h.payload as usize];
+    let padding = &data[cursor as usize..h.weights as usize];
     if padding.len() >= 8 || padding.iter().any(|&b| b != 0) {
         return Err(-22);
     }
+    let weights = super::weights::parse(&data[h.weights as usize..h.payload as usize])?;
     for n in 0..h.mmq {
         let row: PromptMmq = read(data, u64::from(h.mmq_at) + u64::from(n) * 40)?;
         if row.j == 0
@@ -204,6 +207,7 @@ fn parse(data: &[u8]) -> Result<PromptSource, i32> {
         nv_asm: h.nv_asm,
         chunk: h.chunk,
         flags: h.flags,
+        weights,
     })
 }
 /// Input is immutable readable RAM retained through the Instance borrower.
@@ -238,6 +242,11 @@ pub struct PromptLayout {
     pub kernels: u64,
     pub template_offset: u64,
     pub tokens: u64,
+    pub share_cpu_ns: u64,
+    pub share_gpu_ns: u64,
+    pub share_cpu_n: u64,
+    pub share_gpu_n: u64,
+    pub share_take: u64,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -248,6 +257,11 @@ pub struct PromptBound {
     pub kernels: *mut c_void,
     pub template_offset: *mut u64,
     pub tokens: *mut i32,
+    pub share_cpu_ns: *mut u64,
+    pub share_gpu_ns: *mut u64,
+    pub share_cpu_n: *mut u32,
+    pub share_gpu_n: *mut u32,
+    pub share_take: *mut u16,
 }
 fn layout(source: &PromptSource, stride: u32, alignment: u32) -> Result<PromptLayout, i32> {
     let alignment = u64::from(alignment);
@@ -275,6 +289,12 @@ fn layout(source: &PromptSource, stride: u32, alignment: u32) -> Result<PromptLa
     let kernels = carve(source.kernels, u64::from(stride), alignment)?;
     let template_offset = carve(source.kernels, 8, 8)?;
     let tokens = carve(source.chunk, 4, 4)?;
+    let geometry = unsafe { source.weights.geometry.as_ref() }.ok_or(-22)?;
+    let share_cpu_ns = carve(geometry.layers, 8, 8)?;
+    let share_gpu_ns = carve(geometry.layers, 8, 8)?;
+    let share_cpu_n = carve(geometry.layers, 4, 4)?;
+    let share_gpu_n = carve(geometry.layers, 4, 4)?;
+    let share_take = carve(geometry.layers, 2, 2)?;
     let bytes = end.checked_add(4095).ok_or(-22)? & !4095;
     if bytes > isize::MAX as u64 {
         return Err(-22);
@@ -287,6 +307,11 @@ fn layout(source: &PromptSource, stride: u32, alignment: u32) -> Result<PromptLa
         kernels,
         template_offset,
         tokens,
+        share_cpu_ns,
+        share_gpu_ns,
+        share_cpu_n,
+        share_gpu_n,
+        share_take,
     })
 }
 /// source is an unchanged parse result. Output is disjoint writable storage.
@@ -349,6 +374,14 @@ pub unsafe extern "C" fn mos_model_flash_prompt_bind(
             },
         });
     }
+    // These statistics lived in the zeroed inline owner before becoming a
+    // charged variable tail. Initialize exactly their admitted layer spans.
+    let layers = (*s.weights.geometry).layers as usize;
+    ptr::write_bytes(ram.add(l.share_cpu_ns as usize), 0, layers * 8);
+    ptr::write_bytes(ram.add(l.share_gpu_ns as usize), 0, layers * 8);
+    ptr::write_bytes(ram.add(l.share_cpu_n as usize), 0, layers * 4);
+    ptr::write_bytes(ram.add(l.share_gpu_n as usize), 0, layers * 4);
+    ptr::write_bytes(ram.add(l.share_take as usize), 0, layers * 2);
     out.write(PromptBound {
         module_va: ram.add(l.module_va as usize).cast(),
         module_offset: ram.add(l.module_offset as usize).cast(),
@@ -356,6 +389,11 @@ pub unsafe extern "C" fn mos_model_flash_prompt_bind(
         kernels: ram.add(l.kernels as usize).cast(),
         template_offset: ram.add(l.template_offset as usize).cast(),
         tokens: ram.add(l.tokens as usize).cast(),
+        share_cpu_ns: ram.add(l.share_cpu_ns as usize).cast(),
+        share_gpu_ns: ram.add(l.share_gpu_ns as usize).cast(),
+        share_cpu_n: ram.add(l.share_cpu_n as usize).cast(),
+        share_gpu_n: ram.add(l.share_gpu_n as usize).cast(),
+        share_take: ram.add(l.share_take as usize).cast(),
     });
     0
 }

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #ifndef MODELOS_FLASH_PROMPT_H
 #define MODELOS_FLASH_PROMPT_H
+#include "weights.h"
 /* Stable architecture roles. Modules, names and all variable launch rows
  * belong to the activated Image, never a generated build header. */
 enum mos_prefill_kernel {
@@ -68,6 +69,7 @@ enum mos_prefill_kernel {
  MOS_PREFILL_DEQUANT_Q6_K,
  MOS_PREFILL_DEQUANT_IQ4_XS,
  MOS_PREFILL_DEQUANT_IQ4_NL,
+ MOS_PREFILL_GROUP_COUNT,
  MOS_PREFILL_CUTLASS_BF16_64X64_K32,
  MOS_PREFILL_CUTLASS_F16_64X64_K32,
  MOS_PREFILL_CUTLASS_SPLIT_REDUCE,
@@ -80,14 +82,17 @@ struct mos_flash_prompt_source {
  const u8 *raw;u64 bytes;const struct mos_prefill_module *module;
  const void *entry_wire;const struct mos_prefill_mmq *mmq;const u32 (*quantize)[2];
  u32 modules,kernels,mmq_rows,quantize_rows,nv_module,nv_asm,chunk,flags;
+ struct mos_flash_weights weights;
 };
 int mos_model_flash_prompt_parse(const void *,u64,struct mos_flash_prompt_source *);
 struct mos_flash_prompt_layout {
  u64 bytes,module_va,module_offset,entries,kernels,template_offset,tokens;
+ u64 share_cpu_ns,share_gpu_ns,share_cpu_n,share_gpu_n,share_take;
 };
 struct mos_flash_prompt_bound {
  u64 *module_va,*module_offset;struct mos_prefill_entry *entries;
  void *kernels;u64 *template_offset;int *tokens;
+ u64 *share_cpu_ns,*share_gpu_ns;u32 *share_cpu_n,*share_gpu_n;u16 *share_take;
 };
 int mos_model_flash_prompt_layout(const struct mos_flash_prompt_source *,u32,u32,struct mos_flash_prompt_layout *);
 int mos_model_flash_prompt_bind(const struct mos_flash_prompt_source *,u32,u32,void *,u64,struct mos_flash_prompt_bound *);

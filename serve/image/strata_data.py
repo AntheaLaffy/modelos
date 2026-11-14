@@ -159,12 +159,12 @@ def prepare(config, header, *, programs=None, graphs=None):
         expert_types = {o['dtype'] for name, o in catalog.items() if name.endswith('_exps.weight')}
         arguments=source_arguments(m['source_run'])
         if m.get('source_args',arguments)!=arguments:raise ValueError('Changed source run arguments')
-        prefill_source, prefill_lines, prefill_report = prefill_modules(config['prefill_executable'], header.parent,
-                                                                        expert_types, config.get('prefill_gemm_modules', ()),
-                                                                        chunk=int(arguments[arguments.index('--prefill')+1]))
-        weight_lines, prefill_report['weights'] = prefill_weights(
-            m['source_pack'], Path(m['source_catalog']).with_name('catalog.json'), m)
-        prefill_lines += weight_lines
+        weight_data,weight_report=prefill_weights(
+            m['source_pack'],Path(m['source_catalog']).with_name('catalog.json'),m)
+        prefill_source,prefill_lines,prefill_report=prefill_modules(
+            config['prefill_executable'],header.parent,expert_types,config.get('prefill_gemm_modules',()),
+            chunk=int(arguments[arguments.index('--prefill')+1]),weights=weight_data)
+        prefill_report['weights']=weight_report
         state_lines, prefill_report['state'] = prefill_state(config['prefill_state'])
         prefill_lines += state_lines
         if config.get('checkpoint_state'):

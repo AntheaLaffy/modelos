@@ -5,7 +5,7 @@
  * on the Flash owner. Its kernels are Strata's own modules, carried by the
  * Image (models/flash/programs.py) and loaded into VRAM once when the
  * Model binds. Each launch then binds fresh arguments to a kernel's entry. */
-#if defined(MOS_PREFILL_LAYERS)
+#if defined(MOS_PREFILL_QSA_LAYERS)
 #include "../../models/flash/prompt.h"
 #include "prefill-resident.h"
 #include "prefill-share.h"
@@ -53,9 +53,9 @@ struct prefill_path {
  struct mos_native_local local;  /* the context's local memory, for the QMDs' frames */
  /* Per-layer observed totals/counts. Policy uses the global quarter EMA below:
   * CPU pool work per Expert and GPU Expert span per streamed GPU Expert. */
- u64 share_cpu_ns[MOS_PREFILL_LAYERS],share_gpu_ns[MOS_PREFILL_LAYERS];
- u32 share_cpu_n[MOS_PREFILL_LAYERS],share_gpu_n[MOS_PREFILL_LAYERS];
- u16 share_take[MOS_PREFILL_LAYERS];   /* Experts each layer handed to the CPU, for the instrumentation line */
+ u64 *share_cpu_ns,*share_gpu_ns;
+ u32 *share_cpu_n,*share_gpu_n;
+ u16 *share_take;   /* Experts each layer handed to the CPU, for the instrumentation line */
  u32 cpu_layer,cpu_experts_layer,walk_layer;   /* the layer the pending CPU tasks belong to, and how many Experts it handed over */
  u64 share_c_ema,share_g_ema; /* quarter EMA, ns per CPU/GPU streamed Expert */
  u32 share_gpu_layer,share_gpu_experts;bool share_gpu_pending;

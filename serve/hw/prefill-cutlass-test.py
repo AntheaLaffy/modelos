@@ -33,13 +33,15 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;typedef int64_t s64
 #endif
 enum {MOS_PREFILL_CUTLASS_BF16_64X64,MOS_PREFILL_CUTLASS_BF16_128X64,MOS_PREFILL_CUTLASS_F16_64X64,MOS_PREFILL_CUTLASS_F16_128X64};
 struct prefill_args {u8 data[1024];u32 n,used;};
+#include "models/flash/weights.h"
 struct prefill_path {
+ struct {struct mos_flash_weights weights;} source;
  u32 units,serial_gemms;u64 gemm_semaphore_bytes;
  struct {void *cpu;u64 bytes;} stage;
  struct {u64 va;} list;struct {u64 used;} run;
 };
 struct joint_owner {struct prefill_path prefill;};
-static const struct {u32 n,zv;} mos_prefill_geometry={2560,6144};
+static const struct mos_prefill_geometry mos_prefill_geometry={.n=2560,.zv=6144};
 static u8 actual[360];static u32 calls,grid[3],selected,shared;
 static void prefill_arg(struct prefill_args *p,const void *v,size_t n) {assert(n==360);memcpy(p->data,v,n);}
 static int prefill_launch(struct joint_owner *o,u32 k,u32 x,u32 y,u32 z,u32 bx,u32 by,u32 bz,u32 dynamic,const struct prefill_args *a) {
@@ -57,7 +59,7 @@ code += 'static const u8 expected[][360]={\n'+',\n'.join('{'+','.join(str(b) for
 code += 'static const u32 rows[]={'+','.join(str(r['dimensions'][0]) for r in fixtures)+'};\n'
 code += r'''
 int main(void) {
- u8 stage[16384];struct joint_owner o={0};struct prefill_path *p=&o.prefill;
+ u8 stage[16384];struct joint_owner o={0};o.prefill.source.weights.geometry=&mos_prefill_geometry;struct prefill_path *p=&o.prefill;
  p->units=170;p->stage.cpu=stage;p->stage.bytes=sizeof(stage);p->list.va=0x500000000ULL;
  if(!PF_DENSE_DISPATCH) {
   p->run.used=512;

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Strata's batched prompt path on the Flash owner (see prefill.h). Included
  * by model.c: it uses the owner's objects, frame and channel. */
-#if defined(MOS_PREFILL_LAYERS)
+#if defined(MOS_PREFILL_QSA_LAYERS)
 #include "prefill-share.h"
 #include "prefill-gemm.h"
 /* Strata's prompt kernels are compiled with these launch shapes
@@ -38,16 +38,16 @@ enum {PF_DENSE_DISPATCH=MOS_PREFILL_DENSE_DISPATCH};
 #define PF_CPU_SHARE_AUTO 0xFFFFFFFFu   /* cpu_share_permille = this: the measured split, Strata's `auto` default */
 enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_SEM_Y=56,PF_LIST_PUSH=64,PF_SEM_G0=256,PF_SEM_G1=272,PF_SEM_WALL=288,PF_SEM_START=352,PF_SEM_RING=368,PF_SEM_END=384,PF_PUSH=4096,PF_PUBLISH_WORDS=28};
 #define PF_WAIT_NS 20000000000ULL   /* a run's wait */
-#define PF_WEIGHT(l,role) (&mos_prefill_weights[l][MOS_PREFILL_W_##role])
+#define PF_WEIGHT(l,role) (&o->prefill.source.weights.tensor[(u64)(l)*MOS_PREFILL_ROLES+MOS_PREFILL_W_##role])
 
 /* GGUF block geometry of a format (elements and bytes per block). */
-static int prefill_blocks(u32 type,u32 *elements,u32 *bytes) {
- for(u32 n=0;n<ARRAY_SIZE(mos_prefill_blocks);n++)
-  if(mos_prefill_blocks[n].type==type){*elements=mos_prefill_blocks[n].elements;*bytes=mos_prefill_blocks[n].bytes;return 0;}
+static int prefill_blocks(struct joint_owner *o,u32 type,u32 *elements,u32 *bytes) {
+ for(u32 n=0;n<o->prefill.source.weights.block_count;n++)
+  if(o->prefill.source.weights.blocks[n].type==type){*elements=o->prefill.source.weights.blocks[n].elements;*bytes=o->prefill.source.weights.blocks[n].bytes;return 0;}
  return -EOPNOTSUPP;
 }
 /* Strata's dequant kernel of a dense format. */
-static int prefill_dequant(u32 type,u32 *kernel,u32 *elements,u32 *bytes) {
+static int prefill_dequant(struct joint_owner *o,u32 type,u32 *kernel,u32 *elements,u32 *bytes) {
  switch(type) {
  case 8:*kernel=MOS_PREFILL_DEQUANT_Q8_0;break;
  case 12:*kernel=MOS_PREFILL_DEQUANT_Q4_K;break;
@@ -57,7 +57,7 @@ static int prefill_dequant(u32 type,u32 *kernel,u32 *elements,u32 *bytes) {
  case 23:*kernel=MOS_PREFILL_DEQUANT_IQ4_XS;break;
  default:return -EOPNOTSUPP;
  }
- return prefill_blocks(type,elements,bytes);
+ return prefill_blocks(o,type,elements,bytes);
 }
 
 /* A launch's arguments in ordinal order, each at its C width. */
@@ -190,7 +190,7 @@ static int prefill_run_post(struct joint_owner *o) {
  int rc=prefill_segment(o);if(rc)return rc;
  bool readback=p->d2h;
  if(p->d2h) {   /* after the run's last chain: the MoE input rows -> host (the CPU Experts of the layer that follows read them) */
-  const struct mos_prefill_geometry *g=&mos_prefill_geometry;u32 w[6];size_t n;
+  const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;u32 w[6];size_t n;
   WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_H),0);
   if(p->d_value){rc=mos_native_acquire_pushbuffer(p->push.va+PF_SEM_D,p->d_value,w);if(rc||(rc=prefill_push(p,w,6)))return rc;}
   struct mos_native_dma c={p->buf.mixed,p->hmix.va,p->push.va+PF_SEM_H,p->d2h_rows*g->n*4,1};
@@ -297,7 +297,7 @@ static int prefill_cutlass(struct joint_owner *o,bool bf16,u64 x,u32 ldx,u64 w,u
  struct prefill_path *path=&o->prefill;
  /* The source engine's cuBLAS dispatch uses this existing narrower tile
   * for the common GDN/QSA output projection, not the modulo-only choice. */
- u32 t=cols%128||(PF_DENSE_DISPATCH&&!bf16&&cols==mos_prefill_geometry.n&&depth==mos_prefill_geometry.zv)?1:0;
+ u32 t=cols%128||(PF_DENSE_DISPATCH&&!bf16&&cols==o->prefill.source.weights.geometry->n&&depth==o->prefill.source.weights.geometry->zv)?1:0;
  const struct prefill_tile *tile=prefill_tiles+t;struct prefill_args a={0};u8 p[360]={0};
  u32 tiled_m=DIV_ROUND_UP(rows,tile->tile_m),tiled_n=DIV_ROUND_UP(cols,tile->tile_n);
  u32 tiles=tiled_m*tiled_n,splits=1;
@@ -364,7 +364,7 @@ static int prefill_gemm(struct joint_owner *o,bool bf16,u64 x,u32 ldx,u64 w,u64 
 /* native_proj: the GGUF blocks dequantized to FP16 in the scratch, then the FP16 product. */
 static int prefill_native(struct joint_owner *o,const struct mos_prefill_weight *w,u64 x,u32 ldx,u64 y,u32 ldy,u32 rows) {
  struct prefill_path *p=&o->prefill;struct prefill_args a={0};u32 kernel,elements,bytes;
- int rc=prefill_dequant(w->type,&kernel,&elements,&bytes);if(rc)return rc;
+ int rc=prefill_dequant(o,w->type,&kernel,&elements,&bytes);if(rc)return rc;
  if(!w->native||w->ne0%elements||(u64)w->ne0*w->ne1>p->scratch_elements)return -EINVAL;
  u64 groups=w->ne0/32;
  PA64(&a,w->native);PA64(&a,(u64)w->ne0/elements*bytes);PA64(&a,0);PA64(&a,w->ne1);PA64(&a,groups);PA64(&a,w->ne0);PA64(&a,p->buf.scratch);
@@ -385,7 +385,7 @@ static int prefill_bf16(struct joint_owner *o,const struct mos_prefill_weight *w
  * down projection, SiLU, the up projection mixed into the half's input
  * (mixed, its BF16 and FP16 images) and the inject logits. */
 static int prefill_hc_read(struct joint_owner *o,u32 l,u32 half,u32 rows,bool normed) {
- const struct mos_prefill_geometry *g=&mos_prefill_geometry;const struct prefill_buffers *b=&o->prefill.buf;
+ const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;const struct prefill_buffers *b=&o->prefill.buf;
  const struct mos_prefill_weight *wn=half?PF_WEIGHT(l,HC_FFN_NORM):PF_WEIGHT(l,HC_ATTN_NORM);
  const struct mos_prefill_weight *wd=half?PF_WEIGHT(l,HC_FFN_DOWN):PF_WEIGHT(l,HC_ATTN_DOWN);
  const struct mos_prefill_weight *wu=half?PF_WEIGHT(l,HC_FFN_UP):PF_WEIGHT(l,HC_ATTN_UP);
@@ -417,7 +417,7 @@ static int prefill_hc_read(struct joint_owner *o,u32 l,u32 half,u32 rows,bool no
 /* The hyper-connection write of a half, fused with the next half's row
  * scales and BF16 image (gr_write_norm_rs) when a next half follows. */
 static int prefill_hc_write(struct joint_owner *o,const struct mos_prefill_weight *next,u32 rows) {
- const struct mos_prefill_geometry *g=&mos_prefill_geometry;const struct prefill_buffers *b=&o->prefill.buf;
+ const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;const struct prefill_buffers *b=&o->prefill.buf;
  struct prefill_args a={0};u32 d=g->n*g->hc;
  if(next) {
   PA64(&a,b->R);PA64(&a,b->emb);PA64(&a,b->inj);PA64(&a,PF_INJ_LD);PA64(&a,next->data);PAF(&a,g->eps);PA64(&a,b->grs);
@@ -431,7 +431,7 @@ static int prefill_hc_write(struct joint_owner *o,const struct mos_prefill_weigh
  * the causal convolution, the recurrence on the session's state (chunked
  * from PF_CHUNKED_MIN rows), the gated norm and the out projection into bo. */
 static int prefill_gdn(struct joint_owner *o,u32 l,u32 gdn,u32 rows) {
- const struct mos_prefill_geometry *g=&mos_prefill_geometry;const struct prefill_buffers *b=&o->prefill.buf;
+ const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;const struct prefill_buffers *b=&o->prefill.buf;
  u32 c=g->zv+2*g->hk*g->s,heads=g->hv/g->hk;
  u64 state=MOS_PREFILL_GDN_STATE+(u64)o->prefill.delta+(u64)gdn*MOS_PREFILL_GDN_LAYER_FLOATS*sizeof(float),conv=state+MOS_PREFILL_GDN_CONV_OFFSET;
  struct prefill_args a;int rc;
@@ -501,7 +501,7 @@ struct prefill_product {u32 type,w_rows,w_cols,n,total_rows,max_rows,ld_dst;u64 
 static int prefill_mmq(struct joint_owner *o,const struct prefill_product *q) {
  struct prefill_path *p=&o->prefill;const struct mos_prefill_mmq *best=NULL;struct prefill_args a;
  u32 fallback=q->w_rows%128!=0,elements,bytes,best_tiles=~0U;int rc;
- rc=prefill_blocks(q->type,&elements,&bytes);if(rc)return rc;
+ rc=prefill_blocks(o,q->type,&elements,&bytes);if(rc)return rc;
  for(u32 r=0;r<p->source.mmq_rows&&best_tiles>1;r++) {
   const struct mos_prefill_mmq *m=p->source.mmq+r;
   if(m->type!=q->type||m->fallback!=fallback||m->shared>PF_SHARED_LIMIT)continue;
@@ -561,7 +561,7 @@ static int prefill_gate(struct joint_owner *o,const struct mos_prefill_weight *w
 /* The MoE half up to its readback (run_impl): the hyper-connection read,
  * the router on the BF16 input and its low half, and the top-k route. */
 static int prefill_moe_route(struct joint_owner *o,u32 l,u32 rows,bool normed) {
- const struct mos_prefill_geometry *g=&mos_prefill_geometry;struct prefill_path *p=&o->prefill;
+ const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;struct prefill_path *p=&o->prefill;
  const struct prefill_buffers *b=&p->buf;struct prefill_args a={0};
  int rc=prefill_hc_read(o,l,1,rows,normed);if(rc)return rc;
  rc=prefill_bf16(o,PF_WEIGHT(l,FFN_GATE_INP),b->mixed_bf,b->mixed_bf_lo,g->n,b->logits,g->experts,rows);if(rc)return rc;
@@ -669,7 +669,7 @@ static int prefill_disk_copy(struct joint_owner *o,u32 layer,u32 expert,u64 ring
  p->disk_wait_ns+=role_now_ns()-begin;return 0;
 }
 static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mos_prefill_weight *next) {
- const struct mos_prefill_geometry *g=&mos_prefill_geometry;struct prefill_path *p=&o->prefill;
+ const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;struct prefill_path *p=&o->prefill;
  const struct prefill_buffers *b=&p->buf;struct prefill_args a;
  u8 *host=p->host.cpu;s32 *ids=(s32 *)(host+p->ids),*slot=(s32 *)(host+p->slot),*src=(s32 *)(host+p->src);
  s32 *bounds=(s32 *)(host+p->bounds);u32 *cnt=(u32 *)(host+p->cnt),*off=(u32 *)(host+p->off),*order=(u32 *)(host+p->order);
@@ -679,7 +679,7 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
  if(f->tail_offset)return -EOPNOTSUPP;   /* scaled (NVFP4) formats take swiglu_scaled; not this pack */
  p->share_gpu_first_ns=0;
  p->walk_layer=l;p->cpu_experts_layer=0;   /* the layer this walk serves, for the per-layer share measurement */
- if((rc=prefill_blocks(f->gu_type,&gu_elements,&gu_bytes))||(rc=prefill_blocks(f->down_type,&d_elements,&d_bytes)))return rc;
+ if((rc=prefill_blocks(o,f->gu_type,&gu_elements,&gu_bytes))||(rc=prefill_blocks(o,f->down_type,&d_elements,&d_bytes)))return rc;
  u64 gub=(u64)two*(g->n/gu_elements)*gu_bytes,db=(u64)g->n*(ff/d_elements)*d_bytes;
  memset(cnt,0,e_count*sizeof(*cnt));
  for(u32 i=0;i<entries;i++){s32 e=READ_ONCE(ids[i]);if(e<0||(u32)e>=e_count)return -ERANGE;cnt[e]++;}
@@ -831,7 +831,7 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&rows<1
 /* rms_rows: rows of `cols` values normed in place, each row's weights the same vector. */
 static int prefill_rms_rows(struct joint_owner *o,u64 x,const struct mos_prefill_weight *w,u32 rows,u32 cols,u32 ld) {
  struct prefill_args a={0};
- PA64(&a,x);PA64(&a,w->data);PA64(&a,cols);PA64(&a,ld);PAF(&a,mos_prefill_geometry.eps);
+ PA64(&a,x);PA64(&a,w->data);PA64(&a,cols);PA64(&a,ld);PAF(&a,o->prefill.source.weights.geometry->eps);
  return prefill_launch(o,MOS_PREFILL_RMS_ROWS,rows,1,1,PF_BLOCK,1,1,0,&a);
 }
 /* The rotary constants the window launched its kernels with, as the
@@ -861,7 +861,7 @@ static int prefill_fwht(struct joint_owner *o,u64 x,u32 rows) {
  * selected cells, the gate and the output projection into bo. p0 is the
  * chunk's first position. */
 static int prefill_qsa(struct joint_owner *o,u32 l,u32 qsa,u64 p0,u32 rows) {
- const struct mos_prefill_geometry *g=&mos_prefill_geometry;struct prefill_path *p=&o->prefill;const struct prefill_buffers *b=&p->buf;
+ const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;struct prefill_path *p=&o->prefill;const struct prefill_buffers *b=&p->buf;
  struct mos_prefill_kv kvd=mos_prefill_kv[qsa];const struct mos_prefill_kv *kv=&kvd;   /* the sequence's bank */
  kvd.k+=p->delta;kvd.v+=p->delta;kvd.k_scale+=p->delta;kvd.v_scale+=p->delta;kvd.page_table+=p->delta;
  kvd.idx_tail+=p->delta;kvd.idx_dead+=p->delta;kvd.idx_pooled+=p->delta;kvd.idx_block_pos+=p->delta;
@@ -942,7 +942,7 @@ static int prefill_qsa(struct joint_owner *o,u32 l,u32 qsa,u64 p0,u32 rows) {
   u64 pools[9]={0,0,kv->k,kv->v,kv->k_scale,kv->v_scale,0,0,kv->page_table};
   a=(struct prefill_args){0};
   PA64(&a,b->q);prefill_arg(&a,pools,sizeof(pools));PA64(&a,b->sel_ids);PA64(&a,p->group_tables.va+p->steps);
-  PA32(&a,g->kv_heads);PA32(&a,PF_IDX_BLOCK);PA32(&a,MOS_PREFILL_ATTN_SCALE_BITS);PA64(&a,b->attn);PA32(&a,cap);
+  PA32(&a,g->kv_heads);PA32(&a,PF_IDX_BLOCK);PA32(&a,g->attn_scale);PA64(&a,b->attn);PA32(&a,cap);
   rc=prefill_launch(o,MOS_PREFILL_PROMPT_ATTN,rows,g->kv_heads,1,PF_ATTN_THREADS,1,1,PF_ATTN_SHARED,&a);if(rc)return rc;
  }
  rc=prefill_fwht(o,b->attn,rows*g->heads);if(rc)return rc;
@@ -955,12 +955,12 @@ static int prefill_qsa(struct joint_owner *o,u32 l,u32 qsa,u64 p0,u32 rows) {
 /* The chunk's embeddings (run_impl C-4): each token's row of the embedding
  * table dequantized to float, then broadcast to the hyper-connection streams. */
 static int prefill_embed(struct joint_owner *o,const int *tokens,u32 rows) {
- const struct mos_prefill_geometry *g=&mos_prefill_geometry;const struct prefill_buffers *b=&o->prefill.buf;
- const struct mos_prefill_weight *table=&mos_prefill_globals[MOS_PREFILL_G_TOKEN_EMBD];
+ const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;const struct prefill_buffers *b=&o->prefill.buf;
+ const struct mos_prefill_weight *table=&o->prefill.source.weights.global[MOS_PREFILL_G_TOKEN_EMBD];
  u32 elements,bytes,d=g->n*g->hc;int rc;struct prefill_args a;
  if(!table->native||table->ne0!=g->n)return -EINVAL;
  if(table->type!=23)return -EOPNOTSUPP;   /* the row dequantizer instantiated for the table's format */
- rc=prefill_blocks(table->type,&elements,&bytes);if(rc)return rc;
+ rc=prefill_blocks(o,table->type,&elements,&bytes);if(rc)return rc;
  for(u32 t=0;t<rows;t++) {
   if(tokens[t]<0||(u32)tokens[t]>=table->ne1)return -ERANGE;
   a=(struct prefill_args){0};
@@ -998,7 +998,7 @@ static int prefill_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
  * projections as products over a sub-batch of the chunk's rows, then
  * native_ple_postops_batch's seven launches on the stream residual. */
 static int prefill_ple(struct joint_owner *o,u32 rows) {
- const struct mos_prefill_geometry *g=&mos_prefill_geometry;struct prefill_path *p=&o->prefill;const struct prefill_buffers *b=&p->buf;
+ const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;struct prefill_path *p=&o->prefill;const struct prefill_buffers *b=&p->buf;
  const struct mos_prefill_weight *key=PF_WEIGHT(1,PLE_KEY),*value=PF_WEIGHT(1,PLE_VALUE);
  u32 d=g->n*g->hc;struct prefill_args a;int rc;
  if(g->layers<2||!key->data||!value->data)return -EINVAL;
@@ -1016,7 +1016,7 @@ static int prefill_ple(struct joint_owner *o,u32 rows) {
   PA64(&a,hidden);PA64(&a,PF_WEIGHT(1,PLE_NORM_QUERY)->data);PA64(&a,b->ple_query);
   rc=prefill_launch(o,MOS_PREFILL_PLE_RMS,nb*g->hc,1,1,PF_RMS_REP,1,1,0,&a);if(rc)return rc;
   a=(struct prefill_args){0};
-  PA64(&a,b->ple_key);PA64(&a,b->ple_query);PA64(&a,b->ple_gate);PA32(&a,MOS_PREFILL_PLE_SCALE_BITS);
+  PA64(&a,b->ple_key);PA64(&a,b->ple_query);PA64(&a,b->ple_gate);PA32(&a,g->ple_scale);
   rc=prefill_launch(o,MOS_PREFILL_PLE_GATE,nb*g->hc,1,1,PF_GATE,1,1,0,&a);if(rc)return rc;
   a=(struct prefill_args){0};
   PA64(&a,b->ple_value);PA64(&a,b->ple_gate);PA64(&a,b->ple_gated);PA32(&a,nb);
@@ -1038,16 +1038,16 @@ static int prefill_ple(struct joint_owner *o,u32 rows) {
  * the source engine's chunk and the model geometry, in one VRAM object. */
 static int prefill_workspace(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;struct prefill_buffers *b=&p->buf;
- const struct mos_prefill_geometry *g=&mos_prefill_geometry;
+ const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;
  const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
  u64 t=p->source.chunk,d=(u64)g->n*g->hc,c=g->zv+2ULL*g->hk*g->s,tk=t*g->top_k,end=0,gub=0,db=0,blob=0;
  u64 nb=DIV_ROUND_UP(min_t(u64,PF_GSB,t),PF_GCH),max_j=0,max_i=0;int rc;
  u64 qz=(u64)g->heads*g->head_dim,cap=g->idx_top_k+PF_IDX_BLOCK-1,max_blocks=mos_prefill_kv[0].max_cells/PF_IDX_BLOCK+2;
- for(u32 l=0;l<MOS_PREFILL_LAYERS;l++)for(u32 r=0;r<MOS_PREFILL_ROLES;r++)
-  if(mos_prefill_weights[l][r].native)p->scratch_elements=max_t(u64,p->scratch_elements,(u64)mos_prefill_weights[l][r].ne0*mos_prefill_weights[l][r].ne1);
+ for(u32 l=0;l<o->prefill.source.weights.geometry->layers;l++)for(u32 r=0;r<MOS_PREFILL_ROLES;r++)
+  if(o->prefill.source.weights.tensor[(u64)l*MOS_PREFILL_ROLES+r].native)p->scratch_elements=max_t(u64,p->scratch_elements,(u64)o->prefill.source.weights.tensor[(u64)l*MOS_PREFILL_ROLES+r].ne0*o->prefill.source.weights.tensor[(u64)l*MOS_PREFILL_ROLES+r].ne1);
  for(u32 l=0;l<image->layers;l++) {
   const struct mos_strata_expert_format *f=&image->formats[l];u32 ge,gb,de,dbb;
-  if((rc=prefill_blocks(f->gu_type,&ge,&gb))||(rc=prefill_blocks(f->down_type,&de,&dbb)))return rc;
+  if((rc=prefill_blocks(o,f->gu_type,&ge,&gb))||(rc=prefill_blocks(o,f->down_type,&de,&dbb)))return rc;
   gub=max_t(u64,gub,2ULL*f->n_ff*(f->n_embd/ge)*gb);db=max_t(u64,db,(u64)f->n_embd*(f->n_ff/de)*dbb);blob=max_t(u64,blob,f->blob_bytes);
  }
  for(u32 r=0;r<p->source.mmq_rows;r++){max_j=max_t(u64,max_j,p->source.mmq[r].j);max_i=max_t(u64,max_i,p->source.mmq[r].i);}
@@ -1135,6 +1135,8 @@ static int prefill_load(struct joint_owner *o) {
  p->module_va=bound.module_va;offset=p->module_offset=bound.module_offset;
  p->entries=bound.entries;p->kernels=bound.kernels;p->tpl_off=bound.template_offset;
  p->ple_job.tokens=bound.tokens;p->ple_job.capacity=p->source.chunk;
+ p->share_cpu_ns=bound.share_cpu_ns;p->share_gpu_ns=bound.share_gpu_ns;
+ p->share_cpu_n=bound.share_cpu_n;p->share_gpu_n=bound.share_gpu_n;p->share_take=bound.share_take;
  for(u32 m=0;m<p->source.modules;m++) {
   size_t bytes;
   rc=mos_native_module_bytes(modules+p->source.module[m].offset,p->source.module[m].bytes,&bytes);if(rc){line=__LINE__;goto out;}
@@ -1194,8 +1196,8 @@ static int prefill_load(struct joint_owner *o) {
  }
  /* The weights the prompt path reads: placed in the Image, or read from the
   * model disk (mos_prefill_sources) once a layer that needs them is ported. */
- for(u32 l=0;l<MOS_PREFILL_LAYERS;l++)for(u32 r=0;r<MOS_PREFILL_ROLES;r++)
-  p->weights+=mos_prefill_weights[l][r].data||mos_prefill_weights[l][r].native;
+ for(u32 l=0;l<o->prefill.source.weights.geometry->layers;l++)for(u32 r=0;r<MOS_PREFILL_ROLES;r++)
+  p->weights+=o->prefill.source.weights.tensor[(u64)l*MOS_PREFILL_ROLES+r].data||o->prefill.source.weights.tensor[(u64)l*MOS_PREFILL_ROLES+r].native;
  {
   /* The largest per-thread frame the context's local backing holds. */
   u32 per=0;u64 need;
@@ -1206,7 +1208,7 @@ static int prefill_load(struct joint_owner *o) {
  p->ready=true;
  pr_info("ROLE_FLASH_PREFILL_MODULES modules=%u kernels=%u code_bytes=%llu copies=%u local_bytes_max=%u shared_bytes_max=%u layers=%u weights=%u from_disk=%u gdn_state=%llx qsa_layers=%u chunk=%u work_bytes=%llu elapsed_ns=%llu\n",
   (u32)p->source.modules,(u32)p->source.kernels,p->code.bytes,value,p->local_bytes,p->shared_bytes,
-  (u32)MOS_PREFILL_LAYERS,p->weights,(u32)MOS_PREFILL_SOURCES,(u64)MOS_PREFILL_GDN_STATE,(u32)MOS_PREFILL_QSA_LAYERS,
+  (u32)o->prefill.source.weights.geometry->layers,p->weights,(u32)p->source.weights.sources,(u64)MOS_PREFILL_GDN_STATE,(u32)MOS_PREFILL_QSA_LAYERS,
   (u32)p->source.chunk,p->work.bytes,role_now_ns()-began);
 out:
  if(rc)pr_err("ROLE_FLASH_PREFILL_ERROR status=%d line=%d\n",rc,line);
@@ -1217,7 +1219,7 @@ out:
  * run, each waited for. */
 /* One CPU-share task: <= 8 tokens of one Expert (the production IQ gate/up + down on the host rows). */
 static int prefill_cpu_task(void *opaque,u32 idx) {
- struct joint_owner *o=opaque;struct prefill_path *p=&o->prefill;const struct mos_prefill_geometry *g=&mos_prefill_geometry;
+ struct joint_owner *o=opaque;struct prefill_path *p=&o->prefill;const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;
  const struct prefill_cpu_task *t=&p->cpu_task[p->cpu_wave0+idx];
  const struct mos_strata_expert_format *f=&o->instance.binding.image->formats[t->layer];
  u8 *ws=(u8 *)p->cpuws.cpu+(u64)idx*p->cpu_ws_stride;
@@ -1255,7 +1257,7 @@ static int prefill_cpu_run(struct joint_owner *o) {
   if(rc)pr_err("ROLE_FLASH_PREFILL_CPU_SHARE_ERROR status=%d layer=%u experts=%u tasks=%u\n",rc,layer,ni,p->cpu_n_tasks);
  }
  {u32 layer=p->cpu_layer;p->cpu_ns+=role_now_ns()-t0;
-  if(!rc&&layer<MOS_PREFILL_LAYERS&&p->cpu_experts_layer&&work_ns) {
+  if(!rc&&layer<o->prefill.source.weights.geometry->layers&&p->cpu_experts_layer&&work_ns) {
    p->share_cpu_ns[layer]+=work_ns;p->share_cpu_n[layer]+=p->cpu_experts_layer;
    p->share_c_ema=prefill_share_ema(p->share_c_ema,work_ns/p->cpu_experts_layer);
   }}
@@ -1269,7 +1271,7 @@ static void prefill_share_observe_gpu(struct joint_owner *o) {
  p->share_gpu_pending=false;
  u64 first=p->share_gpu_first_ns?p->share_gpu_first_ns:READ_ONCE(*(u64 *)((u8 *)p->push.cpu+PF_SEM_G0+8));
  u64 last=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+PF_SEM_G1+8));
- if(last>first&&first&&p->share_gpu_experts&&p->share_gpu_layer<MOS_PREFILL_LAYERS) {
+ if(last>first&&first&&p->share_gpu_experts&&p->share_gpu_layer<o->prefill.source.weights.geometry->layers) {
   u64 ns=last-first;u32 l=p->share_gpu_layer;
   p->gpu_last_ns=ns;
   p->share_gpu_ns[l]+=ns;p->share_gpu_n[l]+=p->share_gpu_experts;
@@ -1335,12 +1337,12 @@ static int prefill_submit_ple(struct joint_owner *o,const int *tokens,const u32 
  int (*history)[2],u32 sequences) {
  struct prefill_path *p=&o->prefill;
  const struct mos_strata_instance_binding *b=&o->instance.binding;
- if(mos_prefill_geometry.n!=2560)return -EINVAL; /* existing PLE decoder ABI */
+ if(o->prefill.source.weights.geometry->n!=2560)return -EINVAL; /* existing PLE decoder ABI */
  u32 rows=0;for(u32 n=0;n<sequences;n++)rows+=counts[n];
  u64 began=role_now_ns();p->ple_finished_at=0;
  int rc=prefill_ple_job_start(&p->ple_job,b->ple_source,tokens,counts,
   (const int (*)[2])history,sequences,b->ple_buffer,b->ple_buffer_physical,
-  (float *)((u8 *)p->host.cpu+p->ple),(u64)rows*mos_prefill_geometry.n*sizeof(float));
+  (float *)((u8 *)p->host.cpu+p->ple),(u64)rows*o->prefill.source.weights.geometry->n*sizeof(float));
  if(rc)return rc;
  prefill_ple_progress(p); /* post only; never wait on the coordinator */
  rc=prefill_submit(o);
@@ -1414,7 +1416,7 @@ static void prefill_stage_report(struct prefill_path *p) {
   p->gpu_samples,p->gpu_invalid,p->wall_samples,p->wall_invalid,p->wall_shared,p->wall_gate_on,p->share_c_ema,p->share_g_ema);
 }
 static int prefill_chunk(struct joint_owner *o,const int *tokens,u32 rows,u64 p0,int history[2]) {
- const struct mos_prefill_geometry *g=&mos_prefill_geometry;
+ const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;
  u32 qsa=0,gdn=0;bool normed=false;int rc;
  rc=prefill_run_start(o);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
 
@@ -1447,7 +1449,7 @@ static int prefill_chunk(struct joint_owner *o,const int *tokens,u32 rows,u64 p0
 struct prefill_seq {u32 row0,rows,bank;int history[2];};
 struct prefill_saved {struct prefill_buffers b;u64 steps,ple;s64 delta;};
 static void prefill_enter(struct prefill_path *p,struct prefill_saved *v,u32 row0,u32 bank) {
- const struct mos_prefill_geometry *g=&mos_prefill_geometry;struct prefill_buffers *b=&p->buf;
+ const struct mos_prefill_geometry *g=p->source.weights.geometry;struct prefill_buffers *b=&p->buf;
  u64 c=g->zv+2ULL*g->hk*g->s,d=(u64)g->n*g->hc,qz=(u64)g->heads*g->head_dim,kvw=(u64)g->kv_heads*g->head_dim,iq=(u64)g->idx_heads*g->idx_dim;
  u64 cap=g->idx_top_k+PF_IDX_BLOCK-1,r=row0;
  v->b=*b;v->steps=p->steps;v->ple=p->ple;v->delta=p->delta;
@@ -1460,7 +1462,7 @@ static void prefill_enter(struct prefill_path *p,struct prefill_saved *v,u32 row
 static void prefill_leave(struct prefill_path *p,const struct prefill_saved *v) {p->buf=v->b;p->steps=v->steps;p->ple=v->ple;p->delta=v->delta;}
 #define PF_FAIL(rc) do{pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u seqs=%u\n",(rc),__LINE__,total,n);return (rc);}while(0)
 static int prefill_chunk_multi(struct joint_owner *o,const int *tokens,struct prefill_seq *seq,u32 n,u32 total) {
- const struct mos_prefill_geometry *g=&mos_prefill_geometry;struct prefill_path *p=&o->prefill;struct prefill_saved v;
+ const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;struct prefill_path *p=&o->prefill;struct prefill_saved v;
  u32 qsa=0,gdn=0;bool normed=false;int rc;
  u32 counts[MOS_STRATA_SLOTS];int histories[MOS_STRATA_SLOTS][2];
  for(u32 i=0;i<n;i++){counts[i]=seq[i].rows;memcpy(histories[i],seq[i].history,sizeof(histories[i]));}
@@ -1522,7 +1524,7 @@ static int prefill_prompt_multi(struct joint_owner *o,const int *tokens,const u3
  * at the next position. `next` holds one token past the chunk's last row. */
 #if MOS_STRATA_DRAFT_HEAD
 static int prefill_draft_cells(struct joint_owner *o,const int *tokens,const int *next,u32 rows,u64 position) {
- const struct mos_prefill_geometry *g=&mos_prefill_geometry;struct prefill_path *p=&o->prefill;
+ const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;struct prefill_path *p=&o->prefill;
  u64 row_bytes=(u64)g->n*g->hc*4;int rc;
  if(!strata_draft_head.window||row_bytes!=(u64)strata_draft_head.hc*strata_draft_head.embedding*4)return -EINVAL;
  for(u32 s=0;s<rows;s+=strata_draft_head.max_rows) {

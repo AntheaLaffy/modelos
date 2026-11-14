@@ -28,8 +28,8 @@ or reference-model output.
 Graph source and pointer ABIs are declared in graphs.h. Original opaque
 Program bytes remain immutable; the engine binds them through its existing
 Program interface. Root version8 adds an optional prompt catalogue extent at
-offset92; models/flash validates its original modules, entry names and MMQ
-rows. The Engine charges its binding arrays and PLE token snapshot to one RAM
+offset92; models/flash validates its original modules, entry names, MMQ
+rows and weight/geometry facts. The Engine charges its binding arrays and PLE token snapshot to one RAM
 Object sized from that catalogue, rather than generated C model tables.
 Offset84 for an optional opaque checkpoint extent in the
 same initialized model payload. Image validates the extent and its alignment;

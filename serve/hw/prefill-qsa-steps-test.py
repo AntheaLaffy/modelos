@@ -27,7 +27,6 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;typedef int32_t s32
 #define ARRAY_SIZE(a) (sizeof(a)/sizeof(*(a)))
 #define min_t(t,a,b) ((t)(a)<(t)(b)?(t)(a):(t)(b))
 #define MOS_PREFILL_QSA_LAYERS 12
-#define MOS_PREFILL_ATTN_SCALE_BITS 0x3d3504f3
 enum {PF_MMQ_GROUP=16,PF_QUANT_BLOCK=128,PF_IDX_BLOCK=4,PF_IDX_THREADS=256,
  PF_SEL_BATCH=256,PF_TC_NB=32,PF_TC_ITER=4,PF_TC_QT=16,PF_TC_THREADS=128,
  PF_KV_APPEND_Z=8,PF_KV_APPEND_BLOCK=64,PF_TOPK_THREADS=1024,PF_ATTN_THREADS=128,
@@ -35,15 +34,18 @@ enum {PF_MMQ_GROUP=16,PF_QUANT_BLOCK=128,PF_IDX_BLOCK=4,PF_IDX_THREADS=256,
 enum {MOS_PREFILL_KV_APPEND,MOS_PREFILL_SPLIT_Q,MOS_PREFILL_INDEXER_FIRST,
  MOS_PREFILL_INDEXER_BLOCKS,MOS_PREFILL_INDEXER_TAIL,MOS_PREFILL_SCORES_TC,
  MOS_PREFILL_SCORES_TAIL,MOS_PREFILL_TOPK_REG,MOS_PREFILL_PROMPT_ATTN,MOS_PREFILL_GATE_ATTN};
-struct mos_prefill_geometry {u32 experts,n,heads,head_dim,kv_heads,idx_heads,idx_dim,idx_top_k;float eps;};
-static const struct mos_prefill_geometry mos_prefill_geometry={512,2560,16,256,2,4,128,128,1e-6};
-struct mos_prefill_weight {u64 data;};static const struct mos_prefill_weight weight={0x800000};
+#include "models/flash/weights.h"
+static const struct mos_prefill_geometry mos_prefill_geometry={
+ .experts=512,.n=2560,.heads=16,.head_dim=256,.kv_heads=2,.idx_heads=4,.idx_dim=128,.idx_top_k=128,
+ .eps=1e-6,.attn_scale=0x3d3504f3};
+static const struct mos_prefill_weight weight={.data=0x800000};
 #define PF_WEIGHT(l,kind) ((void)(l),&weight)
 struct mos_prefill_kv {u64 k,v,k_scale,v_scale,page_table,idx_tail,idx_dead,idx_pooled,idx_block_pos,max_cells;};
 static const struct mos_prefill_kv mos_prefill_kv[12]={{.max_cells=8192}};
 struct prefill_buffers {u64 mixed_h,kc,vc,qf,mixed_bf,mixed_bf_lo,idx_raw,q_idx,q,sel_ids,sel_scores,attn,attn_h,emb;};
 struct buffer {void *cpu;u64 va,bytes;};
 struct prefill_path {
+ struct {struct mos_flash_weights weights;} source;
  struct buffer host,group_tables;u64 ids,slot,src,identity,bounds,cnt,off,order,ple,steps,fill;
  u32 table_bytes;struct prefill_buffers buf;s64 delta;
 };
@@ -91,7 +93,7 @@ static int allocate(struct joint_owner *o){
 code += layout + '\n return 0;\n}\n' + qsa
 code += r'''
 int main(void){
- struct joint_owner o={0};struct prefill_path *p=&o.prefill;assert(!allocate(&o));
+ struct joint_owner o={0};o.prefill.source.weights.geometry=&mos_prefill_geometry;struct prefill_path *p=&o.prefill;assert(!allocate(&o));
  assert(p->steps==86272&&p->table_bytes==94464&&p->group_tables.bytes==98304);
  assert(p->steps+512*16<=p->table_bytes&&p->cnt>=p->table_bytes);
  for(u32 test=0;test<2;test++){

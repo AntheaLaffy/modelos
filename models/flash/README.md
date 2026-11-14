@@ -4,7 +4,10 @@ The prompt catalogue binds original Strata and NVIDIA modules at activation.
 Its binary part owns module extents, mangled entry names, MMQ and quantization
 rows, NVIDIA device-symbol ownership, and the source engine's prompt chunk.
 
-`prompt.h` names stable architecture operations. Optional operation slots remain
+`prompt.h` names stable architecture operations. Prompt catalogue version 3
+carries original weight views, GGUF geometry, scalar bit patterns and format
+block geometry, and retains the original fused histogram role introduced by
+version 2. Versions 1 and 2 are rejected. Optional operation slots remain
 empty when the selected Image does not carry them; variable MMQ entries follow
 those slots. No generated C model table participates in this binding.
 
@@ -25,6 +28,11 @@ encodes the immutable catalogue that the Rust reader admits.
 
 weights.py owns GGUF geometry and original tensor placement; state.py
 owns the original Flash state-shape metadata. The generic Image producer
-calls these adapters. Their remaining generated weight/state C tables still
-need the runtime binding migration; checkpoint encoding and Commit belong
-to Memory.
+calls these adapters. Weight facts are encoded into the selected Image and admitted by weights.rs.
+The remaining generated state C tables still need their runtime binding
+migration; checkpoint encoding and Commit belong to Memory.
+
+The charged prompt workspace also owns the per-layer CPU/GPU observations.
+Its extents use the admitted layer count, and binding zeroes those arrays
+before their first use. Runtime allocation and retirement stay with the
+Engine's existing Object and fence ports.
