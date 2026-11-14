@@ -44,7 +44,7 @@ pub struct Locator {
     version: u32,
     reserved: u32,
 }
-#[repr(C, packed)]
+#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Header {
     pub magic: [u8; 8],

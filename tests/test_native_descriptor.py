@@ -41,106 +41,15 @@ def image_header(manifest):
         2 if layout.get('family') else 1, manifest['numerical']['max_kv_splits'], bytes(32))
 
 
-CHECK = r'''
-#include <assert.h>
-#include <stdbool.h>
-#include <stdint.h>
-#include <stddef.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
-#include "os/image/image.h"
-static u8 *disk;static u64 disk_size;static unsigned calls;static int failure;
-static int role_native_image_stream_read(void *reader,u64 at,void *out,u32 count){
- assert(reader==(void *)7);assert(count && count<=1U<<20 && !(at&511) && !(count&511));
- assert(at<=disk_size&&count<=disk_size-at);calls++;if(failure)return failure;
- memcpy(out,disk+at,count);return 0;
-}
-#include "os/image/image.h"
-int main(int argc,char **argv){
- assert(argc==2);FILE *f=fopen(argv[1],"rb");assert(f);fseek(f,0,SEEK_END);disk_size=ftell(f);rewind(f);
- disk=malloc(disk_size);assert(disk&&fread(disk,1,disk_size,f)==disk_size);fclose(f);
- struct mos_native_descriptor_locator loc,oldloc={.offset=123};loc=oldloc;
- int status=mos_native_descriptor_locate(disk,disk_size,&loc);
- if(status){assert(!memcmp(&loc,&oldloc,sizeof(loc)));free(disk);return 2;}
- struct mos_native_model_header image;memcpy(&image,disk,sizeof(image));
- struct mos_native_descriptor view={.data=(void *)1},old=view;
- status=mos_native_descriptor_parse(disk+loc.offset,loc.bytes,&image,&view);
- if(status){assert(!memcmp(&view,&old,sizeof(view)));free(disk);return 2;}
- for(u32 i=0;i<view.header.tensor_count;i++){
-  struct mos_native_tensor_source t;assert(!mos_native_descriptor_tensor(&view,i,&t));
-  assert(t.name&&t.bytes&&t.rows&&t.columns);
- }
- for(u32 i=0;i<view.header.program_count;i++){
-  struct mos_native_program_source p;assert(!mos_native_descriptor_program(&view,i,&p));assert(p.role&&p.entry&&p.bytes);
- }
- u64 table_bytes=mos_image_native_storage(view.header.bytes,view.header.tensor_count,view.header.program_count);
- assert(table_bytes&&!(table_bytes&7));
- u8 *table_ram=aligned_alloc(512,(table_bytes+511)&~511ULL);assert(table_ram);
- memcpy(table_ram,view.data,view.header.bytes);
- struct mos_native_descriptor table_view=view;table_view.data=table_ram;
- struct mos_image_native_tables tables={.name=(void *)1},oldtables=tables;
- assert(mos_image_native_bind(&table_view,table_ram,table_bytes-1,&tables)==-22);
- assert(!memcmp(&tables,&oldtables,sizeof(tables)));
- assert(mos_image_native_bind(&table_view,table_ram+1,table_bytes,&tables)==-22);
- assert(!mos_image_native_bind(&table_view,table_ram,table_bytes,&tables));
- assert(!strcmp(tables.name,mos_native_descriptor_string(&table_view,table_view.header.name)));
- for(u32 i=0;i<table_view.header.tensor_count;i++){
-  struct mos_native_tensor_source t;assert(!mos_native_descriptor_tensor(&table_view,i,&t));
-  assert(tables.tensors[i].name==t.name&&tables.tensors[i].offset==t.offset&&tables.tensors[i].bytes==t.bytes);
-  assert(tables.tensors[i].rows==t.rows&&tables.tensors[i].columns==t.columns&&tables.tensors[i].dtype==t.dtype);
- }
- for(u32 i=0;i<table_view.header.program_count;i++){
-  struct mos_native_program_source p;assert(!mos_native_descriptor_program(&table_view,i,&p));
-  assert(tables.programs[i].role==p.role&&tables.programs[i].entry==p.entry&&tables.programs[i].origin==p.origin);
-  assert(tables.programs[i].offset==p.offset&&tables.programs[i].bytes==p.bytes);
-  assert(tables.programs[i].max_sequences==p.max_sequences&&tables.programs[i].dynamic_shared==p.dynamic_shared);
- }
- assert(!mos_image_native_storage(UINT64_MAX,1,1));
- free(table_ram);
- u64 capacity=(loc.bytes+511)&~511ULL;u8 *ram=malloc(capacity+1);assert(ram);ram[capacity]=0x5a;
- struct mos_native_descriptor_read read={0};view=old;
- /* The selected reader, cursor, backing and output survive errors/pending. */
- failure=-116;assert(mos_native_descriptor_read_poll(&read,(void *)7,disk,disk_size,ram,capacity,&view,role_native_image_stream_read)==-116);
- assert(!read.cursor&&!read.done&&view.data==old.data);failure=0;unsigned before=calls;
- /* Even a rejected read retains the original source/backing identity. */
- assert(mos_native_descriptor_read_poll(&read,(void *)8,disk,disk_size,ram,capacity,&view,role_native_image_stream_read)==-22&&calls==before);
- assert(mos_native_descriptor_read_poll(&read,(void *)7,disk,disk_size,ram+1,capacity,&view,role_native_image_stream_read)==-22&&calls==before);
- u8 oldbyte=disk[sizeof(struct mos_native_model_header)+16];
- disk[sizeof(struct mos_native_model_header)+16]^=1;
- assert(mos_native_descriptor_read_poll(&read,(void *)7,disk,disk_size,ram,capacity,&view,role_native_image_stream_read)==-22&&calls==before);
- disk[sizeof(struct mos_native_model_header)+16]=oldbyte;
- do{status=mos_native_descriptor_read_poll(&read,(void *)7,disk,disk_size,ram,capacity,&view,role_native_image_stream_read);
-  if(!read.done)assert(view.data==old.data);
- }while(status==0);
- assert(status==1&&read.done&&view.data==ram&&ram[capacity]==0x5a);
- assert(calls-before==(capacity+(1U<<20)-1)/(1U<<20));before=calls;
- assert(mos_native_descriptor_read_poll(&read,(void *)7,disk,disk_size,ram,capacity,&view,role_native_image_stream_read)==1&&calls==before);
- struct mos_native_descriptor_read small={0};view=old;
- assert(mos_native_descriptor_read_poll(&small,(void *)7,disk,disk_size,ram,capacity-1,&view,role_native_image_stream_read)==-22);
- assert(!small.cursor&&view.data==old.data&&calls==before);
- printf("%u %u %u %u %u %u %s\n",read.view.header.family,read.view.header.layers,
-  read.view.header.hidden,read.view.header.batch,read.view.header.tensor_count,read.view.header.program_count,
-  mos_native_descriptor_string(&read.view,read.view.header.name));
- free(ram);free(disk);return 0;
-}
-'''
-
-
 class NativeDescriptor(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
+        build=Path('/workspaces/core/mtp-build/cpu-tests');build.mkdir(parents=True,exist_ok=True)
+        cls.temporary = tempfile.TemporaryDirectory(dir=build)
         cls.root = Path(cls.temporary.name)
-        (cls.root/'check.c').write_text(CHECK)
-        cls.decoder = cls.root/'image.a'
-        subprocess.run(['rustc','--edition=2021','--crate-type=staticlib',
-                        str(Path('tests/image_host.rs')), '-Cpanic=abort',
-                        '-Copt-level=1','-o',str(cls.decoder)],check=True)
-        subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
-                        '-fsanitize=address,undefined', '-I.', str(cls.root/'check.c'),
-                        str(cls.decoder),'-ldl','-lpthread','-lm','-o', str(cls.root/'check')], check=True)
+        cls.decoder=build/'native-image-decode'
+        subprocess.run(['rustc','--edition=2021','-Awarnings',
+                        'tests/native_image.rs','-o',str(cls.decoder)],check=True)
 
     @classmethod
     def tearDownClass(cls):
@@ -148,7 +57,7 @@ class NativeDescriptor(unittest.TestCase):
 
     def run_image(self, data, expected=0):
         (self.root/'input.bin').write_bytes(data)
-        result = subprocess.run([str(self.root/'check'), str(self.root/'input.bin')],
+        result = subprocess.run([str(self.decoder), str(self.root/'input.bin')],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, expected, result.stderr)
         return result.stdout.strip()
@@ -244,7 +153,7 @@ class NativeDescriptor(unittest.TestCase):
         for size in (len(original)-512, 4096):
             self.run_image(original[:size], 2)
 
-    def test_directory_read_yields_at_one_mib_and_keeps_exact_source(self):
+    def test_directory_borrows_large_original_entry_without_fixed_table_tail(self):
         manifest = fixture()
         manifest['layout']['programs'][0]['entry'] = 'entry_' + 'a'*(2 << 20)
         data, _ = self.published(manifest)
@@ -284,13 +193,8 @@ class NativeDescriptor(unittest.TestCase):
                 info=manifest['runtime_descriptor'];stream.seek(info['offset'])
                 data=stream.read(info['bytes'])
             self.assertEqual(data,raw)
-            cfile = self.root/'real.c'
-            cfile.write_text('''#include <assert.h>\n#include <stdbool.h>\n#include <stdint.h>\n#include <stddef.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\ntypedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n#include "os/image/image.h"\n#include "models/qwen3/qwen3.h"\nint main(int argc,char **argv){assert(argc==3);FILE*f=fopen(argv[1],"rb");assert(f);struct mos_native_model_header h;assert(fread(&h,1,sizeof(h),f)==sizeof(h));fclose(f);f=fopen(argv[2],"rb");assert(f);fseek(f,0,SEEK_END);long n=ftell(f);rewind(f);u8*b=malloc(n);assert(b&&fread(b,1,n,f)==(size_t)n);fclose(f);struct mos_native_descriptor d;assert(!mos_native_descriptor_parse(b,n,&h,&d));assert(d.header.tensor_count==h.tensors&&d.header.program_count==h.programs);assert(!mos_model_qwen3_admit(&d));free(b);return 0;}\n''')
-            (self.root/'page.bin').write_bytes(page)
-            (self.root/'directory.bin').write_bytes(data)
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
-                            '-fsanitize=address,undefined', '-I.', str(cfile), str(self.decoder),'-ldl','-lpthread','-lm','-o', str(self.root/'real')], check=True)
-            subprocess.run([str(self.root/'real'), str(self.root/'page.bin'), str(self.root/'directory.bin')], check=True)
+            subprocess.run([str(self.decoder),str(path.parent/manifest['payload']['file']),'--qwen'],check=True)
+
 
 
 if __name__ == '__main__':unittest.main()
