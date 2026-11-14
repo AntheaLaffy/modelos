@@ -52,3 +52,20 @@ activation/restore and counts skipped tokens only after a fenced restoration.
 No borrowed descriptor pointer outlives the admitted Image. A later allocation
 phase must expand actual KV/page-table/RoPE capacity and three-tier backing;
 changing a max-context label or accepting a256K key does not implement it.
+
+After496a4e86, actual planner tests pass with ASan/UBSan using the retained
+prefill-state.json and canonical admitted geometry. They confirm38regions/
+118,063,152B,8192bound/8193rejection, exact opaque-state roundtrip and pooled
+spare repair, and unchanged outputs on insufficient capacity, overflow,
+source overlap, zero row capacity or output/input aliasing. The test copies
+only CPU fixture storage; it executes no GPU arithmetic or serving cache hit.
+No runtime Image TU is changed by this unused first component.
+
+Integration must also distinguish consumed input position from the last
+emitted sample. Flash normally conditions on prompt_count-1 rows, then feeds
+the final prompt token through the first verifying window. A checkpoint key
+must describe exactly committed/consumed IDs, not blindly all HTTP prompt
+tokens or the sampled next token. Main and draft positions need explicit
+receipts. The current prefill-state manifest covers12main QSA layers, not
+the draft KV; that missing positional descriptor must be supplied from the
+original draft Program before a complete cached restore is published.
