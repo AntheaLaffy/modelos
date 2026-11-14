@@ -10,7 +10,7 @@ struct mos_copy_activation {
     struct mos_object_id owner;
     struct mos_copy_activation *next;
     struct engine_instance *context;
-    u64 id,instance,source,started,finished;
+    u64 id,instance,image,source,started,finished;
     int status;
     bool done,target_retained;
 };
@@ -91,9 +91,10 @@ static void mos_copy_activation_progress(void) {
         return;
     }
     int rc=mos_engine_image_poll(op->context);
+    op->image=mos_engine_instance_image(op->context);
     if(!rc)return;
     if(rc==1) {
-        rc=mos_instance_adopt(mos_engine_native_model_key(),op->context,0,&op->instance);
+        rc=mos_instance_adopt(op->image,op->context,0,&op->instance);
         if(!rc) {
             op->context=NULL; /* registry now owns the fenced engine */
             if(op->target_retained) {

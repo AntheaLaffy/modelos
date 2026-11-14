@@ -148,13 +148,30 @@ pub unsafe extern "C" fn mos_instance_adopt(image_key:u64,context:*mut core::ffi
         weights_device:values[3],request_host:values[4],request_device:values[5],
         max_prompt:values[6] as u32,max_output:values[7] as u32,max_sequence:values[8] as u32,
         vocab:values[9] as u32,max_batch:values[10] as usize,prefill_quantum:values[11] as u32};
-    let identity=Identity {layout:image_key,..IMAGE_ID};
+    // Read explicit admitted catalogue/provider labels from this context.
+    // These words are semantic identity, not cryptographic content validation.
+    extern "C" {fn mos_engine_instance_identity(context:*mut core::ffi::c_void,out:*mut u64)->i32;}
+    let mut labels=[0u64;11];let status=mos_engine_instance_identity(context,labels.as_mut_ptr());
+    if status!=0 {return status;}
+    if labels[8]!=image_key {return -22;}
+    let mut weights=[0u8;32];let mut code=[0u8;32];
+    for i in 0..4 {
+        weights[i*8..i*8+8].copy_from_slice(&labels[i].to_le_bytes());
+        code[i*8..i*8+8].copy_from_slice(&labels[i+4].to_le_bytes());
+    }
+    let identity=Identity {weights,code,layout:labels[8],platform:labels[9],adapter:labels[10]};
     let mut image=Image::candidate(identity,bounds);
     if let Err(e)=image.validate(identity) {return errno::<()>(Err(e));}
     let mut engine=Gpu::new();engine.context=context;
     match registry::adopt(image_key,image,engine,if round_robin==0 {Policy::Deadline}else{Policy::RoundRobin}) {
         Ok(id)=>{out.write(id);0},Err(e)=>errno::<()>(Err(e))
     }
+}
+/// Owner-thread borrowed name; an Instance retains its input until teardown.
+#[no_mangle]
+pub unsafe extern "C" fn mos_instance_model_name(id:u64)->*const core::ffi::c_char {
+    extern "C" {fn mos_engine_instance_name(context:*mut core::ffi::c_void)->*const core::ffi::c_char;}
+    match registry::get(id) {Ok(s)=>mos_engine_instance_name(s.engine.context),Err(_)=>core::ptr::null()}
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_text(id:u64)->*mut core::ffi::c_void {

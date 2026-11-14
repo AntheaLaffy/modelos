@@ -140,6 +140,7 @@ int mos_engine_native_copy_from_post(u32 slot,struct engine_instance **out) {
  rc=mos_engine_instance_create(out);if(rc)return rc;
  struct engine_instance *c=*out;
  c->copy_image=source_default_image;c->copy_image.captured_kv=false;c->gpu_path=2;
+ c->image_key=0; /* selected disk identity is unknown until its directory */
  c->copy_image.bytes=descriptor[2];
  c->copy_image.disk_slot=slot;c->copy_image.disk_slot_valid=true;
  c->copy_image.reader=&c->copy_image.disk_slot;
@@ -149,9 +150,11 @@ int mos_engine_native_copy_from_post(u32 slot,struct engine_instance **out) {
 }
 int mos_engine_image_poll(struct engine_instance *c) {
  if(!c)return -EINVAL;if(c->load_error)return c->load_error;
- if(c->image_key==MOS_NATIVE_CATALOG_KEY) {
+ if(mos_image_is_native(c->image_key) || !c->image_key) {
   if(!role_has_gpu)return -ENODEV;
-  int rc=source_load_poll(&c->model);if(rc<0)c->load_error=rc;return rc;
+  int rc=source_load_poll(&c->model);
+  if(c->model.descriptor_bound)c->image_key=c->model.input->key;
+  if(rc<0)c->load_error=rc;return rc;
  }
  if(c->image_key!=2)return -EINVAL;int rc;
  switch(c->load_phase) {
@@ -184,15 +187,46 @@ int mos_engine_native_copy(struct engine_instance **out) {
  return rc==1?0:rc;
 }
 u64 mos_engine_instance_image(struct engine_instance *c) {return c?c->image_key:0;}
-const char *mos_engine_native_model_name(void) {return MOS_NATIVE_MODEL_NAME;}
-u64 mos_engine_native_model_key(void) {return MOS_NATIVE_CATALOG_KEY;}
+const char *mos_engine_instance_name(struct engine_instance *c) {
+ if(!c)return NULL;
+ if(c->image_key==2)return c->description.name;
+ return c->model.input?c->model.input->name:NULL;
+}
+const char *mos_engine_native_model_name(void) {
+ const char *name=mos_engine_instance_name(service_engine);
+ return name&&mos_image_is_native(service_engine->image_key)?name:MOS_NATIVE_MODEL_NAME;
+}
+u64 mos_engine_native_model_key(void) {
+ return service_engine&&mos_image_is_native(service_engine->image_key)?service_engine->image_key:MOS_NATIVE_CATALOG_KEY;
+}
+/* Explicit semantic catalogue/provider labels, not a payload digest. The
+ * directory/role/ABI checks admit the input; these labels scope core objects.
+ * Copy the complete output only after readiness so rejected/pending callers
+ * never see a mixture of bootstrap and loaded Image identity. */
+int mos_engine_instance_identity(struct engine_instance *c,u64 out[11]) {
+ if(!c || !out)return -EINVAL;
+ if(!mos_engine_instance_ready(c))return -EBUSY;
+ u64 words[11]={0};words[0]=words[8]=c->image_key;words[9]=120;words[10]=3;
+ if(c->image_key==2) {
+  words[1]=c->description.context;words[2]=c->description.vocab;
+  words[4]=2; /* distinct provider, independent of a native family number */
+ } else {
+  const struct source_image *in=c->model.input;
+  if(!mos_image_is_native(c->image_key) || !in || in->key!=c->image_key)return -EINVAL;
+  words[1]=in->bytes;words[2]=((u64)in->layer_count<<32)|in->hidden_size;
+  words[3]=((u64)in->kv_heads<<32)|in->vocab_size;
+  words[4]=1;words[5]=in->program_family;words[6]=in->program_count;
+  words[7]=((u64)in->sequence<<32)|in->rows;
+ }
+ memcpy(out,words,sizeof(words));return 0;
+}
 int mos_engine_instance_storage(struct engine_instance *c,u64 out[MOS_STORAGE_WORDS]) {
  if(!c || !out)return -EINVAL;
- if(!role_has_gpu || c->image_key!=MOS_NATIVE_CATALOG_KEY)return -EOPNOTSUPP;
+ if(!role_has_gpu || !mos_image_is_native(c->image_key))return -EOPNOTSUPP;
  return source_storage_snapshot(&c->model,out);
 }
 int mos_engine_instance_bounds(struct engine_instance *c,u64 out[12]) {
- if(c && out && c->image_key==MOS_NATIVE_CATALOG_KEY && c->model.live && c->model.input) {
+ if(c && out && mos_image_is_native(c->image_key) && c->model.live && c->model.input) {
   struct source_instance *m=&c->model;
   u64 host=sizeof(*c)+m->metadata.bytes+m->frame_input.bytes+m->descriptor.bytes;
   u64 device=m->kv.bytes+m->scratch.bytes+m->frames.bytes+m->local.bytes;
@@ -633,6 +667,7 @@ int mos_engine_instance_load(struct engine_instance *c) {
     if(!c)return -ENODEV;
     if(c->image_key==2)return c->load_phase==4?0:-EBUSY;
     if(role_has_gpu){int rc=0;
+        if(c->model.live)return source_training_probe(&c->model);
         if(source_default_image.captured_kv){rc=mos_gpu_load();if(rc)return source_activation_error("captured_load",__LINE__,rc);}
         c->last_captured=false;
         rc=source_load(&c->model,&source_default_image);return rc?rc:source_training_probe(&c->model);}

@@ -213,7 +213,7 @@ static bool native_copy_info(u64 id,struct mos_instance_info *out) {
  struct mos_instance_info info;u64 after=0;
  while(mos_instance_next(after,&info)>0) {
   after=info.id;
-  if(info.id==id&&id!=mos_instance_default()&&info.image==mos_engine_native_model_key()) {
+  if(info.id==id&&id!=mos_instance_default()&&mos_image_is_native(info.image)) {
    *out=info;return true;
   }
  }
@@ -224,7 +224,7 @@ static void poll_native_copies(void) {
  struct mos_instance_info info;u64 after=0;
  while(mos_instance_next(after,&info)>0) {
   after=info.id;
-  if(info.id==mos_instance_default()||info.image!=mos_engine_native_model_key()||mos_copy_activation_owns(info.id))continue;
+  if(info.id==mos_instance_default()||!mos_image_is_native(info.image)||mos_copy_activation_owns(info.id))continue;
   int rc=mos_copy_park_progress(&info,text_connection<0);
   if(rc){copy_control_failed=true;pr_err("MODEL_COPY_CONTROL_FAIL instance=%llu status=%d\n",info.id,rc);return;}
  }
@@ -526,7 +526,7 @@ static void control_activation(unsigned index,const struct mos_copy_activation *
     scnprintf(json,BODY_BYTES,
         "{\"operation\":%llu,\"kind\":\"native_copy\",\"image\":%llu,\"source\":%llu,\"state\":\"%s\","
         "\"target_state\":\"%s\",\"status\":%d,\"instance\":%llu,\"retained_context\":%s,\"retained_instance\":%s,\"started_ns\":%llu,\"finished_ns\":%llu}",
-        op->id,mos_engine_native_model_key(),op->source,op->done?(op->status?"failed":op->target_retained?"retained":"ready"):"loading",
+        op->id,op->image,op->source,op->done?(op->status?"failed":op->target_retained?"retained":"ready"):"loading",
         op->target_retained?"retained":"ready",op->status,op->instance,op->context?"true":"false",op->status&&op->instance?"true":"false",op->started,op->finished);
     control_response(index,op->done?(op->status?503:200):202,json);
 }
@@ -581,7 +581,7 @@ static void poll_idle_models(u64 now) {
         bool is_default=p->instance==mos_instance_default();
         bool unavailable=is_default?(control_failed||drain_requested||unload_requested||model_loading||park_requested||model_placing):copy_control_failed;
         if(found && info.state==1)mos_idle_ready_observed(p,now);
-        bool ready=found && info.image==mos_engine_native_model_key() && info.state==1 && !unavailable;
+        bool ready=found && mos_image_is_native(info.image) && info.state==1 && !unavailable;
         bool busy=(found && info.live) || http[1];
         if(!mos_idle_observe(p,now,ready,busy,placing||http[2]))continue;
         int rc=mos_quiesce_for(p->instance);
@@ -658,7 +658,7 @@ static void control(unsigned index) {
         if(busy){control_response(index,409,"{\"error\":\"copy activation needs drained Instances\"}");return;}
         struct engine_instance *context=NULL;u64 id=0;
         int rc=mos_engine_native_copy(&context);
-        if(!rc)rc=mos_instance_adopt(mos_engine_native_model_key(),context,0,&id);
+        if(!rc)rc=mos_instance_adopt(mos_engine_instance_image(context),context,0,&id);
         if(rc) {
             if(context&&mos_engine_instance_unload(context))copy_failed_context=context;
             char *json=clients[index].body;
@@ -666,7 +666,7 @@ static void control(unsigned index) {
             control_response(index,503,json);return;
         }
         char *json=clients[index].body;
-        scnprintf(json,BODY_BYTES,"{\"instance\":%llu,\"image\":%llu,\"state\":\"ready\",\"private_kv\":true}",id,mos_engine_native_model_key());
+        scnprintf(json,BODY_BYTES,"{\"instance\":%llu,\"image\":%llu,\"state\":\"ready\",\"private_kv\":true}",id,mos_engine_instance_image(context));
         control_response(index,200,json);return;
     }
     static const char copy_path[]="POST /modelos/control/copies/";
@@ -700,7 +700,7 @@ static void control(unsigned index) {
         else rc=mos_http_instance_id(value,&end,&after);
         if(rc || *end!=' ') {control_response(index,400,"{\"error\":\"invalid idle nanoseconds\"}");return;}
         u64 at=0;while(mos_instance_next(at,&info)>0) {
-            at=info.id;if(info.id==id && info.state && info.image==mos_engine_native_model_key()){found=true;break;}
+            at=info.id;if(info.id==id && info.state && mos_image_is_native(info.image)){found=true;break;}
         }
         if(!found){control_response(index,404,"{\"error\":\"unknown native Instance\"}");return;}
         rc=mos_idle_configure(id,after,ktime_get_ns());
@@ -909,7 +909,7 @@ static int parse_header(unsigned index) {
         u64 after=0;
         while(mos_instance_next(after,&info)>0) {
             after=info.id;
-            if(info.id==id && info.image==mos_engine_native_model_key() &&
+            if(info.id==id && mos_image_is_native(info.image) &&
                (info.state==1 || (info.state>=2 && info.state<=7 && info.state!=4))) {
                 /* Default hard drain/unload stays closed. Retained/default
                  * restore and copy parking may queue a routed wake Request. */

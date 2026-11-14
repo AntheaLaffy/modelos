@@ -45,6 +45,9 @@ struct engine_instance;
 struct mos_object_id;
 void *mos_owner_ram_address(struct mos_object_id id,u64 need);
 int mos_engine_instance_select(struct engine_instance *context);
+/* Native catalogue keys are input-owned. 2 is the separate Flash provider;
+ * 0 is an unknown/unpublished identity, never an admitted native Image. */
+static inline bool mos_image_is_native(u64 image) {return image && image!=2;}
 struct mos_instance_info {u64 id,image,state,live;};
 /* Key1 creates the compiled default model. Key2 adopts a READY Flash
  * context with its own descriptor/payload. Instance IDs are never reused. */
@@ -106,6 +109,9 @@ int mos_engine_native_copy(struct engine_instance **context);
 u64 mos_engine_native_model_key(void);
 int mos_engine_image_poll(struct engine_instance *context);
 u64 mos_engine_instance_image(struct engine_instance *context);
+const char *mos_engine_instance_name(struct engine_instance *context);
+const char *mos_instance_model_name(u64 instance);
+int mos_engine_instance_identity(struct engine_instance *context,u64 output[11]);
 int mos_engine_instance_bounds(struct engine_instance *context,u64 output[12]);
 struct mos_text_model *mos_engine_instance_text(struct engine_instance *context);
 int mos_engine_instance_load(struct engine_instance *context);
