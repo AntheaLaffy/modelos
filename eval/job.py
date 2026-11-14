@@ -665,7 +665,7 @@ def enqueue(job, inputs, wait, commit):
         "tests/cpu.py",
         "tests/owner.py",
         "tests/test_boundary.py",
-        "serve/boot/disk.py",
+        "serve/image/esp.py",
         "serve/image/disk.py",
         # A witness scores its answers with the one agreement module. It lives
         # under bench/ (it is a reporting concern, not job plumbing), and a job
@@ -1014,7 +1014,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             frozen = Path(snapshot_file(disk, owned_storage / "image.raw", immutable=True))
             build = dict(build, disk=str(frozen), source_disk=str(disk), kernel=str(job / "bzImage"))
             if uefi:
-                from serve.boot.disk import prepare
+                from serve.image.esp import prepare
                 boot_disk = prepare(job / "bzImage", owned_storage / "uefi.raw", frozen)
                 build = dict(build, raw_disk=str(frozen), disk=str(boot_disk))
         save(owned_storage / "owner.json", dict(job=str(job),

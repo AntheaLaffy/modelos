@@ -8,7 +8,7 @@ kexec 或重启。** 本文是可审查的安装/试启动方案；物理启动�
 
 系统仍只有一个 `./modelos build` 镜像：EFI stub、早期 x86 引导和 ModelOS role
 入口在同一个 bzImage 中。UEFI 直接进入 ModelOS；前面和旁边没有 Linux。
-`serve/boot/disk.py` 把该镜像放入 GPT/FAT32 ESP 的 `EFI/BOOT/BOOTX64.EFI`，
+`serve/image/esp.py` 把该镜像放入 GPT/FAT32 ESP 的 `EFI/BOOT/BOOTX64.EFI`，
 把原来的 MOSGPU01 Image 放入另一 GPT 分区。分区类型为
 `c8f9d9b5-1323-4b19-a3a8-4d4f53494d47`；Image 中的 sector 相对这个分区。
 这是一份安装介质布局，不是另一个 OS/kernel profile。
@@ -23,7 +23,7 @@ GPT 检查 header/partition-array CRC、Image 分区唯一性和范围。
 QEMU 不模拟这个芯片；PHY、链路、真实 DMA 和 cold-reset 仍是首次试启动项目。
 详见 [RTL8126 的资料、固件 pins 和限制](../serve/net/RTL8126.md)。
 
-[复现说明](../serve/boot/README.md)；Workspace 中的证据目录：
+[复现说明](../serve/image/README.md)；Workspace 中的证据目录：
 
 | 检查 | 结果/位置 |
 |---|---|

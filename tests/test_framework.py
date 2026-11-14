@@ -3152,7 +3152,7 @@ except BlockingIOError:sys.exit(7)
                 patch.object(Path, "is_relative_to", return_value=True),
                 patch.object(job.subprocess, "call", return_value=0),
                 patch(
-                    "serve.boot.disk.prepare", side_effect=lambda kernel, output, image: image
+                    "serve.image.esp.prepare", side_effect=lambda kernel, output, image: image
                 ) as boot_media,
             ):
                 self.assertEqual(

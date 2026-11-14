@@ -11,7 +11,7 @@ import struct
 import subprocess
 from pathlib import Path
 from serve.offload.prepare import prepare as prepare_offload
-from serve.boot.firmware import prepare as prepare_nic_firmware
+from serve.image.firmware import prepare as prepare_nic_firmware
 from serve.image.disk import prepare as prepare_disk, retire_superseded
 from serve.image.source import source_tree
 from serve.image.captured import prepare as prepare_captured

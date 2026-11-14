@@ -68,7 +68,7 @@ A successful build writes `build-done.json` in the output directory with kernel 
 not another copy. Submission stages the same EFI-stub bzImage and Image on a
 GPT disk with an ESP. OVMF boots it from emulated NVMe; the polled NVMe reader
 loads the Image, without `-kernel` or QEMU loader injection. See
-[firmware boot and acceptance](../serve/boot/README.md). `--code-only` currently
+[firmware boot and acceptance](../serve/image/README.md). `--code-only` currently
 reuses the existing disk only after segment, placement, arena and CRC checks
 match. A stale or corrupt disk is rejected; there is no independent image/profile.
 

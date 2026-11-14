@@ -18,7 +18,7 @@ jobs cannot be enumerated from Git, so compatibility paths remain.
 | `models` | active | `models` | no external literal path found; 0 candidates | — |
 | `results` | active | `results` | no external literal path found; 220 candidates | — |
 | `serve` | active | `serve` | `bootstrap/capture.py`, `bootstrap/captured.h`, `bootstrap/environment.py`; 345 candidates | — |
-| `serve/boot` | active | `serve/boot` | `serve/eval/job.py`; 5 candidates | — |
+| `serve/boot` | moved | `serve/image` | now `serve/image/esp.py` and `firmware.py`; see `serve/image/README.md` | — |
 | `serve/core` | active | `serve/core` | `bootstrap/environment.py`, `experiments/pre-one-system/kernel/build-role.sh`, `experiments/pre-one-system/serve/core/build-linux.py`; 76 candidates | hold |
 | `serve/core/freestanding` | active | `serve/core` | `experiments/pre-one-system/serve/gpu-l1/generic/build.sh`, `experiments/pre-one-system/serve/gpu-l1/production/build.sh`, `experiments/testing/system/serve/hw/m3/boot_run.py`; 19 candidates | hold |
 | `serve/core/role-step` | active | `serve/core` | `experiments/testing/system/serve/core/role-step-job.py`; 19 candidates | hold |
