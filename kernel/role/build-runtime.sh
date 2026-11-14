@@ -25,7 +25,9 @@ roots=(mos_role_sort_u32 mos_role_high_ram_probe mos_role_dma_alloc mos_role_dma
        mos_role_gpu_move_post mos_role_gpu_move_copy mos_role_gpu_move_commit
        mos_role_wait_word)
 roots+=(mos_role_training_bind mos_role_training_release)
-roots+=(mos_checkpoint_running_plan mos_checkpoint_q8_plan mos_checkpoint_state_plan)
+roots+=(mos_checkpoint_running_plan mos_checkpoint_q8_plan mos_checkpoint_state_plan
+        mos_checkpoint_copy_start mos_checkpoint_copy_poll mos_checkpoint_copy_cancel
+        mos_checkpoint_image_copy_start mos_checkpoint_image_copy_poll mos_checkpoint_image_copy_cancel)
 roots+=(mos_native_requirements mos_native_prepare mos_native_qmd mos_native_pushbuffer
         mos_native_vllm8b_arena_bytes_v1 mos_native_vllm8b_arena_align_v1 mos_native_vllm8b_compose_step_v2
         mos_native_vllm8b_prepare_metadata_v1 mos_native_vllm8b_bind_metadata_v1

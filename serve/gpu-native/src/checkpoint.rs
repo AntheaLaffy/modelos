@@ -69,16 +69,16 @@ pub struct Layout {
 type Result<T> = core::result::Result<T, i32>;
 const INVALID: i32 = -22;
 const SPACE: i32 = -28;
-fn add(a: u64, b: u64) -> Result<u64> {
+pub(super) fn add(a: u64, b: u64) -> Result<u64> {
     a.checked_add(b).ok_or(INVALID)
 }
-fn mul(a: u64, b: u64) -> Result<u64> {
+pub(super) fn mul(a: u64, b: u64) -> Result<u64> {
     a.checked_mul(b).ok_or(INVALID)
 }
-fn overlap(a: u64, n: u64, b: u64, m: u64) -> bool {
+pub(super) fn overlap(a: u64, n: u64, b: u64, m: u64) -> bool {
     n != 0 && m != 0 && (a as u128) < b as u128 + m as u128 && (b as u128) < a as u128 + n as u128
 }
-fn storage<T>(p: *const T, n: u64) -> Result<()> {
+pub(super) fn storage<T>(p: *const T, n: u64) -> Result<()> {
     let address = p as usize as u64;
     let bytes = mul(n, size_of::<T>() as u64)?;
     if n != 0
@@ -91,7 +91,7 @@ fn storage<T>(p: *const T, n: u64) -> Result<()> {
     }
     Ok(())
 }
-fn extent(a: u64, n: u64, limit: u64) -> Result<()> {
+pub(super) fn extent(a: u64, n: u64, limit: u64) -> Result<()> {
     if a == 0 || n == 0 || (a | n) & 3 != 0 || a >= limit || n > limit - a {
         return Err(INVALID);
     }

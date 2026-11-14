@@ -5,7 +5,7 @@
 #include "checkpoint-copy-test.c"
 #undef main
 #include "data-image.c"
-#include "checkpoint-image.c"
+#include "checkpoint-image.h"
 static u8 bank_bytes[0x70000];static unsigned generation=7,unmaps,frees,returns;
 static struct mos_data_image image;
 void *mos_owner_ram_address(struct mos_object_id id,mos_u64 bytes)

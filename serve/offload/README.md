@@ -253,3 +253,17 @@ independent Expert CE waits and terminal-tail retirement.
 `prefill-ring-release-test.py` checks exact QMD reader preservation through the
 Rust encoder and native chaining. Both tests live beside the serving code;
 neither boots a GPU or measures speed.
+
+Checkpoint Move submission/poll/cancel now lives in the same Rust runtime,
+gpu-native/src/checkpoint_copy.rs; the former C state machine is deleted.
+It retains the first non-pipelined drain and uses the existing independent
+DMA batch encoder for its successors, after validating that
+every checkpoint copy has independent writes, retaining one final SYS release.
+A failed poll retains the exact ticket; cancellation drains posted work.
+An unknown post cannot release the Image or the source/destination objects.
+
+The checkpoint Image-pin adapter is also Rust and shares that same state
+machine. It validates every source and restore mirror against the live Data
+Image, pins its real Objects/maps through the CE fence, and unpins only EMPTY
+or DONE jobs. Source retirement, unknown completion and cancellation are
+covered by the existing real Data Image/Rust-channel fixture.

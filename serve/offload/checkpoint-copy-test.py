@@ -17,6 +17,7 @@ pub type Result<T> = std::result::Result<T,Error>;
 fn status(r:Result<()>) ->i32 {match r {Ok(())=>0,Err(Error::Busy)=>-16,Err(Error::Bounds)=>-34,Err(Error::Invalid)=>-22}}
 '''
 rust+='#[path="'+str(ROOT/'serve/gpu-native/src/checkpoint.rs')+'"] mod checkpoint;\n'
+rust+='#[path="'+str(ROOT/'serve/gpu-native/src/checkpoint_copy.rs')+'"] mod checkpoint_copy;\n'
 for module in ('dma','channel'):
     rust+='#[allow(dead_code)]\n#[path="'+str(ROOT/'serve/gpu-native/src'/f'{module}.rs')+'"] mod '+module+';\n'
 for name in ('mos_native_dma_batch_pushbuffer','mos_native_channel_init','mos_native_post','mos_native_poll'):
@@ -28,7 +29,7 @@ with tempfile.TemporaryDirectory(prefix='modelos-checkpoint-copy-') as temporary
     subprocess.run(['rustc','--edition=2021','--crate-type=staticlib','-C','opt-level=1',str(d/'native.rs'),'-o',str(d/'native.a')],check=True)
     test='checkpoint-image-test.c' if '--image' in sys.argv else 'checkpoint-copy-test.c'
     subprocess.run(['cc','-std=gnu11','-O1','-g','-Wall','-Wextra','-Werror','-Wno-misleading-indentation',
-                    '-fsanitize=address,undefined',str(ROOT/'serve/offload'/test),
+                    '-fsanitize=address,undefined','-Wl,--gc-sections',str(ROOT/'serve/offload'/test),
                     str(d/'native.a'),'-ldl','-lpthread','-lm','-o',str(d/'check')],check=True)
     subprocess.run([str(d/'check')],check=True)
 print('PASS actual checkpoint '+('Data Image generation/lifetime binding' if '--image' in sys.argv else 'scatter')+

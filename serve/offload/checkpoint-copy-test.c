@@ -8,7 +8,7 @@
 #include <stddef.h>
 #include <string.h>
 typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
-#include "checkpoint-copy.c"
+#include "checkpoint-copy.h"
 int real_native_post(struct mos_native_channel *,u64,u32,u32 *,u32,u64 *);
 int real_native_poll(struct mos_native_channel *,u64);
 static struct mos_native_channel channel;

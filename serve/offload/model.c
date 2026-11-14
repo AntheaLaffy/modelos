@@ -5,8 +5,6 @@
 #include "instance.h"
 #include "model.h"
 #include "checkpoint-image.h"
-#include "checkpoint-copy.c"
-#include "checkpoint-image.c"
 #include "../memory/move.h"
 #include "../memory/policy.h"
 #include "../platform/profile.h"
