@@ -1,0 +1,27 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef MODELOS_FLASH_LIVE_H
+#define MODELOS_FLASH_LIVE_H
+/* Stable role identifiers; all addresses and geometry borrow the Image. */
+enum mos_flash_live_role {
+ MOS_STRATA_ROLE_TOK, MOS_STRATA_ROLE_STEP, MOS_STRATA_ROLE_POS, MOS_STRATA_ROLE_COMMIT,
+ MOS_STRATA_ROLE_PLE, MOS_STRATA_ROLE_OUT, MOS_STRATA_ROLE_NF, MOS_STRATA_ROLE_X,
+ MOS_STRATA_ROLE_IDS, MOS_STRATA_ROLE_W, MOS_STRATA_ROLE_SEQ, MOS_STRATA_ROLE_FLAG,
+ MOS_STRATA_ROLE_FLAGA, MOS_STRATA_ROLE_FLAGB, MOS_STRATA_ROLE_PLAN_ERR,
+ MOS_STRATA_ROLE_YMISS, MOS_STRATA_ROLE_PLAN, MOS_STRATA_ROLE_COMMITB, MOS_STRATA_LIVE_ROLES
+};
+struct mos_flash_live_role_view {u64 va,bytes;};
+struct mos_flash_live_plan {
+ u64 arrays[8],sizes[8],staging,cache_base,cache_blob;
+ u32 staging_cap,cap,pcie_mode,pcie_num;
+};
+struct mos_flash_live {
+ u8 magic[8];u32 version,header;u64 bytes;u32 max_tokens,top_k;
+ u64 shape[9];struct mos_flash_live_plan plan;
+ struct mos_flash_live_role_view roles[MOS_STRATA_LIVE_ROLES];
+};
+struct mos_flash_live_workspace {
+ const struct mos_flash_live *source;
+ u64 window,positions,bytes;
+};
+int mos_model_flash_live_layout(const void *,u64,u64,struct mos_flash_live_workspace *);
+#endif

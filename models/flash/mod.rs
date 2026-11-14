@@ -17,3 +17,6 @@ fn record<T: Copy>(data: &[u8], at: u64) -> Result<T, i32> {
     let bytes = data.get(at..end).ok_or(-22)?;
     Ok(unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast()) })
 }
+
+mod live;
+pub use live::mos_model_flash_live_layout;

@@ -290,7 +290,7 @@ class FlashDescriptor(unittest.TestCase):
             rc,out,_=self.decode(bytes(changed))
             self.assertLess(rc,0)
             self.assertEqual((out.name,out.context,out.vocab),(None,123,456))
-        for version in (5,6,7,8):
+        for version in (5,6,7,8,9):
             changed=bytearray(payload);struct.pack_into('<I',changed,at+8,version)
             rc,out,_=self.decode(bytes(changed));self.assertEqual(rc,-22)
         rc,out,_=self.decode(payload[:-1])

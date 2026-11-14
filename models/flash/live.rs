@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: MIT
+//! Checked immutable live ports. Workspace is charged to the same Model owner.
+use core::{ffi::c_void, mem::size_of, slice};
+use super::record;
+const ROLES: usize = 18;
+const PLAN_ROLE: usize = 16;
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Role { pub va: u64, pub bytes: u64 }
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Plan {
+    pub arrays: [u64;8], pub sizes: [u64;8],
+    pub staging: u64, pub cache_base: u64, pub cache_blob: u64,
+    pub staging_cap: u32, pub cap: u32, pub pcie_mode: u32, pub pcie_num: u32,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Live {
+    magic: [u8;8], version: u32, header: u32, bytes: u64,
+    pub max_tokens: u32, pub top_k: u32,
+    pub shape: [u64;9], pub plan: Plan, pub roles: [Role;ROLES],
+}
+#[repr(C)]
+pub struct Workspace { pub source: *const Live, pub window: u64, pub positions: u64, pub bytes: u64 }
+fn interval(at:u64, bytes:u64)->Result<(),i32> {
+    if at==0 || at&3!=0 || bytes==0 || at>=1<<47 || bytes>(1<<47)-at {Err(-22)} else {Ok(())}
+}
+fn layout(data:&[u8],base:u64)->Result<Workspace,i32> {
+    if data.as_ptr() as usize & 7 != 0 || data.len()!=size_of::<Live>() {return Err(-22);}
+    let l:Live=record(data,0)?;
+    if l.magic!=*b"MOSLIV01" || l.version!=1 || l.header!=32 || l.bytes!=data.len() as u64
+        || l.max_tokens==0 || l.top_k==0 || l.shape.iter().any(|&n|n==0)
+        || l.plan.cap==0 || l.plan.staging_cap==0 || !matches!(l.plan.pcie_mode,1|2)
+    {return Err(-22);}
+    for (i,r) in l.roles.iter().enumerate() {
+        interval(r.va,r.bytes)?;
+        for p in &l.roles[..i] {
+            if r.va<p.va+p.bytes && p.va<r.va+r.bytes {return Err(-22);}
+        }
+    }
+    let t=u64::from(l.max_tokens);
+    let pos=l.shape[0].checked_add(l.shape[1]).and_then(|n|n.checked_add(l.shape[4])).ok_or(-22)?;
+    for (index,bytes) in [(0,t.checked_mul(4)),(1,t.checked_mul(16)),
+        (2,t.checked_mul(pos).and_then(|n|n.checked_mul(4))),
+        (8,t.checked_mul(u64::from(l.top_k)).and_then(|n|n.checked_mul(4)))] {
+        if Some(l.roles[index].bytes)!=bytes {return Err(-22);}
+    }
+    if l.roles[3].bytes<t.checked_add(2).and_then(|n|n.checked_mul(4)).ok_or(-22)? {return Err(-22);}
+    let cap=u64::from(l.plan.cap);let staging=u64::from(l.plan.staging_cap);
+    let sizes=[16,(cap+1)*4,cap*4,cap*4,cap*8,cap*8,(cap+1)*4,staging*8];
+    let r=l.roles[PLAN_ROLE];
+    for n in 0..8 {
+        let at=l.plan.arrays[n];let bytes=l.plan.sizes[n];interval(at,bytes)?;
+        if bytes!=sizes[n] || at<r.va || at>r.va+r.bytes || bytes>r.va+r.bytes-at {return Err(-22);}
+        for k in 0..n {
+            let p=l.plan.arrays[k];
+            if at<p+l.plan.sizes[k] && p<at+bytes {return Err(-22);}
+        }
+    }
+    let window=base.checked_add(7).ok_or(-22)? & !7;
+    let positions=window.checked_add(t.checked_mul(4).ok_or(-22)?).and_then(|n|n.checked_add(7)).ok_or(-22)? & !7;
+    let bytes=positions.checked_add(t.checked_mul(8).ok_or(-22)?).ok_or(-22)?;
+    Ok(Workspace{source:data.as_ptr().cast(),window,positions,bytes})
+}
+/// # Safety
+/// The immutable source lives through owner retirement. out is disjoint writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn mos_model_flash_live_layout(raw:*const c_void,bytes:u64,base:u64,out:*mut Workspace)->i32 {
+    if raw.is_null() || out.is_null() || bytes>isize::MAX as u64 {return -22;}
+    match layout(slice::from_raw_parts(raw.cast(),bytes as usize),base) {
+        Ok(v)=>{out.write(v);0},Err(e)=>e,
+    }
+}

@@ -3,6 +3,7 @@
  * Object and retired after its graph/CPU fences. Device execution backing is
  * shared scratch, retained for later native contexts until device shutdown. */
 #include "instance.h"
+#include "../../models/flash/live.h"
 #include "model.h"
 #include "../../os/engine/execution.h"
 #include "../../os/image/checkpoint.h"
@@ -29,6 +30,7 @@ struct joint_owner {
  struct mos_model_description description;
  const struct mos_source_catalog *source_catalog; /* borrowed from this Image through retirement */
  struct mos_image_text_source text_source;
+ const struct mos_flash_live *live;
  struct mos_program_image programs;
  struct mos_program_source program_source;
  struct mos_image_graphs graphs;
@@ -124,8 +126,8 @@ struct joint_owner {
  struct mos_speculation *step_verify;
  /* The chosen Program's rows: the Step's rows, then the last one repeated at
   * the following positions. Commit and acceptance read only the Step's rows. */
- int step_window[MOS_STRATA_LIVE_MAX_T];
- bool step_slots;mos_u64 step_row_positions[MOS_STRATA_LIVE_MAX_T];struct mos_data_view slot_ports;
+ int *step_window;
+ bool step_slots;mos_u64 *step_row_positions;struct mos_data_view slot_ports;
 #if MOS_STRATA_DRAFT_HEAD
  struct mos_data_view draft_views[6];struct mos_mtp_inputs draft_inputs;
  int draft_tokens[MOS_STRATA_DRAFT_ROWS],draft_out[MOS_STRATA_DRAFT_ROWS];
@@ -668,14 +670,20 @@ static int joint_program_start(struct joint_owner **out,const void *raw,u64 raw_
      sizeof(struct mos_native_wait_cut)};
  int rc=mos_image_owner_layout(raw,raw_bytes,sizeof(struct joint_owner),
      sizeof(struct mos_program_resident),sizeof(struct mos_program_mapping),&graph_abi,&binding);if(rc)return rc;
+ struct mos_image_text_source live_source;struct mos_flash_live_workspace live;
+ rc=mos_image_directory_live(raw,raw_bytes,&live_source);if(rc)return rc;
+ if(!live_source.bytes)return -ENODATA;
+ rc=mos_model_flash_live_layout((const u8 *)raw+live_source.offset,live_source.bytes,binding.owner_bytes,&live);if(rc)return rc;
  struct mos_image_text_source state_source;struct mos_checkpoint_schema_workspace state;
  rc=mos_image_directory_state(raw,raw_bytes,&state_source);if(rc)return rc;
  if(!state_source.bytes)return -ENODATA;
  rc=mos_checkpoint_schema_workspace((const u8 *)raw+state_source.offset,state_source.bytes,
-     binding.owner_bytes,0,&state);if(rc)return rc;
+     live.bytes,0,&state);if(rc)return rc;
  struct mos_object_id id;u64 bytes=state.bytes;
  rc=mos_role_ram_alloc(4,bytes,4096,&id);if(rc)return rc;
  struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,bytes);o->id=id;
+ o->live=live.source;
+ o->step_window=(void *)((u8 *)o+live.window);o->step_row_positions=(void *)((u8 *)o+live.positions);
  o->state_q8=(void *)((u8 *)o+state.q8);o->state_q8_capacity=state.positional_capacity;
  o->state_regions=(void *)((u8 *)o+state.regions);o->state_regions_capacity=state.region_capacity;
  o->program_source=binding.source;
@@ -1327,12 +1335,12 @@ static int joint_bind_poll(struct joint_owner *o) {
   o->load_phase=3;return 0;
  case 3: {
 
- for(unsigned n=0;n<MOS_STRATA_LIVE_ROLES;n++)JOINT_CHECK(mos_data_image_view(data,strata_live_roles[n].va,strata_live_roles[n].bytes,&o->views[n]));
- for(unsigned n=0;n<8;n++)JOINT_CHECK(mos_data_image_view(data,strata_live_plan.arrays[n],strata_live_plan.sizes[n],&o->plans[n]));
+ for(unsigned n=0;n<MOS_STRATA_LIVE_ROLES;n++)JOINT_CHECK(mos_data_image_view(data,o->live->roles[n].va,o->live->roles[n].bytes,&o->views[n]));
+ for(unsigned n=0;n<8;n++)JOINT_CHECK(mos_data_image_view(data,o->live->plan.arrays[n],o->live->plan.sizes[n],&o->plans[n]));
  JOINT_CHECK(mos_data_image_view(data,strata_live_residency.va,strata_live_residency.bytes,&o->slots));
 #if defined(MOS_STRATA_SLOT_PORTS)&&MOS_STRATA_SLOT_PORTS
  /* the slot commit ports sit in the commit live role (CPU-written, GPU-visible), MOS_STRATA_SLOT_PORTS bytes past io.commit */
- JOINT_CHECK(mos_data_image_view(data,strata_live_roles[MOS_STRATA_ROLE_COMMIT].va+MOS_STRATA_SLOT_PORTS,MOS_STRATA_SLOT_PORTS_BYTES,&o->slot_ports));
+ JOINT_CHECK(mos_data_image_view(data,o->live->roles[MOS_STRATA_ROLE_COMMIT].va+MOS_STRATA_SLOT_PORTS,MOS_STRATA_SLOT_PORTS_BYTES,&o->slot_ports));
  for(unsigned n=0;n<ARRAY_SIZE(o->slot_versions);n++)JOINT_CHECK(mos_commit_initialize(o->slot_versions+n));
 #endif
 #if MOS_STRATA_DRAFT_HEAD
@@ -1442,12 +1450,12 @@ static int joint_bind_poll(struct joint_owner *o) {
 #define JV(n) (o->views[MOS_STRATA_ROLE_##n].cpu)
  struct mos_strata_instance_binding binding={.image=image,.ple_buffer=o->ple_rows.cpu,.ple_buffer_physical=o->ple_rows.physical,.residency=o->residency,.residency_bytes=sizeof(o->residency),.layers=o->layers,.entries=o->entries,.entry_count=ARRAY_SIZE(o->entries),.selected=o->selected,.selected_capacity=ARRAY_SIZE(o->selected),.scratch_slot=MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,.ple_source=ple,
   .io={.tokens=JV(TOK),.steps=JV(STEP),.positions=JV(POS),.commit=JV(COMMIT),.output=JV(OUT),.ids=JV(IDS),.gpu_slots=o->slots.cpu,
-   .input=JV(X),.cpu_output=JV(YMISS),.ple=JV(PLE),.seq=JV(SEQ),.flag=JV(FLAG),.a=JV(FLAGA),.b=JV(FLAGB),.slot_bytes=o->slots.bytes,.ple_bytes=o->views[MOS_STRATA_ROLE_PLE].bytes,.max_tokens=MOS_STRATA_LIVE_MAX_T,.top_k=MOS_IMAGE_ROUTE_TOP_K},
+   .input=JV(X),.cpu_output=JV(YMISS),.ple=JV(PLE),.seq=JV(SEQ),.flag=JV(FLAG),.a=JV(FLAGA),.b=JV(FLAGB),.slot_bytes=o->slots.bytes,.ple_bytes=o->views[MOS_STRATA_ROLE_PLE].bytes,.max_tokens=o->live->max_tokens,.top_k=o->live->top_k},
   .plan={.counts=o->plans[0].cpu,.start=o->plans[1].cpu,.dst=o->plans[2].cpu,.tok=o->plans[3].cpu,.ptr=o->plans[4].cpu,.ptr2=o->plans[5].cpu,.start2=o->plans[6].cpu,.dst2=o->plans[7].cpu,
-   .staging=strata_live_plan.staging,.cache_base=strata_live_plan.cache_base,.cache_blob=strata_live_plan.cache_blob,.staging_cap=strata_live_plan.staging_cap,.cap=strata_live_plan.cap,.pcie_mode=strata_live_plan.pcie_mode,.pcie_num=strata_live_plan.pcie_num},
+   .staging=o->live->plan.staging,.cache_base=o->live->plan.cache_base,.cache_blob=o->live->plan.cache_blob,.staging_cap=o->live->plan.staging_cap,.cap=o->live->plan.cap,.pcie_mode=o->live->plan.pcie_mode,.pcie_num=o->live->plan.pcie_num},
   .ops={o,joint_allocate,joint_release,joint_now,joint_fatal,joint_batch,joint_tasks,mos_offload_capacity()}};
 #undef JV
- memcpy(binding.io.shape,strata_live_shape,sizeof(binding.io.shape));
+ memcpy(binding.io.shape,o->live->shape,sizeof(binding.io.shape));
  JOINT_CHECK(mos_offload_bind(binding.ops.workers));JOINT_CHECK(mos_strata_instance_open(&o->instance,&binding));
   o->load_phase=6;return 0;
  }

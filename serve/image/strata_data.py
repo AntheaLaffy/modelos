@@ -222,6 +222,9 @@ def prepare(config, header, *, programs=None, graphs=None):
         payload = combined
     tensor_source = data_source(banks,spans,aliases,m['source_logical_bytes'],initialized,payload.stat().st_size)
     description = None
+    live_binding = live_report = None
+    if prefill_source is not None:
+        live_binding,live_report = live_roles(m,aliases)
     if text_meta is not None:
         from serve.image.flash_descriptor import encode as flash_descriptor
         arguments=source_arguments(m['source_run'])
@@ -229,7 +232,7 @@ def prepare(config, header, *, programs=None, graphs=None):
         context = int(arguments[arguments.index('--max-context')+1])
         description = dict(key=2, name=text_meta['model'], context=context, vocab=text_meta['vocab'])
         footer = flash_descriptor(payload_bytes=payload.stat().st_size, programs=programs,
-            data=tensor_source,catalog=catalog_source,controls=control_report['source'] if control_report else None,graphs=graphs,
+            data=tensor_source,catalog=catalog_source,live=live_binding,controls=control_report['source'] if control_report else None,graphs=graphs,
             prompt=dict(offset=prompt_offset,bytes=prefill_bytes) if prefill_bytes else None,
             text=dict(offset=text_offset,bytes=text_bytes),state=checkpoint_source,initialization=payload,**description)
         combined = header.parent/'strata-model-initialization.bin'
@@ -256,7 +259,7 @@ def prepare(config, header, *, programs=None, graphs=None):
     lines += ['};']
     lines += prefill_lines
     header.write_text('\n'.join(lines)+'\n')
-    return payload, dict(manifest=str(manifest), controls=control_report, description=description,source=tensor_source,
+    return payload, dict(manifest=str(manifest), live_roles=live_report, controls=control_report, description=description,source=tensor_source,
                      checkpoint=checkpoint_source,catalog=catalog_source,
                      tokenizer=dict(directory=str(text_directory), bytes=text_bytes, offset=text_offset,
                                     producer_commit=text_meta.get('producer_commit')) if text_meta else None,
@@ -349,8 +352,7 @@ def live_roles(model, aliases):
     """Bind named production CPU roles to fresh backings, never role contents."""
     source = Path(model.get('source_state') or Path(model['source_run'])/'capture/image.json')
     image = json.loads(source.read_text())
-    names = ('tok', 'step', 'pos', 'commit', 'ple', 'out', 'nf', 'x', 'ids',
-             'w', 'seq', 'flag', 'flagA', 'flagB', 'plan_err', 'ymiss', 'plan', 'commitb')
+    from models.flash.live import NAMES as names
     roles = {}
     prefix = 'src/core/verify.cpp:h_'
     for r in image['host_roles']:
@@ -380,22 +382,10 @@ def live_roles(model, aliases):
     if len(shapes) != 1 or not contexts:
         raise ValueError('Ambiguous live QSA shape')
     shape = next(iter(shapes));max_t = roles['tok']['bytes']//4
-    if (not 0 < max_t <= 8 or roles['tok']['bytes'] != max_t*4 or
+    if (not 0 < max_t or roles['tok']['bytes'] != max_t*4 or
             roles['step']['bytes'] != max_t*4*4 or roles['pos']['bytes'] != max_t*(shape[0]+shape[1]+shape[4])*4 or
             roles['commit']['bytes'] < (2+max_t)*4):
         raise ValueError('Live token/position/commit role geometry differs')
-    top_k = roles['ids']['bytes']//(max_t*4)
-    lines = ['#define MOS_STRATA_LIVE_MAX_T %dU' % max_t,
-             '#define MOS_IMAGE_EXPERT_CAPACITY %dU' % (roles['ids']['bytes']//4),
-             '#define MOS_IMAGE_ROUTE_TOP_K %dU' % top_k,
-             'static const mos_u64 strata_live_shape[9]={'+','.join('%dULL'%n for n in shape)+'};',
-             'enum strata_live_role {']
-    lines += ['MOS_STRATA_ROLE_'+name.upper()+',' for name in names]
-    lines += ['MOS_STRATA_LIVE_ROLES};',
-              'struct strata_live_binding {mos_u64 va,bytes,offset;mos_u32 bank;};',
-              'static const struct strata_live_binding strata_live_roles[MOS_STRATA_LIVE_ROLES]={']
-    lines += ['{%dULL,%dULL,%dULL,%dU},' % (roles[name]['va'],roles[name]['bytes'],roles[name]['offset'],roles[name]['bank']) for name in names]
-    lines += ['};']
     plans={tuple(p['info'][4:16]+p['info'][17:]) for p in bindings}
     if len(plans)!=1:raise ValueError('Live CPU plan requires distinct per-layer descriptors')
     plan=next(iter(plans));cap,staging_cap=plan[10],plan[9]
@@ -405,8 +395,8 @@ def live_roles(model, aliases):
     for va,size in zip(plan[:8],sizes):
         if not (roles['plan']['va']<=va and va+size<=roles['plan']['va']+roles['plan']['bytes']):
             raise ValueError('CPU plan array outside its actual live role')
-    lines += ['struct strata_live_plan_binding {mos_u64 arrays[8],sizes[8],staging,cache_base,cache_blob;mos_u32 staging_cap,cap,pcie_mode,pcie_num;};',
-              'static const struct strata_live_plan_binding strata_live_plan={{'+','.join('%dULL'%n for n in plan[:8])+'},{'+','.join('%dULL'%n for n in sizes)+'},%dULL,%dULL,%dULL,%dU,%dU,%dU,%dU};' % (plan[8],plan[12],plan[13],staging_cap,cap,plan[11],plan[14])]
-    return lines, dict(source=str(source), roles=roles, shape=shape, max_t=max_t, plan=plan,
+    from models.flash.live import encode
+    binding=encode(roles,shape,max_t,plan)
+    return binding, dict(source=str(source), roles=roles, shape=shape, max_t=max_t, plan=plan,
 
         boundary='Named original CPU role intervals bound to actual fresh Tensor GPU views; no captured token, position, routing, activation or completion values admitted')

@@ -36,7 +36,7 @@ struct Root {
     text: u32,
     prompt: u32,
     catalog: u32,
-    reserved: u32,
+    live: u32,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -110,6 +110,7 @@ pub struct Directory<'a> {
     prompt: TextSource,
     state: TextSource,
     catalog: TextSource,
+    live: TextSource,
 }
 fn align(n: u64, a: u64) -> Result<u64, i32> {
     if !a.is_power_of_two() {
@@ -141,8 +142,7 @@ impl<'a> Directory<'a> {
         let maps = u64::from(r.banks) + u64::from(r.bank_count) * size_of::<ProgramBank>() as u64;
         let data = u64::from(r.maps) + u64::from(r.map_count) * size_of::<Alias>() as u64;
         if r.magic != *b"MOSFLS01"
-            || r.version != 9
-            || r.reserved != 0
+            || r.version != 10
             || r.header_bytes != ROOT_BYTES as u32
             || r.payload_bytes == 0
             || align(r.payload_bytes, 8)? != loc.offset
@@ -217,6 +217,16 @@ impl<'a> Directory<'a> {
             metadata_end=metadata_end.checked_add(size_of::<TextSource>() as u64).ok_or(-22)?;
             catalog
         };
+        let live = if r.live == 0 {
+            TextSource::default()
+        } else {
+            if u64::from(r.live) != metadata_end || r.live & 7 != 0 || r.name <= r.live {
+                return Err(-22);
+            }
+            metadata_end = u64::from(r.name);
+            TextSource { offset: loc.offset.checked_add(u64::from(r.live)).ok_or(-22)?,
+                         bytes: u64::from(r.name-r.live) }
+        };
         if u64::from(r.name) != metadata_end { return Err(-22); }
         let strings = directory.get(r.name as usize..).ok_or(-22)?;
         let end = strings.iter().position(|&b| b == 0).ok_or(-22)?;
@@ -234,6 +244,7 @@ impl<'a> Directory<'a> {
             prompt,
             state,
             catalog,
+            live,
         };
         let mut cursor = 0u64;
         let mut alias_cursor = 0u32;
@@ -499,4 +510,14 @@ pub unsafe extern "C" fn mos_image_directory_catalog(
 )->i32 {
     if out.is_null() {return -22;}
     match input(raw,bytes) {Ok(image)=>{out.write(image.catalog);0},Err(e)=>e}
+}
+
+/// # Safety
+/// The opaque live-role bytes borrow this immutable Image through retirement.
+#[no_mangle]
+pub unsafe extern "C" fn mos_image_directory_live(
+    raw:*const c_void, bytes:u64, out:*mut TextSource,
+)->i32 {
+    if out.is_null() {return -22;}
+    match input(raw,bytes) {Ok(image)=>{out.write(image.live);0},Err(e)=>e}
 }

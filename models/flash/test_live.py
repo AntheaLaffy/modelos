@@ -1,0 +1,96 @@
+"""The live Image producer and actual Rust owner-workspace ABI."""
+import ctypes as c
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+import unittest
+
+from models.flash.live import encode, NAMES
+
+
+class Role(c.Structure):
+    _fields_ = [('va', c.c_uint64), ('bytes', c.c_uint64)]
+
+
+class Plan(c.Structure):
+    _fields_ = [('arrays', c.c_uint64*8), ('sizes', c.c_uint64*8)] + [
+        (name, c.c_uint64) for name in ('staging', 'cache_base', 'cache_blob')] + [
+        (name, c.c_uint32) for name in ('staging_cap', 'cap', 'pcie_mode', 'pcie_num')]
+
+
+class Live(c.Structure):
+    _fields_ = [('magic', c.c_char*8), ('version', c.c_uint32), ('header', c.c_uint32),
+               ('bytes', c.c_uint64), ('max_tokens', c.c_uint32), ('top_k', c.c_uint32),
+               ('shape', c.c_uint64*9), ('plan', Plan), ('roles', Role*18)]
+
+
+class Workspace(c.Structure):
+    _fields_ = [('source', c.POINTER(Live))] + [
+        (name, c.c_uint64) for name in ('window', 'positions', 'bytes')]
+
+
+def source(tokens=2, base=0x100000):
+    shape = (24, 2, 256, 64, 4, 128, 4, 2048, 4)
+    roles = {name: dict(va=base+i*65536, bytes=64) for i, name in enumerate(NAMES)}
+    for name, size in [('tok', tokens*4), ('step', tokens*16), ('pos', tokens*30*4),
+                       ('commit', (tokens+2)*4), ('ids', tokens*3*4), ('plan', 4096)]:
+        roles[name]['bytes'] = size
+    cap, staging = 7, 3
+    sizes = (16, (cap+1)*4, cap*4, cap*4, cap*8, cap*8, (cap+1)*4, staging*8)
+    at = roles['plan']['va']; arrays = []
+    for size in sizes:
+        arrays.append(at); at += size
+    plan = (*arrays, base+0x200000, staging, cap, 2, base+0x300000, 4096, 141)
+    return encode(roles, shape, tokens, plan)
+
+
+class LiveBinding(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        so = Path(cls.temp.name)/'flash.so'
+        subprocess.run(['rustc', '--edition=2021', '--crate-type=cdylib',
+                        'models/flash/mod.rs', '-Awarnings', '-Cpanic=abort', '-o', str(so)], check=True)
+        cls.lib = c.CDLL(str(so))
+        cls.call = cls.lib.mos_model_flash_live_layout
+        cls.call.argtypes = [c.c_void_p, c.c_uint64, c.c_uint64, c.POINTER(Workspace)]
+        cls.call.restype = c.c_int
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def test_two_images_keep_their_own_ports_and_charge_exact_windows(self):
+        self.assertEqual(c.sizeof(Live), 560)
+        self.assertEqual(c.sizeof(Workspace), 32)
+        held = []
+        for tokens, base in [(2, 0x100000), (9, 0x900000)]:
+            raw = c.create_string_buffer(source(tokens, base)); out = Workspace()
+            self.assertEqual(self.call(raw, 560, 131, c.byref(out)), 0)
+            self.assertEqual(c.addressof(out.source.contents), c.addressof(raw))
+            self.assertEqual((out.window, out.positions, out.bytes),
+                             (136, (136+tokens*4+7)&~7, ((136+tokens*4+7)&~7)+tokens*8))
+            self.assertEqual(out.source.contents.roles[0].va, base)
+            self.assertEqual((out.source.contents.max_tokens, out.source.contents.top_k), (tokens, 3))
+            held.append((raw, out))
+        self.assertEqual(held[0][1].source.contents.roles[0].va, 0x100000)
+
+    def test_invalid_geometry_bounds_and_overflow_preserve_output(self):
+        # Mutate the actual wire fields, including plan arrays and role intervals.
+        for at, fmt, value in [(8, '<I', 0), (16, '<Q', 559), (24, '<I', 0),
+                               (28, '<I', 4), (104, '<Q', 0), (168, '<Q', 17),
+                               (264, '<I', 3), (272, '<Q', (1 << 64)-4),
+                               (280, '<Q', (1 << 64)-1), (288, '<Q', 0x100000)]:
+            data = bytearray(source()); struct.pack_into(fmt, data, at, value)
+            raw = c.create_string_buffer(bytes(data)); out = Workspace()
+            c.memset(c.byref(out), 0xA5, c.sizeof(out)); before = bytes(out)
+            self.assertLess(self.call(raw, 560, 0, c.byref(out)), 0, at)
+            self.assertEqual(bytes(out), before)
+        raw = c.create_string_buffer(source()); out = Workspace()
+        c.memset(c.byref(out), 0xA5, c.sizeof(out)); before = bytes(out)
+        for address, size, base in [(c.addressof(raw), 559, 0),
+                                     (c.addressof(raw)+1, 560, 0),
+                                     (c.addressof(raw), 560, (1 << 64)-1)]:
+            self.assertLess(self.call(address, size, base, c.byref(out)), 0)
+            self.assertEqual(bytes(out), before)

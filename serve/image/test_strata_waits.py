@@ -33,12 +33,6 @@ class StrataWaits(unittest.TestCase):
             payload,data=prepare_data(inputs['offload_data'],data_header,
                 programs=programs['source'],graphs=report['source'])
             self.assertGreater(data['prefill']['kernels'],0)
-            from serve.image.strata_data import live_roles
-            identity=json.loads(Path(data['manifest']).read_text())
-            aliases=[(n,a['va'],bank['backing_bytes'])
-                for n,bank in enumerate(identity['banks']) for a in bank['aliases']]
-            lines,_=live_roles(identity,aliases)
-            with data_header.open('a') as stream:stream.write('\n'.join(lines)+'\n')
             # Probe the actual full producer's catalogue through its Rust ABI.
             from models.flash.test_prompt import Source
             import ctypes as c
