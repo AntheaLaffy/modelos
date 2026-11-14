@@ -498,6 +498,9 @@ def cmd_report(a):
     # The file is append-ordered, not time-ordered: `bench index` recovers a lost row by appending it, so
     # an 11-12 measurement can sit after an 11-14 one. "The newest line wins" must mean the newest by the
     # row's own date, or a recovered line silently outranks a later measurement.
+    # Two rows can share a timestamp (one case indexed twice from one job), so the date alone leaves the
+    # pick arbitrary -- and an unbackfilled duplicate can displace the row a table means to read. The
+    # later-appended duplicate wins on an equal date, which is its own ordering and not a tiebreak.
     rows.sort(key=lambda row: str(row.get("date") or ""))
     # The newest line wins: a case can be run more than once, and every result
     # is appended, so the table must read the latest measurement. But a line can
