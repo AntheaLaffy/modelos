@@ -73,3 +73,28 @@ accounting, not a demonstrated GEMM arithmetic regression or latency.
 The narrow shared platform fix and actual CPU checks are in
 [the RAM budget report](activation-ram-budget-r1.md), commit d473709a.
 Original r2 job/logs stay; r3 retries the same affected scene after repair.
+
+
+Recovery r3 (`/workspaces/modelos/jobs/bench-flash-direct-gemm-r3`) completed
+5/5 requests/640 tokens; independent oracle unavailable5. All230 paired
+GPU/wall observations valid; parallel_gemms/workspace/partial bytes0 on every
+prompt. TTFT p50 **469.272069ms**, p99 795.357804ms, TPOT9.644806433ms,
+versus the prior affected resident-chain p50 **373.418838ms**, TPOT8.341479740ms.
+Different native input/budget state and CPU sharing prevent isolated GEMM
+attribution. The second prompt included89.517016ms PLE and a large CPU EMA
+spike; no claim that every millisecond is GPU compute. Existing clock
+receipts and pinned20-vCPU launcher data do not establish low GPU clocks
+or guest oversubscription as the cause. No repeat mode campaign.
+
+Mean prompt487.497381ms,PLE27.294818,pairedGPU209.197184,
+pairedwall268.173805,wall-minusGPU58.976621,remainder192.028759ms.
+These are elapsed partitions, not pure kernels. Output differences versus
+resident-chain: [{'case': 'sg5-0', 'different': 0}, {'case': 'sg5-1', 'different': 103}, {'case': 'sg5-2', 'different': 0}, {'case': 'sg5-3', 'different': 4}, {'case': 'sg5-4', 'different': 76}]; no independent accuracy validation. Lane derived
+analysis `direct-gemm-r3-analysis.json` and all raw inputs/logs remain.
+
+The retirement did not improve serving. Restore the previously functional
+parallel default rather than retaining the slower affected configuration;
+this is not a causal speedup claim or another old timing arm. Finish this
+implementation batch with the requested standard c1/c4 confirmation once,
+using the shared two-disk input and repaired RAM budget. The full result
+will be the current official boundary even if the goal remains unmet.

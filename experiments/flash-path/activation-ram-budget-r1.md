@@ -49,3 +49,13 @@ no process was stopped manually. Retry driver AST and official scene
 dry-run pass. The pending direct-gemm-r3 scene keeps the same two-disk
 inputs and direct GEMM code; it verifies the resource-accounting repair
 alongside the still-unmeasured direct-dispatch change.
+
+
+Recovery r3 completed5/5 requests and640 tokens at02:09:06–02:10:48,
+2026-11-14, after successful02:06:13–02:09:06 build. The two native disks
+remain published. Guest other_models=0, Expert RAM24,580,556,800B,
+free27,229,421,568B and request headroom32,768B. Every measured prompt
+reported disk_experts=0. This confirms the phantom reservation repair on
+the affected Flash scene, not arbitrary native/Flash coexistence capacity.
+All raw failed jobs remain. Direct GEMM still needs its separate serving
+interpretation below; successful resource recovery is not a latency gain.
