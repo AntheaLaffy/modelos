@@ -46,11 +46,9 @@ extern int mos_strata_model_layer_routes(void *,u64 *,u64 *,u32,u64 *) __attribu
 extern int mos_strata_model_memory(void *,u64 *) __attribute__((weak));
 extern int mos_strata_image_memory(void *,u64 *) __attribute__((weak));
 extern int mos_strata_model_post_slots(void *,const int *,u32,const u64 *) __attribute__((weak));
-extern int mos_strata_model_slot_clone(void *) __attribute__((weak));
 extern int mos_strata_model_slot_park(void *,u32) __attribute__((weak));
 extern int mos_strata_model_slot_move(void *,u32) __attribute__((weak));
 extern int mos_strata_model_prompt_multi(void *,const int *,const u32 *,const u32 *,u32) __attribute__((weak));
-extern int mos_strata_model_slot_diff(void *,u32,u32) __attribute__((weak));
 extern int mos_strata_image_post(void **) __attribute__((weak));
 extern int mos_strata_image_poll(void *) __attribute__((weak));
 extern int mos_strata_image_view(void *,struct mos_data_image **,const void **,u64 *) __attribute__((weak));
@@ -58,8 +56,7 @@ extern int mos_strata_image_retire(void *) __attribute__((weak));
 /* Mutable state belongs to the Rust Gpu's owned RAM object. The compatibility
  * pointer identifies the current public service; it owns no model storage. */
 enum {FLASH_REQS=4,FLASH_QUEUE=160};
-/* TEST switches: no draft rounds for any request / a lone request decodes in the slot windows too (compare their streams) */
-enum {FLASH_NO_DRAFT=0,FLASH_FORCE_SLOT=0,FLASH_MULTI=1,FLASH_MULTI_ROWS=512,FLASH_GATHER_NS=2000000};
+enum {FLASH_MULTI=1,FLASH_MULTI_ROWS=512,FLASH_GATHER_NS=2000000};
 struct flash_req {
     struct mos_request_row row;bool frozen;u32 prompt_count,budget,position,produced,next_pos,qhead,qtail;int next_token;
     struct mos_work request;struct mos_object_id prompt_owner;u32 *prompt;int *window;int queue[FLASH_QUEUE];
@@ -377,7 +374,7 @@ static int flash_begin_item(struct engine_instance *c) {
   }
  }
  if(c->cur<0)flash_load(c,(u32)idx);
- c->flash_nodraft=FLASH_NO_DRAFT||flash_others_live(c);
+ c->flash_nodraft=flash_others_live(c);
  c->flash_work=*w;flash_segment(c);
  pr_info("ROLE_FLASH_PROMPT idx=%d request=%llu count=%u tokens=%u %u %u %u last=%u\n",idx,(u64)w->request,c->flash_prompt_count,c->flash_prompt[0],c->flash_prompt[1],c->flash_prompt[2],c->flash_prompt[3],c->flash_prompt[c->flash_prompt_count-1]);
  c->flash_t_submit=role_now_ns();c->flash_t_reset=c->flash_t_prompt=0;
@@ -577,7 +574,7 @@ static int flash_poll(struct engine_instance *c,u32 *out) {
   if(c->flash_position<c->flash_prompt_count) {flash_segment(c);if(!c->flash_new)c->flash_phase=2;return 0;}
   out[c->fb_i]=tok;pr_info("ROLE_FLASH_FIRST idx=%u first_token=%u position=%u\n",c->fb_i,tok,c->flash_position);
   struct flash_req *r=&c->reqs[c->cur];r->row.live=true;r->position=c->flash_position;
-  if(FLASH_FORCE_SLOT||flash_others_live(c)) {   /* the new request joins the slot windows in bank 0 */
+  if(flash_others_live(c)) {   /* the new request joins the slot windows in bank 0 */
    rc=mos_strata_model_slot_park(c->flash,0);if(rc)return rc;
    flash_slotify(c,0);
   }

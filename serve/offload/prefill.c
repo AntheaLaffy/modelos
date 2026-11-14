@@ -1347,33 +1347,6 @@ static int prefill_slot_clone(struct joint_owner *o,u32 slot) {   /* slot 0: eve
  return -ENOSYS;
 #endif
 }
-/* Slot test: compare slot 0's session bank with slot s's, 2 MiB at a time through the RAM stage; logs the offsets of
- * the first differing pieces. Between Steps (the channel held). */
-static int prefill_slot_diff(struct joint_owner *o,u32 slot,u32 tag) {
-#if defined(MOS_STRATA_SLOT_PORTS)&&MOS_STRATA_SLOT_PORTS
- struct prefill_path *p=&o->prefill;enum {piece=2<<20};
- if(slot==0||slot>=MOS_STRATA_SLOTS||p->stage.bytes<4ULL*piece)return -EINVAL;
- u64 bytes=strata_slot_ranges[MOS_STRATA_SLOT_RANGES-1].bytes,a=strata_slot_ranges[MOS_STRATA_SLOT_RANGES-1].source,b=strata_slot_ranges[MOS_STRATA_SLOT_RANGES-1].destination[slot-1];
- u32 diff=0,shown=0;
- for(u64 at=0;at<bytes;at+=piece) {
-  u32 n=min_t(u64,piece,bytes-at);
-  struct mos_native_dma c[2]={{a+at,p->stage.va,p->push.va+PF_SEM_C,n,1},{b+at,p->stage.va+piece,p->push.va+PF_SEM_C,n,1}};
-  if(!prefill_time_copies(o,c,2))return -EIO;
-  if(memcmp(p->stage.cpu,(u8 *)p->stage.cpu+piece,n)) {
-   diff++;
-   if(shown<40){
-    u32 first=0;const u8 *x=p->stage.cpu,*y=(u8 *)p->stage.cpu+piece;while(first<n&&x[first]==y[first])first++;
-    u32 cnt=0,last=first;for(u32 i=first;i<n;i++)if(x[i]!=y[i]){cnt++;last=i;}
-    pr_info("ROLE_FLASH_SLOT_DIFF tag=%u slot=%u offset=0x%llx first_byte=0x%llx last_byte=0x%llx bytes=%u a=%02x%02x%02x%02x b=%02x%02x%02x%02x\n",tag,slot,at,at+first,at+last,cnt,x[first],x[first+1<n?first+1:first],x[first+2<n?first+2:first],x[first+3<n?first+3:first],y[first],y[first+1<n?first+1:first],y[first+2<n?first+2:first],y[first+3<n?first+3:first]);shown++;
-   }
-  }
- }
- pr_info("ROLE_FLASH_SLOT_DIFF_TOTAL tag=%u slot=%u differing_pieces=%u of %llu\n",tag,slot,diff,bytes/piece+1);
- return 0;
-#else
- return -ENOSYS;
-#endif
-}
 /* One chunk of the prompt (Prefill::run_impl for one chunk, the CPU share
  * off): tokens [0,rows) of `tokens` at positions from p0. The GPU runs
  * from one MoE half's route to its readback; the CPU groups; the walk and

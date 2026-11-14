@@ -1800,22 +1800,6 @@ FLASH_API int mos_strata_model_slot_move(void *model,mos_u32 to) {
  if(!rc)rc=mos_commit_clone(o->slot_versions+to,o->slot_versions);
  return rc;
 }
-FLASH_API int mos_strata_model_slot_clone(void *model) {
- struct joint_owner *o=model;if(!o||o->load_phase!=10)return -EINVAL;
- if(o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase)return -EBUSY;
- int rc=joint_channel_get(o);if(rc)return rc;
- rc=prefill_slot_clone(o,0);
- if(!rc)for(u32 k=0;k<MOS_STRATA_SLOTS&&!rc;k++)rc=mos_commit_clone(o->slot_versions+k,&o->instance.version);
- int put=joint_channel_put(o);return rc?rc:put;
-}
-FLASH_API int mos_strata_model_slot_diff(void *model,mos_u32 slot,mos_u32 tag) {
- struct joint_owner *o=model;if(!o||o->load_phase!=10)return -EINVAL;
- if(o->execution.phase||joint_drafting(o)||o->state_phase||o->close_phase)return -EBUSY;
- int rc=joint_channel_get(o);if(rc)return rc;
- {const int *st=o->views[MOS_STRATA_ROLE_STEP].cpu;for(u32 r=0;st&&r<8;r++)pr_info("ROLE_FLASH_SLOT_STEPS tag=%u row=%u pos=%d nkv=%d nbid=%d width=%d\n",tag,r,st[4*r],st[4*r+1],st[4*r+2],st[4*r+3]);}
- rc=prefill_slot_diff(o,slot,tag);
- int put=joint_channel_put(o);return rc?rc:put;
-}
 FLASH_API int mos_strata_model_post_slots(void *model,const int *tokens,mos_u32 rows,const mos_u64 *positions) {
  if(!model)return -EINVAL;struct joint_owner *o=model;u64 begin=role_now_ns();
  o->state_initial=false;
