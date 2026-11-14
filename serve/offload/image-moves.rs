@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Image and cold-object reads are Move Steps in the original M4 table.
 //! Only the boot/Instance owner calls this bridge, with exclusive disk access.
-use super::offload::{kernel, Native, Task};
+use super::native::{kernel, Native, Task};
 use core::{cell::UnsafeCell, ffi::c_void, ptr::addr_of_mut};
 use modelos_core::{
     disk::{BlockQueue, DiskDevice, Extent, ExtentQueue, RoleBlockQueue},

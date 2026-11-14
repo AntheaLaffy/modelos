@@ -6,7 +6,7 @@ mod capacity;
 mod training;
 mod gpu;
 #[path = "../../os/engine/role/native.rs"]
-mod offload;
+mod native;
 #[path = "../../serve/offload/image-moves.rs"]
 mod image_moves;
 #[path = "../../serve/offload/cache-moves.rs"]
@@ -216,7 +216,7 @@ pub unsafe extern "C" fn mos_role_dma_free(address: u64) -> i32 {
 /// CPU-only qualification of E820 RAM above 4 GiB through the same object API.
 #[no_mangle]
 pub unsafe extern "C" fn mos_role_high_ram_probe(address: u64) -> i32 {
-    if offload::probe().is_err() {
+    if native::probe().is_err() {
         role_runtime_fault();
     }
     let m = memory();

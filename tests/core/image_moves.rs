@@ -6,7 +6,7 @@ static mut MEMORY: ObjectMemory<128, 512> = ObjectMemory::new(123);
 unsafe fn memory() -> &'static mut ObjectMemory<128, 512> {
     &mut *addr_of_mut!(MEMORY)
 }
-mod offload {
+mod native {
     use super::*;
     use modelos_core::{mailbox::Roles, Result};
     pub(super) type Task = unsafe extern "C" fn(*mut c_void, u32) -> i32;
