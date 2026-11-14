@@ -18,14 +18,26 @@ pub struct Aliases {
     pub doorbell_bytes: usize,
     pub token: u32,
 }
+/// One posted Op that has not yet released. `ticket==0` marks a free slot.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Pending {
+    pub ticket: u64,
+    pub release: *mut u32,
+    pub value: u32,
+}
+impl Pending {
+    const FREE: Self = Self { ticket: 0, release: core::ptr::null_mut(), value: 0 };
+}
+/// Deepest overlap this Channel will post. A layer's chain must not reuse a
+/// FIFO entry before the GPU consumed it, so the real bound is `entries-1`.
+pub const MAX_IN_FLIGHT: usize = 4;
 #[repr(C)]
 pub struct Channel {
     aliases: Aliases,
     put: u32,
     next: u64,
-    pending_ticket: u64,
-    release: *mut u32,
-    value: u32,
+    pending: [Pending; MAX_IN_FLIGHT],
 }
 impl Channel {
     /// # Safety
@@ -58,9 +70,7 @@ impl Channel {
             aliases: a,
             put,
             next: 1,
-            pending_ticket: 0,
-            release: core::ptr::null_mut(),
-            value: 0,
+            pending: [Pending::FREE; MAX_IN_FLIGHT],
         })
     }
     /// The producer must adopt this index if the channel is handed back after
@@ -68,15 +78,35 @@ impl Channel {
     pub fn put(&self) -> u32 {
         self.put
     }
+    /// Any posted Op still owns its release word and FIFO credit.
+    #[inline]
     pub fn in_flight(&self) -> bool {
-        self.pending_ticket != 0
+        self.count() != 0
+    }
+    #[inline]
+    pub fn count(&self) -> usize {
+        self.pending.iter().filter(|p| p.ticket != 0).count()
+    }
+    /// Posting `n` Ops before any completes needs `n+1` FIFO entries: the
+    /// producer index may not pass an entry the GPU has not consumed. Credit
+    /// is returned by the whole-FIFO release proof, which is each Op's own
+    /// release word, so `entries-1` is the depth both this and the device allow.
+    #[inline]
+    pub fn depth(&self) -> usize {
+        core::cmp::min(self.aliases.entries as usize - 1, MAX_IN_FLIGHT)
+    }
+    #[inline]
+    fn slot(&self, ticket: u64) -> Option<usize> {
+        self.pending.iter().position(|p| p.ticket == ticket)
     }
     /// # Safety
     /// Program, QMD, constant, pushbuffer and output objects are mapped and
     /// initialized. The pushbuffer's final GPU release writes `value` to the
     /// GPU alias of `release`, which is CPU-readable coherent/uncached memory.
     /// Retain every object/mapping until poll succeeds or device-reset recovery.
-    /// A timeout alone does not release these leases. One Op is posted at a time.
+    /// A timeout alone does not release these leases. Several Ops may be in
+    /// flight, in FIFO order, so a caller can overlap chains; each keeps its
+    /// own release word and is retired by its own `poll`.
     pub unsafe fn post(
         &mut self,
         push: u64,
@@ -84,9 +114,10 @@ impl Channel {
         release: *mut u32,
         value: u32,
     ) -> Result<u64> {
-        if self.pending_ticket != 0 {
-            return Err(Error::Busy);
-        }
+        let slot = match self.pending.iter().position(|p| p.ticket == 0) {
+            Some(slot) if slot < self.depth() => slot,
+            _ => return Err(Error::Busy),
+        };
         if push & 3 != 0
             || push >= 1 << 40
             || words == 0
@@ -96,19 +127,22 @@ impl Channel {
         {
             return Err(Error::Invalid);
         }
+        // A release word claimed by an Op that has not retired would make a
+        // second wait ambiguous: refuse it rather than pick an owner.
+        if self.pending.iter().any(|p| p.ticket != 0 && p.release == release) {
+            return Err(Error::Busy);
+        }
         let put = if self.put + 1 == self.aliases.entries {
             0
         } else {
             self.put + 1
         };
-        // Inheritance proves all earlier entries consumed. Thereafter the
-        // single in-flight Op's real GPU release returns all FIFO credit; no
-        // entry can be overwritten while pending_ticket is nonzero. This also
-        // works across wrap with stale/absent USERD GPGet writeback.
+        // Inheritance proves all earlier entries consumed; thereafter each
+        // in-flight Op's real GPU release is its proof of consumption, and
+        // `depth()` keeps the producer from passing an unconsumed entry.
         let ticket = self.next;
         self.next = self.next.checked_add(1).ok_or(Error::Bounds)?;
-        // Reused release words must not already look complete. This channel
-        // has no preceding in-flight Op; an unrelated writer is not permitted.
+        // A reused release word must not already look complete.
         unsafe {
             write_volatile(release, !value);
         }
@@ -124,36 +158,113 @@ impl Channel {
         }
         fence(Ordering::SeqCst);
         self.put = put;
-        self.pending_ticket = ticket;
-        self.release = release;
-        self.value = value;
+        self.pending[slot] = Pending { ticket, release, value };
         unsafe {
             write_volatile(self.aliases.doorbell.add(0x90 / 4), self.aliases.token);
         }
         Ok(ticket)
     }
-    /// The word the GPU writes when this channel's release completes, and the
-    /// value it writes. An owner waiting for completion can then wait ON THE
-    /// ADDRESS (UMWAIT) instead of polling this Channel, which is the mechanism
-    /// `story.md` 3.4 lists in place of busy waits. Null before a release is
+    /// The word the GPU writes when this channel's `ticket` release completes,
+    /// and the value it writes. An owner waiting for completion can then wait
+    /// ON THE ADDRESS (UMWAIT) instead of polling this Channel, which is the
+    /// mechanism `story.md` 3.4 lists in place of busy waits. The earliest
+    /// outstanding Op is the one a caller should wait on. Null when nothing is
     /// pending, because there is nothing to wait on yet.
     pub fn release_word(&self) -> (*mut u32, u32) {
-        if self.pending_ticket == 0 {
-            return (core::ptr::null_mut(), 0);
+        match self.pending.iter().find(|p| p.ticket != 0) {
+            Some(p) => (p.release, p.value),
+            None => (core::ptr::null_mut(), 0),
         }
-        (self.release, self.value)
     }
     pub fn poll(&mut self, ticket: u64) -> Result<bool> {
-        if self.pending_ticket == 0 || self.pending_ticket != ticket {
-            return Err(Error::Invalid);
-        }
-        if unsafe { read_volatile(self.release) } != self.value {
+        let at = self.slot(ticket).ok_or(Error::Invalid)?;
+        let pending = self.pending[at];
+        if unsafe { read_volatile(pending.release) } != pending.value {
             return Ok(false);
         }
         // A GPU release with SYS membar, rather than GPGet, makes results
         // visible. Acquire orders subsequent CPU reads of the completed output.
         fence(Ordering::Acquire);
-        self.pending_ticket = 0;
+        self.pending[at] = Pending::FREE;
         Ok(true)
+    }
+}
+#[cfg(test)]
+mod overlap_tests {
+    use super::*;
+    /// Minimal owner memory: a FIFO, a USERD and a doorbell the encoder writes.
+    struct Device {
+        fifo: [u64; 8],
+        userd: [u32; 0x90 / 4],
+        doorbell: [u32; 0x94 / 4],
+    }
+    impl Device {
+        fn new() -> Self {
+            Self { fifo: [0; 8], userd: [0; 0x90 / 4], doorbell: [0; 0x94 / 4] }
+        }
+        unsafe fn channel(&mut self) -> Channel {
+            Channel::inherit_fenced(Aliases {
+                fifo: self.fifo.as_mut_ptr(),
+                entries: 8,
+                userd: self.userd.as_mut_ptr(),
+                userd_bytes: 0x90,
+                doorbell: self.doorbell.as_mut_ptr(),
+                doorbell_bytes: 0x94,
+                token: 7,
+            })
+            .unwrap()
+        }
+    }
+    #[test]
+    fn several_ops_overlap_and_each_retires_on_its_own_release() {
+        let mut device = Device::new();
+        let mut channel = unsafe { device.channel() };
+        assert_eq!(channel.depth(), 4); // min(entries-1, MAX_IN_FLIGHT)
+        let mut a = 0u32;
+        let mut b = 0u32;
+        let first = unsafe { channel.post(0x1000, 4, &mut a, 1) }.unwrap();
+        // A second post is accepted while the first is outstanding: this is
+        // what lets two layers' chains overlap without a host fence.
+        let second = unsafe { channel.post(0x2000, 4, &mut b, 1) }.unwrap();
+        assert_ne!(first, second);
+        assert_eq!(channel.count(), 2);
+        // The same release word twice would make the wait ambiguous.
+        assert!(unsafe { channel.post(0x3000, 4, &mut a, 1) }.is_err());
+        // Retiring the later Op first leaves the earlier one outstanding.
+        b = 1;
+        assert!(channel.poll(second).unwrap());
+        assert_eq!(channel.count(), 1);
+        assert!(!channel.poll(first).unwrap());
+        a = 1;
+        assert!(channel.poll(first).unwrap());
+        assert!(!channel.in_flight());
+        // A retired ticket is not reusable as an identity.
+        assert!(channel.poll(first).is_err());
+    }
+    #[test]
+    fn posting_stops_one_short_of_the_fifo_entries() {
+        let mut device = Device::new();
+        let mut channel = unsafe { device.channel() };
+        let mut words = [0u32; MAX_IN_FLIGHT];
+        let mut tickets = [0u64; MAX_IN_FLIGHT];
+        for n in 0..MAX_IN_FLIGHT {
+            tickets[n] = unsafe { channel.post(0x1000, 4, &mut words[n], 1) }.unwrap();
+        }
+        assert!(unsafe { channel.post(0x1000, 4, &mut words[0], 1) }.is_err());
+        // Retiring an older Op returns its credit for the next post.
+        words[0] = 1;
+        assert!(channel.poll(tickets[0]).unwrap());
+        assert!(unsafe { channel.post(0x9000, 4, &mut words[0], 1) }.is_ok());
+    }
+    #[test]
+    fn the_earliest_outstanding_op_is_the_one_to_wait_on() {
+        let mut device = Device::new();
+        let mut channel = unsafe { device.channel() };
+        let mut a = 0u32;
+        let mut b = 0u32;
+        unsafe { channel.post(0x1000, 4, &mut a, 5) }.unwrap();
+        unsafe { channel.post(0x2000, 4, &mut b, 9) }.unwrap();
+        let (word, value) = channel.release_word();
+        assert_eq!((word, value), (&mut a as *mut u32, 5));
     }
 }

@@ -46,13 +46,17 @@ struct mos_native_channel_aliases {
     size_t doorbell_bytes;
     u32 token;
 };
-/* Private state: access through the functions below; no independent FIFO code. */
+/* Private state: access through the functions below; no independent FIFO code.
+ * Several Ops may be in flight in FIFO order, so each keeps its own release
+ * word and retires on its own poll; `depth` bounds them by the channel's
+ * inheritable FIFO entries. */
+#define MOS_NATIVE_IN_FLIGHT 4
+struct mos_native_pending {u64 ticket;u32 *release;u32 value;};
 struct mos_native_channel {
     struct mos_native_channel_aliases aliases;
     u32 put;
-    u64 next, pending_ticket;
-    u32 *release;
-    u32 value;
+    u64 next;
+    struct mos_native_pending pending[MOS_NATIVE_IN_FLIGHT];
 };
 int mos_native_requirements(const u8 *, size_t, const u8 *, size_t,
                             struct mos_native_prepared *);
