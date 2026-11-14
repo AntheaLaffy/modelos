@@ -26,3 +26,8 @@ python3 -m unittest tools.offload.test_source_annotations for the host ABI check
 Apply with python3 tools/offload/source_annotations.py <annotated-source>,
 then rebuild that existing original engine before capturing again. A successful
 host annotation check alone does not establish complete capture coverage.
+
+The same annotation tool publishes each PLE gather's successful CPU output at
+the actual gather return, before the original upload. It records only the
+current chunk's rows in the selected double buffer, including asynchronous
+prefetch; it does not classify the surrounding allocation as device output.

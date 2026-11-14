@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from tools.offload.source_annotations import ANCHOR, ROLES, prefill_host_roles
+from tools.offload.source_annotations import ANCHOR, ROLES, GATHER, prefill_host_roles, prefill_ple_writes
 
 # Original Prefill::init mapped-table allocation, with CUDA's host API supplied
 # below. No device code or model arithmetic is compiled by this fixture.
@@ -91,6 +91,47 @@ class SourceAnnotations(unittest.TestCase):
             subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-x", "c++", "-", "-o", str(output)],
                            input=HOST + annotated + END, text=True, check=True)
             subprocess.run([str(output)], check=True)
+
+    def test_ple_gather_publication(self):
+        # Compile the actual replacement at the producer return point. A gather
+        # may execute on its prefetch thread, before a later GPU submission.
+        source = prefill_ple_writes(GATHER)
+        self.assertEqual(prefill_ple_writes(source), source)
+        host = r"""
+#include <cassert>
+#include <cstddef>
+struct Rows {int data_[1];const int *data(){return data_;}};
+struct Table {bool success=true;bool called=false;
+    bool gather_batch(const int *,size_t,float *,int &){called=true;return success;}
+} table;
+struct {struct {Table *table;} ple;} ss={{&table}};
+float buffers[2][128*2560];
+struct {Rows ple_rows[2];float *ple_emb_host[2]={buffers[0],buffers[1]};} m;
+constexpr int N=2560;
+int e=0;unsigned calls=0;size_t written=0;void *destination=nullptr;
+void record(void *p,size_t n){
+    assert(table.called);++calls;destination=p;written=n;
+}
+void (*modelos_strata_host_written)(void *,size_t)=record;
+bool gather(int T,int buf){
+"""
+        end = r"""
+}
+int main(){
+    assert(gather(128,0));assert(calls==1 && destination==buffers[0] && written==128*2560*4);
+    assert(gather(1,1));assert(calls==2 && destination==buffers[1] && written==2560*4);
+    table.success=false;assert(!gather(128,0));assert(calls==2);
+    modelos_strata_host_written=nullptr;table.success=true;assert(gather(1,0));
+}
+"""
+        with tempfile.TemporaryDirectory(prefix="modelos-ple-written-") as temporary:
+            output = Path(temporary) / "host"
+            subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-x", "c++", "-", "-o", str(output)],
+                           input=host + source + end, text=True, check=True)
+            subprocess.run([str(output)], check=True)
+        for bad in ("", GATHER + GATHER, source.replace("return gathered;", "return false;")):
+            with self.assertRaises(ValueError):
+                prefill_ple_writes(bad)
 
     def test_source_drift_is_rejected(self):
         for source in (ALLOCATION.replace(ANCHOR, ""), ALLOCATION + ALLOCATION,

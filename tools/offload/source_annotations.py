@@ -31,6 +31,21 @@ def prefill_host_roles(text):
         return text
     return text.replace(ANCHOR, expected, 1)
 
+GATHER = "        return ss.ple.table->gather_batch(m.ple_rows[buf].data(), (size_t) T, m.ple_emb_host[buf], e);"
+GATHER_WRITTEN = """        const bool gathered = ss.ple.table->gather_batch(
+            m.ple_rows[buf].data(), (size_t) T, m.ple_emb_host[buf], e);
+        if (gathered && modelos_strata_host_written)
+            modelos_strata_host_written(m.ple_emb_host[buf], (size_t) T * N * sizeof(float));
+        return gathered;"""
+
+def prefill_ple_writes(text):
+    """Publish only the successfully gathered rows, after the actual CPU writer."""
+    if text.count(GATHER_WRITTEN) == 1 and GATHER not in text:
+        return text
+    if text.count(GATHER) != 1 or "const bool gathered = ss.ple.table" in text:
+        raise ValueError("Prefill PLE gather publication is missing or ambiguous")
+    return text.replace(GATHER, GATHER_WRITTEN, 1)
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="existing annotated Strata source directory")
@@ -38,10 +53,10 @@ def main():
     args = parser.parse_args()
     path = args.source / "src/prefill/prefill.cpp"
     before = path.read_text()
-    after = prefill_host_roles(before)
+    after = prefill_ple_writes(prefill_host_roles(before))
     if not args.dry_run and after != before:
         path.write_text(after)
-    print("Prefill mapped grouping roles: " + ("already present" if before == after else
+    print("Prefill host write annotations: " + ("already present" if before == after else
           "ready" if args.dry_run else "applied"))
 
 if __name__ == "__main__":
