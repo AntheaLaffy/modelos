@@ -377,7 +377,11 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                         time.sleep(0.01)
                     r["nmi_print_halt_cores"] = text.count("ROLE_EXCEPTION vector/error/rip/cr2=0x0000000000000002")
             if witness:
-                streams = [stream for row in r["capabilities"]["shapes"] for stream in row["streams"]]
+                receipt = r["capabilities"]
+                shapes = receipt.get("shapes") or [
+                    shape for segment in receipt.get("segments") or []
+                    for shape in segment.get("shapes") or []]
+                streams = [stream for row in shapes for stream in row["streams"]]
                 r["completed_tokens"] = sum(stream["completion_tokens"] for stream in streams)
                 r["matched_tokens"] = sum(sum(a == b for a, b in zip(stream["output_ids"], stream["reference_ids"]))
                                           for stream in streams)

@@ -178,16 +178,21 @@ class WitnessProtocol(unittest.TestCase):
         code=compile(ast.Module(body=launch.body[start:],type_ignores=[]),'actual-guest-postlude','exec')
         streams=[dict(completion_tokens=2,output_ids=[11,12],reference_ids=[11,12]),
                  dict(completion_tokens=2,output_ids=[31,99],reference_ids=[31,32])]
-        result=dict(pass_=False,cases=[],capabilities=dict(pass_=True,shapes=[dict(streams=streams)]))
-        env=dict(r=result,witness=True,cpu=False,role=True,cold=False,boot_adapter=False,
-                 boot=dict(build=dict(gpu_relocation=True,gpu_placement_steps=True,
-                                      training_state=dict(forward=True)),native_kernel=dict(bundle='fixture')))
-        with patch('importlib.import_module',side_effect=AssertionError('legacy collector reached')):
-            exec(code,env)
-        self.assertTrue(result['pass_'])
-        self.assertEqual((result['completed_tokens'],result['matched_tokens'],result['token_mismatches']),(4,3,1))
-        self.assertEqual(result['token_mismatch_rate'],0.25)
-        self.assertEqual(result['cases'],[])
+        for receipt in [
+                dict(pass_=True,shapes=[dict(streams=streams)]),
+                dict(pass_=True,shapes=[],segments=[
+                    dict(shapes=[dict(streams=streams[:1])]),
+                    dict(shapes=[dict(streams=streams[1:])])])]:
+            result=dict(pass_=False,cases=[],capabilities=receipt)
+            env=dict(r=result,witness=True,cpu=False,role=True,cold=False,boot_adapter=False,
+                     boot=dict(build=dict(gpu_relocation=True,gpu_placement_steps=True,
+                                          training_state=dict(forward=True)),native_kernel=dict(bundle='fixture')))
+            with patch('importlib.import_module',side_effect=AssertionError('legacy collector reached')):
+                exec(code,env)
+            self.assertTrue(result['pass_'])
+            self.assertEqual((result['completed_tokens'],result['matched_tokens'],result['token_mismatches']),(4,3,1))
+            self.assertEqual(result['token_mismatch_rate'],0.25)
+            self.assertEqual(result['cases'],[])
 
     def test_witness_selects_only_the_serving_guest_without_training_flags(self):
         source=(Path(__file__).resolve().parents[1]/'eval/job.py').read_text()
