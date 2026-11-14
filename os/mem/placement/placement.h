@@ -36,6 +36,8 @@ struct mos_group { const struct mos_group_image *image;struct mos_residency *tab
  * not a guessed speed. The policy owns the interpretation of measured costs. */
 struct mos_memory_tier { mos_mem_u64 capacity,used,bytes_per_second,latency_ns;mos_mem_u32 kind; };
 struct mos_selection { mos_mem_u64 key,cpu,gpu,bytes,epoch;int slot;enum mos_select_variant variant; };
+struct mos_move_item {struct mos_group *group;mos_mem_u64 key;struct mos_residency target;};
+struct mos_move_op {struct mos_move_item *items;mos_mem_u64 count;int active,result;};
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -44,6 +46,9 @@ int mos_group_select(const struct mos_group *,mos_mem_u64 key,mos_mem_u32 varian
 int mos_group_acquire(struct mos_group *,mos_mem_u64 key,struct mos_selection *);
 int mos_group_release(struct mos_group *,mos_mem_u64 key,mos_mem_u64 epoch);
 int mos_group_slots(const struct mos_group *,int *,mos_mem_u64 bytes);
+/* Both backings and immutable items survive the complete data/MMU fence. */
+int mos_move_begin(struct mos_move_op *,struct mos_move_item *,mos_mem_u64 count);
+int mos_move_finish(struct mos_move_op *,int fenced_result);
 #ifdef __cplusplus
 }
 #endif

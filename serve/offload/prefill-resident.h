@@ -2,7 +2,7 @@
 #ifndef MODELOS_PREFILL_RESIDENT_H
 #define MODELOS_PREFILL_RESIDENT_H
 #include "../core/core.h"
-#include "../memory/placement.h"
+#include "../../os/mem/placement/placement.h"
 /* Keys were bounds-checked while reading routing. Scratch is a disjoint
  * count-entry array. The existing row map is rebuilt after this partition. */
 static inline u32 mos_prefill_resident_first(const struct mos_residency *table,

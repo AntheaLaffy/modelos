@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 #include <assert.h>
 #include <string.h>
-#include "serve/memory/placement.h"
-#include "serve/memory/move.h"
+#include "../placement.h"
+#include "../placement.h"
 #include "serve/memory/policy.h"
 static int candidate(const void *p,mos_mem_u32 n,mos_mem_u64 *key)
 {const mos_mem_u32 *keys=p;*key=keys[n];return 1;}
@@ -60,8 +60,29 @@ static void observe_each_route_once(void)
  }
  assert(scores[0]==8ULL<<32&&scores[1]==0);
 }
+static void epoch_and_alias_preflight_is_atomic(void)
+{
+ const struct mos_group_image image={.rows=1,.members=2,.stride=64,.variants=~0U};
+ struct mos_residency table[2]={{.epoch=1},{.epoch=~0ULL}};
+ struct mos_group group,alias;
+ assert(!mos_group_bind(&group,&image,table,sizeof(table),0));
+ assert(!mos_group_bind(&alias,&image,table,sizeof(table),0));
+ struct mos_move_item items[]={{.group=&group,.key=0},{.group=&group,.key=1}};
+ struct mos_move_op op={0};
+ assert(mos_move_begin(&op,items,2)==-75&&!op.active&&!table[0].moving&&!table[1].moving);
+ items[1]=(struct mos_move_item){.group=&alias,.key=0};
+ assert(mos_move_begin(&op,items,2)==-16&&!op.active&&!table[0].moving);
+ items[1]=(struct mos_move_item){.group=&group,.key=1};table[1].epoch=2;
+ assert(!mos_move_begin(&op,items,2));
+ table[1].moving=0; /* A malformed terminal batch cannot publish its first row. */
+ assert(mos_move_finish(&op,0)==-116&&op.active&&table[0].epoch==1&&table[0].moving);
+ table[1].moving=1;
+ assert(mos_move_finish(&op,-5)==-5&&!op.active&&!table[0].moving&&!table[1].moving);
+ assert(table[0].epoch==1&&table[1].epoch==2);
+}
 int main(void)
 {
+ epoch_and_alias_preflight_is_atomic();
  observe_each_route_once();
  const struct mos_group_image routed={.name="routed",.rows=2,.members=3,.stride=4096,.variants=~0U};
  const struct mos_group_image blocks={.name="blocks",.rows=1,.members=2,.stride=8192,.variants=~0U};

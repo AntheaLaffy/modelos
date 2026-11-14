@@ -2,7 +2,7 @@
 #ifndef MODELOS_EXPERT_SET_H
 #define MODELOS_EXPERT_SET_H
 #include "expert-input.h"
-#include "../memory/placement.h"
+#include "../../os/mem/placement/placement.h"
 #include "../../os/platform/objects.h"
 struct mos_expert_layer {
  const struct mos_strata_expert_format *format;

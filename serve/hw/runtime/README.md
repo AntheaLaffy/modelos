@@ -1,6 +1,6 @@
 # Owner-managed GPU memory
 
-This no_std crate shares ObjectMemory from serve/core/src/memory.rs. Add only
+This no_std crate shares ObjectMemory from os/mem/mod.rs. Add only
 VRAM ranges reserved for this owner after subtracting firmware,channels and
 captured objects. The owner chooses object sizes,placement and virtual ranges
 at run time. The allocator has no process/page-fault interface.

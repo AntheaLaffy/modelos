@@ -51,7 +51,7 @@ Invalid bounds, changed/duplicate tickets and unknown errors retain reservations
 
 ## Scope and remaining integration
 
-`os/mem/prefix/prefix.rs` supplies dependency-aware exact-token metadata and
+`os/mem/prefix/mod.rs` supplies dependency-aware exact-token metadata and
 batched tier Move accounting. Flash checkpoint planning and transfer leases live
 in the GPU-native/state modules. The Core bridge does not submit CE/NVMe Ops or
 create another cache transport. Provider publication must still occur at actual

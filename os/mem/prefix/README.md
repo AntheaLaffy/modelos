@@ -1,6 +1,6 @@
 # Prefix checkpoints
 
-The allocation-free Rust implementation is `prefix.rs`; the C headers expose
+The allocation-free Rust implementation is `mod.rs`; the C headers expose
 the same owner ABI. The compressed radix index borrows complete immutable token
 keys and caller-owned node storage. It has no token-length ceiling and never
 slices a recurrent checkpoint to a shorter common prefix.

@@ -10,7 +10,7 @@ static mos_u64 role_pa(const void *address){return (uintptr_t)address;}
 #include "serve/offload/catalog.c"
 #include "serve/offload/expert-input.c"
 #include "serve/offload/expert-set.c"
-#include "serve/memory/placement.c"
+#include "os/mem/placement/placement.h"
 static unsigned char disk[2*3*16*1024];
 static bool reserved,active;
 static int disk_error,post_error;

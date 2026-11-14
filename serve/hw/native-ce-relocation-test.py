@@ -11,6 +11,9 @@ import tempfile
 from transfer_test_support import library
 
 ROOT = Path(__file__).resolve().parents[2]
+import sys
+sys.path.insert(0,str(ROOT))
+from serve.offload.checkpoint_test_support import placement_object
 
 
 def proposed(source, patch, path):
@@ -66,7 +69,7 @@ typedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;
 #define min_t(t,a,b) ((t)(a)<(t)(b)?(t)(a):(t)(b))
 #define pr_info(...) ((void)0)
 #include "serve/hw/copy-engine-transfer.h"
-#include "serve/memory/move.h"
+#include "os/mem/placement/placement.h"
 enum { SOURCE_PLACEMENT_SUBMIT, SOURCE_PLACEMENT_COPY, SOURCE_PLACEMENT_MAP,
        SOURCE_PLACEMENT_FENCE, SOURCE_PLACEMENT_READY };
 enum { MOS_PROFILE_MOVE_NS, MOS_PROFILE_MOVE_BYTES, MOS_PROFILE_WAKE_BYTES,
@@ -240,7 +243,7 @@ def main():
         subprocess.run(['cc', '-std=gnu11', '-O1', '-Wall', '-Wextra',
                         '-Werror', '-Wno-unused-function', '-Wno-unused-parameter',
                         '-Wno-misleading-indentation', '-I', str(ROOT), '-x', 'c', '-',
-                        str(ROOT / 'serve/memory/move.c'), '-x', 'none', library(tmp), '-ldl', '-lpthread', '-lm', '-o', binary],
+                        '-x', 'none', placement_object(tmp), library(tmp), '-ldl', '-lpthread', '-lm', '-o', binary],
                        input=code, text=True, check=True)
         subprocess.run([binary], check=True)
 

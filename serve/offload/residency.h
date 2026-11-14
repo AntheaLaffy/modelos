@@ -2,7 +2,7 @@
 #ifndef MODELOS_OFFLOAD_RESIDENCY_H
 #define MODELOS_OFFLOAD_RESIDENCY_H
 #include "../core/strata-cpu.h"
-#include "../memory/placement.h"
+#include "../../os/mem/placement/placement.h"
 #define MOS_STRATA_RAM MOS_MEMORY_RAM
 #define MOS_STRATA_GPU MOS_MEMORY_GPU
 /* Retained producer ABI spelling; the table is the shared group mechanism. */

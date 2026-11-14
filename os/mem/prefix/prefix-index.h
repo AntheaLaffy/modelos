@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #ifndef MODELOS_PREFIX_INDEX_H
 #define MODELOS_PREFIX_INDEX_H
-#include "../../../serve/memory/placement.h"
+#include "../placement/placement.h"
 /* Owner-serialized exact-token radix tree. Keys are immutable caller storage
  * through remove(). Removal repairs all borrowed representative pointers before
  * returning. Payloads are complete checkpoints, never slices of longer state.

@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
 from serve.eval import artifacts, boundary, gates, health, job, perf, result, stock
+from serve.offload.checkpoint_test_support import placement_object
 from serve.eval.process import client_group
 
 
@@ -1551,7 +1552,7 @@ except BlockingIOError:sys.exit(7)
             subprocess.run([
                 "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
                 "-fvisibility=hidden", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
-                "-I", str(root), "-I", str(repo), str(repo / "tests/expert-set.c"), "-o", str(executable),
+                "-I", str(root), "-I", str(repo), str(repo / "tests/expert-set.c"), placement_object(temporary), "-o", str(executable),
             ], check=True)
             subprocess.run([str(executable)], check=True)
             rows = [line.split() for line in subprocess.check_output(["readelf", "-Ws", str(executable)], text=True).splitlines()]
@@ -1606,7 +1607,7 @@ except BlockingIOError:sys.exit(7)
             subprocess.run([
                 "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
                 "-I", str(repo), str(repo / "serve/offload/instance.c"),
-                str(repo / "serve/offload/instance-test.c"), str(repo / "serve/memory/placement.c"),
+                str(repo / "serve/offload/instance-test.c"), placement_object(temporary),
                 library(temporary), window_library(temporary, graph=True), "-ldl", "-lpthread", "-lm", "-o", str(executable),
             ], check=True)
             subprocess.run([str(executable)], check=True)
@@ -1674,6 +1675,7 @@ except BlockingIOError:sys.exit(7)
                             str(repo / "serve/engine/tests/native_host.rs"),
                             "-o", str(root / "transfer.o")], check=True)
             link.append(str(root / "transfer.o"))
+            if not registry: link.append(placement_object(root))
             subprocess.run(
                 [
                     "cc",
@@ -1690,8 +1692,6 @@ except BlockingIOError:sys.exit(7)
                     "-I",
                     str(repo),
                     str(repo / "serve/engine/tests/native_owner.c"),
-                    str(repo / "serve/memory/placement.c"),
-                    str(repo / "serve/memory/move.c"),
                     *link,
                     "-o",
                     str(root / "check"),
@@ -2531,13 +2531,6 @@ except BlockingIOError:sys.exit(7)
         # and the guest would get text where it expects token ids.
         self.assertNotIn('generation = endpoint.endswith("/generate")', measure)
 
-    def test_group_selection_and_leases_share_the_same_residency_mechanism(self):
-        root=Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory() as directory:
-            executable=Path(directory)/"placement"
-            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined","-I",str(root),str(root/"serve/memory/placement.c"),str(root/"serve/memory/move.c"),str(root/"serve/memory/policy.c"),str(root/"tests/memory-placement.c"),"-o",str(executable)],check=True)
-            subprocess.run([str(executable)],check=True)
-
     def test_flash_slot_decode_log_labels_every_counter_argument(self):
         import re
         source=(Path(__file__).resolve().parents[1]/"serve/core/engine.c").read_text()
@@ -2868,7 +2861,7 @@ except BlockingIOError:sys.exit(7)
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
             executable=Path(directory)/"tier-slots"
-            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined","-I",str(root),str(root/"serve/offload/residency.c"),str(root/"serve/memory/placement.c"),str(root/"tests/residency-slots.c"),"-o",str(executable)],check=True)
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined","-I",str(root),str(root/"serve/offload/residency.c"),placement_object(directory),str(root/"tests/residency-slots.c"),"-o",str(executable)],check=True)
             subprocess.run([str(executable)],check=True)
 
     def test_fresh_tensor_views_wait_for_cpu_and_retire_all_mmu_fences(self):

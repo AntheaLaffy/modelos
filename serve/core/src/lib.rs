@@ -10,6 +10,7 @@ pub mod mailbox;
 pub mod window;
 #[path = "../../../os/engine/graph.rs"]
 pub mod graph;
+#[path = "../../../os/mem/mod.rs"]
 pub mod memory;
 #[path = "../../../os/engine/policy/policy.rs"]
 pub mod policy;
@@ -20,8 +21,6 @@ pub mod training;
 #[path = "../../../os/image/mod.rs"]
 pub mod image;
 
-#[path = "../../../os/mem/prefix/prefix.rs"]
-pub mod prefix;
 
 
 #[path = "../../../os/engine/execution.rs"]

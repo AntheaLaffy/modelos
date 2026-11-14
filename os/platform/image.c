@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "kernel-memory.h"
-#include "../../serve/memory/placement.c"
-#include "../../serve/memory/move.c"
+#include "../../os/mem/placement/placement.h"
 #include "../../serve/memory/policy.c"
 #include "platform.h"
 #include "../../serve/hw/m3/runtime.h"

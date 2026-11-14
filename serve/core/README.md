@@ -9,7 +9,7 @@ boots with a GPU or with the CPU suite's explicitly recorded fixture.
   policy, cancellation, acknowledgement and uncertain-work quarantine.
 - `src/step.rs`: the owner builds a graph each round from the current batch,
   routing and placement. Ops use post/poll and retain their object leases.
-- `src/memory.rs`: one object table and range allocator for RAM, VRAM and disk
+- `os/mem/mod.rs`: one object table and range allocator for RAM, VRAM and disk
   locations, object-sized allocation/free and fenced moves. Image placement
   is an initial condition, not an immutable runtime layout.
 - `../../os/image/mod.rs`, `../../os/image/layout.rs`: checked, borrowed model-disk directories,

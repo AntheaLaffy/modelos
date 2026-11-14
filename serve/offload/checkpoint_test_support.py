@@ -11,3 +11,11 @@ def library(directory):
     subprocess.run(["rustc","--edition=2021","--crate-type=staticlib","-C","opt-level=1",
                     str(source),"-o",str(archive)],check=True)
     return str(archive)
+
+def placement_object(directory):
+    """Compile the actual no-std residency/Move ABI without a second runtime."""
+    target=Path(directory)/"placement.o"
+    subprocess.run(["rustc","--edition=2021","--crate-type=lib","--emit=obj",
+                    "-C","opt-level=1","-C","panic=abort",
+                    str(ROOT/"os/mem/placement/tests/host.rs"),"-o",str(target)],check=True)
+    return str(target)

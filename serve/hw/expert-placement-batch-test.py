@@ -4,6 +4,9 @@
 from pathlib import Path
 import subprocess,tempfile
 ROOT=Path(__file__).resolve().parents[2]
+import sys
+sys.path.insert(0,str(ROOT))
+from serve.offload.checkpoint_test_support import placement_object
 s=(ROOT/'serve/offload/model.c').read_text()
 def function(name):
  start=s.index('static int '+name+'(');a=s.index('{',start);depth=1;end=a+1
@@ -18,7 +21,7 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #include "tests/expert-set.c"
 #undef main
 #include <errno.h>
-#include "serve/memory/move.c"
+#include "os/mem/placement/placement.h"
 #include "serve/offload/residency.h"
 #include "serve/memory/policy.h"
 #include "serve/gpu-native/native.h"
@@ -151,6 +154,6 @@ int main(void) {
 '''
 with tempfile.TemporaryDirectory() as temporary:
  path=Path(temporary);(path/'test.c').write_text(prefix+pair+owner+function('expert_placement_poll')+main)
- subprocess.run(['cc','-std=gnu11','-O1','-g','-Werror','-fsanitize=address,undefined','-I',str(ROOT),str(path/'test.c'),'-o',str(path/'test')],check=True)
+ subprocess.run(['cc','-std=gnu11','-O1','-g','-Werror','-fsanitize=address,undefined','-I',str(ROOT),str(path/'test.c'),placement_object(temporary),'-o',str(path/'test')],check=True)
  subprocess.run([str(path/'test')],check=True)
 print('PASS actual placement batch + Move + Expert exchange: policy order, repeated-layer boundary, bytes, pending and unknown fences')

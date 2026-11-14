@@ -11,7 +11,7 @@ class PrefixCache(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix=f"prefix-{name}-") as directory:
             exe = Path(directory) / "check"
             wrapper=Path(directory)/"prefix-host.rs";archive=Path(directory)/"prefix-host.a"
-            wrapper.write_text('#[path="'+str(ROOT/"os/mem/prefix/prefix.rs")+'"] mod prefix;\n')
+            wrapper.write_text('#[path="'+str(ROOT/"os/mem/prefix/mod.rs")+'"] mod prefix;\n')
             subprocess.run(["rustc","--edition=2021","--crate-type=staticlib","-C","opt-level=1",
                             str(wrapper),"-o",str(archive)],check=True)
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",

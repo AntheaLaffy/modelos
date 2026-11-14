@@ -6,7 +6,7 @@
 #include "model.h"
 #include "../../os/engine/execution.h"
 #include "checkpoint-image.h"
-#include "../memory/move.h"
+#include "../../os/mem/placement/placement.h"
 #include "../memory/policy.h"
 #include "../platform/profile.h"
 #include "../platform/native.h"
