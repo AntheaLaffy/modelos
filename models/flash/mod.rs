@@ -24,3 +24,6 @@ pub use live::mos_model_flash_live_layout;
 
 mod slots;
 pub use slots::{mos_model_flash_slots_layout,mos_model_flash_slot_address};
+
+mod expert;
+pub use expert::mos_model_flash_expert_layout;

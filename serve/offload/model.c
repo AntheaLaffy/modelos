@@ -4,6 +4,7 @@
  * shared scratch, retained for later native contexts until device shutdown. */
 #include "instance.h"
 #include "../../models/flash/live.h"
+#include "../../models/flash/expert.h"
 #include "model.h"
 #include "../../os/engine/execution.h"
 #include "../../os/image/checkpoint.h"
@@ -52,11 +53,11 @@ struct joint_owner {
  struct mos_checkpoint_region *state_regions;u32 state_regions_capacity;
  struct mos_checkpoint_q8 *state_q8;u32 state_q8_capacity;
  mos_u32 state_regions_count;mos_u64 state_payload_bytes,state_epoch;
- struct mos_strata_residency residency[ARRAY_SIZE(strata_image_initial)];
- int selected[ARRAY_SIZE(strata_image_initial)];
+ struct mos_strata_residency *residency;
+ int *selected;
  /* Metadata describes the actual bank; physical tier budgets choose how
   * many typed views are resident. They do not allocate one Object per key. */
- struct mos_expert_entry entries[ARRAY_SIZE(strata_image_initial)];struct mos_expert_layer layers[ARRAY_SIZE(strata_image_formats)];
+ struct mos_expert_entry *entries;struct mos_expert_layer *layers;
  struct mos_data_view views[MOS_STRATA_LIVE_ROLES],plans[8],slots;
  struct joint_object arena,frame;
  const u64 *slot_rows;u32 slot_current,*slot_bank;struct mos_committed_version *slot_versions;bool slot_ready;
@@ -65,27 +66,27 @@ struct joint_owner {
  struct prefill_path prefill;
  /* One mapping contains the Model's typed Expert slots. Independent copies
   * outlive RAM-cache eviction; all mutations happen after the MODEL fence. */
- struct joint_object expert_pool,expert_stage,expert_ram[ARRAY_SIZE(strata_image_initial)];
+ struct joint_object expert_pool,expert_stage,*expert_ram;
  /* Physical VRAM pieces mapped into the pool's one VA range before its own
   * last piece; another model's held Objects can split the free VRAM. */
  struct joint_object pool_pieces[8];u32 pool_piece_count;
- struct mos_expert_backing expert_backing[ARRAY_SIZE(strata_image_initial)];
- struct mos_expert_backing expert_spare[ARRAY_SIZE(strata_image_formats)];
+ struct mos_expert_backing *expert_backing;
+ struct mos_expert_backing *expert_spare;
  u32 ram_cursor,ram_banks;struct mos_expert_cursor ram_layout;
  u64 ram_remaining,ram_request;
- u32 expert_keys[ARRAY_SIZE(strata_image_initial)],expert_targets[ARRAY_SIZE(strata_image_initial)];
- u32 expert_layers[ARRAY_SIZE(strata_image_initial)],expert_profile[ARRAY_SIZE(strata_image_initial)];
- u64 expert_offsets[ARRAY_SIZE(strata_image_initial)];
- u32 gpu_layer_slots[ARRAY_SIZE(strata_image_formats)],warm_cursor,warm_layer;
+ u32 *expert_keys,*expert_targets;
+ u32 *expert_layers,*expert_profile;
+ u64 *expert_offsets;
+ u32 *gpu_layer_slots,warm_cursor,warm_layer;
  struct mos_expert_input warm_input;
  u64 expert_stride,expert_command_offset,placement_cpu_ticket,placement_dma_ticket;
  u32 expert_slots,placement_phase;
  size_t expert_batch_words;
  int placement_error;
  struct mos_move_op placement_move;
- struct mos_move_item placement_items[2*ARRAY_SIZE(strata_image_formats)];
- struct expert_placement_pair placement_pairs[ARRAY_SIZE(strata_image_formats)];
- struct mos_native_dma placement_copies[2*ARRAY_SIZE(strata_image_formats)];
+ struct mos_move_item *placement_items;
+ struct expert_placement_pair *placement_pairs;
+ struct mos_native_dma *placement_copies;
  struct mos_policy_move placement_pending;bool placement_has_pending;
  u32 placement_count,placement_batch_max;u64 placement_command_offset;
  /* One policy table per Instance (os/engine/policy/policy.h): the hooks, their
@@ -93,13 +94,14 @@ struct joint_owner {
  struct mos_policy_table policy;
  struct mos_frequency_state frequency;
  struct mos_strata_policy_state strata_policy;
- mos_mem_u64 priorities[ARRAY_SIZE(strata_image_initial)];
- mos_mem_u32 strata_candidates[ARRAY_SIZE(strata_image_initial)],strata_candidate_indices[ARRAY_SIZE(strata_image_initial)],
- strata_victims[ARRAY_SIZE(strata_image_initial)];
- mos_mem_u32 strata_order[ARRAY_SIZE(strata_image_initial)];
- struct mos_strata_pair strata_pairs[ARRAY_SIZE(strata_image_initial)],strata_chosen[ARRAY_SIZE(strata_image_initial)];
- struct mos_policy_observation observations[ARRAY_SIZE(strata_image_initial)];
- u32 policy_moves;
+ mos_mem_u64 *priorities;
+ mos_mem_u32 *strata_candidates,*strata_candidate_indices,
+ *strata_victims;
+ mos_mem_u32 *strata_order;
+ struct mos_strata_pair *strata_pairs,*strata_chosen;
+ struct mos_policy_observation *observations;
+ struct mos_policy_row *policy_rows;
+ u32 expert_count,layer_count,policy_moves;
  /* Expert tier moves committed since open: promotions, bytes copied RAM to
   * VRAM, and bytes of displaced Experts copied back VRAM to RAM. */
  u64 tier_moves,tier_bytes_in,tier_bytes_out;
@@ -196,7 +198,7 @@ static int expert_pool_start(struct joint_owner *o) {
  o->expert_stride=ALIGN(o->expert_stride,4096);
  /* Preserve the captured bank's ranked profile as a placement starting point.
   * Unranked keys follow it; every count and blob size comes from this Image. */
- ranked=ARRAY_SIZE(o->residency);
+ ranked=o->expert_count;
  for(u32 key=0;key<ranked;key++)o->expert_profile[key]=key+1;
  int order=mos_role_sort_u32(o->expert_profile,ranked,expert_rank_compare,image);if(order)return order;
  /* Resident Instances' request headroom stays free in VRAM too, as in RAM
@@ -263,18 +265,18 @@ static u64 expert_copy_stride(void) {return ALIGN(17*sizeof(u32),sizeof(u64));}
 static int expert_stage_start(struct joint_owner *o) {
  struct joint_object *stage=&o->expert_stage;
  o->expert_command_offset=o->expert_stride;
- for(u32 layer=0;o->expert_slots&&layer<ARRAY_SIZE(o->layers);layer++)
+ for(u32 layer=0;o->expert_slots&&layer<o->layer_count;layer++)
   o->expert_command_offset+=ALIGN(o->layers[layer].format->blob_bytes,4096);
  o->placement_command_offset=o->expert_command_offset+ALIGN((u64)o->expert_slots*3*expert_copy_stride(),4096);
  /* A batch's mutable commands never overwrite the immutable warm uploads.
   * This same owner-held RAM object outlives every exact placement ticket. */
- stage->bytes=o->placement_command_offset+ALIGN((ARRAY_SIZE(o->placement_copies)*11+6)*sizeof(u32),4096);
+ stage->bytes=o->placement_command_offset+ALIGN(((2*o->layer_count)*11+6)*sizeof(u32),4096);
  int rc=mos_role_ram_alloc(2,stage->bytes,4096,&stage->id);if(rc)return rc;
  stage->cpu=mos_owner_ram_address(stage->id,stage->bytes);
  if(!stage->cpu)return -EINVAL;
  rc=mos_role_gpu_va_acquire(stage->bytes,4096,&stage->lease,&stage->va);if(rc)return rc;
  u64 offset=o->expert_stride;
- for(u32 layer=0;o->expert_slots&&layer<ARRAY_SIZE(o->layers);layer++) {
+ for(u32 layer=0;o->expert_slots&&layer<o->layer_count;layer++) {
   u64 bytes=o->layers[layer].format->blob_bytes;
   o->expert_spare[layer]=(struct mos_expert_backing){stage->id,(u8 *)stage->cpu+offset,bytes,stage->va+offset,offset};
   offset+=ALIGN(bytes,4096);
@@ -327,7 +329,7 @@ static int expert_ram_poll(struct joint_owner *o) {
   int rc=mos_expert_set_backing(&o->instance.experts,o->expert_backing,o->ram_banks);
   return rc?rc:1;
  }
- if(o->ram_cursor>=ARRAY_SIZE(o->expert_ram))return expert_ram_error(o,"metadata",-ENOSPC);
+ if(o->ram_cursor>=o->expert_count)return expert_ram_error(o,"metadata",-ENOSPC);
  struct joint_object *pool=o->expert_ram+o->ram_cursor;
  int rc;
  if(!pool->bytes) {
@@ -396,10 +398,10 @@ static void joint_policy_adopt(struct joint_owner *o,mos_u32 kind) {
  t->hooks=hooks;t->name=hooks?joint_policy_names[kind]:"static";t->windows=0;t->slot_windows=false;
  t->state=0;t->score_context=0;t->score=0;t->min_gain=0;t->move_limit=0;t->observe_each_step=false;
  if(kind==MOS_POLICY_STRATA) {
-  o->strata_policy=(struct mos_strata_policy_state){&mos_image_strata_policy,o->priorities,ARRAY_SIZE(o->priorities),
+  o->strata_policy=(struct mos_strata_policy_state){&mos_image_strata_policy,o->priorities,o->expert_count,
    o->strata_candidates,o->strata_candidate_indices,o->strata_victims,o->strata_order,
-   ARRAY_SIZE(o->strata_candidates),ARRAY_SIZE(o->strata_victims),
-   o->strata_pairs,o->strata_chosen,ARRAY_SIZE(o->strata_pairs),0,0,0,false};
+   o->expert_count,o->expert_count,
+   o->strata_pairs,o->strata_chosen,o->expert_count,0,0,0,false};
   o->strata_policy.config=&mos_image_strata_policy;
   /* The tier's own defaults apply where the caller left a knob unset (0); a
    * knob already set survives a policy change, so the control path can state
@@ -485,7 +487,7 @@ static int joint_policy_observe(struct joint_owner *o) {
  struct mos_policy_view view;o->policy_moves=0;
  joint_policy_view(o,&view);
  u64 begin=role_now_ns();
- int rc=mos_policy_observe_group(t,&view,o->observations,ARRAY_SIZE(o->observations),interval);
+ int rc=mos_policy_observe_group(t,&view,o->observations,o->expert_count,interval);
  o->placement_observe_ns+=role_now_ns()-begin;
  if(rc>0)o->placement_rounds++;
  return rc;
@@ -538,20 +540,20 @@ static int expert_placement_poll(struct joint_owner *o) {
  if(!o->expert_slots)return 1;
  switch(o->placement_phase) {
  case EXPERT_PLACE_SELECT: {
-  struct mos_policy_row rows[ARRAY_SIZE(o->layers)];struct mos_policy_view view;
+  struct mos_policy_row *rows=o->policy_rows;struct mos_policy_view view;
   u32 limit=o->policy.move_limit?o->policy.move_limit:o->frequency.config->move_limit;
   u32 items=0;o->placement_count=0;joint_policy_view(o,&view);
-  while(o->policy_moves+o->placement_count<limit&&o->placement_count<ARRAY_SIZE(o->placement_pairs)) {
+  while(o->policy_moves+o->placement_count<limit&&o->placement_count<o->layer_count) {
    struct mos_policy_move move;
    if(o->placement_has_pending){move=o->placement_pending;o->placement_has_pending=false;rc=1;}
    else {
     u64 begin=role_now_ns();
-    rc=o->policy.hooks->plan(&o->policy,&view,~0ULL,rows,ARRAY_SIZE(o->layers),&move);
+    rc=o->policy.hooks->plan(&o->policy,&view,~0ULL,rows,o->layer_count,&move);
     o->placement_plan_ns+=role_now_ns()-begin;
    }
    if(rc<0)return rc;if(!rc)break;
    /* Re-check each policy pair against the live tier, as before. */
-   if(move.candidate>=o->instance.experts.capacity||move.key>=ARRAY_SIZE(o->residency)||move.slot>=o->expert_slots||
+   if(move.candidate>=o->instance.experts.capacity||move.key>=o->expert_count||move.slot>=o->expert_slots||
       o->entries[move.candidate].state!=MOS_EXPERT_ENTRY_READY||
       (u64)o->entries[move.candidate].layer*o->instance.binding.image->experts+o->entries[move.candidate].expert!=move.key||
       (o->residency[move.key].flags&MOS_STRATA_GPU)||o->residency[move.key].readers||
@@ -695,15 +697,45 @@ static int joint_program_start(struct joint_owner **out,const void *raw,u64 raw_
  const struct mos_flash_slots_abi slot_abi={sizeof(struct mos_committed_version),sizeof(struct mos_state_commit),sizeof(struct prefill_seq),sizeof(struct mos_native_dma)};
  struct mos_flash_slots_workspace slots;
  rc=mos_model_flash_slots_layout((const u8 *)raw+live_source.offset,live_source.bytes,live.bytes,&slot_abi,&slots);if(rc)return rc;
+ const struct mos_flash_expert_abi expert_abi={sizeof(struct mos_strata_residency),sizeof(struct mos_expert_entry),sizeof(struct mos_expert_layer),sizeof(struct joint_object),sizeof(struct mos_expert_backing),sizeof(struct mos_move_item),sizeof(struct expert_placement_pair),sizeof(struct mos_native_dma),sizeof(struct mos_strata_pair),sizeof(struct mos_policy_observation),sizeof(struct mos_policy_row)};
+ struct mos_flash_expert_workspace experts;
+ rc=mos_model_flash_expert_layout((const u8 *)raw+live_source.offset,live_source.bytes,slots.bytes,&expert_abi,&experts);if(rc)return rc;
  struct mos_image_text_source state_source;struct mos_checkpoint_schema_workspace state;
  rc=mos_image_directory_state(raw,raw_bytes,&state_source);if(rc)return rc;
  if(!state_source.bytes)return -ENODATA;
  rc=mos_checkpoint_schema_workspace((const u8 *)raw+state_source.offset,state_source.bytes,
-     slots.bytes,0,&state);if(rc)return rc;
+     experts.bytes,0,&state);if(rc)return rc;
  struct mos_object_id id;u64 bytes=state.bytes;
  rc=mos_role_ram_alloc(4,bytes,4096,&id);if(rc)return rc;
  struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,bytes);o->id=id;
  o->live=live.source;
+ o->expert_count=experts.count;o->layer_count=experts.layers;
+ o->residency=(void *)((u8 *)o+experts.residency);
+ o->selected=(void *)((u8 *)o+experts.selected);
+ o->entries=(void *)((u8 *)o+experts.entries);
+ o->layers=(void *)((u8 *)o+experts.layers);
+ o->expert_ram=(void *)((u8 *)o+experts.expert_ram);
+ o->expert_backing=(void *)((u8 *)o+experts.expert_backing);
+ o->expert_spare=(void *)((u8 *)o+experts.expert_spare);
+ o->expert_keys=(void *)((u8 *)o+experts.expert_keys);
+ o->expert_targets=(void *)((u8 *)o+experts.expert_targets);
+ o->expert_layers=(void *)((u8 *)o+experts.expert_layers);
+ o->expert_profile=(void *)((u8 *)o+experts.expert_profile);
+ o->expert_offsets=(void *)((u8 *)o+experts.expert_offsets);
+ o->gpu_layer_slots=(void *)((u8 *)o+experts.gpu_layer_slots);
+ o->placement_items=(void *)((u8 *)o+experts.placement_items);
+ o->placement_pairs=(void *)((u8 *)o+experts.placement_pairs);
+ o->placement_copies=(void *)((u8 *)o+experts.placement_copies);
+ o->priorities=(void *)((u8 *)o+experts.priorities);
+ o->strata_candidates=(void *)((u8 *)o+experts.strata_candidates);
+ o->strata_candidate_indices=(void *)((u8 *)o+experts.strata_candidate_indices);
+ o->strata_victims=(void *)((u8 *)o+experts.strata_victims);
+ o->strata_order=(void *)((u8 *)o+experts.strata_order);
+ o->strata_pairs=(void *)((u8 *)o+experts.strata_pairs);
+ o->strata_chosen=(void *)((u8 *)o+experts.strata_chosen);
+ o->observations=(void *)((u8 *)o+experts.observations);
+ o->policy_rows=(void *)((u8 *)o+experts.policy_rows);
+
  o->slot_rows=(const void *)((const u8 *)o->live+o->live->slots.rows);
  o->slot_bank=(void *)((u8 *)o+slots.banks);o->slot_versions=(void *)((u8 *)o+slots.versions);
  o->slot_commits=(void *)((u8 *)o+slots.commits);o->slot_copies=(void *)((u8 *)o+slots.copies);
@@ -723,7 +755,7 @@ static int joint_program_start(struct joint_owner **out,const void *raw,u64 raw_
  o->control_source=binding.controls;
  o->control_banks=(void *)((u8 *)o+binding.control_banks_offset);
  o->control_maps=(void *)((u8 *)o+binding.control_maps_offset);
- o->frequency=(struct mos_frequency_state){&mos_image_frequency_policy,o->priorities,ARRAY_SIZE(o->priorities)};
+ o->frequency=(struct mos_frequency_state){&mos_image_frequency_policy,o->priorities,o->expert_count};
  o->policy=(struct mos_policy_table){.cpu_share_permille=mos_image_policy_knobs.cpu_share_permille,
   .cpu_task_wave=mos_image_policy_knobs.cpu_task_wave,.use_copy_channel=mos_image_policy_knobs.use_copy_channel,
   .prefill_resident_prefix=mos_image_policy_knobs.prefill_resident_prefix};
@@ -1370,7 +1402,7 @@ static int joint_bind_poll(struct joint_owner *o) {
  for(unsigned n=0;n<8;n++)JOINT_CHECK(mos_data_image_view(data,o->live->plan.arrays[n],o->live->plan.sizes[n],&o->plans[n]));
  JOINT_CHECK(mos_data_image_view(data,o->live->residency.va,o->live->residency.bytes,&o->slots));
 #if defined(MOS_STRATA_SLOT_PORTS)&&MOS_STRATA_SLOT_PORTS
- /* the slot commit ports sit in the commit live role (CPU-written, GPU-visible), MOS_STRATA_SLOT_PORTS bytes past io.commit */
+ /* The Image declares a separate CPU-written, GPU-visible commit-port view. */
  JOINT_CHECK(mos_data_image_view(data,o->live->slots.port_va,o->live->slots.port_bytes,&o->slot_ports));
  for(unsigned n=0;n<o->live->slots.count;n++)JOINT_CHECK(mos_commit_initialize(o->slot_versions+n));
 #endif
@@ -1386,7 +1418,8 @@ static int joint_bind_poll(struct joint_owner *o) {
  }
 #endif
  const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
- for(unsigned l=0;l<ARRAY_SIZE(o->layers);l++) {
+ if(image->layers!=o->layer_count||(u64)image->layers*image->experts!=o->expert_count){rc=-EINVAL;goto failed;}
+ for(unsigned l=0;l<o->layer_count;l++) {
   o->layers[l].format=&image->formats[l];o->layers[l].experts=image->experts;
   for(unsigned k=0;k<3;k++){o->layers[l].tensors[k]=mos_source_object_find(o->source_catalog,mos_offload_expert_source_keys[l][k]);if(!o->layers[l].tensors[k]){rc=-ENODATA;goto failed;}}
  }
@@ -1479,7 +1512,7 @@ static int joint_bind_poll(struct joint_owner *o) {
   const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
   const struct mos_source_object *ple=mos_source_object_find(o->source_catalog,mos_offload_ple_source_key);
 #define JV(n) (o->views[MOS_STRATA_ROLE_##n].cpu)
- struct mos_strata_instance_binding binding={.image=image,.ple_buffer=o->ple_rows.cpu,.ple_buffer_physical=o->ple_rows.physical,.residency=o->residency,.residency_bytes=sizeof(o->residency),.layers=o->layers,.entries=o->entries,.entry_count=ARRAY_SIZE(o->entries),.selected=o->selected,.selected_capacity=ARRAY_SIZE(o->selected),.scratch_slot=MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,.ple_source=ple,
+ struct mos_strata_instance_binding binding={.image=image,.ple_buffer=o->ple_rows.cpu,.ple_buffer_physical=o->ple_rows.physical,.residency=o->residency,.residency_bytes=((u64)o->expert_count*sizeof(*o->residency)),.layers=o->layers,.entries=o->entries,.entry_count=o->expert_count,.selected=o->selected,.selected_capacity=o->expert_count,.scratch_slot=MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,.ple_source=ple,
   .io={.tokens=JV(TOK),.steps=JV(STEP),.positions=JV(POS),.commit=JV(COMMIT),.output=JV(OUT),.ids=JV(IDS),.gpu_slots=o->slots.cpu,
    .input=JV(X),.cpu_output=JV(YMISS),.ple=JV(PLE),.seq=JV(SEQ),.flag=JV(FLAG),.a=JV(FLAGA),.b=JV(FLAGB),.slot_bytes=o->slots.bytes,.ple_bytes=o->views[MOS_STRATA_ROLE_PLE].bytes,.max_tokens=o->live->max_tokens,.top_k=o->live->top_k},
   .plan={.counts=o->plans[0].cpu,.start=o->plans[1].cpu,.dst=o->plans[2].cpu,.tok=o->plans[3].cpu,.ptr=o->plans[4].cpu,.ptr2=o->plans[5].cpu,.start2=o->plans[6].cpu,.dst2=o->plans[7].cpu,
