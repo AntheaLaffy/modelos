@@ -44,3 +44,10 @@ the native lowering against its original QMD/CB operands. Device execution and
 reference-output acceptance are separate functional checks; this is no timing
 qualification. Conditional and copy-with-wait Programs retain their original
 semantics until their effects can be expressed by the same Program compiler.
+
+Native bootstrap publication replaces the selected base's `bootstrap.json`
+atomically and references retained producer tapes. Replacing generated named
+bring-up objects is serialized by the canonical build writer. Existing tapes
+and job recordings stay untouched; no second active base is created. The
+adjacent `test_native_boot_promotion.py` checks preservation on both a valid
+replacement and an incomplete-recording rejection.

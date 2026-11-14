@@ -7,11 +7,13 @@ rejected allocation or shared runlist aborts production. There is no engine
 sweep, guessed token or direct runlist-memory edit.
 
 The GB202 RM default topology uses LCE4 for enhanced system-memory reads and
-LCE5 for enhanced writes. This source topology motivates the pair; it does not
-prove which engines this card enables. The existing retained bootstrap has
-only COPY4 (token 0x400d0003, runlist13), with compute on runlist0. The new
-four-context producer still needs its actual paired capture and functional
-copy receipt before claiming that both engines execute on this card.
+LCE5 for enhanced writes. The retained `dma-native-topology-r3` paired producer
+actually allocated both on this card: COPY4 token `0x400d0003` selects runlist13,
+COPY5 `0x400e0001` runlist14, and both compute channels select runlist0. Both
+boots accepted LOW/HIGH compute interleave and CTA preemption controls. The
+paired compiler admitted all four context records. Actual independent copy
+execution, compute preemption progress and model-output agreement remain
+separate consumer checks; allocation alone does not qualify them.
 
 Record42's existing context ABI carries both copy contexts after the compute
 pair. The producer, plan compiler, bootstrap loader and owner all use that same

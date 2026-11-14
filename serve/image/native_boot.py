@@ -5,7 +5,6 @@ own serving; no captured model programs or resource tables enter this build.
 """
 
 import json
-import shutil
 from pathlib import Path
 import struct
 
@@ -13,7 +12,7 @@ from serve.hw.m3.compile_boot import compile, records
 
 
 def promote(producer, output):
-    """Publish immutable input objects, preserving their producer identity."""
+    """Replace the selected base input, preserving all producer recordings."""
     producer, output = Path(producer), Path(output)
     receipt = producer / "done.json"
     raw = receipt.read_bytes()
@@ -27,35 +26,26 @@ def promote(producer, output):
         or context.get("copy_class") != 0xCAB5
     ):
         raise ValueError("Require an admitted paired native producer")
-    output.mkdir(parents=True, exist_ok=False)
-    try:
-        rows = []
-        for row in captures:
-            path = Path(row["tape"])
-            if row["dropped"] or row["exhaustions"] or not path.is_file():
-                raise ValueError("Incomplete producer recording")
-            rows.append(
-                dict(
-                    path=str(path.resolve()),
-                    bytes=path.stat().st_size,
-                    dropped=0,
-                    exhaustions=0,
-                )
-            )
-        manifest = dict(
-            format="modelos-native-bootstrap-v1",
-            pass_=True,
-            captures=rows,
-            plan=dict(native_context=context),
-            producer_receipt=str(receipt),
-            boundary="fixed paired bootstrap inputs; no model-serving qualification",
-        )
-        path = output / "bootstrap.json"
-        path.write_text(json.dumps(manifest, indent=2) + "\n")
-        return path
-    except BaseException:
-        shutil.rmtree(output)
-        raise
+    rows = []
+    for row in captures:
+        path = Path(row["tape"])
+        if row["dropped"] or row["exhaustions"] or not path.is_file():
+            raise ValueError("Incomplete producer recording")
+        rows.append(dict(path=str(path.resolve()), bytes=path.stat().st_size,
+                         dropped=0, exhaustions=0))
+    manifest = dict(
+        format="modelos-native-bootstrap-v1", pass_=True, captures=rows,
+        plan=dict(native_context=context), producer_receipt=str(receipt),
+        boundary="fixed paired bootstrap inputs; no model-serving qualification")
+    # Replace the one selected base's metadata, never its raw recordings.
+    # The caller owns the canonical build writer until its named Program has
+    # been regenerated. A failed validation leaves the existing input intact.
+    output.mkdir(parents=True, exist_ok=True)
+    path = output / "bootstrap.json"
+    temporary = output / "bootstrap.json.next"
+    temporary.write_text(json.dumps(manifest, indent=2) + "\n")
+    temporary.replace(path)
+    return path
 
 
 def prepare(config, output):

@@ -115,8 +115,12 @@ def reference(address, kind):
 
 
 def import_capture(capture, directory, driver):
-    """One-time migration, never called by the product build or GPU runner."""
-    directory.mkdir(parents=True, exist_ok=False)
+    """Package a retained capture in the selected named bootstrap directory.
+
+    The caller holds the canonical build writer while replacing generated
+    objects. Original tapes and the retained typed capture are never changed.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
     registers, constants, functions = definitions(driver)
     catalog, counts = {}, collections.Counter()
     payload_path, code_path = directory / "data.bin", directory / "instructions.jsonl.gz"
