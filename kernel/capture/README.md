@@ -21,8 +21,10 @@ builds the open RM object and capture kernel in the sole canonical
 `/workspaces/core/mtp-build`, reading recorder sources directly from this
 checkout. It retains config/log/provenance receipts, while the next serving
 build replaces the same kernel/ELF in place. No copied source tree or second
-kernel build is created. Submission holds the same shared build lock while
-freezing its raw job artifact and refuses an intervening rebuild. It then queues two captures in
+kernel build is created. Submission retains a direct reference to the sole canonical kernel, plus its
+published build generation and file identity. It holds both shared build
+leases through the two captures and refuses an intervening rebuild before
+booting; no job receives a physical kernel copy. It queues those captures in
 the existing VM controller and prints that job's `done.json`. `--wait` is
 available for a foreground diagnostic. Submission inputs are removed when the
 job ends, while recordings and receipts remain.

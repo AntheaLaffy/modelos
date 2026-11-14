@@ -5,17 +5,42 @@ No guest is created except through guest.py with the existing small profile.
 """
 
 import fcntl
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import json
 from pathlib import Path
 import re
-import shutil
 import time
 
 from eval.guest import STOP, launch, vendor
 from eval.result import save
 from tools.paths import paths
 from serve.hw.m3.compile_boot import compile, records
+
+
+def kernel_identity(path):
+    stat=Path(path).stat()
+    return dict(device=stat.st_dev,inode=stat.st_ino,bytes=stat.st_size,modified_ns=stat.st_mtime_ns)
+
+
+@contextmanager
+def canonical_lease(config,required=False):
+    """Retain the sole kernel, not a private copied version, through both boots."""
+    with ExitStack() as held:
+        if config.get('canonical_build'):
+            canonical=Path(config['canonical_build']).resolve()
+            if canonical!=paths['build'].resolve():raise ValueError('Producer must use the canonical kernel build')
+            for name in [canonical.parent/(canonical.name+'.lock'),canonical/'.build.lock']:
+                stream=held.enter_context(name.open('a'));fcntl.flock(stream,fcntl.LOCK_SH)
+            receipt=json.loads((canonical/'build-done.json').read_text())
+            if (not receipt.get('pass_') or receipt.get('mode')!='native-producer'
+                or receipt.get('generation')!=config['build_generation']
+                or Path(receipt['kernel']).resolve()!=Path(config['kernel']).resolve()):
+                raise ValueError('Canonical producer kernel was replaced before submission')
+        elif required:
+            raise ValueError('Producer execution requires a retained canonical build generation')
+        if config.get('kernel_identity') and kernel_identity(config['kernel'])!=config['kernel_identity']:
+            raise ValueError('Canonical producer kernel was replaced after queue admission')
+        yield
 
 
 def freeze(config, storage):
@@ -25,24 +50,10 @@ def freeze(config, storage):
     if config.get("format") not in ("modelos-native-producer-v1", "modelos-captured-producer-v1"):
         raise ValueError("Unsupported native producer manifest")
     source = Path(config["kernel"]).resolve(strict=True)
-    target = storage / "producer-bzImage"
-    with ExitStack() as resources:
-        if config.get('canonical_build'):
-            canonical = Path(config['canonical_build']).resolve()
-            if canonical != paths['build'].resolve():
-                raise ValueError('Producer must use the canonical kernel build')
-            lock = resources.enter_context((canonical/'.build.lock').open('a'))
-            fcntl.flock(lock, fcntl.LOCK_SH)
-            receipt = json.loads((canonical/'build-done.json').read_text())
-            if (receipt.get('mode') != 'native-producer' or
-                    receipt.get('generation') != config['build_generation'] or
-                    Path(receipt['kernel']).resolve() != source):
-                raise ValueError('Canonical producer kernel was replaced before submission')
-        shutil.copyfile(source, target)
-        target.chmod(0o444)
-    frozen = dict(config, kernel=str(target))
-    frozen.pop('canonical_build', None)
-    frozen.pop('build_generation', None)
+    with canonical_lease(config):
+        # The Workspace has one kernel binary. Queueing retains its published
+        # generation and byte identity, never creates another physical copy.
+        frozen=dict(config,kernel=str(source),kernel_identity=kernel_identity(source))
     if config.get("payload"):
         from eval.artifacts import snapshot_file
 
@@ -133,10 +144,15 @@ def capture(root, config):
                 time.sleep(0.05)
 
 
-def execute(job, config):
-    if config.get('format') == 'modelos-vllm8b-rotary-producer-v1':
+def execute(job,config):
+    if config.get('format')=='modelos-vllm8b-rotary-producer-v1':
         import importlib
         return importlib.import_module('serve.gpu-native.rotary_producer').execute(job,config)
+    with canonical_lease(config,required=True):
+        return _execute(job,config)
+
+
+def _execute(job,config):
     root = job / "native-producer"
     root.mkdir()
     result = dict(

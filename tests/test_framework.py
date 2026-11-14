@@ -1999,8 +1999,8 @@ except BlockingIOError:sys.exit(7)
             self.assertIn("eval/producer.py", inputs["source_files"])
             self.assertIn("serve/hw/m3/compile_boot.py", inputs["source_files"])
             frozen = Path(inputs["native_producer"]["kernel"])
-            kernel.write_bytes(b"changed after queue admission")
-            self.assertEqual(frozen.read_bytes(), b"pinned producer kernel")
+            self.assertEqual(frozen.resolve(),kernel.resolve())
+            self.assertFalse((Path(inputs["owned_storage"])/"producer-bzImage").exists())
             with (
                 patch.object(job, "BASE", base),
                 patch("signal.signal"),
