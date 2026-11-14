@@ -1,0 +1,14 @@
+[
+  "/workspaces/venvs/perf-trtllm/bin/trtllm-serve",
+  "/workspaces/models/qwen3-0.6b/hf",
+  "--host",
+  "127.0.0.1",
+  "--port",
+  "8000",
+  "--backend",
+  "pytorch",
+  "--max_batch_size",
+  "128",
+  "--max_num_tokens",
+  "8192"
+]

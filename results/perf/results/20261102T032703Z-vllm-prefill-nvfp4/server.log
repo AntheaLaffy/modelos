@@ -1,0 +1,241 @@
+/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/entrypoints/openai/api_server.py:24: DeprecationWarning: `vllm.entrypoints.openai.api_server` is deprecated and will likely beunsupported in a future version. Use the corresponding function from `vllm.entrypoints.launchers` instead.
+  warnings.warn(
+/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/entrypoints/openai/api_server.py:51: DeprecationWarning: The `python -m vllm.entrypoints.openai.api_server` command is deprecated and may be removed in a future release. Please use `vllm server` instead.
+  warnings.warn(
+(APIServer pid=210) INFO 11-02 03:27:26 [api_utils.py:347] 
+(APIServer pid=210) INFO 11-02 03:27:26 [api_utils.py:347]        █     █     █▄   ▄█
+(APIServer pid=210) INFO 11-02 03:27:26 [api_utils.py:347]  ▄▄ ▄█ █     █     █ ▀▄▀ █  version 0.32.0
+(APIServer pid=210) INFO 11-02 03:27:26 [api_utils.py:347]   █▄█▀ █     █     █     █  model   /tmp/modelos-perf/models/qwen3-0.6b-nvfp4
+(APIServer pid=210) INFO 11-02 03:27:26 [api_utils.py:347]    ▀▀  ▀▀▀▀▀ ▀▀▀▀▀ ▀     ▀
+(APIServer pid=210) INFO 11-02 03:27:26 [api_utils.py:347] 
+(APIServer pid=210) INFO 11-02 03:27:26 [api_utils.py:286] non-default args: {'host': '127.0.0.1', 'model': '/tmp/modelos-perf/models/qwen3-0.6b-nvfp4', 'dtype': 'bfloat16', 'max_model_len': 8192, 'served_model_name': ['perf'], 'gpu_memory_utilization': 0.85, 'max_num_batched_tokens': 8192, 'max_num_seqs': 128, 'profiler_config': ProfilerConfig(profiler='torch', torch_profiler_dir='/tmp/modelos-perf/traces/20261102T032703Z-vllm-prefill-nvfp4/profile', torch_profiler_activities=None, proton_profiler_dir='', proton_context='shadow', proton_data='tree', proton_backend=None, proton_mode=None, proton_hook=None, proton_output_format=None, proton_graph_attribution=False, torch_profiler_with_stack=True, torch_profiler_with_flops=False, torch_profiler_use_gzip=True, torch_profiler_dump_cuda_time_total=True, torch_profiler_record_shapes=True, torch_profiler_with_memory=True, capture_torch_profiler=False, detailed_trace_annotation=False, ignore_frontend=False, delay_iterations=0, max_iterations=0, warmup_iterations=0, active_iterations=5, wait_iterations=0)}
+(APIServer pid=210) WARNING 11-02 03:27:26 [system_utils.py:255] Found ulimit of 1024 and failed to automatically increase with error current limit exceeds maximum limit. This can cause fd limit errors like `OSError: [Errno 24] Too many open files`. Consider increasing with ulimit -n
+(APIServer pid=210) INFO 11-02 03:27:35 [model.py:733] Resolved architecture: Qwen3ForCausalLM
+(APIServer pid=210) INFO 11-02 03:27:35 [model.py:2152] Using max model len 8192
+(APIServer pid=210) INFO 11-02 03:27:36 [scheduler.py:307] Chunked prefill is enabled with max_num_batched_tokens=8192.
+(APIServer pid=210) INFO 11-02 03:27:36 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+(EngineCore pid=261) INFO 11-02 03:27:44 [core.py:133] Initializing a V1 LLM engine (v0.32.0) with config: model='/tmp/modelos-perf/models/qwen3-0.6b-nvfp4', speculative_config=None, tokenizer='/tmp/modelos-perf/models/qwen3-0.6b-nvfp4', skip_tokenizer_init=False, tokenizer_mode=auto, revision=None, tokenizer_revision=None, trust_remote_code=False, dtype=torch.bfloat16, max_seq_len=8192, download_dir=None, load_format=auto, tensor_parallel_size=1, pipeline_parallel_size=1, data_parallel_size=1, decode_context_parallel_size=1, dcp_comm_backend=ag_rs, disable_custom_all_reduce=False, quantization=None, quantization_config=None, enforce_eager=False, aux_output_config=AuxOutputConfig(enable_return_routed_experts=False, max_bytes=None), kv_cache_dtype=auto, device_config=cuda, structured_outputs_config=StructuredOutputsConfig(backend='auto', disable_any_whitespace=False, disable_additional_properties=False, reasoning_parser='', reasoning_parser_plugin='', enable_in_reasoning=False), observability_config=ObservabilityConfig(show_hidden_metrics_for_version=None, otlp_traces_endpoint=None, collect_detailed_traces=None, per_request_spec_decode_metrics='none', kv_cache_metrics=False, kv_cache_metrics_sample=0.01, custom_histogram_buckets=None, cudagraph_metrics=False, enable_layerwise_nvtx_tracing=False, enable_mfu_metrics=False, enable_mm_processor_stats=False, enable_logging_iteration_details=False, jit_monitor_mode='warn', jit_monitor_verbose=False), seed=0, served_model_name=perf, enable_prefix_caching=True, enable_chunked_prefill=True, pooler_config=None, compilation_config={'mode': <CompilationMode.VLLM_COMPILE: 3>, 'debug_dump_path': None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'inductor', 'custom_ops': ['none'], 'ir_enable_torch_wrap': True, 'splitting_ops': ['vllm::unified_attention_with_output', 'vllm::unified_mla_attention_with_output', 'vllm::mamba_mixer2', 'vllm::mamba_mixer', 'vllm::short_conv', 'vllm::qwen4_exp_ple_short_conv', 'vllm::qwen4_exp_qsa_with_output', 'vllm::qwen4_exp_qsa_prepare_with_output', 'vllm::linear_attention', 'vllm::qwen_gdn_attention_core', 'vllm::qwen_gdn_attention_core_fused_norm_packed', 'vllm::gdn_attention_core_xpu', 'vllm::olmo_hybrid_gdn_full_forward', 'vllm::sparse_attn_indexer', 'vllm::rocm_aiter_sparse_attn_indexer', 'vllm::deepseek_v4_attention', 'vllm::hpc_rope_norm_forward', 'vllm::unified_kv_cache_update', 'vllm::unified_mla_kv_cache_update'], 'compile_mm_encoder': False, 'cudagraph_mm_encoder': False, 'encoder_cudagraph_token_budgets': [], 'encoder_cudagraph_max_vision_items_per_batch': 0, 'encoder_cudagraph_max_frames_per_batch': None, 'cudagraph_decoder_replay': True, 'decoder_replay_cudagraph_capture_sizes': [], 'decoder_replay_trim_threshold': 768, 'compile_sizes': [], 'compile_ranges_endpoints': [8192], 'inductor_compile_config': {'enable_auto_functionalized_v2': False, 'combo_kernels': True, 'benchmark_combo_kernel': True}, 'inductor_passes': {}, 'cudagraph_mode': <CUDAGraphMode.FULL_AND_PIECEWISE: (2, 1)>, 'cudagraph_num_of_warmups': 1, 'cudagraph_capture_sizes': [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256], 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora': True, 'use_inductor_graph_partition': False, 'pass_config': {'fuse_norm_quant': False, 'fuse_act_quant': False, 'fuse_attn_quant': False, 'fuse_allreduce_rms': False, 'enable_qk_norm_rope_fusion': False, 'fuse_rope_kvcache_cat_mla': False, 'fuse_act_padding': False, 'fuse_qk_norm_rope_kvcache': False}, 'max_cudagraph_capture_size': 256, 'dynamic_shapes_config': {'type': <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing': False}, 'local_cache_dir': None, 'fast_moe_cold_start': False, 'static_all_moe_layers': []}, kernel_config=KernelConfig(ir_op_priority=IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native']), enable_flashinfer_autotune=True, enable_rocm_segmented_attn_autotune=False, enable_cutedsl_warmup=True, enable_jit_warmup=True, moe_backend='auto', sparse_indexer_topk_backend='auto', linear_backend='auto', linear_backend_per_quant=None)
+(EngineCore pid=261) INFO 11-02 03:27:45 [parallel_state.py:1906] world_size=1 rank=0 local_rank=0 distributed_init_method=file:///tmp/vllm_dist_633e72db72364eb79da1a7c826eaf99a backend=nccl
+[rank0]:[W1102 03:27:45.510114106 ProcessGroupGloo.cpp:524] Warning: Unable to resolve hostname to a (local) address. Using the loopback address as fallback. Manually set the network interface to bind to with GLOO_SOCKET_IFNAME. (function operator())
+(EngineCore pid=261) INFO 11-02 03:27:45 [parallel_state.py:2350] rank 0 in world size 1 is assigned as DP rank 0, PP rank 0, PCP rank 0, TP rank 0, ETP rank 0, EP rank N/A, EPLB rank N/A
+(EngineCore pid=261) INFO 11-02 03:27:45 [gpu_worker.py:518] Using V2 Model Runner
+(EngineCore pid=261) WARNING 11-02 03:27:45 [flashinfer.py:143] FlashInfer's precompiled kernels are missing or do not match flashinfer-python 0.7.0.post1 (flashinfer-cubin not installed, flashinfer-jit-cache not installed). FlashInfer then downloads and compiles kernels at startup, which can take several minutes, or fails to import mismatched ones. Run `vllm download-kernels` in this Python environment to install them.
+(EngineCore pid=261) INFO 11-02 03:27:46 [model_runner.py:392] Loading model from scratch...
+(EngineCore pid=261) INFO 11-02 03:27:53 [cuda.py:506] Using FLASH_ATTN attention backend out of potential backends: ['FLASH_ATTN', 'FLASHINFER', 'TRITON_ATTN', 'FLEX_ATTENTION'].
+(EngineCore pid=261) INFO 11-02 03:27:53 [flash_attn.py:1117] Using FlashAttention version 2
+(EngineCore pid=261) INFO 11-02 03:27:53 [base_loader.py:82] Initializing model took 6.763709 seconds
+(EngineCore pid=261) INFO 11-02 03:27:53 [weight_utils.py:1108] Filesystem type for checkpoints: 9P. Checkpoint size: 0.52 GiB. Available RAM: 19.95 GiB.
+(EngineCore pid=261) INFO 11-02 03:27:53 [weight_utils.py:1131] Auto-prefetch is disabled because the filesystem (9P) is not a recognized network FS (NFS/Lustre). If you want to force prefetching, start vLLM with --safetensors-load-strategy=prefetch.
+Loading safetensors checkpoint shards:   0% Completed | 0/1 [00:00<?, ?it/s]
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510] EngineCore failed to start.
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510] Traceback (most recent call last):
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/engine/core.py", line 1482, in run_engine_core
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     engine_core = EngineCoreProc(*args, engine_index=dp_rank, **kwargs)
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/tracing/otel.py", line 175, in sync_wrapper
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     return func(*args, **kwargs)
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]            ^^^^^^^^^^^^^^^^^^^^^
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/engine/core.py", line 1194, in __init__
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     super().__init__(
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/engine/core.py", line 144, in __init__
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     self.model_executor = executor_class(vllm_config)
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/tracing/otel.py", line 175, in sync_wrapper
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     return func(*args, **kwargs)
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]            ^^^^^^^^^^^^^^^^^^^^^
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/executor/abstract.py", line 126, in __init__
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     self._init_executor()
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/executor/uniproc_executor.py", line 74, in _init_executor
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     self.driver_worker.load_model()
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/worker/gpu_worker.py", line 594, in load_model
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     self.model_runner.load_model(load_dummy_weights=load_dummy_weights)
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/worker/gpu/model_runner.py", line 396, in load_model
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     self.model = model or model_loader.load_model(
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]                           ^^^^^^^^^^^^^^^^^^^^^^^^
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/tracing/otel.py", line 175, in sync_wrapper
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     return func(*args, **kwargs)
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]            ^^^^^^^^^^^^^^^^^^^^^
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/model_loader/base_loader.py", line 88, in load_model
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     self.load_weights(model, model_config)
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/tracing/otel.py", line 175, in sync_wrapper
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     return func(*args, **kwargs)
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]            ^^^^^^^^^^^^^^^^^^^^^
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/model_loader/default_loader.py", line 498, in load_weights
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     loaded_weights = model.load_weights(self.get_all_weights(model_config, model))
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/qwen3.py", line 348, in load_weights
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     return loader.load_weights(weights)
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/model_loader/reload/torchao_decorator.py", line 52, in patched_model_load_weights
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     return original_load_weights(self, *args, **kwargs)
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/utils.py", line 476, in load_weights
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     autoloaded_weights = set(self._load_module("", self.module, weights))
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/utils.py", line 413, in _load_module
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     yield from self._load_module(
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/utils.py", line 390, in _load_module
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     loaded_params = module_load_weights(weights)
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/qwen2.py", line 455, in load_weights
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     return loader.load_weights(weights, mapper=self.hf_to_vllm_mapper)
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/model_loader/reload/torchao_decorator.py", line 52, in patched_model_load_weights
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     return original_load_weights(self, *args, **kwargs)
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/utils.py", line 476, in load_weights
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     autoloaded_weights = set(self._load_module("", self.module, weights))
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/utils.py", line 413, in _load_module
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     yield from self._load_module(
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/utils.py", line 413, in _load_module
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     yield from self._load_module(
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/utils.py", line 413, in _load_module
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     yield from self._load_module(
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   [Previous line repeated 1 more time]
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/utils.py", line 448, in _load_module
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510]     raise ValueError(msg)
+(EngineCore pid=261) ERROR 11-02 03:27:54 [core.py:1510] ValueError: There is no module or parameter named 'layers.0.mlp.down_proj.input_scale' in Qwen3Model. The available parameters belonging to layers.0.mlp.down_proj (RowParallelLinear) are: {'layers.0.mlp.down_proj.weight'}
+Process EngineCore:
+Traceback (most recent call last):
+  File "/workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "/workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/engine/core.py", line 1514, in run_engine_core
+    raise e
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/engine/core.py", line 1482, in run_engine_core
+    engine_core = EngineCoreProc(*args, engine_index=dp_rank, **kwargs)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/tracing/otel.py", line 175, in sync_wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/engine/core.py", line 1194, in __init__
+    super().__init__(
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/engine/core.py", line 144, in __init__
+    self.model_executor = executor_class(vllm_config)
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/tracing/otel.py", line 175, in sync_wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/executor/abstract.py", line 126, in __init__
+    self._init_executor()
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/executor/uniproc_executor.py", line 74, in _init_executor
+    self.driver_worker.load_model()
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/worker/gpu_worker.py", line 594, in load_model
+    self.model_runner.load_model(load_dummy_weights=load_dummy_weights)
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/worker/gpu/model_runner.py", line 396, in load_model
+    self.model = model or model_loader.load_model(
+                          ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/tracing/otel.py", line 175, in sync_wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/model_loader/base_loader.py", line 88, in load_model
+    self.load_weights(model, model_config)
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/tracing/otel.py", line 175, in sync_wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/model_loader/default_loader.py", line 498, in load_weights
+    loaded_weights = model.load_weights(self.get_all_weights(model_config, model))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/qwen3.py", line 348, in load_weights
+    return loader.load_weights(weights)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/model_loader/reload/torchao_decorator.py", line 52, in patched_model_load_weights
+    return original_load_weights(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/utils.py", line 476, in load_weights
+    autoloaded_weights = set(self._load_module("", self.module, weights))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/utils.py", line 413, in _load_module
+    yield from self._load_module(
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/utils.py", line 390, in _load_module
+    loaded_params = module_load_weights(weights)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/qwen2.py", line 455, in load_weights
+    return loader.load_weights(weights, mapper=self.hf_to_vllm_mapper)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/model_loader/reload/torchao_decorator.py", line 52, in patched_model_load_weights
+    return original_load_weights(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/utils.py", line 476, in load_weights
+    autoloaded_weights = set(self._load_module("", self.module, weights))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/utils.py", line 413, in _load_module
+    yield from self._load_module(
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/utils.py", line 413, in _load_module
+    yield from self._load_module(
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/utils.py", line 413, in _load_module
+    yield from self._load_module(
+  [Previous line repeated 1 more time]
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models/utils.py", line 448, in _load_module
+    raise ValueError(msg)
+ValueError: There is no module or parameter named 'layers.0.mlp.down_proj.input_scale' in Qwen3Model. The available parameters belonging to layers.0.mlp.down_proj (RowParallelLinear) are: {'layers.0.mlp.down_proj.weight'}
+Loading safetensors checkpoint shards:   0% Completed | 0/1 [00:00<?, ?it/s]
+
+[rank0]:[W1102 03:27:54.572546644 ProcessGroupNCCL.cpp:1624] Warning: WARNING: destroy_process_group() was not called before program exit, which can leak resources. For more info, please see https://pytorch.org/docs/stable/distributed.html#shutdown (function operator())
+(APIServer pid=210) INFO 11-02 03:27:55 [utils.py:628] [shutdown] Process manager: send sigterm to process EngineCore
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/entrypoints/openai/api_server.py", line 59, in <module>
+    main()
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/entrypoints/launchers/api_server/entry.py", line 232, in main
+    uvloop.run(run_server(args))
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/uvloop/__init__.py", line 96, in run
+    return __asyncio.run(
+           ^^^^^^^^^^^^^^
+  File "/workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "uvloop/loop.pyx", line 1515, in uvloop.loop.Loop.run_until_complete
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/uvloop/__init__.py", line 48, in wrapper
+    return await main
+           ^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/entrypoints/launchers/api_server/entry.py", line 177, in run_server
+    await run_server_worker(listen_address, sock, args, **uvicorn_kwargs)
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/entrypoints/launchers/api_server/entry.py", line 195, in run_server_worker
+    async with build_async_engine_client(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/contextlib.py", line 210, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/entrypoints/launchers/api_server/entry.py", line 61, in build_async_engine_client
+    async with build_async_engine_client_from_engine_args(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/contextlib.py", line 210, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/entrypoints/launchers/api_server/entry.py", line 95, in build_async_engine_client_from_engine_args
+    async_llm = AsyncLLM.from_vllm_config(
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/engine/async_llm.py", line 255, in from_vllm_config
+    return cls(
+           ^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/engine/async_llm.py", line 184, in __init__
+    self.engine_core = EngineCoreClient.make_async_mp_client(
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/tracing/otel.py", line 175, in sync_wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/engine/core_client.py", line 167, in make_async_mp_client
+    return AsyncMPClient(
+           ^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/tracing/otel.py", line 175, in sync_wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/engine/core_client.py", line 1120, in __init__
+    super().__init__(
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/engine/core_client.py", line 682, in __init__
+    with launch_core_engines(
+         ^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/contextlib.py", line 144, in __exit__
+    next(self.gen)
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/engine/utils.py", line 1351, in launch_core_engines
+    wait_for_engine_startup(
+  File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/engine/utils.py", line 1431, in wait_for_engine_startup
+    raise RuntimeError(
+RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}

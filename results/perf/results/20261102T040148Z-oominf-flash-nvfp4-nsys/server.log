@@ -1,0 +1,23 @@
+oominf: listening on http://127.0.0.1:8091 (loading model)
+oominf: expert reads: O_DIRECT through io_uring
+oominf: hardware profile (measured in 0.2 s, saved to /workspaces/build/perf/home-oominf/.cache/oominf/profile-699381ffd8ff44cd.json): disk (uring) sequential 8.64 GB/s, scattered 8.83 GB/s, 0.92 ms per record; PCIe host to device 53.8 GB/s; RAM copy 19.7 GB/s; CPU expert 344 us on 12 threads
+oominf: profile: host compute off: an expert takes 344 us on 12 CPU threads against 51 us to copy its record (more than 2x)
+oominf: expert reads: O_DIRECT through io_uring
+oominf: host memory: 24.5 GiB available of 28.7 GiB; usable 24.5 GiB
+oominf: expert tiers: VRAM 24.2 GiB of 26.2 free (reserve 2.0); host 14.9 GiB of 24.5 usable (reserve 8.0; beside the tiers, GiB: transfer and work buffers 0.5, prefix checkpoints 1.1)
+oominf: ready; model loaded in 17.1s; qwen4_exp, 48 layers; tiered experts: VRAM 8576 + 512 stage slots (23.4 GiB, lrfu(half_life=7680)), host 4386 slots (11.3 GiB pinned, lrfu(half_life=30720)); held: VRAM 0 + stage 0 + host 0 records, 0 in both VRAM and host, 0 distinct; disk reads so far 0; tiered experts: VRAM 64 + 0 stage slots (0.6 GiB, lrfu(half_life=7680)), host 243 slots (2.2 GiB pinned, lrfu(half_life=30720)); held: VRAM 0 + stage 0 + host 0 records, 0 in both VRAM and host, 0 distinct; disk reads so far 0; max context 8192 tokens; draft 1 tokens per step; prompt lookup 7 tokens; up to 4 streams, 16 tokens per step, prefill slice 0
+oominf: 16 tokens in 7.7s, drafts accepted 6/15 (40%); prompt lookup 0/7
+oominf: 16 tokens in 1.4s, drafts accepted 6/15 (40%); prompt lookup 0/7
+oominf: 16 tokens in 5.8s, drafts accepted 2/2 (100%); prompt lookup 0/0
+oominf: 16 tokens in 4.8s, drafts accepted 0/1 (0%); prompt lookup 0/0
+oominf: 16 tokens in 4.8s, drafts accepted 0/2 (0%); prompt lookup 0/0
+oominf: 16 tokens in 6.2s, drafts accepted 1/1 (100%); prompt lookup 0/0
+oominf: 16 tokens in 4.8s, drafts accepted 1/1 (100%); prompt lookup 0/0
+oominf: 16 tokens in 4.8s, drafts accepted 0/1 (0%); prompt lookup 0/0
+oominf: 16 tokens in 4.8s, drafts accepted 1/1 (100%); prompt lookup 0/0
+Collecting data...
+Generating '/tmp/modelos-perf/traces/20261102T040148Z-oominf-flash-nvfp4-nsys/nsys-temp/nsys-root/nsys-report-480e.qdstrm'
+[1/1] [0%                          ] oominf-nsys.nsys-repFATAL ERROR: Throw location unknown (consider using BOOST_THROW_EXCEPTION)
+Dynamic exception type: boost::wrapexcept<boost::system::system_error>
+std::exception::what: default_launcher: No such file or directory [system:2 at /dvs/p4/build/sw/devtools/Agora/Prebuilt/CrossPlatform/Boost/1_86_0/boost/process/v2/posix/default_launcher.hpp:431:17 in function 'boost::process::v2::basic_process<Executor> boost::process::v2::posix::default_launcher::operator()(Executor, boost::system::error_code&, const typename std::enable_if<(boost::asio::execution::is_executor<T>::value || boost::asio::is_executor<Executor>::value), boost::filesystem::path>::type&, Args&&, Inits&& ...)']
+

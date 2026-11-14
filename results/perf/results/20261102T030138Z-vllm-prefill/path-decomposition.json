@@ -1,0 +1,3685 @@
+{
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "environment": {
+    "versions": {
+      "torch": "2.13.0",
+      "transformers": "5.19.0",
+      "vllm": "0.32.0",
+      "sglang": null,
+      "tensorrt_llm": null,
+      "triton": "3.7.1",
+      "flashinfer-python": "0.7.0.post1",
+      "nvidia-cuda-runtime": "13.0.96",
+      "nvidia-cuda-nvcc": "13.4.92"
+    },
+    "python": "3.12.16 (main, Oct 26 2026, 14:08:45) [Clang 23.1.3 ]",
+    "cuda_home": "/workspaces/build/perf/cuda/nvidia/cu13",
+    "actual_nvcc": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2025 NVIDIA Corporation\nBuilt on Wed_Aug_20_01:58:59_PM_PDT_2025\nCuda compilation tools, release 13.0, V13.0.88\nBuild cuda_13.0.r13.0/compiler.36424714_0\n",
+    "kernel": "6.12.113+deb13-amd64",
+    "cpu": [
+      "processor\t: 0",
+      "vendor_id\t: GenuineIntel",
+      "cpu family\t: 6",
+      "model\t\t: 198",
+      "model name\t: Intel(R) Core(TM) Ultra 9 285K",
+      "stepping\t: 2",
+      "microcode\t: 0x121",
+      "cpu MHz\t\t: 3686.400",
+      "cache size\t: 16384 KB",
+      "physical id\t: 0",
+      "siblings\t: 4",
+      "core id\t\t: 0",
+      "cpu cores\t: 4",
+      "apicid\t\t: 0",
+      "initial apicid\t: 0",
+      "fpu\t\t: yes",
+      "fpu_exception\t: yes",
+      "cpuid level\t: 35",
+      "wp\t\t: yes",
+      "flags\t\t: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology cpuid tsc_known_freq pni pclmulqdq vmx ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch cpuid_fault ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb sha_ni xsaveopt xsavec xgetbv1 xsaves avx_vnni lam wbnoinvd arat vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid bus_lock_detect movdiri movdir64b fsrm md_clear serialize flush_l1d arch_capabilities",
+      "vmx flags\t: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid shadow_vmcs pml tsc_scaling usr_wait_pause",
+      "bugs\t\t: spectre_v1 spectre_v2 spec_store_bypass swapgs bhi ibpb_no_ret",
+      "bogomips\t: 7372.80",
+      "clflush size\t: 64",
+      "cache_alignment\t: 64",
+      "address sizes\t: 46 bits physical, 48 bits virtual",
+      "power management:",
+      ""
+    ],
+    "model_config": {
+      "architectures": [
+        "Qwen3ForCausalLM"
+      ],
+      "attention_bias": false,
+      "attention_dropout": 0.0,
+      "bos_token_id": 151643,
+      "eos_token_id": 151645,
+      "head_dim": 128,
+      "hidden_act": "silu",
+      "hidden_size": 1024,
+      "initializer_range": 0.02,
+      "intermediate_size": 3072,
+      "max_position_embeddings": 40960,
+      "max_window_layers": 28,
+      "model_type": "qwen3",
+      "num_attention_heads": 16,
+      "num_hidden_layers": 28,
+      "num_key_value_heads": 8,
+      "rms_norm_eps": 1e-06,
+      "rope_scaling": null,
+      "rope_theta": 1000000,
+      "sliding_window": null,
+      "tie_word_embeddings": true,
+      "torch_dtype": "bfloat16",
+      "transformers_version": "4.51.0",
+      "use_cache": true,
+      "use_sliding_window": false,
+      "vocab_size": 151936
+    },
+    "nvidia_smi": "\n==============NVSMI LOG==============\n\nTimestamp                                              : Mon Nov  2 03:01:44 2026\nDriver Version                                         : 615.78.08 [Deprecated; will be removed in CUDA 14.0. Use KMD Version instead]\nCUDA Version                                           : 13.4 [Deprecated; will be removed in CUDA 14.0. Use CUDA UMD Version instead]\nKMD Version                                            : 615.78.08\nCUDA UMD Version                                       : 13.4\n\nAttached GPUs                                          : 1\nGPU 00000000:00:04.0\n    Product Name                                       : NVIDIA GeForce RTX 5090\n    Product Brand                                      : GeForce\n    Product Architecture                               : Blackwell\n    Display Mode                                       : Requested functionality has been deprecated\n    Display Attached                                   : No\n    Display Active                                     : Disabled\n    Persistence Mode                                   : Disabled\n    Addressing Mode                                    : None\n    MIG Mode\n        Current                                        : N/A\n        Pending                                        : N/A\n    Accounting Mode                                    : Disabled\n    Accounting Mode Buffer Size                        : 4000\n    Driver Model\n        Current                                        : N/A\n        Pending                                        : N/A\n    Serial Number                                      : 0\n    GPU UUID                                           : GPU-9e3a1705-1f25-5db8-c5be-3af0bd57ded4\n    GPU PDI                                            : 0x1e6591c545d992fb\n    Minor Number                                       : 0\n    VBIOS Version                                      : 98.02.2E.40.7D\n    MultiGPU Board                                     : No\n    Board ID                                           : 0x4\n    Board Part Number                                  : N/A\n    GPU Part Number                                    : 2B85-300-A1\n    FRU Part Number                                    : N/A\n    Platform Info\n        Chassis Serial Number                          : \n        Slot Number                                    : 0\n        Tray Index                                     : 0\n        Host ID                                        : 1\n        Peer Type                                      : Direct Connected\n        Module Id                                      : 1\n        GPU Fabric GUID                                : 0x0000000000000000\n    Inforom Version\n        Image Version                                  : G005.0000.98.01\n        OEM Object                                     : 2.1\n        ECC Object                                     : N/A\n        Power Management Object                        : N/A\n    Inforom BBX Object Flush\n        Latest Timestamp                               : N/A\n        Latest Duration                                : N/A\n    Inforom Time Data\n        Time Run                                       : N/A\n    GPU Operation Mode\n        Current                                        : N/A\n        Pending                                        : N/A\n    GPU C2C Mode                                       : Disabled\n    GPU Virtualization Mode\n        Virtualization Mode                            : Pass-Through\n        Host VGPU Mode                                 : N/A\n        vGPU Heterogeneous Mode                        : N/A\n    GPU Recovery Action                                : None\n    GSP Firmware Version                               : 615.78.08\n    IBMNPU\n        Relaxed Ordering Mode                          : N/A\n    PCI\n        Bus                                            : 0x00\n        Device                                         : 0x04\n        Domain                                         : 0x0000\n        Base Classcode                                 : 0x3\n        Sub Classcode                                  : 0x0\n        Device Id                                      : 0x2B8510DE\n        Bus Id                                         : 00000000:00:04.0\n        Sub System Id                                  : 0x89EF1043\n        GPU Link Info\n            PCIe Generation\n                Max                                    : 5\n                Current                                : 5\n                Device Current                         : 5\n                Device Max                             : 5\n                Host Max                               : N/A\n            Link Width\n                Max                                    : 16x\n                Current                                : 16x\n        Bridge Chip\n            Type                                       : N/A\n            Firmware                                   : N/A\n        Replays Since Reset                            : 0\n        Replay Number Rollovers                        : 0\n        Tx Throughput                                  : 676 KB/s\n        Rx Throughput                                  : 486 KB/s\n        Atomic Caps Outbound                           : N/A\n        Atomic Caps Inbound                            : FETCHADD_32 FETCHADD_64 SWAP_32 SWAP_64 CAS_32 CAS_64 \n    Fan Speed                                          : 30 %\n    Performance State                                  : P0\n    Clocks Event Reasons\n        Idle                                           : Not Active\n        Applications Clocks Setting                    : Not Active\n        SW Power Cap                                   : Not Active\n        HW Slowdown                                    : Not Active\n            HW Thermal Slowdown                        : Not Active\n            HW Power Brake Slowdown                    : Not Active\n        Sync Boost                                     : Not Active\n        SW Thermal Slowdown                            : Not Active\n        Display Clock Setting                          : Not Active\n        Board Limit                                    : Not Active\n        Reliability                                    : Active\n    Clocks Event Reasons Counters\n        SW Power Capping                               : 218818 us\n        Sync Boost                                     : 0 us\n        SW Thermal Slowdown                            : 0 us\n        HW Thermal Slowdown                            : 0 us\n        HW Power Braking                               : 0 us\n    Sparse Operation Mode                              : N/A\n    FB Memory Usage\n        Total                                          : 32607 MiB\n        Reserved                                       : 405 MiB\n        Used                                           : 0 MiB\n        Free                                           : 32203 MiB\n    BAR1 Memory Usage\n        Total                                          : 32768 MiB\n        Used                                           : 0 MiB\n        Free                                           : 32768 MiB\n    Conf Compute Protected Memory Usage\n        Total                                          : 0 MiB\n        Used                                           : 0 MiB\n        Free                                           : 0 MiB\n    Compute Mode                                       : Default\n    Utilization\n        GPU                                            : 0 %\n        Memory                                         : 0 %\n        Encoder                                        : 0 %\n        Decoder                                        : 0 %\n        JPEG                                           : 0 %\n        OFA                                            : 0 %\n    Encoder Stats\n        Active Sessions                                : 0\n        Average FPS                                    : 0\n        Average Latency                                : 0\n    FBC Stats\n        Active Sessions                                : 0\n        Average FPS                                    : 0\n        Average Latency                                : 0\n    DRAM Encryption Mode\n        Current                                        : Disabled\n        Pending                                        : Disabled\n    ECC Mode\n        Current                                        : N/A\n        Pending                                        : N/A\n    ECC Errors\n        Volatile\n            SRAM Correctable                           : N/A\n            SRAM Uncorrectable Parity                  : N/A\n            SRAM Uncorrectable SEC-DED                 : N/A\n            DRAM Correctable                           : N/A\n            DRAM Uncorrectable                         : N/A\n        Aggregate\n            SRAM Correctable                           : N/A\n            SRAM Uncorrectable Parity                  : N/A\n            SRAM Uncorrectable SEC-DED                 : N/A\n            DRAM Correctable                           : N/A\n            DRAM Uncorrectable                         : N/A\n            SRAM Threshold Exceeded                    : N/A\n        Aggregate Uncorrectable SRAM Sources\n            SRAM L2                                    : N/A\n            SRAM SM                                    : N/A\n            SRAM Microcontroller                       : N/A\n            SRAM PCIE                                  : N/A\n            SRAM Other                                 : N/A\n        Channel Repair Pending                         : No\n        TPC Repair Pending                             : No\n        Unrepairable Memory                            : N/A\n    Retired Pages\n        Single Bit ECC                                 : N/A\n        Double Bit ECC                                 : N/A\n        Pending Page Blacklist                         : N/A\n    Remapped Rows                                      : N/A\n    Remapped Banks                                     : N/A\n    Temperature\n        GPU Current Temp                               : 36 C\n        GPU Current Max Temp                           : N/A\n        GPU Current T.Limit Temp                       : 54 C\n        GPU Shutdown T.Limit Temp Specification        : -5 C\n        GPU Slowdown T.Limit Temp Specification        : -2 C\n        GPU Max Operating T.Limit Temp Specification   : 0 C\n        GPU Target Temperature Specification           : N/A\n        Memory Current Temp                            : N/A\n        Memory Max Operating T.Limit Temp Specification: N/A\n    GPU Power Readings\n        Average Power Draw                             : 46.96 W\n        Instantaneous Power Draw                       : 54.17 W\n        GPU Ceiling Power Limit\n            Current Power Limit                        : 575.00 W\n            Requested Power Limit                      : 575.00 W\n            Default Power Limit                        : 575.00 W\n        GPU Base Power\n            Current Base Power                         : N/A\n            Requested Base Power                       : N/A\n            Default Base Power                         : N/A\n            Adaptive TGP Adjusted Base Power           : N/A\n        Min Power Limit                                : 400.00 W\n        Max Power Limit                                : 600.00 W\n    GPU Memory Power Readings \n        Average Power Draw                             : N/A\n        Instantaneous Power Draw                       : N/A\n    Module Power Readings\n        Average Power Draw                             : N/A\n        Instantaneous Power Draw                       : N/A\n        Current Power Limit                            : N/A\n        Requested Power Limit                          : N/A\n        Default Power Limit                            : N/A\n        Min Power Limit                                : N/A\n        Max Power Limit                                : N/A\n    Power Smoothing                                    : N/A\n    Workload Power Profiles\n        Requested Profiles                             : N/A\n        Enforced Profiles                              : N/A\n    EDPp Multiplier                                    : N/A\n    Clocks\n        Graphics                                       : 1440 MHz\n        SM                                             : 1440 MHz\n        Memory                                         : 14001 MHz\n        Video                                          : 1882 MHz\n    Applications Clocks\n        Graphics                                       : Requested functionality has been deprecated\n        Memory                                         : Requested functionality has been deprecated\n    Default Applications Clocks\n        Graphics                                       : Requested functionality has been deprecated\n        Memory                                         : Requested functionality has been deprecated\n    Deferred Clocks\n        Memory                                         : N/A\n    Max Clocks\n        Graphics                                       : 3090 MHz\n        SM                                             : 3090 MHz\n        Memory                                         : 14001 MHz\n        Video                                          : 3090 MHz\n    Max Customer Boost Clocks\n        Graphics                                       : N/A\n    Clock Policy\n        Auto Boost                                     : N/A\n        Auto Boost Default                             : N/A\n    DLA Clocks\n        Engine                                         : N/A\n        Max Engine                                     : N/A\n    Fabric\n        State                                          : N/A\n        Status                                         : N/A\n        CliqueId                                       : N/A\n        ClusterUUID                                    : N/A\n        Health\n            Summary                                    : N/A\n            Bandwidth                                  : N/A\n            Route Recovery in progress                 : N/A\n            Route Unhealthy                            : N/A\n            Access Timeout Recovery                    : N/A\n            Incorrect Configuration                    : N/A\n            Partition Assigned                         : N/A\n            Global Fabric Manager State                : N/A\n        Cliques                                        : \n    Processes                                          : None\n    Capabilities\n        EGM                                            : disabled\n\n",
+    "slo": {
+      "ttft_seconds": 1,
+      "max_single_token_itl_seconds": 0.05
+    },
+    "percentiles": "nearest-rank, all observed requests/tokens; finite tails, no confidence interval implied"
+  },
+  "manifest_date": "20261102T030138Z",
+  "analysis_sha256": "9b9d320218ce12a1dd8c90712ab34345553ee621512313f6df507e53c16d9ddf",
+  "boundary": "Instrumented client batch, one fresh prompt cohort; tokenization excluded. Compare latency against separate uninstrumented repeats.",
+  "profiles": [
+    {
+      "shape": [
+        512,
+        1
+      ],
+      "batch": 1,
+      "started_status": 200,
+      "client_window_us": 26858.269,
+      "layer_observed_union_us": {
+        "kernel": 4212.85099999997,
+        "copy": 2.815999999997075,
+        "launch": 888.0639999999948,
+        "scheduling": 22028.15200000001,
+        "request_path": 26858.269,
+        "allocation": 1855.8509999999824,
+        "cpu": 26858.269
+      },
+      "gpu_activity_union_us": 4215.666999999967,
+      "non_gpu_activity_wall_us": 22642.602000000035,
+      "gpu_activity_fraction_of_client_window": 0.1569597430124766,
+      "kernel_fraction_of_client_window": 0.15685489634495692,
+      "all_kernel_deletion_ceiling": 1.1860354708400598,
+      "all_copy_deletion_ceiling": 1.0001048576614961,
+      "fusion_required_kernel_time_reduction_for_1_3x": 1.4712274601981232,
+      "elementwise_named_kernel_union_us": 162.46199999999226,
+      "elementwise_complete_deletion_ceiling": 1.006085674802788,
+      "ideal_all_non_gpu_wall_deletion_ceiling": 6.371060380243557,
+      "fusion_required_gpu_time_reduction_for_1_3x_at_fixed_non_gpu": 1.470244703133129,
+      "fusion_required_gpu_time_reduction_after_zero_non_gpu": 0,
+      "kernels": {
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 1396.6669999999976
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 736.4609999999939
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_64x6_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_64x6_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 588.528999999995
+        },
+        "void flash::flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 64, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<128, 64, 128, 4, cutlass::bfloat16_t> >, true, false, false, false, true, false, false, false>(flash::Flash_fwd_params)": {
+          "calls": 28,
+          "sum_us": 491.6680000000033
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_32x10_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_32x10_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 406.03399999999965
+        },
+        "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, false, true, true, false, 6, false, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float> >(cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>)": {
+          "calls": 1,
+          "sum_us": 196.7619999999988
+        },
+        "triton_red_fused_3": {
+          "calls": 27,
+          "sum_us": 107.00599999999395
+        },
+        "void vllm::reshape_and_cache_flash_kernel<__nv_bfloat16, __nv_bfloat16, (vllm::Fp8KVCacheDataType)0>(__nv_bfloat16 const*, __nv_bfloat16 const*, __nv_bfloat16*, __nv_bfloat16*, long const*, long, long, long, long, long, int, int, int, float const*, float const*, int)": {
+          "calls": 28,
+          "sum_us": 76.54299999999421
+        },
+        "triton_poi_fused_mul_silu_slice_1": {
+          "calls": 28,
+          "sum_us": 56.606999999994514
+        },
+        "triton_per_fused_fused_add_rms_norm_2": {
+          "calls": 28,
+          "sum_us": 55.486000000000786
+        },
+        "triton_per_fused_fused_add_rms_norm_0": {
+          "calls": 28,
+          "sum_us": 48.12799999999697
+        },
+        "_apply_write_kernel": {
+          "calls": 4,
+          "sum_us": 9.183000000000902
+        },
+        "_gumbel_sample_kernel": {
+          "calls": 1,
+          "sum_us": 8.319999999999709
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 1,
+          "sum_us": 4.927999999999884
+        },
+        "triton_red_fused_1": {
+          "calls": 1,
+          "sum_us": 4.031999999999243
+        },
+        "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4> >(at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4>)": {
+          "calls": 1,
+          "sum_us": 2.7520000000004075
+        },
+        "_prepare_prefill_inputs_kernel": {
+          "calls": 1,
+          "sum_us": 2.463999999999942
+        },
+        "_gather_block_tables_kernel": {
+          "calls": 1,
+          "sum_us": 2.399999999999636
+        },
+        "_post_update_kernel": {
+          "calls": 1,
+          "sum_us": 2.271999999997206
+        },
+        "triton_per_fused__to_copy_embedding_rms_norm_0": {
+          "calls": 1,
+          "sum_us": 2.2409999999999854
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 1,
+          "sum_us": 1.9840000000003783
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 1,
+          "sum_us": 1.9840000000003783
+        },
+        "_compute_slot_mappings_kernel": {
+          "calls": 1,
+          "sum_us": 1.952000000001135
+        },
+        "_get_num_sampled_and_rejected_kernel": {
+          "calls": 1,
+          "sum_us": 1.8559999999997672
+        },
+        "_combine_sampled_and_draft_tokens_kernel": {
+          "calls": 1,
+          "sum_us": 1.4720000000015716
+        },
+        "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<int>, std::array<char*, 1ul> >(int, at::native::FillFunctor<int>, std::array<char*, 1ul>)": {
+          "calls": 2,
+          "sum_us": 1.408000000001266
+        },
+        "void at::native::_scatter_gather_elementwise_kernel<128, 8, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<8>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, long, at::native::TensorAssign const&)::{lambda(int)#1}>(int, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<8>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, long, at::native::TensorAssign const&)::{lambda(int)#1})": {
+          "calls": 1,
+          "sum_us": 1.3760000000002037
+        },
+        "_prepare_pos_seq_lens_kernel": {
+          "calls": 1,
+          "sum_us": 0.8959999999988213
+        },
+        "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<bool>, std::array<char*, 1ul> >(int, at::native::FillFunctor<bool>, std::array<char*, 1ul>)": {
+          "calls": 1,
+          "sum_us": 0.7680000000000291
+        },
+        "void (anonymous namespace)::elementwise_kernel_with_index<int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>(int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}, function_traits<at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>::result_type*)": {
+          "calls": 1,
+          "sum_us": 0.6720000000004802
+        }
+      },
+      "copies": {
+        "Memcpy HtoD (Pinned -> Device)": {
+          "calls": 5,
+          "sum_us": 1.3119999999998981,
+          "bytes": 660,
+          "byte_observations": 5
+        },
+        "Memcpy DtoH (Device -> Pinned)": {
+          "calls": 2,
+          "sum_us": 1.503999999997177,
+          "bytes": 12,
+          "byte_observations": 2
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "copy_byte_boundary": "bytes counts only complete events inside the client window; boundary-clipped payloads are separately recorded as an upper bound, never prorated by time",
+      "allocation_event_count": 708,
+      "allocated_bytes_event_sum": 647170052,
+      "freed_bytes_event_sum": 647170052,
+      "annotations": [
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639118286078,
+          "duration_us": 129.246
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639111605570,
+          "duration_us": 167.421
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639111226381,
+          "duration_us": 169.149
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639110849720,
+          "duration_us": 171.293
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639110472259,
+          "duration_us": 171.006
+        },
+        {
+          "name": "execute_context_1(512)_generation_0(0)",
+          "start_realtime_ns": 1793588639104959717,
+          "duration_us": 13251.357
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639110081999,
+          "duration_us": 173.021
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639109310886,
+          "duration_us": 176.732
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639108482366,
+          "duration_us": 180.988
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639109696186,
+          "duration_us": 176.029
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639106991049,
+          "duration_us": 154.878
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639108073962,
+          "duration_us": 191.708
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639107574937,
+          "duration_us": 243.386
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639108915441,
+          "duration_us": 178.269
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639111984599,
+          "duration_us": 172.253
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639112358636,
+          "duration_us": 173.341
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639112757728,
+          "duration_us": 182.365
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639113157940,
+          "duration_us": 168.382
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639113534186,
+          "duration_us": 168.861
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639113913598,
+          "duration_us": 169.533
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639114301683,
+          "duration_us": 169.469
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639114682344,
+          "duration_us": 173.533
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639115065501,
+          "duration_us": 170.365
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639115442162,
+          "duration_us": 170.333
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639115819174,
+          "duration_us": 260.027
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639116327255,
+          "duration_us": 168.062
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639116698733,
+          "duration_us": 188.188
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639117099457,
+          "duration_us": 169.245
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639117474230,
+          "duration_us": 169.565
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588639117860907,
+          "duration_us": 174.14
+        }
+      ],
+      "trace_files": [
+        {
+          "path": "/tmp/modelos-perf/traces/20261102T030138Z-vllm-prefill/profile/(none)_201.async_llm.1793588639136518323.pt.trace.json.gz",
+          "sha256": "9d53edc5392518e3cb4d859a19c71d36321d4632a22763e1ba9adbb486221972",
+          "baseTimeNanoseconds": 1790857026000000000
+        },
+        {
+          "path": "/tmp/modelos-perf/traces/20261102T030138Z-vllm-prefill/profile/rank0.1793588639169854976.pt.trace.json.gz",
+          "sha256": "a6dcfb57842986ef3478678e4e04bdf50abf9928a5b294c88e932514ccd07796",
+          "baseTimeNanoseconds": 1790857026000000000
+        }
+      ],
+      "attribution_limit": "Layer CPU/API unions overlap GPU and each other; name-selected annotations are coverage, not exclusive causal time. Uncovered wall includes uninstrumented scheduling, IPC, TCP, Python, polling and OS work; never assign it all to one layer.",
+      "minor_faults_delta": 95,
+      "major_faults_delta": 0,
+      "voluntary_context_switches_delta": 13,
+      "involuntary_context_switches_delta": 2,
+      "errors": 0
+    },
+    {
+      "shape": [
+        512,
+        1
+      ],
+      "batch": 4,
+      "started_status": 200,
+      "client_window_us": 39164.582,
+      "layer_observed_union_us": {
+        "kernel": 14172.202000000016,
+        "copy": 15.808999999997468,
+        "launch": 1659.5209999999834,
+        "scheduling": 31260.410999999996,
+        "request_path": 39164.582,
+        "allocation": 4037.5799999998735,
+        "cpu": 39164.582
+      },
+      "gpu_activity_union_us": 14188.011000000013,
+      "non_gpu_activity_wall_us": 24976.57099999999,
+      "gpu_activity_fraction_of_client_window": 0.3622663711820035,
+      "kernel_fraction_of_client_window": 0.3618627156546702,
+      "all_kernel_deletion_ceiling": 1.5670609201684682,
+      "all_copy_deletion_ceiling": 1.0004038185309154,
+      "fusion_required_kernel_time_reduction_for_1_3x": 0.6377259131318094,
+      "elementwise_named_kernel_union_us": 520.7539999999935,
+      "elementwise_complete_deletion_ceiling": 1.01347573537487,
+      "ideal_all_non_gpu_wall_deletion_ceiling": 2.760399748773804,
+      "fusion_required_gpu_time_reduction_for_1_3x_at_fixed_non_gpu": 0.6370153266401087,
+      "fusion_required_gpu_time_reduction_after_zero_non_gpu": 0,
+      "kernels": {
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8::Params)": {
+          "calls": 112,
+          "sum_us": 5826.2040000000125
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8::Params)": {
+          "calls": 56,
+          "sum_us": 4212.722999999987
+        },
+        "void flash::flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 64, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<128, 64, 128, 4, cutlass::bfloat16_t> >, true, false, false, false, true, false, false, false>(flash::Flash_fwd_params)": {
+          "calls": 56,
+          "sum_us": 1497.3260000000082
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_64x6_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_64x6_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 587.8209999999999
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_32x10_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_32x10_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 406.6099999999951
+        },
+        "triton_red_fused_3": {
+          "calls": 54,
+          "sum_us": 376.2430000000186
+        },
+        "void vllm::reshape_and_cache_flash_kernel<__nv_bfloat16, __nv_bfloat16, (vllm::Fp8KVCacheDataType)0>(__nv_bfloat16 const*, __nv_bfloat16 const*, __nv_bfloat16*, __nv_bfloat16*, long const*, long, long, long, long, long, int, int, int, float const*, float const*, int)": {
+          "calls": 56,
+          "sum_us": 248.66399999999885
+        },
+        "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, false, true, true, false, 6, false, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float> >(cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>)": {
+          "calls": 1,
+          "sum_us": 196.08899999999994
+        },
+        "triton_per_fused_fused_add_rms_norm_2": {
+          "calls": 56,
+          "sum_us": 195.19500000001062
+        },
+        "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8>(cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8::Params)": {
+          "calls": 1,
+          "sum_us": 194.74599999999919
+        },
+        "triton_poi_fused_mul_silu_slice_1": {
+          "calls": 56,
+          "sum_us": 185.97799999999552
+        },
+        "triton_per_fused_fused_add_rms_norm_0": {
+          "calls": 56,
+          "sum_us": 133.05299999998897
+        },
+        "_apply_write_kernel": {
+          "calls": 8,
+          "sum_us": 19.07299999999759
+        },
+        "_gumbel_sample_kernel": {
+          "calls": 2,
+          "sum_us": 16.254000000000815
+        },
+        "triton_red_fused_1": {
+          "calls": 2,
+          "sum_us": 14.144000000002052
+        },
+        "triton_per_fused__to_copy_embedding_rms_norm_0": {
+          "calls": 2,
+          "sum_us": 6.527999999998428
+        },
+        "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4> >(at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4>)": {
+          "calls": 2,
+          "sum_us": 5.599999999998545
+        },
+        "_prepare_prefill_inputs_kernel": {
+          "calls": 2,
+          "sum_us": 5.2479999999995925
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 1,
+          "sum_us": 4.99199999999837
+        },
+        "_post_update_kernel": {
+          "calls": 2,
+          "sum_us": 4.608000000000175
+        },
+        "_gather_block_tables_kernel": {
+          "calls": 2,
+          "sum_us": 4.576000000000931
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 2,
+          "sum_us": 4.1599999999998545
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 2,
+          "sum_us": 4.064000000002125
+        },
+        "_compute_slot_mappings_kernel": {
+          "calls": 2,
+          "sum_us": 3.838999999999942
+        },
+        "_get_num_sampled_and_rejected_kernel": {
+          "calls": 2,
+          "sum_us": 3.6160000000018044
+        },
+        "_combine_sampled_and_draft_tokens_kernel": {
+          "calls": 2,
+          "sum_us": 3.0720000000037544
+        },
+        "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<int>, std::array<char*, 1ul> >(int, at::native::FillFunctor<int>, std::array<char*, 1ul>)": {
+          "calls": 4,
+          "sum_us": 2.8479999999999563
+        },
+        "void at::native::_scatter_gather_elementwise_kernel<128, 8, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<8>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, long, at::native::TensorAssign const&)::{lambda(int)#1}>(int, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<8>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, long, at::native::TensorAssign const&)::{lambda(int)#1})": {
+          "calls": 2,
+          "sum_us": 2.8479999999944994
+        },
+        "_prepare_pos_seq_lens_kernel": {
+          "calls": 2,
+          "sum_us": 1.9200000000018917
+        },
+        "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<bool>, std::array<char*, 1ul> >(int, at::native::FillFunctor<bool>, std::array<char*, 1ul>)": {
+          "calls": 2,
+          "sum_us": 1.5999999999985448
+        },
+        "void (anonymous namespace)::elementwise_kernel_with_index<int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>(int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}, function_traits<at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>::result_type*)": {
+          "calls": 2,
+          "sum_us": 1.34400000000187
+        },
+        "void at::native::vectorized_gather_kernel<16, long>(char*, char*, long*, int, long, long, long, long, bool)": {
+          "calls": 1,
+          "sum_us": 1.2160000000003492
+        }
+      },
+      "copies": {
+        "Memcpy HtoD (Pinned -> Device)": {
+          "calls": 10,
+          "sum_us": 2.5910000000003492,
+          "bytes": 1608,
+          "byte_observations": 10
+        },
+        "Memcpy DtoH (Device -> Pinned)": {
+          "calls": 4,
+          "sum_us": 1.7920000000012806,
+          "bytes": 48,
+          "byte_observations": 4
+        },
+        "Memset (Device)": {
+          "calls": 28,
+          "sum_us": 11.425999999995838,
+          "bytes": 10752,
+          "byte_observations": 28
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "copy_byte_boundary": "bytes counts only complete events inside the client window; boundary-clipped payloads are separately recorded as an upper bound, never prorated by time",
+      "allocation_event_count": 1416,
+      "allocated_bytes_event_sum": 2596635144,
+      "freed_bytes_event_sum": 2596635144,
+      "annotations": [
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640416548342,
+          "duration_us": 173.34
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640426670628,
+          "duration_us": 309.367
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640416149635,
+          "duration_us": 181.308
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640426316912,
+          "duration_us": 308.247
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640415712914,
+          "duration_us": 206.459
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640425952796,
+          "duration_us": 308.951
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640414857935,
+          "duration_us": 577.518
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640425587048,
+          "duration_us": 309.656
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640414465468,
+          "duration_us": 180.732
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640425224852,
+          "duration_us": 309.624
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640414074825,
+          "duration_us": 178.556
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640424847745,
+          "duration_us": 309.335
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640413683542,
+          "duration_us": 181.756
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640424464941,
+          "duration_us": 309.496
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640413311746,
+          "duration_us": 170.781
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640424113209,
+          "duration_us": 308.984
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640412934287,
+          "duration_us": 172.828
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640423738406,
+          "duration_us": 308.247
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640412539452,
+          "duration_us": 171.836
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640423381426,
+          "duration_us": 307.959
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640412155913,
+          "duration_us": 169.852
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640423021182,
+          "duration_us": 308.695
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640411780566,
+          "duration_us": 173.116
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640420407541,
+          "duration_us": 118.43
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640422654154,
+          "duration_us": 309.08
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640411408610,
+          "duration_us": 173.052
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640422289014,
+          "duration_us": 309.464
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640421911907,
+          "duration_us": 309.367
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640410661019,
+          "duration_us": 176.092
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640421536879,
+          "duration_us": 310.232
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640410294215,
+          "duration_us": 169.949
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640421157948,
+          "duration_us": 309.656
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640407199247,
+          "duration_us": 178.94
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640430715452,
+          "duration_us": 219.931
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640406393642,
+          "duration_us": 187.707
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640405483368,
+          "duration_us": 108.799
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640407987669,
+          "duration_us": 175.484
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640406799004,
+          "duration_us": 187.196
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640407592450,
+          "duration_us": 175.196
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640408370856,
+          "duration_us": 170.3
+        },
+        {
+          "name": "execute_context_1(512)_generation_0(0)",
+          "start_realtime_ns": 1793588640403912093,
+          "duration_us": 13007.439
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640408767546,
+          "duration_us": 180.668
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640411039086,
+          "duration_us": 169.309
+        },
+        {
+          "name": "execute_context_3(1536)_generation_0(0)",
+          "start_realtime_ns": 1793588640419204733,
+          "duration_us": 11507.554
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640409160173,
+          "duration_us": 171.548
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640409534753,
+          "duration_us": 172.252
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640409921204,
+          "duration_us": 170.012
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640420720043,
+          "duration_us": 324.919
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640416980136,
+          "duration_us": 132.797
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640427046167,
+          "duration_us": 309.912
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640427410155,
+          "duration_us": 308.44
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640427776703,
+          "duration_us": 309.943
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640428152210,
+          "duration_us": 308.76
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640428517990,
+          "duration_us": 309.336
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640428909305,
+          "duration_us": 308.856
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640429264685,
+          "duration_us": 308.728
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640429615777,
+          "duration_us": 309.176
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640429994836,
+          "duration_us": 309.688
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640405934681,
+          "duration_us": 227.515
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588640430361320,
+          "duration_us": 308.216
+        }
+      ],
+      "trace_files": [
+        {
+          "path": "/tmp/modelos-perf/traces/20261102T030138Z-vllm-prefill/profile/(none)_201.async_llm.1793588640460889745.pt.trace.json.gz",
+          "sha256": "789cce8b00f98525fbc7358d8fbd0dc27c5151bf40957559a528fda38f8c6f40",
+          "baseTimeNanoseconds": 1790857026000000000
+        },
+        {
+          "path": "/tmp/modelos-perf/traces/20261102T030138Z-vllm-prefill/profile/rank0.1793588640509330796.pt.trace.json.gz",
+          "sha256": "41aa599fdb7af5cdffde6dc0db1e7a6c3e5c8b5e173e9f1bdd0b3cb8c6eada78",
+          "baseTimeNanoseconds": 1790857026000000000
+        }
+      ],
+      "attribution_limit": "Layer CPU/API unions overlap GPU and each other; name-selected annotations are coverage, not exclusive causal time. Uncovered wall includes uninstrumented scheduling, IPC, TCP, Python, polling and OS work; never assign it all to one layer.",
+      "minor_faults_delta": 507,
+      "major_faults_delta": 0,
+      "voluntary_context_switches_delta": 13,
+      "involuntary_context_switches_delta": 0,
+      "errors": 0
+    },
+    {
+      "shape": [
+        1024,
+        1
+      ],
+      "batch": 1,
+      "started_status": 200,
+      "client_window_us": 21777.339,
+      "layer_observed_union_us": {
+        "kernel": 7500.214000000003,
+        "copy": 2.241000000002714,
+        "launch": 857.3539999999957,
+        "scheduling": 16016.702999999998,
+        "request_path": 21777.339,
+        "allocation": 1787.8550000000014,
+        "cpu": 21777.339
+      },
+      "gpu_activity_union_us": 7502.455000000005,
+      "non_gpu_activity_wall_us": 14274.883999999995,
+      "gpu_activity_fraction_of_client_window": 0.3445074258154316,
+      "kernel_fraction_of_client_window": 0.3444045206808785,
+      "all_kernel_deletion_ceiling": 1.525330835164643,
+      "all_copy_deletion_ceiling": 1.0001029157251096,
+      "fusion_required_kernel_time_reduction_for_1_3x": 0.6700528503894381,
+      "elementwise_named_kernel_union_us": 245.1419999999962,
+      "elementwise_complete_deletion_ceiling": 1.0113849041971887,
+      "ideal_all_non_gpu_wall_deletion_ceiling": 2.9026950511532537,
+      "fusion_required_gpu_time_reduction_for_1_3x_at_fixed_non_gpu": 0.6698527041122896,
+      "fusion_required_gpu_time_reduction_after_zero_non_gpu": 0,
+      "kernels": {
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 2170.1009999999915
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 1401.7079999999996
+        },
+        "void flash::flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 64, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<128, 64, 128, 4, cutlass::bfloat16_t> >, true, false, false, false, true, false, false, false>(flash::Flash_fwd_params)": {
+          "calls": 28,
+          "sum_us": 1333.1690000000053
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x128_64x3_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x128_64x3_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 1055.3519999999999
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 732.6130000000085
+        },
+        "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, false, true, true, false, 6, false, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float> >(cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>)": {
+          "calls": 1,
+          "sum_us": 197.65699999999924
+        },
+        "triton_red_fused_3": {
+          "calls": 27,
+          "sum_us": 186.46100000000206
+        },
+        "void vllm::reshape_and_cache_flash_kernel<__nv_bfloat16, __nv_bfloat16, (vllm::Fp8KVCacheDataType)0>(__nv_bfloat16 const*, __nv_bfloat16 const*, __nv_bfloat16*, __nv_bfloat16*, long const*, long, long, long, long, long, int, int, int, float const*, float const*, int)": {
+          "calls": 28,
+          "sum_us": 124.3819999999987
+        },
+        "triton_poi_fused_mul_silu_slice_1": {
+          "calls": 28,
+          "sum_us": 94.9060000000045
+        },
+        "triton_per_fused_fused_add_rms_norm_2": {
+          "calls": 28,
+          "sum_us": 85.43999999999414
+        },
+        "triton_per_fused_fused_add_rms_norm_0": {
+          "calls": 28,
+          "sum_us": 61.37199999999757
+        },
+        "_apply_write_kernel": {
+          "calls": 4,
+          "sum_us": 9.182000000000698
+        },
+        "_gumbel_sample_kernel": {
+          "calls": 1,
+          "sum_us": 8.128000000000611
+        },
+        "triton_red_fused_1": {
+          "calls": 1,
+          "sum_us": 7.040000000000873
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 1,
+          "sum_us": 4.927999999999884
+        },
+        "triton_per_fused__to_copy_embedding_rms_norm_0": {
+          "calls": 1,
+          "sum_us": 3.423999999999978
+        },
+        "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4> >(at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4>)": {
+          "calls": 1,
+          "sum_us": 2.7520000000004075
+        },
+        "_prepare_prefill_inputs_kernel": {
+          "calls": 1,
+          "sum_us": 2.5599999999994907
+        },
+        "_post_update_kernel": {
+          "calls": 1,
+          "sum_us": 2.367999999998574
+        },
+        "_gather_block_tables_kernel": {
+          "calls": 1,
+          "sum_us": 2.3040000000000873
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 1,
+          "sum_us": 1.952000000001135
+        },
+        "_compute_slot_mappings_kernel": {
+          "calls": 1,
+          "sum_us": 1.9200000000000728
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 1,
+          "sum_us": 1.9199999999982538
+        },
+        "_get_num_sampled_and_rejected_kernel": {
+          "calls": 1,
+          "sum_us": 1.7920000000012806
+        },
+        "_combine_sampled_and_draft_tokens_kernel": {
+          "calls": 1,
+          "sum_us": 1.5360000000000582
+        },
+        "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<int>, std::array<char*, 1ul> >(int, at::native::FillFunctor<int>, std::array<char*, 1ul>)": {
+          "calls": 2,
+          "sum_us": 1.408000000001266
+        },
+        "void at::native::_scatter_gather_elementwise_kernel<128, 8, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<8>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, long, at::native::TensorAssign const&)::{lambda(int)#1}>(int, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<8>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, long, at::native::TensorAssign const&)::{lambda(int)#1})": {
+          "calls": 1,
+          "sum_us": 1.375
+        },
+        "_prepare_pos_seq_lens_kernel": {
+          "calls": 1,
+          "sum_us": 0.9279999999998836
+        },
+        "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<bool>, std::array<char*, 1ul> >(int, at::native::FillFunctor<bool>, std::array<char*, 1ul>)": {
+          "calls": 1,
+          "sum_us": 0.8319999999994252
+        },
+        "void (anonymous namespace)::elementwise_kernel_with_index<int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>(int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}, function_traits<at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>::result_type*)": {
+          "calls": 1,
+          "sum_us": 0.7039999999997235
+        }
+      },
+      "copies": {
+        "Memcpy HtoD (Pinned -> Device)": {
+          "calls": 5,
+          "sum_us": 1.3449999999984357,
+          "bytes": 788,
+          "byte_observations": 5
+        },
+        "Memcpy DtoH (Device -> Pinned)": {
+          "calls": 2,
+          "sum_us": 0.8960000000042783,
+          "bytes": 12,
+          "byte_observations": 2
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "copy_byte_boundary": "bytes counts only complete events inside the client window; boundary-clipped payloads are separately recorded as an upper bound, never prorated by time",
+      "allocation_event_count": 708,
+      "allocated_bytes_event_sum": 1294010372,
+      "freed_bytes_event_sum": 1294010372,
+      "annotations": [
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643245800094,
+          "duration_us": 174.332
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643239232385,
+          "duration_us": 227.61
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643238849934,
+          "duration_us": 229.978
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643238465339,
+          "duration_us": 229.434
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643238093896,
+          "duration_us": 229.722
+        },
+        {
+          "name": "execute_context_1(1024)_generation_0(0)",
+          "start_realtime_ns": 1793588643233222160,
+          "duration_us": 12541.521
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643237699574,
+          "duration_us": 234.682
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643236943184,
+          "duration_us": 230.01
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643236153163,
+          "duration_us": 231.738
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643237323811,
+          "duration_us": 228.186
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643234835897,
+          "duration_us": 110.27
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643235746265,
+          "duration_us": 235.322
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643235274122,
+          "duration_us": 248.601
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643236537118,
+          "duration_us": 230.586
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643239604980,
+          "duration_us": 227.93
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643239986983,
+          "duration_us": 228.634
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643240353818,
+          "duration_us": 226.394
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643240730989,
+          "duration_us": 236.602
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643241129375,
+          "duration_us": 229.146
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643241507730,
+          "duration_us": 229.658
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643241916932,
+          "duration_us": 231.578
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643242304727,
+          "duration_us": 227.866
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643242682633,
+          "duration_us": 229.403
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643243074140,
+          "duration_us": 229.498
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643243454895,
+          "duration_us": 229.338
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643243859489,
+          "duration_us": 230.138
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643244243668,
+          "duration_us": 229.082
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643244620263,
+          "duration_us": 227.578
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643245015545,
+          "duration_us": 228.762
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588643245390092,
+          "duration_us": 228.474
+        }
+      ],
+      "trace_files": [
+        {
+          "path": "/tmp/modelos-perf/traces/20261102T030138Z-vllm-prefill/profile/(none)_201.async_llm.1793588643259088314.pt.trace.json.gz",
+          "sha256": "cb453a76f03122b0af1f2052defd864a95a5aed56d69259f7388427e41427c54",
+          "baseTimeNanoseconds": 1790857026000000000
+        },
+        {
+          "path": "/tmp/modelos-perf/traces/20261102T030138Z-vllm-prefill/profile/rank0.1793588643284740928.pt.trace.json.gz",
+          "sha256": "bed84f013e70a1a26ae4eb00ad52d5990c24ce8a6f1a7f33051b6e63677c283b",
+          "baseTimeNanoseconds": 1790857026000000000
+        }
+      ],
+      "attribution_limit": "Layer CPU/API unions overlap GPU and each other; name-selected annotations are coverage, not exclusive causal time. Uncovered wall includes uninstrumented scheduling, IPC, TCP, Python, polling and OS work; never assign it all to one layer.",
+      "minor_faults_delta": 2,
+      "major_faults_delta": 0,
+      "voluntary_context_switches_delta": 5,
+      "involuntary_context_switches_delta": 0,
+      "errors": 0
+    },
+    {
+      "shape": [
+        1024,
+        1
+      ],
+      "batch": 4,
+      "started_status": 200,
+      "client_window_us": 54979.825,
+      "layer_observed_union_us": {
+        "kernel": 27036.54699999999,
+        "copy": 20.48199999998542,
+        "launch": 2509.130999999972,
+        "scheduling": 46645.714000000014,
+        "request_path": 54979.825,
+        "allocation": 5458.638000000026,
+        "cpu": 54979.825
+      },
+      "gpu_activity_union_us": 27055.90899999998,
+      "non_gpu_activity_wall_us": 27923.916000000016,
+      "gpu_activity_fraction_of_client_window": 0.49210613165829437,
+      "kernel_fraction_of_client_window": 0.49175396611393346,
+      "all_kernel_deletion_ceiling": 1.9675510153103721,
+      "all_copy_deletion_ceiling": 1.0003726754884967,
+      "fusion_required_kernel_time_reduction_for_1_3x": 0.46927782320267936,
+      "elementwise_named_kernel_union_us": 927.3929999999909,
+      "elementwise_complete_deletion_ceiling": 1.0171572853558188,
+      "ideal_all_non_gpu_wall_deletion_ceiling": 2.032081975142659,
+      "fusion_required_gpu_time_reduction_for_1_3x_at_fixed_non_gpu": 0.4689419942636906,
+      "fusion_required_gpu_time_reduction_after_zero_non_gpu": 0,
+      "kernels": {
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8::Params)": {
+          "calls": 84,
+          "sum_us": 11216.484999999999
+        },
+        "void flash::flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 64, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<128, 64, 128, 4, cutlass::bfloat16_t> >, true, false, false, false, true, false, false, false>(flash::Flash_fwd_params)": {
+          "calls": 56,
+          "sum_us": 4217.324000000013
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 2878.4780000000064
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8::Params)": {
+          "calls": 56,
+          "sum_us": 2870.1540000000095
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 2181.796000000002
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x128_64x3_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x128_64x3_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 1060.801000000005
+        },
+        "triton_red_fused_3": {
+          "calls": 54,
+          "sum_us": 683.1119999999992
+        },
+        "void vllm::reshape_and_cache_flash_kernel<__nv_bfloat16, __nv_bfloat16, (vllm::Fp8KVCacheDataType)0>(__nv_bfloat16 const*, __nv_bfloat16 const*, __nv_bfloat16*, __nv_bfloat16*, long const*, long, long, long, long, long, int, int, int, float const*, float const*, int)": {
+          "calls": 56,
+          "sum_us": 491.4189999999653
+        },
+        "triton_per_fused_fused_add_rms_norm_2": {
+          "calls": 56,
+          "sum_us": 384.7610000000077
+        },
+        "triton_poi_fused_mul_silu_slice_1": {
+          "calls": 56,
+          "sum_us": 332.20600000002014
+        },
+        "triton_per_fused_fused_add_rms_norm_0": {
+          "calls": 56,
+          "sum_us": 198.8099999999613
+        },
+        "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, false, true, true, false, 6, false, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float> >(cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>)": {
+          "calls": 1,
+          "sum_us": 196.95500000000175
+        },
+        "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8>(cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8::Params)": {
+          "calls": 1,
+          "sum_us": 195.06700000000274
+        },
+        "triton_red_fused_1": {
+          "calls": 2,
+          "sum_us": 25.534999999999854
+        },
+        "_apply_write_kernel": {
+          "calls": 8,
+          "sum_us": 19.039999999995416
+        },
+        "_gumbel_sample_kernel": {
+          "calls": 2,
+          "sum_us": 16.317999999995664
+        },
+        "triton_per_fused__to_copy_embedding_rms_norm_0": {
+          "calls": 2,
+          "sum_us": 11.616000000001804
+        },
+        "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4> >(at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4>)": {
+          "calls": 2,
+          "sum_us": 5.696000000003551
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 1,
+          "sum_us": 5.43999999999869
+        },
+        "_prepare_prefill_inputs_kernel": {
+          "calls": 2,
+          "sum_us": 5.0879999999961
+        },
+        "_gather_block_tables_kernel": {
+          "calls": 2,
+          "sum_us": 4.735999999998967
+        },
+        "_post_update_kernel": {
+          "calls": 2,
+          "sum_us": 4.640000000003056
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 2,
+          "sum_us": 4.3510000000060245
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 2,
+          "sum_us": 4.191000000002532
+        },
+        "_compute_slot_mappings_kernel": {
+          "calls": 2,
+          "sum_us": 3.9680000000007567
+        },
+        "_get_num_sampled_and_rejected_kernel": {
+          "calls": 2,
+          "sum_us": 3.6159999999981665
+        },
+        "_combine_sampled_and_draft_tokens_kernel": {
+          "calls": 2,
+          "sum_us": 3.1679999999996653
+        },
+        "void at::native::_scatter_gather_elementwise_kernel<128, 8, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<8>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, long, at::native::TensorAssign const&)::{lambda(int)#1}>(int, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<8>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, long, at::native::TensorAssign const&)::{lambda(int)#1})": {
+          "calls": 2,
+          "sum_us": 2.911999999992986
+        },
+        "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<int>, std::array<char*, 1ul> >(int, at::native::FillFunctor<int>, std::array<char*, 1ul>)": {
+          "calls": 4,
+          "sum_us": 2.8800000000046566
+        },
+        "_prepare_pos_seq_lens_kernel": {
+          "calls": 2,
+          "sum_us": 2.0160000000014406
+        },
+        "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<bool>, std::array<char*, 1ul> >(int, at::native::FillFunctor<bool>, std::array<char*, 1ul>)": {
+          "calls": 2,
+          "sum_us": 1.5360000000000582
+        },
+        "void (anonymous namespace)::elementwise_kernel_with_index<int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>(int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}, function_traits<at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>::result_type*)": {
+          "calls": 2,
+          "sum_us": 1.3440000000027794
+        },
+        "void at::native::vectorized_gather_kernel<16, long>(char*, char*, long*, int, long, long, long, long, bool)": {
+          "calls": 1,
+          "sum_us": 1.0879999999961
+        }
+      },
+      "copies": {
+        "Memcpy HtoD (Pinned -> Device)": {
+          "calls": 10,
+          "sum_us": 2.7850000000034925,
+          "bytes": 2120,
+          "byte_observations": 10
+        },
+        "Memcpy DtoH (Device -> Pinned)": {
+          "calls": 4,
+          "sum_us": 2.0159999999923457,
+          "bytes": 48,
+          "byte_observations": 4
+        },
+        "Memset (Device)": {
+          "calls": 28,
+          "sum_us": 15.68099999998958,
+          "bytes": 10752,
+          "byte_observations": 28
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "copy_byte_boundary": "bytes counts only complete events inside the client window; boundary-clipped payloads are separately recorded as an upper bound, never prorated by time",
+      "allocation_event_count": 1416,
+      "allocated_bytes_event_sum": 5175997448,
+      "freed_bytes_event_sum": 5175997448,
+      "annotations": [
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644795048675,
+          "duration_us": 243.931
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644812738597,
+          "duration_us": 574.962
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644794559185,
+          "duration_us": 244.315
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644812045721,
+          "duration_us": 575.442
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644794076415,
+          "duration_us": 243.835
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644811354957,
+          "duration_us": 574.706
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644793581869,
+          "duration_us": 246.011
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644810662753,
+          "duration_us": 575.25
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644793096507,
+          "duration_us": 245.211
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644809970485,
+          "duration_us": 575.058
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644792575402,
+          "duration_us": 257.275
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644809278793,
+          "duration_us": 575.538
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644792089656,
+          "duration_us": 243.739
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644808586397,
+          "duration_us": 576.049
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644791599654,
+          "duration_us": 245.755
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644807894961,
+          "duration_us": 574.609
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644791122100,
+          "duration_us": 243.099
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644807203109,
+          "duration_us": 575.665
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644790628994,
+          "duration_us": 245.275
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644806508697,
+          "duration_us": 577.233
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644790132177,
+          "duration_us": 244.378
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644805816557,
+          "duration_us": 576.497
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644789625823,
+          "duration_us": 256.123
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644801130292,
+          "duration_us": 232.027
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644805122145,
+          "duration_us": 577.233
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644789138797,
+          "duration_us": 242.811
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644804428309,
+          "duration_us": 576.657
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644803734313,
+          "duration_us": 576.017
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644788143626,
+          "duration_us": 244.315
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644803039069,
+          "duration_us": 578.193
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644787649816,
+          "duration_us": 250.843
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644802344497,
+          "duration_us": 577.041
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644783532271,
+          "duration_us": 271.29
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644820363882,
+          "duration_us": 406.518
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644782482861,
+          "duration_us": 265.402
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644781159891,
+          "duration_us": 185.309
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644784590928,
+          "duration_us": 263.866
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644783029085,
+          "duration_us": 248.379
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644784081567,
+          "duration_us": 248.698
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644785114945,
+          "duration_us": 246.843
+        },
+        {
+          "name": "execute_context_1(1024)_generation_0(0)",
+          "start_realtime_ns": 1793588644778616860,
+          "duration_us": 16901.883
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644785627506,
+          "duration_us": 251.547
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644788625948,
+          "duration_us": 261.562
+        },
+        {
+          "name": "execute_context_3(3072)_generation_0(0)",
+          "start_realtime_ns": 1793588644799246346,
+          "duration_us": 21117.186
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644786129156,
+          "duration_us": 247.067
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644786626325,
+          "duration_us": 255.963
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644787156486,
+          "duration_us": 245.627
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644801649381,
+          "duration_us": 578.737
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644795563252,
+          "duration_us": 188.317
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644813429810,
+          "duration_us": 574.897
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644814120222,
+          "duration_us": 576.177
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644814813162,
+          "duration_us": 576.561
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644815506390,
+          "duration_us": 576.273
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644816199362,
+          "duration_us": 576.849
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644816892814,
+          "duration_us": 577.169
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644817586970,
+          "duration_us": 578.161
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644818282726,
+          "duration_us": 577.617
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644818976594,
+          "duration_us": 576.657
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644781867902,
+          "duration_us": 315.161
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588644819670334,
+          "duration_us": 576.561
+        }
+      ],
+      "trace_files": [
+        {
+          "path": "/tmp/modelos-perf/traces/20261102T030138Z-vllm-prefill/profile/(none)_201.async_llm.1793588644849289360.pt.trace.json.gz",
+          "sha256": "a6a843e8e9799e46ff74ef4de43c11c54f2e93eea0c066f059121bac4803bb6d",
+          "baseTimeNanoseconds": 1790857026000000000
+        },
+        {
+          "path": "/tmp/modelos-perf/traces/20261102T030138Z-vllm-prefill/profile/rank0.1793588644894430023.pt.trace.json.gz",
+          "sha256": "6fd357e6440da4e28f67e6a9d82d669f1142e853a2e23b1e24915a024347ba3d",
+          "baseTimeNanoseconds": 1790857026000000000
+        }
+      ],
+      "attribution_limit": "Layer CPU/API unions overlap GPU and each other; name-selected annotations are coverage, not exclusive causal time. Uncovered wall includes uninstrumented scheduling, IPC, TCP, Python, polling and OS work; never assign it all to one layer.",
+      "minor_faults_delta": 0,
+      "major_faults_delta": 0,
+      "voluntary_context_switches_delta": 15,
+      "involuntary_context_switches_delta": 1,
+      "errors": 0
+    },
+    {
+      "shape": [
+        2048,
+        4
+      ],
+      "batch": 1,
+      "started_status": 200,
+      "client_window_us": 35077.002,
+      "layer_observed_union_us": {
+        "kernel": 20525.89200000005,
+        "copy": 7.58400000000438,
+        "launch": 2462.4640000000245,
+        "scheduling": 30390.097000000012,
+        "request_path": 35077.002,
+        "allocation": 3374.7340000000354,
+        "cpu": 35077.002
+      },
+      "gpu_activity_union_us": 20530.34000000005,
+      "non_gpu_activity_wall_us": 14546.66199999995,
+      "gpu_activity_fraction_of_client_window": 0.5852934637914623,
+      "kernel_fraction_of_client_window": 0.5851666570592335,
+      "all_kernel_deletion_ceiling": 2.410606613516091,
+      "all_copy_deletion_ceiling": 1.0002162567967339,
+      "fusion_required_kernel_time_reduction_for_1_3x": 0.3943649693387626,
+      "elementwise_named_kernel_union_us": 764.1660000000174,
+      "elementwise_complete_deletion_ceiling": 1.0222705578751934,
+      "ideal_all_non_gpu_wall_deletion_ceiling": 1.7085446222517462,
+      "fusion_required_gpu_time_reduction_for_1_3x_at_fixed_non_gpu": 0.3942795282119415,
+      "fusion_required_gpu_time_reduction_after_zero_non_gpu": 0,
+      "kernels": {
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8::Params)": {
+          "calls": 56,
+          "sum_us": 6999.4639999999945
+        },
+        "void flash::flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 64, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<128, 64, 128, 4, cutlass::bfloat16_t> >, true, false, false, false, true, false, false, false>(flash::Flash_fwd_params)": {
+          "calls": 28,
+          "sum_us": 3772.2990000000045
+        },
+        "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, false, true, true, false, 6, false, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float> >(cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>)": {
+          "calls": 340,
+          "sum_us": 3202.648999999965
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x256_32x4_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x256_32x4_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 2030.0509999999922
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 1382.4519999999993
+        },
+        "void flash::flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 64, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<128, 64, 128, 4, cutlass::bfloat16_t> >, false, false, false, false, true, false, true, false>(flash::Flash_fwd_params)": {
+          "calls": 84,
+          "sum_us": 743.2430000000095
+        },
+        "void flash::flash_fwd_splitkv_combine_kernel<Flash_fwd_kernel_traits<128, 64, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<128, 64, 128, 4, cutlass::bfloat16_t> >, 4, 5, true>(flash::Flash_fwd_params)": {
+          "calls": 84,
+          "sum_us": 589.9080000000213
+        },
+        "triton_red_fused_3": {
+          "calls": 108,
+          "sum_us": 435.3119999999981
+        },
+        "void vllm::reshape_and_cache_flash_kernel<__nv_bfloat16, __nv_bfloat16, (vllm::Fp8KVCacheDataType)0>(__nv_bfloat16 const*, __nv_bfloat16 const*, __nv_bfloat16*, __nv_bfloat16*, long const*, long, long, long, long, long, int, int, int, float const*, float const*, int)": {
+          "calls": 112,
+          "sum_us": 372.880000000021
+        },
+        "triton_per_fused_fused_add_rms_norm_2": {
+          "calls": 112,
+          "sum_us": 332.6260000000293
+        },
+        "triton_poi_fused_mul_silu_slice_1": {
+          "calls": 112,
+          "sum_us": 230.99800000000323
+        },
+        "triton_per_fused_fused_add_rms_norm_0": {
+          "calls": 112,
+          "sum_us": 190.3019999999815
+        },
+        "memcpy32_post": {
+          "calls": 87,
+          "sum_us": 59.32700000000477
+        },
+        "_gumbel_sample_kernel": {
+          "calls": 4,
+          "sum_us": 30.656000000002678
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 4,
+          "sum_us": 20.67199999999866
+        },
+        "triton_red_fused_1": {
+          "calls": 4,
+          "sum_us": 16.446999999998297
+        },
+        "_apply_write_kernel": {
+          "calls": 5,
+          "sum_us": 12.479000000001179
+        },
+        "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4> >(at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4>)": {
+          "calls": 4,
+          "sum_us": 11.166999999994005
+        },
+        "triton_per_fused__to_copy_embedding_rms_norm_0": {
+          "calls": 4,
+          "sum_us": 10.24000000000342
+        },
+        "_post_update_kernel": {
+          "calls": 4,
+          "sum_us": 9.984000000007654
+        },
+        "_gather_block_tables_kernel": {
+          "calls": 4,
+          "sum_us": 9.952000000002954
+        },
+        "_compute_slot_mappings_kernel": {
+          "calls": 4,
+          "sum_us": 8.57600000000366
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 4,
+          "sum_us": 8.063999999998487
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 4,
+          "sum_us": 7.679000000000087
+        },
+        "_get_num_sampled_and_rejected_kernel": {
+          "calls": 4,
+          "sum_us": 7.16800000000876
+        },
+        "_combine_sampled_and_draft_tokens_kernel": {
+          "calls": 4,
+          "sum_us": 7.167000000001281
+        },
+        "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<int>, std::array<char*, 1ul> >(int, at::native::FillFunctor<int>, std::array<char*, 1ul>)": {
+          "calls": 8,
+          "sum_us": 5.793000000000575
+        },
+        "void at::native::_scatter_gather_elementwise_kernel<128, 8, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<8>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, long, at::native::TensorAssign const&)::{lambda(int)#1}>(int, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<8>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, long, at::native::TensorAssign const&)::{lambda(int)#1})": {
+          "calls": 4,
+          "sum_us": 5.728000000002794
+        },
+        "_prepare_pos_seq_lens_kernel": {
+          "calls": 4,
+          "sum_us": 3.775999999998021
+        },
+        "_prepare_prefill_inputs_kernel": {
+          "calls": 1,
+          "sum_us": 3.2640000000001237
+        },
+        "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<bool>, std::array<char*, 1ul> >(int, at::native::FillFunctor<bool>, std::array<char*, 1ul>)": {
+          "calls": 4,
+          "sum_us": 2.8479999999999563
+        },
+        "void (anonymous namespace)::elementwise_kernel_with_index<int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>(int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}, function_traits<at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>::result_type*)": {
+          "calls": 4,
+          "sum_us": 2.721000000003187
+        }
+      },
+      "copies": {
+        "Memcpy HtoD (Pinned -> Device)": {
+          "calls": 12,
+          "sum_us": 3.263999999997395,
+          "bytes": 2620,
+          "byte_observations": 12
+        },
+        "Memcpy DtoH (Device -> Pinned)": {
+          "calls": 8,
+          "sum_us": 4.320000000006985,
+          "bytes": 48,
+          "byte_observations": 8
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "copy_byte_boundary": "bytes counts only complete events inside the client window; boundary-clipped payloads are separately recorded as an upper bound, never prorated by time",
+      "allocation_event_count": 800,
+      "allocated_bytes_event_sum": 2588633104,
+      "freed_bytes_event_sum": 2588633104,
+      "annotations": [
+        {
+          "name": "execute_context_0(0)_generation_1(1)",
+          "start_realtime_ns": 1793588647969823979,
+          "duration_us": 2139.391
+        },
+        {
+          "name": "execute_context_0(0)_generation_1(1)",
+          "start_realtime_ns": 1793588647967198365,
+          "duration_us": 2400.727
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647962372692,
+          "duration_us": 288.985
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647953053719,
+          "duration_us": 406.069
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647952503944,
+          "duration_us": 403.734
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647951954105,
+          "duration_us": 404.917
+        },
+        {
+          "name": "execute_context_0(0)_generation_1(1)",
+          "start_realtime_ns": 1793588647963863813,
+          "duration_us": 2725.325
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647951404362,
+          "duration_us": 404.822
+        },
+        {
+          "name": "execute_context_1(2048)_generation_0(0)",
+          "start_realtime_ns": 1793588647944351911,
+          "duration_us": 18020.399
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647950852859,
+          "duration_us": 406.166
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647949752798,
+          "duration_us": 405.333
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647948649568,
+          "duration_us": 404.374
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647950303501,
+          "duration_us": 404.373
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647946735932,
+          "duration_us": 197.34
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647948095026,
+          "duration_us": 404.053
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647947417287,
+          "duration_us": 436.596
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647949203471,
+          "duration_us": 404.086
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647953604646,
+          "duration_us": 404.725
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647954154229,
+          "duration_us": 403.733
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647954703043,
+          "duration_us": 404.758
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647955251730,
+          "duration_us": 404.086
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647955800257,
+          "duration_us": 403.701
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647956346960,
+          "duration_us": 402.773
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647956894879,
+          "duration_us": 403.765
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647957441806,
+          "duration_us": 402.933
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647957989821,
+          "duration_us": 404.245
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647958537547,
+          "duration_us": 403.126
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647959085211,
+          "duration_us": 404.469
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647959633161,
+          "duration_us": 403.734
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647960182584,
+          "duration_us": 403.222
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647960729159,
+          "duration_us": 403.286
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647961276278,
+          "duration_us": 403.702
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588647961824325,
+          "duration_us": 403.477
+        }
+      ],
+      "trace_files": [
+        {
+          "path": "/tmp/modelos-perf/traces/20261102T030138Z-vllm-prefill/profile/(none)_201.async_llm.1793588647981284502.pt.trace.json.gz",
+          "sha256": "ccdf3db325af4f723f10deb5e918f6069b221597fad5fd3edaa0687860d0d976",
+          "baseTimeNanoseconds": 1790857026000000000
+        },
+        {
+          "path": "/tmp/modelos-perf/traces/20261102T030138Z-vllm-prefill/profile/rank0.1793588648023964057.pt.trace.json.gz",
+          "sha256": "88127087980cfc3fa08da683dff9326b3131d9403969fde7ae3ac7cbd309eac2",
+          "baseTimeNanoseconds": 1790857026000000000
+        }
+      ],
+      "attribution_limit": "Layer CPU/API unions overlap GPU and each other; name-selected annotations are coverage, not exclusive causal time. Uncovered wall includes uninstrumented scheduling, IPC, TCP, Python, polling and OS work; never assign it all to one layer.",
+      "minor_faults_delta": 3,
+      "major_faults_delta": 0,
+      "voluntary_context_switches_delta": 12,
+      "involuntary_context_switches_delta": 0,
+      "errors": 0
+    },
+    {
+      "shape": [
+        2048,
+        4
+      ],
+      "batch": 4,
+      "started_status": 200,
+      "client_window_us": 83141.064,
+      "layer_observed_union_us": {
+        "kernel": 61479.43900000019,
+        "copy": 11.968999999986409,
+        "launch": 3800.361999999983,
+        "scheduling": 75888.37299999999,
+        "request_path": 83141.064,
+        "allocation": 7917.3250000001535,
+        "cpu": 83141.064
+      },
+      "gpu_activity_union_us": 61489.296000000184,
+      "non_gpu_activity_wall_us": 21651.767999999814,
+      "gpu_activity_fraction_of_client_window": 0.7395779298662835,
+      "kernel_fraction_of_client_window": 0.7394593723265339,
+      "all_kernel_deletion_ceiling": 3.838172990253535,
+      "all_copy_deletion_ceiling": 1.0001439808769719,
+      "fusion_required_kernel_time_reduction_for_1_3x": 0.3120783093777959,
+      "elementwise_named_kernel_union_us": 2587.6399999998102,
+      "elementwise_complete_deletion_ceiling": 1.0321232775902835,
+      "ideal_all_non_gpu_wall_deletion_ceiling": 1.352122554793923,
+      "fusion_required_gpu_time_reduction_for_1_3x_at_fixed_non_gpu": 0.3120282818755208,
+      "fusion_required_gpu_time_reduction_after_zero_non_gpu": 0,
+      "kernels": {
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8::Params)": {
+          "calls": 112,
+          "sum_us": 23827.80400000004
+        },
+        "void flash::flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 64, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<128, 64, 128, 4, cutlass::bfloat16_t> >, true, false, false, false, true, false, false, false>(flash::Flash_fwd_params)": {
+          "calls": 56,
+          "sum_us": 13255.884000000005
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8::Params)": {
+          "calls": 56,
+          "sum_us": 8767.367000000013
+        },
+        "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8>(cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8::Params)": {
+          "calls": 340,
+          "sum_us": 3747.6349999999366
+        },
+        "void flash::flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 64, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<128, 64, 128, 4, cutlass::bfloat16_t> >, false, false, false, false, true, false, true, false>(flash::Flash_fwd_params)": {
+          "calls": 84,
+          "sum_us": 2079.819000000047
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x256_32x4_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x256_32x4_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 2029.702000000003
+        },
+        "triton_red_fused_3": {
+          "calls": 135,
+          "sum_us": 1433.1180000001114
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 1383.4800000000014
+        },
+        "void vllm::reshape_and_cache_flash_kernel<__nv_bfloat16, __nv_bfloat16, (vllm::Fp8KVCacheDataType)0>(__nv_bfloat16 const*, __nv_bfloat16 const*, __nv_bfloat16*, __nv_bfloat16*, long const*, long, long, long, long, long, int, int, int, float const*, float const*, int)": {
+          "calls": 140,
+          "sum_us": 1188.6950000000816
+        },
+        "triton_poi_fused_mul_silu_slice_1": {
+          "calls": 140,
+          "sum_us": 1160.508999999909
+        },
+        "triton_per_fused_fused_add_rms_norm_2": {
+          "calls": 140,
+          "sum_us": 892.5790000000216
+        },
+        "triton_per_fused_fused_add_rms_norm_0": {
+          "calls": 140,
+          "sum_us": 512.439999999875
+        },
+        "void flash::flash_fwd_splitkv_combine_kernel<Flash_fwd_kernel_traits<128, 64, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<128, 64, 128, 4, cutlass::bfloat16_t> >, 4, 4, true>(flash::Flash_fwd_params)": {
+          "calls": 84,
+          "sum_us": 332.5930000000226
+        },
+        "void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1} const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1} const&)::{lambda(int)#1})": {
+          "calls": 168,
+          "sum_us": 295.8630000000412
+        },
+        "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, false, true, true, false, 6, false, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float> >(cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>)": {
+          "calls": 1,
+          "sum_us": 194.71500000000015
+        },
+        "void cublasLt::splitKreduce_kernel<32, 16, int, __nv_bfloat16, __nv_bfloat16, float, __nv_bfloat16, false, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, true, false, false, false>(cublasLt::cublasSplitKParams<float>, __nv_bfloat16 const*, __nv_bfloat16 const*, __nv_bfloat16*, __nv_bfloat16*, float const*, float const*, __nv_bfloat16 const*, __nv_bfloat16 const*, __nv_bfloat16*, void*, long, float*, int*, float*, float*, float const*, float const*, float const*, float const*, float const*)": {
+          "calls": 84,
+          "sum_us": 93.24599999998463
+        },
+        "triton_red_fused_1": {
+          "calls": 5,
+          "sum_us": 53.15100000001803
+        },
+        "_gumbel_sample_kernel": {
+          "calls": 5,
+          "sum_us": 43.487999999997555
+        },
+        "_apply_write_kernel": {
+          "calls": 9,
+          "sum_us": 24.128000000013344
+        },
+        "triton_per_fused__to_copy_embedding_rms_norm_0": {
+          "calls": 5,
+          "sum_us": 22.112000000004628
+        },
+        "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4> >(at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4>)": {
+          "calls": 5,
+          "sum_us": 14.72000000000844
+        },
+        "_gather_block_tables_kernel": {
+          "calls": 5,
+          "sum_us": 12.800000000012005
+        },
+        "_post_update_kernel": {
+          "calls": 5,
+          "sum_us": 12.06199999999808
+        },
+        "_compute_slot_mappings_kernel": {
+          "calls": 5,
+          "sum_us": 11.808000000013635
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 5,
+          "sum_us": 10.878999999986263
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 5,
+          "sum_us": 10.111000000015338
+        },
+        "_get_num_sampled_and_rejected_kernel": {
+          "calls": 5,
+          "sum_us": 9.885999999998603
+        },
+        "_combine_sampled_and_draft_tokens_kernel": {
+          "calls": 5,
+          "sum_us": 9.119000000006054
+        },
+        "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<int>, std::array<char*, 1ul> >(int, at::native::FillFunctor<int>, std::array<char*, 1ul>)": {
+          "calls": 10,
+          "sum_us": 8.576000000010026
+        },
+        "void at::native::_scatter_gather_elementwise_kernel<128, 8, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<8>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, long, at::native::TensorAssign const&)::{lambda(int)#1}>(int, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<8>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, long, at::native::TensorAssign const&)::{lambda(int)#1})": {
+          "calls": 5,
+          "sum_us": 7.9359999999833235
+        },
+        "_prepare_prefill_inputs_kernel": {
+          "calls": 2,
+          "sum_us": 6.975000000000364
+        },
+        "void at::native::vectorized_gather_kernel<16, long>(char*, char*, long*, int, long, long, long, long, bool)": {
+          "calls": 4,
+          "sum_us": 6.207999999998719
+        },
+        "_prepare_pos_seq_lens_kernel": {
+          "calls": 5,
+          "sum_us": 5.343000000011671
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 1,
+          "sum_us": 4.959999999999127
+        },
+        "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<bool>, std::array<char*, 1ul> >(int, at::native::FillFunctor<bool>, std::array<char*, 1ul>)": {
+          "calls": 5,
+          "sum_us": 3.5520000000178698
+        },
+        "void (anonymous namespace)::elementwise_kernel_with_index<int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>(int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}, function_traits<at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>::result_type*)": {
+          "calls": 5,
+          "sum_us": 3.456000000000131
+        },
+        "memcpy32_post": {
+          "calls": 3,
+          "sum_us": 2.0800000000017462
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::FillFunctor<bool>, std::array<char*, 1ul>, 4, TrivialOffsetCalculator<0, unsigned int>, TrivialOffsetCalculator<1, unsigned int>, at::native::memory::LoadWithoutCast, at::native::memory::StoreWithoutCast>(int, at::native::FillFunctor<bool>, std::array<char*, 1ul>, TrivialOffsetCalculator<0, unsigned int>, TrivialOffsetCalculator<1, unsigned int>, at::native::memory::LoadWithoutCast, at::native::memory::StoreWithoutCast)": {
+          "calls": 1,
+          "sum_us": 0.6399999999994179
+        }
+      },
+      "copies": {
+        "Memcpy HtoD (Pinned -> Device)": {
+          "calls": 17,
+          "sum_us": 6.463999999999942,
+          "bytes": 4804,
+          "byte_observations": 17
+        },
+        "Memcpy DtoH (Device -> Pinned)": {
+          "calls": 10,
+          "sum_us": 5.504999999986467,
+          "bytes": 192,
+          "byte_observations": 10
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "copy_byte_boundary": "bytes counts only complete events inside the client window; boundary-clipped payloads are separately recorded as an upper bound, never prorated by time",
+      "allocation_event_count": 1508,
+      "allocated_bytes_event_sum": 10358351892,
+      "freed_bytes_event_sum": 10358351892,
+      "annotations": [
+        {
+          "name": "execute_context_0(0)_generation_3(3)",
+          "start_realtime_ns": 1793588650172656956,
+          "duration_us": 2771.636
+        },
+        {
+          "name": "execute_context_0(0)_generation_4(4)",
+          "start_realtime_ns": 1793588650169665808,
+          "duration_us": 2773.236
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650121474273,
+          "duration_us": 403.063
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650151050302,
+          "duration_us": 1021.189
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650120928048,
+          "duration_us": 403.351
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650149660293,
+          "duration_us": 1022.373
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650120381632,
+          "duration_us": 403.223
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650148284140,
+          "duration_us": 1007.814
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650119834031,
+          "duration_us": 403.799
+        },
+        {
+          "name": "execute_context_0(0)_generation_4(4)",
+          "start_realtime_ns": 1793588650167249653,
+          "duration_us": 2198.275
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650146896275,
+          "duration_us": 1020.166
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650119285791,
+          "duration_us": 403.446
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650145505275,
+          "duration_us": 1023.589
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650118738190,
+          "duration_us": 404.439
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650144128929,
+          "duration_us": 1008.55
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650118191198,
+          "duration_us": 402.55
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650142740073,
+          "duration_us": 1019.525
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650117643181,
+          "duration_us": 404.439
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650141347888,
+          "duration_us": 1023.461
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650117095485,
+          "duration_us": 402.454
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650139970327,
+          "duration_us": 1009.093
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650116546092,
+          "duration_us": 403.959
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650138581726,
+          "duration_us": 1021.029
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650115997884,
+          "duration_us": 403.542
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650137191941,
+          "duration_us": 1020.869
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650115449483,
+          "duration_us": 404.631
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650128128325,
+          "duration_us": 350.36
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650135812108,
+          "duration_us": 1010.022
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650114900571,
+          "duration_us": 402.998
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650134425267,
+          "duration_us": 1018.63
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650133037754,
+          "duration_us": 1019.43
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650113801178,
+          "duration_us": 405.174
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650131660225,
+          "duration_us": 1007.782
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650113250089,
+          "duration_us": 405.367
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650130271465,
+          "duration_us": 1019.781
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650108845414,
+          "duration_us": 404.342
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650166294832,
+          "duration_us": 731.181
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650107745221,
+          "duration_us": 404.726
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650106364812,
+          "duration_us": 207.932
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650109949223,
+          "duration_us": 403.766
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650108294517,
+          "duration_us": 405.783
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650109396278,
+          "duration_us": 406.934
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650110498551,
+          "duration_us": 405.879
+        },
+        {
+          "name": "execute_context_1(2048)_generation_0(0)",
+          "start_realtime_ns": 1793588650103938832,
+          "duration_us": 18082.244
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650111049159,
+          "duration_us": 405.271
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650114352170,
+          "duration_us": 404.599
+        },
+        {
+          "name": "execute_context_3(6144)_generation_1(1)",
+          "start_realtime_ns": 1793588650126066431,
+          "duration_us": 40228.114
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650111599096,
+          "duration_us": 404.919
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650112148489,
+          "duration_us": 404.214
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650112698681,
+          "duration_us": 406.262
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650128884784,
+          "duration_us": 1018.757
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650122021458,
+          "duration_us": 289.433
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650152438871,
+          "duration_us": 1008.421
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650153815920,
+          "duration_us": 1020.933
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650155204681,
+          "duration_us": 1022.629
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650156596065,
+          "duration_us": 1008.422
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650157972059,
+          "duration_us": 1024.645
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650159365011,
+          "duration_us": 1023.845
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650160758156,
+          "duration_us": 1007.397
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650162134437,
+          "duration_us": 1022.405
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650163525502,
+          "duration_us": 1021.989
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650107069912,
+          "duration_us": 444.661
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588650164915158,
+          "duration_us": 1009.702
+        }
+      ],
+      "trace_files": [
+        {
+          "path": "/tmp/modelos-perf/traces/20261102T030138Z-vllm-prefill/profile/(none)_201.async_llm.1793588650199089167.pt.trace.json.gz",
+          "sha256": "2a59474fbbca1600341928f4f979839524c135d3d0a265e3be381eb2ee6ce75e",
+          "baseTimeNanoseconds": 1790857026000000000
+        },
+        {
+          "path": "/tmp/modelos-perf/traces/20261102T030138Z-vllm-prefill/profile/rank0.1793588650274333775.pt.trace.json.gz",
+          "sha256": "f014fa8d5b031f0839a90739ea76c48ba8a083f2f5d237bd93c55ce0824fae01",
+          "baseTimeNanoseconds": 1790857026000000000
+        }
+      ],
+      "attribution_limit": "Layer CPU/API unions overlap GPU and each other; name-selected annotations are coverage, not exclusive causal time. Uncovered wall includes uninstrumented scheduling, IPC, TCP, Python, polling and OS work; never assign it all to one layer.",
+      "minor_faults_delta": 48,
+      "major_faults_delta": 0,
+      "voluntary_context_switches_delta": 26,
+      "involuntary_context_switches_delta": 1,
+      "errors": 0
+    },
+    {
+      "shape": [
+        4096,
+        1
+      ],
+      "batch": 1,
+      "started_status": 200,
+      "client_window_us": 50686.108,
+      "layer_observed_union_us": {
+        "kernel": 33912.243000000024,
+        "copy": 2.3990000000012515,
+        "launch": 1244.6039999999994,
+        "scheduling": 41621.670000000006,
+        "request_path": 50686.108,
+        "allocation": 3748.8610000000235,
+        "cpu": 50686.108
+      },
+      "gpu_activity_union_us": 33913.97000000002,
+      "non_gpu_activity_wall_us": 16772.137999999977,
+      "gpu_activity_fraction_of_client_window": 0.6690979311333201,
+      "kernel_fraction_of_client_window": 0.669063858680963,
+      "all_kernel_deletion_ceiling": 3.0217310083275426,
+      "all_copy_deletion_ceiling": 1.000047332763275,
+      "fusion_required_kernel_time_reduction_for_1_3x": 0.3449136099268382,
+      "elementwise_named_kernel_union_us": 987.9360000000088,
+      "elementwise_complete_deletion_ceiling": 1.0198787190804526,
+      "ideal_all_non_gpu_wall_deletion_ceiling": 1.4945495322429065,
+      "fusion_required_gpu_time_reduction_for_1_3x_at_fixed_non_gpu": 0.3448960459022093,
+      "fusion_required_gpu_time_reduction_after_zero_non_gpu": 0,
+      "kernels": {
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8::Params)": {
+          "calls": 56,
+          "sum_us": 12530.815
+        },
+        "void flash::flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 64, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<128, 64, 128, 4, cutlass::bfloat16_t> >, true, false, false, false, true, false, false, false>(flash::Flash_fwd_params)": {
+          "calls": 28,
+          "sum_us": 12183.209000000015
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x256_32x4_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x256_32x4_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 4041.926999999998
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 2748.202999999996
+        },
+        "triton_red_fused_3": {
+          "calls": 27,
+          "sum_us": 661.4180000000215
+        },
+        "void vllm::reshape_and_cache_flash_kernel<__nv_bfloat16, __nv_bfloat16, (vllm::Fp8KVCacheDataType)0>(__nv_bfloat16 const*, __nv_bfloat16 const*, __nv_bfloat16*, __nv_bfloat16*, long const*, long, long, long, long, long, int, int, int, float const*, float const*, int)": {
+          "calls": 28,
+          "sum_us": 483.032999999994
+        },
+        "triton_per_fused_fused_add_rms_norm_2": {
+          "calls": 28,
+          "sum_us": 411.2499999999909
+        },
+        "triton_poi_fused_mul_silu_slice_1": {
+          "calls": 28,
+          "sum_us": 335.92500000001564
+        },
+        "triton_per_fused_fused_add_rms_norm_0": {
+          "calls": 28,
+          "sum_us": 231.44900000000234
+        },
+        "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, false, true, true, false, 6, false, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float> >(cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>)": {
+          "calls": 1,
+          "sum_us": 196.44199999999546
+        },
+        "triton_red_fused_1": {
+          "calls": 1,
+          "sum_us": 24.288000000000466
+        },
+        "_apply_write_kernel": {
+          "calls": 4,
+          "sum_us": 11.934999999997672
+        },
+        "triton_per_fused__to_copy_embedding_rms_norm_0": {
+          "calls": 1,
+          "sum_us": 9.311999999999898
+        },
+        "_gumbel_sample_kernel": {
+          "calls": 1,
+          "sum_us": 7.5200000000040745
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 1,
+          "sum_us": 5.056000000004133
+        },
+        "_prepare_prefill_inputs_kernel": {
+          "calls": 1,
+          "sum_us": 4.863999999999578
+        },
+        "_compute_slot_mappings_kernel": {
+          "calls": 1,
+          "sum_us": 4.671999999998661
+        },
+        "_post_update_kernel": {
+          "calls": 1,
+          "sum_us": 2.8799999999973807
+        },
+        "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4> >(at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4>)": {
+          "calls": 1,
+          "sum_us": 2.8149999999950523
+        },
+        "_gather_block_tables_kernel": {
+          "calls": 1,
+          "sum_us": 2.368000000000393
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 1,
+          "sum_us": 2.1119999999937136
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 1,
+          "sum_us": 1.9840000000040163
+        },
+        "_get_num_sampled_and_rejected_kernel": {
+          "calls": 1,
+          "sum_us": 1.8550000000032014
+        },
+        "_combine_sampled_and_draft_tokens_kernel": {
+          "calls": 1,
+          "sum_us": 1.4719999999997526
+        },
+        "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<int>, std::array<char*, 1ul> >(int, at::native::FillFunctor<int>, std::array<char*, 1ul>)": {
+          "calls": 2,
+          "sum_us": 1.4719999999979336
+        },
+        "void at::native::_scatter_gather_elementwise_kernel<128, 8, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<8>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, long, at::native::TensorAssign const&)::{lambda(int)#1}>(int, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<8>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, long, at::native::TensorAssign const&)::{lambda(int)#1})": {
+          "calls": 1,
+          "sum_us": 1.4069999999992433
+        },
+        "_prepare_pos_seq_lens_kernel": {
+          "calls": 1,
+          "sum_us": 1.2160000000003492
+        },
+        "void (anonymous namespace)::elementwise_kernel_with_index<int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>(int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}, function_traits<at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>::result_type*)": {
+          "calls": 1,
+          "sum_us": 0.6720000000004802
+        },
+        "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<bool>, std::array<char*, 1ul> >(int, at::native::FillFunctor<bool>, std::array<char*, 1ul>)": {
+          "calls": 1,
+          "sum_us": 0.6719999999986612
+        }
+      },
+      "copies": {
+        "Memcpy HtoD (Pinned -> Device)": {
+          "calls": 5,
+          "sum_us": 1.375000000003638,
+          "bytes": 1556,
+          "byte_observations": 5
+        },
+        "Memcpy DtoH (Device -> Pinned)": {
+          "calls": 2,
+          "sum_us": 1.0239999999976135,
+          "bytes": 12,
+          "byte_observations": 2
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "copy_byte_boundary": "bytes counts only complete events inside the client window; boundary-clipped payloads are separately recorded as an upper bound, never prorated by time",
+      "allocation_event_count": 708,
+      "allocated_bytes_event_sum": 5175052804,
+      "freed_bytes_event_sum": 5175052804,
+      "annotations": [
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654420342127,
+          "duration_us": 528.882
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654399880930,
+          "duration_us": 749.835
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654398678183,
+          "duration_us": 750.315
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654397474252,
+          "duration_us": 750.827
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654396267665,
+          "duration_us": 752.299
+        },
+        {
+          "name": "execute_context_1(4096)_generation_0(0)",
+          "start_realtime_ns": 1793588654384171939,
+          "duration_us": 36169.902
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654395063158,
+          "duration_us": 751.658
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654392649951,
+          "duration_us": 752.523
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654390234474,
+          "duration_us": 752.49
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654393856474,
+          "duration_us": 751.819
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654386795251,
+          "duration_us": 333.976
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654389026894,
+          "duration_us": 754.443
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654387820083,
+          "duration_us": 752.587
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654391442404,
+          "duration_us": 753.131
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654401083197,
+          "duration_us": 750.763
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654402287448,
+          "duration_us": 749.771
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654403488980,
+          "duration_us": 750.762
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654404692495,
+          "duration_us": 748.843
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654405893258,
+          "duration_us": 750.475
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654407095845,
+          "duration_us": 748.427
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654408296928,
+          "duration_us": 750.603
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654409499227,
+          "duration_us": 749.963
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654410701367,
+          "duration_us": 750.411
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654411903890,
+          "duration_us": 749.195
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654413103821,
+          "duration_us": 750.059
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654414307208,
+          "duration_us": 752.619
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654415514467,
+          "duration_us": 753.803
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654416721694,
+          "duration_us": 751.595
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654417926457,
+          "duration_us": 753.931
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588654419134900,
+          "duration_us": 752.107
+        }
+      ],
+      "trace_files": [
+        {
+          "path": "/tmp/modelos-perf/traces/20261102T030138Z-vllm-prefill/profile/(none)_201.async_llm.1793588654433495793.pt.trace.json.gz",
+          "sha256": "dc4a37d78585367c05810bd83ab487dac09bf210f83bc947c179748c333403a6",
+          "baseTimeNanoseconds": 1790857026000000000
+        },
+        {
+          "path": "/tmp/modelos-perf/traces/20261102T030138Z-vllm-prefill/profile/rank0.1793588654474244551.pt.trace.json.gz",
+          "sha256": "9b12709abd4dea4dfc16f68ce6209660d63d45c95de5da0cdce4080129e2e2a6",
+          "baseTimeNanoseconds": 1790857026000000000
+        }
+      ],
+      "attribution_limit": "Layer CPU/API unions overlap GPU and each other; name-selected annotations are coverage, not exclusive causal time. Uncovered wall includes uninstrumented scheduling, IPC, TCP, Python, polling and OS work; never assign it all to one layer.",
+      "minor_faults_delta": 2,
+      "major_faults_delta": 0,
+      "voluntary_context_switches_delta": 7,
+      "involuntary_context_switches_delta": 0,
+      "errors": 0
+    },
+    {
+      "shape": [
+        4096,
+        1
+      ],
+      "batch": 4,
+      "started_status": 200,
+      "client_window_us": 157494.248,
+      "layer_observed_union_us": {
+        "kernel": 132060.5710000001,
+        "copy": 32.95899999995163,
+        "launch": 3709.1950000002034,
+        "scheduling": 144604.20000000004,
+        "request_path": 157494.248,
+        "allocation": 12493.153000000038,
+        "cpu": 157494.248
+      },
+      "gpu_activity_union_us": 132091.45000000007,
+      "non_gpu_activity_wall_us": 25402.797999999922,
+      "gpu_activity_fraction_of_client_window": 0.8387065031098792,
+      "kernel_fraction_of_client_window": 0.8385104388066295,
+      "all_kernel_deletion_ceiling": 6.1923507167288765,
+      "all_copy_deletion_ceiling": 1.0002093149383526,
+      "fusion_required_kernel_time_reduction_for_1_3x": 0.2752133069418459,
+      "elementwise_named_kernel_union_us": 4874.133000000085,
+      "elementwise_complete_deletion_ceiling": 1.0319363735245521,
+      "ideal_all_non_gpu_wall_deletion_ceiling": 1.192312204915609,
+      "fusion_required_gpu_time_reduction_for_1_3x_at_fixed_non_gpu": 0.2751489703651406,
+      "fusion_required_gpu_time_reduction_after_zero_non_gpu": 0.08283676544953167,
+      "kernels": {
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8::Params)": {
+          "calls": 168,
+          "sum_us": 48525.284999999974
+        },
+        "void flash::flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 64, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<128, 64, 128, 4, cutlass::bfloat16_t> >, true, false, false, false, true, false, false, false>(flash::Flash_fwd_params)": {
+          "calls": 84,
+          "sum_us": 46977.432
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x256_32x4_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x256_32x4_tn_align8::Params)": {
+          "calls": 56,
+          "sum_us": 8105.995000000017
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 7112.229000000036
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8::Params)": {
+          "calls": 56,
+          "sum_us": 5509.657999999919
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8::Params)": {
+          "calls": 28,
+          "sum_us": 4992.647000000034
+        },
+        "triton_red_fused_3": {
+          "calls": 81,
+          "sum_us": 2858.245999999981
+        },
+        "triton_poi_fused_mul_silu_slice_1": {
+          "calls": 84,
+          "sum_us": 2415.1570000000575
+        },
+        "void vllm::reshape_and_cache_flash_kernel<__nv_bfloat16, __nv_bfloat16, (vllm::Fp8KVCacheDataType)0>(__nv_bfloat16 const*, __nv_bfloat16 const*, __nv_bfloat16*, __nv_bfloat16*, long const*, long, long, long, long, long, int, int, int, float const*, float const*, int)": {
+          "calls": 84,
+          "sum_us": 2243.785000000018
+        },
+        "triton_per_fused_fused_add_rms_norm_2": {
+          "calls": 84,
+          "sum_us": 1563.8550000000396
+        },
+        "triton_per_fused_fused_add_rms_norm_0": {
+          "calls": 84,
+          "sum_us": 858.5469999999841
+        },
+        "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, false, true, true, false, 6, false, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float> >(cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>)": {
+          "calls": 2,
+          "sum_us": 393.49200000000565
+        },
+        "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8>(cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8::Params)": {
+          "calls": 1,
+          "sum_us": 194.23500000000058
+        },
+        "triton_red_fused_1": {
+          "calls": 3,
+          "sum_us": 103.19599999999264
+        },
+        "_apply_write_kernel": {
+          "calls": 12,
+          "sum_us": 39.03800000000774
+        },
+        "triton_per_fused__to_copy_embedding_rms_norm_0": {
+          "calls": 3,
+          "sum_us": 36.57400000000416
+        },
+        "_gumbel_sample_kernel": {
+          "calls": 3,
+          "sum_us": 23.71100000001752
+        },
+        "_prepare_prefill_inputs_kernel": {
+          "calls": 3,
+          "sum_us": 18.17600000001039
+        },
+        "_compute_slot_mappings_kernel": {
+          "calls": 3,
+          "sum_us": 14.336000000006607
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 2,
+          "sum_us": 10.1759999999922
+        },
+        "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4> >(at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4>)": {
+          "calls": 3,
+          "sum_us": 8.671999999991385
+        },
+        "_post_update_kernel": {
+          "calls": 3,
+          "sum_us": 7.680000000014843
+        },
+        "_gather_block_tables_kernel": {
+          "calls": 3,
+          "sum_us": 7.422999999998865
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 3,
+          "sum_us": 6.52800000001298
+        },
+        "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+          "calls": 3,
+          "sum_us": 6.273000000008324
+        },
+        "_get_num_sampled_and_rejected_kernel": {
+          "calls": 3,
+          "sum_us": 5.3439999999973224
+        },
+        "_combine_sampled_and_draft_tokens_kernel": {
+          "calls": 3,
+          "sum_us": 4.833000000002357
+        },
+        "void at::native::_scatter_gather_elementwise_kernel<128, 8, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<8>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, long, at::native::TensorAssign const&)::{lambda(int)#1}>(int, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<8>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, long, at::native::TensorAssign const&)::{lambda(int)#1})": {
+          "calls": 3,
+          "sum_us": 4.3519999999844
+        },
+        "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<int>, std::array<char*, 1ul> >(int, at::native::FillFunctor<int>, std::array<char*, 1ul>)": {
+          "calls": 6,
+          "sum_us": 4.319999999996071
+        },
+        "_prepare_pos_seq_lens_kernel": {
+          "calls": 3,
+          "sum_us": 4.031999999999243
+        },
+        "void (anonymous namespace)::elementwise_kernel_with_index<int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>(int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}, function_traits<at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>::result_type*)": {
+          "calls": 3,
+          "sum_us": 2.048000000009779
+        },
+        "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<bool>, std::array<char*, 1ul> >(int, at::native::FillFunctor<bool>, std::array<char*, 1ul>)": {
+          "calls": 3,
+          "sum_us": 2.0160000000032596
+        },
+        "void at::native::vectorized_gather_kernel<16, long>(char*, char*, long*, int, long, long, long, long, bool)": {
+          "calls": 1,
+          "sum_us": 1.2799999999988358
+        }
+      },
+      "copies": {
+        "Memcpy HtoD (Pinned -> Device)": {
+          "calls": 15,
+          "sum_us": 8.576000000008207,
+          "bytes": 5708,
+          "byte_observations": 15
+        },
+        "Memcpy DtoH (Device -> Pinned)": {
+          "calls": 6,
+          "sum_us": 3.0720000000073924,
+          "bytes": 48,
+          "byte_observations": 6
+        },
+        "Memset (Device)": {
+          "calls": 28,
+          "sum_us": 21.31099999993603,
+          "bytes": 28672,
+          "byte_observations": 28
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "copy_byte_boundary": "bytes counts only complete events inside the client window; boundary-clipped payloads are separately recorded as an upper bound, never prorated by time",
+      "allocation_event_count": 2124,
+      "allocated_bytes_event_sum": 20700189196,
+      "freed_bytes_event_sum": 20700189196,
+      "annotations": [
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656761717267,
+          "duration_us": 752.491
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656760513335,
+          "duration_us": 751.116
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656759303580,
+          "duration_us": 755.147
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656758096417,
+          "duration_us": 752.843
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656757412853,
+          "duration_us": 234.043
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656756114620,
+          "duration_us": 1026.755
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656744684118,
+          "duration_us": 1434.455
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656742397435,
+          "duration_us": 1433.655
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656740115424,
+          "duration_us": 1430.999
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656737829061,
+          "duration_us": 1435.062
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656735541674,
+          "duration_us": 1433.303
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656730963189,
+          "duration_us": 1438.07
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656691130696,
+          "duration_us": 753.323
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656726392383,
+          "duration_us": 1433.174
+        },
+        {
+          "name": "execute_context_1(4096)_generation_0(0)",
+          "start_realtime_ns": 1793588656757364151,
+          "duration_us": 33289.748
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656689924172,
+          "duration_us": 753.516
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656724112707,
+          "duration_us": 1429.271
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656688715441,
+          "duration_us": 754.603
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656721825704,
+          "duration_us": 1434.839
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656790654185,
+          "duration_us": 530.322
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656687507189,
+          "duration_us": 754.604
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656719537582,
+          "duration_us": 1435.83
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656789449581,
+          "duration_us": 752.172
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656686301434,
+          "duration_us": 751.211
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656717253043,
+          "duration_us": 1433.366
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656788243154,
+          "duration_us": 751.915
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656685093982,
+          "duration_us": 753.579
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656714967608,
+          "duration_us": 1432.79
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656787038934,
+          "duration_us": 751.66
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656683886723,
+          "duration_us": 753.547
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656712686621,
+          "duration_us": 1430.678
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656776183454,
+          "duration_us": 752.683
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656673014027,
+          "duration_us": 753.899
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656785829595,
+          "duration_us": 754.891
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656682678279,
+          "duration_us": 753.9
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656710404546,
+          "duration_us": 1430.518
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656766538337,
+          "duration_us": 753.58
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656663332496,
+          "duration_us": 756.363
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656762923695,
+          "duration_us": 751.467
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656659698589,
+          "duration_us": 754.412
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656764128618,
+          "duration_us": 752.812
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656660910681,
+          "duration_us": 756.075
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656658642462,
+          "duration_us": 339.863
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656768949209,
+          "duration_us": 752.747
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656665756359,
+          "duration_us": 755.403
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656765333766,
+          "duration_us": 751.819
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656662122036,
+          "duration_us": 754.763
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656767745053,
+          "duration_us": 751.627
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656664545419,
+          "duration_us": 754.571
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656777390138,
+          "duration_us": 750.411
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656674222535,
+          "duration_us": 752.587
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656694417093,
+          "duration_us": 1433.302
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656770157204,
+          "duration_us": 751.275
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656666966498,
+          "duration_us": 753.643
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656779800081,
+          "duration_us": 751.403
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656676638590,
+          "duration_us": 752.715
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656698987578,
+          "duration_us": 1430.231
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656733252975,
+          "duration_us": 1435.351
+        },
+        {
+          "name": "execute_context_1(4096)_generation_0(0)",
+          "start_realtime_ns": 1793588656655831027,
+          "duration_us": 36506.066
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656771361776,
+          "duration_us": 752.075
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656668175261,
+          "duration_us": 755.404
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656778593589,
+          "duration_us": 752.844
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656675429762,
+          "duration_us": 754.379
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656696705279,
+          "duration_us": 1432.119
+        },
+        {
+          "name": "execute_context_2(8192)_generation_0(0)",
+          "start_realtime_ns": 1793588656693092620,
+          "duration_us": 63021.714
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656781006156,
+          "duration_us": 752.684
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656677846105,
+          "duration_us": 753.963
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656701269430,
+          "duration_us": 1432.182
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656772568075,
+          "duration_us": 750.7
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656669387001,
+          "duration_us": 753.995
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656782212968,
+          "duration_us": 751.371
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656679054037,
+          "duration_us": 752.523
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656703554896,
+          "duration_us": 1430.839
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656773771687,
+          "duration_us": 751.915
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656670595796,
+          "duration_us": 754.923
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656693147403,
+          "duration_us": 418.165
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656783417316,
+          "duration_us": 753.131
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656680262064,
+          "duration_us": 753.579
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656705836267,
+          "duration_us": 1432.343
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656774978563,
+          "duration_us": 750.635
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656671806224,
+          "duration_us": 752.811
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656784623647,
+          "duration_us": 750.891
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656681470124,
+          "duration_us": 754.251
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656708121062,
+          "duration_us": 1432.183
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656728677593,
+          "duration_us": 1432.951
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656692337379,
+          "duration_us": 528.338
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656746971121,
+          "duration_us": 1432.502
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656749255372,
+          "duration_us": 1432.886
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656751541095,
+          "duration_us": 1435.126
+        },
+        {
+          "name": "## Call CompiledFxGraph None ##",
+          "start_realtime_ns": 1793588656753828930,
+          "duration_us": 1432.854
+        }
+      ],
+      "trace_files": [
+        {
+          "path": "/tmp/modelos-perf/traces/20261102T030138Z-vllm-prefill/profile/(none)_201.async_llm.1793588656814858274.pt.trace.json.gz",
+          "sha256": "c2dbb21e40bc5f6c2959d423566a944042dc859767697ea7c3bceeefed249c78",
+          "baseTimeNanoseconds": 1790857026000000000
+        },
+        {
+          "path": "/tmp/modelos-perf/traces/20261102T030138Z-vllm-prefill/profile/rank0.1793588656946445461.pt.trace.json.gz",
+          "sha256": "9e058b5e8c1d24c9803137888ac13cd2474150783f2e1da7060d8a3cfbb91d45",
+          "baseTimeNanoseconds": 1790857026000000000
+        }
+      ],
+      "attribution_limit": "Layer CPU/API unions overlap GPU and each other; name-selected annotations are coverage, not exclusive causal time. Uncovered wall includes uninstrumented scheduling, IPC, TCP, Python, polling and OS work; never assign it all to one layer.",
+      "minor_faults_delta": 68,
+      "major_faults_delta": 0,
+      "voluntary_context_switches_delta": 24,
+      "involuntary_context_switches_delta": 0,
+      "errors": 0
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "pass": true,
+  "metrics": {
+    "dram__bytes_op_read.sum": "1192013312",
+    "dram__bytes_op_write.sum": "1164800",
+    "gpu__time_duration.sum": "6009632"
+  },
+  "boundary": "one warmed BF16 eager forward at position 129, NCU range replay; not uninstrumented latency",
+  "dram_read_bytes": 1192013312.0,
+  "dram_write_bytes": 1164800.0,
+  "range_ns": 6009632.0
+}

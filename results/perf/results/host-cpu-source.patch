@@ -1,0 +1,139 @@
+diff --git a/serve/perf/bench.py b/serve/perf/bench.py
+index 0143b5c..3f0a9e8 100644
+--- a/serve/perf/bench.py
++++ b/serve/perf/bench.py
+@@ -95,6 +95,31 @@ def prompts(n, length, shared=False, seed=20261101):
+     common = [rng.randrange(1000, 12000) for _ in range(length)]
+     return [common[:-1] + [1000 + i] if shared else [rng.randrange(1000, 12000) for _ in range(length)] for i in range(n)]
+ 
++def host_cpu_snapshot(args):
++    """Bracket cells with a host counter, without assuming guest/host clock sync."""
++    if os.getenv('PERF_HOST_CPU')!='1':return None
++    identifier=str(time.time_ns());begin=time.monotonic()
++    print('PERF_HOST_CPU '+identifier,flush=True)
++    response=args.raw/f'host-cpu-{identifier}.json'
++    while not response.exists():
++        if time.monotonic()-begin>10:raise RuntimeError('Host QEMU CPU counter did not reply')
++        time.sleep(.005)
++    value=json.loads(response.read_text())
++    if value.get('error'):raise RuntimeError(value['error'])
++    assert value['id']==identifier
++    value['guest_round_trip_seconds']=time.monotonic()-begin
++    return value
++
++def host_cpu_result(before,after,tokens):
++    if before is None or after is None:return {'host_qemu_cpu_seconds_per_output_token':None}
++    seconds=after['cpu_seconds']-before['cpu_seconds']
++    assert seconds>=0 and before['pid']==after['pid']
++    return {'host_qemu_cpu_seconds':seconds,
++            'host_qemu_window_seconds':(after['host_sample_monotonic_ns']-before['host_sample_monotonic_ns'])/1e9,
++            'host_qemu_cpu_seconds_per_output_token':seconds/tokens if tokens else None,
++            'host_qemu_cpu_counter_before':before,'host_qemu_cpu_counter_after':after,
++            'host_cpu_boundary':'physical QEMU process user+system CPU, includes guest server/client/kernel/monitor and KVM; excludes outer controller, other host processes and boot/warmup; includes bracketing rendezvous overhead'}
++
+ async def request(session, ids, output, backend, due):
+     await asyncio.sleep(max(0, due - time.monotonic()))
+     start = time.monotonic()
+@@ -183,6 +208,7 @@ async def serving(args):
+                         for repeat in range(3):
+                             n = max(32, batch * 2)
+                             inputs = prompts(n, length, seed=20261102+len(rows))
++                            host_before=host_cpu_snapshot(args)
+                             before = cpu_tree(server.pid)
+                             client_cpu = time.process_time()
+                             with Meter() as meter:
+@@ -193,6 +219,7 @@ async def serving(args):
+                                     results += await asyncio.gather(*(request(session, ids, output, args.backend, due) for ids in inputs[offset:offset+batch]))
+                                 elapsed = time.monotonic() - start
+                             row = summarize(results, elapsed, meter, before, cpu_tree(server.pid), time.process_time() - client_cpu)
++                            row.update(host_cpu_result(host_before,host_cpu_snapshot(args),row['output_tokens']))
+                             row.update(prompt_tokens=length, requested_output_tokens=output, batch=batch, repeat=repeat, load='closed-loop synchronized batches', prompt_seed=20261102+len(rows), prefix_state='unique random token IDs per cell; backend default prefix cache retained')
+                             rows.append(row)
+                             with (args.raw / 'requests.jsonl').open('a') as f:
+@@ -201,10 +228,12 @@ async def serving(args):
+                             print('PERF_ROW', json.dumps(row), flush=True)
+                 # Fixed offered loads include all waiting time, with no client semaphore.
+                 for rate in (() if profile_only else (8, 32, 128)):
+-                    before = cpu_tree(server.pid); client_cpu = time.process_time(); start = time.monotonic()
++                    host_before=host_cpu_snapshot(args)
++                    before = cpu_tree(server.pid); client_cpu = time.process_time();start = time.monotonic()
+                     with Meter() as meter:
+                         results = await asyncio.gather(*(request(session, ids, 128, args.backend, start+i/rate) for i, ids in enumerate(prompts(128, 128))))
+                     row = summarize(results, time.monotonic()-start, meter, before, cpu_tree(server.pid), time.process_time()-client_cpu)
++                    row.update(host_cpu_result(host_before,host_cpu_snapshot(args),row['output_tokens']))
+                     row.update(prompt_tokens=128, requested_output_tokens=128, offered_requests_per_second=rate, load='open-loop equally spaced arrivals')
+                     rows.append(row)
+                     with (args.raw / 'requests.jsonl').open('a') as f: f.write(json.dumps({'row':len(rows)-1,'requests':results})+'\n')
+@@ -264,6 +293,7 @@ def eager(args):
+             with torch.inference_mode():
+                 generate()
+                 for repeat in range(3):
++                    host_before=host_cpu_snapshot(args)
+                     with Meter() as meter:
+                         cpu = time.process_time(); start = time.monotonic()
+                         stamps, result = generate()
+@@ -277,6 +307,7 @@ def eager(args):
+                                  'slo_goodput_tokens_per_second':batch*output/elapsed if stamps[0]-start<=1 and max(itl)<=.05 else 0,
+                                  'tokens_per_board_joule':batch*output/energy['board_joules'] if energy['board_joules'] else None,
+                                  'output_ids_raw':str(args.raw / 'eager-output.jsonl')})
++                    rows[-1].update(host_cpu_result(host_before,host_cpu_snapshot(args),batch*output))
+                     with (args.raw / 'eager-output.jsonl').open('a') as f:
+                         f.write(json.dumps({'row':len(rows)-1,'output_ids':result})+'\n')
+                     save(args.out / 'metrics.json', rows)
+diff --git a/serve/perf/guest.py b/serve/perf/guest.py
+index 2fbb064..0fd79e3 100644
+--- a/serve/perf/guest.py
++++ b/serve/perf/guest.py
+@@ -8,6 +8,7 @@ from pathlib import Path
+ import shutil
+ import subprocess
+ import sys
++import threading
+ import time
+ 
+ REPO = Path(__file__).resolve().parents[2]
+@@ -54,6 +55,7 @@ export MAX_JOBS=4
+ export PERF_TOKEN_BUDGET={int(os.environ.get('PERF_TOKEN_BUDGET', '8192'))}
+ export PERF_ATTENTION={os.environ.get('PERF_ATTENTION', 'auto') if os.environ.get('PERF_ATTENTION', 'auto') in ('auto','xqa','triton') else 'auto'}
+ export PERF_PROFILE_ONLY={'1' if os.environ.get('PERF_PROFILE_ONLY') == '1' else '0'}
++export PERF_HOST_CPU=1
+ if [ {backend} = trtllm ]; then
+  export LD_LIBRARY_PATH=/workspaces/build/perf/mpi/usr/lib/x86_64-linux-gnu:{venv}/lib/python3.12/site-packages/tensorrt_libs:{venv}/lib/python3.12/site-packages/tensorrt_llm/libs:{venv}/lib/python3.12/site-packages/nvidia/nccl/lib:{venv}/lib/python3.12/site-packages/nvidia/nvshmem/lib:$LD_LIBRARY_PATH
+  export MPI4PY_LIBMPI=/usr/lib/x86_64-linux-gnu/libmpi.so.40
+@@ -96,14 +98,34 @@ manifest['checkpoint_sha256'] = sha(Path('/workspaces/models/qwen3-0.6b/hf/model
+ start = time.monotonic()
+ cpu_before = resource.getrusage(resource.RUSAGE_CHILDREN)
+ try:
+-    with (out / 'console.log').open('w') as log:
+-        process = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
++    with (out / 'console.log').open('wb') as log:
++        process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
++        def relay():
++            for line in process.stdout:
++                log.write(line);log.flush()
++                if not line.startswith(b'PERF_HOST_CPU '):continue
++                identifier=line.decode().strip().split()[-1]
++                if not identifier.isdecimal():continue
++                response={'id':identifier,'pid':process.pid,'clock_ticks_per_second':os.sysconf('SC_CLK_TCK'),
++                          'counter_source':'physical host /proc/QEMU_PID/stat utime+stime; all QEMU threads, includes guest time'}
++                try:
++                    stat=Path(f'/proc/{process.pid}/stat').read_text()
++                    fields=stat[stat.rfind(')')+2:].split()
++                    response['cpu_seconds']=(int(fields[11])+int(fields[12]))/response['clock_ticks_per_second']
++                    response['host_sample_monotonic_ns']=time.monotonic_ns()
++                except Exception as exc:response['error']=repr(exc)
++                destination=raw/f'host-cpu-{identifier}.json'
++                temporary=destination.with_suffix('.tmp')
++                temporary.write_text(json.dumps(response)+'\n');temporary.replace(destination)
++        reader=threading.Thread(target=relay,daemon=True);reader.start()
+         try:
+             manifest['qemu_exit'] = process.wait(timeout=int(os.environ.get('PERF_TIMEOUT', '3600')))
+         except BaseException:
+             process.kill()
+             process.wait()
+             raise
++        finally:
++            reader.join()
+ finally:
+     manifest['wall_seconds'] = time.monotonic() - start
+     cpu_after = resource.getrusage(resource.RUSAGE_CHILDREN)

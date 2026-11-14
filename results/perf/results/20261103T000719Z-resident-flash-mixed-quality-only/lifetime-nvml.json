@@ -1,0 +1,19 @@
+{
+  "boundary": "NVML sampled from before engine launch through engine cleanup; peak includes load and quality, not a request-only energy interval",
+  "metrics": {
+    "pcie_rx_integrated_kb": 88019533.51913983,
+    "pcie_tx_integrated_kb": 16383331.109967932,
+    "pcie_boundary": "NVML device-wide RX/TX KB/s (20-ms hardware windows), sampled every 50 ms, trapezoidal integral in reported KB; not an exact cumulative byte counter or memcpy-only metric",
+    "vram_used_peak_bytes": 29556342784,
+    "board_joules": 1981.882,
+    "energy_boundary": "NVML board total-energy counter; first through last sample",
+    "sample_count": 240,
+    "sample_seconds": 22.454833663000002,
+    "sample_first_monotonic": 16.516701421,
+    "sample_last_monotonic": 38.971535084,
+    "nvml_gpu_util_mean_percent": 24.725,
+    "gpu_busy_fraction": null,
+    "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse",
+    "error": null
+  }
+}

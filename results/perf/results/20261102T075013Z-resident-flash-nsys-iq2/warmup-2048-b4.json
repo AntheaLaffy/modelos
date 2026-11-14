@@ -1,0 +1,526 @@
+[
+  {
+    "sent": 78.281622823,
+    "done": 82.808326249,
+    "ttft_seconds": 3.997524265999999,
+    "first_text_seconds": 3.997524265999999,
+    "events": [
+      82.279147089,
+      82.808183913
+    ],
+    "tokens": [
+      13914,
+      3166
+    ],
+    "text": " weights move",
+    "final": {
+      "index": 0,
+      "content": "",
+      "tokens": [],
+      "id_slot": 0,
+      "stop": true,
+      "model": "/tmp/offload/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf",
+      "tokens_predicted": 2,
+      "tokens_evaluated": 2048,
+      "generation_settings": {
+        "seed": 42,
+        "temperature": 0.0,
+        "dynatemp_range": 0.0,
+        "dynatemp_exponent": 1.0,
+        "top_k": 20,
+        "top_p": 0.949999988079071,
+        "min_p": 0.05000000074505806,
+        "top_n_sigma": -1.0,
+        "xtc_probability": 0.0,
+        "xtc_threshold": 0.10000000149011612,
+        "typical_p": 1.0,
+        "repeat_last_n": 64,
+        "repeat_penalty": 1.0,
+        "presence_penalty": 0.0,
+        "frequency_penalty": 0.0,
+        "dry_multiplier": 0.0,
+        "dry_base": 1.75,
+        "dry_allowed_length": 2,
+        "dry_penalty_last_n": 64,
+        "dry_sequence_breakers": [
+          "\n",
+          ":",
+          "\"",
+          "*"
+        ],
+        "mirostat": 0,
+        "mirostat_tau": 5.0,
+        "mirostat_eta": 0.10000000149011612,
+        "adaptive_target": -1.0,
+        "adaptive_decay": 0.8999999761581421,
+        "stop": [],
+        "max_tokens": 2,
+        "n_predict": 2,
+        "n_keep": 0,
+        "n_discard": 0,
+        "ignore_eos": true,
+        "stream": true,
+        "logit_bias": [
+          {
+            "bias": null,
+            "token": 248044
+          },
+          {
+            "bias": null,
+            "token": 248046
+          },
+          {
+            "bias": null,
+            "token": 248063
+          },
+          {
+            "bias": null,
+            "token": 248064
+          },
+          {
+            "bias": null,
+            "token": 248065
+          }
+        ],
+        "n_probs": 0,
+        "min_keep": 0,
+        "grammar": "",
+        "grammar_lazy": false,
+        "grammar_triggers": [],
+        "preserved_tokens": [],
+        "chat_format": "Content-only",
+        "reasoning_format": "deepseek",
+        "reasoning_in_content": false,
+        "generation_prompt": "",
+        "samplers": [
+          "penalties",
+          "dry",
+          "top_n_sigma",
+          "top_k",
+          "typ_p",
+          "top_p",
+          "min_p",
+          "xtc",
+          "temperature"
+        ],
+        "speculative.types": "none",
+        "timings_per_token": false,
+        "post_sampling_probs": false,
+        "backend_sampling": false,
+        "lora": []
+      },
+      "prompt": "Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which",
+      "has_new_line": false,
+      "truncated": false,
+      "stop_type": "limit",
+      "stopping_word": "",
+      "tokens_cached": 2049,
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 2048,
+        "prompt_ms": 3904.181,
+        "prompt_per_token_ms": 1.90633837890625,
+        "prompt_per_second": 524.5658436430073,
+        "predicted_n": 2,
+        "predicted_ms": 529.201,
+        "predicted_per_token_ms": 529.201,
+        "predicted_per_second": 1.8896411760370821
+      }
+    },
+    "json_encode_cpu_ns": 65540,
+    "sse_parse_cpu_ns": 79359
+  },
+  {
+    "sent": 78.281910558,
+    "done": 85.026744706,
+    "ttft_seconds": 6.3094856369999945,
+    "first_text_seconds": 6.3094856369999945,
+    "events": [
+      84.591396195,
+      85.026586888
+    ],
+    "tokens": [
+      13914,
+      3166
+    ],
+    "text": " weights move",
+    "final": {
+      "index": 0,
+      "content": "",
+      "tokens": [],
+      "id_slot": 1,
+      "stop": true,
+      "model": "/tmp/offload/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf",
+      "tokens_predicted": 2,
+      "tokens_evaluated": 2048,
+      "generation_settings": {
+        "seed": 42,
+        "temperature": 0.0,
+        "dynatemp_range": 0.0,
+        "dynatemp_exponent": 1.0,
+        "top_k": 20,
+        "top_p": 0.949999988079071,
+        "min_p": 0.05000000074505806,
+        "top_n_sigma": -1.0,
+        "xtc_probability": 0.0,
+        "xtc_threshold": 0.10000000149011612,
+        "typical_p": 1.0,
+        "repeat_last_n": 64,
+        "repeat_penalty": 1.0,
+        "presence_penalty": 0.0,
+        "frequency_penalty": 0.0,
+        "dry_multiplier": 0.0,
+        "dry_base": 1.75,
+        "dry_allowed_length": 2,
+        "dry_penalty_last_n": 64,
+        "dry_sequence_breakers": [
+          "\n",
+          ":",
+          "\"",
+          "*"
+        ],
+        "mirostat": 0,
+        "mirostat_tau": 5.0,
+        "mirostat_eta": 0.10000000149011612,
+        "adaptive_target": -1.0,
+        "adaptive_decay": 0.8999999761581421,
+        "stop": [],
+        "max_tokens": 2,
+        "n_predict": 2,
+        "n_keep": 0,
+        "n_discard": 0,
+        "ignore_eos": true,
+        "stream": true,
+        "logit_bias": [
+          {
+            "bias": null,
+            "token": 248044
+          },
+          {
+            "bias": null,
+            "token": 248046
+          },
+          {
+            "bias": null,
+            "token": 248063
+          },
+          {
+            "bias": null,
+            "token": 248064
+          },
+          {
+            "bias": null,
+            "token": 248065
+          }
+        ],
+        "n_probs": 0,
+        "min_keep": 0,
+        "grammar": "",
+        "grammar_lazy": false,
+        "grammar_triggers": [],
+        "preserved_tokens": [],
+        "chat_format": "Content-only",
+        "reasoning_format": "deepseek",
+        "reasoning_in_content": false,
+        "generation_prompt": "",
+        "samplers": [
+          "penalties",
+          "dry",
+          "top_n_sigma",
+          "top_k",
+          "typ_p",
+          "top_p",
+          "min_p",
+          "xtc",
+          "temperature"
+        ],
+        "speculative.types": "none",
+        "timings_per_token": false,
+        "post_sampling_probs": false,
+        "backend_sampling": false,
+        "lora": []
+      },
+      "prompt": "Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which",
+      "has_new_line": false,
+      "truncated": false,
+      "stop_type": "limit",
+      "stopping_word": "",
+      "tokens_cached": 2049,
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 2048,
+        "prompt_ms": 4320.085,
+        "prompt_per_token_ms": 2.10941650390625,
+        "prompt_per_second": 474.0647464112396,
+        "predicted_n": 2,
+        "predicted_ms": 435.141,
+        "predicted_per_token_ms": 435.141,
+        "predicted_per_second": 2.298105671494987
+      }
+    },
+    "json_encode_cpu_ns": 52045,
+    "sse_parse_cpu_ns": 84531
+  },
+  {
+    "sent": 78.282034679,
+    "done": 87.530513071,
+    "ttft_seconds": 9.232971359999993,
+    "first_text_seconds": 9.232971359999993,
+    "events": [
+      87.515006039,
+      87.530330428
+    ],
+    "tokens": [
+      13914,
+      3166
+    ],
+    "text": " weights move",
+    "final": {
+      "index": 0,
+      "content": "",
+      "tokens": [],
+      "id_slot": 3,
+      "stop": true,
+      "model": "/tmp/offload/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf",
+      "tokens_predicted": 2,
+      "tokens_evaluated": 2048,
+      "generation_settings": {
+        "seed": 42,
+        "temperature": 0.0,
+        "dynatemp_range": 0.0,
+        "dynatemp_exponent": 1.0,
+        "top_k": 20,
+        "top_p": 0.949999988079071,
+        "min_p": 0.05000000074505806,
+        "top_n_sigma": -1.0,
+        "xtc_probability": 0.0,
+        "xtc_threshold": 0.10000000149011612,
+        "typical_p": 1.0,
+        "repeat_last_n": 64,
+        "repeat_penalty": 1.0,
+        "presence_penalty": 0.0,
+        "frequency_penalty": 0.0,
+        "dry_multiplier": 0.0,
+        "dry_base": 1.75,
+        "dry_allowed_length": 2,
+        "dry_penalty_last_n": 64,
+        "dry_sequence_breakers": [
+          "\n",
+          ":",
+          "\"",
+          "*"
+        ],
+        "mirostat": 0,
+        "mirostat_tau": 5.0,
+        "mirostat_eta": 0.10000000149011612,
+        "adaptive_target": -1.0,
+        "adaptive_decay": 0.8999999761581421,
+        "stop": [],
+        "max_tokens": 2,
+        "n_predict": 2,
+        "n_keep": 0,
+        "n_discard": 0,
+        "ignore_eos": true,
+        "stream": true,
+        "logit_bias": [
+          {
+            "bias": null,
+            "token": 248044
+          },
+          {
+            "bias": null,
+            "token": 248046
+          },
+          {
+            "bias": null,
+            "token": 248063
+          },
+          {
+            "bias": null,
+            "token": 248064
+          },
+          {
+            "bias": null,
+            "token": 248065
+          }
+        ],
+        "n_probs": 0,
+        "min_keep": 0,
+        "grammar": "",
+        "grammar_lazy": false,
+        "grammar_triggers": [],
+        "preserved_tokens": [],
+        "chat_format": "Content-only",
+        "reasoning_format": "deepseek",
+        "reasoning_in_content": false,
+        "generation_prompt": "",
+        "samplers": [
+          "penalties",
+          "dry",
+          "top_n_sigma",
+          "top_k",
+          "typ_p",
+          "top_p",
+          "min_p",
+          "xtc",
+          "temperature"
+        ],
+        "speculative.types": "none",
+        "timings_per_token": false,
+        "post_sampling_probs": false,
+        "backend_sampling": false,
+        "lora": []
+      },
+      "prompt": "Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which",
+      "has_new_line": false,
+      "truncated": false,
+      "stop_type": "limit",
+      "stopping_word": "",
+      "tokens_cached": 2049,
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 2048,
+        "prompt_ms": 2488.307,
+        "prompt_per_token_ms": 1.21499365234375,
+        "prompt_per_second": 823.0495674368156,
+        "predicted_n": 2,
+        "predicted_ms": 15.362,
+        "predicted_per_token_ms": 15.362,
+        "predicted_per_second": 65.09569066527796
+      }
+    },
+    "json_encode_cpu_ns": 51211,
+    "sse_parse_cpu_ns": 102154
+  },
+  {
+    "sent": 78.282138365,
+    "done": 87.051498467,
+    "ttft_seconds": 8.364139284000004,
+    "first_text_seconds": 8.364139284000004,
+    "events": [
+      86.646277649,
+      87.051335896
+    ],
+    "tokens": [
+      13914,
+      3166
+    ],
+    "text": " weights move",
+    "final": {
+      "index": 0,
+      "content": "",
+      "tokens": [],
+      "id_slot": 2,
+      "stop": true,
+      "model": "/tmp/offload/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf",
+      "tokens_predicted": 2,
+      "tokens_evaluated": 2048,
+      "generation_settings": {
+        "seed": 42,
+        "temperature": 0.0,
+        "dynatemp_range": 0.0,
+        "dynatemp_exponent": 1.0,
+        "top_k": 20,
+        "top_p": 0.949999988079071,
+        "min_p": 0.05000000074505806,
+        "top_n_sigma": -1.0,
+        "xtc_probability": 0.0,
+        "xtc_threshold": 0.10000000149011612,
+        "typical_p": 1.0,
+        "repeat_last_n": 64,
+        "repeat_penalty": 1.0,
+        "presence_penalty": 0.0,
+        "frequency_penalty": 0.0,
+        "dry_multiplier": 0.0,
+        "dry_base": 1.75,
+        "dry_allowed_length": 2,
+        "dry_penalty_last_n": 64,
+        "dry_sequence_breakers": [
+          "\n",
+          ":",
+          "\"",
+          "*"
+        ],
+        "mirostat": 0,
+        "mirostat_tau": 5.0,
+        "mirostat_eta": 0.10000000149011612,
+        "adaptive_target": -1.0,
+        "adaptive_decay": 0.8999999761581421,
+        "stop": [],
+        "max_tokens": 2,
+        "n_predict": 2,
+        "n_keep": 0,
+        "n_discard": 0,
+        "ignore_eos": true,
+        "stream": true,
+        "logit_bias": [
+          {
+            "bias": null,
+            "token": 248044
+          },
+          {
+            "bias": null,
+            "token": 248046
+          },
+          {
+            "bias": null,
+            "token": 248063
+          },
+          {
+            "bias": null,
+            "token": 248064
+          },
+          {
+            "bias": null,
+            "token": 248065
+          }
+        ],
+        "n_probs": 0,
+        "min_keep": 0,
+        "grammar": "",
+        "grammar_lazy": false,
+        "grammar_triggers": [],
+        "preserved_tokens": [],
+        "chat_format": "Content-only",
+        "reasoning_format": "deepseek",
+        "reasoning_in_content": false,
+        "generation_prompt": "",
+        "samplers": [
+          "penalties",
+          "dry",
+          "top_n_sigma",
+          "top_k",
+          "typ_p",
+          "top_p",
+          "min_p",
+          "xtc",
+          "temperature"
+        ],
+        "speculative.types": "none",
+        "timings_per_token": false,
+        "post_sampling_probs": false,
+        "backend_sampling": false,
+        "lora": []
+      },
+      "prompt": "Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which weights move. Memory placement determines which",
+      "has_new_line": false,
+      "truncated": false,
+      "stop_type": "limit",
+      "stopping_word": "",
+      "tokens_cached": 2049,
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 2048,
+        "prompt_ms": 3837.757,
+        "prompt_per_token_ms": 1.87390478515625,
+        "prompt_per_second": 533.6450431853815,
+        "predicted_n": 2,
+        "predicted_ms": 405.178,
+        "predicted_per_token_ms": 405.178,
+        "predicted_per_second": 2.4680510787851264
+      }
+    },
+    "json_encode_cpu_ns": 42921,
+    "sse_parse_cpu_ns": 95010
+  }
+]

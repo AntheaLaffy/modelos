@@ -1,0 +1,24 @@
+{
+  "files": [
+    {
+      "file": "dense.bin",
+      "bytes": 10077323264,
+      "sha256": "89b5d34c106f15a5b9bd6fefd4d7f0159e16529413c938987422a77f4cf597dc",
+      "hf_lfs_verified": true
+    },
+    {
+      "file": "tables.bin",
+      "bytes": 51200393216,
+      "sha256": "e6155212720362f9938e6538ad343a1bc1728bfa0831a6a0dcb969d97add8ecd",
+      "hf_lfs_verified": true
+    },
+    {
+      "file": "experts.bin",
+      "bytes": 73081552896,
+      "sha256": "364758af4adfbd26018cc282c758b41eccb0cfeb101093db7393bf6904d69c19",
+      "hf_lfs_verified": true
+    }
+  ],
+  "elapsed_seconds": 57.1876379979949,
+  "date_utc": "2026-11-02T04:18:50Z"
+}

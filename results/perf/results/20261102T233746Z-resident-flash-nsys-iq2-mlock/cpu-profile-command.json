@@ -1,0 +1,16 @@
+[
+  "/tmp/modelos-perf/perf-root/usr/bin/perf",
+  "record",
+  "--clockid",
+  "mono",
+  "-e",
+  "cpu-clock",
+  "-F",
+  "99",
+  "--call-graph",
+  "dwarf,8192",
+  "-p",
+  "412",
+  "-o",
+  "/tmp/modelos-perf/traces/20261102T233746Z-resident-flash-nsys-iq2-mlock/cpu.data"
+]

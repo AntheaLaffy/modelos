@@ -1,0 +1,1892 @@
+{
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "date_utc": "20261102T040148Z",
+  "backend": "oominf",
+  "profile_tool": "Nsight Systems 2026.3.2.476",
+  "report_sha256": "1ebfdf2384e6594b8e343f93e215dbece7966f4c0cb2e6324b6a03170f66905d",
+  "sqlite_sha256": "83018a06aebbe708c85fee55090a0727cf1e685a633123549f47d141bdde9f50",
+  "analysis_sha256": "c495b1d8f932d64fe6f709a1d326937e5a175dea7a604046fe479dad9ec6eb13",
+  "normalization_command": [
+    "/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/nsys",
+    "export",
+    "--type=sqlite",
+    "--ts-normalize=true",
+    "--force-overwrite=true",
+    "--output",
+    "/tmp/modelos-perf/traces/20261102T040148Z-oominf-flash-nvfp4-nsys/oominf-nsys-normalized.sqlite",
+    "/tmp/modelos-perf/traces/20261102T040148Z-oominf-flash-nvfp4-nsys/oominf-nsys.nsys-rep"
+  ],
+  "session": {
+    "utcEpochNs": 1793592147483840277,
+    "utcTime": "2026-11-02T04:02:27",
+    "localTime": "2026-11-02T04:02:27",
+    "systemClockNs": 36279576679
+  },
+  "memcpy_kind_labels": {
+    "0": "Unknown",
+    "1": "Host-to-Device",
+    "2": "Device-to-Host",
+    "3": "Host-to-Array",
+    "4": "Array-to-Host",
+    "5": "Array-to-Array",
+    "6": "Array-to-Device",
+    "7": "Device-to-Array",
+    "8": "Device-to-Device",
+    "9": "Host-to-Host",
+    "10": "Peer-to-Peer",
+    "11": "Unified Host-to-Device",
+    "12": "Unified Device-to-Host",
+    "13": "Unified Device-to-Device"
+  },
+  "cohorts": [
+    {
+      "shape": [
+        363,
+        16
+      ],
+      "batch": 1,
+      "row": 0,
+      "device_attribution_qualified": false,
+      "device_attribution_status": "diagnostic observations only; CUDA completeness warning invalidates idle/fusion inference",
+      "client_window_ns": 7732660564,
+      "layer_observed_union_ns": {
+        "kernel": 300200065,
+        "copy": 794877358,
+        "launch": 66959624,
+        "allocation": 11153925,
+        "osrt": 7732660564
+      },
+      "gpu_activity_union_ns": 1094997810,
+      "gpu_fraction": 0.14160686363214325,
+      "kernel_fraction": 0.038822351313027324,
+      "exclusive_wall_partition_ns": {
+        "before_first_gpu": 4058606,
+        "gpu_kernel": 300200065,
+        "gpu_copy_without_kernel": 794797745,
+        "gaps_inside_gpu_span": 6633079332,
+        "after_last_gpu": 524816
+      },
+      "all_kernel_deletion_ceiling": 1.0403904016765901,
+      "all_copy_deletion_ceiling": 1.1145722393447761,
+      "fusion_required_kernel_reduction_for_1_3x": 5.94423632171381,
+      "elementwise_named_kernel_union_ns": 12008674,
+      "elementwise_complete_deletion_ceiling": 1.0015553963798776,
+      "kernels": {
+        "moe_tiled_bf16": {
+          "calls": 144,
+          "sum_ns": 73027621
+        },
+        "gemv_fp8_t2": {
+          "calls": 3149,
+          "sum_ns": 37186375
+        },
+        "attn_decode_partial_g12": {
+          "calls": 311,
+          "sum_ns": 32028987
+        },
+        "moe_gate_up": {
+          "calls": 776,
+          "sum_ns": 18792788
+        },
+        "moe_down": {
+          "calls": 776,
+          "sum_ns": 17977949
+        },
+        "gdn_recurrent": {
+          "calls": 468,
+          "sum_ns": 17249700
+        },
+        "attn_sparse_g12": {
+          "calls": 12,
+          "sum_ns": 14688916
+        },
+        "gemv_fp8_w8": {
+          "calls": 398,
+          "sum_ns": 12745805
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_128x64_64x3_tn_align8>(T1::Params)": {
+          "calls": 145,
+          "sum_ns": 11403371
+        },
+        "fp8_dequantize_blocks": {
+          "calls": 387,
+          "sum_ns": 10839115
+        },
+        "rmsnorm_groups": {
+          "calls": 1515,
+          "sum_ns": 7607419
+        },
+        "router_topk": {
+          "calls": 490,
+          "sum_ns": 5288145
+        },
+        "gemv_fp8_t1": {
+          "calls": 43,
+          "sum_ns": 3779793
+        },
+        "gemv_bf16_t2": {
+          "calls": 778,
+          "sum_ns": 3132656
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_128x64_64x3_tn_align2>(T1::Params)": {
+          "calls": 96,
+          "sum_ns": 3087655
+        },
+        "copy_at": {
+          "calls": 2397,
+          "sum_ns": 2761148
+        },
+        "hc_combine": {
+          "calls": 990,
+          "sum_ns": 2707227
+        },
+        "qsa_scores": {
+          "calls": 130,
+          "sum_ns": 2637050
+        },
+        "hc_mix": {
+          "calls": 998,
+          "sum_ns": 2157075
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_256x128_32x3_tn_align8>(T1::Params)": {
+          "calls": 97,
+          "sum_ns": 2027590
+        },
+        "f32_to_bf16": {
+          "calls": 483,
+          "sum_ns": 1627991
+        },
+        "moe_combine_slots": {
+          "calls": 490,
+          "sum_ns": 1584638
+        },
+        "attn_decode_combine": {
+          "calls": 311,
+          "sum_ns": 1546351
+        },
+        "causal_conv_silu": {
+          "calls": 468,
+          "sum_ns": 1141625
+        },
+        "gated_rmsnorm_sigmoid": {
+          "calls": 360,
+          "sum_ns": 1064460
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_64x128_64x3_tn_align8>(T1::Params)": {
+          "calls": 49,
+          "sum_ns": 1023589
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_64x64_64x6_tn_align8>(T1::Params)": {
+          "calls": 48,
+          "sum_ns": 850057
+        },
+        "moe_gate_up_bf16": {
+          "calls": 19,
+          "sum_ns": 836392
+        },
+        "hc_post_down": {
+          "calls": 980,
+          "sum_ns": 812905
+        },
+        "moe_combine": {
+          "calls": 490,
+          "sum_ns": 808899
+        },
+        "copy_cols": {
+          "calls": 800,
+          "sum_ns": 676081
+        },
+        "gemv_bf16_w8": {
+          "calls": 96,
+          "sum_ns": 555343
+        },
+        "kv_rotate": {
+          "calls": 260,
+          "sum_ns": 546032
+        },
+        "l2norm_heads": {
+          "calls": 360,
+          "sum_ns": 513973
+        },
+        "silu_mul_rows": {
+          "calls": 490,
+          "sum_ns": 512172
+        },
+        "kv_append": {
+          "calls": 260,
+          "sum_ns": 503056
+        },
+        "causal_conv_state": {
+          "calls": 468,
+          "sum_ns": 491660
+        },
+        "rope_rotate_half": {
+          "calls": 467,
+          "sum_ns": 478704
+        },
+        "moe_swiglu": {
+          "calls": 48,
+          "sum_ns": 458360
+        },
+        "gdn_gates": {
+          "calls": 360,
+          "sum_ns": 449401
+        },
+        "moe_down_bf16": {
+          "calls": 19,
+          "sum_ns": 446325
+        },
+        "mask_compact": {
+          "calls": 311,
+          "sum_ns": 371287
+        },
+        "gemv_fp8_t4": {
+          "calls": 21,
+          "sum_ns": 252985
+        },
+        "copy_range": {
+          "calls": 238,
+          "sum_ns": 236600
+        },
+        "dilated_conv_silu_add": {
+          "calls": 13,
+          "sum_ns": 217145
+        },
+        "split_q_gate": {
+          "calls": 130,
+          "sum_ns": 207703
+        },
+        "mul_sigmoid": {
+          "calls": 130,
+          "sum_ns": 184505
+        },
+        "qsa_mask": {
+          "calls": 130,
+          "sum_ns": 170077
+        },
+        "std::enable_if<!T7, void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, float, float, float, (bool)0, (bool)1, (bool)1, (bool)0, (int)7, (bool)0, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<const float>, cublasGemvTensorStridedBatched<float>, float>>(T13)": {
+          "calls": 48,
+          "sum_ns": 155582
+        },
+        "gemv_fp8_t3": {
+          "calls": 9,
+          "sum_ns": 103453
+        },
+        "pool_rows": {
+          "calls": 77,
+          "sum_ns": 71679
+        },
+        "ple_gate": {
+          "calls": 10,
+          "sum_ns": 49341
+        },
+        "mask_union_compact": {
+          "calls": 12,
+          "sum_ns": 39136
+        },
+        "add_out": {
+          "calls": 10,
+          "sum_ns": 18975
+        },
+        "gemv_bf16_t4": {
+          "calls": 4,
+          "sum_ns": 17696
+        },
+        "gemv_bf16_t1": {
+          "calls": 4,
+          "sum_ns": 15136
+        },
+        "silu_scale": {
+          "calls": 18,
+          "sum_ns": 14816
+        },
+        "gemv_bf16_t3": {
+          "calls": 2,
+          "sum_ns": 9535
+        },
+        "fp8_dequant_scaled": {
+          "calls": 10,
+          "sum_ns": 9375
+        },
+        "copy_rows": {
+          "calls": 1,
+          "sum_ns": 640
+        }
+      },
+      "copies": {
+        "1": {
+          "calls": 15250,
+          "sum_ns": 783727790,
+          "bytes": 39021635128
+        },
+        "2": {
+          "calls": 950,
+          "sum_ns": 2210278,
+          "bytes": 45554200
+        },
+        "8": {
+          "calls": 2476,
+          "sum_ns": 7137364,
+          "bytes": 6855786496
+        },
+        "memset": {
+          "calls": 3088,
+          "sum_ns": 1822406,
+          "bytes": 610315388
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "cuda_apis": {
+        "cuLibraryLoadData": {
+          "calls": 6,
+          "sum_ns": 664411252
+        },
+        "cuEventSynchronize": {
+          "calls": 2048,
+          "sum_ns": 188937531
+        },
+        "cuMemcpyHtoDAsync_v2": {
+          "calls": 15250,
+          "sum_ns": 70590490
+        },
+        "cuLaunchKernel": {
+          "calls": 22556,
+          "sum_ns": 66680584
+        },
+        "cuMemcpyDtoHAsync_v2": {
+          "calls": 950,
+          "sum_ns": 22156193
+        },
+        "cuMemcpyDtoDAsync_v2": {
+          "calls": 2476,
+          "sum_ns": 9430587
+        },
+        "cuMemsetD8Async": {
+          "calls": 2943,
+          "sum_ns": 8734342
+        },
+        "cuMemAllocAsync": {
+          "calls": 5328,
+          "sum_ns": 7461569
+        },
+        "cuMemFreeAsync": {
+          "calls": 5041,
+          "sum_ns": 3664690
+        },
+        "cuEventRecord": {
+          "calls": 3744,
+          "sum_ns": 3296648
+        },
+        "cuKernelGetFunction": {
+          "calls": 435,
+          "sum_ns": 3165036
+        },
+        "cuEventCreate": {
+          "calls": 3744,
+          "sum_ns": 1091164
+        },
+        "cuStreamWaitEvent": {
+          "calls": 826,
+          "sum_ns": 1051597
+        },
+        "cuEventDestroy_v2": {
+          "calls": 3766,
+          "sum_ns": 920543
+        },
+        "cudaMemsetAsync_v3020": {
+          "calls": 145,
+          "sum_ns": 528599
+        },
+        "cuEventQuery": {
+          "calls": 389,
+          "sum_ns": 468315
+        },
+        "cuLibraryGetKernel": {
+          "calls": 11,
+          "sum_ns": 429991
+        },
+        "cudaLaunchKernel_v7000": {
+          "calls": 48,
+          "sum_ns": 279040
+        },
+        "cudaEventRecord_v3020": {
+          "calls": 145,
+          "sum_ns": 220667
+        },
+        "cuStreamGetCaptureInfo_v2": {
+          "calls": 725,
+          "sum_ns": 94886
+        },
+        "cuMemGetInfo_v2": {
+          "calls": 2,
+          "sum_ns": 52151
+        },
+        "cuKernelGetName": {
+          "calls": 48,
+          "sum_ns": 26412
+        },
+        "cuStreamSynchronize": {
+          "calls": 5,
+          "sum_ns": 18310
+        },
+        "cuMemHostAlloc": {
+          "calls": 1,
+          "sum_ns": 15619
+        },
+        "cuMemFreeHost": {
+          "calls": 1,
+          "sum_ns": 12047
+        },
+        "cudaEventQuery_v3020": {
+          "calls": 1,
+          "sum_ns": 9565
+        },
+        "cuDeviceGetDefaultMemPool": {
+          "calls": 2,
+          "sum_ns": 740
+        },
+        "cuMemPoolTrimTo": {
+          "calls": 2,
+          "sum_ns": 551
+        }
+      },
+      "osrt": {
+        "futex": {
+          "calls": 18709,
+          "sum_ns": 146790090947
+        },
+        "poll": {
+          "calls": 156,
+          "sum_ns": 15462776206
+        },
+        "pthread_cond_timedwait": {
+          "calls": 17,
+          "sum_ns": 7732442964
+        },
+        "epoll_wait": {
+          "calls": 5,
+          "sum_ns": 7730681853
+        },
+        "fread": {
+          "calls": 28,
+          "sum_ns": 757477908
+        },
+        "fopen": {
+          "calls": 14,
+          "sum_ns": 12432441
+        },
+        "ioctl": {
+          "calls": 140,
+          "sum_ns": 6624885
+        },
+        "fclose": {
+          "calls": 14,
+          "sum_ns": 1560090
+        },
+        "fcntl": {
+          "calls": 14,
+          "sum_ns": 1475713
+        },
+        "writev": {
+          "calls": 13,
+          "sum_ns": 481218
+        },
+        "write": {
+          "calls": 4,
+          "sum_ns": 17065
+        },
+        "recv": {
+          "calls": 1,
+          "sum_ns": 11382
+        },
+        "fileno": {
+          "calls": 1,
+          "sum_ns": 1205
+        }
+      }
+    },
+    {
+      "shape": [
+        363,
+        16
+      ],
+      "batch": 1,
+      "row": 1,
+      "device_attribution_qualified": false,
+      "device_attribution_status": "diagnostic observations only; CUDA completeness warning invalidates idle/fusion inference",
+      "client_window_ns": 1424517111,
+      "layer_observed_union_ns": {
+        "kernel": 303910307,
+        "copy": 238112571,
+        "launch": 55185771,
+        "allocation": 8235367,
+        "osrt": 1424517111
+      },
+      "gpu_activity_union_ns": 541137720,
+      "gpu_fraction": 0.379874496291677,
+      "kernel_fraction": 0.2133426862009803,
+      "exclusive_wall_partition_ns": {
+        "before_first_gpu": 2683602,
+        "gpu_kernel": 303910307,
+        "gpu_copy_without_kernel": 237227413,
+        "gaps_inside_gpu_span": 880283726,
+        "after_last_gpu": 412063
+      },
+      "all_kernel_deletion_ceiling": 1.2712015542964703,
+      "all_copy_deletion_ceiling": 1.2007009944516902,
+      "fusion_required_kernel_reduction_for_1_3x": 1.0816833465377567,
+      "elementwise_named_kernel_union_ns": 11962570,
+      "elementwise_complete_deletion_ceiling": 1.0084687491015611,
+      "kernels": {
+        "moe_tiled_bf16": {
+          "calls": 231,
+          "sum_ns": 79872559
+        },
+        "gemv_fp8_t2": {
+          "calls": 3149,
+          "sum_ns": 36529084
+        },
+        "attn_decode_partial_g12": {
+          "calls": 311,
+          "sum_ns": 32054875
+        },
+        "moe_down": {
+          "calls": 434,
+          "sum_ns": 17518621
+        },
+        "moe_gate_up": {
+          "calls": 434,
+          "sum_ns": 17305698
+        },
+        "gdn_recurrent": {
+          "calls": 468,
+          "sum_ns": 17211194
+        },
+        "attn_sparse_g12": {
+          "calls": 12,
+          "sum_ns": 14757300
+        },
+        "gemv_fp8_w8": {
+          "calls": 398,
+          "sum_ns": 12717780
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_128x64_64x3_tn_align8>(T1::Params)": {
+          "calls": 145,
+          "sum_ns": 11404697
+        },
+        "fp8_dequantize_blocks": {
+          "calls": 387,
+          "sum_ns": 10828103
+        },
+        "rmsnorm_groups": {
+          "calls": 1515,
+          "sum_ns": 7603726
+        },
+        "router_topk": {
+          "calls": 490,
+          "sum_ns": 5292938
+        },
+        "gemv_fp8_t1": {
+          "calls": 43,
+          "sum_ns": 3774541
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_128x64_64x3_tn_align2>(T1::Params)": {
+          "calls": 96,
+          "sum_ns": 3090823
+        },
+        "gemv_bf16_t2": {
+          "calls": 778,
+          "sum_ns": 2989666
+        },
+        "hc_combine": {
+          "calls": 990,
+          "sum_ns": 2699444
+        },
+        "qsa_scores": {
+          "calls": 130,
+          "sum_ns": 2642107
+        },
+        "copy_at": {
+          "calls": 2397,
+          "sum_ns": 2637505
+        },
+        "hc_mix": {
+          "calls": 998,
+          "sum_ns": 2154773
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_256x128_32x3_tn_align8>(T1::Params)": {
+          "calls": 97,
+          "sum_ns": 2030181
+        },
+        "f32_to_bf16": {
+          "calls": 483,
+          "sum_ns": 1624625
+        },
+        "moe_combine_slots": {
+          "calls": 490,
+          "sum_ns": 1582696
+        },
+        "attn_decode_combine": {
+          "calls": 311,
+          "sum_ns": 1547063
+        },
+        "causal_conv_silu": {
+          "calls": 468,
+          "sum_ns": 1121345
+        },
+        "gated_rmsnorm_sigmoid": {
+          "calls": 360,
+          "sum_ns": 1059561
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_64x128_64x3_tn_align8>(T1::Params)": {
+          "calls": 49,
+          "sum_ns": 1022592
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_64x64_64x6_tn_align8>(T1::Params)": {
+          "calls": 48,
+          "sum_ns": 850283
+        },
+        "hc_post_down": {
+          "calls": 980,
+          "sum_ns": 816072
+        },
+        "moe_combine": {
+          "calls": 490,
+          "sum_ns": 789682
+        },
+        "moe_gate_up_bf16": {
+          "calls": 20,
+          "sum_ns": 682574
+        },
+        "copy_cols": {
+          "calls": 800,
+          "sum_ns": 677513
+        },
+        "gemv_bf16_w8": {
+          "calls": 96,
+          "sum_ns": 556692
+        },
+        "kv_rotate": {
+          "calls": 260,
+          "sum_ns": 546891
+        },
+        "l2norm_heads": {
+          "calls": 360,
+          "sum_ns": 514921
+        },
+        "silu_mul_rows": {
+          "calls": 490,
+          "sum_ns": 509453
+        },
+        "kv_append": {
+          "calls": 260,
+          "sum_ns": 506548
+        },
+        "causal_conv_state": {
+          "calls": 468,
+          "sum_ns": 490418
+        },
+        "rope_rotate_half": {
+          "calls": 467,
+          "sum_ns": 478288
+        },
+        "gdn_gates": {
+          "calls": 360,
+          "sum_ns": 451606
+        },
+        "moe_swiglu": {
+          "calls": 77,
+          "sum_ns": 442771
+        },
+        "moe_down_bf16": {
+          "calls": 20,
+          "sum_ns": 375125
+        },
+        "mask_compact": {
+          "calls": 311,
+          "sum_ns": 374422
+        },
+        "gemv_fp8_t4": {
+          "calls": 21,
+          "sum_ns": 252860
+        },
+        "copy_range": {
+          "calls": 238,
+          "sum_ns": 234524
+        },
+        "dilated_conv_silu_add": {
+          "calls": 13,
+          "sum_ns": 217529
+        },
+        "split_q_gate": {
+          "calls": 130,
+          "sum_ns": 207450
+        },
+        "mul_sigmoid": {
+          "calls": 130,
+          "sum_ns": 184029
+        },
+        "qsa_mask": {
+          "calls": 130,
+          "sum_ns": 170488
+        },
+        "std::enable_if<!T7, void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, float, float, float, (bool)0, (bool)1, (bool)1, (bool)0, (int)7, (bool)0, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<const float>, cublasGemvTensorStridedBatched<float>, float>>(T13)": {
+          "calls": 48,
+          "sum_ns": 157336
+        },
+        "gemv_fp8_t3": {
+          "calls": 9,
+          "sum_ns": 104446
+        },
+        "pool_rows": {
+          "calls": 77,
+          "sum_ns": 71135
+        },
+        "ple_gate": {
+          "calls": 10,
+          "sum_ns": 49247
+        },
+        "mask_union_compact": {
+          "calls": 12,
+          "sum_ns": 39550
+        },
+        "gemv_bf16_t4": {
+          "calls": 4,
+          "sum_ns": 17727
+        },
+        "add_out": {
+          "calls": 10,
+          "sum_ns": 17280
+        },
+        "gemv_bf16_t1": {
+          "calls": 4,
+          "sum_ns": 15360
+        },
+        "silu_scale": {
+          "calls": 18,
+          "sum_ns": 14976
+        },
+        "gemv_bf16_t3": {
+          "calls": 2,
+          "sum_ns": 9471
+        },
+        "fp8_dequant_scaled": {
+          "calls": 10,
+          "sum_ns": 9343
+        },
+        "copy_rows": {
+          "calls": 1,
+          "sum_ns": 800
+        }
+      },
+      "copies": {
+        "1": {
+          "calls": 5586,
+          "sum_ns": 234369347,
+          "bytes": 11645087304
+        },
+        "2": {
+          "calls": 950,
+          "sum_ns": 1858799,
+          "bytes": 45554200
+        },
+        "8": {
+          "calls": 2,
+          "sum_ns": 5119,
+          "bytes": 5537792
+        },
+        "memset": {
+          "calls": 3210,
+          "sum_ns": 1954953,
+          "bytes": 772393456
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "cuda_apis": {
+        "cuEventSynchronize": {
+          "calls": 2009,
+          "sum_ns": 224879469
+        },
+        "cuLaunchKernel": {
+          "calls": 21990,
+          "sum_ns": 55024371
+        },
+        "cuMemcpyHtoDAsync_v2": {
+          "calls": 5586,
+          "sum_ns": 19510908
+        },
+        "cuMemcpyDtoHAsync_v2": {
+          "calls": 950,
+          "sum_ns": 14842538
+        },
+        "cuMemsetD8Async": {
+          "calls": 3065,
+          "sum_ns": 7126538
+        },
+        "cuMemAllocAsync": {
+          "calls": 5445,
+          "sum_ns": 4483741
+        },
+        "cuMemFreeAsync": {
+          "calls": 5445,
+          "sum_ns": 3142009
+        },
+        "cuEventRecord": {
+          "calls": 3003,
+          "sum_ns": 2216431
+        },
+        "cuStreamSynchronize": {
+          "calls": 7,
+          "sum_ns": 877663
+        },
+        "cuEventCreate": {
+          "calls": 3003,
+          "sum_ns": 617718
+        },
+        "cuMemHostAlloc": {
+          "calls": 1,
+          "sum_ns": 597749
+        },
+        "cuEventDestroy_v2": {
+          "calls": 3003,
+          "sum_ns": 532525
+        },
+        "cudaMemsetAsync_v3020": {
+          "calls": 145,
+          "sum_ns": 319571
+        },
+        "cuStreamWaitEvent": {
+          "calls": 82,
+          "sum_ns": 166953
+        },
+        "cudaLaunchKernel_v7000": {
+          "calls": 48,
+          "sum_ns": 161400
+        },
+        "cudaEventRecord_v3020": {
+          "calls": 145,
+          "sum_ns": 125433
+        },
+        "cuEventQuery": {
+          "calls": 41,
+          "sum_ns": 106322
+        },
+        "cuKernelGetFunction": {
+          "calls": 435,
+          "sum_ns": 100486
+        },
+        "cuStreamGetCaptureInfo_v2": {
+          "calls": 725,
+          "sum_ns": 66744
+        },
+        "cuMemGetInfo_v2": {
+          "calls": 3,
+          "sum_ns": 37458
+        },
+        "cuKernelGetName": {
+          "calls": 48,
+          "sum_ns": 12810
+        },
+        "cuMemFreeHost": {
+          "calls": 1,
+          "sum_ns": 11868
+        },
+        "cuMemcpyDtoDAsync_v2": {
+          "calls": 2,
+          "sum_ns": 10995
+        },
+        "cuDeviceGetDefaultMemPool": {
+          "calls": 3,
+          "sum_ns": 711
+        },
+        "cuMemPoolTrimTo": {
+          "calls": 3,
+          "sum_ns": 477
+        }
+      },
+      "osrt": {
+        "futex": {
+          "calls": 5768,
+          "sum_ns": 26578722013
+        },
+        "poll": {
+          "calls": 32,
+          "sum_ns": 2848603880
+        },
+        "pthread_cond_timedwait": {
+          "calls": 4,
+          "sum_ns": 1424474479
+        },
+        "epoll_wait": {
+          "calls": 13,
+          "sum_ns": 1423442704
+        },
+        "ioctl": {
+          "calls": 140,
+          "sum_ns": 5334867
+        },
+        "pthread_rwlock_rdlock": {
+          "calls": 1,
+          "sum_ns": 1283527
+        },
+        "writev": {
+          "calls": 12,
+          "sum_ns": 438077
+        },
+        "write": {
+          "calls": 12,
+          "sum_ns": 55387
+        },
+        "mmap": {
+          "calls": 1,
+          "sum_ns": 19805
+        },
+        "munmap": {
+          "calls": 1,
+          "sum_ns": 8913
+        },
+        "recv": {
+          "calls": 1,
+          "sum_ns": 5377
+        }
+      }
+    },
+    {
+      "shape": [
+        363,
+        16
+      ],
+      "batch": 4,
+      "row": 2,
+      "device_attribution_qualified": false,
+      "device_attribution_status": "diagnostic observations only; CUDA completeness warning invalidates idle/fusion inference",
+      "client_window_ns": 6099132294,
+      "layer_observed_union_ns": {
+        "kernel": 998840385,
+        "copy": 1068433517,
+        "launch": 186296024,
+        "allocation": 31319275,
+        "osrt": 6099132294
+      },
+      "gpu_activity_union_ns": 2059284988,
+      "gpu_fraction": 0.33763573058184265,
+      "kernel_fraction": 0.16376762084380522,
+      "exclusive_wall_partition_ns": {
+        "before_first_gpu": 2440402,
+        "gpu_kernel": 998840385,
+        "gpu_copy_without_kernel": 1060444603,
+        "gaps_inside_gpu_span": 4036755606,
+        "after_last_gpu": 651298
+      },
+      "all_kernel_deletion_ceiling": 1.195839846585534,
+      "all_copy_deletion_ceiling": 1.2123827254147679,
+      "fusion_required_kernel_reduction_for_1_3x": 1.4091261116220828,
+      "elementwise_named_kernel_union_ns": 38136457,
+      "elementwise_complete_deletion_ceiling": 1.0062921107398213,
+      "kernels": {
+        "moe_tiled_bf16": {
+          "calls": 1152,
+          "sum_ns": 328878176
+        },
+        "attn_decode_partial_g12": {
+          "calls": 786,
+          "sum_ns": 99494567
+        },
+        "gdn_recurrent": {
+          "calls": 2340,
+          "sum_ns": 70125746
+        },
+        "gemv_fp8_t4": {
+          "calls": 4315,
+          "sum_ns": 60715012
+        },
+        "attn_sparse_g12": {
+          "calls": 48,
+          "sum_ns": 58812875
+        },
+        "moe_down": {
+          "calls": 1265,
+          "sum_ns": 46634421
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_128x64_64x3_tn_align8>(T1::Params)": {
+          "calls": 580,
+          "sum_ns": 45641669
+        },
+        "moe_gate_up": {
+          "calls": 1265,
+          "sum_ns": 45628879
+        },
+        "fp8_dequantize_blocks": {
+          "calls": 1548,
+          "sum_ns": 43222852
+        },
+        "gemv_fp8_t3": {
+          "calls": 1935,
+          "sum_ns": 24642946
+        },
+        "rmsnorm_groups": {
+          "calls": 4880,
+          "sum_ns": 19423450
+        },
+        "qsa_scores": {
+          "calls": 755,
+          "sum_ns": 15229450
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_128x64_64x3_tn_align2>(T1::Params)": {
+          "calls": 384,
+          "sum_ns": 12348275
+        },
+        "router_topk": {
+          "calls": 1067,
+          "sum_ns": 11694943
+        },
+        "gemv_fp8_t2": {
+          "calls": 788,
+          "sum_ns": 9187322
+        },
+        "hc_combine": {
+          "calls": 2145,
+          "sum_ns": 9049379
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_256x128_32x3_tn_align8>(T1::Params)": {
+          "calls": 388,
+          "sum_ns": 8109842
+        },
+        "f32_to_bf16": {
+          "calls": 1932,
+          "sum_ns": 6486841
+        },
+        "hc_mix": {
+          "calls": 2161,
+          "sum_ns": 5704892
+        },
+        "moe_combine_slots": {
+          "calls": 1067,
+          "sum_ns": 5128081
+        },
+        "gated_rmsnorm_sigmoid": {
+          "calls": 2232,
+          "sum_ns": 4989948
+        },
+        "causal_conv_silu": {
+          "calls": 2340,
+          "sum_ns": 4924736
+        },
+        "gemv_bf16_t4": {
+          "calls": 1068,
+          "sum_ns": 4747238
+        },
+        "gemv_fp8_t1": {
+          "calls": 108,
+          "sum_ns": 4666706
+        },
+        "copy_range": {
+          "calls": 6577,
+          "sum_ns": 4340605
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_64x128_64x3_tn_align8>(T1::Params)": {
+          "calls": 196,
+          "sum_ns": 4087532
+        },
+        "attn_decode_combine": {
+          "calls": 786,
+          "sum_ns": 3975563
+        },
+        "copy_cols": {
+          "calls": 4654,
+          "sum_ns": 3491196
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_64x64_64x6_tn_align8>(T1::Params)": {
+          "calls": 192,
+          "sum_ns": 3399327
+        },
+        "kv_rotate": {
+          "calls": 1510,
+          "sum_ns": 2568339
+        },
+        "l2norm_heads": {
+          "calls": 2232,
+          "sum_ns": 2552564
+        },
+        "kv_append": {
+          "calls": 1510,
+          "sum_ns": 2527234
+        },
+        "rope_rotate_half": {
+          "calls": 2511,
+          "sum_ns": 2371858
+        },
+        "copy_at": {
+          "calls": 2315,
+          "sum_ns": 2178404
+        },
+        "moe_combine": {
+          "calls": 1067,
+          "sum_ns": 2171454
+        },
+        "gdn_gates": {
+          "calls": 2232,
+          "sum_ns": 2158728
+        },
+        "causal_conv_state": {
+          "calls": 2340,
+          "sum_ns": 2111710
+        },
+        "gemv_bf16_t3": {
+          "calls": 480,
+          "sum_ns": 2007555
+        },
+        "hc_post_down": {
+          "calls": 2134,
+          "sum_ns": 1885180
+        },
+        "moe_swiglu": {
+          "calls": 384,
+          "sum_ns": 1838826
+        },
+        "silu_mul_rows": {
+          "calls": 1067,
+          "sum_ns": 1158042
+        },
+        "mask_compact": {
+          "calls": 786,
+          "sum_ns": 1038781
+        },
+        "split_q_gate": {
+          "calls": 755,
+          "sum_ns": 980789
+        },
+        "moe_gate_up_bf16": {
+          "calls": 21,
+          "sum_ns": 912901
+        },
+        "mul_sigmoid": {
+          "calls": 755,
+          "sum_ns": 891876
+        },
+        "qsa_mask": {
+          "calls": 755,
+          "sum_ns": 881738
+        },
+        "dilated_conv_silu_add": {
+          "calls": 65,
+          "sum_ns": 853129
+        },
+        "gemv_bf16_t2": {
+          "calls": 194,
+          "sum_ns": 746834
+        },
+        "std::enable_if<!T7, void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, float, float, float, (bool)0, (bool)1, (bool)1, (bool)0, (int)7, (bool)0, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<const float>, cublasGemvTensorStridedBatched<float>, float>>(T13)": {
+          "calls": 192,
+          "sum_ns": 629900
+        },
+        "moe_down_bf16": {
+          "calls": 21,
+          "sum_ns": 493392
+        },
+        "gemv_fp8_w8": {
+          "calls": 13,
+          "sum_ns": 278808
+        },
+        "ple_gate": {
+          "calls": 62,
+          "sum_ns": 277047
+        },
+        "pool_rows": {
+          "calls": 246,
+          "sum_ns": 226005
+        },
+        "mask_union_compact": {
+          "calls": 48,
+          "sum_ns": 157594
+        },
+        "add_out": {
+          "calls": 22,
+          "sum_ns": 56383
+        },
+        "fp8_dequant_scaled": {
+          "calls": 62,
+          "sum_ns": 46238
+        },
+        "gemv_bf16_t1": {
+          "calls": 8,
+          "sum_ns": 29663
+        },
+        "silu_scale": {
+          "calls": 27,
+          "sum_ns": 23904
+        },
+        "copy_rows": {
+          "calls": 4,
+          "sum_ns": 3040
+        }
+      },
+      "copies": {
+        "1": {
+          "calls": 22024,
+          "sum_ns": 1056591357,
+          "bytes": 52503782612
+        },
+        "2": {
+          "calls": 1969,
+          "sum_ns": 4836850,
+          "bytes": 105699120
+        },
+        "8": {
+          "calls": 978,
+          "sum_ns": 2597761,
+          "bytes": 2707980288
+        },
+        "memset": {
+          "calls": 7482,
+          "sum_ns": 4523578,
+          "bytes": 3035565272
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "cuda_apis": {
+        "cuEventSynchronize": {
+          "calls": 4395,
+          "sum_ns": 587555290
+        },
+        "cuLaunchKernel": {
+          "calls": 72580,
+          "sum_ns": 185438244
+        },
+        "cuMemcpyHtoDAsync_v2": {
+          "calls": 22024,
+          "sum_ns": 92688791
+        },
+        "cuMemcpyDtoHAsync_v2": {
+          "calls": 1969,
+          "sum_ns": 27718434
+        },
+        "cuMemAllocAsync": {
+          "calls": 11824,
+          "sum_ns": 23195793
+        },
+        "cuMemsetD8Async": {
+          "calls": 6902,
+          "sum_ns": 19031018
+        },
+        "cuMemFreeAsync": {
+          "calls": 11809,
+          "sum_ns": 8026478
+        },
+        "cuEventRecord": {
+          "calls": 7514,
+          "sum_ns": 6110811
+        },
+        "cuStreamSynchronize": {
+          "calls": 78,
+          "sum_ns": 5403941
+        },
+        "cuMemcpyDtoDAsync_v2": {
+          "calls": 978,
+          "sum_ns": 4035692
+        },
+        "cuEventCreate": {
+          "calls": 7514,
+          "sum_ns": 1914434
+        },
+        "cudaMemsetAsync_v3020": {
+          "calls": 580,
+          "sum_ns": 1672675
+        },
+        "cuEventDestroy_v2": {
+          "calls": 7514,
+          "sum_ns": 1657221
+        },
+        "cuStreamWaitEvent": {
+          "calls": 1206,
+          "sum_ns": 1602682
+        },
+        "cuMemGetInfo_v2": {
+          "calls": 31,
+          "sum_ns": 1000564
+        },
+        "cuEventQuery": {
+          "calls": 601,
+          "sum_ns": 880005
+        },
+        "cudaLaunchKernel_v7000": {
+          "calls": 192,
+          "sum_ns": 857780
+        },
+        "cudaEventRecord_v3020": {
+          "calls": 580,
+          "sum_ns": 675730
+        },
+        "cuKernelGetFunction": {
+          "calls": 1740,
+          "sum_ns": 593382
+        },
+        "cuStreamGetCaptureInfo_v2": {
+          "calls": 2900,
+          "sum_ns": 317721
+        },
+        "cuKernelGetName": {
+          "calls": 192,
+          "sum_ns": 70943
+        },
+        "cuMemFreeHost": {
+          "calls": 4,
+          "sum_ns": 63080
+        },
+        "cuMemHostAlloc": {
+          "calls": 4,
+          "sum_ns": 33924
+        },
+        "cuDeviceGetDefaultMemPool": {
+          "calls": 31,
+          "sum_ns": 12115
+        },
+        "cuMemPoolTrimTo": {
+          "calls": 31,
+          "sum_ns": 6293
+        }
+      },
+      "osrt": {
+        "futex": {
+          "calls": 23145,
+          "sum_ns": 103258575982
+        },
+        "poll": {
+          "calls": 124,
+          "sum_ns": 12196721653
+        },
+        "pthread_cond_timedwait": {
+          "calls": 14,
+          "sum_ns": 6098992602
+        },
+        "epoll_wait": {
+          "calls": 57,
+          "sum_ns": 6097681583
+        },
+        "ioctl": {
+          "calls": 685,
+          "sum_ns": 29119607
+        },
+        "writev": {
+          "calls": 74,
+          "sum_ns": 1590155
+        },
+        "write": {
+          "calls": 45,
+          "sum_ns": 181098
+        },
+        "pthread_rwlock_wrlock": {
+          "calls": 1,
+          "sum_ns": 58783
+        },
+        "pthread_mutex_lock": {
+          "calls": 2,
+          "sum_ns": 24110
+        },
+        "pthread_rwlock_rdlock": {
+          "calls": 1,
+          "sum_ns": 19287
+        },
+        "accept4": {
+          "calls": 3,
+          "sum_ns": 12772
+        },
+        "recv": {
+          "calls": 4,
+          "sum_ns": 12561
+        },
+        "epoll_ctl": {
+          "calls": 2,
+          "sum_ns": 4287
+        }
+      }
+    },
+    {
+      "shape": [
+        363,
+        16
+      ],
+      "batch": 4,
+      "row": 3,
+      "device_attribution_qualified": false,
+      "device_attribution_status": "diagnostic observations only; CUDA completeness warning invalidates idle/fusion inference",
+      "client_window_ns": 6288425459,
+      "layer_observed_union_ns": {
+        "kernel": 728643387,
+        "copy": 1143942361,
+        "launch": 87521206,
+        "allocation": 18888626,
+        "osrt": 6288425459
+      },
+      "gpu_activity_union_ns": 1863612310,
+      "gpu_fraction": 0.29635595144612814,
+      "kernel_fraction": 0.11587056120020711,
+      "exclusive_wall_partition_ns": {
+        "before_first_gpu": 3301263,
+        "gpu_kernel": 728643387,
+        "gpu_copy_without_kernel": 1134968923,
+        "gaps_inside_gpu_span": 4100708483,
+        "after_last_gpu": 320803403
+      },
+      "all_kernel_deletion_ceiling": 1.1310561057185264,
+      "all_copy_deletion_ceiling": 1.2223629350526442,
+      "fusion_required_kernel_reduction_for_1_3x": 1.9916122643998928,
+      "elementwise_named_kernel_union_ns": 20272390,
+      "elementwise_complete_deletion_ceiling": 1.0032341887278184,
+      "kernels": {
+        "moe_tiled_bf16": {
+          "calls": 1149,
+          "sum_ns": 331012935
+        },
+        "gdn_recurrent": {
+          "calls": 780,
+          "sum_ns": 63653611
+        },
+        "attn_sparse_g12": {
+          "calls": 48,
+          "sum_ns": 59012418
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_128x64_64x3_tn_align8>(T1::Params)": {
+          "calls": 580,
+          "sum_ns": 45618287
+        },
+        "fp8_dequantize_blocks": {
+          "calls": 1548,
+          "sum_ns": 43211362
+        },
+        "attn_decode_partial_g12": {
+          "calls": 229,
+          "sum_ns": 29277764
+        },
+        "gemv_fp8_t4": {
+          "calls": 1137,
+          "sum_ns": 15517751
+        },
+        "moe_down": {
+          "calls": 284,
+          "sum_ns": 13814561
+        },
+        "moe_gate_up": {
+          "calls": 284,
+          "sum_ns": 13309551
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_128x64_64x3_tn_align2>(T1::Params)": {
+          "calls": 384,
+          "sum_ns": 12346933
+        },
+        "rmsnorm_groups": {
+          "calls": 1935,
+          "sum_ns": 9988002
+        },
+        "gemv_fp8_t2": {
+          "calls": 775,
+          "sum_ns": 9025439
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_256x128_32x3_tn_align8>(T1::Params)": {
+          "calls": 388,
+          "sum_ns": 8112330
+        },
+        "hc_combine": {
+          "calls": 958,
+          "sum_ns": 8008264
+        },
+        "f32_to_bf16": {
+          "calls": 1932,
+          "sum_ns": 6496583
+        },
+        "router_topk": {
+          "calls": 478,
+          "sum_ns": 5359866
+        },
+        "qsa_scores": {
+          "calls": 259,
+          "sum_ns": 5218591
+        },
+        "gemv_fp8_t3": {
+          "calls": 387,
+          "sum_ns": 4908309
+        },
+        "moe_combine_slots": {
+          "calls": 478,
+          "sum_ns": 4108926
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_64x128_64x3_tn_align8>(T1::Params)": {
+          "calls": 196,
+          "sum_ns": 4086858
+        },
+        "hc_mix": {
+          "calls": 966,
+          "sum_ns": 3766453
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_64x64_64x6_tn_align8>(T1::Params)": {
+          "calls": 192,
+          "sum_ns": 3398707
+        },
+        "causal_conv_silu": {
+          "calls": 780,
+          "sum_ns": 2949646
+        },
+        "gemv_fp8_t1": {
+          "calls": 33,
+          "sum_ns": 2345111
+        },
+        "gated_rmsnorm_sigmoid": {
+          "calls": 780,
+          "sum_ns": 2196396
+        },
+        "moe_swiglu": {
+          "calls": 383,
+          "sum_ns": 1810475
+        },
+        "kv_rotate": {
+          "calls": 518,
+          "sum_ns": 1611953
+        },
+        "copy_cols": {
+          "calls": 1598,
+          "sum_ns": 1581618
+        },
+        "copy_range": {
+          "calls": 2033,
+          "sum_ns": 1506289
+        },
+        "moe_combine": {
+          "calls": 478,
+          "sum_ns": 1479229
+        },
+        "gemv_bf16_t4": {
+          "calls": 282,
+          "sum_ns": 1251506
+        },
+        "attn_decode_combine": {
+          "calls": 229,
+          "sum_ns": 1144355
+        },
+        "l2norm_heads": {
+          "calls": 780,
+          "sum_ns": 1115835
+        },
+        "kv_append": {
+          "calls": 518,
+          "sum_ns": 984771
+        },
+        "rope_rotate_half": {
+          "calls": 897,
+          "sum_ns": 895909
+        },
+        "hc_post_down": {
+          "calls": 956,
+          "sum_ns": 888968
+        },
+        "gdn_gates": {
+          "calls": 780,
+          "sum_ns": 798412
+        },
+        "dilated_conv_silu_add": {
+          "calls": 22,
+          "sum_ns": 747434
+        },
+        "causal_conv_state": {
+          "calls": 780,
+          "sum_ns": 739342
+        },
+        "gemv_bf16_t2": {
+          "calls": 192,
+          "sum_ns": 738283
+        },
+        "std::enable_if<!T7, void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, float, float, float, (bool)0, (bool)1, (bool)1, (bool)0, (int)7, (bool)0, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<const float>, cublasGemvTensorStridedBatched<float>, float>>(T13)": {
+          "calls": 192,
+          "sum_ns": 629101
+        },
+        "silu_mul_rows": {
+          "calls": 478,
+          "sum_ns": 559541
+        },
+        "split_q_gate": {
+          "calls": 259,
+          "sum_ns": 538861
+        },
+        "copy_at": {
+          "calls": 598,
+          "sum_ns": 465044
+        },
+        "mul_sigmoid": {
+          "calls": 259,
+          "sum_ns": 456278
+        },
+        "gemv_bf16_t3": {
+          "calls": 96,
+          "sum_ns": 400278
+        },
+        "qsa_mask": {
+          "calls": 259,
+          "sum_ns": 355352
+        },
+        "mask_compact": {
+          "calls": 229,
+          "sum_ns": 302455
+        },
+        "moe_gate_up_bf16": {
+          "calls": 5,
+          "sum_ns": 215386
+        },
+        "mask_union_compact": {
+          "calls": 48,
+          "sum_ns": 158650
+        },
+        "ple_gate": {
+          "calls": 22,
+          "sum_ns": 118944
+        },
+        "moe_down_bf16": {
+          "calls": 5,
+          "sum_ns": 117180
+        },
+        "pool_rows": {
+          "calls": 120,
+          "sum_ns": 114008
+        },
+        "gemv_fp8_w8": {
+          "calls": 4,
+          "sum_ns": 85854
+        },
+        "add_out": {
+          "calls": 10,
+          "sum_ns": 46846
+        },
+        "fp8_dequant_scaled": {
+          "calls": 22,
+          "sum_ns": 21344
+        },
+        "silu_scale": {
+          "calls": 10,
+          "sum_ns": 9152
+        },
+        "gemv_bf16_t1": {
+          "calls": 2,
+          "sum_ns": 7072
+        },
+        "copy_rows": {
+          "calls": 4,
+          "sum_ns": 3008
+        }
+      },
+      "copies": {
+        "1": {
+          "calls": 21874,
+          "sum_ns": 1139514718,
+          "bytes": 56656229592
+        },
+        "2": {
+          "calls": 774,
+          "sum_ns": 1351992,
+          "bytes": 31915720
+        },
+        "8": {
+          "calls": 1,
+          "sum_ns": 2560,
+          "bytes": 2768896
+        },
+        "memset": {
+          "calls": 3951,
+          "sum_ns": 3086626,
+          "bytes": 3496549068
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "cuda_apis": {
+        "cuEventSynchronize": {
+          "calls": 1949,
+          "sum_ns": 501003394
+        },
+        "cuMemcpyHtoDAsync_v2": {
+          "calls": 21874,
+          "sum_ns": 89672139
+        },
+        "cuLaunchKernel": {
+          "calls": 29836,
+          "sum_ns": 86633943
+        },
+        "cuMemAllocAsync": {
+          "calls": 5631,
+          "sum_ns": 13034462
+        },
+        "cuMemsetD8Async": {
+          "calls": 3371,
+          "sum_ns": 10919582
+        },
+        "cuMemcpyDtoHAsync_v2": {
+          "calls": 774,
+          "sum_ns": 10731327
+        },
+        "cuStreamSynchronize": {
+          "calls": 53,
+          "sum_ns": 7088048
+        },
+        "cuMemFreeAsync": {
+          "calls": 5300,
+          "sum_ns": 4418326
+        },
+        "cuEventRecord": {
+          "calls": 3095,
+          "sum_ns": 2615570
+        },
+        "cudaMemsetAsync_v3020": {
+          "calls": 580,
+          "sum_ns": 1731487
+        },
+        "cuMemHostAlloc": {
+          "calls": 4,
+          "sum_ns": 1387974
+        },
+        "cuEventCreate": {
+          "calls": 3095,
+          "sum_ns": 1002088
+        },
+        "cudaLaunchKernel_v7000": {
+          "calls": 192,
+          "sum_ns": 887263
+        },
+        "cuEventDestroy_v2": {
+          "calls": 3096,
+          "sum_ns": 878075
+        },
+        "cuStreamWaitEvent": {
+          "calls": 388,
+          "sum_ns": 875990
+        },
+        "cudaEventRecord_v3020": {
+          "calls": 580,
+          "sum_ns": 674785
+        },
+        "cuKernelGetFunction": {
+          "calls": 1740,
+          "sum_ns": 622824
+        },
+        "cuEventQuery": {
+          "calls": 192,
+          "sum_ns": 609242
+        },
+        "cuMemGetInfo_v2": {
+          "calls": 20,
+          "sum_ns": 449183
+        },
+        "cuStreamGetCaptureInfo_v2": {
+          "calls": 2900,
+          "sum_ns": 319342
+        },
+        "cuKernelGetName": {
+          "calls": 192,
+          "sum_ns": 81306
+        },
+        "cuMemFreeHost": {
+          "calls": 4,
+          "sum_ns": 47864
+        },
+        "cuMemcpyDtoDAsync_v2": {
+          "calls": 1,
+          "sum_ns": 11629
+        },
+        "cuDeviceGetDefaultMemPool": {
+          "calls": 20,
+          "sum_ns": 7007
+        },
+        "cuMemPoolTrimTo": {
+          "calls": 20,
+          "sum_ns": 4540
+        }
+      },
+      "osrt": {
+        "futex": {
+          "calls": 24335,
+          "sum_ns": 99316319356
+        },
+        "poll": {
+          "calls": 127,
+          "sum_ns": 12575089297
+        },
+        "pthread_cond_timedwait": {
+          "calls": 13,
+          "sum_ns": 6288271263
+        },
+        "epoll_wait": {
+          "calls": 20,
+          "sum_ns": 6287443529
+        },
+        "ioctl": {
+          "calls": 549,
+          "sum_ns": 21099837
+        },
+        "writev": {
+          "calls": 73,
+          "sum_ns": 1293063
+        },
+        "write": {
+          "calls": 21,
+          "sum_ns": 71183
+        },
+        "mmap": {
+          "calls": 2,
+          "sum_ns": 52468
+        },
+        "pthread_rwlock_wrlock": {
+          "calls": 1,
+          "sum_ns": 33987
+        },
+        "pthread_mutex_lock": {
+          "calls": 2,
+          "sum_ns": 12188
+        },
+        "recv": {
+          "calls": 4,
+          "sum_ns": 11804
+        }
+      }
+    }
+  ],
+  "gpu_owner_diagnostics": [
+    {
+      "timestamp": 426611885,
+      "timestampType": 1,
+      "source": 1,
+      "severity": 3,
+      "text": "ActivityEnable(CUPTI_ACTIVITY_KIND_UNIFIED_MEMORY_COUNTER) returned 1: CUPTI_ERROR_INVALID_PARAMETER",
+      "globalPid": 281481989586944
+    },
+    {
+      "timestamp": 1378281025,
+      "timestampType": 2,
+      "source": 3,
+      "severity": 2,
+      "text": "Not all NVTX events might have been collected.",
+      "globalPid": 281481989586944
+    },
+    {
+      "timestamp": 1378282672,
+      "timestampType": 2,
+      "source": 3,
+      "severity": 2,
+      "text": "No NVTX events collected. Does the process use NVTX?",
+      "globalPid": 281481989586944
+    },
+    {
+      "timestamp": 1378283701,
+      "timestampType": 2,
+      "source": 3,
+      "severity": 2,
+      "text": "Not all CUDA events might have been collected.",
+      "globalPid": 281481989586944
+    },
+    {
+      "timestamp": 1378285901,
+      "timestampType": 2,
+      "source": 3,
+      "severity": 2,
+      "text": "Not all OS runtime libraries events might have been collected.",
+      "globalPid": 281481989586944
+    }
+  ],
+  "cuda_event_completeness": "unverified: tool warns of incomplete CUDA events in GPU-owning process",
+  "boundary": "CUPTI/OSRT intervals intersecting same-guest client realtime endpoints, clipped at both ends. Explicit UTC export, no host/guest clock subtraction.",
+  "limits": "CPU/API/OSRT waits overlap GPU and each other; OSRT blocking waits are not CPU execution or exclusive request-path cost. CUDA kernel duration includes memory stalls. PCIe UVA accesses are not memcpy events."
+}

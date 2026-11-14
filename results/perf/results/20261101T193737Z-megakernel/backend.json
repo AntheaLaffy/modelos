@@ -1,0 +1,11 @@
+{
+  "source": "AlpinDale/qwen_megakernel",
+  "commit": "5030e154d39ecd054df03eb4dd9c8aa8185414d1",
+  "boundary": "Linux Python Decoder.step greedy ID delivery; no HTTP; B1 only; upstream default SM120 tuning",
+  "unsupported": [
+    "concurrent serving",
+    "continuous batching",
+    "LoRA"
+  ],
+  "maturity": "specialized research kernel; not an adopted production backend"
+}

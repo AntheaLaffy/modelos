@@ -60,4 +60,23 @@ struct mos_checkpoint_q8 {
  */
 int mos_checkpoint_q8_plan(const struct mos_checkpoint_q8 *,mos_u64 tokens,
  struct mos_checkpoint_region *,mos_u32 capacity,mos_u32 *count,mos_u64 *bytes);
+/* Complete Flash version: running state, every main QSA pool, then draft.
+ * positional[i] names main layer i; the last pool is draft with no indexer.
+ * Position0 has no valid positional cells and uses positional_count0.
+ * Nonzero versions require every main layer and the original draft pool.
+ * The admitted Image format identity retains original key transforms.
+ */
+struct mos_checkpoint_layout {
+ struct mos_checkpoint_shape running;
+ const struct mos_checkpoint_q8 *positional;
+ mos_u32 positional_count;
+};
+/* One canonical logical payload, independent of physical page placement.
+ * Whole validation/no-output-on-error match running_plan. Cross-pool aliases
+ * fail before output. DEAD restores the uncommitted pooled spare separately.
+ * This is byte layout only: provider Commit/copy fences, CPU token history
+ * and Image/format identity still govern checkpoint publication and reuse.
+ */
+int mos_checkpoint_state_plan(const struct mos_checkpoint_layout *,mos_u64 tokens,
+ struct mos_checkpoint_region *,mos_u32 capacity,mos_u32 *count,mos_u64 *bytes);
 #endif

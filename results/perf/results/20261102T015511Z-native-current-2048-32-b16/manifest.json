@@ -1,0 +1,201 @@
+{
+  "date_utc": "20261102T015511Z",
+  "machine": "g485 / modelos-vfio / RTX 5090",
+  "shape": [
+    2048,
+    32
+  ],
+  "batch": 16,
+  "pass": true,
+  "boundary": "host binary TCP client -> QEMU user networking -> kernel-only L1 service -> streamed IDs; pretokenized, excludes boot/load",
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "4",
+    "-m",
+    "8192",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-qmp",
+    "unix:/tmp/modelos-perf/traces/20261102T015511Z-native-current-2048-32-b16/qmp.sock,server=on,wait=off",
+    "-kernel",
+    "/tmp/modelos-perf/native-current/bzImage",
+    "-append",
+    "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon memmap=1165316K$0x100000000 l1_weights_phys=0x100000000 l1_gpu_bias=0x0 l1_streams=1 ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off efi=noruntime",
+    "-device",
+    "loader,file=/workspaces/models/qwen3-0.6b/qwen3-bf16.bin,addr=0x100000000,force-raw=on",
+    "-device",
+    "loader,file=/tmp/modelos-perf/native-current/rope.bin,addr=0x147101000,force-raw=on",
+    "-netdev",
+    "user,id=n0,restrict=on,hostfwd=tcp:127.0.0.1:60557-:7373",
+    "-device",
+    "virtio-net-pci,netdev=n0",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2",
+    "-drive",
+    "if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on",
+    "-drive",
+    "if=pflash,format=raw,unit=1,file=/tmp/modelos-perf/traces/20261102T015511Z-native-current-2048-32-b16/vars.fd"
+  ],
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "image_sha256": "e8b440575e2e5a64568f5fc19493a7b940df19e365a64fc4fc3079876e411113",
+  "runtime_source_sha256": {
+    "native-path.py": "54032459f2d92b345182f55faea4a84d63a34abe1ca5b355422340234f3b6fb2",
+    "metrics.py": "40a6ac3c107117388e9f74688d96d3bc7dbe1ffe430b9789722cbcab3a069f6b"
+  },
+  "native_variant": "current graph TCP image",
+  "native_source": {
+    "accepted_result_sha256": "d9d4588caea3c99cfdb6150af47c42a783694b8176be2a0d471e18228aeb70c3",
+    "image_sha256": "e8b440575e2e5a64568f5fc19493a7b940df19e365a64fc4fc3079876e411113",
+    "build_metadata": {
+      "stage": "prefill-exact-dma",
+      "source_linux": "f152463669f2e3d20b6bdb814b33e6f65784d218",
+      "linux_patch_sha256": "c11a8ad94598d85268e40a2872de4deec481514b96b3d230895758ac389b7603",
+      "linux_dirty": true,
+      "source_nvidia": "3751c47901dccc668830e38f8970c06788a4e314",
+      "controller_git": "ea1679fd4697c4f88afbc5989c4d9ce82b4afa80",
+      "files": {
+        "parallel.cu": "305bfa6ec20e96f584d54b2b75ee1f27d36dbda6a5a4b2e8ad1c659e7f11f23f",
+        "qwen-gpu.h": "58a945146596fc473adb6cae1d0c3711d3e7af48588d7e8a4ae7345b27abb4eb",
+        "graph.json": "55ce681cb8ecbd485c9ab9dfff0d03537c38722c272e9bea4d4c25cc32aeac7b",
+        "parallel-compiler.json": "4030e978ec934d0fdd62f507db279ee5a2d1ae4e87512fdf11245f35d8d54f1f",
+        "resource-trace.json": "98822300518f5ebc356c148ca156a1e844ff635496c95f70c7b0b0f43f0c22d1",
+        "entry.json": "f7f4d746f4e1c8fec1ab7823425152f7e85d3b72213b8203daa11bf75aef5368",
+        "source.patch": "c11a8ad94598d85268e40a2872de4deec481514b96b3d230895758ac389b7603",
+        ".config": "0a44a500725363e54258e2e8042de7c28c1a61db9e4a421a589e671cd98defe0",
+        "vmlinux": "61a2ba8f49033d152a704271ac18faf2c7f4eaeddc57e8d5cd750c6db560501d",
+        "parallel.cubin": "84da7a78d35804118bc5c77890c2ea0efde5e63c11ccab3442c9e1c7b2c7adfa",
+        "headers/l1-launch.h": "3b2b2cae241cc39b6ad74113e199e1fcd81fadca37d7435d8e4691ce6446403b",
+        "headers/l1-plan.h": "e6cab50c40f8d8d0375b73ea5a2565afbeb6a689544ea141926a3684ca0012a7",
+        "headers/l1-image.h": "1dfecebf3718b3dffb8e1a6bc9914dac6733f98a0fe4e9bee8110a1d4be01142",
+        "arch/x86/boot/bzImage": "e8b440575e2e5a64568f5fc19493a7b940df19e365a64fc4fc3079876e411113"
+      },
+      "static_user_audit_pass": true,
+      "conditions": "kernel-only Qwen; guest RAM 8 GiB, 4 vCPUs; no initrd; exclusive GPU flock required"
+    },
+    "assets": {
+      "/workspaces/models/qwen3-0.6b/qwen3-bf16.bin": {
+        "sha256": "15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb",
+        "bytes": 1192235008
+      },
+      "/workspaces/build/gpu-serve/throughput/long/rope.bin": {
+        "sha256": "d08f8d400f2fc508e50064a011f00aae7b5a0d6d32eb9eba28156b3eeaf34702",
+        "bytes": 1048576
+      }
+    },
+    "boundary": "Exact accepted current L1 graph TCP image copied without code or configuration changes; original lane files preserved. Existing native accounting is used."
+  },
+  "instrumentation": "Unmodified accepted L1 graph image; existing L1_TCP_ACCOUNT GPU/submission/queue/send/allocation counters dumped at drain",
+  "warm_checked_first_token": {
+    "id": 77,
+    "due": 113807.863251619,
+    "sent": 113807.863267136,
+    "done": 113807.881123574,
+    "stream_event_times": [
+      113807.881081577
+    ],
+    "stream_event_token_counts": [
+      1
+    ],
+    "exact_single_token_events": true,
+    "itl_seconds": [],
+    "output_tokens": 1,
+    "output_ids": [
+      59039
+    ],
+    "error": null,
+    "reason": 0,
+    "ttft_seconds": 0.017814441001974046,
+    "scheduled_arrival_to_first_token_seconds": 0.01782995800022036,
+    "client_dispatch_delay_seconds": 1.551699824631214e-05,
+    "metric_contract": "submission-ttft-half-open-arrivals-v2",
+    "slo_pass": true,
+    "slo_unobservable": false
+  },
+  "initial_stats": {
+    "active": 0,
+    "counters": [
+      0,
+      0,
+      1,
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      1
+    ]
+  },
+  "final_stats": {
+    "active": 0,
+    "counters": [
+      0,
+      0,
+      1,
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      1
+    ]
+  },
+  "qmp_quit_acknowledged": true,
+  "qemu_exit": 0,
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "gpu_stop": false
+}

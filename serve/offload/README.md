@@ -220,3 +220,15 @@ reset and idle reset have been removed. Prefix versions and disk placement
 will use this same transport; they are not yet serving features.
 
 Focused transport check: python3 serve/offload/checkpoint-copy-test.py --image.
+
+The same Rust state planner (gpu-native/src/checkpoint.rs) packs the running state, every
+main QSA paged Q8 pool and the draft pool into one canonical checkpoint.
+A nonzero version requires all of them. It uses the actual physical page maps
+for each save/restore; offsets remain logical and do not depend on placement.
+Cross-layer aliases and a missing draft layout fail before output. The moving
+indexer spare is restored from DEAD, after the completed pooled rows.
+The initialized-version owner now uses this planner at position0. Nonzero
+serving snapshots still need the admitted main/draft descriptors and Commit
+receipt; this planner does not by itself publish a prefix hit.
+Focused check: python3 serve/offload/checkpoint-state-test.py exercises a
+complete cross-map CPU roundtrip including draft scales and untouched cells.

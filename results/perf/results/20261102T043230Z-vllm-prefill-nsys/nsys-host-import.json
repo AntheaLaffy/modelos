@@ -1,0 +1,16 @@
+{
+  "command": [
+    "/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/nsys",
+    "import",
+    "-f",
+    "-i",
+    "/tmp/modelos-perf/traces/20261102T043230Z-vllm-prefill-nsys/nsys-temp/nsys-root/nsys-report-529d.qdstrm",
+    "-o",
+    "/tmp/modelos-perf/traces/20261102T043230Z-vllm-prefill-nsys/vllm-nsys.nsys-rep"
+  ],
+  "returncode": 0,
+  "raw_sha256": "c8eac49529936f45ddb0d3b7a74746ce6e56dd2ecc6f7e1c129e1681eec8843d",
+  "stdout": "\nProcessing [0%                                                                 ]\nProcessing [1%                                                                 ]\nProcessing [2%                                                                 ]\nProcessing [=5%                                                                ]\nProcessing [==7%                                                               ]\nProcessing [===8%                                                              ]\nProcessing [===10%                                                             ]\nProcessing [=====12%                                                           ]\nProcessing [======14%                                                          ]\nProcessing [=======16%                                                         ]\nProcessing [=========19%                                                       ]\nProcessing [==========20%                                                      ]\nProcessing [=========================================================91%       ]\nProcessing [==========================================================92%      ]\nProcessing [=============================================================96%   ]\nProcessing [==============================================================98%  ]\nProcessing [===============================================================100%]\nProcessing [===============================================================100%]\nSaved report file to \"/tmp/modelos-perf/traces/20261102T043230Z-vllm-prefill-nsys/vllm-nsys.nsys-rep\"\n",
+  "stderr": "",
+  "boundary": "CPU-only postprocessing of the retained capture after healthy guest teardown; original run/guest conversion failure remains unchanged"
+}

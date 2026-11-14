@@ -1,0 +1,451 @@
+[
+  {
+    "prompt_tokens": 64,
+    "requested_output_tokens": 1,
+    "batch": 16,
+    "repeat": 0,
+    "requests": [
+      {
+        "id": 1000,
+        "due": 113690.446095429,
+        "sent": 113690.447162155,
+        "done": 113690.559697145,
+        "stream_event_times": [
+          113690.482752174
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          17642
+        ],
+        "error": null,
+        "reason": 0,
+        "ttft_seconds": 0.035590018989751115,
+        "scheduled_arrival_to_first_token_seconds": 0.03665674499643501,
+        "client_dispatch_delay_seconds": 0.0010667260066838935,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      },
+      {
+        "id": 1001,
+        "due": 113690.446095429,
+        "sent": 113690.44735162,
+        "done": 113690.587392452,
+        "stream_event_times": [
+          113690.578208401
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          319
+        ],
+        "error": null,
+        "reason": 0,
+        "ttft_seconds": 0.13085678100469522,
+        "scheduled_arrival_to_first_token_seconds": 0.13211297200177796,
+        "client_dispatch_delay_seconds": 0.00125619099708274,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      },
+      {
+        "id": 1002,
+        "due": 113690.446095429,
+        "sent": 113690.447632748,
+        "done": 113690.587460334,
+        "stream_event_times": [
+          113690.568902236
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          280
+        ],
+        "error": null,
+        "reason": 0,
+        "ttft_seconds": 0.12126948800869286,
+        "scheduled_arrival_to_first_token_seconds": 0.12280680700496305,
+        "client_dispatch_delay_seconds": 0.0015373189962701872,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      },
+      {
+        "id": 1003,
+        "due": 113690.446095429,
+        "sent": 113690.447868393,
+        "done": 113690.587516217,
+        "stream_event_times": [
+          113690.587494426
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          65
+        ],
+        "error": null,
+        "reason": 0,
+        "ttft_seconds": 0.1396260329929646,
+        "scheduled_arrival_to_first_token_seconds": 0.14139899700239766,
+        "client_dispatch_delay_seconds": 0.0017729640094330534,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      },
+      {
+        "id": 1004,
+        "due": 113690.446095429,
+        "sent": 113690.448069225,
+        "done": 113691.635700817,
+        "stream_event_times": [
+          113691.555969031
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          26
+        ],
+        "error": null,
+        "reason": 0,
+        "ttft_seconds": 1.107899805996567,
+        "scheduled_arrival_to_first_token_seconds": 1.1098736020067008,
+        "client_dispatch_delay_seconds": 0.0019737960101338103,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": false,
+        "slo_unobservable": false
+      },
+      {
+        "id": 1005,
+        "due": 113690.446095429,
+        "sent": 113690.448249881,
+        "done": 113691.845531404,
+        "stream_event_times": [
+          113691.845440639
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          752
+        ],
+        "error": null,
+        "reason": 0,
+        "ttft_seconds": 1.3971907579980325,
+        "scheduled_arrival_to_first_token_seconds": 1.3993452099966817,
+        "client_dispatch_delay_seconds": 0.002154451998649165,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": false,
+        "slo_unobservable": false
+      },
+      {
+        "id": 1006,
+        "due": 113690.446095429,
+        "sent": 113690.448432963,
+        "done": 113691.773986989,
+        "stream_event_times": [
+          113691.714108079
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          13
+        ],
+        "error": null,
+        "reason": 0,
+        "ttft_seconds": 1.2656751159956912,
+        "scheduled_arrival_to_first_token_seconds": 1.268012650005403,
+        "client_dispatch_delay_seconds": 0.002337534009711817,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": false,
+        "slo_unobservable": false
+      },
+      {
+        "id": 1007,
+        "due": 113690.446095429,
+        "sent": 113690.448518768,
+        "done": 113691.88051871,
+        "stream_event_times": [
+          113691.880478597
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          11
+        ],
+        "error": null,
+        "reason": 0,
+        "ttft_seconds": 1.4319598290021531,
+        "scheduled_arrival_to_first_token_seconds": 1.4343831680016592,
+        "client_dispatch_delay_seconds": 0.002423338999506086,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": false,
+        "slo_unobservable": false
+      },
+      {
+        "id": 1008,
+        "due": 113690.446095429,
+        "sent": 113690.448734726,
+        "done": 113691.84546118,
+        "stream_event_times": [
+          113691.7832236
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          40
+        ],
+        "error": null,
+        "reason": 0,
+        "ttft_seconds": 1.3344888739957241,
+        "scheduled_arrival_to_first_token_seconds": 1.337128170998767,
+        "client_dispatch_delay_seconds": 0.002639297003042884,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": false,
+        "slo_unobservable": false
+      },
+      {
+        "id": 1009,
+        "due": 113690.446095429,
+        "sent": 113690.448810583,
+        "done": 113691.635799372,
+        "stream_event_times": [
+          113691.635763495
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          291
+        ],
+        "error": null,
+        "reason": 0,
+        "ttft_seconds": 1.1869529120012885,
+        "scheduled_arrival_to_first_token_seconds": 1.1896680659992853,
+        "client_dispatch_delay_seconds": 0.002715153997996822,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": false,
+        "slo_unobservable": false
+      },
+      {
+        "id": 1010,
+        "due": 113690.446095429,
+        "sent": 113690.448899521,
+        "done": 113691.845506688,
+        "stream_event_times": [
+          113691.836158753
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          82
+        ],
+        "error": null,
+        "reason": 0,
+        "ttft_seconds": 1.3872592319967225,
+        "scheduled_arrival_to_first_token_seconds": 1.3900633239973104,
+        "client_dispatch_delay_seconds": 0.0028040920005878434,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": false,
+        "slo_unobservable": false
+      },
+      {
+        "id": 1011,
+        "due": 113690.446095429,
+        "sent": 113690.44897419,
+        "done": 113691.67063033,
+        "stream_event_times": [
+          113691.608278822
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          319
+        ],
+        "error": null,
+        "reason": 0,
+        "ttft_seconds": 1.1593046319903806,
+        "scheduled_arrival_to_first_token_seconds": 1.162183392996667,
+        "client_dispatch_delay_seconds": 0.0028787610062863678,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": false,
+        "slo_unobservable": false
+      },
+      {
+        "id": 1012,
+        "due": 113690.446095429,
+        "sent": 113690.449052495,
+        "done": 113691.546910317,
+        "stream_event_times": [
+          113691.496214544
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          290
+        ],
+        "error": null,
+        "reason": 0,
+        "ttft_seconds": 1.0471620489988709,
+        "scheduled_arrival_to_first_token_seconds": 1.0501191149960505,
+        "client_dispatch_delay_seconds": 0.0029570659971795976,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": false,
+        "slo_unobservable": false
+      },
+      {
+        "id": 1013,
+        "due": 113690.446095429,
+        "sent": 113690.449154035,
+        "done": 113691.714153282,
+        "stream_event_times": [
+          113691.670618691
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          8
+        ],
+        "error": null,
+        "reason": 0,
+        "ttft_seconds": 1.2214646560023539,
+        "scheduled_arrival_to_first_token_seconds": 1.224523262004368,
+        "client_dispatch_delay_seconds": 0.0030586060020141304,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": false,
+        "slo_unobservable": false
+      },
+      {
+        "id": 1014,
+        "due": 113690.446095429,
+        "sent": 113690.44924661,
+        "done": 113691.635742555,
+        "stream_event_times": [
+          113691.626367597
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          374
+        ],
+        "error": null,
+        "reason": 0,
+        "ttft_seconds": 1.1771209869912127,
+        "scheduled_arrival_to_first_token_seconds": 1.1802721679996466,
+        "client_dispatch_delay_seconds": 0.003151181008433923,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": false,
+        "slo_unobservable": false
+      },
+      {
+        "id": 1015,
+        "due": 113690.446095429,
+        "sent": 113690.449314195,
+        "done": 113691.845605543,
+        "stream_event_times": [
+          113691.79249216
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          271
+        ],
+        "error": null,
+        "reason": 0,
+        "ttft_seconds": 1.3431779650127282,
+        "scheduled_arrival_to_first_token_seconds": 1.3463967310090084,
+        "client_dispatch_delay_seconds": 0.0032187659962801263,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": false,
+        "slo_unobservable": false
+      }
+    ],
+    "elapsed_seconds": 1.435821612001746,
+    "output_tokens": 16,
+    "tokens_per_second": 11.14344558283508,
+    "host_qemu_cpu_seconds": 1.5,
+    "host_qemu_cpu_seconds_per_output_token": 0.09375,
+    "errors": 0,
+    "metric_contract": "submission-ttft-half-open-arrivals-v2",
+    "goodput_window_seconds": 1.435821612001746,
+    "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
+    "measurement_elapsed_seconds": 1.435821612001746,
+    "response_elapsed_seconds": 1.4344232809962705,
+    "slo_passing_requests": 4,
+    "slo_unobservable_requests": 0,
+    "goodput_lower_bound_tokens_per_second": 2.78586139570877,
+    "goodput_upper_bound_tokens_per_second": 2.78586139570877,
+    "goodput_lower_bound_requests_per_second": 2.78586139570877,
+    "goodput_upper_bound_requests_per_second": 2.78586139570877,
+    "slo_goodput_tokens_per_second": 2.78586139570877,
+    "slo_goodput_requests_per_second": 2.78586139570877,
+    "ttft_p50_seconds": 1.1771209869912127,
+    "ttft_p99_seconds": 1.4319598290021531,
+    "scheduled_arrival_to_first_token_p50_seconds": 1.1802721679996466,
+    "scheduled_arrival_to_first_token_p99_seconds": 1.4343831680016592,
+    "client_dispatch_delay_p50_seconds": 0.002423338999506086,
+    "client_dispatch_delay_p99_seconds": 0.0032187659962801263
+  }
+]

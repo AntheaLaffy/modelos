@@ -1,0 +1,307 @@
+{
+  "date_utc": "20261102T234357Z",
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "precision": "BF16-derived IQ2_XXS routed gate/up, Q2_0 routed down, native Q4_K_M remainder, IQ4_NL PLE",
+  "kv_cache_override": null,
+  "suite": "flash",
+  "profile_tool": "kineto",
+  "traffic_only": false,
+  "boundary": "ordinary Linux 24-vCPU 32768-MiB guest; cache=none private GGUF disk; not ModelOS",
+  "backend": "resident",
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "24",
+    "-m",
+    "32768",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-net",
+    "none",
+    "-kernel",
+    "/boot/vmlinuz-6.12.113+deb13-amd64",
+    "-initrd",
+    "/tmp/modelos-perf/disk-init.cpio.gz",
+    "-append",
+    "console=ttyS0 panic=-1 efi=noruntime",
+    "-virtfs",
+    "local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on",
+    "-virtfs",
+    "local,path=/workspaces,mount_tag=workspace,security_model=none",
+    "-virtfs",
+    "local,path=/tmp/modelos-perf,mount_tag=perflocal,security_model=none",
+    "-drive",
+    "if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on",
+    "-drive",
+    "if=pflash,format=raw,unit=1,file=/tmp/modelos-perf/traces/20261102T234357Z-resident-flash-mixed/vars.fd",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2",
+    "-drive",
+    "if=none,id=weightdisk,format=raw,cache=none,aio=threads,file=/tmp/modelos-perf/disks/resident-mixed.raw",
+    "-device",
+    "virtio-blk-pci,drive=weightdisk"
+  ],
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "device": "0x2b85",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "device": "0x22e8",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "device": "0x7ec0",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "device": "0x7ec2",
+      "driver": "vfio-pci"
+    }
+  },
+  "raw": "/tmp/modelos-perf/traces/20261102T234357Z-resident-flash-mixed",
+  "revision": "844d37472b5cb24162e75a56581779129348ce0c",
+  "script_sha256": {
+    "prepare-fio.sh": "77b95a692201c52726683669a66d974c87ce871afa9d82072914f567e9452793",
+    "native-analyze.py": "bbb5901026e91758b2d366633d2dac4c8cf0569f6de57a3d6153fe8a906e3a91",
+    "metrics.py": "40a6ac3c107117388e9f74688d96d3bc7dbe1ffe430b9789722cbcab3a069f6b",
+    "bench.py": "19f3690dd5e3116238883c3cb628555a127e593fe734d166bd20eb4df6476556",
+    "prepare-resident.py": "07640190c51a52f6bc886ccaf9784b1b4b94384e462555665e7ce728e77e99b6",
+    "residentbench.py": "7857f4ef963e350dd84d1df85915094ecc275644b56dfe9acdd9cc8e5c024335",
+    "resident-report.py": "9cdad16d4d12968df40ae79d7925af52fe9cf2c729fe59f922bb19c5df911741",
+    "prepare-offload.py": "a72d2cb180ad4e4db5c716176e2fa24ad747e790df0d77b3a51855cb1f7393e4",
+    "prepare-offload.sh": "05e2e96eb5ba8171f059b4f9713f2d0b7140522ccde1162c91157d8cf6b7bd04",
+    "cpu-profile-analyze.py": "e2430e262971793979304ad4f0e6cff8a9e9d147a4d9918db1fc220f5215c9ef",
+    "prepare-native.py": "6a957f572f1ff5851aa77b19b636bed4874af5aba817206ede685352f604e9f4",
+    "prepare-lowbit.py": "dc0284f9c57ea1a761e83e72d1dda10fc1d5b9c7d7f260203f8dafb5b9ea6bd7",
+    "prepare.sh": "2c7e5b5cd46522857a9b47bf8f5466450238ea39175b7618f745b80fceece5ae",
+    "nsys-analyze.py": "f37ca9b81832376fe99b6f6dc40610bef8383f3b391cd030fd964a8a2f2d6183",
+    "validate-extended.py": "2a3039fcb32ea8c32017e5c4ebcdaaf2ae8313f1785350e96a00c12cdeb4754e",
+    "flashbench.py": "691e3f6c4637061feb63e3819974a620ac1e1b95b80a5659a921c1565d8b723f",
+    "extended-report.py": "57929a931e436e14eb7a3b155d7b5b9d775c905c6bf28deb05428b5bd4b3b655",
+    "l1.py": "16db37ad834da8e335136e0cede7477e8aa6dac73b461e0a3f40f1c68cda7a9f",
+    "prepare-flash.py": "ef09062a32ed4486f9d4b577bdeef10355b89ba31e08528d69c244746d2d6a7e",
+    "prepare-native.sh": "490b8b494442107a7fd730df809ecb99d3bf69471fa1290e8f872eb68eb154a1",
+    "cleanup-flash.py": "0fd1638cc7996f1a3a72b927cad8cf14b3aff628e6f32d19b8c8b6da7c4d13e6",
+    "flash-report.py": "6d541f3bcbc728b780c5ed30b36a4f6133a5f9d51a915be7175d017514213c5f",
+    "prepare-oom.sh": "7a29d7ee871da7b7fa9d2298be0175869e1fa1e9fc791bd6f9b5068a6cb2d746",
+    "run.sh": "b6c1befa58740c64fc21618f828c030bdc6e038da301ea3a903d247d9068758c",
+    "guest.py": "843868cafcd8bccc9cc4a13257e069d05c719c6c6b79177cec36ad63b976df18",
+    "prepare-l1.py": "0a327b5205984432024c19a712e8863fca03fbbfa49a725cbc0610ce75f40549",
+    "prepare-nvfp4.py": "1c07ecfd7b092b5dad424125349e60406a054ce6a322c88f2482a1f4d1b4200f",
+    "native-path.py": "0d5e0079523b4220e719c92feaac0a466db83e47ffd62e92882cd9bbf22017c2",
+    "pathbench.py": "10d9155c3191276638135ce3c6437a2de4be66e2a638546df9389362c95024b6",
+    "path-report.py": "ab9a3e443da480190356541b74fb6843c3ab68477a084150593bca9bee5f90c1",
+    "quality.py": "c4e07c0b45762d2b91354be3c565f4b5edb949e4ee345741d0ff3e73b3ded0a6",
+    "prepare-perf.sh": "617c6907a298ae868c97c2a501bddd653eaebaec7e45ba6898ab1e7edd5e95a7",
+    "trt-entry.py": "7bc21dc782d497f411c974a35645bde0f65c54509e4b71d66c71951d4cde9b41",
+    "trace.py": "9a3b69fecadf23c7979b3a537d6cf6a35f34c576209a92164a61b8441ddc33a4",
+    "prepare-current.py": "e1e0a6378087c4475f8d38131fc4ffdceb09f541709d8d7e9a45c7c081eeec9e",
+    "profile-step.py": "ac30a544e156e0079cf5a0e0c5e02aec2e1132c88fa5ebf129b8d9ef23d740a1",
+    "megakernel.py": "3ffd45b5fe1afd0230978f34bf51f80aa8d904e25b8bbad583699ad90895cf27",
+    "path-analyze.py": "9b9d320218ce12a1dd8c90712ab34345553ee621512313f6df507e53c16d9ddf",
+    "report.py": "cace367160ef9cedb74f6fe08b989c2bbbdab45e2763c9f4c714e356939464ab",
+    "ncu.py": "487588ed8e403276f880c0270ce7793cbb537a1715dc97ebbc792ec35a5f0c87",
+    "gguf-inventory.py": "8d8654b1f69026c64b183a616caa7b4ef1239b06b3eac094c74161c85ad0d134",
+    "init.sh": "24c92256d28afcff0f0db2cb31364be6e83dd43087afbb295aef89c5fd10f942"
+  },
+  "image_sha256": "4336c75fc1a6a58e7bda66cbe9f4042f88064e7abc93faaea9e2aceb19459561  /boot/vmlinuz-6.12.113+deb13-amd64\n0902b025385a05f9351ab1512d7f599f16e806a6350791e9c1fd8d483a37a7bb  /workspaces/build/perf/init-root/nvidia.ko\n87d6f467068dae7e86c744128a65e2f4156489aa2100c3e228dd9dfd90f20f92  /workspaces/build/perf/init-root/nvidia-uvm.ko\na6fb0c345a499c8b335fbfda0307521c32854b39f3bdc9ce71eba85f7d712382  /workspaces/build/perf/init.cpio.gz\n",
+  "model_input": {
+    "model": "local BF16-derived mixed candidate",
+    "revision": "db3a185731e162be9ffa4d52d20d7509939e60e8",
+    "files": [
+      {
+        "file": "mixed/flash-mixed-00001-of-00009.gguf",
+        "bytes": 1481978208,
+        "sha256": "dc6287934b8a75fc3e25905c8c2896125179fa10f5912eb8580b0ab0c16dae05"
+      },
+      {
+        "file": "mixed/flash-mixed-00002-of-00009.gguf",
+        "bytes": 28800138432,
+        "sha256": "81ea612c230e5c3ee1e1036873b316bd6f3d0ba00aa9e12da9238b3ec75ef643"
+      },
+      {
+        "file": "mixed/flash-mixed-00003-of-00009.gguf",
+        "bytes": 5524808544,
+        "sha256": "29dc6dd62a7564a51ae692d6ea0ccb79f5fa55ca72bd77667ea21e1b2809ab7a"
+      },
+      {
+        "file": "mixed/flash-mixed-00004-of-00009.gguf",
+        "bytes": 5542567776,
+        "sha256": "56cdbb236b376f4172407acdc0f41874c4b9b1c48d30d5da4fd87f223a1cd5a7"
+      },
+      {
+        "file": "mixed/flash-mixed-00005-of-00009.gguf",
+        "bytes": 5495185888,
+        "sha256": "cd24f1d0531e40a0d50eb3a0b5848a171db486fb97c4cdfd7ee8495a475203e2"
+      },
+      {
+        "file": "mixed/flash-mixed-00006-of-00009.gguf",
+        "bytes": 5503445024,
+        "sha256": "f6675081122d46df125954c8681b8c75b83d50db5ae5dca4d459873b7e10d6ad"
+      },
+      {
+        "file": "mixed/flash-mixed-00007-of-00009.gguf",
+        "bytes": 5538727776,
+        "sha256": "ed7e787879cffcf1251d2248d324713bc90bd5690ec3d59887cd500e8fc52464"
+      },
+      {
+        "file": "mixed/flash-mixed-00008-of-00009.gguf",
+        "bytes": 5637003808,
+        "sha256": "70abfce0989f281f50ea5750499a8c2d9d0e3a4a60617a788b8c49d0527f81d2"
+      },
+      {
+        "file": "mixed/flash-mixed-00009-of-00009.gguf",
+        "bytes": 769785152,
+        "sha256": "d60561417d4a7ab018014d9a978f50a76038fe7ba6c8659f7698fd159b595513"
+      }
+    ],
+    "image": "/tmp/modelos-perf/disks/resident-mixed.raw",
+    "image_logical_bytes": 73014444032,
+    "image_allocated_bytes": 64839524352,
+    "quantization": {
+      "source_model": "bartowski/Qwen3.8-Flash-Next-GGUF",
+      "source_revision": "db3a185731e162be9ffa4d52d20d7509939e60e8",
+      "source_bf16_files": [
+        "Qwen3.8-Flash-Next-bf16-00001-of-00009.gguf",
+        "Qwen3.8-Flash-Next-bf16-00002-of-00009.gguf",
+        "Qwen3.8-Flash-Next-bf16-00003-of-00009.gguf",
+        "Qwen3.8-Flash-Next-bf16-00004-of-00009.gguf",
+        "Qwen3.8-Flash-Next-bf16-00005-of-00009.gguf",
+        "Qwen3.8-Flash-Next-bf16-00006-of-00009.gguf",
+        "Qwen3.8-Flash-Next-bf16-00007-of-00009.gguf",
+        "Qwen3.8-Flash-Next-bf16-00008-of-00009.gguf",
+        "Qwen3.8-Flash-Next-bf16-00009-of-00009.gguf"
+      ],
+      "imatrix": {
+        "file": "Qwen3.8-Flash-Next-imatrix.gguf",
+        "sha256": "fed6813d84fa71f2a7b87051e2ff5595a22166809f67e233e81e68296c59f2cb",
+        "bytes": 580038752
+      },
+      "quantizer_sha256": "5f37f3c3ce84ee4fae2d2166e44f1607af97c95da0b24e44bf88e59b01cc71c8",
+      "command": [
+        "/tmp/modelos-perf/llama/llama-b12032/llama-quantize",
+        "--imatrix",
+        "/tmp/modelos-perf/quant-inputs/Qwen3.8-Flash-Next-imatrix.gguf",
+        "--keep-split",
+        "--max-buffer-size",
+        "1024",
+        "--tensor-type",
+        ".*ffn_(gate|up)_exps\\.weight=iq2_xxs",
+        "--tensor-type",
+        ".*ffn_down_exps\\.weight=q2_0",
+        "--tensor-type",
+        "^per_layer_token_embd\\.weight$=iq4_nl",
+        "/tmp/modelos-perf/resident-download/bf16/Qwen3.8-Flash-Next-bf16/Qwen3.8-Flash-Next-bf16-00001-of-00009.gguf",
+        "/tmp/modelos-perf/resident-download/mixed/mixed/flash-mixed.gguf",
+        "Q4_K_M",
+        "8"
+      ],
+      "cuda_visible_devices": "",
+      "scheme": "BF16 source; IQ2_XXS routed gate/up, Q2_0 routed down, IQ4_NL PLE, native Q4_K_M remaining tensors; inspect actual output inventories",
+      "quantization_seconds": 2535.5389333860076,
+      "files": [
+        {
+          "file": "mixed/flash-mixed-00001-of-00009.gguf",
+          "bytes": 1481978208,
+          "sha256": "dc6287934b8a75fc3e25905c8c2896125179fa10f5912eb8580b0ab0c16dae05"
+        },
+        {
+          "file": "mixed/flash-mixed-00002-of-00009.gguf",
+          "bytes": 28800138432,
+          "sha256": "81ea612c230e5c3ee1e1036873b316bd6f3d0ba00aa9e12da9238b3ec75ef643"
+        },
+        {
+          "file": "mixed/flash-mixed-00003-of-00009.gguf",
+          "bytes": 5524808544,
+          "sha256": "29dc6dd62a7564a51ae692d6ea0ccb79f5fa55ca72bd77667ea21e1b2809ab7a"
+        },
+        {
+          "file": "mixed/flash-mixed-00004-of-00009.gguf",
+          "bytes": 5542567776,
+          "sha256": "56cdbb236b376f4172407acdc0f41874c4b9b1c48d30d5da4fd87f223a1cd5a7"
+        },
+        {
+          "file": "mixed/flash-mixed-00005-of-00009.gguf",
+          "bytes": 5495185888,
+          "sha256": "cd24f1d0531e40a0d50eb3a0b5848a171db486fb97c4cdfd7ee8495a475203e2"
+        },
+        {
+          "file": "mixed/flash-mixed-00006-of-00009.gguf",
+          "bytes": 5503445024,
+          "sha256": "f6675081122d46df125954c8681b8c75b83d50db5ae5dca4d459873b7e10d6ad"
+        },
+        {
+          "file": "mixed/flash-mixed-00007-of-00009.gguf",
+          "bytes": 5538727776,
+          "sha256": "ed7e787879cffcf1251d2248d324713bc90bd5690ec3d59887cd500e8fc52464"
+        },
+        {
+          "file": "mixed/flash-mixed-00008-of-00009.gguf",
+          "bytes": 5637003808,
+          "sha256": "70abfce0989f281f50ea5750499a8c2d9d0e3a4a60617a788b8c49d0527f81d2"
+        },
+        {
+          "file": "mixed/flash-mixed-00009-of-00009.gguf",
+          "bytes": 769785152,
+          "sha256": "d60561417d4a7ab018014d9a978f50a76038fe7ba6c8659f7698fd159b595513"
+        }
+      ],
+      "total_file_bytes": 64293640608
+    },
+    "boundary": "private ext4 image; QEMU cache=none; guest page cache inside 32768 MiB"
+  },
+  "job_script": "set -euo pipefail\nulimit -c 0\nexport PATH=/workspaces/venvs/perf-vllm/bin:/usr/bin:/bin\nexport LD_LIBRARY_PATH=/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13/lib:/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/torch/lib:/usr/lib\nexport HOME=/tmp/modelos-perf/homes/resident TMPDIR=/tmp OMP_NUM_THREADS=4 TOKENIZERS_PARALLELISM=false\nmkdir -p \"$HOME\"\nexport PYTHONUNBUFFERED=1\nexport HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 VLLM_NO_USAGE_STATS=1\nexport PYTHONDONTWRITEBYTECODE=1\nexport MAX_JOBS=4\nexport PERF_TOKEN_BUDGET=8192\nexport PERF_ATTENTION=auto\nexport PERF_PROFILE_ONLY=0\nexport PERF_HOST_CPU=1\nexport PERF_SUITE=flash PERF_OFFLOAD_GB=4\nexport PERF_TOOL=kineto\nexport PERF_TRAFFIC_ONLY=0\nexport PERF_PREFETCH=0\nexport PERF_PRECISION=bf16\nexport PERF_KV_BF16=0\nexport PERF_FLASH_AUTO=0\nexport PERF_RESIDENT_VARIANT=mixed\nexport PERF_RESIDENT_CACHE_MIB=1024\nexport PERF_RESIDENT_REPACK=1\nexport PERF_RESIDENT_LOAD_MODE=mmap+mlock\nexport PERF_MODEL=/tmp/offload\nif [ resident = trtllm ]; then\n export LD_LIBRARY_PATH=/workspaces/build/perf/mpi/usr/lib/x86_64-linux-gnu:/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/tensorrt_libs:/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/tensorrt_llm/libs:/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/nccl/lib:/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/nvshmem/lib:$LD_LIBRARY_PATH\n export MPI4PY_LIBMPI=/usr/lib/x86_64-linux-gnu/libmpi.so.40\n export OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1\n export PRTE_ALLOW_RUN_AS_ROOT=1 PRTE_ALLOW_RUN_AS_ROOT_CONFIRM=1\n export OMPI_MCA_btl_tcp_if_include=lo\n export PRTE_MCA_oob_tcp_if_include=lo\nfi\nif [ -d /workspaces/build/perf/cuda/nvidia/cu13 ]; then\n export CUDA_HOME=/workspaces/build/perf/cuda/nvidia/cu13\n export PATH=$CUDA_HOME/bin:$PATH\nfi\ncd /workspaces/repository\n/workspaces/venvs/perf-vllm/bin/python /workspaces/repository/docs/perf/results/20261102T234357Z-resident-flash-mixed/source/residentbench.py --backend resident --out /workspaces/repository/docs/perf/results/20261102T234357Z-resident-flash-mixed --raw /tmp/modelos-perf/traces/20261102T234357Z-resident-flash-mixed\n",
+  "model_files_sha256": {},
+  "qemu_exit": 0,
+  "wall_seconds": 64.58131861200673,
+  "host_qemu_cpu_seconds_boot_to_exit": 117.02800099999999,
+  "host_cpu_boundary": "QEMU total, including boot, model load, warmup and measurement; guest server CPU/token is reported separately",
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "device": "0x2b85",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "device": "0x22e8",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "device": "0x7ec0",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "device": "0x7ec2",
+      "driver": "vfio-pci"
+    }
+  },
+  "gpu_stop": false,
+  "console_sha256": "ea5b5448a2e331cdf4b4a64820cd4ef063f6508f59904eafe74bb1eb3dad1c8a",
+  "pass": false
+}

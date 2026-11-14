@@ -629,6 +629,7 @@ impl<'a> Kernel<'a> {
 
 pub mod attention;
 pub mod channel;
+pub mod checkpoint;
 pub mod copy;
 pub mod dma;
 pub mod ffi;
@@ -662,3 +663,4 @@ pub mod unsplit;
 pub mod wait_chain;
 
 pub mod loss;
+

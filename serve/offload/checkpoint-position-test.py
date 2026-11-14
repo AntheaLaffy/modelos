@@ -3,13 +3,14 @@
 """Original Q8 layout and real positional planner with opaque CPU payloads."""
 from pathlib import Path
 import json,subprocess,tempfile
+from checkpoint_test_support import library
 ROOT=Path(__file__).resolve().parents[2]
 q=json.loads(Path('/workspaces/core/mtp-family/family/prefill-state.json').read_text())['qsa'][0]
 source=r'''
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
-#include "serve/offload/checkpoint-position.c"
+#include "serve/offload/checkpoint-plan.h"
 static int actual_pages[2048];
 static struct mos_checkpoint_q8 actual={ACTUAL,actual_pages,2048,2048,4,2,256,128,4,2050,0};
 static unsigned char k[2048],v[2048],ks[64],vs[64],k2[2048],v2[2048],ks2[64],vs2[64];
@@ -67,6 +68,6 @@ int main(void) {
 with tempfile.TemporaryDirectory(prefix='modelos-checkpoint-position-') as temporary:
     d=Path(temporary);(d/'test.c').write_text(source)
     subprocess.run(['cc','-std=gnu11','-O1','-g','-Wall','-Wextra','-Werror',
-                    '-fsanitize=address,undefined','-I',str(ROOT),str(d/'test.c'),'-o',str(d/'check')],check=True)
+                    '-fsanitize=address,undefined','-I',str(ROOT),str(d/'test.c'),library(d),'-ldl','-lpthread','-lm','-o',str(d/'check')],check=True)
     subprocess.run([str(d/'check')],check=True)
 print('PASS original paged Q8 positional planner: canonical permuted-map roundtrip, completed pooled rows, original8192bound, validation/no mutation; CPU only')

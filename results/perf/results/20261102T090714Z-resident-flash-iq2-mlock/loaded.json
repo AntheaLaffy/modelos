@@ -1,0 +1,285 @@
+{
+  "realtime_ns": 1793610525654708020,
+  "monotonic": 75.466501235,
+  "meminfo": "MemTotal:       32860388 kB\nMemFree:          286644 kB\nMemAvailable:   21843060 kB\nBuffers:            2100 kB\nCached:         31021856 kB\nSwapCached:            0 kB\nActive:          2351468 kB\nInactive:       20863120 kB\nActive(anon):    1375992 kB\nInactive(anon):        0 kB\nActive(file):     975476 kB\nInactive(file): 20863120 kB\nUnevictable:     8713800 kB\nMlocked:         8713800 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:                 4 kB\nWriteback:             0 kB\nAnonPages:        904652 kB\nMapped:          9292792 kB\nShmem:           9185364 kB\nKReclaimable:     171644 kB\nSlab:             176032 kB\nSReclaimable:     132732 kB\nSUnreclaim:        43300 kB\nKernelStack:        5312 kB\nPageTables:        22620 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:    16430192 kB\nCommitted_AS:   12251880 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:      171648 kB\nVmallocChunk:          0 kB\nPercpu:             6624 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:    432128 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nUnaccepted:            0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:      155052 kB\nDirectMap2M:     6129664 kB\nDirectMap1G:    29360128 kB\n",
+  "disk_stat": [
+    6099558,
+    0,
+    125306514,
+    468907,
+    0,
+    0,
+    0,
+    0,
+    0,
+    39780,
+    468907,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "status": "Name:\tllama-server\nUmask:\t0022\nState:\tS (sleeping)\nTgid:\t396\nNgid:\t0\nPid:\t396\nPPid:\t378\nTracerPid:\t0\nUid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\nFDSize:\t64\nGroups:\t \nNStgid:\t396\nNSpid:\t396\nNSpgid:\t396\nNSsid:\t396\nKthread:\t0\nVmPeak:\t157990428 kB\nVmSize:\t157990428 kB\nVmLck:\t 8713800 kB\nVmPin:\t       0 kB\nVmHWM:\t 9367308 kB\nVmRSS:\t 9367308 kB\nRssAnon:\t  391432 kB\nRssFile:\t  165920 kB\nRssShmem:\t 8809956 kB\nVmData:\t 1576084 kB\nVmStk:\t     136 kB\nVmExe:\t       4 kB\nVmLib:\t  787792 kB\nVmPTE:\t   19104 kB\nVmSwap:\t       0 kB\nHugetlbPages:\t       0 kB\nCoreDumping:\t0\nTHP_enabled:\t1\nuntag_mask:\t0xffffffffffffffff\nThreads:\t32\nSigQ:\t0/127595\nSigPnd:\t0000000000000000\nShdPnd:\t0000000000000000\nSigBlk:\t0000000000000000\nSigIgn:\t0000000000001000\nSigCgt:\t0000000100004002\nCapInh:\t0000000000000000\nCapPrm:\t000001ffffffffff\nCapEff:\t000001ffffffffff\nCapBnd:\t000001ffffffffff\nCapAmb:\t0000000000000000\nNoNewPrivs:\t0\nSeccomp:\t0\nSeccomp_filters:\t0\nSpeculation_Store_Bypass:\tthread vulnerable\nSpeculationIndirectBranch:\tconditional enabled\nCpus_allowed:\tffffff\nCpus_allowed_list:\t0-23\nMems_allowed:\t00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001\nMems_allowed_list:\t0\nvoluntary_ctxt_switches:\t8877\nnonvoluntary_ctxt_switches:\t25\nx86_Thread_features:\t\nx86_Thread_features_locked:\t\n",
+  "io": "rchar: 39290636319\nwchar: 1299\nsyscr: 34343\nsyscw: 53\nread_bytes: 39578591232\nwrite_bytes: 8192\ncancelled_write_bytes: 0\n",
+  "smaps_rollup": "200000000-7ffc8cf56000 ---p 00000000 00:00 0                             [rollup]\nRss:             9292972 kB\nPss:             9289668 kB\nPss_Dirty:       9135180 kB\nPss_Anon:         391432 kB\nPss_File:         162616 kB\nPss_Shmem:       8735620 kB\nShared_Clean:       6052 kB\nShared_Dirty:          0 kB\nPrivate_Clean:    151740 kB\nPrivate_Dirty:   9135180 kB\nReferenced:      9290412 kB\nAnonymous:        391432 kB\nKSM:                   0 kB\nLazyFree:              0 kB\nAnonHugePages:    182272 kB\nShmemPmdMapped:        0 kB\nFilePmdMapped:         0 kB\nShared_Hugetlb:        0 kB\nPrivate_Hugetlb:       0 kB\nSwap:                  0 kB\nSwapPss:               0 kB\nLocked:          8713800 kB\n",
+  "threads": [
+    {
+      "tid": 396,
+      "comm": "llama-server",
+      "user_ticks": 37,
+      "system_ticks": 1468,
+      "minor_faults": 2240421,
+      "major_faults": 283
+    },
+    {
+      "tid": 399,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 0,
+      "major_faults": 0
+    },
+    {
+      "tid": 400,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 1,
+      "major_faults": 0
+    },
+    {
+      "tid": 401,
+      "comm": "cuda00001400006",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 1,
+      "major_faults": 0
+    },
+    {
+      "tid": 405,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 8,
+      "major_faults": 0
+    },
+    {
+      "tid": 406,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 9,
+      "major_faults": 1
+    },
+    {
+      "tid": 407,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 8,
+      "major_faults": 0
+    },
+    {
+      "tid": 408,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 8,
+      "major_faults": 0
+    },
+    {
+      "tid": 409,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 1,
+      "major_faults": 0
+    },
+    {
+      "tid": 410,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 8,
+      "major_faults": 0
+    },
+    {
+      "tid": 411,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 8,
+      "major_faults": 0
+    },
+    {
+      "tid": 412,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 8,
+      "major_faults": 0
+    },
+    {
+      "tid": 413,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 8,
+      "major_faults": 0
+    },
+    {
+      "tid": 414,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 8,
+      "major_faults": 0
+    },
+    {
+      "tid": 415,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 8,
+      "major_faults": 0
+    },
+    {
+      "tid": 416,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 8,
+      "major_faults": 0
+    },
+    {
+      "tid": 417,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 1,
+      "major_faults": 0
+    },
+    {
+      "tid": 418,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 8,
+      "major_faults": 0
+    },
+    {
+      "tid": 419,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 8,
+      "major_faults": 0
+    },
+    {
+      "tid": 420,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 8,
+      "major_faults": 0
+    },
+    {
+      "tid": 421,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 8,
+      "major_faults": 0
+    },
+    {
+      "tid": 422,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 8,
+      "major_faults": 0
+    },
+    {
+      "tid": 423,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 1,
+      "major_faults": 0
+    },
+    {
+      "tid": 424,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 1,
+      "major_faults": 0
+    },
+    {
+      "tid": 425,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 1,
+      "major_faults": 0
+    },
+    {
+      "tid": 426,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 1,
+      "major_faults": 0
+    },
+    {
+      "tid": 427,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 1,
+      "major_faults": 0
+    },
+    {
+      "tid": 428,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 2,
+      "major_faults": 0
+    },
+    {
+      "tid": 429,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 1,
+      "major_faults": 0
+    },
+    {
+      "tid": 430,
+      "comm": "cuda-EvtHandlr",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 2,
+      "major_faults": 0
+    },
+    {
+      "tid": 431,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 2,
+      "major_faults": 0
+    },
+    {
+      "tid": 433,
+      "comm": "llama-server",
+      "user_ticks": 0,
+      "system_ticks": 0,
+      "minor_faults": 1,
+      "major_faults": 0
+    }
+  ]
+}

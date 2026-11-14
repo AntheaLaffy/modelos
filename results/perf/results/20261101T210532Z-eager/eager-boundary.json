@@ -1,0 +1,5 @@
+{
+  "dtype": "BF16 weights/activations; framework default reductions",
+  "boundary": "warm Python model(input_ids) + greedy argmax + D2H IDs; eager attention; no HTTP or production scheduler",
+  "correctness": "Actual emitted IDs retained; not qualified against FP32 L1 golden suite"
+}

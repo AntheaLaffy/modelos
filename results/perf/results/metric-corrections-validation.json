@@ -1,0 +1,186 @@
+{
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "analysis_date_utc": "2026-11-01T22:20:27Z",
+  "pass": true,
+  "metric_contract": "submission-ttft-half-open-arrivals-v2",
+  "runs": [
+    {
+      "run": "20261101T191732Z-vllm",
+      "rows": 39,
+      "requests": 2400,
+      "slo_eligibility_changes": 0,
+      "original_metrics_sha256": "8de3abcee7c2bcaa3fccfbe9a03deb5c3511fd7a434ca3b653a27e71c44dd428",
+      "raw_requests_sha256": "b76d8107023af485637b40c25cec0170c1719ea29c0642b46274f8ea3d67c774",
+      "corrected_metrics_sha256": "9a11c7c62373422289804bbb81c606d9af06c41d62e150fcdf8caf0000713996"
+    },
+    {
+      "run": "20261101T192119Z-vllm",
+      "rows": 39,
+      "requests": 2400,
+      "slo_eligibility_changes": 0,
+      "original_metrics_sha256": "cf53ad52aa659110c430b4dbdd1a0770f1adae34dd5c4e7e5f7a6cb18af23032",
+      "raw_requests_sha256": "d621f5aec94a062803e9e21ca408cf392382c7c0e9bf8c82c42653915096ab35",
+      "corrected_metrics_sha256": "d8b917658ea6258504e05bb2d376c66fe575256d103da28f4966bde25b1ba126"
+    },
+    {
+      "run": "20261101T192431Z-sglang",
+      "rows": 39,
+      "requests": 2400,
+      "slo_eligibility_changes": 0,
+      "original_metrics_sha256": "96a0483c7452c139277d8a1de605606aa7d483a40559a65b9fcf8dd2746ba8f2",
+      "raw_requests_sha256": "1b95815543abcbb74d2a90ae03fa783cb8b24874fc4b862dcb31f6ce7ecedb5c",
+      "corrected_metrics_sha256": "bfa60793cec54a024834741a3e3643d39d094037c9954778414d99a273603ca3"
+    },
+    {
+      "run": "20261101T193025Z-vllm",
+      "rows": 39,
+      "requests": 2400,
+      "slo_eligibility_changes": 0,
+      "original_metrics_sha256": "94d25ed559cc527b4b1d9f0eff51058d852266b868f589752d71d8b281ac288b",
+      "raw_requests_sha256": "f75d60ec2da94d61f0d271182bfaaf29ed6c30cf1edd0a994bcf274dc714ac91",
+      "corrected_metrics_sha256": "254163c6267ebbbee726557e181d60a7e78fab17ecc50eb5dc6e2f1e0d940a96"
+    },
+    {
+      "run": "20261101T193353Z-sglang",
+      "rows": 39,
+      "requests": 2400,
+      "slo_eligibility_changes": 0,
+      "original_metrics_sha256": "fc95d650f9b7dddedf8e65caff4614102caec8f90475426c5b90432e8e5a2805",
+      "raw_requests_sha256": "945d90c3080ac585697d69774bff85d0c4e44ba95a00b46ace6f7243f8fa7e10",
+      "corrected_metrics_sha256": "fe3bd7a5c80be24bc67fe82e826f22fc173190b48c8f602b09f4584581dace52"
+    },
+    {
+      "run": "20261101T193826Z-sglang",
+      "rows": 39,
+      "requests": 2400,
+      "slo_eligibility_changes": 0,
+      "original_metrics_sha256": "60b2f4b7ac7ed736446f1cd7800b86781e35ef13293f2f5fe9bacfc8642f5e74",
+      "raw_requests_sha256": "9bed8b220cbd4dd9e466c921a064f1b7f53efc8dd985e7aa9786b0fa608fc333",
+      "corrected_metrics_sha256": "232e1d618f97550f0097c3ecb5ee9dbc215153f123854cf6cfbc5b1967fc9141"
+    },
+    {
+      "run": "20261101T194359Z-vllm",
+      "rows": 14,
+      "requests": 736,
+      "slo_eligibility_changes": 0,
+      "original_metrics_sha256": "a138b66fd6e5d6cf590f08ec99927252bb03b83dcc9bf48d7771f7af2fec8a20",
+      "raw_requests_sha256": "0e8b55c6b731bcfd3d1818e1922893a9e606bfdb6cbb2476d36643ceadd5e879",
+      "corrected_metrics_sha256": "9ed19bb466ed213df50ba15bab5925cb5c19161f7069f30de82fdfe2f614984f"
+    },
+    {
+      "run": "20261101T194608Z-sglang",
+      "rows": 39,
+      "requests": 2400,
+      "slo_eligibility_changes": 0,
+      "original_metrics_sha256": "dd0ac11a4dfb2ff34cbb6422e639030c0617561295017f0df268ebf114c92506",
+      "raw_requests_sha256": "3fbc34caf239bbca5f09c3239e7ada6d06f6e95a60dbc8625b14c8699a6b47af",
+      "corrected_metrics_sha256": "4e69877c4a7cf934d041a63301749afa2902e2ade0a4fe884c7585010a4f2e23"
+    },
+    {
+      "run": "20261101T194959Z-sglang",
+      "rows": 39,
+      "requests": 2400,
+      "slo_eligibility_changes": 0,
+      "original_metrics_sha256": "d79fd7ce20705e595c641d4854a5da2a911ca9b542493376614dc847b5652b62",
+      "raw_requests_sha256": "a80f66a187eef4c00c582da2c73258c50a94ed26b700eddfeaf9801c9cd5d6d8",
+      "corrected_metrics_sha256": "cc67917d5e03f15802b28730922359e6ed664fae7f88a10239e45b15ca5bb01b"
+    },
+    {
+      "run": "20261101T195307Z-vllm",
+      "rows": 39,
+      "requests": 2400,
+      "slo_eligibility_changes": 0,
+      "original_metrics_sha256": "243639ee61ff54aa48fc8e83eea5f9a0b455b3b7c4ab5ea1114f3617361b1541",
+      "raw_requests_sha256": "671f4b78d76296e966c01d78dd9f8d747334d8e8751345239b81b41c641634bc",
+      "corrected_metrics_sha256": "d2108b1df48f17c3305ad254fc81cdc033c2679afa2db766ec45f5ee3b8c9b4e"
+    },
+    {
+      "run": "20261101T203224Z-trtllm",
+      "rows": 39,
+      "requests": 2400,
+      "slo_eligibility_changes": 0,
+      "original_metrics_sha256": "8c82fd21622cc3ea7ee50c3d4eb7e7d68040edade5b5bd479f3fb35de7587c96",
+      "raw_requests_sha256": "1ab634a305eb39a356bfeb22cd91a92a71274ca11a2e1f5ca6ae9a08932165b1",
+      "corrected_metrics_sha256": "b9247c91cf9406b2cf4b1a42998749ac5beab801e999009fc4979cfbad56c67a"
+    },
+    {
+      "run": "20261101T203503Z-trtllm",
+      "rows": 39,
+      "requests": 2400,
+      "slo_eligibility_changes": 0,
+      "original_metrics_sha256": "c9abdde8028de7218591bd217a42eaa4031fdc6ac0541d21ff7fddf275c51749",
+      "raw_requests_sha256": "42fcee9352ee821b12462ee9ffe14aebadf6ba52b4566489ceba545429313e78",
+      "corrected_metrics_sha256": "1600edf0d00a96c2dbce856a5702680a5fa95fa17afedfa5c8978151ac4aa01d"
+    },
+    {
+      "run": "20261101T203728Z-trtllm",
+      "rows": 39,
+      "requests": 2400,
+      "slo_eligibility_changes": 0,
+      "original_metrics_sha256": "77146b8c0e65143af4ab6fcfd8f198ba424ab9666cbee56e5d9db0254624338f",
+      "raw_requests_sha256": "340a6e05d073b314d41ee8fdb203efc54d91c25359ac18359c10c3a5a2f1d9e8",
+      "corrected_metrics_sha256": "6e11e5edcba1926a5e4aaa2d1cedba128e8a2b1514b4fa3dded03c82ba0d12ad"
+    },
+    {
+      "run": "20261101T205409Z-vllm",
+      "rows": 39,
+      "requests": 2400,
+      "slo_eligibility_changes": 0,
+      "original_metrics_sha256": "b7119f206e74fce3921529057c564b272f633132b1e4390a923863f8cc7c81c6",
+      "raw_requests_sha256": "568a50a2118880729de60eed0ef92c7487b2085f95c37c3a3f8b402c4d61897a",
+      "corrected_metrics_sha256": "03fc8b4c80549739d58373bebf221d4dbc8f39ce2c82cf1b3cd6b9d1f04e46f1"
+    },
+    {
+      "run": "20261101T205739Z-sglang",
+      "rows": 39,
+      "requests": 2400,
+      "slo_eligibility_changes": 0,
+      "original_metrics_sha256": "e00ed476e2f8c7667d93d2a014fdf2d3a006c14c69a3a057046b6d623a84bca3",
+      "raw_requests_sha256": "962c46834c191b1202494376d16b04b0c011e966598433f266f3ae3ae317ebac",
+      "corrected_metrics_sha256": "033ba539a6e2a2a7f5f9984f75e46865d6cc7a89fabb504bc8281cdaf73ebf60"
+    },
+    {
+      "run": "20261101T210231Z-trtllm",
+      "rows": 39,
+      "requests": 2400,
+      "slo_eligibility_changes": 0,
+      "original_metrics_sha256": "b28f257b50df8e9a7d5d7626e914c817f11f419d6a6d63b4377f9f66f3687e35",
+      "raw_requests_sha256": "4d70009ed62306f05964590e4a9f5b1dd007b62c38b45677fdd633d505739439",
+      "corrected_metrics_sha256": "be9705383015ef639f1e42018b3add76679679bf74668cdaefecb6a6cda989b8"
+    }
+  ],
+  "requests_recomputed": 36736,
+  "request_slo_eligibility_changes": 0,
+  "host_cpu_measured_source": {
+    "base_commit": "612adc02614f943d7beeff922aa040fe8320459f",
+    "patch_path": "docs/perf/results/host-cpu-source.patch",
+    "patch_sha256": "efeade6ba42afc1b053542557467b638c4cbcf61f3babfd4dfa78bef09ade1be",
+    "reconstructed_source_sha256": {
+      "bench.py": "5bf5776a0130375ea5aadc5b67977d71f04733e9c9edc2b5f6552cf692dc911b",
+      "guest.py": "d08a817d380d7c6048c845b07de6f5dfa7407cadf1cb8eb874963c89d05c7587"
+    },
+    "matches_all_four_measured_manifests": true
+  },
+  "scope": "CPU-only recomputation from retained timestamps; raw metrics/requests unchanged; no fresh GPU or ModelOS performance acceptance",
+  "independent_ttft_quantiles_checked": 1198,
+  "independent_open_arrival_windows_checked": 45,
+  "live_aggregator_replay_rows": 3,
+  "corrected_artifacts_stable_on_rerun": true,
+  "trace_checks": [
+    {
+      "run": "20261101T190445Z-profile",
+      "gpu_accounting_unchanged": true,
+      "corrected_trace_summary_sha256": "6b16e46a388775f087d01ce4da061d7d7d099973924f9acd84288c8fb42fe410"
+    },
+    {
+      "run": "20261101T191732Z-vllm",
+      "gpu_accounting_unchanged": true,
+      "corrected_trace_summary_sha256": "af85725f0cbc9b18e0a8361a91440c3fa51b311b499ae6563b6d1bea0cae9d37"
+    },
+    {
+      "run": "20261101T200049Z-sglang",
+      "gpu_accounting_unchanged": true,
+      "corrected_trace_summary_sha256": "4ffea7f349f03c0af47e345055b8fca303109febc1e1fd1272cee31a00273d00"
+    }
+  ]
+}

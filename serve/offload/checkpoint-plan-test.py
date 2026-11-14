@@ -3,6 +3,7 @@
 """Actual running-state planner, original captured geometry and CPU copy receipts."""
 from pathlib import Path
 import json,re,subprocess,tempfile,sys
+from checkpoint_test_support import library
 ROOT=Path(__file__).resolve().parents[2];sys.path.insert(0,str(ROOT))
 from serve.image.prefill_weights import GEOMETRY
 state=json.loads(Path('/workspaces/core/mtp-family/family/prefill-state.json').read_text())
@@ -16,7 +17,7 @@ prefix=r'''
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
-#include "serve/offload/checkpoint-plan.c"
+#include "serve/offload/checkpoint-plan.h"
 '''
 captured='static struct mos_checkpoint_qsa actual_qsa[]={'+qsa+'};\n'
 captured+='static struct mos_checkpoint_shape actual={%dULL,%dULL,%dULL,%dULL,%dU,%dU,%dU,4,actual_qsa};\n'%(state['gdn_state'],state['gdn_layer_floats']*4,state['ple_history'],9*g['n']*g['hc']*4,g['layers']-len(state['qsa']),len(state['qsa']),g['idx_dim'])
@@ -74,6 +75,6 @@ int main(void) {
 '''
 with tempfile.TemporaryDirectory() as temporary:
  path=Path(temporary);(path/'test.c').write_text(prefix+captured+main)
- subprocess.run(['cc','-std=gnu11','-O1','-g','-Werror','-fsanitize=address,undefined','-I',str(ROOT),str(path/'test.c'),'-o',str(path/'test')],check=True)
+ subprocess.run(['cc','-std=gnu11','-O1','-g','-Werror','-fsanitize=address,undefined','-I',str(ROOT),str(path/'test.c'),library(path),'-ldl','-lpthread','-lm','-o',str(path/'test')],check=True)
  subprocess.run([str(path/'test')],check=True)
 print('PASS actual checkpoint planner: original38regions/118063152B, pooled-spare restore, validation/no mutation; no GPU/cache-hit claim')

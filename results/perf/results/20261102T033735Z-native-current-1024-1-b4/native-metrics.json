@@ -1,0 +1,147 @@
+[
+  {
+    "prompt_tokens": 1024,
+    "requested_output_tokens": 1,
+    "batch": 4,
+    "repeat": 0,
+    "requests": [
+      {
+        "id": 1000,
+        "due": 119951.358286263,
+        "sent": 119951.35967283,
+        "done": 119955.422493432,
+        "stream_event_times": [
+          119955.333222362
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          198
+        ],
+        "error": null,
+        "reason": 0,
+        "client_connection_seconds": 0.000636929995380342,
+        "client_request_send_seconds": 4.4266998884268105e-05,
+        "ttft_seconds": 3.9735495319910115,
+        "scheduled_arrival_to_first_token_seconds": 3.9749360989953857,
+        "client_dispatch_delay_seconds": 0.0013865670043742284,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": false,
+        "slo_unobservable": false
+      },
+      {
+        "id": 1001,
+        "due": 119951.358286263,
+        "sent": 119951.360100505,
+        "done": 119955.716315328,
+        "stream_event_times": [
+          119955.716182103
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          220
+        ],
+        "error": null,
+        "reason": 0,
+        "client_connection_seconds": 7.6861004345119e-05,
+        "client_request_send_seconds": 0.0001622139971004799,
+        "ttft_seconds": 4.356081598001765,
+        "scheduled_arrival_to_first_token_seconds": 4.357895840003039,
+        "client_dispatch_delay_seconds": 0.0018142420012736693,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": false,
+        "slo_unobservable": false
+      },
+      {
+        "id": 1002,
+        "due": 119951.358286263,
+        "sent": 119951.360680264,
+        "done": 119955.049352777,
+        "stream_event_times": [
+          119953.956784977
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          11
+        ],
+        "error": null,
+        "reason": 0,
+        "client_connection_seconds": 0.0004220440023345873,
+        "client_request_send_seconds": 3.8793994463048875e-05,
+        "ttft_seconds": 2.5961047129967483,
+        "scheduled_arrival_to_first_token_seconds": 2.5984987139963778,
+        "client_dispatch_delay_seconds": 0.0023940009996294975,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": false,
+        "slo_unobservable": false
+      },
+      {
+        "id": 1003,
+        "due": 119951.358286263,
+        "sent": 119951.361073935,
+        "done": 119955.285772594,
+        "stream_event_times": [
+          119955.049297405
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          715
+        ],
+        "error": null,
+        "reason": 0,
+        "client_connection_seconds": 8.104200242087245e-05,
+        "client_request_send_seconds": 4.196600639261305e-05,
+        "ttft_seconds": 3.688223470002413,
+        "scheduled_arrival_to_first_token_seconds": 3.6910111420002067,
+        "client_dispatch_delay_seconds": 0.00278767199779395,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": false,
+        "slo_unobservable": false
+      }
+    ],
+    "elapsed_seconds": 4.358664749001036,
+    "output_tokens": 4,
+    "tokens_per_second": 0.9177122422450043,
+    "host_qemu_cpu_seconds": 15.24,
+    "host_qemu_cpu_seconds_per_output_token": 3.81,
+    "errors": 0,
+    "metric_contract": "submission-ttft-half-open-arrivals-v2",
+    "goodput_window_seconds": 4.358664749001036,
+    "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
+    "measurement_elapsed_seconds": 4.358664749001036,
+    "response_elapsed_seconds": 4.358029064998846,
+    "slo_passing_requests": 0,
+    "slo_unobservable_requests": 0,
+    "goodput_lower_bound_tokens_per_second": 0.0,
+    "goodput_upper_bound_tokens_per_second": 0.0,
+    "goodput_lower_bound_requests_per_second": 0.0,
+    "goodput_upper_bound_requests_per_second": 0.0,
+    "slo_goodput_tokens_per_second": 0.0,
+    "slo_goodput_requests_per_second": 0.0,
+    "ttft_p50_seconds": 3.688223470002413,
+    "ttft_p99_seconds": 4.356081598001765,
+    "scheduled_arrival_to_first_token_p50_seconds": 3.6910111420002067,
+    "scheduled_arrival_to_first_token_p99_seconds": 4.357895840003039,
+    "client_dispatch_delay_p50_seconds": 0.0018142420012736693,
+    "client_dispatch_delay_p99_seconds": 0.00278767199779395
+  }
+]

@@ -1,0 +1,13 @@
+{
+  "date_utc": "2026-11-02T04:20:33Z",
+  "machine": "g485 / modelos-vfio",
+  "removed_paths": [
+    "/tmp/modelos-perf/disks/flashnext.raw",
+    "/tmp/modelos-perf/offload-download/flashnext.oom"
+  ],
+  "allocated_bytes_before": 269852598272,
+  "filesystem_free_bytes_before": 1040005902336,
+  "filesystem_free_bytes_after": 1309858516992,
+  "model_lfs_checksums_verified": true,
+  "scope": "Only this lane private Flash source weights and private raw model disk, after checking no process has either open. Engine binary, pinned source, metadata and traces retained; no shared PVC/fleet assets removed."
+}

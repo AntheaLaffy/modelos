@@ -1,0 +1,38 @@
+{
+  "status": 200,
+  "body": {
+    "instance_id": "1793592353",
+    "requests": {
+      "active": 0,
+      "completed": 0,
+      "queued": 0,
+      "rejected": 0
+    },
+    "context": {
+      "tokens": 0,
+      "max": 8192
+    },
+    "throughput": {
+      "decode_tps": null
+    },
+    "experts": {
+      "routed": 0,
+      "vram_hits": 0,
+      "host_hits": 0,
+      "host_computed": 0,
+      "disk_reads": 0
+    },
+    "tiers": {
+      "records": 25088,
+      "bytes": 73081552896,
+      "vram": {
+        "records": 9216,
+        "bytes": 25970081792
+      },
+      "host": {
+        "records": 4780,
+        "bytes": 15000698880
+      }
+    }
+  }
+}

@@ -16,6 +16,7 @@ rust='''use std::{ptr,slice};
 pub type Result<T> = std::result::Result<T,Error>;
 fn status(r:Result<()>) ->i32 {match r {Ok(())=>0,Err(Error::Busy)=>-16,Err(Error::Bounds)=>-34,Err(Error::Invalid)=>-22}}
 '''
+rust+='#[path="'+str(ROOT/'serve/gpu-native/src/checkpoint.rs')+'"] mod checkpoint;\n'
 for module in ('dma','channel'):
     rust+='#[allow(dead_code)]\n#[path="'+str(ROOT/'serve/gpu-native/src'/f'{module}.rs')+'"] mod '+module+';\n'
 for name in ('mos_native_dma_batch_pushbuffer','mos_native_channel_init','mos_native_post','mos_native_poll'):

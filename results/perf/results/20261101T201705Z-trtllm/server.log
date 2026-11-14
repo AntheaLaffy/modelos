@@ -1,0 +1,389 @@
+/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/modelopt/torch/__init__.py:36: UserWarning: transformers version 4.57.3 is incompatible with nvidia-modelopt and may cause issues. Please install recommended version with `pip install nvidia-modelopt[hf]` if working with HF models.
+  _warnings.warn(
+[TensorRT-LLM] TensorRT LLM version: 1.2.1
+/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/serve/openai_protocol.py:104: UserWarning: Field name "schema" in "ResponseFormat" shadows an attribute in parent "OpenAIBaseModel"
+  class ResponseFormat(OpenAIBaseModel):
+[11/01/2026-20:17:25] [TRT-LLM] [I] Using LLM with PyTorch backend
+[11/01/2026-20:17:25] [TRT-LLM] [I] neither checkpoint_format nor checkpoint_loader were provided, checkpoint_format will be set to HF.
+The argument `trust_remote_code` is to be used with Auto classes. It has no effect here and is ignored.
+You are using a model of type qwen3 to instantiate a model of type . This is not supported for all configurations of models and can yield errors.
+`torch_dtype` is deprecated! Use `dtype` instead!
+[11/01/2026-20:17:25] [TRT-LLM] [W] Orchestrator is creating IPC executor
+[33;20mrank 0 using MpiPoolSession to spawn MPI processes
+[0m[11/01/2026-20:17:25] [TRT-LLM] [I] Generating a new HMAC key for server proxy_request_queue
+[11/01/2026-20:17:25] [TRT-LLM] [I] Generating a new HMAC key for server worker_init_status_queue
+[11/01/2026-20:17:25] [TRT-LLM] [I] Generating a new HMAC key for server proxy_result_queue
+Multiple distributions found for package optimum. Picked distribution: optimum
+Multiple distributions found for package modelopt. Picked distribution: nvidia-modelopt
+/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/modelopt/torch/__init__.py:36: UserWarning: transformers version 4.57.3 is incompatible with nvidia-modelopt and may cause issues. Please install recommended version with `pip install nvidia-modelopt[hf]` if working with HF models.
+  _warnings.warn(
+[TensorRT-LLM] TensorRT LLM version: 1.2.1
+/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/serve/openai_protocol.py:104: UserWarning: Field name "schema" in "ResponseFormat" shadows an attribute in parent "OpenAIBaseModel"
+  class ResponseFormat(OpenAIBaseModel):
+[11/01/2026-20:17:33] [TRT-LLM] [W] cloudpickle is not installed. TransformersTokenizer will not be serializable across nodes in multi-node setups. Install cloudpickle to fix this: pip install cloudpickle
+[TensorRT-LLM][INFO] Refreshed the MPI local session
+[11/01/2026-20:17:33] [TRT-LLM] [I] Worker process 257 CPU affinity set to [0, 1, 2, 3] for optimal NUMA-aware scheduling.
+[11/01/2026-20:17:34] [TRT-LLM] [I] ATTENTION RUNTIME FEATURES:  AttentionRuntimeFeatures(chunked_prefill=True, cache_reuse=True, has_speculative_draft_tokens=False, chunk_size=8192, chunked_prefill_buffer_batch_size=4)
+`torch_dtype` is deprecated! Use `dtype` instead!
+[11/01/2026-20:17:34] [TRT-LLM] [I] Validating KV Cache config against kv_cache_dtype="auto"
+[11/01/2026-20:17:34] [TRT-LLM] [I] KV cache quantization set to "auto". Using checkpoint KV quantization.
+[11/01/2026-20:17:35] [TRT-LLM] [I] Use 1.40 GB for model weights.
+[11/01/2026-20:17:35] [TRT-LLM] [I] Prefetching 1.40GB checkpoint files.
+[11/01/2026-20:17:35] [TRT-LLM] [I] Prefetching /workspaces/models/qwen3-0.6b/hf/model.safetensors to memory...
+[11/01/2026-20:17:36] [TRT-LLM] [I] Finished prefetching /workspaces/models/qwen3-0.6b/hf/model.safetensors.
+Loading safetensors weights in parallel:   0%|          | 0/1 [00:00<?, ?it/s][11/01/2026-20:17:36] [TRT-LLM] [I] Start to load safetensor file /workspaces/models/qwen3-0.6b/hf/model.safetensors
+Loading safetensors weights in parallel: 100%|██████████| 1/1 [00:00<00:00, 182.58it/s]
+Loading weights concurrently:   0%|          | 0/652 [00:00<?, ?it/s]Loading weights concurrently:  13%|█▎        | 82/652 [00:00<00:01, 533.74it/s]Loading weights concurrently: 100%|██████████| 652/652 [00:00<00:00, 2834.78it/s]
+Model init total -- 2.33s
+[11/01/2026-20:17:36] [TRT-LLM] [I] Using Sampler: TorchSampler
+[11/01/2026-20:17:36] [TRT-LLM] [I] [create_py_executor] Created execution_stream: <torch.cuda.Stream device=cuda:0 cuda_stream=0xd13c6a0>
+[11/01/2026-20:17:36] [TRT-LLM] [I] [kv cache manager] Primary/secondary blocks for window sizes set to {2049: (261, 0)} for estimation dry run
+[11/01/2026-20:17:36] [TRT-LLM] [I] [KVCacheManager] execution_stream: <torch.cuda.Stream device=cuda:0 cuda_stream=0xd13c6a0>
+[TensorRT-LLM][INFO] Max KV cache blocks per sequence: 65 [window size=2049], tokens per block=32, primary blocks=261, secondary blocks=0, max sequence length=2049
+[TensorRT-LLM][INFO] Number of tokens per block: 32.
+[TensorRT-LLM][INFO] [MemUsageChange] Allocated 0.89 GiB for max tokens in paged KV cache (8352).
+[11/01/2026-20:17:36] [TRT-LLM] [I] max_seq_len=2049, max_num_requests=128, max_num_tokens=8192, max_batch_size=128
+[11/01/2026-20:17:36] [TRT-LLM] [I] cache_transceiver is disabled
+[11/01/2026-20:17:36] [TRT-LLM] [I] [PyExecutor] execution_stream initialized: <torch.cuda.Stream device=cuda:0 cuda_stream=0xd13c6a0>. 
+[11/01/2026-20:17:36] [TRT-LLM] [I] Running autotuner warmup...
+[11/01/2026-20:17:36] [TRT-LLM] [I] [Autotuner] Autotuning process starts ...
+[11/01/2026-20:17:42] [TRT-LLM] [I] PDL enabled
+[11/01/2026-20:17:45] [TRT-LLM] [I] [Autotuner] Autotuning process ends
+[11/01/2026-20:17:45] [TRT-LLM] [E] Failed to initialize executor on rank 0: Ninja build failed. Ninja output:
+ninja: Entering directory `/workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm'
+[1/3] /workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc --generate-dependencies-with-compile --dependency-output /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o.d -DPy_LIMITED_API=0x03090000 -D_GLIBCXX_USE_CXX11_ABI=1 -isystem /workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/include/python3.12 -isystem /workspaces/build/perf/cuda/nvidia/cu13/include -isystem /workspaces/build/perf/cuda/nvidia/cu13/include/cccl -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/tools/util/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/spdlog/include --compiler-options=-fPIC --expt-relaxed-constexpr -static-global-template-stub=false -gencode=arch=compute_120a,code=sm_120a -DFLASHINFER_ENABLE_FP8_E8M0 -DFLASHINFER_ENABLE_FP4_E2M1 -std=c++17 --threads=1 -use_fast_math -DFLASHINFER_ENABLE_F16 -DFLASHINFER_ENABLE_BF16 -DFLASHINFER_ENABLE_FP8_E4M3 -DFLASHINFER_ENABLE_FP8_E5M2 -DNDEBUG -O3 -DENABLE_BF16 -DENABLE_FP8 -c /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc/norm.cu -o /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o 
+FAILED: [code=1] /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o 
+/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc --generate-dependencies-with-compile --dependency-output /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o.d -DPy_LIMITED_API=0x03090000 -D_GLIBCXX_USE_CXX11_ABI=1 -isystem /workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/include/python3.12 -isystem /workspaces/build/perf/cuda/nvidia/cu13/include -isystem /workspaces/build/perf/cuda/nvidia/cu13/include/cccl -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/tools/util/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/spdlog/include --compiler-options=-fPIC --expt-relaxed-constexpr -static-global-template-stub=false -gencode=arch=compute_120a,code=sm_120a -DFLASHINFER_ENABLE_FP8_E8M0 -DFLASHINFER_ENABLE_FP4_E2M1 -std=c++17 --threads=1 -use_fast_math -DFLASHINFER_ENABLE_F16 -DFLASHINFER_ENABLE_BF16 -DFLASHINFER_ENABLE_FP8_E4M3 -DFLASHINFER_ENABLE_FP8_E5M2 -DNDEBUG -O3 -DENABLE_BF16 -DENABLE_FP8 -c /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc/norm.cu -o /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o 
+In file included from /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include/flashinfer/norm.cuh:23,
+                 from /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc/norm.cu:16:
+/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include/flashinfer/trtllm/common/cudaUtils.h:25:10: fatal error: cublasLt.h: No such file or directory
+   25 | #include <cublasLt.h>
+      |          ^~~~~~~~~~~~
+compilation terminated.
+[2/3] /workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc --generate-dependencies-with-compile --dependency-output /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/flashinfer_norm_binding.cuda.o.d -DPy_LIMITED_API=0x03090000 -D_GLIBCXX_USE_CXX11_ABI=1 -isystem /workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/include/python3.12 -isystem /workspaces/build/perf/cuda/nvidia/cu13/include -isystem /workspaces/build/perf/cuda/nvidia/cu13/include/cccl -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/tools/util/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/spdlog/include --compiler-options=-fPIC --expt-relaxed-constexpr -static-global-template-stub=false -gencode=arch=compute_120a,code=sm_120a -DFLASHINFER_ENABLE_FP8_E8M0 -DFLASHINFER_ENABLE_FP4_E2M1 -std=c++17 --threads=1 -use_fast_math -DFLASHINFER_ENABLE_F16 -DFLASHINFER_ENABLE_BF16 -DFLASHINFER_ENABLE_FP8_E4M3 -DFLASHINFER_ENABLE_FP8_E5M2 -DNDEBUG -O3 -DENABLE_BF16 -DENABLE_FP8 -c /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc/flashinfer_norm_binding.cu -o /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/flashinfer_norm_binding.cuda.o 
+ninja: build stopped: subcommand failed.
+
+[11/01/2026-20:17:45] [TRT-LLM] [E] Traceback (most recent call last):
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/jit/cpp_ext.py", line 328, in run_ninja
+    subprocess.run(
+  File "/workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['ninja', '-v', '-C', '/workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm', '-f', '/workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/build.ninja', '-j', '4']' returned non-zero exit status 1.
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/executor/worker.py", line 281, in worker_main
+    worker: GenerationExecutorWorker = worker_cls(
+                                       ^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/executor/worker.py", line 62, in __init__
+    self.setup_engine()
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/executor/base_worker.py", line 257, in setup_engine
+    self.engine = _create_py_executor(
+                  ^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/executor/base_worker.py", line 228, in _create_py_executor
+    _executor = create_executor(**args)
+                ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/pyexecutor/py_executor_creator.py", line 658, in create_py_executor
+    py_executor = create_py_executor_instance(
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/pyexecutor/_util.py", line 871, in create_py_executor_instance
+    return PyExecutor(
+           ^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/pyexecutor/py_executor.py", line 280, in __init__
+    self.model_engine.warmup(self.resource_manager)
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/pyexecutor/model_engine.py", line 560, in wrapper
+    return method(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/pyexecutor/model_engine.py", line 598, in warmup
+    self._run_autotuner_warmup(resource_manager)
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/pyexecutor/model_engine.py", line 681, in _run_autotuner_warmup
+    self.forward(batch,
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 120, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/utils.py", line 109, in wrapper
+    return func(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/pyexecutor/model_engine.py", line 3317, in forward
+    outputs = self._forward_step(inputs, gather_ids,
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/pyexecutor/model_engine.py", line 3382, in _forward_step
+    outputs = self.model_forward(
+              ^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/pyexecutor/model_engine.py", line 3369, in model_forward
+    return self.model.forward(**kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/models/modeling_speculative.py", line 958, in forward
+    hidden_states = self.model(
+                    ^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1775, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1786, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/models/modeling_qwen3.py", line 218, in forward
+    hidden_states, residual = decoder_layer(
+                              ^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1775, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1786, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/models/modeling_qwen3.py", line 130, in forward
+    hidden_states = self.input_layernorm(hidden_states)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1775, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1786, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/modules/rms_norm.py", line 199, in forward
+    hidden_states = flashinfer_rmsnorm(hidden_states,
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/_library/custom_ops.py", line 676, in __call__
+    return self._opoverload(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/_ops.py", line 841, in __call__
+    return self._op(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/_library/custom_ops.py", line 343, in backend_impl
+    result = self._backend_fns[device_type](*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/_compile.py", line 53, in inner
+    return disable_fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/_dynamo/eval_frame.py", line 1044, in _fn
+    return fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/_library/custom_ops.py", line 376, in wrapped_fn
+    return fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/custom_ops/flashinfer_custom_ops.py", line 24, in flashinfer_rmsnorm
+    return rmsnorm(input, weight, eps, enable_pdl=get_env_enable_pdl())
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/norm.py", line 67, in rmsnorm
+    _rmsnorm(out, input, weight, eps, enable_pdl)
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/norm.py", line 81, in _rmsnorm
+    get_norm_module().rmsnorm(out, input, weight, eps, enable_pdl)
+    ^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/norm.py", line 29, in get_norm_module
+    return gen_norm_module().build_and_load()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/jit/core.py", line 317, in build_and_load
+    self.build(verbose, need_lock=False)
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/jit/core.py", line 303, in build
+    run_ninja(self.build_dir, self.ninja_path, verbose)
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/jit/cpp_ext.py", line 340, in run_ninja
+    raise RuntimeError(msg) from e
+RuntimeError: Ninja build failed. Ninja output:
+ninja: Entering directory `/workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm'
+[1/3] /workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc --generate-dependencies-with-compile --dependency-output /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o.d -DPy_LIMITED_API=0x03090000 -D_GLIBCXX_USE_CXX11_ABI=1 -isystem /workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/include/python3.12 -isystem /workspaces/build/perf/cuda/nvidia/cu13/include -isystem /workspaces/build/perf/cuda/nvidia/cu13/include/cccl -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/tools/util/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/spdlog/include --compiler-options=-fPIC --expt-relaxed-constexpr -static-global-template-stub=false -gencode=arch=compute_120a,code=sm_120a -DFLASHINFER_ENABLE_FP8_E8M0 -DFLASHINFER_ENABLE_FP4_E2M1 -std=c++17 --threads=1 -use_fast_math -DFLASHINFER_ENABLE_F16 -DFLASHINFER_ENABLE_BF16 -DFLASHINFER_ENABLE_FP8_E4M3 -DFLASHINFER_ENABLE_FP8_E5M2 -DNDEBUG -O3 -DENABLE_BF16 -DENABLE_FP8 -c /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc/norm.cu -o /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o 
+FAILED: [code=1] /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o 
+/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc --generate-dependencies-with-compile --dependency-output /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o.d -DPy_LIMITED_API=0x03090000 -D_GLIBCXX_USE_CXX11_ABI=1 -isystem /workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/include/python3.12 -isystem /workspaces/build/perf/cuda/nvidia/cu13/include -isystem /workspaces/build/perf/cuda/nvidia/cu13/include/cccl -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/tools/util/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/spdlog/include --compiler-options=-fPIC --expt-relaxed-constexpr -static-global-template-stub=false -gencode=arch=compute_120a,code=sm_120a -DFLASHINFER_ENABLE_FP8_E8M0 -DFLASHINFER_ENABLE_FP4_E2M1 -std=c++17 --threads=1 -use_fast_math -DFLASHINFER_ENABLE_F16 -DFLASHINFER_ENABLE_BF16 -DFLASHINFER_ENABLE_FP8_E4M3 -DFLASHINFER_ENABLE_FP8_E5M2 -DNDEBUG -O3 -DENABLE_BF16 -DENABLE_FP8 -c /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc/norm.cu -o /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o 
+In file included from /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include/flashinfer/norm.cuh:23,
+                 from /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc/norm.cu:16:
+/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include/flashinfer/trtllm/common/cudaUtils.h:25:10: fatal error: cublasLt.h: No such file or directory
+   25 | #include <cublasLt.h>
+      |          ^~~~~~~~~~~~
+compilation terminated.
+[2/3] /workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc --generate-dependencies-with-compile --dependency-output /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/flashinfer_norm_binding.cuda.o.d -DPy_LIMITED_API=0x03090000 -D_GLIBCXX_USE_CXX11_ABI=1 -isystem /workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/include/python3.12 -isystem /workspaces/build/perf/cuda/nvidia/cu13/include -isystem /workspaces/build/perf/cuda/nvidia/cu13/include/cccl -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/tools/util/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/spdlog/include --compiler-options=-fPIC --expt-relaxed-constexpr -static-global-template-stub=false -gencode=arch=compute_120a,code=sm_120a -DFLASHINFER_ENABLE_FP8_E8M0 -DFLASHINFER_ENABLE_FP4_E2M1 -std=c++17 --threads=1 -use_fast_math -DFLASHINFER_ENABLE_F16 -DFLASHINFER_ENABLE_BF16 -DFLASHINFER_ENABLE_FP8_E4M3 -DFLASHINFER_ENABLE_FP8_E5M2 -DNDEBUG -O3 -DENABLE_BF16 -DENABLE_FP8 -c /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc/flashinfer_norm_binding.cu -o /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/flashinfer_norm_binding.cuda.o 
+ninja: build stopped: subcommand failed.
+
+
+[11/01/2026-20:17:45] [TRT-LLM] [I] get signal from executor worker
+[11/01/2026-20:17:45] [TRT-LLM] [E] Executor worker initialization error: Traceback (most recent call last):
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/jit/cpp_ext.py", line 328, in run_ninja
+    subprocess.run(
+  File "/workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['ninja', '-v', '-C', '/workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm', '-f', '/workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/build.ninja', '-j', '4']' returned non-zero exit status 1.
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/executor/worker.py", line 281, in worker_main
+    worker: GenerationExecutorWorker = worker_cls(
+                                       ^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/executor/worker.py", line 62, in __init__
+    self.setup_engine()
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/executor/base_worker.py", line 257, in setup_engine
+    self.engine = _create_py_executor(
+                  ^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/executor/base_worker.py", line 228, in _create_py_executor
+    _executor = create_executor(**args)
+                ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/pyexecutor/py_executor_creator.py", line 658, in create_py_executor
+    py_executor = create_py_executor_instance(
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/pyexecutor/_util.py", line 871, in create_py_executor_instance
+    return PyExecutor(
+           ^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/pyexecutor/py_executor.py", line 280, in __init__
+    self.model_engine.warmup(self.resource_manager)
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/pyexecutor/model_engine.py", line 560, in wrapper
+    return method(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/pyexecutor/model_engine.py", line 598, in warmup
+    self._run_autotuner_warmup(resource_manager)
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/pyexecutor/model_engine.py", line 681, in _run_autotuner_warmup
+    self.forward(batch,
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 120, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/utils.py", line 109, in wrapper
+    return func(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/pyexecutor/model_engine.py", line 3317, in forward
+    outputs = self._forward_step(inputs, gather_ids,
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/pyexecutor/model_engine.py", line 3382, in _forward_step
+    outputs = self.model_forward(
+              ^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/pyexecutor/model_engine.py", line 3369, in model_forward
+    return self.model.forward(**kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/models/modeling_speculative.py", line 958, in forward
+    hidden_states = self.model(
+                    ^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1775, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1786, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/models/modeling_qwen3.py", line 218, in forward
+    hidden_states, residual = decoder_layer(
+                              ^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1775, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1786, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/models/modeling_qwen3.py", line 130, in forward
+    hidden_states = self.input_layernorm(hidden_states)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1775, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1786, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/modules/rms_norm.py", line 199, in forward
+    hidden_states = flashinfer_rmsnorm(hidden_states,
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/_library/custom_ops.py", line 676, in __call__
+    return self._opoverload(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/_ops.py", line 841, in __call__
+    return self._op(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/_library/custom_ops.py", line 343, in backend_impl
+    result = self._backend_fns[device_type](*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/_compile.py", line 53, in inner
+    return disable_fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/_dynamo/eval_frame.py", line 1044, in _fn
+    return fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/_library/custom_ops.py", line 376, in wrapped_fn
+    return fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/custom_ops/flashinfer_custom_ops.py", line 24, in flashinfer_rmsnorm
+    return rmsnorm(input, weight, eps, enable_pdl=get_env_enable_pdl())
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/norm.py", line 67, in rmsnorm
+    _rmsnorm(out, input, weight, eps, enable_pdl)
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/norm.py", line 81, in _rmsnorm
+    get_norm_module().rmsnorm(out, input, weight, eps, enable_pdl)
+    ^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/norm.py", line 29, in get_norm_module
+    return gen_norm_module().build_and_load()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/jit/core.py", line 317, in build_and_load
+    self.build(verbose, need_lock=False)
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/jit/core.py", line 303, in build
+    run_ninja(self.build_dir, self.ninja_path, verbose)
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/jit/cpp_ext.py", line 340, in run_ninja
+    raise RuntimeError(msg) from e
+RuntimeError: Ninja build failed. Ninja output:
+ninja: Entering directory `/workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm'
+[1/3] /workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc --generate-dependencies-with-compile --dependency-output /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o.d -DPy_LIMITED_API=0x03090000 -D_GLIBCXX_USE_CXX11_ABI=1 -isystem /workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/include/python3.12 -isystem /workspaces/build/perf/cuda/nvidia/cu13/include -isystem /workspaces/build/perf/cuda/nvidia/cu13/include/cccl -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/tools/util/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/spdlog/include --compiler-options=-fPIC --expt-relaxed-constexpr -static-global-template-stub=false -gencode=arch=compute_120a,code=sm_120a -DFLASHINFER_ENABLE_FP8_E8M0 -DFLASHINFER_ENABLE_FP4_E2M1 -std=c++17 --threads=1 -use_fast_math -DFLASHINFER_ENABLE_F16 -DFLASHINFER_ENABLE_BF16 -DFLASHINFER_ENABLE_FP8_E4M3 -DFLASHINFER_ENABLE_FP8_E5M2 -DNDEBUG -O3 -DENABLE_BF16 -DENABLE_FP8 -c /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc/norm.cu -o /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o 
+FAILED: [code=1] /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o 
+/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc --generate-dependencies-with-compile --dependency-output /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o.d -DPy_LIMITED_API=0x03090000 -D_GLIBCXX_USE_CXX11_ABI=1 -isystem /workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/include/python3.12 -isystem /workspaces/build/perf/cuda/nvidia/cu13/include -isystem /workspaces/build/perf/cuda/nvidia/cu13/include/cccl -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/tools/util/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/spdlog/include --compiler-options=-fPIC --expt-relaxed-constexpr -static-global-template-stub=false -gencode=arch=compute_120a,code=sm_120a -DFLASHINFER_ENABLE_FP8_E8M0 -DFLASHINFER_ENABLE_FP4_E2M1 -std=c++17 --threads=1 -use_fast_math -DFLASHINFER_ENABLE_F16 -DFLASHINFER_ENABLE_BF16 -DFLASHINFER_ENABLE_FP8_E4M3 -DFLASHINFER_ENABLE_FP8_E5M2 -DNDEBUG -O3 -DENABLE_BF16 -DENABLE_FP8 -c /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc/norm.cu -o /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o 
+In file included from /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include/flashinfer/norm.cuh:23,
+                 from /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc/norm.cu:16:
+/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include/flashinfer/trtllm/common/cudaUtils.h:25:10: fatal error: cublasLt.h: No such file or directory
+   25 | #include <cublasLt.h>
+      |          ^~~~~~~~~~~~
+compilation terminated.
+[2/3] /workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc --generate-dependencies-with-compile --dependency-output /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/flashinfer_norm_binding.cuda.o.d -DPy_LIMITED_API=0x03090000 -D_GLIBCXX_USE_CXX11_ABI=1 -isystem /workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/include/python3.12 -isystem /workspaces/build/perf/cuda/nvidia/cu13/include -isystem /workspaces/build/perf/cuda/nvidia/cu13/include/cccl -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/tools/util/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/spdlog/include --compiler-options=-fPIC --expt-relaxed-constexpr -static-global-template-stub=false -gencode=arch=compute_120a,code=sm_120a -DFLASHINFER_ENABLE_FP8_E8M0 -DFLASHINFER_ENABLE_FP4_E2M1 -std=c++17 --threads=1 -use_fast_math -DFLASHINFER_ENABLE_F16 -DFLASHINFER_ENABLE_BF16 -DFLASHINFER_ENABLE_FP8_E4M3 -DFLASHINFER_ENABLE_FP8_E5M2 -DNDEBUG -O3 -DENABLE_BF16 -DENABLE_FP8 -c /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc/flashinfer_norm_binding.cu -o /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/flashinfer_norm_binding.cuda.o 
+ninja: build stopped: subcommand failed.
+
+
+RuntimeError: Ninja build failed. Ninja output:
+ninja: Entering directory `/workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm'
+[1/3] /workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc --generate-dependencies-with-compile --dependency-output /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o.d -DPy_LIMITED_API=0x03090000 -D_GLIBCXX_USE_CXX11_ABI=1 -isystem /workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/include/python3.12 -isystem /workspaces/build/perf/cuda/nvidia/cu13/include -isystem /workspaces/build/perf/cuda/nvidia/cu13/include/cccl -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/tools/util/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/spdlog/include --compiler-options=-fPIC --expt-relaxed-constexpr -static-global-template-stub=false -gencode=arch=compute_120a,code=sm_120a -DFLASHINFER_ENABLE_FP8_E8M0 -DFLASHINFER_ENABLE_FP4_E2M1 -std=c++17 --threads=1 -use_fast_math -DFLASHINFER_ENABLE_F16 -DFLASHINFER_ENABLE_BF16 -DFLASHINFER_ENABLE_FP8_E4M3 -DFLASHINFER_ENABLE_FP8_E5M2 -DNDEBUG -O3 -DENABLE_BF16 -DENABLE_FP8 -c /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc/norm.cu -o /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o 
+FAILED: [code=1] /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o 
+/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc --generate-dependencies-with-compile --dependency-output /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o.d -DPy_LIMITED_API=0x03090000 -D_GLIBCXX_USE_CXX11_ABI=1 -isystem /workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/include/python3.12 -isystem /workspaces/build/perf/cuda/nvidia/cu13/include -isystem /workspaces/build/perf/cuda/nvidia/cu13/include/cccl -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/tools/util/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/spdlog/include --compiler-options=-fPIC --expt-relaxed-constexpr -static-global-template-stub=false -gencode=arch=compute_120a,code=sm_120a -DFLASHINFER_ENABLE_FP8_E8M0 -DFLASHINFER_ENABLE_FP4_E2M1 -std=c++17 --threads=1 -use_fast_math -DFLASHINFER_ENABLE_F16 -DFLASHINFER_ENABLE_BF16 -DFLASHINFER_ENABLE_FP8_E4M3 -DFLASHINFER_ENABLE_FP8_E5M2 -DNDEBUG -O3 -DENABLE_BF16 -DENABLE_FP8 -c /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc/norm.cu -o /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/norm.cuda.o 
+In file included from /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include/flashinfer/norm.cuh:23,
+                 from /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc/norm.cu:16:
+/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include/flashinfer/trtllm/common/cudaUtils.h:25:10: fatal error: cublasLt.h: No such file or directory
+   25 | #include <cublasLt.h>
+      |          ^~~~~~~~~~~~
+compilation terminated.
+[2/3] /workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc --generate-dependencies-with-compile --dependency-output /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/flashinfer_norm_binding.cuda.o.d -DPy_LIMITED_API=0x03090000 -D_GLIBCXX_USE_CXX11_ABI=1 -isystem /workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/include/python3.12 -isystem /workspaces/build/perf/cuda/nvidia/cu13/include -isystem /workspaces/build/perf/cuda/nvidia/cu13/include/cccl -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tvm_ffi/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/cutlass/tools/util/include -isystem /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/spdlog/include --compiler-options=-fPIC --expt-relaxed-constexpr -static-global-template-stub=false -gencode=arch=compute_120a,code=sm_120a -DFLASHINFER_ENABLE_FP8_E8M0 -DFLASHINFER_ENABLE_FP4_E2M1 -std=c++17 --threads=1 -use_fast_math -DFLASHINFER_ENABLE_F16 -DFLASHINFER_ENABLE_BF16 -DFLASHINFER_ENABLE_FP8_E4M3 -DFLASHINFER_ENABLE_FP8_E5M2 -DNDEBUG -O3 -DENABLE_BF16 -DENABLE_FP8 -c /workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/flashinfer/data/csrc/flashinfer_norm_binding.cu -o /workspaces/build/perf/home-trtllm/.cache/flashinfer/0.6.4/120a/cached_ops/norm/flashinfer_norm_binding.cuda.o 
+ninja: build stopped: subcommand failed.
+
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/workspaces/venvs/perf-trtllm/bin/trtllm-serve", line 10, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/click/core.py", line 1631, in __call__
+    return self.main(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/click/core.py", line 1552, in main
+    rv = self.invoke(ctx)
+         ^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/click/core.py", line 2032, in invoke
+    return _process_result(sub_ctx.command.invoke(sub_ctx))
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/click/core.py", line 1415, in invoke
+    return ctx.invoke(self.callback, **ctx.params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/click/core.py", line 910, in invoke
+    return callback(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/commands/serve.py", line 568, in serve
+    launch_server(host, port, llm_args, tool_parser, chat_template,
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/commands/serve.py", line 201, in launch_server
+    llm = PyTorchLLM(**llm_args)
+          ^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/llmapi/llm.py", line 1202, in __init__
+    super().__init__(model, tokenizer, tokenizer_mode, skip_tokenizer_init,
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/llmapi/llm.py", line 1088, in __init__
+    super().__init__(model,
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/llmapi/llm.py", line 236, in __init__
+    self._build_model()
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/llmapi/llm.py", line 1149, in _build_model
+    self._executor = self._executor_cls.create(
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/executor/executor.py", line 546, in create
+    return GenerationExecutor._create_ipc_executor(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/executor/executor.py", line 417, in _create_ipc_executor
+    return GenerationExecutorProxy(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/executor/proxy.py", line 111, in __init__
+    self._start_executor_workers(worker_kwargs)
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/executor/proxy.py", line 268, in _start_executor_workers
+    raise RuntimeError(
+RuntimeError: Executor worker returned error

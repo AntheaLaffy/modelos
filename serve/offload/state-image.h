@@ -16,7 +16,8 @@ static int joint_state_schema(struct joint_owner *o)
   .ple=MOS_PREFILL_PLE_HISTORY,.ple_bytes=9ULL*g->n*g->hc*sizeof(float),
   .gdn_layers=g->layers-MOS_PREFILL_QSA_LAYERS,.qsa_layers=MOS_PREFILL_QSA_LAYERS,
   .index_width=g->idx_dim,.index_block=PF_IDX_BLOCK,.qsa=qsa};
- return mos_checkpoint_running_plan(&shape,0,o->state_regions,ARRAY_SIZE(o->state_regions),
+ struct mos_checkpoint_layout layout={.running=shape};
+ return mos_checkpoint_state_plan(&layout,0,o->state_regions,ARRAY_SIZE(o->state_regions),
   &o->state_regions_count,&o->state_payload_bytes);
 }
 static int joint_state_copy_start(struct joint_owner *o,enum mos_checkpoint_direction direction)

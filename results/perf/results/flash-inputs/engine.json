@@ -1,0 +1,99 @@
+{
+  "engine_git": "8f20d68d48fd6ca7a1155f1fe6a619216c995973",
+  "engine_binary_sha256": "f2e05aa1a2b4a307adf3a3326c21df78a355f7073470a335d5da167d9f67649c",
+  "cuda_arch": "compute_120",
+  "build": "cargo build --release --locked -p oominf -j4; NVCC=/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc",
+  "nvcc": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2025 NVIDIA Corporation\nBuilt on Wed_Aug_20_01:58:59_PM_PDT_2025\nCuda compilation tools, release 13.0, V13.0.88\nBuild cuda_13.0.r13.0/compiler.36424714_0\n",
+  "initrd_sha256": "dcb7c7a8b495e09f01fe91979f620cb356522af41b4b9ade3df04b4011cd1c2d",
+  "guest_ram_mib": 30000,
+  "guest_vcpus": 24,
+  "disk": {
+    "image": "/tmp/modelos-perf/disks/flashnext.raw",
+    "logical_bytes": 171798691840,
+    "allocated_bytes": 135469150208,
+    "source": "/tmp/modelos-perf/offload-download/flashnext.oom",
+    "prepare_wall_seconds": 676.472252890002,
+    "cache_boundary": "QEMU cache=none; guest filesystem cache is inside guest RAM budget. No loop mount or host cache dropping."
+  },
+  "model": {
+    "repo": "jomcgi-org/Qwen3.8-Flash-Next-NVFP4-oominf",
+    "revision": "1b59f48e8ac1f33a59bb3ac5404a61eda5e18a6f",
+    "files": [
+      {
+        "name": ".gitattributes",
+        "bytes": 1570,
+        "lfs": "None"
+      },
+      {
+        "name": "LICENSE",
+        "bytes": 3235,
+        "lfs": "None"
+      },
+      {
+        "name": "README.md",
+        "bytes": 8348,
+        "lfs": "None"
+      },
+      {
+        "name": "chat_template.jinja",
+        "bytes": 8952,
+        "lfs": "None"
+      },
+      {
+        "name": "config.json",
+        "bytes": 4983,
+        "lfs": "None"
+      },
+      {
+        "name": "dense.bin",
+        "bytes": 10077323264,
+        "lfs": "BlobLfsInfo(size=10077323264, sha256='89b5d34c106f15a5b9bd6fefd4d7f0159e16529413c938987422a77f4cf597dc', pointer_size=136)"
+      },
+      {
+        "name": "experts.bin",
+        "bytes": 73081552896,
+        "lfs": "BlobLfsInfo(size=73081552896, sha256='364758af4adfbd26018cc282c758b41eccb0cfeb101093db7393bf6904d69c19', pointer_size=136)"
+      },
+      {
+        "name": "generation_config.json",
+        "bytes": 202,
+        "lfs": "None"
+      },
+      {
+        "name": "hf_quant_config.json",
+        "bytes": 504,
+        "lfs": "None"
+      },
+      {
+        "name": "index.json",
+        "bytes": 1121616,
+        "lfs": "None"
+      },
+      {
+        "name": "merges.txt",
+        "bytes": 3353259,
+        "lfs": "None"
+      },
+      {
+        "name": "tables.bin",
+        "bytes": 51200393216,
+        "lfs": "BlobLfsInfo(size=51200393216, sha256='e6155212720362f9938e6538ad343a1bc1728bfa0831a6a0dcb969d97add8ecd', pointer_size=136)"
+      },
+      {
+        "name": "tokenizer.json",
+        "bytes": 12809320,
+        "lfs": "BlobLfsInfo(size=12809320, sha256='0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3', pointer_size=133)"
+      },
+      {
+        "name": "tokenizer_config.json",
+        "bytes": 17928,
+        "lfs": "None"
+      },
+      {
+        "name": "vocab.json",
+        "bytes": 6722759,
+        "lfs": "None"
+      }
+    ]
+  }
+}

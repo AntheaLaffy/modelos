@@ -1,0 +1,191 @@
+{
+  "variant": "iq2",
+  "records": [
+    {
+      "question": "What is 17 + 28?",
+      "prompt": "<|im_start|>user\nAnswer the question with just the integer, without explanation. What is 17 + 28?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+      "input_ids": [
+        248045,
+        846,
+        198,
+        15666,
+        279,
+        3296,
+        440,
+        1066,
+        279,
+        7308,
+        11,
+        1973,
+        15673,
+        13,
+        3437,
+        369,
+        220,
+        16,
+        22,
+        478,
+        220,
+        17,
+        23,
+        30,
+        248046,
+        198,
+        248045,
+        74455,
+        198,
+        248068,
+        271,
+        248069,
+        271
+      ],
+      "expected": "45",
+      "extracted": "45",
+      "correct": true,
+      "result": {
+        "sent": 238.862981786,
+        "done": 240.119175454,
+        "ttft_seconds": 1.142753938999988,
+        "first_text_seconds": 1.142753938999988,
+        "events": [
+          240.005735725,
+          240.026505595,
+          240.045004033,
+          240.063595501,
+          240.077908583,
+          240.091809282,
+          240.105442631,
+          240.119075893
+        ],
+        "tokens": [
+          19,
+          20,
+          271,
+          19,
+          20,
+          271,
+          19,
+          20
+        ],
+        "text": "45\n\n45\n\n45",
+        "final": {
+          "index": 0,
+          "content": "",
+          "tokens": [],
+          "id_slot": 0,
+          "stop": true,
+          "model": "/tmp/offload/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf",
+          "tokens_predicted": 8,
+          "tokens_evaluated": 33,
+          "generation_settings": {
+            "seed": 42,
+            "temperature": 0.0,
+            "dynatemp_range": 0.0,
+            "dynatemp_exponent": 1.0,
+            "top_k": 20,
+            "top_p": 0.949999988079071,
+            "min_p": 0.05000000074505806,
+            "top_n_sigma": -1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612,
+            "typical_p": 1.0,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
+            "dry_multiplier": 0.0,
+            "dry_base": 1.75,
+            "dry_allowed_length": 2,
+            "dry_penalty_last_n": 64,
+            "dry_sequence_breakers": [
+              "\n",
+              ":",
+              "\"",
+              "*"
+            ],
+            "mirostat": 0,
+            "mirostat_tau": 5.0,
+            "mirostat_eta": 0.10000000149011612,
+            "adaptive_target": -1.0,
+            "adaptive_decay": 0.8999999761581421,
+            "stop": [],
+            "max_tokens": 8,
+            "n_predict": 8,
+            "n_keep": 0,
+            "n_discard": 0,
+            "ignore_eos": true,
+            "stream": true,
+            "logit_bias": [
+              {
+                "bias": null,
+                "token": 248044
+              },
+              {
+                "bias": null,
+                "token": 248046
+              },
+              {
+                "bias": null,
+                "token": 248063
+              },
+              {
+                "bias": null,
+                "token": 248064
+              },
+              {
+                "bias": null,
+                "token": 248065
+              }
+            ],
+            "n_probs": 0,
+            "min_keep": 0,
+            "grammar": "",
+            "grammar_lazy": false,
+            "grammar_triggers": [],
+            "preserved_tokens": [],
+            "chat_format": "Content-only",
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "generation_prompt": "",
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "speculative.types": "none",
+            "timings_per_token": false,
+            "post_sampling_probs": false,
+            "backend_sampling": false,
+            "lora": []
+          },
+          "prompt": "<|im_start|>user\nAnswer the question with just the integer, without explanation. What is 17 + 28?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+          "has_new_line": true,
+          "truncated": false,
+          "stop_type": "limit",
+          "stopping_word": "",
+          "tokens_cached": 40,
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 33,
+            "prompt_ms": 1141.907,
+            "prompt_per_token_ms": 34.603242424242424,
+            "prompt_per_second": 28.89902592768063,
+            "predicted_n": 8,
+            "predicted_ms": 113.347,
+            "predicted_per_token_ms": 16.19242857142857,
+            "predicted_per_second": 61.7572586835117
+          }
+        },
+        "json_encode_cpu_ns": 6649,
+        "sse_parse_cpu_ns": 194705
+      }
+    }
+  ],
+  "limits": "Twelve easy deterministic arithmetic/fact QA items, eight greedy tokens after native chat rendering with thinking disabled. Not general reasoning accuracy."
+}

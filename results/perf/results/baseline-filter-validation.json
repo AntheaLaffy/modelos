@@ -1,0 +1,8 @@
+{
+  "machine": "g485 / modelos-vfio / RTX 5090",
+  "date_utc": "2026-11-02T05:50:38Z",
+  "baseline_cells_unchanged": true,
+  "cells": 273,
+  "report_sha256": "cace367160ef9cedb74f6fe08b989c2bbbdab45e2763c9f4c714e356939464ab",
+  "reason": "Legacy baseline reporter excludes other schemas and precisions."
+}

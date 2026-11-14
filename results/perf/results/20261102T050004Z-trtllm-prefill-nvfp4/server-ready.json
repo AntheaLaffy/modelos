@@ -1,0 +1,4 @@
+{
+  "seconds_from_server_launch_to_health_200": 83.124090915,
+  "boundary": "Includes model load, lazy compilation/autotuning and readiness polling; outside measured request throughput and TTFT."
+}

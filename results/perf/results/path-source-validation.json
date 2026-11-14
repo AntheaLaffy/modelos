@@ -1,0 +1,7 @@
+{
+  "date_utc": "2026-11-02T02:08:54Z",
+  "frozen_source_files_verified": 452,
+  "mismatches": [],
+  "pass": true,
+  "boundary": "Checks retained executed-source bytes against each original manifest; does not require old runs to match the current harness."
+}

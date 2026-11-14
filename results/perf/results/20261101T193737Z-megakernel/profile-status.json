@@ -1,0 +1,4 @@
+{
+  "supported": false,
+  "reason": "20261101T191359Z-megakernel completed direct timings, then hung inside Decoder.step under Kineto; owned guest terminated, GPU remained healthy"
+}

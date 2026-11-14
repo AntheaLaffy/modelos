@@ -1,0 +1,16 @@
+{
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "date_utc": "2026-11-02T04:05:53Z",
+  "host_ram_mib": 30000,
+  "no_swap": "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n",
+  "meminfo": "MemTotal:       30068980 kB\nMemFree:        29205144 kB\nMemAvailable:   29030336 kB\nBuffers:            2164 kB\nCached:           537236 kB\nSwapCached:            0 kB\nActive:           553972 kB\nInactive:           9280 kB\nActive(anon):     473680 kB\nInactive(anon):        0 kB\nActive(file):      80292 kB\nInactive(file):     9280 kB\nUnevictable:           0 kB\nMlocked:               0 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:                 0 kB\nWriteback:             0 kB\nAnonPages:         23852 kB\nMapped:            18528 kB\nShmem:            449832 kB\nKReclaimable:      63108 kB\nSlab:              37056 kB\nSReclaimable:       5764 kB\nSUnreclaim:        31292 kB\nKernelStack:        4624 kB\nPageTables:          736 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:    15034488 kB\nCommitted_AS:     476096 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:       57628 kB\nVmallocChunk:          0 kB\nPercpu:             6624 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:     12288 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nUnaccepted:            0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:      114092 kB\nDirectMap2M:     6481920 kB\nDirectMap1G:    25165824 kB\n",
+  "memlock_limit_bytes": [
+    8388608,
+    8388608
+  ],
+  "mounts": "perfroot / 9p ro,relatime,cache=0xf,access=client,msize=512000,trans=virtio 0 0\nworkspace /workspaces 9p rw,relatime,cache=0xf,access=client,msize=512000,trans=virtio 0 0\ndevtmpfs /dev devtmpfs rw,relatime,size=14936736k,nr_inodes=3734184,mode=755,inode64 0 0\ntmpfs /dev/shm tmpfs rw,relatime,size=4194304k,inode64 0 0\nproc /proc proc rw,relatime 0 0\nsysfs /sys sysfs rw,relatime 0 0\ntmpfs /tmp tmpfs rw,relatime,inode64 0 0\nperflocal /tmp/modelos-perf 9p rw,relatime,cache=0xf,access=client,msize=512000,trans=virtio 0 0\ntmpfs /run tmpfs rw,relatime,inode64 0 0\n/dev/vda /tmp/offload ext4 ro,relatime,norecovery 0 0\n",
+  "precision": "source NVFP4 experts, FP8 PLE, BF16 dense; runtime dense FP8, expert/attention BF16, K8V6 KV",
+  "request_path": "loopback TCP HTTP chat, client text JSON; engine tokenizer/chat template included",
+  "disk_path": "/tmp/modelos-perf/disks/flashnext.raw on Workspace container root filesystem; QEMU cache=none -> guest ext4 /tmp/offload",
+  "cache_note": "cold means guest drop_caches after model load/probe. Engine tier caches from startup are recorded, not claimed empty. Warm repeats include possible prefix reuse; usage.cached_tokens retained."
+}

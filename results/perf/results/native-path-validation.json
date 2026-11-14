@@ -1,0 +1,119 @@
+{
+  "date_utc": "2026-11-02T02:08:12Z",
+  "runs": [
+    {
+      "run": "20261101T235950Z-native-64-1-b1",
+      "completed_requests_verified": 1,
+      "measured_steps_verified": 64,
+      "counter": "earlier persistent per-step globaltimer",
+      "cleanup": "healthy"
+    },
+    {
+      "run": "20261102T003359Z-native-64-1-b16",
+      "completed_requests_verified": 8,
+      "measured_steps_verified": 512,
+      "counter": "earlier persistent per-step globaltimer",
+      "cleanup": "healthy"
+    },
+    {
+      "run": "20261102T004605Z-native-128-128-b1",
+      "completed_requests_verified": 1,
+      "measured_steps_verified": 255,
+      "counter": "earlier persistent per-step globaltimer",
+      "cleanup": "healthy"
+    },
+    {
+      "run": "20261102T011537Z-native-128-128-b16",
+      "completed_requests_verified": 8,
+      "measured_steps_verified": 2040,
+      "counter": "earlier persistent per-step globaltimer",
+      "cleanup": "healthy"
+    },
+    {
+      "run": "20261102T015306Z-native-current-64-1-b1",
+      "completed_requests_verified": 1,
+      "measured_steps_verified": 4,
+      "counter": "current serialized graph domains",
+      "cleanup": "healthy"
+    },
+    {
+      "run": "20261102T015314Z-native-current-64-1-b16",
+      "completed_requests_verified": 16,
+      "measured_steps_verified": 64,
+      "counter": "current serialized graph domains",
+      "cleanup": "healthy"
+    },
+    {
+      "run": "20261102T015323Z-native-current-128-128-b1",
+      "completed_requests_verified": 1,
+      "measured_steps_verified": 135,
+      "counter": "current serialized graph domains",
+      "cleanup": "healthy"
+    },
+    {
+      "run": "20261102T015403Z-native-current-128-128-b16",
+      "completed_requests_verified": 8,
+      "measured_steps_verified": 1080,
+      "counter": "current serialized graph domains",
+      "cleanup": "healthy"
+    },
+    {
+      "run": "20261102T015416Z-native-current-512-8-b1",
+      "completed_requests_verified": 1,
+      "measured_steps_verified": 39,
+      "counter": "current serialized graph domains",
+      "cleanup": "healthy"
+    },
+    {
+      "run": "20261102T015425Z-native-current-512-8-b16",
+      "completed_requests_verified": 8,
+      "measured_steps_verified": 312,
+      "counter": "current serialized graph domains",
+      "cleanup": "healthy"
+    },
+    {
+      "run": "20261102T015436Z-native-current-1024-16-b1",
+      "completed_requests_verified": 1,
+      "measured_steps_verified": 79,
+      "counter": "current serialized graph domains",
+      "cleanup": "healthy"
+    },
+    {
+      "run": "20261102T015445Z-native-current-1024-16-b16",
+      "completed_requests_verified": 8,
+      "measured_steps_verified": 632,
+      "counter": "current serialized graph domains",
+      "cleanup": "healthy"
+    },
+    {
+      "run": "20261102T015504Z-native-current-2048-32-b1",
+      "completed_requests_verified": 0,
+      "measured_steps_verified": 0,
+      "counter": "current serialized graph domains",
+      "cleanup": "healthy"
+    },
+    {
+      "run": "20261102T015511Z-native-current-2048-32-b16",
+      "completed_requests_verified": 0,
+      "measured_steps_verified": 0,
+      "counter": "current serialized graph domains",
+      "cleanup": "healthy"
+    },
+    {
+      "run": "20261102T015831Z-native-current-64-1-b16",
+      "completed_requests_verified": 16,
+      "measured_steps_verified": 64,
+      "counter": "current serialized graph domains",
+      "cleanup": "healthy"
+    },
+    {
+      "run": "20261102T015842Z-native-current-64-1-b16",
+      "completed_requests_verified": 13,
+      "measured_steps_verified": 52,
+      "counter": "current serialized graph domains",
+      "cleanup": "healthy"
+    }
+  ],
+  "pass": true,
+  "scope": "Actual native request metrics, GPU-account step counts, phase arithmetic, canaries/admission and orderly cleanup; warm first token golden checked. Does not independently qualify all random output IDs."
+}

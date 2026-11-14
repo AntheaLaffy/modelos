@@ -1,0 +1,115 @@
+{
+  "date_utc": "20261101T185515Z",
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
+  "backend": "trtllm",
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "4",
+    "-m",
+    "24576",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-net",
+    "none",
+    "-kernel",
+    "/boot/vmlinuz-6.12.113+deb13-amd64",
+    "-initrd",
+    "/workspaces/build/perf/init.cpio.gz",
+    "-append",
+    "console=ttyS0 panic=-1 efi=noruntime",
+    "-virtfs",
+    "local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on",
+    "-virtfs",
+    "local,path=/workspaces,mount_tag=workspace,security_model=none",
+    "-drive",
+    "if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on",
+    "-drive",
+    "if=pflash,format=raw,unit=1,file=/workspaces/traces/perf/20261101T185515Z-trtllm/vars.fd",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2"
+  ],
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "device": "0x2b85",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "device": "0x22e8",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "device": "0x7ec0",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "device": "0x7ec2",
+      "driver": "vfio-pci"
+    }
+  },
+  "raw": "/workspaces/traces/perf/20261101T185515Z-trtllm",
+  "revision": "7e71dd5ebc9a4b8797af9ae0e4da14f63fe4d0ce",
+  "script_sha256": {
+    "bench.py": "2ddee6e577650e8816a49470588724be86873896a0079576ada4cc8cb2d1fd57",
+    "prepare.sh": "faf1f8f0d46db39c9c13ae204625e2adadf6d37fa435f589163799ef82423ac9",
+    "l1.py": "16db37ad834da8e335136e0cede7477e8aa6dac73b461e0a3f40f1c68cda7a9f",
+    "run.sh": "92e6dcdd70d3f55b05184b35070d26462e0ee092f8015393d07f97b24c4d5ca4",
+    "guest.py": "97c5188ff0027fe56752cde4414470e4ae8ff97ab9e5ac11a3c40be7996c86c3",
+    "prepare-l1.py": "b2b0802fdebe0548c1be49c8c62ba0d41181b832c4b6306acb19e3fe88e59717",
+    "trace.py": "ea132c1af737e8f404d88c2c6d493787c942b6a94ccc12ae025a843a0e87c961",
+    "profile-step.py": "d1224162bf3b6b2855101d48a3f47bfbc677990de3291f86b63b494365d40983",
+    "megakernel.py": "408a6a148a0388a3e76dbe8170482471340715abe93cbdf1551863451d2e71ee",
+    "init.sh": "8d6b7a63fa427e271c3d42ab1a63331fd261d71e973a1d3ad3dc05d5e6a0c17b"
+  },
+  "image_sha256": "4336c75fc1a6a58e7bda66cbe9f4042f88064e7abc93faaea9e2aceb19459561  /boot/vmlinuz-6.12.113+deb13-amd64\n0902b025385a05f9351ab1512d7f599f16e806a6350791e9c1fd8d483a37a7bb  /workspaces/build/perf/init-root/nvidia.ko\n87d6f467068dae7e86c744128a65e2f4156489aa2100c3e228dd9dfd90f20f92  /workspaces/build/perf/init-root/nvidia-uvm.ko\n01eba9b3c9b51d82f53642c701c022e056e52e8b01b22e58e5e00a919cf0b47a  /workspaces/build/perf/init.cpio.gz\n",
+  "qemu_exit": 0,
+  "wall_seconds": 33.37359825700696,
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "device": "0x2b85",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "device": "0x22e8",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "device": "0x7ec0",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "device": "0x7ec2",
+      "driver": "vfio-pci"
+    }
+  },
+  "gpu_stop": false,
+  "console_sha256": "17aeb9de01956731429a73a91d09f749ce41c114a4dc0f21dc8c4a819f8fedc3",
+  "pass": false
+}

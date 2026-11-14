@@ -1,0 +1,7 @@
+{
+  "status": "raw capture retained; numeric qualification pending host import/analysis",
+  "captures": [
+    "/tmp/modelos-perf/traces/20261102T035803Z-trtllm-prefill-nsys/nsys-temp/nsys-root/nsys-report-bd57.qdstrm"
+  ],
+  "converter_error": "Exportation error: File not found: '/tmp/modelos-perf/traces/20261102T035803Z-trtllm-prefill-nsys/trtllm-nsys.nsys-rep'.\n"
+}

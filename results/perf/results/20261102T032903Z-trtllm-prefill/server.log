@@ -1,0 +1,3 @@
+PERF_TRT_ENTRY /workspaces/venvs/perf-trtllm/bin/python
+usage: trtllm-serve [-h] --steps STEPS --out OUT trace
+trtllm-serve: error: the following arguments are required: --steps, --out

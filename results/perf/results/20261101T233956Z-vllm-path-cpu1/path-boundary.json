@@ -1,0 +1,13 @@
+{
+  "suite": "path",
+  "tokenizer": "pretokenized input IDs; no client tokenizer in measured path; native server detokenization retained",
+  "request_path": "client in same Linux guest, HTTP over loopback TCP; aiohttp JSON encode/send through final SSE receive",
+  "allocation_counters": "/proc/PID/stat minflt/majflt for sampled server process tree; /proc/vmstat guest-wide; faults are counts, not fault service durations",
+  "profiling": "native torch/Kineto, separate fresh prompt batch after uninstrumented matrix; records client realtime/monotonic endpoints for alignment",
+  "pinned_allowance_bytes": [
+    8388608,
+    8388608
+  ],
+  "meminfo": "MemTotal:       24610112 kB\nMemFree:        23758388 kB\nMemAvailable:   23597476 kB\nBuffers:               0 kB\nCached:           502820 kB\nSwapCached:            0 kB\nActive:           520920 kB\nInactive:           6104 kB\nActive(anon):     471392 kB\nInactive(anon):        0 kB\nActive(file):      49528 kB\nInactive(file):     6104 kB\nUnevictable:           0 kB\nMlocked:               0 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:                 0 kB\nWriteback:             0 kB\nAnonPages:         24644 kB\nMapped:            18616 kB\nShmem:            446748 kB\nKReclaimable:      60332 kB\nSlab:              19188 kB\nSReclaimable:       2988 kB\nSUnreclaim:        16200 kB\nKernelStack:        1584 kB\nPageTables:          688 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:    12305056 kB\nCommitted_AS:     474864 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:       52632 kB\nVmallocChunk:          0 kB\nPercpu:             1104 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:      2048 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nUnaccepted:            0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:       69676 kB\nDirectMap2M:     7264256 kB\nDirectMap1G:    19922944 kB\n",
+  "pcie_speed": null
+}

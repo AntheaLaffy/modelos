@@ -1,0 +1,65 @@
+/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/modelopt/torch/__init__.py:36: UserWarning: transformers version 4.57.3 is incompatible with nvidia-modelopt and may cause issues. Please install recommended version with `pip install nvidia-modelopt[hf]` if working with HF models.
+  _warnings.warn(
+[TensorRT-LLM] TensorRT LLM version: 1.2.1
+/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/serve/openai_protocol.py:104: UserWarning: Field name "schema" in "ResponseFormat" shadows an attribute in parent "OpenAIBaseModel"
+  class ResponseFormat(OpenAIBaseModel):
+[11/01/2026-20:12:57] [TRT-LLM] [I] Using LLM with PyTorch backend
+[11/01/2026-20:12:57] [TRT-LLM] [I] neither checkpoint_format nor checkpoint_loader were provided, checkpoint_format will be set to HF.
+The argument `trust_remote_code` is to be used with Auto classes. It has no effect here and is ignored.
+You are using a model of type qwen3 to instantiate a model of type . This is not supported for all configurations of models and can yield errors.
+`torch_dtype` is deprecated! Use `dtype` instead!
+[11/01/2026-20:12:58] [TRT-LLM] [W] Orchestrator is creating IPC executor
+[33;20mrank 0 using MpiPoolSession to spawn MPI processes
+[0m[11/01/2026-20:12:58] [TRT-LLM] [I] Generating a new HMAC key for server proxy_request_queue
+[11/01/2026-20:12:58] [TRT-LLM] [I] Generating a new HMAC key for server worker_init_status_queue
+[11/01/2026-20:12:58] [TRT-LLM] [I] Generating a new HMAC key for server proxy_result_queue
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/mpi4py/futures/server.py", line 15, in <module>
+    main()
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/mpi4py/futures/server.py", line 11, in main
+    _core.server_main()
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/mpi4py/futures/_core.py", line 1254, in server_main
+    server_main_spawn()
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/mpi4py/futures/_core.py", line 1222, in server_main_spawn
+    server_main_comm(comm)
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/mpi4py/futures/_core.py", line 1213, in server_main_comm
+    comm, options = server_sync(comm, sync)
+                    ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/mpi4py/futures/_core.py", line 799, in server_sync
+    options = _sync_set_data(options)
+              ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/mpi4py/futures/_core.py", line 949, in _sync_set_data
+    import_main(mod_name, mod_path, mod_glbs, MAIN_RUN_NAME)
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/mpi4py/futures/_core.py", line 906, in import_main
+    runpy.run_path(mod_path, run_name=run_name)
+  File "<frozen runpy>", line 287, in run_path
+  File "<frozen runpy>", line 98, in _run_module_code
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspaces/venvs/perf-trtllm/bin/trtllm-serve", line 4, in <module>
+    from tensorrt_llm.commands.serve import main
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/__init__.py", line 107, in <module>
+    import tensorrt_llm._torch.models as torch_models
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/__init__.py", line 1, in <module>
+    from .llm import LLM
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/llm.py", line 1, in <module>
+    from tensorrt_llm.llmapi.llm import _TorchLLM
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/llmapi/__init__.py", line 1, in <module>
+    from .._torch.async_llm import AsyncLLM
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/async_llm.py", line 3, in <module>
+    from ..llmapi.llm import LLM
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/llmapi/llm.py", line 17, in <module>
+    from tensorrt_llm._utils import mpi_disabled
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_utils.py", line 47, in <module>
+    from tensorrt_llm.bindings import DataType, GptJsonConfig, LayerType
+ImportError: libnvrtc.so.13: cannot open shared object file: No such file or directory
+--------------------------------------------------------------------------
+MPI_ABORT was invoked on rank 0 in communicator MPI_COMM_WORLD
+  Proc: [[22627,1],0]
+  Errorcode: 1
+
+NOTE: invoking MPI_ABORT causes Open MPI to kill all MPI processes.
+You may or may not see output from other processes, depending on
+exactly when Open MPI kills them.
+--------------------------------------------------------------------------
