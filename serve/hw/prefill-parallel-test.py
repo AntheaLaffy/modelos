@@ -61,7 +61,7 @@ code+=r'''
 static u32 u32at(const u8 *p,u32 at){u32 n;memcpy(&n,p+at,4);return n;}
 static u64 u64at(const u8 *p,u32 at){u64 n;memcpy(&n,p+at,8);return n;}
 int main(void){
- (void)prefill_put32;(void)prefill_launch;
+ (void)prefill_put32;(void)prefill_launch;(void)prefill_arg;
  for(u32 i=0;i<sizeof(gemms)/sizeof(*gemms);i++){
   const u8 *ref=gemms[i];u32 m=u32at(ref,0),n=u32at(ref,4),k=u32at(ref,8);
   struct prefill_parallel_shape shape;assert(prefill_parallel_shape(bf16[i],m,n,k,&shape));u8 actual[360],want[360];
