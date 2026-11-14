@@ -116,3 +116,26 @@ discontinuous tables, foreign ABI and unowned host ports. The retained original
 main/draft descriptor fixture also exercises the actual shared decoder.
 This is operand/ownership metadata; it does not prove SASS equivalence, GPU
 execution or the presence of an MTP prompt Program.
+
+
+The same checkpoint_state assembler also admits a bounded resident view from
+an exact initialized-data manifest:
+
+python3 tools/offload/checkpoint_state.py --manifest data/image.json --prefill prefill-state.json --output checkpoint
+
+This form reads the original append/indexer/MTP operands and the same GGUF
+geometry reader used by Models. Its bound is the recorded model context, not
+a claim about the host allocator's full capacity. Every K/V/scale/table and
+running-state byte must be model-owned and physically disjoint at that source
+checkpoint; the actual indexed PTEs must map injectively within the declared
+view. Relocated sibling manifests, foreign captures, missing ownership, bad
+PTEs and overlapping views fail before publication. It emits no fabricated
+host Q8 observation, owner pointer, rotation flag or observation sequence.
+The selected provenance says bounded-owned-view. The observed-capacity atlas
+input remains supported by the same assembler, and both produce the same
+State wire and use the same runtime planner, copy and prefix cache.
+
+Run python3 -m unittest tools.offload.test_checkpoint_state for both source
+forms and their failure boundaries. These checks admit source descriptors;
+the activation owner must still read current GPU maps and fence every later
+snapshot before publishing a cache entry.

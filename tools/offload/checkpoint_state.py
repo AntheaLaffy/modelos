@@ -18,11 +18,9 @@ def unique(programs,name):
         raise ValueError("One exact source Program is required: "+name)
     return rows[0]
 
-def prepare(atlas_path,prefill_path,output):
-    atlas_path,prefill_path,output=Path(atlas_path),Path(prefill_path),Path(output)
-    atlas=json.loads(atlas_path.read_text());profile=json.loads(prefill_path.read_text())
-    if atlas["format"]!="modelos-source-q8-atlas-v1":
-        raise ValueError("Unsupported source Q8 atlas")
+def _assemble(atlas,maps,atlas_path,prefill_path,output,*,provenance="observed-host"):
+    prefill_path,output=Path(prefill_path),Path(output)
+    profile=json.loads(prefill_path.read_text())
     source_path=Path(atlas["source_state"]).resolve()
     source=json.loads(source_path.read_text())
     programs_path=Path(profile["source"]["qmds"])/"image.json"
@@ -39,7 +37,6 @@ def prepare(atlas_path,prefill_path,output):
     checkpoint=next(c for c in source["checkpoints"] if c["label"]==atlas["checkpoint"])
     if checkpoint["seq"]!=atlas["checkpoint_seq"]:
         raise ValueError("Changed source checkpoint identity")
-    maps=(atlas_path.parent/atlas["page_maps"]).read_bytes()
     if len(maps)!=atlas["page_map_bytes"]:
         raise ValueError("Changed initial page-map payload")
     candidates={q["key"]:q for q in atlas["states"]}
@@ -49,7 +46,7 @@ def prepare(atlas_path,prefill_path,output):
         q=candidates.get(expected["k"])
         if q is None or any(q[name]!=expected[field] for name,field in PAIRS.items()):
             raise ValueError("Source Q8 observation differs from Program operands")
-        if q["mode"]!=0:
+        if provenance=="observed-host" and q["mode"]!=0:
             raise ValueError("Canonical checkpoint needs resident source pools; host-stream map state is not represented")
         at,size=q["page_map_offset"],q["page_map_bytes"]
         if size!=q["logical_pages"]*4 or at<0 or at>len(maps)-size or at%4:
@@ -72,8 +69,11 @@ def prepare(atlas_path,prefill_path,output):
                 ("tail","tail"),("dead","dead"),("block_position","block_position"),
                 ("pooled","pooled"),("max_cells","max_cells"),("pooled_rows","pooled_rows"))})
         positional.append(item)
-        selected.append(dict(layer=layer,owner=q["owner"],observed_seq=q["observed_seq"],
-                             rotated=q["rotated"],scale_group=q["scale_group"]))
+        if provenance=="observed-host":
+            selected.append(dict(layer=layer,owner=q["owner"],observed_seq=q["observed_seq"],
+                                 rotated=q["rotated"],scale_group=q["scale_group"]))
+        else:
+            selected.append(dict(layer=layer,capacity_kind=provenance,regions=q["regions"]))
         return q
 
     if not profile["qsa"]:
@@ -100,7 +100,9 @@ def prepare(atlas_path,prefill_path,output):
     if any(r["unmapped"] for r in running_regions.values()):
         raise ValueError("Source running state has an unmapped interval")
     result=dict(format="modelos-checkpoint-layout-v2",source_state=str(source_path),
-        source_atlas=str(atlas_path.resolve()),source_profile=str(prefill_path.resolve()),
+        source_atlas=str(atlas_path.resolve()) if atlas_path else None,
+        capacity_kind=provenance,source_view=atlas.get("view_manifest"),view_context=atlas.get("view_context"),
+        source_profile=str(prefill_path.resolve()),
         source_programs=str(programs_path.resolve()),window=window["name"],draft=draft["name"],
         initial_checkpoint=atlas["checkpoint"],initial_seq=atlas["checkpoint_seq"],
         history_rows=9,hc=h[19],embedding=h[20],
@@ -115,12 +117,111 @@ def prepare(atlas_path,prefill_path,output):
     (output/"image.json").write_text(json.dumps(result,indent=2)+"\n")
     return result
 
+def prepare(atlas_path,prefill_path,output):
+    atlas_path=Path(atlas_path);atlas=json.loads(atlas_path.read_text())
+    if atlas["format"]!="modelos-source-q8-atlas-v1":
+        raise ValueError("Unsupported source Q8 atlas")
+    maps=(atlas_path.parent/atlas["page_maps"]).read_bytes()
+    return _assemble(atlas,maps,atlas_path,prefill_path,output)
+
+
+def _model_geometry(manifest):
+    # Reuse Models' one GGUF reader and field catalogue, not another geometry
+    # decoder or allocation-size heuristic.
+    from models.flash.weights import metadata,GEOMETRY
+    from serve.image.ext4 import Ext4
+    objects=json.loads(Path(manifest["source_catalog"]).with_suffix(".json").read_text())["objects"]
+    files={o["source"]:name[len("source/"):] for name,o in objects.items() if name.startswith("source/")}
+    path=files[objects["tensor/blk.0.hc_attn_norm.weight"]["source"]]
+    meta=metadata(Ext4(manifest["source_pack"]),path);arch=meta["general.architecture"]
+    return {name:int(meta[arch+"."+key]) for name,key in GEOMETRY}
+
+def prepare_views(prefill_path,manifest_path,output):
+    """Admit bounded resident views, not an inferred host allocation capacity.
+
+    A view covers only the recorded model context. Every payload/table byte
+    must be model-owned and physically disjoint in that source checkpoint;
+    actual indexed PTEs must be an injective mapping within the view.
+    """
+    from tools.offload.initial_sources import Initial
+    from tools.offload.capture_frames import Checkpoint
+    from tools.offload.checkpoint_layout import read_gpu
+    from serve.image.metadata import source_arguments
+    import struct
+    prefill_path,manifest_path=Path(prefill_path),Path(manifest_path)
+    m=json.loads(manifest_path.read_text());p=json.loads(prefill_path.read_text())
+    if m.get("format")!="modelos-strata-initial-sources-v1" or m.get("placed_from"):
+        raise ValueError("Bounded views require exact initialized source data, not relocated sibling bytes")
+    source_path=Path(m["source_state"]).resolve();state=json.loads(source_path.read_text());initial=Initial(state)
+    if (m["initial"],m["initial_seq"])!=(initial.cp["label"],initial.cp["seq"]):
+        raise ValueError("Changed initialized view source")
+    programs=json.loads((Path(p["source"]["qmds"])/"image.json").read_text())
+    if Path(programs["source_state"]).resolve()!=source_path:
+        raise ValueError("View Programs and initialized data come from different captures")
+    window=unique(programs,p["source"]["program"]);draft=unique(programs,p["draft_qsa"]["source_program"])
+    w,h=window["protocol"],draft["protocol"]
+    if len(w)!=28 or len(h)!=40:raise ValueError("Missing whole-model view protocol")
+    args=source_arguments(m["source_run"])
+    if m.get("source_args",args)!=args or args.count("--max-context")!=1:
+        raise ValueError("Changed recorded context")
+    context=int(args[args.index("--max-context")+1]);g=_model_geometry(m)
+    if context<=0 or (g["layers"],g["hc"],g["n"])!=(w[4],h[19],h[20]) or g["idx_dim"]<=0:
+        raise ValueError("Program/model view geometry differs")
+    used=[];rows=[];pages=bytearray()
+    def owned(address,size):
+        region=extents(initial.cp["gpu_mappings"],address,size)
+        if region["unmapped"]:raise ValueError("Unmapped checkpoint view")
+        for part in region["mappings"]:
+            mem,lo,n=part["memory"],part["offset"],part["bytes"]
+            if mem in initial.experts or not any(a<=lo and lo+n<=b for a,b in initial.owned.get(mem,[])):
+                raise ValueError("Checkpoint view is not initialized model-owned state")
+            if any(mem==old_mem and lo<hi and old_lo<lo+n for old_mem,old_lo,hi in used):
+                raise ValueError("Checkpoint views physically overlap")
+            used.append((mem,lo,lo+n))
+        return region
+    with Checkpoint(state,initial.cp["label"]) as cp:
+        for i,original in enumerate([*p["qsa"],p["draft_qsa"]]):
+            is_draft=i==len(p["qsa"]);limit=h[22] if is_draft else original["max_cells"]
+            if context>limit:raise ValueError("View context exceeds original Program")
+            size=original["page_size"]
+            if size<=0:raise ValueError("Invalid original page size")
+            count=(context+size-1)//size
+            if count<=0 or original["head_dim"]%64:
+                raise ValueError("Unsupported typed Q8 view")
+            q={name:original[field] for name,field in PAIRS.items()}
+            q.update(logical_pages=count,physical_slots=count,max_cells=limit,
+                pooled=0 if is_draft else original["idx_pooled"],
+                index_width=0 if is_draft else g["idx_dim"],index_block=0 if is_draft else 4,
+                pooled_rows=0 if is_draft else limit//4+2)
+            data=count*size*q["kv_heads"]*q["head_dim"]
+            sizes=dict(key=data,value=data,key_scale=data//32,value_scale=data//32,page_table=count*4)
+            if not is_draft:
+                q.update(tail=original["idx_tail"],dead=original["idx_dead"],block_position=original["idx_block_pos"])
+                sizes.update(tail=3*g["idx_dim"]*4,dead=g["idx_dim"]*4,block_position=4,
+                    pooled=q["pooled_rows"]*g["idx_dim"]*4)
+            regions={name:owned(q[name],n) for name,n in sizes.items()}
+            raw=read_gpu(cp,regions["page_table"]);ids=struct.unpack("<%di"%count,raw)
+            if any(v<0 or v>=count for v in ids) or len(set(ids))!=count:
+                raise ValueError("Source PTEs do not fit an exclusive resident view")
+            q.update(page_map_offset=len(pages),page_map_bytes=len(raw),regions=regions)
+            pages.extend(raw);rows.append(q)
+        layers=w[4]-len(p["qsa"])
+        if layers<=0:raise ValueError("Missing running state")
+        owned(p["gdn_state"],layers*p["gdn_layer_floats"]*4)
+        owned(p["ple_history"],9*h[19]*h[20]*4)
+    view=dict(source_state=str(source_path),checkpoint=initial.cp["label"],checkpoint_seq=initial.cp["seq"],
+        page_map_bytes=len(pages),states=rows,view_manifest=str(manifest_path.resolve()),view_context=context)
+    return _assemble(view,bytes(pages),None,prefill_path,Path(output),provenance="bounded-owned-view")
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--atlas",type=Path,required=True)
+    source=parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--atlas",type=Path)
+    source.add_argument("--manifest",type=Path,help="same-source initialized data for bounded resident views")
     parser.add_argument("--prefill",type=Path,required=True)
     parser.add_argument("--output",type=Path,required=True)
-    a=parser.parse_args();result=prepare(a.atlas,a.prefill,a.output)
+    a=parser.parse_args()
+    result=prepare(a.atlas,a.prefill,a.output) if a.atlas else prepare_views(a.prefill,a.manifest,a.output)
     print(json.dumps(dict(main=result["running"]["qsa_layers"],draft=1,
                           page_map_bytes=result["page_map_bytes"],boundary=result["boundary"])))
 

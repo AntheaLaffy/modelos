@@ -83,5 +83,69 @@ class CheckpointState(unittest.TestCase):
             with self.assertRaises(ValueError):prepare(a,p,d/"different")
             self.assertFalse((d/"different").exists())
 
+
+    def owned_fixture(self,d):
+        a,p,atlas,profile=self.fixture(d)
+        state=json.loads((d/"state.json").read_text());cp=state["checkpoints"][0]
+        cp.update(allocations=[],coverage=[])
+        raw=bytearray(4096)
+        views={};owned=[]
+        values=((2,0,1),(1,2,0),(0,2,1))
+        for i,m in enumerate(cp["gpu_mappings"],1):
+            index=[(1<<64)-1]*512
+            if i<=3:
+                index[0xd000//4096]=len(raw)
+                raw+=struct.pack("<3i",*values[i-1])+bytes(4096-12)
+            path=d/f"index-{i}.bin";path.write_bytes(struct.pack("<512Q",*index))
+            views[str(i)]=dict(memory=i,cpu=0x10000000+i*0x400000,bytes=m["bytes"])
+            cp["coverage"].append(dict(mapping=i,index=str(path)))
+            owned.append(dict(address=m["va"],bytes=m["bytes"],host=False))
+        (d/"raw.bin").write_bytes(raw)
+        state.update(format="modelos-strata-state-v1",raw=str(d/"raw.bin"),cpu_mappings=views,
+            model_memory={cp["label"]:owned},tier_maps=[dict(seq=1,layer=0,experts=[])])
+        (d/"state.json").write_text(json.dumps(state))
+        run=d/"run";run.mkdir();(run/"config.json").write_text(json.dumps(dict(args=["--max-context","130"])))
+        manifest=dict(format="modelos-strata-initial-sources-v1",source_state=str(d/"state.json"),
+            source_run=str(run),initial=cp["label"],initial_seq=20)
+        mp=d/"data.json";mp.write_text(json.dumps(manifest))
+        return p,mp,manifest,profile,state
+
+    def test_owned_views_are_bounded_not_fabricated_observations(self):
+        from unittest.mock import patch
+        from tools.offload.checkpoint_state import prepare_views
+        with tempfile.TemporaryDirectory() as t:
+            d=Path(t);p,m,manifest,profile,state=self.owned_fixture(d)
+            with patch("tools.offload.checkpoint_state._model_geometry",return_value=dict(layers=3,hc=2,n=8,idx_dim=32)):
+                result=prepare_views(p,m,d/"bounded")
+            self.assertEqual(result["capacity_kind"],"bounded-owned-view")
+            self.assertIsNone(result["source_atlas"])
+            self.assertEqual([q["physical_slots"] for q in result["positional"]],[3,3,3])
+            self.assertEqual((d/"bounded/page-maps.bin").read_bytes(),struct.pack("<9i",2,0,1,1,2,0,0,2,1))
+            self.assertTrue(all("observed_seq" not in q and "owner" not in q for q in result["selected"]))
+
+    def test_owned_views_reject_bad_source_pte_and_backing(self):
+        from unittest.mock import patch
+        from tools.offload.checkpoint_state import prepare_views
+        for bad in ("placed","foreign","initial","pte","alias","unowned","context"):
+            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as t:
+                d=Path(t);p,m,manifest,profile,state=self.owned_fixture(d)
+                if bad=="placed":manifest["placed_from"]={"manifest":"sibling.json"}
+                elif bad=="foreign":
+                    programs_path=Path(profile["source"]["qmds"])/"image.json"
+                    programs=json.loads(programs_path.read_text());programs["source_state"]=str(d/"other.json")
+                    programs_path.write_text(json.dumps(programs))
+                elif bad=="initial":manifest["initial_seq"]=21
+                elif bad=="pte":
+                    raw=bytearray((d/"raw.bin").read_bytes());struct.pack_into("<i",raw,4096,3);(d/"raw.bin").write_bytes(raw)
+                elif bad=="alias":profile["qsa"][0]["v"]=profile["qsa"][0]["k"];p.write_text(json.dumps(profile))
+                elif bad=="unowned":
+                    state["model_memory"][manifest["initial"]][0]["bytes"]=0x8000
+                    (d/"state.json").write_text(json.dumps(state))
+                else:(d/"run/config.json").write_text(json.dumps(dict(args=["--max-context","131"])))
+                m.write_text(json.dumps(manifest))
+                with patch("tools.offload.checkpoint_state._model_geometry",return_value=dict(layers=3,hc=2,n=8,idx_dim=32)):
+                    with self.assertRaises(ValueError):prepare_views(p,m,d/"invalid")
+                self.assertFalse((d/"invalid").exists())
+
 if __name__=="__main__":
     unittest.main()
