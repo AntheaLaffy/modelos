@@ -42,7 +42,7 @@
   },
   "offload_graphs": {
     "directory": "/workspaces/core/mtp-family/family2/graphs",
-    "live_bindings": "/workspaces/core/mtp-family/family2/live.json"
+    "live_bindings": "/workspaces/core/mtp-family/family/same-source-r1/live.json"
   },
   "gpu_path": "native",
   "catalog": "models/catalog/qwen3-0.6b.toml"
