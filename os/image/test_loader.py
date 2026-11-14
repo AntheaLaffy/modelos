@@ -28,7 +28,7 @@ ADDRESS=c.CFUNCTYPE(V,ObjectId,U64)
 FREE=c.CFUNCTYPE(I,ObjectId)
 OBJECT_LOCATION=c.CFUNCTYPE(I,ObjectId,c.POINTER(U64),c.POINTER(U64),c.POINTER(U32))
 NAME=c.CFUNCTYPE(V)
-VIEW=c.CFUNCTYPE(I,c.POINTER(U64),c.POINTER(U64),c.POINTER(V),c.POINTER(U32))
+VIEW=c.CFUNCTYPE(I,V,U64,c.POINTER(U64),c.POINTER(U64),c.POINTER(V),c.POINTER(U32))
 OPEN=c.CFUNCTYPE(I,V,c.POINTER(V))
 DISK_BYTES=c.CFUNCTYPE(U64,V)
 CLOSE=c.CFUNCTYPE(None,V)
@@ -131,7 +131,9 @@ class HostPorts:
     def source_name(self):
         assert self.programs_fenced
         return c.addressof(self.name)
-    def source_view(self,capacity,logical,extents,count):
+    def source_view(self,raw,n,capacity,logical,extents,count):
+        assert raw==c.addressof(self.objects[self.raw.slot][0]) and n==self.raw_bytes
+        self.events.append('source-view-own-image')
         capacity[0]=1000;logical[0]=100;extents[0]=c.addressof(self.extent);count[0]=1;return 0
     def open(self,name,out):
         assert self.programs_fenced and c.string_at(name)==b'vda' and not self.opened

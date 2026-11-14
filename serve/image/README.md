@@ -15,6 +15,8 @@ from original engine binaries; these tools describe and package it.
 - strata_data.py, strata_programs.py and strata_graphs.py describe retained
   Flash inputs. flash_descriptor.py appends model identity to the immutable
   initialization source, together with original Program banks and aliases.
+  Root version 9 also carries the same-source logical disk extent/object catalogue;
+  the old startup-global catalogue and its boot payload copy are removed.
   Rust checks Program and Tensor/control bank/span/alias tables and sizes
   mutable metadata from admitted counts. The Image loader owns source borrows
   and fences through retirement. These tables have no generated C binding.

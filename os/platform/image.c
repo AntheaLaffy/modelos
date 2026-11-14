@@ -462,11 +462,7 @@ int role_gpu_image_load(void) {
         } else if (s->kind == 4) {
             m3_boot_begin = role_va(s->physical);
             m3_boot_end = m3_boot_begin + s->bytes;
-        } else if (s->kind == 5) {
-            rc = offload_source_metadata(role_va(s->physical), s->bytes);
-            if (rc)
-                goto out;
-        } else {
+        } else if (s->kind != 5) {
             rc = -EINVAL;
             goto out;
         }
@@ -548,15 +544,22 @@ int role_model_image_poll(void) {
 #include "../../os/image/loader.h"
 /* Thin Linux/provider ports. Model metadata and activation ownership are Rust. */
 static int flash_source_find(u32 *slot) {
- if(!role_has_gpu||!image_timing_adapter||!offload_source)return -ENODEV;
+ if(!role_has_gpu||!image_timing_adapter)return -ENODEV;
  return role_image_source_find(8,slot);
 }
-static int flash_source_view(u64 *capacity,u64 *logical,
+static int flash_source_catalog(const void *raw,u64 bytes,const struct mos_source_catalog **out) {
+ struct mos_image_text_source source;
+ int rc=mos_image_directory_catalog(raw,bytes,&source);if(rc)return rc;
+ if(!source.bytes)return -ENODATA;
+ return mos_source_catalog_validate((const u8 *)raw+source.offset,source.bytes,out);
+}
+static int flash_source_view(const void *raw,u64 bytes,u64 *capacity,u64 *logical,
  const struct mos_disk_extent **extents,u32 *count) {
- if(!offload_source)return -ENODEV;
- *capacity=offload_source->capacity;*logical=offload_source->logical_bytes;
- *extents=(const void *)((const u8 *)offload_source+offload_source->extents_offset);
- *count=offload_source->extents;return 0;
+ const struct mos_source_catalog *catalog;
+ int rc=flash_source_catalog(raw,bytes,&catalog);if(rc)return rc;
+ *capacity=catalog->capacity;*logical=catalog->logical_bytes;
+ *extents=(const void *)((const u8 *)catalog+catalog->extents_offset);
+ *count=catalog->extents;return 0;
 }
 static const struct mos_image_activation_ports flash_activation_ports={
  .source_find=flash_source_find,.source_location=mos_offload_image_location,

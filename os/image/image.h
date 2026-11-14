@@ -22,6 +22,8 @@ int mos_image_directory_text(const void *,u64,struct mos_image_text_source *);
 int mos_image_directory_prompt(const void *,u64,struct mos_image_text_source *);
 /* Opaque immutable state extent; Memory owns its checkpoint schema. */
 int mos_image_directory_state(const void *,u64,struct mos_image_text_source *);
+/* Original logical disk extents and object keys belong to this selected Image. */
+int mos_image_directory_catalog(const void *,u64,struct mos_image_text_source *);
 
 struct mos_data_image;
 /* Linux owner adapter to the Rust Image activation state machine.

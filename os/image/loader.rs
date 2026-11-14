@@ -40,7 +40,7 @@ type Address = unsafe extern "C" fn(ObjectId, u64) -> *mut c_void;
 type Free = unsafe extern "C" fn(ObjectId) -> i32;
 type ObjectLocation = unsafe extern "C" fn(ObjectId, *mut u64, *mut u64, *mut u32) -> i32;
 type Name = unsafe extern "C" fn() -> *const c_char;
-type SourceView = unsafe extern "C" fn(*mut u64, *mut u64, *mut *const Extent, *mut u32) -> i32;
+type SourceView = unsafe extern "C" fn(*const c_void, u64, *mut u64, *mut u64, *mut *const Extent, *mut u32) -> i32;
 type Open = unsafe extern "C" fn(*const c_char, *mut *mut c_void) -> i32;
 type DiskBytes = unsafe extern "C" fn(*mut c_void) -> u64;
 type Close = unsafe extern "C" fn(*mut c_void);
@@ -212,6 +212,8 @@ impl Image {
                 let mut extents = ptr::null();
                 let mut count = 0;
                 zero(p.source_view.ok_or(-95)?(
+                    self.raw,
+                    self.raw_bytes,
                     &mut capacity,
                     &mut logical,
                     &mut extents,

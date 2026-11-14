@@ -59,8 +59,16 @@ class StrataWaits(unittest.TestCase):
             self.assertEqual((source.modules,source.kernels),
                 (data['prefill']['modules'],data['prefill']['kernels']))
 
+            # Refresh the generated include wrapper when its canonical receipt
+            # predates deletion of the old global source holder.
+            wrapper=folder/'image-wrapper.c'
+            wrapper.write_text(''.join(line for line in (build/'init/modelos_role/gpu/image.c').read_text().splitlines(True)
+                if str(repo/'serve/offload/source.c') not in line))
+            with payload.open('rb') as stream:
+                stream.seek(data['catalog']['offset']);catalog=stream.read(data['catalog']['bytes'])
+            self.assertEqual(catalog,Path(data['source_catalog']).read_bytes())
             overlay=folder/'overlay.json'
-            overlay.write_text(json.dumps(dict(version=0,roots=[dict(type='file',name=str(build/'init/modelos_role/gpu'/name),**{'external-contents':str(path)}) for name,path in [('strata-graph-data.h',header),('strata-data.h',data_header)]])))
+            overlay.write_text(json.dumps(dict(version=0,roots=[dict(type='file',name=str(build/'init/modelos_role/gpu'/name),**{'external-contents':str(path)}) for name,path in [('strata-graph-data.h',header),('strata-data.h',data_header),('image.c',wrapper)]])))
             original=shlex.split(command.read_text().splitlines()[0].split(':=',1)[1])
             args=[];skip=False
             for arg in original[1:]:

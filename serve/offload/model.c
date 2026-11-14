@@ -27,6 +27,7 @@ struct expert_placement_pair {u32 candidate,slot,key,old;};
 struct joint_owner {
  struct mos_object_id id;
  struct mos_model_description description;
+ const struct mos_source_catalog *source_catalog; /* borrowed from this Image through retirement */
  struct mos_image_text_source text_source;
  struct mos_program_image programs;
  struct mos_program_source program_source;
@@ -1348,9 +1349,9 @@ static int joint_bind_poll(struct joint_owner *o) {
  const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
  for(unsigned l=0;l<ARRAY_SIZE(o->layers);l++) {
   o->layers[l].format=&image->formats[l];o->layers[l].experts=image->experts;
-  for(unsigned k=0;k<3;k++){o->layers[l].tensors[k]=mos_source_object_find(offload_source,mos_offload_expert_source_keys[l][k]);if(!o->layers[l].tensors[k]){rc=-ENODATA;goto failed;}}
+  for(unsigned k=0;k<3;k++){o->layers[l].tensors[k]=mos_source_object_find(o->source_catalog,mos_offload_expert_source_keys[l][k]);if(!o->layers[l].tensors[k]){rc=-ENODATA;goto failed;}}
  }
- const struct mos_source_object *ple=mos_source_object_find(offload_source,mos_offload_ple_source_key);if(!ple){rc=-ENODATA;goto failed;}
+ const struct mos_source_object *ple=mos_source_object_find(o->source_catalog,mos_offload_ple_source_key);if(!ple){rc=-ENODATA;goto failed;}
  /* Each publication receives aligned command storage and its native tail.
   * Work and the binding prefix share this region; CE initialization has a
   * separate region so fetched copy commands are never overwritten. One
@@ -1438,7 +1439,7 @@ static int joint_bind_poll(struct joint_owner *o) {
   JOINT_CHECK(joint_channel_put(o));o->load_phase=5;return 0;
  case 5: {
   const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
-  const struct mos_source_object *ple=mos_source_object_find(offload_source,mos_offload_ple_source_key);
+  const struct mos_source_object *ple=mos_source_object_find(o->source_catalog,mos_offload_ple_source_key);
 #define JV(n) (o->views[MOS_STRATA_ROLE_##n].cpu)
  struct mos_strata_instance_binding binding={.image=image,.ple_buffer=o->ple_rows.cpu,.ple_buffer_physical=o->ple_rows.physical,.residency=o->residency,.residency_bytes=sizeof(o->residency),.layers=o->layers,.entries=o->entries,.entry_count=ARRAY_SIZE(o->entries),.selected=o->selected,.selected_capacity=ARRAY_SIZE(o->selected),.scratch_slot=MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,.ple_source=ple,
   .io={.tokens=JV(TOK),.steps=JV(STEP),.positions=JV(POS),.commit=JV(COMMIT),.output=JV(OUT),.ids=JV(IDS),.gpu_slots=o->slots.cpu,
@@ -1648,7 +1649,10 @@ FLASH_API int mos_strata_model_bind(void *model,struct mos_data_image *data,cons
 #else
  return -EOPNOTSUPP;
 #endif
+ const struct mos_source_catalog *catalog;
+ int source_rc=flash_source_catalog(raw,raw_bytes,&catalog);if(source_rc)return source_rc;
  int text_rc=mos_image_directory_text(raw,raw_bytes,&o->text_source);if(text_rc)return text_rc;
+ o->source_catalog=catalog;
  o->load_data=data;o->load_raw=raw;o->load_raw_bytes=raw_bytes;o->load_phase=1;return 0;
 }
 FLASH_API int mos_strata_model_bind_poll(void *model) {return model?joint_bind_poll(model):-EINVAL;}

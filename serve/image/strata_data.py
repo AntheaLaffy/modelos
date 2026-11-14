@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from serve.image.metadata import source_arguments
 import shutil
+import struct
 from models.flash.programs import prepare as prefill_modules
 from models.flash.weights import prepare as prefill_weights
 from models.flash.state import prepare as prefill_state
@@ -143,6 +144,8 @@ def prepare(config, header, *, programs=None, graphs=None):
     if initialized != m['bytes'] or len(spans) != len(m['spans']):
         raise ValueError('Fresh source coverage differs')
     text_directory = config.get('tokenizer_directory')
+    catalog_blob=None
+    catalog_source=None
     text_source = text_meta = None
     text_bytes = 0
     if text_directory is not None:
@@ -150,6 +153,14 @@ def prepare(config, header, *, programs=None, graphs=None):
         text_meta = json.loads((text_directory/'image.json').read_text())
         text_source = text_directory/text_meta['tokenizer']
         text_bytes = text_source.stat().st_size
+        catalog_path=Path(m['source_catalog'])
+        catalog_blob=catalog_path.read_bytes()
+        if catalog_path.is_symlink() or len(catalog_blob)<128:
+            raise ValueError('Changed source catalogue')
+        magic,version,head,size,capacity,logical=struct.unpack_from('<8sII3Q',catalog_blob)
+        if (magic!=b'MOSCAT02' or version!=2 or head!=128 or size!=len(catalog_blob)
+            or capacity!=Path(m['source_pack']).stat().st_size or logical!=m['source_logical_bytes']):
+            raise ValueError('Source catalogue differs from the same initialized model input')
     # Strata's prompt-path kernel modules, from the executable that recorded
     # the Programs, follow the vocabulary in the same source.
     prefill_source, prefill_lines, prefill_report = None, [], None
@@ -183,7 +194,11 @@ def prepare(config, header, *, programs=None, graphs=None):
     if checkpoint_bytes:
         checkpoint_offset=(prompt_offset+prefill_bytes+7)&~7
         checkpoint_source=dict(offset=checkpoint_offset,bytes=len(checkpoint_bytes))
-    if parts or checkpoint_bytes:
+    if catalog_blob is not None:
+        catalog_offset=((checkpoint_offset+len(checkpoint_bytes) if checkpoint_bytes
+                         else prompt_offset+prefill_bytes)+7)&~7
+        catalog_source=dict(offset=catalog_offset,bytes=len(catalog_blob))
+    if parts or checkpoint_bytes or catalog_blob is not None:
         # Keep the model's vocabulary and prompt modules in the existing kind8
         # Image source. Never mutate a producer input or create another boot segment.
         combined = header.parent/'strata-initialization-text.bin'
@@ -198,6 +213,9 @@ def prepare(config, header, *, programs=None, graphs=None):
                 if checkpoint_bytes:
                     output.write(bytes(checkpoint_offset-output.tell()))
                     output.write(checkpoint_bytes)
+                if catalog_blob is not None:
+                    output.write(bytes(catalog_offset-output.tell()))
+                    output.write(catalog_blob)
             temporary.replace(combined)
         finally:
             temporary.unlink(missing_ok=True)
@@ -211,7 +229,7 @@ def prepare(config, header, *, programs=None, graphs=None):
         context = int(arguments[arguments.index('--max-context')+1])
         description = dict(key=2, name=text_meta['model'], context=context, vocab=text_meta['vocab'])
         footer = flash_descriptor(payload_bytes=payload.stat().st_size, programs=programs,
-            data=tensor_source,controls=control_report['source'] if control_report else None,graphs=graphs,
+            data=tensor_source,catalog=catalog_source,controls=control_report['source'] if control_report else None,graphs=graphs,
             prompt=dict(offset=prompt_offset,bytes=prefill_bytes) if prefill_bytes else None,
             text=dict(offset=text_offset,bytes=text_bytes),state=checkpoint_source,initialization=payload,**description)
         combined = header.parent/'strata-model-initialization.bin'
@@ -239,7 +257,7 @@ def prepare(config, header, *, programs=None, graphs=None):
     lines += prefill_lines
     header.write_text('\n'.join(lines)+'\n')
     return payload, dict(manifest=str(manifest), controls=control_report, description=description,source=tensor_source,
-                     checkpoint=checkpoint_source,
+                     checkpoint=checkpoint_source,catalog=catalog_source,
                      tokenizer=dict(directory=str(text_directory), bytes=text_bytes, offset=text_offset,
                                     producer_commit=text_meta.get('producer_commit')) if text_meta else None,
                      prefill=prefill_report, model_raw_bytes=m['raw_bytes'], producer_commit=m['producer_commit'],

@@ -99,10 +99,6 @@ def prepare(repo, output, source_catalog=None):
         # Do not accept paths chosen by input metadata outside its asset.
         if catalog_provenance["file"] != "catalog.bin":
             raise ValueError("Unsupported catalog payload path")
-        catalog = (directory / "catalog.bin").read_bytes()
-        payload += bytes(-len(payload) % 8)
-        header += f"#define MOS_OFFLOAD_CATALOG_OFFSET {len(payload)}ULL\n"
-        header += f"#define MOS_OFFLOAD_CATALOG_BYTES {len(catalog)}ULL\n"
         header += (
             "static const unsigned char mos_offload_ple_source_key[16]={"
             + ",".join(
@@ -116,9 +112,7 @@ def prepare(repo, output, source_catalog=None):
             )
             + "};\n"
         )
-        payload += catalog
     else:
-        header += "#define MOS_OFFLOAD_CATALOG_OFFSET 0ULL\n#define MOS_OFFLOAD_CATALOG_BYTES 0ULL\n"
         header += "static const unsigned char mos_offload_ple_source_key[16]={0};\n"
     # The retained production Image has48 mixed-quant expert layers. Keep
     # semantic names in this producer; runtime gets only typed source keys.

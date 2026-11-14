@@ -12,6 +12,13 @@ from serve.image.strata_data import prepare
 from serve.image.strata_programs import prepare as prepare_programs
 
 
+def source_catalog(capacity=1000,physical=0,key=1):
+    # One original logical file backed by one checked disk extent.
+    header=struct.pack('<8sII3Q2I2Q64s',b'MOSCAT02',2,128,232,capacity,100,1,1,128,152,bytes(64))
+    extent=struct.pack('<3Q',0,physical,100)
+    obj=struct.pack('<16s6Q4I',bytes([key])+bytes(15),0,100,100,0,0,0,0xffffffff,2,1,0)
+    return header+extent+obj
+
 def programs():
     return dict(bytes=4096,banks=[dict(source=0,bytes=4096,first=0,count=1)],
                 aliases=[dict(bank=0,va=0x6000000000)])
@@ -116,6 +123,15 @@ class FlashDescriptor(unittest.TestCase):
         cls.native.mos_image_directory_state.restype=c.c_int
         cls.native.mos_image_directory_prompt.argtypes=[c.c_void_p,c.c_uint64,c.POINTER(TextSource)]
         cls.native.mos_image_directory_prompt.restype=c.c_int
+        cls.native.mos_image_directory_catalog.argtypes=[c.c_void_p,c.c_uint64,c.POINTER(TextSource)]
+        cls.native.mos_image_directory_catalog.restype=c.c_int
+        shim=cls.root/'source.c'
+        shim.write_text('#include <string.h>\n#include "serve/offload/catalog.c"\n')
+        subprocess.run(['cc','-shared','-fPIC','-Werror','-I','.',str(shim),'-o',str(cls.root/'catalog.so')],check=True)
+        cls.catalog=c.CDLL(str(cls.root/'catalog.so'))
+        cls.catalog.mos_source_catalog_validate.argtypes=[c.c_void_p,c.c_uint64,c.POINTER(c.c_void_p)]
+        cls.catalog.mos_source_object_find.argtypes=[c.c_void_p,c.c_void_p]
+        cls.catalog.mos_source_object_find.restype=c.c_void_p
         cls.native.mos_image_owner_layout.argtypes = [c.c_void_p,c.c_uint64,c.c_uint64,c.c_uint32,c.c_uint32,c.POINTER(GraphAbi),c.POINTER(Binding)]
         cls.native.mos_image_owner_layout.restype = c.c_int
 
@@ -214,8 +230,8 @@ class FlashDescriptor(unittest.TestCase):
                 entries=[dict(allocation=1,offset=128,va=0x6000000080)],boundary='original Program objects')))
             original, program_report=prepare_programs(dict(directory=str(program_dir)))
             (root/'raw.bin').write_bytes(b'R'*128)
-            (root/'pack.bin').write_bytes(b'P'*100)
-            (root/'catalog.bin').write_bytes(b'catalog')
+            (root/'pack.bin').write_bytes(b'P'*1000)
+            (root/'catalog.bin').write_bytes(source_catalog())
             run=root/'run';run.mkdir()
             (run/'config.json').write_text(json.dumps(dict(args=['--max-context','16384'])))
             tokenizer=root/'tokenizer';tokenizer.mkdir()
@@ -274,7 +290,7 @@ class FlashDescriptor(unittest.TestCase):
             rc,out,_=self.decode(bytes(changed))
             self.assertLess(rc,0)
             self.assertEqual((out.name,out.context,out.vocab),(None,123,456))
-        for version in (5,6,7):
+        for version in (5,6,7,8):
             changed=bytearray(payload);struct.pack_into('<I',changed,at+8,version)
             rc,out,_=self.decode(bytes(changed));self.assertEqual(rc,-22)
         rc,out,_=self.decode(payload[:-1])
@@ -415,6 +431,43 @@ class FlashDescriptor(unittest.TestCase):
         for fields in [dict(name=''),dict(name='bad\0name'),dict(context=0),dict(vocab=0),dict(key=0)]:
             with self.assertRaises(ValueError):
                 self.suffix(**fields)
+
+
+    def test_source_catalogue_is_borrowed_from_each_selected_image(self):
+        self.assertEqual(ROOT.size,104)
+        holders=[]
+        for physical,key in ((0,1),(256,2)):
+            catalog=source_catalog(1000,physical,key)
+            prefix=b'original'+catalog
+            payload=self.suffix(payload_bytes=len(prefix),catalog=dict(offset=8,bytes=len(catalog)))[8:]
+            raw=c.create_string_buffer(prefix+payload)
+            extent=TextSource(91,92)
+            self.assertEqual(self.native.mos_image_directory_catalog(raw,len(prefix+payload),c.byref(extent)),0)
+            self.assertEqual((extent.offset,extent.bytes),(8,232))
+            view=c.c_void_p()
+            self.assertEqual(self.catalog.mos_source_catalog_validate(c.addressof(raw)+extent.offset,extent.bytes,c.byref(view)),0)
+            self.assertEqual(view.value,c.addressof(raw)+8)
+            self.assertEqual(c.string_at(view,extent.bytes),catalog)
+            holds=(raw,view,key,physical)
+            holders.append(holds)
+        # The later selection cannot redirect a retained earlier borrower.
+        for raw,view,key,physical in holders:
+            object_key=c.create_string_buffer(bytes([key])+bytes(15))
+            found=self.catalog.mos_source_object_find(view,object_key)
+            self.assertEqual(found,view.value+152)
+            self.assertEqual(struct.unpack('<Q',c.string_at(view.value+136,8))[0],physical)
+            missing=c.create_string_buffer(bytes([3-key])+bytes(15))
+            self.assertIsNone(self.catalog.mos_source_object_find(view,missing))
+        payload=self.suffix(catalog=dict(offset=0,bytes=8))
+        directory=LOCATOR.unpack_from(payload,len(payload)-LOCATOR.size)[1]
+        at=struct.unpack_from('<I',payload,directory+96)[0]
+        for position,value in ((directory+100,1),(directory+at,1),(directory+at+8,9),(directory+at+8,0)):
+            broken=bytearray(payload);struct.pack_into('<Q' if position!=directory+100 else '<I',broken,position,value)
+            raw=c.create_string_buffer(bytes(broken));extent=TextSource(91,92)
+            self.assertEqual(self.native.mos_image_directory_catalog(raw,len(broken),c.byref(extent)),-22)
+            self.assertEqual((extent.offset,extent.bytes),(91,92))
+        for catalog in (dict(offset=1,bytes=1),dict(offset=0,bytes=9)):
+            with self.assertRaises(ValueError):self.suffix(catalog=catalog)
 
 
 if __name__ == '__main__':

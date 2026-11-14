@@ -11,7 +11,7 @@ use core::{
     mem::size_of,
     ptr, slice,
 };
-const ROOT_BYTES: usize = 96;
+const ROOT_BYTES: usize = 104;
 const LOCATOR_BYTES: usize = 32;
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -35,6 +35,8 @@ struct Root {
     state: u32,
     text: u32,
     prompt: u32,
+    catalog: u32,
+    reserved: u32,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -107,6 +109,7 @@ pub struct Directory<'a> {
     text: TextSource,
     prompt: TextSource,
     state: TextSource,
+    catalog: TextSource,
 }
 fn align(n: u64, a: u64) -> Result<u64, i32> {
     if !a.is_power_of_two() {
@@ -138,7 +141,8 @@ impl<'a> Directory<'a> {
         let maps = u64::from(r.banks) + u64::from(r.bank_count) * size_of::<ProgramBank>() as u64;
         let data = u64::from(r.maps) + u64::from(r.map_count) * size_of::<Alias>() as u64;
         if r.magic != *b"MOSFLS01"
-            || r.version != 8
+            || r.version != 9
+            || r.reserved != 0
             || r.header_bytes != ROOT_BYTES as u32
             || r.payload_bytes == 0
             || align(r.payload_bytes, 8)? != loc.offset
@@ -202,6 +206,17 @@ impl<'a> Directory<'a> {
             metadata_end=metadata_end.checked_add(size_of::<TextSource>() as u64).ok_or(-22)?;
             prompt
         };
+        let catalog = if r.catalog == 0 {
+            TextSource::default()
+        } else {
+            if u64::from(r.catalog) != metadata_end { return Err(-22); }
+            let catalog: TextSource = record(directory, r.catalog as usize)?;
+            if catalog.bytes == 0 || catalog.offset & 7 != 0
+                || catalog.offset > r.payload_bytes || catalog.bytes > r.payload_bytes-catalog.offset
+            { return Err(-22); }
+            metadata_end=metadata_end.checked_add(size_of::<TextSource>() as u64).ok_or(-22)?;
+            catalog
+        };
         if u64::from(r.name) != metadata_end { return Err(-22); }
         let strings = directory.get(r.name as usize..).ok_or(-22)?;
         let end = strings.iter().position(|&b| b == 0).ok_or(-22)?;
@@ -218,6 +233,7 @@ impl<'a> Directory<'a> {
             text,
             prompt,
             state,
+            catalog,
         };
         let mut cursor = 0u64;
         let mut alias_cursor = 0u32;
@@ -471,4 +487,16 @@ pub unsafe extern "C" fn mos_image_directory_prompt(
 )->i32 {
     if out.is_null() {return -22;}
     match input(raw,bytes) {Ok(image)=>{out.write(image.prompt);0},Err(e)=>e}
+}
+
+
+/// # Safety
+/// Input remains immutable and readable through its source-catalogue borrower.
+/// Image admits the opaque extent; the source catalogue reader owns its ABI.
+#[no_mangle]
+pub unsafe extern "C" fn mos_image_directory_catalog(
+    raw:*const c_void, bytes:u64, out:*mut TextSource,
+)->i32 {
+    if out.is_null() {return -22;}
+    match input(raw,bytes) {Ok(image)=>{out.write(image.catalog);0},Err(e)=>e}
 }
