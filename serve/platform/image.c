@@ -654,13 +654,16 @@ STRATA_IMAGE_API int mos_strata_image_retire(void *activation) {
 #undef STRATA_IMAGE_API
 #endif
 #if defined(MOS_STRATA_LIVE_RESIDENCY) && MOS_STRATA_LIVE_RESIDENCY
-/* RAM the Image's other models need to activate from disk and neither hold
- * nor have parked: captured placements and native sources. A model
- * activating beside them leaves it free (per-model budget, quote 186). */
+/* Whole-Image RAM materialization still needed by captured placements and
+ * embedded legacy native sources. External kind6 banks use bounded staging;
+ * their logical disk lengths are not whole-Image RAM reservations. Actual
+ * live/transient objects remain charged by the normal allocator. */
 static u64 role_image_activation_ram_bytes(void) {
     u64 bytes=0,address,size;
     for(unsigned i=0;i<image.segments;i++) {
         const struct segment *s=&image.segment[i];
+        if(mos_model_disk_external(image.version,s->kind,s->reserved,
+            s->physical,s->sector,s->crc32))continue;
         if((s->kind==3||s->kind==6)&&mos_offload_image_location(i,&address,&size)&&
            mos_offload_image_target(i,&address,&size))bytes+=ALIGN(s->bytes,512);
     }

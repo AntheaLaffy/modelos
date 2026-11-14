@@ -281,8 +281,9 @@ static int expert_ram_start(struct joint_owner *o) {
 #if defined(MOS_MODEL_DESCRIPTION)
  headroom[0]+=offload_image_description.context*sizeof(u32);
 #endif
- /* Per-model budget (quote 186): leave the RAM the Image's other models need
-  * to activate from disk, so Flash cannot take it while they are unloaded. */
+ /* Per-model budget (quote 186): leave other models' pending whole-Image
+  * materialization. Streamed disk length is not RAM; live activation objects
+  * are already reflected in the allocator's free extents below. */
  u64 others=role_image_activation_ram_bytes();
  u64 alignment=2ULL<<20,free=mos_role_memory_aligned_ram_bytes(alignment);
  u64 budget=free>headroom[0]+others?free-headroom[0]-others:0;
