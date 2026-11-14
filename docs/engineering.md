@@ -21,6 +21,7 @@ Named for what each part is. Nothing is named after a lane, a milestone or a run
 | `modelos` | The one entry point: `build`, `test`, `perf`, `add-model`, `audit` |
 | `os/boot`, `os/platform` | UEFI entry, memory map, cores |
 | `os/dev/{gpu,nic,disk}` | Each device behind post and poll. `gpu` holds bring-up, page tables and native launch |
+| `os/image` | Image, Programs, activation and binding of a model at run time |
 | `os/mem` | Model objects and placement |
 | `os/engine` | Request, Job, Step, Op, Instance registry, scheduling |
 | `os/server` | HTTP, SSE, tokenizer host |
