@@ -40,9 +40,10 @@ int mos_strata_disk_post(struct mos_strata_disk *,u64 cookie,u64 sector,void *,s
 int mos_strata_disk_poll(struct mos_strata_disk *,struct mos_strata_disk_completion *);
 #endif
 /* Image owns the handle; Instance owns destination object ranges and completion. */
-/* The fixed-role backend also accepts "boot" for the additional NVMe metadata
- * adapter. "vda" keeps the accepted timing-device preference. Both names share
- * one serialized, fenced port; no two opens or independent queue owners. */
+/* Each selected virtio device has its own charged ring/staging and one
+ * exclusive polled owner; model-vdX and cache-vdY can coexist. Reopening the
+ * SAME device fails busy. "boot" is the independent NVMe metadata adapter;
+ * neither boot nor immutable model handles acquire write authority. */
 int mos_strata_disk_open(const char *disk, struct mos_strata_disk **result);
 int mos_strata_disk_read(struct mos_strata_disk *disk, u64 sector,
 			void *destination, size_t bytes);

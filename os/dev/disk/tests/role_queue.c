@@ -12,8 +12,10 @@ typedef uint8_t u8;typedef uint16_t u16;typedef uint32_t u32;typedef uint64_t u6
 #include "serve/core/strata-storage.h"
 #include "serve/core/block-ring.h"
 /* PRODUCTION_GLOBALS */
-static u32 offered=(1U<<9), status;
-static u16 hardware_available;
+static u32 offered=(1U<<9), status[2];
+static u16 hardware_available[2];
+static struct mos_strata_disk *completing;
+static unsigned allocations,frees;
 static u64 role_tsc_hz=1000000;
 static u64 role_tsc(void){static u64 n;return ++n;}
 static void role_pause(void){}
@@ -24,15 +26,15 @@ static void role_hex(u64 n){(void)n;}
 static u64 role_pa(const void *p){return (uintptr_t)p;}
 static void *role_va(u64 p){return (void *)(uintptr_t)p;}
 static bool role_ram_contains(u64 p,u64 n){return p&&n&&p<=UINT64_MAX-n;}
-static u64 mos_role_dma_alloc(u64 n,u64 align){return (uintptr_t)aligned_alloc(align,(n+align-1)&~(align-1));}
-static int mos_role_dma_free(u64 p){free(role_va(p));return 0;}
-static u8 role_in(u16 port){(void)port;return status;}
-static void role_out(u16 port,u8 value){(void)port;status=value;}
-static u32 blk_inl(u16 port){if(port==0x100)return offered;if(port==0x114)return 8192;if(port==0x11c)return 256;return 0;}
+static u64 mos_role_dma_alloc(u64 n,u64 align){allocations++;return (uintptr_t)aligned_alloc(align,(n+align-1)&~(align-1));}
+static int mos_role_dma_free(u64 p){frees++;free(role_va(p));return 0;}
+static u8 role_in(u16 port){return status[(port-0x100)/0x100];}
+static void role_out(u16 port,u8 value){status[(port-0x100)/0x100]=value;}
+static u32 blk_inl(u16 port){port=(port&255)+0x100;if(port==0x100)return offered;if(port==0x114)return 8192;if(port==0x11c)return 256;return 0;}
 static u16 blk_inw(u16 port){(void)port;return 32;}
 static void blk_outw(u16 port,u16 value){(void)port;(void)value;}
 static void blk_outl(u16 port,u32 value){(void)port;(void)value;}
-static u32 blk_pci_read(u32 bdf,unsigned offset){if(bdf)return 0;return offset==0?0x10011af4:offset==16?0x101:0;}
+static u32 blk_pci_read(u32 bdf,unsigned offset){if(bdf>1)return 0;return offset==0?0x10011af4:offset==16?0x101+bdf*0x100:0;}
 static void blk_pci_write(u32 bdf,unsigned offset,u32 value){(void)bdf;(void)offset;(void)value;}
 static int role_nvme_open(struct mos_strata_disk *d){(void)d;return -19;}
 static int role_nvme_reset(void){return 0;}
@@ -44,19 +46,19 @@ static u8 backing[8192*512];
 static u8 source[1024] __attribute__((aligned(512)));
 static u8 target[1024] __attribute__((aligned(512)));
 void complete_command(u8 io_status,u32 used_bytes) {
-    struct mos_strata_disk *d=&role_vda;
-    volatile u16 *available=(void *)(role_disk_ring+d->size*16);
-    assert(hardware_available!=available[1]);
-    unsigned head=available[2+(hardware_available++%d->size)],slot=head/3;
-    struct role_desc *desc=(void *)role_disk_ring;
-    u32 type=role_disk_request[slot].type;
+    struct mos_strata_disk *d=completing;unsigned device=(d->io-0x100)/0x100;
+    volatile u16 *available=(void *)(d->queue->ring+d->size*16);
+    assert(hardware_available[device]!=available[1]);
+    unsigned head=available[2+(hardware_available[device]++%d->size)],slot=head/3;
+    struct role_desc *desc=(void *)d->queue->ring;
+    u32 type=d->queue->request[slot].type;
     assert(desc[head].flags==1 && desc[head+2].flags==2);
     assert(desc[head+2].bytes==1);
     if(type==4){
         assert(desc[head].next==head+2 && !desc[head+1].bytes);
     } else {
         assert(desc[head].next==head+1 && desc[head+1].next==head+2);
-        u64 offset=role_disk_request[slot].sector*512;
+        u64 offset=d->queue->request[slot].sector*512;
         assert(offset+desc[head+1].bytes<=sizeof(backing));
         if(type==1){
             assert(desc[head+1].flags==1);
@@ -66,8 +68,8 @@ void complete_command(u8 io_status,u32 used_bytes) {
             if(!io_status)memcpy(role_va(desc[head+1].address),backing+offset,desc[head+1].bytes);
         }
     }
-    role_disk_status[slot]=io_status;
-    volatile u16 *used=(void *)(((u64)(role_disk_ring+d->size*16+6+2*d->size)+4095)&~4095UL);
+    d->queue->status[slot]=io_status;
+    volatile u16 *used=(void *)(((u64)(d->queue->ring+d->size*16+6+2*d->size)+4095)&~4095UL);
     volatile struct role_used *entry=(void *)&used[2+4*(d->completed%d->size)];
     *entry=(struct role_used){head,used_bytes};used[1]=d->completed+1;
 }
@@ -85,13 +87,13 @@ int main(void) {
     offered=0;
     assert(mos_strata_disk_open("cache-vda",&disk)==-95);
     assert(mos_strata_disk_open("cache-boot",&disk)==-22);
-    offered=(1U<<9);hardware_available=0;
+    offered=(1U<<9);hardware_available[0]=0;
     assert(!mos_strata_disk_open("cache-vda",&disk));
     for(unsigned n=0;n<sizeof(source);n++)source[n]=(u8)(n*17+3);
     memset(backing,0xa7,sizeof(backing));
     assert(mos_strata_object_write_validate(disk,sizeof(backing),512)==-22);
     assert(mos_strata_object_write_validate(disk,UINT64_MAX-511,512)==-22);
-    role_adapter_round_trip(disk,role_pa(source),role_pa(target));
+    completing=disk;role_adapter_round_trip(disk,role_pa(source),role_pa(target));
     assert(!memcmp(source,target,sizeof(source)));
     for(unsigned n=0;n<512;n++)assert(backing[n]==0xa7);
     for(unsigned n=1536;n<sizeof(backing);n++)assert(backing[n]==0xa7);
@@ -100,7 +102,33 @@ int main(void) {
     complete_command(0,2);
     struct mos_strata_disk_completion out;
     assert(mos_strata_object_read_poll(disk,&out)==-5 && disk->active==1);
-    assert(role_reads[0].active && role_reads[0].cookie==99);
+    assert(disk->queue->reads[0].active && disk->queue->reads[0].cookie==99);
     mos_strata_disk_close(disk);
+    // The immutable Expert source and writable cache use the same protocol
+    // concurrently, including identical cookies and out-of-order device fences.
+    hardware_available[0]=hardware_available[1]=0;
+    struct mos_strata_disk *model=NULL,*cache=NULL,*unchanged=(void *)1;
+    assert(!mos_strata_disk_open("model-vda",&model));
+    assert(!mos_strata_disk_open("cache-vdb",&cache));
+    assert(mos_strata_disk_open("cache-vda",&unchanged)==-16 && unchanged==(void *)1);
+    assert(model->queue!=cache->queue && model->queue->bounce!=cache->queue->bounce);
+    assert(!mos_strata_object_read_post(model,7,512,role_pa(target),512));
+    assert(!mos_strata_object_write_post(cache,7,role_pa(source),3072,512));
+    assert(cache->active==1 && model->active==1);
+    completing=cache;complete_command(0,1);
+    assert(mos_strata_object_read_poll(model,&out)==0 && model->active==1);
+    assert(mos_strata_object_read_poll(cache,&out)==1 && out.cookie==7 && !out.result);
+    assert(!memcmp(backing+3072,source,512));
+    assert(!mos_strata_object_flush_post(cache,8));
+    // Closing this source resets only its queue. Cache FLUSH still owns DMA.
+    mos_strata_disk_close(model);
+    assert(!model->queue && cache->queue && cache->active==1);
+    completing=cache;complete_command(0,1);
+    assert(mos_strata_object_read_poll(cache,&out)==1 && out.cookie==8 && !out.result);
+    assert(!mos_strata_object_read_post(cache,9,3072,role_pa(target),512));
+    completing=cache;complete_command(0,513);
+    assert(mos_strata_object_read_poll(cache,&out)==1 && out.cookie==9 && !out.result);
+    assert(!memcmp(source,target,512));
+    mos_strata_disk_close(cache);assert(allocations==frees);
     return 0;
 }
