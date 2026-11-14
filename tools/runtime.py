@@ -43,24 +43,38 @@ def partial_link(inputs, output, *, provided_by=(), nm="llvm-nm", linker="ld.lld
     return roots
 
 
-def unit_inputs(repo):
-    """Use Git's source inventory so ignored targets and retained raw stay out.
-
-    Ordinary library crates carry their own Cargo tests. Freestanding static
-    entry archives and text cdylibs are checked through their host adapters.
-    Optional unit features belong to the library, beside its code.
-    """
+def source_files(repo):
+    """Inventory active source files, including another lane's new files."""
     repo = Path(repo)
     names = subprocess.check_output(
         ["git", "-C", str(repo), "ls-files", "--cached", "--others",
          "--exclude-standard", "-z"], text=True,
     ).split("\0")
     roots = {"os", "models", "kernels", "serve", "kernel", "tests", "tools", "eval"}
+    return [Path(name) for name in sorted(set(names))
+            if name and Path(name).parts[0] in roots
+            and (repo / name).is_file()]
+
+
+def crate_manifest(repo, package):
+    """Cargo package identity follows a directory move."""
+    repo = Path(repo)
+    found = []
+    for path in source_files(repo):
+        if path.name == "Cargo.toml":
+            data = tomllib.loads((repo / path).read_text())
+            if data.get("package", {}).get("name") == package:
+                found.append(repo / path)
+    if len(found) != 1:
+        raise ValueError(f"Expected one Cargo package {package}, found {found}")
+    return found[0]
+
+
+def unit_inputs(repo):
+    """Discover library tests and per-crate unit features beside their code."""
+    repo = Path(repo)
     crates, modules = [], []
-    for name in sorted(set(names)):
-        path = Path(name)
-        if not name or path.parts[0] not in roots or not (repo / path).is_file():
-            continue
+    for path in source_files(repo):
         if path.name == "Cargo.toml":
             data = tomllib.loads((repo / path).read_text())
             lib = data.get("lib", {})
@@ -108,9 +122,16 @@ def main():
     parser.add_argument("--nm", default="llvm-nm")
     parser.add_argument("--linker", default="ld.lld")
     parser.add_argument("--provided-by", type=Path, action="append", default=[])
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("inputs", nargs="+", type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--manifest", help="Locate a Cargo package by identity")
+    parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("inputs", nargs="*", type=Path)
     args = parser.parse_args()
+    if args.manifest:
+        print(crate_manifest(args.repo, args.manifest))
+        return
+    if not args.output or not args.inputs:
+        parser.error("Linking requires --output and component inputs")
     roots = partial_link(args.inputs, args.output, provided_by=args.provided_by,
                          nm=args.nm, linker=args.linker)
     print(f"{args.output}: retained {len(roots)} runtime ABI exports")

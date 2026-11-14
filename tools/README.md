@@ -23,3 +23,18 @@ python3 tools/audit.py                # the audit checks over a job
 
 These are Python by design: they run before a build or after a job, never in
 the runtime. The rule that the runtime is Rust does not reach here.
+
+runtime.py derives partial-link roots from each compiled component's defined
+mos_ / m3_ public C ABI, including dependencies. Components already provided
+by another partial link are excluded, keeping shared exports owned once.
+Rust modules use ordinary Cargo dependencies and mod declarations; a new
+module requires no build-script root list. The core is linked before the
+device runtime and network archive.
+
+The unit command discovers Cargo library crates and adjacent test_*.py in
+the active source inventory. Each library may declare its needed unit
+features under [package.metadata.modelos] unit-features; freestanding entry
+archives use their host adapters. Python test files are loaded by path in a
+source namespace, so moving them under os/ does not shadow Python's standard
+os module. Ignored build outputs and retained results are not source inputs.
+test_runtime.py checks actual archive linking and source-directory moves.

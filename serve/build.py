@@ -21,6 +21,7 @@ from serve.image.text import prepare as prepare_text
 from serve.eval.memory import Admission, BuildPeak, build_need
 from tools.host_client import build as build_client
 from tools.paths import paths
+from tools.runtime import partial_link, crate_manifest
 from serve.training.lora_state import emit as emit_training_state
 
 os.sched_setaffinity(0, {20, 21, 22, 23})
@@ -343,15 +344,6 @@ run(
 nic_firmware = prepare_nic_firmware(DATA / "rtl8126-firmware-data.h")
 text_object, text_provenance = prepare_text(REPO, OUT / "text-component")
 shutil.copyfile(text_object, DATA / "text-aot.o")
-run(["bash", REPO / "kernel/role/build-runtime.sh", OUT / "role-runtime"])
-if training_state is not None:
-    run(["clang-19", "-c", GPU / "training-state.S", "-o", GPU / "training-state.o"])
-    run(["ld.lld", "-r", OUT / "role-runtime/role-runtime.o", GPU / "training-state.o",
-         "-o", DATA / "role-runtime.o"])
-else:
-    shutil.copyfile(OUT / "role-runtime/role-runtime.o", DATA / "role-runtime.o")
-run(["bash", REPO / "serve/net/build.sh", OUT / "net-runtime"])
-shutil.copyfile(OUT / "net-runtime/net-stack.o", DATA / "net-stack.o")
 env = dict(
     os.environ,
     CARGO_TARGET_DIR=str(OUT / "core-target"),
@@ -366,62 +358,27 @@ run(
         "--target=x86_64-unknown-none",
         "-Zbuild-std=core",
         "--manifest-path",
-        REPO / "serve/core/freestanding/Cargo.toml",
+        crate_manifest(REPO, "modelos-kernel-core"),
     ],
     env=env,
 )
-roots = "mos_init mos_admit mos_admit_batch mos_admission_capacity mos_advance mos_submit mos_poll mos_in_flight mos_step_budget mos_ready_work mos_cancel mos_ack mos_stats mos_stop mos_quiesce mos_reload mos_management mos_park mos_activate mos_placement_poll mos_prefix_configure mos_prefix_layout mos_prefix_flush mos_prefix_stats".split()
-roots += ['mos_native_descriptor_locate', 'mos_native_descriptor_parse', 'mos_native_descriptor_string',
-          'mos_native_descriptor_tensor', 'mos_native_descriptor_program', 'mos_native_descriptor_qwen',
-          'mos_native_descriptor_read_poll', 'mos_native_layout_derive', 'mos_flash_image_describe', 'mos_flash_image_bind_owner', 'mos_flash_activation_poll',
-          'mos_image_activation_post', 'mos_image_activation_poll', 'mos_image_activation_view',
-          'mos_image_activation_memory', 'mos_image_activation_retire']
-roots += ['mos_strata_window_start', 'mos_strata_window_poll', 'mos_strata_window_retire']
-roots += ['mos_strata_graph_start', 'mos_strata_graph_poll', 'mos_strata_graph_retire']
-roots += ['mos_strata_graph_qmds', 'mos_strata_graph_push']
-# Final C dispatch references these production token/commit staging ports.
-roots += ['mos_strata_tokens_stage', 'mos_strata_rows_stage', 'mos_strata_commit_stage', 'mos_mtp_stage', 'mos_mtp_prompt_stage']
-# The route and batch hooks every placement table carries; the policy C object
-# points its tables at these Rust exports (serve/core/src/policy.rs).
-roots += ['mos_policy_route_cheapest', 'mos_policy_batch_work']
-# Preserve the public per-Instance ABI through the partial Rust archive link.
-roots += ['mos_request_memory_headroom', 'mos_instance_adopt', 'mos_instance_storage', 'mos_instance_profile', 'mos_instance_policy', 'mos_instance_policy_get', 'mos_instance_policy_name', 'mos_instance_policy_knob', 'mos_instance_layer_routes', 'mos_instance_channel', 'mos_instance_gather_ns', 'mos_instance_gather_ready', 'mos_instance_text', 'mos_instance_model_name', 'mos_admit_batch_for', 'mos_admission_capacity_for', 'mos_ready_work_for', 'mos_step_budget_for']
-roots += ['mos_ack_for', 'mos_activate_for', 'mos_admit_for', 'mos_advance_for', 'mos_cancel_for', 'mos_in_flight_for', 'mos_instance_create', 'mos_instance_default', 'mos_instance_image_key', 'mos_instance_destroy', 'mos_instance_next', 'mos_management_for', 'mos_park_for', 'mos_placement_poll_for', 'mos_poll_for', 'mos_quiesce_for', 'mos_reload_for', 'mos_stats_for', 'mos_stop_for', 'mos_submit_for']
-run(
-    [
-        "ld.lld",
-        "-r",
-        "--gc-sections",
-        *[v for n in roots for v in ["-u", n]],
-        OUT / "core-target/x86_64-unknown-none/release/libmodelos_kernel_core.a",
-        *offload_objects,
-        "-u",
-        "mos_dispatch_publish_placement",
-        "-u",
-        "mos_strata_dispatch_create",
-        "-u",
-        "mos_strata_dispatch_cpu",
-        # The GPU window's compute path calls this, but it is the only caller
-        # and it links in the kernel image, not here; without the root
-        # --gc-sections drops the definition and vmlinux fails on it.
-        "-u",
-        "mos_strata_dispatch_run",
-        "-u",
-        "mos_strata_dispatch_destroy",
-        "-u",
-        "mos_strata_dispatch_phase_rows",
-        "-u",
-        "mos_strata_dispatch_marks",
-        "-u",
-        "mos_strata_ple_rows",
-        "-u",
-        "mos_strata_ple_decode_iq4",
-        "-u",
-        "mos_strata_expert_iq",   # the prompt path's CPU share calls the production Expert kernel directly
-        "-o",
-        DATA / "core-runtime.o",
-    ]
+# Public C ABI roots come from the compiled components, including newly added
+# modules. Core owns its exports; role excludes those shared-library copies.
+partial_link(
+    [OUT / "core-target/x86_64-unknown-none/release/libmodelos_kernel_core.a",
+     *offload_objects],
+    DATA / "core-runtime.o",
+    nm=paths["toolchain"] / "usr/lib/llvm-19/bin/llvm-nm",
 )
+run(["bash", REPO / "kernel/role/build-runtime.sh", OUT / "role-runtime", DATA / "core-runtime.o"])
+if training_state is not None:
+    run(["clang-19", "-c", GPU / "training-state.S", "-o", GPU / "training-state.o"])
+    run(["ld.lld", "-r", OUT / "role-runtime/role-runtime.o", GPU / "training-state.o",
+         "-o", DATA / "role-runtime.o"])
+else:
+    shutil.copyfile(OUT / "role-runtime/role-runtime.o", DATA / "role-runtime.o")
+run(["bash", REPO / "serve/net/build.sh", OUT / "net-runtime", DATA / "core-runtime.o", DATA / "role-runtime.o"])
+shutil.copyfile(OUT / "net-runtime/net-stack.o", DATA / "net-stack.o")
 run(["make", "-C", SRC, "O=" + str(OUT), "LLVM=1", "olddefconfig"])
 assert "CONFIG_MODELOS_ROLE_BOOT=y\n" in (OUT / ".config").read_text(), (
     "Kconfig rejected the role entry; refusing a conventional Linux image"

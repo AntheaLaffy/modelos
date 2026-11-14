@@ -16,6 +16,7 @@ class VllmOwnerAbiTests(unittest.TestCase):
                             '--crate-type', 'rlib', '-O', 'serve/gpu-native/src/lib.rs',
                             '-o', str(library)], cwd=ROOT, check=True)
             subprocess.run(['rustc', '--edition=2021', '--crate-type', 'cdylib', '-O',
+                            '-Clink-arg=-Wl,--exclude-libs,ALL',
                             'serve/gpu-native/examples/vllm-ffi-fixture.rs', '--extern',
                             'modelos_gpu_native='+str(library), '-o', str(out/'libvllm_fixture.so')],
                            cwd=ROOT, check=True)
@@ -49,13 +50,12 @@ class VllmOwnerAbiTests(unittest.TestCase):
                          s['shared_section_bytes'], s['local_bytes'], s['dynamic_shared'])
                         for s in SPECS if not s.get('function_only')}
             self.assertEqual(actual, expected)
-            symbols = subprocess.run(['nm', '-g', '--defined-only', str(library)],
-                                     capture_output=True, text=True, check=True).stdout
+            from tools.runtime import exports
+            symbols = exports([library], nm="nm")
             for name in ('mos_native_vllm8b_arena_bytes_v1', 'mos_native_vllm8b_arena_align_v1',
                          'mos_native_vllm8b_compose_step_v2', 'mos_native_vllm8b_prepare_metadata_v1',
                          'mos_native_vllm8b_bind_metadata_v1', 'mos_native_vllm8b_resolve_call_v2'):
                 self.assertIn(name, symbols)
-                self.assertIn(name, (ROOT/'kernel/role/build-runtime.sh').read_text())
             subprocess.run(['bash', '-n', 'kernel/role/build-runtime.sh'], cwd=ROOT, check=True)
 
 

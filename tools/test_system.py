@@ -7,10 +7,12 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.host_client import build
 from tools.paths import paths
+from tools.runtime import unit_inputs, python_suite
 from serve.eval.result import record, save
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,15 +50,18 @@ def main():
     base.mkdir(exist_ok=True)
     output = args.output or Path(tempfile.mkdtemp(prefix="unit-", dir=base))
     output.mkdir(parents=True, exist_ok=True)
+    crates, modules = unit_inputs(ROOT)
     result = record(
         "unit",
         boundary="Rust contracts and Python HTTP/SSE parser checks; no VM",
-        configuration={"manifests": ["serve/core", "serve/hw/runtime", "serve/gpu-native"]},
+        configuration={"manifests": [crate["path"] for crate in crates],
+                       "python_tests": modules},
     )
     try:
         env = dict(os.environ, CARGO_TARGET_DIR=str(output / "cargo"))
-        for manifest in result["configuration"]["manifests"]:
-            features = ["--features", "role-block"] if manifest == "serve/core" else []
+        for crate in crates:
+            manifest = crate["path"]
+            features = ["--features", ",".join(crate["features"])] if crate["features"] else []
             subprocess.run(
                 [
                     "cargo",
@@ -119,11 +124,8 @@ def main():
             ],
             check=True,
         )
-        subprocess.run(
-            [sys.executable, "-m", "unittest", "tests.test_framework", "tests.test_bringup", "tests.test_wait_map"],
-            cwd=ROOT,
-            check=True,
-        )
+        if not unittest.TextTestRunner().run(python_suite(ROOT, modules)).wasSuccessful():
+            raise RuntimeError("Adjacent Python unit tests failed")
         result["pass_"] = True
     except BaseException as error:
         result["error"] = repr(error)
