@@ -193,23 +193,42 @@ def witness(job, cfg):
     timed standard shapes before any custom worker, so reusing a perf scene to
     answer a yes/no question would break the no-speed-test direction.
 
-    A scene turns it on with a `witness` block:
+    A scene turns it on with a `witness` block, either for one model:
 
         "witness": {"model": "Qwen3-8B", "shapes": [[128, 128, 1]]}
+
+    or for a list, when one boot Image carries several models and each has its
+    own reference engine (the HEAD smoke test):
+
+        "witness": {"segments": [
+            {"model": "Flash", "reference_corpus": "...", "activate": {...}},
+            {"model": "Qwen3-0.6B", "reference_corpus": "..."}]}
 
     Each normal HTTP/SSE request is checked against its reference token ids
     and final text. Persist client stages before each potentially blocking
     call, plus complete replies and common-prefix/agreement ratios. No timed
     benchmark, cache-flush loop or metrics endpoint participates.
+
+    The ratios are the result, not a threshold on them. Two reference runs of
+    one engine disagree by themselves -- cold Strata against itself pools to
+    0.850 and vLLM against SGLang to 0.732 on Qwen3-8B, measured 11-14 -- so
+    reporting `exact: false` for an engine that produced the right tokens is
+    normal. `pass_` asks only that every case completed its declared length
+    and that the agreement is reported; a reader compares the ratios.
     """
     block = cfg["witness"]
+    # A scene that lists segments reports ratios only; one that does not keeps
+    # the old exact-ids requirement it was written under.
+    listed = bool(block.get("segments"))
+    segments = block.get("segments") or [dict(block, reference_corpus=cfg.get("reference_corpus"))]
     # The reference rows come from the Oracle (job/oracle.json), not from the
     # corpus: the corpus names the workload, the oracle names the expected
     # tokens. Activation and the endpoint select the Instance; `model` labels
     # the reference being checked.
-    model = block.get("model") or "perf"
+    model = segments[0].get("model") if len(segments) == 1 else "segments"
     result = dict(pass_=False, diagnostic=True, boundary="function-only agreement; no SLO",
-                  cases=0, shapes=[], model=model, reference=cfg["text_reference"])
+                  cases=0, shapes=[], model=model, reference=cfg["text_reference"],
+                  segments=[])
     def progress(stage, **fields):
         with (job / "client.jsonl").open("a") as log:
             log.write(json.dumps(dict(stage=stage, **fields)) + "\n")
@@ -220,38 +239,40 @@ def witness(job, cfg):
         opener = build_opener(ProxyHandler({}))
         from eval.gates import Oracle
 
-        # Which reference judges this witness. `job/oracle.json` is the
-        # DEFAULT fixture copied from the build (job.py:986), and the guest
-        # hands it here as text_reference whether or not it belongs to the
-        # model being asked. A witness that names a reference_corpus binds the
-        # expected tokens of ITS model and shape; the default oracle is only
-        # right for the model it was captured from. So the scene's own
-        # reference wins when present, and falling back stays the old path.
-        reference = cfg.get("reference_corpus") or cfg["text_reference"]
-        result["reference"] = str(reference)
-        gate = Oracle(reference, cfg["gate_library"])
         while not (job / "start.json").exists():
             time.sleep(0.1)
         start = json.loads((job / "start.json").read_text())
         base = start["base"]
-        # Activation: a witness may name the Image to serve from. The body
-        # route is not a model alias -- a request lands on whichever Instance
-        # the URL names -- so a model that is not the carrier's default must be
-        # activated first and then addressed by its numeric Instance id.
-        endpoint_override = None
-        activate = block.get("activate")
-        if activate:
-            def control(path, method="POST"):
-                url = base + path
-                progress("control_start", method=method, path=path)
-                request = Request(url, data=b"" if method == "POST" else None, method=method)
-                with opener.open(request, timeout=60) as reply:
-                    body = reply.read()
-                    progress("control_reply", method=method, path=path, status=reply.status,
-                             bytes=len(body))
-                return json.loads(body) if body else {}
 
-            if "device" not in activate:
+        def control(path, method="POST"):
+            url = base + path
+            progress("control_start", method=method, path=path)
+            request = Request(url, data=b"" if method == "POST" else None, method=method)
+            with opener.open(request, timeout=60) as reply:
+                body = reply.read()
+                progress("control_reply", method=method, path=path, status=reply.status,
+                         bytes=len(body))
+            return json.loads(body) if body else {}
+
+        for segment in segments:
+            # Which reference judges this segment. `job/oracle.json` is the
+            # DEFAULT fixture copied from the build (job.py:986), and the guest
+            # hands it here as text_reference whether or not it belongs to the
+            # model being asked. A segment that names a reference_corpus binds
+            # the expected tokens of ITS model and shape; the default oracle is
+            # only right for the model it was captured from.
+            reference = segment.get("reference_corpus") or cfg["text_reference"]
+            result["reference"] = str(reference)
+            gate = Oracle(reference, cfg["gate_library"])
+            # Activation: a segment may name the Image to serve from. The body
+            # route is not a model alias -- a request lands on whichever
+            # Instance the URL names -- so a model that is not the carrier's
+            # default must be activated first and then addressed by its numeric
+            # Instance id.
+            endpoint_override = None
+            activation = None
+            activate = segment.get("activate")
+            if activate and "device" not in activate:
                 # An Image already declared by the carrier has a named load
                 # control. The existing /generate body route selects it after
                 # its own published model state becomes ready.
@@ -267,13 +288,12 @@ def witness(job, cfg):
                     if created.get("state") == "failed" or time.monotonic() >= deadline:
                         raise RuntimeError(("Image activation failed or timed out", created))
                     time.sleep(0.001)
-                result["activation"] = dict(posted=posted, ready=created,
-                                            instance=created.get("instance"))
-            else:
+                activation = dict(posted=posted, ready=created, instance=created.get("instance"))
+            elif activate:
                 from eval.perf import _source_copies
 
                 wanted = {activate["model"]: activate["device"]}
-                sources = {model: source for source, model, _ in
+                sources = {name: source for source, name, _ in
                            _source_copies(control, wanted, job)}
                 posted = control("/modelos/control/copies/retain/%d" % sources[activate["model"]])
                 deadline = time.monotonic() + 300
@@ -286,78 +306,113 @@ def witness(job, cfg):
                         time.sleep(0.001)
                 if created.get("state") != "retained" or created.get("status") != 0:
                     raise RuntimeError(("Copy activation failed", created))
-                result["activation"] = dict(posted=posted, ready=created,
-                                            instance=created["instance"], image=created.get("image"))
+                activation = dict(posted=posted, ready=created,
+                                  instance=created["instance"], image=created.get("image"))
                 # The harness builds `url + "/generate"` itself, so the Instance
                 # is selected by rewriting that suffix, exactly as perf.py:316 does
                 # for a routed closed scene. Setting `base` to the instance root
                 # instead would produce `/generate/<id>/generate`.
                 endpoint_override = "/generate/%d" % created["instance"]
-        cases_by_shape = {}
-        for row in gate.cases:
-            if row.get("phase") == "warmup":
-                continue
-            inputs, outputs = row["input_ids"], row["output_ids"]
-            batch = len(inputs) if isinstance(inputs[0], list) else 1
-            for i, (ids, tokens) in enumerate(zip(inputs if batch > 1 else [inputs],
-                                                  outputs if batch > 1 else [outputs])):
-                cases_by_shape.setdefault((len(ids), len(tokens), batch), []).append(dict(
-                    input_ids=ids, output_ids=tokens,
-                    text=row["text"][i] if batch > 1 else row["text"],
-                    **({"output_text": row["output_text"][i] if batch > 1 else row["output_text"]}
-                       if "output_text" in row else {})))
-        result["cases"] = sum(len(v) for v in cases_by_shape.values())
-        for shape in map(tuple, block.get("shapes") or sorted(cases_by_shape)):
-            group = cases_by_shape.get(shape)
-            if not group:
-                raise AssertionError(f"witness shape {shape} has no reference case")
-            batch = shape[2]
-            for begin in range(0, len(group), batch):
-                selected = group[begin : begin + batch]
-                endpoint = endpoint_override or "/generate"
-                progress("generation_start", path=endpoint, shape=list(shape), start=begin)
-                payload = dict(text=[case["text"] for case in selected], stream=True,
-                               sampling_params=dict(temperature=0, max_new_tokens=shape[1], ignore_eos=True))
-                request = Request(base + endpoint, data=json.dumps(payload).encode(),
-                                  headers={"Content-Type": "application/json"}, method="POST")
-                with opener.open(request, timeout=cfg.get("timeout_s", 180)) as reply:
-                    progress("generation_headers", status=reply.status)
-                    lines = []
-                    with (job / "witness.sse").open("ab") as transcript:
-                        for raw in reply:
-                            lines.append(raw.rstrip(b"\r\n"))
-                            transcript.write(raw)
-                            transcript.flush()
-                outputs, texts, counts, _ = parse_stream(lines, batch, shape[1], "sglang")
-                protocol_completed = (any(line.strip() == b"data: [DONE]" for line in lines)
-                                      and counts == [shape[1]] * batch)
-                streams = []
-                for case, tokens, text, count in zip(selected, outputs, texts, counts):
-                    expected = case["output_ids"]
-                    prefix = next((i for i, (x, y) in enumerate(zip(tokens, expected)) if x != y),
-                                  min(len(tokens), len(expected)))
-                    matched = sum(x == y for x, y in zip(tokens, expected))
-                    exact = bool(len(tokens) == shape[1] and count == shape[1] and tokens == expected
-                                 and text == case.get("output_text"))
-                    streams.append(dict(output_ids=tokens, output_text=text,
-                                        reference_ids=expected, reference_text=case.get("output_text"),
-                                        completion_tokens=count, common_prefix=f"{prefix}/{len(expected)}",
-                                        agreement=f"{matched}/{len(expected)}", exact=exact))
-                exact_streams = sum(row["exact"] for row in streams)
-                passed = exact_streams == batch and protocol_completed
-                progress("generation_complete", shape=list(shape), start=begin,
-                         exact_streams=exact_streams, expected_streams=batch, protocol_completed=protocol_completed)
-                result["shapes"].append(dict(shape=list(shape), start=begin,
-                    exact_streams=exact_streams, expected_streams=batch, streams=streams,
-                    protocol_completed=protocol_completed, pass_=passed))
-                if not passed:
-                    raise AssertionError(f"witness {shape} start {begin}: {exact_streams}/{batch} exact, protocol_completed={protocol_completed}")
+
+            cases_by_shape = {}
+            for row in gate.cases:
+                if row.get("phase") == "warmup":
+                    continue
+                inputs, outputs = row["input_ids"], row["output_ids"]
+                batch = len(inputs) if isinstance(inputs[0], list) else 1
+                for i, (ids, tokens) in enumerate(zip(inputs if batch > 1 else [inputs],
+                                                      outputs if batch > 1 else [outputs])):
+                    cases_by_shape.setdefault((len(ids), len(tokens), batch), []).append(dict(
+                        input_ids=ids, output_ids=tokens,
+                        case_id=row.get("case_id"),
+                        text=row["text"][i] if batch > 1 else row["text"],
+                        **({"output_text": row["output_text"][i] if batch > 1 else row["output_text"]}
+                           if "output_text" in row else {})))
+            segmented = dict(model=segment.get("model"), reference=str(reference),
+                             cases=sum(len(v) for v in cases_by_shape.values()),
+                             activation=activation, shapes=[])
+            result["cases"] += segmented["cases"]
+            result["segments"].append(segmented)
+            for shape in map(tuple, segment.get("shapes") or sorted(cases_by_shape)):
+                group = cases_by_shape.get(shape)
+                if not group:
+                    raise AssertionError(f"witness shape {shape} has no reference case")
+                batch = shape[2]
+                for begin in range(0, len(group), batch):
+                    selected = group[begin : begin + batch]
+                    endpoint = endpoint_override or "/generate"
+                    progress("generation_start", path=endpoint, model=segment.get("model"),
+                             shape=list(shape), start=begin)
+                    # The body's `model` is how the CPU text owner picks the
+                    # Image: os/platform/text.c:67 classifies it, and
+                    # serve/cpu-text/src/lib.rs:548 maps a name to native (1)
+                    # or Flash (2). Without it every segment lands on the
+                    # carrier's default and the other model's ids are scored
+                    # against the wrong engine's answers.
+                    payload = dict(text=[case["text"] for case in selected], stream=True,
+                                   sampling_params=dict(temperature=0, max_new_tokens=shape[1],
+                                                        ignore_eos=True))
+                    served = segment.get("served_model") or segment.get("model")
+                    if served:
+                        payload["model"] = served
+                    request = Request(base + endpoint, data=json.dumps(payload).encode(),
+                                      headers={"Content-Type": "application/json"}, method="POST")
+                    with opener.open(request, timeout=cfg.get("timeout_s", 180)) as reply:
+                        progress("generation_headers", status=reply.status)
+                        lines = []
+                        with (job / "witness.sse").open("ab") as transcript:
+                            for raw in reply:
+                                lines.append(raw.rstrip(b"\r\n"))
+                                transcript.write(raw)
+                                transcript.flush()
+                    outputs, texts, counts, _ = parse_stream(lines, batch, shape[1], "sglang")
+                    protocol_completed = (any(line.strip() == b"data: [DONE]" for line in lines)
+                                          and counts == [shape[1]] * batch)
+                    streams = []
+                    for case, tokens, text, count in zip(selected, outputs, texts, counts):
+                        expected = case["output_ids"]
+                        prefix = next((i for i, (x, y) in enumerate(zip(tokens, expected)) if x != y),
+                                      min(len(tokens), len(expected)))
+                        matched = sum(x == y for x, y in zip(tokens, expected))
+                        exact = bool(len(tokens) == shape[1] and count == shape[1]
+                                     and tokens == expected and text == case.get("output_text"))
+                        streams.append(dict(case_id=case.get("case_id"),
+                                            output_ids=tokens, output_text=text,
+                                            reference_ids=expected, reference_text=case.get("output_text"),
+                                            completion_tokens=count,
+                                            common_prefix=f"{prefix}/{len(expected)}",
+                                            common_prefix_fraction=prefix / len(expected) if expected else None,
+                                            agreement=f"{matched}/{len(expected)}",
+                                            agreement_rate=matched / len(expected) if expected else None,
+                                            exact=exact))
+                    exact_streams = sum(row["exact"] for row in streams)
+                    # What the gate demands. A scene that lists `segments` is
+                    # the HEAD smoke test: it compares against engines whose
+                    # own reruns disagree, so it reports the ratios and asks
+                    # only that every case completed its declared length. A
+                    # scene without `segments` predates that -- it names one
+                    # model and one reference and has always required exact
+                    # ids -- so it keeps requiring them.
+                    passed = protocol_completed if listed else \
+                        (exact_streams == batch and protocol_completed)
+                    progress("generation_complete", shape=list(shape), start=begin,
+                             exact_streams=exact_streams, expected_streams=batch,
+                             protocol_completed=protocol_completed)
+                    segmented["shapes"].append(dict(shape=list(shape), start=begin,
+                        exact_streams=exact_streams, expected_streams=batch, streams=streams,
+                        protocol_completed=protocol_completed, pass_=passed))
+                    result["shapes"].append(segmented["shapes"][-1])
+                    if not passed:
+                        raise AssertionError(
+                            f"witness {segment.get('model')} {shape} start {begin}: "
+                            f"{exact_streams}/{batch} exact, counts={counts}, "
+                            f"protocol_completed={protocol_completed}, "
+                            f"exact_required={not listed}")
         result["pass_"] = True
     except BaseException as error:
         result.update(error=repr(error), traceback=traceback.format_exc())
     save(job / "done.json", result)
     return result
-
 
 if cfg.get("witness"):
     result = witness(job, cfg)

@@ -648,6 +648,11 @@ def enqueue(job, inputs, wait, commit):
         "tests/test_boundary.py",
         "serve/boot/disk.py",
         "serve/image/disk.py",
+        # A witness scores its answers with the one agreement module. It lives
+        # under bench/ (it is a reporting concern, not job plumbing), and a job
+        # freezes only the names it lists, so it must be named here or the
+        # witness would import a module the frozen source does not have.
+        "bench/agreement.py",
     ]
     if (inputs.get("perf") or inputs.get("lifecycle",{})).get("lifecycle"):
         names += ["eval/lifecycle.py","eval/baselines.py",

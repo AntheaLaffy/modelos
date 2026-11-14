@@ -370,6 +370,15 @@ tolerance = "two identical 2048/1 requests, exact token id 332 and final text; n
 backs = "KV and DMA 2026-11-14: one function case that the C version-0/Commit path and the Rust Program/new-base path can both answer"
 baseline = "two independent sources for the same 2048-token request (retained Strata client and original worker); no speed claim"
 
+[experiment.smoke-head-128]
+claim = "Diagnostic: serving correctness"
+kind = "gpu"
+case = "smoke-head-128"
+runtime = "~8 min plus GPU queue"
+tolerance = "every declared case completes its declared length over a terminated stream; the common-prefix and agreement ratios are reported, not thresholded, because two reference runs of one engine pool to 0.850 (Strata cold against itself) and vLLM against SGLang to 0.732 on Qwen3-8B"
+backs = "the 09 UTC audit's one HEAD function check (docs/todo.md:161), which replaces the old one-token oracle: Flash on five ShareGPT prompts at 128 tokens against cold Strata ids, and Qwen3-0.6B on two prompts at 128 tokens against vLLM ids"
+baseline = "the reference engine's own output ids for the same prompts: cold Strata for Flash, vLLM for Qwen; no speed claim"
+
 [experiment.trtllm-short]
 claim = "Why an OS: short requests"
 kind = "perf"

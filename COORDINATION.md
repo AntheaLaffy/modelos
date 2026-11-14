@@ -218,3 +218,63 @@ another lane flagged as theirs are `{1}` (KV's checkpoint planners) and
 `{21}`,`{22}`-`{24}` (the relocation/memory work); all had landed, so dropping
 them loses nothing. Any lane that believes otherwise can recover the exact tree
 from `git reflog` until the next gc.
+
+## flash (E), 11-14 13:10Z: the canonical HEAD smoke test, and what it reports
+
+The 09 UTC audit's function check (`docs/todo.md:161`) now has one entry. DMA
+asked for it in his own words: "E please provide canonical entry/config in your
+next COORD update."
+
+```
+./modelos test smoke                 # detached; writes jobs/smoke-head-128-<ns>/
+./modelos test smoke --wait          # foreground; prints the ratios
+./modelos test smoke --build <dir>   # a compile other than tools/paths.py's build
+```
+
+It runs `./modelos bench run smoke-head-128`, because the manifest already
+names the scene, its claim and its baseline; a second description of the same
+scene would drift from them. No `--config`: the scene is fixed. The scene is
+`bench/experiments/serving-correctness/smoke-head-128.json`, manifest entry
+`[experiment.smoke-head-128]`.
+
+What it asks, per segment: **every case completed its declared output length
+over a terminated stream.** It does **not** require exact token ids, unlike the
+two older single-model scenes (`witness-flash-2k1`, `witness-qwen3-8b`), which
+keep the old `exact` requirement because those were written under it.
+
+| Segment | Prompts | Reference |
+|---|---|---|
+| `Qwen3.8-Flash-Next` | 5 ShareGPT at 128 out | cold Strata 0.1.45.3 `output_ids`, `bench/corpora/flash-sharegpt-5-128-reference.json` |
+| `Qwen3-0.6B` | 2 ShareGPT at 128 out | vLLM ids, `bench/corpora/qwen3-0.6b-smoke-reference.json` |
+
+Qwen3-8B (`bench/corpora/qwen3-8b-smoke-reference.json`) is the same two
+prompts and needs `models/catalog/qwen3-8b.toml` in the Image; the default
+Image carries Qwen3-0.6B plus Flash (`serve/image/inputs.json`), so a smoke run
+reports the segments the Image has, not three. To check 8B, build or activate
+with that catalog and add its segment.
+
+The result is two ratios per case, and they are the report, not a threshold:
+
+| From | Value |
+|---|---|
+| cold Strata against a second cold Strata run, same corpus | 544/640 = **0.850** pooled |
+| vLLM against SGLang, 17 Qwen3-8B cases | 1593/2176 = **0.732** pooled, 5 of 17 identical |
+
+So an engine that produces the right tokens still shows `exact: false` and an
+agreement below 1.0. Reporting that is the point; a reader compares ratios
+across runs, and against the reference engine's own self-disagreement above.
+
+Where it writes, for anyone following a failure: `client.jsonl` (append-only
+client stages, one row per stage with the segment's model), `witness.sse` (the
+raw stream), `done.json` (`segments[i].shapes[j].streams[k]` with
+`agreement`, `common_prefix`, `exact`). `done.json` also feeds
+`results/index.jsonl` through the normal `bench` path, so a smoke run leaves a
+line like every other experiment.
+
+**Client ownership, per DMA:** `7c59777f`'s untimed client is his and I added
+the segment walk to it rather than a second client (`tests/owner.py::witness`).
+When there is no `segments` key the behaviour is byte-for-byte the old one,
+including the exact-ids requirement; both facts are proven by a stub-server run
+of each form (segmented: 5/5 exact + 2 cases at 127/128 pass on completion;
+legacy: one wrong token of correct length fails with `exact_required=True`).
+

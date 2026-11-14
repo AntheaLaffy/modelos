@@ -77,6 +77,28 @@ def scene_path(name):
         raise SystemExit(f"ambiguous experiment {name}: " + ", ".join(str(m) for m in matches))
     return matches[0]
 
+def report_witness(receipt, output):
+    """Print a witness run's per-model ratios. Silence would be the old failure.
+
+    The smoke test's answer is two ratios per stream, and a reader who has to
+    open `done.json` to find them re-reads the job by hand. The reference is
+    named beside each model because the two halves use different engines.
+    """
+    if not receipt.get("segments"):
+        return
+    print(f"\nfunction check {output.name}: {'PASS' if receipt.get('pass_') else 'FAIL'}", flush=True)
+    for segment in receipt["segments"]:
+        print(f"\n{segment.get('model')}  reference {Path(segment.get('reference') or '?').name}", flush=True)
+        print(f"  {'case':44s} {'agreement':>10s} {'prefix':>8s}  exact", flush=True)
+        for shape in segment.get("shapes") or []:
+            for index, stream in enumerate(shape.get("streams") or []):
+                case = stream.get("case_id") or stream.get("case") or "case " + str(index)
+                print(f"  {str(case):44s} "
+                      f"{str(stream.get('agreement')):>10s} "
+                      f"{str(stream.get('common_prefix')):>8s}  {stream.get('exact')}", flush=True)
+    if receipt.get("error"):
+        print(f"\nerror: {receipt['error']}", flush=True)
+
 
 def cmd_list(a):
     experiments = manifest()
@@ -248,6 +270,7 @@ def cmd_run(a, entry=None):
         with (ROOT / "results/index.jsonl").open("a") as stream:
             fcntl.flock(stream, fcntl.LOCK_EX)
             stream.write(json.dumps(row, separators=(",", ":")) + "\n")
+        report_witness(receipt, output)
     return code
 
 
@@ -390,6 +413,34 @@ def output_agreement(scene, output, receipt):
     except ImportError:
         sys.path.insert(0, str(ROOT))
         from bench import agreement
+    # A witness scores itself: it holds the reference ids and the answer
+    # side by side, so it reports the ratios directly rather than leaving a
+    # `requests-observed.jsonl` for this function to align afterwards.
+    if receipt.get("segments"):
+        rows = [dict(model=segment.get("model"), reference=segment.get("reference"),
+                      cases=segment.get("cases"),
+                      shapes=[dict(shape=s["shape"], exact_streams=s["exact_streams"],
+                                   expected_streams=s["expected_streams"],
+                                   streams=[dict(case=st.get("case_id") or i,
+                                                 agreement=st.get("agreement"),
+                                                 common_prefix=st.get("common_prefix"),
+                                                 agreement_rate=st.get("agreement_rate"),
+                                                 common_prefix_fraction=st.get("common_prefix_fraction"),
+                                                 exact=st.get("exact"))
+                                            for i, st in enumerate(s["streams"])])
+                              for s in segment.get("shapes") or []])
+                for segment in receipt["segments"]]
+        streams = [stream for row in rows for shape in row["shapes"] for stream in shape["streams"]]
+        rates = [s["agreement_rate"] for s in streams if s["agreement_rate"] is not None]
+        prefixes = sorted(s["common_prefix_fraction"] for s in streams
+                          if s["common_prefix_fraction"] is not None)
+        return dict(measured=bool(rates), segments=rows,
+                    cases=len(rates),
+                    agreement_rate=sum(rates) / len(rates) if rates else None,
+                    common_prefix_median=prefixes[len(prefixes) // 2] if prefixes else None,
+                    boundary="mean of the per-stream ratios, because a witness stream is one case; "
+                             "a table that pools by token would weight a long answer more",
+                    **({} if rates else dict(reason="the witness recorded no scorable stream")))
     observed = output / "requests-observed.jsonl"
     if not observed.is_file():
         return dict(measured=False, reason="no requests-observed.jsonl: the run's rows were not retained")

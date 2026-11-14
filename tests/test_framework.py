@@ -2484,10 +2484,14 @@ except BlockingIOError:sys.exit(7)
         self.assertIn("[] if witness else", guest)
         # A witness job has no standard case, so the first-token read is guarded.
         self.assertIn('if r["cases"]:', guest)
-        # owner.witness sends the model and takes its rows from the oracle.
+        # owner.witness sends the model in the request body and takes its rows
+        # from the oracle. The body is where the server reads it: the CPU text
+        # owner classifies `model` (os/platform/text.c:67) to pick the Image,
+        # so a model that is recorded but not sent lands on the default one.
         owner = (root / "tests/owner.py").read_text()
         body = owner[owner.index("def witness(job, cfg):"):]
-        self.assertIn("model_name=model", body)
+        self.assertIn('payload["model"] = served', body)
+        self.assertIn('served = segment.get("served_model") or segment.get("model")', body)
         self.assertIn("gate.cases", body)
         self.assertNotIn('Path(cfg["corpus"]).read_text()', body)
         # A scene that carries a witness must not also promote to perf, or the
@@ -2514,7 +2518,10 @@ except BlockingIOError:sys.exit(7)
         root = Path(__file__).resolve().parents[1]
         owner = (root / "tests/owner.py").read_text()
         body = owner[owner.index("def witness(job, cfg):"):]
-        self.assertIn('cfg.get("reference_corpus") or cfg["text_reference"]', body)
+        # The reference is chosen per segment now: a scene may name one model
+        # or a list, and each entry's own reference corpus wins over the
+        # build's default oracle.
+        self.assertIn('reference = segment.get("reference_corpus") or cfg["text_reference"]', body)
         self.assertIn('"/modelos/control/copies/retain/%d"', body)
         # Two activation shapes: a carrier Image has a named load control and
         # uses the existing /generate body route; a native Instance copy is
@@ -2523,7 +2530,7 @@ except BlockingIOError:sys.exit(7)
         # block reaches the request with it unset (DMA's UnboundLocalError).
         self.assertIn("endpoint_override = None", body)
         self.assertLess(body.index("endpoint_override = None"),
-                        body.index('if "device" not in activate:'))
+                        body.index('if activate and "device" not in activate:'))
         self.assertIn('"/modelos/control/load/" + quote(activate["model"]', body)
         self.assertIn("_source_copies(control, wanted, job)", body)
         self.assertIn('endpoint_override = "/generate/%d" % created["instance"]', body)
