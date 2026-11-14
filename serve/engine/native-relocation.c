@@ -2,7 +2,7 @@
 /* Included by the one native provider. Every stage is polled by that owner;
  * neither the copy semaphore nor the MMU fence is replaced by a CPU delay. */
 static struct source_object *source_moving_object(struct source_instance *model,unsigned index) {
-    return index==0?&model->kv:index==1?&model->weights:NULL;
+    return index==0?&model->kv:source_weight_part(model,index-1);
 }
 static const char *source_moving_name(unsigned index) {return index?"weights":"kv";}
 /* Bind compiler-authored parameters to this round's leased model objects. */
@@ -153,7 +153,7 @@ static int source_move_next(struct source_instance *model) {
     source_placement_phase(model,SOURCE_PLACEMENT_SUBMIT);
     /* Only persistent weights move for parking. Private sequence storage
      * is retired/recreated separately; immutable Programs stay resident. */
-    unsigned count=2;
+    unsigned count=1+source_weight_count(model);
     for(unsigned i=0;i<count;i++) {
         if(model->placement_queued && !i)continue;
         struct source_object *o=source_moving_object(model,i);

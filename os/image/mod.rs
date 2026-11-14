@@ -661,3 +661,6 @@ impl TryFrom<u32> for ImageFormat {
         match value {1=>Ok(Self::Native),2=>Ok(Self::Graph),_=>Err(-22)}
     }
 }
+
+mod weights;
+pub use weights::{WeightPlan, mos_image_weight_plan};

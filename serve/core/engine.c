@@ -238,7 +238,7 @@ int mos_engine_instance_bounds(struct engine_instance *c,u64 out[12]) {
  }
  if(c && out && (c->format==MOS_IMAGE_NATIVE) && c->model.live && c->model.input) {
   struct source_instance *m=&c->model;
-  u64 host=sizeof(*c)+m->metadata.bytes+m->frame_input.bytes+m->descriptor.bytes;
+  u64 host=sizeof(*c)+m->metadata.bytes+m->frame_input.bytes+m->descriptor.bytes+m->weight_storage.bytes;
   u64 device=m->kv.bytes+m->scratch.bytes+m->frames.bytes+m->local.bytes;
   for(unsigned i=0;i<ARRAY_SIZE(m->program);i++) {
    const struct source_object *o=&m->program[i].object;
@@ -251,7 +251,7 @@ int mos_engine_instance_bounds(struct engine_instance *c,u64 out[12]) {
   // u32 KV-cell index per sequence token, rounded to its actual RAM pages.
   // Backend-owned metadata is not free capacity for fictitious1MiB Requests.
   u64 request=ALIGN((u64)l->sequence*2*sizeof(u32),4096);
-  out[2]=host+m->weights.bytes;out[3]=device+m->weights.bytes;
+  out[2]=host+source_weight_bytes(m);out[3]=device+source_weight_bytes(m);
   out[0]=out[2]+request*l->batch;out[1]=out[3];
   out[4]=request;out[5]=0;
   /* A prompt may span fenced Steps; rows bounds each Step, not admission. */

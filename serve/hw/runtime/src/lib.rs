@@ -13,6 +13,14 @@ pub use relocation::{CopyComplete, PendingCopyDestination, PendingRelocation, Re
 
 const PAGE: u64 = 4096;
 const LARGE: u64 = 2 << 20;
+const LEAF_ENTRIES: usize = PAGE as usize / core::mem::size_of::<u64>();
+#[repr(C)]
+pub struct BackingGeometry {pub granule:u64,pub span:u64}
+/// One large-page leaf table, independent of model or available free memory.
+pub const fn backing_geometry()->BackingGeometry {
+    BackingGeometry {granule:LARGE,span:LARGE*(LEAF_ENTRIES/leaf_stride(LARGE)) as u64}
+}
+
 const ADDRESS: u64 = 0x000f_ffff_ffff_f000;
 
 /// An MMU completion is distinct from a work completion. The caller must
@@ -183,10 +191,10 @@ fn aperture(tier: Tier) -> Result<u64, Error> {
 // One walk covers the remainder of a hardware table page: 512 small leaves
 // or 256 PD0 large leaves, each followed by its unused small-directory half.
 fn leaf_count(va: u64, bytes: u64, granule: u64) -> usize {
-    let capacity = 512 / leaf_stride(granule);
+    let capacity = LEAF_ENTRIES / leaf_stride(granule);
     core::cmp::min((bytes / granule) as usize, capacity - ((va / granule) as usize & (capacity - 1)))
 }
-fn leaf_stride(granule: u64) -> usize {
+const fn leaf_stride(granule: u64) -> usize {
     if granule == LARGE { 2 } else { 1 }
 }
 // A mapping's leaf runs as (offset, bytes, leaf). With 2 MiB leaves the

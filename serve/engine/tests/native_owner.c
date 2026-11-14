@@ -145,7 +145,7 @@ int mos_native_channel_init(struct mos_native_channel *channel,const struct mos_
 u32 mos_native_put(const struct mos_native_channel *channel) {return 0;}
 static int forward_error,posts,completion;
 static bool moving_ready,moving_committed;
-static int moving_error;
+static int moving_error;static u64 moving_capacity=~0ULL;
 #define PARKING_NAMESPACE 0x7061726bULL
 static struct {void *data;u64 bytes;u32 generation;} parking_objects[4];
 static bool parking_mock,parking_ready;
@@ -175,11 +175,16 @@ int mos_role_gpu_move_post(u64 ticket,u32 tier,u64 alias,u64 *out) {
         if(o->allocated && o->map==ticket){assert(!moving);moving=o;}
     }
     assert(moving && tier!=moving->tier);
+    if(moving->bytes>moving_capacity)return -ENOSPC;
     assert(alias==channel_model->move_va+source_copy_alias_span(channel_model)); /* Mock mappings use4KiB leaves at every size. */
     move_from=role_va(moving->physical);move_to=malloc(moving->bytes);assert(move_to);
     target_tier=tier;moving_committed=false;moving_ready=false;*out=++next_move;return 0;
 }
 int mos_role_gpu_mapping_granule(u64 ticket) {return 4096;}
+int mos_role_gpu_backing_geometry(struct mos_gpu_backing_geometry *out) {
+ *out=(struct mos_gpu_backing_geometry){2ULL<<20,512ULL<<20};return 0;
+}
+
 /* The address-bound test deliberately stops before a real MMU operation. */
 int mos_role_gpu_map(struct mos_object_id id,u64 va,u64 *ticket) {
     if(id.namespace!=PARKING_NAMESPACE)return -EIO;
@@ -231,6 +236,9 @@ int mos_role_object_location(struct mos_object_id id,u64 *address,u64 *bytes,u32
     }
     assert(id.slot==moving->id.slot && moving_ready && moving_committed);
     *address=(uintptr_t)move_to;*bytes=moving->bytes;*tier=target_tier;
+    /* The real mapper releases the old backing at this MMU fence, before
+     * another part may be submitted from the same progress pass. */
+    free(move_from);move_from=NULL;
     return 0;
 }
 static u8 *copy_address(u64 va,u32 bytes) {
@@ -535,6 +543,10 @@ static void instance_states(void) {
     a->weight_file_offset=b->weight_file_offset=4096;
     a->weights.va=0x6900000000;a->weights.bytes=8192;
     b->weights.va=0x7900000000;b->weights.bytes=8192;
+    a->weights.allocated=a->weights.mapped=b->weights.allocated=b->weights.mapped=true;
+    a->weights.tier=b->weights.tier=1;
+    assert(!mos_image_weight_plan(8192,4096,8192,sizeof(struct source_object),&a->weight_plan));
+    assert(!mos_image_weight_plan(8192,4096,8192,sizeof(struct source_object),&b->weight_plan));
     bind_object_group(&a->weights);bind_object_group(&b->weights);
     assert(source_tensor(a,"weight")==0x6900000080 && source_tensor(b,"weight")==0x7900000100);
     assert(!source_tensor(a,"missing") && !source_tensor(b,"missing"));
@@ -783,7 +795,7 @@ static void instance_mapping_bounds(void) {
     assert(source_va_add(&total,~0ULL)==-EINVAL);
     free(a);free(b);
 }
-static void parking_states(void) {
+static void parking_states(unsigned parts) {
     struct source_instance *model=calloc(1,sizeof(*model));assert(model);
     initialize_test_instance(model,0x6500000000);
     model->va_lease=1;model->va_base=0x6500000000;model->va_bytes=0x500000000;
@@ -799,10 +811,22 @@ static void parking_states(void) {
         parking_objects[i].data=role_va(o->physical);parking_objects[i].bytes=bytes;
         assert(o->physical);memset(role_va(o->physical),0xa5,bytes);bind_object_group(o);
     }
-    model->weights=(struct source_object){.id={.namespace=1,.slot=20,.generation=1},
-        .physical=(uintptr_t)malloc(8192),.bytes=8192,.va=0x6900000000,.map=97,.tier=1,.allocated=true,.mapped=true};
-    bind_object_group(&model->weights);
-    for(unsigned j=0;j<model->weights.bytes;j++)((u8 *)role_va(model->weights.physical))[j]=j*13+1;
+    assert(!mos_image_weight_plan((u64)parts*8192,4096,8192,sizeof(struct source_object),&model->weight_plan));
+    if(model->weight_plan.metadata_bytes) {
+        u64 bytes=ALIGN(model->weight_plan.metadata_bytes,4096);
+        model->weight_storage=(struct source_object){.physical=(uintptr_t)calloc(1,bytes),.bytes=bytes,.allocated=true};
+        assert(model->weight_storage.physical);
+    }
+    moving_capacity=8192;
+    for(u32 i=0;i<source_weight_count(model);i++) {
+        struct source_object *o=source_weight_part(model,i);
+        *o=(struct source_object){.id={.namespace=1,.slot=20+i,.generation=1},
+            .physical=(uintptr_t)malloc(8192),.bytes=8192,.va=0x6900000000+(u64)i*8192,
+            .map=97+i,.tier=1,.allocated=true,.mapped=true};
+        assert(o->physical);bind_object_group(o);
+        for(unsigned j=0;j<o->bytes;j++)((u8 *)role_va(o->physical))[j]=(i*17+j*13+1);
+    }
+    assert(source_weight_address(model,model->weight_file_offset,source_weight_bytes(model))==model->weights.va);
     struct source_object *program=&model->program[0].object;
     *program=(struct source_object){.physical=(uintptr_t)malloc(4096),.bytes=4096,.tier=1,.allocated=true,.mapped=true};
     memset(role_va(program->physical),0x5a,program->bytes);u64 program_physical=program->physical;
@@ -836,7 +860,7 @@ static void parking_states(void) {
                 completion=1;
             }
             rc=source_placement_poll(model,step);assert(rc==0 || rc==1);
-            if(stage==3){free(move_from);move_from=NULL;}
+
             assert(++cycles<64);
         } while(!rc);
         assert(model->weights.tier==resident && model->retained==!resident);
@@ -847,7 +871,14 @@ static void parking_states(void) {
             if(resident)for(unsigned j=0;j<o->bytes;j++)assert(((u8 *)role_va(o->physical))[j]==0xcc);
             else assert(!o->physical && !o->resident.flags);
         }
-        for(unsigned j=0;j<model->weights.bytes;j++)assert(((u8 *)role_va(model->weights.physical))[j]==(u8)(j*13+1));
+        for(u32 i=0;i<source_weight_count(model);i++) {
+            struct source_object *o=source_weight_part(model,i);
+            assert(o->tier==resident && o->va==model->weights.va+(u64)i*8192);
+            for(unsigned j=0;j<o->bytes;j++)assert(((u8 *)role_va(o->physical))[j]==(u8)(i*17+j*13+1));
+        }
+        assert(source_weight_address(model,model->weight_file_offset,source_weight_bytes(model))==model->weights.va);
+        u64 inventory[MOS_STORAGE_WORDS];assert(!source_storage_snapshot(model,inventory));
+        assert(inventory[resident?MOS_STORAGE_WEIGHTS_VRAM:MOS_STORAGE_WEIGHTS_RAM]==source_weight_bytes(model));
         assert(program->physical==program_physical && program->tier==1);
         for(unsigned j=0;j<program->bytes;j++)assert(((u8 *)role_va(program->physical))[j]==0x5a);
         assert(!model->compiled.valid && !model->frame_constants_ready);
@@ -855,7 +886,10 @@ static void parking_states(void) {
         assert(source_placement_post(model,resident,step)==-ESTALE);
     }
     for(unsigned i=0;i<ARRAY_SIZE(parking_objects);i++){free(parking_objects[i].data);parking_objects[i].data=NULL;}
-    free(role_va(program->physical));free(role_va(model->weights.physical));free(role_va(model->metadata.physical));
+    moving_capacity=~0ULL;
+    for(u32 i=0;i<source_weight_count(model);i++)free(role_va(source_weight_part(model,i)->physical));
+    if(model->weight_storage.allocated)free(role_va(model->weight_storage.physical));
+    free(role_va(program->physical));free(role_va(model->metadata.physical));
     free(role_va(model->frame_input.physical));free(model->forward.layers);free(model);
     parking_mock=false;channel_model=NULL;moving=NULL;move_to=NULL;completion=posts=copy_count=0;
 }
@@ -1482,7 +1516,7 @@ int main(void) {
     flash_activation_order();
     flash_prompt_spans();
     instance_kv_bindings();
-    parking_states();
+    parking_states(1);parking_states(4);
     instance_mapping_bounds();adjacent_compute_dependencies();prepared_compute_reuse();
     directory_lifetime();
     heterogeneous_layouts();
@@ -1648,6 +1682,7 @@ int main(void) {
      * semaphore while retaining hot weights, regardless of its row count. */
     assert(source_release(&source_model,&w)==0);fixture_pool_init(&source_model);
     source_model.move_va=0x4700000000;
+    assert(!mos_image_weight_plan(8192,4096,8192,sizeof(struct source_object),&source_model.weight_plan));
     struct source_object *objects[]={&source_model.kv,&source_model.weights};
     for(unsigned j=0;j<2;j++) {
         *objects[j]=(struct source_object){.allocated=true,.mapped=true,.tier=j?1:0,.bytes=8192,.va=0x4900000000+(u64)j*8192,.map=10+j,.id={.slot=100+j},.physical=(uintptr_t)malloc(8192)};
@@ -1694,6 +1729,8 @@ int main(void) {
     const struct mos_native_tensor_source late_tensor={.name="late-weight",.offset=8224,.bytes=64};
     const struct source_image late_image={.tensors=&late_tensor,.tensor_count=1};
     struct source_instance late={.input=&late_image,.weight_file_offset=8192};
+    assert(!mos_image_weight_plan(4096,4096,4096,sizeof(struct source_object),&late.weight_plan));
+    late.weights.allocated=late.weights.mapped=true;
     late.weights.va=0x100000;late.weights.bytes=4096;bind_object_group(&late.weights);
     assert(!late.image.physical && source_tensor(&late,"late-weight")==0x100020);
     assert(source_weight_address(&late,8191,1)==0);

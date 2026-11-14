@@ -87,3 +87,13 @@ Object that activation has moved to VRAM. Version6 uses32-byte wait records;
 the older24-byte parameter-address format is rejected. Original GPU code and
 control bytes remain unchanged. The retained-control tests bind every original
 window's operands through the Rust decoder and actual C prepare function.
+
+
+`weights.rs` plans physical parts of one immutable weight VA range from the
+mapper's actual large-page geometry. The native adapter allocates and maps
+each part consecutively, then uses the same fenced Move on each part for
+parking and wake. Tensor views validate every intersecting part. The charged
+part records remain owned until all copies, mappings and retirement finish.
+This replaces the single contiguous physical weight allocation, so parking
+does not require a16GB contiguous RAM extent. The GPU VA and original weight
+bytes are unchanged; no alternate allocator or device program is involved.

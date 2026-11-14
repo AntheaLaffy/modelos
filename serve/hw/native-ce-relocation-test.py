@@ -94,6 +94,7 @@ static u64 fifo[16]; static u32 userd[64], doorbell[64];
 static u64 role_now_ns(void) { static u64 tick; return ++tick; }
 static void *role_va(u64 address) { return (void *)(uintptr_t)address; }
 static void source_placement_phase(struct source_instance *m, u32 p) { (void)m;(void)p; }
+static unsigned source_weight_count(const struct source_instance *m) {(void)m;return 1;}
 static struct source_object *source_moving_object(struct source_instance *m,unsigned i)
 { return i==0?&m->kv:i==1?&m->weights:NULL; }
 static const char *source_moving_name(unsigned i) { (void)i; return "weights"; }

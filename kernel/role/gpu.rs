@@ -661,3 +661,12 @@ pub unsafe extern "C" fn mos_role_gpu_poll(ticket: u64) -> i32 {
         code(result)
     }
 }
+
+/// Hardware mapping geometry; no reservation or policy is implied.
+#[no_mangle]
+pub unsafe extern "C" fn mos_role_gpu_backing_geometry(
+    out:*mut modelos_gpu_memory::BackingGeometry
+)->i32 {
+    if out.is_null(){return -22;}
+    out.write(modelos_gpu_memory::backing_geometry());0
+}

@@ -37,4 +37,8 @@ struct mos_image_activation_step_ports {
  int (*state_poll)(void *);
 };
 int mos_image_activate_poll(struct mos_image_activation_step *,const struct mos_image_activation_step_ports *);
+struct mos_image_weight_plan {
+ u64 bytes,granule,span;u32 parts,reserved;u64 metadata_bytes;
+};
+int mos_image_weight_plan(u64,u64,u64,u32,struct mos_image_weight_plan *);
 #endif

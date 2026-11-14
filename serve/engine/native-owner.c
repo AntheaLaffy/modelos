@@ -151,6 +151,9 @@ struct source_instance {
     u32 indices_used,indptr_used;
     u64 va_lease,va_base,va_bytes;
     struct source_object weights,kv,scratch,frames,frame_input,metadata,image,local,staging,layer_storage;
+    struct mos_image_weight_plan weight_plan;
+    struct source_object weight_storage;
+
     u64 move_va,move_alias,move_ticket,move_bytes,move_started;
     u32 move_stage,move_index,move_tier,wanted_tier;
     struct mos_move_op move_op;struct mos_move_item move_item;
@@ -847,13 +850,25 @@ static void source_compute_cache_save(struct source_instance *model,const struct
 }
 /* Image backing is released after upload; retain its coordinate system in
  * the Instance for every later weight view and training binding. */
+static u32 source_weight_count(const struct source_instance *model) {return model->weight_plan.parts;}
+static u64 source_weight_bytes(const struct source_instance *model) {return model->weight_plan.bytes;}
+static struct source_object *source_weight_part(struct source_instance *model,u32 index) {
+ if(index>=source_weight_count(model))return NULL;
+ if(!index)return &model->weights;
+ if(!model->weight_storage.allocated)return NULL;
+ return (struct source_object *)role_va(model->weight_storage.physical)+index-1;
+}
 static u64 source_weight_address(struct source_instance *model,u64 offset,u64 bytes) {
-    if(offset<model->weight_file_offset)return 0;
-    offset-=model->weight_file_offset;
-    if(offset>model->weights.bytes || bytes>model->weights.bytes-offset)return 0;
-    struct mos_selection selected;
-    if(mos_group_select(&model->weights.group,0,~0U,&selected)||selected.variant==MOS_SELECT_WAIT)return 0;
-    return selected.gpu+offset;
+ if(offset<model->weight_file_offset || !source_weight_count(model))return 0;
+ offset-=model->weight_file_offset;
+ if(offset>source_weight_bytes(model) || bytes>source_weight_bytes(model)-offset)return 0;
+ u64 base=model->weights.va,end=offset+bytes;
+ for(u32 i=offset/model->weight_plan.span;i<source_weight_count(model) && (u64)i*model->weight_plan.span<end;i++) {
+  struct source_object *o=source_weight_part(model,i);struct mos_selection selected;
+  if(!o || !o->allocated || !o->mapped || o->va!=base+(u64)i*model->weight_plan.span ||
+     mos_group_select(&o->group,0,~0U,&selected) || selected.variant==MOS_SELECT_WAIT || selected.gpu!=o->va)return 0;
+ }
+ return base+offset;
 }
 static u64 source_copy_alias_span(const struct source_instance *model) {
     u64 bytes=max_t(u64,model->input->bytes,source_layout_for(model)->scratch_bytes);
@@ -1325,7 +1340,22 @@ static int source_load_weights(struct source_instance *model) {
     if(!model->image_streamed){int rc=source_retire_object(&model->staging);if(rc)return rc;}
     pr_info("ROLE_MODEL_ACTIVATE phase=programs elapsed_ns=%llu\n",role_now_ns()-model->load_phase_at);
     model->load_phase_at=role_now_ns();
-    int rc=source_alloc(model,&model->weights,1,0,weight_bytes);if(rc)return rc;
+    struct mos_gpu_backing_geometry geometry;
+    int rc=mos_role_gpu_backing_geometry(&geometry);if(rc)return rc;
+    rc=mos_image_weight_plan(weight_bytes,geometry.granule,geometry.span,sizeof(struct source_object),&model->weight_plan);if(rc)return rc;
+    if(model->weight_plan.metadata_bytes) {
+        rc=source_backing(model,&model->weight_storage,0,4,model->weight_plan.metadata_bytes);if(rc)return rc;
+        memset(role_va(model->weight_storage.physical),0,model->weight_storage.bytes);
+    }
+    for(u32 i=0;i<source_weight_count(model);i++) {
+        struct source_object *o=source_weight_part(model,i);
+        u64 offset=(u64)i*model->weight_plan.span;
+        u64 bytes=min_t(u64,model->weight_plan.span,source_weight_bytes(model)-offset);
+        rc=source_alloc(model,o,1,0,bytes);if(rc)return rc;
+        if(o->va!=model->weights.va+offset || o->bytes!=bytes)return -EINVAL;
+    }
+    pr_info("MODEL_WEIGHT_PARTS bytes=%llu parts=%u granule=%llu span=%llu contiguous_va=1\n",
+        source_weight_bytes(model),source_weight_count(model),geometry.granule,geometry.span);
     rc=source_alloc(model,&model->metadata,0,0,source_layout_for(model)->metadata_bytes);if(rc)return rc;
     if(!model->image_streamed) {
         u64 temporary=(model->move_va-model->image.bytes)&~((2ULL<<20)-1);
@@ -1456,7 +1486,7 @@ static int source_load_buffers(struct source_instance *model) {
     pr_info("M6_NATIVE_MODEL_CAPACITY rows=%u scratch_used=%llu scratch_owned=%llu kv_owned=%llu local_owned=%llu\n",
         source_layout_for(model)->rows,cursor,model->scratch.bytes,model->kv.bytes,model->local.bytes);
     pr_info("M6_NATIVE_WEIGHT_POLICY initial_tier=1 serving_tier=1 bytes=%llu stable_va=%llx\n",
-        model->weights.bytes,model->weights.va);
+        source_weight_bytes(model),model->weights.va);
 #undef SOURCE_BUFFER
     rc=source_metadata_bind(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
     if(model->input->program_family) {
@@ -1474,7 +1504,7 @@ static int source_load_buffers(struct source_instance *model) {
         input->bytes,input->tensor_count,input->program_count,f->device_cores,input->attention_maximum);
     pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=%u layers=%u rm_linked=0 captured_graph=0\n",weight_bytes,role_count,f->layer_count);
     pr_info("M6_NATIVE_STORAGE_POLICY owner=%llu weight_bytes=%llu weight_source_bytes=%llu weight_va=%llx working=discard kv=discard\n",
-        model->storage_owner,model->weights.bytes,weight_bytes,model->weights.va);
+        model->storage_owner,source_weight_bytes(model),weight_bytes,model->weights.va);
     return 0;
 }
 static int source_load_poll(struct source_instance *model) {
@@ -1934,7 +1964,12 @@ static int source_storage_snapshot(struct source_instance *model,u64 out[MOS_STO
     values[MOS_STORAGE_KV_RESERVED_VA]=model->kv.bytes;
     values[MOS_STORAGE_KV_IDLE_VRAM]=model->kv_table.allocated?
         (u64)SOURCE_KV_IDLE_CHUNKS*2*model->input->layer_count*SOURCE_KV_CHUNK_BYTES:model->kv.bytes;
-    int rc=source_storage_add(&model->weights,values,MOS_STORAGE_WEIGHTS_RAM);
+    int rc=0;
+    for(u32 i=0;i<source_weight_count(model);i++) {
+        struct source_object *o=source_weight_part(model,i);
+        if(o){rc=source_storage_add(o,values,MOS_STORAGE_WEIGHTS_RAM);if(rc)return rc;}
+    }
+    rc=source_storage_add(&model->weight_storage,values,MOS_STORAGE_WORK_RAM);
     if(!rc)rc=source_storage_add(&model->scratch,values,MOS_STORAGE_WORK_RAM);
     if(!rc)rc=source_storage_add(&model->local,values,MOS_STORAGE_WORK_RAM);
     if(!rc)rc=source_storage_add(&model->frames,values,MOS_STORAGE_FRAMES_RAM);
@@ -2070,7 +2105,11 @@ static int source_unload(struct source_instance *model) {
         rc=source_request_drop(model,i);if(rc)return rc;
     }
     rc=source_training_release(model);if(rc)return rc;
-    struct source_object *objects[]={&model->image,&model->staging,&model->layer_storage,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weights,&model->training_scratch,&model->training_readback,&model->training_tape,&model->training_gradient,&model->training_loss_workspace,&model->training_labels,&model->training_hidden_gradient,&model->training_norm_inputs,&model->training_norm_gradient,&model->training_down_gradient,&model->training_silu_gradient,&model->training_gate_up_gradient};
+    for(u32 i=0;i<source_weight_count(model);i++) {
+        struct source_object *o=source_weight_part(model,i);
+        if(o){rc=source_hold_object(o);if(rc)return rc;}
+    }
+    struct source_object *objects[]={&model->image,&model->staging,&model->layer_storage,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weight_storage,&model->training_scratch,&model->training_readback,&model->training_tape,&model->training_gradient,&model->training_loss_workspace,&model->training_labels,&model->training_hidden_gradient,&model->training_norm_inputs,&model->training_norm_gradient,&model->training_down_gradient,&model->training_silu_gradient,&model->training_gate_up_gradient};
     if(model->kv_table.allocated) {
         rc=source_kv_resize(model,0);if(rc)return rc;
         model->kv.allocated=model->kv.mapped=false;

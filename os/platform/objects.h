@@ -58,4 +58,8 @@ u64 mos_role_memory_free_vram_bytes(void);
 u64 mos_role_memory_aligned_ram_bytes(u64 alignment);
 u64 mos_role_memory_largest_ram_bytes(u64 alignment);
 u64 mos_role_memory_largest_vram_bytes(u64 alignment);
+
+/* Physical backing boundaries follow the actual GPU page-table geometry. */
+struct mos_gpu_backing_geometry {u64 granule,span;};
+int mos_role_gpu_backing_geometry(struct mos_gpu_backing_geometry *);
 #endif
