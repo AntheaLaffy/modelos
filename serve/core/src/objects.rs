@@ -3,20 +3,12 @@
 pub use crate::memory::prefix::{PrefixOp, PrefixStats, PrefixSource, PrefixReceipt, PrefixRestore};
 pub const SLOTS: usize = 128;
 pub const PREFIX_TOKENS: usize = 64;
-// Capacity of exact keys, independent of the legacy default cache quantum.
-pub const PREFIX_KEY_TOKENS: usize = 1024;
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct PrefixKey {
-    scope: u64,
-    tokens: [u32; PREFIX_KEY_TOKENS],
-}
 struct PrefixCache {
     enabled: bool,
     tokens: u32,
     max_prompt: u32,
     host: u64,
     device: u64,
-    key: Option<PrefixKey>,
     publishes: u64,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,20 +248,23 @@ pub trait Engine {
         Err(Error::State)
     }
 
+    /// Hide matching keys without releasing backing borrowed by old readers.
+    fn invalidate_prefix(&mut self) -> Result<()> { Ok(()) }
+
     /// Fenced, typed KV transfer. Prefix storage is private to this Instance.
     /// Reserve must roll back on failure; uncertain copies are quarantined.
     fn prefix(&mut self, op: PrefixOp, work: Work) -> Result<()>;
     /// Called only after the producing Step fenced. A bank-sharing adapter may
     /// defer replacement while an older immutable extent still has readers.
     /// Ok(false) leaves the old key and its storage intact; errors quarantine.
-    fn try_publish_prefix(&mut self, work: Work) -> Result<bool> {
+    fn try_publish_prefix(&mut self, work: Work, _scope: u64) -> Result<bool> {
         self.prefix(PrefixOp::Publish, work)?;
         Ok(true)
     }
 }
 #[derive(Clone, Copy)]
 struct Request {
-    prefix: Option<PrefixKey>,
+    cacheable: bool,
     restoring: Option<u64>,
     admission: Admission,
     handle: Handle,
@@ -470,7 +465,6 @@ impl<E: Engine> Instance<E> {
             || self.prefix.is_some()
             || self.request_slots == 0
             || tokens == 0
-            || tokens as usize > PREFIX_KEY_TOKENS
             || (enabled && max_prompt <= tokens)
             || max_prompt > self.image.bounds.max_prompt
         {
@@ -509,7 +503,6 @@ impl<E: Engine> Instance<E> {
             max_prompt,
             host: host_bytes,
             device: device_bytes,
-            key: None,
             publishes: 0,
         });
         Ok(())
@@ -536,9 +529,7 @@ impl<E: Engine> Instance<E> {
         if self.state != InstanceState::Ready {
             return Err(Error::State);
         }
-        if let Some(cache) = self.prefix.as_mut() {
-            cache.key = None;
-        }
+        if self.prefix.is_some() { self.engine.invalidate_prefix()?; }
         Ok(())
     }
     pub fn prefix_stats(&self) -> PrefixStats {
@@ -590,13 +581,11 @@ impl<E: Engine> Instance<E> {
         if self.state != InstanceState::Retained || self.activation.is_some() {
             return Err(Error::State);
         }
+        if self.prefix.is_some() { self.engine.invalidate_prefix()?; }
         let ticket = self.engine.post_placement(true)?;
         if ticket == 0 {
             self.state = InstanceState::Failed;
             return Err(Error::Quarantined);
-        }
-        if let Some(cache) = self.prefix.as_mut() {
-            cache.key = None;
         }
         self.activation = Some(ticket);
         self.engine_activation = true;
@@ -642,9 +631,7 @@ impl<E: Engine> Instance<E> {
         if !step.activation_batch_empty() || step.activation_id() == 0 {
             return Err(Error::Invalid);
         }
-        if let Some(cache) = self.prefix.as_mut() {
-            cache.key = None;
-        }
+        if self.prefix.is_some() { self.engine.invalidate_prefix()?; }
         self.activation = Some(step.activation_id());
         self.state = InstanceState::Restoring;
         Ok(())
@@ -825,39 +812,15 @@ impl<E: Engine> Instance<E> {
             .map(|offset| (self.admission_cursor + offset) % limit)
             .find(|i| self.requests[*i].is_none() && self.generations[*i] < u32::MAX)
             .ok_or(Error::Capacity)?;
-        let prefix = if a.sharing_scope != 0
-            && self
-                .prefix
-                .as_ref()
-                .is_some_and(|c| n > c.tokens && n <= c.max_prompt)
-        {
-            let mut tokens = [0; PREFIX_KEY_TOKENS];
-            let count = self.prefix.as_ref().unwrap().tokens as usize;
-            tokens[..count].copy_from_slice(&prompt[..count]);
-            Some(PrefixKey {
-                scope: a.sharing_scope,
-                tokens,
-            })
-        } else {
-            None
-        };
-        let prefix_hit = prefix.is_some()
-            && self
-                .prefix
-                .as_ref()
-                .is_some_and(|c| c.enabled && c.key == prefix);
-        // Only a hit restores GPU-visible state. Misses and disabled caches
-        // reserve disjoint Request storage while an older Step runs.
-        if prefix_hit && self.flight.is_some() {
-            return Err(Error::State);
-        }
+        let cacheable = a.sharing_scope != 0 && self.prefix.as_ref()
+            .is_some_and(|c| n > c.tokens && n <= c.max_prompt);
         self.generations[slot] += 1; // never wrap a stale capability back into validity
         let handle = Handle {
             slot: slot as u32,
             generation: self.generations[slot],
         };
         let r = Request {
-            prefix,
+            cacheable,
             restoring: None,
             admission: a,
             handle,
@@ -876,21 +839,9 @@ impl<E: Engine> Instance<E> {
         self.accounting.peak = self.accounting.peak.max(self.accounting.live);
         self.accounting.host = host;
         self.accounting.device = device;
-        if a.sharing_scope != 0 {
+        if a.sharing_scope != 0 && self.prefix.as_ref().map_or(true,|c|c.enabled) {
             let result = self.engine.start_prefix_restore(r.work(), prompt, a.sharing_scope);
             match result {
-                Ok(PrefixRestore::Miss) if prefix_hit => {
-                    // The existing native snapshot adapter is synchronous. It
-                    // uses the SAME receipt publication as asynchronous providers.
-                    let mut work = r.work();
-                    work.position = self.prefix.as_ref().unwrap().tokens;
-                    if self.engine.prefix(PrefixOp::Restore, work).is_err() {
-                        return Err(self.quarantine_restore(slot));
-                    }
-                    self.accept_prefix_restore(slot, PrefixRestore::Restored(PrefixReceipt {
-                        consumed: work.position, source: PrefixSource::Vram,
-                    }))?;
-                }
                 Ok(result) => self.accept_prefix_restore(slot, result)?,
                 Err(_) => return Err(self.quarantine_restore(slot)),
             }
@@ -1214,7 +1165,8 @@ impl<E: Engine> Instance<E> {
                     && cache.device == 0
                     && self.batch[..n].iter().any(|w| w.position < w.count && w.position < cache.tokens)
                 {
-                    cache.key = None; // even uncacheable prompts overwrite this pool
+                    // Even uncacheable prompts overwrite an in-place pool.
+                    self.engine.invalidate_prefix()?;
                 }
             }
         }
@@ -1323,20 +1275,18 @@ impl<E: Engine> Instance<E> {
                     .prefix
                     .as_ref()
                     .is_some_and(|c| w.position < c.tokens && r.position >= c.tokens)
-                && r.prefix.is_some()
+                && r.cacheable
                 && self.prefix.as_ref().is_some_and(|c| c.enabled)
             {
                 // Publish only a fenced, token-major prefix before decode can
                 // transpose the arena. No request writes the cached extent.
-                match self.engine.try_publish_prefix(*w) {
+                match self.engine.try_publish_prefix(*w, r.admission.sharing_scope) {
                     Ok(true) => {
                         let c = self.prefix.as_mut().unwrap();
-                        c.key = r.prefix;
                         c.publishes += 1;
                     }
                     Ok(false) => {} // old readers still own the cached extent
                     Err(_) => {
-                        self.prefix.as_mut().unwrap().key = None;
                         r.state = RequestState::Quarantined;
                         self.state = InstanceState::Failed;
                         return Err(Error::Quarantined);

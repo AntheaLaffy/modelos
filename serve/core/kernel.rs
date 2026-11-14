@@ -90,8 +90,21 @@ impl Engine for Gpu {
     fn release(&mut self, w: Work) -> Result<()> {
         checked(unsafe { mos_engine_instance_release(self.context, &w) })
     }
-    fn try_publish_prefix(&mut self,w:Work)->Result<bool> {
-        match unsafe {mos_engine_instance_prefix(self.context, PrefixOp::Publish as u32,&w)} {0=>Ok(true),1=>Ok(false),_=>Err(Error::Engine)}
+    fn try_publish_prefix(&mut self,w:Work,scope:u64)->Result<bool> {
+        extern "C" {fn mos_engine_instance_prefix_publish(context:*mut core::ffi::c_void,w:*const Work,scope:u64)->i32;}
+        match unsafe {mos_engine_instance_prefix_publish(self.context,&w,scope)} {0=>Ok(true),1=>Ok(false),_=>Err(Error::Engine)}
+    }
+    fn invalidate_prefix(&mut self)->Result<()> {
+        extern "C" {fn mos_engine_instance_prefix_invalidate(context:*mut core::ffi::c_void)->i32;}
+        checked(unsafe {mos_engine_instance_prefix_invalidate(self.context)})
+    }
+    fn start_prefix_restore(&mut self,w:Work,prompt:&[u32],scope:u64)->Result<PrefixRestore> {
+        extern "C" {fn mos_engine_instance_prefix_lookup(context:*mut core::ffi::c_void,w:*const Work,prompt:*const u32,scope:u64)->i64;}
+        match unsafe {mos_engine_instance_prefix_lookup(self.context,&w,prompt.as_ptr(),scope)} {
+            0=>Ok(PrefixRestore::Miss),
+            n if n>0=>Ok(PrefixRestore::Restored(PrefixReceipt {consumed:u32::try_from(n).map_err(|_|Error::Engine)?,source:PrefixSource::Vram})),
+            _=>Err(Error::Engine),
+        }
     }
     fn prefix(&mut self, op: PrefixOp, w: Work) -> Result<()> {
         checked(unsafe { mos_engine_instance_prefix(self.context, op as u32, &w) })

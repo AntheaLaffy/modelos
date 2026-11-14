@@ -10,6 +10,7 @@
 #include "../hw/copy-engine-transfer.h"
 #include "../../os/image/image.h"
 #include "../../os/mem/placement/placement.h"
+#include "../../os/mem/prefix/prefix-index.h"
 #include "native-forward.h"
 #include "../../os/engine/execution.h"
 #include "native-vllm.h"
@@ -186,6 +187,8 @@ struct source_instance {
     u32 free_block,free_blocks;
     struct source_object kv_table;u32 kv_chunks,kv_chunk_used[SOURCE_CHUNK_CAPACITY];
     u32 prefix_owner,prefix_tokens;
+    u64 prefix_scope;
+    struct mos_prefix_index prefix_index;struct mos_prefix_node prefix_nodes[2];
     /* Optional decode-only v6 counters (warm preparation retained). CPU emit is nested in compose;
      * device time includes kernel, semaphore and memory stalls, not pure math.
      * [1]post-observed [2]steps [3]metadata [4]compose [5]emit [6]post [7]poll
@@ -1720,10 +1723,29 @@ static int source_release(struct source_instance *model,const struct mos_work *w
     /* Idle: give chunks back down to the idle reserve (prefix blocks stay). */
     return source_kv_resize(model,SOURCE_KV_IDLE_CHUNKS);
 }
-/* The framework owns prefix keys and sharing scopes. This provider owns
- * immutable physical block references behind its Reserve/Publish/Restore/
- * Release contract. The framework's reserved metadata owner holds only the
- * cache's actual index metadata, never another model or a copied KV arena. */
+/* The provider owns immutable budgeted keys and physical block references.
+ * Memory owns the only exact-token index. Lookup never retains caller slices. */
+static void source_prefix_invalidate(struct source_instance *model) {
+    if(!model->prefix_scope)return;
+    mos_prefix_index_remove(&model->prefix_index,model->prompt[model->prefix_owner-1],model->prefix_tokens);
+    model->prefix_scope=0;
+}
+static u32 source_prefix_match(struct source_instance *model,const u32 *prompt,u32 count,u64 scope) {
+    if(!scope || scope!=model->prefix_scope || !model->prefix_owner || count<=model->prefix_tokens)return 0;
+    if(model->credits[model->prefix_owner-1]!=model->prefix_tokens)return 0;
+    const struct mos_prefix_node *node=mos_prefix_index_longest(&model->prefix_index,prompt,count-1);
+    return node && node->value==model && node->length==model->prefix_tokens?model->prefix_tokens:0;
+}
+static int source_prefix_publish_key(struct source_instance *model,const struct mos_work *w,u64 scope) {
+    if(!scope || !model->prefix_owner || w->handle.slot>=SOURCE_REQUESTS || w->count<model->prefix_tokens ||
+       !model->prompt[w->handle.slot] || model->owners[w->handle.slot]!=w->request)return -EINVAL;
+    source_prefix_invalidate(model);
+    u32 *key=model->prompt[model->prefix_owner-1];
+    memcpy(key,model->prompt[w->handle.slot],(size_t)model->prefix_tokens*sizeof(u32));
+    int rc=mos_prefix_index_insert(&model->prefix_index,key,model->prefix_tokens,model);
+    if(!rc)model->prefix_scope=scope;
+    return rc;
+}
 static int source_prefix(struct source_instance *model,u32 op,const struct mos_work *w) {
     /* This adapter composes monolithic vLLM prefills. Do not publish a
      * cached-prefix capability until its incremental metadata path exists. */
@@ -1733,13 +1755,15 @@ static int source_prefix(struct source_instance *model,u32 op,const struct mos_w
     u32 owner=w->handle.slot;
     if(op==0) {
         if(model->prefix_owner || model->owners[owner] || !w->request || !w->count || w->count>=source_layout_for(model)->sequence)return -EINVAL;
-        int rc=source_request_allocate(model,owner,0,w->count);if(rc)return rc;
+        int rc=source_request_allocate(model,owner,w->count,w->count);if(rc)return rc;
+        mos_prefix_index_init(&model->prefix_index,model->prefix_nodes,ARRAY_SIZE(model->prefix_nodes));
         model->owners[owner]=w->request;model->prefix_owner=owner+1;model->prefix_tokens=w->count;return 0;
     }
     if(!model->prefix_owner)return -EINVAL;
     u32 cache=model->prefix_owner-1,tokens=model->prefix_tokens;
     if(op==3) {
         if(owner!=cache || model->owners[cache]!=w->request)return -EINVAL;
+        source_prefix_invalidate(model);
         int rc=source_release(model,w);if(rc)return rc;
         model->prefix_owner=model->prefix_tokens=0;return 0;
     }
@@ -2001,6 +2025,7 @@ static int source_placement_post(struct source_instance *model,u32 resident,u64 
     if(!resident && model->prefix_owner) {
         u32 cache=model->prefix_owner-1;
         int rc=source_kv_validate(model,model->slot[cache],model->credits[cache]);if(rc)return rc;
+        source_prefix_invalidate(model);
         source_kv_put(model,model->slot[cache],model->credits[cache]);
         model->credits[cache]=model->positions[cache]=0;
     }

@@ -692,11 +692,11 @@ int mos_engine_instance_load(struct engine_instance *c) {
 }
 int mos_engine_prefix_start(void) {
     if(!role_has_gpu)return 0;
-    /* The existing framework owns the exact scoped key and one cache slot;
-     * the provider charges only that slot's actual index metadata. */
+    /* The provider owns one scoped key and its physical block references.
+     * Charge both its exact token copy and slot metadata in the same Object. */
     if(!service_engine || !service_engine->model.live || !service_engine->model.input)return -ENODEV;
     if(service_engine->model.input->program_family)return 0;
-    return mos_prefix_layout(1,1024,source_layout_for(&service_engine->model)->sequence-1,1024*sizeof(u32),0);
+    return mos_prefix_layout(1,1024,source_layout_for(&service_engine->model)->sequence-1,2*1024*sizeof(u32),0);
 }
 int mos_engine_instance_policy(struct engine_instance *c,u32 kind) {
     if(!c)return -ENODEV;
@@ -871,6 +871,32 @@ int mos_engine_instance_prefix(struct engine_instance *c,u32 op, const struct mo
     if(role_has_gpu && c->model.input && c->model.input->program_family)return op==1?1:-EOPNOTSUPP;
     if(role_has_gpu)return engine_prefix(c,op,w);
     return op == 1 ? 1 : 0;
+}
+/* Prefix matching is provider-owned. A positive receipt follows the complete
+ * data/mapping fence, including any partial-block private copy. Miss preserves
+ * the reserved version-zero destination. No prompt slice is retained here. */
+long long mos_engine_instance_prefix_lookup(struct engine_instance *c,const struct mos_work *w,
+ const u32 *prompt,u64 scope) {
+    if(!c || !w || !prompt || !scope)return -EINVAL;
+    if(c->format==MOS_IMAGE_GRAPH || !role_has_gpu || !c->model.live ||
+       (c->model.input && c->model.input->program_family))return 0;
+    if(c->captured_pending || c->model.pending || c->model.step_queued ||
+       c->model.placement_queued || c->model.retained)return 0;
+    u32 tokens=source_prefix_match(&c->model,prompt,w->count,scope);if(!tokens)return 0;
+    struct mos_work restore=*w;restore.position=tokens;
+    int rc=engine_prefix(c,2,&restore);if(rc)return rc;return (long long)tokens;
+}
+int mos_engine_instance_prefix_publish(struct engine_instance *c,const struct mos_work *w,u64 scope) {
+    if(!c || !w || !scope)return -EINVAL;
+    if(c->format==MOS_IMAGE_GRAPH || !role_has_gpu ||
+       (c->model.input && c->model.input->program_family))return 1;
+    int rc=engine_prefix(c,1,w);if(rc)return rc;
+    return source_prefix_publish_key(&c->model,w,scope);
+}
+int mos_engine_instance_prefix_invalidate(struct engine_instance *c) {
+    if(!c)return -EINVAL;
+    if(c->format!=MOS_IMAGE_GRAPH)source_prefix_invalidate(&c->model);
+    return 0;
 }
 /* The native owner runs ready prompts and decode rows in one extend Step.
  * Flash keeps its own joint owner's Steps; the CPU fixture has no GPU rows. */

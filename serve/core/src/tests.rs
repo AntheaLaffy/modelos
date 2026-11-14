@@ -10,10 +10,14 @@ fn load_instance<E: Engine>(image: Image, engine: E, policy: Policy) -> Result<B
         Ok(storage.assume_init())
     }
 }
+#[derive(Default)]
 struct Cpu {
     fail: bool,
     copies: [u32; 4],
     defer_publish: bool,
+    prompts: self::std::collections::BTreeMap<u32,self::std::vec::Vec<u32>>,
+    key: Option<(u64,self::std::vec::Vec<u32>)>,
+    cache_tokens: u32,
 }
 impl Engine for Cpu {
     fn prefill_quantum(&mut self, requested: u32, _: u32, _: &[Work]) -> Result<u32> {
@@ -22,8 +26,8 @@ impl Engine for Cpu {
     fn load(&mut self, _: &Image) -> Result<()> {
         Ok(())
     }
-    fn reserve(&mut self, _: Work, _: &[u32], _: u32) -> Result<()> {
-        Ok(())
+    fn reserve(&mut self, work: Work, prompt: &[u32], _: u32) -> Result<()> {
+        self.prompts.insert(work.handle.slot,prompt.to_vec());Ok(())
     }
     fn run_batch(&mut self, _: Phase, w: &[Work], out: &mut [u32]) -> Result<()> {
         if self.fail {
@@ -34,23 +38,34 @@ impl Engine for Cpu {
         }
         Ok(())
     }
-    fn release(&mut self, _: Work) -> Result<()> {
-        Ok(())
+    fn release(&mut self, work: Work) -> Result<()> {
+        self.prompts.remove(&work.handle.slot);Ok(())
     }
-    fn prefix(&mut self, op: PrefixOp, _: Work) -> Result<()> {
+    fn prefix(&mut self, op: PrefixOp, work: Work) -> Result<()> {
         self.copies[op as usize] += 1;
+        if matches!(op,PrefixOp::Reserve) {self.cache_tokens=work.count;}
         if self.fail {
             Err(Error::Engine)
         } else {
             Ok(())
         }
     }
-    fn try_publish_prefix(&mut self, work: Work) -> Result<bool> {
+    fn try_publish_prefix(&mut self, work: Work, scope: u64) -> Result<bool> {
         if self.defer_publish {
             return Ok(false);
         }
         self.prefix(PrefixOp::Publish, work)?;
+        self.key=Some((scope,self.prompts[&work.handle.slot][..self.cache_tokens as usize].to_vec()));
         Ok(true)
+    }
+    fn invalidate_prefix(&mut self)->Result<()> {self.key=None;Ok(())}
+    fn start_prefix_restore(&mut self,work:Work,prompt:&[u32],scope:u64)->Result<PrefixRestore> {
+        let consumed=self.key.as_ref().filter(|(s,k)|*s==scope&&k.len()<prompt.len()&&prompt.starts_with(k))
+            .map(|(_,k)|k.len() as u32);
+        if let Some(consumed)=consumed {
+            self.prefix(PrefixOp::Restore,work)?;
+            Ok(PrefixRestore::Restored(PrefixReceipt {consumed,source:PrefixSource::Vram}))
+        }else {Ok(PrefixRestore::Miss)}
     }
     fn unload(&mut self) -> Result<()> {
         Ok(())
@@ -88,6 +103,7 @@ fn instance(policy: Policy, batch: usize) -> Box<Instance<Cpu>> {
             fail: false,
             copies: [0; 4],
             defer_publish: false,
+            ..Cpu::default()
         },
         policy,
     )
@@ -250,6 +266,24 @@ fn finish(c: &mut Instance<Cpu>, h: Handle) {
     c.acknowledge(1, h, 1).unwrap();
 }
 #[test]
+fn provider_owned_prefix_keys_exceed_the_former_inline_limit() {
+    let kept=131072u32;
+    let mut c=instance(Policy::Deadline,1);
+    c.image.bounds.max_prompt=262144;c.image.bounds.max_sequence=262160;
+    c.image.bounds.host=2<<20;c.image.bounds.request_host=(kept as u64+1)*4;
+    c.image.bounds.prefill_quantum=kept;c.budget.prefill_tokens=kept;
+    c.configure_prefix_layout(true,kept,262144,kept as u64*4,10).unwrap();
+    let mut prompt=self::std::vec![1;kept as usize+1];prompt[kept as usize-1]=2;
+    let h=c.admit(admission(1,1),&prompt).unwrap();finish(&mut c,h);
+    let h=c.admit(admission(2,1),&prompt).unwrap();
+    assert_eq!(c.requests[h.slot as usize].unwrap().position,kept);finish(&mut c,h);
+    prompt[kept as usize-1]=3;
+    let h=c.admit(admission(3,1),&prompt).unwrap();
+    assert_eq!(c.requests[h.slot as usize].unwrap().position,0);finish(&mut c,h);
+    assert_eq!(c.prefix_stats().hits,1);
+}
+
+#[test]
 fn immutable_prefix_hits_are_scope_and_token_bound() {
     let mut c = prefix_instance();
     let prompt = [1; 128];
@@ -328,7 +362,7 @@ fn dedicated_prefix_owner_admits_all_128_requests_and_still_charges_bytes() {
     bounds.host+=10;bounds.device+=10;
     let mut image=Image::candidate(template.image.identity(),bounds);
     image.validate(template.image.identity()).unwrap();
-    let mut c=load_instance(image,Dedicated(Cpu {fail:false,copies:[0;4],defer_publish:false}),Policy::Deadline).unwrap();
+    let mut c=load_instance(image,Dedicated(Cpu {fail:false,copies:[0;4],defer_publish:false,..Cpu::default()}),Policy::Deadline).unwrap();
     c.configure_prefix_layout(true,3,16,10,10).unwrap();
     assert_eq!(c.admission_capacity(),SLOTS);
     assert_eq!(c.accounting().host,30);
@@ -470,6 +504,7 @@ fn delayed() -> Box<Instance<Delayed>> {
                 fail: false,
                 copies: [0; 4],
                 defer_publish: false,
+            ..Cpu::default()
             },
             pending: false,
             polls: 2,
@@ -647,17 +682,17 @@ fn deferred_prefix_replacement_keeps_old_readers_key_until_flush() {
     let b = [2; 128];
     let h = c.admit(admission(1, 1), &a).unwrap();
     finish(&mut c, h);
-    let original = c.prefix.as_ref().unwrap().key;
+    let original = c.engine.key.clone();
     c.engine.defer_publish = true; // immutable bank still borrowed by a reader
     let h = c.admit(admission(2, 1), &b).unwrap();
     finish(&mut c, h);
-    assert!(c.prefix.as_ref().unwrap().key == original);
+    assert!(c.engine.key == original);
     assert_eq!(c.prefix_stats().publishes, 1);
     let h = c.admit(admission(3, 1), &a).unwrap();
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 64);
     // Flushing lookup must not rewind or release the reader's borrowed extent.
     c.flush_prefix().unwrap();
-    assert!(c.prefix.as_ref().unwrap().key.is_none());
+    assert!(c.engine.key.is_none());
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 64);
     finish(&mut c, h);
     c.engine.defer_publish = false;
@@ -743,7 +778,7 @@ fn mixed_engine_runs_a_new_prompt_with_the_decode_rows_in_one_step() {
         max_sequence: 32, vocab: 100, max_batch: 4, prefill_quantum: 64,
     });
     image.validate(id).unwrap();
-    let engine = Mixed { cpu: Cpu { fail: false, copies: [0; 4], defer_publish: false },
+    let engine = Mixed { cpu: Cpu { fail: false, copies: [0; 4], defer_publish: false,..Cpu::default() },
         steps: self::std::vec::Vec::new() };
     let mut c = load_instance(image, engine, Policy::RoundRobin).unwrap();
     let mut events = [None; SLOTS];

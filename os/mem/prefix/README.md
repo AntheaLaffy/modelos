@@ -35,3 +35,12 @@ lifetimes, MTP dependency matching, identities, read leases and atomic batched
 Move publication. These prove metadata contracts, not serving cache hits or
 physical disk I/O. Request restoration belongs to `serve/core`; Flash state
 plans and transfer leases live in `serve/gpu-native` and `serve/offload`.
+
+The Native block provider now uses this exact-token index for its one retained
+checkpoint. It owns the key in its charged cache Request metadata Object and
+shares immutable physical blocks through its existing reference counts.
+Removing a lookup does not drop older readers' block references. Parking hides
+the lookup before freeing its physical prefix. Core no longer stores a second
+inline key or runs a second match/fallback path. Flash's full state provider
+must still publish its complete running/main/draft dependency key and fences
+through this same owner contract before it can report reuse.

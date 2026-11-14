@@ -1388,6 +1388,34 @@ static void prefix_aligned_blocks(void) {
     printf("PREFIX1024_HOST_PASS shared_tokens=1024 private_suffix=128 copies=0 no_gpu_math=1\n");
     free(engine);
 }
+static void provider_prefix_keys(void) {
+    struct source_instance *model=calloc(1,sizeof(*model));assert(model);
+    model->live=true;fixture_pool_init(model);
+    const u32 kept=2048,count=2176;
+    struct mos_work cache={.handle={.slot=SOURCE_REQUESTS},.request=~0U,.count=kept};
+    assert(!source_prefix(model,0,&cache));
+    assert(model->request_data[SOURCE_REQUESTS].bytes==2ULL*kept*sizeof(u32));
+    u32 *prompt=calloc(count,sizeof(u32));assert(prompt);prompt[kept-1]=9;
+    struct mos_work work={.handle={.slot=0},.request=11,.count=count};
+    assert(!source_reserve_budget(model,&work,prompt,1));model->positions[0]=count;
+    assert(!source_prefix(model,1,&work)&&!source_prefix_publish_key(model,&work,17));
+    assert(model->prompt[SOURCE_REQUESTS]!=model->prompt[0]);
+    memset(prompt,1,count*sizeof(u32)); /* Caller input can disappear after Reserve. */
+    assert(!source_prefix_match(model,prompt,count,17));
+    assert(source_prefix_match(model,model->prompt[0],count,17)==kept);
+    assert(!source_prefix_match(model,model->prompt[0],count,18));
+    assert(!source_prefix_match(model,model->prompt[0],kept,17));
+    memcpy(prompt,model->prompt[0],count*sizeof(u32));prompt[kept-1]^=1;
+    assert(!source_prefix_match(model,prompt,count,17));prompt[kept-1]^=1;
+    assert(source_prefix_match(model,prompt,count,17)==kept);
+    u32 block=1+(model->slot[0][0]-1)/SOURCE_KV_BLOCK_TOKENS,refs=model->kv_blocks[block].refs;
+    source_prefix_invalidate(model);
+    assert(!source_prefix_match(model,prompt,count,17)&&model->kv_blocks[block].refs==refs);
+    assert(!source_prefix_publish_key(model,&work,18)&&source_prefix_match(model,prompt,count,18)==kept);
+    assert(!source_release(model,&work)&&!source_prefix(model,3,&cache)&&!model->prefix_scope);
+    assert(!source_prefix_match(model,prompt,count,18));free(prompt);free(model);
+    puts("PREFIX_KEY_HOST_PASS tokens=2048 exact_scopes=1 owned_input=1 metadata_only_flush=1 single_memory_index=1 no_gpu_math=1");
+}
 static void fragmented_request_blocks(void) {
     struct source_instance *model=calloc(1,sizeof(*model));assert(model);
     model->live=true;fixture_pool_init(model);u32 initial=model->free_blocks;
@@ -1457,6 +1485,7 @@ int main(void) {
     fragmented_request_blocks();
     prefix_block_lifetimes();
     prefix_aligned_blocks();
+    provider_prefix_keys();
     request_index_metadata_extent();
     image_formats_are_independent_of_catalogue_keys();
     captured_context_handback();

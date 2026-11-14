@@ -67,3 +67,13 @@ The common transition also handles the existing synchronous native snapshot.
 See [provider restoration](../../docs/proposals/provider-prefix-restore.md).
 The adjacent prefix_restore_tests.rs checks this lifetime with a delayed
 provider; it does not establish a Flash cache hit or physical tier transfer.
+
+Prefix keys belong to the provider's charged storage, rather than inline Core
+Request arrays. Core passes sharing scope at fenced publication and consumes
+the provider's restored-position receipt; a miss has no legacy restore fallback.
+Lookup invalidation reaches that same owner without freeing old readers.
+The Native adapter keeps one immutable physical block cache and uses Memory's
+exact-token index over a copied key in its existing cache metadata Object.
+Its key and slot metadata are both charged. Core has no fixed1024-token key
+limit; its long-prefix check covers131K keys and a differing final key token.
+This interface does not yet establish Flash nonzero snapshots or tiered reuse.

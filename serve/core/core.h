@@ -124,6 +124,9 @@ int mos_engine_instance_admit_check(struct engine_instance *context,u32 count,co
 int mos_engine_instance_release(struct engine_instance *context,const struct mos_work *work);
 u64 mos_engine_instance_gather_ns(struct engine_instance *context);
 int mos_engine_instance_prefix(struct engine_instance *context,u32 op,const struct mos_work *work);
+long long mos_engine_instance_prefix_lookup(struct engine_instance *,const struct mos_work *,const u32 *,u64 scope);
+int mos_engine_instance_prefix_publish(struct engine_instance *,const struct mos_work *,u64 scope);
+int mos_engine_instance_prefix_invalidate(struct engine_instance *);
 int mos_engine_instance_prefill_quantum(struct engine_instance *context,u32 requested,u32 count,const struct mos_work *work);
 int mos_engine_instance_submit(struct engine_instance *context,u32 phase,u32 count,const struct mos_work *work);
 int mos_engine_instance_poll(struct engine_instance *context,u32 *out);

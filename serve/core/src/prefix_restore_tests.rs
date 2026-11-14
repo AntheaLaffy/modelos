@@ -65,6 +65,7 @@ fn owner(start: Result<PrefixRestore>) -> Box<Instance<AsyncPrefix>> {
                 fail: false,
                 copies: [0; 4],
                 defer_publish: false,
+                ..Cpu::default()
             },
             start,
             polls: VecDeque::new(),
