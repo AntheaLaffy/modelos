@@ -1,13 +1,18 @@
 use super::*;
 extern crate std;
 use self::std::boxed::Box;
-// Exercise the production in-place constructor on owned backing. Returning
-// a debug-build Instance by value makes several request-table stack copies.
-fn load_instance<E: Engine>(image: Image, engine: E, policy: Policy) -> Result<Box<Instance<E>>> {
-    let mut storage = Box::<Instance<E>>::new_uninit();
+const TEST_ROWS:usize=128;
+struct TestInstance<E:Engine> {instance:Box<Instance<E>>,_workspace:Box<[u64]>}
+impl<E:Engine> core::ops::Deref for TestInstance<E> {type Target=Instance<E>;fn deref(&self)->&Self::Target{&self.instance}}
+impl<E:Engine> core::ops::DerefMut for TestInstance<E> {fn deref_mut(&mut self)->&mut Self::Target{&mut self.instance}}
+fn load_instance<E: Engine>(image: Image, engine: E, policy: Policy) -> Result<TestInstance<E>> {
+    let layout=InstanceWorkspaceLayout::for_image(&image)?;
+    let mut arena=self::std::vec![0u64;(layout.bytes+7)/8].into_boxed_slice();
+    let mut storage=Box::<Instance<E>>::new_uninit();
     unsafe {
-        Instance::load_into(storage.as_mut_ptr(), image, engine, policy)?;
-        Ok(storage.assume_init())
+        let workspace=InstanceWorkspace::bind(&image,arena.as_mut_ptr().cast(),arena.len()*8)?;
+        Instance::load_into(storage.as_mut_ptr(),image,engine,policy,workspace)?;
+        Ok(TestInstance{instance:storage.assume_init(),_workspace:arena})
     }
 }
 #[derive(Default)]
@@ -71,7 +76,7 @@ impl Engine for Cpu {
         Ok(())
     }
 }
-fn instance(policy: Policy, batch: usize) -> Box<Instance<Cpu>> {
+fn instance(policy: Policy, batch: usize) -> TestInstance<Cpu> {
     let id = Identity {
         weights: [1; 32],
         code: [2; 32],
@@ -151,14 +156,15 @@ fn prompt_gather_deadlines_are_independent_between_instances() {
     // Publishing a Step also clears its timer, including chunked prompts
     // whose ready-work counts can remain unchanged at the next fence.
     flash.admit(admission(1, 10), &[3, 4]).unwrap();
-    assert!(flash.gather_ready(flash.ready_work(), 2_000, 9_004));
+    let ready=flash.ready_work();
+    assert!(flash.gather_ready(ready, 2_000, 9_004));
     assert!(flash.submit_step().unwrap());
     assert!(!flash.gather_ready(prompt, 2_000, 9_005));
 }
 #[test]
 fn ownership_completion_cancel_and_stale_handles() {
     let mut c = instance(Policy::Deadline, 1);
-    let mut events = [None; SLOTS];
+    let mut events = [None; TEST_ROWS];
     let h = c.admit(admission(1, 10), &[3, 4]).unwrap();
     assert_eq!(c.cancel(2, h), Err(Error::Stale));
     assert_eq!(c.acknowledge(1, h, 0), Err(Error::State));
@@ -186,7 +192,7 @@ fn ownership_completion_cancel_and_stale_handles() {
 fn identical_engine_different_deadline_batch_choice() {
     for policy in [Policy::Deadline, Policy::RoundRobin] {
         let mut c = instance(policy, 2);
-        let mut events = [None; SLOTS];
+        let mut events = [None; TEST_ROWS];
         c.admit(admission(1, 100), &[1; 8]).unwrap();
         c.admit(admission(2, 5), &[1; 2]).unwrap();
         assert_eq!(c.advance(&mut events), Ok(2));
@@ -206,7 +212,7 @@ fn capacity_quiescence_and_uncertain_device_work() {
     c.quiesce().unwrap();
     assert_eq!(c.admit(admission(9, 10), &[1]), Err(Error::State));
     c.engine.fail = true;
-    assert_eq!(c.advance(&mut [None; SLOTS]), Err(Error::Quarantined));
+    assert_eq!(c.advance(&mut [None; TEST_ROWS]), Err(Error::Quarantined));
     assert_eq!(c.accounting().live, 8);
     assert_eq!(c.retire(), Err(Error::State));
 }
@@ -231,7 +237,7 @@ fn prefill_chunks_yield_to_admitted_decode_deadlines() {
         decode_batch: 1,
     })
     .unwrap();
-    let mut events = [None; SLOTS];
+    let mut events = [None; TEST_ROWS];
     let short = c.admit(admission(1, 1), &[1; 4]).unwrap();
     let long = c.admit(admission(2, 1000), &[1; 16]).unwrap();
     assert_eq!(c.advance(&mut events), Ok(1));
@@ -248,15 +254,16 @@ fn prefill_chunks_yield_to_admitted_decode_deadlines() {
     assert_eq!(c.accounting().steps, 6);
 }
 
-fn prefix_instance() -> Box<Instance<Cpu>> {
+fn prefix_instance() -> TestInstance<Cpu> {
     let mut c = instance(Policy::Deadline, 1);
     c.image.bounds.max_prompt = 128;
     c.image.bounds.max_sequence = 256;
-    c.configure_prefix_layout(true,64,128,c.image.bounds.request_host,c.image.bounds.request_device).unwrap();
+    let b=c.image.bounds;
+    c.configure_prefix_layout(true,64,128,b.request_host,b.request_device).unwrap();
     c
 }
 fn finish(c: &mut Instance<Cpu>, h: Handle) {
-    let mut e = [None; SLOTS];
+    let mut e = [None; TEST_ROWS];
     while c.request_state(1, h).unwrap() != RequestState::Done {
         c.advance(&mut e).unwrap();
         if e[0].is_some() {
@@ -324,7 +331,8 @@ fn failed_prefix_copy_keeps_both_owners_reserved() {
 #[test]
 fn disabled_prefix_control_reserves_identical_capacity() {
     let mut c = instance(Policy::Deadline, 1);
-    c.configure_prefix_layout(false,64,c.image.bounds.max_prompt,c.image.bounds.request_host,c.image.bounds.request_device).unwrap();
+    let b=c.image.bounds;
+    c.configure_prefix_layout(false,64,b.max_prompt,b.request_host,b.request_device).unwrap();
     for i in 1..=7 {
         c.admit(admission(i, 1), &[1]).unwrap();
     }
@@ -339,7 +347,7 @@ fn dedicated_prefix_owner_admits_all_128_requests_and_still_charges_bytes() {
         fn prefix_uses_request_slot(&self) -> bool { false }
         fn load(&mut self, i: &Image) -> Result<()> { self.0.load(i) }
         fn reserve(&mut self, w: Work, p: &[u32], n: u32) -> Result<()> {
-            assert!((w.handle.slot as usize) < SLOTS);
+            assert!((w.handle.slot as usize) < TEST_ROWS);
             self.0.reserve(w,p,n)
         }
         fn run_batch(&mut self, p: Phase, w: &[Work], o: &mut [u32]) -> Result<()> {
@@ -349,14 +357,14 @@ fn dedicated_prefix_owner_admits_all_128_requests_and_still_charges_bytes() {
         fn unload(&mut self) -> Result<()> { self.0.unload() }
         fn prefix(&mut self, op: PrefixOp, w: Work) -> Result<()> {
             if matches!(op,PrefixOp::Reserve|PrefixOp::Release) {
-                assert_eq!(w.handle.slot as usize,SLOTS);
+                assert_eq!(w.handle.slot as usize,TEST_ROWS+1);
             } else {
-                assert!((w.handle.slot as usize) < SLOTS);
+                assert!((w.handle.slot as usize) < TEST_ROWS);
             }
             self.0.prefix(op,w)
         }
     }
-    let template=instance(Policy::Deadline,SLOTS);
+    let template=instance(Policy::Deadline,TEST_ROWS);
     let mut bounds=template.image.bounds();
     // Physically admit 128 requests PLUS charged cache backing.
     bounds.host+=10;bounds.device+=10;
@@ -364,14 +372,14 @@ fn dedicated_prefix_owner_admits_all_128_requests_and_still_charges_bytes() {
     image.validate(template.image.identity()).unwrap();
     let mut c=load_instance(image,Dedicated(Cpu {fail:false,copies:[0;4],defer_publish:false,..Cpu::default()}),Policy::Deadline).unwrap();
     c.configure_prefix_layout(true,3,16,10,10).unwrap();
-    assert_eq!(c.admission_capacity(),SLOTS);
+    assert_eq!(c.admission_capacity(),TEST_ROWS);
     assert_eq!(c.accounting().host,30);
-    let mut handles=[Handle {slot:0,generation:0};SLOTS];
+    let mut handles=[Handle {slot:0,generation:0};TEST_ROWS];
     for (i,h) in handles.iter_mut().enumerate() {
         *h=c.admit(admission(i as u32+1,1),&[1;4]).unwrap();
         assert_eq!(h.slot as usize,i);
     }
-    assert_eq!(c.accounting().live,SLOTS as u64);
+    assert_eq!(c.accounting().live,TEST_ROWS as u64);
     assert_eq!(c.available_admissions(),0);
     assert_eq!(c.admit(admission(129,1),&[1]),Err(Error::Capacity));
     for h in handles { c.withdraw_admission(1,h).unwrap(); }
@@ -388,7 +396,7 @@ fn continuous_batch_refills_while_an_older_request_decodes() {
     let mut first = admission(1, 100);
     first.output = 4;
     let h = c.admit(first, &[1; 4]).unwrap();
-    let mut events = [None; SLOTS];
+    let mut events = [None; TEST_ROWS];
     assert_eq!(c.advance(&mut events), Ok(1));
     c.acknowledge(1, h, 1).unwrap();
     assert_eq!(c.advance(&mut events), Ok(1));
@@ -445,7 +453,7 @@ struct Delayed {
     pending: bool,
     polls: u32,
     fail_poll: bool,
-    values: [u32; SLOTS],
+    values: [u32; TEST_ROWS],
     prefill_cap: u32,
 }
 impl Engine for Delayed {
@@ -493,7 +501,7 @@ impl Engine for Delayed {
         Ok(())
     }
 }
-fn delayed() -> Box<Instance<Delayed>> {
+fn delayed() -> TestInstance<Delayed> {
     let base = instance(Policy::Deadline, 2);
     let mut image = Image::candidate(base.image.identity, base.image.bounds);
     image.validate(base.image.identity).unwrap();
@@ -509,7 +517,7 @@ fn delayed() -> Box<Instance<Delayed>> {
             pending: false,
             polls: 2,
             fail_poll: false,
-            values: [0; SLOTS],
+            values: [0; TEST_ROWS],
             prefill_cap: u32::MAX,
         },
         Policy::Deadline,
@@ -519,7 +527,7 @@ fn delayed() -> Box<Instance<Delayed>> {
 #[test]
 fn a_posted_chunk_keeps_its_consumed_budget_while_the_owner_replans() {
     let mut c = delayed();
-    let mut events = [None; SLOTS];
+    let mut events = [None; TEST_ROWS];
     let first = c.admit(admission(1, 10), &[1; 12]).unwrap();
     let second = c.admit(admission(2, 10), &[2; 12]).unwrap();
     c.engine.prefill_cap = 3;
@@ -560,7 +568,7 @@ fn a_posted_chunk_keeps_its_consumed_budget_while_the_owner_replans() {
 #[test]
 fn async_cancel_waits_for_the_entire_step_fence() {
     let mut c = delayed();
-    let mut events = [None; SLOTS];
+    let mut events = [None; TEST_ROWS];
     let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
     assert_eq!(c.submit_step(), Ok(true));
     assert_eq!(c.submit_step(), Err(Error::State));
@@ -586,7 +594,7 @@ fn async_cancel_waits_for_the_entire_step_fence() {
 #[test]
 fn async_uncertain_fence_quarantines_without_releasing() {
     let mut c = delayed();
-    let mut events = [None; SLOTS];
+    let mut events = [None; TEST_ROWS];
     let h = c.admit(admission(1, 10), &[1]).unwrap();
     c.submit_step().unwrap();
     c.engine.fail_poll = true;
@@ -717,7 +725,7 @@ fn repeated_model_reload_preserves_handles_counts_and_releases_every_reservation
         }
         c.quiesce().unwrap();
         assert_eq!(c.admit(admission(2, 10), &[1]), Err(Error::State));
-        let mut events = [None; SLOTS];
+        let mut events = [None; TEST_ROWS];
         while c.accounting().live != 0 {
             let n = c.advance(&mut events).unwrap();
             for e in events[..n].iter().flatten() {
@@ -781,7 +789,7 @@ fn mixed_engine_runs_a_new_prompt_with_the_decode_rows_in_one_step() {
     let engine = Mixed { cpu: Cpu { fail: false, copies: [0; 4], defer_publish: false,..Cpu::default() },
         steps: self::std::vec::Vec::new() };
     let mut c = load_instance(image, engine, Policy::RoundRobin).unwrap();
-    let mut events = [None; SLOTS];
+    let mut events = [None; TEST_ROWS];
     let first = c.admit(admission(1, 10), &[3, 4]).unwrap();
     assert_eq!(c.advance(&mut events), Ok(1));
     c.acknowledge(1, first, 1).unwrap();
@@ -805,3 +813,45 @@ mod prefix_restore_tests;
 
 #[path = "prefix_publish_tests.rs"]
 mod prefix_publish_tests;
+
+#[test]
+fn image_capacity_above_128_keeps_every_request_and_event() {
+    let rows=257;
+    let mut c=instance(Policy::RoundRobin,rows);
+    assert_eq!(c.request_capacity(),rows);
+    assert_eq!(c.event_capacity(),rows);
+    let mut handles=self::std::vec::Vec::new();
+    for i in 0..rows {let h=c.admit(Admission{output:1,..admission(i as u32+1,1)},&[1;4]).unwrap();assert_eq!(h.slot as usize,i);handles.push(h);}
+    assert_eq!(c.available_admissions(),0);
+    assert_eq!(c.admit(admission(999,1),&[1]),Err(Error::Capacity));
+    assert!(c.submit_step().unwrap());
+    let mut short=self::std::vec![None;rows-1];
+    assert_eq!(c.poll_step(&mut short),Err(Error::Capacity));
+    assert_eq!(c.accounting().steps,0);
+    let mut events=self::std::vec![None;rows];assert_eq!(c.poll_step(&mut events),Ok(Some(rows)));
+    for (i,h) in handles.iter().enumerate(){let event=events[i].unwrap();assert_eq!(event.handle,*h);assert!(event.terminal);c.acknowledge(1,*h,1).unwrap();c.acknowledge(1,*h,1).unwrap();}
+    assert_eq!(c.accounting().live,0);
+    for (i,old) in handles.into_iter().enumerate(){let h=c.admit(admission(i as u32+1,1),&[1;4]).unwrap();assert_eq!(h.slot,old.slot);assert_eq!(h.generation,old.generation+1);c.withdraw_admission(1,h).unwrap();}
+}
+#[test]
+fn instance_workspace_rejects_truncation_and_uses_actual_zero_byte_envelope() {
+    let source=instance(Policy::Deadline,1);let id=source.image.identity();let mut b=source.image.bounds();
+    b.max_batch=9;b.request_host=0;b.request_device=0;
+    let mut image=Image::candidate(id,b);image.validate(id).unwrap();
+    let layout=InstanceWorkspaceLayout::for_image(&image).unwrap();assert_eq!(layout.slots,9);
+    let mut raw=self::std::vec![0xa5a5_a5a5_a5a5_a5a5u64;(layout.bytes+7)/8];
+    assert!(matches!(unsafe{InstanceWorkspace::bind(&image,raw.as_mut_ptr().cast(),layout.bytes-1)},Err(Error::Capacity)));
+    assert!(raw.iter().all(|n|*n==0xa5a5_a5a5_a5a5_a5a5));
+    assert!(matches!(unsafe{InstanceWorkspace::bind(&image,raw.as_mut_ptr().cast::<u8>().add(1),layout.bytes)},Err(Error::Capacity)));
+    let c=load_instance(image,Cpu::default(),Policy::Deadline).unwrap();assert_eq!(c.request_capacity(),9);
+    let mut invalid=b;invalid.host=u64::MAX;invalid.request_host=1;invalid.request_device=0;
+    let mut image=Image::candidate(id,invalid);image.validate(id).unwrap();
+    assert!(matches!(InstanceWorkspaceLayout::for_image(&image),Err(Error::Capacity)));
+    // An explicitly exhausted request envelope may still retain its model.
+    let mut exhausted=b;exhausted.host=exhausted.weights_host;exhausted.request_host=1;
+    let mut image=Image::candidate(id,exhausted);image.validate(id).unwrap();
+    let mut c=load_instance(image,Cpu::default(),Policy::Deadline).unwrap();
+    assert_eq!(c.request_capacity(),0);assert_eq!(c.admission_capacity(),0);
+    assert_eq!(c.admit(admission(1,1),&[1]),Err(Error::Capacity));assert_eq!(c.advance(&mut []),Ok(0));
+    c.quiesce().unwrap();c.retire().unwrap();
+}

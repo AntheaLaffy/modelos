@@ -54,3 +54,19 @@ one disk segment does not release inputs. Only the complete CPU/compute/copy
 fence permits release. The Flash prompt adapter uses this owner and deletes
 its former raw C reader loops. Tests are next to the implementation in
 `inputs_tests.rs`; the serving handoff fixture links actual Rust and C glue.
+
+Instance Request/generation, round Work/output/events and immutable posted Work
+tables occupy an explicit Object-backed workspace. Their counts come from the
+selected Image's physical request envelope; its batch declaration bounds each
+Step. With zero request byte charges, that explicit batch declaration supplies
+the finite count. There is no compiled Request or cached-prefix token limit.
+The registry keeps its existing Entry allocation while preparing the backend,
+then charges the exact workspace through the same ObjectMemory allocator.
+Failed preparation and refused frees remain reachable there. Workspace release
+prevents a later get/reload even if releasing the Entry is refused.
+
+A GPU Task copies Work descriptors into its private workspace interval before
+posting and retains that interval through Busy retry, completion or quarantine.
+The event interval is separate from Request/Work/output storage. Core's prefix
+configuration is only a Memory reservation; keys and matching stay in the one
+`os/mem/prefix` owner, with no second Core token index.

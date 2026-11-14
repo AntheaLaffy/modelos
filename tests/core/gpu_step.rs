@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Execute the actual production GPU adapter against a copied-descriptor C
 //! boundary. These are ownership/fence tests, not device arithmetic.
-use modelos_core::{step, Error, Phase, Result, Work, SLOTS};
+use modelos_core::{step, Error, Phase, Result, Work};
 use std::sync::Mutex;
 fn checked(status: i32) -> Result<()> {
     if status == 0 {
@@ -34,7 +34,7 @@ unsafe extern "C" fn mos_engine_instance_submit(context: *mut core::ffi::c_void,
     if backend.fail {
         return -5;
     }
-    assert!(count > 0 && count as usize <= SLOTS);
+    assert!(count > 0);
     if backend.work.is_some() || backend.placement.is_some() { return -16; }
     backend.context = context as usize;
     backend.phase = phase;
@@ -89,6 +89,7 @@ unsafe extern "C" fn mos_engine_instance_placement_poll(context: *mut core::ffi:
     1
 }
 impl modelos_core::Engine for gpu_step::Gpu {
+    unsafe fn bind_batch_storage(&mut self,p:*mut Work,n:usize){gpu_step::Gpu::bind_batch_storage(self,p,n);}
     fn load(&mut self, _: &modelos_core::Image) -> Result<()> {
         self.context = 7usize as *mut core::ffi::c_void;
         Ok(())
@@ -142,9 +143,12 @@ fn placement_lifecycle() {
         },
     );
     image.validate(id).unwrap();
+    let layout=modelos_core::InstanceWorkspaceLayout::for_image(&image).unwrap();
+    let mut arena=vec![0u64;(layout.bytes+7)/8];
+    let workspace=unsafe{modelos_core::InstanceWorkspace::bind(&image,arena.as_mut_ptr().cast(),arena.len()*8).unwrap()};
     let mut backing = Box::<Instance<gpu_step::Gpu>>::new_uninit();
     let mut instance = unsafe {
-        Instance::load_into(backing.as_mut_ptr(), image, gpu_step::Gpu::new(), Policy::Deadline).unwrap();
+        Instance::load_into(backing.as_mut_ptr(), image, gpu_step::Gpu::new(), Policy::Deadline,workspace).unwrap();
         backing.assume_init()
     };
     assert_eq!(instance.park(), Err(Error::State));
@@ -185,6 +189,9 @@ fn actual_adapter_owns_each_round_and_retains_uncertain_tasks() {
     placement_lifecycle();
     let mut a = gpu_step::Gpu::new();
     let mut b = gpu_step::Gpu::new();
+    let mut a_arena=vec![core::mem::MaybeUninit::<Work>::uninit();2];
+    let mut b_arena=vec![core::mem::MaybeUninit::<Work>::uninit();2];
+    unsafe {a.bind_batch_storage(a_arena.as_mut_ptr().cast(),a_arena.len());b.bind_batch_storage(b_arena.as_mut_ptr().cast(),b_arena.len());}
     a.context = 8usize as *mut core::ffi::c_void;
     b.context = 9usize as *mut core::ffi::c_void;
     let mut work = [Work {
@@ -218,6 +225,14 @@ fn actual_adapter_owns_each_round_and_retains_uncertain_tasks() {
     BACKEND.lock().unwrap().ready = true;
     assert_eq!(a.poll_gpu(&mut output), Ok(true));
     assert_eq!(output, [33]);
+    // A dynamically charged Task arena carries more than the former limit.
+    let mut many=gpu_step::Gpu::new();many.context=11usize as *mut core::ffi::c_void;
+    let mut many_arena=vec![core::mem::MaybeUninit::<Work>::uninit();257];
+    unsafe{many.bind_batch_storage(many_arena.as_mut_ptr().cast(),many_arena.len());}
+    let mut rows=vec![work[0];257];for (i,row) in rows.iter_mut().enumerate(){row.token=i as u32;}
+    assert_eq!(many.post_gpu(Phase::Prefill,&rows),Ok(false));rows.fill(work[0]);
+    let mut many_output=vec![0;257];BACKEND.lock().unwrap().ready=true;
+    assert_eq!(many.poll_gpu(&mut many_output),Ok(true));assert_eq!(many_output,(0..257).collect::<Vec<u32>>());
     BACKEND.lock().unwrap().fail = true;
     assert_eq!(a.post_gpu(Phase::Decode, &work), Err(Error::Quarantined));
     BACKEND.lock().unwrap().fail = false;

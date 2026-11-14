@@ -44,7 +44,7 @@ impl Engine for Saving {
         self.finish(result)
     }
 }
-fn owner()->Box<Instance<Saving>> {
+fn owner()->TestInstance<Saving> {
     let template=instance(Policy::Deadline,2);
     let id=template.image.identity();
     let mut image=Image::candidate(id,template.image.bounds());image.validate(id).unwrap();
@@ -57,7 +57,7 @@ fn owner()->Box<Instance<Saving>> {
 #[test]
 fn snapshot_fence_holds_flight_outputs_and_request_without_repolling_compute() {
     let mut c=owner();let h=c.admit(admission(1,1),&[1,2,3,4]).unwrap();
-    assert!(c.submit_step().unwrap());let mut events=[None;SLOTS];
+    assert!(c.submit_step().unwrap());let mut events=[None;TEST_ROWS];
     for _ in 0..3 {
         assert_eq!(c.poll_step(&mut events),Ok(None));
         assert!(events.iter().all(Option::is_none));
@@ -82,7 +82,7 @@ fn snapshot_fence_holds_flight_outputs_and_request_without_repolling_compute() {
 #[test]
 fn cancellation_drains_save_before_terminal_event_and_transport_release() {
     let mut c=owner();let h=c.admit(admission(1,1),&[1,2,3,4]).unwrap();
-    c.submit_step().unwrap();let mut events=[None;SLOTS];
+    c.submit_step().unwrap();let mut events=[None;TEST_ROWS];
     assert_eq!(c.poll_step(&mut events),Ok(None));
     c.cancel(1,h).unwrap();c.quiesce().unwrap();
     assert_eq!(c.park(),Err(Error::State));assert_eq!(c.retire(),Err(Error::State));
@@ -99,7 +99,7 @@ fn each_batch_publication_starts_once_and_entire_batch_waits_for_last_fence() {
     let mut c=owner();
     c.admit(admission(1,1),&[1,2,3,4]).unwrap();
     c.admit(admission(2,1),&[5,6,7,8]).unwrap();c.submit_step().unwrap();
-    let mut events=[None;SLOTS];assert_eq!(c.poll_step(&mut events),Ok(None));
+    let mut events=[None;TEST_ROWS];assert_eq!(c.poll_step(&mut events),Ok(None));
     c.engine.replies.push_back(Ok(PrefixPublish::Published));
     assert_eq!(c.poll_step(&mut events),Ok(None));
     assert_eq!(c.engine.starts.len(),2);assert_eq!(c.prefix_stats().publishes,1);
@@ -114,14 +114,14 @@ fn changed_or_zero_ticket_and_uncertain_copies_quarantine_without_freeing() {
     for start in [Ok(PrefixPublish::Pending(0)),Err(Error::Engine)] {
         let mut c=owner();c.engine.start=start;
         c.admit(admission(1,1),&[1,2,3,4]).unwrap();c.submit_step().unwrap();
-        assert_eq!(c.poll_step(&mut[None;SLOTS]),Err(Error::Quarantined));
+        assert_eq!(c.poll_step(&mut[None;TEST_ROWS]),Err(Error::Quarantined));
         assert!(c.step_in_flight());assert_eq!(c.engine.released,0);
     }
     for reply in [Ok(PrefixPublish::Pending(8)),Err(Error::Stale)] {
         let mut c=owner();let h=c.admit(admission(1,1),&[1,2,3,4]).unwrap();
-        c.submit_step().unwrap();assert_eq!(c.poll_step(&mut[None;SLOTS]),Ok(None));
+        c.submit_step().unwrap();assert_eq!(c.poll_step(&mut[None;TEST_ROWS]),Ok(None));
         c.engine.replies.push_back(reply);
-        assert_eq!(c.poll_step(&mut[None;SLOTS]),Err(Error::Quarantined));
+        assert_eq!(c.poll_step(&mut[None;TEST_ROWS]),Err(Error::Quarantined));
         assert_eq!(c.request_state(1,h),Ok(RequestState::Quarantined));
         assert_eq!(c.accounting().live,1);assert_eq!(c.engine.released,0);
         assert_eq!(c.retire(),Err(Error::State));assert!(c.step_in_flight());

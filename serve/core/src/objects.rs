@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Allocation-free model ownership; the caller serializes core entry.
 pub use crate::memory::prefix::{PrefixOp, PrefixStats, PrefixSource, PrefixReceipt, PrefixRestore, PrefixPublish};
-pub const SLOTS: usize = 128;
+use crate::memory::table::Table;
 use crate::memory::prefix::Reservation as PrefixReservation;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -120,7 +120,7 @@ impl Image {
             || b.max_sequence < b.max_prompt
             || b.prefill_quantum == 0
             || b.max_batch == 0
-            || b.max_batch > SLOTS
+            || b.max_batch > u32::MAX as usize
             || b.weights_host > b.host
             || b.weights_device > b.device
         {
@@ -181,11 +181,15 @@ pub struct Event {
 /// execution/release causes core to retain the reservation and stop admission.
 pub trait Engine {
     /// Legacy providers keep cache metadata in the last Request backing.
-    /// A provider returning false owns a dedicated cache slot at SLOTS;
+    /// A provider returning false owns a dedicated cache slot after the admitted Request table;
     /// that slot is never dispatched as a Request. Byte charges still apply.
     fn prefix_uses_request_slot(&self) -> bool {
         true
     }
+    /// # Safety
+    /// Private initialized Work storage, retained through every accepted Task,
+    /// including quarantine. The adapter owns its writes until that Task fences.
+    unsafe fn bind_batch_storage(&mut self,_storage:*mut Work,_capacity:usize) {}
     fn load(&mut self, image: &Image) -> Result<()>;
     fn reserve(&mut self, work: Work, prompt: &[u32], output: u32) -> Result<()>;
     fn run_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<()>;
@@ -335,14 +339,76 @@ const EMPTY_WORK: Work = Work {
     token: 0,
     count: 0,
 };
+/// Exact instance metadata footprint, derived from its admitted Image envelope.
+/// Queued requests use physical request capacity; max_batch limits dispatch.
+#[derive(Clone,Copy)]
+pub struct InstanceWorkspaceLayout {
+    pub bytes:usize,pub slots:usize,
+    requests:usize,generations:usize,batch:usize,output:usize,events:usize,posted:usize,
+}
+impl InstanceWorkspaceLayout {
+    pub fn for_image(image:&Image)->Result<Self> {
+        let b=image.bounds();
+        let available=|bytes:u64,weights:u64,each:u64|->Result<Option<u64>> {
+            let free=bytes.checked_sub(weights).ok_or(Error::Invalid)?;
+            Ok(if each==0 {None}else{Some(free/each)})
+        };
+        let count=match(available(b.host,b.weights_host,b.request_host)?,available(b.device,b.weights_device,b.request_device)?) {
+            (Some(a),Some(b))=>a.min(b),(Some(n),None)|(None,Some(n))=>n,
+            // With no per-request bytes, the explicit Image batch envelope is
+            // the only declared finite request capacity. No compiled default.
+            (None,None)=>b.max_batch as u64,
+        };
+        if count>u32::MAX as u64{return Err(Error::Capacity);}
+        let slots=usize::try_from(count).map_err(|_|Error::Capacity)?;
+        let mut bytes=0;
+        fn array<T>(end:&mut usize,count:usize)->Result<usize> {
+            let align=core::mem::align_of::<T>();
+            let start=end.checked_add(align-1).ok_or(Error::Capacity)?&!(align-1);
+            *end=start.checked_add(count.checked_mul(core::mem::size_of::<T>()).ok_or(Error::Capacity)?).ok_or(Error::Capacity)?;
+            if *end>isize::MAX as usize{return Err(Error::Capacity);}Ok(start)
+        }
+        let requests=array::<Option<Request>>(&mut bytes,slots)?;
+        let generations=array::<u32>(&mut bytes,slots)?;
+        let batch=array::<Work>(&mut bytes,slots)?;
+        let output=array::<u32>(&mut bytes,slots)?;
+        let events=array::<Option<Event>>(&mut bytes,slots)?;
+        let posted=array::<Work>(&mut bytes,slots)?;
+        Ok(Self{bytes:bytes.max(core::mem::align_of::<Option<Request>>()),slots,requests,generations,batch,output,events,posted})
+    }
+}
+/// Tables live in an explicitly retained Object; the registry frees that Object
+/// only after Instance retirement/destruction and every accepted Task fence.
+pub struct InstanceWorkspace {
+    requests:Table<Option<Request>>,generations:Table<u32>,batch:Table<Work>,
+    output:Table<u32>,events:Table<Option<Event>>,posted:Table<Work>,slots:usize,
+}
+impl InstanceWorkspace {
+    /// # Safety
+    /// Exclusive charged storage, disjoint from Image/Instance and all operands.
+    /// Keep it fixed and owned through destruction, including quarantine.
+    pub unsafe fn bind(image:&Image,raw:*mut u8,bytes:usize)->Result<Self> {
+        let l=InstanceWorkspaceLayout::for_image(image)?;
+        if raw.is_null()||(raw as usize)%core::mem::align_of::<Option<Request>>()!=0
+            ||bytes<l.bytes||(raw as usize).checked_add(bytes).is_none(){return Err(Error::Capacity);}
+        unsafe fn initialize<T:Copy>(raw:*mut u8,offset:usize,count:usize,value:T)->Table<T> {
+            let p=raw.add(offset).cast::<T>();for i in 0..count{p.add(i).write(value);}
+            Table::from_raw_parts(p,count)
+        }
+        Ok(Self{requests:initialize(raw,l.requests,l.slots,None),generations:initialize(raw,l.generations,l.slots,0),
+            batch:initialize(raw,l.batch,l.slots,EMPTY_WORK),output:initialize(raw,l.output,l.slots,u32::MAX),
+            events:initialize(raw,l.events,l.slots,None),posted:initialize(raw,l.posted,l.slots,EMPTY_WORK),slots:l.slots})
+    }
+}
+
 /// One loaded image generation, owning the engine and all request resources.
 pub struct Instance<E: Engine> {
     image: Image,
     pub(crate) engine: E,
     state: InstanceState,
     policy: Policy,
-    requests: [Option<Request>; SLOTS],
-    generations: [u32; SLOTS],
+    requests: Table<Option<Request>>,
+    generations: Table<u32>,
     cursor: usize,
     last_phase: Option<Phase>,
     flight: Option<Flight>,
@@ -350,8 +416,9 @@ pub struct Instance<E: Engine> {
     budget: StepBudget,
     activation: Option<u64>,
     engine_activation: bool,
-    batch: [Work; SLOTS],
-    output: [u32; SLOTS],
+    batch: Table<Work>,
+    output: Table<u32>,
+    events: Table<Option<Event>>,
     admission_cursor: usize,
     request_slots: usize,
     accounting: Accounting,
@@ -360,15 +427,6 @@ pub struct Instance<E: Engine> {
     prefix_sources: [u64; 3],
 }
 impl<E: Engine> Instance<E> {
-    pub fn load(image: Image, engine: E, policy: Policy) -> Result<Self> {
-        let mut storage = core::mem::MaybeUninit::<Self>::uninit();
-        // SAFETY: storage is aligned, writable and uninitialized; load_into
-        // initializes every field before returning success.
-        unsafe {
-            Self::load_into(storage.as_mut_ptr(), image, engine, policy)?;
-            Ok(storage.assume_init())
-        }
-    }
     /// Initialize persistent Instance storage without a batch-sized stack copy.
     ///
     /// # Safety
@@ -379,18 +437,20 @@ impl<E: Engine> Instance<E> {
         image: Image,
         mut engine: E,
         policy: Policy,
+        workspace: InstanceWorkspace,
     ) -> Result<()> {
         if image.state != ImageState::Validated {
             return Err(Error::State);
         }
+        if workspace.slots!=InstanceWorkspaceLayout::for_image(&image)?.slots{return Err(Error::Invalid);}
         engine.load(&image)?;
-        Self::loaded_into(storage, image, engine, policy);
+        Self::loaded_into(storage, image, engine, policy, workspace);
         Ok(())
     }
     /// Initialize after the owner has loaded the engine and retained any
     /// failed load separately. Storage is exclusive and Image is validated.
     pub(crate) unsafe fn loaded_into(
-        storage: *mut Self, mut image: Image, engine: E, policy: Policy,
+        storage: *mut Self, mut image: Image, mut engine: E, policy: Policy,mut workspace:InstanceWorkspace,
     ) {
         debug_assert_eq!(image.state, ImageState::Validated);
         image.state = ImageState::Available;
@@ -400,26 +460,14 @@ impl<E: Engine> Instance<E> {
             ..Accounting::default()
         };
         let b = image.bounds;
-        let host_slots = (b.host - b.weights_host)
-            .checked_div(b.request_host)
-            .unwrap_or(SLOTS as u64);
-        let device_slots = (b.device - b.weights_device)
-            .checked_div(b.request_device)
-            .unwrap_or(SLOTS as u64);
-        // Queued requests consume admitted request backing, independently of
-        // how many the engine can execute in one Step. The storage table is
-        // the remaining physical capacity; max_batch constrains dispatch.
-        let request_slots = host_slots.min(device_slots).min(SLOTS as u64) as usize;
+        let request_slots=workspace.slots;
+        engine.bind_batch_storage(workspace.posted.as_mut_ptr(),workspace.slots);
         core::ptr::addr_of_mut!((*storage).image).write(image);
         core::ptr::addr_of_mut!((*storage).engine).write(engine);
         core::ptr::addr_of_mut!((*storage).state).write(InstanceState::Ready);
         core::ptr::addr_of_mut!((*storage).policy).write(policy);
-        let requests = core::ptr::addr_of_mut!((*storage).requests).cast::<Option<Request>>();
-        let generations = core::ptr::addr_of_mut!((*storage).generations).cast::<u32>();
-        for index in 0..SLOTS {
-            requests.add(index).write(None);
-            generations.add(index).write(0);
-        }
+        core::ptr::addr_of_mut!((*storage).requests).write(workspace.requests);
+        core::ptr::addr_of_mut!((*storage).generations).write(workspace.generations);
         core::ptr::addr_of_mut!((*storage).cursor).write(0);
         core::ptr::addr_of_mut!((*storage).last_phase).write(None);
         core::ptr::addr_of_mut!((*storage).flight).write(None);
@@ -431,12 +479,9 @@ impl<E: Engine> Instance<E> {
         });
         core::ptr::addr_of_mut!((*storage).activation).write(None);
         core::ptr::addr_of_mut!((*storage).engine_activation).write(false);
-        let batch = core::ptr::addr_of_mut!((*storage).batch).cast::<Work>();
-        let output = core::ptr::addr_of_mut!((*storage).output).cast::<u32>();
-        for index in 0..SLOTS {
-            batch.add(index).write(EMPTY_WORK);
-            output.add(index).write(u32::MAX);
-        }
+        core::ptr::addr_of_mut!((*storage).batch).write(workspace.batch);
+        core::ptr::addr_of_mut!((*storage).output).write(workspace.output);
+        core::ptr::addr_of_mut!((*storage).events).write(workspace.events);
         core::ptr::addr_of_mut!((*storage).admission_cursor).write(0);
         core::ptr::addr_of_mut!((*storage).request_slots).write(request_slots);
         core::ptr::addr_of_mut!((*storage).accounting).write(accounting);
@@ -508,7 +553,7 @@ impl<E: Engine> Instance<E> {
                 slot: if self.engine.prefix_uses_request_slot() {
                     (self.request_slots - 1) as u32
                 } else {
-                    SLOTS as u32
+                    self.request_slots as u32
                 },
                 generation: 1,
             },
@@ -703,6 +748,10 @@ impl<E: Engine> Instance<E> {
         self.state = InstanceState::Ready;
         Ok(())
     }
+    pub fn request_capacity(&self)->usize {self.request_slots}
+    pub fn event_capacity(&self)->usize {self.request_slots.min(self.image.bounds.max_batch.saturating_mul(if self.engine.mixed_steps(){2}else{1}))}
+    /// Only the serialized C owner calls this while no other event view exists.
+    pub(crate) fn event_storage(&mut self)->(*mut Option<Event>,usize) {(self.events.as_mut_ptr(),self.events.len())}
     pub fn accounting(&self) -> Accounting {
         self.accounting
     }
@@ -729,14 +778,14 @@ impl<E: Engine> Instance<E> {
                     .saturating_sub(b.weights_host)
                     .saturating_sub(host)
                     .checked_div(b.request_host)
-                    .unwrap_or(SLOTS as u64) as usize,
+                    .unwrap_or(self.request_slots as u64) as usize,
             )
             .min(
                 b.device
                     .saturating_sub(b.weights_device)
                     .saturating_sub(device)
                     .checked_div(b.request_device)
-                    .unwrap_or(SLOTS as u64) as usize,
+                    .unwrap_or(self.request_slots as u64) as usize,
             )
     }
     /// Reserve an entire admission transaction before any engine side effects.
@@ -753,13 +802,13 @@ impl<E: Engine> Instance<E> {
                 b.host
                     .saturating_sub(self.accounting.host)
                     .checked_div(b.request_host)
-                    .unwrap_or(SLOTS as u64) as usize,
+                    .unwrap_or(self.request_slots as u64) as usize,
             )
             .min(
                 b.device
                     .saturating_sub(self.accounting.device)
                     .checked_div(b.request_device)
-                    .unwrap_or(SLOTS as u64) as usize,
+                    .unwrap_or(self.request_slots as u64) as usize,
             )
     }
     pub fn admit(&mut self, a: Admission, prompt: &[u32]) -> Result<Handle> {
@@ -892,7 +941,7 @@ impl<E: Engine> Instance<E> {
         Ok(())
     }
     fn poll_prefix_restores(&mut self) -> Result<()> {
-        for slot in 0..SLOTS {
+        for slot in 0..self.request_slots {
             if let Some(ticket) = self.requests[slot].and_then(|r| r.restoring) {
                 match self.engine.poll_prefix_restore(ticket) {
                     Ok(result) => self.accept_prefix_restore(slot, result)?,
@@ -1066,8 +1115,8 @@ impl<E: Engine> Instance<E> {
             )
         };
         let mut first: Option<usize> = None;
-        for offset in 0..SLOTS {
-            let i = (self.cursor + offset) % SLOTS;
+        for offset in 0..self.request_slots {
+            let i = (self.cursor + offset) % self.request_slots;
             if let Some(r) = self.requests[i].filter(eligible) {
                 if first.is_none()
                     || (self.policy == Policy::Deadline
@@ -1081,8 +1130,8 @@ impl<E: Engine> Instance<E> {
         // in one Prefill Step, so decode never waits a separate prefill Step.
         let mixed = self.engine.mixed_steps();
         if mixed {
-            for offset in 0..SLOTS {
-                let i = (self.cursor + offset) % SLOTS;
+            for offset in 0..self.request_slots {
+                let i = (self.cursor + offset) % self.request_slots;
                 if self.requests[i].filter(eligible).is_some_and(|r| r.position < r.prompt) {
                     first = Some(i);
                     break;
@@ -1095,8 +1144,8 @@ impl<E: Engine> Instance<E> {
         if !mixed && self.image.bounds.max_batch > 1 {
             if let Some(previous) = self.last_phase {
                 let mut alternate: Option<usize> = None;
-                for offset in 0..SLOTS {
-                    let i = (self.cursor + offset) % SLOTS;
+                for offset in 0..self.request_slots {
+                    let i = (self.cursor + offset) % self.request_slots;
                     if let Some(r) = self.requests[i].filter(eligible) {
                         let phase = if r.position < r.prompt {
                             Phase::Prefill
@@ -1135,8 +1184,8 @@ impl<E: Engine> Instance<E> {
         };
         let mut n = 0;
         let mut decode_rows = 0;
-        for offset in 0..SLOTS {
-            let i = (first + offset) % SLOTS;
+        for offset in 0..self.request_slots {
+            let i = (first + offset) % self.request_slots;
             if let Some(r) = self.requests[i].filter(eligible) {
                 let p = if r.position < r.prompt {
                     Phase::Prefill
@@ -1243,7 +1292,8 @@ impl<E: Engine> Instance<E> {
         Ok(true)
     }
     /// Poll once, returning None while compute or snapshot copies own this Step.
-    pub fn poll_step(&mut self, events: &mut [Option<Event>; SLOTS]) -> Result<Option<usize>> {
+    pub fn poll_step(&mut self, events: &mut [Option<Event>]) -> Result<Option<usize>> {
+        if events.len()<self.flight.map_or(usize::from(self.request_slots!=0),|f|f.count){return Err(Error::Capacity);}
         events.fill(None);
         if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
             return Err(Error::State);
@@ -1336,12 +1386,13 @@ impl<E: Engine> Instance<E> {
             emitted += 1;
         }
         self.last_phase = Some(phase);
-        self.cursor = (first + 1) % SLOTS;
+        self.cursor = (first + 1) % self.request_slots;
         self.accounting.steps += n as u64;
         Ok(Some(emitted))
     }
     /// Compatibility for the threaded transport: wait until this step is fenced.
-    pub fn advance(&mut self, events: &mut [Option<Event>; SLOTS]) -> Result<usize> {
+    pub fn advance(&mut self, events: &mut [Option<Event>]) -> Result<usize> {
+        if events.len()<self.event_capacity(){return Err(Error::Capacity);}
         if !self.step_in_flight() {
             if let Some(n) = self.poll_step(events)? {
                 if n != 0 {

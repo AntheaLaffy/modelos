@@ -40,6 +40,7 @@ impl Gpu {
 }
 impl Engine for Gpu {
     fn prefix_uses_request_slot(&self) -> bool { false }
+    unsafe fn bind_batch_storage(&mut self,storage:*mut Work,capacity:usize) {Gpu::bind_batch_storage(self,storage,capacity);}
     fn load(&mut self, image: &Image) -> Result<()> {
         self.materialize()?;
         // A retired private Image may not be silently replaced by the default
@@ -56,7 +57,7 @@ impl Engine for Gpu {
         }
     }
     fn run_batch(&mut self, p: Phase, w: &[Work], out: &mut [u32]) -> Result<()> {
-        if w.is_empty() || w.len() > SLOTS {
+        if w.is_empty() || w.len() > u32::MAX as usize {
             return Err(Error::Invalid);
         }
         checked(unsafe { mos_engine_instance_batch(self.context, p as u32, w.len() as u32, w.as_ptr(), out.as_mut_ptr()) })
@@ -394,7 +395,7 @@ pub unsafe extern "C" fn mos_admission_capacity() -> u32 {
 pub unsafe extern "C" fn mos_admit_batch_for(instance:u64,session:u64,count:u32,
     submissions:*const Submission,now:u64,handles:*mut Handle)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
-    if count==0||count as usize>SLOTS||submissions.is_null()||handles.is_null() {return -22;}
+    if count==0||submissions.is_null()||handles.is_null() {return -22;}
     if count as usize>s.admission_capacity() {return -90;}
     extern "C" {fn mos_engine_instance_admit_check(context:*mut core::ffi::c_void,
         count:u32,items:*const Submission)->i32;}
@@ -426,8 +427,12 @@ pub unsafe extern "C" fn mos_admit_batch(session:u64,count:u32,submissions:*cons
 #[no_mangle]
 pub unsafe extern "C" fn mos_advance_for(instance:u64,out: *mut Event)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
-    let mut events = [None; SLOTS];
-    match s.advance(&mut events) {
+    if out.is_null(){return -22;}
+    let (storage,capacity)=s.event_storage();
+    // The Object-backed event interval is disjoint from Instance metadata and
+    // Request/Work/Task intervals and retained through this serialized call.
+    let events=core::slice::from_raw_parts_mut(storage,capacity);
+    match s.advance(events) {
         Ok(0) => 0,
         Ok(1) => {
             out.write(events[0].unwrap());
@@ -466,8 +471,12 @@ pub unsafe extern "C" fn mos_in_flight()->i32 {mos_in_flight_for(*core::ptr::add
 #[no_mangle]
 pub unsafe extern "C" fn mos_poll_for(instance:u64,out: *mut Event)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
-    let mut events = [None; SLOTS];
-    match s.poll_step(&mut events) {
+    if out.is_null(){return -22;}
+    let (storage,capacity)=s.event_storage();
+    // The Object-backed event interval is disjoint from Instance metadata and
+    // Request/Work/Task intervals and retained through this serialized call.
+    let events=core::slice::from_raw_parts_mut(storage,capacity);
+    match s.poll_step(events) {
         Ok(Some(n)) => {
             for (i, event) in events[..n].iter().enumerate() {
                 out.add(i).write(event.unwrap());

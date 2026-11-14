@@ -55,7 +55,7 @@ impl Engine for AsyncPrefix {
         Ok(())
     }
 }
-fn owner(start: Result<PrefixRestore>) -> Box<Instance<AsyncPrefix>> {
+fn owner(start: Result<PrefixRestore>) -> TestInstance<AsyncPrefix> {
     let template = instance(Policy::Deadline, 2);
     let id = template.image.identity();
     let mut image = Image::candidate(id, template.image.bounds());
@@ -104,7 +104,7 @@ fn pending_restore_excludes_only_its_request_and_counts_after_all_fences() {
     let mut a = admission(2, 2);
     a.sharing_scope = 0;
     let other = c.admit(a, &[8, 9]).unwrap();
-    let mut events = [None; SLOTS];
+    let mut events = [None; TEST_ROWS];
     assert_eq!(c.advance(&mut events), Ok(1));
     assert_eq!(events[0].unwrap().handle, other);
     assert!(c.engine.steps.iter().flatten().all(|w| w.handle != h));
@@ -122,7 +122,7 @@ fn terminal_miss_returns_to_zero_without_a_hit_and_scope_zero_skips_lookup() {
     let mut c = owner(Ok(PrefixRestore::Pending(7)));
     let h = c.admit(admission(1, 1), &[1, 2, 3, 4]).unwrap();
     c.engine.polls.push_back(Ok(PrefixRestore::Miss));
-    c.poll_step(&mut [None; SLOTS]).unwrap();
+    c.poll_step(&mut [None; TEST_ROWS]).unwrap();
     assert_eq!(c.request_state(1, h), Ok(RequestState::Admitted));
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 0);
     assert_eq!(c.prefix_stats().hits, 0);
@@ -142,7 +142,7 @@ fn cancellation_retains_all_backing_until_terminal_poll_and_then_transport_ack()
     c.quiesce().unwrap();
     assert_eq!(c.park(), Err(Error::State));
     assert_eq!(c.retire(), Err(Error::State));
-    let mut events = [None; SLOTS];
+    let mut events = [None; TEST_ROWS];
     assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
     assert_eq!(c.acknowledge(1, h, 0), Err(Error::State));
     assert_eq!(c.engine.released, 0);
@@ -169,7 +169,7 @@ fn invalid_terminal_positions_or_changed_tickets_quarantine_without_freeing() {
         let mut c = owner(Ok(PrefixRestore::Pending(7)));
         let h = c.admit(admission(1, 1), &[1, 2, 3, 4]).unwrap();
         c.engine.polls.push_back(Ok(result));
-        assert_eq!(c.poll_step(&mut [None; SLOTS]), Err(Error::Quarantined));
+        assert_eq!(c.poll_step(&mut [None; TEST_ROWS]), Err(Error::Quarantined));
         assert_eq!(c.request_state(1, h), Ok(RequestState::Quarantined));
         assert_eq!(c.accounting().live, 1);
         assert_eq!(c.engine.released, 0);
@@ -189,7 +189,7 @@ fn uncertain_start_or_poll_preserves_image_and_destination_reservations() {
     let mut c = owner(Ok(PrefixRestore::Pending(7)));
     let h = c.admit(admission(1, 1), &[1, 2]).unwrap();
     c.engine.polls.push_back(Err(Error::Stale));
-    assert_eq!(c.poll_step(&mut [None; SLOTS]), Err(Error::Quarantined));
+    assert_eq!(c.poll_step(&mut [None; TEST_ROWS]), Err(Error::Quarantined));
     assert_eq!(c.request_state(1, h), Ok(RequestState::Quarantined));
     assert_eq!(c.accounting().live, 1);
     assert_eq!(c.engine.released, 0);
@@ -221,7 +221,7 @@ fn exclusive_bank_restore_holds_other_step_writers_until_its_fence() {
     c.admit(other,&[8,9]).unwrap();
     assert!(!c.submit_step().unwrap());assert!(c.engine.steps.is_empty());
     c.engine.polls.push_back(Ok(ready(3,PrefixSource::Ram)));
-    c.poll_step(&mut [None;SLOTS]).unwrap();
+    c.poll_step(&mut [None;TEST_ROWS]).unwrap();
     assert_eq!(c.requests[restored.slot as usize].unwrap().position,3);
     assert!(c.submit_step().unwrap());
 }

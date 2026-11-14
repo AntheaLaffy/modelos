@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Instance-lifetime metadata in ObjectMemory, serialized by the model owner.
 use super::{checked,Gpu};
-use crate::{memory::ObjectId, Engine, Error, Image, Instance, InstanceState, Policy, Result};
+use crate::{memory::ObjectId, Engine, Error, Image, Instance, InstanceState, InstanceWorkspace, InstanceWorkspaceLayout, Policy, Result};
 use core::{mem::{align_of, size_of, MaybeUninit}, ptr::{addr_of, addr_of_mut, null_mut}};
 extern "C" {
     fn mos_role_ram_alloc(kind:u32, bytes:u64, alignment:u64, id:*mut ObjectId)->i32;
@@ -10,6 +10,8 @@ extern "C" {
 }
 struct Entry {
     owner: ObjectId,
+    workspace_owner:ObjectId,
+    workspace_bytes:u64,
     id: u64,
     image: u64,
     format: u32,
@@ -78,6 +80,21 @@ unsafe fn owned_format(context:*mut core::ffi::c_void)->Result<u32> {
     crate::image::ImageFormat::try_from(format).map_err(|_|Error::Invalid)?;
     Ok(format)
 }
+unsafe fn workspace(entry:*mut Entry,image:&Image)->Result<InstanceWorkspace> {
+    let layout=InstanceWorkspaceLayout::for_image(image)?;
+    let mut id=ObjectId{namespace:0,slot:0,generation:0};
+    checked(mos_role_ram_alloc(4,layout.bytes as u64,8,&mut id))?;
+    // Publish ownership before inspecting the address. Failed admission still
+    // has the original registry Entry, never an unreachable accepted Object.
+    (*entry).workspace_owner=id;(*entry).workspace_bytes=layout.bytes as u64;
+    let raw=mos_owner_ram_address(id,layout.bytes as u64).cast::<u8>();
+    InstanceWorkspace::bind(image,raw,layout.bytes)
+}
+unsafe fn free_workspace(p:*mut Entry)->Result<()> {
+    if (*p).workspace_bytes!=0 {
+        checked(mos_role_object_free((*p).workspace_owner))?;(*p).workspace_bytes=0;
+    }Ok(())
+}
 pub unsafe fn prepare(image_hint:u64, policy:Policy,
     prepare:impl FnOnce(&mut Gpu)->Result<(u64,Image)>)->Result<u64> {
     let id=(*addr_of!(NEXT)).checked_add(1).ok_or(Error::Capacity)?;
@@ -86,12 +103,17 @@ pub unsafe fn prepare(image_hint:u64, policy:Policy,
     let p=mos_owner_ram_address(owner,size_of::<Entry>() as u64).cast::<Entry>();
     if p.is_null() {let _=mos_role_object_free(owner);return Err(Error::Engine);}
     addr_of_mut!((*p).owner).write(owner);addr_of_mut!((*p).id).write(id);
+    addr_of_mut!((*p).workspace_owner).write(ObjectId{namespace:0,slot:0,generation:0});
+    addr_of_mut!((*p).workspace_bytes).write(0);
     addr_of_mut!((*p).format).write(0);addr_of_mut!((*p).image).write(image_hint);addr_of_mut!((*p).next).write(*addr_of!(HEAD));
     addr_of_mut!((*p).ready).write(false);addr_of_mut!(NEXT).write(id);
     let mut engine=Gpu::new();
-    let prepared=prepare(&mut engine).and_then(|(key,image)|Ok((key,image,owned_name(engine.context)?,owned_format(engine.context)?)));
-    let (image_key,image,name,format)=match prepared {Ok(prepared)=>prepared,Err(error)=> {
-        if engine.context.is_null() && mos_role_object_free(owner)==0 {return Err(error);}
+    let prepared=prepare(&mut engine).and_then(|(key,image)| {
+        let name=owned_name(engine.context)?;let format=owned_format(engine.context)?;
+        let storage=workspace(p,&image)?;Ok((key,image,name,format,storage))
+    });
+    let (image_key,image,name,format,storage)=match prepared {Ok(prepared)=>prepared,Err(error)=> {
+        if engine.context.is_null() && free_workspace(p).is_ok() && mos_role_object_free(owner)==0 {return Err(error);}
         // Accepted/uncertain hardware still has an explicit owner even though
         // no usable Instance was published. Management can see and retire it.
         if !engine.context.is_null() {
@@ -104,7 +126,7 @@ pub unsafe fn prepare(image_hint:u64, policy:Policy,
     }};
     addr_of_mut!((*p).format).write(format);addr_of_mut!((*p).image).write(image_key);
     addr_of_mut!((*p).name).write(name);
-    Instance::loaded_into((*p).instance.as_mut_ptr(),image,engine,policy);
+    Instance::loaded_into((*p).instance.as_mut_ptr(),image,engine,policy,storage);
     addr_of_mut!((*p).ready).write(true);addr_of_mut!(HEAD).write(p);
     Ok(id)
 }
@@ -119,9 +141,17 @@ pub unsafe fn adopt(image_key:u64,image:Image,engine:Gpu,policy:Policy)->Result<
     let p=mos_owner_ram_address(owner,size_of::<Entry>() as u64).cast::<Entry>();
     if p.is_null() {let _=mos_role_object_free(owner);return Err(Error::Engine);}
     addr_of_mut!((*p).owner).write(owner);addr_of_mut!((*p).id).write(id);
+    addr_of_mut!((*p).workspace_owner).write(ObjectId{namespace:0,slot:0,generation:0});
+    addr_of_mut!((*p).workspace_bytes).write(0);
     addr_of_mut!((*p).format).write(format);addr_of_mut!((*p).image).write(image_key);addr_of_mut!((*p).next).write(*addr_of!(HEAD));
     addr_of_mut!((*p).name).write(name);
-    Instance::loaded_into((*p).instance.as_mut_ptr(),image,engine,policy);
+    let storage=match workspace(p,&image) {Ok(storage)=>storage,Err(error)=> {
+        if free_workspace(p).is_ok()&&mos_role_object_free(owner)==0 {return Err(error);}
+        (*p).ready=false;(*p).failed=MaybeUninit::new(Gpu::new());
+        addr_of_mut!(NEXT).write(id);addr_of_mut!(HEAD).write(p);
+        return Err(Error::Quarantined);
+    }};
+    Instance::loaded_into((*p).instance.as_mut_ptr(),image,engine,policy,storage);
     addr_of_mut!((*p).ready).write(true);addr_of_mut!(NEXT).write(id);addr_of_mut!(HEAD).write(p);
     Ok(id)
 }
@@ -141,6 +171,11 @@ pub unsafe fn destroy(id:u64)->Result<()> {
         let engine=(*p).failed.assume_init_mut();
         if !engine.context.is_null() {engine.unload()?;}
     }
+    free_workspace(p)?;
+    // The workspace may now be gone even if freeing the Entry is refused.
+    // Reject get/reload rather than exposing retired tables that no longer
+    // have backing. Retry destruction keeps this metadata-only owner reachable.
+    (*p).ready=false;(*p).failed=MaybeUninit::new(Gpu::new());
     let mut previous=null_mut::<Entry>();let mut at=*addr_of!(HEAD);
     while at!=p {previous=at;at=(*at).next;}
     let next=(*p).next;let owner=(*p).owner;
@@ -149,3 +184,7 @@ pub unsafe fn destroy(id:u64)->Result<()> {
     if previous.is_null() {addr_of_mut!(HEAD).write(next);} else {(*previous).next=next;}
     Ok(())
 }
+
+#[cfg(test)]
+#[path="registry_tests.rs"]
+mod tests;

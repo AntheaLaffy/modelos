@@ -1177,3 +1177,5 @@ pub mod mapped;
 
 pub mod state;
 pub use state::abi as state_abi;
+
+pub mod table;

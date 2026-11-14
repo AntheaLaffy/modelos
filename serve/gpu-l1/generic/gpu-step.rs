@@ -3,7 +3,7 @@
 // adapter chooses the captured bucket and retains its original segment fences.
 use crate::step::{Completion, Device, Node, Op, Posted, Status, Step, Ticket};
 use super::checked;
-use crate::{Error, Phase, Result, Work, SLOTS};
+use crate::{Error, Phase, Result, Work};
 static PREFILL_STEP: [Node<'static>; 1] = [Node {
     device: 0,
     op: Op::Gpu {
@@ -95,10 +95,12 @@ impl Device for GpuDevice<'_> {
 }
 pub(crate) struct Gpu {
     pub(crate) context: *mut core::ffi::c_void,
-    task: Option<Step<'static, 1, SLOTS>>,
+    task: Option<Step<'static, 1>>,
     ticket: Option<Ticket>,
     serial: u64,
     count: usize,
+    batch:*mut Work,
+    capacity:usize,
     placement: bool,
 }
 impl Gpu {
@@ -109,31 +111,34 @@ impl Gpu {
             ticket: None,
             serial: 0,
             count: 0,
+            batch:core::ptr::null_mut(),
+            capacity:0,
             placement: false,
         }
+    }
+    /// Owner supplies one disjoint charged arena, retained through Task fence
+    /// or recovery. Only this adapter writes its immutable posted Work copy.
+    pub(crate) unsafe fn bind_batch_storage(&mut self,batch:*mut Work,capacity:usize) {
+        debug_assert!(self.task.is_none()&&self.ticket.is_none());
+        self.batch=batch;self.capacity=capacity;
     }
     pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work]) -> Result<bool> {
         if self.task.is_some() || self.ticket.is_some() {
             return Err(Error::State);
         }
-        if work.is_empty() || work.len() > SLOTS {
+        if work.is_empty() || work.len() > self.capacity || self.batch.is_null() {
             return Err(Error::Invalid);
         }
         self.serial = self.serial.checked_add(1).ok_or(Error::Capacity)?;
         self.count = work.len();
         self.placement = false;
-        // Each Instance owns its immutable round descriptors with the Task.
-        // C copies them during post; the Step retains its own copy until the
-        // final fence, including quarantine, without a global batch buffer.
-        self.task = Some(Step::new_owned(
-            self.serial,
-            if phase == Phase::Prefill {
-                &PREFILL_STEP
-            } else {
-                &DECODE_STEP
-            },
-            work,
-        )?);
+        // Copy into this Instance's charged Task arena before any post. The
+        // borrow is stable through completion/quarantine, including Busy retry.
+        // It never points into the caller's mutable admission/round buffer.
+        unsafe {core::ptr::copy_nonoverlapping(work.as_ptr(),self.batch,work.len());}
+        let batch=unsafe {core::slice::from_raw_parts(self.batch,work.len())};
+        self.task = Some(Step::new(self.serial,
+            if phase==Phase::Prefill {&PREFILL_STEP}else{&DECODE_STEP},batch)?);
         let mut device = GpuDevice {
             context: self.context,
             ticket: &mut self.ticket,
