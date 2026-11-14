@@ -158,8 +158,8 @@ def modules(executable):
     return out
 
 
-def prepare(executable, directory, expert_types, gemm_modules=()):
-    """Write the modules the prompt path launches; return them and C lines.
+def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk):
+    """Write one runtime catalogue of the original prompt modules.
 
     gemm_modules are cuBLASLt's own device modules (the CUPTI capture of Strata's
     prefill saved them), carrying the CUTLASS GEMM kernels its dense products launch."""
@@ -208,38 +208,25 @@ def prepare(executable, directory, expert_types, gemm_modules=()):
             chosen.append(m)
         entries.append((kernel, chosen.index(m), f))
     chosen.extend([len(found) - 2, len(found) - 1])   # NVIDIA's device functions and their syscall table
-    payload = Path(directory) / 'flash-prompt-modules.bin'
-    rows, cursor, parts = [], 0, []
-    for m in chosen:
-        blob = found[m] + bytes(-len(found[m]) % 8)
-        rows.append((cursor, len(found[m])))
-        parts.append(blob)
-        cursor += len(blob)
-    data = b''.join(parts)
-    if not (payload.is_file() and payload.stat().st_size == len(data) and payload.read_bytes() == data):
+    # Stable operation roles precede variable MMQ/quantize entries. Optional
+    # roles keep their slot when this Image has no parallel GEMM modules.
+    by_role = {role:(module,name) for role,module,name in entries}
+    stable = [row[0] for row in KERNELS+PARALLEL_KERNELS]
+    dynamic = [role for role,_,_ in entries if role not in stable]
+    roles = stable+dynamic
+    index = {role:n for n,role in enumerate(roles)}
+    bindings = [by_role.get(role,(0xffffffff,None)) for role in roles]
+    mmq = [(t,fb,j,i,threads,sk,shared,layout,index[f'mmq_{t}_{j}_{fb}'],
+            index[f'fixup_{t}_{j}_{fb}'])
+           for t,fb,j,i,threads,occupancy,sk,shared,layout in table]
+    quantize = [(index.get(f'quantize_{layout}_0',len(roles)),
+                 index.get(f'quantize_{layout}_1',len(roles)))
+                for layout in range(max(row[8] for row in table)+1)]
+    from models.flash.prompt import encode
+    data = encode([found[m] for m in chosen],bindings,mmq,quantize,
+                  nv_module=len(chosen)-2,nv_asm=len(chosen)-1,chunk=chunk,parallel=parallel)
+    payload = Path(directory)/'flash-prompt-modules.bin'
+    if not (payload.is_file() and payload.read_bytes()==data):
         payload.write_bytes(data)
-    lines = [f'#define MOS_PREFILL_PARALLEL_GEMM {int(parallel)}U', f'#define MOS_PREFILL_MODULES {len(rows)}U', f'#define MOS_PREFILL_NV_MODULE {len(rows) - 2}U', f'#define MOS_PREFILL_NV_ASM_MODULE {len(rows) - 1}U', f'#define MOS_PREFILL_BYTES {cursor}ULL',
-             'struct mos_prefill_module {mos_u64 offset,bytes;};',
-             'static const struct mos_prefill_module mos_prefill_modules[MOS_PREFILL_MODULES]={']
-    lines += ['{%dULL,%dULL},' % r for r in rows]
-    lines += ['};', 'enum mos_prefill_kernel {']
-    lines += [f'MOS_PREFILL_{kernel.upper()},' for kernel, _, _ in entries]
-    lines += ['MOS_PREFILL_KERNELS};', 'struct mos_prefill_entry {mos_u32 module;const char *name;};',
-              'static const struct mos_prefill_entry mos_prefill_entries[MOS_PREFILL_KERNELS]={']
-    lines += ['{%dU,"%s"},' % (m, f) for _, m, f in entries]
-    lines += ['};']
-    # ggml's MMQ launch table for the expert formats: each row's kernel and
-    # its stream-k fixup, by their rows in the kernel table.
-    index = {kernel: n for n, (kernel, _, _) in enumerate(entries)}
-    lines += ['struct mos_prefill_mmq {mos_u32 type,fallback,j,i,threads,stream_k,shared,layout,kernel,fixup;};',
-              f'#define MOS_PREFILL_MMQ_ROWS {len(table)}U',
-              'static const struct mos_prefill_mmq mos_prefill_mmq[MOS_PREFILL_MMQ_ROWS]={']
-    lines += ['{%dU,%dU,%dU,%dU,%dU,%dU,%dU,%dU,%dU,%dU},' % (t, fb, j, i, threads, sk, shared, layout,
-              index[f'mmq_{t}_{j}_{fb}'], index[f'fixup_{t}_{j}_{fb}'])
-              for t, fb, j, i, threads, occupancy, sk, shared, layout in table]
-    lines += ['};', 'static const mos_u32 mos_prefill_quantize[][2]={']
-    lines += ['{%dU,%dU},' % (index.get(f'quantize_{layout}_0', len(entries)), index.get(f'quantize_{layout}_1', len(entries)))
-              for layout in range(max(row[8] for row in table) + 1)]
-    lines += ['};']
-    return payload, lines, dict(executable=str(executable), modules=len(rows), kernels=len(entries), bytes=cursor,
-                                mmq_rows=len(table), parallel_gemm=parallel)
+    return payload, [], dict(executable=str(executable),modules=len(chosen),kernels=len(roles),
+                             bytes=len(data),mmq_rows=len(table),parallel_gemm=parallel)

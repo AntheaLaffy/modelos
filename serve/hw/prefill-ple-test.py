@@ -16,7 +16,6 @@ prefix=r'''
 #undef main
 #include <errno.h>
 typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
-#define MOS_PREFILL_CHUNK 512U
 #define MOS_STRATA_SLOTS 4U
 #define PF_WAIT_NS 20000000000ULL
 #define PF_SEM_H 52
@@ -60,8 +59,10 @@ main=r'''
 static float output[512*2560+1];
 static struct mos_source_object table={.bytes=128*90,.logical=LOGICAL,.shape={160,128,0,0},.dtype=20,.kind=1};
 static struct joint_owner owner;
+static int owned_tokens[512];
 static void fresh(void) {
  reset();memset(&owner,0,sizeof(owner));owner.prefill.host.cpu=output;
+ owner.prefill.ple_job.tokens=owned_tokens;owner.prefill.ple_job.capacity=512;
  owner.instance.binding=(struct mos_strata_instance_binding){&table,buffer,(uintptr_t)buffer};
  gpu_pending=gpu_polls=0;gpu_error=submit_error=0;clock_ns=0;allow=true;
  output[512*2560]=42;
@@ -126,6 +127,11 @@ int main(void) {
  assert(prefill_ple_job_start(&owner.prefill.ple_job,&table,tokens,counts,
   (const int (*)[2])histories,2,buffer,(uintptr_t)buffer,output,12*10240-1)==-22);
  assert(!owner.prefill.ple_job.active&&output[512*2560]==42);
+ owner.prefill.ple_job.capacity=11;
+ assert(prefill_ple_job_start(&owner.prefill.ple_job,&table,tokens,counts,
+  (const int (*)[2])histories,2,buffer,(uintptr_t)buffer,output,sizeof(output))==-22);
+ assert(owner.prefill.ple_job.tokens==owned_tokens&&!owner.prefill.ple_job.active);
+
  return 0;
 }
 '''

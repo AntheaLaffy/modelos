@@ -151,13 +151,15 @@ def prepare(config, header, *, programs=None, graphs=None):
         text_bytes = text_source.stat().st_size
     # Strata's prompt-path kernel modules, from the executable that recorded
     # the Programs, follow the vocabulary in the same source.
-    prefill_source, prefill_lines, prefill_report = None, ['#define MOS_PREFILL_MODULES 0U'], None
+    prefill_source, prefill_lines, prefill_report = None, [], None
     checkpoint_bytes=b''
     if config.get('prefill_executable') is not None:
         catalog = json.loads(Path(m['source_catalog']).with_name('catalog.json').read_text())['objects']
         expert_types = {o['dtype'] for name, o in catalog.items() if name.endswith('_exps.weight')}
+        arguments = json.loads((Path(m['source_run'])/'config.json').read_text())['args']
         prefill_source, prefill_lines, prefill_report = prefill_modules(config['prefill_executable'], header.parent,
-                                                                        expert_types, config.get('prefill_gemm_modules', ()))
+                                                                        expert_types, config.get('prefill_gemm_modules', ()),
+                                                                        chunk=int(arguments[arguments.index('--prefill')+1]))
         weight_lines, prefill_report['weights'] = prefill_weights(
             m['source_pack'], Path(m['source_catalog']).with_name('catalog.json'), m)
         prefill_lines += weight_lines
@@ -167,16 +169,14 @@ def prepare(config, header, *, programs=None, graphs=None):
         arguments = json.loads((Path(m['source_run'])/'config.json').read_text())['args']
         checkpoint_bytes=initial_checkpoint(json.loads(Path(config['prefill_state']).read_text()),
             prefill_report['weights']['geometry'],int(arguments[arguments.index('--max-context')+1]))
-        # The prompt chunk the source engine ran with (its --prefill).
-        prefill_lines.append(f"#define MOS_PREFILL_CHUNK {int(arguments[arguments.index('--prefill')+1])}U")
     prefill_bytes = prefill_source.stat().st_size if prefill_source is not None else 0
     payload, control_lines, control_report = controls(config.get('control_directory'), m, raw, header, aliases, text_bytes+prefill_bytes)
     text_offset = payload.stat().st_size
-    prefill_lines.append(f'#define MOS_PREFILL_OFFSET {text_offset+text_bytes}ULL')
+    prompt_offset=(text_offset+text_bytes+7)&~7
     parts = [part for part in (text_source, prefill_source) if part is not None]
     checkpoint_source=None
     if checkpoint_bytes:
-        checkpoint_offset=(text_offset+text_bytes+prefill_bytes+7)&~7
+        checkpoint_offset=(prompt_offset+prefill_bytes+7)&~7
         checkpoint_source=dict(offset=checkpoint_offset,bytes=len(checkpoint_bytes))
     if parts or checkpoint_bytes:
         # Keep the model's vocabulary and prompt modules in the existing kind8
@@ -186,6 +186,8 @@ def prepare(config, header, *, programs=None, graphs=None):
         try:
             with temporary.open('wb') as output:
                 for part in (payload, *parts):
+                    if part == prefill_source:
+                        output.write(bytes(prompt_offset-output.tell()))
                     with part.open('rb') as source:
                         shutil.copyfileobj(source, output, 4 << 20)
                 if checkpoint_bytes:
@@ -205,6 +207,7 @@ def prepare(config, header, *, programs=None, graphs=None):
         description = dict(key=2, name=text_meta['model'], context=context, vocab=text_meta['vocab'])
         footer = flash_descriptor(payload_bytes=payload.stat().st_size, programs=programs,
             data=tensor_source,controls=control_report['source'] if control_report else None,graphs=graphs,
+            prompt=dict(offset=prompt_offset,bytes=prefill_bytes) if prefill_bytes else None,
             text=dict(offset=text_offset,bytes=text_bytes),state=checkpoint_source,initialization=payload,**description)
         combined = header.parent/'strata-model-initialization.bin'
         temporary = combined.with_suffix('.next')

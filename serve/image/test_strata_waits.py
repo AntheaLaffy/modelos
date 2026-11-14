@@ -28,8 +28,37 @@ class StrataWaits(unittest.TestCase):
             folder=Path(folder);header=folder/'graph-config.h'
             report=prepare(inputs['offload_graphs'],header,programs=inputs['offload_programs'])
             self.assertGreater(sum(t['direct_waits'] for t in report['templates']),0)
+            from serve.image.strata_data import prepare as prepare_data
+            from serve.image.strata_programs import prepare as prepare_programs
+            _,programs=prepare_programs(inputs['offload_programs'])
+            data_header=folder/'strata-data.h'
+            payload,data=prepare_data(inputs['offload_data'],data_header,
+                programs=programs['source'],graphs=report['source'])
+            self.assertGreater(data['prefill']['kernels'],0)
+            from serve.image.strata_data import live_roles
+            identity=json.loads(Path(data['manifest']).read_text())
+            aliases=[(n,a['va'],bank['backing_bytes'])
+                for n,bank in enumerate(identity['banks']) for a in bank['aliases']]
+            lines,_=live_roles(identity,aliases)
+            with data_header.open('a') as stream:stream.write('\n'.join(lines)+'\n')
+            # Probe the actual full producer's catalogue through its Rust ABI.
+            from models.flash.test_prompt import Source
+            import ctypes as c
+            lib=folder/'prompt.so'
+            subprocess.run(['rustc','--edition=2021','--crate-type=cdylib',
+                'models/flash/mod.rs','-Awarnings','-Cpanic=abort','-o',str(lib)],cwd=repo,check=True)
+            native=c.CDLL(str(lib))
+            native.mos_model_flash_prompt_parse.argtypes=[c.c_void_p,c.c_uint64,c.POINTER(Source)]
+            with payload.open('rb') as stream:
+                stream.seek((data['tokenizer']['offset']+data['tokenizer']['bytes']+7)&~7)
+                catalogue=stream.read(data['prefill']['bytes'])
+            raw=c.create_string_buffer(catalogue);source=Source()
+            self.assertEqual(native.mos_model_flash_prompt_parse(raw,len(catalogue),c.byref(source)),0)
+            self.assertEqual((source.modules,source.kernels),
+                (data['prefill']['modules'],data['prefill']['kernels']))
+
             overlay=folder/'overlay.json'
-            overlay.write_text(json.dumps(dict(version=0,roots=[dict(type='file',name=str(build/'init/modelos_role/gpu/strata-graph-data.h'),**{'external-contents':str(header)})])))
+            overlay.write_text(json.dumps(dict(version=0,roots=[dict(type='file',name=str(build/'init/modelos_role/gpu'/name),**{'external-contents':str(path)}) for name,path in [('strata-graph-data.h',header),('strata-data.h',data_header)]])))
             original=shlex.split(command.read_text().splitlines()[0].split(':=',1)[1])
             args=[];skip=False
             for arg in original[1:]:

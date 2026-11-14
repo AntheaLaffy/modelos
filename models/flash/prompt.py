@@ -1,0 +1,45 @@
+"""Flash prompt Program catalogue. Opaque device modules stay byte for byte."""
+import struct
+
+HEADER = struct.Struct('<8sIIQ14I')
+MODULE = struct.Struct('<QQ')
+ENTRY = struct.Struct('<II')
+MMQ = struct.Struct('<10I')
+QUANTIZE = struct.Struct('<II')
+
+def encode(modules, entries, mmq, quantize, *, nv_module, nv_asm, chunk, parallel):
+    """One immutable part: typed host metadata, names, then original ELF bytes."""
+    if not modules or not entries or not mmq or not quantize or chunk <= 0:
+        raise ValueError('Incomplete Flash prompt catalogue')
+    ma = HEADER.size
+    ea = ma + len(modules)*MODULE.size
+    qa = ea + len(entries)*ENTRY.size
+    za = qa + len(mmq)*MMQ.size
+    na = za + len(quantize)*QUANTIZE.size
+    names = bytearray()
+    erows = []
+    for module, name in entries:
+        if name is None:
+            if module != 0xffffffff:
+                raise ValueError('Absent prompt role has a module')
+            erows.append(ENTRY.pack(module, 0))
+        else:
+            if not 0 <= module < len(modules) or not name or '\0' in name:
+                raise ValueError('Invalid prompt entry')
+            erows.append(ENTRY.pack(module, na+len(names)))
+            names.extend(name.encode('ascii')+b'\0')
+    names.extend(bytes(-len(names) % 8))
+    pa = na+len(names)
+    blobs, rows, cursor = [], [], pa
+    for blob in modules:
+        if not blob:
+            raise ValueError('Empty prompt module')
+        rows.append(MODULE.pack(cursor,len(blob)))
+        blobs.append(blob+bytes(-len(blob) % 8))
+        cursor += len(blobs[-1])
+    if nv_module == nv_asm or not all(0 <= i < len(modules) for i in (nv_module,nv_asm)):
+        raise ValueError('Invalid NVIDIA prompt module ownership')
+    header = HEADER.pack(b'MOSPRM01',1,HEADER.size,cursor,len(modules),len(entries),
+        len(mmq),len(quantize),ma,ea,qa,za,na,pa,nv_module,nv_asm,chunk,int(parallel))
+    return (header+b''.join(rows)+b''.join(erows)+b''.join(MMQ.pack(*r) for r in mmq)+
+            b''.join(QUANTIZE.pack(*r) for r in quantize)+names+b''.join(blobs))

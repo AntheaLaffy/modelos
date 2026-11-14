@@ -5,7 +5,8 @@
  * on the Flash owner. Its kernels are Strata's own modules, carried by the
  * Image (serve/image/prefill_modules.py) and loaded into VRAM once when the
  * Model binds. Each launch then binds fresh arguments to a kernel's entry. */
-#if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
+#if defined(MOS_PREFILL_LAYERS)
+#include "../../models/flash/prompt.h"
 #include "prefill-resident.h"
 #include "prefill-share.h"
 #include "prefill-ple.h"
@@ -28,12 +29,15 @@ struct prefill_buffers {
 struct prefill_path {
  bool resident_prefix;   /* copied from the Instance policy before a prompt */
  struct joint_object code;   /* every module's relocated image, in VRAM */
- u64 module_va[MOS_PREFILL_MODULES];
+ struct mos_flash_prompt_source source;
+ struct joint_object metadata; /* charged per-Image host binding arrays */
+ u64 *module_va,*module_offset;
+ struct mos_prefill_entry *entries;
  /* Each kernel's entry: program and module constant banks at their VRAM
   * addresses; bank 0 is the launch's own. */
- struct mos_native_prepared kernels[MOS_PREFILL_KERNELS];
+ struct mos_native_prepared *kernels;
  struct joint_object tpl;       /* each kernel's constant bank template, RAM */
- u64 tpl_off[MOS_PREFILL_KERNELS];
+ u64 *tpl_off;
  u32 local_bytes,shared_bytes;   /* the largest per-thread local and static shared need */
  u32 weights;                    /* per-layer tensors the Image places */
  struct joint_object work;       /* one chunk's buffers, VRAM */

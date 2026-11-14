@@ -8,7 +8,8 @@
  * prompt's existing limits, not additional padding or new workload shapes. */
 struct prefill_ple_job {
  struct mos_ple_input input;
- int tokens[MOS_PREFILL_CHUNK],history[MOS_STRATA_SLOTS][2];
+ int *tokens;mos_u32 capacity;
+ int history[MOS_STRATA_SLOTS][2];
  mos_u32 counts[MOS_STRATA_SLOTS],sequences,sequence,at,within;
  const struct mos_source_object *source;
  const unsigned char *buffer;mos_u64 physical;
@@ -21,15 +22,15 @@ static inline int prefill_ple_job_start(struct prefill_ple_job *p,
  mos_u64 physical,float *output,mos_u64 bytes)
 {
  if(p->active)return -16;
- if(!source||!tokens||!counts||!history||!buffer||!physical||!output||
+ if(!p->tokens||!p->capacity||!source||!tokens||!counts||!history||!buffer||!physical||!output||
     !sequences||sequences>MOS_STRATA_SLOTS)return -22;
  mos_u32 rows=0;
  for(mos_u32 n=0;n<sequences;n++) {
-  if(!counts[n]||counts[n]>MOS_PREFILL_CHUNK-rows)return -22;
+  if(!counts[n]||counts[n]>p->capacity-rows)return -22;
   rows+=counts[n];
  }
  if(bytes<(mos_u64)rows*10240)return -22;
- *p=(struct prefill_ple_job){.source=source,.buffer=buffer,.physical=physical,
+ *p=(struct prefill_ple_job){.tokens=p->tokens,.capacity=p->capacity,.source=source,.buffer=buffer,.physical=physical,
   .output=output,.sequences=sequences,.active=true};
  memcpy(p->tokens,tokens,rows*sizeof(int));
  memcpy(p->counts,counts,sequences*sizeof(*counts));

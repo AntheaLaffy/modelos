@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Strata's batched prompt path on the Flash owner (see prefill.h). Included
  * by model.c: it uses the owner's objects, frame and channel. */
-#if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
+#if defined(MOS_PREFILL_LAYERS)
 #include "prefill-share.h"
 #include "prefill-gemm.h"
 /* Strata's prompt kernels are compiled with these launch shapes
@@ -86,6 +86,7 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
  const struct prefill_args *args) {
  if(args->error)return args->error;
  struct prefill_path *p=&o->prefill;
+ if(k>=p->source.kernels||!p->entries[k].name)return -EOPNOTSUPP;
  const struct mos_native_prepared *entry=p->kernels+k;
  struct mos_native_program_op op={.prototype=entry,
   .bank_template=(const u8 *)p->tpl.cpu+p->tpl_off[k],.template_bytes=entry->constant0_bytes,
@@ -95,7 +96,7 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
   .release_address=p->push.va+PF_SEM_D,.release_value=p->d_value+1,.first_root=p->d_value==0};
  u64 begin=role_now_ns();
  int rc=mos_native_program_append(&p->run,p->stage.cpu,p->stage.bytes,p->list.va,&op);
- if(rc)pr_err("ROLE_FLASH_PREFILL_LAUNCH_ERROR status=%d kernel=%s args=%u used=%u\n",rc,mos_prefill_entries[k].name,args->n,args->used);
+ if(rc)pr_err("ROLE_FLASH_PREFILL_LAUNCH_ERROR status=%d kernel=%s args=%u used=%u\n",rc,p->entries[k].name,args->n,args->used);
  else {p->bind_ns+=role_now_ns()-begin;p->launches++;}
  return rc;
 }
@@ -334,9 +335,9 @@ static int prefill_cutlass(struct joint_owner *o,bool bf16,u64 x,u32 ldx,u64 w,u
  * kernels' own alignment (align8 on the depth and rows, 16 bytes on the output) applies. */
 static int prefill_gemm(struct joint_owner *o,bool bf16,u64 x,u32 ldx,u64 w,u64 y,u32 ldy,u32 rows,u32 cols,u32 depth,u32 accumulate) {
  if(!cols||depth%8||ldx%8||ldy%4||cols>ldy||(x&15)||(w&15)||(y&15))return -EOPNOTSUPP;
-#if defined(MOS_PREFILL_PARALLEL_GEMM)&&MOS_PREFILL_PARALLEL_GEMM&&MOS_PREFILL_PARALLEL_DISPATCH
+#if MOS_PREFILL_PARALLEL_DISPATCH
  struct prefill_parallel_shape shape;
- if(prefill_parallel_shape(bf16,rows,cols,depth,&shape)) {
+ if((o->prefill.source.flags&1)&&prefill_parallel_shape(bf16,rows,cols,depth,&shape)) {
   struct prefill_path *p=&o->prefill;struct prefill_args a={0};u8 params[360];int rc;
   u64 bytes=(u64)rows*cols*shape.parts*sizeof(float);
   if(bytes>p->gemm_partial_bytes)return -ENOSPC;
@@ -501,8 +502,8 @@ static int prefill_mmq(struct joint_owner *o,const struct prefill_product *q) {
  struct prefill_path *p=&o->prefill;const struct mos_prefill_mmq *best=NULL;struct prefill_args a;
  u32 fallback=q->w_rows%128!=0,elements,bytes,best_tiles=~0U;int rc;
  rc=prefill_blocks(q->type,&elements,&bytes);if(rc)return rc;
- for(u32 r=0;r<MOS_PREFILL_MMQ_ROWS&&best_tiles>1;r++) {
-  const struct mos_prefill_mmq *m=mos_prefill_mmq+r;
+ for(u32 r=0;r<p->source.mmq_rows&&best_tiles>1;r++) {
+  const struct mos_prefill_mmq *m=p->source.mmq+r;
   if(m->type!=q->type||m->fallback!=fallback||m->shared>PF_SHARED_LIMIT)continue;
   u32 tiles=DIV_ROUND_UP(q->max_rows,m->j);
   if(tiles<best_tiles){best=m;best_tiles=tiles;}
@@ -529,11 +530,11 @@ static int prefill_mmq(struct joint_owner *o,const struct prefill_product *q) {
 /* quantize_mmq_q8_1 for the weight type's layout: a scatter writes each
  * token once to all its grouped rows (slot), else rows in order. */
 static int prefill_quantize(struct joint_owner *o,u32 type,u64 x,u64 slot,u64 xq,u32 cols,u32 rows,u32 out_rows,u32 per_token) {
- const struct mos_prefill_mmq *m=NULL;struct prefill_args a={0};u64 width=ALIGN(cols,512);
- for(u32 r=0;r<MOS_PREFILL_MMQ_ROWS&&!m;r++)if(mos_prefill_mmq[r].type==type)m=mos_prefill_mmq+r;
- if(!m||m->layout>=ARRAY_SIZE(mos_prefill_quantize))return -EOPNOTSUPP;
- u32 kernel=mos_prefill_quantize[m->layout][slot!=0];
- if(kernel>=MOS_PREFILL_KERNELS)return -EOPNOTSUPP;
+ struct prefill_path *p=&o->prefill;const struct mos_prefill_mmq *m=NULL;struct prefill_args a={0};u64 width=ALIGN(cols,512);
+ for(u32 r=0;r<p->source.mmq_rows&&!m;r++)if(p->source.mmq[r].type==type)m=p->source.mmq+r;
+ if(!m||m->layout>=p->source.quantize_rows)return -EOPNOTSUPP;
+ u32 kernel=p->source.quantize[m->layout][slot!=0];
+ if(kernel>=p->source.kernels)return -EOPNOTSUPP;
  PA64(&a,x);PA64(&a,slot);PA64(&a,xq);PA64(&a,cols);
  if(slot){PA64(&a,0);PA64(&a,cols);PA64(&a,0);}
  else{PA64(&a,cols);PA64(&a,(u64)rows*cols);PA64(&a,(u64)rows*cols);}
@@ -1029,7 +1030,7 @@ static int prefill_workspace(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;struct prefill_buffers *b=&p->buf;
  const struct mos_prefill_geometry *g=&mos_prefill_geometry;
  const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
- u64 t=MOS_PREFILL_CHUNK,d=(u64)g->n*g->hc,c=g->zv+2ULL*g->hk*g->s,tk=t*g->top_k,end=0,gub=0,db=0,blob=0;
+ u64 t=p->source.chunk,d=(u64)g->n*g->hc,c=g->zv+2ULL*g->hk*g->s,tk=t*g->top_k,end=0,gub=0,db=0,blob=0;
  u64 nb=DIV_ROUND_UP(min_t(u64,PF_GSB,t),PF_GCH),max_j=0,max_i=0;int rc;
  u64 qz=(u64)g->heads*g->head_dim,cap=g->idx_top_k+PF_IDX_BLOCK-1,max_blocks=mos_prefill_kv[0].max_cells/PF_IDX_BLOCK+2;
  for(u32 l=0;l<MOS_PREFILL_LAYERS;l++)for(u32 r=0;r<MOS_PREFILL_ROLES;r++)
@@ -1039,12 +1040,12 @@ static int prefill_workspace(struct joint_owner *o) {
   if((rc=prefill_blocks(f->gu_type,&ge,&gb))||(rc=prefill_blocks(f->down_type,&de,&dbb)))return rc;
   gub=max_t(u64,gub,2ULL*f->n_ff*(f->n_embd/ge)*gb);db=max_t(u64,db,(u64)f->n_embd*(f->n_ff/de)*dbb);blob=max_t(u64,blob,f->blob_bytes);
  }
- for(u32 r=0;r<MOS_PREFILL_MMQ_ROWS;r++){max_j=max_t(u64,max_j,mos_prefill_mmq[r].j);max_i=max_t(u64,max_i,mos_prefill_mmq[r].i);}
+ for(u32 r=0;r<p->source.mmq_rows;r++){max_j=max_t(u64,max_j,p->source.mmq[r].j);max_i=max_t(u64,max_i,p->source.mmq[r].i);}
  rc=m3_gpu_compute_units(&p->units);if(rc)return rc;
  p->gemm_partial_bytes=0;
  p->ring_stride=ALIGN(blob,256);p->fixup_bytes=(u64)p->units*max_i*max_j*sizeof(float);
-#if defined(MOS_PREFILL_PARALLEL_GEMM)&&MOS_PREFILL_PARALLEL_GEMM&&MOS_PREFILL_PARALLEL_DISPATCH
- p->gemm_partial_bytes=min_t(u64,t,192)*max_t(u64,11ULL*g->lr,max_t(u64,7ULL*g->experts,5ULL*g->ff))*sizeof(float);
+#if MOS_PREFILL_PARALLEL_DISPATCH
+ if(p->source.flags&1)p->gemm_partial_bytes=min_t(u64,t,192)*max_t(u64,11ULL*g->lr,max_t(u64,7ULL*g->experts,5ULL*g->ff))*sizeof(float);
 #endif
  struct {u64 *at,bytes;} carve[]={
   {&b->emb,t*g->n*4},{&b->R,t*d*4},{&b->grs,t*g->hc*4},{&b->xn16,t*d*2},{&b->lo,t*g->lr*4},{&b->lo16,t*g->lr*2},
@@ -1056,7 +1057,7 @@ static int prefill_workspace(struct joint_owner *o) {
   {&b->hq,prefill_q8_bytes(tk,g->ff)},{&b->dm,tk*g->n*4},{&b->sgate,t*g->ff*4},{&b->sup,t*g->ff*4},{&b->sh_h,t*g->ff*2},
   {&b->shared,t*g->n*4},{&b->sg,t*4},{&b->grp_gu,PF_MMQ_GROUP*gub+PF_MMQ_TAIL},{&b->grp_d,PF_MMQ_GROUP*db+PF_MMQ_TAIL},
   {&b->fixup,p->fixup_bytes},{&b->ring,PF_STAGE_GROUP*p->ring_stride},
-#if defined(MOS_PREFILL_PARALLEL_GEMM)&&MOS_PREFILL_PARALLEL_GEMM&&MOS_PREFILL_PARALLEL_DISPATCH
+#if MOS_PREFILL_PARALLEL_DISPATCH
   {&b->gemm_partials,p->gemm_partial_bytes},
 #endif
   {&b->ple_key,PF_PLE_BATCH*d*4},{&b->ple_query,PF_PLE_BATCH*d*4},{&b->ple_gated,PF_PLE_BATCH*d*4},{&b->ple_value,PF_PLE_BATCH*g->n*4},
@@ -1104,35 +1105,57 @@ static int prefill_workspace(struct joint_owner *o) {
  * kernel's entry at its loaded address. The stage is retired afterwards. */
 static int prefill_load(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
- const u8 *modules=(const u8 *)o->load_raw+MOS_PREFILL_OFFSET;
+ const u8 *modules;struct mos_image_text_source source;
  struct joint_object stage={0};u64 began=role_now_ns();
  /* The CE copies use the initialization command region, idle once the
   * device banks fenced; one release word carries the last copy's value. */
  u32 *commands=(void *)((u8 *)o->frame.cpu+o->qb+o->command_bytes),words=0,value=0;
- u64 offset[MOS_PREFILL_MODULES],end=0,ticket,signal=o->frame.va+o->release_offset;
+ u64 *offset,end=0,ticket,signal=o->frame.va+o->release_offset;
  int rc,retired,line=0;struct mos_native_symbol nv[3];
- if(MOS_PREFILL_OFFSET>o->load_raw_bytes||MOS_PREFILL_BYTES>o->load_raw_bytes-MOS_PREFILL_OFFSET)return -EINVAL;
- for(u32 m=0;m<MOS_PREFILL_MODULES;m++) {
+ rc=mos_image_directory_prompt(o->load_raw,o->load_raw_bytes,&source);if(rc)return rc;
+ if(!source.bytes)return 0;
+ modules=(const u8 *)o->load_raw+source.offset;
+ rc=mos_model_flash_prompt_parse(modules,source.bytes,&p->source);if(rc)return rc;
+ if(p->source.kernels<MOS_PREFILL_ROLE_COUNT)return -EINVAL;
+ /* All counts are u32 and each ABI stride is bounded by sizeof on this
+  * target. One charged Object owns these arrays through final retirement. */
+ u64 at=0,mv=at;at+=8ULL*p->source.modules;
+ u64 mo=at;at+=8ULL*p->source.modules;
+ u64 en=at;at+=sizeof(*p->entries)*(u64)p->source.kernels;
+ u64 ke=at;at+=sizeof(*p->kernels)*(u64)p->source.kernels;
+ u64 to=at;at+=8ULL*p->source.kernels;
+ u64 tt=at;at+=sizeof(int)*(u64)p->source.chunk;
+ rc=joint_object_new(&p->metadata,0,ALIGN(at,4096),4096);if(rc)return rc;
+ p->module_va=(void *)((u8 *)p->metadata.cpu+mv);
+ offset=p->module_offset=(void *)((u8 *)p->metadata.cpu+mo);
+ p->entries=(void *)((u8 *)p->metadata.cpu+en);
+ p->kernels=(void *)((u8 *)p->metadata.cpu+ke);
+ p->tpl_off=(void *)((u8 *)p->metadata.cpu+to);
+ p->ple_job.tokens=(void *)((u8 *)p->metadata.cpu+tt);p->ple_job.capacity=p->source.chunk;
+ for(u32 k=0;k<p->source.kernels;k++) {
+  rc=mos_model_flash_prompt_entry(&p->source,k,p->entries+k);if(rc){line=__LINE__;goto out;}
+ }
+ for(u32 m=0;m<p->source.modules;m++) {
   size_t bytes;
-  rc=mos_native_module_bytes(modules+mos_prefill_modules[m].offset,mos_prefill_modules[m].bytes,&bytes);if(rc){line=__LINE__;goto out;}
+  rc=mos_native_module_bytes(modules+p->source.module[m].offset,p->source.module[m].bytes,&bytes);if(rc){line=__LINE__;goto out;}
   offset[m]=ALIGN(end,4096);end=offset[m]+bytes;
  }
  rc=joint_object_new(&p->code,1,ALIGN(end,4096),2ULL<<20);if(rc){line=__LINE__;goto out;}
- for(u32 m=0;m<MOS_PREFILL_MODULES;m++)p->module_va[m]=p->code.va+offset[m];
+ for(u32 m=0;m<p->source.modules;m++)p->module_va[m]=p->code.va+offset[m];
  {
   /* NVIDIA's vprintf and __assertfail (libcuda's own module) and the syscall table that module calls:
    * every module binds them by name. */
   static const char *const names[ARRAY_SIZE(nv)]={"vprintf","__assertfail","__cuda_syscall_asmFuncs"};
-  static const u32 owner[ARRAY_SIZE(nv)]={MOS_PREFILL_NV_MODULE,MOS_PREFILL_NV_MODULE,MOS_PREFILL_NV_ASM_MODULE};
+  const u32 owner[ARRAY_SIZE(nv)]={p->source.nv_module,p->source.nv_module,p->source.nv_asm};
   for(u32 n=0;n<ARRAY_SIZE(nv);n++) {
-   const struct mos_prefill_module *t=mos_prefill_modules+owner[n];size_t at;
+   const struct mos_prefill_module *t=p->source.module+owner[n];size_t at;
    rc=mos_native_function_offset(modules+t->offset,t->bytes,(const u8 *)names[n],strlen(names[n]),&at);if(rc){line=__LINE__;goto out;}
    nv[n]=(struct mos_native_symbol){(const u8 *)names[n],strlen(names[n]),p->module_va[owner[n]]+at};
   }
  }
  rc=joint_object_new(&stage,0,ALIGN(end,4096),4096);if(rc){line=__LINE__;goto out;}
- for(u32 m=0;m<MOS_PREFILL_MODULES;m++) {
-  rc=mos_native_load(modules+mos_prefill_modules[m].offset,mos_prefill_modules[m].bytes,p->module_va[m],
+ for(u32 m=0;m<p->source.modules;m++) {
+  rc=mos_native_load(modules+p->source.module[m].offset,p->source.module[m].bytes,p->module_va[m],
    (u8 *)stage.cpu+offset[m],stage.bytes-offset[m],nv,ARRAY_SIZE(nv));
   if(rc){line=__LINE__;goto out;}
  }
@@ -1151,17 +1174,17 @@ static int prefill_load(struct joint_owner *o) {
   * (mos_native_entry_template, then mos_native_rebind). */
  {
   u64 total=0;
-  for(u32 k=0;k<MOS_PREFILL_KERNELS;k++) {
-   const struct mos_prefill_entry *e=mos_prefill_entries+k;
-   const struct mos_prefill_module *m=mos_prefill_modules+e->module;
+  for(u32 k=0;k<p->source.kernels;k++) {
+   const struct mos_prefill_entry *e=p->entries+k;if(!e->name)continue;
+   const struct mos_prefill_module *m=p->source.module+e->module;
    rc=mos_native_requirements(modules+m->offset,m->bytes,(const u8 *)e->name,strlen(e->name),p->kernels+k);if(rc){line=__LINE__;goto out;}
    p->tpl_off[k]=total;total=ALIGN(total+p->kernels[k].constant0_bytes,64);
   }
   rc=joint_object_new(&p->tpl,0,ALIGN(total,4096),4096);if(rc){line=__LINE__;goto out;}
   struct mos_native_windows windows={o->graphs.context->shared_window,o->graphs.context->local_window};
-  for(u32 k=0;k<MOS_PREFILL_KERNELS;k++) {
-   const struct mos_prefill_entry *e=mos_prefill_entries+k;
-   const struct mos_prefill_module *m=mos_prefill_modules+e->module;
+  for(u32 k=0;k<p->source.kernels;k++) {
+   const struct mos_prefill_entry *e=p->entries+k;if(!e->name)continue;
+   const struct mos_prefill_module *m=p->source.module+e->module;
    struct mos_native_prepared *d=p->kernels+k;u64 bytes=d->constant0_bytes;
    rc=mos_native_entry_template(modules+m->offset,m->bytes,(const u8 *)e->name,strlen(e->name),p->module_va[e->module],64,
     (u8 *)p->tpl.cpu+p->tpl_off[k],bytes,&windows,d);if(rc){line=__LINE__;goto out;}
@@ -1182,9 +1205,9 @@ static int prefill_load(struct joint_owner *o) {
  rc=prefill_workspace(o);if(rc){line=__LINE__;goto out;}
  p->ready=true;
  pr_info("ROLE_FLASH_PREFILL_MODULES modules=%u kernels=%u code_bytes=%llu copies=%u local_bytes_max=%u shared_bytes_max=%u layers=%u weights=%u from_disk=%u gdn_state=%llx qsa_layers=%u chunk=%u work_bytes=%llu elapsed_ns=%llu\n",
-  (u32)MOS_PREFILL_MODULES,(u32)MOS_PREFILL_KERNELS,p->code.bytes,value,p->local_bytes,p->shared_bytes,
+  (u32)p->source.modules,(u32)p->source.kernels,p->code.bytes,value,p->local_bytes,p->shared_bytes,
   (u32)MOS_PREFILL_LAYERS,p->weights,(u32)MOS_PREFILL_SOURCES,(u64)MOS_PREFILL_GDN_STATE,(u32)MOS_PREFILL_QSA_LAYERS,
-  (u32)MOS_PREFILL_CHUNK,p->work.bytes,role_now_ns()-began);
+  (u32)p->source.chunk,p->work.bytes,role_now_ns()-began);
 out:
  if(rc)pr_err("ROLE_FLASH_PREFILL_ERROR status=%d line=%d\n",rc,line);
  retired=stage.bytes?joint_object_retire(&stage):0;
@@ -1480,7 +1503,7 @@ static int prefill_prompt_multi(struct joint_owner *o,const int *tokens,const u3
  if(!n||n>MOS_STRATA_SLOTS)return -EINVAL;
  for(u32 i=0;i<n;i++){if(!counts[i]||banks[i]>=MOS_STRATA_SLOTS)return -EINVAL;seq[i]=(struct prefill_seq){.row0=total,.rows=counts[i],.bank=banks[i]};
   memcpy(seq[i].history,o->slot_versions[banks[i]].history,sizeof(seq[i].history));total+=counts[i];}
- if(total>MOS_PREFILL_CHUNK)return -EINVAL;
+ if(total>p->source.chunk)return -EINVAL;
  u64 begin=role_now_ns();
 
  p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->segments=p->cpu_ns=p->cpu_experts=p->cpu_rows_total=0;
@@ -1535,8 +1558,8 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
  p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->segments=p->cpu_ns=p->cpu_experts=p->cpu_rows_total=0;
  prefill_stage_reset(p);
  memcpy(history,o->instance.version.history,sizeof(history));
- for(u32 c0=0;c0<n&&!rc;c0+=MOS_PREFILL_CHUNK) {
-  u32 rows=min_t(u32,MOS_PREFILL_CHUNK,n-c0);
+ for(u32 c0=0;c0<n&&!rc;c0+=p->source.chunk) {
+  u32 rows=min_t(u32,p->source.chunk,n-c0);
   rc=prefill_chunk(o,tokens+c0,rows,(u64)position+c0,history);
 #if MOS_STRATA_DRAFT_HEAD
   if(!rc&&mos_strata_model_drafts(o)){u64 dt=role_now_ns();rc=prefill_draft_cells(o,tokens+c0,tokens+c0+rows,rows,(u64)position+c0);p->draft_ns+=role_now_ns()-dt;}
@@ -1572,7 +1595,7 @@ static int prefill_retire(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;int rc;
  if(p->ple_job.active||p->disk_ticket||p->disk_input.state!=MOS_EXPERT_EMPTY)return -EBUSY;
  p->ready=false;
- struct joint_object *objects[]={&p->tpl,&p->list,&p->stage,&p->cpush,&p->hmix,&p->hout,&p->cpuws,&p->push,&p->group_tables,&p->host,&p->work,&p->code};
+ struct joint_object *objects[]={&p->metadata,&p->tpl,&p->list,&p->stage,&p->cpush,&p->hmix,&p->hout,&p->cpuws,&p->push,&p->group_tables,&p->host,&p->work,&p->code};
  for(u32 i=0;i<ARRAY_SIZE(objects);i++)if(objects[i]->bytes&&(rc=joint_object_retire(objects[i])))return rc;
  return 0;
 }

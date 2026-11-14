@@ -664,3 +664,5 @@ impl TryFrom<u32> for ImageFormat {
 
 mod weights;
 pub use weights::{WeightPlan, mos_image_weight_plan};
+
+pub use directory::mos_image_directory_prompt;
