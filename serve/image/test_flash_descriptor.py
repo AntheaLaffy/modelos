@@ -467,7 +467,7 @@ class FlashDescriptor(unittest.TestCase):
         self.assertEqual(c.string_at(c.addressof(raw)+first.offset,first.bytes),live)
         self.assertEqual(c.string_at(c.addressof(raw)+second.offset,second.bytes),experts)
         _,root,_,_,_=LOCATOR.unpack_from(payload,len(payload)-LOCATOR.size)
-        for at,value in ((104,1),(104,first.offset+8-root),(104,0xffffffff),(108,1)):
+        for at,value in ((104,1),(104,first.offset-8-root),(104,0xffffffff),(108,1)):
             data=bytearray(payload);struct.pack_into('<I',data,root+at,value)
             storage=c.create_string_buffer(bytes(data));out=TextSource(91,92)
             self.assertLess(self.native.mos_image_directory_experts(storage,len(data),c.byref(out)),0)
