@@ -122,3 +122,12 @@ payload byte. Resume maps that same Object with a fresh lease and waits for
 its MMU fence. Consumers rebind addresses afterwards; no initialization or
 copy is implied. A suspended Object can be retired directly without a second
 unmap, while a pending suspension still owns its fence.
+
+
+A suspended mapped snapshot can relocate through its original ObjectMemory
+and Step disk owner. Its CPU pointer is unavailable while either source or
+destination belongs to an unfinished Move. Write/flush publication releases
+RAM; read publication resolves a fresh RAM pointer from that same Object
+generation, then a separate GPU mapping fence permits frame rebinding. Disk
+retirement frees its actual tier directly. Unknown transfers cannot retire or
+resume; a fenced failed transfer preserves its original location.

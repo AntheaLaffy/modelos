@@ -39,3 +39,30 @@ It compiles the production role queue and Rust adapter, emulates device DMA
 and used-ring entries, and checks write/flush/read byte agreement, permission
 and alignment rejection, and retention on malformed completions. It does not
 access a physical disk.
+
+
+`CacheQueue` projects one explicitly writable device into its own Disk
+namespace in the original ObjectMemory. `begin_move_within` restricts target
+placement there; free gaps in immutable Image namespaces are never cache
+capacity. There is no delegated allocator. The role binding in
+`serve/offload/cache-moves.rs` charges each stable job independently in RAM,
+then holds the non-Copy plan and the original `Step::Move` through
+`ObjectMove`. Data completion plus queued flush permits publication; accepted
+cancellation drains before abort, and uncertain ownership retains both ranges
+and metadata. A terminal receipt cannot advance a later ticket.
+
+The role virtio adapter has device-local, charged ring/status/staging storage.
+An immutable Expert source and a dedicated cache can coexist without sharing
+cookies, avail/used indices or reset lifetime. Reopening the same device is
+busy. Only acknowledged reset releases its DMA storage. The actual C/Rust
+fixture also executes the production cache bridge with the real ObjectMemory:
+write/flush releases RAM, the same Object generation returns to a different
+RAM address, immutable source gaps remain untouched, and job metadata retires.
+These are CPU transport contracts, not a physical-device result.
+
+`witness-flash-prefix-park-disk` reuses the existing four 2048/1 requests in two
+activations. It binds the dedicated writable device named by the actual
+launcher, before Flash activation. The final written volume is raw job data
+(`guest`/`modelos` `cache-output-0.raw`), retained after QEMU exits. The current
+transport is virtio backed by local NVMe. Direct NVMe controller cache writes,
+BAR peer-to-peer and power-loss/crash recovery are separate, unqualified work.

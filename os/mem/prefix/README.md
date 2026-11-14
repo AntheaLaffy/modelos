@@ -81,3 +81,15 @@ Per-Instance control snapshots expose Core's fenced hit/skipped counters by
 physical source tier and provider publications completed inside a producing
 Step. A parked RAM checkpoint does not create another publication or hit;
 pending/cancelled restores do not enter the serving counters.
+
+
+Provider snapshots can park the same radix entry in an explicitly admitted
+Disk tier. The existing MoveOp hides it and charges both backings until the
+provider's unmap/write/flush fence. Rebind charges RAM alongside Disk, reads
+back the same Object, checks its retained immutable schema, and remaps it
+before publishing the RAM candidate. Model pointers are detached only after
+parking; the key, Commit and logical Instance identity remain unchanged.
+The first restore after materialization reports Disk as its origin; subsequent
+resident restores report RAM. Moving and reactivating do not increment the
+publication count. CPU tests cover these contracts; actual served Disk reuse
+requires the disk parking witness's data fences, outputs and tier counters.
