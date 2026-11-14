@@ -278,3 +278,48 @@ including the exact-ids requirement; both facts are proven by a stub-server run
 of each form (segmented: 5/5 exact + 2 cases at 127/128 pass on completion;
 legacy: one wrong token of correct length fails with `exact_required=True`).
 
+## flash (E), 11-14 14:05Z: the smoke test's first real run -- Qwen3-0.6B exact, Flash decode fails
+
+`./modelos test smoke --wait` on HEAD `e1dc211b`, build `/workspaces/core/mtp-build` (the one DMA's r10
+left; I did not rebuild). Job `jobs/bench-smoke-head-128-1794663946031131191`, receipt `done.json`,
+client journal `modelos/capabilities/{client.jsonl,witness.sse,progress.json}`, guest log
+`modelos/eval-boot.log`. **Boundary: function only, no timing.**
+
+**Qwen3-0.6B: 2/2 cases exact against vLLM ids.** On the native route (`/generate/1`, resolved from the
+guest's own `default_instance`, no activation), both cases 128/128 agreement, 128/128 common prefix,
+`exact: true`, text identical:
+
+| case | agreement | prefix | exact |
+|---|---|---|---|
+| `sharegpt-4-128-fcbcdcbf395c` | 128/128 | 128/128 | yes |
+| `sharegpt-5-128-89e199092990` | 128/128 | 128/128 | yes |
+
+This is the first HEAD evidence that the native path produces the reference engine's tokens, not just a
+completed stream.
+
+**Qwen3.8-Flash-Next fails during its first Step's decode, after a correct prefill.** Sequence in
+`modelos/eval-boot.log`: `ROLE_FLASH_HTTP_READY instance=2`; a real request
+`ROLE_FLASH_PROMPT idx=0 count=142`; `ROLE_FLASH_PREFILL_TIME status=0 tokens=141 total_ns=408649335`
+(49 runs, 6157 launches, 7276 resident experts); then
+
+```
+MODEL_STEP_ERROR image=2 stage=poll status=-22
+MODEL_STEP_ERROR instance=2 stage=owner_poll status=-5
+owner Step poll failed status=-5; buffers quarantined
+```
+
+No `ROLE_FLASH_FIRST`, no `ROLE_FLASH_STEP_FAIL`, no `ROLE_FLASH_SUBMIT_REJECT`, no
+`ROLE_FLASH_SLOT_START_FAIL`. So the prefill Step completed its 141 rows and the **next** poll returned
+`-22`, and the failing guard printed nothing -- which places it in `serve/core/engine.c`'s own
+caller-side checks (the `-22` reaches `poll_batch` as `Error::Engine`, `poll_step` quarantines, the owner
+panics at `-5`). The candidates that can return `-EINVAL` on that path and print nothing are
+`joint_step_start`'s `t->rows > max_tokens` / `planned > max_tokens` (`serve/offload/model.c:1061,1068`)
+and the `if(!n) return -EINVAL` multi-prompt reader (`serve/core/engine.c:560`), but `n` there needs a
+one-token prompt and this request has 142, so it is the former. **`serve/core/engine.c` and
+`serve/offload/model.c` are DMA's files; I did not patch them.**
+
+Worth noting for whoever fixes it: both models' texts show the same shape as their references, so the
+witness and reference plumbing are working; this is the Flash Step path only.
+
+The scene's 5 Flash cases never ran, so its ratios are not yet measured; 8B's segment never ran because
+Flash's failure aborts the run.
