@@ -206,7 +206,7 @@ int main(void)
 
  /* Typed bank projection: two independent address deltas, distinct real
   * Data Image Object generations, main+draft PTEs and full KV/scales. */
- struct mos_data_image original=image;
+ struct mos_data_image original_image=image;
  struct mos_data_bank slot_banks[6];struct mos_program_alias slot_aliases[6];
  struct mos_program_resident slot_residents[6];struct mos_program_mapping slot_maps[6];
  const u64 slot_va[6]={0x10000,0x20000,0x1000000,0x1400000,0x2000000,0x2800000};
@@ -257,7 +257,7 @@ int main(void)
  slot_residents[3].object.generation++;
  reset();state=(struct mos_checkpoint_state_copy){0};input.bank.selected=3;
  assert(mos_checkpoint_state_copy_start(&state,&input)==-EINVAL&&!posts&&!image.pins);
- image=original;input.bank=(struct mos_checkpoint_bank){0};
+ image=original_image;input.bank=(struct mos_checkpoint_bank){0};
 
  /* Only after the exact data fence can normal unmap/MMU/lease/free run. */
  int rc=0;for(unsigned n=0;n<16&&!rc;n++)rc=mos_data_image_retire(&image);
