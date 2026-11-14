@@ -28,6 +28,19 @@ Update at 23:20 UTC on 11-13, after the sixteenth audit (`audits/detour-2026-11-
 - g485 came back at 17:34, and the loops were restarted at 23:00.
 - A lane keeper now restarts dead loops every ten minutes: spark-manage `c06bace7`, CronJob `modelos-lane-keeper`.
 
+**Since 05:40 UTC on 11-14 the Codex lanes run on the local Codex** (operator: "云端 codex 换成本地的 codex", "可增加一个 codex lane"; quotes 257 and 258).
+- `codex`, `dma` and the new `kv` run as Codex on the operator's Windows machine with its own login, and run project commands in this Workspace through `ws.sh`.
+- Their notes and messages stay in `/workspaces/.agent-state/lanes/ws/<lane>/`. The Workspace loops of `codex` and `dma` have STOP files.
+- `flash` (omp) stays in the Workspace.
+
+## kv (local Codex): Flash for agent traces, meaning longer context, a prefix cache and disk offload
+Quotes 255 and 256: "flash 这个你要加上磁盘 offload 和前缀缓存, 按照标准的办法测试 agent 轨迹吧? 而不是只是 sharegpt?"
+1. Recapture the Flash Image at the largest context the GPU and RAM allow. It was captured at `--max-context 8192` (`serve/image/strata_data.py` line 213).
+2. A prefix cache for Flash: keep finished requests' KV by prefix and reuse the longest match, in three tiers, VRAM, then RAM, then NVMe. Strata reuses checkpoints too (`generate.cpp:15503`).
+3. Disk offload for Flash: stream Experts from NVMe under a guest RAM limit below the model size.
+4. Measure on the agent-trace scenes from `flash` item 0, against Strata in its standard configuration, both sides cold at the start of each run.
+The cache and offload go in their own modules. Agree changes to `dma`'s files in COORDINATION.md.
+
 ## codex (Codex, gpt-6.1-sol): one kernel for every model, then Qwen3-8B at or above vLLM and SGLang
 This lane owns `serve/gpu-native`, except `dma.rs`, and the model-binding parts of `serve/build.py` and `serve/image`.
 
@@ -70,10 +83,7 @@ This lane owns `serve/offload`, `tools/offload`, `serve/hw/` and `serve/gpu-nati
 4. Retake E1 in `strata-vs-modelos.md` from `full-r1-c1`.
 5. Stop running one c1 scene per small change. A 5-request scene cannot resolve 5 to 10%.
 
-**Also in this lane's task** (quotes 255 and 256: "flash 这个你要加上磁盘 offload 和前缀缓存"):
-- **Prefix cache for Flash.** Keep the KV of finished requests by prefix, and reuse the longest matching prefix in the next request. Agent sessions grow turn by turn, up to 256K tokens, so the cache spans three tiers: VRAM, then RAM, then NVMe.
-- **Disk offload for Flash.** Experts are streamed from NVMe when VRAM and RAM cannot hold the model. Test it with a guest RAM limit below the model size. Strata's own disk tier, if it has one, is the comparison.
-- Both are measured on the agent-trace scenes that `flash` adds (item 0 there), against Strata in its standard configuration.
+The prefix cache, disk offload and larger-context capture moved to `kv` at 05:40 UTC on 11-14.
 
 Next, from the comparison table (`experiments/flash-path/strata-vs-modelos.md`) in order of cost:
 1. **Move the reset off the first-token path.** `flash_begin_item` copies 464.5 MB of zeros at the start of every prompt: 57 to 69 ms in `ROLE_FLASH_FIRST_TOKEN_PHASES`, 12 to 14% of the first token. Post it after the previous request completes. Check: `reset_ns` near 0 on one prompt, with unchanged output.
