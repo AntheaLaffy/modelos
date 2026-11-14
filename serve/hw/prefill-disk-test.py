@@ -67,7 +67,15 @@ static struct joint_owner owner;static struct mos_native_dma submitted;
 static unsigned char stage_ram[32768] __attribute__((aligned(4096))),ring[16][48];static u64 sem[64];
 static u64 now;static int gpu_error,unknown_post;static bool gpu_hold,gpu_copied;static unsigned release_calls;
 static u64 role_now_ns(void){return ++now;}
+static unsigned address_waits;
 static void role_pause(void){now++;}
+int mos_native_release_word(const struct mos_native_channel *c,unsigned **word,unsigned *value) {
+ assert(c==(owner.prefill.disk_cc?&owner.copy_transfer.channel:&owner.channel));
+ *word=(u32 *)sem;*value=1;return 1;
+}
+int mos_role_wait_word(volatile const u32 *word,u32 expected,u32 cycles) {
+ assert(word==(u32 *)sem&&expected==1&&cycles==4096);address_waits++;now+=2;return 0;
+}
 static int prefill_ple_progress(struct prefill_path *p){assert(!p->ple_job.active);return 1;}
 int mos_role_ram_alloc(u32 owner,u64 bytes,u64 alignment,struct mos_object_id *out) {
  (void)owner;assert(bytes<=sizeof(stage_ram)&&alignment==4096);*out=(struct mos_object_id){.slot=5};return 0;
@@ -112,7 +120,7 @@ static struct mos_strata_expert_format format={.n_embd=2,.n_ff=2,.gu_row=8,.down
 static struct mos_source_object tensors[3];
 static void fresh(void) {
  memset(&owner,0,sizeof(owner));memset(stage_ram,0,sizeof(stage_ram));memset(ring,0xee,sizeof(ring));memset(sem,0,sizeof(sem));
- reserved=active=false;disk_error=post_error=0;now=0;gpu_error=unknown_post=0;gpu_hold=false;release_calls=0;
+ reserved=active=false;disk_error=post_error=0;now=0;gpu_error=unknown_post=0;gpu_hold=false;release_calls=address_waits=0;
  for(unsigned r=0;r<3;r++) {
   tensors[r]=(struct mos_source_object){.logical=r*32,.bytes=32,.shape={2,2,2},.kind=1};
   owner.layers[0].tensors[r]=tensors+r;
@@ -144,6 +152,7 @@ int main(void) {
   * Reentry cannot overwrite the prefix; a lease is not returned early. */
  fresh();gpu_hold=true;
  assert(prefill_disk_copy(&owner,0,1,(uintptr_t)ring[0])==-ETIMEDOUT);
+ assert(address_waits);
  assert(owner.prefill.disk_ticket==88&&joint_copy_put(&owner)==-EBUSY&&!release_calls&&owner.prefill.use_cc);
  unsigned char saved[48];memcpy(saved,stage_ram,48);
  assert(prefill_disk_copy(&owner,0,0,(uintptr_t)ring[1])==-EBUSY&&!memcmp(saved,stage_ram,48));

@@ -35,10 +35,11 @@ int mos_role_memory_contains(u64 physical, u64 bytes);
 int mos_role_gpu_map(struct mos_object_id id, u64 va, u64 *ticket);
 int mos_role_gpu_unmap(u64 ticket);
 int mos_role_gpu_poll(u64 ticket);
-/* Wait until *word is non-zero, or until `spin` poll rounds have passed: 1 when
- * the word became non-zero, 0 when the bound ran out. The wait is UMWAIT on the
- * address (story.md 3.4), and `pause` on a CPU without WAITPKG. */
-int mos_role_wait_word(volatile const u32 *word, u32 spin);
+/* One bounded address wait for the exact release value, including zero.
+ * cycles is a TSC-tick budget; every wake returns to the owner for progress.
+ * 1=exact match,0=spurious/budget wake,-22=invalid address. UMONITOR/recheck/
+ * UMWAIT on WAITPKG CPUs, one pause otherwise. Channel poll retires the Op. */
+int mos_role_wait_word(volatile const u32 *word,u32 expected,u32 cycles);
 /* Fenced live mapping:4096 or2097152; pending/stale returns negative errno. */
 int mos_role_gpu_mapping_granule(u64 ticket);
 /* Relocate a uniquely mapped object at a work fence. The fresh ticket replaces

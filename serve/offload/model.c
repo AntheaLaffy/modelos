@@ -645,19 +645,8 @@ static int expert_pool_retire(struct joint_owner *o) {
  }
  return 1;
 }
-/* Wait for a channel release.
- *
- * The GPU writes a word in memory when the release completes, so the owner
- * waits ON THAT ADDRESS: `mos_role_wait_word` arms UMONITOR and sleeps in
- * UMWAIT (story.md 3.4: "CPU waits on a memory address ... in place of
- * interrupts and busy waits"), and falls back to `pause` on a CPU without
- * WAITPKG. A wake that the release did not cause costs one more poll, never the
- * whole wait, because each round re-reads and re-arms.
- *
- * The wait is bounded by the caller's timeout as before. When the channel
- * reports no pending release there is no address to wait on, and the poll
- * below answers directly.
- */
+/* Wait on this channel's exact SYS release. Every bounded wake repolls the
+ * owned ticket; a timeout never returns its FIFO credit or operand leases. */
 static int joint_native_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
  u64 end=role_now_ns()+timeout;int rc;
  for(;;) {
@@ -665,10 +654,8 @@ static int joint_native_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
   if(rc)break;
   if(role_now_ns()>=end)return -ETIMEDOUT;
   u32 *word=0,expected=0;
-  if(mos_native_release_word(&o->channel,&word,&expected)==1&&word)
-   mos_role_wait_word(word,1024);
-  else
-   role_pause();
+  if(mos_native_release_word(&o->channel,&word,&expected)!=1||!word)return -EUCLEAN;
+  mos_role_wait_word(word,expected,4096);
  }
  return rc==1?0:rc;
 }

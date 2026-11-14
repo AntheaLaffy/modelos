@@ -5,7 +5,8 @@ from pathlib import Path
 import subprocess,tempfile
 ROOT=Path(__file__).resolve().parents[2]
 s=(ROOT/'serve/offload/prefill.c').read_text()
-def function(name):
+model=(ROOT/'serve/offload/model.c').read_text()
+def function(name,s=s):
  start=s.index('static int '+name+'(');opening=s.index('{',start);depth=1;end=opening+1
  while depth:
   depth+=(s[end]=='{')-(s[end]=='}');end+=1
@@ -41,6 +42,16 @@ static const struct {u32 n;} mos_prefill_geometry={2560};
 static u64 clock_ns;static unsigned gpu_pending,gpu_polls;static int gpu_error,submit_error;
 static u64 role_now_ns(void){return clock_ns+=10;}
 static void role_pause(void){clock_ns+=10;}
+static unsigned queries,address_waits,release_expected;static int release_error;
+static unsigned release_word;
+static int mos_native_release_word(const int *channel,unsigned **word,unsigned *value) {
+ (void)channel;queries++;if(release_error)return 0;
+ *word=&release_word;*value=release_expected;return 1;
+}
+static int mos_role_wait_word(volatile const u32 *word,u32 expected,u32 cycles) {
+ assert(word==&release_word&&expected==release_expected&&cycles==4096);
+ assert(*word==~expected);address_waits++;clock_ns+=10;return 0;
+}
 static int mos_native_poll(int *channel,u64 id) {
  (void)channel;assert(id);gpu_polls++;
  if(gpu_pending){gpu_pending--;return 0;}return gpu_error?gpu_error:1;
@@ -65,6 +76,7 @@ static void fresh(void) {
  owner.prefill.ple_job.tokens=owned_tokens;owner.prefill.ple_job.capacity=512;
  owner.instance.binding=(struct mos_strata_instance_binding){&table,buffer,(uintptr_t)buffer};
  gpu_pending=gpu_polls=0;gpu_error=submit_error=0;clock_ns=0;allow=true;
+ queries=address_waits=release_error=0;release_expected=7;release_word=~release_expected;
  output[512*2560]=42;
 }
 int main(void) {
@@ -75,6 +87,7 @@ int main(void) {
   * snapshotted history, one physical row window, original token order. */
  gpu_pending=30;
  assert(!prefill_submit_ple(&owner,tokens,counts,histories,2));
+ assert(address_waits==30&&queries==30);
  assert(gpu_polls==31&&hash_calls==3&&decodes==12*16&&!ticket&&!rows_active);
  assert(histories[0][0]==107&&histories[0][1]==108);
  assert(histories[1][0]==110&&histories[1][1]==111);
@@ -132,10 +145,18 @@ int main(void) {
   (const int (*)[2])histories,2,buffer,(uintptr_t)buffer,output,sizeof(output))==-22);
  assert(owner.prefill.ple_job.tokens==owned_tokens&&!owner.prefill.ple_job.active);
 
+ /* The shared native owner wait also uses the exact channel value,
+  * including zero, and never treats a missing release as safe completion. */
+ fresh();gpu_pending=2;release_expected=0;release_word=~release_expected;
+ assert(!joint_native_wait(&owner,1,PF_WAIT_NS)&&address_waits==2&&queries==2);
+ fresh();gpu_pending=2;release_error=1;
+ assert(joint_native_wait(&owner,1,PF_WAIT_NS)==-EUCLEAN&&!address_waits);
+ fresh();gpu_pending=100;
+ assert(joint_native_wait(&owner,1,25)==-ETIMEDOUT&&gpu_pending&&address_waits);
  return 0;
 }
 '''
-source=prefix+function('prefill_ple_progress')+function('prefill_wait')+submit+function('prefill_submit_ple')+function('prefill_drain')+main
+source=prefix+function('joint_native_wait',model)+function('prefill_ple_progress')+function('prefill_wait')+submit+function('prefill_submit_ple')+function('prefill_drain')+main
 with tempfile.TemporaryDirectory() as temporary:
  path=Path(temporary);(path/'test.c').write_text(source)
  subprocess.run(['cc','-std=gnu11','-O1','-g','-Werror','-fsanitize=address,undefined','-I',str(ROOT),str(path/'test.c'),'-o',str(path/'test')],check=True)
