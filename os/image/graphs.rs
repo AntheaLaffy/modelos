@@ -241,7 +241,7 @@ pub unsafe extern "C" fn mos_image_graph_bind(raw: *const c_void, bytes: u64,
     storage: *mut c_void, storage_bytes: u64, out: *mut View) -> i32 {
     if raw.is_null() || out.is_null() || bytes > isize::MAX as u64 { return -22; }
     let input = core::slice::from_raw_parts(raw.cast::<u8>(), bytes as usize);
-    let value = super::flash::Flash::parse(input)
+    let value = super::directory::Directory::parse(input)
         .and_then(|image| image.graphs.bind(storage.cast(), storage_bytes));
     match value { Ok(view) => { out.write(view); 0 }, Err(error) => error }
 }

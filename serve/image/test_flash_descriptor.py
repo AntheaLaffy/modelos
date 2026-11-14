@@ -101,10 +101,10 @@ class FlashDescriptor(unittest.TestCase):
                         'os/image/tests/image_host.rs', '-Cpanic=abort',
                         '-Copt-level=1', '-o', str(cls.root/'image.so')], check=True)
         cls.native = c.CDLL(str(cls.root/'image.so'))
-        cls.native.mos_flash_image_describe.argtypes = [c.c_void_p,c.c_uint64,c.c_uint64,c.c_uint32,c.POINTER(Description)]
-        cls.native.mos_flash_image_describe.restype = c.c_int
-        cls.native.mos_flash_image_bind_owner.argtypes = [c.c_void_p,c.c_uint64,c.c_uint64,c.c_uint32,c.c_uint32,c.POINTER(GraphAbi),c.POINTER(Binding)]
-        cls.native.mos_flash_image_bind_owner.restype = c.c_int
+        cls.native.mos_image_directory_describe.argtypes = [c.c_void_p,c.c_uint64,c.c_uint64,c.c_uint32,c.POINTER(Description)]
+        cls.native.mos_image_directory_describe.restype = c.c_int
+        cls.native.mos_image_owner_layout.argtypes = [c.c_void_p,c.c_uint64,c.c_uint64,c.c_uint32,c.c_uint32,c.POINTER(GraphAbi),c.POINTER(Binding)]
+        cls.native.mos_image_owner_layout.restype = c.c_int
 
     @classmethod
     def tearDownClass(cls):
@@ -113,14 +113,14 @@ class FlashDescriptor(unittest.TestCase):
     def decode(self, payload, capacity=16384, vocab=151936):
         raw = c.create_string_buffer(payload)
         out = Description(None,123,456)
-        rc = self.native.mos_flash_image_describe(raw,len(payload),capacity,vocab,c.byref(out))
+        rc = self.native.mos_image_directory_describe(raw,len(payload),capacity,vocab,c.byref(out))
         return rc,out,raw
 
     def bind(self,payload,prefix=123,bank_stride=24,map_stride=16):
         raw = c.create_string_buffer(payload)
         out = Binding();out.owner_bytes=999
         abi=GraphAbi(48,24,24,24)
-        rc = self.native.mos_flash_image_bind_owner(raw,len(payload),prefix,bank_stride,map_stride,c.byref(abi),c.byref(out))
+        rc = self.native.mos_image_owner_layout(raw,len(payload),prefix,bank_stride,map_stride,c.byref(abi),c.byref(out))
         return rc,out,raw
 
     def suffix(self,**fields):

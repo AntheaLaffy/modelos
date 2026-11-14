@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-//! One owner-driven Flash activation: raw directory, Programs, initialized
+//! One owner-driven activation: raw directory, Programs, initialized
 //! Tensors, provider binding, then the initialized state version's fence.
 //! The raw view precedes opening the Expert disk on the serialized port.
-use super::flash::Description;
+use super::directory::Description;
 use core::ffi::c_void;
 
 #[repr(C)]
@@ -122,7 +122,7 @@ impl Activation {
 /// retains accepted work and may update the model pointer even on failure.
 /// No timeout or error releases either Image/model; the owner retires them.
 #[no_mangle]
-pub unsafe extern "C" fn mos_flash_activation_poll(
+pub unsafe extern "C" fn mos_image_activate_poll(
     state: *mut Activation,
     ports: *const Ports,
 ) -> i32 {

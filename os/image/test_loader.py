@@ -48,7 +48,7 @@ class Ports(c.Structure):
 
 
 def raw_image():
-    return b'original'+encode(payload_bytes=8,name='Flash-host-protocol',context=8192,vocab=151936,
+    return b'original'+encode(payload_bytes=8,name='image-protocol-fixture',context=8192,vocab=151936,
         programs=programs(),data=tensors(0x7000000000),controls=tensors(0x7100000000,1))
 
 

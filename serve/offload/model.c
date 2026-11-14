@@ -671,11 +671,11 @@ static int joint_native_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
  return rc==1?0:rc;
 }
 static int joint_program_start(struct joint_owner **out,const void *raw,u64 raw_bytes) {
- struct mos_flash_owner_binding binding;
+ struct mos_image_owner_binding binding;
  const struct mos_image_graph_abi graph_abi={sizeof(struct mos_strata_graph_submission),
      sizeof(struct mos_strata_graph_fence),sizeof(struct mos_strata_counter_binding),
      sizeof(struct mos_native_wait_cut)};
- int rc=mos_flash_image_bind_owner(raw,raw_bytes,sizeof(struct joint_owner),
+ int rc=mos_image_owner_layout(raw,raw_bytes,sizeof(struct joint_owner),
      sizeof(struct mos_program_resident),sizeof(struct mos_program_mapping),&graph_abi,&binding);if(rc)return rc;
  struct mos_object_id id;u64 bytes=binding.owner_bytes;
  rc=mos_role_ram_alloc(4,bytes,4096,&id);if(rc)return rc;
@@ -1641,7 +1641,7 @@ FLASH_API int mos_strata_model_bind(void *model,struct mos_data_image *data,cons
  if(!model||!data||data->phase!=MOS_DATA_IMAGE_READY)return -EINVAL;
  struct joint_owner *o=model;if(!o->arena.cpu||o->load_phase)return -EBUSY;
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
- int rc=mos_flash_image_describe(raw,raw_bytes,MOS_PREFILL_ROPE_MAX_POS,
+ int rc=mos_image_directory_describe(raw,raw_bytes,MOS_PREFILL_ROPE_MAX_POS,
      mos_prefill_globals[MOS_PREFILL_G_TOKEN_EMBD].ne1,&o->description);if(rc)return rc;
 #else
  return -EOPNOTSUPP;

@@ -2,7 +2,7 @@
 //! Polled Image activation over the existing allocator, disk and Tensor ports.
 //! Unknown ownership retains the complete Image; no failure frees live backing.
 use super::{
-    flash::Flash,
+    directory::Directory,
     tensors::{self, Source},
 };
 use core::{
@@ -10,13 +10,7 @@ use core::{
     mem::size_of,
     ptr, slice,
 };
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct ObjectId {
-    namespace: u64,
-    slot: u32,
-    generation: u32,
-}
+use crate::memory::ObjectId;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Resident {
@@ -172,7 +166,7 @@ impl Image {
                 // Programs have consumed the earlier raw-only view. Allocate
                 // exact-count metadata before opening the Expert source.
                 if !self.tables_held {
-                    let image = Flash::parse(slice::from_raw_parts(
+                    let image = Directory::parse(slice::from_raw_parts(
                         self.raw.cast(),
                         self.raw_bytes as usize,
                     ))?;
@@ -366,7 +360,7 @@ pub unsafe extern "C" fn mos_image_activation_post(
     let (Some(allocate), Some(address), Some(free)) = (p.allocate, p.address, p.free) else {
         return -95;
     };
-    let mut owner = ObjectId::default();
+    let mut owner = ObjectId { namespace: 0, slot: 0, generation: 0 };
     let rc = allocate(4, size_of::<Image>() as u64, 64, &mut owner);
     if rc != 0 {
         return rc;

@@ -5,10 +5,10 @@
 struct mos_data_image;
 /* Linux owner adapter to the Rust Image activation state machine.
  * The Image/model pointers and every pending fence remain owned on failure. */
-struct mos_flash_activation {
+struct mos_image_activation_step {
  u32 phase;int error;void *model,*image;struct mos_model_description description;
 };
-struct mos_flash_activation_ports {
+struct mos_image_activation_step_ports {
  int (*image_poll)(void *);
  int (*image_view)(void *,struct mos_data_image **,const void **,u64 *);
  int (*model_create)(void **,const void *,u64);
@@ -19,5 +19,5 @@ struct mos_flash_activation_ports {
  int (*state_post)(void *);
  int (*state_poll)(void *);
 };
-int mos_flash_activation_poll(struct mos_flash_activation *,const struct mos_flash_activation_ports *);
+int mos_image_activate_poll(struct mos_image_activation_step *,const struct mos_image_activation_step_ports *);
 #endif

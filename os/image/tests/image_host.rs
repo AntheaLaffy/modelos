@@ -2,3 +2,6 @@
 //! Link the actual Rust directory implementation into host C ABI fixtures.
 #[path = "../mod.rs"]
 mod image;
+
+#[path = "../../mem/mod.rs"]
+mod memory;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Immutable Tensor/control initialization sources in a model directory.
 //! These are exact extents and original aliases, not captured live contents.
-use super::flash::Alias;
+use super::directory::Alias;
 use super::record;
 use core::mem::size_of;
 

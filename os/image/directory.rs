@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Flash identity and original Program banks carried by initialized model data.
+//! Initialized Image identity and original Program banks carried by initialized model data.
 //! Every returned table/string borrows that immutable Image through retirement.
 use super::{
     record,
@@ -89,7 +89,7 @@ pub struct Description {
 }
 /// Checked metadata is independent of transport, allocation and GPU visibility.
 /// Instance publication still requires its initialization and Program fences.
-pub struct Flash<'a> {
+pub struct Directory<'a> {
     root: Root,
     directory: &'a [u8],
     name: &'a [u8],
@@ -103,7 +103,7 @@ fn align(n: u64, a: u64) -> Result<u64, i32> {
     }
     n.checked_add(a - 1).map(|n| n & !(a - 1)).ok_or(-22)
 }
-impl<'a> Flash<'a> {
+impl<'a> Directory<'a> {
     pub fn parse(input: &'a [u8]) -> Result<Self, i32> {
         let locator_at = input.len().checked_sub(LOCATOR_BYTES).ok_or(-22)?;
         let loc: Locator = record(input, locator_at)?;
@@ -291,17 +291,17 @@ impl<'a> Flash<'a> {
         })
     }
 }
-unsafe fn input<'a>(raw: *const c_void, bytes: u64) -> Result<Flash<'a>, i32> {
+unsafe fn input<'a>(raw: *const c_void, bytes: u64) -> Result<Directory<'a>, i32> {
     if raw.is_null() || bytes > isize::MAX as u64 {
         return Err(-22);
     }
-    Flash::parse(slice::from_raw_parts(raw.cast(), bytes as usize))
+    Directory::parse(slice::from_raw_parts(raw.cast(), bytes as usize))
 }
 /// # Safety
 /// Input is readable immutable RAM, retained through every borrower. Output
 /// names a disjoint writable ABI record; failure leaves it unchanged.
 #[no_mangle]
-pub unsafe extern "C" fn mos_flash_image_describe(
+pub unsafe extern "C" fn mos_image_directory_describe(
     raw: *const c_void,
     bytes: u64,
     context_capacity: u64,
@@ -327,7 +327,7 @@ pub unsafe extern "C" fn mos_flash_image_describe(
 /// describe the caller's actual owner ABI, not model-selected object sizes.
 /// No allocation occurs here; output is published only after complete checks.
 #[no_mangle]
-pub unsafe extern "C" fn mos_flash_image_bind_owner(
+pub unsafe extern "C" fn mos_image_owner_layout(
     raw: *const c_void,
     bytes: u64,
     prefix: u64,
@@ -362,7 +362,7 @@ mod tests {
     }
     #[test]
     fn truncated_and_overflowing_directory_ranges_are_rejected() {
-        assert!(Flash::parse(&[0; 31]).is_err());
+        assert!(Directory::parse(&[0; 31]).is_err());
         assert_eq!(align(u64::MAX, 8), Err(-22));
         let mut raw = [0u8; 512];
         let locator = Locator {
@@ -375,6 +375,6 @@ mod tests {
         unsafe {
             ptr::write_unaligned(raw[480..].as_mut_ptr().cast(), locator);
         }
-        assert!(Flash::parse(&raw).is_err());
+        assert!(Directory::parse(&raw).is_err());
     }
 }

@@ -1675,7 +1675,6 @@ except BlockingIOError:sys.exit(7)
                             str(repo / "serve/engine/tests/native_host.rs"),
                             "-o", str(root / "transfer.o")], check=True)
             link.append(str(root / "transfer.o"))
-            if not registry: link.append(placement_object(root))
             subprocess.run(
                 [
                     "cc",

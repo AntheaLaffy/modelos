@@ -708,14 +708,26 @@ mod tests {
     }
 }
 
-pub mod layout;
+mod layout;
 
-pub mod flash;
+mod directory;
 
-pub mod activation;
+mod activation;
 
-pub mod tensors;
+mod tensors;
 
-pub mod loader;
+mod loader;
 
-pub mod graphs;
+mod graphs;
+
+// The module root is the Rust interface; implementations remain private.
+pub use directory::{Directory, Description, OwnerBinding,
+    mos_image_directory_describe, mos_image_owner_layout};
+pub use activation::{Activation, Ports as ActivationPorts, mos_image_activate_poll};
+pub use layout::{Geometry, Limits, Layout, mos_native_layout_derive};
+pub use graphs::{Abi as GraphAbi, View as GraphView, Context as ProgramContext,
+    Workspace as GraphWorkspace, mos_image_graph_bind};
+pub use tensors::{Bank as TensorBank, Span as TensorSpan, Source as TensorSource};
+pub use loader::{Ports as LoaderPorts, Resident, Mapping, Extent,
+    mos_image_activation_post, mos_image_activation_poll, mos_image_activation_view,
+    mos_image_activation_memory, mos_image_activation_retire};

@@ -151,12 +151,12 @@ int mos_engine_image_poll(struct engine_instance *c) {
   if(rc<0)c->load_error=rc;return rc;
  }
  if(c->image_key!=2)return -EINVAL;
- struct mos_flash_activation activation={c->load_phase,c->load_error,c->flash,c->flash_image,c->description};
- const struct mos_flash_activation_ports ports={
+ struct mos_image_activation_step activation={c->load_phase,c->load_error,c->flash,c->flash_image,c->description};
+ const struct mos_image_activation_step_ports ports={
   mos_strata_image_poll,mos_strata_image_view,mos_strata_model_create,
   mos_strata_model_prepare_poll,mos_strata_model_bind,mos_strata_model_bind_poll,
   mos_strata_model_describe,mos_strata_model_state_post,mos_strata_model_state_poll};
- int rc=mos_flash_activation_poll(&activation,&ports);
+ int rc=mos_image_activate_poll(&activation,&ports);
  c->load_phase=activation.phase;c->load_error=activation.error;
  c->flash=activation.model;c->flash_image=activation.image;c->description=activation.description;
  return rc;

@@ -1,8 +1,8 @@
 # Model Image metadata and activation
 
 mod.rs admits native model directories and owns bounded reads.
-layout.rs derives private storage from admitted model geometry. flash.rs and
-tensors.rs admit immutable Flash identity, original Program banks and exact
+layout.rs derives private storage from admitted model geometry. directory.rs and
+tensors.rs admit immutable directory identity, original Program banks and exact
 Tensor/control initialization sources. graphs.rs admits original QMD/PB
 bytes, Program row metadata, counters, ranks and wait patch points, and
 reifies pointer tables into charged private owner RAM. Its templates, context
@@ -30,3 +30,9 @@ Program bytes remain immutable; the engine binds them through its existing
 Program interface. State descriptor offset 84 is reserved in the wire4 root
 for the shared state contract. Draft/live/prefill metadata and external Flash
 model-disk activation remain separate unfinished parts of the migration.
+
+Other Rust modules import the public interface from mod.rs. The Image loader
+uses Memory ObjectId directly; its host ABI fixture imports that same owner
+module. Directory parsing and activation exports use functional names. The
+remaining native architecture validator and C header boundaries still need
+their model/driver separation.
