@@ -338,12 +338,27 @@ def find_summary(row, name):
     return None
 
 
+def middle(numbers):
+    """The median of a list of samples.
+
+    A list here is one measurement per prompt, per shape or per sample. Its minimum is the
+    single luckiest sample -- Strata's five prompts read 0.186, 0.201, 0.213, 0.237, 0.251 s,
+    and `min` reported 186.47 ms for a run whose median first token is 213.08 ms. A table
+    comparing two systems must not give one side its best prompt and the other its median, so
+    a list resolves to its median unless the table asks otherwise (a sweep takes the minimum
+    of a metric over its configurations, which `aggregate = "min"` still selects).
+    """
+    ordered = sorted(numbers)
+    n = len(ordered)
+    return ordered[n // 2] if n % 2 else (ordered[n // 2 - 1] + ordered[n // 2]) / 2
+
+
 def value_of(row, path):
-    """A number from a results line: a path, or a sweep metric's minimum.
+    """A number from a results line: a path, or a list of samples' median.
 
     A table names one quantity, and the line may hold it as a plain field, a
-    nested receipt, a list of samples (take the minimum), a list of traces
-    (take the minimum of the named metric), or a summary written by `bench run`.
+    nested receipt, a list of samples (take the median), a list of traces
+    (take the median of the named metric), or a summary written by `bench run`.
     """
     if row is None:
         return None
@@ -355,7 +370,7 @@ def value_of(row, path):
         if isinstance(found, list) and found:
             numbers = [v for v in found if isinstance(v, (int, float))]
             if len(numbers) == len(found) and numbers:
-                return min(numbers)
+                return middle(numbers)
     return None
 
 
@@ -394,7 +409,7 @@ def value_any(row, paths, select=None):
         if isinstance(found, list) and found:
             numbers = [v for v in found if isinstance(v, (int, float))]
             if len(numbers) == len(found) and numbers:
-                return min(numbers)
+                return middle(numbers)
     return None
 
 
@@ -437,7 +452,8 @@ def cmd_report(a):
         print("| " + " | ".join(tables["columns"]) + " |")
         print("|" + "---|" * len(tables["columns"]))
         for row in tables["rows"]:
-            left = value_any(by_case.get(row["left"]), row["field"], row.get("field_select"))
+            left = value_any(by_case.get(row["left"]), row["field"],
+                             row.get("left_select", row.get("field_select")))
             right = value_any(by_case.get(row["right"]), row.get("right_field", row["field"]),
                               row.get("right_select"))
             # Each side may be recorded in a different unit (a strata receipt
