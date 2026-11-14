@@ -1003,9 +1003,16 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             # as perf. Freeze these immutable disks before enqueue too.
             from serve.image.model_disk import attach_all
             disks = build.get('model_disks') or ([build['model_disk']] if build.get('model_disk') else [])
-            native_inputs = attach_all({}, disks, insert_scene_inputs=True)
+            # The scene may also own data disks (for example an Expert pack).
+            # Model ordinals come first; attach_all preserves scene disk order.
+            declared = workload or {}
+            native_inputs = attach_all(dict(data_disks=declared.get("data_disks", []),
+                artifacts=declared.get("artifacts", [])), disks, insert_scene_inputs=True)
+            immutable = {str(Path(row["path"]).resolve()): row.get("immutable", False)
+                         for row in native_inputs.get("artifacts", [])}
             inputs["data_disks"] = [dict(row, path=snapshot_file(row["path"],
-                owned_storage/("native-model-%d.raw" % index), immutable=True))
+                owned_storage/("native-model-%d.raw" % index),
+                immutable=immutable.get(str(Path(row["path"]).resolve()), False)))
                 for index,row in enumerate(native_inputs.get("data_disks",[]))]
             inputs["native_model_inputs"] = dict(native_inputs,data_disks=inputs["data_disks"])
         if suite == "perf":

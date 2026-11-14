@@ -29,7 +29,16 @@
   {
    "path": "bench/corpora/flash-state-2k1-reference.json",
    "immutable": true
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
   }
  ],
- "comment": "Function only, Flash 2K/1: two identical 2048-token/1-output requests must both produce token 332 and the text '**', judged against a reference taken from two independent sources (the retained Strata measured client and the independent original worker, input ids identical between them). Exercise completed Commit and initialized-version restoration. No speed, SLO, capacity or cache-hit claim; the prefix path is not wired yet."
+ "comment": "Function only, Flash 2K/1: two identical 2048-token/1-output requests must both produce token 332 and the text '**', judged against a reference taken from two independent sources (the retained Strata measured client and the independent original worker, input ids identical between them). Exercise completed Commit and initialized-version restoration. No speed, SLO, capacity or cache-hit claim; the prefix path is not wired yet.",
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}"
+  }
+ ]
 }
