@@ -454,6 +454,25 @@ class FlashDescriptor(unittest.TestCase):
                 self.suffix(**fields)
 
 
+    def test_expert_part_is_distinct_from_live_and_directory_bounds_are_checked(self):
+        from models.flash.test_live import source
+        from models.flash.test_tier import fixture
+        self.native.mos_image_directory_experts.argtypes=[c.c_void_p,c.c_uint64,c.POINTER(TextSource)]
+        live,experts=source(),fixture()
+        payload=self.suffix(live=live,experts=experts);raw=c.create_string_buffer(payload)
+        first,second=TextSource(),TextSource()
+        self.assertEqual(self.native.mos_image_directory_live(raw,len(payload),c.byref(first)),0)
+        self.assertEqual(self.native.mos_image_directory_experts(raw,len(payload),c.byref(second)),0)
+        self.assertEqual(first.offset+first.bytes,second.offset)
+        self.assertEqual(c.string_at(c.addressof(raw)+first.offset,first.bytes),live)
+        self.assertEqual(c.string_at(c.addressof(raw)+second.offset,second.bytes),experts)
+        _,root,_,_,_=LOCATOR.unpack_from(payload,len(payload)-LOCATOR.size)
+        for at,value in ((104,1),(104,first.offset+8-root),(104,0xffffffff),(108,1)):
+            data=bytearray(payload);struct.pack_into('<I',data,root+at,value)
+            storage=c.create_string_buffer(bytes(data));out=TextSource(91,92)
+            self.assertLess(self.native.mos_image_directory_experts(storage,len(data),c.byref(out)),0)
+            self.assertEqual((out.offset,out.bytes),(91,92))
+
     def test_source_catalogue_is_borrowed_from_each_selected_image(self):
         self.assertEqual(ROOT.size,112)
         holders=[]
