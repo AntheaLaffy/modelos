@@ -78,6 +78,14 @@ int main(int argc,char **argv){
  assert(!mos_checkpoint_maps_bind(&current,readback,sizeof(readback),live_q8,2,&current));
 
  assert(!mos_checkpoint_schema_bind(raw,n,scratch,2,&layout));
+ int initial_copy[4]={1,0,0,1};struct mos_checkpoint_q8 verified[2];
+ struct mos_checkpoint_layout verified_layout,original_layout;memset(&verified_layout,0x5a,sizeof(verified_layout));original_layout=verified_layout;
+ initial_copy[0]=0;
+ assert(mos_checkpoint_initial_maps_bind(&layout,initial_copy,sizeof(initial_copy),verified,2,&verified_layout)==-5);
+ assert(!memcmp(&verified_layout,&original_layout,sizeof(verified_layout)));initial_copy[0]=1;
+ assert(mos_checkpoint_initial_maps_bind(&layout,scratch[0].page_table,16,verified,2,&verified_layout)==-22);
+ assert(!mos_checkpoint_initial_maps_bind(&layout,initial_copy,sizeof(initial_copy),verified,2,&verified_layout));
+ assert(verified[0].page_table==initial_copy&&verified[1].page_table==initial_copy+2);
  /* Version1 is historical data, never silently decoded as the new pool ABI. */
  uint32_t *version=(void *)(raw+8);*version=1;
  assert(mos_checkpoint_schema_bind(raw,n,scratch,2,&layout)==-22);*version=2;

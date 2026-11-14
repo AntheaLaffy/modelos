@@ -130,4 +130,13 @@ int mos_checkpoint_map_plan(const struct mos_checkpoint_layout *,
 int mos_checkpoint_maps_bind(const struct mos_checkpoint_layout *,
  const void *ram,mos_mem_u64 bytes,struct mos_checkpoint_q8 *,mos_mem_u32 capacity,
  struct mos_checkpoint_layout *);
+
+/* Initialized version only, after its real readback fence. Compare actual
+ * copied table words to the immutable Image maps before binding CPU views.
+ * Expected maps are disjoint from readback RAM and outputs. Mismatch returns
+ * -EIO without publishing out. Later bank versions use maps_bind and their
+ * own current-map/Commit lineage, never this initialization comparison. */
+int mos_checkpoint_initial_maps_bind(const struct mos_checkpoint_layout *,
+ const void *ram,mos_mem_u64 bytes,struct mos_checkpoint_q8 *,mos_mem_u32 capacity,
+ struct mos_checkpoint_layout *);
 #endif

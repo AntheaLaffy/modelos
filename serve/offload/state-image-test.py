@@ -55,6 +55,7 @@ int main(int argc,char**argv){
  assert(!joint_state_schema(&owner)&&owner.state_regions_count==5);
  assert(!mos_checkpoint_maps_bind(&owner.state_layout,NULL,0,NULL,0,&owner.state_layout));
  assert(!owner.state_layout.positional_count);
+ assert(!mos_checkpoint_initial_maps_bind(&owner.state_layout,NULL,0,NULL,0,&owner.state_layout));
 
  owner.description.context=129;owner.state_regions_count=91;owner.state_payload_bytes=92;
  assert(joint_state_schema(&owner)==-EINVAL&&owner.state_regions_count==91&&owner.state_payload_bytes==92);

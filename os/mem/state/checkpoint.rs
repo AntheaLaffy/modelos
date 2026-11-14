@@ -1113,3 +1113,55 @@ pub unsafe extern "C" fn mos_checkpoint_maps_bind(
     })();
     result.err().unwrap_or(0)
 }
+
+
+/// Initialized version only: a model's table bytes have no producer between
+/// Image initialization and this readback. Check the actual copy against the
+/// immutable initial CPU maps before exposing views. Later versions use
+/// maps_bind and their current mapping/Commit lineage instead.
+/// # Safety
+/// Same live/disjoint storage contract as maps_bind. Expected initial maps
+/// are immutable and distinct from readback RAM and every output.
+#[no_mangle]
+pub unsafe extern "C" fn mos_checkpoint_initial_maps_bind(
+    descriptor: *const Layout, ram: *const u8, ram_bytes: u64,
+    scratch: *mut Q8, capacity: u32, out: *mut Layout,
+) -> i32 {
+    let result = (|| {
+        storage(descriptor, 1)?;
+        let l = ptr::read(descriptor);
+        let mut count = 0;
+        let mut bytes = 0;
+        let rc = mos_checkpoint_map_plan(descriptor, ptr::null_mut(), 0, &mut count, &mut bytes);
+        if rc != 0 { return Err(rc); }
+        storage(ram, ram_bytes)?;
+        storage(out, 1)?;
+        storage(scratch, count as u64)?;
+        if capacity < count { return Err(SPACE); }
+        if bytes > ram_bytes || (bytes != 0 && ram as usize % 4 != 0) { return Err(INVALID); }
+        let mut offset = 0;
+        for i in 0..count {
+            let q = ptr::read(l.positional.add(i as usize));
+            storage(q.page_table, q.logical_pages as u64)?;
+            let n = q.logical_pages as u64 * 4;
+            let expected = q.page_table as usize as u64;
+            if overlap(expected, n, ram as usize as u64, ram_bytes)
+                || input_overlap(expected, n, out, 1)
+                || input_overlap(expected, n, scratch, count as u64)
+            {
+                return Err(INVALID);
+            }
+            let copied = ram.add(offset as usize).cast::<i32>();
+            for j in 0..q.logical_pages as usize {
+                if ptr::read(q.page_table.add(j)) != ptr::read(copied.add(j)) {
+                    return Err(-5);
+                }
+            }
+            offset += n;
+        }
+        let rc = mos_checkpoint_maps_bind(descriptor, ram, ram_bytes, scratch, capacity, out);
+        if rc != 0 { return Err(rc); }
+        Ok(())
+    })();
+    result.err().unwrap_or(0)
+}

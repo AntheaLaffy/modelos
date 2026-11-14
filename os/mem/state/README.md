@@ -92,3 +92,11 @@ Job saves initialized running state. Initial-only Images have no tables and
 post no readback transfer. The RAM Object is charged and retired with that
 owner. A later checkpoint must refresh maps at its own bank/mapping fence;
 these activation views alone do not establish prefix reuse.
+
+
+At activation, initial_maps_bind checks the real readback word for word against
+the immutable initial page maps, then delegates to maps_bind. A mismatched or
+self-aliased readback cannot publish views. Later bank versions use the generic
+current-map projection and their own producing/mapping fences; they are not
+compared against obsolete initialization values. Flash logs initial_match only
+when a nonempty transfer fenced and passed this comparison.

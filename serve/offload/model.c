@@ -1423,10 +1423,10 @@ static int joint_bind_poll(struct joint_owner *o) {
   /* Restore the running plan after map readback reused its Region staging.
    * Binding below publishes CPU map views only after the actual CE fence. */
   JOINT_CHECK(joint_state_schema(o));
-  JOINT_CHECK(mos_checkpoint_maps_bind(&o->state_layout,o->state_maps.cpu,o->state_maps.bytes,
+  JOINT_CHECK(mos_checkpoint_initial_maps_bind(&o->state_layout,o->state_maps.cpu,o->state_maps.bytes,
    o->state_q8,o->state_q8_capacity,&o->state_layout));
-  pr_info("ROLE_FLASH_STATE_MAPS tables=%u ram_bytes=%llu readback_fenced=%u\n",
-   o->state_layout.positional_count,o->state_maps.bytes,!!o->state_maps.bytes);
+  pr_info("ROLE_FLASH_STATE_MAPS tables=%u ram_bytes=%llu readback_fenced=%u initial_match=%u\n",
+   o->state_layout.positional_count,o->state_maps.bytes,!!o->state_maps.bytes,!!o->state_maps.bytes);
   JOINT_CHECK(joint_object_new(&o->state_base,0,ALIGN(o->state_payload_bytes,4096),4096));
   JOINT_CHECK(joint_state_copy_start(o,o->state_base.va,o->state_base.bytes,MOS_CHECKPOINT_SAVE));
   o->load_phase=23;return 0;
