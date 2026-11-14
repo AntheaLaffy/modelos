@@ -160,12 +160,9 @@ model_disks = [row['disk'] for row in native_catalog]
 if not model.get("disk_device"):
     model["disk_device"] = "vda"
 model_dir = Path(model["directory"])
-model_manifest = json.loads((model_dir / "image.json").read_text())
+model_manifest = native_catalog[0]['manifest']
 from serve.image.model_disk import describe as describe_model_disk
 model_disk = describe_model_disk(model, model_manifest)
-if catalog_path:
-    from serve.image.native_image import apply_catalog
-    model_manifest=apply_catalog(model_manifest,catalog_path)
 from serve.image.native_descriptor import read_published as read_native_header
 with (model_dir / model_manifest["payload"]["file"]).open("rb") as stream:
     model_header = read_native_header(model_manifest, stream)
