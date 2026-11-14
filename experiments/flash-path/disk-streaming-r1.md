@@ -50,3 +50,33 @@ RAM/CE ownership and ring/metric boundary subsets, then one fixed low-memory
 standard scene after the native control regression is repaired. This is not
 a memory/workload sweep. Prefix caching across VRAM/RAM/NVMe remains a
 separate unfinished task; none is implied by this streaming mechanism.
+
+Implementation388c926e passed actual typed input/staging/ring/channel
+ownership tests with ASan/UBSan. A zero-entry RAM cache supplies16Expert
+inputs into16ring positions, using the original three-part reader and one
+reused prefix. Compute-channel fallback, CE timeout/unknown post/poll,
+uncertain disk publication, blocked reentry/lease return, actual first
+timestamp retention and q-2 epoch waits are exercised. Initial fixture
+compile had platform type mismatches (983035f8); its reused old test then
+required boot slot7, while the actual scratch slot is8.741e82bc supplies
+the correct explicit transport fixture and preserves the production slot.
+Both failed logs remain. Final actual test passes about0.231s. Transport
+PF0/PF2/PF6, PLE, metrics/reset and CPU-next-H handoff subsets also pass.
+Whole image TU syntax0/2/6 passes about1.85s total. No kernel/device code
+or numerical test implementation is introduced.
+
+Native repairb98ae837 now retains actual model name/key in the logical
+registry Entry through backend unload; it does not recompile default model
+metadata. Its owner reports actual unload/reload/failure CPU coverage.
+Our next actual scene will exercise the formerly failing default unload.
+
+The fixed disk boundary is24576MiB (24GiB) guest RAM, with the same
+immutable model inputs, source catalogue and benchmark texts. It reduces
+RAM by8GiB relative to the resident32GiB baseline, whose Expert RAM bank
+already occupied24.58GB. No whole-Image reservation is fabricated, and no
+RAM/workload sweep is planned. The existing5Request automatic-share scene
+will report actual disk source bytes/misses, not infer them from the limit.
+After that affected test, restore the original32GiB input and run the two
+original standard c1/c4 scenes once at batch end. If an actual job fails,
+preserve its evidence and repair it; it does not become a timing value.
+All canonical builds replace the same Image/base under normal locks.
