@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Actual Image producer/decoder -> provider header -> Memory checkpoint ABI."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+ROOT=Path(__file__).resolve().parents[2];sys.path.insert(0,str(ROOT))
+from serve.image.checkpoint import initial
+from serve.image.test_flash_descriptor import encode,programs,tensors
+state=dict(gdn_state=0x10000,gdn_conv=0x10020,gdn_layer_floats=16,ple_history=0x20000,
+           qsa=[dict(idx_tail=0x30000,idx_dead=0x30180,idx_block_pos=0x30200,idx_pooled=0x31000,max_cells=128)])
+schema=initial(state,dict(layers=2,n=4,hc=1,idx_dim=32),128)
+def image(checkpoint):
+    return schema+encode(payload_bytes=len(schema),name="Flash",context=128,vocab=100,
+        programs=programs(),data=tensors(0x7000000000),controls=tensors(0x7100000000,1),
+        state=checkpoint)
+C=r"""
+#include <assert.h>
+#include <errno.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
+#include "os/image/image.h"
+#include "serve/offload/checkpoint-image.h"
+#define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
+#define MOS_PREFILL_QSA_LAYERS 1
+struct joint_owner {
+ const void *load_raw;u64 load_raw_bytes;
+ struct mos_model_description description;
+ struct mos_checkpoint_region state_regions[5];u32 state_regions_count;u64 state_payload_bytes;
+ struct {void *cpu;u64 va;} frame;
+ u64 state_copies_offset,state_copies,state_command_offset,release_offset,copy_release_offset;
+ struct mos_checkpoint_image_copy state_move;struct mos_data_image *load_data;
+ struct mos_native_channel channel;struct {u64 va,bytes;} state_base;
+};
+#include "serve/offload/state-image.h"
+static void *read_file(const char *path,u64 *n){
+ FILE*f=fopen(path,"rb");assert(f);assert(!fseek(f,0,SEEK_END));*n=ftell(f);rewind(f);
+ void*p=malloc(*n);assert(p&&fread(p,*n,1,f)==1);fclose(f);return p;
+}
+int main(int argc,char**argv){
+ assert(argc==3);struct joint_owner owner={0};owner.description.context=128;
+ owner.load_raw=read_file(argv[1],&owner.load_raw_bytes);
+ assert(!joint_state_schema(&owner)&&owner.state_regions_count==5);
+ assert(owner.state_regions[0].address==0x10000&&owner.state_regions[0].bytes==64);
+ assert(owner.state_regions[1].address==0x20000&&owner.state_regions[1].bytes==144);
+ assert(owner.state_regions[3].mirror==0x31000);
+ owner.description.context=129;owner.state_regions_count=91;owner.state_payload_bytes=92;
+ assert(joint_state_schema(&owner)==-EINVAL&&owner.state_regions_count==91&&owner.state_payload_bytes==92);
+ owner.description.context=128;
+ unsigned char *raw=(void*)owner.load_raw;raw[0]='X';
+ assert(joint_state_schema(&owner)==-EINVAL&&owner.state_regions_count==91);
+ free(raw);owner.load_raw=read_file(argv[2],&owner.load_raw_bytes);
+ assert(joint_state_schema(&owner)==-ENODATA&&owner.state_regions_count==91);
+ free((void*)owner.load_raw);return 0;
+}
+"""
+with tempfile.TemporaryDirectory(prefix="modelos-state-image-") as temporary:
+    d=Path(temporary)
+    (d/"full.bin").write_bytes(image(dict(offset=0,bytes=len(schema))))
+    (d/"missing.bin").write_bytes(image(None));(d/"check.c").write_text(C)
+    modules={"image":"os/image/mod.rs","memory":"os/mem/mod.rs","models":"models/mod.rs",
+             "checkpoint":"serve/gpu-native/src/checkpoint.rs","commit":"serve/gpu-native/src/commit.rs"}
+    (d/"host.rs").write_text("\n".join('#[path="'+str(ROOT/path)+'"] mod '+name+';' for name,path in modules.items()))
+    subprocess.run(["rustc","--edition=2021","--crate-type=staticlib","-Awarnings","-Copt-level=1",
+                    str(d/"host.rs"),"-o",str(d/"host.a")],check=True)
+    subprocess.run(["cc","-std=gnu11","-Wall","-Wextra","-Werror","-Wno-unused-function",
+                    "-ffunction-sections","-fdata-sections","-I",str(ROOT),str(d/"check.c"),str(d/"host.a"),
+                    "-Wl,--gc-sections","-ldl","-lpthread","-lm","-o",str(d/"check")],check=True)
+    subprocess.run([str(d/"check"),str(d/"full.bin"),str(d/"missing.bin")],check=True)
+print("PASS actual Image->provider->Memory initial state binding; missing/context/corruption unpublished")

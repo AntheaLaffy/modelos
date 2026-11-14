@@ -27,8 +27,11 @@ or reference-model output.
 
 Graph source and pointer ABIs are declared in graphs.h. Original opaque
 Program bytes remain immutable; the engine binds them through its existing
-Program interface. State descriptor offset 84 is reserved in the wire4 root
-for the shared state contract. Draft/live/prefill metadata and external Flash
+Program interface. Root version7 uses offset84 for an optional opaque checkpoint extent in the
+same initialized model payload. Image validates the extent and its alignment;
+Memory's checkpoint codec validates its content. The provider borrows those
+immutable bytes through initial restoration. It no longer rebuilds the state
+description from kernel compilation constants. Draft/live/prefill metadata and external Flash
 model-disk activation remain separate unfinished parts of the migration.
 
 Other Rust modules import the public interface from mod.rs. The Image loader
@@ -64,7 +67,7 @@ The remaining Graph/Loader resource headers describe the Linux provider
 bridge while its resource types move into their sole owner modules.
 
 
-The initialized-directory wire version6 carries an optional tokenizer JSON
+The initialized-directory wire version7 carries an optional tokenizer JSON
 extent in the original model input. `mos_image_directory_text` returns that
 checked, immutable span through the public interface. Each Instance borrows
 its own bytes through CPU text initialization and close; the old compiled
@@ -83,7 +86,7 @@ Program wait records carry their immutable flag address and target value,
 admitted from the original control initializer at Image construction. Runtime
 preparation resolves the flag through the Instance's owned RAM mapping and
 emits its native device acquire. It never requests a CPU view of a control
-Object that activation has moved to VRAM. Version6 uses32-byte wait records;
+Object that activation has moved to VRAM. Version7 uses32-byte wait records;
 the older24-byte parameter-address format is rejected. Original GPU code and
 control bytes remain unchanged. The retained-control tests bind every original
 window's operands through the Rust decoder and actual C prepare function.

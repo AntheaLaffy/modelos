@@ -355,3 +355,13 @@ operation allocates, copies payload, advances Commit nor establishes a cache
 hit. `python3 serve/offload/checkpoint-schema-test.py` exercises the actual
 Python encoder, Rust implementation and C ABI, including nonidentity maps and
 failure publication boundaries.
+
+Image root version7 carries the checkpoint schema as a checked immutable extent
+in its model payload. The producer creates the initialized running descriptor
+from original Program operands and typed GGUF dimensions. Initial restoration
+borrows and binds that schema, then uses the same canonical planner/copy path.
+The former C reconstruction from compiled prompt constants is removed.
+`python3 serve/offload/state-image-test.py` calls the actual provider header
+through the actual Image and Memory implementations, including missing,
+context-mismatched and corrupt descriptors. This still does not establish
+nonzero snapshot publication or prefix reuse.

@@ -105,6 +105,7 @@ pub struct Directory<'a> {
     controls: Tensors<'a>,
     pub graphs: Graphs<'a>,
     text: TextSource,
+    state: TextSource,
 }
 fn align(n: u64, a: u64) -> Result<u64, i32> {
     if !a.is_power_of_two() {
@@ -136,7 +137,7 @@ impl<'a> Directory<'a> {
         let maps = u64::from(r.banks) + u64::from(r.bank_count) * size_of::<ProgramBank>() as u64;
         let data = u64::from(r.maps) + u64::from(r.map_count) * size_of::<Alias>() as u64;
         if r.magic != *b"MOSFLS01"
-            || r.version != 6
+            || r.version != 7
             || r.header_bytes != ROOT_BYTES as u32
             || r.payload_bytes == 0
             || align(r.payload_bytes, 8)? != loc.offset
@@ -150,7 +151,6 @@ impl<'a> Directory<'a> {
             || u64::from(r.maps) != maps
             || u64::from(r.data) != data
             || r.reserved != 0
-            || r.state != 0
         {
             return Err(-22);
         }
@@ -165,6 +165,18 @@ impl<'a> Directory<'a> {
         tensors.disjoint(&controls)?;
         let graphs = Graphs::parse(directory, r.graphs)?;
         let mut metadata_end = graphs.end();
+        // Image owns the opaque immutable extent; Memory owns its state ABI.
+        let state = if r.state == 0 {
+            TextSource::default()
+        } else {
+            if u64::from(r.state) != metadata_end { return Err(-22); }
+            let state: TextSource = record(directory, r.state as usize)?;
+            if state.bytes == 0 || state.offset & 7 != 0
+                || state.offset > r.payload_bytes || state.bytes > r.payload_bytes - state.offset
+            { return Err(-22); }
+            metadata_end = metadata_end.checked_add(size_of::<TextSource>() as u64).ok_or(-22)?;
+            state
+        };
         let text = if r.text == 0 {
             TextSource::default()
         } else {
@@ -193,6 +205,7 @@ impl<'a> Directory<'a> {
             controls,
             graphs,
             text,
+            state,
         };
         let mut cursor = 0u64;
         let mut alias_cursor = 0u32;
@@ -364,6 +377,19 @@ pub unsafe extern "C" fn mos_image_directory_text(
             out.write(image.text);
             0
         }
+        Err(e) => e,
+    }
+}
+/// # Safety
+/// Input remains immutable and readable through the Memory schema borrower.
+/// Image validates only this extent; the Memory module admits its contents.
+#[no_mangle]
+pub unsafe extern "C" fn mos_image_directory_state(
+    raw: *const c_void, bytes: u64, out: *mut TextSource,
+) -> i32 {
+    if out.is_null() { return -22; }
+    match input(raw, bytes) {
+        Ok(image) => { out.write(image.state); 0 }
         Err(e) => e,
     }
 }

@@ -130,7 +130,7 @@ def _data(source, at):
     return bytearray(header+bank_data+span_data+alias_data)
 
 
-def encode(*, payload_bytes, name, context, vocab, programs, data, controls, graphs, text=None, key=2, initialization=None):
+def encode(*, payload_bytes, name, context, vocab, programs, data, controls, graphs, text=None, state=None, key=2, initialization=None):
     """Return the append-only directory suffix, with no kernel C binding."""
     if (type(payload_bytes) is not int or not 0 < payload_bytes <= 0xffffffffffffffff or
             type(key) is not int or not 0 < key <= 0xffffffffffffffff or
@@ -150,6 +150,15 @@ def encode(*, payload_bytes, name, context, vocab, programs, data, controls, gra
         control = _data(controls, control_at)
         graphs_at = control_at + len(control)
         graph_data = _graphs(graphs,graphs_at,controls,initialization,payload_bytes)
+        state_data = b''
+        state_at = 0
+        if state is not None:
+            offset, size = state['offset'], state['bytes']
+            if (type(offset) is not int or type(size) is not int or offset < 0 or offset & 7 or
+                    size <= 0 or offset > payload_bytes or size > payload_bytes-offset):
+                raise ValueError('Checkpoint extent exceeds immutable model input')
+            state_at = graphs_at + len(graph_data)
+            state_data = TEXT.pack(offset,size)
         text_data = b''
         text_at = 0
         if text is not None:
@@ -157,17 +166,17 @@ def encode(*, payload_bytes, name, context, vocab, programs, data, controls, gra
             if (type(offset) is not int or type(size) is not int or offset < 0 or
                     size <= 0 or offset > payload_bytes or size > payload_bytes-offset):
                 raise ValueError('Tokenizer extent exceeds immutable model input')
-            text_at = graphs_at + len(graph_data)
+            text_at = graphs_at + len(graph_data) + len(state_data)
             text_data = TEXT.pack(offset,size)
-        name_at = graphs_at + len(graph_data) + len(text_data)
-        root = ROOT.pack(b'MOSFLS01',6,ROOT.size,payload_bytes,key,context,vocab,name_at,
-                         programs['bytes'],len(banks),len(aliases),bank_at,alias_at,data_at,control_at,graphs_at,0,text_at,0)
+        name_at = graphs_at + len(graph_data) + len(state_data) + len(text_data)
+        root = ROOT.pack(b'MOSFLS01',7,ROOT.size,payload_bytes,key,context,vocab,name_at,
+                         programs['bytes'],len(banks),len(aliases),bank_at,alias_at,data_at,control_at,graphs_at,state_at,text_at,0)
         bank_data = b''.join(BANK.pack(b['source'],b['bytes'],b['first'],b['count']) for b in banks)
         alias_data = b''.join(ALIAS.pack(a['bank'],0,a['va']) for a in aliases)
     except (struct.error, OverflowError) as error:
         raise ValueError('Flash directory field exceeds its wire type') from error
     label = name.encode('utf-8')+b'\0'
-    size = len(root)+len(bank_data)+len(alias_data)+len(tensors)+len(control)+len(graph_data)+len(text_data)+len(label)
+    size = len(root)+len(bank_data)+len(alias_data)+len(tensors)+len(control)+len(graph_data)+len(state_data)+len(text_data)+len(label)
     offset = (payload_bytes+7)&~7
     total = (offset+size+LOCATOR.size+511)&~511
     if total>0xffffffffffffffff:
@@ -176,6 +185,6 @@ def encode(*, payload_bytes, name, context, vocab, programs, data, controls, gra
     # RAW extents remain restricted to the original prefix before directory.
     struct.pack_into('<Q',tensors,0,total)
     struct.pack_into('<Q',control,0,total)
-    directory = root+bank_data+alias_data+tensors+control+graph_data+text_data+label
+    directory = root+bank_data+alias_data+tensors+control+graph_data+state_data+text_data+label
     return (bytes(offset-payload_bytes)+directory+
             bytes(total-offset-size-LOCATOR.size)+LOCATOR.pack(b'MOSFLEND',offset,size,1,0))

@@ -227,4 +227,5 @@ def prepare(pack_disk, catalog, manifest):
     lines += ['{%dU,%dU,%dU},' % (t, e, n) for t, (e, n) in sorted(BLOCKS.items())]
     lines += ['};']
     present = sum(w is not None for row in table for w in row)
-    return lines, dict(layers=layers, roles=len(ROLES), tensors=present + len(globals_), from_disk=unplaced)
+    return lines, dict(layers=layers, roles=len(ROLES), tensors=present + len(globals_), from_disk=unplaced,
+                       geometry={field:int(meta[arch+'.'+key]) for field,key in GEOMETRY})

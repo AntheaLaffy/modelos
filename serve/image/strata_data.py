@@ -152,6 +152,7 @@ def prepare(config, header, *, programs=None, graphs=None):
     # Strata's prompt-path kernel modules, from the executable that recorded
     # the Programs, follow the vocabulary in the same source.
     prefill_source, prefill_lines, prefill_report = None, ['#define MOS_PREFILL_MODULES 0U'], None
+    checkpoint_bytes=b''
     if config.get('prefill_executable') is not None:
         catalog = json.loads(Path(m['source_catalog']).with_name('catalog.json').read_text())['objects']
         expert_types = {o['dtype'] for name, o in catalog.items() if name.endswith('_exps.weight')}
@@ -162,15 +163,22 @@ def prepare(config, header, *, programs=None, graphs=None):
         prefill_lines += weight_lines
         state_lines, prefill_report['state'] = prefill_state(config['prefill_state'])
         prefill_lines += state_lines
-        # The prompt chunk the source engine ran with (its --prefill).
+        from serve.image.checkpoint import initial as initial_checkpoint
         arguments = json.loads((Path(m['source_run'])/'config.json').read_text())['args']
+        checkpoint_bytes=initial_checkpoint(json.loads(Path(config['prefill_state']).read_text()),
+            prefill_report['weights']['geometry'],int(arguments[arguments.index('--max-context')+1]))
+        # The prompt chunk the source engine ran with (its --prefill).
         prefill_lines.append(f"#define MOS_PREFILL_CHUNK {int(arguments[arguments.index('--prefill')+1])}U")
     prefill_bytes = prefill_source.stat().st_size if prefill_source is not None else 0
     payload, control_lines, control_report = controls(config.get('control_directory'), m, raw, header, aliases, text_bytes+prefill_bytes)
     text_offset = payload.stat().st_size
     prefill_lines.append(f'#define MOS_PREFILL_OFFSET {text_offset+text_bytes}ULL')
     parts = [part for part in (text_source, prefill_source) if part is not None]
-    if parts:
+    checkpoint_source=None
+    if checkpoint_bytes:
+        checkpoint_offset=(text_offset+text_bytes+prefill_bytes+7)&~7
+        checkpoint_source=dict(offset=checkpoint_offset,bytes=len(checkpoint_bytes))
+    if parts or checkpoint_bytes:
         # Keep the model's vocabulary and prompt modules in the existing kind8
         # Image source. Never mutate a producer input or create another boot segment.
         combined = header.parent/'strata-initialization-text.bin'
@@ -180,6 +188,9 @@ def prepare(config, header, *, programs=None, graphs=None):
                 for part in (payload, *parts):
                     with part.open('rb') as source:
                         shutil.copyfileobj(source, output, 4 << 20)
+                if checkpoint_bytes:
+                    output.write(bytes(checkpoint_offset-output.tell()))
+                    output.write(checkpoint_bytes)
             temporary.replace(combined)
         finally:
             temporary.unlink(missing_ok=True)
@@ -194,7 +205,7 @@ def prepare(config, header, *, programs=None, graphs=None):
         description = dict(key=2, name=text_meta['model'], context=context, vocab=text_meta['vocab'])
         footer = flash_descriptor(payload_bytes=payload.stat().st_size, programs=programs,
             data=tensor_source,controls=control_report['source'] if control_report else None,graphs=graphs,
-            text=dict(offset=text_offset,bytes=text_bytes),initialization=payload,**description)
+            text=dict(offset=text_offset,bytes=text_bytes),state=checkpoint_source,initialization=payload,**description)
         combined = header.parent/'strata-model-initialization.bin'
         temporary = combined.with_suffix('.next')
         try:
@@ -220,6 +231,7 @@ def prepare(config, header, *, programs=None, graphs=None):
     lines += prefill_lines
     header.write_text('\n'.join(lines)+'\n')
     return payload, dict(manifest=str(manifest), controls=control_report, description=description,source=tensor_source,
+                     checkpoint=checkpoint_source,
                      tokenizer=dict(directory=str(text_directory), bytes=text_bytes, offset=text_offset,
                                     producer_commit=text_meta.get('producer_commit')) if text_meta else None,
                      prefill=prefill_report, model_raw_bytes=m['raw_bytes'], producer_commit=m['producer_commit'],

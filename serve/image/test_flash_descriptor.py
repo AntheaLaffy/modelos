@@ -112,6 +112,8 @@ class FlashDescriptor(unittest.TestCase):
         cls.native.mos_image_directory_describe.restype = c.c_int
         cls.native.mos_image_directory_text.argtypes=[c.c_void_p,c.c_uint64,c.POINTER(TextSource)]
         cls.native.mos_image_directory_text.restype=c.c_int
+        cls.native.mos_image_directory_state.argtypes=[c.c_void_p,c.c_uint64,c.POINTER(TextSource)]
+        cls.native.mos_image_directory_state.restype=c.c_int
         cls.native.mos_image_owner_layout.argtypes = [c.c_void_p,c.c_uint64,c.c_uint64,c.c_uint32,c.c_uint32,c.POINTER(GraphAbi),c.POINTER(Binding)]
         cls.native.mos_image_owner_layout.restype = c.c_int
 
@@ -144,6 +146,23 @@ class FlashDescriptor(unittest.TestCase):
                 self.assertEqual((out.offset,out.bytes),(91,92))
         with self.assertRaises(ValueError):
             self.suffix(text=dict(offset=7,bytes=2))
+
+    def test_checkpoint_extent_is_owned_by_the_same_image(self):
+        for state in [None,dict(offset=0,bytes=8)]:
+            payload=self.suffix(state=state,text=dict(offset=2,bytes=5))
+            raw=c.create_string_buffer(payload);out=TextSource(91,92)
+            self.assertEqual(self.native.mos_image_directory_state(raw,len(payload),c.byref(out)),0)
+            self.assertEqual((out.offset,out.bytes),(0,0) if state is None else (0,8))
+            if state:
+                directory=LOCATOR.unpack_from(payload,len(payload)-LOCATOR.size)[1]
+                state_at=struct.unpack_from('<I',payload,directory+84)[0]
+                for field,value in [(0,1),(8,9),(8,0)]:
+                    broken=bytearray(payload);struct.pack_into('<Q',broken,directory+state_at+field,value)
+                    bad=c.create_string_buffer(bytes(broken));out=TextSource(91,92)
+                    self.assertEqual(self.native.mos_image_directory_state(bad,len(broken),c.byref(out)),-22)
+                    self.assertEqual((out.offset,out.bytes),(91,92))
+        for state in [dict(offset=1,bytes=1),dict(offset=0,bytes=9)]:
+            with self.assertRaises(ValueError):self.suffix(state=state)
 
     def decode(self, payload, capacity=16384, vocab=151936):
         raw = c.create_string_buffer(payload)
@@ -236,8 +255,9 @@ class FlashDescriptor(unittest.TestCase):
             rc,out,_=self.decode(bytes(changed))
             self.assertLess(rc,0)
             self.assertEqual((out.name,out.context,out.vocab),(None,123,456))
-        changed=bytearray(payload);struct.pack_into('<I',changed,at+8,5)
-        rc,out,_=self.decode(bytes(changed));self.assertEqual(rc,-22)
+        for version in (5,6):
+            changed=bytearray(payload);struct.pack_into('<I',changed,at+8,version)
+            rc,out,_=self.decode(bytes(changed));self.assertEqual(rc,-22)
         rc,out,_=self.decode(payload[:-1])
         self.assertLess(rc,0);self.assertEqual(out.context,123)
 

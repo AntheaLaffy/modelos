@@ -18,6 +18,8 @@ enum mos_image_format {MOS_IMAGE_UNKNOWN=0,MOS_IMAGE_NATIVE=1,MOS_IMAGE_GRAPH=2}
 struct mos_model_description {const char *name;u64 context;u32 vocab;u64 key;};
 struct mos_image_text_source {u64 offset,bytes;};
 int mos_image_directory_text(const void *,u64,struct mos_image_text_source *);
+/* Opaque immutable state extent; Memory owns its checkpoint schema. */
+int mos_image_directory_state(const void *,u64,struct mos_image_text_source *);
 
 struct mos_data_image;
 /* Linux owner adapter to the Rust Image activation state machine.

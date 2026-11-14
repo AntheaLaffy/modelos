@@ -33,3 +33,23 @@ def encode(layout,page_maps,context):
             q["index_width"],q["index_block"],q["pooled_rows"],q["layer"])
     out+=page_maps
     return bytes(out)
+
+
+def initial(state, geometry, context):
+    """Initial running state from original Program operands and GGUF geometry.
+
+    Original conversation_state.cpp uses NG_HIST=9 and four-token index
+    blocks. These are model ABI dimensions, independent of allocation sizes.
+    No positional cells are valid in the initialized version.
+    """
+    layers=geometry["layers"]-len(state["qsa"])
+    if layers<=0 or state["gdn_conv"]<=state["gdn_state"]:
+        raise ValueError("Invalid original running-state geometry")
+    qsa=[dict(tail=q["idx_tail"],dead=q["idx_dead"],block_position=q["idx_block_pos"],
+              pooled=q["idx_pooled"],max_cells=q["max_cells"],pooled_rows=q["max_cells"]//4+2)
+         for q in state["qsa"]]
+    running=dict(gdn=state["gdn_state"],gdn_layer_bytes=state["gdn_layer_floats"]*4,
+                 ple=state["ple_history"],ple_bytes=9*geometry["n"]*geometry["hc"]*4,
+                 gdn_layers=layers,qsa_layers=len(qsa),index_width=geometry["idx_dim"],
+                 index_block=4,qsa=qsa)
+    return encode(dict(running=running,page_map_bytes=0),b"",context)
