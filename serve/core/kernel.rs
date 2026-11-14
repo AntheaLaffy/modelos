@@ -7,7 +7,7 @@ mod image;
 mod objects;
 #[path = "src/memory.rs"]
 mod memory;
-#[path = "src/policy.rs"]
+#[path = "../../os/engine/policy/policy.rs"]
 mod policy;
 #[path = "src/step.rs"]
 mod step;

@@ -11,6 +11,7 @@ pub mod window;
 #[path = "../../../os/engine/graph.rs"]
 pub mod graph;
 pub mod memory;
+#[path = "../../../os/engine/policy/policy.rs"]
 pub mod policy;
 pub mod step;
 pub mod worker;
