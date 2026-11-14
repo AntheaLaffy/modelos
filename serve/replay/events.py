@@ -12,8 +12,6 @@ unmeasured fields out of its bitmask. Nothing here invents a field.
 
 import re
 
-from serve.eval.counters import FIELDS
-
 # The prompt path publishes its costs under two kinds, one per chunk phase, and
 # the design's cost table needs them as one record. A kind here is the text
 # after `ROLE_FLASH_`, which is what parse_line returns.
@@ -110,9 +108,3 @@ def programs(path):
         if kind == _KERNEL and "program" in fields:
             totals[fields["program"]] = (fields.get("launches", 0), fields.get("ns", 0))
     return totals
-
-
-def covered(name):
-    """Whether a profile word is one this log's lines carry, so a cost table can
-    say which parts of a Step it predicts and which it does not."""
-    return name in FIELDS
