@@ -29,5 +29,3 @@ test, update that test; do not re-pin the old behaviour.
 
 A GPU behaviour with no unit-testable surface is proven by a run, and the run's
 job directory is the evidence. `tests/` does not simulate a GPU.
-
-`run.sh` is not the runner any more — use `./modelos test`.
