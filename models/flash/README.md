@@ -4,7 +4,9 @@ The prompt catalogue binds original Strata and NVIDIA modules at activation.
 Its binary part owns module extents, mangled entry names, MMQ and quantization
 rows, NVIDIA device-symbol ownership, and the source engine's prompt chunk.
 
-`prompt.h` names stable architecture operations. Prompt catalogue version 3
+`prompt.h` names stable architecture operations. The catalogue includes the
+original fused device histogram role. Earlier wire versions are rejected;
+original module bytes remain unchanged. Prompt catalogue version 3
 carries original weight views, GGUF geometry, scalar bit patterns and format
 block geometry, and retains the original fused histogram role introduced by
 version 2. Versions 1 and 2 are rejected. Optional operation slots remain

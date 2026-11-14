@@ -353,3 +353,15 @@ The provider allocates that entire tail in its existing owner Object and uses
 its actual capacities. Fixed arrays sized by the compiled QSA count are
 removed; model state dimensions now come from the admitted schema. These
 tables are metadata, not another state payload or allocator.
+
+The prompt route chains the original Strata `fused::count_kernel` after its
+router. Counts are initialized through LIST and written in VRAM. The existing
+Run readback copies the per-Expert counters and any CPU-share activations at
+one H fence before END; it adds no owner wait. The old CPU histogram over
+routed IDs is removed. The current host Expert ordering, placement and split
+still remain and prevent this from being a complete device-driven prompt.
+
+`python3 serve/offload/prefill-route-test.py` executes the production route
+encoder and count admission checks. `prefill-share-commands-test.py` covers
+count-only and count-plus-HMIX readback through the real Run terminal join.
+These host checks do not replace the GPU smoke's output ratios.

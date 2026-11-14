@@ -22,6 +22,7 @@ prefix=r'''
 #include <string.h>
 typedef uint8_t u8;typedef uint16_t u16;typedef uint32_t u32;typedef uint64_t u64;
 #include "serve/gpu-native/native.h"
+#include "models/flash/prompt.h"
 #include "serve/offload/prefill-share.h"
 #include "serve/offload/expert-input.h"
 #include "serve/offload/prefill-resident.h"
@@ -43,6 +44,7 @@ typedef uint8_t u8;typedef uint16_t u16;typedef uint32_t u32;typedef uint64_t u6
 #define READ_ONCE(x) (x)
 struct buffer {void *cpu;u64 va,bytes;};
 struct prefill_path {
+ struct mos_flash_prompt_source source;
  struct buffer push,cpush,hout,stage,list,host,group_tables;u32 table_bytes;u64 table_dma_bytes;struct mos_native_program_list run;
  u32 push_words,cwords,copies,c_value,d_value,cpu_seq,use_cc,ring_wait,ring_wait_count,pipelined_batches;
  struct mos_native_dma copy[32];u64 copy_bytes,copy_count,segments;
@@ -50,7 +52,7 @@ struct prefill_path {
  u32 qmd_time_marks,ce_time_marks;
  struct {bool active;} ple_job;
  struct mos_expert_input disk_input;u64 disk_ticket;bool disk_cc;u32 ring_epoch;
- u32 share_wall_route,share_wall_set,d2h,d2h_rows;u64 ticket,cticket,upload_ticket;
+ u32 share_wall_route,share_wall_set,d2h,d2h_rows;bool counts_readback;u64 cnt;u64 ticket,cticket,upload_ticket;
  u32 share_gpu_pending;
  u64 gpu_last_ns,runs;
  struct buffer hmix;struct {u64 mixed;} buf;
@@ -62,12 +64,12 @@ static int mos_expert_input_retire_unused(struct mos_expert_input *i) {assert(!i
 struct fixture_ce {struct mos_native_channel channel;u64 lease;};
 struct joint_owner {struct prefill_path prefill;struct mos_native_channel channel;struct fixture_ce copy_transfer,upload_transfer;};
 static struct mos_native_channel *mos_ce_transfer_channel(struct fixture_ce *t){return &t->channel;}
-struct mos_prefill_geometry {u32 n;};
-static const struct mos_prefill_geometry mos_prefill_geometry={2048};
+static const struct mos_prefill_geometry geometry={.n=2048,.experts=512};
 static int prefill_ple_progress(struct prefill_path *p) {assert(!p->ple_job.active);return 1;}
 static u32 *posted_done;static u32 posted_value;
 static u32 *copy_done;static u32 copy_value,expert_pipelines,ordered_publish;
 static int compute_poll=1,copy_poll=1,upload_poll=1,fail_compute;
+static unsigned histogram_copies,activation_copies,readback_batches;
 static u32 *upload_done;static u32 upload_value;
 static int joint_context_registers(struct joint_owner *o,u32 *words,u32 cap) {
  (void)o;(void)words;(void)cap;return 0;
@@ -98,8 +100,16 @@ int mos_native_dma_batch_pushbuffer(const struct mos_native_dma *c,size_t n,u32 
   assert(c[1].release==c[0].release && c[1].value==1);
   for(u32 i=0;i<28;i++)out[i]=0xfeed0000+i;*words=28;return 0;
  }
- if(n==1 && c[0].release==0x10000+PF_SEM_H) {
-  assert(c[0].source==0xd0000 && c[0].destination==0xe0000 && c[0].bytes==2*2048*4 && c[0].value==1);
+ if(c[0].release==0x10000+PF_SEM_H) {
+  readback_batches++;
+  for(size_t i=0;i<n;i++) {
+   assert(c[i].release==c[0].release&&c[i].value==1);
+   if(c[i].source==0xb0000+0x100){
+    assert(c[i].destination==0xc0000+0x100&&c[i].bytes==512*4);histogram_copies++;
+   } else {
+    assert(c[i].source==0xd0000&&c[i].destination==0xe0000&&c[i].bytes==2*2048*4);activation_copies++;
+   }
+  }
  } else if(n==1)assert(c[0].source==0x20000 && c[0].destination==0x30000 && c[0].release==0x10000+PF_SEM_Y && c[0].value==42);
  else assert(c[0].release==0x10000+PF_SEM_C && c[0].value==c[1].value && c[0].value>0);
  for(u32 i=0;i<17;i++)out[i]=0xc0ff0000+i;*words=17;return 0;
@@ -115,6 +125,7 @@ int mos_native_dma_batch_pipelined_pushbuffer(const struct mos_native_dma *c,siz
 main=r'''
 int main(void) {
  u32 push[2048]={0},cpush[1024]={0};struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
+ p->source.weights.geometry=&geometry;
  p->push=(struct buffer){push,0x10000,sizeof(push)};p->cpush=(struct buffer){cpush,0x40000,sizeof(cpush)};
  p->use_cc=1;assert(!prefill_run_start(&owner));
  u32 *first=push+PF_PUSH/4;
@@ -258,6 +269,20 @@ int main(void) {
  assert(prefill_drain(&owner)==0 && p->ticket && p->cticket);
  push[PF_SEM_H/4]=1;push[PF_SEM_END/4]=1;compute_poll=1;
  assert(prefill_drain(&owner)==1 && !p->ticket && !p->cticket);
+ assert(histogram_copies==0&&activation_copies==1&&readback_batches==1);
+ /* Device counts retire through H/END with or without a CPU-share D2H.
+  * Both transfers share one readback batch and one terminal join. */
+ for(unsigned share=0;share<2;share++) {
+  assert(!prefill_run_start(&owner));p->run.count=1;p->run.root=0x60000;p->run.used=4096;
+  p->cnt=0x100;p->counts_readback=true;p->d2h=share;
+  unsigned batches=readback_batches;
+  assert(!prefill_run_post(&owner)&&!p->counts_readback&&!p->d2h);
+  assert(histogram_copies==share+1&&activation_copies==share+1&&readback_batches==batches+1);
+  u32 *joined=push+PF_PUSH/4+p->push_words-20;
+  assert(joined[7]==0x10000+PF_SEM_H&&joined[9]==1);
+  assert(posted_done==push+PF_SEM_END/4&&posted_value==1);
+  assert(prefill_drain(&owner)==1);
+ }
  assert(!prefill_run_start(&owner));
  p->d_value=1;u32 start=p->push_words;
  assert(!prefill_share_mark(&owner,PF_SEM_WALL));

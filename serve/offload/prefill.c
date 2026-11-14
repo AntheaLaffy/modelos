@@ -110,7 +110,7 @@ static int prefill_run_start(struct joint_owner *o) {
  p->share_gpu_pending=false;memset((u8 *)p->push.cpu+PF_SEM_G0,0,32);
  p->gpu_last_ns=0;p->ring_wait=0;p->ring_epoch=0;
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_RING),0);
- p->share_wall_route=false;
+ p->share_wall_route=false;p->counts_readback=false;
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D),0);WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),0);   /* PF_SEM_X is NOT reset: the CPU release counts up, so a wait for value n cannot be met by an earlier release */
  int words=joint_context_registers(o,(u32 *)((u8 *)p->push.cpu+PF_PUSH),(p->push.bytes-PF_PUSH)/sizeof(u32));
@@ -188,15 +188,19 @@ static int prefill_run_copy(struct joint_owner *o) {
 static int prefill_run_post(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
  int rc=prefill_segment(o);if(rc)return rc;
- bool readback=p->d2h;
- if(p->d2h) {   /* after the run's last chain: the MoE input rows -> host (the CPU Experts of the layer that follows read them) */
-  const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;u32 w[6];size_t n;
+ bool readback=p->d2h||p->counts_readback;
+ if(readback) {
+  const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;u32 w[6],count=0;size_t n;
   WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_H),0);
   if(p->d_value){rc=mos_native_acquire_pushbuffer(p->push.va+PF_SEM_D,p->d_value,w);if(rc||(rc=prefill_push(p,w,6)))return rc;}
-  struct mos_native_dma c={p->buf.mixed,p->hmix.va,p->push.va+PF_SEM_H,p->d2h_rows*g->n*4,1};
+  struct mos_native_dma copy[2];
+  /* The original histogram runs in VRAM. Its counts and optional CPU-share
+   * activations become visible at the same H fence and the same Run END. */
+  if(p->counts_readback)copy[count++]=(struct mos_native_dma){p->group_tables.va+p->cnt,p->host.va+p->cnt,p->push.va+PF_SEM_H,g->experts*sizeof(u32),1};
+  if(p->d2h)copy[count++]=(struct mos_native_dma){p->buf.mixed,p->hmix.va,p->push.va+PF_SEM_H,p->d2h_rows*g->n*4,1};
   u32 *at=(u32 *)((u8 *)p->push.cpu+PF_PUSH)+p->push_words;
-  rc=mos_native_dma_batch_pushbuffer(&c,1,at,(p->push.bytes-PF_PUSH)/sizeof(u32)-p->push_words,&n);if(rc)return rc;
-  p->push_words+=n;p->d2h=false;
+  rc=mos_native_dma_batch_pushbuffer(copy,count,at,(p->push.bytes-PF_PUSH)/sizeof(u32)-p->push_words,&n);if(rc)return rc;
+  p->push_words+=n;p->d2h=p->counts_readback=false;
  }
  if(p->use_cc) {
   /* LIST publishes immutable descriptors and grouping tables. With two
@@ -569,6 +573,13 @@ static int prefill_moe_route(struct joint_owner *o,u32 l,u32 rows,bool normed) {
  if(g->experts!=16*32||g->top_k!=10)return -EOPNOTSUPP;
  PA64(&a,b->logits);PA64(&a,p->host.va+p->ids);PA64(&a,b->w);PA64(&a,rows);
  rc=prefill_launch(o,MOS_PREFILL_ROUTE16,DIV_ROUND_UP(rows,8),1,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
+ /* LIST publishes this zero initializer before either QMD. The count kernel
+  * writes VRAM atomically; the terminal Run copies only its E counters back. */
+ memset((u8 *)p->host.cpu+p->cnt,0,g->experts*sizeof(u32));
+ a=(struct prefill_args){0};
+ PA64(&a,p->host.va+p->ids);PA64(&a,(u64)rows*g->top_k);PA32(&a,g->experts);PA64(&a,p->group_tables.va+p->cnt);
+ rc=prefill_launch(o,MOS_PREFILL_GROUP_COUNT,DIV_ROUND_UP(rows*g->top_k,PF_BLOCK),1,1,PF_BLOCK,1,1,g->experts*sizeof(u32),&a);if(rc)return rc;
+ p->counts_readback=true;
  p->share_wall_active=false;
  bool share=o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&rows<1024;
  if(share&&o->policy.cpu_share_permille==PF_CPU_SHARE_AUTO) {
@@ -681,9 +692,15 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
  p->walk_layer=l;p->cpu_experts_layer=0;   /* the layer this walk serves, for the per-layer share measurement */
  if((rc=prefill_blocks(o,f->gu_type,&gu_elements,&gu_bytes))||(rc=prefill_blocks(o,f->down_type,&d_elements,&d_bytes)))return rc;
  u64 gub=(u64)two*(g->n/gu_elements)*gu_bytes,db=(u64)g->n*(ff/d_elements)*d_bytes;
- memset(cnt,0,e_count*sizeof(*cnt));
- for(u32 i=0;i<entries;i++){s32 e=READ_ONCE(ids[i]);if(e<0||(u32)e>=e_count)return -ERANGE;cnt[e]++;}
- for(u32 e=0;e<e_count;e++)if(cnt[e])order[n++]=e;
+ u32 counted=0;
+ for(u32 e=0;e<e_count;e++) {
+  u32 routed=READ_ONCE(cnt[e]);
+  if(routed>entries-counted)return -ERANGE;
+  counted+=routed;if(routed)order[n++]=e;
+ }
+ /* The source count kernel ignores out-of-range IDs. A missing or corrupt
+  * entry therefore fails before IDs can index the later placement tables. */
+ if(counted!=entries)return -ERANGE;
  /* Resident groups need no ring reuse or copy wait. Keep them together so
   * their launches can stay on one dependency chain before streamed groups. */
  if(p->resident_prefix)mos_prefill_resident_first(o->instance.tier.residency+(u64)l*e_count,order,off,n);

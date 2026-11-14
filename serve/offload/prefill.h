@@ -75,7 +75,7 @@ struct prefill_path {
  u32 parallel_gemms;u64 gemm_partial_bytes,gemm_partial_output_bytes;
  struct joint_object hmix,hout,cpuws;   /* CPU share: the MoE input rows on the host, the CPU Experts' output rows, per-task scratch */
  struct prefill_cpu_task {const void *blob;u32 layer,expert,row0,nt;} cpu_task[PF_CPU_TASKS_MAX];
- u32 d2h_rows,cpu_seq,   /* cpu_seq: the CPU release counter the compute output join waits on */ cpu_n_tasks,cpu_rows_gpu,cpu_ws_stride,cpu_wave0,cpu_wave;bool d2h;u64 cpu_ns,cpu_experts,cpu_rows_total,disk_experts;
+ u32 d2h_rows,cpu_seq,   /* cpu_seq: the CPU release counter the compute output join waits on */ cpu_n_tasks,cpu_rows_gpu,cpu_ws_stride,cpu_wave0,cpu_wave;bool d2h,counts_readback;u64 cpu_ns,cpu_experts,cpu_rows_total,disk_experts;
  struct joint_object cpush;     /* the copy channel's pushbuffer for one run (RAM) */
  u32 cache_full_roots,cache_reused_roots,resident_chain_groups;
  u32 qmd_time_marks,ce_time_marks;

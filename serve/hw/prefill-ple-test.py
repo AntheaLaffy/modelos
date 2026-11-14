@@ -16,14 +16,16 @@ prefix=r'''
 #include "tests/ple-input.c"
 #undef main
 #include <errno.h>
-typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
+typedef uint8_t u8;typedef uint16_t u16;typedef uint32_t u32;typedef uint64_t u64;
 #define MOS_STRATA_SLOTS 4U
 #define PF_WAIT_NS 20000000000ULL
 #define PF_SEM_H 52
 #define READ_ONCE(x) (x)
+#include "models/flash/prompt.h"
 #include "serve/offload/prefill-ple.h"
 #include "serve/offload/expert-input.h"
 struct prefill_path {
+ struct mos_flash_prompt_source source;
  struct prefill_ple_job ple_job;
  struct mos_expert_input disk_input;u64 disk_ticket;bool disk_cc;u64 ple_finished_at,ple_wait_ns,ple_ns;u32 ple_gpu_polls;
  struct {void *cpu;} host,push;u64 ple,ticket,cticket,upload_ticket;
@@ -38,7 +40,7 @@ static int mos_expert_input_retire_unused(struct mos_expert_input *i) {assert(!i
 struct fixture_ce {int channel;};
 struct joint_owner {struct prefill_path prefill;struct {struct mos_strata_instance_binding binding;} instance;int channel;struct fixture_ce copy_transfer,upload_transfer;};
 static int *mos_ce_transfer_channel(struct fixture_ce *t){return &t->channel;}
-static const struct {u32 n;} mos_prefill_geometry={2560};
+static const struct mos_prefill_geometry geometry={.n=2560};
 static u64 clock_ns;static unsigned gpu_pending,gpu_polls;static int gpu_error,submit_error;
 static u64 role_now_ns(void){return clock_ns+=10;}
 static void role_pause(void){clock_ns+=10;}
@@ -73,6 +75,7 @@ static struct joint_owner owner;
 static int owned_tokens[512];
 static void fresh(void) {
  reset();memset(&owner,0,sizeof(owner));owner.prefill.host.cpu=output;
+ owner.prefill.source.weights.geometry=&geometry;
  owner.prefill.ple_job.tokens=owned_tokens;owner.prefill.ple_job.capacity=512;
  owner.instance.binding=(struct mos_strata_instance_binding){&table,buffer,(uintptr_t)buffer};
  gpu_pending=gpu_polls=0;gpu_error=submit_error=0;clock_ns=0;allow=true;
