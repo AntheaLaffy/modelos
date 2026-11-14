@@ -59,3 +59,10 @@ and mos_engine_native_model_name then returns neutral source_default_image.name
 (NULL). The existing unload control poll still seeks Qwen3-0.6B. Native lane
 has the exact lifetime repair request; no harness skip or fabricated name
 is introduced. Failed job bench-flash-ple-overlap-r1 and all evidence stay.
+
+Actual standard fullr2 now completes after native identity repair. C1 is
+360.220513ms median; c4 is100.834300tok/s. All first-route PLE overlap flags
+are1, with actual GPU polling while active. C1 mean whole-job/join spans are
+12.867638/4.720267ms; c4 two-prefill means19.671671/8.901211ms. These are
+overlapping boundaries, not a pure attribution of the full c1 improvement.
+See [full-r2.md](full-r2.md) for raw jobs, output and qualification limits.

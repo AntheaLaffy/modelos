@@ -79,3 +79,9 @@ the existing Flash scenes from reaching Requests. The native lane has its
 owned repair request. Continue with the canonical compile/link subset now,
 then affected c1 PLE/c4 movement scenes after the shared repair, without
 claiming a timing value from failed/pre-request or compile-only jobs.
+
+Actual standard fullr2 observes5694pair exchanges in1037posts, batchmax20,
+with732.240155ms host-DMA elapsed versus753.024775ms previously. Throughput
+100.834300tok/s versus101.363826 gives no aggregate improvement; routes and
+outputs differ. Each direction still moves11,613,388,800B. Detailed current
+boundaries and remaining costs are in [full-r2.md](full-r2.md).

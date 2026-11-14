@@ -85,3 +85,9 @@ The per-prompt reset now also clears disk_experts alongside source bytes
 and split-group/wait counters. The old eager path left that counter cumulative;
 its zeros concealed the boundary until real disk traffic. The actual metric
 fixture asserts reset rather than letting later prompts count earlier inputs.
+
+Actual confirmation: [full-r2.md](full-r2.md) records c1 360.220513ms and
+c4 100.834300tok/s, with oracle/dispatch limits. The nominal24GiB scene was
+silently raised to32GiB at build and guest layers; all disk counters are0.
+It does not exercise the NVMe path. Respective interface owners have the
+repair request; only that affected fixed24GiB scene will repeat.
