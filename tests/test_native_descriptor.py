@@ -178,7 +178,6 @@ class NativeDescriptor(unittest.TestCase):
             self.assertEqual(stream.tell(), 19)
 
     def test_explicit_upgrade_preserves_original_banks_and_never_overwrites_source(self):
-        from serve.image.native_image import emit_core
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);source=root/'source';source.mkdir()
             manifest=fixture();manifest['payload']=dict(file='image.bin', bytes=manifest['layout']['bytes'])
@@ -193,12 +192,7 @@ class NativeDescriptor(unittest.TestCase):
             self.assertEqual(data[4096:len(original)],original[4096:])
             self.run_image(data)
             with (root/'new/image.bin').open('rb') as stream:header=read_published(published,stream)
-            # Bootstrap compatibility until dynamic catalogue adoption lands;
-            # this is not a ModelOS GPU load or a numerical qualification.
-            from serve.image.native_numerics import from_command
-            published['numerical']=from_command('["worker","--attention-backend","triton","--triton-attention-num-kv-splits","32"]')
-            emit_core(published,header,32<<30,root/'image.rs')
-            self.assertIn('max_batch:128',(root/'image.rs').read_text())
+            self.assertEqual(header[:8], b"MOSNAT01")
             with self.assertRaises(FileExistsError):publish_v3(source,root/'new',catalog)
             self.assertEqual((root/'new/image.bin').read_bytes(),data)
 

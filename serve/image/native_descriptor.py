@@ -200,7 +200,7 @@ def read_published(manifest, stream):
             raise ValueError('Truncated native model header')
         values = list(IMAGE_HEADER.unpack(header))
         if values[1] != 3:
-            return header  # Legacy admission remains in emit_core/owner.
+            return header  # A legacy transport header has no runtime directory.
         layout = manifest['layout']
         old_bytes = align(layout['programs_offset'] + layout['programs_bytes'])
         old = list(values)

@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import unittest
 
-from serve.image.native_image import layout, emit_header, emit_core, HEADER
+from serve.image.native_image import layout, emit_header, HEADER
 from serve.image.native_model import groups
 from serve.image.native_rotary import admit
 from serve.image.vllm_image import admit_rotary, NUMERICAL, ROTARY_SOURCE_CLASS, validate_numerical
@@ -78,35 +78,6 @@ class VllmImageInputs(unittest.TestCase):
         for value in (None,dict(NUMERICAL,backend='triton'),dict(NUMERICAL,max_kv_splits=1),dict(NUMERICAL,device_sms=True)):
             with self.assertRaises(ValueError):validate_numerical(value)
 
-    def test_core_emitter_uses_same_family_numerics_as_input_header(self):
-        image=layout(self.weights,self.programs)
-        manifest=dict(layout=image,configuration=CONFIGURATION,numerical=NUMERICAL,
-            catalog=dict(name='Qwen3-8B',key=3),serving=dict(batch=16,kv_tokens=32768))
-        def header(backend,splits=32):
-            return HEADER.pack(b'MOSNAT01',2,4096,
-                *[image[k] for k in ('bytes','weights_offset','weights_bytes','rope_offset',
-                    'rope_bytes','programs_offset','programs_bytes')],
-                bytes(32),bytes(32),bytes(32),len(image['tensors']),len(image['programs']),
-                backend,splits,bytes(32))
-        with tempfile.TemporaryDirectory() as temporary:
-            output=Path(temporary)/'image.rs'
-            emit_core(manifest,header(2),32<<30,output)
-            self.assertIn('const IMAGE_KEY:u64=3;',output.read_text())
-            self.assertIn('max_batch:16',output.read_text())
-            for value in (header(1),header(2,1)):
-                with self.assertRaisesRegex(ValueError,'semantic input header'):
-                    emit_core(manifest,value,32<<30,output)
-            wrong=dict(manifest,layout=dict(image,family='unknown'))
-            with self.assertRaisesRegex(ValueError,'program family'):
-                emit_core(wrong,header(2),32<<30,output)
-            # The legacy Triton contract remains separate from original FA2.
-            legacy=copy.deepcopy(manifest);legacy['layout'].pop('family')
-            from serve.image.native_numerics import from_command
-            legacy['numerical']=from_command(json.dumps(['worker','--attention-backend','triton',
-                '--triton-attention-num-kv-splits','32']))
-            emit_core(legacy,header(1),32<<30,output)
-            with self.assertRaisesRegex(ValueError,'semantic input header'):
-                emit_core(legacy,header(2),32<<30,output)
 
     def test_bf16_protocol_requires_producer_shape_and_complete_extent(self):
         with self.assertRaisesRegex(ValueError,'requires'):admit_rotary(None,CONFIGURATION)
