@@ -8,7 +8,8 @@ import subprocess
 import tempfile
 import unittest
 
-from serve.image.native_descriptor import encode, publication, append_to_unpublished, HEADER, TENSOR, PROGRAM
+from serve.image.native_descriptor import (encode, publication, append_to_unpublished,
+    read_published, publish_v3, HEADER, TENSOR, PROGRAM)
 from serve.image.native_image import HEADER as IMAGE_HEADER, apply_catalog
 
 
@@ -155,6 +156,51 @@ class NativeDescriptor(unittest.TestCase):
         self.assertEqual(new['layout']['weights_offset'], manifest['layout']['weights_offset'])
         self.run_image(stream.getvalue())
         self.assertNotIn('runtime_descriptor', manifest)
+
+    def test_builder_reads_the_same_directory_without_catalogue_substitution(self):
+        manifest = fixture()
+        data, info = self.published(manifest)
+        published = dict(manifest, layout=dict(manifest['layout'], bytes=len(data)),
+                         payload=dict(file='image.bin', bytes=len(data)))
+        stream = io.BytesIO(data);stream.seek(37)
+        header = read_published(published, stream)
+        self.assertEqual(IMAGE_HEADER.unpack(header)[1], 3)
+        self.assertEqual(stream.tell(), 37)
+        for change in ('identity', 'geometry', 'numerical', 'tail', 'bytes'):
+            changed = copy.deepcopy(published);raw=bytearray(data)
+            if change == 'identity':changed['catalog']['name'] = 'another-model'
+            elif change == 'geometry':changed['configuration']['hidden_size'] *= 2
+            elif change == 'numerical':changed['numerical']['max_kv_splits'] = 16
+            elif change == 'tail':raw = raw[:-512]
+            else:raw[info['offset']+info['bytes']-2] ^= 1
+            stream = io.BytesIO(raw);stream.seek(19)
+            with self.subTest(change=change), self.assertRaises(ValueError):read_published(changed, stream)
+            self.assertEqual(stream.tell(), 19)
+
+    def test_explicit_upgrade_preserves_original_banks_and_never_overwrites_source(self):
+        from serve.image.native_image import emit_core
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);source=root/'source';source.mkdir()
+            manifest=fixture();manifest['payload']=dict(file='image.bin', bytes=manifest['layout']['bytes'])
+            original=image_header(manifest).ljust(4096,b'\0')+bytes(range(256))*80
+            (source/'image.bin').write_bytes(original)
+            (source/'image.json').write_text(json.dumps(manifest))
+            catalog=root/'model.toml';catalog.write_text('name="Qwen3-0.6B"\nkey=1\n')
+            published=publish_v3(source,root/'new',catalog)
+            self.assertEqual((source/'image.bin').read_bytes(), original)
+            self.assertEqual(json.loads((source/'image.json').read_text()), manifest)
+            data=(root/'new/image.bin').read_bytes()
+            self.assertEqual(data[4096:len(original)],original[4096:])
+            self.run_image(data)
+            with (root/'new/image.bin').open('rb') as stream:header=read_published(published,stream)
+            # Bootstrap compatibility until dynamic catalogue adoption lands;
+            # this is not a ModelOS GPU load or a numerical qualification.
+            from serve.image.native_numerics import from_command
+            published['numerical']=from_command('["worker","--attention-backend","triton","--triton-attention-num-kv-splits","32"]')
+            emit_core(published,header,32<<30,root/'image.rs')
+            self.assertIn('max_batch:128',(root/'image.rs').read_text())
+            with self.assertRaises(FileExistsError):publish_v3(source,root/'new',catalog)
+            self.assertEqual((root/'new/image.bin').read_bytes(),data)
 
     def test_actual_reader_rejects_corrupt_range_count_names_and_geometry_without_output(self):
         original, info = self.published(fixture())

@@ -21,6 +21,12 @@ directory only into its own unpublished output before the atomic rename;
 ordinary publication remains version 2 during the runtime migration.
 The catalogue identity is mandatory for the new directory. Architecture names
 such as `qwen3` cannot substitute for distinct checkpoint identities.
+`native_descriptor.publish_v3` can publish a directory around an existing
+immutable input: it streams the original banks unchanged into a new producer
+output, with no rotary reconstruction or GPU module compilation. Builds never
+invoke this publication implicitly. The transitional builder reads the actual
+directory and rejects a build-only catalogue/geometry overlay that disagrees
+with it. No production input was upgraded by the component tests.
 
 The directory contains family, geometry, numerical policy, catalogue key/name,
 serving demand, typed tensor records, original program entry/origin records and
@@ -39,12 +45,18 @@ a descriptor view. The Image owns directory RAM through all Programs and
 Instances borrowing its names and tables. Directory retirement must follow
 the last such borrower; a weight upload completion is insufficient.
 
-The next changes are part of the same task:
+The owner now reads the header and directory before program materialization,
+and retains directory bytes and decoded pointer tables through full unload.
+The intermediate implementation still requires the compiled family, geometry,
+capacity and catalogue identity; it checks Qwen tensor names/types/shapes before
+program publication. This permits the format/lifetime migration without
+mistaking a foreign ABI for an already supported model. Those temporary
+restrictions leave heterogeneous execution unfinished.
 
-1. Give initial activation a header/directory phase before geometry-dependent
-   allocation or program submission. Version-2 inputs retain an explicit legacy
-   binding while the version-3 path derives its own descriptor. No foreign-disk
-   error falls back to the compiled model.
+The remaining changes are part of the same task:
+
+1. Finish the migration away from the explicit version-2 bootstrap binding.
+   No foreign-disk error falls back to the compiled model.
 2. Replace compile-time geometry in allocation sizes and scalar parameters
    with an Instance-owned layout. Fixed host array capacities remain capacity
    limits, checked before adoption; they are not another model's dimensions.

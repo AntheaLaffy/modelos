@@ -546,7 +546,7 @@ def emit_core(manifest, header, device_bytes, output, *, captured_bytes=0):
         backend = 2
     values = HEADER.unpack(header)
     if (
-        values[0:3] != (b"MOSNAT01", 2, PAGE)
+        (values[0] != b"MOSNAT01" or values[1] not in (2, 3) or values[2] != PAGE)
         or values[15:17] != (backend, numerical["max_kv_splits"])
         or any(values[index] != bytes(32) for index in (10, 11, 12, 17))
     ):

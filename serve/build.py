@@ -161,6 +161,9 @@ model_disk = describe_model_disk(model, model_manifest)
 if catalog_path:
     from serve.image.native_image import apply_catalog
     model_manifest=apply_catalog(model_manifest,catalog_path)
+from serve.image.native_descriptor import read_published as read_native_header
+with (model_dir / model_manifest["payload"]["file"]).open("rb") as stream:
+    model_header = read_native_header(model_manifest, stream)
 emit_native_header(model_manifest, GPU / "native-image-data.h")
 # The captured engine reads GENERIC_VOCAB (5ce05ab6). programs.py writes it
 # from the logits width of a newly compiled capture; a captured input compiled
@@ -177,8 +180,6 @@ if training_state is not None:
     roles = {p["role"] for p in model_manifest["layout"]["programs"]}
     if not {"lora_add_q", "lora_add_v"}.issubset(roles):
         raise ValueError("Initial LoRA state requires the qualified paired-program Image")
-with (model_dir / model_manifest["payload"]["file"]).open("rb") as stream:
-    model_header = stream.read(NATIVE_HEADER.size)
 with (GPU / "native-image-data.h").open("a") as stream:
     if not native_boot_selected:
         stream.write("#define MOS_CAPTURED_KV_SLOTS (64U*1152U+1U)\n")

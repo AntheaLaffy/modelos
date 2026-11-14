@@ -5,6 +5,8 @@ Version 3 retains those extents and adds a typed directory after the original
 program bank. References are offsets into this immutable directory, never host
 pointers or GPU addresses. Kernel ABI admission remains the owner's job.
 """
+import json
+from pathlib import Path
 import struct
 
 from serve.image.native_programs import module_origin
@@ -179,3 +181,76 @@ def append_to_unpublished(stream, manifest):
                 payload=dict(manifest['payload'], bytes=info['image_bytes']),
                 runtime_descriptor=dict(format='modelos-native-descriptor-v1',
                                         offset=info['offset'], bytes=info['bytes']))
+
+
+def read_published(manifest, stream):
+    """Read the model header and check a v3 bootstrap against its own disk.
+
+    The transitional builder still generates a bootstrap descriptor. Ensure
+    it represents the directory actually published on that model disk, rather
+    than silently replacing its identity with a build-only catalogue overlay.
+    Runtime activation performs its independent C parsing and ABI admission.
+    """
+    from serve.image.native_image import HEADER as IMAGE_HEADER, PAGE, align
+    position = stream.tell()
+    try:
+        stream.seek(0)
+        header = stream.read(IMAGE_HEADER.size)
+        if len(header) != IMAGE_HEADER.size:
+            raise ValueError('Truncated native model header')
+        values = list(IMAGE_HEADER.unpack(header))
+        if values[1] != 3:
+            return header  # Legacy admission remains in emit_core/owner.
+        layout = manifest['layout']
+        old_bytes = align(layout['programs_offset'] + layout['programs_bytes'])
+        old = list(values)
+        old[1], old[3] = 2, old_bytes
+        base = dict(manifest, layout=dict(layout, bytes=old_bytes))
+        page, directory, info = publication(base, IMAGE_HEADER.pack(*old))
+        stream.seek(0)
+        if (stream.read(PAGE) != page or values[3] != layout['bytes'] or
+                values[3] != manifest['payload']['bytes']):
+            raise ValueError('Native directory/header differs from its published manifest')
+        stream.seek(0, 2)
+        if stream.tell() != info['image_bytes']:
+            raise ValueError('Native directory input is truncated or has an unknown tail')
+        stream.seek(info['offset'])
+        if stream.read(info['bytes']) != directory:
+            raise ValueError('Native directory differs from its published geometry/catalogue')
+        return header
+    finally:
+        stream.seek(position)
+
+
+def publish_v3(source, output, catalog):
+    """Publish a new model input from original banks, without recooking data.
+
+    Only an explicit producer operation calls this. The source stays readonly,
+    and no build invokes it implicitly or copies a model Image on each build.
+    """
+    from serve.image.native_image import HEADER as IMAGE_HEADER, apply_catalog, copy_input
+    from serve.image.native_model import producer_commit
+    source, output = Path(source), Path(output)
+    manifest = apply_catalog(json.loads((source/'image.json').read_text()), catalog)
+    payload = source/manifest['payload']['file']
+    if payload.parent != source or payload.stat().st_size != manifest['payload']['bytes']:
+        raise ValueError('Missing or changed native model input')
+    with payload.open('rb') as stream:
+        header = stream.read(IMAGE_HEADER.size)
+    page, directory, info = publication(manifest, header)
+    output.mkdir(parents=True, exist_ok=False)
+    partial = output/'image.bin.next'
+    with partial.open('wb') as stream:
+        stream.write(page)
+        copy_input(payload, stream, offset=4096, count=info['offset']-4096)
+        stream.write(directory)
+        stream.write(bytes(info['image_bytes']-stream.tell()))
+    published = dict(manifest, producer_commit=producer_commit(),
+        layout=dict(manifest['layout'], bytes=info['image_bytes']),
+        payload=dict(file='image.bin', bytes=info['image_bytes']),
+        runtime_descriptor=dict(format='modelos-native-descriptor-v1', offset=info['offset'],
+            bytes=info['bytes'], source=str(source/'image.json'),
+            boundary='Original weight/rotary/program bytes and offsets unchanged; directory publication only.'))
+    partial.replace(output/'image.bin')
+    (output/'image.json').write_text(json.dumps(published, indent=2)+'\n')
+    return published
