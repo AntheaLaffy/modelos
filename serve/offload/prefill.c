@@ -95,7 +95,7 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
   .parameters=args->data,.parameter_capacity=sizeof(args->data),.parameter_used=args->used,
   .grid={gx,gy,gz},.block={bx,by,bz},.dynamic_shared=dynamic,
   .windows={o->graphs.context->shared_window,o->graphs.context->local_window},.local=p->local,
-  .release_address=p->push.va+PF_SEM_D,.release_value=p->d_value+1,.first_root=p->d_value==0};
+  .release_address=p->push->va+PF_SEM_D,.release_value=p->d_value+1,.first_root=p->d_value==0};
  u64 begin=role_now_ns();
  int rc=mos_native_program_append(&p->run,p->stage.cpu,p->stage.bytes,p->list.va,&op);
  if(rc)pr_err("ROLE_FLASH_PREFILL_LAUNCH_ERROR status=%d kernel=%s args=%u used=%u\n",rc,p->entries[k].name,args->n,args->used);
@@ -108,29 +108,33 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
 static int prefill_run_start(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
  if(p->ticket||p->cticket||p->upload_ticket)return -EBUSY;
+ /* Alternate the region so a run's device reads cannot see the next run's
+  * writes. Both are clean here: the gate above proves the previous run's
+  * tickets retired, and each start resets its own semaphores below. */
+ p->push_stage^=1;p->push=&p->push_pair[p->push_stage];
  p->run=(struct mos_native_program_list){0};p->d_value=p->c_value=0;p->copies=0;p->cwords=p->use_cc&&!o->upload_transfer.lease?PF_PUBLISH_WORDS:0;p->cticket=0;
- p->share_gpu_pending=false;memset((u8 *)p->push.cpu+PF_SEM_G0,0,32);
+ p->share_gpu_pending=false;memset((u8 *)p->push->cpu+PF_SEM_G0,0,32);
  p->gpu_last_ns=0;p->ring_wait=0;p->ring_epoch=0;
- WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_RING),0);
+ WRITE_ONCE(*(u32 *)((u8 *)p->push->cpu+PF_SEM_RING),0);
  p->share_wall_route=false;p->counts_readback=p->choice_readback=false;
- WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D),0);WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
- WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),0);   /* PF_SEM_X is NOT reset: the CPU release counts up, so a wait for value n cannot be met by an earlier release */
- int words=joint_context_registers(o,(u32 *)((u8 *)p->push.cpu+PF_PUSH),(p->push.bytes-PF_PUSH)/sizeof(u32));
+ WRITE_ONCE(*(u32 *)((u8 *)p->push->cpu+PF_SEM_D),0);WRITE_ONCE(*(u32 *)((u8 *)p->push->cpu+PF_SEM_C),0);
+ WRITE_ONCE(*(u32 *)((u8 *)p->push->cpu+PF_SEM_LIST),0);   /* PF_SEM_X is NOT reset: the CPU release counts up, so a wait for value n cannot be met by an earlier release */
+ int words=joint_context_registers(o,(u32 *)((u8 *)p->push->cpu+PF_PUSH),(p->push->bytes-PF_PUSH)/sizeof(u32));
  if(words<0)return words;
  p->push_words=words;
- if(p->use_cc){u32 ready[6];int rc=mos_native_acquire_external_pushbuffer(p->push.va+PF_SEM_LIST,1,ready);if(rc)return rc;rc=prefill_push(p,ready,6);if(rc)return rc;}
+ if(p->use_cc){u32 ready[6];int rc=mos_native_acquire_external_pushbuffer(p->push->va+PF_SEM_LIST,1,ready);if(rc)return rc;rc=prefill_push(p,ready,6);if(rc)return rc;}
 
  return 0;
 }
 static int prefill_push(struct prefill_path *p,const u32 *w,u32 n) {
- if((u64)(p->push_words+n)*sizeof(u32)>p->push.bytes-PF_PUSH)return -ENOSPC;
- memcpy((u32 *)((u8 *)p->push.cpu+PF_PUSH)+p->push_words,w,n*sizeof(u32));p->push_words+=n;return 0;
+ if((u64)(p->push_words+n)*sizeof(u32)>p->push->bytes-PF_PUSH)return -ENOSPC;
+ memcpy((u32 *)((u8 *)p->push->cpu+PF_PUSH)+p->push_words,w,n*sizeof(u32));p->push_words+=n;return 0;
 }
 /* Queue an Expert copy that the next segment reads. */
 static int prefill_copy(struct prefill_path *p,u64 source,u64 destination,u32 bytes) {
  if(p->copies>=ARRAY_SIZE(p->copy))return -ENOSPC;
  p->copy_bytes+=bytes;p->copy_count++;
- p->copy[p->copies++]=(struct mos_native_dma){source,destination,p->push.va+PF_SEM_C,bytes,0};return 0;
+ p->copy[p->copies++]=(struct mos_native_dma){source,destination,p->push->va+PF_SEM_C,bytes,0};return 0;
 }
 /* Close the current chain as a segment: its queued copies (running while
  * the previous segment computes), then the wait for that segment and for
@@ -146,7 +150,7 @@ static int prefill_segment(struct joint_owner *o) {
    u32 *at=(u32 *)p->cpush.cpu+p->cwords;u32 cap=p->cpush.bytes/sizeof(u32)-p->cwords;
    if(p->ring_wait){
     if(cap<6)return -ENOSPC;
-    rc=mos_native_acquire_external_pushbuffer(p->push.va+PF_SEM_RING,p->ring_wait,at);if(rc)return rc;
+    rc=mos_native_acquire_external_pushbuffer(p->push->va+PF_SEM_RING,p->ring_wait,at);if(rc)return rc;
     at+=6;cap-=6;p->cwords+=6;p->ring_wait_count++;
    }
    /* Every item reads stable RAM and writes a distinct slot in this ring
@@ -156,16 +160,16 @@ static int prefill_segment(struct joint_owner *o) {
    p->pipelined_batches++;
    p->cwords+=n;p->copies=0;p->ring_wait=0;
   } else {
-  u32 *at=(u32 *)((u8 *)p->push.cpu+PF_PUSH)+p->push_words;
-  rc=mos_native_dma_batch_pipelined_pushbuffer(p->copy,p->copies,at,(p->push.bytes-PF_PUSH)/sizeof(u32)-p->push_words,&n);if(rc)return rc;
+  u32 *at=(u32 *)((u8 *)p->push->cpu+PF_PUSH)+p->push_words;
+  rc=mos_native_dma_batch_pipelined_pushbuffer(p->copy,p->copies,at,(p->push->bytes-PF_PUSH)/sizeof(u32)-p->push_words,&n);if(rc)return rc;
   p->push_words+=n;p->copies=0;
   }
  }
 
- if(p->d_value){rc=mos_native_acquire_pushbuffer(p->push.va+PF_SEM_D,p->d_value,w);if(rc||(rc=prefill_push(p,w,6)))return rc;}
+ if(p->d_value){rc=mos_native_acquire_pushbuffer(p->push->va+PF_SEM_D,p->d_value,w);if(rc||(rc=prefill_push(p,w,6)))return rc;}
  if(p->c_value){
-  if(p->use_cc){rc=mos_native_acquire_external_pushbuffer(p->push.va+PF_SEM_C,p->c_value,w);if(rc)return rc;rc=prefill_push(p,w,6);}
-  else{rc=mos_native_acquire_pushbuffer(p->push.va+PF_SEM_C,p->c_value,w);if(rc||(rc=prefill_push(p,w,6)))return rc;}
+  if(p->use_cc){rc=mos_native_acquire_external_pushbuffer(p->push->va+PF_SEM_C,p->c_value,w);if(rc)return rc;rc=prefill_push(p,w,6);}
+  else{rc=mos_native_acquire_pushbuffer(p->push->va+PF_SEM_C,p->c_value,w);if(rc||(rc=prefill_push(p,w,6)))return rc;}
   if(rc)return rc;
  }
 
@@ -179,11 +183,11 @@ static int prefill_segment(struct joint_owner *o) {
 /* Copy the written descriptors into the VRAM list. */
 static int prefill_run_copy(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;size_t words;
- struct mos_native_dma copies[]={{p->stage.va,p->list.va,p->push.va+PF_SEM_LIST,p->run.used,1},
-  {p->host.va,p->group_tables.va,p->push.va+PF_SEM_LIST,p->table_bytes,1}};
- int rc=mos_native_dma_batch_pushbuffer(copies,2,(u32 *)((u8 *)p->push.cpu+PF_LIST_PUSH),PF_PUBLISH_WORDS,&words);if(rc)return rc;
+ struct mos_native_dma copies[]={{p->stage.va,p->list.va,p->push->va+PF_SEM_LIST,p->run.used,1},
+  {p->host.va,p->group_tables.va,p->push->va+PF_SEM_LIST,p->table_bytes,1}};
+ int rc=mos_native_dma_batch_pushbuffer(copies,2,(u32 *)((u8 *)p->push->cpu+PF_LIST_PUSH),PF_PUBLISH_WORDS,&words);if(rc)return rc;
  p->ticket=0;
- rc=mos_native_post(&o->channel,p->push.va+PF_LIST_PUSH,words,(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),1,&p->ticket);
+ rc=mos_native_post(&o->channel,p->push->va+PF_LIST_PUSH,words,(u32 *)((u8 *)p->push->cpu+PF_SEM_LIST),1,&p->ticket);
  if(!rc)p->table_dma_bytes+=p->table_bytes;return rc;
 }
 /* Post one Run with a terminal SYS fence covering its chains and readback. */
@@ -193,33 +197,33 @@ static int prefill_run_post(struct joint_owner *o) {
  bool readback=p->d2h||p->counts_readback||p->choice_readback;
  if(readback) {
   const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;u32 w[6],count=0;size_t n;
-  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_H),0);
-  if(p->d_value){rc=mos_native_acquire_pushbuffer(p->push.va+PF_SEM_D,p->d_value,w);if(rc||(rc=prefill_push(p,w,6)))return rc;}
+  WRITE_ONCE(*(u32 *)((u8 *)p->push->cpu+PF_SEM_H),0);
+  if(p->d_value){rc=mos_native_acquire_pushbuffer(p->push->va+PF_SEM_D,p->d_value,w);if(rc||(rc=prefill_push(p,w,6)))return rc;}
   struct mos_native_dma copy[5];
   /* The original histogram runs in VRAM. Its counts and optional CPU-share
    * activations become visible at the same H fence and the same Run END. */
-  if(p->counts_readback)copy[count++]=(struct mos_native_dma){p->group_tables.va+p->cnt,p->host.va+p->cnt,p->push.va+PF_SEM_H,g->experts*sizeof(u32),1};
-  if(p->choice_readback)copy[count++]=(struct mos_native_dma){p->buf.gu+p->choice.device_flags,p->host.va+p->choice_host+p->choice.flags,p->push.va+PF_SEM_H,(g->experts+1)*sizeof(u32),1};
+  if(p->counts_readback)copy[count++]=(struct mos_native_dma){p->group_tables.va+p->cnt,p->host.va+p->cnt,p->push->va+PF_SEM_H,g->experts*sizeof(u32),1};
+  if(p->choice_readback)copy[count++]=(struct mos_native_dma){p->buf.gu+p->choice.device_flags,p->host.va+p->choice_host+p->choice.flags,p->push->va+PF_SEM_H,(g->experts+1)*sizeof(u32),1};
   if(p->choice_readback) {
-   copy[count++]=(struct mos_native_dma){p->buf.gu+p->rows.order,p->host.va+p->order,p->push.va+PF_SEM_H,(g->experts+3)*sizeof(u32),1};
-   copy[count++]=(struct mos_native_dma){p->group_tables.va+p->bounds,p->host.va+p->bounds,p->push.va+PF_SEM_H,(g->experts+1)*sizeof(u32),1};
+   copy[count++]=(struct mos_native_dma){p->buf.gu+p->rows.order,p->host.va+p->order,p->push->va+PF_SEM_H,(g->experts+3)*sizeof(u32),1};
+   copy[count++]=(struct mos_native_dma){p->group_tables.va+p->bounds,p->host.va+p->bounds,p->push->va+PF_SEM_H,(g->experts+1)*sizeof(u32),1};
   }
-  if(p->d2h)copy[count++]=(struct mos_native_dma){p->buf.mixed,p->hmix.va,p->push.va+PF_SEM_H,p->d2h_rows*g->n*4,1};
-  u32 *at=(u32 *)((u8 *)p->push.cpu+PF_PUSH)+p->push_words;
-  rc=mos_native_dma_batch_pushbuffer(copy,count,at,(p->push.bytes-PF_PUSH)/sizeof(u32)-p->push_words,&n);if(rc)return rc;
+  if(p->d2h)copy[count++]=(struct mos_native_dma){p->buf.mixed,p->hmix.va,p->push->va+PF_SEM_H,p->d2h_rows*g->n*4,1};
+  u32 *at=(u32 *)((u8 *)p->push->cpu+PF_PUSH)+p->push_words;
+  rc=mos_native_dma_batch_pushbuffer(copy,count,at,(p->push->bytes-PF_PUSH)/sizeof(u32)-p->push_words,&n);if(rc)return rc;
   p->push_words+=n;p->d2h=p->counts_readback=p->choice_readback=false;
  }
  if(p->use_cc) {
   /* LIST publishes immutable descriptors and grouping tables. With two
    * leases it has its own CE/runlist; Expert transfers start independently.
    * Compute's LIST acquire joins the publication without a host round trip. */
-  struct mos_native_dma publish[]={{p->stage.va,p->list.va,p->push.va+PF_SEM_LIST,p->run.used,1},
-   {p->host.va,p->group_tables.va,p->push.va+PF_SEM_LIST,p->table_bytes,1}};size_t words;
-  u32 *commands=(u32 *)((u8 *)p->push.cpu+PF_LIST_PUSH);
+  struct mos_native_dma publish[]={{p->stage.va,p->list.va,p->push->va+PF_SEM_LIST,p->run.used,1},
+   {p->host.va,p->group_tables.va,p->push->va+PF_SEM_LIST,p->table_bytes,1}};size_t words;
+  u32 *commands=(u32 *)((u8 *)p->push->cpu+PF_LIST_PUSH);
   rc=mos_native_dma_batch_pushbuffer(publish,2,commands,PF_PUBLISH_WORDS,&words);if(rc)return rc;
   if(o->upload_transfer.lease) {
-   rc=mos_native_post(mos_ce_transfer_channel(&o->upload_transfer),p->push.va+PF_LIST_PUSH,words,
-    (u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),1,&p->upload_ticket);if(rc)return rc;
+   rc=mos_native_post(mos_ce_transfer_channel(&o->upload_transfer),p->push->va+PF_LIST_PUSH,words,
+    (u32 *)((u8 *)p->push->cpu+PF_SEM_LIST),1,&p->upload_ticket);if(rc)return rc;
   } else {
    memcpy(p->cpush.cpu,commands,words*sizeof(u32));
   }
@@ -227,7 +231,7 @@ static int prefill_run_post(struct joint_owner *o) {
   if(p->cwords) {
    u32 done=p->c_value?PF_SEM_C:PF_SEM_LIST,value=p->c_value?p->c_value:1;
    rc=mos_native_post(mos_ce_transfer_channel(&o->copy_transfer),p->cpush.va,p->cwords,
-    (u32 *)((u8 *)p->push.cpu+done),value,&p->cticket);if(rc)return rc;
+    (u32 *)((u8 *)p->push->cpu+done),value,&p->cticket);if(rc)return rc;
   }
  }
 
@@ -235,8 +239,8 @@ static int prefill_run_post(struct joint_owner *o) {
  /* Retire the auto route's secondary SYS timestamp, including the arm
   * without H readback, at the actual route QMD completion. */
  u32 done=p->share_wall_route?PF_SEM_WALL+32*p->share_wall_set:PF_SEM_D;
- u32 *completed=(u32 *)((u8 *)p->push.cpu+done),value=p->share_wall_route?1:p->d_value;
- u64 completed_va=p->push.va+done;
+ u32 *completed=(u32 *)((u8 *)p->push->cpu+done),value=p->share_wall_route?1:p->d_value;
+ u64 completed_va=p->push->va+done;
 
  /* The QMD release alone can precede its secondary release, trailing FE
   * methods, or activation readback. Join them on the device before the one
@@ -244,11 +248,11 @@ static int prefill_run_post(struct joint_owner *o) {
  u32 w[8];
  rc=mos_native_acquire_external_pushbuffer(completed_va,value,w);if(rc)return rc;rc=prefill_push(p,w,6);if(rc)return rc;
  if(readback) {
-  rc=mos_native_acquire_pushbuffer(p->push.va+PF_SEM_H,1,w);if(rc)return rc;rc=prefill_push(p,w,6);if(rc)return rc;
+  rc=mos_native_acquire_pushbuffer(p->push->va+PF_SEM_H,1,w);if(rc)return rc;rc=prefill_push(p,w,6);if(rc)return rc;
  }
- rc=mos_native_timestamp_pushbuffer(p->push.va+PF_SEM_END,w);if(rc)return rc;rc=prefill_push(p,w,8);if(rc)return rc;
- completed=(u32 *)((u8 *)p->push.cpu+PF_SEM_END);value=1;
- return mos_native_post(&o->channel,p->push.va+PF_PUSH,p->push_words,completed,value,&p->ticket);
+ rc=mos_native_timestamp_pushbuffer(p->push->va+PF_SEM_END,w);if(rc)return rc;rc=prefill_push(p,w,8);if(rc)return rc;
+ completed=(u32 *)((u8 *)p->push->cpu+PF_SEM_END);value=1;
+ return mos_native_post(&o->channel,p->push->va+PF_PUSH,p->push_words,completed,value,&p->ticket);
 }
 
 /* Install while the chain tail is still owned by the encoder. The actual
@@ -256,20 +260,20 @@ static int prefill_run_post(struct joint_owner *o) {
 static int prefill_share_qmd_mark(struct joint_owner *o,u32 offset) {
  struct prefill_path *p=&o->prefill;
  if(!p->run.count)return -EINVAL;
- int rc=mos_native_secondary_release(p->run.last,p->push.va+offset,1,1);
+ int rc=mos_native_secondary_release(p->run.last,p->push->va+offset,1,1);
  if(!rc)p->qmd_time_marks++;return rc;
 }
 static int prefill_share_wait(struct joint_owner *o,u32 offset) {
  struct prefill_path *p=&o->prefill;u32 w[6];int rc;
- rc=mos_native_acquire_external_pushbuffer(p->push.va+offset,1,w);if(rc)return rc;return prefill_push(p,w,6);
+ rc=mos_native_acquire_external_pushbuffer(p->push->va+offset,1,w);if(rc)return rc;return prefill_push(p,w,6);
 }
 /* CE timestamps still cover the boundary after CPU output H2D, which no
  * QMD tail represents. D fences prior SM work; acquire fences this marker. */
 static int prefill_share_mark(struct joint_owner *o,u32 offset) {
  struct prefill_path *p=&o->prefill;u32 w[8];int rc;
- if(p->d_value){rc=mos_native_acquire_external_pushbuffer(p->push.va+PF_SEM_D,p->d_value,w);if(rc)return rc;rc=prefill_push(p,w,6);if(rc)return rc;}
- rc=mos_native_timestamp_pushbuffer(p->push.va+offset,w);if(rc)return rc;rc=prefill_push(p,w,8);if(rc)return rc;
- rc=mos_native_acquire_external_pushbuffer(p->push.va+offset,1,w);if(rc)return rc;rc=prefill_push(p,w,6);
+ if(p->d_value){rc=mos_native_acquire_external_pushbuffer(p->push->va+PF_SEM_D,p->d_value,w);if(rc)return rc;rc=prefill_push(p,w,6);if(rc)return rc;}
+ rc=mos_native_timestamp_pushbuffer(p->push->va+offset,w);if(rc)return rc;rc=prefill_push(p,w,8);if(rc)return rc;
+ rc=mos_native_acquire_external_pushbuffer(p->push->va+offset,1,w);if(rc)return rc;rc=prefill_push(p,w,6);
  if(!rc)p->ce_time_marks++;return rc;
 }
 /* A route uses the actual QMD tail; the optional ordered boundary waits
@@ -286,12 +290,12 @@ static int prefill_share_boundary(struct joint_owner *o,u32 offset,bool ordered)
 static int prefill_cpu_join(struct joint_owner *o,u64 destination,u32 bytes) {
  struct prefill_path *p=&o->prefill;u32 w[6];size_t words;int rc;
  u32 value=++p->cpu_seq;
- rc=mos_native_acquire_external_pushbuffer(p->push.va+PF_SEM_X,value,w);if(rc)return rc;rc=prefill_push(p,w,6);if(rc)return rc;
- struct mos_native_dma copy={p->hout.va,destination,p->push.va+PF_SEM_Y,bytes,value};
- rc=mos_native_dma_batch_pushbuffer(&copy,1,(u32 *)((u8 *)p->push.cpu+PF_PUSH)+p->push_words,
-  (p->push.bytes-PF_PUSH)/sizeof(u32)-p->push_words,&words);if(rc)return rc;
+ rc=mos_native_acquire_external_pushbuffer(p->push->va+PF_SEM_X,value,w);if(rc)return rc;rc=prefill_push(p,w,6);if(rc)return rc;
+ struct mos_native_dma copy={p->hout.va,destination,p->push->va+PF_SEM_Y,bytes,value};
+ rc=mos_native_dma_batch_pushbuffer(&copy,1,(u32 *)((u8 *)p->push->cpu+PF_PUSH)+p->push_words,
+  (p->push->bytes-PF_PUSH)/sizeof(u32)-p->push_words,&words);if(rc)return rc;
  p->push_words+=words;p->copy_bytes+=bytes;p->copy_count++;
- rc=mos_native_acquire_external_pushbuffer(p->push.va+PF_SEM_Y,value,w);if(rc)return rc;return prefill_push(p,w,6);
+ rc=mos_native_acquire_external_pushbuffer(p->push->va+PF_SEM_Y,value,w);if(rc)return rc;return prefill_push(p,w,6);
 }
 
 /* Y = X . W^T on the prompt GEMM module (FP16 or BF16 operands, FP32 sums);
@@ -657,7 +661,7 @@ static int prefill_moe_route(struct joint_owner *o,u32 l,u32 rows,bool normed) {
   u32 at=PF_SEM_WALL+32*p->share_wall_set;
   /* This pair was observed before its reuse two layers later. Unlike G0/G1
    * it must survive run_start between this route and its Expert walk. */
-  memset((u8 *)p->push.cpu+at,0,32);
+  memset((u8 *)p->push->cpu+at,0,32);
   rc=prefill_share_boundary(o,at,false);if(rc)return rc;
   p->share_wall_route=true;
   share=p->share_wall_arm;
@@ -706,7 +710,7 @@ static int prefill_disk_flush(struct joint_owner *o,u32 group) {
  p->share_gpu_pending=false;
  int rc=prefill_submit(o);if(rc){p->share_gpu_pending=pending;return rc;}
  if(pending&&!p->share_gpu_first_ns)
-  p->share_gpu_first_ns=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+PF_SEM_G0+8));
+  p->share_gpu_first_ns=READ_ONCE(*(u64 *)((u8 *)p->push->cpu+PF_SEM_G0+8));
  rc=prefill_run_start(o);if(rc)return rc;
  p->share_gpu_pending=pending;p->ring_epoch=group;p->disk_groups++;return 0;
 }
@@ -791,7 +795,7 @@ static int prefill_moe_gather(struct joint_owner *o,u32 l,const u32 *order,u32 f
  PA64(&a,na);PA64(&a,nc);PA64(&a,nz);PA64(&a,b->grp_gu);PA64(&a,b->grp_d);PA64(&a,0);
  rc=prefill_launch(o,MOS_PREFILL_GROUP_GATHER,DIV_ROUND_UP(2*na+nc+2*nz,PF_BLOCK),count,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
  if(p->use_cc){
-  rc=mos_native_secondary_release(p->run.last,p->push.va+PF_SEM_RING,group+1,0);if(rc)return rc;
+  rc=mos_native_secondary_release(p->run.last,p->push->va+PF_SEM_RING,group+1,0);if(rc)return rc;
   p->ring_release_count++;
  }
  return 0;
@@ -1192,7 +1196,9 @@ static int prefill_workspace(struct joint_owner *o) {
  rc=mos_flash_rows_seed(g->experts,tk,(u8 *)p->host.cpu+p->choice_host,p->rows.host_bytes);if(rc)return rc;
  for(u64 i=0;i<tk;i++)((s32 *)((u8 *)p->host.cpu+p->identity))[i]=i;
  for(u32 i=0;i<p->input_count;i++)((u32 *)((u8 *)p->host.cpu+p->input_keys))[i]=i;
- rc=joint_object_new(&p->push,0,512ULL<<10,4096);if(rc)return rc;
+ rc=joint_object_new(&p->push_pair[0],0,512ULL<<10,4096);if(rc)return rc;
+ rc=joint_object_new(&p->push_pair[1],0,512ULL<<10,4096);if(rc)return rc;
+ p->push=&p->push_pair[0];p->push_stage=0;
  rc=joint_object_new(&p->cpush,0,256ULL<<10,4096);if(rc)return rc;
  /* CPU share: the MoE input rows (<= one chunk), the CPU Experts' outputs, scratch for the policy's concurrent tasks */
  rc=joint_object_new(&p->hmix,0,ALIGN(t*g->n*4,4096),4096);if(rc)return rc;
@@ -1392,15 +1398,15 @@ static int prefill_cpu_run(struct joint_owner *o) {
    p->share_c_ema=prefill_share_ema(p->share_c_ema,work_ns/p->cpu_experts_layer);
   }}
  p->cpu_n_tasks=0;
- wmb();WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_X),p->cpu_seq);   /* the value the CE waits for: this layer's, monotonically */
+ wmb();WRITE_ONCE(*(u32 *)((u8 *)p->push->cpu+PF_SEM_X),p->cpu_seq);   /* the value the CE waits for: this layer's, monotonically */
  return rc;
 }
 static void prefill_share_observe_gpu(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
  if(!p->share_gpu_pending)return;
  p->share_gpu_pending=false;
- u64 first=p->share_gpu_first_ns?p->share_gpu_first_ns:READ_ONCE(*(u64 *)((u8 *)p->push.cpu+PF_SEM_G0+8));
- u64 last=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+PF_SEM_G1+8));
+ u64 first=p->share_gpu_first_ns?p->share_gpu_first_ns:READ_ONCE(*(u64 *)((u8 *)p->push->cpu+PF_SEM_G0+8));
+ u64 last=READ_ONCE(*(u64 *)((u8 *)p->push->cpu+PF_SEM_G1+8));
  if(last>first&&first&&p->share_gpu_experts&&p->share_gpu_layer<o->prefill.source.weights.geometry->layers) {
   u64 ns=last-first;u32 l=p->share_gpu_layer;
   p->gpu_last_ns=ns;
@@ -1415,8 +1421,8 @@ static void prefill_share_observe_wall(struct joint_owner *o) {
  if(!p->share_wall_pending)return;
  p->share_wall_pending=false;
  u32 at=PF_SEM_WALL+32*p->share_wall_pending_set;
- u64 first=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+at+8));
- u64 last=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+at+24));
+ u64 first=READ_ONCE(*(u64 *)((u8 *)p->push->cpu+at+8));
+ u64 last=READ_ONCE(*(u64 *)((u8 *)p->push->cpu+at+24));
  if(first&&last>first) {
   prefill_share_wall(&p->share_gate,p->share_wall_layer,p->share_wall_pending_arm,last-first,p->share_wall_streamed);
   p->wall_ns+=last-first;
@@ -1453,7 +1459,7 @@ static int prefill_submit(struct joint_owner *o) {
   rc=cr==1?0:cr?cr:-EUCLEAN;
   if(cr==1)p->upload_ticket=0;
  }
- if(rc==-ETIMEDOUT)pr_err("ROLE_FLASH_PREFILL_HANG sem_d=%u d_value=%u sem_c=%u c_value=%u\n",READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D)),p->d_value,READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C)),p->c_value);
+ if(rc==-ETIMEDOUT)pr_err("ROLE_FLASH_PREFILL_HANG sem_d=%u d_value=%u sem_c=%u c_value=%u\n",READ_ONCE(*(u32 *)((u8 *)p->push->cpu+PF_SEM_D)),p->d_value,READ_ONCE(*(u32 *)((u8 *)p->push->cpu+PF_SEM_C)),p->c_value);
  p->complete_wait_ns+=role_now_ns()-waiting;
  {u64 w=role_now_ns()-begin;p->wait_ns+=w;p->runs++;
  }
@@ -1490,10 +1496,10 @@ static int prefill_submit_ple(struct joint_owner *o,const int *tokens,const u32 
 /* Existing state diagnostic helpers below use one fenced copy batch. */
 static u64 prefill_time_copies(struct joint_owner *o,struct mos_native_dma *c,u32 n) {
  struct prefill_path *p=&o->prefill;u64 ticket=0,begin;size_t words;
- WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
- if(mos_native_dma_batch_pushbuffer(c,n,(u32 *)((u8 *)p->push.cpu+PF_PUSH),(p->push.bytes-PF_PUSH)/sizeof(u32),&words))return 0;
+ WRITE_ONCE(*(u32 *)((u8 *)p->push->cpu+PF_SEM_C),0);
+ if(mos_native_dma_batch_pushbuffer(c,n,(u32 *)((u8 *)p->push->cpu+PF_PUSH),(p->push->bytes-PF_PUSH)/sizeof(u32),&words))return 0;
  begin=role_now_ns();
- if(mos_native_post(&o->channel,p->push.va+PF_PUSH,words,(u32 *)((u8 *)p->push.cpu+PF_SEM_C),1,&ticket))return 0;
+ if(mos_native_post(&o->channel,p->push->va+PF_PUSH,words,(u32 *)((u8 *)p->push->cpu+PF_SEM_C),1,&ticket))return 0;
  if(joint_native_wait(o,ticket,PF_WAIT_NS))return 0;
  return role_now_ns()-begin;
 }
@@ -1504,7 +1510,7 @@ static int prefill_slot_clone(struct joint_owner *o,u32 slot) {   /* slot 0: eve
  struct prefill_path *p=&o->prefill;struct mos_native_dma *c=o->slot_copies;u32 n=0;
  if(slot>=o->live->slots.count)return -EINVAL;
  for(u32 r=0;r<o->live->slots.ranges;r++)for(u32 k=0;k<o->live->slots.count-1;k++)
-  if(!slot||slot==k+1)c[n++]=(struct mos_native_dma){o->slot_rows[(u64)r*(o->live->slots.count+1)+1],o->slot_rows[(u64)r*(o->live->slots.count+1)+k+2],p->push.va+PF_SEM_C,(u32)o->slot_rows[(u64)r*(o->live->slots.count+1)],1};
+  if(!slot||slot==k+1)c[n++]=(struct mos_native_dma){o->slot_rows[(u64)r*(o->live->slots.count+1)+1],o->slot_rows[(u64)r*(o->live->slots.count+1)+k+2],p->push->va+PF_SEM_C,(u32)o->slot_rows[(u64)r*(o->live->slots.count+1)],1};
  u64 ns=prefill_time_copies(o,c,n);
  pr_info("ROLE_FLASH_SLOT_CLONE slot=%u copies=%u ns=%llu\n",slot,n,ns);
  return ns?0:-EIO;
@@ -1661,11 +1667,11 @@ static int prefill_draft_cells(struct joint_owner *o,const int *tokens,const int
  for(u32 s=0;s<rows;s+=o->live->draft.max_rows) {
   u32 m=min_t(u32,o->live->draft.max_rows,rows-s);int *nx=o->draft_tokens;
   for(u32 t=0;t<m;t++)nx[t]=s+t+1<rows?tokens[s+t+1]:next[0];
-  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),0);
-  struct mos_native_dma copy={p->buf.R+s*row_bytes,o->live->draft.window,p->push.va+PF_SEM_LIST,m*row_bytes,1};
-  rc=mos_native_dma_pushbuffer(&copy,(u32 *)((u8 *)p->push.cpu+PF_LIST_PUSH));if(rc)return rc;
+  WRITE_ONCE(*(u32 *)((u8 *)p->push->cpu+PF_SEM_LIST),0);
+  struct mos_native_dma copy={p->buf.R+s*row_bytes,o->live->draft.window,p->push->va+PF_SEM_LIST,m*row_bytes,1};
+  rc=mos_native_dma_pushbuffer(&copy,(u32 *)((u8 *)p->push->cpu+PF_LIST_PUSH));if(rc)return rc;
   p->ticket=0;
-  rc=mos_native_post(&o->channel,p->push.va+PF_LIST_PUSH,17,(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),1,&p->ticket);if(rc)return rc;
+  rc=mos_native_post(&o->channel,p->push->va+PF_LIST_PUSH,17,(u32 *)((u8 *)p->push->cpu+PF_SEM_LIST),1,&p->ticket);if(rc)return rc;
   rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);if(rc)return rc;
   p->ticket=0;
   rc=joint_draft_start(o,MOS_IMAGE_PROGRAM_DRAFT_PROMPT,nx,m,position+s);if(rc)return rc;
@@ -1730,7 +1736,7 @@ static int prefill_retire(struct joint_owner *o) {
  if(p->ple_job.active||p->disk_ticket||p->disk_input.state!=MOS_EXPERT_EMPTY)return -EBUSY;
  if(p->inputs.group||p->inputs.count)return -EBUSY;
  p->ready=false;
- struct joint_object *objects[]={&p->metadata,&p->tpl,&p->list,&p->stage,&p->cpush,&p->hmix,&p->hout,&p->cpuws,&p->push,&p->group_tables,&p->host,&p->work,&p->code};
+ struct joint_object *objects[]={&p->metadata,&p->tpl,&p->list,&p->stage,&p->cpush,&p->hmix,&p->hout,&p->cpuws,&p->push_pair[0],&p->push_pair[1],&p->group_tables,&p->host,&p->work,&p->code};
  for(u32 i=0;i<ARRAY_SIZE(objects);i++)if(objects[i]->bytes&&(rc=joint_object_retire(objects[i])))return rc;
  return 0;
 }

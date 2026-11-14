@@ -44,7 +44,11 @@ struct prefill_path {
  u32 weights;                    /* per-layer tensors the Image places */
  struct joint_object work;       /* one chunk's buffers, VRAM */
  struct joint_object stage,list; /* launch descriptors: RAM as written, VRAM as run */
- struct joint_object push;       /* the run pushbuffer and its semaphores, RAM */
+ /* Two run pushbuffers. Layer l+1 is encoded into the other one while l
+  * is still on the device, so the wait for l's fence no longer stops the
+  * next layer from being built. `push` names the one being written. */
+ struct joint_object push_pair[2];
+ struct joint_object *push;u32 push_stage;
  struct joint_object host;       /* routing and grouping tables, RAM */
  u64 ids,slot,src,identity,bounds,cnt,order,ple,steps,pins,input_keys;   /* slot: device offset; others: host/published-prefix offsets */
  struct mos_flash_choice_layout choice;struct mos_flash_rows_layout rows;u64 choice_host;bool choice_readback;
