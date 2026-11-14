@@ -1275,6 +1275,8 @@ static int prefill_cpu_task(void *opaque,u32 idx) {
   if(rc<0)return rc;
   if(role_now_ns()>=end)return -ETIMEDOUT;
  }
+ u64 unset=0;
+ __atomic_compare_exchange_n(&p->cpu_ready_ns,&unset,role_now_ns(),false,__ATOMIC_RELEASE,__ATOMIC_RELAXED);
  for(u32 i=0;i<t->nt;i++)memcpy(gather+(u64)i*g->n,hm+(u64)src[t->row0+i]*g->n,g->n*sizeof(float));
  return mos_strata_expert_iq(f,t->blob,gather,t->nt,(float *)p->hout.cpu+(u64)(t->row0-p->cpu_rows_gpu)*g->n,&w);
 }
@@ -1294,11 +1296,14 @@ static int prefill_cpu_run(struct joint_owner *o) {
     if(!rc&&!v.ram)rc=-ENODATA;
     if(!rc)p->cpu_task[i].blob=v.ram;}
    u32 wave=p->cpu_wave?p->cpu_wave:PF_CPU_TASK_WAVE;
-   u64 work_start=role_now_ns();
    for(u32 at=0;at<p->cpu_n_tasks&&!rc;at+=wave) {
+    __atomic_store_n(&p->cpu_ready_ns,0,__ATOMIC_RELAXED);
     p->cpu_wave0=at;rc=joint_tasks(o,o,min_t(u32,wave,p->cpu_n_tasks-at),prefill_cpu_task);
+    u64 finished=role_now_ns(),ready=__atomic_load_n(&p->cpu_ready_ns,__ATOMIC_ACQUIRE);
+    /* GPU input readiness is not CPU throughput. Keep it in cpu_ns wall
+     * accounting, but start each pool observation at its first ready worker. */
+    if(ready&&finished>=ready)work_ns+=finished-ready;
    }
-   work_ns=role_now_ns()-work_start;
    p->cpu_work_ns+=work_ns;
    {int put=mos_expert_set_put(&o->instance.experts);if(!rc)rc=put;}
   }

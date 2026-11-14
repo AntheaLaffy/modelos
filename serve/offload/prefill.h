@@ -46,6 +46,7 @@ struct prefill_path {
  struct joint_object host;       /* routing and grouping tables, RAM */
  u64 ids,slot,src,identity,bounds,cnt,off,order,ple,steps,fill;   /* slot: device offset; others: host/published-prefix offsets */
  u32 group_seq; /* monotonic GPU placement -> CPU worker generation, never reset by run_start */
+ u64 cpu_ready_ns; /* first worker after the input fence, for CPU-compute observation */
  struct prefill_buffers buf;
  struct mos_native_program_list run;
  struct mos_native_dma copy[32];  /* Expert copies the next segment reads */

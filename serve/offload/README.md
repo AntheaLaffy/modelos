@@ -373,7 +373,9 @@ RAM. The CPU loop that permuted each routed ID is removed. The slot table is
 outside the LIST publication prefix, so later disk-flush epochs preserve its
 GPU-written contents; it has no host shadow. Each CPU Expert worker acquires
 the placement QMD's exact generation through a SYS release before gathering
-its source rows. That generation survives descriptor Run resets. The owner
+its source rows. CPU cost samples begin at the first ready worker in each
+wave; input waits remain in full wall accounting and are excluded from the
+CPU throughput EMA. That generation survives descriptor Run resets. The owner
 adds no post or wait for this dependency. The existing per-layer owner
 route/walk and host Expert selection are still pending replacement.
 
