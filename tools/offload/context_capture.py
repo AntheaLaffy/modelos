@@ -4,13 +4,25 @@
 import argparse,json,os,sys,threading
 from pathlib import Path
 
+def token_ids(events):
+    # StrataEngine yields None while its control loop remains live. A heartbeat
+    # is not a generated token and must not enter an output_ids reference.
+    output = []
+    for event in events:
+        if event is None:
+            continue
+        if type(event) is not int or event < 0:
+            raise ValueError("Unexpected source engine token event")
+        output.append(event)
+    return output
+
 def capture_requests(engine, ids):
     # The initial-source annotation is in Verify at position zero. A normal
     # batched prompt first enters Verify after prefill and misses that boundary.
     # One untimed input/output row captures initialized state before advancing
     # it; the following original128/128 request supplies the row Programs.
-    bootstrap=list(engine.generate(ids[:1],1,{'temperature':0,'seed':42},threading.Event()))
-    output=list(engine.generate(ids,128,{'temperature':0,'seed':42},threading.Event()))
+    bootstrap=token_ids(engine.generate(ids[:1],1,{'temperature':0,'seed':42},threading.Event()))
+    output=token_ids(engine.generate(ids,128,{'temperature':0,'seed':42},threading.Event()))
     return bootstrap,output
 
 def main():
