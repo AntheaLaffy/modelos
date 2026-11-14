@@ -513,6 +513,11 @@ static void heterogeneous_layouts(void) {
     assert(x->rows==8192&&y->rows==2048&&x->hidden_bytes==2048&&y->hidden_bytes==8192);
     assert(x->frames==812&&y->frames==8192&&y->cell_bytes==2048&&y->kv_slots==32769);
     assert(y->vllm_metadata==16U*65536U&&x->vllm_metadata==0);
+    b->live=true;source_kv_pool_init(b);
+    struct mos_submission extended={.count=2092,.budget=8};
+    assert(!source_admit_check(b,1,&extended));
+    extended.count=8191;extended.budget=2;
+    assert(source_admit_check(b,1,&extended)==-EINVAL);b->live=false;
     assert(y->scratch_bytes>x->scratch_bytes&&y->kv_region<x->kv_region);
     assert(!strcmp(source_program_role(a,0),"embedding")&&!strcmp(source_program_role(b,0),"vllm_embedding"));
     assert(!strcmp(source_program_role(a,12),"argmax")&&!strcmp(source_program_role(b,12),"vllm_argmax"));

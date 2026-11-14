@@ -123,9 +123,9 @@ static int source_vllm_group(struct source_instance *model,u32 first,u32 count,u
     u32 per=model->ends[first]-work->position;
     if(packed && (group || !per || per>128))return -EOPNOTSUPP;
     p.phase=decode?0:1;p.rows=decode?count:packed?per*16:per;
-    if((!decode && ((count!=1&&!packed) || work->position || (!p.rows || p.rows>2048))) ||
+    if((!decode && ((count!=1&&!packed) || (!p.rows || p.rows>2048))) ||
        (decode && count!=1 && count!=16))return -EOPNOTSUPP;
-    p.version=packed?2:1;p.reserved[0]=packed?16:0;p.reserved[1]=0;
+    p.version=packed?2:!decode&&work->position?3:1;p.reserved[0]=packed?16:0;p.reserved[1]=0;
     if((decode && count==16)||packed) {p.group_query=model->vllm.group_query;p.group_output=packed?0:model->vllm.group_output;}
     else p.group_query=p.group_output=0;
     if(!decode)p.partial_output=p.partial_lse=0;
@@ -156,7 +156,7 @@ static int source_vllm_group(struct source_instance *model,u32 first,u32 count,u
     struct mos_vllm8b_metadata_v1 metadata={.version=p.version,.structure_bytes=sizeof(metadata),.reserved=packed?16:0,
         .phase=p.phase,.rows=p.rows,.cache_blocks=p.cache_blocks,
         .sequences=model->vllm_sequences,.sequence_count=count,
-        .prefill_tokens=decode?NULL:packed?model->vllm_prefill_tokens:model->prompt[work->handle.slot],.prefill_count=decode?0:p.rows,
+        .prefill_tokens=decode?NULL:packed?model->vllm_prefill_tokens:model->prompt[work->handle.slot]+work->position,.prefill_count=decode?0:p.rows,
         .staging=source_meta_cpu(model,staging),.staging_bytes=metadata_capacity,
         .gpu_base=model->attention_metadata,.gpu_bytes=metadata_capacity,.generation=group+1};
     struct mos_vllm8b_metadata_views_v1 views;

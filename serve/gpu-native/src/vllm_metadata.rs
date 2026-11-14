@@ -27,7 +27,8 @@ impl Layout {
     pub fn for_shape(shape:Shape)->Result<Self>{
         let(rows,sequences)=match shape{Shape::Decode{sequences:1|16}=>{
             let Shape::Decode{sequences}=shape else{unreachable!()};(sequences,sequences)},
-            Shape::Prefill{tokens:1..=2048}=>{let Shape::Prefill{tokens}=shape else{unreachable!()};(tokens,1)},
+            Shape::Prefill{tokens:1..=2048}|Shape::ChunkedPrefill{tokens:1..=2048}=>{
+                let(Shape::Prefill{tokens}|Shape::ChunkedPrefill{tokens})=shape else{unreachable!()};(tokens,1)},
             Shape::PackedPrefill{tokens_per_sequence:1..=128}=>{
                 let Shape::PackedPrefill{tokens_per_sequence}=shape else{unreachable!()};(tokens_per_sequence*16,16)},
             _=>return Err(Error::Unsupported)};
@@ -55,9 +56,11 @@ impl Metadata<'_,'_> {
         if self.cache_blocks==0 || self.cache_blocks>i32::MAX as u32
             || self.sequences.len()!=l.sequences as usize{return Err(Error::Invalid);}
         let prefill=!matches!(self.shape,Shape::Decode{..});
+        let chunked=matches!(self.shape,Shape::ChunkedPrefill{..});
         let per_sequence=if prefill{l.rows/l.sequences}else{0};
         if prefill {
-            if self.prefill_tokens.len()!=l.rows as usize || self.sequences.iter().any(|s|s.length!=per_sequence)
+            if self.prefill_tokens.len()!=l.rows as usize || self.sequences.iter().any(|s|
+                if chunked{s.length<per_sequence}else{s.length!=per_sequence})
                 || self.prefill_tokens.iter().any(|&t|t>=151936){return Err(Error::Invalid);}
         }else if !self.prefill_tokens.is_empty(){return Err(Error::Invalid);}
         for (i,sequence) in self.sequences.iter().enumerate() {
@@ -99,7 +102,9 @@ impl Metadata<'_,'_> {
             }
         }
         for row in 0..l.rows {
-            let(sequence,position,token)=if prefill{(&self.sequences[(row/per_sequence)as usize],row%per_sequence,self.prefill_tokens[row as usize])}
+            let(sequence,position,token)=if prefill{
+                let s=&self.sequences[(row/per_sequence)as usize];
+                (s,if chunked{s.length-per_sequence+row}else{row%per_sequence},self.prefill_tokens[row as usize])}
                 else{let s=&self.sequences[row as usize];(s,s.length-1,s.token_id)};
             word(out,l.ids+row*4,token);wide(out,l.positions+row*8,u64::from(position));
             wide(out,l.slots+row*8,slot(sequence,position));

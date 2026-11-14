@@ -8,6 +8,9 @@ use crate::{Error, Result};
 pub enum Shape {
     Decode { sequences: u32 },
     Prefill { tokens: u32 },
+    /// Current query rows after a fenced prefix in the same paged KV.
+    /// Actual context lengths come from used_key_lengths, bounded by8192.
+    ChunkedPrefill { tokens: u32 },
     /// Sixteen independent, equal-length fresh queries in one varlen batch.
     PackedPrefill { tokens_per_sequence: u32 },
 }
@@ -82,6 +85,10 @@ impl Shape {
             Self::Prefill { tokens: 1..=2048 } => {
                 let Self::Prefill{tokens}=self else {unreachable!()};
                 (tokens, 0, StorageLayout::HeadMajor)
+            },
+            Self::ChunkedPrefill { tokens: 1..=2048 } => {
+                let Self::ChunkedPrefill{tokens}=self else {unreachable!()};
+                (tokens,0,StorageLayout::HeadMajor)
             },
             Self::PackedPrefill { tokens_per_sequence: 1..=128 } => {
                 let Self::PackedPrefill{tokens_per_sequence}=self else {unreachable!()};
@@ -188,6 +195,7 @@ impl Attention {
                     false,
                 ),
                 Shape::Prefill { tokens } => (1, tokens, tokens, 32, tokens, 0, 4096, 128, true),
+                Shape::ChunkedPrefill { tokens } => (1,tokens,8192,32,tokens,0,4096,128,true),
                 Shape::PackedPrefill { tokens_per_sequence } =>
                     (16,tokens_per_sequence,tokens_per_sequence,32,tokens_per_sequence*16,0,4096,128,true),
             };

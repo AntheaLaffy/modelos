@@ -35,7 +35,7 @@ impl Stage {
     pub fn build(&self, mut sink: impl FnMut(Call<'_>) -> Result<()>) -> Result<()> {
         let rows = match self.attention.shape {
             Shape::Decode { sequences } => sequences,
-            Shape::Prefill { tokens } => tokens,
+            Shape::Prefill { tokens } | Shape::ChunkedPrefill { tokens } => tokens,
             Shape::PackedPrefill { tokens_per_sequence } => tokens_per_sequence*16,
         };
         let kv = self.cache_write;

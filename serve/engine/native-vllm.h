@@ -12,6 +12,8 @@ struct mos_vllm8b_layer_v1 {
 struct mos_vllm8b_step_v1 {
     u32 version,structure_bytes,phase,rows; /* phase0 decode1/16; phase1 total fresh rows */
     /* version1 reserved={0,0}: single fresh prompt or decode.
+     * version3 reserved={0,0}: single chunk after a fenced paged-KV prefix;
+     * sequence length is absolute, rows is only the current query extent.
      * version2 reserved={16,0}:16 equal fresh prompts, total rows<=2048.
      * group_query becomes an owned16-row last-hidden gather output. */
     u32 device_sms,cache_blocks,reserved[2];

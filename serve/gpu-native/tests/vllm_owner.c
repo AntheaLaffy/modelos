@@ -64,7 +64,7 @@ struct source_instance {
     u32 count,ends[16],owners[129],credits[129],*slot[129],*prompt[129];
     struct {u32 refs;} kv_blocks[2049];struct mos_work work[16];
     bool pending,round_cpu_write,profile_timestamp;u32 ops,words,frames_used;u64 times[4];
-    u32 commands[8192],copies,posted,uploaded,sampled,first_rows,packed_attention,gathered;
+    u32 commands[8192],copies,posted,uploaded,sampled,first_rows,packed_attention,gathered,chunk_attention;
 };
 static const struct source_layout *source_layout_for(const struct source_instance *m){(void)m;return &fixture_layout;}
 static int upload_error;
@@ -74,7 +74,7 @@ static u64 source_scratch(struct source_instance *m,u64 *cursor,u64 bytes){
 }
 static u32 source_kv_slots(struct source_instance *m){(void)m;return 32769;}
 static void *source_meta_cpu(struct source_instance *m,u64 p){assert(p>=m->metadata.va&&p-m->metadata.va<m->metadata.bytes);return m->metadata.cpu+p-m->metadata.va;}
-static int source_reset_stream(struct source_instance *m){m->ops=m->words=m->frames_used=m->copies=m->posted=m->uploaded=m->sampled=m->first_rows=m->packed_attention=m->gathered=m->release=0;full_bank_checks=single_bank_checks=0;return 0;}
+static int source_reset_stream(struct source_instance *m){m->ops=m->words=m->frames_used=m->copies=m->posted=m->uploaded=m->sampled=m->first_rows=m->packed_attention=m->gathered=m->release=m->chunk_attention=0;full_bank_checks=single_bank_checks=0;return 0;}
 static unsigned source_stream_commands(struct source_instance *m){return sizeof(m->commands);}
 static u64 source_signal_va(struct source_instance *m){(void)m;return 0x7000000000ULL;}
 static u32 *source_commands(struct source_instance *m){return m->commands;}
@@ -83,7 +83,7 @@ static int source_emit(struct source_instance *m,const struct mos_native_model_o
     if(p->kind==1){
         if(p->source>=m->vllm_metadata&&p->source<m->vllm_metadata+SOURCE_VLLM_METADATA){
             const struct mos_work *w=&m->work[m->copies];
-            u32 *ids=source_meta_cpu(m,p->source);assert(ids[0]==(w->position>=w->count?w->token:m->prompt[w->handle.slot][0]));
+            u32 *ids=source_meta_cpu(m,p->source);assert(ids[0]==(w->position>=w->count?w->token:m->prompt[w->handle.slot][w->position]));
             m->copies++;
         }
         m->words+=17;m->commands[m->words-2]=0x200180c0;m->commands[m->words-1]=1U<<3;
@@ -96,6 +96,11 @@ static int source_emit(struct source_instance *m,const struct mos_native_model_o
         if(p->role==14) {
             u32 batch,total;memcpy(&batch,p->parameters+176,4);memcpy(&total,p->parameters+212,4);
             if(batch==16){assert(total==16*m->ends[0]);m->packed_attention++;}
+            const struct mos_work *w=&m->work[m->copies-1];
+            if(w->position && w->position<w->count) {
+                u32 q,k;memcpy(&q,p->parameters+180,4);memcpy(&k,p->parameters+184,4);
+                assert(k==8192 && q==m->ends[m->copies-1]-w->position);m->chunk_attention++;
+            }
         }
         if(p->role==11) {
             u32 rows;memcpy(&rows,p->parameters+48,4);
@@ -138,7 +143,7 @@ static void work(struct source_instance *m,unsigned count,unsigned rows,bool dec
         m->work[i]=(struct mos_work){.handle={.slot=i},.request=i+1,.position=decode?128:0,.count=decode?128:rows,.token=100+i};
         m->ends[i]=decode?129:rows;m->owners[i]=i+1;m->credits[i]=8192;
         for(unsigned j=0;j<8192;j++)m->slot[i][j]=(i*128+j/16)*16+1+j%16;
-        for(unsigned j=0;j<2048;j++)m->prompt[i][j]=100+i;
+        for(unsigned j=0;j<8192;j++)m->prompt[i][j]=100+i;
     }
 }
 int main(int argc,char **argv){
@@ -160,7 +165,7 @@ int main(int argc,char **argv){
         struct mos_native_layer *l=&f->layers[i];u64 *fields=(u64*)l;
         for(unsigned j=0;j<10;j++)fields[j]=address(20+i*16+j);
     }
-    for(unsigned i=0;i<16;i++){m->slot[i]=calloc(8192,4);m->prompt[i]=calloc(2048,4);assert(m->slot[i]&&m->prompt[i]);}
+    for(unsigned i=0;i<16;i++){m->slot[i]=calloc(8192,4);m->prompt[i]=calloc(8192,4);assert(m->slot[i]&&m->prompt[i]);}
     for(unsigned i=1;i<=2048;i++)m->kv_blocks[i].refs=1;
     load_bank(m,argv[1]);u64 cursor=448<<20;assert(!source_vllm_bind(m,&cursor));
     m->storage_owner=17;
@@ -212,6 +217,15 @@ int main(int argc,char **argv){
     work(m,16,128,true);assert(!source_vllm_post(m,0)&&full_bank_checks==1&&m->frames_used==473);
     assert(!source_vllm_post(m,0)&&!full_bank_checks&&m->frames_used==473&&m->copies==1);
     work(m,1,43,false);assert(!source_vllm_post(m,0)&&!m->compiled.valid&&full_bank_checks==1);
+    work(m,1,4096,false);m->ends[0]=2048;
+    assert(!source_vllm_post(m,0)&&m->first_rows==2048&&!m->chunk_attention);
+    m->work[0].position=2048;m->ends[0]=4096;
+    assert(!source_vllm_post(m,0)&&m->first_rows==2048&&m->chunk_attention==36&&!m->compiled.valid);
+    work(m,1,171,false);m->work[0].position=128;
+    for(unsigned i=0;i<43;i++)m->prompt[0][128+i]=1000+i;
+    assert(!source_vllm_post(m,0)&&m->first_rows==43&&m->chunk_attention==36&&m->frames_used==365);
+    assert(*(u32 *)source_meta_cpu(m,m->vllm_metadata)==1000);
+    m->ends[0]=8193;assert(source_vllm_post(m,0)<0&&!m->posted);
     puts("C_NATIVE_VLLM_OWNER PASS: original20entry bank; packed16freshprefills128/43 with36batchedFA2/16lastrowcopies/oneHead16,decode16,raggeddecode,prefill1/7/43/64/129/2048; decode1/16plan reuse with fresh token/position/pages, staleowner/layer/bank/profile/fence/error invalidation; no GPU/Commit");
     return 0;
 }

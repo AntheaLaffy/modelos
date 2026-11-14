@@ -48,6 +48,7 @@ pub(super) fn step_shape(version:u32,phase:u32,rows:u32,reserved:[u32;2])->Optio
     match(version,phase,rows,reserved) {
         (1,0,1|16,[0,0])=>Some(Shape::Decode{sequences:rows}),
         (1,1,1..=2048,[0,0])=>Some(Shape::Prefill{tokens:rows}),
+        (3,1,1..=2048,[0,0])=>Some(Shape::ChunkedPrefill{tokens:rows}),
         (2,1,16..=2048,[16,0]) if rows%16==0=>Some(Shape::PackedPrefill{tokens_per_sequence:rows/16}),
         _=>None,
     }
