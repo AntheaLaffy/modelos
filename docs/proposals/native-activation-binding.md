@@ -318,3 +318,48 @@ stamp tail in its fake allocation; ASan caught the fixture write, the fake
 allocation was corrected, and the failed log is retained. No GPU timing or
 serving gain follows from these checks. This profile-only addition will ride
 a later necessary canonical build; ordinary B16 uses the existing binary.
+
+
+## Turn91: packed B16 receipt, explicit RAM and bounded decode reuse
+
+The source-selected standard B16 job completed all80streams/10,240tokens over
+five rounds with the original sixteen short input IDs, text and token arrays.
+The actual copied Instance2 carries key3 from the second native disk; the
+0.6B default carries no measured traffic. TTFT median142.874759ms includes all
+five rounds (first257.018674ms); median first-to-last-token time divided by127
+is12.088945ms/token and throughput1219.32485tok/s. Each round has1666/2048
+matching tokens and8/16exact streams against its stock SGLang reference.
+The completion policy passes, without an exact-parity conclusion. Historical
+vLLM B16 TTFT151.923595ms gives1.0633x, but throughput remains0.9310x of its
+1309.63188tok/s. These are affected-subset comparisons, not a new final floor.
+An inactive carrier does not change which Image supplies the measured math;
+its resident memory/context is explicitly part of this serving configuration.
+
+The low-RAM attempt independently exposed a boot-size interface error.
+Explicit RAM now stays exact when fixed boot inputs fit; unspecified sizing
+keeps the legacy minimum and allowance. A24GiB q35 role guest has its high
+RAM end at26GiB because the PCI address hole is remapped, not because it has
+extra RAM. This covers the actual Expert fixture at24GiB+5,644,800bytes.
+Boot receipts include occupied physical_end, with sector-rounded input spans.
+CPU3tests pass0.176s; the launcher half belongs to Flash, and DMA will run
+the one low-RAM affected case. No NVMe execution result follows yet.
+
+2a3b12b5 implements the bounded decode candidate: after fresh actual request,
+page and metadata validation and a real metadata DMA, one complete B1/B16
+decode group may reuse its private CPU compute suffix/CB/QMD input. Its key
+contains the entire bound Step,36layers,20loaded bank descriptors, monotonic
+load owner, Program generation and profiling mode. A cache hit also requires
+existing invalidation state and the previous upload's exact completed fence.
+Prefill, partial groups, changed bindings/modes, failed metadata or failed
+publication use original composition or invalidate. GPU-owned QMDs are always
+restored; final submission, polling and Request Commit are unchanged. Generic
+round_cpu_write exclusions remain intact. This is host preparation reuse, not
+new arithmetic or a device kernel.
+
+Actual C owner + original Rust composer tests cover B1/B16 hits with changed
+tokens, positions and pages, malformed metadata, stale owner/layers/bank,
+mode changes, incomplete upload and errors. Together with the real frame
+upload and complete owner-family checks,4tests pass9.858s (overlapping with
+prior checks). No GPU speedup or unchanged output is claimed until the next
+affected B1 subset completes. Native cached/incremental/chunked prefill is
+still unsupported; immutable decode launch input is a separate mechanism.

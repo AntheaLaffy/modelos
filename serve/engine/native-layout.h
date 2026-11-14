@@ -5,9 +5,9 @@
  * Actual GPU/metadata allocations and token strides use the loaded Image. */
 #define SOURCE_FRAME_CAPACITY (512U*16U)
 #define SOURCE_COMMAND_CAPACITY (SOURCE_FRAME_CAPACITY*30U*sizeof(u32))
-/* The native composer may miss this bounded preparation cache and compose
- * normally. The vLLM family does not use it; its full command arena is the
- * separate, runtime-sized frame_input region. */
+/* Either composer may miss this bounded CPU preparation cache and compose
+ * normally. vLLM reuse is restricted to a complete decode group with fresh
+ * metadata; its full command arena remains runtime-sized frame_input. */
 #define SOURCE_CACHE_WORDS (SOURCE_TRAINING_FRAMES*30U)
 #define SOURCE_SLOT_CAPACITY (MOS_REQUEST_CAPACITY*1152U+1U)
 #define SOURCE_CELL_CAPACITY 8192U
