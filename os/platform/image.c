@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "kernel-memory.h"
 #include "../../os/mem/placement/placement.h"
-#include "../../serve/memory/policy.c"
+#include "../engine/policy/policy.c"
 #include "platform.h"
 #include "../../serve/hw/m3/runtime.h"
 #include "strata-storage.h"

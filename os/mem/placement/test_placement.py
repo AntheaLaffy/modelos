@@ -11,7 +11,7 @@ class Placement(unittest.TestCase):
             subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",
                 "-fsanitize=address,undefined","-fno-omit-frame-pointer",
                 "-I",str(ROOT),str(ROOT/"os/mem/placement/tests/contract.c"),
-                str(ROOT/"serve/memory/policy.c"),placement_object(directory),
+                str(ROOT/"os/engine/policy/policy.c"),placement_object(directory),
                 "-o",str(output)],check=True)
             subprocess.run([str(output)],check=True)
             subprocess.run(["c++","-std=c++17","-fsyntax-only","-I",str(ROOT),"-x","c++","-"],

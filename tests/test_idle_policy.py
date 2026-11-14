@@ -38,7 +38,7 @@ int mos_role_object_location(struct mos_object_id id,u64 *physical,u64 *bytes,u3
  *physical=(u64)(uintptr_t)allocations[id.slot];*bytes=sizes[id.slot];*tier=0;return 0;
 }
 int mos_role_object_free(struct mos_object_id id){free(allocations[id.slot]);allocations[id.slot]=NULL;return 0;}
-#include "serve/core/idle-policy.h"
+#include "os/engine/policy/idle-policy.h"
 enum connection_phase {HEAD,BODY,PARSE,TOKENIZE,ADOPT,ADMIT,STREAM,RESPONSE,LOST};
 struct owner_connection {bool used;enum connection_phase phase;unsigned have;u64 instance;char header[256];};
 static struct owner_connection clients[12];static unsigned connections=12;

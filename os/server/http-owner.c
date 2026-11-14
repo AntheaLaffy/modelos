@@ -8,11 +8,11 @@ void get_random_bytes(void *, size_t);
 #include "net.h"
 #include "../../os/platform/objects.h"
 #include "../../os/platform/profile.h"
-#include "../../serve/memory/policy.h"
+#include "../engine/policy/policy.h"
 #include "instance-path.h"
 #include "instance-control.h"
 #include "activation-control.h"
-#include "idle-policy.h"
+#include "../engine/policy/idle-policy.h"
 #define OWNER_REQUESTS 128
 #define OWNER_BATCH MOS_REQUEST_CAPACITY
 #define HEAD_BYTES (16U << 10)

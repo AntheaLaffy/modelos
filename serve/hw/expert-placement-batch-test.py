@@ -23,7 +23,7 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #include <errno.h>
 #include "os/mem/placement/placement.h"
 #include "serve/offload/residency.h"
-#include "serve/memory/policy.h"
+#include "os/engine/policy/policy.h"
 #include "serve/gpu-native/native.h"
 #define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
 #define max_t(t,a,b) ((t)(a)>(t)(b)?(t)(a):(t)(b))

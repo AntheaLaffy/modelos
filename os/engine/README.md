@@ -3,10 +3,14 @@
 `mod.rs` is the Rust public interface. It exports Steps, Ops, device tickets,
 row ranges and fixed-core CPU queues from their sole owner modules. The Core
 owner binding and role runtime import this interface; the former Step/Worker
-source files under `serve/core/src` are removed. Policy has its own table
-interface under `policy/`. No physical allocator or device implementation lives
-here. Step contracts remain next to `step.rs`; CPU queue checks remain next
-to `worker.rs`.
+source files under `serve/core/src` are removed. Policy has its own interface
+under `policy/`: `policy.rs` is the two hooks every placement table carries
+(`route`, `batch`), and `policy.{c,h}` plus `idle-policy.h` are the C bindings
+the mechanisms call through — the hook tables, the score plans and the idle
+records. They were `serve/memory/policy.*` and `serve/core/idle-policy.h`
+(docs/todo.md, "Three policy places"). No physical allocator or device
+implementation lives here. Step contracts remain next to `step.rs`; CPU queue
+checks remain next to `worker.rs`.
 
 `execution.rs` owns one Step's descriptor upload, Program start, full graph
 completion, policy placement and final retirement. Its ports borrow the

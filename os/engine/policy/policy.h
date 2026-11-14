@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #ifndef MODELOS_MEMORY_POLICY_H
 #define MODELOS_MEMORY_POLICY_H
-#include "../../os/mem/placement/placement.h"
+#include "../../mem/placement/placement.h"
 #ifndef __KERNEL__
 #include <stdbool.h>
 #endif

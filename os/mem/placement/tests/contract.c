@@ -3,7 +3,7 @@
 #include <string.h>
 #include "../placement.h"
 #include "../placement.h"
-#include "serve/memory/policy.h"
+#include "../../../engine/policy/policy.h"
 static int candidate(const void *p,mos_mem_u32 n,mos_mem_u64 *key)
 {const mos_mem_u32 *keys=p;*key=keys[n];return 1;}
 /* The route and batch hooks are Rust (serve/core/src/policy.rs); this C program

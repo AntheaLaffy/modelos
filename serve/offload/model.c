@@ -7,7 +7,7 @@
 #include "../../os/engine/execution.h"
 #include "checkpoint-image.h"
 #include "../../os/mem/placement/placement.h"
-#include "../memory/policy.h"
+#include "../../os/engine/policy/policy.h"
 #include "../../os/platform/profile.h"
 #include "../../os/platform/native.h"
 #include "../hw/copy-engine-transfer.h"
@@ -81,7 +81,7 @@ struct joint_owner {
  struct mos_native_dma placement_copies[2*ARRAY_SIZE(strata_image_formats)];
  struct mos_policy_move placement_pending;bool placement_has_pending;
  u32 placement_count,placement_batch_max;u64 placement_command_offset;
- /* One policy table per Instance (serve/memory/policy.h): the hooks, their
+ /* One policy table per Instance (os/engine/policy/policy.h): the hooks, their
   * state and the knobs the mechanisms below read. Never branched on by kind. */
  struct mos_policy_table policy;
  struct mos_frequency_state frequency;
