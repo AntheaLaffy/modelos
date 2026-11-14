@@ -15,9 +15,9 @@ class NativeVllmOwner(unittest.TestCase):
             out=Path(directory);library=out/'libmodelos_gpu_native.rlib'
             subprocess.run(['rustc','--edition=2021','--crate-name','modelos_gpu_native','--crate-type','rlib','-O',
                 'serve/gpu-native/src/lib.rs','-o',str(library)],check=True)
-            subprocess.run(['rustc','--edition=2021','--crate-type','cdylib','-O',
+            subprocess.run(['rustc','--edition=2021','--crate-type','staticlib','-O',
                 'serve/gpu-native/examples/vllm-ffi-fixture.rs','--extern','modelos_gpu_native='+str(library),
-                '-o',str(out/'libfixture.so')],check=True)
+                '-o',str(out/'libfixture.a')],check=True)
             source=Path('serve/engine/native-owner.c').read_text()
             start=source.index('static const char *const source_vllm_roles[SOURCE_PROGRAM_ROLES]')
             stop=source.index(';',start)+1
@@ -25,7 +25,8 @@ class NativeVllmOwner(unittest.TestCase):
             (out/'catalog').write_text(''.join(f"{r['role']} {r['origin']} {r['entry']} {r['path']} {r['dynamic_shared']}\n"
                 for r in sources if not r.get('function_only')))
             subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror','-I.','-I'+str(out),
-                'serve/gpu-native/tests/vllm_owner.c','-L'+str(out),'-lfixture','-Wl,-rpath,'+str(out),
+                'serve/gpu-native/tests/vllm_owner.c',str(out/'libfixture.a'),
+                '-Wl,--gc-sections','-ldl','-lpthread','-lm',
                 '-o',str(out/'owner')],check=True)
             run=subprocess.run([str(out/'owner'),str(out/'catalog')],capture_output=True,text=True)
             self.assertEqual(run.returncode,0,run.stderr)
