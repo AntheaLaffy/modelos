@@ -7,7 +7,7 @@ boots with a GPU or with the CPU suite's explicitly recorded fixture.
 
 - `src/objects.rs`: Image/Instance/Request identity, admission, budget, batch
   policy, cancellation, acknowledgement and uncertain-work quarantine.
-- `src/step.rs`: the owner builds a graph each round from the current batch,
+- `../../os/engine/mod.rs`: the owner builds a graph each round from the current batch,
   routing and placement. Ops use post/poll and retain their object leases.
 - `os/mem/mod.rs`: one object table and range allocator for RAM, VRAM and disk
   locations, object-sized allocation/free and fenced moves. Image placement
@@ -23,7 +23,7 @@ boots with a GPU or with the CPU suite's explicitly recorded fixture.
   `../../os/image/loader.rs` owns disk/source borrows, charged metadata, Tensor fences
   and retirement through the existing Linux/provider ABI.
   Failure never publishes an incomplete descriptor or replaces its source.
-- `src/worker.rs`, `src/disk.rs`: worker Ops and polled storage contracts.
+- `../../os/engine/mod.rs`, `../../os/dev/disk/mod.rs`: worker Ops and polled storage contracts.
 - `kernel.rs`, `http-owner.c`, `engine.c`: the owner binding, text HTTP/SSE and
   single GPU-or-absent-device ABI. GPU Ops do not block the owner loop.
 - `serve/gpu-l1/generic/gpu-step.rs`: captured GPU work through the same Step

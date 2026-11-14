@@ -11,7 +11,7 @@ use core::cell::UnsafeCell;
 use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicU8, Ordering};
 
-/// One-time role bootstrap for Strata's production AVX2/FMA/F16C code.
+/// One-time role bootstrap for production AVX2/FMA/F16C CPU code.
 ///
 /// # Safety
 /// Call at CPL 0 on a core permanently owned by this role, after exception and

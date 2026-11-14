@@ -3,7 +3,7 @@
 use core::{cell::UnsafeCell, ffi::c_void, mem::MaybeUninit, ptr::addr_of_mut};
 use modelos_core::{
     mailbox::{MailboxDevice, Roles, Slot},
-    step::{Device, Node, Op, Rows, Status, Step},
+    engine::{Device, Node, Op, Rows, Status, Step},
     Error, Result,
 };
 const WORKERS: usize = 18;

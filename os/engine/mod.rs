@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: MIT
+//! Request execution, post/poll Steps and fixed-core CPU work.
+//! This root exports the engine contract; mechanisms live in memory/devices.
+pub(crate) mod execution;
+pub(crate) mod graph;
+#[path = "rows.rs"]
+pub(crate) mod request_rows;
+pub(crate) mod step;
+pub(crate) mod window;
+pub(crate) mod worker;
+#[path = "policy/policy.rs"]
+pub mod policy;
+
+pub use step::{Completion, Device, Frame, Node, Op, Posted, Rows, Status, Step, Ticket};
+pub use worker::{CpuDevice, CpuPool, CpuQueue, CpuKernels, Worker};
+#[cfg(target_arch = "x86_64")]
+pub use worker::enable_role_fpu;

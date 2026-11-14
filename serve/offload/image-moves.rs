@@ -7,7 +7,7 @@ use modelos_core::{
     disk::{BlockQueue, DiskDevice, Extent, ExtentQueue, RoleBlockQueue},
     mailbox::{MailboxDevice, Slot},
     memory::{Kind, Lease, Location, Move, ObjectId, Range, Tier},
-    step::{Device, Node, Op, Posted, Rows, Status, Step},
+    engine::{Device, Node, Op, Posted, Rows, Status, Step},
 };
 // Eight boot descriptors can all remain parked; input scratch must not alias
 // the last descriptor. Keep the C moves.h slot boundary identical.

@@ -118,7 +118,7 @@ static mut NODES: [Node<'static>; MAX] = [Node {
     op: Op::Cpu {
         kernel: 0,
         args: 0,
-        rows: modelos_core::step::Rows { first: 0, count: 0 },
+        rows: modelos_core::engine::Rows { first: 0, count: 0 },
     },
     after: &[],
 }; MAX];
@@ -369,7 +369,7 @@ unsafe fn retire_initial(s: &mut Owner, commit: bool) -> i32 {
             op: Op::Cpu {
                 kernel: 0,
                 args: 0,
-                rows: modelos_core::step::Rows { first: 0, count: 0 },
+                rows: modelos_core::engine::Rows { first: 0, count: 0 },
             },
             after: &[],
         });

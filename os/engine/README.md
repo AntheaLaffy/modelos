@@ -1,5 +1,13 @@
 # Execution engine
 
+`mod.rs` is the Rust public interface. It exports Steps, Ops, device tickets,
+row ranges and fixed-core CPU queues from their sole owner modules. The Core
+owner binding and role runtime import this interface; the former Step/Worker
+source files under `serve/core/src` are removed. Policy has its own table
+interface under `policy/`. No physical allocator or device implementation lives
+here. Step contracts remain next to `step.rs`; CPU queue checks remain next
+to `worker.rs`.
+
 `execution.rs` owns one Step's descriptor upload, Program start, full graph
 completion, policy placement and final retirement. Its ports borrow the
 Instance's existing resources; it allocates no device state and performs no

@@ -7,10 +7,9 @@ mod image;
 mod objects;
 #[path = "../../os/mem/mod.rs"]
 mod memory;
-#[path = "../../os/engine/policy/policy.rs"]
-mod policy;
-#[path = "src/step.rs"]
-mod step;
+#[path = "../../os/engine/mod.rs"]
+mod engine;
+use engine::{policy, step, window};
 use objects::*;
 extern "C" {
     fn mos_engine_instance_create(context: *mut *mut core::ffi::c_void) -> i32;

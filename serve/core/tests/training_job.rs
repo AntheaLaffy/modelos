@@ -1,5 +1,5 @@
 use modelos_core::memory::{Error as MemoryError, Kind, ObjectMemory, Range, Tier};
-use modelos_core::step::{Completion, Device, Node, Op, Posted, Status, Ticket};
+use modelos_core::engine::{Completion, Device, Node, Op, Posted, Status, Ticket};
 use modelos_core::training::{Error, Job, Parameter};
 
 fn fixture() -> (ObjectMemory<16, 16>, [Parameter; 1]) {

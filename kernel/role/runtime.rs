@@ -26,7 +26,7 @@ unsafe fn memory() -> &'static mut ModelMemory {
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_role_enable_fpu() -> i32 {
-    if modelos_core::worker::enable_role_fpu().is_ok() {
+    if modelos_core::engine::enable_role_fpu().is_ok() {
         0
     } else {
         -1
