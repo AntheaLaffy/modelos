@@ -60,9 +60,9 @@ static void role_pause(void){}
 #include "serve/engine/native-descriptor-qwen.h"
 #include "native-image-data.h"
 #define MOS_REQUEST_CAPACITY 128U
+struct mos_object_id {u64 namespace;u32 slot,generation;};
 #include "source-capacities.h"
 struct mos_native_layer_tape {u64 unused;};
-struct mos_object_id {u64 namespace;u32 slot,generation;};
 #include "source-record.h"
 #include "serve/engine/native-layout.h"
 struct object {u64 physical,bytes;bool allocated,mapped;};
