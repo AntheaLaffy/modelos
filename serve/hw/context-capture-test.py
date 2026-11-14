@@ -3,6 +3,7 @@
 """Actual official-queue adapter/frozen inputs with CPU launcher receipts."""
 from pathlib import Path
 import contextlib,json,subprocess,sys,tempfile
+from types import SimpleNamespace
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2];sys.path.insert(0,str(ROOT))
 from serve.offload import oracle,source_capture
@@ -16,12 +17,12 @@ with tempfile.TemporaryDirectory(prefix='modelos-context-capture-') as temporary
     frozen=oracle.freeze(config,storage)
     assert all(Path(frozen['capture'][name]).is_file() for name in ['engine','recorder','worker','adapter','prompt_ids'])
     assert frozen['capture']['context']==262144
-    seen=[]
+    seen=[];fail=False
     @contextlib.contextmanager
     def launch(payload,root,**kwargs):
         seen.append((payload,kwargs))
-        (root/'COMPLETE').write_text('closed')
-        yield object()
+        if not fail:(root/'COMPLETE').write_text('closed')
+        yield SimpleNamespace(poll=lambda:1)
     with patch.object(source_capture,'launch',launch),patch.dict(source_capture.paths,gpu_lock=d/'gpu.lock'):
         result=source_capture.execute(job,frozen)
     assert result['pass_'] and seen[0][1]['lock_held']
@@ -29,6 +30,15 @@ with tempfile.TemporaryDirectory(prefix='modelos-context-capture-') as temporary
     assert '--context 262144 --slot-context 262144 --slots 4' in script
     assert '--engine /out/engine --recorder /out/recorder' in script
     assert 'no serving timing' in result['boundary']
+    # Exercise the actual adapter on an early engine exit. The independent
+    # capture result remains on disk, while the official parent gets a failure.
+    failed_job=d/'failed-job';failed_job.mkdir();fail=True
+    with patch.object(source_capture,'launch',launch),patch.dict(source_capture.paths,gpu_lock=d/'gpu.lock'):
+        try:source_capture.execute(failed_job,frozen)
+        except RuntimeError as error:assert 'source capture guest exited' in str(error)
+        else:raise AssertionError('capture failure was reported as parent success')
+    receipt=json.loads((failed_job/'offload-capture/capture-result.json').read_text())
+    assert not receipt['pass_'] and 'source capture guest exited' in receipt['error']
     # Replacing the archive ceiling keeps the same bounded streaming writer.
     original=Path('/workspaces/core/row-capture/recorder/recorder.c').read_text()
     changed=source(original)

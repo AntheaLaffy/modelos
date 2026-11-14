@@ -47,4 +47,9 @@ def execute(job,config):
         result.update(pass_=True,request=str(root/'request.json'),configuration=str(root/'capture-config.json'),
                       capture=str(root/'capture'),loaded=str(root/'loaded.json'))
     except Exception as error:result['error']=repr(error)
+    (root/'capture-result.json').write_text(json.dumps(result,indent=2)+'
+')
+    # A capture-only job has no independent ModelOS run whose receipt could
+    # succeed. Propagate failure here; ordinary optional oracles stay unchanged.
+    if not result['pass_']:raise RuntimeError(result['error'])
     return result
