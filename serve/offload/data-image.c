@@ -8,7 +8,7 @@ __attribute__((used,retain,visibility("default")))
 int mos_data_image_start(struct mos_data_image *i,const struct mos_data_source *s,
  const void *raw,mos_u64 raw_bytes,mos_u32 slot,struct mos_program_resident *banks,
  mos_u32 capacity,struct mos_program_mapping *maps,mos_u32 map_capacity) {
- if(!i||i->phase||!s||!s->banks||!s->spans||!s->aliases||!s->count||!s->parts||!s->maps||
+ if(!i||i->phase||i->pins||!s||!s->banks||!s->spans||!s->aliases||!s->count||!s->parts||!s->maps||
     !banks||!maps||capacity<s->count||map_capacity<s->maps||slot>=MOS_OFFLOAD_IMAGE_SLOTS||raw_bytes!=s->raw_bytes||
     (raw_bytes&&(!raw||raw_bytes>~(unsigned long)0-(unsigned long)raw)))return -22;
  mos_u32 part=0,map=0;mos_u64 total=0;
@@ -95,8 +95,22 @@ int mos_data_image_view(const struct mos_data_image *i,mos_u64 va,mos_u64 bytes,
  return -2;
 }
 __attribute__((used,retain,visibility("default")))
+int mos_data_image_pin(struct mos_data_image *i,struct mos_data_pin *pin) {
+ if(!i||!pin)return -22;
+ if(pin->image||pin->next||i->phase!=MOS_DATA_IMAGE_READY||!i->source)return -16;
+ *pin=(struct mos_data_pin){i,i->pins};i->pins=pin;return 0;
+}
+__attribute__((used,retain,visibility("default")))
+int mos_data_image_unpin(struct mos_data_pin *pin) {
+ if(!pin||!pin->image)return -22;
+ struct mos_data_pin **at=&pin->image->pins;
+ while(*at&&*at!=pin)at=&(*at)->next;
+ if(!*at)return -22;
+ *at=pin->next;*pin=(struct mos_data_pin){0};return 0;
+}
+__attribute__((used,retain,visibility("default")))
 int mos_data_image_retire(struct mos_data_image *i) {
- if(!i)return -22;if(!i->phase)return 1;
+ if(!i)return -22;if(i->pins)return -16;if(!i->phase)return 1;
  if(i->phase==MOS_DATA_IMAGE_UNCERTAIN)return i->error;
  if(i->phase==MOS_DATA_IMAGE_READY||i->phase==MOS_DATA_IMAGE_FAILED) {
   if(i->input.phase){int rc=mos_data_input_retire(&i->input);if(rc)return data_image_error(i,rc,1);}

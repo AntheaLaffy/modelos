@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Actual checkpoint transport + original Rust DMA/channel/FFI, CPU only."""
 from pathlib import Path
-import subprocess,tempfile
+import subprocess,tempfile,sys
 ROOT=Path(__file__).resolve().parents[2]
 ffi=(ROOT/'serve/gpu-native/src/ffi.rs').read_text()
 def function(name):
@@ -25,8 +25,10 @@ for name in ('mos_native_dma_batch_pushbuffer','mos_native_channel_init','mos_na
 with tempfile.TemporaryDirectory(prefix='modelos-checkpoint-copy-') as temporary:
     d=Path(temporary);(d/'native.rs').write_text(rust)
     subprocess.run(['rustc','--edition=2021','--crate-type=staticlib','-C','opt-level=1',str(d/'native.rs'),'-o',str(d/'native.a')],check=True)
-    subprocess.run(['cc','-std=gnu11','-O1','-g','-Wall','-Wextra','-Werror',
-                    '-fsanitize=address,undefined',str(ROOT/'serve/hw/checkpoint-copy-test.c'),
+    test='checkpoint-image-test.c' if '--image' in sys.argv else 'checkpoint-copy-test.c'
+    subprocess.run(['cc','-std=gnu11','-O1','-g','-Wall','-Wextra','-Werror','-Wno-misleading-indentation',
+                    '-fsanitize=address,undefined',str(ROOT/'serve/hw'/test),
                     str(d/'native.a'),'-ldl','-lpthread','-lm','-o',str(d/'check')],check=True)
     subprocess.run([str(d/'check')],check=True)
-print('PASS actual checkpoint scatter + Rust DMA/channel/FFI: opaque roundtrip/mirror, exact tickets, chunking, cancellation/unknown ownership; CPU only')
+print('PASS actual checkpoint '+('Data Image generation/lifetime binding' if '--image' in sys.argv else 'scatter')+
+      ' + Rust DMA/channel/FFI: exact tickets, cancellation/unknown ownership; CPU only')
