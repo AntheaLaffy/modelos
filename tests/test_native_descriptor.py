@@ -159,7 +159,7 @@ class NativeDescriptor(unittest.TestCase):
     def test_actual_reader_rejects_corrupt_range_count_names_and_geometry_without_output(self):
         original, info = self.published(fixture())
         descriptor_at = info['offset']
-        mutations = [(0, b'FOREIGN!'), (8, struct.pack('<I', 9)),
+        mutations = [(0, b'FOREIGN!'), (8, struct.pack('<I', 9)), (168, struct.pack('<I', 0xffffffff)),
                      (216+8, struct.pack('<Q', (1 << 64)-4096)),
                      (descriptor_at+16, struct.pack('<Q', info['bytes']+1)),
                      (descriptor_at+32, struct.pack('<I', 7)),
@@ -213,7 +213,7 @@ class NativeDescriptor(unittest.TestCase):
             # real disk offsets inside its records stay exactly unchanged.
             page, data, info = publication(manifest, image_header(manifest))
             cfile = self.root/'real.c'
-            cfile.write_text('''#include <assert.h>\n#include <stdbool.h>\n#include <stdint.h>\n#include <stddef.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\ntypedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n#include "serve/engine/native-descriptor.h"\nint main(int argc,char **argv){assert(argc==3);FILE*f=fopen(argv[1],"rb");assert(f);struct mos_native_model_header h;assert(fread(&h,1,sizeof(h),f)==sizeof(h));fclose(f);f=fopen(argv[2],"rb");assert(f);fseek(f,0,SEEK_END);long n=ftell(f);rewind(f);u8*b=malloc(n);assert(b&&fread(b,1,n,f)==(size_t)n);fclose(f);struct mos_native_descriptor d;assert(!mos_native_descriptor_parse(b,n,&h,&d));assert(d.header.tensor_count==h.tensors&&d.header.program_count==h.programs);free(b);return 0;}\n''')
+            cfile.write_text('''#include <assert.h>\n#include <stdbool.h>\n#include <stdint.h>\n#include <stddef.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\ntypedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n#include "serve/engine/native-descriptor-qwen.h"\nint main(int argc,char **argv){assert(argc==3);FILE*f=fopen(argv[1],"rb");assert(f);struct mos_native_model_header h;assert(fread(&h,1,sizeof(h),f)==sizeof(h));fclose(f);f=fopen(argv[2],"rb");assert(f);fseek(f,0,SEEK_END);long n=ftell(f);rewind(f);u8*b=malloc(n);assert(b&&fread(b,1,n,f)==(size_t)n);fclose(f);struct mos_native_descriptor d;assert(!mos_native_descriptor_parse(b,n,&h,&d));assert(d.header.tensor_count==h.tensors&&d.header.program_count==h.programs);assert(!mos_native_descriptor_qwen(&d));free(b);return 0;}\n''')
             (self.root/'page.bin').write_bytes(page)
             (self.root/'directory.bin').write_bytes(data)
             subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
