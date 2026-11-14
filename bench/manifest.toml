@@ -39,6 +39,15 @@ tolerance = "does the second Image activate and serve: the served count per Imag
 backs = "docs/design.md 'Headline: a many-model GPU host (quote 225)'"
 baseline = "none; this probe only says whether the heterogeneous path works before spending a full run on it"
 
+[experiment.qwen3-8b-source-b16]
+claim = "The standard 8B B16 shape, measured on a model SELECTED from a second native Image"
+kind = "perf"
+case = "bench-qwen3-8b-source-b16"
+runtime = "~20 min (one guest, 8B activated from device 2, 16x128 prompts, five repeats)"
+tolerance = "does the selected Image serve the standard B16 shape: completion counts are exact; first-token and tpot are report-only here"
+backs = "docs/design.md 'Many-model host experiment' (quotes 225, 233); Codex Turn87's source-selection contract"
+baseline = "activation-modelos-qwen and qwen3-8b-closed carry the same standard B16 shape against the carrier's own checkpoint; this scene adds source selection, so a difference is the selection path, not the model"
+
 [experiment.headline-qwen2-mixed-modelos]
 claim = "Many-model host, two different Images"
 kind = "perf"
