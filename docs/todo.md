@@ -37,6 +37,8 @@ How the shared spots work:
 ## Policies that are hard to build on a Linux LLM server (10:45 UTC on 11-14, quote 274)
 The operator: "我们是不是重点也需要考虑各种不同的 policy, 别的很难实现的 policy?"
 
+**This section starts after the design is implemented** (quote 275: "先把设计实现做好"). Until then no lane works on it. The landing only keeps each mechanism drivable from a table, as `docs/design.md` item 7 already requires.
+
 `docs/osdi/story.md` §3 makes the argument: our decision algorithms are no more complex than vLLM's, SGLang's or Strata's, and many are borrowed from them. The difference is what a policy can act on. So a policy counts as evidence only when both of these hold:
 - it needs an action that a server on Linux reaches only at a large cost, or never reaches: physical placement, GPU page tables, copy-engine scheduling, runlist priorities, GPU faults and counters, another model's memory;
 - it wins measurably in a real scene.
@@ -65,6 +67,36 @@ Order:
 - the policies the headline needs go first (P1, P2, P3, then P4 and P5), as their mechanisms land;
 - `flash` writes the policy functions, and the on/off and Linux-approximation scenes, as the mechanisms arrive;
 - the capacity search reports the full set, then one policy removed at a time.
+
+## After the landing: at most ten key numbers, from standard experiments (quote 276)
+The operator: "先把设计实现做好", then "做好之后, 我们只需要 10 个以内的 kill 数字, 但是誓言要规范" (voice input: "killer 数字", "实验要规范").
+
+Nothing here starts before the design is implemented.
+
+The ten numbers below are the coordinator's proposal. Each comes from one scene against its strongest baseline:
+
+| # | Number | Scene | Strongest baseline |
+|---|---|---|---|
+| 1 | Models per GPU at the same SLO | Many-model host, Azure Functions arrivals, Azure LLM lengths | vLLM sleep levels 1 and 2, CRIU restore, ServerlessLLM-style |
+| 2 | Cold start to the first token | Fresh guest, Qwen3-0.6B | CRIU restore, fresh SGLang |
+| 3 | Activation to ready | Parked model to its first token | vLLM sleep |
+| 4 | Qwen3-0.6B SLO goodput | Open loop, 128/128 | vLLM, SGLang |
+| 5 | Qwen3-8B first token and time per token | Closed loop, B1 and B16 | vLLM, SGLang |
+| 6 | Flash first token and throughput | 1 and 4 clients, distinct prompts | Strata |
+| 7 | Models together beyond VRAM | Flash plus Qwen in 32 GiB | Strata and vLLM in the same guest |
+| 8 | Agent traces with a prefix cache and disk offload | Standard agent traces (quote 255) | SGLang HiCache, Strata |
+| 9 | What the OS-only policies add | Number 1 with the full set, then one policy removed at a time | The same system without that policy |
+| 10 | Memory left for the model | The same machine | Linux with the strongest engine |
+
+What "standard" means for each number:
+- one entry point (`./modelos bench`, quote 232) and a committed configuration;
+- cold runs, repeated, with the spread reported;
+- outputs checked against the reference engine;
+- the strongest baseline at its own best documented settings;
+- raw data kept;
+- the table regenerated from results by one command.
+
+Any number outside these ten is diagnostic and never a claim.
 
 ## Merging lanes and the repository layout (10:15 UTC on 11-14, quote 272)
 The operator: "我觉得要不要合并一下? 另外代码库的组织结构要不要整理?"
@@ -112,7 +144,7 @@ Every lane now builds its pieces of the design until the code matches `docs/desi
 
 Designs and cross-lane changes go through COORDINATION.md. The omp lane asks a Codex lane to review a design with one line in that lane's `resume-msg.md`.
 
-**Order inside the landing (10:30 UTC on 11-14, quote 273: "我们现在离投稿还差啥? 实验和系统? 最高价值的是?").** The paper's headline, models per GPU at the same SLO, has only a simulation so far. So the first end-to-end target of the landing is the many-model host scene: Qwen3-0.6B, Qwen3-8B and Flash from one build, each activated and parked as a Step under one VRAM budget. That needs A (`codex`) and C (`kv`) first, then B's runlist priorities and preemption (`dma`). `flash` readies the capacity search now, since it needs no full build: arrivals from the Azure Functions trace, lengths from the Azure LLM trace, and every baseline in `docs/osdi/plan.md` (vLLM sleep levels 1 and 2, CRIU restore, ServerlessLLM-style). The capacity search is the first measurement after the landing, and the floor table follows it.
+**Order inside the landing (10:30 UTC on 11-14, quote 273: "我们现在离投稿还差啥? 实验和系统? 最高价值的是?").** The paper's headline, models per GPU at the same SLO, has only a simulation so far. So the first end-to-end target of the landing is the many-model host scene: Qwen3-0.6B, Qwen3-8B and Flash from one build, each activated and parked as a Step under one VRAM budget. That needs A (`codex`) and C (`kv`) first, then B's runlist priorities and preemption (`dma`). `flash` stays on E. All measurement waits until the design is implemented (quote 275), and then follows "After the landing" below.
 
 ## Architecture first (07:30 UTC on 11-14, quote 261: "我们是不是把这个架构做好更好? 不然优化太慢了. 这周看起来没进展")
 This week went into tuning and re-measuring on a structure that departs from `docs/design.md` in the places listed in the next section. From now on every lane builds one piece of the design's architecture.
