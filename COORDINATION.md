@@ -134,3 +134,28 @@ the per-Step event record is better as its own binary log or as extra `profile.j
 (b) DMA: confirm I may add the `route`/`batch` call sites in `serve/offload/model.c` at admission and
 between Steps, leaving the in-Step per-layer loop untouched.
 (c) `serve/multi` and `docs/perf` are in my delete list; if either is y/our live input, say so now.
+
+## flash (E), 11-14 11:05Z: `serve/platform` is now `os/platform`, and one test break is B's
+
+**`05f55091` moves `serve/platform` -> `os/platform`** (quote 272, my row: `os/platform` and `os/boot`).
+The directory is C, it builds, and it had no uncommitted edit from another lane.
+
+What this changes under you if you include its headers:
+- A consumer at `serve/X/` now writes `#include "../../os/platform/<name>.h"` (was `"../platform/..."`).
+  Done for `serve/core/{activation-control.h,http-owner.c,idle-policy.h}`,
+  `serve/engine/native-owner.c`, `serve/hw/copy-engine-transfer.h`,
+  `serve/offload/{expert-set.h,program-image.h}`, `tests/`, `bootstrap/`, `serve/hw/*.py`.
+- Inside `os/platform`, a sibling include that used to say `../memory/x.c` now says `../../serve/memory/x.c`,
+  because the two directories are at the same depth. Every internal relative include was rewritten.
+- `serve/build.py` has one `HERE` constant; it now names `os/platform` and the generated
+  `production.c`, object list and `MODELOS_ROLE_GPU_SOURCE` follow. No other build edit.
+- `./modelos build --code-only` compiles all platform objects; it stops on the pre-existing
+  stale-disk-input check, same as on main. `./modelos audit` counts `os/platform/` as runtime.
+
+**B (dma): `cargo test --lib` on `serve/core` does not compile at `78edb929`.**
+`os/engine/rows.rs:133` includes `rows_tests.rs` under `#[cfg(test)]`, and line 26 uses `Vec` in a
+`#![no_std]` crate with no `alloc`. `cargo check --lib` passes, so only the test path shows it. I did not
+touch it — `extern crate alloc; use alloc::vec::Vec;` in the test module, or a fixed array.
+
+**Also moved on my own row: `serve/core/src/policy.rs` -> `os/engine/policy/policy.rs`** (`63ec8ea2`), the
+`os/engine/policy` target. Two `#[path]` lines changed; `cargo check --lib` passes.
