@@ -100,15 +100,30 @@ int main(void)
  struct mos_checkpoint_q8 pools[2]={
   {0x40000,0x50000,0x60000,0x70000,0x15000,NULL,3,4,4,2,64,2,4,9,0,0x16000},
   {0x22000,0x23000,0x24000,0x25000,0,NULL,3,4,4,2,64,0,0,0,1,0x17000}};
- struct mos_checkpoint_q8 scratch[2];
  struct mos_checkpoint_layout layout={shape,pools,2};
  struct mos_committed_version version={4,9,{5,6},1,0};
  struct mos_checkpoint_state_copy state={0};
- struct mos_checkpoint_state_input input={.image=&image,.channel=&channel,
-  .layout=layout,.version=&version,.scratch=scratch,.regions=regions,
-  .scratch_capacity=2,.region_capacity=32,.maps_cpu=read_maps,
-  .maps_va=0x19000,.maps_bytes=sizeof(read_maps),.snapshot=0x90000,
-  .snapshot_bytes=sizeof(state_snapshot),.io=io,.direction=MOS_CHECKPOINT_SAVE};
+ /* Same per-version layout/bind used by the provider: metadata, current maps,
+  * descriptors, commands, release and complete payload in ONE mapped Object. */
+ struct mos_checkpoint_schema_workspace space={0,2*sizeof(struct mos_checkpoint_q8),
+  2*sizeof(struct mos_checkpoint_q8)+32*sizeof(struct mos_checkpoint_region),32,2,24,6488};
+ struct mos_checkpoint_frame_layout frame;
+ assert(sizeof(frame)==104&&!mos_checkpoint_frame_layout(&space,&frame));
+ assert(frame.bytes==sizeof(frame_ram)&&frame.copy_capacity>=64);
+ struct mos_checkpoint_state_input input;
+ assert(!mos_checkpoint_frame_bind(&frame,frame_ram,0xb0000,sizeof(frame_ram),&input));
+ struct mos_checkpoint_state_input before_input=input;
+ assert(mos_checkpoint_frame_bind(&frame,frame_ram,0xb0000,frame.bytes-1,&input)==-EINVAL);
+ assert(mos_checkpoint_frame_bind(&frame,frame_ram,1ULL<<40,frame.bytes,&input)==-EINVAL);
+ assert(mos_checkpoint_frame_bind(&frame,frame_ram+1,0xb0000,frame.bytes,&input)==-EINVAL);
+ assert(!memcmp(&input,&before_input,sizeof(input)));
+ struct mos_checkpoint_frame_layout before_frame=frame;
+ space.bytes++;assert(mos_checkpoint_frame_layout(&space,&frame)==-EINVAL);
+ assert(!memcmp(&frame,&before_frame,sizeof(frame)));space.bytes--;
+ space.payload_bytes=UINT64_MAX-3;assert(mos_checkpoint_frame_layout(&space,&frame)<0);
+ assert(!memcmp(&frame,&before_frame,sizeof(frame)));space.payload_bytes=6488;
+ input.image=&image;input.channel=&channel;input.layout=layout;input.version=&version;
+ input.direction=MOS_CHECKPOINT_SAVE;
  reset();
  for(unsigned i=0;i<sizeof(key);i++) {key[i]=i%251;value[i]=i%239;draft_key[i]=i%233;draft_value[i]=i%229;}
  for(unsigned i=0;i<sizeof(key_scale);i++){key_scale[i]=i;value_scale[i]=i+99;draft_ks[i]=i+11;draft_vs[i]=i+19;}
@@ -125,8 +140,8 @@ int main(void)
  assert(mos_data_image_retire(&image)==-EBUSY);
  job=state.transfer.copy;complete();
  assert(!mos_checkpoint_state_copy_poll(&state)&&state.phase==2&&posts==2&&image.pins);
- assert(!memcmp(read_maps,gpu_pages,sizeof(gpu_pages)));
- assert(state.layout.positional[0].page_table==read_maps&&state.version.position==9);
+ assert(!memcmp(input.maps_cpu,gpu_pages,sizeof(gpu_pages)));
+ assert(state.layout.positional[0].page_table==input.maps_cpu&&state.version.position==9);
  assert(mos_data_image_retire(&image)==-EBUSY);
  job=state.transfer.copy;complete();
  assert(mos_checkpoint_state_copy_poll(&state)==1&&!image.pins&&state.payload_bytes==6488);

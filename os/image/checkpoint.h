@@ -44,4 +44,14 @@ int mos_checkpoint_state_copy_start(struct mos_checkpoint_state_copy *,
  * retains uncertain operands. No terminal snapshot/key receipt before 1. */
 int mos_checkpoint_state_copy_poll(struct mos_checkpoint_state_copy *);
 void mos_checkpoint_state_copy_cancel(struct mos_checkpoint_state_copy *);
+/* Per-version metadata, current-map readback, CE operands/release and payload.
+ * One actual mapped RAM Object owns these disjoint intervals. */
+struct mos_checkpoint_frame_layout {
+ struct mos_checkpoint_schema_workspace space;
+ mos_u64 maps,copies,commands,release,payload,bytes;
+ mos_u32 copy_capacity,command_capacity;
+};
+int mos_checkpoint_frame_layout(const struct mos_checkpoint_schema_workspace *,struct mos_checkpoint_frame_layout *);
+int mos_checkpoint_frame_bind(const struct mos_checkpoint_frame_layout *,void *cpu,mos_u64 va,
+ mos_u64 bytes,struct mos_checkpoint_state_input *);
 #endif

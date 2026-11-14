@@ -861,7 +861,7 @@ pub unsafe extern "C" fn mos_checkpoint_schema_bind(
 /// Charged metadata for one consumed position, including worst-case physical
 /// fragmentation of its logical prefix. Payload size does not depend on maps.
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct SchemaWorkspace {
     pub q8: u64,
     pub regions: u64,

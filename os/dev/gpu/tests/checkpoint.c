@@ -17,6 +17,7 @@ static struct mos_checkpoint_copy job;
 static struct mos_native_dma copies[64];static u32 commands[1024],release_word;
 static struct mos_checkpoint_copy_io io={copies,64,commands,1024,0x2000,0x3000,&release_word,7};
 static u32 gdn[16],ple[9],tail[6],dead[2],position,pooled[18];static u8 packed[136];
+static u8 frame_ram[16384] __attribute__((aligned(4096)));
 static u8 key[2048],value[2048],key_scale[64],value_scale[64],whole[3320];
 static u8 draft_key[2048],draft_value[2048],draft_ks[64],draft_vs[64],state_snapshot[6504];
 static struct mos_checkpoint_qsa q={0x12000,0x13000,0x14000,0x15000,32,9};
@@ -44,7 +45,7 @@ static void *mapped(u64 a,u32 n)
   {0x17000,gpu_draft_pages,sizeof(gpu_draft_pages)},{0x19000,read_maps,sizeof(read_maps)},
   {0x22000,draft_key,sizeof(draft_key)},{0x23000,draft_value,sizeof(draft_value)},
   {0x24000,draft_ks,sizeof(draft_ks)},{0x25000,draft_vs,sizeof(draft_vs)},
-  {0x90000,state_snapshot,sizeof(state_snapshot)}};
+  {0x90000,state_snapshot,sizeof(state_snapshot)},{0xb0000,frame_ram,sizeof(frame_ram)}};
  for(unsigned i=0;i<sizeof(maps)/sizeof(*maps);i++)if(a>=maps[i].va&&
     a-maps[i].va<=maps[i].bytes&&n<=maps[i].bytes-(a-maps[i].va))
   return (u8 *)maps[i].cpu+(a-maps[i].va);
@@ -54,16 +55,16 @@ static void complete(void)
 {
  assert(job.ticket&&job.words==job.copies*11+6);
  for(unsigned i=0;i<job.copies;i++) {
-  u32 *c=commands+i*11;
+  u32 *c=job.io.commands+i*11;
   assert(c[1]==0xcab5&&c[2]==0x20048000+0x400/4&&c[8]);
   assert((c[10]&3)==(i?1:2)); /* independent following transfers pipeline */
   u64 from=((u64)c[3]<<32)|c[4],to=((u64)c[5]<<32)|c[6];
   memcpy(mapped(to,c[8]),mapped(from,c[8]),c[8]);
  }
- u32 *f=commands+job.copies*11;
- assert(f[1]==0&&f[2]==io.release&&f[3]==io.value);
+ u32 *f=job.io.commands+job.copies*11;
+ assert(f[1]==0&&f[2]==job.io.release&&f[3]==job.io.value);
  assert(f[5]==((1U<<26)|(1U<<2)|(1U<<3))); /* one actual SYS flush */
- release_word=f[3];
+ *job.io.release_cpu=f[3];
 }
 static int start(enum mos_checkpoint_direction direction)
 {return mos_checkpoint_copy_start(&job,&channel,regions,region_count,0x20000,sizeof(packed),direction,&io);}

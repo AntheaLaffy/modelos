@@ -116,3 +116,12 @@ coalescing. Invalid/out-of-context queries leave the whole output unchanged.
 The owner checkpoint_describe port returns its actual fenced Commit and this
 footprint between Steps. A provider still allocates and retains all storage,
 refreshes maps, validates lineage and waits for the actual StateCopy receipt.
+
+The Flash snapshot provider uses a per-version frame layout from the same
+footprint: Q8/Regions, complete current-map RAM, CE descriptors/commands and
+release, then the logical payload, all in one charged mapped RAM Object.
+Restore capacity covers mirrors and 1GiB CE chunks. Binding requires a real
+completed mapping and creates no Commit or cache receipt. The provider saves
+only the unchanged described bank version, then waits for both StateCopy
+fences. Retirement waits for every copy user and the real unmap fence. This
+provides snapshot backing; a radix publication and served hit remain separate.

@@ -109,3 +109,9 @@ also protects disk-only source records. Metadata pinning does not record
 usage; Select's existing acquire uses the same pin and retains its original
 explicit observation. Moving records, reader overflow and aliased epoch
 outputs fail before mutation; release still requires the exact live epoch.
+
+`mapped.rs` owns one charged RAM Object and its GPU VA/mapping, using the
+existing ObjectMemory and MMU ports. Post/poll/retire contain no wait loop.
+Cancellation drains an accepted map and its unmap fence before releasing VA
+and physical bytes. Missing tickets retain ownership for recovery. A caller
+must join every compute/copy user before starting retirement.

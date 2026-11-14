@@ -624,3 +624,80 @@ pub unsafe extern "C" fn mos_checkpoint_state_copy_cancel(job: *mut StateCopy) {
         mos_checkpoint_image_copy_cancel(&mut (*job).transfer);
     }
 }
+
+/// All private staging and payload for one committed version, in one charged
+/// mapped RAM Object. No maximum-context allocation or initial-map assumption.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrameLayout {
+    pub space: crate::state::SchemaWorkspace,
+    pub maps: u64, pub copies: u64, pub commands: u64,
+    pub release: u64, pub payload: u64, pub bytes: u64,
+    pub copy_capacity: u32, pub command_capacity: u32,
+}
+fn frame_layout(space: crate::state::SchemaWorkspace) -> Result<FrameLayout, i32> {
+    use core::mem::size_of;
+    let q8_end = add(space.q8, mul(space.positional_capacity as u64, size_of::<crate::state::Q8>() as u64)?)?;
+    let end = add(space.regions, mul(space.region_capacity as u64, size_of::<Region>() as u64)?)?;
+    if space.q8 & 7 != 0 || space.regions & 7 != 0 || q8_end > space.regions
+        || end != space.bytes || space.region_capacity == 0 || space.payload_bytes == 0
+        || (space.map_bytes | space.payload_bytes) & 3 != 0
+        || (space.map_bytes != 0 && space.positional_capacity == 0) { return Err(-22); }
+    // Every region can cross 1GiB boundaries. RESTORE may also copy each
+    // region to its mirror; this bound covers both the payload and map pass.
+    let regions = (space.region_capacity as u64).max(space.positional_capacity as u64);
+    let largest = space.payload_bytes.max(space.map_bytes);
+    let copies = mul(2, add(regions, (largest - 1) / (1 << 30))?)?;
+    let words = add(mul(copies, 11)?, 6)?;
+    if words >= 1 << 21 { return Err(-28); }
+    let align = |n, a| -> Result<u64, i32> { Ok(add(n, a - 1)? & !(a - 1)) };
+    let maps = align(space.bytes, 8)?;
+    let copy_at = align(add(maps, space.map_bytes)?, 8)?;
+    let commands = align(add(copy_at, mul(copies, size_of::<DmaCopy>() as u64)?)?, 8)?;
+    let release = align(add(commands, mul(words, 4)?)?, 8)?;
+    let payload = align(add(release, 4)?, 4096)?;
+    let bytes = align(add(payload, space.payload_bytes)?, 4096)?;
+    if bytes > isize::MAX as u64 { return Err(-22); }
+    Ok(FrameLayout { space, maps, copies: copy_at, commands, release, payload, bytes,
+        copy_capacity: copies as u32, command_capacity: words as u32 })
+}
+/// Pure layout query; out publishes only after complete checked sizing.
+#[no_mangle]
+pub unsafe extern "C" fn mos_checkpoint_frame_layout(
+    space: *const crate::state::SchemaWorkspace, out: *mut FrameLayout,
+) -> i32 {
+    if storage(space, 1).is_err() || storage(out, 1).is_err()
+        || overlap(space as usize as u64, size_of::<crate::state::SchemaWorkspace>() as u64,
+            out as usize as u64, size_of::<FrameLayout>() as u64) { return -22; }
+    match frame_layout(ptr::read(space)) { Ok(v) => { ptr::write(out, v); 0 }, Err(rc) => rc }
+}
+/// Bind an actually mapped, independently owned RAM Object. This does not
+/// allocate, submit work or invent a mapping/Commit fence. The owner fills
+/// image/channel/layout/version/direction before passing this to StateCopy.
+#[no_mangle]
+pub unsafe extern "C" fn mos_checkpoint_frame_bind(
+    layout: *const FrameLayout, cpu: *mut u8, va: u64, bytes: u64, out: *mut StateInput,
+) -> i32 {
+    if storage(layout, 1).is_err() || storage(out, 1).is_err() { return -22; }
+    let f = ptr::read(layout);
+    if frame_layout(f.space) != Ok(f) || bytes < f.bytes
+        || cpu as usize & 4095 != 0 || storage(cpu, bytes).is_err()
+        || va & 4095 != 0 || extent(va, bytes, 1 << 57).is_err()
+        || overlap(cpu as usize as u64, bytes, out as usize as u64, size_of::<StateInput>() as u64)
+        || overlap(layout as usize as u64, size_of::<FrameLayout>() as u64,
+            out as usize as u64, size_of::<StateInput>() as u64) { return -22; }
+    let push = match add(va, f.commands) { Ok(v) => v, Err(rc) => return rc };
+    if extent(push, f.command_capacity as u64 * 4, 1 << 40).is_err() { return -22; }
+    let mut input: StateInput = core::mem::zeroed();
+    input.scratch = cpu.add(f.space.q8 as usize).cast();
+    input.regions = cpu.add(f.space.regions as usize).cast();
+    input.scratch_capacity = f.space.positional_capacity;
+    input.region_capacity = f.space.region_capacity;
+    input.maps_cpu = cpu.add(f.maps as usize).cast();
+    input.maps_va = va + f.maps; input.maps_bytes = f.space.map_bytes;
+    input.snapshot = va + f.payload; input.snapshot_bytes = f.space.payload_bytes;
+    input.io = Io { copies: cpu.add(f.copies as usize).cast(), copy_capacity: f.copy_capacity as usize,
+        commands: cpu.add(f.commands as usize).cast(), command_capacity: f.command_capacity as usize,
+        push, release: va + f.release, release_cpu: cpu.add(f.release as usize).cast(), value: 1 };
+    ptr::write(out, input); 0
+}
