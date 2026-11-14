@@ -309,7 +309,8 @@ arenas = [
 native_segment=next(row for row in segments if row[0]==6)
 native_bytes=native_segment[2].stat().st_size
 occupied=[(start,start+count) for start,count,_ in arenas]
-occupied += [(start,start+path.stat().st_size) for kind,start,path in segments if kind!=6 and start]
+occupied += [(start,start+((path.stat().st_size+511)//512)*512)
+             for kind,start,path in segments if kind!=6 and start]
 start=native_segment[1]
 if model_disk:
     start=0
@@ -318,9 +319,10 @@ elif any(start<end and begin<start+native_bytes for begin,end in occupied):
     start=(max(end for _,end in occupied)+(2<<20)-1)&~((2<<20)-1)
     segments=[(kind,start if kind==6 else address,path) for kind,address,path in segments]
 # Initial weights upload directly from the immutable Image into VRAM.
-# Cover every fixed physical input/arena plus the working RAM allowance;
+# Cover every fixed physical input/arena. Implicit sizing keeps its legacy
+# working allowance; an explicit size is exact when those inputs fit.
 # parked Instances subsequently admit backing from the actual free RAM pool.
-physical_end=max(0 if model_disk else start+native_bytes,*(end for _,end in occupied))
+physical_end=max(0 if model_disk else start+((native_bytes+511)//512)*512,*(end for _,end in occupied))
 from serve.image.boot_memory import required_memory_mib as required_boot_memory
 required_memory_mib=required_boot_memory(physical_end,image_inputs.get("role_memory_mib"))
 image = prepare_disk(
@@ -472,6 +474,7 @@ receipt.write_text(
             disk=str(image),
             required_memory_mib=required_memory_mib,
             requested_memory_mib=image_inputs.get("role_memory_mib"),
+            boot_physical_end=physical_end,
             catalog=model_manifest.get("catalog"),
             image_cleanup=image_cleanup,
             oracle=str(oracle),
