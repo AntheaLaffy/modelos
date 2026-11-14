@@ -99,7 +99,7 @@ fn an_extra_forward_arrival_is_rejected_before_any_write() {
 }
 
 #[test]
-fn wait_join_keeps_its_nontriggering_arrival_and_continues_the_child() {
+fn wait_join_folds_both_arrivals_into_fe_order_and_continues_the_child() {
     for bad in 0..5 {
         let (mut q,_,mut signals,mut cut)=setup();cut.mode=1;
         put(&mut q,0,10,1<<16|4<<17);put(&mut q,1,4,2);put(&mut q,1,6,2);
@@ -121,7 +121,8 @@ fn wait_join_keeps_its_nontriggering_arrival_and_continues_the_child() {
         }
         assert_eq!(result,Ok(47));
         assert_eq!(&q[512..],&before.0[512..]);
-        assert_eq!(&p[..8],&before.1[..8]);assert_eq!(&p[42..47],&before.1[8..13]);
+        assert_eq!(&p[..4],&before.1[..4]);assert_eq!(&p[4..8],&[0;4]);
+        assert_eq!(&p[42..47],&before.1[8..13]);
         assert_eq!(p[39],0x104);assert_eq!(p[41],9);assert_eq!(get(&q,1,4),2);assert_eq!(get(&q,1,6),2);
     }
 }
@@ -183,4 +184,20 @@ fn paired_record_and_end_fence_capacity_are_validated_before_staging() {
         assert!(apply(&mut q,3,0x10000,&mut p,9,&mut signals,0x80000,&[0,1,2],&[cut]).is_err());
         assert_eq!((q,p,signals),before);
     }
+}
+
+#[test]
+fn wait_arrival_removal_keeps_intervening_context_methods() {
+    let (mut q,_,mut signals,mut cut)=setup();cut.mode=1;
+    put(&mut q,0,10,1<<16|4<<17);put(&mut q,1,4,2);put(&mut q,1,6,2);
+    let mut p=vec![0u32;64];
+    p[..16].copy_from_slice(&[0x200120ad,0x100,0x200120b0,7,
+        0x200120ad,0x102,0x20022062,123,456,0x200120b0,7,
+        0x200426c0,0,0x90000,17,4]);
+    let original=p.clone();
+    assert_eq!(apply(&mut q,3,0x10000,&mut p,16,&mut signals,0x80000,&[0,1,2],&[cut]),Ok(50));
+    assert_eq!(&p[..4],&original[..4]);
+    assert_eq!(&p[4..6],&[0;2]);assert_eq!(&p[9..11],&[0;2]);
+    assert_eq!(&p[6..9],&original[6..9]);
+    assert_eq!(&p[45..50],&original[11..16]);
 }

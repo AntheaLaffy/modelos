@@ -23,8 +23,10 @@ Wait lowering admits an original read-only scalar wait and a QMD with no
 release side effects and one SCHEDULE or DECREMENT edge. After the producer's
 SYS release and the external GEQ acquire, FE launches the original successor
 with that edge's operation. The wait kernel receives no triggering arrival.
-An original counter-2 wait keeps its first non-triggering arrival; a successor's
-counter join keeps its DECREMENT. Original QMD bytes and final fences remain
+An original counter-2 wait has its address/load and first arrival replaced by
+NOPs: publication order and the producer fence already cover both dependencies,
+so no dormant wait is left in the scheduler. A successor's counter join keeps
+its DECREMENT. Original QMD bytes and final fences remain
 owned through full Program retirement. Unsupported side effects are rejected
 before any staging bytes change. This replaces the earlier path that launched
 the now-ready wait kernel after its semaphore acquire.

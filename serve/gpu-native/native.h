@@ -140,7 +140,8 @@ int mos_native_secondary_release(u32 qmd[96],u64 signal_va,u32 value,u32 timesta
  * Original wait QMD bytes remain unchanged and its kernel is not scheduled;
  * FE continues its single side-effect-free outgoing edge after the acquire. */
 /* mode0 SCHEDULE/counter0; mode1 DECREMENT/counter2 requires exactly one
- * original PCASC7 arrival in the same publication, retained unchanged. */
+ * original PCASC7 arrival in this publication. Its load/arrival are omitted:
+ * publication order plus the producer gate preserve both dependencies. */
 struct mos_native_wait_cut {u32 producer,consumer;u64 flag;u32 value,mode;};
 /* One patch: producer's actual SYS completion, then external GEQ readiness.
  * Retained through the full Program fence; timestamps are GPU clock ns.

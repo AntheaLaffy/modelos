@@ -145,7 +145,14 @@ class StrataWaits(unittest.TestCase):
                     before=bytes(q)
                     status=native.mos_native_wait_chain_ranked(q,count,target.qmd_va,push,used,len(push),signals,c.sizeof(signals),0x400000000+pub*0x100000,rank_array,operands,len(selected),c.byref(out))
                     self.assertEqual(status,0,(template['name'],pub,len(selected)))
-                    self.assertEqual(out.value,len(push));self.assertEqual(list(push[:used-5]),list(original_words[:-5]));self.assertEqual(list(push[-5:]),list(original_words[-5:]))
+                    expected_prefix=list(original_words[:-5])
+                    for _,consumer,_,_,mode in selected:
+                        if mode!=1:continue
+                        first_arrival=[0x200120ad,(target.qmd_va+consumer*512)>>8,0x200120b0,7]
+                        matches=[i for i in range(len(expected_prefix)-3) if expected_prefix[i:i+4]==first_arrival]
+                        self.assertEqual(len(matches),1)
+                        expected_prefix[matches[0]:matches[0]+4]=[0]*4
+                    self.assertEqual(out.value,len(push));self.assertEqual(list(push[:used-5]),expected_prefix);self.assertEqual(list(push[-5:]),list(original_words[-5:]))
                     after=bytes(q)
                     for cut_index,(_,consumer,_,_,_) in enumerate(selected):
                         self.assertEqual(before[consumer*512:(consumer+1)*512],after[consumer*512:(consumer+1)*512])

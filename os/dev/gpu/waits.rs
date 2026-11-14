@@ -29,8 +29,8 @@ fn put(q: &mut [u8], index: usize, at: usize, value: u32) {
 
 /// A pure wait writes no QMD releases and has one continuation. FE can
 /// perform that original SCHEDULE/DECREMENT after the same readiness fence.
-/// Counter joins at the wait retain their first non-triggering arrival in
-/// the original publication; no second arrival ever schedules the wait.
+/// The publication and producer gates subsume a wait's counter join; neither
+/// arrival schedules a dormant wait descriptor in the hardware scheduler.
 fn continuation(q: &[u8], count: usize, va: u64, wait: usize) -> Result<(u64, u32)> {
     let edge = word(q, wait, 10);
     let action = (edge >> 17) & 7;
@@ -107,6 +107,35 @@ fn commands(q: &[u8], count: usize, va: u64, p: &[u32], ranks: &[u32], cuts: &[C
     Ok(())
 }
 
+/// The original publication itself precedes the appended FE gates. Its
+/// first counter-2 arrival is therefore a satisfied ordering dependency, not
+/// work to leave resident in the hardware scheduler. Remove both address/load
+/// and arrival packets for that dormant wait. Validation has already proved
+/// their encoding, unique arrival and publication ownership.
+fn remove_wait_arrivals(p: &mut [u32], ranks: &[u32], cuts: &[Cut], va: u64) {
+    let mut at=0;let mut current=None;
+    while at<p.len() {
+        let h=p[at];
+        if h==0 {at+=1;continue;}
+        let n=((h>>16)&8191) as usize;
+        let method=(h&8191)*4;
+        if h>>29==1 && method==0x2b4 && n==1 {
+            let index=((u64::from(p[at+1])<<8)-va)/512;
+            current=Some((index as usize,at));
+        } else if h>>29==1 && method==0x2c0 && n==1 {
+            if let Some((index,load))=current {
+                if let Ok(c)=cuts.binary_search_by_key(&ranks[index],|c|ranks[c.consumer as usize]) {
+                    if cuts[c].consumer as usize==index && cuts[c].mode==1 {
+                        p[load..load+2].fill(0);
+                        p[at..at+2].fill(0);
+                    }
+                }
+            }
+        } else if h>>29==1 && method==0x318 {current=None;}
+        at+=n+1;
+    }
+}
+
 /// Fresh, private CPU staging only. Validation precedes every write. Signals
 /// are disjoint 32-byte paired timestamp records held with all operands until the
 /// original MODEL+CPU final fence, not merely a FIFO publication tail.
@@ -172,6 +201,7 @@ pub fn apply(q: &mut [u8], count: usize, va: u64, p: &mut [u32], used: usize,
         launch::pushbuffer(target)?;
     }
     commands(q,count,va,&p[..used],ranks,cuts)?;
+    remove_wait_arrivals(&mut p[..used],ranks,cuts,va);
     // Retain the original native completion packet after the added waits.
     p.copy_within(used-5..used,used-5+added);
     let mut at=used-5;
