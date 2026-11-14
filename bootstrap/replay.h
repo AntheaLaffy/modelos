@@ -85,45 +85,58 @@ fail:
     return ret;
 }
 
-/* A copy-engine channel in its own TSG on the same VAS (engine type COPY(COPY_ENGINE)): the runlist of that copy engine is not
- * the compute runlist, so its copies run while the compute channels run kernels. Idle here; recorded as a third native context
- * when COPY_RECORD is set. */
-#define COPY_ENGINE 4   /* the probe (producer3c): COPY(2) and COPY(3) reject every copy class, COPY(4) accepts CAB5 */
+/* Dedicated input and output copy engines, each on its own TSG/runlist.
+ * COPY4 maps to enhanced SYS reads and COPY5 to enhanced SYS writes in the
+ * GB202 RM topology. Actual allocation and returned tokens are authoritative;
+ * failure aborts the producer rather than silently sharing a compute runlist. */
+#define COPY_ENGINES 2U
 #define COPY_ARENA_VA (ARENA_VA+4*ARENA_SIZE)
-static struct {
+static struct capture_copy_channel {
     NvHandle group,channel,copy;NvU32 token;
     struct modelos_mem arena,error;
-} copych;
+} copych[COPY_ENGINES];
 static int capture_copy_objects(struct modelos_nv *c)
 {
-    NV_CHANNEL_GROUP_ALLOCATION_PARAMETERS group={0};
-    NV_CHANNELGPFIFO_ALLOCATION_PARAMETERS fifo={0};
     int ret;
-    group.hVASpace=c->vaspace;group.engineType=NV2080_ENGINE_TYPE_COPY(COPY_ENGINE);
-    RM_TRY("copy-channel-group",alloc(c,c->device,&copych.group,KEPLER_CHANNEL_GROUP_A,&group,sizeof(group)));
-    ret=memory_create(c,&copych.arena,COPY_ARENA_VA,ARENA_SIZE);if(ret)goto fail;
-    ret=memory_create(c,&copych.error,COPY_ARENA_VA+ARENA_SIZE,4096);if(ret)goto fail;
-    fifo.hObjectError=copych.error.handle;fifo.hObjectBuffer=copych.arena.handle;
-    fifo.gpFifoOffset=copych.arena.va;fifo.gpFifoEntries=FIFO_ENTRIES;
-    fifo.hUserdMemory[c->subindex]=copych.arena.handle;fifo.userdOffset[c->subindex]=USERD_OFF;
-    fifo.engineType=NV2080_ENGINE_TYPE_COPY(COPY_ENGINE);
-    RM_TRY("copy-gpfifo",alloc(c,copych.group,&copych.channel,MODELOS_BLACKWELL_GPFIFO,&fifo,sizeof(fifo)));
-    RM_TRY("copy-object",alloc(c,copych.channel,&copych.copy,c->copy_class,NULL,0));
+    for(unsigned i=0;i<COPY_ENGINES;i++) {
+        struct capture_copy_channel *q=copych+i;
+        NV_CHANNEL_GROUP_ALLOCATION_PARAMETERS group={0};
+        NV_CHANNELGPFIFO_ALLOCATION_PARAMETERS fifo={0};
+        unsigned engine=4+i;
+        u64 va=COPY_ARENA_VA+(u64)i*2*ARENA_SIZE;
+        group.hVASpace=c->vaspace;group.engineType=NV2080_ENGINE_TYPE_COPY(engine);
+        RM_TRY("copy-channel-group",alloc(c,c->device,&q->group,KEPLER_CHANNEL_GROUP_A,&group,sizeof(group)));
+        ret=memory_create(c,&q->arena,va,ARENA_SIZE);if(ret)goto fail;
+        ret=memory_create(c,&q->error,va+ARENA_SIZE,4096);if(ret)goto fail;
+        fifo.hObjectError=q->error.handle;fifo.hObjectBuffer=q->arena.handle;
+        fifo.gpFifoOffset=q->arena.va;fifo.gpFifoEntries=FIFO_ENTRIES;
+        fifo.hUserdMemory[c->subindex]=q->arena.handle;fifo.userdOffset[c->subindex]=USERD_OFF;
+        fifo.engineType=NV2080_ENGINE_TYPE_COPY(engine);
+        RM_TRY("copy-gpfifo",alloc(c,q->group,&q->channel,MODELOS_BLACKWELL_GPFIFO,&fifo,sizeof(fifo)));
+        RM_TRY("copy-object",alloc(c,q->channel,&q->copy,c->copy_class,NULL,0));
+    }
     return 0;
 fail:
     return ret;
 }
 static int capture_copy_token(struct modelos_nv *c)
 {
-    NVA06C_CTRL_GPFIFO_SCHEDULE_PARAMS schedule={.bEnable=NV_TRUE};
-    NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN_PARAMS token={.workSubmitToken=U32_MAX};
     int ret;
-    RM_TRY("copy-schedule",modelos_rm_control(c->stack,c->client,copych.group,
-        NVA06C_CTRL_CMD_GPFIFO_SCHEDULE,&schedule,sizeof(schedule)));
-    RM_TRY("copy-work-token",modelos_rm_control(c->stack,c->client,copych.channel,
-        NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN,&token,sizeof(token)));
-    copych.token=token.workSubmitToken;
-    pr_info("MODELOS_COPY_CHANNEL engine=%u channel=%x token=%x\n",COPY_ENGINE,copych.channel,copych.token);
+    for(unsigned i=0;i<COPY_ENGINES;i++) {
+        struct capture_copy_channel *q=copych+i;
+        NVA06C_CTRL_GPFIFO_SCHEDULE_PARAMS schedule={.bEnable=NV_TRUE};
+        NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN_PARAMS token={.workSubmitToken=U32_MAX};
+        RM_TRY("copy-schedule",modelos_rm_control(c->stack,c->client,q->group,
+            NVA06C_CTRL_CMD_GPFIFO_SCHEDULE,&schedule,sizeof(schedule)));
+        RM_TRY("copy-work-token",modelos_rm_control(c->stack,c->client,q->channel,
+            NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN,&token,sizeof(token)));
+        q->token=token.workSubmitToken;
+        if(!q->token||q->token==U32_MAX)return -ENODEV;
+        if(((q->token>>16)&0x7f)==((second.token>>16)&0x7f))return -EINVAL;
+        for(unsigned j=0;j<i;j++)
+            if(((q->token>>16)&0x7f)==((copych[j].token>>16)&0x7f))return -EINVAL;
+        pr_info("MODELOS_COPY_CHANNEL engine=%u channel=%x token=%x\n",4+i,q->channel,q->token);
+    }
     return 0;
 fail:
     return ret;
@@ -146,20 +159,23 @@ static int capture_second_record(const struct m3_native_context *first)
     return capture_copy_record(first);
 }
 
-/* The copy-engine channel as a third native context: no compute object (compute_class 0), the copy object of its own engine. */
+/* Both copy contexts are recorded after the two compute contexts. */
 static int capture_copy_record(const struct m3_native_context *first)
 {
-    struct m3_native_context context=*first;
-    if(!copych.channel||!copych.token||copych.token==U32_MAX)return -ENODEV;
-    if(READ_ONCE(*(u32 *)(copych.arena.cpu+USERD_OFF+offsetof(AmpereAControlGPFifo,GPPut))))return -EBUSY;
-    context.channel=copych.channel;context.token=copych.token;context.compute_class=0;
-    context.arena_va=copych.arena.va;context.arena_bytes=copych.arena.size;
-    for(unsigned i=0;i<ARRAY_SIZE(context.arena_pages);i++)
-        context.arena_pages[i]=second_physical((u8 *)copych.arena.cpu+i*PAGE_SIZE);
-    context.error_va=copych.error.va;context.error_bytes=copych.error.size;
-    context.error_physical=second_physical(copych.error.cpu);
-    context.copy_handle=copych.copy;
-    l2_record(42,0,&context,sizeof(context));
-    pr_info("MODELOS_NATIVE_COPY_CONTEXT channel=%x token=%x\n",copych.channel,copych.token);
+    for(unsigned n=0;n<COPY_ENGINES;n++) {
+        const struct capture_copy_channel *q=copych+n;
+        struct m3_native_context context=*first;
+        if(!q->channel||!q->token||q->token==U32_MAX)return -ENODEV;
+        if(READ_ONCE(*(u32 *)(q->arena.cpu+USERD_OFF+offsetof(AmpereAControlGPFifo,GPPut))))return -EBUSY;
+        context.channel=q->channel;context.token=q->token;context.compute_class=0;
+        context.arena_va=q->arena.va;context.arena_bytes=q->arena.size;
+        for(unsigned i=0;i<ARRAY_SIZE(context.arena_pages);i++)
+            context.arena_pages[i]=second_physical((u8 *)q->arena.cpu+i*PAGE_SIZE);
+        context.error_va=q->error.va;context.error_bytes=q->error.size;
+        context.error_physical=second_physical(q->error.cpu);
+        context.copy_handle=q->copy;
+        l2_record(42,0,&context,sizeof(context));
+        pr_info("MODELOS_NATIVE_COPY_CONTEXT engine=%u channel=%x token=%x\n",4+n,q->channel,q->token);
+    }
     return 0;
 }

@@ -28,7 +28,7 @@ static bool have_image_domain;
 static struct m3_domain_trace domain_trace;
 static struct m3_owner_placement owner_placement;
 static bool have_owner_placement;
-static struct m3_native_context native_contexts[3];
+static struct m3_native_context native_contexts[M3_NATIVE_CONTEXTS];
 static u32 native_context_count;
 #define native_context native_contexts[0]
 #define have_native_context (native_context_count != 0)
@@ -1195,7 +1195,7 @@ int m3_role_boot(void) {
                 (native_context_count ? n->channel == native_context.channel ||
                                         n->client != native_context.client
                                       : n->channel != owner_placement.channel) ||
-                (native_context_count < 2 ? n->compute_class != 0xcec0 : n->compute_class != 0) ||
+                (native_context_count < M3_NATIVE_COMPUTE_CONTEXTS ? n->compute_class != 0xcec0 : n->compute_class != 0) ||
                 n->copy_class != 0xcab5 || !n->copy_handle ||
                 n->copy_handle == n->channel) {
                 rc = -EINVAL;

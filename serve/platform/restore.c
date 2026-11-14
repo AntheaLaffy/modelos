@@ -230,11 +230,11 @@ static bool state_setup_register_only(const u8 *source) {
     }
     return true;
 }
-/* The producer records up to two idle compute channels in one TSG. Each has
+/* The producer records two compute TSGs and two independent copy TSGs. Each has
  * its own exclusive lease, completion ledger and register-binding epoch; the
  * captured path's single borrowed channel uses slot 0. */
-#define NATIVE_CHANNELS 3U
-#define NATIVE_COMPUTE_CHANNELS 2U   /* the third recorded context is the copy-engine channel: leased only by its index */
+#define NATIVE_CHANNELS M3_NATIVE_CONTEXTS
+#define NATIVE_COMPUTE_CHANNELS M3_NATIVE_COMPUTE_CONTEXTS
 static bool native_channel_held[NATIVE_CHANNELS];
 static u32 native_channel_index;
 static u64 native_channel_lease[NATIVE_CHANNELS], next_native_lease;
@@ -268,8 +268,14 @@ bool m3_native_channel_in_use(void) {
     return false;
 }
 u32 m3_native_channel_count(void) { return native_context_ready ? (native_context_count < NATIVE_COMPUTE_CHANNELS ? native_context_count : NATIVE_COMPUTE_CHANNELS) : 1; }
-/* The copy-engine channel's context index, or ~0U when the boot recorded none. */
-u32 m3_native_copy_channel(void) { return native_context_ready && native_context_count > NATIVE_COMPUTE_CHANNELS ? NATIVE_COMPUTE_CHANNELS : ~0U; }
+/* Return an available independent copy channel. Exact leases serialize this
+ * owner loop; the caller still acquires the returned index before publishing. */
+u32 m3_native_copy_channel(void) {
+    if(native_context_ready)
+        for(u32 i=NATIVE_COMPUTE_CHANNELS;i<native_context_count;i++)
+            if(!native_channel_held[i])return i;
+    return ~0U;
+}
 static void state_prepare_counters(void *source) {
     for (unsigned i = 0; i < ARRAY_SIZE(state_counter_resets); i++) {
         const struct state_chunk *p = &state_counter_resets[i];
@@ -453,7 +459,7 @@ int m3_native_channel_acquire(struct mos_native_aliases *aliases, u64 *lease) {
 int m3_native_channel_acquire_on(u32 index, struct mos_native_aliases *aliases, u64 *lease) {
     static bool reported;
     struct m3_owner_placement placement;
-    if (!aliases || !lease || (index >= m3_native_channel_count() && index != m3_native_copy_channel()))
+    if (!aliases || !lease || (index >= (native_context_ready ? native_context_count : m3_native_channel_count())))
         return -EINVAL;
     if (native_context_ready) {
         if (native_channel_held[index] || next_native_lease == ~0ULL ||
@@ -656,12 +662,16 @@ static int native_context_start(struct pci_dev *gpu, const struct m3_native_cont
                   n[i].channel == n[0].channel || n[i].token == n[0].token ||
                   n[i].doorbell_physical != n[0].doorbell_physical))
             return -EINVAL;
-        for (u32 j = 0; j < i; j++)
+        for (u32 j = 0; j < i; j++) {
+            if(n[i].channel==n[j].channel || n[i].token==n[j].token ||
+               n[i].error_physical==n[j].error_physical)return -EINVAL;
             for (unsigned p = 0; p < ARRAY_SIZE(n[i].arena_pages); p++)
                 for (unsigned q = 0; q < ARRAY_SIZE(n[j].arena_pages); q++)
                     if (n[i].arena_pages[p] == n[j].arena_pages[q] ||
-                        n[i].arena_pages[p] == n[j].error_physical)
+                        n[i].arena_pages[p] == n[j].error_physical ||
+                        n[i].error_physical == n[j].arena_pages[q])
                         return -EINVAL;
+        }
         int rc = native_channel_aliases(gpu, n + i, aliases + i);
         if (rc)
             return rc;

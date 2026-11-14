@@ -150,7 +150,7 @@ def prepare_program(config, output):
         if kind == 29:owners.append(payload)
         elif kind == 30:contexts.append(payload)
         elif kind == 27:roots += 1
-    if len(owners) != 1 or len(owners[0]) != 64 or len(contexts) not in (1, 2, 3) or roots != 1:
+    if len(owners) != 1 or len(owners[0]) != 64 or len(contexts) not in (1, 2, 3, 4) or roots != 1:
         raise ValueError('Native bootstrap lacks its owner, context or page-table root')
     values = struct.unpack('<8Q', owners[0])
     context = metadata['plan']['native_context']

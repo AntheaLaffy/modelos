@@ -30,12 +30,12 @@ typedef uint64_t u64; typedef uint32_t u32;
 #define READ_ONCE(x) (x)
 #define pr_info(...) ((void)0)
 struct pci_dev { int ignored; };
-#define NATIVE_CHANNELS 2U
+#define NATIVE_CHANNELS M3_NATIVE_CONTEXTS
 static bool native_context_ready, native_channel_held;
 static struct mos_native_aliases native_context_aliases[NATIVE_CHANNELS];
 static u32 native_context_fenced_put[NATIVE_CHANNELS], native_context_count;
 static bool m3_native_channel_in_use(void) { return native_channel_held; }
-static unsigned char ram[34*4096] __attribute__((aligned(4096)));
+static unsigned char ram[68*4096] __attribute__((aligned(4096)));
 static u32 doorbell[16384];
 static int owner_rc, owner_calls;
 static int mos_role_memory_contains(u64 p, u64 n) {
@@ -79,19 +79,30 @@ int main(void) {
   memset(ram,0,sizeof(ram));native_channel_held=false;
  }
  /* A second channel: same client, VAS and doorbell; its own pages and token. */
- struct m3_native_context pair[3]={valid(),valid(),valid()};
+ struct m3_native_context pair[4]={valid(),valid(),valid(),valid()};
  pair[1].channel=0x124;pair[1].copy_handle=0x457;pair[1].token=0x40000003;
  pair[1].arena_va=0x40020000;pair[1].error_va=0x40030000;pair[1].error_physical=0x400021000ULL;
  for(unsigned i=0;i<16;i++) pair[1].arena_pages[i]=0x400011000ULL+4096*i;
- assert(native_context_start(&gpu,pair,3)<0 && owner_calls==0);
+ assert(native_context_start(&gpu,pair,5)<0 && owner_calls==0);
+ for(unsigned j=2;j<4;j++) {
+  pair[j].compute_class=0;pair[j].channel=0x123+j;pair[j].copy_handle=0x456+j;
+  pair[j].token=0x40000002+j+((j+11)<<16);
+  pair[j].arena_va=0x40000000+0x20000*j;pair[j].error_va=pair[j].arena_va+65536;
+  pair[j].error_physical=0x400000000ULL+(17*j+16)*4096;
+  for(unsigned p=0;p<16;p++)pair[j].arena_pages[p]=0x400000000ULL+(17*j+p)*4096;
+ }
+ struct m3_native_context duplicate[4];memcpy(duplicate,pair,sizeof(pair));
+ duplicate[3].token=duplicate[2].token;
+ assert(native_context_start(&gpu,duplicate,4)<0 && owner_calls==0);
  struct m3_native_context bad[2]={pair[0],pair[1]};bad[1].arena_pages[3]=bad[0].arena_pages[3];
  assert(native_context_start(&gpu,bad,2)<0 && owner_calls==0);
  bad[1]=pair[1];bad[1].token=bad[0].token;assert(native_context_start(&gpu,bad,2)<0);
  bad[1]=pair[1];bad[1].client=7;assert(native_context_start(&gpu,bad,2)<0 && owner_calls==0);
  struct m3_native_context n=valid();owner_rc=-ENOMEM;
  assert(native_context_start(&gpu,&n,1)==-ENOMEM && !native_context_ready && owner_calls==1);
- owner_rc=0;assert(native_context_start(&gpu,pair,2)==0 && native_context_ready && owner_calls==2);
- assert(native_context_count==2);
+ owner_rc=0;assert(native_context_start(&gpu,pair,4)==0 && native_context_ready && owner_calls==2);
+ assert(native_context_count==4);
+ assert(native_context_aliases[2].token==pair[2].token && native_context_aliases[3].token==pair[3].token);
  assert(native_context_aliases[0].fifo==(void*)ram && native_context_aliases[0].userd==(void*)(ram+8192));
  assert(native_context_aliases[0].doorbell==doorbell && native_context_aliases[0].entries==1024);
  assert(native_context_aliases[0].token==0x40000002 && native_context_aliases[0].userd_bytes==4096);

@@ -17,4 +17,7 @@ struct m3_native_context {
     u64 copy_class, copy_handle;
 };
 #define M3_NATIVE_CONTEXT_VERSION 2
+#define M3_NATIVE_COMPUTE_CONTEXTS 2U
+#define M3_NATIVE_COPY_CONTEXTS 2U
+#define M3_NATIVE_CONTEXTS (M3_NATIVE_COMPUTE_CONTEXTS+M3_NATIVE_COPY_CONTEXTS)
 #endif

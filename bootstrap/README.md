@@ -29,3 +29,13 @@ Temporary source/build storage is removed on both success and failure.
 
 The service build interface remains `./modelos build --out DIR`; the kernel is
 `DIR/arch/x86/boot/bzImage` and its paths/hashes are in `DIR/build-done.json`.
+
+## Native channel topology
+
+`replay.h` provisions two compute TSGs and two dedicated copy TSGs (COPY4 and
+COPY5), with independent queues, error pages and returned tokens. The copy
+runlists must differ from compute and each other. The existing record42 ABI
+carries all four contexts; no model kernels run during provisioning.
+`python3 -m unittest bootstrap.test_copy_channels` executes the actual producer
+and copy-pool selection against CPU doubles. Actual allocation/copy success and
+serving reference equivalence still require their functional GPU receipts.

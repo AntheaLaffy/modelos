@@ -124,7 +124,7 @@ def native_context(tape, peer, owners, full):
 
     The first record is the channel that owns the producer placement; a second
     is the same client's other idle channel in the same TSG and VAS, with its
-    own arena, error page and token; a third is a copy-engine channel (own TSG, no compute object). It is returned under "channels".
+    own arena, error page and token; the final two are copy-engine channels (own TSGs, no compute objects). It is returned under "channels".
     """
     contexts = [(a, d) for _, _, a, k, d in records(tape) if k == 42]
     other = [(a, d) for _, _, a, k, d in records(peer) if k == 42] if peer else []
@@ -132,8 +132,8 @@ def native_context(tape, peer, owners, full):
         if other:
             raise ValueError("Unpaired native context")
         return None
-    if not full or not peer or contexts != other or len(contexts) not in (1, 2, 3):
-        raise ValueError("Native context requires one to three equal records in full paired captures")
+    if not full or not peer or contexts != other or len(contexts) not in (1, 2, 3, 4):
+        raise ValueError("Native context requires one to four equal records in full paired captures")
     if len(owners) != 1:
         raise ValueError("Invalid native context/owner record")
     owner_channel = struct.unpack("<8Q", owners[0][1])[7]
@@ -170,8 +170,9 @@ def native_context(tape, peer, owners, full):
         if (
             version != 2
             or any(not 0 < v <= 0xFFFFFFFF for v in (client, device, subdevice, vas, channel))
-            or (compute != 0xCEC0 if index < 2 else compute != 0)   # a third record is the copy-engine channel: no compute object
-            or token > 0xFFFFFFFF
+            or (compute != 0xCEC0 if index < 2 else compute != 0)   # copy-engine records have no compute object
+            or not 0 < token < 0xFFFFFFFF
+            or any(channel == r["channel"] or token == r["token"] for r in results)
             or (channel != owner_channel if first is None else (
                 channel == first["channel"]
                 or token == first["token"]
