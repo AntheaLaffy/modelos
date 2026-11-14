@@ -76,3 +76,27 @@ class WitnessProtocol(unittest.TestCase):
                 stages = [json.loads(l)['stage'] for l in (root/'client.jsonl').read_text().splitlines()]
                 self.assertEqual(stages[-3:], ['generation_start', 'generation_headers', 'generation_complete'])
                 self.assertIn(b'data: ', (root/'witness.sse').read_bytes())
+
+    def test_segment_references_are_frozen_with_their_inputs(self):
+        from eval.artifacts import freeze_capabilities, verify
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);storage=root/'storage';job=root/'job';storage.mkdir();job.mkdir()
+            environment=root/'environment';(environment/'bin').mkdir(parents=True)
+            interpreter=environment/'bin/python';interpreter.write_bytes(b'host interpreter fixture')
+            refs=[]
+            for name in ['first','second']:
+                reference=root/(name+'.json');reference.write_text(json.dumps(dict(cases=[dict(text=name,output_ids=[7,8])])))
+                refs.append(reference)
+            cfg=dict(python=str(interpreter),client_environment=str(environment),
+                     witness=dict(segments=[dict(model='first',reference_corpus=str(refs[0])),
+                                            dict(model='second',reference_corpus=str(refs[1]))]))
+            original=json.loads(json.dumps(cfg))
+            frozen=freeze_capabilities(cfg,storage,job);verify(frozen)
+            paths=[Path(row['reference_corpus']) for row in frozen['witness']['segments']]
+            self.assertEqual(cfg,original)
+            self.assertTrue(all(p.is_relative_to(storage) for p in paths))
+            self.assertEqual([json.loads(p.read_text())['cases'][0]['text'] for p in paths],['first','second'])
+            refs[0].write_text('changed producer file')
+            self.assertEqual(json.loads(paths[0].read_text())['cases'][0]['text'],'first')
+            receipts={row['path'] for row in frozen['artifacts']}
+            self.assertTrue(all(str(p) in receipts for p in paths))

@@ -121,6 +121,15 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
     ]:
         if config.get(key):
             config[key] = copy(config[key])
+    if config.get("witness"):
+        witness = dict(config["witness"])
+        if witness.get("reference_corpus"):
+            witness["reference_corpus"] = copy(witness["reference_corpus"])
+        if witness.get("segments"):
+            witness["segments"] = [dict(segment, reference_corpus=copy(segment["reference_corpus"]))
+                                   if segment.get("reference_corpus") else dict(segment)
+                                   for segment in witness["segments"]]
+        config["witness"] = witness
     if config.get("data_disks"):
         config["data_disks"]=[dict(disk,path=copy(disk["path"])) for disk in config["data_disks"]]
     if config.get("cold_start"):
