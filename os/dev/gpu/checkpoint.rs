@@ -510,6 +510,7 @@ pub struct StateInput {
     pub snapshot_bytes: u64,
     pub io: Io,
     pub direction: u32,
+    pub bank: crate::state::Bank,
 }
 #[repr(C)]
 pub struct StateCopy {
@@ -529,6 +530,8 @@ unsafe fn state_payload(j: &mut StateCopy) -> i32 {
         &j.layout, j.version.position, j.input.regions, j.input.region_capacity,
         &mut count, &mut bytes);
     if rc != 0 { return rc; }
+    let rc=crate::state::mos_checkpoint_bank_project(&j.input.bank,j.input.regions,count);
+    if rc!=0{return rc;}
     j.payload_bytes = bytes;
     j.phase = 2;
     mos_checkpoint_image_copy_start(&mut j.transfer, j.input.image, j.input.channel,
@@ -549,6 +552,7 @@ pub unsafe extern "C" fn mos_checkpoint_state_copy_start(
     if storage(job, 1).is_err() || storage(input, 1).is_err() { return -22; }
     let i = ptr::read(input);
     if storage(i.version, 1).is_err() || i.direction > 1 { return -22; }
+    let rc=crate::state::mos_checkpoint_bank_validate(&i.bank);if rc!=0{return rc;}
     let version = match (*i.version).checkpoint() { Ok(v) => v, Err(rc) => return rc };
     let j = &mut *job;
     if matches!(j.phase, 1 | 2) || !j.transfer.pin.image.is_null()
@@ -571,6 +575,8 @@ pub unsafe extern "C" fn mos_checkpoint_state_copy_start(
         let rc = crate::state::mos_checkpoint_map_plan(
             &j.layout, i.regions, i.region_capacity, &mut count, &mut bytes);
         if rc != 0 { j.phase = 3; j.error = rc; return rc; }
+        let rc=crate::state::mos_checkpoint_bank_project(&j.input.bank,i.regions,count);
+        if rc!=0 {j.phase=3;j.error=rc;return rc;}
         if storage(i.maps_cpu.cast::<u32>(), bytes / 4).is_err()
             || i.maps_bytes < bytes { j.phase = 3; j.error = -22; return -22; }
         j.phase = 1;

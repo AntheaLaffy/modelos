@@ -26,6 +26,15 @@ struct mos_checkpoint_region {
  mos_mem_u64 address,bytes,offset,mirror;
  mos_mem_u32 role,layer;
 };
+/* Original immutable Image rows: each [bytes,slot0 VA,...,slotN VA].
+ * Empty zero view is identity. Image/Object generations and every writer
+ * remain leased through the whole StateCopy. Whole spans must fit one row. */
+struct mos_checkpoint_bank {
+ const mos_mem_u64 *rows;mos_mem_u64 bytes;
+ mos_mem_u32 slots,ranges,selected,reserved;
+};
+int mos_checkpoint_bank_validate(const struct mos_checkpoint_bank *);
+int mos_checkpoint_bank_project(const struct mos_checkpoint_bank *,struct mos_checkpoint_region *,mos_mem_u32);
 /* Position zero is the immutable initialized-state version, not a prefix hit.
  * Packed four-byte-aligned running payload, matching the producer's scalar
  * types. DEAD has a restore-only mirror: pooled[tokens/index_block], which

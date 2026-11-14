@@ -31,7 +31,7 @@ struct mos_checkpoint_state_input {
  struct mos_checkpoint_q8 *scratch;struct mos_checkpoint_region *regions;
  mos_u32 scratch_capacity,region_capacity;
  void *maps_cpu;mos_u64 maps_va,maps_bytes,snapshot,snapshot_bytes;
- struct mos_checkpoint_copy_io io;mos_u32 direction;
+ struct mos_checkpoint_copy_io io;mos_u32 direction;struct mos_checkpoint_bank bank;
 };
 struct mos_checkpoint_state_copy {
  struct mos_checkpoint_image_copy transfer;struct mos_checkpoint_state_input input;

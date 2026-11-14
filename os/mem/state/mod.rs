@@ -3,6 +3,8 @@
 //! The runtime assembles this module once; GPU transfers consume its interface.
 mod checkpoint;
 mod commit;
+mod banks;
+pub use banks::{Bank,mos_checkpoint_bank_validate,mos_checkpoint_bank_project};
 pub use checkpoint::{Qsa, Shape, Region, Q8, Layout, SchemaInfo, SchemaWorkspace, LiveMap,
     mos_checkpoint_running_plan, mos_checkpoint_q8_plan, mos_checkpoint_state_plan,
     mos_checkpoint_schema_info, mos_checkpoint_schema_bind, mos_checkpoint_schema_workspace,
