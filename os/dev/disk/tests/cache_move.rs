@@ -6,7 +6,7 @@ unsafe fn memory()->&'static mut modelos_core::memory::ObjectMemory<32,32>{&mut 
     let o=memory().get(id).unwrap();assert!(o.bytes>=n);assert_eq!(o.location.tier,modelos_core::memory::Tier::Ram);
     o.location.address as *mut core::ffi::c_void
 }
-extern "C" {fn cache_complete_if_pending()->u32;}
+extern "C" {fn cache_complete_if_pending()->u32;fn cache_pending_bytes()->u32;}
 #[no_mangle]pub unsafe extern "C" fn cache_move_fixture(ram:u64,bytes:u64){
     use modelos_core::memory::{Kind,Tier,Range,Error as MemoryError};
     use cache_moves::*;
@@ -15,7 +15,7 @@ extern "C" {fn cache_complete_if_pending()->u32;}
     let immutable=memory().import(Kind::Program,Tier::Disk,Range{address:512,bytes:512}).unwrap();
     assert_eq!(mos_role_cache_open(b"cache-vda\0".as_ptr().cast()),-16); // live source owns vda
     assert_eq!(mos_role_cache_open(b"cache-vdb\0".as_ptr().cast()),0);
-    assert_eq!(mos_role_cache_bytes(),8192*512);
+    assert_eq!(mos_role_cache_bytes(),6<<30);
     let id=memory().allocate(Kind::KvBlock,Tier::Ram,8192,4096).unwrap();let old=memory().get(id).unwrap();
     for n in 0..8192{(old.location.address as *mut u8).add(n).write((n%251) as u8);}
     let lease=memory().pin(id).unwrap();let mut ticket=99;
@@ -47,5 +47,18 @@ extern "C" {fn cache_complete_if_pending()->u32;}
     assert_eq!(mos_role_cache_move_poll(ticket,&mut result),1);assert_eq!(result,-125);
     assert_eq!(memory().get(id).unwrap(),restored); // cancellation before posting accepted no DMA
     memory().free(id).unwrap();memory().free(blocker).unwrap();memory().free(immutable).unwrap();
-    assert_eq!(memory().objects().count(),0); // every charged Move job retired
+    assert_eq!(memory().objects().count(),0); // every completed/cancelled job retired
+    // Large-object geometry uses the ACTUAL role segment limit, before any
+    // emulated data access. A five-GiB logical RAM range has no host backing;
+    // inspect its first real descriptor, do not emulate that DMA. The fixture
+    // then acknowledges device reset; unresolved Rust ownership stays held.
+    memory().add_range(Tier::Ram,Range{address:1<<47,bytes:5<<30}).unwrap();
+    let large=memory().allocate(Kind::KvBlock,Tier::Ram,5<<30,4096).unwrap();
+    assert_eq!(mos_role_cache_move_post(large,2,&mut ticket),0);
+    assert_eq!(mos_role_cache_move_poll(ticket,&mut result),0); // Step accepts Move
+    assert_eq!(mos_role_cache_move_poll(ticket,&mut result),0); // first data command
+    assert_eq!(cache_pending_bytes(),1<<20); // original u32::MAX path quarantines here
+    assert_eq!(memory().get(large).unwrap().location.tier,Tier::Ram);
+    assert_eq!(memory().free(large),Err(MemoryError::Busy));
+    assert_eq!(memory().stats(Tier::Disk).free_bytes,1<<30);
 }

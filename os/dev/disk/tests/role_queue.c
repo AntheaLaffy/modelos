@@ -12,7 +12,7 @@ typedef uint8_t u8;typedef uint16_t u16;typedef uint32_t u32;typedef uint64_t u6
 #include "serve/core/strata-storage.h"
 #include "serve/core/block-ring.h"
 /* PRODUCTION_GLOBALS */
-static u32 offered=(1U<<9), status[2];
+static u32 offered=(1U<<9), status[2],cache_sectors=8192;
 static u16 hardware_available[2];
 static struct mos_strata_disk *completing;
 static unsigned allocations,frees;
@@ -30,7 +30,7 @@ static u64 mos_role_dma_alloc(u64 n,u64 align){allocations++;return (uintptr_t)a
 static int mos_role_dma_free(u64 p){frees++;free(role_va(p));return 0;}
 static u8 role_in(u16 port){return status[(port-0x100)/0x100];}
 static void role_out(u16 port,u8 value){status[(port-0x100)/0x100]=value;}
-static u32 blk_inl(u16 port){port=(port&255)+0x100;if(port==0x100)return offered;if(port==0x114)return 8192;if(port==0x11c)return 256;return 0;}
+static u32 blk_inl(u16 port){bool cache=port>=0x200;port=(port&255)+0x100;if(port==0x100)return offered;if(port==0x114)return cache?cache_sectors:8192;if(port==0x11c)return 256;return 0;}
 static u16 blk_inw(u16 port){(void)port;return 32;}
 static void blk_outw(u16 port,u16 value){(void)port;(void)value;}
 static void blk_outl(u16 port,u32 value){(void)port;(void)value;}
@@ -82,6 +82,13 @@ u32 cache_complete_if_pending(void){
  unsigned head=available[2+(hardware_available[device]%d->size)],slot=head/3;
  u32 type=d->queue->request[slot].type;
  complete_command(0,type==0?d->queue->reads[slot].bytes+1:1);return type;
+}
+u32 cache_pending_bytes(void){
+ struct mos_strata_disk *d=completing;unsigned device=(d->io-0x100)/0x100;
+ assert(d->active&&hardware_available[device]!=d->available);
+ volatile u16 *available=(void *)(d->queue->ring+d->size*16);
+ unsigned head=available[2+(hardware_available[device]%d->size)];
+ struct role_desc *desc=(void *)d->queue->ring;return desc[head+1].bytes;
 }
 extern void cache_move_fixture(u64,u64);
 static u8 arena[65536] __attribute__((aligned(4096)));
@@ -142,6 +149,7 @@ int main(void) {
     mos_strata_disk_close(cache);assert(allocations==frees);
     hardware_available[0]=hardware_available[1]=0;
     assert(!mos_strata_disk_open("model-vda",&model));
+    cache_sectors=12U<<20; /* Six GiB capacity, only completed byte slices use backing[]. */
     completing=&role_virtio[1];cache_move_fixture(role_pa(arena),sizeof(arena));
     mos_strata_disk_close(model);mos_strata_disk_close(completing);
     assert(allocations==frees);

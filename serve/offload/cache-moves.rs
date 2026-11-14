@@ -15,6 +15,7 @@ extern "C" {
     fn mos_strata_disk_open(name:*const c_char,out:*mut *mut c_void)->i32;
     fn mos_strata_disk_close(disk:*mut c_void);
     fn mos_strata_disk_bytes(disk:*mut c_void)->u64;
+    fn mos_strata_disk_read_limit(disk:*mut c_void)->u32;
     fn mos_owner_ram_address(id:ObjectId,bytes:u64)->*mut c_void;
 }
 fn mem_code(e:MemError)->i32 {match e {MemError::Invalid=>-22,MemError::Stale=>-116,
@@ -55,7 +56,12 @@ pub unsafe extern "C" fn mos_role_cache_move_post(id:ObjectId,tier:u32,out:*mut 
     let queue=match RoleBlockQueue::from_raw(DISK).and_then(|q|CacheQueue::new(q,DOMAIN,BYTES)) {
         Ok(q)=>q,Err(e)=>return code(e),
     };
-    let movement=match ObjectMove::new(queue,u32::MAX){Ok(j)=>j,Err(e)=>return code(e)};
+    // Use the admitted transport segment size before converting a complete
+    // object's remaining length to u32. u32::MAX is not a sector-aligned
+    // write request for Objects larger than 4 GiB.
+    let limit=mos_strata_disk_read_limit(DISK);
+    if limit==0 || limit&511!=0 {return -22;}
+    let movement=match ObjectMove::new(queue,limit){Ok(j)=>j,Err(e)=>return code(e)};
     let owner=match super::memory().allocate(Kind::Program,Tier::Ram,size_of::<Job>() as u64,align_of::<Job>() as u64) {
         Ok(id)=>id,Err(e)=>return mem_code(e),
     };
