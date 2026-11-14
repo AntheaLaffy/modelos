@@ -13,9 +13,31 @@ def function(source,name,kind='int'):
 prefix=r'''
 #include <stdint.h>
 typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
-#define main original_expert_set_test
-#include "tests/expert-set.c"
-#undef main
+#include <stdbool.h>
+#include <assert.h>
+#include <string.h>
+#include "serve/offload/expert-set.h"
+static mos_u64 role_pa(const void *address){return (uintptr_t)address;}
+#include "serve/offload/catalog.c"
+#include "serve/offload/expert-input.c"
+static unsigned char disk[96];static bool reserved,active;static int disk_error,post_error;
+static mos_u64 source,target;
+int mos_offload_image_reserve_into(mos_u32 slot,mos_u64 logical,mos_u64 destination,mos_u64 bytes) {
+ assert(slot==MOS_OFFLOAD_IMAGE_SCRATCH_SLOT&&bytes==16);if(reserved)return -16;
+ assert(logical>>48==MOS_OFFLOAD_SOURCE_PACK);logical-=MOS_OFFLOAD_SOURCE(MOS_OFFLOAD_SOURCE_PACK);
+ assert(logical<=sizeof(disk)-bytes);source=logical;target=destination;reserved=true;return 0;
+}
+int mos_offload_image_post(mos_u32 slot) {
+ assert(slot==MOS_OFFLOAD_IMAGE_SCRATCH_SLOT&&reserved&&!active);if(post_error)return post_error;
+ active=true;return 0;
+}
+int mos_offload_image_poll(void) {
+ assert(active);active=reserved=false;if(disk_error)return -5;
+ memcpy((void *)(uintptr_t)target,disk+source,16);return 1;
+}
+static void expected(const void *ram,unsigned model,unsigned expert) {
+ assert(!model);for(unsigned r=0;r<3;r++)assert(!memcmp((const char *)ram+r*16,disk+r*32+expert*16,16));
+}
 #include <errno.h>
 #include "serve/gpu-native/native.h"
 #include "serve/offload/prefill-share.h"
@@ -98,7 +120,7 @@ static void fresh(void) {
  for(unsigned l=0;l<3;l++)assert(!owner.expert_spare[l].ram);
 }
 int main(void) {
- assert(!original_expert_set_test());fresh();
+ for(unsigned n=0;n<sizeof(disk);n++)disk[n]=n+1;fresh();
  /* More disk Experts than the zero-entry RAM cache can admit: repeated
   * bounded typed reads still fill distinct real group ring positions. */
  for(unsigned n=0;n<16;n++) {
