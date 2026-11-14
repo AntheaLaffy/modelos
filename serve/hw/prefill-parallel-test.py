@@ -61,6 +61,7 @@ code+=r'''
 static u32 u32at(const u8 *p,u32 at){u32 n;memcpy(&n,p+at,4);return n;}
 static u64 u64at(const u8 *p,u32 at){u64 n;memcpy(&n,p+at,8);return n;}
 int main(void){
+ (void)prefill_put32;(void)prefill_launch;
  for(u32 i=0;i<sizeof(gemms)/sizeof(*gemms);i++){
   const u8 *ref=gemms[i];u32 m=u32at(ref,0),n=u32at(ref,4),k=u32at(ref,8);
   struct prefill_parallel_shape shape;assert(prefill_parallel_shape(bf16[i],m,n,k,&shape));u8 actual[360],want[360];
@@ -79,6 +80,7 @@ int main(void){
  u8 stage[16384]={0};struct joint_owner o={0};struct prefill_path *p=&o.prefill;
  p->stage.cpu=stage;p->stage.bytes=sizeof(stage);p->list.va=0x500000000ULL;
  p->buf.gemm_partials=0x600000000ULL;p->gemm_partial_bytes=8ULL<<20;p->run.used=512;
+#if MOS_PREFILL_PARALLEL_DISPATCH
  assert(!prefill_gemm(&o,true,0x10000,10240,0x20000,0x30000,320,157,320,10240,0));
  assert(calls==2&&kernels[0]==MOS_PREFILL_CUTLASS_BF16_64X64_K32&&kernels[1]==MOS_PREFILL_CUTLASS_SPLIT_REDUCE);
  assert(grids[0][0]==12&&grids[0][1]==2&&grids[0][2]==11);
@@ -93,11 +95,21 @@ int main(void){
  assert(prefill_gemm(&o,true,0x10000,10240,0x20000,0x30000,320,157,320,10240,0)==-ENOSPC&&calls==0);
  assert(prefill_gemm(&o,true,0x10000,10240,0x20000,0x30000,320,157,256,10240,0)==17&&calls==0);
  assert(prefill_gemm(&o,true,0x10000,10240,0x20000,0x30000,320,512,320,10240,0)==17&&calls==0);
+#else
+ /* Capability is present, but the production default sends this exact
+  * previously-parallel shape to the direct path, including beta1. */
+ assert(prefill_gemm(&o,true,0x10000,10240,0x20000,0x30000,320,157,320,10240,0)==17);
+ assert(prefill_gemm(&o,true,0x10000,10240,0x20000,0x30000,320,157,320,10240,1)==17);
+ assert(!calls && !p->parallel_gemms && !p->gemm_partial_output_bytes && p->run.used==512);
+ for(u32 i=0;i<sizeof(stage);i++)assert(!stage[i]);
+#endif
  return 0;
 }
 '''
 with tempfile.TemporaryDirectory(prefix='modelos-prefill-parallel-') as directory:
     binary=Path(directory)/'check'
-    subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-I',str(root),'-x','c','-','-o',str(binary)],input=code,text=True,check=True)
-    subprocess.run([str(binary)],check=True)
-print('PASS parallel host ABI:20 captured GEMMs,45 reducers, actual producer->reduce ordering, beta and lifetime/capacity')
+    for enabled in (False,True):
+        flags=['-DMOS_PREFILL_PARALLEL_DISPATCH=1'] if enabled else []
+        subprocess.run(['cc',*flags,'-std=gnu11','-Wall','-Wextra','-Werror','-I',str(root),'-x','c','-','-o',str(binary)],input=code,text=True,check=True)
+        subprocess.run([str(binary)],check=True)
+print('PASS production direct fallback + retained parallel host ABI:20 captured GEMMs,45 reducers, actual producer->reduce ordering, beta and lifetime/capacity')

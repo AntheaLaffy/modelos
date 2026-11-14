@@ -1,0 +1,38 @@
+# Keep the direct GEMM path as the normal dispatcher
+
+The original parallel CUTLASS producer and cuBLAS reducer execute correctly,
+but their affected scene did not demonstrate a serving gain: historical
+parallel-r2 TTFT495.306ms versus grouping-r2 421.695ms, with CPU sharing,
+traffic and other state differences. This is not a clean isolated kernel
+A/B. Subsequent work retained336 parallel GEMMs per short prompt while
+repairing cache and dependency handling. The latest affected PF0 baseline
+is resident-chain-r1,373.418838ms; no full c1/c4 claim has been made.
+
+Normal host dispatch now uses the existing direct CUTLASS fallback, with
+`MOS_PREFILL_PARALLEL_DISPATCH=0`. The captured producer/reducer implementation
+and binary capability remain available for explicit diagnosis with value1;
+no original kernel, ABI or precision is changed. This follows the existing
+serial-dispatch retirement after its unsuccessful affected scene. No GPU
+mode sweep or repeated old arms is planned.
+
+With direct dispatch, the private parallel partial workspace is not allocated,
+no partial outputs/scalars/reducer launches are emitted, and the same beta0/
+beta1 operation reaches the original direct path. The image still carries
+its original optional module catalogue; native model binding and text work
+remain with the native lane. This change touches only offload host dispatch
+and its CPU fixture.
+
+The actual dispatcher fixture checks its production default even when the
+binary capability is present, including beta1, unchanged staging and zero
+parallel counters. It also keeps the20 captured producer/45 reducer ABI and
+ordering checks with diagnostic dispatch enabled. The ordinary direct
+CUTLASS ABI fixture covers the actual fallback. One affected PF0 scene will
+check the resulting launch/workspace counters and serving results; no gain
+is inferred before it. Final standard c1/c4 remains after this batch.
+
+The next canonical build uses the peers' existing `mtp-many-inputs.json`.
+Its Flash catalogue, offload assets and GPU path match `mtp-flash-inputs.json`
+exactly; only native inputs differ (two original v3 model disks instead of
+the singular legacy0.6B disk). This preserves the shared two-disk publication
+while running the same Flash scene. That publication is not heterogeneous
+execution readiness; native catalogue/Rust/text adoption is still pending.

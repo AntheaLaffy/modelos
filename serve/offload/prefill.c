@@ -364,7 +364,7 @@ static int prefill_cutlass(struct joint_owner *o,bool bf16,u64 x,u32 ldx,u64 w,u
  * kernels' own alignment (align8 on the depth and rows, 16 bytes on the output) applies. */
 static int prefill_gemm(struct joint_owner *o,bool bf16,u64 x,u32 ldx,u64 w,u64 y,u32 ldy,u32 rows,u32 cols,u32 depth,u32 accumulate) {
  if(!cols||depth%8||ldx%8||ldy%4||cols>ldy||(x&15)||(w&15)||(y&15))return -EOPNOTSUPP;
-#if defined(MOS_PREFILL_PARALLEL_GEMM)&&MOS_PREFILL_PARALLEL_GEMM
+#if defined(MOS_PREFILL_PARALLEL_GEMM)&&MOS_PREFILL_PARALLEL_GEMM&&MOS_PREFILL_PARALLEL_DISPATCH
  struct prefill_parallel_shape shape;
  if(prefill_parallel_shape(bf16,rows,cols,depth,&shape)) {
   struct prefill_path *p=&o->prefill;struct prefill_args a={0};u8 params[360];int rc;
@@ -1043,8 +1043,9 @@ static int prefill_workspace(struct joint_owner *o) {
  }
  for(u32 r=0;r<MOS_PREFILL_MMQ_ROWS;r++){max_j=max_t(u64,max_j,mos_prefill_mmq[r].j);max_i=max_t(u64,max_i,mos_prefill_mmq[r].i);}
  rc=m3_gpu_compute_units(&p->units);if(rc)return rc;
+ p->gemm_partial_bytes=0;
  p->ring_stride=ALIGN(blob,256);p->fixup_bytes=(u64)p->units*max_i*max_j*sizeof(float);
-#if defined(MOS_PREFILL_PARALLEL_GEMM)&&MOS_PREFILL_PARALLEL_GEMM
+#if defined(MOS_PREFILL_PARALLEL_GEMM)&&MOS_PREFILL_PARALLEL_GEMM&&MOS_PREFILL_PARALLEL_DISPATCH
  p->gemm_partial_bytes=min_t(u64,t,192)*max_t(u64,11ULL*g->lr,max_t(u64,7ULL*g->experts,5ULL*g->ff))*sizeof(float);
 #endif
  struct {u64 *at,bytes;} carve[]={
@@ -1057,7 +1058,7 @@ static int prefill_workspace(struct joint_owner *o) {
   {&b->hq,prefill_q8_bytes(tk,g->ff)},{&b->dm,tk*g->n*4},{&b->sgate,t*g->ff*4},{&b->sup,t*g->ff*4},{&b->sh_h,t*g->ff*2},
   {&b->shared,t*g->n*4},{&b->sg,t*4},{&b->grp_gu,PF_MMQ_GROUP*gub+PF_MMQ_TAIL},{&b->grp_d,PF_MMQ_GROUP*db+PF_MMQ_TAIL},
   {&b->fixup,p->fixup_bytes},{&b->ring,PF_STAGE_GROUP*p->ring_stride},
-#if defined(MOS_PREFILL_PARALLEL_GEMM)&&MOS_PREFILL_PARALLEL_GEMM
+#if defined(MOS_PREFILL_PARALLEL_GEMM)&&MOS_PREFILL_PARALLEL_GEMM&&MOS_PREFILL_PARALLEL_DISPATCH
   {&b->gemm_partials,p->gemm_partial_bytes},
 #endif
   {&b->ple_key,PF_PLE_BATCH*d*4},{&b->ple_query,PF_PLE_BATCH*d*4},{&b->ple_gated,PF_PLE_BATCH*d*4},{&b->ple_value,PF_PLE_BATCH*g->n*4},
