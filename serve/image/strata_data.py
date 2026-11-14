@@ -74,15 +74,6 @@ def prepare(config, header):
     # into this source1 view. It stays a fixed input, not another data copy.
     if not Path(m['source_catalog']).is_file() or not Path(m['source_pack']).is_file():
         raise ValueError('Missing admitted source1 inputs')
-    # Sequence state: what the engine's own session reset clears (its recurrent state, conv history, QSA
-    # caches and the PLE history) is named by the prompt-path state input. A large (128 MiB or more) ZERO bank that holds
-    # none of those addresses is another session or scratch: the per-request reset leaves it alone
-    # (g60/g61: five banks skipped, 0.7 GB less to zero, every output id unchanged).
-    named = []
-    if config.get('prefill_state'):
-        ps = json.loads(Path(config['prefill_state']).read_text())
-        named = [ps['gdn_state'], ps['gdn_conv'], ps['ple_history'], ps['ple_conv']]
-        named += [v for q in ps['qsa'] for k, v in q.items() if k != 'max_cells' and isinstance(v, int)]
     _spans_per_bank = {}
     for _s in m['spans']:
         _spans_per_bank[_s['allocation']] = _spans_per_bank.get(_s['allocation'], 0) + 1
@@ -133,12 +124,9 @@ def prepare(config, header):
         if len(aliases) == alias:
             raise ValueError('Tensor has no GPU alias')
         # Preserve the producer's device tier. Live CPU ports remain RAM
-        # when the Instance binds them; sequence ZERO spans reset on device.
+        # when the Instance binds them. Request state uses typed checkpoints.
         tier = int(b['host_bank'] is None)
-        zero_bytes = sum(x[1] for x in spans[first:] if x[3] == 0)
-        holds_state = any(any(a['va'] <= v < a['va']+size for a in b['aliases']) for v in named)
-        no_reset = int(bool(named) and tier and zero_bytes >= 128 << 20 and not holds_state)
-        banks.append((size, first, len(spans)-first, alias, len(aliases)-alias, tier, no_reset))
+        banks.append((size, first, len(spans)-first, alias, len(aliases)-alias, tier))
     ordered = sorted(aliases, key=lambda a: a[1])
     if not banks or any(a[1]+a[2] > b[1] for a, b in zip(ordered, ordered[1:])):
         raise ValueError('Overlapping fresh Tensor aliases')
@@ -189,7 +177,7 @@ def prepare(config, header):
         payload = combined
     lines = ['#include "data-image.h"', f'#define MOS_STRATA_DATA_BANKS {len(banks)}U',
              f'#define MOS_STRATA_DATA_MAPS {len(aliases)}U', 'static const struct mos_data_bank strata_data_banks[]={']
-    lines += ['{%dULL,%dU,%dU,%dU,%dU,%dU,%dU},' % row for row in banks]
+    lines += ['{%dULL,%dU,%dU,%dU,%dU,%dU},' % row for row in banks]
     lines += ['};', 'static const struct mos_data_span strata_data_spans[]={']
     lines += ['{%dULL,%dULL,%dULL,%dU,0},' % row for row in spans]
     lines += ['};', 'static const struct mos_program_alias strata_data_aliases[]={']

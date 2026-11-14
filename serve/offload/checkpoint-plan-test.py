@@ -67,7 +67,8 @@ int main(void) {
  assert(mos_checkpoint_running_plan(&shape,9,(void *)&shape,64,&count,&bytes)==-22&&!memcmp(&shape,&saved,sizeof(shape)));
  mos_u64 both=0;
  assert(mos_checkpoint_running_plan(&shape,9,regions,64,(void *)&both,&both)==-22&&!both);
- assert(mos_checkpoint_running_plan(&shape,0,regions,64,&count,&bytes)==-22);
+ assert(!mos_checkpoint_running_plan(&shape,0,regions,64,&count,&bytes));
+ assert(count==5&&bytes==136&&regions[3].mirror==(uintptr_t)pooled);
  return 0;
 }
 '''
