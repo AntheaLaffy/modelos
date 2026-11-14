@@ -331,7 +331,7 @@ with tempfile.TemporaryDirectory(prefix='modelos-share-commands-') as tmp:
  native=Path(tmp)/'libnative.rlib'
  native_library(str(native), crate_name='modelos_gpu_native')
  shim=ROOT/'serve/gpu-native/tests/support/command_link.rs'
- subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(shim),'--extern','modelos_gpu_native='+str(native),'-o',str(Path(tmp)/'libnative.so'), '-Ldependency='+str(Path(str(native)).parent)],check=True)
+ subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(shim),'--extern','modelos_gpu_native='+str(native),'-o',str(Path(tmp)/'libnative.so'), '-Ldependency='+str(Path(str(native)).parent), '-Cpanic=abort'],check=True)
  subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-I',str(ROOT),'-x','c','-','-x','none','-L'+tmp,'-lnative','-Wl,-rpath,'+tmp,'-o',binary],input=code,text=True,check=True)
  subprocess.run([binary],check=True)
 print('PASS actual commands: Expert CE independent; CPU X -> H2D/Y -> combine')

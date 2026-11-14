@@ -17,7 +17,7 @@ class NativeVllmOwner(unittest.TestCase):
             native_library(str(library), crate_name='modelos_gpu_native')
             subprocess.run(['rustc','--edition=2021','--crate-type','staticlib','-O',
                 'serve/gpu-native/examples/vllm-ffi-fixture.rs','--extern','modelos_gpu_native='+str(library),
-                '-o',str(out/'libfixture.a'), '-Ldependency='+str(Path(str(library)).parent)],check=True)
+                '-o',str(out/'libfixture.a'), '-Ldependency='+str(Path(str(library)).parent), '-Cpanic=abort'],check=True)
             source=Path('serve/engine/native-owner.c').read_text()
             start=source.index('static const char *const source_vllm_roles[SOURCE_PROGRAM_ROLES]')
             stop=source.index(';',start)+1

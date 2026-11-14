@@ -73,7 +73,7 @@ int main(void) {
 with tempfile.TemporaryDirectory(prefix='modelos-program-') as temporary:
  d=Path(temporary);native=d/'libnative.rlib'
  native_library(str(native), crate_name='modelos_gpu_native')
- subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(ROOT/'serve/gpu-native/tests/support/command_link.rs'),'--extern','modelos_gpu_native='+str(native),'-o',str(d/'libnative.so'), '-Ldependency='+str(Path(str(native)).parent)],check=True)
+ subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(ROOT/'serve/gpu-native/tests/support/command_link.rs'),'--extern','modelos_gpu_native='+str(native),'-o',str(d/'libnative.so'), '-Ldependency='+str(Path(str(native)).parent), '-Cpanic=abort'],check=True)
  subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-I',str(ROOT),'-x','c','-','-x','none','-L'+str(d),'-lnative','-Wl,-rpath,'+str(d),'-o',str(d/'check')],input=prefix+args+function('prefill_launch')+main,text=True,check=True)
  subprocess.run([str(d/'check')],check=True)
 print('PASS actual Flash adapter/Rust Program ABI, original-sized arguments and immutable dependency chain')

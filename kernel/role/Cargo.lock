@@ -16,6 +16,9 @@ dependencies = [
 [[package]]
 name = "modelos-gpu-native"
 version = "0.1.0"
+dependencies = [
+ "modelos-core",
+]
 
 [[package]]
 name = "modelos-role-runtime"

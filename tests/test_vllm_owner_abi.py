@@ -17,7 +17,7 @@ class VllmOwnerAbiTests(unittest.TestCase):
             subprocess.run(['rustc', '--edition=2021', '--crate-type', 'cdylib', '-O',
                             '-Clink-arg=-Wl,--exclude-libs,ALL',
                             'serve/gpu-native/examples/vllm-ffi-fixture.rs', '--extern',
-                            'modelos_gpu_native='+str(library), '-o', str(out/'libvllm_fixture.so'), '-Ldependency='+str(Path(str(library)).parent)],
+                            'modelos_gpu_native='+str(library), '-o', str(out/'libvllm_fixture.so'), '-Ldependency='+str(Path(str(library)).parent), '-Cpanic=abort'],
                            cwd=ROOT, check=True)
             subprocess.run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
                             '-I', str(ROOT), 'serve/gpu-native/tests/vllm_ffi.c',

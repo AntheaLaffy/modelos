@@ -77,7 +77,7 @@ with tempfile.TemporaryDirectory(prefix='modelos-ring-release-') as directory:
     native=d/'libnative.rlib'
     native_library(str(native), crate_name='modelos_gpu_native')
     shim=root/'serve/gpu-native/tests/support/command_link.rs'
-    subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(shim),'--extern','modelos_gpu_native='+str(native),'-o',str(d/'libnative.so'), '-Ldependency='+str(Path(str(native)).parent)],check=True)
+    subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(shim),'--extern','modelos_gpu_native='+str(native),'-o',str(d/'libnative.so'), '-Ldependency='+str(Path(str(native)).parent), '-Cpanic=abort'],check=True)
     subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-I', str(root),
                     '-x', 'c', '-', '-x','none','-L'+str(d),'-lnative','-Wl,-rpath,'+str(d),'-o', str(d / 'host')], input=c, text=True, check=True)
     qmd = subprocess.check_output([str(d / 'host')])

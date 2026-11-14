@@ -197,7 +197,7 @@ class StrataWaits(unittest.TestCase):
             native_library(str(folder/'libnative.rlib'), crate_name='modelos_gpu_native')
             # A tiny host-only linkage shim, not another runtime/source tree.
             shim=repo/'serve/gpu-native/tests/support/command_link.rs'
-            subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(shim),'--extern','modelos_gpu_native='+str(folder/'libnative.rlib'),'-o',str(folder/'native.so'), '-Ldependency='+str(Path(str(folder/'libnative.rlib')).parent)],check=True)
+            subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(shim),'--extern','modelos_gpu_native='+str(folder/'libnative.rlib'),'-o',str(folder/'native.so'), '-Ldependency='+str(Path(str(folder/'libnative.rlib')).parent), '-Cpanic=abort'],check=True)
             # Execute the real owner prepare function too: moved control
             # Objects reject CPU views, while Instance flag mappings stay RAM.
             owner_source=(repo/'serve/offload/model.c').read_text()

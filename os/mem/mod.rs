@@ -371,13 +371,8 @@ pub enum Kind {
     Gradient,
     Program,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-pub struct ObjectId {
-    pub namespace: u64,
-    pub slot: u32,
-    pub generation: u32,
-}
+mod identity;
+pub use identity::ObjectId;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub struct Location {

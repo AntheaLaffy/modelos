@@ -3,7 +3,7 @@
 #[path = "../mod.rs"]
 mod image;
 
-#[path = "../../mem/mod.rs"]
+#[path = "../../mem/identity.rs"]
 mod memory;
 
 #[path = "../../../models/mod.rs"]

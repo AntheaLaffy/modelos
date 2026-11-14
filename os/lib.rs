@@ -25,3 +25,15 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
     extern "C" { fn mos_panic() -> !; }
     unsafe { mos_panic() }
 }
+
+#[cfg(test)]
+mod ownership_tests {
+    #[test]
+    fn gpu_and_memory_use_the_same_version_type_and_commit_function() {
+        let value=crate::memory::state::Version::default();
+        let shared:crate::gpu::state::Version=value;
+        let _:crate::memory::state::Version=shared;
+        assert_eq!(crate::memory::state::mos_commit_initialize as usize,
+                   crate::gpu::state::mos_commit_initialize as usize);
+    }
+}
