@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* Strata's batched prompt path on the Flash owner (see prefill.h). Included
  * by model.c: it uses the owner's objects, frame and channel. */
-#if defined(MOS_PREFILL_QSA_LAYERS)
 #include "prefill-share.h"
 #include "prefill-gemm.h"
 /* Strata's prompt kernels are compiled with these launch shapes
@@ -600,8 +599,9 @@ static int prefill_moe_route(struct joint_owner *o,u32 l,u32 rows,bool normed) {
  * below stream_all_min, CPU share off). Experts in VRAM are read in place;
  * the others come up through the ring of PF_STAGE_GROUP slots, half a
  * ring a group, copied while the previous group computes. Each group of
- * PF_MMQ_GROUP Experts is gathered, then gate/up MMQ, SwiGLU, H to q8_1 and
- * down MMQ. The shared Expert follows the readback (stream_ahead), and the
+ * PF_MMQ_GROUP Experts is gathered for GU, then one global SwiGLU/H
+ * quantization, then each down plane. All products share the same row space.
+ * The shared Expert follows the readback (stream_ahead), and the
  * combine writes R, fused with the next layer's norm when one follows. */
 /* While a chunk's walk runs, the tier may swap its Experts (policy plan ->
  * placement) between two reads of the residency table. A swapped-out Expert
@@ -692,6 +692,81 @@ static int prefill_moe_place(struct joint_owner *o,u32 rows) {
  if(!rc)p->group_seq++;
  return rc;
 }
+/* Gather only the current product's plane. Both passes share the same
+ * monotonic ring-reader sequence, including across disk-flush epochs. */
+static int prefill_moe_gather(struct joint_owner *o,u32 l,const u32 *order,u32 first,u32 count,
+ u32 group,bool gate_up,u64 gub,u64 db) {
+ struct prefill_path *p=&o->prefill;const struct prefill_buffers *b=&p->buf;
+ const struct mos_prefill_geometry *g=p->source.weights.geometry;
+ const struct mos_strata_expert_format *f=&o->instance.binding.image->formats[l];
+ struct {u64 blob[PF_MMQ_GROUP];s64 up,down,gu_stride,d_stride,tail;} ga={0};
+ u64 half=gub/2;int rc;
+ if(!count||count>PF_MMQ_GROUP)return -EINVAL;
+ if(gub%32||db%16||f->up_offset%16||f->down_offset%16||gub>0xffffffffU||db>0xffffffffU
+  ||half>f->blob_bytes||f->up_offset>f->blob_bytes-half
+  ||db>f->blob_bytes||f->down_offset>f->blob_bytes-db)return -EINVAL;
+ bool disk=mos_prefill_group_needs_disk(o->instance.tier.residency+(u64)l*g->experts,order,first,count);
+ if(disk){rc=prefill_disk_flush(o,group);if(rc)return rc;}
+ rc=prefill_group_start(o,o->instance.tier.residency+(u64)l*g->experts,order,first,count);if(rc)return rc;
+ for(u32 i=0;i<count;i++) {
+  const struct mos_strata_residency *r=o->instance.tier.residency+(u64)l*g->experts+order[first+i];
+  if((r->flags&MOS_STRATA_GPU)&&r->gpu_va&&r->slot>=0){ga.blob[i]=r->gpu_va;if(gate_up)p->resident++;continue;}
+  u64 ring=b->ring+(u64)prefill_ring_slot(group,i,PF_STAGE_GROUP,PF_MMQ_GROUP)*p->ring_stride;
+  if(!(r->flags&(MOS_STRATA_GPU|MOS_STRATA_RAM))) {
+   rc=prefill_disk_copy(o,l,order[first+i],ring);if(rc)return rc;
+  } else {
+   if(!(r->flags&MOS_STRATA_RAM)||!r->ram_gpu_va)return -ENODATA;
+   p->ring_wait=prefill_ring_reuse_wait(group,p->ring_epoch);
+   if(gate_up) {
+    if(f->up_offset==half)rc=prefill_copy(p,r->ram_gpu_va,ring,gub);
+    else {
+     rc=prefill_copy(p,r->ram_gpu_va,ring,half);if(rc)return rc;
+     rc=prefill_copy(p,r->ram_gpu_va+f->up_offset,ring+f->up_offset,half);
+    }
+   } else rc=prefill_copy(p,r->ram_gpu_va+f->down_offset,ring+f->down_offset,db);
+   if(rc)return rc;
+  }
+  ga.blob[i]=ring;
+ }
+ ga.up=f->up_offset/16;ga.down=f->down_offset/16;ga.gu_stride=gub/16;ga.d_stride=db/16;
+ u64 na=gate_up?gub/32:0,nc=gate_up?0:db/16,nz=PF_MMQ_TAIL/16;
+ struct prefill_args a={0};prefill_arg(&a,&ga,sizeof(ga));PA32(&a,0);PA32(&a,count);
+ PA64(&a,na);PA64(&a,nc);PA64(&a,nz);PA64(&a,b->grp_gu);PA64(&a,b->grp_d);PA64(&a,0);
+ rc=prefill_launch(o,MOS_PREFILL_GROUP_GATHER,DIV_ROUND_UP(2*na+nc+2*nz,PF_BLOCK),count,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
+ if(p->use_cc){
+  rc=mos_native_secondary_release(p->run.last,p->push.va+PF_SEM_RING,group+1,0);if(rc)return rc;
+  p->ring_release_count++;
+ }
+ return 0;
+}
+/* One row numbering for GU, H/Hq and D. No group-relative bounds, sliced
+ * H buffers or host-computed row0/row-count operands enter these products. */
+static int prefill_moe_products(struct joint_owner *o,u32 l,const u32 *order,const u32 *cnt,
+ u32 ng,u32 rows_gpu,u32 entries,u64 gub,u64 db) {
+ struct prefill_path *p=&o->prefill;const struct prefill_buffers *b=&p->buf;
+ const struct mos_prefill_geometry *g=p->source.weights.geometry;
+ const struct mos_strata_expert_format *f=&o->instance.binding.image->formats[l];
+ u32 groups=DIV_ROUND_UP(ng,PF_MMQ_GROUP);int rc;
+ for(u32 phase=0;phase<2;phase++) {
+  if(phase&&rows_gpu) {
+   struct prefill_args a={0};PA64(&a,b->gu);PA64(&a,b->h);PA64(&a,rows_gpu);PA64(&a,g->ff);PA8(&a,0);
+   rc=prefill_launch(o,MOS_PREFILL_MMQ_SWIGLU,DIV_ROUND_UP((u64)rows_gpu*g->ff,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
+   rc=prefill_quantize(o,f->down_type,b->h,0,b->hq,g->ff,rows_gpu,entries,0);if(rc)return rc;
+  }
+  for(u32 q=0;q<groups;q++) {
+   u32 first=q*PF_MMQ_GROUP,count=min_t(u32,PF_MMQ_GROUP,ng-first),most=0;
+   for(u32 i=0;i<count;i++)most=max_t(u32,most,cnt[order[first+i]]);
+   rc=prefill_moe_gather(o,l,order,first,count,phase*groups+q,phase==0,gub,db);if(rc)return rc;
+   struct prefill_product product={.type=phase?f->down_type:f->gu_type,
+    .w_rows=phase?g->n:2*g->ff,.w_cols=phase?g->ff:g->n,.n=count,
+    .total_rows=entries,.max_rows=most,.ld_dst=phase?g->n:2*g->ff,
+    .w=phase?b->grp_d:b->grp_gu,.expert_bytes=phase?db:gub,.xq=phase?b->hq:b->xq,
+    .bounds=p->group_tables.va+p->bounds+(u64)first*4,.ids=p->group_tables.va+p->identity,.dst=phase?b->dm:b->gu};
+   rc=prefill_mmq(o,&product);if(rc)return rc;
+  }
+ }
+ return 0;
+}
 static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mos_prefill_weight *next) {
  const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;struct prefill_path *p=&o->prefill;
  const struct prefill_buffers *b=&p->buf;struct prefill_args a;
@@ -752,9 +827,6 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&rows<1
  rc=prefill_moe_place(o,rows);if(rc){prefill_walk_close(o);return rc;}
  for(u32 j=0;j<n;j++)bounds[j]=off[order[j]];bounds[n]=entries;
  rows_gpu=ng<n?bounds[ng]:entries;
- u32 groups=DIV_ROUND_UP(ng,PF_MMQ_GROUP);
- for(u32 q=0;q<groups;q++)for(u32 i=0;i<=PF_MMQ_GROUP;i++)
-  bounds[n+1+q*(PF_MMQ_GROUP+1)+i]=bounds[min_t(u32,ng,q*PF_MMQ_GROUP+i)]-bounds[q*PF_MMQ_GROUP];
 
  /* The shared Expert, on the half's input. */
  rc=prefill_native(o,PF_WEIGHT(l,FFN_GATE_SHEXP),b->mixed_h,g->n,b->sgate,ff,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
@@ -771,56 +843,8 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&rows<1
   p->share_gpu_pending=true;
  }
 
- for(u32 q=0;q<groups;q++) {
-  u32 j0=q*PF_MMQ_GROUP,count=min_t(u32,PF_MMQ_GROUP,ng-j0),most=0;
-  struct {u64 blob[PF_MMQ_GROUP];s64 up,down,gu_stride,d_stride,tail;} ga={0};
-  bool disk=mos_prefill_group_needs_disk(o->instance.tier.residency+(u64)l*e_count,order,j0,count);
-  if(disk){rc=prefill_disk_flush(o,q);if(rc){prefill_walk_close(o);return rc;}}
-  /* Keep routing/group order. A real copy starts a new dependency;
-   * resident groups need no extra root, D release or FE acquire. The
-   * dependent QMD chain still orders reuse of the compact group buffers. */
-  rc=prefill_group_start(o,o->instance.tier.residency+(u64)l*e_count,order,j0,count);
-  if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
-  for(u32 i=0;i<count;i++) {
-   /* The residency table names an Expert's place; the set's CPU view is for
-    * the windows' CPU work and is not borrowed here. */
-   const struct mos_strata_residency *r=o->instance.tier.residency+(u64)l*g->experts+order[j0+i];
-   most=max_t(u32,most,cnt[order[j0+i]]);
-   if((r->flags&MOS_STRATA_GPU)&&r->gpu_va&&r->slot>=0){ga.blob[i]=r->gpu_va;p->resident++;continue;}
-   if(!(r->flags&(MOS_STRATA_GPU|MOS_STRATA_RAM))) {
-    u64 ring=b->ring+(u64)prefill_ring_slot(q,i,PF_STAGE_GROUP,PF_MMQ_GROUP)*p->ring_stride;
-    rc=prefill_disk_copy(o,l,order[j0+i],ring);
-    if(rc){prefill_walk_close(o);return rc;}
-    ga.blob[i]=ring;continue;
-   }
-   if(!(r->flags&MOS_STRATA_RAM)||!r->ram_gpu_va){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u expert=%u flags=%x\n",-ENODATA,__LINE__,l,order[j0+i],r->flags);{prefill_walk_close(o);return -ENODATA;}}
-   /* One group per half; the CE waits only for q-2's gather reader. */
-   p->ring_wait=prefill_ring_reuse_wait(q,p->ring_epoch);
-   u64 ring=b->ring+(u64)prefill_ring_slot(q,i,PF_STAGE_GROUP,PF_MMQ_GROUP)*p->ring_stride;
-   rc=prefill_copy(p,r->ram_gpu_va,ring,f->blob_bytes);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
-   ga.blob[i]=ring;
-  }
-  ga.up=f->up_offset/16;ga.down=f->down_offset/16;ga.gu_stride=gub/16;ga.d_stride=db/16;
-  u64 half=gub/2/16,down=db/16,zero=PF_MMQ_TAIL/16;
-  a=(struct prefill_args){0};prefill_arg(&a,&ga,sizeof(ga));PA32(&a,0);PA32(&a,count);PA64(&a,half);PA64(&a,down);PA64(&a,zero);
-  PA64(&a,b->grp_gu);PA64(&a,b->grp_d);PA64(&a,0);
-  rc=prefill_launch(o,MOS_PREFILL_GROUP_GATHER,DIV_ROUND_UP(2*half+down+2*zero,PF_BLOCK),count,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
-  if(p->use_cc){
-   rc=mos_native_secondary_release(p->run.last,p->push.va+PF_SEM_RING,q+1,0);
-   if(rc){prefill_walk_close(o);return rc;}p->ring_release_count++;
-  }
-  u32 r0=bounds[j0],rn=bounds[j0+count]-r0;
-  struct prefill_product gu={.type=f->gu_type,.w_rows=two,.w_cols=g->n,.n=count,.total_rows=entries,.max_rows=most,.ld_dst=two,
-   .w=b->grp_gu,.expert_bytes=gub,.xq=b->xq,.bounds=p->group_tables.va+p->bounds+(u64)j0*4,.ids=p->group_tables.va+p->identity,.dst=b->gu};
-  rc=prefill_mmq(o,&gu);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
-  a=(struct prefill_args){0};PA64(&a,b->gu+(u64)r0*two*4);PA64(&a,b->h+(u64)r0*ff*4);PA64(&a,rn);PA64(&a,ff);PA8(&a,0);
-  rc=prefill_launch(o,MOS_PREFILL_MMQ_SWIGLU,DIV_ROUND_UP((u64)rn*ff,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
-  rc=prefill_quantize(o,f->down_type,b->h+(u64)r0*ff*4,0,b->hq,ff,rn,rn,0);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
-  struct prefill_product dn={.type=f->down_type,.w_rows=g->n,.w_cols=ff,.n=count,.total_rows=rn,.max_rows=most,.ld_dst=g->n,
-   .w=b->grp_d,.expert_bytes=db,.xq=b->hq,.bounds=p->group_tables.va+p->bounds+(u64)(n+1+q*(PF_MMQ_GROUP+1))*4,
-   .ids=p->group_tables.va+p->identity,.dst=b->dm+(u64)r0*g->n*4};
-  rc=prefill_mmq(o,&dn);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
- }
+ rc=prefill_moe_products(o,l,order,cnt,ng,rows_gpu,entries,gub,db);
+ if(rc){prefill_walk_close(o);return rc;}
  rc=p->share_gpu_pending?prefill_share_boundary(o,PF_SEM_G1,true):prefill_segment(o);
  if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_close(o);return rc;}}
  if(ng<n) {   /* the CPU Experts: tasks of <= 8 tokens, run after this layer's run is posted; their rows go to dm once the CPU flag is set */
@@ -893,14 +917,16 @@ static int prefill_fwht(struct joint_owner *o,u64 x,u32 rows) {
  * chunk's first position. */
 static int prefill_qsa(struct joint_owner *o,u32 l,u32 qsa,u64 p0,u32 rows) {
  const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;struct prefill_path *p=&o->prefill;const struct prefill_buffers *b=&p->buf;
- struct mos_prefill_kv kvd=mos_prefill_kv[qsa];const struct mos_prefill_kv *kv=&kvd;   /* the sequence's bank */
- kvd.k+=p->delta;kvd.v+=p->delta;kvd.k_scale+=p->delta;kvd.v_scale+=p->delta;kvd.page_table+=p->delta;
- kvd.idx_tail+=p->delta;kvd.idx_dead+=p->delta;kvd.idx_pooled+=p->delta;kvd.idx_block_pos+=p->delta;
+ if(qsa>=o->state_layout.running.qsa_layers||qsa>=o->state_layout.positional_count)return -EINVAL;
+ struct mos_checkpoint_q8 kvd=o->state_layout.positional[qsa];const struct mos_checkpoint_q8 *kv=&kvd;
+ struct mos_checkpoint_qsa idxd=o->state_layout.running.qsa[qsa];const struct mos_checkpoint_qsa *indexer=&idxd;
+ kvd.key+=p->delta;kvd.value+=p->delta;kvd.key_scale+=p->delta;kvd.value_scale+=p->delta;kvd.page_table_va+=p->delta;
+ idxd.tail+=p->delta;idxd.dead+=p->delta;idxd.pooled+=p->delta;idxd.block_position+=p->delta;
  u32 qz=g->heads*g->head_dim,kvw=g->kv_heads*g->head_dim,iq=g->idx_heads*g->idx_dim;
- u32 cap=g->idx_top_k+PF_IDX_BLOCK-1,max_blocks=kv->max_cells/PF_IDX_BLOCK+2;
+ u32 cap=g->idx_top_k+PF_IDX_BLOCK-1,max_blocks=indexer->pooled_rows;
  s32 *steps=(s32 *)((u8 *)p->host.cpu+p->steps);
  struct prefill_args a;int rc;
- if(qsa>=MOS_PREFILL_QSA_LAYERS||p0+rows>kv->max_cells)return -EINVAL;
+ if(p0>indexer->max_cells||rows>indexer->max_cells-p0)return -EINVAL;
  for(u32 t=0;t<rows;t++) {
   u64 pos=p0+t;steps[4*t]=pos;steps[4*t+1]=pos+1;steps[4*t+2]=(pos+1)/PF_IDX_BLOCK;steps[4*t+3]=min_t(u64,pos+1,cap);
  }
@@ -917,8 +943,8 @@ static int prefill_qsa(struct joint_owner *o,u32 l,u32 qsa,u64 p0,u32 rows) {
  {
   u8 none[64]={0};
   a=(struct prefill_args){0};
-  PA64(&a,b->kc);PA64(&a,b->vc);PA64(&a,p0);PA64(&a,kv->page_table);PA64(&a,PF_IDX_BLOCK);PA64(&a,0);PA64(&a,0);
-  PA64(&a,kv->k);PA64(&a,kv->v);PA64(&a,kv->k_scale);PA64(&a,kv->v_scale);prefill_arg(&a,none,sizeof(none));prefill_arg(&a,none,sizeof(none));
+  PA64(&a,b->kc);PA64(&a,b->vc);PA64(&a,p0);PA64(&a,kv->page_table_va);PA64(&a,kv->page_size);PA64(&a,0);PA64(&a,0);
+  PA64(&a,kv->key);PA64(&a,kv->value);PA64(&a,kv->key_scale);PA64(&a,kv->value_scale);prefill_arg(&a,none,sizeof(none));prefill_arg(&a,none,sizeof(none));
   rc=prefill_launch(o,MOS_PREFILL_KV_APPEND,rows,g->kv_heads,PF_KV_APPEND_Z,PF_KV_APPEND_BLOCK,1,1,0,&a);if(rc)return rc;
  }
  a=(struct prefill_args){0};
@@ -937,17 +963,17 @@ static int prefill_qsa(struct joint_owner *o,u32 l,u32 qsa,u64 p0,u32 rows) {
   s64 hi=p0+rows-1>=PF_IDX_BLOCK-1?(s64)(p0+rows-1-(PF_IDX_BLOCK-1))/PF_IDX_BLOCK:-1;
   if(p0==0) {
    a=(struct prefill_args){0};
-   PA64(&a,b->idx_raw);PA64(&a,gamma->data);PAF(&a,g->eps);PA64(&a,kv->idx_dead);PA64(&a,kv->idx_pooled);prefill_rope_args(o,&a);
+   PA64(&a,b->idx_raw);PA64(&a,gamma->data);PAF(&a,g->eps);PA64(&a,indexer->dead);PA64(&a,indexer->pooled);prefill_rope_args(o,&a);
    rc=prefill_launch(o,MOS_PREFILL_INDEXER_FIRST,1,1,1,PF_IDX_THREADS,1,1,0,&a);if(rc)return rc;
   }
   if(hi>=first) {
    a=(struct prefill_args){0};
-   PA64(&a,b->idx_raw);PA64(&a,rows);PA64(&a,p0);PA32(&a,0);PA64(&a,gamma->data);PAF(&a,g->eps);PA64(&a,kv->idx_tail);
-   PA64(&a,kv->idx_dead);PA64(&a,kv->idx_pooled);PA64(&a,kv->idx_block_pos);PA64(&a,first);PA64(&a,hi);prefill_rope_args(o,&a);
+   PA64(&a,b->idx_raw);PA64(&a,rows);PA64(&a,p0);PA32(&a,0);PA64(&a,gamma->data);PAF(&a,g->eps);PA64(&a,indexer->tail);
+   PA64(&a,indexer->dead);PA64(&a,indexer->pooled);PA64(&a,indexer->block_position);PA64(&a,first);PA64(&a,hi);prefill_rope_args(o,&a);
    rc=prefill_launch(o,MOS_PREFILL_INDEXER_BLOCKS,hi-first+1,1,1,PF_IDX_THREADS,1,1,0,&a);if(rc)return rc;
   }
   a=(struct prefill_args){0};
-  PA64(&a,b->idx_raw);PA64(&a,rows);PA64(&a,p0);PA64(&a,kv->idx_tail);
+  PA64(&a,b->idx_raw);PA64(&a,rows);PA64(&a,p0);PA64(&a,indexer->tail);
   rc=prefill_launch(o,MOS_PREFILL_INDEXER_TAIL,PF_IDX_BLOCK-1,1,1,g->idx_dim,1,1,0,&a);if(rc)return rc;
  }
  /* Scores and selection, PF_SEL_BATCH queries at a time (a query reads the
@@ -958,10 +984,10 @@ static int prefill_qsa(struct joint_owner *o,u32 l,u32 qsa,u64 p0,u32 rows) {
   u64 active=(u64)steps[4*(t0+nq-1)+2]+1,reach=min_t(u64,active,max_blocks),per=PF_TC_NB*PF_TC_ITER;
   u32 bytes=(PF_TC_QT*(iq+4)+PF_TC_NB*(g->idx_dim+4))*sizeof(float);
   a=(struct prefill_args){0};
-  PA64(&a,kv->idx_pooled);PA64(&a,qi);PA64(&a,st);PA64(&a,nq);PA64(&a,max_blocks);PA64(&a,reach);PA64(&a,b->sel_scores);
+  PA64(&a,indexer->pooled);PA64(&a,qi);PA64(&a,st);PA64(&a,nq);PA64(&a,max_blocks);PA64(&a,reach);PA64(&a,b->sel_scores);
   rc=prefill_launch(o,MOS_PREFILL_SCORES_TC,DIV_ROUND_UP(reach,per),DIV_ROUND_UP(nq,PF_TC_QT),1,PF_TC_THREADS,1,1,bytes,&a);if(rc)return rc;
   a=(struct prefill_args){0};
-  PA64(&a,kv->idx_dead);PA64(&a,qi);PA64(&a,st);PA64(&a,max_blocks);PA64(&a,b->sel_scores);
+  PA64(&a,indexer->dead);PA64(&a,qi);PA64(&a,st);PA64(&a,max_blocks);PA64(&a,b->sel_scores);
   rc=prefill_launch(o,MOS_PREFILL_SCORES_TAIL,nq,1,1,32,1,1,0,&a);if(rc)return rc;
   a=(struct prefill_args){0};
   PA64(&a,b->sel_scores);PA64(&a,st);PA64(&a,max_blocks);PA64(&a,cap);PA64(&a,ids);
@@ -970,10 +996,10 @@ static int prefill_qsa(struct joint_owner *o,u32 l,u32 qsa,u64 p0,u32 rows) {
  /* The attention on the selected cells (prompt_attn_i8v3_kernel), the
   * output rotation, gate and projection. */
  {
-  u64 pools[9]={0,0,kv->k,kv->v,kv->k_scale,kv->v_scale,0,0,kv->page_table};
+  u64 pools[9]={0,0,kv->key,kv->value,kv->key_scale,kv->value_scale,0,0,kv->page_table_va};
   a=(struct prefill_args){0};
   PA64(&a,b->q);prefill_arg(&a,pools,sizeof(pools));PA64(&a,b->sel_ids);PA64(&a,p->group_tables.va+p->steps);
-  PA32(&a,g->kv_heads);PA32(&a,PF_IDX_BLOCK);PA32(&a,g->attn_scale);PA64(&a,b->attn);PA32(&a,cap);
+  PA32(&a,g->kv_heads);PA32(&a,kv->page_size);PA32(&a,g->attn_scale);PA64(&a,b->attn);PA32(&a,cap);
   rc=prefill_launch(o,MOS_PREFILL_PROMPT_ATTN,rows,g->kv_heads,1,PF_ATTN_THREADS,1,1,PF_ATTN_SHARED,&a);if(rc)return rc;
  }
  rc=prefill_fwht(o,b->attn,rows*g->heads);if(rc)return rc;
@@ -1073,7 +1099,9 @@ static int prefill_workspace(struct joint_owner *o) {
  const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
  u64 t=p->source.chunk,d=(u64)g->n*g->hc,c=g->zv+2ULL*g->hk*g->s,tk=t*g->top_k,end=0,gub=0,db=0,blob=0;
  u64 nb=DIV_ROUND_UP(min_t(u64,PF_GSB,t),PF_GCH),max_j=0,max_i=0;int rc;
- u64 qz=(u64)g->heads*g->head_dim,cap=g->idx_top_k+PF_IDX_BLOCK-1,max_blocks=mos_prefill_kv[0].max_cells/PF_IDX_BLOCK+2;
+ u64 qz=(u64)g->heads*g->head_dim,cap=g->idx_top_k+PF_IDX_BLOCK-1,max_blocks=0;
+ for(u32 qsa=0;qsa<o->state_layout.running.qsa_layers;qsa++)
+  max_blocks=max_t(u64,max_blocks,o->state_layout.running.qsa[qsa].pooled_rows);
  for(u32 l=0;l<o->prefill.source.weights.geometry->layers;l++)for(u32 r=0;r<MOS_PREFILL_ROLES;r++)
   if(o->prefill.source.weights.tensor[(u64)l*MOS_PREFILL_ROLES+r].native)p->scratch_elements=max_t(u64,p->scratch_elements,(u64)o->prefill.source.weights.tensor[(u64)l*MOS_PREFILL_ROLES+r].ne0*o->prefill.source.weights.tensor[(u64)l*MOS_PREFILL_ROLES+r].ne1);
  for(u32 l=0;l<image->layers;l++) {
@@ -1111,9 +1139,9 @@ static int prefill_workspace(struct joint_owner *o) {
  for(u32 i=0;i<ARRAY_SIZE(carve);i++)*carve[i].at+=p->work.va;
  /* The published CPU inputs form one prefix. Routing IDs and source rows
   * are coherent RAM outputs; slot is a separate device-owned tail. */
- u64 e=g->experts,groups=DIV_ROUND_UP(e,PF_MMQ_GROUP);
+ u64 e=g->experts;
  struct {u64 *at,bytes;} host[]={{&p->identity,tk*4},
-  {&p->bounds,(e+1+groups*(PF_MMQ_GROUP+1))*4},{&p->steps,t*4*4},
+  {&p->bounds,(e+1)*4},{&p->steps,t*4*4},
   {&p->cnt,e*4},{&p->fill,e*4},{&p->ids,tk*4},{&p->src,tk*4},
   {&p->off,(e+1)*4},{&p->order,e*4},{&p->pins,e*sizeof(struct mos_input_lease)},{&p->ple,t*g->n*4}};
  end=0;for(u32 i=0;i<ARRAY_SIZE(host);i++){*host[i].at=end;end=ALIGN(end+host[i].bytes,256);}
@@ -1165,6 +1193,15 @@ static int prefill_load(struct joint_owner *o) {
  if(running->qsa_layers>g->layers||running->gdn_layers!=g->layers-running->qsa_layers||
     !running->gdn||!running->ple||p->source.weights.state->gdn_conv_offset>=running->gdn_layer_bytes)
   return -EINVAL;
+ if(!running->qsa_layers||(u64)o->state_layout.positional_count!=(u64)running->qsa_layers+1||
+    running->index_width!=g->idx_dim||running->index_block!=PF_IDX_BLOCK)return -EOPNOTSUPP;
+ for(u32 qsa=0;qsa<running->qsa_layers;qsa++) {
+  const struct mos_checkpoint_q8 *kv=o->state_layout.positional+qsa;
+  if(kv->kv_heads!=g->kv_heads||kv->head_dim!=g->head_dim||!kv->page_table_va||
+     (u64)kv->logical_pages*kv->page_size<running->qsa[qsa].max_cells||
+     kv->pooled!=running->qsa[qsa].pooled||kv->index_width!=g->idx_dim||
+     kv->index_block!=running->index_block)return -EINVAL;
+ }
  struct mos_flash_prompt_layout layout;struct mos_flash_prompt_bound bound;
  rc=mos_model_flash_prompt_layout(&p->source,sizeof(*p->kernels),__alignof__(*p->kernels),&layout);if(rc)return rc;
  rc=joint_object_new(&p->metadata,0,layout.bytes,4096);if(rc)return rc;
@@ -1657,4 +1694,3 @@ static int prefill_retire(struct joint_owner *o) {
  for(u32 i=0;i<ARRAY_SIZE(objects);i++)if(objects[i]->bytes&&(rc=joint_object_retire(objects[i])))return rc;
  return 0;
 }
-#endif

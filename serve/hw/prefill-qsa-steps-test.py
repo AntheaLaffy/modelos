@@ -10,7 +10,7 @@ source = (root / 'serve/offload/prefill.c').read_text()
 start = source.index('static int prefill_qsa(')
 end = source.index('\n}', start) + 2
 qsa = source[start:end]
-start = source.index(' u64 e=g->experts,groups=DIV_ROUND_UP(e,PF_MMQ_GROUP);')
+start = source.index(' u64 e=g->experts;')
 end = source.index(' rc=joint_object_new(&p->push,', start)
 layout = source[start:end]
 code = r'''
@@ -26,7 +26,6 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;typedef int32_t s32
 #define DIV_ROUND_UP(x,y) (((x)+(y)-1)/(y))
 #define ARRAY_SIZE(a) (sizeof(a)/sizeof(*(a)))
 #define min_t(t,a,b) ((t)(a)<(t)(b)?(t)(a):(t)(b))
-#define MOS_PREFILL_QSA_LAYERS 12
 enum {PF_MMQ_GROUP=16,PF_QUANT_BLOCK=128,PF_IDX_BLOCK=4,PF_IDX_THREADS=256,
  PF_SEL_BATCH=256,PF_TC_NB=32,PF_TC_ITER=4,PF_TC_QT=16,PF_TC_THREADS=128,
  PF_KV_APPEND_Z=8,PF_KV_APPEND_BLOCK=64,PF_TOPK_THREADS=1024,PF_ATTN_THREADS=128,
@@ -36,13 +35,18 @@ enum {MOS_PREFILL_KV_APPEND,MOS_PREFILL_SPLIT_Q,MOS_PREFILL_INDEXER_FIRST,
  MOS_PREFILL_SCORES_TAIL,MOS_PREFILL_TOPK_REG,MOS_PREFILL_PROMPT_ATTN,MOS_PREFILL_GATE_ATTN};
 #include "models/flash/weights.h"
 #include "os/engine/inputs.h"
+#include "os/mem/state/checkpoint.h"
 static const struct mos_prefill_geometry mos_prefill_geometry={
  .experts=512,.n=2560,.heads=16,.head_dim=256,.kv_heads=2,.idx_heads=4,.idx_dim=128,.idx_top_k=128,
  .eps=1e-6,.attn_scale=0x3d3504f3};
 static const struct mos_prefill_weight weight={.data=0x800000};
 #define PF_WEIGHT(l,kind) ((void)(l),&weight)
-struct mos_prefill_kv {u64 k,v,k_scale,v_scale,page_table,idx_tail,idx_dead,idx_pooled,idx_block_pos,max_cells;};
-static const struct mos_prefill_kv mos_prefill_kv[12]={{.max_cells=8192}};
+static const struct mos_checkpoint_qsa indexers[2]={
+ {.tail=0x800050000ULL,.dead=0x800060000ULL,.pooled=0x800070000ULL,.block_position=0x800080000ULL,.max_cells=8192,.pooled_rows=2050},
+ {.max_cells=16384,.pooled_rows=4098}};
+static const struct mos_checkpoint_q8 pools[3]={{
+ .key=0x800010000ULL,.value=0x800020000ULL,.key_scale=0x800030000ULL,.value_scale=0x800040000ULL,
+ .page_table=(const int *)1,.page_table_va=0x800090000ULL,.page_size=4}};
 struct prefill_buffers {u64 mixed_h,kc,vc,qf,mixed_bf,mixed_bf_lo,idx_raw,q_idx,q,sel_ids,sel_scores,attn,attn_h,emb;};
 struct buffer {void *cpu;u64 va,bytes;};
 struct prefill_path {
@@ -50,7 +54,7 @@ struct prefill_path {
  struct buffer host,group_tables;u64 ids,slot,src,identity,bounds,cnt,off,order,ple,steps,fill,pins;
  u32 table_bytes;struct prefill_buffers buf;s64 delta;
 };
-struct joint_owner {struct prefill_path prefill;};
+struct joint_owner {struct prefill_path prefill;struct mos_checkpoint_layout state_layout;};
 struct prefill_args {u8 data[1024];u32 used;};
 static void prefill_arg(struct prefill_args *a,const void *p,size_t n){
  size_t align=n%8==0?8:n%4==0?4:n%2==0?2:1,at=ALIGN(a->used,align);
@@ -82,6 +86,15 @@ static u32 tc,tail,topk,attention;
 static int prefill_launch(struct joint_owner *o,u32 kernel,u32 x,u32 y,u32 z,u32 bx,u32 by,u32 bz,u32 shared,const struct prefill_args *a){
  (void)x;(void)y;(void)z;(void)bx;(void)by;(void)bz;(void)shared;
  struct prefill_path *p=&o->prefill;u64 first=p->group_tables.va+p->steps;
+ if(kernel==MOS_PREFILL_KV_APPEND){
+  assert(arg64(a,24)==pools[0].page_table_va+(u64)p->delta&&arg64(a,32)==pools[0].page_size);
+  assert(arg64(a,56)==pools[0].key+(u64)p->delta&&arg64(a,64)==pools[0].value+(u64)p->delta);
+  assert(arg64(a,72)==pools[0].key_scale+(u64)p->delta&&arg64(a,80)==pools[0].value_scale+(u64)p->delta);
+ }
+ if(kernel==MOS_PREFILL_INDEXER_FIRST){
+  assert(arg64(a,24)==indexers[0].dead+(u64)p->delta&&arg64(a,32)==indexers[0].pooled+(u64)p->delta);
+ }
+ if(kernel==MOS_PREFILL_PROMPT_ATTN)assert(arg64(a,24)==pools[0].key+(u64)p->delta&&arg64(a,72)==pools[0].page_table_va+(u64)p->delta);
  if(kernel==MOS_PREFILL_SCORES_TC){assert(arg64(a,16)==first+(u64)tc*256*16);tc++;}
  if(kernel==MOS_PREFILL_SCORES_TAIL){assert(arg64(a,16)==first+(u64)tail*256*16);tail++;}
  if(kernel==MOS_PREFILL_TOPK_REG){assert(arg64(a,8)==first+(u64)topk*256*16);topk++;}
@@ -95,7 +108,8 @@ static int allocate(struct joint_owner *o){
 code += layout + '\n return 0;\n}\n' + qsa
 code += r'''
 int main(void){
- struct joint_owner o={0};o.prefill.source.weights.geometry=&mos_prefill_geometry;struct prefill_path *p=&o.prefill;assert(!allocate(&o));
+ struct joint_owner o={0};o.prefill.source.weights.geometry=&mos_prefill_geometry;
+ o.state_layout.running.qsa=indexers;o.state_layout.running.qsa_layers=2;o.state_layout.positional=pools;o.state_layout.positional_count=3;struct prefill_path *p=&o.prefill;assert(!allocate(&o));
  assert(p->group_tables.bytes>=p->slot+512*10*sizeof(s32));
  assert(p->slot==p->table_bytes&&p->ids>=p->table_bytes&&p->src>=p->table_bytes);
  assert(p->steps+512*16<=p->cnt&&p->cnt+512*sizeof(u32)<=p->table_bytes);
@@ -120,7 +134,9 @@ int main(void){
   for(u32 i=0;i<512*10*sizeof(s32);i++)assert(((u8 *)p->group_tables.cpu)[p->slot+i]==0x37);
  }
  for(u32 test=0;test<2;test++){
-  u32 rows=test?349:141;u64 p0=test?100:0;tc=tail=topk=attention=0;
+  u32 rows=test?349:141;u64 p0=test?100:0;p->delta=test?-(s64)0x10000000:0;tc=tail=topk=attention=0;
+  assert(prefill_qsa(&o,0,2,p0,rows)==-EINVAL&&!attention);
+  assert(prefill_qsa(&o,0,0,UINT64_MAX,rows)==-EINVAL&&!attention);
   assert(!prefill_qsa(&o,0,0,p0,rows));
   assert(tc==DIV_ROUND_UP(rows,256)&&tail==tc&&topk==tc&&attention==1);
   s32 *steps=(s32 *)((u8 *)p->host.cpu+p->steps);

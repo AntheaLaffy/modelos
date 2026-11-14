@@ -394,3 +394,16 @@ receipts. A disk flush preserves an open walk's borrow. Descriptor close
 only marks it for retirement; failed posts/timeouts keep it until actual
 drain, and an epoch mismatch retains the uncertain lease. The old C reader
 increments/decrements and release during descriptor construction are removed.
+
+Expert products use one global row numbering through GU, H/Hq and D. Each
+layer first gathers/executes its GU planes, quantizes the complete GPU row
+prefix once, then gathers/executes D. The former per-group H quantization,
+sliced D destinations and relative bounds are deleted. Hq is addressed with
+the complete row capacity even when CPU rows form an unused tail. Ring
+reader sequences continue across both passes and disk-flush epochs.
+RAM transfers cover only the selected gate/up or down byte ranges; each
+weight plane crosses once. Typed disk inputs currently restore the whole
+blob per pass, retaining their existing staging and fence contract. Host
+Expert ordering, CPU split and per-layer owner submissions remain pending;
+this global layout removes host row0/row-count operands from each product
+before the device grouping/whole-Program replacement.
