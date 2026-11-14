@@ -324,39 +324,45 @@ def closed_loop(job, inputs, cfg, vm, instance_of, base, served_names=None, clie
     # replaces the replay configuration the scene wrote.
     save(job / 'job.json', current)
     log_path = job / 'closed.log'
-    with log_path.open('w') as log, client_affinity():
-        chosen = Path(client) if client else Path(__file__).with_name('perf_client.py')
-        child = subprocess.Popen([cfg['python'], str(chosen), str(job)],
-                                 stdout=log, stderr=subprocess.STDOUT,
-                                 env=dict(os.environ, MODELOS_GATE_LIBRARY=str(job / 'libmodelos_gate.so')),
-                                 start_new_session=True)
-        deadline = time.monotonic() + 180
-        while not (job / 'client-ready.json').exists():
-            if child.poll() is not None or time.monotonic() > deadline:
-                raise RuntimeError('Closed client failed initialization: ' + log_path.read_text(errors='replace')[-2000:])
-            time.sleep(.05)
-        # The client waits for this receipt before issuing anything, so a helper that never writes it
-        # hangs the run with no error (measured: job ...1794629599045049751). Same fields the ordinary
-        # adapter writes (perf.py:680) and the same readiness check.
-        deadline = time.monotonic() + cfg.get('ready_timeout_s', 600)
-        while True:
-            try:
-                with urllib.request.urlopen(urllib.request.Request(base + '/modelos/control/stats'), timeout=5) as reply:
-                    if reply.status == 200:
-                        break
-            except (OSError, ValueError):
-                if vm.poll() is not None or time.monotonic() > deadline:
-                    raise RuntimeError('Closed client readiness failed; see closed.log')
-            time.sleep(.2)
-        save(job / 'client-start.json',
-             dict(base=base, served_model=served,
-                  qemu_pids=[vm.pid, *map(int, vm.record['vhost_threads'])],
-                  launcher=str(vm.run_dir / 'launcher.json')))
-        while child.poll() is None:
-            if vm.poll() is not None:
-                raise RuntimeError('Scene guest exited%d during the closed batch' % vm.poll())
-            time.sleep(.05)
+    # A stale result from an earlier attempt would pass a child that exited nonzero, so the result file
+    # must be written by THIS child. Codex Turn90: the Popen child also outlived a readiness or guest
+    # exception and kept running. `client_group` stops the whole group in its `finally`, so neither can
+    # happen, and the log is still retained.
     done = job / 'client-done.json'
+    done.unlink(missing_ok=True)
+    chosen = Path(client) if client else Path(__file__).with_name('perf_client.py')
+    with log_path.open('w') as log, client_affinity():
+        with client_group([cfg['python'], str(chosen), str(job)], stdout=log, stderr=subprocess.STDOUT,
+                          env=dict(os.environ, MODELOS_GATE_LIBRARY=str(job / 'libmodelos_gate.so'))) as child:
+            deadline = time.monotonic() + 180
+            while not (job / 'client-ready.json').exists():
+                if child.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError('Closed client failed initialization: ' + log_path.read_text(errors='replace')[-2000:])
+                time.sleep(.05)
+            # The client waits for this receipt before issuing anything, so a helper that never writes it
+            # hangs the run with no error (measured: job ...1794629599045049751). Same fields the ordinary
+            # adapter writes (perf.py:680) and the same readiness check.
+            deadline = time.monotonic() + cfg.get('ready_timeout_s', 600)
+            while True:
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(base + '/modelos/control/stats'), timeout=5) as reply:
+                        if reply.status == 200:
+                            break
+                except (OSError, ValueError):
+                    if vm.poll() is not None or time.monotonic() > deadline:
+                        raise RuntimeError('Closed client readiness failed; see closed.log')
+                time.sleep(.2)
+            save(job / 'client-start.json',
+                 dict(base=base, served_model=served,
+                      qemu_pids=[vm.pid, *map(int, vm.record['vhost_threads'])],
+                      launcher=str(vm.run_dir / 'launcher.json')))
+            while child.poll() is None:
+                if vm.poll() is not None:
+                    raise RuntimeError('Scene guest exited%d during the closed batch' % vm.poll())
+                time.sleep(.05)
+            code = child.returncode
+    if code:
+        raise RuntimeError('Closed client exited%d; see %s' % (code, log_path))
     if not done.exists():
         raise RuntimeError('Closed client wrote no result: ' + log_path.read_text(errors='replace')[-2000:])
     result = json.loads(done.read_text())

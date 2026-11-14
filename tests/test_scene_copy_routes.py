@@ -249,4 +249,30 @@ class SceneCopyRoutes(unittest.TestCase):
             self.assertTrue((job / 'client-start.json').exists())
             self.assertTrue((job / 'closed.json').exists())
 
+    def test_a_failing_closed_child_ends_and_a_stale_result_cannot_pass_it(self):
+        # Codex Turn90: the Popen child outlived a readiness or guest exception, and a client-done.json left
+        # by an earlier attempt let a child that exited nonzero look successful. Both are closed here: the
+        # child runs inside client_group (which stops the group in a finally), the result file is cleared
+        # first, and a nonzero exit raises.
+        import serve.eval.perf as perf
+        import urllib.request
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory:
+            job = Path(directory)
+            (job / 'libmodelos_gate.so').write_bytes(b'')
+            # The old attempt's success, which must not decide this one.
+            (job / 'client-done.json').write_text(json.dumps({'pass_': True}))
+            client = job / 'failing-client.py'
+            _stub_client(client, "raise SystemExit(3)\n")
+            cfg = dict(python=sys.executable, corpus='bench/corpora/qwen3-8b-closed.jsonl',
+                       closed_shapes=[['128/128', 16]], closed_repeats=5, ready_timeout_s=10,
+                       scene=dict(model='Qwen3-0.6B', closed_model='qwen3-8b-half'))
+            with patch.object(urllib.request, 'urlopen', lambda *a, **k: _Reply()):
+                with self.assertRaisesRegex(RuntimeError, 'Closed client exited3'):
+                    perf.closed_loop(job, {}, cfg, _Guest(job), {'qwen3-8b-half': 2},
+                                     'http://guest:8000', client=client)
+            self.assertFalse((job / 'client-done.json').exists(),
+                             'the stale result must be cleared before the child runs')
+
+
 if __name__=='__main__':unittest.main()
