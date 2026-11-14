@@ -410,6 +410,20 @@ with the real tokenizer. Each asks for8outputtokens. Missing independent
 references are reported explicitly; these requests do not produce a floor
 or a numerical-parity claim.
 
+The first GPU witness, native8b-natural-length-r1, failed as a whole:
+43input tokens completed8outputs, but2092input tokens completed0
+(curl56/status0) before admission; the guest continued serving management.
+The actual source-selected8B binding was key3/Instance2. The stale core
+envelope still exported max_prompt=min(rows,sequence-1)=2048, although
+the backend and chunk composer already accepted a longer whole prompt.
+Commit bd1efd6d exports sequence-1 for native whole-prompt admission and
+keeps per-Step rows, output/sequence and physical KV checks. The regression
+fails on the old getter; both original full-owner configurations and the
+8B-family compile pass (two tests,9.234s) after the fix. The same two-request
+GPU confirmation is prepared as r2; no long-prompt GPU success, independent
+numerical agreement or performance gain is established yet. Raw failed r1
+and targeted red/green logs remain in the lane and result index.
+
 ## Stock references and per-entry evidence (2026-11-14)
 
 Offline receipt and readers: /workspaces/.agent-state/lanes/ws/codex/native8b-offline-reference-r1-comparison.json and native8b-offline-{reference,comparison}-r1.py. This uses existing raw jobs only; no new GPU job or build.
@@ -455,4 +469,3 @@ Native decode means below cover127 Steps from the separate warmed decode-plan pr
 Gemv128 combines equal QKV/gate/down populations with three grids. Native Gemv64 additionally includes the wide LM head; no graph-only output-GEMV ratio is valid. Original QK/RoPE uses fused1 once and fused3 for35layers; native uses its bound fused1 entry throughout. Residual/final module ABI/thread variants differ too (original512threads versus native Separate256). These differences need source-contract investigation, not a claim that equal symbols imply equal work. Prefill/final/reset/cast/argmax have no matched cohort here and receive no invented zeros.
 
 Original B16 graph7820 has1,292 row16 embeddings, WMMA grids[8,48,1]/[8,32,1]/[8,192,1], attention grid[1,5,128]. Both original and native already use WMMA16 matrix work; replacing decode GEMV with GEMM is not the missing B16 optimization. Native source-b16 has no matched per-entry profile yet. No extra instrumentation build/job is submitted for this offline report.
-
