@@ -375,8 +375,8 @@ claim = "Diagnostic: serving correctness"
 kind = "gpu"
 case = "smoke-head-128"
 runtime = "~8 min plus GPU queue"
-tolerance = "every declared case completes its declared length over a terminated stream; the common-prefix and agreement ratios are reported, not thresholded, because two reference runs of one engine pool to 0.850 (Strata cold against itself) and vLLM against SGLang to 0.732 on Qwen3-8B"
-backs = "the 09 UTC audit's one HEAD function check (docs/todo.md:161), which replaces the old one-token oracle: Flash on five ShareGPT prompts at 128 tokens against cold Strata ids, and Qwen3-0.6B on two prompts at 128 tokens against vLLM ids"
+tolerance = "every declared case completes its declared length over a terminated stream; the common-prefix and agreement ratios are reported, not thresholded, because two reference runs of one engine pool to 0.850 (Strata cold against itself) and vLLM against SGLang to 0.732 on Qwen3-8B. Only the diverging Flash streams move between boots: `sg5-1` gave 24, 24 and 71 of 128 and `sg5-4` 49, 49 and 128 over three runs of one build, while `sg5-0` and `sg5-2` are 128/128 every time and 0.6B and 8B are identical across all three (53 and 11 of 128 on the 8B)."
+backs = "the 09 UTC audit's one HEAD function check (docs/todo.md:161), which replaces the old one-token oracle: Flash on five ShareGPT prompts at 128 tokens against cold Strata ids, and Qwen3-0.6B and Qwen3-8B on two prompts each at 128 tokens against vLLM ids. The 8B segment needs a build that emits two model disks (`--inputs /workspaces/core/mtp-many-inputs.json`); the repo default names one."
 baseline = "the reference engine's own output ids for the same prompts: cold Strata for Flash, vLLM for Qwen; no speed claim"
 
 [experiment.trtllm-short]
