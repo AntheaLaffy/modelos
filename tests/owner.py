@@ -25,6 +25,12 @@ def multi_image_smoke(job, cfg):
     base = activation["base"]
     def control(path, method="POST"):
         response = requests.request(method, base + path, timeout=30, data=b"")
+        if not response.ok:
+            # Keep the backend's exact terminal receipt before requests raises
+            # an exception that otherwise retains only status and URL.
+            with (job/'control-errors.jsonl').open('a') as log:
+                log.write(json.dumps(dict(method=method,path=path,status=response.status_code,
+                    body=response.text,observed_ns=time.monotonic_ns()))+'\n')
         response.raise_for_status()
         return response.json()
     def snapshot():
@@ -75,6 +81,9 @@ def multi_image_smoke(job, cfg):
         path="/modelos/control/copies/retain"
         if 'device' in entry:path+="/%d" % sources[entry['model']]
         posted = control(path)
+        operation=dict(posted=posted)
+        result['activation_operations'].append(operation)
+        (job / "multi-image-progress.json").write_text(json.dumps(result,indent=2)+"\n")
         created = posted
         while created['state'] == 'loading':
             if time.monotonic() >= deadline:
@@ -84,7 +93,7 @@ def multi_image_smoke(job, cfg):
         assert created['state'] == 'retained' and created['target_state']=='retained' and created['status'] == 0
         assert created['operation'] == posted['operation'] and not created['retained_context']
         assert created['image']==entry['image'], (entry,created)
-        result['activation_operations'].append(dict(posted=posted,ready=created))
+        operation['ready']=created
         copies.append(created['instance'])
         (job / "multi-image-progress.json").write_text(json.dumps(result, indent=2)+"\n")
     assert len(set(copies)) == len(copies) == cfg['multi_image_smoke']['copies']

@@ -2110,11 +2110,23 @@ static int source_working_poll(struct source_instance *model) {
     }
     model->placement_storage_phase=1;return 0;
 }
+/* Preserve the backend error before the core maps a failed lifecycle Step
+ * to quarantine. Error-only receipts have no polling/timing side effects. */
+static int source_placement_failed(struct source_instance *model,const char *stage,int status) {
+    const struct source_object *o=source_working_object(model,model->placement_cursor);
+    pr_err("MODEL_PLACEMENT_ERROR key=%llu family=%u step=%llu resident=%u stage=%s status=%d cursor=%u storage_phase=%u move_stage=%u object_bytes=%llu object_map=%llu object_allocated=%u object_mapped=%u kv_table=%u kv_chunks=%u ce_lease=%llu\n",
+        model->input->key,model->input->program_family,model->placement_id,model->placement_target,
+        stage,status,model->placement_cursor,model->placement_storage_phase,model->move_stage,
+        o?o->bytes:0,o?o->map:0,o?o->allocated:0,o?o->mapped:0,model->kv_table.allocated,
+        model->kv_chunks,model->ce_move.lease);
+    return status;
+}
 static int source_placement_poll(struct source_instance *model,u64 step) {
     if(!model->placement_queued || step!=model->placement_id)return -ESTALE;
-    int storage=source_working_poll(model);if(storage!=1)return storage;
-    if(model->move_stage) {int rc=source_move_poll(model);if(rc!=1)return rc;}
-    int rc=source_move_next(model);if(rc<0)return rc;if(rc>0)return 0;
+    int storage=source_working_poll(model);
+    if(storage!=1)return storage<0?source_placement_failed(model,"working",storage):storage;
+    if(model->move_stage) {int rc=source_move_poll(model);if(rc!=1)return rc<0?source_placement_failed(model,"move_poll",rc):rc;}
+    int rc=source_move_next(model);if(rc<0)return source_placement_failed(model,"move_post",rc);if(rc>0)return 0;
     source_placement_phase(model,SOURCE_PLACEMENT_READY);
     rc=source_drop_channel(model);if(rc)return rc;
     source_placement_phase(model,SOURCE_PLACEMENT_READY);
