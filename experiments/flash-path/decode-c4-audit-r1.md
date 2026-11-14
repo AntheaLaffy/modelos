@@ -51,3 +51,31 @@ All source/destination/command objects remain owned. Policy candidates,
 scores/decay, interval, swap budget and final contents remain unchanged;
 there is no pipelined same-address overwrite or new device code. CPU
 transport/data/failure subsets precede one affected standard c4 execution.
+
+Implementationfa4c947e now collects consecutive eligible policy pairs up to
+the existing layer count, deferring the first repeated layer to the next
+batch. A persistent single Move marks every candidate/victim before posting.
+Ordered exchanges share one final SYS ticket and publish only after it fences.
+The command area adds8192B to the existing RAM staging object for48layers,
+after its immutable warm-upload commands. No new GPU object/channel or
+policy knob is introduced. Pending posts without a ticket can retry; an
+uncertain post with a ticket advances to its exact poll state instead of
+resetting that live ticket on retry. Teardown explicitly retains active
+Move/ticket ownership. The standing placement receipt addsbatch_max.
+
+After the implementation push, actual placement loop plus actual Move and
+Expert-set exchange pass ASan/UBSan. The fixture verifies a four-pair policy
+sequence becomes two batches, repeated-layer spare rotation preserves every
+victim/candidate byte, pending fences publish nothing, stale choices skip,
+a pinned victim rolls back all begin marks, and unknown post/poll ownership
+keeps the whole batch. Its first compile missed the platform typedef prefix;
+19f664be fixes only that fixture. Production ordered-DMA encoder tests5/5
+pass, including final-only SYS release and dependency-safe transfer mode.
+Whole image TU syntax PF0/PF2/PF6 passes about1.91s total. These are CPU
+results; actual c4 post reduction, output and serving time remain pending.
+
+The unrelated native neutral-bootstrap unload-name regression still prevents
+the existing Flash scenes from reaching Requests. The native lane has its
+owned repair request. Continue with the canonical compile/link subset now,
+then affected c1 PLE/c4 movement scenes after the shared repair, without
+claiming a timing value from failed/pre-request or compile-only jobs.
