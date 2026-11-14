@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: MIT
+//! An exclusively admitted writable cache namespace on the existing queue.
+use super::BlockQueue;
+use crate::{step::Posted, Error, Result};
+
+pub struct CacheQueue<Q> { queue: Q, base: u64, bytes: u64 }
+impl<Q: BlockQueue> CacheQueue<Q> {
+    /// `base` is the ObjectMemory Disk namespace, not an on-device offset.
+    /// Capacity and write authority come from the actual exclusive device.
+    /// The caller keeps that device bound through all objects and queue users.
+    pub fn new(queue: Q, base: u64, bytes: u64) -> Result<Self> {
+        if bytes == 0 || base.checked_add(bytes).is_none() { return Err(Error::Invalid); }
+        queue.validate_write(0, bytes)?;
+        Ok(Self { queue, base, bytes })
+    }
+    fn offset(&self, address: u64, bytes: u64) -> Result<u64> {
+        let offset = address.checked_sub(self.base).ok_or(Error::Invalid)?;
+        if bytes == 0 || offset >= self.bytes || bytes > self.bytes - offset {
+            return Err(Error::Invalid);
+        }
+        Ok(offset)
+    }
+}
+impl<Q: BlockQueue> BlockQueue for CacheQueue<Q> {
+    fn validate(&self, source:u64, bytes:u64)->Result<()> {
+        self.queue.validate(self.offset(source,bytes)?,bytes)
+    }
+    fn max_bytes(&self, source:u64, destination:u64, bytes:u32)->u32 {
+        self.offset(source,bytes as u64).map_or(0, |s|self.queue.max_bytes(s,destination,bytes))
+    }
+    fn post(&mut self, source:u64, destination:u64, bytes:u32)->Result<Posted> {
+        self.queue.post(self.offset(source,bytes as u64)?,destination,bytes)
+    }
+    fn validate_write(&self, destination:u64, bytes:u64)->Result<()> {
+        self.queue.validate_write(self.offset(destination,bytes)?,bytes)
+    }
+    fn max_write_bytes(&self, source:u64, destination:u64, bytes:u32)->u32 {
+        self.offset(destination,bytes as u64).map_or(0, |d|self.queue.max_write_bytes(source,d,bytes))
+    }
+    fn post_write(&mut self, source:u64, destination:u64, bytes:u32)->Result<Posted> {
+        self.queue.post_write(source,self.offset(destination,bytes as u64)?,bytes)
+    }
+    fn post_flush(&mut self)->Result<Posted> {self.queue.post_flush()}
+    fn poll(&mut self)->Result<Option<Result<()>>> {self.queue.poll()}
+}

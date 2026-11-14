@@ -1,0 +1,103 @@
+use super::*;
+use crate::{disk::CacheQueue,memory::{Kind,Range},step::Posted};
+extern crate std;
+use std::{boxed::Box,rc::Rc,cell::RefCell};
+const BASE:u64=2<<48;
+struct Io {ram:[u8;4096],disk:[u8;4096],pending:bool,ready:bool,flush:bool,
+    flushes:u32,writes:u32,fail:bool,unknown:bool,writable:bool}
+#[derive(Clone)]struct Queue(Rc<RefCell<Io>>);
+impl Queue {fn new()->Self {Self(Rc::new(RefCell::new(Io {ram:core::array::from_fn(|i|(i%251) as u8),
+    disk:[0;4096],pending:false,ready:false,flush:false,flushes:0,writes:0,
+    fail:false,unknown:false,writable:true})))}}
+impl BlockQueue for Queue {
+    fn validate(&self,s:u64,n:u64)->Result<()> {if n==0||s.checked_add(n).is_none_or(|e|e>4096){Err(Error::Invalid)}else{Ok(())}}
+    fn validate_write(&self,s:u64,n:u64)->Result<()> {
+        if !self.0.borrow().writable || (s|n)&511!=0{return Err(Error::Invalid);}self.validate(s,n)
+    }
+    fn max_bytes(&self,_:u64,_:u64,_:u32)->u32 {512}
+    fn max_write_bytes(&self,_:u64,_:u64,_:u32)->u32 {512}
+    fn post_write(&mut self,s:u64,d:u64,n:u32)->Result<Posted> {
+        let mut q=self.0.borrow_mut();assert!(!q.pending);let n=n as usize;let s=(s-4096) as usize;
+        let mut bytes=[0;512];bytes[..n].copy_from_slice(&q.ram[s..s+n]);
+        q.disk[d as usize..d as usize+n].copy_from_slice(&bytes[..n]);q.writes+=1;q.pending=true;q.flush=false;Ok(Posted::Accepted)
+    }
+    fn post(&mut self,s:u64,d:u64,n:u32)->Result<Posted> {
+        let mut q=self.0.borrow_mut();assert!(!q.pending);let n=n as usize;let d=(d-4096) as usize;
+        let mut bytes=[0;512];bytes[..n].copy_from_slice(&q.disk[s as usize..s as usize+n]);
+        q.ram[d..d+n].copy_from_slice(&bytes[..n]);q.pending=true;q.flush=false;Ok(Posted::Accepted)
+    }
+    fn post_flush(&mut self)->Result<Posted> {let mut q=self.0.borrow_mut();assert!(!q.pending);q.pending=true;q.flush=true;q.flushes+=1;Ok(Posted::Accepted)}
+    fn poll(&mut self)->Result<Option<Result<()>>> {
+        let mut q=self.0.borrow_mut();assert!(q.pending);
+        if q.unknown{return Err(Error::Engine)}
+        if !core::mem::take(&mut q.ready){return Ok(None)}
+        q.pending=false;Ok(Some(if q.fail{Err(Error::Engine)}else{Ok(())}))
+    }
+}
+fn memory()->ObjectMemory<16,16> {let mut m=ObjectMemory::new(33);
+    m.add_range(Tier::Ram,Range{address:4096,bytes:4096}).unwrap();
+    m.add_range(Tier::Disk,Range{address:BASE,bytes:4096}).unwrap();m}
+fn job(q:Queue)->Pin<Box<ObjectMove<CacheQueue<Queue>>>> {
+    Box::pin(ObjectMove::new(CacheQueue::new(q,BASE,4096).unwrap(),1024).unwrap())
+}
+fn drain(j:&mut Pin<Box<ObjectMove<CacheQueue<Queue>>>>,m:&mut ObjectMemory<16,16>,q:&Queue)->MoveStatus {
+    for _ in 0..32 {q.0.borrow_mut().ready=true;let status=unsafe{j.as_mut().poll(m).unwrap()};
+        if status!=MoveStatus::Pending{return status;}}
+    panic!("move did not drain")
+}
+#[test]fn flush_publishes_one_object_then_same_generation_restores_at_different_ram_address() {unsafe {
+    let mut m=memory();let id=m.allocate(Kind::KvBlock,Tier::Ram,1536,512).unwrap();let old=m.get(id).unwrap();
+    let q=Queue::new();let expected=q.0.borrow().ram[..1536].to_vec();let mut j=job(q.clone());
+    j.as_mut().begin(&mut m,id,Tier::Disk,512,31).unwrap();
+    assert_eq!(j.as_mut().poll(&mut m).unwrap(),MoveStatus::Pending);
+    for _ in 0..4 {q.0.borrow_mut().ready=true;assert_eq!(j.as_mut().poll(&mut m).unwrap(),MoveStatus::Pending);}
+    assert!(q.0.borrow().flush);assert_eq!(q.0.borrow().writes,3);assert_eq!(q.0.borrow().flushes,1);
+    assert_eq!(m.get(id).unwrap(),old);assert_eq!(m.pin(id).unwrap_err(),memory::Error::Busy);
+    assert_eq!(m.stats(Tier::Ram).free_bytes,2560);assert_eq!(m.stats(Tier::Disk).free_bytes,2560);
+    assert_eq!(j.as_mut().poll(&mut m).unwrap(),MoveStatus::Pending); // flush still pending
+    assert_eq!(drain(&mut j,&mut m,&q),MoveStatus::Committed);assert!(j.is_drained());
+    assert_eq!(m.stats(Tier::Ram).free_bytes,4096);assert_eq!(m.get(id).unwrap().id,old.id);
+    let block=m.allocate(Kind::Tensor,Tier::Ram,1536,512).unwrap();assert_eq!(m.get(block).unwrap().location.address,4096);
+    q.0.borrow_mut().ram[1536..3072].fill(0);let mut back=job(q.clone());
+    back.as_mut().begin(&mut m,id,Tier::Ram,512,32).unwrap();
+    assert_eq!(drain(&mut back,&mut m,&q),MoveStatus::Committed);
+    let restored=m.get(id).unwrap();assert_eq!(restored.id,old.id);assert_eq!(restored.location.address,5632);
+    assert_eq!(restored.version,old.version+2);assert_eq!(&q.0.borrow().ram[1536..3072],expected.as_slice());
+    assert_eq!(q.0.borrow().flushes,1); // reads have their own data fence, no write flush
+}}
+#[test]fn cancel_and_fenced_failure_abort_only_after_the_real_terminal_fence() {unsafe {
+    for before_post in [true,false] {let mut m=memory();let id=m.allocate(Kind::KvBlock,Tier::Ram,1536,512).unwrap();
+        let q=Queue::new();let mut j=job(q.clone());j.as_mut().begin(&mut m,id,Tier::Disk,512,1).unwrap();
+        if !before_post {assert_eq!(j.as_mut().poll(&mut m).unwrap(),MoveStatus::Pending);}
+        j.as_mut().cancel().unwrap();assert_eq!(drain(&mut j,&mut m,&q),MoveStatus::Cancelled);
+        assert_eq!(m.get(id).unwrap().location.tier,Tier::Ram);assert_eq!(m.stats(Tier::Disk).free_bytes,4096);
+        assert_eq!(q.0.borrow().flushes,if before_post{0}else{1});
+    }
+    let mut m=memory();let id=m.allocate(Kind::KvBlock,Tier::Ram,1536,512).unwrap();let q=Queue::new();let mut j=job(q.clone());
+    j.as_mut().begin(&mut m,id,Tier::Disk,512,3).unwrap();j.as_mut().poll(&mut m).unwrap();
+    for _ in 0..4 {q.0.borrow_mut().ready=true;assert_eq!(j.as_mut().poll(&mut m).unwrap(),MoveStatus::Pending);}
+    assert!(q.0.borrow().flush);q.0.borrow_mut().fail=true;
+    assert_eq!(drain(&mut j,&mut m,&q),MoveStatus::Failed(Error::Engine));assert!(j.is_drained());
+    assert_eq!(m.get(id).unwrap().location.tier,Tier::Ram);assert_eq!(m.stats(Tier::Disk).free_bytes,4096);
+}}
+#[test]fn unknown_flush_retains_step_and_both_backings() {unsafe {
+    let mut m=memory();let id=m.allocate(Kind::KvBlock,Tier::Ram,1536,512).unwrap();let q=Queue::new();let mut j=job(q.clone());
+    j.as_mut().begin(&mut m,id,Tier::Disk,512,1).unwrap();j.as_mut().poll(&mut m).unwrap();
+    for _ in 0..4 {q.0.borrow_mut().ready=true;j.as_mut().poll(&mut m).unwrap();}
+    assert!(q.0.borrow().flush);q.0.borrow_mut().unknown=true;
+    assert_eq!(j.as_mut().poll(&mut m).unwrap(),MoveStatus::Quarantined);assert!(!j.is_drained());
+    assert_eq!(m.free(id),Err(memory::Error::Busy));assert_eq!(m.stats(Tier::Ram).free_bytes,2560);
+    assert_eq!(m.stats(Tier::Disk).free_bytes,2560);assert!(j.plan.is_some() && j.step.is_some());
+    core::mem::forget(j); // device reset has not proven a terminal fence
+}}
+#[test]fn namespace_and_readonly_admission_reject_before_dma_or_published_reservation() {unsafe {
+    let mut m=memory();let id=m.allocate(Kind::KvBlock,Tier::Ram,1536,512).unwrap();let q=Queue::new();
+    let cache=CacheQueue::new(q.clone(),BASE,4096).unwrap();
+    assert_eq!(cache.validate(BASE-1,1),Err(Error::Invalid));assert_eq!(cache.validate(BASE+4095,2),Err(Error::Invalid));
+    assert_eq!(cache.validate(BASE,4096),Ok(()));assert_eq!(cache.validate(u64::MAX,2),Err(Error::Invalid));
+    q.0.borrow_mut().writable=false;
+    assert!(matches!(CacheQueue::new(q.clone(),BASE,4096),Err(Error::Invalid)));
+    let mut j=Box::pin(ObjectMove::new(cache,512).unwrap());
+    assert_eq!(j.as_mut().begin(&mut m,id,Tier::Disk,512,1),Err(Error::Invalid));
+    assert_eq!(m.stats(Tier::Disk).free_bytes,4096);assert_eq!(q.0.borrow().writes,0);assert!(j.plan.is_none());
+}}

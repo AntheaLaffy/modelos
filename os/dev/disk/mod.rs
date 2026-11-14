@@ -10,6 +10,10 @@ use crate::{Error, Result, Work};
 #[path = "extents.rs"]
 mod extents;
 pub use extents::{Extent, ExtentQueue};
+mod namespace;
+pub use namespace::CacheQueue;
+mod movement;
+pub use movement::{ObjectMove, MoveStatus};
 
 #[cfg(feature = "role-block")]
 mod role {
@@ -189,6 +193,24 @@ impl<Q: BlockQueue> DiskDevice<Q> {
             quarantined: false,
         })
     }
+    /// Full admission check before a Step borrows the reservation. No I/O.
+    fn validate_plan(&self, plan: &crate::memory::Move) -> Result<bool> {
+        if self.quarantined { return Err(Error::Quarantined); }
+        let object = plan.object();
+        let destination = plan.destination();
+        let write = match (object.location.tier, destination.tier) {
+            (Tier::Disk, Tier::Ram) => false,
+            (Tier::Ram, Tier::Disk) => true,
+            _ => return Err(Error::Invalid),
+        };
+        if object.bytes == 0
+            || object.location.address.checked_add(object.bytes).is_none()
+            || destination.address.checked_add(object.bytes).is_none()
+        { return Err(Error::Invalid); }
+        if write { self.queue.validate_write(destination.address, object.bytes)?; }
+        else { self.queue.validate(object.location.address, object.bytes)?; }
+        Ok(write)
+    }
     fn uncertain(&mut self) -> Error {
         self.quarantined = true;
         Error::Quarantined
@@ -211,21 +233,9 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
         let Op::Move { plan } = op else {
             return Err(Error::Invalid);
         };
+        let write = self.validate_plan(plan)?;
         let object = plan.object();
         let destination = plan.destination();
-        let write = match (object.location.tier, destination.tier) {
-            (Tier::Disk, Tier::Ram) => false,
-            (Tier::Ram, Tier::Disk) => true,
-            _ => return Err(Error::Invalid),
-        };
-        if object.bytes == 0
-            || object.location.address.checked_add(object.bytes).is_none()
-            || destination.address.checked_add(object.bytes).is_none()
-        {
-            return Err(Error::Invalid);
-        }
-        if write { self.queue.validate_write(destination.address, object.bytes)?; }
-        else { self.queue.validate(object.location.address, object.bytes)?; }
         self.active = Some(Transfer {
             ticket,
             source: object.location.address,
