@@ -157,6 +157,21 @@ Every lane now builds its pieces of the design until the code matches `docs/desi
 
 Designs and cross-lane changes go through COORDINATION.md. The omp lane asks a Codex lane to review a design with one line in that lane's `resume-msg.md`.
 
+**After the 15 UTC audit on 11-14 (`audits/detour-2026-11-14T15.md`, checked by the coordinator):**
+- **Read the smoke by model.** Job `bench-smoke-head-128-1794668858074656610` (HEAD `dc3f51eb`) gave three results:
+  - Qwen3-0.6B: 256/256.
+  - Qwen3-8B: 74/256. Both cases split from vLLM at the same tokens in every run: token 53 (54/128) and token 11 (20/128). That is deterministic, so it is a real gap, and the 8B speed rows so far carry no output check.
+  - Flash: 400/640 in this job and 569/640 in `dma-head-smoke-r7` on the same binary. The CPU and GPU Expert split follows run-time timing, so Flash moves from run to run. Strata against its own second worker reaches 352/640 (`bench/corpora/flash-sharegpt-5-128-reference.json`).
+
+  So a smoke report gives each model's ratio and calls 9/9 "completed". In the smoke, Flash also runs once with a fixed share table (policy as data), against the previous HEAD's ModelOS output; there, a changed token points at a commit. Strata's self-agreement is shown beside its ratio. These are reports, never gates (quote 157). Owner: `flash`.
+- **The 8B split, in one job.** Record the top-2 logit gap at the split tokens, or run vLLM with ModelOS's prefill chunking. Either one tells numeric noise from a bug in composition. Owner: `codex` (piece D).
+- **What B can win, at no GPU cost.** From the 36,720 paired patch-point records in `dma-head-smoke-r7`, compute per prompt the time the GPU sits idle between patch points. This is the first input of E's cost table. The smoke's first-token phases show the boundary between `prompt_path` and `final_window` moved, with the sum still about 361 to 390 ms. `docs/osdi/single-model-floor.md` still shows the old 681.67 ms and the 7.65 GB copy; mark those as old. Owner: `flash`.
+- **Moves and the Codex lanes.** Announce a directory move in COORDINATION.md before it happens. Skip directories where another lane has uncommitted edits. After the move, start one canonical build, so that the `.o.cmd` include paths the other lanes read are fresh again.
+- **Before the local Codex quota runs out (84% at 17:10 UTC, about 95% near 19:00):**
+  - each Codex lane commits its piece in a state that builds, or returns it to the last commit that builds;
+  - each Codex lane ends its `cont.md` with a short handover in plain sentences: where the piece stands, and the next step.
+- **Editing the Workspace tree from this machine.** A unified diff applied with `git apply --check`, then `git apply`, either lands whole or leaves the tree untouched. A string-replacing script can stop halfway. A `./modelos` subcommand that compiles one file with the canonical flags would replace the lanes' own `.o.cmd` parsers; it is a build target, not a check (owner `codex`). Both are advice.
+
 **After the 09 UTC audit on 11-14 (`audits/detour-2026-11-14T09.md`, checked by the coordinator):**
 - **One function check on HEAD.** The last ModelOS run with correct model output was at 07:08 (`bench-flash-kv-disk24-r2`). The three function jobs after the audit, `dma-kv-flash-function-r1` to `r3`, failed, and no complete canonical build has finished since 08:46. So the landing's check, "the output matches the reference engine" (quote 265), becomes one smoke test in `./modelos test`. It checks Flash on the five ShareGPT prompts at 128 tokens against cold Strata `output_ids`, and Qwen3-0.6B and Qwen3-8B on one or two requests each against vLLM. It reports the common prefix and the agreement as ratios (quote 157). It runs on HEAD whenever a piece lands. `flash` owns it, and the joint function job of `dma` and `kv` moves onto it. A one-token oracle catches too little: the 47 garbled jobs of 11-13 shared 0 to 3 tokens with Strata.
 - **Stashes.** A git stash in the shared tree can carry other lanes' edits with it, and one broke a build before; small commits avoid that. The tree holds 29 stash entries; each lane looks at its own and keeps what it still needs as commits.
