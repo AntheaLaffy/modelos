@@ -10,6 +10,30 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## Who owns which code (09:55 UTC on 11-14, quotes 270 and 271)
+The operator: "不要互相等等", and "明确记录, 以后建议每个 lane 负责一部分代码. 所有 research 都生效". Each lane owns one part of the code, so its piece seldom needs another lane's part and no lane waits for another.
+
+| Lane | Owns |
+|---|---|
+| `codex` (A, D) | `serve/image/`; `serve/core/src/image.rs` and `serve/core/src/image/`; `serve/platform/image.c` until its algorithm is in Rust; `serve/engine/`; `serve/gpu-native/` except the files listed for `dma` and `kv`; `bootstrap/`; the build (`serve/build.py`, `kernel/role/build-runtime.sh`) |
+| `dma` (B) | `serve/hw/`; `serve/core/src/step.rs`, `step_tests.rs` and `worker.rs`; the Flash owner loop while it moves to Rust: `serve/core/engine.c`, `serve/offload/model.c` and `model.h`, and the window, prefill and graph files in `serve/offload/`; `serve/gpu-native/src/dma.rs`, `copy.rs`, `channel.rs` and `launch.rs` |
+| `kv` (C) | `serve/memory/`; `serve/core/src/memory.rs`, `objects.rs`, `disk.rs` and `disk_extents.rs`; `serve/gpu-native/src/checkpoint.rs`, `checkpoint_copy.rs` and `commit.rs`; the checkpoint and state files in `serve/offload/` (`checkpoint-*`, `state-*`, `prepare.py`); `tools/offload`; `serve/platform/restore.c` |
+| `flash` (E) | `serve/replay/`; `serve/core/src/policy.rs`; `serve/eval/`; `bench/`; the test framework (`tests/test_framework.py`, `tests/owner.py`); the READMEs; `docs/` except the coordinator's files (`docs/design.md`, `docs/osdi/story.md`, `docs/todo.md`, `docs/user-instruction.md`); removing superseded trees |
+
+A file not in the table belongs to the lane whose piece it serves. The lane that takes one says so in COORDINATION.md.
+
+Why this split, from the last two hours of commits:
+- `serve/offload/model.c` was changed by all four lanes (nine commits), `kernel/role/build-runtime.sh` by all four, and `serve/build.py` by three.
+- At 09:23 flash's full-image build failed on uncommitted edits in `serve/image/strata_data.py` (line 201, `with payload.open('rb') as source`, shadows the dict built at line 187). Flash then reported that its build "has to wait for NativeA's refactor to land". Sixteen files in the one tree were uncommitted.
+- The GPU is a small wait while no speed tests run: three jobs between 08:00 and 09:40, each under five minutes.
+
+How the shared spots work:
+- **`model.c` and `engine.c` belong to `dma`.** Another lane changes them only to move its own code out into its Rust module, in one small commit, and says so in COORDINATION.md.
+- **The build belongs to `codex`.** Its next item is to make the build pick up each lane's Rust modules and tests from that lane's own directories. After that, no other lane edits `serve/build.py` or `kernel/role/build-runtime.sh`. Until then, other lanes add only one-line entries for their own files.
+- **`mod` lines in a crate's `lib.rs`** are one-line entries any lane adds for its own module.
+- **Every lane builds whatever is in the one tree, including the other lanes' uncommitted edits.** So each step is committed and pushed as soon as it builds (the standing rule "commit and push every step"), and no lane ends a turn or starts a long step with edits in the tree that break the build.
+- **No lane waits on another.** If your piece needs a change in another lane's part, make the smallest change yourself, say so in COORDINATION.md, and carry on; the owner reviews it at its next turn. If a lane's edits break your build, write the exact file and line to that lane's `resume-msg.md`, then work on the parts of your piece that need no full build.
+
 ## Landing the architecture (08:00 UTC on 11-14, quote 265)
 The operator: "你去吧这些架构都落地, 我们说的这些也都用上, 所有 lane 转去落地, 确保只有一个 代码. 按照良好的开源项目的形态去做. 速度先不测试. 旧的不合理的删掉, 确保完整符合设计先."
 
@@ -73,11 +97,7 @@ Each gap below quotes the governing sentence from the Target OS and Framework se
 - **The GPU.** There is one, held through `flock /workspaces/gpu.lock`, which `./modelos bench run` and `./modelos test` take.
 - **The build.** Builds go through `flock /workspaces/core/mtp-build.lock`.
 - **Coordination file:** `/workspaces/.agent-state/lanes/ws/COORDINATION.md`. A lane that needs something from another lane writes it there with its lane name and the time, and the other lane answers there. That covers a change in a file the other lane works on, a long hold on the GPU, or an interface. Agree among yourselves.
-- **Who works where** (since 05:25 UTC on 11-13, quote 247):
-  - `dma`: `serve/offload`, `tools/offload`, `serve/hw/` and `serve/gpu-native/src/dma.rs`;
-  - `codex`: `serve/gpu-native`, except `dma.rs`;
-  - `flash`: `bench/` and `serve/eval/`.
-  Lanes may change this split by agreement in the coordination file.
+- **Who owns which code**: see the section of that name at the top (quotes 270 and 271). Lanes may change the split by agreement in the coordination file.
 - **Model weights stay outside the boot image.** Each model is its own model Image on its own disk, loaded at activation (`docs/design.md` lines 23 and 553).
 
 Since 06:50 UTC on 11-13, every lane holds at least a day of work as one large task. The operator: "能不能派一些比较大的任务", "确保至少一天的任务, 你去看看, 让它自由开发并且和 codex 讨论", "3个 research 都是这样的" (quotes 251 to 253). Each lane chooses its own way through its task. Designs and cross-lane changes are discussed with the Codex lanes in COORDINATION.md. The steps below are evidence and a suggested order.
