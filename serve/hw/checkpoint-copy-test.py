@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Actual checkpoint transport + original Rust DMA/channel/FFI, CPU only."""
+from pathlib import Path
+import subprocess,tempfile
+ROOT=Path(__file__).resolve().parents[2]
+ffi=(ROOT/'serve/gpu-native/src/ffi.rs').read_text()
+def function(name):
+    start=ffi.index('pub unsafe extern "C" fn '+name+'(')
+    body=ffi.index('{',start);end=body+1;depth=1
+    while depth:
+        depth+=(ffi[end]=='{')-(ffi[end]=='}');end+=1
+    return '#[no_mangle]\n'+ffi[start:end]
+rust='''use std::{ptr,slice};
+#[derive(Debug)] pub enum Error {Bounds,Invalid,Busy}
+pub type Result<T> = std::result::Result<T,Error>;
+fn status(r:Result<()>) ->i32 {match r {Ok(())=>0,Err(Error::Busy)=>-16,Err(Error::Bounds)=>-34,Err(Error::Invalid)=>-22}}
+'''
+for module in ('dma','channel'):
+    rust+='#[allow(dead_code)]\n#[path="'+str(ROOT/'serve/gpu-native/src'/f'{module}.rs')+'"] mod '+module+';\n'
+for name in ('mos_native_dma_batch_pushbuffer','mos_native_channel_init','mos_native_post','mos_native_poll'):
+    code=function(name)
+    if name in ('mos_native_post','mos_native_poll'):code=code.replace('fn '+name+'(', 'fn real_native_'+name.removeprefix('mos_native_')+'(')
+    rust+=code+'\n'
+with tempfile.TemporaryDirectory(prefix='modelos-checkpoint-copy-') as temporary:
+    d=Path(temporary);(d/'native.rs').write_text(rust)
+    subprocess.run(['rustc','--edition=2021','--crate-type=staticlib','-C','opt-level=1',str(d/'native.rs'),'-o',str(d/'native.a')],check=True)
+    subprocess.run(['cc','-std=gnu11','-O1','-g','-Wall','-Wextra','-Werror',
+                    '-fsanitize=address,undefined',str(ROOT/'serve/hw/checkpoint-copy-test.c'),
+                    str(d/'native.a'),'-ldl','-lpthread','-lm','-o',str(d/'check')],check=True)
+    subprocess.run([str(d/'check')],check=True)
+print('PASS actual checkpoint scatter + Rust DMA/channel/FFI: opaque roundtrip/mirror, exact tickets, chunking, cancellation/unknown ownership; CPU only')

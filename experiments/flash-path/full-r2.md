@@ -12,7 +12,7 @@ The canonical build replaces the same Image/base; actual guest RAM is32GiB.
 C4 uses512tokens /5.077637252s from nominal due to last completion.
 The prior full confirmation was435.903418ms c1 and101.363826tok/s c4.
 The213ms and147.70tok/s targets remain unmet. C1 dispatch is qualified
-(p99996.618us); c4 is not (152.513us). Independent token oracle is
+(p999=96.618us); c4 is not (152.513us). Independent token oracle is
 unavailable for all5/4Requests. Completion is not an accuracy result.
 Raw jobs: `/workspaces/modelos/jobs/bench-flash-full-r2-c1` and
 `/workspaces/modelos/jobs/bench-flash-full-r2-c4`, including done.json,
@@ -39,7 +39,8 @@ These results give no aggregate throughput gain from batching.
 Outputs and adaptive routes differ:161/640c1 token positions and323/512c4
 positions differ from fullr1. Two c1 sequences are identical; none of c4
 are. C4 still has56/90/50/79unique IDs, rather than the historical degenerate
-2/4/4/22 workload behind the old24.96ms/token number. CPU-share decisions,+routes and numerical histories prevent clean single-change attribution.
+2/4/4/22 workload behind the old24.96ms/token number. CPU-share decisions,
+routes and numerical histories prevent clean single-change attribution.
 
 ## The nominal24GiB scene actually used32GiB
 
