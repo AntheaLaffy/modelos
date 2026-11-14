@@ -11,3 +11,5 @@ pub mod waits;
 pub mod fault;
 
 pub mod mapping;
+
+pub mod page_tables;

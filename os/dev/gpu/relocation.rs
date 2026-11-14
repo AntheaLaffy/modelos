@@ -2,7 +2,7 @@
 //! Stable-VA relocation. Data transport belongs to the Step executor; this
 //! transaction owns both backing ranges through its copy and MMU completions.
 use super::*;
-use modelos_core::memory::{Move, Object};
+use crate::memory::{Move, Object};
 
 // All admitted VAs are below2^57. This sentinel also preserves valid VA0,
 // and keeps the retained error proof compact without heap allocation.

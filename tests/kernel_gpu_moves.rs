@@ -9,8 +9,7 @@ pub use runtime::*;
 mod capacity;
 #[path = "../kernel/role/gpu.rs"]
 mod gpu;
-#[path = "../serve/hw/runtime/src/kernel.rs"]
-pub mod kernel;
+// Hardware is supplied by the real Rust MMU backend in the OS crate.
 
 use modelos_core::memory::{Kind, ObjectMemory, Range};
 use std::collections::BTreeMap;
