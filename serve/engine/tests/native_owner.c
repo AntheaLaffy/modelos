@@ -35,6 +35,40 @@ int role_gpu_image_release(void);
 static u32 role_fixture_inputs=3,role_fixture_outputs=2;
 static const u32 role_fixture_input[]={10,20,30},role_fixture_output[]={101,102};
 #include "serve/core/engine.c"
+static const struct mos_native_tensor_source fixture_tensors[1];
+static const struct mos_native_program_source fixture_programs[1];
+static const struct source_image native_fixture_image={
+ .bytes=4096,.tensors=fixture_tensors,.programs=fixture_programs,.tensor_count=1,.program_count=1,
+ .attention_maximum=2,.layer_count=28,.hidden_size=1024,.intermediate_size=3072,
+ .query_heads=16,.kv_heads=8,.head_dim=128,.vocab_size=151936,.epsilon_bits=0x358637bd,
+ .kv_slots=147457,.sequence=8192,.output=8191,.batch=128,.rows=8192,.key=1,.name="CPU-native-fixture"
+};
+static struct source_layout native_fixture_layout;
+#define SOURCE_ROWS (native_fixture_layout.rows)
+#define SOURCE_SEQUENCE (native_fixture_layout.sequence)
+#define SOURCE_KV_SLOTS (native_fixture_layout.kv_slots)
+#define SOURCE_STORAGE_SLOTS (native_fixture_layout.kv_slots)
+#define SOURCE_KV_REGION (native_fixture_layout.kv_region)
+#define SOURCE_KV_CHUNK_TOKENS (native_fixture_layout.chunk_tokens)
+#define SOURCE_FRAMES (native_fixture_layout.frames)
+#define SOURCE_COMMAND_BYTES (native_fixture_layout.frames*30U*sizeof(u32))
+#define SOURCE_QMD_OFFSET (native_fixture_layout.frames*SOURCE_CONSTANT_BYTES)
+#define SOURCE_INDEX_CAPACITY (native_fixture_layout.index_capacity)
+#define SOURCE_METADATA_BYTES (native_fixture_layout.metadata_bytes)
+#define SOURCE_ATTN_BYTES (native_fixture_layout.attn_bytes)
+#define SOURCE_ATTN_SPLITS (native_fixture_layout.attn_splits)
+#define SOURCE_ATTN_UNEVEN (native_fixture_layout.attn_uneven)
+#define SOURCE_INPUT_IDS (native_fixture_layout.input_ids)
+#define SOURCE_INPUT_POSITIONS (native_fixture_layout.input_positions)
+#define SOURCE_INPUT_SLOTS (native_fixture_layout.input_slots)
+#define SOURCE_INPUT_LENGTHS (native_fixture_layout.input_lengths)
+#define SOURCE_INPUT_QO (native_fixture_layout.input_qo)
+#define SOURCE_SCRATCH_BYTES (native_fixture_layout.scratch_bytes)
+static void fixture_pool_init(struct source_instance *model) {
+    if(!model->input)model->input=&native_fixture_image;
+    assert(!source_layout_derive(model->input,&model->layout));
+    source_kv_pool_init(model);
+}
 int mos_role_training_bind(u64 *storage,size_t bytes,const struct mos_object_id *ids,size_t count) {abort();}
 int mos_role_training_release(u64 *storage) {abort();}
 /* Unsupported-family rejection exercises source_load's new common driver.
@@ -129,7 +163,7 @@ static struct source_object *moving;
 static u8 *move_from,*move_to;
 static u32 target_tier;
 static u64 next_move=1000;
-static struct mos_native_dma copies[SOURCE_FRAMES];
+static struct mos_native_dma copies[SOURCE_FRAME_CAPACITY];
 static unsigned copy_count;
 int mos_role_gpu_move_post(u64 ticket,u32 tier,u64 alias,u64 *out) {
     assert(!channel_model->pending);
@@ -285,13 +319,14 @@ static void move_until_forward(void) {
 static u64 initialize_test_instance(struct source_instance *model,u64 base) {
     struct mos_native_forward *f=&model->forward;
     static struct source_image native_image;
-    native_image=source_default_image;native_image.captured_kv=false;
+    native_image=native_fixture_image;native_image.captured_kv=false;
     model->input=&native_image;
+    assert(!source_layout_derive(model->input,&model->layout));
     f->layer_count=model->input->layer_count;f->hidden_size=model->input->hidden_size;
     f->intermediate_size=model->input->intermediate_size;f->query_heads=model->input->query_heads;
     f->kv_heads=model->input->kv_heads;f->head_dim=model->input->head_dim;f->vocab_size=model->input->vocab_size;
     f->layers=calloc(f->layer_count,sizeof(*f->layers));assert(f->layers);
-    model->live=true;source_kv_pool_init(model);
+    model->live=true;fixture_pool_init(model);
     model->metadata.physical=(uintptr_t)calloc(1,SOURCE_METADATA_BYTES);model->metadata.va=base;
     model->metadata.bytes=SOURCE_METADATA_BYTES;model->metadata.mapped=true;
     model->frame_input=(struct source_object){.allocated=true,.mapped=true,
@@ -363,7 +398,7 @@ static void engine_instance_states(void) {
 }
 static void instance_kv_bindings(void) {
     struct source_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b));assert(a && b);
-    struct source_image input=source_default_image;input.captured_kv=false;
+    struct source_image input=native_fixture_image;input.captured_kv=false;
     /* A new family must never reach the old roles/KV allocation path while
      * its independent submitter is unwired, even with a retained Image. */
     input.program_family=1;assert(source_load(a,&input)==-EOPNOTSUPP && !memcmp(a,b,sizeof(*a)));
@@ -385,92 +420,13 @@ static void instance_kv_bindings(void) {
     u64 k,v;a->kv.bytes=bytes-1;assert(source_kv_layer(a,0,&k,&v)==-EINVAL);
     a->kv.bytes=bytes;assert(source_kv_layer(a,28,&k,&v)==-EINVAL);
     free(a);free(b);
-#ifdef MOS_CAPTURED_KV_SLOTS
-    a=calloc(1,sizeof(*a));b=calloc(1,sizeof(*b));assert(a && b);
-    assert(source_bind_image(a,&source_default_image)==0 && source_captured_owner==a);
-    assert(source_bind_image(b,&source_default_image)==-EBUSY && !b->input);
-    input.captured_kv=true;assert(source_bind_image(b,&input)==-EOPNOTSUPP && !b->input);
-    assert(source_kv_slots(a)==MOS_CAPTURED_KV_SLOTS);
-    assert(source_kv_layer(a,27,&k,&v)==0 && captured_kv_reads==1);
-    a->pending=true;assert(source_unload(a)==-EBUSY && source_captured_owner==a);a->pending=false;
-    a->frames.mapped=true;assert(source_unload(a)==-EIO && source_captured_owner==a);
-    assert(source_bind_image(b,&source_default_image)==-EBUSY);
-    a->frames.mapped=false;assert(source_unload(a)==0 && !source_captured_owner);
-    assert(source_bind_image(b,&source_default_image)==0 && source_captured_owner==b);
-    assert(source_unload(b)==0 && !source_captured_owner);
-    free(a);free(b);
-#else
     a=calloc(1,sizeof(*a));input.captured_kv=true;
     assert(source_bind_image(a,&input)==-EOPNOTSUPP && !a->input);free(a);
-#endif
     captured_kv_reads=0;
-}
-/* The actual native reader/retirement path must use the bound Image even
- * when another Image is held. These small headers prove ownership only. */
-struct test_image_reader {
-    struct mos_object_id object;
-    u64 bytes;
-    bool held,fail_put,fail_release;
-    unsigned acquires,puts,releases;
-};
-static int test_image_acquire(void *opaque,struct mos_object_id *object,u64 *bytes) {
-    struct test_image_reader *r=opaque;
-    if(r->held)return -EBUSY;
-    r->held=true;r->acquires++;*object=r->object;*bytes=r->bytes;return 0;
-}
-static int test_image_put(void *opaque) {
-    struct test_image_reader *r=opaque;assert(r->held);
-    if(r->fail_put)return -EIO;
-    r->held=false;r->puts++;return 0;
-}
-static int test_image_release(void *opaque) {
-    struct test_image_reader *r=opaque;assert(!r->held);
-    if(r->fail_release)return -EIO;
-    int rc=mos_role_object_free(r->object);if(!rc)r->releases++;return rc;
-}
-static void image_reader_states(void) {
-    struct source_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b)),*other=calloc(1,sizeof(*other));assert(a && b && other);
-    struct test_image_reader readers[2]={{.bytes=8192},{.bytes=12288}};
-    struct source_image images[2]={source_default_image,source_default_image};
-    for(unsigned i=0;i<2;i++) {
-        struct test_image_reader *r=&readers[i];struct source_image *input=&images[i];
-        assert(mos_role_ram_alloc(4,r->bytes,64,&r->object)==0);
-        input->bytes=r->bytes;input->captured_kv=false;input->reader=r;
-        input->acquire=test_image_acquire;input->put=test_image_put;input->release=test_image_release;
-        u64 address,bytes;u32 tier;assert(mos_role_object_location(r->object,&address,&bytes,&tier)==0);
-        memset(role_va(address),0,bytes);struct mos_native_model_header *h=role_va(address);
-        memcpy(h->magic,"MOSNAT01",8);h->version=2;h->header_bytes=4096;
-        h->attention_backend=1;h->attention_maximum=input->attention_maximum;
-        h->bytes=bytes;h->weights_offset=4096;h->programs_offset=bytes;
-        h->rope_offset=4096;h->tensors=input->tensor_count;h->programs=input->program_count;
-    }
-    assert(source_bind_image(a,&images[0])==0 && source_bind_image(b,&images[1])==0);
-    assert(source_image_acquire(a)==0 && source_image_acquire(a)==0 && readers[0].acquires==1);
-    assert(source_image_acquire(b)==0 && a->image.physical!=b->image.physical && a->image.bytes==8192 && b->image.bytes==12288);
-    assert(source_bind_image(other,&images[1])==0 && source_image_acquire(other)==-EBUSY);
-    assert(source_unload(other)==0 && readers[1].held && !readers[1].puts);
-    readers[0].fail_put=true;
-    assert(source_unload(a)==-EIO && a->image_held && readers[0].held);
-    readers[0].fail_put=false;readers[0].fail_release=true;
-    assert(source_unload(a)==-EIO && !a->image_held && a->image_release_pending && readers[0].puts==1);
-    assert(source_image_acquire(a)==-EBUSY && readers[0].acquires==1);
-    assert(source_unload(a)==-EIO && readers[0].puts==1 && readers[1].held);
-    readers[0].fail_release=false;
-    assert(source_unload(a)==0 && !a->input && readers[0].puts==1 && readers[0].releases==1);
-    assert(source_unload(b)==0 && readers[1].puts==1 && readers[1].releases==1);
-    /* Validation failure still owes put/release to the selected reader. */
-    struct test_image_reader *r=&readers[0];r->bytes=8192;
-    assert(mos_role_ram_alloc(4,r->bytes,64,&r->object)==0);
-    memset(context_objects[r->object.slot].data,0,r->bytes);
-    assert(source_bind_image(a,&images[0])==0 && source_image_acquire(a)==-EINVAL && a->image_held);
-    assert(source_unload(a)==0 && readers[0].puts==2 && readers[0].releases==2 && readers[1].puts==1);
-    struct source_image invalid=images[0];invalid.acquire=NULL;
-    assert(source_bind_image(a,&invalid)==-EINVAL && !a->input);
-    free(a);free(b);free(other);
 }
 static void directory_lifetime(void) {
     struct source_instance *m=calloc(1,sizeof(*m));assert(m);
-    struct source_image original=source_default_image,foreign=source_default_image;
+    struct source_image original=native_fixture_image,foreign=native_fixture_image;
     original.captured_kv=foreign.captured_kv=false;
     assert(!source_bind_image(m,&original)&&m->binding_input==&original);
     m->runtime_image=original;m->input=&m->runtime_image;m->descriptor_bound=true;
@@ -500,7 +456,7 @@ static void directory_lifetime(void) {
 }
 static void heterogeneous_layouts(void) {
     struct source_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b));assert(a&&b);
-    struct source_image small=source_default_image,big=source_default_image;
+    struct source_image small=native_fixture_image,big=native_fixture_image;
     small.captured_kv=big.captured_kv=false;
     big.program_family=1;big.layer_count=36;big.hidden_size=4096;big.intermediate_size=12288;
     big.query_heads=32;big.kv_heads=8;big.head_dim=128;big.vocab_size=151936;
@@ -509,11 +465,11 @@ static void heterogeneous_layouts(void) {
     assert(!source_bind_image(a,&small)&&!source_bind_image(b,&big));
     const struct source_layout *x=source_layout_for(a),*y=source_layout_for(b);
     assert(x->scratch_bytes==SOURCE_SCRATCH_BYTES&&x->metadata_bytes==SOURCE_METADATA_BYTES);
-    assert(x->kv_region==SOURCE_KV_REGION&&x->cell_bytes==MOS_NATIVE_KV_CELL_BYTES);
+    assert(x->kv_region==SOURCE_KV_REGION&&x->cell_bytes==(native_fixture_layout.cell_bytes));
     assert(x->rows==8192&&y->rows==2048&&x->hidden_bytes==2048&&y->hidden_bytes==8192);
     assert(x->frames==812&&y->frames==8192&&y->cell_bytes==2048&&y->kv_slots==32769);
     assert(y->vllm_metadata==16U*65536U&&x->vllm_metadata==0);
-    b->live=true;source_kv_pool_init(b);
+    b->live=true;fixture_pool_init(b);
     struct engine_instance *bound=calloc(1,sizeof(*bound));assert(bound);
     bound->image_key=big.key;bound->model=*b;
     u64 bounds[12];assert(!mos_engine_instance_bounds(bound,bounds));
@@ -544,7 +500,7 @@ static void heterogeneous_layouts(void) {
         assert(!source_metadata_bind(m));
         assert(m->forward.positions-m->forward.ids==(u64)source_layout_for(m)->rows*8);
         assert(m->forward.indices>=m->metadata.va&&m->forward.indices<m->metadata.va+m->metadata.bytes);
-        m->live=true;source_kv_pool_init(m);
+        m->live=true;fixture_pool_init(m);
     }
     assert(b->vllm_metadata>=b->metadata.va&&b->vllm_metadata+16U*65536U<=b->metadata.va+b->metadata.bytes);
     const u32 prompt[]={10,20,30};struct mos_work wa={.handle={.slot=0},.request=701,.count=3},wb=wa;wb.request=702;
@@ -560,7 +516,7 @@ static void instance_states(void) {
     assert(a && b);
     const struct mos_native_tensor_source tensor_a={.name="weight",.offset=4096+128,.bytes=64};
     const struct mos_native_tensor_source tensor_b={.name="weight",.offset=4096+256,.bytes=64};
-    struct source_image image_a=source_default_image,image_b=source_default_image;
+    struct source_image image_a=native_fixture_image,image_b=native_fixture_image;
     image_a.captured_kv=image_b.captured_kv=false;
     image_a.tensors=&tensor_a;image_a.tensor_count=1;
     image_b.tensors=&tensor_b;image_b.tensor_count=1;
@@ -920,11 +876,11 @@ static void kernel_registry_states(void) {
     assert(mos_init(0)==0 && mos_init(0)==-EBUSY);
     u64 a=mos_instance_default(),b=0;assert(a);
     const char *public_name=mos_instance_model_name(a);assert(public_name&&*public_name);
-    assert(mos_instance_image_key(a)==MOS_NATIVE_CATALOG_KEY);
+    assert(mos_instance_image_key(a)==1ULL);
     assert(mos_instance_create(99,0,&b)==-EINVAL && !b);
-    assert(mos_instance_create(MOS_NATIVE_CATALOG_KEY,0,&b)==0 && b && b!=a);
-    struct mos_instance_info info;assert(mos_instance_next(0,&info)==1 && info.id==b && info.image==MOS_NATIVE_CATALOG_KEY);
-    assert(mos_instance_next(b,&info)==1 && info.id==a && info.image==MOS_NATIVE_CATALOG_KEY);
+    assert(mos_instance_create(1ULL,0,&b)==0 && b && b!=a);
+    struct mos_instance_info info;assert(mos_instance_next(0,&info)==1 && info.id==b && info.image==1ULL);
+    assert(mos_instance_next(b,&info)==1 && info.id==a && info.image==1ULL);
     assert(mos_instance_next(a,&info)==0);
     struct mos_ready_work ready={.prefill=1};
     assert(mos_instance_gather_ready(a,NULL,0)==-EINVAL);
@@ -934,14 +890,14 @@ static void kernel_registry_states(void) {
     assert(mos_instance_gather_ready(a,&ready,0)==1);
     assert(mos_instance_gather_ready(b,&ready,0)==1);
     u64 rejected=0;role_fixture_outputs=0;
-    assert(mos_instance_create(MOS_NATIVE_CATALOG_KEY,0,&rejected)<0 && !rejected);role_fixture_outputs=2;
+    assert(mos_instance_create(1ULL,0,&rejected)<0 && !rejected);role_fixture_outputs=2;
     assert(mos_instance_next(0,&info)==1 && info.id==b);
     /* A failed engine retirement OR rejected metadata free must retain a
      * discoverable failed owner, which can be retried without losing a lease. */
     for(unsigned failure=1;failure<=2;failure++) {
         role_fixture_outputs=0;reject_registry_free=failure;
-        assert(mos_instance_create(MOS_NATIVE_CATALOG_KEY,0,&rejected)<0 && !rejected);
-        assert(mos_instance_next(0,&info)==1 && info.state==4 && info.image==MOS_NATIVE_CATALOG_KEY);
+        assert(mos_instance_create(1ULL,0,&rejected)<0 && !rejected);
+        assert(mos_instance_next(0,&info)==1 && info.state==4 && info.image==1ULL);
         u64 failed=info.id;struct mos_accounting unavailable;
         assert(mos_stats_for(failed,&unavailable)==-EIO);
         u64 management[3]={91,92,93};
@@ -978,13 +934,13 @@ static void kernel_registry_states(void) {
     finish_registered(a);
     assert(mos_stop()==0 && !service_engine);
     assert(mos_instance_model_name(a)==public_name&&mos_engine_native_model_name()==public_name);
-    assert(mos_engine_native_model_key()==MOS_NATIVE_CATALOG_KEY);
+    assert(mos_engine_native_model_key()==1ULL);
     assert(mos_reload()==0 && mos_instance_default()==a);
     assert(mos_instance_model_name(a)==public_name&&mos_engine_native_model_name()==public_name);
     assert(mos_admit(9,7,role_fixture_input,3,2,0,&ha)==0);finish_registered(a);
     assert(mos_stop()==0);reject_registry_free=2;
     assert(mos_instance_destroy(a)==-EIO&&mos_instance_default()==a);
-    assert(mos_instance_model_name(a)==public_name&&mos_engine_native_model_key()==MOS_NATIVE_CATALOG_KEY);
+    assert(mos_instance_model_name(a)==public_name&&mos_engine_native_model_key()==1ULL);
     reject_registry_free=0;
     assert(mos_instance_destroy(a)==0 && !mos_instance_default());
     assert(!mos_instance_model_name(a)&&!mos_instance_image_key(a));
@@ -995,7 +951,7 @@ static void kernel_registry_states(void) {
      * without a generated Rust Image. No GPU arithmetic is exercised. */
     struct engine_instance *adopted=NULL;assert(!mos_engine_instance_create(&adopted));
     char input_name[]="CPU-adopted-input";
-    struct source_image actual=source_default_image;actual.key=9;actual.name=input_name;
+    struct source_image actual=native_fixture_image;actual.key=9;actual.name=input_name;
     actual.batch=2;actual.rows=16;actual.sequence=16;actual.output=15;actual.kv_slots=33;
     adopted->image_key=actual.key;adopted->model.input=&actual;adopted->model.live=true;
     assert(!source_layout_derive(&actual,&adopted->model.layout));
@@ -1050,11 +1006,11 @@ static void captured_context_handback(void) {
 }
 /* Actual Flash owner adapter with controlled model-span fences. No device
  * arithmetic is substituted; this tests Request and span lifetimes only. */
-struct flash_span_fixture {const int *tokens;u32 rows,position,posts;bool pending,complete,reset;u32 seen_rows[8],seen_pos[8];int output[8];};
+struct flash_span_fixture {const int *tokens;u32 rows,position,posts;bool pending,complete,state_pending;u32 seen_rows[8],seen_pos[8];int output[8];};
 static struct flash_span_fixture flash_span;
 u32 mos_strata_model_capacity(void *p){assert(p==&flash_span);return ARRAY_SIZE(flash_span.output);}
-int mos_strata_model_reset_post(void *p){assert(p==&flash_span&&!flash_span.pending);flash_span.reset=true;return 0;}
-int mos_strata_model_reset_poll(void *p){assert(p==&flash_span&&flash_span.reset);flash_span.reset=false;return 1;}
+int mos_strata_model_state_post(void *p){assert(p==&flash_span&&!flash_span.pending);flash_span.state_pending=true;return 0;}
+int mos_strata_model_state_poll(void *p){assert(p==&flash_span&&flash_span.state_pending);flash_span.state_pending=false;return 1;}
 int mos_strata_model_post(void *p,u32 phase,const int *tokens,u32 rows,u32 position,struct mos_speculation *verify) {
  assert(phase==(position>=10));
  assert(p==&flash_span&&!flash_span.pending&&!verify&&rows&&rows<=ARRAY_SIZE(flash_span.output));
@@ -1138,8 +1094,8 @@ static void captured_request_rows(void) {
 }
 static void native_only_admissions(void) {
     struct engine_instance *c=calloc(1,sizeof(*c));assert(c);
-    struct source_image image=source_default_image;image.captured_kv=true;
-    c->model.input=&image;c->model.live=true;source_kv_pool_init(&c->model);
+    struct source_image image=native_fixture_image;image.captured_kv=true;
+    c->model.input=&image;c->model.live=true;fixture_pool_init(&c->model);
     u32 prompt[2048]={0};
     struct mos_work w={.handle={.slot=SOURCE_REQUESTS-1},.request=1,.count=128};
     unsigned before=captured_reserves;
@@ -1161,7 +1117,7 @@ static void native_only_admissions(void) {
     free(c);puts("NATIVE_ADMISSION_HOST_PASS long_and_context_miss_keeps_native=1 restored_prefix_native_only=1 no_gpu_math=1");
 }
 static void long_request_pool(void) {
-    struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;source_kv_pool_init(model);
+    struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;fixture_pool_init(model);
     u32 *prompt=calloc(SOURCE_SEQUENCE,sizeof(*prompt));assert(prompt);
     struct mos_work w={.handle={.slot=MOS_REQUEST_CAPACITY-1},.request=42};
     const u32 counts[]={2048,SOURCE_SEQUENCE-128,SOURCE_SEQUENCE-594,1};
@@ -1185,7 +1141,7 @@ static void long_request_pool(void) {
     free(prompt);free(model->forward.layers);free(model);
 }
 static void request_metadata_free_failure(void) {
-    struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;source_kv_pool_init(model);
+    struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;fixture_pool_init(model);
     u32 prompt[3]={10,20,30};
     struct mos_work a={.handle={.slot=0},.request=71,.count=3},b={.handle={.slot=1},.request=72,.count=3};
     assert(!source_reserve_budget(model,&a,prompt,2));u32 first=model->slot[0][0];
@@ -1236,14 +1192,14 @@ static void prefix_block_lifetimes(void) {
     u32 private_tail=model->slot[1][16];
     const u32 mock_slots=128;
     model->kv=(struct source_object){.mapped=true,.tier=1,.va=0x7500000000,
-        .bytes=(u64)model->forward.layer_count*2*mock_slots*MOS_NATIVE_KV_CELL_BYTES};
+        .bytes=(u64)model->forward.layer_count*2*mock_slots*(native_fixture_layout.cell_bytes)};
     model->kv.physical=(uintptr_t)calloc(1,model->kv.bytes);assert(model->kv.physical);
     for(u32 i=0;i<model->forward.layer_count;i++) {
         struct mos_native_layer *l=&model->forward.layers[i];
-        l->k=model->kv.va+(u64)i*2*mock_slots*MOS_NATIVE_KV_CELL_BYTES;
-        l->v=l->k+(u64)mock_slots*MOS_NATIVE_KV_CELL_BYTES;
-        memset((u8 *)role_va(model->kv.physical)+l->k-model->kv.va+(u64)model->slot[0][16]*MOS_NATIVE_KV_CELL_BYTES,i+1,MOS_NATIVE_KV_CELL_BYTES);
-        memset((u8 *)role_va(model->kv.physical)+l->v-model->kv.va+(u64)model->slot[0][16]*MOS_NATIVE_KV_CELL_BYTES,i+65,MOS_NATIVE_KV_CELL_BYTES);
+        l->k=model->kv.va+(u64)i*2*mock_slots*(native_fixture_layout.cell_bytes);
+        l->v=l->k+(u64)mock_slots*(native_fixture_layout.cell_bytes);
+        memset((u8 *)role_va(model->kv.physical)+l->k-model->kv.va+(u64)model->slot[0][16]*(native_fixture_layout.cell_bytes),i+1,(native_fixture_layout.cell_bytes));
+        memset((u8 *)role_va(model->kv.physical)+l->v-model->kv.va+(u64)model->slot[0][16]*(native_fixture_layout.cell_bytes),i+65,(native_fixture_layout.cell_bytes));
     }
     completion=1;copy_count=0;unsigned before=posts;
     assert(!source_prefix(model,2,&b) && posts-before==2*model->forward.layer_count);
@@ -1251,8 +1207,8 @@ static void prefix_block_lifetimes(void) {
     assert(model->slot[1][16]==private_tail && private_tail!=model->slot[0][16]);
     for(u32 i=0;i<model->forward.layer_count;i++) {
         struct mos_native_layer *l=&model->forward.layers[i];
-        assert(*((u8 *)role_va(model->kv.physical)+l->k-model->kv.va+(u64)private_tail*MOS_NATIVE_KV_CELL_BYTES)==i+1);
-        assert(*((u8 *)role_va(model->kv.physical)+l->v-model->kv.va+(u64)private_tail*MOS_NATIVE_KV_CELL_BYTES)==i+65);
+        assert(*((u8 *)role_va(model->kv.physical)+l->k-model->kv.va+(u64)private_tail*(native_fixture_layout.cell_bytes))==i+1);
+        assert(*((u8 *)role_va(model->kv.physical)+l->v-model->kv.va+(u64)private_tail*(native_fixture_layout.cell_bytes))==i+65);
     }
     assert(model->kv_blocks[block].refs==3);
     assert(!source_release(model,&a) && model->kv_blocks[block].refs==2);
@@ -1270,7 +1226,7 @@ static void prefix_block_lifetimes(void) {
 static void prefix_aligned_blocks(void) {
     struct engine_instance *engine=calloc(1,sizeof(*engine));assert(engine);
     struct source_instance *model=&engine->model;
-    model->live=true;source_kv_pool_init(model);
+    model->live=true;fixture_pool_init(model);
     struct mos_work cache={.handle={.slot=SOURCE_REQUESTS},.request=~0U,.count=1024};
     assert(!engine_prefix(engine,0,&cache));
     /* The real last Request and dedicated cache owner coexist. */
@@ -1303,7 +1259,7 @@ static void prefix_aligned_blocks(void) {
 }
 static void fragmented_request_blocks(void) {
     struct source_instance *model=calloc(1,sizeof(*model));assert(model);
-    model->live=true;source_kv_pool_init(model);u32 initial=model->free_blocks;
+    model->live=true;fixture_pool_init(model);u32 initial=model->free_blocks;
     u32 prompt[49]={0};struct mos_work w[4];
     for(u32 i=0;i<4;i++)w[i]=(struct mos_work){.handle={.slot=i},.request=100+i,.count=i==3?49:17};
     for(u32 i=0;i<3;i++)assert(!source_reserve_budget(model,w+i,prompt,1));
@@ -1321,7 +1277,7 @@ static void fragmented_request_blocks(void) {
     free(seen);free(model->forward.layers);free(model);
 }
 static void request_capacity_pool(void) {
-    struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;source_kv_pool_init(model);
+    struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;fixture_pool_init(model);
     u32 prompt[128]={0};struct mos_work work[MOS_REQUEST_CAPACITY];
     bool *seen=calloc(source_kv_slots(model),sizeof(*seen));assert(seen);
     for(u32 owner=0;owner<MOS_REQUEST_CAPACITY;owner++) {
@@ -1360,6 +1316,7 @@ static void uncertain_move_lifetime(void) {
     free(model);
 }
 int main(void) {
+    assert(!source_layout_derive(&native_fixture_image,&native_fixture_layout));
     uncertain_move_lifetime();
     captured_request_rows();
     request_capacity_pool();
@@ -1376,7 +1333,7 @@ int main(void) {
      * by the unchanged full GPU lifecycle gate. This host case checks backing. */
     {
         static struct source_instance reloaded;
-        const u32 ids[64]={0};struct source_image image=source_default_image;
+        const u32 ids[64]={0};struct source_image image=native_fixture_image;
         image.training_forward_ids=ids;reloaded.input=&image;
         struct mos_object_id id;
         assert(mos_role_ram_alloc(4,128,64,&id)==0);
@@ -1428,7 +1385,6 @@ int main(void) {
     instance_kv_bindings();
     parking_states();
     instance_mapping_bounds();adjacent_compute_dependencies();prepared_compute_reuse();
-    image_reader_states();
     directory_lifetime();
     heterogeneous_layouts();
     instance_states();
@@ -1591,7 +1547,7 @@ int main(void) {
     completion=1;assert(source_poll(&source_model,out)==1 && source_model.positions[0]==w.count);
     /* A Request restores RAM-resident KV through two MMU fences and a copy
      * semaphore while retaining hot weights, regardless of its row count. */
-    assert(source_release(&source_model,&w)==0);source_kv_pool_init(&source_model);
+    assert(source_release(&source_model,&w)==0);fixture_pool_init(&source_model);
     source_model.move_va=0x4700000000;
     struct source_object *objects[]={&source_model.kv,&source_model.weights};
     for(unsigned j=0;j<2;j++) {

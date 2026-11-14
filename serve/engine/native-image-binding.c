@@ -57,23 +57,14 @@ static int source_image_header_poll(struct source_instance *model) {
     int rc=role_native_image_stream_read(model->image_reader,0,page,4096);if(rc)return rc<0?rc:-EIO;
     struct mos_native_model_header h;memcpy(&h,page,sizeof(h));
     if(memcmp(h.magic,"MOSNAT01",8) || h.bytes!=model->image_disk_bytes)return -EINVAL;
-    if(h.version==2) {
-#ifdef MOS_NATIVE_RUNTIME_ONLY
-        return -EOPNOTSUPP;
-#else
-        if(model->input->directory_required)return -EOPNOTSUPP;
-        if(h.bytes!=model->input->bytes || memcmp(page,native_expected_header,sizeof(h)))return -EINVAL;
-#endif
-    } else {
-        struct mos_native_descriptor_locator loc;
-        rc=mos_native_descriptor_locate(page,model->image_disk_bytes,&loc);if(rc)return rc;
-    }
+    struct mos_native_descriptor_locator loc;
+    rc=mos_native_descriptor_locate(page,model->image_disk_bytes,&loc);if(rc)return rc;
     model->image_header_read=true;return 0; /* one completed transport pass */
 }
 static int source_image_directory_poll(struct source_instance *model) {
     const u8 *page=role_va(model->image_header.physical);
     struct mos_native_model_header h;memcpy(&h,page,sizeof(h));
-    if(h.version==2 || model->descriptor_bound)return 1;
+    if(model->descriptor_bound)return 1;
     struct mos_native_descriptor_locator loc;
     int rc=mos_native_descriptor_locate(page,model->image_disk_bytes,&loc);if(rc)return rc;
     if(!model->descriptor.allocated) {

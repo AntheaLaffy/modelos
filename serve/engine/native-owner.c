@@ -18,11 +18,7 @@
 #include "native-forward.h"
 #include "native-vllm.h"
 #include "native-vllm-plan.h"
-#include "native-image-data.h"
 #include "training-state-data.h"
-#ifndef MOS_NATIVE_PROGRAM_FAMILY
-#define MOS_NATIVE_PROGRAM_FAMILY 0U /* retained legacy generated metadata */
-#endif
 #define SOURCE_KERNELS 28U
 #define SOURCE_BASE_PROGRAM_ROLES (SOURCE_KERNELS+17U)
 #if MOS_TRAINING_EXTRA_ROLES
@@ -40,19 +36,6 @@
 #endif
 #define SOURCE_FAULT_ROLE SOURCE_PROGRAM_ROLES
 #define SOURCE_VLLM_GROUPS 16U
-#ifndef MOS_NATIVE_RUNTIME_ONLY
-#if MOS_NATIVE_PROGRAM_FAMILY == 1
-#define SOURCE_FRAMES (512U*SOURCE_VLLM_GROUPS)
-#define SOURCE_VLLM_METADATA (SOURCE_VLLM_GROUPS*65536U)
-#define SOURCE_VLLM_SCRATCH ((u64)SOURCE_ROWS*(4*SOURCE_HIDDEN_BYTES+SOURCE_QUERY_BYTES+MOS_NATIVE_KV_HEADS*MOS_NATIVE_HEAD_DIM*2)+(16ULL<<20))
-#else
-#define SOURCE_FRAMES ((MOS_NATIVE_LAYERS+1U)*SOURCE_KERNELS)
-#define SOURCE_VLLM_METADATA 0U
-#define SOURCE_VLLM_SCRATCH 0ULL
-#endif
-#define SOURCE_QMD_OFFSET (SOURCE_FRAMES*SOURCE_CONSTANT_BYTES)
-#define SOURCE_COMMAND_BYTES (SOURCE_FRAMES*30U*sizeof(u32))
-#endif
 #define SOURCE_TRAINING_FRAMES 1024U
 #define SOURCE_FRAME_BYTES 2560U
 #define SOURCE_CONSTANT_BYTES 2048U
@@ -64,20 +47,6 @@ static_assert(SOURCE_QMD_BYTES==512,"frame staging extents");
 #define SOURCE_REQUESTS MOS_REQUEST_CAPACITY
 /* Prefix index metadata has its own owner, outside the dispatch row table. */
 #define SOURCE_OWNERS (SOURCE_REQUESTS+1U)
-#ifndef MOS_NATIVE_RUNTIME_ONLY
-#define SOURCE_ROWS MOS_NATIVE_ROWS
-#define SOURCE_SEQUENCE MOS_NATIVE_MAX_SEQUENCE
-#define SOURCE_KV_SLOTS MOS_NATIVE_KV_SLOTS
-#ifdef MOS_CAPTURED_KV_SLOTS
-#define SOURCE_STORAGE_SLOTS ((SOURCE_KV_SLOTS>MOS_CAPTURED_KV_SLOTS)?SOURCE_KV_SLOTS:MOS_CAPTURED_KV_SLOTS)
-extern int mos_gpu_kv(u32,u64 *,u64 *);
-#else
-#define SOURCE_STORAGE_SLOTS SOURCE_KV_SLOTS
-#endif
-/* Allocation granularity, independent of the kernel's per-token index ABI.
- * Cell zero remains the kernels' sentinel; complete blocks start at cell one. */
-#define SOURCE_KV_BLOCKS ((SOURCE_STORAGE_SLOTS-1)/SOURCE_KV_BLOCK_TOKENS)
-#endif
 #define SOURCE_KV_BLOCK_TOKENS 16U
 struct source_kv_block {u32 refs,next;};
 /* Native KV is backed elastically (quote 186, one VRAM budget): its VA spans
@@ -85,39 +54,12 @@ struct source_kv_block {u32 refs,next;};
  * layer and K/V half, as admitted Requests need blocks; it is unmapped again
  * when the model idles or parks. Other models keep what Qwen does not use. */
 #define SOURCE_KV_CHUNK_BYTES (2ULL<<20)
-#ifndef MOS_NATIVE_RUNTIME_ONLY
-#define SOURCE_KV_CHUNK_TOKENS ((u32)(SOURCE_KV_CHUNK_BYTES/MOS_NATIVE_KV_CELL_BYTES))
-#define SOURCE_KV_CHUNKS ((SOURCE_STORAGE_SLOTS+SOURCE_KV_CHUNK_TOKENS-1)/SOURCE_KV_CHUNK_TOKENS+1)
-/* Each layer's K and V half starts on a chunk boundary, so a chunk maps
- * whole 2 MiB pages; the halves' stride is host-side layout only. */
-#define SOURCE_KV_REGION ((((u64)SOURCE_KV_SLOTS*MOS_NATIVE_KV_CELL_BYTES)+SOURCE_KV_CHUNK_BYTES-1)&~(SOURCE_KV_CHUNK_BYTES-1))
-#endif
 #define SOURCE_KV_IDLE_CHUNKS 1U
 struct source_kv_piece {struct mos_object_id id;u64 map;};
 #define SOURCE_ATTN_INDICES 4096U
 /* A Step's causal index lists cover Requests, not every prefill row.
  * A prefill row contributes a new query; its prior prefix appears once per
  * Request. Decode contributes one list per Request as well. */
-#ifndef MOS_NATIVE_RUNTIME_ONLY
-#define SOURCE_INDEX_CAPACITY ((u64)SOURCE_REQUESTS*SOURCE_SEQUENCE)
-#define SOURCE_METADATA_BYTES (SOURCE_INDEX_CAPACITY*8+(u64)SOURCE_ROWS*128+65536+SOURCE_VLLM_METADATA)
-#define SOURCE_ATTN_SPLITS (SOURCE_ATTN_INDICES+SOURCE_INDEX_CAPACITY*8)
-#define SOURCE_ATTN_UNEVEN (SOURCE_ATTN_SPLITS+4096U)
-#define SOURCE_INPUT_IDS (SOURCE_ATTN_UNEVEN+4096U)
-#define SOURCE_INPUT_POSITIONS (SOURCE_INPUT_IDS+SOURCE_ROWS*8U)
-#define SOURCE_INPUT_SLOTS (SOURCE_INPUT_POSITIONS+SOURCE_ROWS*8U)
-#define SOURCE_INPUT_LENGTHS (SOURCE_INPUT_SLOTS+SOURCE_ROWS*8U)
-#define SOURCE_INPUT_QO (SOURCE_INPUT_LENGTHS+SOURCE_ROWS*4U)
-#define SOURCE_ATTN_BYTES (SOURCE_INPUT_QO+4096U)
-/* Row tensors plus output/attention workspaces for the admitted Requests.
- * Page rounding covers the per-view alignment gaps and the counter page. */
-#define SOURCE_HIDDEN_BYTES (MOS_NATIVE_HIDDEN*2U)
-#define SOURCE_QUERY_BYTES (MOS_NATIVE_QUERY_HEADS*MOS_NATIVE_HEAD_DIM*2U)
-#define SOURCE_QKV_BYTES ((MOS_NATIVE_QUERY_HEADS+2U*MOS_NATIVE_KV_HEADS)*MOS_NATIVE_HEAD_DIM*2U)
-#define SOURCE_GATE_BYTES (MOS_NATIVE_INTERMEDIATE*4U)
-#define SOURCE_ACTIVATION_BYTES (MOS_NATIVE_INTERMEDIATE*2U)
-#define SOURCE_SCRATCH_BYTES ALIGN((u64)SOURCE_ROWS*(2*SOURCE_HIDDEN_BYTES+SOURCE_QKV_BYTES+SOURCE_QUERY_BYTES+SOURCE_GATE_BYTES+SOURCE_ACTIVATION_BYTES+MOS_NATIVE_HIDDEN*8*2)+(u64)SOURCE_REQUESTS*(MOS_NATIVE_QUERY_HEADS*8*MOS_NATIVE_HEAD_DIM*4+MOS_NATIVE_QUERY_HEADS*8*4+SOURCE_HIDDEN_BYTES+MOS_NATIVE_VOCAB*6)+SOURCE_ATTN_BYTES+65536+SOURCE_VLLM_SCRATCH,2ULL<<20)
-#endif
 struct source_object {struct mos_object_id id;u64 physical,bytes,va,map;u32 tier;bool allocated,mapped;
  struct mos_group_image group_image;struct mos_group group;struct mos_residency resident;};
 struct source_qmd_template {u32 grid[3],block[3],shared,words[96];bool valid;};
@@ -154,62 +96,8 @@ struct source_image {
      * every Instance borrowing it; no default-disk fallback is permitted. */
     u32 disk_slot;
     bool disk_slot_valid;
-    void *reader;
-    int (*acquire)(void *,struct mos_object_id *,u64 *);
-    int (*put)(void *);
-    int (*release)(void *);
 };
-static int source_default_acquire(void *reader,struct mos_object_id *object,u64 *bytes) {
-    return role_gpu_image_acquire(object,bytes);
-}
-static int source_default_put(void *reader) {return role_gpu_image_put();}
-static int source_default_release(void *reader) {return role_gpu_image_release();}
-/* An explicit immutable source slot is carried through the entire borrower
- * lifetime. No foreign descriptor uses the default Image's put/release. */
-static int source_slot_acquire(void *reader,struct mos_object_id *object,u64 *bytes) {
-    return role_image_source_acquire(*(const u32 *)reader,object,bytes);
-}
-static int source_slot_put(void *reader) {return role_image_source_put(*(const u32 *)reader);}
-static int source_slot_release(void *reader) {return role_image_source_release(*(const u32 *)reader);}
-static const struct source_image source_default_image={
-#ifdef MOS_NATIVE_RUNTIME_ONLY
-    .directory_required=true,
-#else
-    .bytes=MOS_NATIVE_IMAGE_BYTES,.tensors=native_tensor_sources,.programs=native_program_sources,
-    .program_family=MOS_NATIVE_PROGRAM_FAMILY,
-    .tensor_count=ARRAY_SIZE(native_tensor_sources),.program_count=ARRAY_SIZE(native_program_sources),
-    .attention_maximum=MOS_NATIVE_ATTENTION_MAXIMUM,
-    .layer_count=MOS_NATIVE_LAYERS,.hidden_size=MOS_NATIVE_HIDDEN,.intermediate_size=MOS_NATIVE_INTERMEDIATE,
-    .query_heads=MOS_NATIVE_QUERY_HEADS,.kv_heads=MOS_NATIVE_KV_HEADS,.head_dim=MOS_NATIVE_HEAD_DIM,
-    .vocab_size=MOS_NATIVE_VOCAB,.epsilon_bits=MOS_NATIVE_EPSILON_BITS,.kv_slots=MOS_NATIVE_KV_SLOTS,
-    .sequence=MOS_NATIVE_MAX_SEQUENCE,.output=MOS_NATIVE_MAX_OUTPUT,.batch=MOS_NATIVE_BATCH,.rows=MOS_NATIVE_ROWS,
-    .key=MOS_NATIVE_CATALOG_KEY,.name=MOS_NATIVE_MODEL_NAME,
-#endif
-    .acquire=source_default_acquire,.put=source_default_put,.release=source_default_release,
-#if MOS_TRAINING_PARAMETERS
-    .training_initial=mos_training_initial_weights,
-    .training_initial_bytes=36700160ULL,
-    .training_parameters=training_initial_parameters,.training_parameter_count=MOS_TRAINING_PARAMETERS,
-    .training_step=MOS_TRAINING_RESTORE_STEP,
-#endif
-#if MOS_TRAINING_RESTORE_STEP
-    .training_moments=mos_training_moments,.training_moment_bytes=73400320ULL,
-#endif
-#if MOS_TRAINING_FORWARD
-    .training_forward_ids=training_forward_ids,.training_forward_labels=training_forward_labels,
-#endif
-#if MOS_TRAINING_PROGRAMS
-    .training_derivatives=training_programs,.training_derivative_count=MOS_TRAINING_PROGRAMS,
-#endif
-#if MOS_TRAINING_VIEWS
-    .training_views=training_views,.training_view_count=MOS_TRAINING_VIEWS,
-    .training_qkv_layer_bytes=MOS_TRAINING_QKV_LAYER_BYTES,
-    .training_layer_tape=MOS_TRAINING_LAYER_TAPE,
-#endif
-#ifdef MOS_CAPTURED_KV_SLOTS
-    .captured_kv=true,
-#endif
-};
+static const struct source_image source_default_image={.directory_required=true};
 #include "native-layout.h"
 /* Owner-generated CPU staging is reusable only for an identical complete
  * semantic launch descriptor and row order. GPU descriptors are overwritten
@@ -234,7 +122,7 @@ struct source_instance {
     u64 image_disk_bytes;
     bool image_header_read,descriptor_bound;
     u64 weight_file_offset,storage_owner;
-    bool live,pending,image_held,image_release_pending,context,step_queued;
+    bool live,pending,image_held,context,step_queued;
     bool image_streamed;void *image_reader;
     struct mos_native_image_read image_read;
     bool training_programs,training_loss_programs,training_head_program,training_norm_program,training_down_program,training_silu_program,training_gate_up_program;
@@ -343,20 +231,12 @@ static const struct source_image *source_image_for(const struct source_instance 
     return model->input?model->input:&source_default_image;
 }
 static u32 source_kv_slots(const struct source_instance *model) {
-#ifdef MOS_CAPTURED_KV_SLOTS
-    if(source_uses_captured_kv(model))return MOS_CAPTURED_KV_SLOTS;
-#endif
     return source_layout_for(model)->kv_slots;
 }
 static int source_kv_layer(struct source_instance *model,u32 layer,u64 *k,u64 *v) {
     if(!model->input || layer>=model->input->layer_count || !k || !v)return -EINVAL;
     if(source_uses_captured_kv(model)) {
-#ifdef MOS_CAPTURED_KV_SLOTS
-        if(source_captured_owner!=model)return -EBUSY;
-        return mos_gpu_kv(layer,k,v);
-#else
         return -EOPNOTSUPP;
-#endif
     }
     u64 bytes=(u64)model->input->layer_count*2*source_layout_for(model)->kv_region;
     if(!model->kv.allocated || !model->kv.mapped || model->kv.bytes<bytes ||
@@ -367,7 +247,7 @@ static int source_kv_layer(struct source_instance *model,u32 layer,u64 *k,u64 *v
     return 0;
 }
 static int source_bind_image(struct source_instance *model,const struct source_image *input) {
-    if(!input || !input->acquire || !input->put || !input->release)return -EINVAL;
+    if(!input)return -EINVAL;
     if(input->directory_required) {
         if(model->input)return model->binding_input==input?0:-EBUSY;
         if(input->captured_kv || input->training_parameter_count || input->training_derivative_count ||
@@ -376,7 +256,7 @@ static int source_bind_image(struct source_instance *model,const struct source_i
     }
     if(input->bytes<4096 || !input->tensors || !input->tensor_count ||
        !input->programs || !input->program_count ||
-       !input->attention_maximum || !input->acquire || !input->put || !input->release)return -EINVAL;
+       !input->attention_maximum)return -EINVAL;
     if(input->training_derivative_count>ARRAY_SIZE(model->training_derivatives) ||
        (input->training_derivative_count && !input->training_derivatives))return -ENOSPC;
     /* A partially loaded or retained Instance keeps its original Image too. */
@@ -388,14 +268,7 @@ static int source_bind_image(struct source_instance *model,const struct source_i
     struct source_layout layout;int layout_status=source_layout_derive(input,&layout);
     if(layout_status)return layout_status;
     if(input->captured_kv) {
-#ifndef MOS_CAPTURED_KV_SLOTS
         return -EOPNOTSUPP;
-#else
-        /* Only this Image has a qualified provider in the current capture. */
-        if(input!=&source_default_image)return -EOPNOTSUPP;
-        if(source_captured_owner && source_captured_owner!=model)return -EBUSY;
-        source_captured_owner=model;
-#endif
     }
     if(!model->binding_input)model->binding_input=input;
     model->input=input;model->layout=layout;return 0;
@@ -1036,91 +909,29 @@ static int source_stream_image_acquire_poll(struct source_instance *model) {
     pr_info("ROLE_NATIVE_IMAGE_STREAM bytes=%llu program_ram=%llu weight_stage=1048576\n",model->image_disk_bytes,model->image.bytes);
     return 1;
 }
-/* Legacy callers drive the same bounded cursor. Owner activation uses poll
- * directly and yields between transport calls while retaining the reader. */
-static int source_stream_image_acquire(struct source_instance *model) {
-    int rc;while((rc=source_stream_image_acquire_poll(model))==0)role_pause();
-    return rc==1?0:rc;
-}
 static int source_vllm_post(struct source_instance *,u64);
 #include "native-relocation.c"
 static int source_image_acquire_poll(struct source_instance *model) {
-    if(!model->input || model->image_release_pending)return -EBUSY;
+    if(!model->input)return -EBUSY;
     if(model->image_held)return 1;
-    int streamed=source_stream_image_acquire_poll(model);
-    /* Only old embedded family0 inputs have no streaming descriptor. An
-     * accepted/uncertain reader always retains its original source lease. */
-    if(streamed!=-EOPNOTSUPP || model->image_reader || model->input->program_family ||
-       model->input->directory_required)return streamed;
-    u64 bytes;int rc=model->input->acquire(model->input->reader,&model->image.id,&bytes);if(rc)return rc;
-    model->image_held=true;
-    struct source_object *o=&model->image;
-    rc=mos_role_object_location(o->id,&o->physical,&o->bytes,&o->tier);if(rc)return rc;
-    if(o->tier || o->bytes<bytes)return -EINVAL;
-    /* The byte count is logical input size, distinct from the rounded object. */
-    if(bytes!=model->input->bytes || bytes<sizeof(struct mos_native_model_header))return -EINVAL;
-    const struct mos_native_model_header *h=role_va(o->physical);
-#ifndef MOS_NATIVE_RUNTIME_ONLY
-    if(model->input->disk_slot_valid && memcmp(h,native_expected_header,sizeof(*h)))return -EINVAL;
-#endif
-    if(memcmp(h->magic,"MOSNAT01",8) || h->version!=2 ||
-       h->header_bytes<sizeof(*h) || h->header_bytes>bytes ||
-       h->attention_backend!=(model->input->program_family?2:1) || h->attention_maximum!=model->input->attention_maximum ||
-       h->bytes!=bytes || h->weights_offset<h->header_bytes || h->tensors!=model->input->tensor_count ||
-       h->programs!=model->input->program_count || h->programs_offset>bytes ||
-       h->programs_bytes>bytes-h->programs_offset || bytes-h->programs_offset-h->programs_bytes>=4096 || h->rope_offset<h->weights_offset ||
-       h->rope_offset-h->weights_offset<h->weights_bytes || h->rope_offset>h->programs_offset ||
-       h->rope_bytes>h->programs_offset-h->rope_offset)return -EINVAL;
-    model->weight_file_offset=h->weights_offset;
-    return 1;
+    return source_stream_image_acquire_poll(model);
 }
-static int source_image_acquire(struct source_instance *model) {
-    int rc;while((rc=source_image_acquire_poll(model))==0)role_pause();
-    return rc==1?0:rc;
-}
-/* Keep a successful put distinct from backing release. A failed release
- * is retried on this same Image without consuming the borrower twice. */
+/* The reader and its backing survive every uncertain GPU/Move publication. */
 static int source_image_drop(struct source_instance *model) {
-    if(model->image.mapped || model->ce_load.lease || model->load_copy_active)return -EBUSY;
-    if(model->image_streamed) {
-        if(model->pending)return -EBUSY;
-        int rc=source_retire_object(&model->image);if(rc)return rc;
-        if(model->image_reader){rc=role_native_image_stream_close(model->image_reader);if(rc)return rc;model->image_reader=NULL;}
-        rc=source_retire_object(&model->image_header);if(rc)return rc;
-        model->image_streamed=model->image_held=model->image_header_read=false;
-        memset(&model->image_read,0,sizeof(model->image_read));
-        memset(&model->image,0,sizeof(model->image));return 0;
-    }
-    if(model->image_held) {
-        int rc=model->input->put(model->input->reader);if(rc)return rc;
-        model->image_held=false;model->image_release_pending=true;
-    }
-    if(model->image_release_pending) {
-        int rc=model->input->release(model->input->reader);if(rc)return rc;
-        model->image_release_pending=false;
-        memset(&model->image,0,sizeof(model->image));
-    }
-    return 0;
+    if(model->image.mapped || model->ce_load.lease || model->load_copy_active || model->pending)return -EBUSY;
+    int rc=source_retire_object(&model->image);if(rc)return rc;
+    if(model->image_reader){rc=role_native_image_stream_close(model->image_reader);if(rc)return rc;model->image_reader=NULL;}
+    rc=source_retire_object(&model->image_header);if(rc)return rc;
+    model->image_streamed=model->image_held=model->image_header_read=false;
+    memset(&model->image_read,0,sizeof(model->image_read));
+    memset(&model->image,0,sizeof(model->image));return 0;
 }
-/* The component input remains deliberately unable to enter model serving. */
+/* Presence does not publish a descriptor or admit an unsupported model. */
 static int source_image_present(void) {
-    void *reader=NULL;u64 streamed_bytes;
-    int streamed=role_native_image_stream_open(&reader,&streamed_bytes);
-    if(!streamed) {
-        /* Presence is not admission. The owner reads/checks the actual page
-         * into its aligned RAM Object. Do not DMA into an unaligned probe
-         * stack buffer or reject a v3 input for its changed total size here. */
-        int present=streamed_bytes>=4096?1:-EINVAL;
-        int closed=role_native_image_stream_close(reader);
-        return closed?closed:present;
-    }
-    if(streamed!=-EOPNOTSUPP || source_default_image.program_family)return streamed;
-    struct mos_object_id id;u64 bytes,physical,capacity;u32 tier;
-    const struct source_image *input=&source_default_image;
-    int rc=input->acquire(input->reader,&id,&bytes);if(rc)return rc;
-    rc=mos_role_object_location(id,&physical,&capacity,&tier);
-    int present=!rc && !tier && bytes>=8 && capacity>=bytes && !memcmp(role_va(physical),"MOSNAT01",8);
-    int put=input->put(input->reader);return rc?rc:put?put:present;
+    void *reader=NULL;u64 bytes;
+    int rc=role_native_image_stream_open(&reader,&bytes);if(rc)return rc;
+    int present=bytes>=4096?1:-EINVAL;
+    int closed=role_native_image_stream_close(reader);return closed?closed:present;
 }
 static int source_program_load(struct source_instance *model,unsigned index,const struct mos_native_program_source *input,
     const struct mos_native_symbol *symbols,size_t symbol_count) {

@@ -131,8 +131,7 @@ int mos_engine_native_copy_post(struct engine_instance **out) {
  return rc;
 }
 /* The selected disk is probed by the owner before any Program publication.
- * Legacy v2 still matches the compiled descriptor; v3 has its own directory
- * and is checked against the currently supported owner ABI there. */
+ * Its directory supplies identity/geometry and is checked against the owner ABI. */
 int mos_engine_native_copy_from_post(u32 slot,struct engine_instance **out) {
  if(!role_has_gpu)return -ENODEV;
  u64 descriptor[3];int rc=role_native_image_source_next(slot,descriptor);
@@ -143,9 +142,6 @@ int mos_engine_native_copy_from_post(u32 slot,struct engine_instance **out) {
  c->image_key=0; /* selected disk identity is unknown until its directory */
  c->copy_image.bytes=descriptor[2];
  c->copy_image.disk_slot=slot;c->copy_image.disk_slot_valid=true;
- c->copy_image.reader=&c->copy_image.disk_slot;
- c->copy_image.acquire=source_slot_acquire;c->copy_image.put=source_slot_put;
- c->copy_image.release=source_slot_release;
  rc=source_load_post(&c->model,&c->copy_image);if(rc)c->load_error=rc;return rc;
 }
 int mos_engine_image_poll(struct engine_instance *c) {

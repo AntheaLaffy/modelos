@@ -1522,11 +1522,9 @@ except BlockingIOError:sys.exit(7)
     def test_native_owner_admission_and_fenced_request_lifetimes(self):
         self._native_owner_contract(False)
 
-    def test_native_vllm_family_compiles_with_actual_instance_state(self):
-        self._native_owner_contract(False, image_key=3, family=1)
 
     def test_kernel_registry_scopes_actual_rust_c_instance_entrypoints(self):
-        self._native_owner_contract(True, image_key=3)
+        self._native_owner_contract(True)
 
     def test_ple_inputs_commit_history_after_all_row_fences(self):
         repo = Path(__file__).resolve().parents[1]
@@ -1639,7 +1637,7 @@ except BlockingIOError:sys.exit(7)
             ], check=True)
             subprocess.run([str(executable)], check=True)
 
-    def _native_owner_contract(self, registry, image_key=1, family=0):
+    def _native_owner_contract(self, registry):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "linux").mkdir()
@@ -1648,81 +1646,38 @@ except BlockingIOError:sys.exit(7)
             )
             (root / "platform.h").write_text("/* Host-only platform declarations are supplied by native-owner.c. */\n")
             (root / "training-state-data.h").write_text("#define MOS_TRAINING_PARAMETERS 0U\n")
-            (root / "native-image-data.h").write_text(
-                f"#define MOS_NATIVE_CATALOG_KEY {image_key}ULL\n"
-                "#define MOS_NATIVE_MODEL_NAME \"Qwen3-0.6B\"\n"
-                "#define MOS_NATIVE_BATCH 128U\n"
-                "#define MOS_NATIVE_ROWS 8192U\n"
-                "#define MOS_NATIVE_LAYERS 28U\n"
-                "#define MOS_NATIVE_HIDDEN 1024U\n"
-                "#define MOS_NATIVE_INTERMEDIATE 3072U\n"
-                "#define MOS_NATIVE_QUERY_HEADS 16U\n"
-                "#define MOS_NATIVE_KV_HEADS 8U\n"
-                "#define MOS_NATIVE_HEAD_DIM 128U\n"
-                "#define MOS_NATIVE_EPSILON_BITS 0x358637bdU\n"
-                "#define MOS_NATIVE_MAX_SEQUENCE 8192U\n"
-                "#define MOS_NATIVE_MAX_OUTPUT 8191U\n"
-                "#define MOS_NATIVE_KV_SLOTS 147457U\n"
-                "#define MOS_NATIVE_KV_CELL_BYTES 2048U\n"
-                "#define MOS_NATIVE_VOCAB 151936U\n"
-                "#define MOS_NATIVE_IMAGE_BYTES 4096ULL\n"
-                "#define MOS_NATIVE_ATTENTION_MAXIMUM 2U\n"
-                "static const struct mos_native_tensor_source native_tensor_sources[1];\n"
-                "static const struct mos_native_program_source native_program_sources[1];\n"
-                "static const u8 native_expected_header[216];\n"
-            )
             repo = Path(__file__).resolve().parents[1]
-            if family:
-                # Compile the complete actual owner, not the reduced Step
-                # fixture's substitute Instance, for the production 8B shape.
-                header=root / "native-image-data.h"
-                overrides=dict(MOS_NATIVE_MODEL_NAME='"Qwen3-8B"',MOS_NATIVE_BATCH='16U',
-                    MOS_NATIVE_ROWS='2048U',MOS_NATIVE_LAYERS='36U',MOS_NATIVE_HIDDEN='4096U',
-                    MOS_NATIVE_INTERMEDIATE='12288U',MOS_NATIVE_QUERY_HEADS='32U',
-                    MOS_NATIVE_KV_SLOTS='32769U',MOS_NATIVE_ATTENTION_MAXIMUM='32U')
-                lines=header.read_text().splitlines()
-                header.write_text(f"#define MOS_NATIVE_PROGRAM_FAMILY {family}U\n" + "\n".join(
-                    f"#define {line.split()[1]} {overrides[line.split()[1]]}"
-                    if line.startswith('#define ') and line.split()[1] in overrides else line
-                    for line in lines)+'\n')
-                subprocess.run(['cc','-std=gnu11','-O1','-Werror','-fsyntax-only',
-                    '-I',str(root),'-I',str(repo),str(repo/'tests/native-owner.c')],check=True)
-                return
             link = []
             if registry:
                 # Production Rust now obtains Image metadata from the actual
                 # prepared C context; no generated model Rust input exists.
-                env = dict(os.environ)
-                env.pop("MODELOS_IMAGE_RS", None)
-                subprocess.run(["rustc", "--edition=2021", "--crate-type=staticlib", "-Cpanic=abort", "-Copt-level=1", str(repo / "serve/core/kernel.rs"), "-o", str(root / "core.a")], check=True, env=env)
+                subprocess.run(["rustc", "--edition=2021", "--crate-type=staticlib", "-Cpanic=abort", "-Copt-level=1", str(repo / "serve/core/kernel.rs"), "-o", str(root / "core.a")], check=True)
                 link = [str(root / "core.a")]
-            for captured in (False, True):
-                subprocess.run(
-                    [
-                        "cc",
-                        *(["-DKERNEL_REGISTRY_TEST"] if registry else []),
-                        *(["-DMOS_CAPTURED_KV_SLOTS=73729"] if captured else []),
-                        "-std=gnu11",
-                        "-O1",
-                        "-g",
-                        "-ffunction-sections",
-                        "-fdata-sections",
-                        "-Wl,--gc-sections",
-                        "-fsanitize=address,undefined",
-                        "-I",
-                        str(root),
-                        "-I",
-                        str(repo),
-                        str(repo / "tests/native-owner.c"),
-                        str(repo / "serve/memory/placement.c"),
-                        str(repo / "serve/memory/move.c"),
-                        *link,
-                        "-o",
-                        str(root / "check"),
-                    ],
-                    check=True,
-                )
-                subprocess.run([str(root / "check")], check=True)
+            subprocess.run(
+                [
+                    "cc",
+                    *(["-DKERNEL_REGISTRY_TEST"] if registry else []),
+                    "-std=gnu11",
+                    "-O1",
+                    "-g",
+                    "-ffunction-sections",
+                    "-fdata-sections",
+                    "-Wl,--gc-sections",
+                    "-fsanitize=address,undefined",
+                    "-I",
+                    str(root),
+                    "-I",
+                    str(repo),
+                    str(repo / "serve/engine/tests/native_owner.c"),
+                    str(repo / "serve/memory/placement.c"),
+                    str(repo / "serve/memory/move.c"),
+                    *link,
+                    "-o",
+                    str(root / "check"),
+                ],
+                check=True,
+            )
+            subprocess.run([str(root / "check")], check=True)
 
     def test_linear_fixture_uses_the_actual_forward_abi_and_staging(self):
         import ctypes

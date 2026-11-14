@@ -56,3 +56,19 @@ activates a retained Instance. Existing captured/native selection remains.
 Programs, scratch and captured banks remain allocated. This is partial object
 parking, not full physical eviction, IQ3S offload or a second real model.
 Host tests use simulated GPU fences and do not qualify device arithmetic.
+
+## Runtime native activation
+
+Native model identity, geometry and tensor/Program extents come from the
+selected model disk. native-image-binding.c publishes the checked directory
+and native-layout.h derives storage before any geometry-dependent allocation.
+The owner retains those immutable bytes through Instance teardown. The native
+loader has no compiled default model geometry or embedded v2 input fallback.
+
+Weights use the shared ObjectMemory GPU mapper and become usable after its
+MMU fence. The actual mapper reports their leaf granule; copy, mapping and
+execution uncertainty retains every affected object and reader.
+
+The adjacent tests/native_owner.c fixture exercises the actual C owner and
+Rust registry using explicit runtime fixture data. Its mock completions verify
+ownership, rather than GPU arithmetic or model output.
