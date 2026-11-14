@@ -946,17 +946,25 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
         build = {}
         if system_image:
             build_dir = build_dir.resolve()
-            build = json.loads((build_dir / "build-done.json").read_text())
-            from serve.image.disk import retain_images
-            image_guard = retain_images(Path(build["disk"]).parent)
-            build = json.loads((build_dir / "build-done.json").read_text())
-            if not build["pass_"]:
-                raise ValueError("Run ./modelos build --out DIR first")
-            shutil.copyfile(build["kernel"], job / "bzImage")
-            for name, key in [("libmodelos_gate.so", "gate_library"), ("loadgen", "loadgen")]:
-                source = Path(build.get(key, build_dir / "client" / name))
-                shutil.copyfile(source, job / name)
-                (job / name).chmod(0o755)
+            # A rebuild replaces this directory's files in place (serve/build.py takes
+            # `DIR/.build.lock` exclusively). A job reads build-done.json and copies the kernel,
+            # gate library and loadgen out of it, so without the same lock a rebuild that starts
+            # mid-copy leaves a job with a newer receipt and older binaries, or a truncated one.
+            # Shared, so any number of jobs read concurrently and only a rebuild waits.
+            import fcntl
+            with (build_dir / ".build.lock").open("a") as build_lock:
+                fcntl.flock(build_lock, fcntl.LOCK_SH)
+                build = json.loads((build_dir / "build-done.json").read_text())
+                from serve.image.disk import retain_images
+                image_guard = retain_images(Path(build["disk"]).parent)
+                build = json.loads((build_dir / "build-done.json").read_text())
+                if not build["pass_"]:
+                    raise ValueError("Run ./modelos build --out DIR first")
+                shutil.copyfile(build["kernel"], job / "bzImage")
+                for name, key in [("libmodelos_gate.so", "gate_library"), ("loadgen", "loadgen")]:
+                    source = Path(build.get(key, build_dir / "client" / name))
+                    shutil.copyfile(source, job / name)
+                    (job / name).chmod(0o755)
         else:
             from tools.host_client import build as build_client
             build_client(job)

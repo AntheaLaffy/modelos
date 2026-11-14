@@ -117,5 +117,34 @@ class BenchSubmission(unittest.TestCase):
         source = inspect.getsource(bench.cmd_report)
         self.assertIn('row.get("left_select"', source)
 
+    def test_a_job_holds_the_build_lock_shared_while_it_copies_the_build(self):
+        # serve/build.py takes DIR/.build.lock exclusively and replaces the directory in place.
+        # prepare copies build-done.json's kernel, gate library and loadgen out of that directory,
+        # so without the same lock a rebuild landing mid-copy leaves a newer receipt with older
+        # binaries. Shared: many jobs read at once, only a rebuild waits.
+        import fcntl, inspect, subprocess, sys, tempfile
+        from serve.eval import job as job_module
+        source = inspect.getsource(job_module.prepare_submission)
+        self.assertIn('fcntl.LOCK_SH', source)
+        self.assertIn('.build.lock', source)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / '.build.lock'
+            with path.open('a') as shared:
+                fcntl.flock(shared, fcntl.LOCK_SH)
+                probe = subprocess.run([sys.executable, '-c',
+                    'import fcntl,sys\n'
+                    'f=open(sys.argv[1],"a")\n'
+                    'try: fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB); print("exclusive")\n'
+                    'except BlockingIOError: print("deferred")\n', str(path)],
+                    capture_output=True, text=True)
+                self.assertEqual(probe.stdout.strip(), 'deferred',
+                                 'a build must wait while a job reads the build')
+            # Released: the same build now proceeds, so the lock defers rather than deadlocks.
+            self.assertIn('exclusive', subprocess.run([sys.executable, '-c',
+                'import fcntl,sys\n'
+                'f=open(sys.argv[1],"a")\n'
+                'fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB); print("exclusive")\n', str(path)],
+                capture_output=True, text=True).stdout)
+
 
 if __name__=='__main__':unittest.main()
