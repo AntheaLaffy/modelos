@@ -1,7 +1,20 @@
 /* SPDX-License-Identifier: MIT */
-#ifndef MODELOS_IMAGE_ACTIVATION_ABI_H
-#define MODELOS_IMAGE_ACTIVATION_ABI_H
-#include "core.h"
+#ifndef MODELOS_IMAGE_H
+#define MODELOS_IMAGE_H
+#ifdef __KERNEL__
+#include <linux/types.h>
+#else
+#include <stdbool.h>
+#include <stdint.h>
+typedef uint8_t u8;
+typedef uint32_t u32;
+typedef uint64_t u64;
+#endif
+#include "native.h"
+#include "payload.h"
+/* Image owns the model's immutable description. Engine and provider adapters
+ * import it here; Image does not import Engine or Request definitions. */
+struct mos_model_description {const char *name;u64 context;u32 vocab;};
 struct mos_data_image;
 /* Linux owner adapter to the Rust Image activation state machine.
  * The Image/model pointers and every pending fence remain owned on failure. */

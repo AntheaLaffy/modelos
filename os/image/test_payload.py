@@ -15,7 +15,7 @@ class NativeImageRead(unittest.TestCase):
 #include <stdlib.h>
 #include <string.h>
 typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
-#include "os/image/native.h"
+#include "os/image/image.h"
 static unsigned calls;static int error,corrupt;
 static struct mos_native_model_header header;
 static int role_native_image_stream_read(void *reader,u64 offset,void *out,u32 bytes){
@@ -25,7 +25,7 @@ static int role_native_image_stream_read(void *reader,u64 offset,void *out,u32 b
  else {assert(offset>=header.programs_offset);memset(out,(offset-header.programs_offset)/(1U<<20)+1,bytes);}
  return 0;
 }
-#include "os/image/payload.h"
+#include "os/image/image.h"
 int main(void){
  header=(struct mos_native_model_header){.programs_offset=5ULL<<30,.programs_bytes=(2U<<20)+512,.bytes=(5ULL<<30)+(3U<<20)};
  memcpy(header.magic,"MOSNAT01",8);

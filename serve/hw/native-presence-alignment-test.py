@@ -29,7 +29,7 @@ prefix = r'''
 #include <errno.h>
 #include <alloca.h>
 typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
-#include "os/image/native.h"
+#include "os/image/image.h"
 struct mos_object_id {u64 value;};
 struct source_object {bool allocated;u64 physical,bytes;};
 struct source_image {

@@ -12,7 +12,7 @@ extern int mos_gpu_bind_slots(const struct mos_work *,const u32 *,u32);
 extern int mos_gpu_profile(u32,u64 *),mos_gpu_supports(u32,u32,const struct mos_work *),mos_gpu_resume(void);
 #include "../engine/native-owner.c"
 #include "../offload/sequence.h"
-#include "image.h"
+#include "../../os/image/image.h"
 /* Component controls may omit the offload Image; actual serving links these
  * provider ports from the same canonical Image translation unit. */
 struct mos_data_image;struct mos_text_model;

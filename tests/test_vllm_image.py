@@ -52,7 +52,7 @@ class VllmImageInputs(unittest.TestCase):
             root=Path(temporary);emit_header(manifest,root/'data.h')
             (root/'check.c').write_text('#include <stdint.h>\n#include <string.h>\n'
                 'typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n'
-                '#include "os/image/native.h"\n#include "data.h"\n'
+                '#include "os/image/image.h"\n#include "data.h"\n'
                 '_Static_assert(MOS_NATIVE_PROGRAM_FAMILY==1,"family");\n'
                 '_Static_assert(MOS_NATIVE_LAYERS==36,"layers");\n'
                 '_Static_assert(sizeof(struct mos_native_model_header)==216,"disk header unchanged");\n'

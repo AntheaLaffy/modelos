@@ -2054,7 +2054,7 @@ except BlockingIOError:sys.exit(7)
             )
             (root / "check.c").write_text(
                 "#include <stdint.h>\ntypedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;\n"
-                '#include "os/image/native.h"\n#include "data.h"\n'
+                '#include "os/image/image.h"\n#include "data.h"\n'
                 '_Static_assert(sizeof(struct mos_native_model_header)==216,"header");\n'
                 "int main(void){return native_tensor_sources[0].offset!=4096 || "
                 "sizeof(native_tensor_sources)/sizeof(native_tensor_sources[0])!=228 || "

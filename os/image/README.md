@@ -54,3 +54,11 @@ belongs to `models/`; the Image layer has no checkpoint dimensions or tensor
 names. The old engine-side wire headers and table-materialization loops are
 removed. The actual decoder/activation contracts exercise these Rust routines
 through C, including insufficient storage, alignment and overflow rejection.
+
+
+`mod.rs` is the public Rust interface. The C metadata/activation interface is
+`image.h`, which owns the description imported by Engine and provider
+adapters. It includes the private native wire and payload declarations and
+has no Engine dependency. The old `serve/core/image.h` is removed.
+The remaining Graph/Loader resource headers describe the Linux provider
+bridge while its resource types move into their sole owner modules.

@@ -3,7 +3,7 @@
 #define MODELOS_STRATA_MODEL_H
 #include "data-image.h"
 #include "../../os/image/graphs.h"
-#include "../core/core.h"
+#include "../../os/image/image.h"
 struct mos_text_model;
 /* Image activation is an owner-driven sequence of disk/CPU/MMU Ops.
  * The raw-directory view is exposed first (data=NULL), before opening the
