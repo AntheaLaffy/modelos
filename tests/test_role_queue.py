@@ -60,7 +60,7 @@ type Result<T> = core::result::Result<T, Error>;
                             str(d / "role.rs"), "-o", str(d / "role.a")], check=True)
             subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
                             "-I", str(ROOT), str(d / "role.c"), str(d / "role.a"),
-                            "-ldl", "-lpthread", "-lm", "-o", str(d / "fixture")], check=True)
+                            "-Wl,--gc-sections", "-ldl", "-lpthread", "-lm", "-o", str(d / "fixture")], check=True)
             subprocess.run([str(d / "fixture")], check=True)
 
 if __name__ == "__main__":

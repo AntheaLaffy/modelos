@@ -288,7 +288,8 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         );
         assert_eq!(mos_offload_image_release(3), 0);
         assert_eq!(mos_offload_image_unbind(), -16); // Source0 is not bound.
-        assert_eq!(mos_offload_image_unbind_view(2), -22);
+        assert_eq!(mos_offload_image_bind_view(&mut disk as *mut _ as *mut c_void,2,extents.as_ptr(),extents.len() as u32), -22);
+        assert_eq!(mos_offload_image_unbind_view(2), -16); // Cache namespace has no readonly binding.
         assert_eq!(mos_offload_image_unbind_view(1), 0);
         let other = [
             extents[0],
