@@ -75,6 +75,16 @@ void complete_command(u8 io_status,u32 used_bytes) {
 }
 extern void role_adapter_denial(void *);
 extern void role_adapter_round_trip(void *,u64,u64);
+u32 cache_complete_if_pending(void){
+ struct mos_strata_disk *d=completing;unsigned device=(d->io-0x100)/0x100;
+ if(!d->active||hardware_available[device]==d->available)return 0;
+ volatile u16 *available=(void *)(d->queue->ring+d->size*16);
+ unsigned head=available[2+(hardware_available[device]%d->size)],slot=head/3;
+ u32 type=d->queue->request[slot].type;
+ complete_command(0,type==0?d->queue->reads[slot].bytes+1:1);return type;
+}
+extern void cache_move_fixture(u64,u64);
+static u8 arena[65536] __attribute__((aligned(4096)));
 int main(void) {
     struct mos_strata_disk *disk=NULL;
     assert(!mos_strata_disk_open("model-vda",&disk));
@@ -130,5 +140,10 @@ int main(void) {
     assert(mos_strata_object_read_poll(cache,&out)==1 && out.cookie==9 && !out.result);
     assert(!memcmp(source,target,512));
     mos_strata_disk_close(cache);assert(allocations==frees);
+    hardware_available[0]=hardware_available[1]=0;
+    assert(!mos_strata_disk_open("model-vda",&model));
+    completing=&role_virtio[1];cache_move_fixture(role_pa(arena),sizeof(arena));
+    mos_strata_disk_close(model);mos_strata_disk_close(completing);
+    assert(allocations==frees);
     return 0;
 }

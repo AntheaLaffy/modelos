@@ -45,12 +45,18 @@ type Result<T> = core::result::Result<T, Error>;
 #[derive(Debug, PartialEq, Eq)] pub enum Posted { Accepted, Busy }
 """ + block(disk, "pub trait BlockQueue") + "\n" + block(disk, "mod role {")
         rust += "\n" + (ROOT / "os/dev/disk/tests/role_queue.rs").read_text()
+        rust += "\n" + (ROOT / "os/dev/disk/tests/cache_move.rs").read_text().replace(
+            "CACHE_SOURCE", str(ROOT / "serve/offload/cache-moves.rs"))
         with tempfile.TemporaryDirectory(prefix="modelos-role-cache-") as temporary:
             d = Path(temporary)
             (d / "role.rs").write_text(rust)
             (d / "role.c").write_text(c)
+            subprocess.run(["rustc", "--edition=2021", "--crate-name=modelos_core", "--crate-type=rlib",
+                            "--cfg", 'feature="role-block"', "-C", "opt-level=1", "-C", "panic=abort",
+                            str(ROOT / "serve/core/src/lib.rs"), "-o", str(d / "libmodelos_core.rlib")], check=True)
             subprocess.run(["rustc", "--edition=2021", "--crate-type=staticlib",
                             "-C", "opt-level=1", "-C", "panic=abort",
+                            "--extern", "modelos_core="+str(d / "libmodelos_core.rlib"),
                             str(d / "role.rs"), "-o", str(d / "role.a")], check=True)
             subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
                             "-I", str(ROOT), str(d / "role.c"), str(d / "role.a"),
