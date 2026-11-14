@@ -2,7 +2,12 @@
 #ifndef MODELOS_PREFIX_CACHE_H
 #define MODELOS_PREFIX_CACHE_H
 #include "prefix-index.h"
-enum mos_prefix_tier {MOS_PREFIX_VRAM,MOS_PREFIX_RAM,MOS_PREFIX_NVME,MOS_PREFIX_TIERS};
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* Physical tier values belong to ObjectMemory; preference order is policy. */
+enum mos_prefix_tier {MOS_PREFIX_RAM=MOS_TIER_RAM,MOS_PREFIX_VRAM=MOS_TIER_VRAM,MOS_PREFIX_NVME=MOS_TIER_DISK,MOS_PREFIX_TIERS=MOS_TIER_COUNT};
+struct mos_prefix_stats {mos_mem_u64 hits,publishes,skipped_tokens;};
 enum mos_prefix_phase {MOS_PREFIX_EMPTY,MOS_PREFIX_SAVING,MOS_PREFIX_READY,MOS_PREFIX_MOVING};
 /* Exact identities supplied by the admitted provider, never inferred from names
  * or token matches. layout includes tokenizer/precision/positional manifest. */
@@ -66,4 +71,7 @@ int mos_prefix_move_finish(struct mos_prefix_move_op *,int fenced_result);
 int mos_prefix_choose_tier(const struct mos_prefix_cache *,mos_mem_u64 bytes,mos_mem_u64 extra_ram,
  enum mos_prefix_tier *);
 struct mos_prefix_entry *mos_prefix_victim(const struct mos_prefix_cache *,enum mos_prefix_tier);
+#ifdef __cplusplus
+}
+#endif
 #endif

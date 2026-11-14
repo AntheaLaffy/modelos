@@ -1,15 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #ifndef MODELOS_MEMORY_PLACEMENT_H
 #define MODELOS_MEMORY_PLACEMENT_H
-#ifdef __KERNEL__
-#include <linux/types.h>
-typedef u64 mos_mem_u64;
-typedef u32 mos_mem_u32;
-#else
-#include <stdint.h>
-typedef uint64_t mos_mem_u64;
-typedef uint32_t mos_mem_u32;
-#endif
+#include "../mem.h"
 /* Bits describe available backings, not a preferred execution policy. */
 enum { MOS_MEMORY_RAM=1, MOS_MEMORY_GPU=2, MOS_MEMORY_DISK=4 };
 enum mos_select_variant { MOS_SELECT_WAIT, MOS_SELECT_GPU, MOS_SELECT_PCIE, MOS_SELECT_CPU };

@@ -104,7 +104,7 @@ fn pending_restore_excludes_only_its_request_and_counts_after_all_fences() {
     assert_eq!(c.advance(&mut events), Ok(1));
     assert_eq!(events[0].unwrap().handle, other);
     assert!(c.engine.steps.iter().flatten().all(|w| w.handle != h));
-    c.engine.polls.push_back(Ok(ready(3, PrefixSource::Nvme)));
+    c.engine.polls.push_back(Ok(ready(3, PrefixSource::Disk)));
     c.poll_step(&mut events).unwrap();
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 3);
     assert_eq!(c.prefix_stats().hits, 1);
@@ -159,7 +159,7 @@ fn invalid_terminal_positions_or_changed_tickets_quarantine_without_freeing() {
     for result in [
         ready(0, PrefixSource::Vram),
         ready(4, PrefixSource::Ram),
-        ready(5, PrefixSource::Nvme),
+        ready(5, PrefixSource::Disk),
         PrefixRestore::Pending(8),
     ] {
         let mut c = owner(Ok(PrefixRestore::Pending(7)));

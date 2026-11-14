@@ -4,10 +4,7 @@
 #include <linux/types.h>
 /* All calls run on the single owner core, after bring-up. This is the shared
  * core memory.rs table; IDs include namespace and generation, not pointers. */
-struct mos_object_id {
-    u64 namespace;
-    u32 slot, generation;
-};
+#include "../mem/mem.h"
 /* Only explicitly reserved physical VRAM belongs here. BAR size/free-looking
  * addresses are not proof of ownership. Existing Qwen mappings stay pinned. */
 int mos_role_memory_add_vram(u64 physical, u64 bytes);

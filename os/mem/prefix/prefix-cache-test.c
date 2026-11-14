@@ -10,7 +10,7 @@ int main(void)
 {
  struct mos_prefix_identity id={1,2,3,4,5,6,7,8},bad=id;
  struct mos_prefix_cache cache;struct mos_prefix_node nodes[20];
- const mos_mem_u64 capacities[]={8192,16384,32768};
+ const mos_mem_u64 capacities[MOS_PREFIX_TIERS]={[MOS_PREFIX_VRAM]=8192,[MOS_PREFIX_RAM]=16384,[MOS_PREFIX_NVME]=32768};
  assert(!mos_prefix_cache_init(&cache,nodes,20,&id,capacities));
  mos_mem_u64 base=cache.used[MOS_PREFIX_RAM];
  mos_mem_u32 a[]={1,2},b[]={1,2,3,4},prompt[]={1,2,3,4,5};

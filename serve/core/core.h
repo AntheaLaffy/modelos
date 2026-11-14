@@ -27,7 +27,7 @@ int modelos_serve_prepare(void);
 int modelos_serve_worker(unsigned int cpu);
 int modelos_serve_network(void *unused);
 #endif
-struct mos_prefix_stats {u64 hits,publishes,skipped_tokens;};
+#include "../../os/mem/prefix/prefix-cache.h"
 int mos_prefix_configure(u32 enabled);
 int mos_prefix_flush(void);
 int mos_engine_prefix_start(void) __attribute__((weak));

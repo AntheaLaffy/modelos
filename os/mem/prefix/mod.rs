@@ -2,6 +2,36 @@
 //! Exact-token checkpoint metadata. Storage, writer leases and actual CE/NVMe
 //! fences belong to the provider; these functions never perform a byte move.
 //! Keys describe every state dependency, independently of main consumed position.
+use super::{Tier, TIERS};
+#[derive(Clone, Copy, Debug)]
+#[repr(u32)]
+pub enum PrefixOp {
+    Reserve,
+    Publish,
+    Restore,
+    Release,
+}
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
+pub struct PrefixStats {
+    pub hits: u64,
+    pub publishes: u64,
+    pub skipped_tokens: u64,
+}
+/// A receipt is valid only after ALL running/KV/fixup/mapping fences.
+pub use super::Tier as PrefixSource;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PrefixReceipt {
+    /// Main consumed INPUT position, independent of dependency key length.
+    pub consumed: u32,
+    pub source: PrefixSource,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrefixRestore {
+    Miss,
+    Pending(u64),
+    Restored(PrefixReceipt),
+}
 use core::{
     ffi::c_void,
     mem::{align_of, size_of},
@@ -13,8 +43,7 @@ const BUSY: i32 = -16;
 const SPACE: i32 = -28;
 const OVERFLOW: i32 = -75;
 const STALE: i32 = -116;
-const RAM: usize = 1;
-const TIERS: usize = 3;
+const RAM: usize = Tier::Ram as usize;
 const EMPTY: u32 = 0;
 const SAVING: u32 = 1;
 const READY: u32 = 2;
@@ -372,7 +401,11 @@ pub unsafe extern "C" fn mos_prefix_cache_init(
             identity: ptr::read(id),
             entries: ptr::null_mut(),
             capacity: capacities,
-            used: [0, ram, 0],
+            used: {
+                let mut used = [0; TIERS];
+                used[RAM] = ram;
+                used
+            },
             epoch: 0,
             clock: 0,
         },
@@ -727,7 +760,7 @@ pub unsafe extern "C" fn mos_prefix_choose_tier(
     if !storage(c, 1) || !storage(out, 1) || bytes == 0 {
         return INVALID;
     }
-    for tier in 0..TIERS {
+    for tier in [Tier::Vram as usize, Tier::Ram as usize, Tier::Disk as usize] {
         let Some(free) = (*c).capacity[RAM].checked_sub((*c).used[RAM]) else {
             return SPACE;
         };

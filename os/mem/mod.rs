@@ -352,10 +352,11 @@ pub struct Stats {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Tier {
-    Ram,
-    Vram,
-    Disk,
+    Ram = 0,
+    Vram = 1,
+    Disk = 2,
 }
+pub const TIERS: usize = 3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Kind {

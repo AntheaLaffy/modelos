@@ -25,7 +25,7 @@ all transfer tickets until terminal completion. A Miss guarantees valid
 version-zero state for recomputation, including any required initialization.
 
 A receipt contains an explicit main consumed INPUT position and its checkpoint
-source tier (VRAM, RAM or NVMe). Core accepts only 0 < consumed < prompt_length,
+source tier (the common ObjectMemory Tier: VRAM, RAM or disk). Core accepts only 0 < consumed < prompt_length,
 because logits and sampling state are not cached. Dependency key length is
 independent: MTP draft state can include the next input token beyond main
 Commit. A dependency key of length n+1 may restore consumed position n; neither
@@ -64,3 +64,10 @@ consumed bounds, placement/retirement exclusion and source accounting. Existing
 native prefix and owner tests remain in the same focused `objects::` suite.
 A real Flash provider, model-reference agreement, larger-context execution and
 hardware mechanism probes remain required.
+
+
+The receipt, statistics and physical-tier types are owned by `os/mem`, with
+the prefix protocol exported by `os/mem/prefix/mod.rs`. Core reexports these
+same types. The restored source counters retain their explicit VRAM/RAM/disk
+display order independently of the physical numeric IDs. Disk classification
+alone does not prove a physical NVMe or peer-to-peer transfer.

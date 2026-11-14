@@ -1,17 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Allocation-free model ownership; the caller serializes core entry.
+pub use crate::memory::prefix::{PrefixOp, PrefixStats, PrefixSource, PrefixReceipt, PrefixRestore};
 pub const SLOTS: usize = 128;
 pub const PREFIX_TOKENS: usize = 64;
 // Capacity of exact keys, independent of the legacy default cache quantum.
 pub const PREFIX_KEY_TOKENS: usize = 1024;
-#[derive(Clone, Copy, Debug)]
-#[repr(u32)]
-pub enum PrefixOp {
-    Reserve,
-    Publish,
-    Restore,
-    Release,
-}
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct PrefixKey {
     scope: u64,
@@ -25,13 +18,6 @@ struct PrefixCache {
     device: u64,
     key: Option<PrefixKey>,
     publishes: u64,
-}
-#[derive(Clone, Copy, Debug, Default)]
-#[repr(C)]
-pub struct PrefixStats {
-    pub hits: u64,
-    pub publishes: u64,
-    pub skipped_tokens: u64,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -90,21 +76,6 @@ pub enum RequestState {
     Draining,
     Cancelled,
     Quarantined,
-}
-/// A receipt is valid only after ALL running/KV/fixup/mapping fences.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PrefixSource { Vram, Ram, Nvme }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PrefixReceipt {
-    /// Main consumed INPUT position, independent of dependency key length.
-    pub consumed: u32,
-    pub source: PrefixSource,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PrefixRestore {
-    Miss,
-    Pending(u64),
-    Restored(PrefixReceipt),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
@@ -964,7 +935,9 @@ impl<E: Engine> Instance<E> {
                     self.restored.hits = self.restored.hits.saturating_add(1);
                     self.restored.skipped_tokens = self.restored.skipped_tokens
                         .saturating_add(receipt.consumed as u64);
-                    let tier = receipt.source as usize;
+                    let tier = match receipt.source {
+                        PrefixSource::Vram => 0, PrefixSource::Ram => 1, PrefixSource::Disk => 2,
+                    };
                     self.prefix_sources[tier] = self.prefix_sources[tier]
                         .saturating_add(receipt.consumed as u64);
                 }

@@ -4,6 +4,9 @@
 Core and the freestanding role import it from here; there is no copied
 allocator in Core. Object IDs carry namespace/generation and all allocations,
 reader pins and pending physical Moves belong to this owner.
+The C binding is `mem.h`; the Object ID and physical Tier have one definition
+here. RAM is 0, VRAM 1 and disk 2. Cache preference order and displayed source
+counters are explicit and never reinterpret those physical IDs.
 
 `placement/mod.rs` supplies the non-owning residency/Select and batched
 publication ABI in `placement/placement.h`. It never allocates backing or
@@ -13,7 +16,9 @@ Reader epochs cannot wrap. Unknown completion keeps the Op and both extents.
 Image-less table/count groups remain valid for Move, while Select needs Image
 geometry. Policy preferences and observations are table data.
 
-`prefix/mod.rs` owns exact-token checkpoint indexing and tier accounting.
+`prefix/mod.rs` owns exact-token checkpoint indexing, tier accounting and
+restore receipts/statistics. Engine imports these types from Memory; it does
+not declare another source tier or receipt.
 Its keys include every running/draft dependency independently of consumed
 main input position. It borrows actual backing reservations and transport
 fences; it is not another allocator or byte transport. Physical disk movement

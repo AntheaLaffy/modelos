@@ -14,4 +14,10 @@ class Placement(unittest.TestCase):
                 str(ROOT/"serve/memory/policy.c"),placement_object(directory),
                 "-o",str(output)],check=True)
             subprocess.run([str(output)],check=True)
+            subprocess.run(["c++","-std=c++17","-fsyntax-only","-I",str(ROOT),"-x","c++","-"],
+                input='#include "os/mem/placement/placement.h"\n'
+                      '#include "os/mem/prefix/prefix-cache.h"\n'
+                      'static_assert(sizeof(mos_object_id)==16);\n'
+                      'static_assert(sizeof(mos_prefix_stats)==24);\n',
+                text=True,check=True)
 if __name__=="__main__":unittest.main()
