@@ -32,6 +32,23 @@ def relocator(output):
     return native
 
 
+def publications(transaction):
+    """Separate original compute Programs from independent transport traffic."""
+    compute, external = [], []
+    for row in transaction['publications']:
+        if row['qmds'] == 0:
+            if row['work'] or row.get('completion') is not None or row['program_references'] or row['constant_buffers']:
+                raise ValueError('QMD-free submission claims compute state seq=%d' % row['seq'])
+            external.append(row)
+        else:
+            if not row['work'] or row.get('completion') is None:
+                raise ValueError('Compute submission lacks its source completion seq=%d' % row['seq'])
+            compute.append(row)
+    if not compute:
+        raise ValueError('Source transaction has no compute Program')
+    return compute, external
+
+
 def prepare(frames, output):
     frames, output = Path(frames), Path(output)
     source = json.loads(frames.read_text())
@@ -52,9 +69,10 @@ def prepare(frames, output):
             return block
 
         for transaction in source['transactions']:
-            qmds, publications = [], []
+            qmds, linked_publications = [], []
+            compute, external = publications(transaction)
             next_key = 512
-            for publication in transaction['publications']:
+            for publication in compute:
                 count = publication['qmds']
                 raw = read(publication['qmd_offset'], count * c.sizeof(Descriptor))
                 descriptors = (Descriptor * count).from_buffer_copy(raw)
@@ -79,25 +97,27 @@ def prepare(frames, output):
                 row = {k: v for k, v in publication.items()
                     if k not in ('qmd_offset', 'qmd_stride', 'qmds', 'push')}
                 row.update(qmd_first=first, qmds=count, commands=rebound.raw)
-                publications.append(row)
+                linked_publications.append(row)
             linked.write(bytes((-linked.tell()) % 8))
             at = linked.tell()
             linked.write(b''.join(qmds))
-            for row in publications:
+            for row in linked_publications:
                 commands = row.pop('commands')
                 row['push'] = [dict(source_offset=linked.tell(), bytes=len(commands))]
                 linked.write(commands)
             program = {k: v for k, v in transaction.items() if k != 'publications'}
             program.update(qmd_offset=at, qmd_stride=c.sizeof(Descriptor), qmds=len(qmds),
-                publications=publications)
+                publications=linked_publications, external_publications=external)
             programs.append(program)
     result = dict(format='modelos-gpu-programs-v1', source_frames=str(frames.resolve()),
         source_streams=source['source_streams'], source_state=source['source_state'],
+        external_payload=str(payload.resolve()),
         payload='programs.bin', payload_bytes=(output / 'programs.bin').stat().st_size,
         reference_namespace='Program-local QMD keys, rebound at Instance preparation',
         programs=programs, boundary='Original publication versions linked by the canonical C '
             'relocator; code/data operands and native tails preserved. No model-bank restore, '
-            'GPU execution, draft acceptance or serving result.')
+            'GPU execution, draft acceptance or serving result. Independent transport submissions '
+            'remain source references, not static copies baked into the compute Program.')
     (output / 'image.json').write_text(json.dumps(result, indent=2) + '\n')
     return result
 

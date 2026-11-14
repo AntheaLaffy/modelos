@@ -40,3 +40,10 @@ event 61; capture_state retains these as q8_layouts. Page table contents stay
 in the indexed checkpoint. No identity map, slot capacity or allocator extent
 is inferred from rope/zero-bank size. Missing descriptors remain missing in
 older recordings. Run python3 -m unittest tools.offload.test_source_layout.
+
+link_programs.py relocates only source compute submissions with QMDs and their
+completion. Independent QMD-free transport submissions remain explicit
+external_publications pointing into the retained frames payload. They are
+dynamic data moves owned by the existing transport, not static compute
+Program instructions. No source command evidence is dropped or replayed as
+a second offload path. Run python3 -m unittest tools.offload.test_link_programs.
