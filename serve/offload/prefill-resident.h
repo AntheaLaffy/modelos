@@ -33,6 +33,15 @@ static inline bool mos_prefill_group_needs_copy(const struct mos_residency *tabl
  }
  return false;
 }
+/* Disk-only keys need bounded typed restoration; no tier publication is
+ * inferred just because a staging copy temporarily supplies the group. */
+static inline bool mos_prefill_group_needs_disk(const struct mos_residency *table,
+ const u32 *order,u32 first,u32 count)
+{
+ for(u32 i=0;i<count;i++)
+  if(!(table[order[first+i]].flags&(MOS_MEMORY_GPU|MOS_MEMORY_RAM)))return true;
+ return false;
+}
 static inline bool mos_prefill_group_streamed(u32 resident,u32 first,u32 count)
 {return first+count>resident;}
 #endif

@@ -26,6 +26,7 @@ typedef uint8_t u8;typedef uint16_t u16;typedef uint32_t u32;typedef uint64_t u6
 #define PF_MEASURE 0
 #endif
 #include "serve/offload/prefill-share.h"
+#include "serve/offload/expert-input.h"
 #include "serve/offload/prefill-profile.h"
 #include "serve/offload/prefill-cache.h"
 #include "serve/offload/prefill-resident.h"
@@ -54,6 +55,7 @@ struct prefill_path {
  u32 cache_full_roots,cache_reused_roots,resident_chain_groups;
  u32 qmd_time_marks,ce_time_marks;
  struct {bool active;} ple_job;
+ struct mos_expert_input disk_input;u64 disk_ticket;bool disk_cc;u32 ring_epoch;
  u32 stamp_armed,stamp_n,profile_layer;u32 **stamp_q;
  u16 stamp_k[5461],stamp_layer[5461];u8 stamp_phase[5461];
  u32 share_wall_route,share_wall_set,d2h,d2h_rows,d2h_wait;u64 ticket,cticket;
@@ -61,6 +63,10 @@ struct prefill_path {
  u64 gpu_last_ns,runs;
  struct buffer hmix;struct {u64 mixed;} buf;
 };
+static int mos_expert_input_poll_unused(struct mos_expert_input *i) {assert(!i);return -117;}
+#define mos_expert_input_poll mos_expert_input_poll_unused
+static int mos_expert_input_retire_unused(struct mos_expert_input *i) {assert(!i);return -16;}
+#define mos_expert_input_retire mos_expert_input_retire_unused
 struct joint_owner {struct prefill_path prefill;struct mos_native_channel channel,copy_channel;};
 struct mos_prefill_geometry {u32 n;};
 static const struct mos_prefill_geometry mos_prefill_geometry={2048};

@@ -60,7 +60,7 @@ static int prefill_cpu_run(struct joint_owner *o) {
  /* X now permits combine/next route and its new D2H to finish. */
  if(!hold_readback)sem[PF_SEM_H/4]=1;return 0;
 }
-static int joint_native_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
+static int prefill_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
  (void)o;(void)ticket;(void)timeout;waits++;
  if(posted && need_cpu && !cpu_done)return -ETIMEDOUT;
  return 0;

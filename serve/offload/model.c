@@ -259,7 +259,7 @@ static u64 expert_copy_stride(void) {return ALIGN(17*sizeof(u32),sizeof(u64));}
 static int expert_stage_start(struct joint_owner *o) {
  struct joint_object *stage=&o->expert_stage;
  o->expert_command_offset=o->expert_stride;
- for(u32 layer=0;layer<ARRAY_SIZE(o->layers);layer++)
+ for(u32 layer=0;o->expert_slots&&layer<ARRAY_SIZE(o->layers);layer++)
   o->expert_command_offset+=ALIGN(o->layers[layer].format->blob_bytes,4096);
  o->placement_command_offset=o->expert_command_offset+ALIGN((u64)o->expert_slots*3*expert_copy_stride(),4096);
  /* A batch's mutable commands never overwrite the immutable warm uploads.
@@ -270,7 +270,7 @@ static int expert_stage_start(struct joint_owner *o) {
  if(!stage->cpu)return -EINVAL;
  rc=mos_role_gpu_va_acquire(stage->bytes,4096,&stage->lease,&stage->va);if(rc)return rc;
  u64 offset=o->expert_stride;
- for(u32 layer=0;layer<ARRAY_SIZE(o->layers);layer++) {
+ for(u32 layer=0;o->expert_slots&&layer<ARRAY_SIZE(o->layers);layer++) {
   u64 bytes=o->layers[layer].format->blob_bytes;
   o->expert_spare[layer]=(struct mos_expert_backing){stage->id,(u8 *)stage->cpu+offset,bytes,stage->va+offset,offset};
   offset+=ALIGN(bytes,4096);
@@ -913,6 +913,7 @@ static int joint_copy_get(struct joint_owner *o) {
  o->prefill.use_cc=true;return 0;
 }
 static int joint_copy_put(struct joint_owner *o) {
+ if(o->prefill.cticket||(o->prefill.disk_ticket&&o->prefill.disk_cc))return -EBUSY;
  o->prefill.use_cc=false;
  if(!o->copy_lease)return 0;
  int rc=m3_native_channel_release(o->copy_lease,mos_native_put(&o->copy_channel));
@@ -920,6 +921,7 @@ static int joint_copy_put(struct joint_owner *o) {
  return rc;
 }
 static int joint_channel_put(struct joint_owner *o) {
+ if(o->prefill.ticket||o->prefill.d2h_wait||(o->prefill.disk_ticket&&!o->prefill.disk_cc))return -EBUSY;
  if(!o->channel_lease)return 0;
  int rc=m3_native_channel_release(o->channel_lease,mos_native_put(&o->channel));
  if(!rc){
@@ -1399,7 +1401,7 @@ static int joint_bind_poll(struct joint_owner *o) {
 #endif
  case 11:
   JOINT_CHECK(expert_pool_start(o));
-  if(!o->expert_slots){JOINT_CHECK(expert_ram_start(o));o->load_phase=21;return 0;}
+  if(!o->expert_slots){JOINT_CHECK(expert_stage_start(o));o->load_phase=13;return 0;}
   o->load_phase=12;return 0;
  case 12:
   rc=mos_role_gpu_poll(o->expert_pool.map);if(rc!=1){if(rc<0)goto failed;return 0;}

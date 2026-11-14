@@ -86,6 +86,8 @@ struct prefill_path {
  u32 qmd_time_marks,ce_time_marks;
  struct prefill_ple_job ple_job;
  u64 ple_finished_at,ple_wait_ns;u32 ple_gpu_polls;
+ struct mos_expert_input disk_input;u64 disk_ticket,disk_input_bytes,disk_wait_ns;
+ u64 share_gpu_first_ns;u32 disk_groups,ring_epoch;bool disk_cc;
  u32 ring_wait,ring_release_count,ring_wait_count,pipelined_batches; /* per-group gather reader release, independent of product-chain D */
  u32 cwords;u64 cticket;bool use_cc;   /* Expert copies on the copy-engine channel (m3 context 2) while compute runs on its own */
  s64 delta;   /* session addresses of the sequence being launched (bank s: -s*0x10000000); 0 = the session bank */

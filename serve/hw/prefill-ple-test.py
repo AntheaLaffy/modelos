@@ -22,13 +22,19 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #define PF_SEM_H 52
 #define READ_ONCE(x) (x)
 #include "serve/offload/prefill-ple.h"
+#include "serve/offload/expert-input.h"
 struct prefill_path {
- struct prefill_ple_job ple_job;u64 ple_finished_at,ple_wait_ns,ple_ns;u32 ple_gpu_polls;
+ struct prefill_ple_job ple_job;
+ struct mos_expert_input disk_input;u64 disk_ticket;bool disk_cc;u64 ple_finished_at,ple_wait_ns,ple_ns;u32 ple_gpu_polls;
  struct {void *cpu;} host,push;u64 ple,ticket,cticket;bool d2h_wait;
 };
 struct mos_strata_instance_binding {
  const struct mos_source_object *ple_source;const unsigned char *ple_buffer;u64 ple_buffer_physical;
 };
+static int mos_expert_input_poll_unused(struct mos_expert_input *i) {assert(!i);return -117;}
+#define mos_expert_input_poll mos_expert_input_poll_unused
+static int mos_expert_input_retire_unused(struct mos_expert_input *i) {assert(!i);return -16;}
+#define mos_expert_input_retire mos_expert_input_retire_unused
 struct joint_owner {struct prefill_path prefill;struct {struct mos_strata_instance_binding binding;} instance;int channel,copy_channel;};
 static const struct {u32 n;} mos_prefill_geometry={2560};
 static u64 clock_ns;static unsigned gpu_pending,gpu_polls;static int gpu_error,submit_error;

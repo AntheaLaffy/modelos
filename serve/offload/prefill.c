@@ -144,7 +144,7 @@ static int prefill_run_start(struct joint_owner *o) {
  if(p->ticket||p->cticket||p->d2h_wait)return -EBUSY;
  p->run=(struct prefill_list){0};p->d_value=p->c_value=0;p->copies=0;p->cwords=p->use_cc?PF_PUBLISH_WORDS:0;p->cticket=0;
  p->share_gpu_pending=false;memset((u8 *)p->push.cpu+PF_SEM_G0,0,32);
- p->gpu_last_ns=0;p->ring_wait=0;
+ p->gpu_last_ns=0;p->ring_wait=0;p->ring_epoch=0;
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_RING),0);
  p->share_wall_route=false;
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D),0);WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
@@ -674,6 +674,49 @@ static int prefill_group_start(struct joint_owner *o,const struct mos_residency 
  if(o->prefill.run.count)o->prefill.resident_chain_groups++;
  return 0;
 }
+/* Retire the current run before reusing the fixed warm staging prefix or
+ * either ring half. Preserve the FIRST actual G0 timestamp across epochs;
+ * intermediate runs do not yet have a G1 observation to publish. */
+static int prefill_disk_flush(struct joint_owner *o,u32 group) {
+ struct prefill_path *p=&o->prefill;bool pending=p->share_gpu_pending;
+ p->share_gpu_pending=false;
+ int rc=prefill_submit(o);if(rc){p->share_gpu_pending=pending;return rc;}
+ if(pending&&!p->share_gpu_first_ns)
+  p->share_gpu_first_ns=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+PF_SEM_G0+8));
+ rc=prefill_run_start(o);if(rc)return rc;
+ p->share_gpu_pending=pending;p->ring_epoch=group;p->disk_groups++;return 0;
+}
+/* One original typed Expert input, one existing warm RAM prefix and one
+ * real CE transfer into this group's ring. No all-layer cache admission or
+ * CPU packing copy. The same scratch cannot be overwritten before its exact
+ * CE ticket retires; uncertain disk/CE ownership remains in the owner. */
+static int prefill_disk_copy(struct joint_owner *o,u32 layer,u32 expert,u64 ring) {
+ struct prefill_path *p=&o->prefill;const struct mos_expert_layer *l=o->layers+layer;
+ if(p->disk_ticket||p->disk_input.state!=MOS_EXPERT_EMPTY)return -EBUSY;
+ if(!o->expert_stage.cpu||l->format->blob_bytes>o->expert_stride)return -ENOSPC;
+ int rc=mos_expert_input_start(&p->disk_input,l->tensors,l->format,expert,
+  MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,o->expert_stage.cpu,o->expert_stride);
+ if(rc)return rc;
+ u64 begin=role_now_ns(),end=begin+PF_WAIT_NS;
+ while(!(rc=mos_expert_input_poll(&p->disk_input))){if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();}
+ if(rc<0){int retired=mos_expert_input_retire(&p->disk_input);return retired?-117:rc;}
+ p->disk_input_bytes+=p->disk_input.copied_bytes;
+ rc=mos_expert_input_retire(&p->disk_input);if(rc)return rc;
+ u64 signal=o->frame.va+o->release_offset+o->copy_release_offset;
+ struct mos_native_dma copy={o->expert_stage.va,ring,signal,l->format->blob_bytes,1};
+ u64 push=o->expert_stage.va+o->placement_command_offset;
+ u32 *commands=(void *)((u8 *)o->expert_stage.cpu+o->placement_command_offset);
+ rc=mos_native_dma_pushbuffer(&copy,commands);if(rc)return rc;
+ p->disk_cc=p->use_cc;
+ struct mos_native_channel *channel=p->disk_cc?&o->copy_channel:&o->channel;
+ rc=mos_native_post(channel,push,17,(u32 *)((u8 *)o->frame.cpu+o->release_offset+o->copy_release_offset),1,&p->disk_ticket);
+ if(rc)return rc;
+ end=role_now_ns()+PF_WAIT_NS;
+ while(!(rc=mos_native_poll(channel,p->disk_ticket))){if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();}
+ if(rc!=1)return rc;
+ p->disk_ticket=0;p->disk_experts++;p->copy_count++;p->copy_bytes+=copy.bytes;
+ p->disk_wait_ns+=role_now_ns()-begin;return 0;
+}
 static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mos_prefill_weight *next) {
  const struct mos_prefill_geometry *g=&mos_prefill_geometry;struct prefill_path *p=&o->prefill;
  const struct prefill_buffers *b=&p->buf;struct prefill_args a;
@@ -683,32 +726,13 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
  const struct mos_strata_expert_format *f=&o->instance.binding.image->formats[l];
  u32 gu_elements,gu_bytes,d_elements,d_bytes;
  if(f->tail_offset)return -EOPNOTSUPP;   /* scaled (NVFP4) formats take swiglu_scaled; not this pack */
+ p->share_gpu_first_ns=0;
  p->walk_layer=l;p->cpu_experts_layer=0;   /* the layer this walk serves, for the per-layer share measurement */
  if((rc=prefill_blocks(f->gu_type,&gu_elements,&gu_bytes))||(rc=prefill_blocks(f->down_type,&d_elements,&d_bytes)))return rc;
  u64 gub=(u64)two*(g->n/gu_elements)*gu_bytes,db=(u64)g->n*(ff/d_elements)*d_bytes;
  memset(cnt,0,e_count*sizeof(*cnt));
  for(u32 i=0;i<entries;i++){s32 e=READ_ONCE(ids[i]);if(e<0||(u32)e>=e_count)return -ERANGE;cnt[e]++;}
  for(u32 e=0;e<e_count;e++)if(cnt[e])order[n++]=e;
- /* Experts with no RAM or VRAM home (another model holds the memory they would use) come up from the data disk through the
-  * layer's Expert set, which publishes their RAM view; the walk then streams them from there like any RAM Expert. */
- {
-  int dids[16*32];u8 pinned[16*32]={0};u32 nd=0;
-  for(u32 j=0;j<n&&nd<ARRAY_SIZE(dids);j++){
-   const struct mos_strata_residency *r=o->instance.tier.residency+(u64)l*e_count+order[j];
-   if(!(r->flags&(MOS_STRATA_GPU|MOS_STRATA_RAM)))dids[nd++]=(int)order[j];
-  }
-  if(nd) {
-   /* Pin the Experts this chunk still needs, so the set takes its victims from the layer's unused entries only. */
-   for(u32 j=0;j<n;j++){struct mos_strata_residency *r=o->instance.tier.residency+(u64)l*e_count+order[j];
-    if(!(r->flags&MOS_STRATA_GPU)&&(r->flags&MOS_STRATA_RAM)){pinned[order[j]]=1;__atomic_fetch_add(&r->readers,1,__ATOMIC_RELAXED);}}
-   rc=mos_expert_set_post(&o->instance.experts,l,dids,nd);
-   if(!rc){u64 end=role_now_ns()+4000000000ULL;int pr;do{pr=mos_expert_set_poll(&o->instance.experts);if(!pr){if(role_now_ns()>=end){pr=-ETIMEDOUT;break;}role_pause();}}while(!pr);rc=pr==1?0:pr;}
-   for(u32 j=0;j<n;j++){struct mos_strata_residency *r=o->instance.tier.residency+(u64)l*e_count+order[j];
-    if(pinned[order[j]])__atomic_fetch_sub(&r->readers,1,__ATOMIC_RELAXED);}
-   if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u disk_experts=%u\n",rc,__LINE__,l,nd);return rc;}
-   p->disk_experts+=nd;
-  }
- }
  /* Resident groups need no ring reuse or copy wait. Keep them together so
   * their launches can stay on one dependency chain before streamed groups. */
  if(p->resident_prefix)mos_prefill_resident_first(o->instance.tier.residency+(u64)l*e_count,order,off,n);
@@ -769,6 +793,8 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->se
  for(u32 q=0;q<groups;q++) {
   u32 j0=q*PF_MMQ_GROUP,count=min_t(u32,PF_MMQ_GROUP,ng-j0),most=0;
   struct {u64 blob[PF_MMQ_GROUP];s64 up,down,gu_stride,d_stride,tail;} ga={0};
+  bool disk=mos_prefill_group_needs_disk(o->instance.tier.residency+(u64)l*e_count,order,j0,count);
+  if(disk){rc=prefill_disk_flush(o,q);if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
   /* Keep routing/group order. A real copy starts a new dependency;
    * resident groups need no extra root, D release or FE acquire. The
    * dependent QMD chain still orders reuse of the compact group buffers. */
@@ -780,9 +806,15 @@ if(o->policy.cpu_share_permille&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->se
    const struct mos_strata_residency *r=o->instance.tier.residency+(u64)l*g->experts+order[j0+i];
    most=max_t(u32,most,cnt[order[j0+i]]);
    if((r->flags&MOS_STRATA_GPU)&&r->gpu_va&&r->slot>=0){ga.blob[i]=r->gpu_va;p->resident++;continue;}
+   if(!(r->flags&(MOS_STRATA_GPU|MOS_STRATA_RAM))) {
+    u64 ring=b->ring+(u64)prefill_ring_slot(q,i,PF_STAGE_GROUP,PF_MMQ_GROUP)*p->ring_stride;
+    rc=prefill_disk_copy(o,l,order[j0+i],ring);
+    if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}
+    ga.blob[i]=ring;continue;
+   }
    if(!(r->flags&MOS_STRATA_RAM)||!r->ram_gpu_va){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u expert=%u flags=%x\n",-ENODATA,__LINE__,l,order[j0+i],r->flags);{prefill_walk_unpin(o,l,e_count,order,n);return -ENODATA;}}
    /* One group per half; the CE waits only for q-2's gather reader. */
-   p->ring_wait=q>=2?q-1:0;
+   p->ring_wait=prefill_ring_reuse_wait(q,p->ring_epoch);
    u64 ring=b->ring+(u64)prefill_ring_slot(q,i,PF_STAGE_GROUP,PF_MMQ_GROUP)*p->ring_stride;
    rc=prefill_copy(p,r->ram_gpu_va,ring,f->blob_bytes);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
    ga.blob[i]=ring;
@@ -1295,7 +1327,7 @@ static void prefill_share_observe_gpu(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
  if(!p->share_gpu_pending)return;
  p->share_gpu_pending=false;
- u64 first=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+PF_SEM_G0+8));
+ u64 first=p->share_gpu_first_ns?p->share_gpu_first_ns:READ_ONCE(*(u64 *)((u8 *)p->push.cpu+PF_SEM_G0+8));
  u64 last=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+PF_SEM_G1+8));
  if(last>first&&first&&p->share_gpu_experts&&p->share_gpu_layer<MOS_PREFILL_LAYERS) {
   u64 ns=last-first;u32 l=p->share_gpu_layer;
@@ -1548,6 +1580,7 @@ static int prefill_copy_bench_experts(struct joint_owner *o) {
  * the layers after it are the next run. */
 static void prefill_stage_reset(struct prefill_path *p) {
  p->ple_wait_ns=0;p->ple_gpu_polls=0;
+ p->disk_groups=0;p->disk_input_bytes=p->disk_wait_ns=p->share_gpu_first_ns=0;
  p->qmd_time_marks=p->ce_time_marks=0;
  p->table_dma_bytes=0;p->cache_full_roots=p->cache_reused_roots=p->resident_chain_groups=0;
  p->serial_gemms=0;p->gemm_semaphore_bytes=0;
@@ -1576,6 +1609,7 @@ static void prefill_segment_report(struct prefill_path *p) {
 }
 static void prefill_stage_report(struct prefill_path *p) {
  if(PF_MEASURE==6)prefill_segment_report(p);
+ pr_info("ROLE_FLASH_PREFILL_DISK experts=%llu source_bytes=%llu groups=%u wait_ns=%llu\n",p->disk_experts,p->disk_input_bytes,p->disk_groups,p->disk_wait_ns);
  pr_info("ROLE_FLASH_PREFILL_PLE wait_ns=%llu gpu_polls=%u first_route_overlap=1\n",p->ple_wait_ns,p->ple_gpu_polls);
  pr_info("ROLE_FLASH_PREFILL_TIMING qmd_marks=%u ce_marks=%u\n",p->qmd_time_marks,p->ce_time_marks);
  pr_info("ROLE_FLASH_PREFILL_CACHE full_roots=%u reused_roots=%u chained_resident_groups=%u\n",p->cache_full_roots,p->cache_reused_roots,p->resident_chain_groups);
@@ -1678,7 +1712,7 @@ static void prefill_stamp_report(struct joint_owner *o);
 static int prefill_prompt_multi(struct joint_owner *o,const int *tokens,const u32 *counts,const u32 *banks,u32 n,int (*history_out)[2]) {
  struct prefill_path *p=&o->prefill;struct prefill_seq seq[MOS_STRATA_SLOTS];u32 total=0;int rc;
  if(!p->ready)return -ENODEV;
- if(p->ple_job.active)return -EBUSY;
+ if(p->ple_job.active||p->disk_ticket||p->disk_input.state!=MOS_EXPERT_EMPTY)return -EBUSY;
  if(!n||n>MOS_STRATA_SLOTS)return -EINVAL;
  for(u32 i=0;i<n;i++){if(!counts[i]||banks[i]>=MOS_STRATA_SLOTS)return -EINVAL;seq[i]=(struct prefill_seq){.row0=total,.rows=counts[i],.bank=banks[i]};
   memcpy(seq[i].history,o->instance.history,sizeof(seq[i].history));total+=counts[i];}
@@ -1770,7 +1804,7 @@ static void prefill_stamp_report(struct joint_owner *o) {
 static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 position) {
  struct prefill_path *p=&o->prefill;int history[2],rc=0;
  if(!p->ready)return -ENODEV;
- if(p->ple_job.active)return -EBUSY;
+ if(p->ple_job.active||p->disk_ticket||p->disk_input.state!=MOS_EXPERT_EMPTY)return -EBUSY;
  u64 begin=role_now_ns();p->serial=PF_MEASURE==1&&!p->profiled;p->profiled=true;p->skip_copies=(PF_MEASURE==1&&++p->prompts==3)||PF_SKIP_ALL_COPIES;if(PF_MEASURE!=1)p->prompts++;
  if(PF_MEASURE==2||PF_MEASURE==6){memset(p->stamp.cpu,0,(u64)16384*16);p->stamp_n=p->stamp_armed=0;}
  if(PF_MEASURE==5&&p->prompts==3){int sp=prefill_spread_probe(o);if(sp)pr_err("ROLE_FLASH_SPREAD_COPY_BENCH_ERROR status=%d\n",sp);}
@@ -1819,6 +1853,12 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
 static int prefill_drain(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;int rc;
  if(p->ple_job.active){rc=prefill_ple_progress(p);if(p->ple_job.active)return rc<0?rc:0;}
+ if(p->disk_input.state!=MOS_EXPERT_EMPTY){
+  rc=mos_expert_input_poll(&p->disk_input);if(!rc)return 0;
+  int retired=mos_expert_input_retire(&p->disk_input);if(retired)return rc<0?rc:retired;
+ }
+ if(p->disk_ticket){rc=mos_native_poll(p->disk_cc?&o->copy_channel:&o->channel,p->disk_ticket);if(rc!=1)return rc;p->disk_ticket=0;}
+
  if(p->ticket){rc=mos_native_poll(&o->channel,p->ticket);if(rc!=1)return rc;p->ticket=0;}
  if(p->cticket){rc=mos_native_poll(&o->copy_channel,p->cticket);if(rc!=1)return rc;p->cticket=0;}
  if(p->d2h_wait){if(READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_H))!=1)return 0;p->d2h_wait=false;}
@@ -1827,7 +1867,7 @@ static int prefill_drain(struct joint_owner *o) {
 /* Retire after every prompt launch fenced (close runs with no Step). */
 static int prefill_retire(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;int rc;
- if(p->ple_job.active)return -EBUSY;
+ if(p->ple_job.active||p->disk_ticket||p->disk_input.state!=MOS_EXPERT_EMPTY)return -EBUSY;
  p->ready=false;
  struct joint_object *objects[]={&p->tpl,&p->list,&p->stage,&p->cpush,&p->stamp,&p->hmix,&p->hout,&p->cpuws,&p->push,&p->group_tables,&p->host,&p->work,&p->code};
  for(u32 i=0;i<ARRAY_SIZE(objects);i++)if(objects[i]->bytes&&(rc=joint_object_retire(objects[i])))return rc;

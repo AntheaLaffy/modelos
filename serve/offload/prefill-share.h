@@ -70,6 +70,10 @@ static inline u32 prefill_ring_slot(u32 group,u32 within,u32 capacity,u32 group_
 {
  return (group%(capacity/group_size))*group_size+within;
 }
+/* A fully fenced disk epoch no longer borrows either preceding ring half.
+ * The first two groups need no prior reader; later groups wait on q-2. */
+static inline u32 prefill_ring_reuse_wait(u32 group,u32 epoch)
+{return group>=epoch&&group-epoch>=2?group-1:0;}
 /* NVIDIA QMDv5 RELEASE_ENABLE(1), ONE_WORD, FE_SYSMEMBAR and semaphore1.
  * A secondary gather completion survives the normal chain's removal of
  * release0. The last ring reader finishes here; MMQ reads compact group
