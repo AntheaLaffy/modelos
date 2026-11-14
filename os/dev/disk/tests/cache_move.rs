@@ -54,11 +54,12 @@ extern "C" {fn cache_complete_if_pending()->u32;fn cache_pending_bytes()->u32;}
     // then acknowledges device reset; unresolved Rust ownership stays held.
     memory().add_range(Tier::Ram,Range{address:1<<47,bytes:5<<30}).unwrap();
     let large=memory().allocate(Kind::KvBlock,Tier::Ram,5<<30,4096).unwrap();
+    let disk_free=memory().stats(Tier::Disk).free_bytes;
     assert_eq!(mos_role_cache_move_post(large,2,&mut ticket),0);
     assert_eq!(mos_role_cache_move_poll(ticket,&mut result),0); // Step accepts Move
     assert_eq!(mos_role_cache_move_poll(ticket,&mut result),0); // first data command
     assert_eq!(cache_pending_bytes(),1<<20); // original u32::MAX path quarantines here
     assert_eq!(memory().get(large).unwrap().location.tier,Tier::Ram);
     assert_eq!(memory().free(large),Err(MemoryError::Busy));
-    assert_eq!(memory().stats(Tier::Disk).free_bytes,1<<30);
+    assert_eq!(memory().stats(Tier::Disk).free_bytes,disk_free-(5<<30));
 }
