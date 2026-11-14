@@ -28,6 +28,15 @@ tolerance = "absolute tok/s within 15%; the count of models that fit is exact"
 backs = "docs/design.md 'Headline: a many-model GPU host (quote 225)'; docs/osdi/plan.md line 57"
 baseline = "bench-headline-qwen4-vllm-sleep1: four ALWAYS-RESIDENT vLLM 0.32 processes (together: true, no sleep mode) on one immutable model dir, one 32 GiB guest, 178/178 complete, TTFT p99 38.48 ms (dispatch-based). Its README-level bound: nearest-rank original due->first p99 is 92.83 ms on the same 178 rows, so do not treat 38.48 as a matched compiled-client figure."
 
+[experiment.headline-qwen2-mixed-modelos]
+claim = "Many-model host, two different Images"
+kind = "perf"
+case = "bench-headline-qwen2-mixed-modelos"
+runtime = "~30 min (one guest, two model Images)"
+tolerance = "the count of models that serve is exact; per-model TTFT is report-only, the two Images do different work per token"
+backs = "docs/design.md 'Headline: a many-model GPU host (quote 225)'"
+baseline = "bench-headline-qwen4-modelos (one Image, four Instances, 178/178) is the homogeneous control; this scene adds a SECOND Image. Needs build['model_disks'] with two entries."
+
 [experiment.flash-sharegpt-1client]
 claim = "Single-model floor"
 kind = "perf"
