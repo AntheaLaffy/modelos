@@ -43,7 +43,7 @@ struct prefill_path {
  u64 share_last_copies,share_gpu_ns[48],share_gpu_n[48];u32 walk_layer;
 };
 struct joint_owner {struct prefill_path prefill;int copy_channel;};
-static u32 sem[32],need_cpu,cpu_done,waits,pauses,hold_readback,posted;
+static u32 sem[32],need_cpu,cpu_done,waits,hold_readback,posted;
 static u64 ticks;
 static int copy_result=1;static u32 copy_polls;
 static u64 role_now_ns(void) {return ticks++*1000000000ULL;}
@@ -80,18 +80,18 @@ int main(void) {
  for(need_cpu=0;need_cpu<=1;need_cpu++) {
   struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
   memset(sem,0,sizeof(sem));sem[PF_SEM_H/4]=1;
-  ticks=pauses=waits=cpu_done=posted=copy_polls=0;
+  ticks=waits=cpu_done=posted=copy_polls=0;
   p->run.count=1;p->cpu_n_tasks=need_cpu;p->push.cpu=sem;p->use_cc=1;p->cwords=1;
   int rc=prefill_submit(&owner);
-  if(rc || waits!=1 || pauses || (need_cpu&&!cpu_done) || p->cticket || copy_polls!=1) {
-   fprintf(stderr,"FAIL handoff: need_cpu=%u status=%d stalled_passes=%u cpu_done=%u copy_pending=%u\n",
-    need_cpu,rc,pauses,cpu_done,p->cticket!=0);return 1;
+  if(rc || waits!=1 || (need_cpu&&!cpu_done) || p->cticket || copy_polls!=1) {
+   fprintf(stderr,"FAIL handoff: need_cpu=%u status=%d wait_calls=%u cpu_done=%u copy_pending=%u\n",
+    need_cpu,rc,waits,cpu_done,p->cticket!=0);return 1;
   }
  }
  /* A real readback timeout must survive the later host return path. */
  {
   struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
-  memset(sem,0,sizeof(sem));ticks=pauses=waits=cpu_done=posted=0;
+  memset(sem,0,sizeof(sem));ticks=waits=cpu_done=posted=0;
   need_cpu=hold_readback=1;p->run.count=1;p->cpu_n_tasks=1;p->push.cpu=sem;
   int rc=prefill_submit(&owner);
   if(rc!=-ETIMEDOUT || !cpu_done || p->ticket!=11) {
@@ -102,10 +102,10 @@ int main(void) {
   * ticket and fails immediately, with no second host wait. */
  {
   struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
-  need_cpu=hold_readback=copy_polls=pauses=0;copy_result=0;
+  need_cpu=hold_readback=copy_polls=0;copy_result=0;
   p->run.count=1;p->push.cpu=sem;p->use_cc=1;
   int rc=prefill_submit(&owner);
-  if(rc!=-EUCLEAN||p->cticket!=7||copy_polls!=1||pauses)return 1;
+  if(rc!=-EUCLEAN||p->cticket!=7||copy_polls!=1 )return 1;
   copy_result=1;
  }
  puts("PASS: CPU-before-next-H liveness and real readback timeout preservation");

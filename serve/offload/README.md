@@ -311,3 +311,15 @@ address. The stricter CPU view API remains RAM-only. This distinction matters
 after activation Moves state banks to VRAM: CE SAVE/RESTORE uses the same Image
 pin across its fence and must not reject a valid VRAM source for lacking a CPU
 mapping. The adjacent checkpoint-image fixture exercises both contracts.
+
+
+Each prompt Run retires at a terminal SYS release after its final compute or
+route endpoint and its optional activation readback. The GPU acquires the
+readback semaphore before that release; the former host readback spin and
+second copy-channel wait are removed. CPU Expert tasks run before the owner
+waits for this receipt, so they can release the Run's input dependency. A
+copy-channel ticket is retired once after the full Run fence; a contradictory
+pending result retains ownership. Disk flushes use the same completion rule.
+The main prompt route/walk still submits per layer and remains to be replaced
+by device-driven grouping and split decisions. The adjacent handoff and share
+command checks cover this completion protocol, not output arithmetic.
