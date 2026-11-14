@@ -79,12 +79,8 @@ def prepare(config, header):
     # none of those addresses is another session or scratch: the per-request reset leaves it alone
     # (g60/g61: five banks skipped, 0.7 GB less to zero, every output id unchanged).
     named = []
-    window_cells = 0
     if config.get('prefill_state'):
         ps = json.loads(Path(config['prefill_state']).read_text())
-        # The sequence window every state bank is sized for. A ZERO span inside one of these banks covers
-        # `window_cells` cells; the reset needs the count to clear only the cells a prompt uses.
-        window_cells = max((q['max_cells'] for q in ps['qsa']), default=0)
         named = [ps['gdn_state'], ps['gdn_conv'], ps['ple_history'], ps['ple_conv']]
         named += [v for q in ps['qsa'] for k, v in q.items() if k != 'max_cells' and isinstance(v, int)]
     _spans_per_bank = {}
@@ -118,6 +114,9 @@ def prepare(config, header):
             # ride in `reserved`: both loaders reject a nonzero reserved as EINVAL
             # (serve/offload/data-image.c:21, data-input.c:26), which failed activation outright with
             # ROLE_FLASH_HTTP_LOAD_ERROR status=-22. Reserved stays 0 until a named ABI carries the layout.
+            # The version-3 native descriptor directory (serve/image/native_descriptor.py) carries family
+            # geometry and per-tensor extents, but no per-ZERO-span region count, so it does not close this
+            # yet; a caller that needs the count must get it from the producer, not derive it from `bytes`.
             spans.append((offset, n, source, {'zero': 0, 'raw': 1, 'pack': 2}[kind]))
             if coverage and coverage[-1][1] == offset:
                 coverage[-1][1] += n
