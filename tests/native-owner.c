@@ -113,6 +113,7 @@ static int moving_error;
 #define PARKING_NAMESPACE 0x7061726bULL
 static struct {void *data;u64 bytes;u32 generation;} parking_objects[4];
 static bool parking_mock,parking_ready;
+static int parking_unmap_error;
 static u64 parking_ticket(unsigned index){return 0x100000+index;}
 int mos_role_vram_alloc(u32 kind,u64 bytes,u64 alignment,struct mos_object_id *id) {
     if(!parking_mock)return -EIO;
@@ -319,7 +320,7 @@ int mos_gpu_kv(u32 layer,u64 *k,u64 *v) {
 /* An unexpected real object retirement in this metadata-only test is an
  * explicit fence error, never a manufactured successful GPU unmap/free. */
 int mos_role_gpu_unmap(u64 ticket){
-    return parking_mock && ticket>=parking_ticket(0) && ticket<parking_ticket(ARRAY_SIZE(parking_objects))?0:-EIO;
+    return parking_mock && ticket>=parking_ticket(0) && ticket<parking_ticket(ARRAY_SIZE(parking_objects))?parking_unmap_error:-EIO;
 }
 static unsigned reject_registry_free;
 int mos_role_object_free(struct mos_object_id id){
@@ -809,6 +810,15 @@ static void parking_states(void) {
     for(unsigned resident=0;resident<2;resident++) {
         u64 step=resident+1;
         assert(source_placement_post(model,resident,step)==0);
+        if(!resident) {
+            /* A rejected unmap keeps its object/channel/lifecycle reachable;
+             * the error receipt must not turn it into pending or success. */
+            parking_unmap_error=-EIO;
+            assert(source_placement_poll(model,step)==-EIO);
+            assert(model->placement_queued&&!model->placement_storage_phase&&channel_held);
+            assert(model->kv.allocated&&model->kv.mapped&&parking_objects[0].data);
+            parking_unmap_error=0;
+        }
         assert(source_placement_poll(model,step+1)==-ESTALE);
         assert(source_placement_post(model,resident,step+2)==-EBUSY);
         unsigned cycles=0;int rc;
