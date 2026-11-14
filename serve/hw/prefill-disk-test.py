@@ -51,7 +51,7 @@ static void expected(const void *ram,unsigned model,unsigned expert) {
 struct joint_object {struct mos_object_id id;u64 va,bytes,lease,map;void *cpu;};
 struct prefill_path {
  struct mos_expert_input disk_input;u64 disk_ticket,disk_input_bytes,disk_experts,disk_wait_ns,copy_bytes,copy_count;
- u64 share_gpu_first_ns,ticket,cticket;u32 ring_epoch,disk_groups;bool disk_cc,use_cc,share_gpu_pending,d2h_wait;
+ u64 share_gpu_first_ns,ticket,cticket;u32 ring_epoch,disk_groups;bool disk_cc,use_cc,share_gpu_pending,d2h_wait,drain_tail;
  struct joint_object push;struct {bool active;} ple_job;
 };
 struct joint_owner {
@@ -92,12 +92,12 @@ u32 mos_native_put(const struct mos_native_channel *c){(void)c;return 1;}
 static int m3_native_channel_release(u64 lease,u32 put){assert(lease&&put==1);release_calls++;return 0;}
 static u64 m3_gpu_context_epoch_on(u32 index){assert(!index);return 9;}
 static int prefill_submit(struct joint_owner *o) {
- assert(!o->prefill.share_gpu_pending);o->prefill.ticket=o->prefill.cticket=0;
+ assert(!o->prefill.share_gpu_pending&&o->prefill.drain_tail);o->prefill.ticket=o->prefill.cticket=0;
  sem[(PF_SEM_G0+8)/8]=55;return 0;
 }
 static int prefill_run_start(struct joint_owner *o) {
  assert(!o->prefill.ticket&&!o->prefill.cticket&&!o->prefill.disk_ticket);
- memset((u8 *)sem+PF_SEM_G0,0,32);o->prefill.share_gpu_pending=false;o->prefill.ring_epoch=0;return 0;
+ memset((u8 *)sem+PF_SEM_G0,0,32);o->prefill.share_gpu_pending=false;o->prefill.ring_epoch=0;o->prefill.drain_tail=false;return 0;
 }
 '''
 main=r'''

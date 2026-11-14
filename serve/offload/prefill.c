@@ -43,7 +43,7 @@ enum {PF_MEASURE=MOS_PREFILL_PROFILE};   /* Default production0; diagnostic2 add
  * Retain it for diagnosis; the normal path keeps the faster measured layout. */
 enum {PF_DENSE_DISPATCH=MOS_PREFILL_DENSE_DISPATCH};
 #define PF_CPU_SHARE_AUTO 0xFFFFFFFFu   /* cpu_share_permille = this: the measured split, Strata's `auto` default */
-enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_SEM_Y=56,PF_LIST_PUSH=64,PF_SEM_G0=256,PF_SEM_G1=272,PF_SEM_WALL=288,PF_SEM_START=352,PF_SEM_RING=368,PF_PUSH=4096,PF_PUBLISH_WORDS=28};
+enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_SEM_Y=56,PF_LIST_PUSH=64,PF_SEM_G0=256,PF_SEM_G1=272,PF_SEM_WALL=288,PF_SEM_START=352,PF_SEM_RING=368,PF_SEM_END=384,PF_PUSH=4096,PF_PUBLISH_WORDS=28};
 #define PF_WAIT_NS 20000000000ULL   /* a run's wait */
 #define PF_WEIGHT(l,role) (&mos_prefill_weights[l][MOS_PREFILL_W_##role])
 
@@ -144,7 +144,7 @@ static int prefill_run_start(struct joint_owner *o) {
  if(p->ticket||p->cticket||p->d2h_wait)return -EBUSY;
  p->run=(struct prefill_list){0};p->d_value=p->c_value=0;p->copies=0;p->cwords=p->use_cc?PF_PUBLISH_WORDS:0;p->cticket=0;
  p->share_gpu_pending=false;memset((u8 *)p->push.cpu+PF_SEM_G0,0,32);
- p->gpu_last_ns=0;p->ring_wait=0;p->ring_epoch=0;
+ p->gpu_last_ns=0;p->ring_wait=0;p->ring_epoch=0;p->drain_tail=false;
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_RING),0);
  p->share_wall_route=false;
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D),0);WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
@@ -285,8 +285,20 @@ static int prefill_run_post(struct joint_owner *o) {
   * extra profile bridges; PF0 writes it at actual route QMD completion. */
  u32 done=p->share_wall_route?PF_SEM_WALL+32*p->share_wall_set:PF_SEM_D;
  u32 *completed=(u32 *)((u8 *)p->push.cpu+done),value=p->share_wall_route?1:p->d_value;
+ u64 completed_va=p->push.va+done;
  if(PF_MEASURE==6&&!p->share_wall_route&&p->stamp_n){
   completed=(u32 *)((u8 *)p->stamp.cpu+(u64)(p->stamp_n-1)*48+32);value=1;
+  completed_va=p->stamp.va+(u64)(p->stamp_n-1)*48+32;
+ }
+ /* A disk epoch reuses commands and clears G0/G1 on retirement. QMD D
+  * alone can precede its secondary release and trailing FE acquire. Fence
+  * the existing chosen endpoint, then all emitted methods with a distinct
+  * SYS timestamp; only this tail receipt permits resetting that storage. */
+ if(p->drain_tail) {
+  u32 w[8];
+  prefill_acquire_geq(completed_va,value,w);rc=prefill_push(p,w,6);if(rc)return rc;
+  prefill_share_stamp_words(p->push.va+PF_SEM_END,w);rc=prefill_push(p,w,8);if(rc)return rc;
+  completed=(u32 *)((u8 *)p->push.cpu+PF_SEM_END);value=1;
  }
  return mos_native_post(&o->channel,p->push.va+PF_PUSH,p->push_words,completed,value,&p->ticket);
 }
@@ -679,7 +691,7 @@ static int prefill_group_start(struct joint_owner *o,const struct mos_residency 
  * intermediate runs do not yet have a G1 observation to publish. */
 static int prefill_disk_flush(struct joint_owner *o,u32 group) {
  struct prefill_path *p=&o->prefill;bool pending=p->share_gpu_pending;
- p->share_gpu_pending=false;
+ p->share_gpu_pending=false;p->drain_tail=true;
  int rc=prefill_submit(o);if(rc){p->share_gpu_pending=pending;return rc;}
  if(pending&&!p->share_gpu_first_ns)
   p->share_gpu_first_ns=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+PF_SEM_G0+8));
