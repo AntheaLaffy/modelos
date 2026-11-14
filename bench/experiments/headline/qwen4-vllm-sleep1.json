@@ -25,6 +25,7 @@
   "corpus": "bench/corpora/qwen4-trace-hour.jsonl",
   "engine": "vllm",
   "lifecycle": {
+   "corpus": "bench/corpora/qwen4-trace-hour.jsonl",
    "disk_mount": true,
    "engine": "vllm",
    "models": [
