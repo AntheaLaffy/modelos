@@ -934,8 +934,8 @@ static void kernel_registry_states(void) {
     assert(mos_stats_for(a,&stats)==-ESTALE && mos_instance_next(0,&info)==0);
     assert(mos_init(0)==0);u64 newer=mos_instance_default();assert(newer>a && newer>b);
     assert(mos_stop()==0 && mos_instance_destroy(newer)==0);
-    /* Adoption takes the prepared input's key/identity/envelope, not IMAGE_ID
-     * or its factory's max_batch=8 fixture. No GPU arithmetic is exercised. */
+    /* Adoption and the factory use the prepared input's key/identity/envelope,
+     * without a generated Rust Image. No GPU arithmetic is exercised. */
     struct engine_instance *adopted=NULL;assert(!mos_engine_instance_create(&adopted));
     struct source_image actual=source_default_image;actual.key=9;actual.name="CPU-adopted-input";
     actual.batch=2;actual.rows=16;actual.sequence=16;actual.output=15;actual.kv_slots=33;

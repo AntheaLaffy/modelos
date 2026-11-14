@@ -1690,12 +1690,10 @@ except BlockingIOError:sys.exit(7)
                 return
             link = []
             if registry:
-                (root / "image.rs").write_text(
-                    f"const IMAGE_KEY:u64={image_key};\n"
-                    "const IMAGE_ID:Identity=Identity{weights:[1;32],code:[2;32],layout:1,platform:1,adapter:0};\n"
-                    "const IMAGE_BOUNDS:Envelope=Envelope{host:1000000,device:1000000,weights_host:20,weights_device:20,request_host:1024,request_device:1024,max_prompt:16,max_output:16,max_sequence:32,vocab:1000,max_batch:8,prefill_quantum:16};\n"
-                )
-                env = dict(os.environ, MODELOS_IMAGE_RS=str(root / "image.rs"))
+                # Production Rust now obtains Image metadata from the actual
+                # prepared C context; no generated model Rust input exists.
+                env = dict(os.environ)
+                env.pop("MODELOS_IMAGE_RS", None)
                 subprocess.run(["rustc", "--edition=2021", "--crate-type=staticlib", "-Cpanic=abort", "-Copt-level=1", str(repo / "serve/core/kernel.rs"), "-o", str(root / "core.a")], check=True, env=env)
                 link = [str(root / "core.a")]
             for captured in (False, True):
