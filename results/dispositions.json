@@ -30,6 +30,256 @@
       "status": "void",
       "void_reason": "native serial T1/no-MTP/prefill/CPU-worker implementation lacks production optimization parity; measured slow rates are retained",
       "evidence": "docs/osdi/strata.md"
+    },
+    {
+      "scope": "Flash jobs from 2026-11-12T23:16 to 2026-11-13T05:24 whose output is garbled",
+      "status": "invalid output",
+      "invalid_reason": "generated text is not the model step: every request produced at most 34 distinct tokens of 128, e.g. \"# C++ `!!add!!_!!_!!_\" and \"!!!!!!!!! !!!!!!! ! !\". Their latencies and throughputs are therefore not measurements of this engine, and any number derived from them is withdrawn (seventeenth audit).",
+      "criterion": "max distinct output token count per request <= 34 of 128, measured from each job's own retained requests-observed.jsonl; the audit reports 0-3 common-prefix and 2-34 distinct",
+      "keep": "raw data retained: every job directory and its requests-observed.jsonl are untouched",
+      "jobs": [
+        {
+          "job": "bench-flash-sharegpt-1client-1794525420733049500",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-1client-1794525508121853174",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-1client-1794526278983218251",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-1client-1794526365456440205",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-1client-1794526452421430487",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-1client-1794527094407521187",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-1client-1794527181109557669",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-1client-1794527267745494783",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-1client-1794527455710724750",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-1client-1794527542632285600",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-1client-1794527629268988878",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-1client-1794527834482875494",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-1client-1794527921193649455",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-1client-1794528007831355498",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-1client-1794528181306923920",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-1client-1794546529457521400",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-4clients-1794530468743737317",
+          "max_distinct_tokens": 14,
+          "requests": 4
+        },
+        {
+          "job": "bench-flash-sharegpt-4clients-1794546616156148004",
+          "max_distinct_tokens": 22,
+          "requests": 4
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-auto-1794537724432136066",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-auto-1794538288462405414",
+          "max_distinct_tokens": 22,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-auto-1794538461311352917",
+          "max_distinct_tokens": 24,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-auto-1794538547168659604",
+          "max_distinct_tokens": 24,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-auto-1794543536369690613",
+          "max_distinct_tokens": 24,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-auto-1794543623914394826",
+          "max_distinct_tokens": 22,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-auto-1794544254091481506",
+          "max_distinct_tokens": 24,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-auto-1794544340873628218",
+          "max_distinct_tokens": 24,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-auto-1794544915638690705",
+          "max_distinct_tokens": 24,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-auto-1794545002679603116",
+          "max_distinct_tokens": 24,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-fixed450-1794545177057064331",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-fixed450-1794545263681458709",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-fixed450-1794545504630256221",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-fixed450-1794545678001098582",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-fixed450-1794545850926632007",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-off-1794537637241971267",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-off-1794537811957487792",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-off-1794538202322312562",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-off-1794538374604774198",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-off-1794538633332258463",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-off-1794539691251079160",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-off-1794542264448294213",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-off-1794545591466970993",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-off-1794545764349208428",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-off-1794545937407897651",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c1-cpu-share-off-1794547393117417436",
+          "max_distinct_tokens": 10,
+          "requests": 5
+        },
+        {
+          "job": "bench-flash-sharegpt-c4-cpu-share-auto-1794538719649867047",
+          "max_distinct_tokens": 22,
+          "requests": 4
+        },
+        {
+          "job": "core-flash-qwen-codex-semaphore-r3-spin",
+          "max_distinct_tokens": 1,
+          "requests": 10
+        },
+        {
+          "job": "bench-flash-ce-expert-r1",
+          "max_distinct_tokens": 34,
+          "requests": 5
+        }
+      ],
+      "unindexed": [
+        {
+          "job": "bench-flash-ce-expert-r1",
+          "note": "run directly as `modelos test perf` before the bench block existed, so results/index.jsonl never carried it; its output is garbled by the same criterion (max 34 distinct of 128) and it is marked here rather than fabricated into an index row"
+        }
+      ]
     }
   ]
 }

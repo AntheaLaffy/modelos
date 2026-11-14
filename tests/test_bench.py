@@ -289,5 +289,24 @@ class BenchSubmission(unittest.TestCase):
                 bench.cmd_report(argparse.Namespace(table='t'))
             self.assertIn('CORPUS MISMATCH', '\n'.join(out))
 
+    def test_a_marked_job_cannot_enter_a_table(self):
+        # 47 Flash jobs measured garbled output and their numbers drove decisions for two days. The mark
+        # lives in results/dispositions.json and the report excludes those jobs, so a withdrawn number
+        # cannot come back by being the newest line for a case.
+        from bench.bench import invalid_jobs, ROOT
+        import json
+        marked = invalid_jobs()
+        self.assertTrue(marked, 'the 47 garbled jobs must be marked')
+        self.assertEqual(len(marked), 47)
+        rows = [json.loads(line) for line in (ROOT / "results/index.jsonl").read_text().splitlines() if line.strip()]
+        seen = {str(path).split("/jobs/")[-1].split("/")[0] for row in rows for path in (row.get("raw_data") or [])}
+        unindexed = {row["job"] for row in (json.loads((ROOT / "results/dispositions.json").read_text())
+                                            ["rules"][-1].get("unindexed") or [])}
+        # A marked job is never deleted: one of the 47 predates the bench index and is named as unindexed
+        # rather than invented into a row, and every other must still be findable in the index.
+        self.assertFalse((marked - unindexed) - seen)
+        for name in marked | unindexed:
+            self.assertTrue((Path("/workspaces/modelos/jobs") / name).is_dir(), name + " must still exist")
+
 
 if __name__=='__main__':unittest.main()

@@ -239,6 +239,10 @@ def cmd_run(a, entry=None):
             row["values"]["multi_image"] = {key: capability.get(key) for key in
                 ("distinct_instances", "checkpoint_types", "requests", "complete", "pass_", "diagnostic")}
             row["boundary"] += "; " + capability["boundary"]
+        # A latency is only a latency if the tokens behind it are the ones the model should produce: 47
+        # Flash jobs between 11-12 23:16 and 11-13 05:24 reported timings for garbled text. Every line
+        # now carries its output agreement with the reference engine, pooled over the cases both answered.
+        row["values"]["agreement"] = output_agreement(scene, output, receipt)
         # The compiled Image can predate the checkout that submits the job.
         row["image_source_identity"] = receipt.get("configuration", {}).get("build", {}).get("source_identity")
         with (ROOT / "results/index.jsonl").open("a") as stream:
@@ -353,6 +357,58 @@ def middle(numbers):
     return ordered[n // 2] if n % 2 else (ordered[n // 2 - 1] + ordered[n // 2]) / 2
 
 
+def agreement_cell(line):
+    """One table cell for a ModelOS line's agreement with the reference engine."""
+    if line is None:
+        return "not measured"
+    found = (line.get("values") or {}).get("agreement")
+    if not isinstance(found, dict):
+        return "not recorded"
+    if not found.get("measured"):
+        return "not measured: " + str(found.get("reason") or "unstated")
+    return "%.1f%% of %d tokens (prefix %.0f%%)" % (100 * found["agreement_rate"],
+                                                    found["tokens"],
+                                                    100 * found["common_prefix_median"])
+
+
+def output_agreement(scene, output, receipt):
+    """This run's output agreement with the reference engine, or why it has none.
+
+    The reference is the engine's own receipt for the same corpus: a ModelOS run is checked against the
+    Strata baseline named by the scene (`strata_baseline_reference`), and a baseline run against itself
+    is not a comparison, so a baseline reports `none`.
+
+    Returned as a dict so a table can show the number AND the reason it is missing. Silence is what let
+    47 garbled jobs stand: a timing with no agreement beside it reads exactly like a good one.
+    """
+    try:
+        from bench import agreement
+    except ImportError:
+        sys.path.insert(0, str(ROOT))
+        from bench import agreement
+    observed = output / "requests-observed.jsonl"
+    if not observed.is_file():
+        return dict(measured=False, reason="no requests-observed.jsonl: the run's rows were not retained")
+    reference = (scene.get("scene") or {}).get("strata_baseline_reference") or scene.get("strata_baseline_reference")
+    if not reference:
+        return dict(measured=False, reason="no reference named: scene.strata_baseline_reference is unset")
+    reference = Path(reference)
+    if not reference.is_absolute():
+        reference = ROOT / reference
+    if not reference.is_file():
+        return dict(measured=False, reason=f"reference receipt is missing: {reference}")
+    left = agreement.from_observed(observed)
+    right = agreement.from_strata_receipt(reference)
+    if not left or not right:
+        return dict(measured=False, reason=f"no comparable token IDs (this run {len(left)} cases, reference {len(right)})")
+    result = agreement.rate(left, right)
+    if result is None:
+        return dict(measured=False, reason="the two sides share no case_id")
+    return dict(measured=True, reference=str(reference), cases=result["cases"], tokens=result["tokens"],
+                agreement_rate=result["agreement_rate"],
+                common_prefix_median=result["common_prefix_median"])
+
+
 def value_of(row, path):
     """A number from a results line: a path, or a list of samples' median.
 
@@ -413,9 +469,32 @@ def value_any(row, paths, select=None):
     return None
 
 
+def invalid_jobs():
+    """The job names whose output `results/dispositions.json` marks invalid.
+
+    A marked job's latency is not a measurement of the engine -- 47 Flash jobs measured garbled text and
+    their numbers drove decisions for two days. A table must not read them, and the mark must live in one
+    file that a table reads rather than in each table's prose.
+    """
+    path = ROOT / "results/dispositions.json"
+    if not path.is_file():
+        return set()
+    document = json.loads(path.read_text())
+    names = set()
+    for rule in document.get("rules") or []:
+        if rule.get("status") in ("invalid output", "void"):
+            names.update(row.get("job") for row in (rule.get("jobs") or []) if row.get("job"))
+    return names
+
+
 def cmd_report(a):
     tables = load("tables/%s.toml" % a.table)
     rows = [json.loads(line) for line in (ROOT / "results/index.jsonl").read_text().splitlines() if line.strip()]
+    marked = invalid_jobs()
+    if marked:
+        rows = [row for row in rows
+                if not any(str(path).split("/jobs/")[-1].split("/")[0] in marked
+                           for path in (row.get("raw_data") or []))]
     # The newest line wins: a case can be run more than once, and every result
     # is appended, so the table must read the latest measurement. But a line can
     # be appended with no measurement (a recovered row from a job whose receipt
@@ -448,9 +527,13 @@ def cmd_report(a):
         # often measured at different times: `left` and `right` name the
         # experiments and `field` the quantity, as a path list (first that
         # resolves wins). `ratio` says which side is divided by which.
+        # A row may ask for its ModelOS side's output agreement with the reference; then the table gains
+        # one column, and it must gain it in the header too, or the number sits under the wrong title.
+        wants_agreement = any(row.get("agreement") for row in tables["rows"])
+        columns = list(tables["columns"]) + (["ModelOS output agreement"] if wants_agreement else [])
         print(f"# {tables['title']}\n")
-        print("| " + " | ".join(tables["columns"]) + " |")
-        print("|" + "---|" * len(tables["columns"]))
+        print("| " + " | ".join(columns) + " |")
+        print("|" + "---|" * len(columns))
         for row in tables["rows"]:
             left = value_any(by_case.get(row["left"]), row["field"],
                              row.get("left_select", row.get("field_select")))
@@ -461,6 +544,9 @@ def cmd_report(a):
             left_scale = row.get("scale", 1)
             right_scale = row.get("right_scale", left_scale)
             show = lambda v, scale: "-" if v is None else "%.2f" % (v * scale)
+            # A missing agreement prints its reason, never a blank: silence is what let 47 garbled
+            # jobs stand.
+            agreement = (" | " + agreement_cell(by_case.get(row["left"]))) if wants_agreement else ""
             # Compare the two sides in one unit: each is multiplied by its
             # own scale first, so a seconds/milliseconds pair still divides.
             lhs = None if left is None else left * left_scale
@@ -476,9 +562,10 @@ def cmd_report(a):
                 ratio = "%.2fx" % (lhs / rhs)
             else:
                 ratio = "%.2fx" % (rhs / lhs)
-            print("| %s | %s | %s | %s | %s |" % (row["label"], show(left, left_scale),
-                                                  show(right, right_scale), ratio,
-                                                  row.get("source", "%s; %s" % (row["left"], row["right"]))))
+            print("| %s | %s | %s | %s | %s%s |" % (row["label"], show(left, left_scale),
+                                                   show(right, right_scale), ratio,
+                                                   row.get("source", "%s; %s" % (row["left"], row["right"])),
+                                                   agreement))
         if tables.get("note"):
             print("\n" + tables["note"])
         return
