@@ -47,3 +47,11 @@ external_publications pointing into the retained frames payload. They are
 dynamic data moves owned by the existing transport, not static compute
 Program instructions. No source command evidence is dropped or replayed as
 a second offload path. Run python3 -m unittest tools.offload.test_link_programs.
+
+checkpoint_layout.py binds the observed Q8 descriptors to one exact source
+checkpoint and copies only its indexed page-table entries into a source atlas.
+Pool lengths use the observed slot/page/head geometry. Concrete mappings are
+checked; elastic capacity holes remain explicit. The page map may be nonidentity.
+It is the initial source map, not a live residency mirror or a committed
+snapshot. Main/draft selection belongs to the original Program operands.
+Run python3 -m unittest tools.offload.test_checkpoint_layout.
