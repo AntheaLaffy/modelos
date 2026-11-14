@@ -40,3 +40,11 @@ family binding or device program changes. Existing PMU rows did not prove
 low GPU clocks; the helper removes avoidable serving control traffic,
 without attributing the earlier latency gap to it. Actual helper checks
 cover default/PF0 absence of RPC and diagnostic success/error receipts.
+
+
+After push, restored-default parallel plus explicit direct ABI/ordering
+fixtures pass. Full prompt image TU syntax passes. Actual clock helper
+passes default/PF0 zero-RPC and diagnostic success/error cases; full engine
+TU syntax passes PF0 andPF2. No build object mutated by these checks.
+Detached driver AST and both original-scene official dry-runs pass. The
+canonical build and two full scenes remain pending; no result is invented.
