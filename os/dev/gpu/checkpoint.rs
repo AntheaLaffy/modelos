@@ -647,7 +647,12 @@ fn frame_layout(space: crate::state::SchemaWorkspace) -> Result<FrameLayout, i32
     // region to its mirror; this bound covers both the payload and map pass.
     let regions = (space.region_capacity as u64).max(space.positional_capacity as u64);
     let largest = space.payload_bytes.max(space.map_bytes);
-    let copies = mul(2, add(regions, (largest - 1) / (1 << 30))?)?;
+    let worst_copies = mul(2, add(regions, (largest - 1) / (1 << 30))?)?;
+    // Metadata covers the whole prefix. A real native GPFIFO entry carries
+    // at most 21 bits of words; capacity is bounded by that existing transport
+    // limit, not a claim that every possible physical fragmentation fits one
+    // post. The actual planner/copy_start checks its coalesced region count.
+    let copies = worst_copies.min(((1u64 << 21) - 1 - 6) / 11);
     let words = add(mul(copies, 11)?, 6)?;
     if words >= 1 << 21 { return Err(-28); }
     let align = |n: u64, a: u64| -> Result<u64, i32> { Ok(add(n, a - 1)? & !(a - 1)) };

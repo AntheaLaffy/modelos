@@ -1,6 +1,6 @@
-extern crate std;
 // SPDX-License-Identifier: MIT
 //! CPU execution of emitted original operators, including launch limits.
+extern crate std;
 use super::*;
 use std::vec;
 use std::vec::Vec;
