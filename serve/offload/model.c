@@ -672,7 +672,7 @@ static int joint_program_start(struct joint_owner **out,const void *raw,u64 raw_
  rc=mos_image_directory_state(raw,raw_bytes,&state_source);if(rc)return rc;
  if(!state_source.bytes)return -ENODATA;
  rc=mos_checkpoint_schema_workspace((const u8 *)raw+state_source.offset,state_source.bytes,
-     binding.owner_bytes,&state);if(rc)return rc;
+     binding.owner_bytes,0,&state);if(rc)return rc;
  struct mos_object_id id;u64 bytes=state.bytes;
  rc=mos_role_ram_alloc(4,bytes,4096,&id);if(rc)return rc;
  struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,bytes);o->id=id;
@@ -1712,6 +1712,19 @@ FLASH_API int mos_strata_model_state_post(void *model) {
  if(o->state_phase)return -EBUSY;
  if(o->state_initial)return 0;
  o->state_target=NULL;o->state_error=0;o->state_phase=1;return 0;
+}
+FLASH_API int mos_strata_model_checkpoint_describe(void *model,struct mos_committed_version *version,
+ struct mos_checkpoint_schema_workspace *space) {
+ struct joint_owner *o=model;if(!o||o->load_phase!=10||!version||!space)return -EINVAL;
+ if(o->execution.phase||joint_drafting(o)||o->close_phase||o->state_phase||
+    o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ if(o->slot_current||o->policy.slot_windows)return -EOPNOTSUPP;
+ const struct mos_committed_version v=o->instance.version;
+ if(!v.valid||!v.position)return -ENODATA;
+ struct mos_image_text_source source;
+ int rc=mos_image_directory_state(o->load_raw,o->load_raw_bytes,&source);if(rc)return rc;
+ rc=mos_checkpoint_schema_workspace((const u8 *)o->load_raw+source.offset,source.bytes,0,v.position,space);
+ if(!rc)*version=v;return rc;
 }
 FLASH_API int mos_strata_model_checkpoint_post(void *model,struct mos_strata_checkpoint *target) {
  struct joint_owner *o=model;if(!o||o->load_phase!=10||!target||target->copy.direction>1)return -EINVAL;

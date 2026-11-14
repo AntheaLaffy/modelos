@@ -858,7 +858,8 @@ pub unsafe extern "C" fn mos_checkpoint_schema_bind(
     result.map_or_else(|e| e, |_| 0)
 }
 
-/// Charged owner storage for an initialized running plan and decoded pool maps.
+/// Charged metadata for one consumed position, including worst-case physical
+/// fragmentation of its logical prefix. Payload size does not depend on maps.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct SchemaWorkspace {
@@ -867,6 +868,8 @@ pub struct SchemaWorkspace {
     pub bytes: u64,
     pub region_capacity: u32,
     pub positional_capacity: u32,
+    pub map_bytes: u64,
+    pub payload_bytes: u64,
 }
 /// # Safety
 /// Immutable readable schema; disjoint exclusive output. The prefix describes
@@ -876,6 +879,7 @@ pub unsafe extern "C" fn mos_checkpoint_schema_workspace(
     raw: *const u8,
     bytes: u64,
     prefix: u64,
+    tokens: u64,
     out: *mut SchemaWorkspace,
 ) -> i32 {
     let result = (|| {
@@ -891,7 +895,31 @@ pub unsafe extern "C" fn mos_checkpoint_schema_workspace(
         {
             return Err(INVALID);
         }
-        let (count, _) = running_meta(&shape, 0)?;
+        if tokens > h.context || (tokens != 0 && h.positional_count == 0) {
+            return Err(INVALID);
+        }
+        let (mut count, mut payload) = running_meta(&shape, tokens)?;
+        if tokens != 0 {
+            for i in 0..h.positional_count {
+                let w = ptr::read(raw.add(h.positional_offset as usize)
+                    .cast::<WireQ8>().add(i as usize));
+                if w.page_size == 0 || w.kv_heads == 0 || w.head_dim == 0 || w.head_dim % 64 != 0
+                    || (w.pooled != 0 && (w.index_block < 2 || w.index_width == 0 || w.pooled_rows == 0)) {
+                    return Err(INVALID);
+                }
+                let pages = (tokens - 1) / w.page_size as u64 + 1;
+                if pages > w.logical_pages as u64 { return Err(INVALID); }
+                let data = mul(mul(w.page_size as u64, w.kv_heads as u64)?, w.head_dim as u64)?;
+                if (data | (data / 32)) & 3 != 0 { return Err(INVALID); }
+                let pooled = if w.pooled == 0 { 0 } else {
+                    mul(mul(tokens / w.index_block as u64, w.index_width as u64)?, 4)?
+                };
+                // Each physical page may form its own run in all four planes.
+                let extra = add(mul(pages, 4)?, u64::from(pooled != 0))?;
+                count = u32::try_from(add(count as u64, extra)?).map_err(|_| INVALID)?;
+                payload = add(payload, add(mul(pages, add(mul(data, 2)?, mul(data / 32, 2)?)?)?, pooled)?)?;
+            }
+        }
         let q8 = add(prefix, 7)? & !7;
         let regions = add(q8, mul(h.positional_count as u64, size_of::<Q8>() as u64)?)?;
         let end = add(regions, mul(count as u64, size_of::<Region>() as u64)?)?;
@@ -906,6 +934,8 @@ pub unsafe extern "C" fn mos_checkpoint_schema_workspace(
                 bytes: end,
                 region_capacity: count,
                 positional_capacity: h.positional_count,
+                map_bytes: if tokens == 0 { 0 } else { h.page_map_bytes as u64 },
+                payload_bytes: payload,
             },
         );
         Ok(())

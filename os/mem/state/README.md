@@ -105,3 +105,14 @@ Version.checkpoint admits only a real nonzero owner epoch, valid lineage and
 consistent consumed-input history. The CE state transaction freezes that
 record and checks it again after both data fences; a changed epoch/history is
 a stale source, never a reusable prefix. Position zero has initialized history.
+
+schema_workspace now takes the actual consumed position. Position zero keeps
+activation's small running plan; a nonzero prefix reserves one possible run
+per used page in each KV/scale plane plus completed pooled rows. It also
+returns exact logical payload bytes and full current-table readback bytes.
+These map-independent bounds charge only the selected prefix, rather than
+allocating staging for the Image's maximum context or trusting initial-map
+coalescing. Invalid/out-of-context queries leave the whole output unchanged.
+The owner checkpoint_describe port returns its actual fenced Commit and this
+footprint between Steps. A provider still allocates and retains all storage,
+refreshes maps, validates lineage and waits for the actual StateCopy receipt.

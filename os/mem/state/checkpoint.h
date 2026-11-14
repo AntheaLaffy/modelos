@@ -87,12 +87,17 @@ int mos_checkpoint_state_plan(const struct mos_checkpoint_layout *,mos_mem_u64 t
  * may be changed on failure. Neither API moves bytes or creates a Commit. */
 struct mos_checkpoint_schema_info {mos_mem_u64 context;mos_mem_u32 bytes,qsa_count,positional_count,reserved;};
 int mos_checkpoint_schema_info(const void *,mos_mem_u64,struct mos_checkpoint_schema_info *);
-/* Checked charged metadata tail, after an existing owner prefix. */
+/* Charged metadata after an existing owner prefix, for one consumed
+ * position. Region capacity permits every prefix page to be a separate
+ * physical run. Payload bytes are exact logical storage, independent of
+ * residency/maps. map_bytes includes complete current main/draft tables.
+ * This query neither reads live maps nor proves snapshot readiness. */
 struct mos_checkpoint_schema_workspace {
  mos_mem_u64 q8,regions,bytes;mos_mem_u32 region_capacity,positional_capacity;
+ mos_mem_u64 map_bytes,payload_bytes;
 };
 int mos_checkpoint_schema_workspace(const void *,mos_mem_u64,mos_mem_u64 prefix,
- struct mos_checkpoint_schema_workspace *);
+ mos_mem_u64 tokens,struct mos_checkpoint_schema_workspace *);
 int mos_checkpoint_schema_bind(const void *,mos_mem_u64,struct mos_checkpoint_q8 *,mos_mem_u32 capacity,
  struct mos_checkpoint_layout *);
 

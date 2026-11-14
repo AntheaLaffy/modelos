@@ -52,6 +52,11 @@ struct mos_strata_checkpoint {
  struct mos_committed_version version;
  struct mos_checkpoint_state_input copy;
 };
+/* Between Steps, copy the actual Commit and its charged workspace/payload
+ * requirements into disjoint outputs. Version zero has no reusable prefix.
+ * Neither a query nor its map-independent sizes publish a snapshot. */
+int mos_strata_model_checkpoint_describe(void *model,struct mos_committed_version *,
+ struct mos_checkpoint_schema_workspace *);
 int mos_strata_model_checkpoint_post(void *model,struct mos_strata_checkpoint *);
 struct mos_speculation;
 mos_u32 mos_strata_model_capacity(void *model);
