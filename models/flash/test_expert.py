@@ -28,7 +28,7 @@ class Abi(c.Structure):
     _fields_=[(n,c.c_uint32) for n in ABI_NAMES]
 
 class Workspace(c.Structure):
-    _fields_=[('bytes',c.c_uint64),('count',c.c_uint32),('layers',c.c_uint32)]+[
+    _fields_=[('bytes',c.c_uint64),('count',c.c_uint32),('layer_count',c.c_uint32)]+[
         (n,c.c_uint64) for n,_,_ in FIELDS]
 
 class ExpertStorage(unittest.TestCase):
@@ -57,7 +57,7 @@ class ExpertStorage(unittest.TestCase):
         for layers,experts,base in [(3,7,131),(48,512,4096)]:
             raw=self.data(layers,experts);a=self.abi();w=Workspace()
             self.assertEqual(self.call(raw,len(raw)-1,base,c.byref(a),c.byref(w)),0)
-            self.assertEqual((w.count,w.layers),(layers*experts,layers))
+            self.assertEqual((w.count,w.layer_count),(layers*experts,layers))
             counts=dict(count=layers*experts,layers=layers,twice=2*layers)
             previous=base
             for name,n,stride in FIELDS:

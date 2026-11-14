@@ -709,7 +709,7 @@ static int joint_program_start(struct joint_owner **out,const void *raw,u64 raw_
  rc=mos_role_ram_alloc(4,bytes,4096,&id);if(rc)return rc;
  struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,bytes);o->id=id;
  o->live=live.source;
- o->expert_count=experts.count;o->layer_count=experts.layers;
+ o->expert_count=experts.count;o->layer_count=experts.layer_count;
  o->residency=(void *)((u8 *)o+experts.residency);
  o->selected=(void *)((u8 *)o+experts.selected);
  o->entries=(void *)((u8 *)o+experts.entries);
