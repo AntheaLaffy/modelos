@@ -986,7 +986,7 @@ static int joint_copy_put(struct joint_owner *o) {
  return rc;
 }
 static int joint_channel_put(struct joint_owner *o) {
- if(o->prefill.ticket||o->prefill.d2h_wait||(o->prefill.disk_ticket&&!o->prefill.disk_cc))return -EBUSY;
+ if(o->prefill.ticket||(o->prefill.disk_ticket&&!o->prefill.disk_cc))return -EBUSY;
  if(!o->channel_lease)return 0;
  int rc=m3_native_channel_release(o->channel_lease,mos_native_put(&o->channel));
  if(!rc){

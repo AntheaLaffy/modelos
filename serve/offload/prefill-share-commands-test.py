@@ -50,8 +50,8 @@ struct prefill_path {
  u32 qmd_time_marks,ce_time_marks;
  struct {bool active;} ple_job;
  struct mos_expert_input disk_input;u64 disk_ticket;bool disk_cc;u32 ring_epoch;
- u32 share_wall_route,share_wall_set,d2h,d2h_rows,d2h_wait;u64 ticket,cticket;
- u32 share_gpu_pending;bool drain_tail;
+ u32 share_wall_route,share_wall_set,d2h,d2h_rows;u64 ticket,cticket;
+ u32 share_gpu_pending;
  u64 gpu_last_ns,runs;
  struct buffer hmix;struct {u64 mixed;} buf;
 };
@@ -92,7 +92,9 @@ int mos_native_dma_batch_pushbuffer(const struct mos_native_dma *c,size_t n,u32 
   assert(c[1].release==c[0].release && c[1].value==1);
   for(u32 i=0;i<28;i++)out[i]=0xfeed0000+i;*words=28;return 0;
  }
- if(n==1)assert(c[0].source==0x20000 && c[0].destination==0x30000 && c[0].release==0x10000+PF_SEM_Y && c[0].value==42);
+ if(n==1 && c[0].release==0x10000+PF_SEM_H) {
+  assert(c[0].source==0xd0000 && c[0].destination==0xe0000 && c[0].bytes==2*2048*4 && c[0].value==1);
+ } else if(n==1)assert(c[0].source==0x20000 && c[0].destination==0x30000 && c[0].release==0x10000+PF_SEM_Y && c[0].value==42);
  else assert(c[0].release==0x10000+PF_SEM_C && c[0].value==c[1].value && c[0].value>0);
  for(u32 i=0;i<17;i++)out[i]=0xc0ff0000+i;*words=17;return 0;
 }
@@ -146,14 +148,16 @@ int main(void) {
  p->copies=0;p->run.count=0;p->share_wall_route=1;p->share_wall_set=1;
  p->stage.va=0x90000;p->list.va=0xa0000;p->run.used=4096;p->host.va=0xc0000;p->group_tables.va=0xb0000;p->table_bytes=8192;owner.copy_channel.aliases.token=77;
  assert(!prefill_run_post(&owner));
- assert(posted_done==push+(PF_SEM_WALL+32)/4 && posted_value==1);
+ assert(posted_done==push+PF_SEM_END/4 && posted_value==1);
+ u32 *route_tail=push+PF_PUSH/4+p->push_words-14;
+ assert(route_tail[1]==0x10000+PF_SEM_WALL+32 && route_tail[3]==1);
  assert(cpush[0]==0xfeed0000 && cpush[27]==0xfeed001b && cpush[28]==0x20050017 && p->table_dma_bytes==8192);
  assert(copy_done==push+PF_SEM_C/4 && copy_value==p->c_value);
  p->share_wall_route=0;
  /* Tail timestamps preserve the real D address/value, including upper VA,
-  * FE_SYS and unrelated QMD flags. The post still retires original D. */
+  * FE_SYS and unrelated QMD flags. Retirement includes the trailing FE. */
  
- assert(!prefill_run_post(&owner));assert(posted_done==push+PF_SEM_D/4 && posted_value==p->d_value);
+ assert(!prefill_run_post(&owner));assert(posted_done==push+PF_SEM_END/4 && posted_value==1);
  /* Resident-only run still publishes descriptors and retires LIST, not C0. */
  p->c_value=0;p->cwords=28;
  assert(!prefill_run_post(&owner));assert(copy_done==push+PF_SEM_LIST/4 && copy_value==1);
@@ -173,9 +177,7 @@ int main(void) {
  compute_poll=1;copy_poll=0;
  assert(prefill_drain(&owner)==0 && !p->ticket && p->cticket==92);
  copy_poll=-5;assert(prefill_drain(&owner)==-5 && p->cticket==92);
- copy_poll=1;p->d2h_wait=1;push[PF_SEM_H/4]=0;
- assert(prefill_drain(&owner)==0 && !p->cticket && p->d2h_wait);
- push[PF_SEM_H/4]=1;assert(prefill_drain(&owner)==1 && !p->d2h_wait);
+ copy_poll=1;assert(prefill_drain(&owner)==1 && !p->cticket);
  assert(!prefill_run_start(&owner));p->run.count=1;p->run.root=0x60000;
  assert(!prefill_segment(&owner));
  assert(push[PF_PUSH/4+6+3]==0x1011 && p->cache_full_roots==1);
@@ -217,7 +219,7 @@ int main(void) {
  assert(!prefill_share_boundary(&owner,PF_SEM_WALL,false));
  p->share_wall_route=1;p->share_wall_set=0;p->run.used=4096;
  assert(!prefill_run_post(&owner));
- assert(posted_done==push+PF_SEM_WALL/4 && posted_value==1);
+ assert(posted_done==push+PF_SEM_END/4 && posted_value==1);
  assert(prefill_drain(&owner)==1);
 
 
@@ -226,7 +228,7 @@ int main(void) {
   * still owns its timestamp/commands. Simulate D already published but the
   * tail not yet executed: the actual chosen completion must remain pending. */
  assert(!prefill_run_start(&owner));p->run.count=1;p->run.root=0x60000;
- p->drain_tail=true;p->run.used=4096;p->share_wall_route=0;
+ p->run.used=4096;p->share_wall_route=0;
  assert(!prefill_run_post(&owner));
  assert(posted_done==push+PF_SEM_END/4&&posted_value==1);
  push[PF_SEM_D/4]=p->d_value;push[PF_SEM_END/4]=~1U;
@@ -235,7 +237,22 @@ int main(void) {
  assert(tail[0]==0x20050017&&tail[1]==0x10000+PF_SEM_D&&tail[3]==p->d_value);
  assert(tail[6]==0x20018000&&tail[10]==0x10000+PF_SEM_END&&tail[11]==1);
  push[PF_SEM_END/4]=1;assert(*posted_done==posted_value);
- assert(prefill_drain(&owner)==1);assert(!prefill_run_start(&owner)&&!p->drain_tail);
+ assert(prefill_drain(&owner)==1);assert(!prefill_run_start(&owner));
+ /* Every readback belongs to the Run's single final receipt. H remains
+  * pending even if D is already visible, and is joined before END. */
+ p->run.count=1;p->run.root=0x60000;p->run.used=4096;
+ p->d2h=1;p->d2h_rows=2;p->buf.mixed=0xd0000;p->hmix.va=0xe0000;
+ assert(!prefill_run_post(&owner));assert(!p->d2h);
+ assert(posted_done==push+PF_SEM_END/4 && posted_value==1);
+ u32 *readback_tail=push+PF_PUSH/4+p->push_words-20;
+ assert(readback_tail[0]==0x20050017 && readback_tail[1]==0x10000+PF_SEM_D);
+ assert(readback_tail[6]==0x20050017 && readback_tail[7]==0x10000+PF_SEM_H && readback_tail[9]==1);
+ assert(readback_tail[12]==0x20018000 && readback_tail[16]==0x10000+PF_SEM_END);
+ compute_poll=0;push[PF_SEM_D/4]=p->d_value;push[PF_SEM_H/4]=0;
+ assert(prefill_drain(&owner)==0 && p->ticket && p->cticket);
+ push[PF_SEM_H/4]=1;push[PF_SEM_END/4]=1;compute_poll=1;
+ assert(prefill_drain(&owner)==1 && !p->ticket && !p->cticket);
+ assert(!prefill_run_start(&owner));
  p->d_value=1;u32 start=p->push_words;
  assert(!prefill_share_mark(&owner,PF_SEM_WALL));
  u32 *marker=push+PF_PUSH/4+start;

@@ -104,10 +104,10 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
  * producer last held the channel. */
 static int prefill_run_start(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
- if(p->ticket||p->cticket||p->d2h_wait)return -EBUSY;
+ if(p->ticket||p->cticket)return -EBUSY;
  p->run=(struct mos_native_program_list){0};p->d_value=p->c_value=0;p->copies=0;p->cwords=p->use_cc?PF_PUBLISH_WORDS:0;p->cticket=0;
  p->share_gpu_pending=false;memset((u8 *)p->push.cpu+PF_SEM_G0,0,32);
- p->gpu_last_ns=0;p->ring_wait=0;p->ring_epoch=0;p->drain_tail=false;
+ p->gpu_last_ns=0;p->ring_wait=0;p->ring_epoch=0;
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_RING),0);
  p->share_wall_route=false;
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D),0);WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
@@ -183,10 +183,11 @@ static int prefill_run_copy(struct joint_owner *o) {
  rc=mos_native_post(&o->channel,p->push.va+PF_LIST_PUSH,words,(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),1,&p->ticket);
  if(!rc)p->table_dma_bytes+=p->table_bytes;return rc;
 }
-/* Post the run; it completes when the last segment's tail releases. */
+/* Post one Run with a terminal SYS fence covering its chains and readback. */
 static int prefill_run_post(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
  int rc=prefill_segment(o);if(rc)return rc;
+ bool readback=p->d2h;
  if(p->d2h) {   /* after the run's last chain: the MoE input rows -> host (the CPU Experts of the layer that follows read them) */
   const struct mos_prefill_geometry *g=&mos_prefill_geometry;u32 w[6];size_t n;
   WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_H),0);
@@ -194,7 +195,7 @@ static int prefill_run_post(struct joint_owner *o) {
   struct mos_native_dma c={p->buf.mixed,p->hmix.va,p->push.va+PF_SEM_H,p->d2h_rows*g->n*4,1};
   u32 *at=(u32 *)((u8 *)p->push.cpu+PF_PUSH)+p->push_words;
   rc=mos_native_dma_batch_pushbuffer(&c,1,at,(p->push.bytes-PF_PUSH)/sizeof(u32)-p->push_words,&n);if(rc)return rc;
-  p->push_words+=n;p->d2h=false;p->d2h_wait=true;
+  p->push_words+=n;p->d2h=false;
  }
  if(p->use_cc&&p->cwords) {   /* the copies start at once on their own engine; the chains wait for them on the semaphore */
   /* First publish this run's QMDs/arguments. The compute stream's LIST
@@ -218,16 +219,16 @@ static int prefill_run_post(struct joint_owner *o) {
  u32 *completed=(u32 *)((u8 *)p->push.cpu+done),value=p->share_wall_route?1:p->d_value;
  u64 completed_va=p->push.va+done;
 
- /* A disk epoch reuses commands and clears G0/G1 on retirement. QMD D
-  * alone can precede its secondary release and trailing FE acquire. Fence
-  * the existing chosen endpoint, then all emitted methods with a distinct
-  * SYS timestamp; only this tail receipt permits resetting that storage. */
- if(p->drain_tail) {
-  u32 w[8];
-  rc=mos_native_acquire_external_pushbuffer(completed_va,value,w);if(rc)return rc;rc=prefill_push(p,w,6);if(rc)return rc;
-  rc=mos_native_timestamp_pushbuffer(p->push.va+PF_SEM_END,w);if(rc)return rc;rc=prefill_push(p,w,8);if(rc)return rc;
-  completed=(u32 *)((u8 *)p->push.cpu+PF_SEM_END);value=1;
+ /* The QMD release alone can precede its secondary release, trailing FE
+  * methods, or activation readback. Join them on the device before the one
+  * Run completion. Only this receipt permits reusing commands or mappings. */
+ u32 w[8];
+ rc=mos_native_acquire_external_pushbuffer(completed_va,value,w);if(rc)return rc;rc=prefill_push(p,w,6);if(rc)return rc;
+ if(readback) {
+  rc=mos_native_acquire_pushbuffer(p->push.va+PF_SEM_H,1,w);if(rc)return rc;rc=prefill_push(p,w,6);if(rc)return rc;
  }
+ rc=mos_native_timestamp_pushbuffer(p->push.va+PF_SEM_END,w);if(rc)return rc;rc=prefill_push(p,w,8);if(rc)return rc;
+ completed=(u32 *)((u8 *)p->push.cpu+PF_SEM_END);value=1;
  return mos_native_post(&o->channel,p->push.va+PF_PUSH,p->push_words,completed,value,&p->ticket);
 }
 
@@ -616,7 +617,7 @@ static int prefill_group_start(struct joint_owner *o,const struct mos_residency 
  * intermediate runs do not yet have a G1 observation to publish. */
 static int prefill_disk_flush(struct joint_owner *o,u32 group) {
  struct prefill_path *p=&o->prefill;bool pending=p->share_gpu_pending;
- p->share_gpu_pending=false;p->drain_tail=true;
+ p->share_gpu_pending=false;
  int rc=prefill_submit(o);if(rc){p->share_gpu_pending=pending;return rc;}
  if(pending&&!p->share_gpu_first_ns)
   p->share_gpu_first_ns=READ_ONCE(*(u64 *)((u8 *)p->push.cpu+PF_SEM_G0+8));
@@ -1280,15 +1281,10 @@ static int prefill_submit(struct joint_owner *o) {
  u64 waiting=role_now_ns();
  rc=prefill_wait(o,p->ticket,PF_WAIT_NS);
  if(!rc)p->ticket=0;
- if(!rc&&p->d2h_wait) {   /* the MoE input rows reached the host */
-  u64 end=role_now_ns()+PF_WAIT_NS;
-  while(READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_H))!=1){if(role_now_ns()>=end){rc=-ETIMEDOUT;break;}role_pause();}
-  if(!rc)p->d2h_wait=false;
- }
- if(!rc&&p->use_cc&&p->cwords) {   /* the copy channel's ticket: its last release is long done, this retires it */
-  u64 end=role_now_ns()+PF_WAIT_NS;int cr;
-  do{cr=mos_native_poll(&o->copy_channel,p->cticket);if(!cr){if(role_now_ns()>=end){cr=-ETIMEDOUT;break;}role_pause();}}while(!cr);
-  rc=cr==1?0:cr;if(cr==1)p->cticket=0;
+ if(!rc&&p->cticket) { /* The terminal Run fence includes the copy stream's final release. */
+  int cr=mos_native_poll(&o->copy_channel,p->cticket);
+  rc=cr==1?0:cr?cr:-EUCLEAN; /* Contradictory completion retains the lease. */
+  if(cr==1)p->cticket=0;
  }
  if(rc==-ETIMEDOUT)pr_err("ROLE_FLASH_PREFILL_HANG sem_d=%u d_value=%u sem_c=%u c_value=%u\n",READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D)),p->d_value,READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C)),p->c_value);
  p->complete_wait_ns+=role_now_ns()-waiting;
@@ -1544,7 +1540,7 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
 }
 /* Poll BOTH streams before any model teardown, including a CE post whose
  * later compute post failed. Errors retain tickets and every borrowed object.
- * D can precede the activation H readback, which needs its own final check. */
+ * The compute ticket covers its terminal SYS fence, including H readback. */
 static int prefill_drain(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;int rc;
  if(p->ple_job.active){rc=prefill_ple_progress(p);if(p->ple_job.active)return rc<0?rc:0;}
@@ -1556,7 +1552,6 @@ static int prefill_drain(struct joint_owner *o) {
 
  if(p->ticket){rc=mos_native_poll(&o->channel,p->ticket);if(rc!=1)return rc;p->ticket=0;}
  if(p->cticket){rc=mos_native_poll(&o->copy_channel,p->cticket);if(rc!=1)return rc;p->cticket=0;}
- if(p->d2h_wait){if(READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_H))!=1)return 0;p->d2h_wait=false;}
  return 1;
 }
 /* Retire after every prompt launch fenced (close runs with no Step). */

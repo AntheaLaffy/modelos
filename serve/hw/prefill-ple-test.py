@@ -26,7 +26,7 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 struct prefill_path {
  struct prefill_ple_job ple_job;
  struct mos_expert_input disk_input;u64 disk_ticket;bool disk_cc;u64 ple_finished_at,ple_wait_ns,ple_ns;u32 ple_gpu_polls;
- struct {void *cpu;} host,push;u64 ple,ticket,cticket;bool d2h_wait;
+ struct {void *cpu;} host,push;u64 ple,ticket,cticket;
 };
 struct mos_strata_instance_binding {
  const struct mos_source_object *ple_source;const unsigned char *ple_buffer;u64 ple_buffer_physical;
