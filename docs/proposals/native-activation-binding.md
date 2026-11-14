@@ -219,3 +219,39 @@ copy,36 batched attention entries,16 last-row copy entries and one Head16.
 This is a construction count, not GPU time or a speedup. The one canonical
 neutral mixed functional confirmation remains pending; a standard B16 affected
 measurement must use the real8B scoped Instance and its original corpus.
+
+
+## Turn88: neutral execution confirmed; public identity survives cold unload
+
+The r4 job actually executed the neutral bootstrap kernel. Its generated
+native header contains only the runtime-directory flag. Default0.6B/private8B/
+private0.6B completed six capability Requests and48tokens, automatic idle,
+Request wake, physical parking and final unload at explicit44GiB. CPU
+preamble8/8exact and defaultGPU6/8exact remain separately recorded; capability
+traffic has no independent oracle. This is not a B16 or capacity result.
+
+DMA then identified a separate public-control regression: a cold unload freed
+the default C context/directory, and the neutral source had no compiled name
+or key to fall back to. Public model enumeration changed identity mid-unload,
+breaking normal Flash scene setup. The logical registry Entry now owns a
+copy of the admitted name alongside its immutable Imagekey. The inline256-byte
+name uses the existing posted-text ABI, requires no extra object lifecycle,
+and outlives backend/descriptor/context retirement. Entry destruction is its
+final boundary; failed Entry free keeps the same metadata reachable.
+
+Default C identity ports consult the actual default registry Entry first.
+Creating/selecting a private backend cannot rename the default. Native sources
+remain neutral; no model name/key was compiled back in. The new key port is
+preserved explicitly through the production Rust partial link. CPU tests
+execute actual Rust/C stop, backend free, reload, failed registry free and
+stale access; adoption copies a mutable source label before it is changed.
+Rejected overlong adoption keeps its caller-owned prepared context. Actual
+HTTP inventory and posted-text subsets also pass. DMA's next ordinary scene
+will exercise its cold-unload setup; no duplicate Flash probe is requested.
+
+The first draft source-selected B16 scene used an arrival replay and ignored
+closed_shapes/repeats. It was not submitted as a B16 result. The owner received
+concrete fixes to reuse the original stock closed client, original16short
+inputs/reference vectors and five rounds on the selected8B numeric Instance.
+Both old reference corpora carry the same16short texts/inputIDs. Packed GPU
+performance remains pending.
