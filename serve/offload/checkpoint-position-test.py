@@ -12,7 +12,7 @@ source=r'''
 #include <string.h>
 #include "os/mem/state/checkpoint.h"
 static int actual_pages[2048];
-static struct mos_checkpoint_q8 actual={ACTUAL,actual_pages,2048,2048,4,2,256,128,4,2050,0};
+static struct mos_checkpoint_q8 actual={ACTUAL,actual_pages,2048,2048,4,2,256,128,4,2050,0,0};
 static unsigned char k[2048],v[2048],ks[64],vs[64],k2[2048],v2[2048],ks2[64],vs2[64];
 static uint32_t pool[64],pool2[64];
 int main(void) {
@@ -28,9 +28,9 @@ int main(void) {
   * The moving spare belongs to the separately saved running DEAD state. */
  int map[]={2,0,1},map2[]={1,3,0};
  struct mos_checkpoint_q8 a={(uintptr_t)k,(uintptr_t)v,(uintptr_t)ks,(uintptr_t)vs,(uintptr_t)pool,
-  map,3,4,4,2,64,8,4,8,9};
+  map,3,4,4,2,64,8,4,8,9,0};
  struct mos_checkpoint_q8 b={(uintptr_t)k2,(uintptr_t)v2,(uintptr_t)ks2,(uintptr_t)vs2,(uintptr_t)pool2,
-  map2,3,4,4,2,64,8,4,8,9};
+  map2,3,4,4,2,64,8,4,8,9,0};
  for(unsigned i=0;i<sizeof(k);i++){k[i]=i/512*37+i%127;v[i]=i/512*11+i%113;}
  for(unsigned i=0;i<sizeof(ks);i++){ks[i]=i+7;vs[i]=i+93;}
  for(unsigned i=0;i<64;i++)pool[i]=i*71;

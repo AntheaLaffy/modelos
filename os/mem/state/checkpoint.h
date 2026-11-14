@@ -20,7 +20,7 @@ enum mos_checkpoint_role {
  MOS_CHECKPOINT_GDN,MOS_CHECKPOINT_PLE,MOS_CHECKPOINT_INDEX_TAIL,
  MOS_CHECKPOINT_INDEX_DEAD,MOS_CHECKPOINT_INDEX_POSITION,MOS_CHECKPOINT_KEY,
  MOS_CHECKPOINT_VALUE,MOS_CHECKPOINT_KEY_SCALE,MOS_CHECKPOINT_VALUE_SCALE,
- MOS_CHECKPOINT_INDEX_POOLED
+ MOS_CHECKPOINT_INDEX_POOLED,MOS_CHECKPOINT_PAGE_TABLE
 };
 struct mos_checkpoint_region {
  mos_mem_u64 address,bytes,offset,mirror;
@@ -50,6 +50,8 @@ struct mos_checkpoint_q8 {
  const int *page_table;
  mos_mem_u32 logical_pages,physical_slots,page_size,kv_heads,head_dim;
  mos_mem_u32 index_width,index_block,pooled_rows,layer;
+ /* Original GPU operand; CPU page_table above is the current planner view. */
+ mos_mem_u64 page_table_va;
 };
 /* Canonical packed payload order is K,V,Kscale,Vscale,completed pooled rows,
  * always by LOGICAL page. Consecutive physical pages coalesce, so different
@@ -109,4 +111,13 @@ int mos_checkpoint_schema_plan(const void *,mos_mem_u64,
  struct mos_checkpoint_q8 *,mos_mem_u32 capacity,
  const struct mos_checkpoint_live_map *,mos_mem_u32 map_count,mos_mem_u64 tokens,
  struct mos_checkpoint_region *,mos_mem_u32 region_capacity,mos_mem_u32 *count,mos_mem_u64 *bytes);
+
+/* Source table readback for the admitted main/draft layout. Packed logical
+ * CPU map payload, one region per pool, using the ORIGINAL GPU table operand.
+ * CPU page_table views need not yet exist and are not read. Send this plan
+ * through the existing CE SAVE transport to independent owner-held RAM.
+ * Only its actual terminal read/mapping fence permits LiveMap use.
+ * Query/no-output-on-error match state_plan; initial-only layouts yield0. */
+int mos_checkpoint_map_plan(const struct mos_checkpoint_layout *,
+ struct mos_checkpoint_region *,mos_mem_u32 capacity,mos_mem_u32 *count,mos_mem_u64 *bytes);
 #endif

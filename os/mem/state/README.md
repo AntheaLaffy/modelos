@@ -58,3 +58,24 @@ maps. Neither this provider API nor a source plan is a mapping fence, Commit,
 snapshot publication or cache-hit receipt. checkpoint-schema-test.py exercises
 different live physical maps, missing/frozen/duplicate maps, context and extent
 failures; state-image-test.py links the production version-zero provider port.
+
+
+State schema version2 retains the original GPU page_table operand alongside
+the relative initial-map payload. Its positional wire record is88bytes;
+the bound Q8 record is96bytes, ending in page_table_va. The current decoder
+rejects version1 rather than reading old bytes under the new ABI. The source
+layout producer emits modelos-checkpoint-layout-v2 and checks this operand
+against the same original Program, just like K/V and scale addresses. Older
+raw/derived evidence stays available; new schema inputs are regenerated from
+the retained source atlas without recording the model again.
+
+mos_checkpoint_map_plan reads only admitted geometry and GPU table operands.
+It emits one packed PAGE_TABLE region per main/draft pool without reading a
+CPU page map. The existing CE SAVE Op copies those regions to independent
+owner-held RAM. Its terminal data/mapping fence permits the resulting LiveMap
+views to enter schema_plan; a plan alone does not permit snapshot publication.
+The actual CE/channel fixture under os/dev/gpu/tests checks nonidentity main
+and draft bytes, pre-fence invisibility and exact-ticket retirement. Source
+and schema fixtures check operand mismatch, old-version rejection and complete
+validation before any output changes. Physical GPU readback and prefix reuse
+still require the provider's actual producing and copy fences.

@@ -58,6 +58,7 @@ pub struct Q8 {
     pub index_block: u32,
     pub pooled_rows: u32,
     pub layer: u32,
+    pub page_table_va: u64,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -635,6 +636,7 @@ struct WireQ8 {
     index_block: u32,
     pooled_rows: u32,
     layer: u32,
+    page_table_va: u64,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -652,7 +654,7 @@ unsafe fn schema(raw: *const u8, bytes: u64) -> Result<(Schema, Shape)> {
     }
     let h = ptr::read(raw.cast::<Schema>());
     if &h.magic != b"MOSCKPT1"
-        || h.version != 1
+        || h.version != 2
         || h.header_bytes as usize != size_of::<Schema>()
         || h.context == 0
         || h.bytes < h.header_bytes
@@ -809,6 +811,7 @@ pub unsafe extern "C" fn mos_checkpoint_schema_bind(
             {
                 return Err(INVALID);
             }
+            extent(w.page_table_va, map_bytes, 1 << 57)?;
             let q = Q8 {
                 key: w.key,
                 value: w.value,
@@ -825,6 +828,7 @@ pub unsafe extern "C" fn mos_checkpoint_schema_bind(
                 index_block: w.index_block,
                 pooled_rows: w.pooled_rows,
                 layer: w.layer,
+                page_table_va: w.page_table_va,
             };
             for p in 0..q.logical_pages {
                 let value = ptr::read(q.page_table.add(p as usize));
@@ -987,6 +991,63 @@ pub unsafe extern "C" fn mos_checkpoint_schema_plan(
         }
         let rc = mos_checkpoint_state_plan(&l, tokens, regions, region_capacity, count, payload);
         if rc != 0 { return Err(rc); }
+        Ok(())
+    })();
+    result.err().unwrap_or(0)
+}
+
+
+/// Source page tables for one admitted layout. Reading these regions through
+/// the existing CE save Op produces independent CPU LiveMap backing. This is
+/// a readback plan, not a consumed-position or mapping-fence receipt.
+/// # Safety
+/// Stable admitted layout/descriptors; disjoint exclusive output storage.
+/// CPU page_table pointers are deliberately not read: their current contents
+/// are exactly what this readback must obtain.
+#[no_mangle]
+pub unsafe extern "C" fn mos_checkpoint_map_plan(
+    descriptor: *const Layout, regions: *mut Region, capacity: u32,
+    count: *mut u32, bytes: *mut u64,
+) -> i32 {
+    let result = (|| {
+        storage(descriptor, 1)?;
+        let l = ptr::read(descriptor);
+        if l.positional_count != 0
+            && Some(l.positional_count) != l.running.qsa_layers.checked_add(1)
+        {
+            return Err(INVALID);
+        }
+        storage(l.positional, l.positional_count as u64)?;
+        let mut total = 0;
+        for i in 0..l.positional_count {
+            let q = ptr::read(l.positional.add(i as usize));
+            if q.layer != i { return Err(INVALID); }
+            let n = mul(q.logical_pages as u64, 4)?;
+            extent(q.page_table_va, n, 1 << 57)?;
+            total = add(total, n)?;
+        }
+        for (out, n) in outputs(regions, capacity, count, bytes, l.positional_count)? {
+            if input_overlap(out, n, descriptor, 1)
+                || input_overlap(out, n, l.positional, l.positional_count as u64)
+                || input_overlap(out, n, l.running.qsa, l.running.qsa_layers as u64)
+            {
+                return Err(INVALID);
+            }
+        }
+        if !regions.is_null() {
+            let mut offset = 0;
+            for i in 0..l.positional_count {
+                let q = ptr::read(l.positional.add(i as usize));
+                let n = q.logical_pages as u64 * 4;
+                ptr::write(regions.add(i as usize), Region {
+                    address: q.page_table_va, bytes: n, offset, mirror: 0,
+                    role: 10, layer: i,
+                });
+                offset += n;
+            }
+        }
+        ptr::write(count, l.positional_count);
+        ptr::write(bytes, total);
         Ok(())
     })();
     result.err().unwrap_or(0)

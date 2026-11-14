@@ -13,11 +13,11 @@ from serve.offload.checkpoint_test_support import library
 qsa=dict(tail=0x30000,dead=0x30180,block_position=0x30200,pooled=0x31000,max_cells=128,pooled_rows=34)
 running=dict(gdn=0x10000,gdn_layer_bytes=64,gdn_layers=1,ple=0x20000,ple_bytes=144,
              qsa_layers=1,index_width=32,index_block=4,qsa=[qsa])
-main=dict(key=0x40000,value=0x50000,key_scale=0x60000,value_scale=0x61000,pooled=0x31000,
+main=dict(key=0x40000,value=0x50000,key_scale=0x60000,value_scale=0x61000,pooled=0x31000,page_table=0x62000,
           logical_pages=2,physical_slots=2,page_size=64,kv_heads=1,head_dim=64,
           index_width=32,index_block=4,pooled_rows=34,layer=0,page_map_offset=0,page_map_bytes=8)
 draft=dict(main,key=0x70000,value=0x80000,key_scale=0x90000,value_scale=0x91000,pooled=0,
-           index_width=0,index_block=0,pooled_rows=0,layer=1,page_map_offset=8)
+           page_table=0x92000,index_width=0,index_block=0,pooled_rows=0,layer=1,page_map_offset=8)
 import struct
 layout=dict(running=running,positional=[main,draft],page_map_bytes=16)
 blob=encode(layout,struct.pack("<4i",1,0,0,1),128)
@@ -35,7 +35,7 @@ static unsigned char *read_file(const char *path,size_t *n){
 }
 int main(int argc,char **argv){
  assert(argc==3);size_t n;unsigned char *raw=read_file(argv[1],&n);
- struct mos_checkpoint_schema_info info={0};assert(sizeof(info)==24);
+ struct mos_checkpoint_schema_info info={0};assert(sizeof(info)==24&&sizeof(struct mos_checkpoint_q8)==96);
  assert(!mos_checkpoint_schema_info(raw,n,&info));
  assert(info.context==128&&info.qsa_count==1&&info.positional_count==2&&info.bytes==n);
  struct mos_checkpoint_schema_workspace space;
@@ -50,6 +50,27 @@ int main(int argc,char **argv){
  assert(layout.running.qsa==(void*)(raw+96));
  assert(layout.positional_count==2&&scratch[0].page_table[0]==1&&scratch[0].page_table[1]==0);
  assert(!scratch[1].pooled&&!scratch[1].index_width);
+ assert(scratch[0].page_table_va==0x62000&&scratch[1].page_table_va==0x92000);
+ struct mos_checkpoint_region map_regions[2];unsigned map_count=0;uint64_t map_bytes=0;
+ /* Planning a readback cannot rely on the CPU map it is meant to obtain. */
+ scratch[0].page_table=scratch[1].page_table=NULL;
+ assert(!mos_checkpoint_map_plan(&layout,map_regions,2,&map_count,&map_bytes));
+ assert(map_count==2&&map_bytes==16&&map_regions[0].address==0x62000);
+ assert(map_regions[0].offset==0&&map_regions[1].offset==8&&map_regions[1].address==0x92000);
+ assert(map_regions[1].role==MOS_CHECKPOINT_PAGE_TABLE&&!map_regions[1].mirror);
+ struct mos_checkpoint_region old_maps[2];memcpy(old_maps,map_regions,sizeof(old_maps));
+ map_count=71;map_bytes=72;uint64_t source_va=scratch[1].page_table_va;scratch[1].page_table_va=0;
+ assert(mos_checkpoint_map_plan(&layout,map_regions,2,&map_count,&map_bytes)==-22);
+ scratch[1].page_table_va=source_va;
+ assert(mos_checkpoint_map_plan(&layout,map_regions,1,&map_count,&map_bytes)==-28);
+ assert(mos_checkpoint_map_plan(&layout,(void *)scratch,2,&map_count,&map_bytes)==-22);
+ assert(map_count==71&&map_bytes==72&&!memcmp(old_maps,map_regions,sizeof(old_maps)));
+ assert(!mos_checkpoint_schema_bind(raw,n,scratch,2,&layout));
+ /* Version1 is historical data, never silently decoded as the new pool ABI. */
+ uint32_t *version=(void *)(raw+8);*version=1;
+ assert(mos_checkpoint_schema_bind(raw,n,scratch,2,&layout)==-22);*version=2;
+ assert(!mos_checkpoint_schema_bind(raw,n,scratch,2,&layout));
+
  unsigned regions=0;uint64_t bytes=0;
  assert(!mos_checkpoint_state_plan(&layout,65,NULL,0,&regions,&bytes)&&regions&&bytes);
  /* Provider plans require current maps, distinct from frozen Image bytes.

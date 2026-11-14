@@ -68,7 +68,9 @@ GDN stride comes from its original commit kernel, model dimensions from the
 source protocol, and PLE uses the pinned nine-row history ABI. Main indexer
 pointers must match their own positional pool. The draft has no semantic
 indexer state. Selection never relies on allocation order, and cross-capture
-layouts fail. Initial page maps stay initial; this does not publish a Commit
+layouts fail. The v2 layout also retains each original GPU page_table VA,
+checked against the Program, so Memory can plan its actual table readback.
+Initial page maps stay initial; this does not publish a Commit
 or a restored prefix receipt. Run python3 -m unittest tools.offload.test_checkpoint_state.
 
 

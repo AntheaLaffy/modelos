@@ -5,7 +5,7 @@ from pathlib import Path
 from serve.image.metadata import read_json
 HEADER=struct.Struct("<8sII5Q10I")
 QSA=struct.Struct("<4Q2I")
-Q8=struct.Struct("<5Q10I")
+Q8=struct.Struct("<5Q10IQ")
 
 def encode(layout,page_maps,context):
     running=layout["running"];qsa=running["qsa"];positional=layout.get("positional",[])
@@ -20,7 +20,7 @@ def encode(layout,page_maps,context):
     total=maps_at+len(page_maps) if positional else qsa_at+len(qsa)*QSA.size
     if total>0xffffffff or (not positional and page_maps):
         raise ValueError("Checkpoint schema extent exceeds its wire format")
-    out=bytearray(HEADER.pack(b"MOSCKPT1",1,HEADER.size,context,running["gdn"],
+    out=bytearray(HEADER.pack(b"MOSCKPT1",2,HEADER.size,context,running["gdn"],
         running["gdn_layer_bytes"],running["ple"],running["ple_bytes"],
         running["gdn_layers"],len(qsa),running["index_width"],running["index_block"],
         qsa_at,len(positional),positional_at,len(page_maps),maps_at,total))
@@ -32,7 +32,7 @@ def encode(layout,page_maps,context):
             raise ValueError("Invalid checkpoint schema page-map view")
         out+=Q8.pack(q["key"],q["value"],q["key_scale"],q["value_scale"],q["pooled"],
             maps_at+at,q["logical_pages"],q["physical_slots"],q["page_size"],q["kv_heads"],q["head_dim"],
-            q["index_width"],q["index_block"],q["pooled_rows"],q["layer"])
+            q["index_width"],q["index_block"],q["pooled_rows"],q["layer"],q["page_table"])
     out+=page_maps
     return bytes(out)
 
@@ -59,7 +59,7 @@ def initial(state, geometry, context, *, layout=None, source=None):
     if layout is None:
         return encode(dict(running=running,page_map_bytes=0),b"",context)
     path=Path(layout);full=read_json(path.read_text())
-    if (source is None or full.get("format")!="modelos-checkpoint-layout-v1"
+    if (source is None or full.get("format")!="modelos-checkpoint-layout-v2"
         or Path(full["source_state"]).resolve()!=Path(source["source_state"]).resolve()
         or full["initial_checkpoint"]!=source["initial"] or full["initial_seq"]!=source["initial_seq"]):
         raise ValueError("Checkpoint layout must name the same initialized source version")
@@ -70,7 +70,7 @@ def initial(state, geometry, context, *, layout=None, source=None):
         raise ValueError("Checkpoint layout differs from original model state")
     if len(full["positional"])!=len(state["qsa"])+1:
         raise ValueError("Checkpoint layout omits main/draft positional state")
-    pairs=dict(key="k",value="v",key_scale="k_scale",value_scale="v_scale",
+    pairs=dict(key="k",value="v",key_scale="k_scale",value_scale="v_scale",page_table="page_table",
                kv_heads="kv_heads",head_dim="head_dim",page_size="page_size")
     for q,original in zip(full["positional"],[*state["qsa"],state["draft_qsa"]]):
         if any(q[name]!=original[field] for name,field in pairs.items()):

@@ -17,9 +17,9 @@ static void describe(struct bank *b,int *map,struct mos_checkpoint_layout *l,
  *l=(struct mos_checkpoint_layout){.running={(uintptr_t)b->gdn,32,
   (uintptr_t)b->ple,sizeof(b->ple),2,1,2,4,q},.positional=pos,.positional_count=2};
  pos[0]=(struct mos_checkpoint_q8){(uintptr_t)b->key,(uintptr_t)b->value,
-  (uintptr_t)b->ks,(uintptr_t)b->vs,(uintptr_t)b->pooled,map,4,4,2,1,64,2,4,9,0};
+  (uintptr_t)b->ks,(uintptr_t)b->vs,(uintptr_t)b->pooled,map,4,4,2,1,64,2,4,9,0,0};
  pos[1]=(struct mos_checkpoint_q8){(uintptr_t)b->draft_key,(uintptr_t)b->draft_value,
-  (uintptr_t)b->draft_ks,(uintptr_t)b->draft_vs,0,map,4,4,2,1,64,0,0,0,1};
+  (uintptr_t)b->draft_ks,(uintptr_t)b->draft_vs,0,map,4,4,2,1,64,0,0,0,1,0};
 }
 static void save(const struct mos_checkpoint_region *p,unsigned n,unsigned char *image)
 {for(unsigned i=0;i<n;i++)memcpy(image+p[i].offset,(void *)(uintptr_t)p[i].address,p[i].bytes);}

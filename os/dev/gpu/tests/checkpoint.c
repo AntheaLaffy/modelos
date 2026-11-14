@@ -22,6 +22,7 @@ static struct mos_checkpoint_qsa q={0x12000,0x13000,0x14000,0x15000,32,9};
 static struct mos_checkpoint_shape shape={0x10000,32,0x11000,sizeof(ple),2,1,2,4,&q};
 static struct mos_checkpoint_region regions[32];static u32 region_count;static u64 payload;
 static unsigned posts,busy,post_error,unknown_post,poll_error;
+static int gpu_pages[3]={2,0,1},gpu_draft_pages[3]={1,2,0},read_maps[6];
 int mos_native_post(struct mos_native_channel *c,u64 push,u32 words,u32 *release,u32 value,u64 *ticket)
 {
  posts++;if(busy)return -EBUSY;if(post_error==1)return -EIO;
@@ -38,7 +39,8 @@ static void *mapped(u64 a,u32 n)
   {0x13000,dead,sizeof(dead)},{0x14000,&position,4},{0x15000,pooled,sizeof(pooled)},
   {0x20000,packed,sizeof(packed)},{0x40000,key,sizeof(key)},{0x50000,value,sizeof(value)},
   {0x60000,key_scale,sizeof(key_scale)},{0x70000,value_scale,sizeof(value_scale)},
-  {0x80000,whole,sizeof(whole)}};
+  {0x80000,whole,sizeof(whole)},{0x16000,gpu_pages,sizeof(gpu_pages)},
+  {0x17000,gpu_draft_pages,sizeof(gpu_draft_pages)},{0x19000,read_maps,sizeof(read_maps)}};
  for(unsigned i=0;i<sizeof(maps)/sizeof(*maps);i++)if(a>=maps[i].va&&
     a-maps[i].va<=maps[i].bytes&&n<=maps[i].bytes-(a-maps[i].va))
   return (u8 *)maps[i].cpu+(a-maps[i].va);
@@ -141,7 +143,7 @@ int main(void)
   * exactly where DEAD's restore-only spare begins. A new private bank map
   * can scatter the canonical payload differently without changing its key. */
  reset();int pages[]={2,0,1};struct mos_checkpoint_q8 kv={0x40000,0x50000,0x60000,0x70000,0x15000,
-  pages,3,4,4,2,64,2,4,9,0};
+  pages,3,4,4,2,64,2,4,9,0,0};
  for(unsigned i=0;i<sizeof(key);i++){key[i]=i%251;value[i]=i%239;}
  for(unsigned i=0;i<sizeof(key_scale);i++){key_scale[i]=i;value_scale[i]=i+99;}
  u8 saved_key[2048],saved_value[2048],saved_scale[64],saved_vscale[64];
@@ -173,5 +175,19 @@ int main(void)
   assert(!memcmp(value_scale+pages[i]*16,saved_vscale+old_pages[i]*16,16));
  }
  assert(gdn[0]==100&&pooled[0]==0x55555555&&pooled[4]==401&&pooled[5]==402&&pooled[6]==0xa5a5a5a5);
+ /* Source table operands -> SAME CE -> independent CPU maps, published only
+  * at that transfer's real ticket fence. No assumed identity or CPU-map read. */
+ reset();struct mos_checkpoint_q8 pools[2]={kv,kv};
+ pools[0].page_table=NULL;pools[0].layer=0;pools[0].page_table_va=0x16000;
+ pools[1].page_table=NULL;pools[1].layer=1;pools[1].page_table_va=0x17000;
+ struct mos_checkpoint_layout layout={shape,pools,2};
+ assert(!mos_checkpoint_map_plan(&layout,regions,32,&region_count,&payload));
+ assert(region_count==2&&payload==sizeof(read_maps));
+ memset(read_maps,0,sizeof(read_maps));
+ assert(!mos_checkpoint_copy_start(&job,&channel,regions,region_count,0x19000,sizeof(read_maps),MOS_CHECKPOINT_SAVE,&io));
+ assert(!mos_checkpoint_copy_poll(&job)&&!read_maps[0]);
+ complete();assert(mos_checkpoint_copy_poll(&job)==1);
+ assert(!memcmp(read_maps,gpu_pages,sizeof(gpu_pages))&&!memcmp(read_maps+3,gpu_draft_pages,sizeof(gpu_draft_pages)));
+
  return 0;
 }

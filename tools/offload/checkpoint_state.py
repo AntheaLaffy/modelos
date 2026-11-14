@@ -56,7 +56,7 @@ def prepare(atlas_path,prefill_path,output):
             raise ValueError("Invalid source page-map extent")
         offset=len(pages);pages.extend(maps[at:at+size])
         item={name:q[name] for name in ("key","value","key_scale","value_scale","pooled",
-            "logical_pages","physical_slots","page_size","kv_heads","head_dim",
+            "logical_pages","physical_slots","page_size","kv_heads","head_dim","page_table",
             "index_width","index_block","pooled_rows")}
         item.update(layer=layer,page_map_offset=offset,page_map_bytes=size)
         if is_draft:
@@ -99,7 +99,7 @@ def prepare(atlas_path,prefill_path,output):
                          ple=extents(checkpoint["gpu_mappings"],shape["ple"],shape["ple_bytes"]))
     if any(r["unmapped"] for r in running_regions.values()):
         raise ValueError("Source running state has an unmapped interval")
-    result=dict(format="modelos-checkpoint-layout-v1",source_state=str(source_path),
+    result=dict(format="modelos-checkpoint-layout-v2",source_state=str(source_path),
         source_atlas=str(atlas_path.resolve()),source_profile=str(prefill_path.resolve()),
         source_programs=str(programs_path.resolve()),window=window["name"],draft=draft["name"],
         initial_checkpoint=atlas["checkpoint"],initial_seq=atlas["checkpoint_seq"],

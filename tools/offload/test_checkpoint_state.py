@@ -57,6 +57,7 @@ class CheckpointState(unittest.TestCase):
             self.assertEqual(result["running"]["ple_bytes"],9*2*8*4)
             self.assertEqual([q["key"] for q in result["positional"]],[0x100000,0x500000,0x900000])
             self.assertEqual([q["layer"] for q in result["positional"]],[0,1,2])
+            self.assertEqual([q["page_table"] for q in result["positional"]],[0x10d000,0x50d000,0x90d000])
             draft=result["positional"][-1]
             self.assertEqual((draft["pooled"],draft["index_width"],draft["index_block"],draft["pooled_rows"]),(0,0,0,0))
             self.assertEqual((d/"bound/page-maps.bin").read_bytes(),struct.pack("<9i",2,0,1,1,2,0,0,2,1))

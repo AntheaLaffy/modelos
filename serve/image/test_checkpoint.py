@@ -23,12 +23,12 @@ def inputs(d):
         gdn_layers=1,qsa_layers=1,index_width=32,index_block=4,
         qsa=[dict(tail=q["idx_tail"],dead=q["idx_dead"],block_position=q["idx_block_pos"],
                   pooled=q["idx_pooled"],max_cells=128,pooled_rows=34)])
-    main=dict(key=q["k"],value=q["v"],key_scale=q["k_scale"],value_scale=q["v_scale"],pooled=q["idx_pooled"],
+    main=dict(key=q["k"],value=q["v"],key_scale=q["k_scale"],value_scale=q["v_scale"],pooled=q["idx_pooled"],page_table=q["page_table"],
               logical_pages=2,physical_slots=2,page_size=64,kv_heads=1,head_dim=64,
               index_width=32,index_block=4,pooled_rows=34,layer=0,page_map_offset=0,page_map_bytes=8)
     tail=dict(main,key=draft["k"],value=draft["v"],key_scale=draft["k_scale"],value_scale=draft["v_scale"],
-              pooled=0,index_width=0,index_block=0,pooled_rows=0,layer=1,page_map_offset=8)
-    layout=dict(format="modelos-checkpoint-layout-v1",source_state=source["source_state"],
+              pooled=0,page_table=draft["page_table"],index_width=0,index_block=0,pooled_rows=0,layer=1,page_map_offset=8)
+    layout=dict(format="modelos-checkpoint-layout-v2",source_state=source["source_state"],
         initial_checkpoint=source["initial"],initial_seq=20,history_rows=9,hc=1,embedding=4,
         running=running,positional=[main,tail],page_maps="page-maps.bin",page_map_bytes=16,
         source_rotary=profile["rope"],draft_key_transforms=[])
@@ -51,13 +51,14 @@ class CheckpointImage(unittest.TestCase):
     def test_foreign_version_shape_or_original_operand_is_rejected(self):
         with tempfile.TemporaryDirectory() as t:
             d=Path(t);profile,g,source,layout,_=inputs(d)
-            for change in ("source","version","shape","pool","rope","draft"):
+            for change in ("source","version","shape","pool","table","rope","draft"):
                 with self.subTest(change=change):
                     wrong=copy.deepcopy(layout)
                     if change=="source":wrong["source_state"]=str(d/"other.json")
                     elif change=="version":wrong["initial_seq"]=21
                     elif change=="shape":wrong["running"]["gdn_layer_bytes"]+=4
                     elif change=="pool":wrong["positional"][0]["key"]+=4096
+                    elif change=="table":wrong["positional"][0]["page_table"]+=4
                     elif change=="rope":wrong["source_rotary"]["max_pos"]+=1
                     else:wrong["draft_key_transforms"]=[dict(kernel="foreign")]
                     (d/"layout.json").write_text(json.dumps(wrong))

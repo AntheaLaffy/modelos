@@ -318,9 +318,10 @@ The adjacent channel and command fixtures cover these lifetime boundaries.
 
 The immutable checkpoint wire format is encoded by
 `../image/checkpoint.py` and decoded once by the production Rust checkpoint
-module. `MOSCKPT1` version 1 has a 96-byte little-endian header, 40-byte running
-QSA records and 80-byte positional pool records. All wire pointers to tables
-are relative offsets; device addresses remain admitted original operands.
+module. `MOSCKPT1` version 2 has a 96-byte little-endian header, 40-byte running
+QSA records and 88-byte positional pool records. Initial CPU-map payload views
+use relative offsets; each pool also retains its original GPU page-table VA.
+Version 1 is rejected by the current runtime; retained historical artifacts stay.
 The header carries context, explicit typed geometry and total section bytes.
 Initial-only schemas have no positional records or page maps. Full schemas
 carry every main pool followed by the original draft pool and exact initial
@@ -337,7 +338,7 @@ hit. `python3 serve/offload/checkpoint-schema-test.py` exercises the actual
 Python encoder, Rust implementation and C ABI, including nonidentity maps and
 failure publication boundaries.
 
-Image root version7 carries the checkpoint schema as a checked immutable extent
+Image root version8 carries the checkpoint schema as a checked immutable extent
 in its model payload. The producer creates the initialized running descriptor
 from original Program operands and typed GGUF dimensions. Initial restoration
 borrows and binds that schema, then uses the same canonical planner/copy path.
