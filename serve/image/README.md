@@ -191,7 +191,7 @@ producer outputs remain unchanged.
 
 MOSGPU01 v4 carries two small external extent descriptors for that disk,
 kind7 for Programs and kind8 for initialization. Activation reads each extent
-through the existing Move/CRC fences. The boot Image contains neither part,
+through the existing Move and CPU publication fences. The boot Image contains neither part,
 and model placement does not allocate the weight disk's full capacity in RAM.
 Scene attachment replaces the original pack's device with its container, so
 model ordinals and an explicitly attached writable cache retain their order.

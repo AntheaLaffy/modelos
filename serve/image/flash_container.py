@@ -21,7 +21,7 @@ def identity(path):
 
 def copy_prefix(source,target,size):
     """Copy model bytes once, preserving sparse holes when the FS exposes them."""
-    target.truncate(size);at=0
+    target.truncate(size);at=0;copied=0;next_report=2<<30
     while at<size:
         try:
             begin=os.lseek(source.fileno(),at,os.SEEK_DATA)
@@ -34,7 +34,9 @@ def copy_prefix(source,target,size):
         while remaining:
             block=source.read(min(4<<20,remaining))
             if not block:raise ValueError('Truncated original model pack')
-            target.write(block);remaining-=len(block)
+            target.write(block);remaining-=len(block);copied+=len(block)
+            if copied>=next_report:
+                print(f'FLASH_MODEL_PREFIX_COPY copied_bytes={copied} source_bytes={size}',flush=True);next_report=copied+(2<<30)
         at=end
 
 
@@ -80,6 +82,7 @@ def prepare(pack,programs,initializer,directory):
     with disk.open('r+b' if disk.exists() else 'w+b') as out:
         if not reused:
             out.truncate(0)
+            print(f'FLASH_MODEL_PREFIX_BEGIN source_bytes={prefix} destination={disk}',flush=True)
             with pack.open('rb') as source:copy_prefix(source,out,prefix)
             if original!=identity(pack):raise ValueError('Original pack changed while copying model data')
             out.flush();os.fsync(out.fileno())
@@ -104,4 +107,5 @@ def prepare(pack,programs,initializer,directory):
     data=dict(prefix=original,path=str(disk.resolve()),bytes=total,source_bytes=prefix,parts=rows,
               replaced_path=str(pack.resolve()),prefix_reused=reused,boundary='derived model-data Image only; original pack and parts unchanged')
     pending=receipt.with_suffix('.next');pending.write_text(json.dumps(data,indent=2)+'\n');pending.replace(receipt)
+    print(f'FLASH_MODEL_CONTAINER bytes={total} prefix_reused={int(reused)} external_parts=2',flush=True)
     return data
