@@ -31,3 +31,13 @@ R/D/SYS/CWD and per-run refresh restoration. Actual segment fixtures also
 check packet selection, and metric reset checks the counters. One ordinary
 PF0 affected scene will establish whether this candidate helps; no gain is
 inferred from removing flags. Full c1/c4 remains after the overall batch.
+
+
+After push, the actual native-encoder/cache-policy fixture passes; its first
+version's512B CB was smaller than the native driver's required0x380-byte
+bank, corrected to1024B in967b4dba. Actual command fixtures pass PF0/PF2/PF6,
+including initial full packet restoration after run_start and subsequent
+DATA-only packet selection. Actual metric observers/reset pass, and the
+complete prompt image TU syntax check passes. No GPU/device code authored;
+no runtime gain inferred. Driver AST and official existing-scene dry-run
+pass before the one pending PF0 build/scene.
