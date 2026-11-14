@@ -36,3 +36,12 @@ uses Memory ObjectId directly; its host ABI fixture imports that same owner
 module. Directory parsing and activation exports use functional names. Architecture tensor semantics live in models/ and consume the checked
 NativeDirectory view. C header boundaries and native owner execution still
 need their remaining model/driver separation.
+
+
+`payload.rs` materializes an admitted disk's original Program payload through
+an explicit selected-source read port. One owner pass issues at most one
+bounded read. Header mismatch, transport failure, invalid extents and cursor
+errors retain staging and source ownership; completion is idempotent.
+The former C reader in `serve/engine` is removed. `test_payload.py` calls the
+actual Rust/C interface with simulated disk transport and sanitizer checks;
+it checks byte transfer and lifetime boundaries, not GPU arithmetic.

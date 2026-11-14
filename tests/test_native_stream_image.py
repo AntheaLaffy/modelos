@@ -55,7 +55,7 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #define pr_info(...) ((void)0)
 #include "serve/engine/native-image.h"
 static int role_native_image_stream_read(void *,u64,void *,u32);
-#include "serve/engine/native-image-read.h"
+#include "os/image/payload.h"
 #include "serve/engine/native-descriptor-read.h"
 #include "serve/engine/native-descriptor.h"
 #define MOS_REQUEST_CAPACITY 128U
@@ -69,7 +69,7 @@ struct transfer {u64 lease;};
 struct source_instance {
  const struct source_image *input,*binding_input;struct source_image runtime_image;struct source_layout layout;
  struct object image,image_header,descriptor;struct mos_native_descriptor_read descriptor_read;
- struct mos_native_image_read image_read;
+ struct mos_image_payload_read image_read;
  bool image_held,image_streamed,image_header_read,descriptor_bound,pending,load_copy_active;
  bool training_programs,training_loss_programs;
  bool live,training_head_program,training_norm_program,training_down_program,training_silu_program,training_gate_up_program;

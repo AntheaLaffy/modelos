@@ -642,3 +642,6 @@ pub use tensors::{Bank as TensorBank, Span as TensorSpan, Source as TensorSource
 pub use loader::{Ports as LoaderPorts, Resident, Mapping, Extent,
     mos_image_activation_post, mos_image_activation_poll, mos_image_activation_view,
     mos_image_activation_memory, mos_image_activation_retire};
+
+mod payload;
+pub use payload::{PayloadReader, mos_image_payload_poll};

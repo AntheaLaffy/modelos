@@ -12,7 +12,7 @@
 #include "native-descriptor.h"
 #include "native-descriptor-read.h"
 #include "native-descriptor.h"
-#include "native-image-read.h"
+#include "../../os/image/payload.h"
 #include "../../os/mem/placement/placement.h"
 #include "native-forward.h"
 #include "../../os/engine/execution.h"
@@ -125,7 +125,7 @@ struct source_instance {
     bool live,pending,image_held,context,step_queued;
     struct mos_execution execution;u64 step_move_ticket;
     bool image_streamed;void *image_reader;
-    struct mos_native_image_read image_read;
+    struct mos_image_payload_read image_read;
     bool training_programs,training_loss_programs,training_head_program,training_norm_program,training_down_program,training_silu_program,training_gate_up_program;
     struct mos_training_job training_job;
     struct source_object training_objects[112][3];
@@ -903,8 +903,8 @@ static int source_stream_image_acquire_poll(struct source_instance *model) {
         memcpy(role_va(model->image.physical),role_va(model->image_header.physical),4096);
         model->image_read.cursor=4096; /* this exact header already fenced */
     }
-    rc=mos_native_image_read_poll(&model->image_read,model->image_reader,&expected,
-        role_va(model->image.physical),model->image.bytes);
+    rc=mos_image_payload_poll(&model->image_read,model->image_reader,&expected,
+        role_va(model->image.physical),model->image.bytes,role_native_image_stream_read);
     if(rc!=1)return rc;
     model->weight_file_offset=expected.weights_offset;model->image_held=true;
     pr_info("ROLE_NATIVE_IMAGE_STREAM bytes=%llu program_ram=%llu weight_stage=1048576\n",model->image_disk_bytes,model->image.bytes);
