@@ -196,3 +196,27 @@ needs a writable cache backing and real write fences: current input disks and
 the existing Expert transport are read-only. Those interfaces are being
 coordinated with the launcher and core owners. Agent-trace results remain
 unmeasured.
+
+## Architecture landing: versioned checkpoints in Rust
+
+Whole-state per-request ZERO clearing and its idle-reset path are removed.
+The initialized version is saved once and restored through the existing
+Data Image/CE transport, retaining the real Object/map pin until its fence.
+The source classifier's obsolete no_reset field is also deleted.
+
+Checkpoint planning and transfer now share the allocation-free Rust runtime:
+serve/gpu-native/src/checkpoint.rs and checkpoint_copy.rs. Their former four
+C implementations are deleted. A complete nonzero plan requires running state,
+every main QSA paged Q8 pool and the original draft pool. Save and restore use
+their actual physical page maps while retaining identical logical offsets;
+the moving pooled spare is restored from DEAD. The first CE transfer retains
+its drain and independent successors pipeline, with one final SYS release.
+
+Original retained geometry fixtures, a complete main/draft cross-map CPU
+roundtrip and the real Data Image/Rust-channel failure/cancellation fixtures
+pass. The canonical freestanding runtime object defines all nine checkpoint
+exports. These checks establish layout, lifetime and link behavior, without
+establishing GPU numerical output, serving prefix reuse or tier roundtrips.
+The serving adapter currently restores version0; real Commit history,
+nonzero descriptor admission, writable NVMe cache and final reference-output
+acceptance remain necessary. No new speed measurements were run.
