@@ -52,6 +52,33 @@ int main(int argc,char **argv){
  assert(!scratch[1].pooled&&!scratch[1].index_width);
  unsigned regions=0;uint64_t bytes=0;
  assert(!mos_checkpoint_state_plan(&layout,65,NULL,0,&regions,&bytes)&&regions&&bytes);
+ /* Provider plans require current maps, distinct from frozen Image bytes.
+  * Saved logical offsets survive a different physical mapping at restore. */
+ const int *initial_map=scratch[0].page_table;
+ int live_main[2]={0,1},live_draft[2]={1,0};
+ struct mos_checkpoint_live_map live[2]={{live_main,2,0},{live_draft,2,0}};
+ struct mos_checkpoint_region provider_plan[32];unsigned provider_count=0;uint64_t provider_bytes=0;
+ assert(!mos_checkpoint_schema_plan(raw,n,scratch,2,live,2,65,provider_plan,32,&provider_count,&provider_bytes));
+ assert(provider_plan[5].address==0x40000&&provider_plan[5].bytes==8192);
+ assert(provider_plan[10].address==0x71000&&provider_bytes==bytes);
+ unsigned got=0;uint64_t payload=0;
+ assert(!mos_checkpoint_schema_plan(raw,n,scratch,2,NULL,0,0,NULL,0,&got,&payload)&&got==5);
+ provider_count=77;provider_bytes=88;
+ struct mos_checkpoint_region before[32];memcpy(before,provider_plan,sizeof(before));
+ assert(mos_checkpoint_schema_plan(raw,n,scratch,2,NULL,0,65,provider_plan,32,&provider_count,&provider_bytes)==-22);
+ live[0].pages=initial_map;
+ assert(mos_checkpoint_schema_plan(raw,n,scratch,2,live,2,65,provider_plan,32,&provider_count,&provider_bytes)==-22);
+ live[0].pages=live_main;live_main[1]=0;
+ assert(mos_checkpoint_schema_plan(raw,n,scratch,2,live,2,65,provider_plan,32,&provider_count,&provider_bytes)==-22);
+ live_main[1]=1;live[1].count=1;
+ assert(mos_checkpoint_schema_plan(raw,n,scratch,2,live,2,65,provider_plan,32,&provider_count,&provider_bytes)==-22);
+ live[1].count=2;
+ assert(mos_checkpoint_schema_plan(raw,n,scratch,2,live,2,129,provider_plan,32,&provider_count,&provider_bytes)==-22);
+ assert(mos_checkpoint_schema_plan(raw,n,scratch,2,live,2,0,provider_plan,32,&provider_count,&provider_bytes)==-22);
+ assert(mos_checkpoint_schema_plan(raw,n,scratch,2,live,2,65,provider_plan,4,&provider_count,&provider_bytes)==-28);
+ assert(provider_count==77&&provider_bytes==88&&!memcmp(before,provider_plan,sizeof(before)));
+ assert(mos_checkpoint_schema_plan(raw,n,scratch,2,live,2,65,provider_plan,32,&live[0].count,&provider_bytes)==-22&&live[0].count==2);
+ assert(!mos_checkpoint_schema_bind(raw,n,scratch,2,&layout)); /* original-source admission remains immutable */
  struct mos_checkpoint_layout out,unchanged;memset(&out,0x5a,sizeof(out));unchanged=out;
  assert(mos_checkpoint_schema_bind(raw,n,scratch,1,&out)==-28&&!memcmp(&out,&unchanged,sizeof(out)));
  int32_t *pages=(int32_t *)scratch[0].page_table;int32_t saved=pages[0];pages[0]=3;

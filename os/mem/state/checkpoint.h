@@ -93,4 +93,20 @@ int mos_checkpoint_schema_workspace(const void *,mos_mem_u64,mos_mem_u64 prefix,
  struct mos_checkpoint_schema_workspace *);
 int mos_checkpoint_schema_bind(const void *,mos_mem_u64,struct mos_checkpoint_q8 *,mos_mem_u32 capacity,
  struct mos_checkpoint_layout *);
+
+/* Current CPU page maps, held after their real mapping/read fence. The
+ * descriptor covers every logical page; only the consumed prefix is planned.
+ * Views and their backing are retained through the actual save/restore Op. */
+struct mos_checkpoint_live_map {const int *pages;mos_mem_u32 count,reserved;};
+/* Provider entry point: version0 requires no maps. Every nonzero version
+ * requires one current map per main/draft pool. There is NO initial-map
+ * fallback: views into the immutable schema are rejected. Same canonical
+ * planner/payload; scratch is private and MAY change on failure, while
+ * regions/count/bytes publish only on success. Declared output/scratch extents
+ * are disjoint from schema, views and maps. This does not create a Commit,
+ * perform a transfer or prove that the caller's mapping fence completed. */
+int mos_checkpoint_schema_plan(const void *,mos_mem_u64,
+ struct mos_checkpoint_q8 *,mos_mem_u32 capacity,
+ const struct mos_checkpoint_live_map *,mos_mem_u32 map_count,mos_mem_u64 tokens,
+ struct mos_checkpoint_region *,mos_mem_u32 region_capacity,mos_mem_u32 *count,mos_mem_u64 *bytes);
 #endif

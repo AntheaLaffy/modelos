@@ -908,3 +908,86 @@ pub unsafe extern "C" fn mos_checkpoint_schema_workspace(
     })();
     result.map_or_else(|e| e, |_| 0)
 }
+
+/// Authoritative owner-held CPU view after the current page-map read/mapping
+/// fence. A schema's immutable initialization bytes are not such a view.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LiveMap {
+    pub pages: *const i32,
+    pub count: u32,
+    pub reserved: u32,
+}
+/// Plan a provider version with explicit current maps. This owns no fence:
+/// the bank writer and current CPU views remain leased through the copy Op.
+/// Scratch is private staging; count/bytes/regions publish only on success.
+/// # Safety
+/// Readable schema/live maps, exclusive disjoint scratch and outputs. A map
+/// view must describe the same admitted pool, after its real mapping fence.
+#[no_mangle]
+pub unsafe extern "C" fn mos_checkpoint_schema_plan(
+    raw: *const u8, bytes: u64, scratch: *mut Q8, capacity: u32,
+    maps: *const LiveMap, map_count: u32, tokens: u64,
+    regions: *mut Region, region_capacity: u32, count: *mut u32, payload: *mut u64,
+) -> i32 {
+    let result = (|| {
+        let (h, _) = schema(raw, bytes)?;
+        if tokens > h.context || (tokens == 0 && map_count != 0)
+            || (tokens != 0 && (h.positional_count == 0 || map_count != h.positional_count))
+        {
+            return Err(INVALID);
+        }
+        storage(scratch, capacity as u64)?;
+        storage(maps, map_count as u64)?;
+        let private = mul(capacity as u64, size_of::<Q8>() as u64)?;
+        let views = mul(map_count as u64, size_of::<LiveMap>() as u64)?;
+        if overlap(scratch as usize as u64, private, maps as usize as u64, views) {
+            return Err(INVALID);
+        }
+        let outs = outputs(regions, region_capacity, count, payload, region_capacity)?;
+        for &(out, len) in &outs {
+            if overlap(out, len, raw as usize as u64, bytes)
+                || overlap(out, len, scratch as usize as u64, private)
+                || overlap(out, len, maps as usize as u64, views)
+            {
+                return Err(INVALID);
+            }
+        }
+        // Preflight every input before schema_bind writes its private scratch.
+        for i in 0..map_count {
+            let m = ptr::read(maps.add(i as usize));
+            if m.reserved != 0 { return Err(INVALID); }
+            storage(m.pages, m.count as u64)?;
+            let n = mul(m.count as u64, 4)?;
+            if overlap(m.pages as usize as u64, n, raw as usize as u64, bytes)
+                || overlap(m.pages as usize as u64, n, scratch as usize as u64, private)
+            {
+                return Err(INVALID);
+            }
+            for &(out, len) in &outs {
+                if overlap(out, len, m.pages as usize as u64, n) {
+                    return Err(INVALID);
+                }
+            }
+        }
+        let mut bound = core::mem::MaybeUninit::<Layout>::uninit();
+        let rc = mos_checkpoint_schema_bind(raw, bytes, scratch, capacity, bound.as_mut_ptr());
+        if rc != 0 { return Err(rc); }
+        let mut l = bound.assume_init();
+        if tokens == 0 {
+            l.positional = ptr::null();
+            l.positional_count = 0;
+        } else {
+            for i in 0..map_count {
+                let m = ptr::read(maps.add(i as usize));
+                let q = &mut *scratch.add(i as usize);
+                if m.count != q.logical_pages { return Err(INVALID); }
+                q.page_table = m.pages;
+            }
+        }
+        let rc = mos_checkpoint_state_plan(&l, tokens, regions, region_capacity, count, payload);
+        if rc != 0 { return Err(rc); }
+        Ok(())
+    })();
+    result.err().unwrap_or(0)
+}

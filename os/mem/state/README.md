@@ -40,3 +40,21 @@ serve/offload/state-image-test.py also sends a complete schema with nonidentity
 maps through the actual Image decoder, C provider header and Memory binder.
 The retained256K source uses12main pools and1draft, but source admission and a
 plan remain distinct from serving a long prompt or reusing a committed prefix.
+
+
+The provider calls mos_checkpoint_schema_plan for both initialized and nonzero
+versions. Zero uses no live map views and restores running state only. Nonzero
+requires a complete current CPU page-map view for each main/draft pool, held
+after its actual read/mapping fence and through the copy Op. Views into the
+immutable schema are rejected; there is no initial-map fallback. Current maps
+may differ from initialization and from the destination's later placement.
+The existing canonical planner still owns logical offsets, whole validation,
+cross-pool alias rejection and positional payload layout.
+
+Q8 scratch remains private charged staging. Output regions/count/bytes change
+only on success; failed binding may change private scratch. The schema binder
+remains available to source admission tools, which explicitly inspect initial
+maps. Neither this provider API nor a source plan is a mapping fence, Commit,
+snapshot publication or cache-hit receipt. checkpoint-schema-test.py exercises
+different live physical maps, missing/frozen/duplicate maps, context and extent
+failures; state-image-test.py links the production version-zero provider port.
