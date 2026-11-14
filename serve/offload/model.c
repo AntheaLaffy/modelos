@@ -26,8 +26,9 @@ struct joint_owner {
  struct mos_object_id id;
  struct mos_model_description description;
  struct mos_program_image programs;
- struct mos_program_resident program_banks[MOS_STRATA_PROGRAM_BANKS];
- struct mos_program_mapping program_maps[MOS_STRATA_PROGRAM_MAPS];
+ struct mos_program_source program_source;
+ struct mos_program_resident *program_banks;
+ struct mos_program_mapping *program_maps;
  struct mos_data_image controls;
  struct mos_program_resident control_banks[MOS_STRATA_CONTROL_BANKS];
  struct mos_program_mapping control_maps[MOS_STRATA_CONTROL_MAPS];
@@ -670,17 +671,23 @@ static int joint_native_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
  }
  return rc==1?0:rc;
 }
-static int joint_program_start(struct joint_owner **out) {
- struct mos_object_id id;u64 bytes=ALIGN(sizeof(struct joint_owner),4096);
- int rc=mos_role_ram_alloc(4,bytes,4096,&id);if(rc)return rc;
- struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,sizeof(*o));o->id=id;
+static int joint_program_start(struct joint_owner **out,const void *raw,u64 raw_bytes) {
+ struct mos_flash_program_binding binding;
+ int rc=mos_flash_image_bind_programs(raw,raw_bytes,sizeof(struct joint_owner),
+     sizeof(struct mos_program_resident),sizeof(struct mos_program_mapping),&binding);if(rc)return rc;
+ struct mos_object_id id;u64 bytes=binding.owner_bytes;
+ rc=mos_role_ram_alloc(4,bytes,4096,&id);if(rc)return rc;
+ struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,bytes);o->id=id;
+ o->program_source=binding.source;
+ o->program_banks=(void *)((u8 *)o+binding.banks_offset);
+ o->program_maps=(void *)((u8 *)o+binding.maps_offset);
  o->frequency=(struct mos_frequency_state){&mos_image_frequency_policy,o->priorities,ARRAY_SIZE(o->priorities)};
  o->policy=(struct mos_policy_table){.cpu_share_permille=mos_image_policy_knobs.cpu_share_permille,
   .cpu_task_wave=mos_image_policy_knobs.cpu_task_wave,.use_copy_channel=mos_image_policy_knobs.use_copy_channel,
   .prefill_resident_prefix=mos_image_policy_knobs.prefill_resident_prefix};
  joint_policy_adopt(o,mos_image_policy_knobs.kind);*out=o;
  u32 slot;rc=role_image_source_find(7,&slot);if(rc)return rc;
- rc=mos_program_image_start(&o->programs,&strata_program_source,slot,o->program_banks,ARRAY_SIZE(o->program_banks),o->program_maps,ARRAY_SIZE(o->program_maps));if(rc)return rc;
+ rc=mos_program_image_start(&o->programs,&o->program_source,slot,o->program_banks,o->program_source.count,o->program_maps,o->program_source.maps);if(rc)return rc;
  return 0;
 }
 static int joint_program_poll(struct joint_owner *o) {
@@ -1620,9 +1627,9 @@ static int joint_close(struct joint_owner *o) {
  do{rc=joint_close_poll(o);if(!rc)role_pause();}while(!rc);
  return rc==1?0:rc;
 }
-FLASH_API int mos_strata_model_create(void **out) {
+FLASH_API int mos_strata_model_create(void **out,const void *raw,u64 raw_bytes) {
  if(!out||*out)return -EINVAL;
- struct joint_owner *o=NULL;int rc=joint_program_start(&o);
+ struct joint_owner *o=NULL;int rc=joint_program_start(&o,raw,raw_bytes);
  *out=o;return rc;
 }
 FLASH_API int mos_strata_model_describe(void *model,struct mos_model_description *description) {
@@ -1968,7 +1975,7 @@ FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  out[0]+=joint_device.headers.bytes+joint_device.samplers.bytes+joint_device.zero.bytes+joint_device.zero_dev.bytes;
  out[0]+=o->expert_stage.bytes;
  for(u32 l=0;l<o->ram_banks;l++)out[0]+=o->expert_ram[l].bytes;
- out[1]=joint_device.local.bytes+joint_device.valid.bytes+o->expert_pool.bytes+strata_program_source.bytes;out[2]=0;
+ out[1]=joint_device.local.bytes+joint_device.valid.bytes+o->expert_pool.bytes+o->program_source.bytes;out[2]=0;
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
  out[1]+=o->prefill.code.bytes;
 #endif

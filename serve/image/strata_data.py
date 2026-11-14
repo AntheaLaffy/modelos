@@ -56,7 +56,7 @@ def slot_map(m, config):
     return sorted(rows)
 
 
-def prepare(config, header):
+def prepare(config, header, *, programs=None):
     header = Path(header)
     if config is None:
         header.write_text('#define MOS_STRATA_DATA_BANKS 0U\n')
@@ -182,7 +182,7 @@ def prepare(config, header):
         arguments = settings['args']
         context = int(arguments[arguments.index('--max-context')+1])
         description = dict(key=2, name=text_meta['model'], context=context, vocab=text_meta['vocab'])
-        footer = flash_descriptor(payload_bytes=payload.stat().st_size, **description)
+        footer = flash_descriptor(payload_bytes=payload.stat().st_size, programs=programs, **description)
         combined = header.parent/'strata-model-initialization.bin'
         temporary = combined.with_suffix('.next')
         try:

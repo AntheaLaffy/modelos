@@ -16,6 +16,9 @@ boots with a GPU or with the CPU suite's explicitly recorded fixture.
   bounded activation reads and private storage derived from admitted geometry.
   Flash identity is admitted from its initialization footer and checked
   against actual Program context and embedding Tensor capacities.
+  `image/activation.rs` sequences the borrowed directory, Program loading,
+  Tensor initialization, provider binding and state fence. Failed activation
+  retains both model and Image owners; park/wake uses the same sequence.
   Failure never publishes an incomplete descriptor or replaces its source.
 - `src/worker.rs`, `src/disk.rs`: worker Ops and polled storage contracts.
 - `kernel.rs`, `http-owner.c`, `engine.c`: the owner binding, text HTTP/SSE and

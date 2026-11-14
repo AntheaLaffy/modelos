@@ -373,7 +373,7 @@ run(
 roots = "mos_init mos_admit mos_admit_batch mos_admission_capacity mos_advance mos_submit mos_poll mos_in_flight mos_step_budget mos_ready_work mos_cancel mos_ack mos_stats mos_stop mos_quiesce mos_reload mos_management mos_park mos_activate mos_placement_poll mos_prefix_configure mos_prefix_layout mos_prefix_flush mos_prefix_stats".split()
 roots += ['mos_native_descriptor_locate', 'mos_native_descriptor_parse', 'mos_native_descriptor_string',
           'mos_native_descriptor_tensor', 'mos_native_descriptor_program', 'mos_native_descriptor_qwen',
-          'mos_native_descriptor_read_poll', 'mos_native_layout_derive', 'mos_flash_image_describe', 'mos_flash_image_bind_programs']
+          'mos_native_descriptor_read_poll', 'mos_native_layout_derive', 'mos_flash_image_describe', 'mos_flash_image_bind_programs', 'mos_flash_activation_poll']
 roots += ['mos_strata_window_start', 'mos_strata_window_poll', 'mos_strata_window_retire']
 roots += ['mos_strata_graph_start', 'mos_strata_graph_poll', 'mos_strata_graph_retire']
 roots += ['mos_strata_graph_qmds', 'mos_strata_graph_push']

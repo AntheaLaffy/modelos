@@ -713,3 +713,6 @@ pub mod layout;
 
 #[path = "image/flash.rs"]
 pub mod flash;
+
+#[path = "image/activation.rs"]
+pub mod activation;

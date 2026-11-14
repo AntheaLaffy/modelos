@@ -11,10 +11,11 @@ extern int mos_gpu_bind_slots(const struct mos_work *,const u32 *,u32);
 extern int mos_gpu_profile(u32,u64 *),mos_gpu_supports(u32,u32,const struct mos_work *),mos_gpu_resume(void);
 #include "../engine/native-owner.c"
 #include "../offload/sequence.h"
+#include "image.h"
 /* Component controls may omit the offload Image; actual serving links these
  * provider ports from the same canonical Image translation unit. */
 struct mos_data_image;struct mos_text_model;
-extern int mos_strata_model_create(void **) __attribute__((weak));
+extern int mos_strata_model_create(void **,const void *,u64) __attribute__((weak));
 extern int mos_strata_model_describe(void *,struct mos_model_description *) __attribute__((weak));
 extern int mos_strata_model_prepare_poll(void *) __attribute__((weak));
 extern int mos_strata_model_bind(void *,struct mos_data_image *,const void *,u64) __attribute__((weak));
@@ -114,7 +115,7 @@ int mos_engine_image_post(u64 image,struct engine_instance **out) {
  if(image!=2||!role_has_gpu||!mos_strata_model_create||!mos_strata_image_post||!mos_strata_model_describe)return -ENODEV;
  int rc=mos_engine_instance_create(out);if(rc)return rc;
  struct engine_instance *c=*out;c->image_key=2;
- rc=mos_strata_model_create(&c->flash);
+ rc=mos_strata_image_post(&c->flash_image);
  if(rc){c->load_error=rc;return rc;}c->load_phase=1;return 0;
 }
 /* A native copy owns its weights, KV and execution metadata. The captured
@@ -151,30 +152,16 @@ int mos_engine_image_poll(struct engine_instance *c) {
   if(c->model.descriptor_bound)c->image_key=c->model.input->key;
   if(rc<0)c->load_error=rc;return rc;
  }
- if(c->image_key!=2)return -EINVAL;int rc;
- switch(c->load_phase) {
- case 1:
-  rc=mos_strata_model_prepare_poll(c->flash);if(!rc)return 0;if(rc!=1)break;
-  rc=mos_strata_image_post(&c->flash_image);if(rc)break;c->load_phase=2;return 0;
- case 2: {
-  rc=mos_strata_image_poll(c->flash_image);if(!rc)return 0;if(rc!=1)break;
-  struct mos_data_image *data;const void *raw;u64 bytes;
-  rc=mos_strata_image_view(c->flash_image,&data,&raw,&bytes);if(rc)break;
-  rc=mos_strata_model_bind(c->flash,data,raw,bytes);if(rc)break;c->load_phase=3;return 0;
- }
- case 3:
-  rc=mos_strata_model_bind_poll(c->flash);if(!rc)return 0;if(rc!=1)break;
-  rc=mos_strata_model_describe(c->flash,&c->description);if(rc)break;
-  /* The first Request starts from a genuinely fenced clean context too.
-   * Fence the initialized state version before publishing Ready. */
-  rc=mos_strata_model_state_post(c->flash);if(rc)break;c->load_phase=6;return 0;
- case 6:
-  rc=mos_strata_model_state_poll(c->flash);if(!rc)return 0;if(rc!=1)break;
-  c->load_phase=4;return 1;
- case 4:return 1;
- default:return -EBUSY;
- }
- c->load_error=rc<0?rc:-EIO;return c->load_error;
+ if(c->image_key!=2)return -EINVAL;
+ struct mos_flash_activation activation={c->load_phase,c->load_error,c->flash,c->flash_image,c->description};
+ const struct mos_flash_activation_ports ports={
+  mos_strata_image_poll,mos_strata_image_view,mos_strata_model_create,
+  mos_strata_model_prepare_poll,mos_strata_model_bind,mos_strata_model_bind_poll,
+  mos_strata_model_describe,mos_strata_model_state_post,mos_strata_model_state_poll};
+ int rc=mos_flash_activation_poll(&activation,&ports);
+ c->load_phase=activation.phase;c->load_error=activation.error;
+ c->flash=activation.model;c->flash_image=activation.image;c->description=activation.description;
+ return rc;
 }
 /* Compatibility control; new owner operations use copy_post/image_poll. */
 int mos_engine_native_copy(struct engine_instance **out) {
@@ -185,7 +172,7 @@ int mos_engine_native_copy(struct engine_instance **out) {
 u64 mos_engine_instance_image(struct engine_instance *c) {return c?c->image_key:0;}
 const char *mos_engine_instance_name(struct engine_instance *c) {
  if(!c)return NULL;
- if(c->image_key==2)return c->description.name;
+ if(c->image_key==2)return c->load_phase==4?c->description.name:NULL;
  if(c->model.input)return c->model.input->name;
  return !role_has_gpu&&role_fixture_inputs&&role_fixture_outputs?"checked-CPU-fixture":NULL;
 }
@@ -1015,7 +1002,7 @@ int mos_engine_instance_placement_post(struct engine_instance *c,u32 resident,u6
         } else {
             if(c->load_phase!=5||c->flash||c->flash_image)return -EBUSY;
             c->load_error=0;
-            int rc=mos_strata_model_create(&c->flash);
+            int rc=mos_strata_image_post(&c->flash_image);
             if(rc){c->load_error=rc;return rc;}
             c->load_phase=1;
         }

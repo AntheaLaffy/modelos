@@ -5,8 +5,9 @@
 #include "../core/core.h"
 struct mos_text_model;
 /* Image activation is an owner-driven sequence of disk/CPU/MMU Ops.
- * Create Programs first, then post this activation; bind the provider after
- * poll reaches READY. Retire the provider before retiring this activation. */
+ * The raw-directory view is exposed first (data=NULL), before opening the
+ * Expert source. Load Programs then continue polling to READY and bind the
+ * provider. Retire the provider before retiring this activation. */
 int mos_strata_image_post(void **activation);
 int mos_strata_image_poll(void *activation);
 int mos_strata_image_view(void *activation,struct mos_data_image **data,
@@ -18,7 +19,12 @@ int mos_strata_image_memory(void *activation,mos_u64 output[2]);
  * controls, CPU state, text and frame, including a failed/uncertain open.
  * Every successful poll joins MODEL/native/CPU fences and returns the exclusive
  * device channel. Owner serializes all calls; there is no model singleton. */
-int mos_strata_model_create(void **model);
+struct mos_flash_program_binding {
+ struct mos_program_source source;mos_u64 owner_bytes,banks_offset,maps_offset;
+};
+int mos_flash_image_bind_programs(const void *,mos_u64,mos_u64,mos_u32,mos_u32,
+    struct mos_flash_program_binding *);
+int mos_strata_model_create(void **model,const void *raw,mos_u64 bytes);
 int mos_strata_model_describe(void *model,struct mos_model_description *description);
 int mos_flash_image_describe(const void *,mos_u64,mos_u64,mos_u32,struct mos_model_description *);
 int mos_strata_model_prepare_poll(void *model);

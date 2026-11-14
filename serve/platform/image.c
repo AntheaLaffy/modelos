@@ -624,8 +624,8 @@ STRATA_IMAGE_API int mos_strata_image_poll(void *activation) {
 STRATA_IMAGE_API int mos_strata_image_view(void *activation,struct mos_data_image **data,const void **raw,mos_u64 *raw_bytes) {
  struct strata_image_activation *a=activation;
  if(!a||!data||!raw||!raw_bytes)return -EINVAL;
- if(a->phase!=6||a->error)return -EBUSY;
- *data=&a->data;*raw=a->raw;*raw_bytes=a->raw_bytes;return 0;
+ if((a->phase!=3&&a->phase!=6)||a->error)return -EBUSY;
+ *data=a->phase==6?&a->data:NULL;*raw=a->raw;*raw_bytes=a->raw_bytes;return 0;
 }
 STRATA_IMAGE_API int mos_strata_image_memory(void *activation,mos_u64 out[2]) {
  struct strata_image_activation *a=activation;if(!a||!out||a->phase!=6)return -EINVAL;

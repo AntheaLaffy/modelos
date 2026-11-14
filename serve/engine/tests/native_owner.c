@@ -1024,6 +1024,80 @@ int mos_strata_model_poll(void *p,const int **out,u32 *rows) {
  for(u32 i=0;i<flash_span.rows;i++)flash_span.output[i]=1000+flash_span.position+i;
  *out=flash_span.output;*rows=flash_span.rows;flash_span.pending=false;return 1;
 }
+/* Actual engine activation and park/wake order, with explicit host fences.
+ * The Expert disk must stay unopened until original Programs have loaded. */
+static struct {bool active,raw,programs,ready,bound;} activation_order;
+static int activation_prepare_error;static unsigned activation_image_polls;
+static const char activation_raw[]="borrowed Flash directory";
+int mos_strata_image_post(void **out) {
+ assert(out&&!*out&&!activation_order.active);
+ memset(&activation_order,0,sizeof(activation_order));activation_order.active=true;
+ *out=&activation_order;return 0;
+}
+int mos_strata_image_poll(void *image) {
+ assert(image==&activation_order&&activation_order.active);activation_image_polls++;
+ if(!activation_order.raw){activation_order.raw=true;return 0;}
+ assert(activation_order.programs);activation_order.ready=true;return 1;
+}
+int mos_strata_image_view(void *image,struct mos_data_image **data,const void **raw,u64 *bytes) {
+ assert(image==&activation_order);
+ if(!activation_order.raw)return -EBUSY;
+ *data=activation_order.ready?(struct mos_data_image *)&activation_order:NULL;
+ *raw=activation_raw;*bytes=sizeof(activation_raw);return 0;
+}
+int mos_strata_model_create(void **out,const void *raw,u64 bytes) {
+ assert(out&&!*out&&raw==activation_raw&&bytes==sizeof(activation_raw));
+ assert(activation_order.raw&&!activation_order.ready&&!activation_order.programs);
+ memset(&flash_span,0,sizeof(flash_span));*out=&flash_span;return 0;
+}
+int mos_strata_model_prepare_poll(void *model) {
+ assert(model==&flash_span&&activation_order.raw&&!activation_order.ready);
+ if(activation_prepare_error)return activation_prepare_error;
+ activation_order.programs=true;return 1;
+}
+int mos_strata_model_bind(void *model,struct mos_data_image *data,const void *raw,u64 bytes) {
+ assert(model==&flash_span&&data==(void *)&activation_order&&activation_order.ready&&activation_order.programs);
+ assert(raw==activation_raw&&bytes==sizeof(activation_raw));activation_order.bound=true;return 0;
+}
+int mos_strata_model_bind_poll(void *model) {assert(model==&flash_span&&activation_order.bound);return 1;}
+int mos_strata_model_describe(void *model,struct mos_model_description *out) {
+ assert(model==&flash_span&&activation_order.bound);
+ *out=(struct mos_model_description){"host-Flash-directory",1024,2048};return 0;
+}
+int mos_strata_model_close_poll(void *model) {
+ assert(model==&flash_span&&!flash_span.pending&&!flash_span.state_pending);
+ activation_order.programs=false;return 1;
+}
+int mos_strata_image_retire(void *image) {
+ assert(image==&activation_order&&!activation_order.programs);
+ memset(&activation_order,0,sizeof(activation_order));return 1;
+}
+static void flash_activation_order(void) {
+ struct engine_instance c={.image_key=2,.load_phase=1,.cur=-1};
+ assert(!mos_strata_image_post(&c.flash_image));int rc;u32 polls=0;
+ while((rc=mos_engine_image_poll(&c))==0)assert(++polls<16);
+ assert(rc==1&&c.load_phase==4&&c.description.context==1024);
+ assert(!strcmp(c.description.name,"host-Flash-directory"));
+ assert(!mos_engine_instance_placement_post(&c,0,99));
+ while((rc=mos_engine_instance_placement_poll(&c,99))==0)assert(++polls<32);
+ assert(rc==1&&c.load_phase==5&&!c.flash&&!c.flash_image&&!mos_engine_instance_name(&c));
+ assert(!mos_engine_instance_placement_post(&c,1,100));
+ while((rc=mos_engine_instance_placement_poll(&c,100))==0)assert(++polls<48);
+ assert(rc==1&&c.load_phase==4&&c.flash&&c.flash_image&&mos_engine_instance_name(&c));
+ assert(!mos_engine_instance_placement_post(&c,0,101));
+ while((rc=mos_engine_instance_placement_poll(&c,101))==0)assert(++polls<64);
+ assert(rc==1&&!activation_order.active);
+ /* Accepted Program owner and raw source remain reachable after failure. */
+ c=(struct engine_instance){.image_key=2,.load_phase=1,.cur=-1};polls=0;
+ assert(!mos_strata_image_post(&c.flash_image));activation_prepare_error=-EIO;
+ while((rc=mos_engine_image_poll(&c))==0)assert(++polls<16);
+ assert(rc==-EIO&&c.load_error==-EIO&&c.flash==&flash_span&&c.flash_image==&activation_order);
+ unsigned before=activation_image_polls;
+ assert(mos_engine_image_poll(&c)==-EIO&&activation_image_polls==before&&activation_order.active);
+ activation_prepare_error=0;
+ assert(mos_strata_model_close_poll(c.flash)==1&&mos_strata_image_retire(c.flash_image)==1);
+ puts("FLASH_ACTIVATION_ORDER_HOST_PASS directory_then_programs_then_tensors=1 park_wake_same_path=1 failed_owner_retained=1 no_gpu_math=1");
+}
 static void flash_prompt_spans(void) {
  /* cur=-1: the prompt Step loads the reserved request and drives the whole
   * prompt to its first token inside one Step. A prompt of at most
@@ -1381,6 +1455,7 @@ int main(void) {
 #endif
 
     engine_instance_states();
+    flash_activation_order();
     flash_prompt_spans();
     instance_kv_bindings();
     parking_states();

@@ -3,11 +3,8 @@ import json
 from pathlib import Path
 
 
-def prepare(config, header):
-    header=Path(header)
-    prefix='#define MOS_STRATA_PROGRAM_BANKS 0U\n'
+def prepare(config):
     if config is None:
-        header.write_text(prefix)
         return None, None
     root=Path(config['directory'])
     m=json.loads((root/'image.json').read_text())
@@ -39,11 +36,9 @@ def prepare(config, header):
         b=known.get(e['allocation'])
         if b is None or e['offset']<0 or e['offset']+128>b['bytes'] or not any(a['va']+e['offset']==e['va'] for a in b['aliases']):
             raise ValueError('Unbound program entry')
-    lines=['#include "program-image.h"',f'#define MOS_STRATA_PROGRAM_BANKS {len(rows)}U',f'#define MOS_STRATA_PROGRAM_MAPS {len(maps)}U',
-           'static const struct mos_program_bank strata_program_banks[]={']
-    lines += ['{%dULL,%dULL,%dU,%dU},'%r for r in rows]
-    lines += ['};','static const struct mos_program_alias strata_program_maps[]={']
-    lines += ['{%dU,0,%dULL},'%(i,va) for i,va,n in maps]
-    lines += ['};','static const struct mos_program_source strata_program_source={%dULL,strata_program_banks,strata_program_maps,%dU,%dU};'%(cursor,len(rows),len(maps))]
-    header.write_text('\n'.join(lines)+'\n')
-    return payload,dict(directory=str(root),producer_commit=m['producer_commit'],objects=len(rows),aliases=len(maps),entries=len(m['entries']),bytes=cursor,boundary=m['boundary'])
+    source=dict(bytes=cursor,
+                banks=[dict(source=at,bytes=n,first=first,count=count) for at,n,first,count in rows],
+                aliases=[dict(bank=i,va=va) for i,va,n in maps])
+    return payload,dict(directory=str(root),producer_commit=m['producer_commit'],
+                        source=source,objects=len(rows),aliases=len(maps),entries=len(m['entries']),
+                        bytes=cursor,boundary=m['boundary'])

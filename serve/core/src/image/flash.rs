@@ -1,13 +1,73 @@
 // SPDX-License-Identifier: MIT
-//! Flash identity carried by its initialized model input, never by the kernel.
-//! The final page is immutable and is borrowed through Instance retirement.
+//! Flash identity and original Program banks carried by initialized model data.
+//! Every returned table/string borrows that immutable Image through retirement.
+use super::record;
 use core::{
     ffi::{c_char, c_void},
+    mem::size_of,
     ptr, slice,
 };
-
-pub const PAGE: usize = 4096;
-const HEADER: usize = 64;
+const ROOT_BYTES: usize = 96;
+const LOCATOR_BYTES: usize = 32;
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Root {
+    magic: [u8; 8],
+    version: u32,
+    header_bytes: u32,
+    payload_bytes: u64,
+    key: u64,
+    context: u64,
+    vocab: u32,
+    name: u32,
+    program_bytes: u64,
+    bank_count: u32,
+    map_count: u32,
+    banks: u32,
+    maps: u32,
+    reserved: [u8; 24],
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Locator {
+    magic: [u8; 8],
+    offset: u64,
+    bytes: u64,
+    version: u32,
+    reserved: u32,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ProgramBank {
+    source: u64,
+    bytes: u64,
+    first: u32,
+    count: u32,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Alias {
+    bank: u32,
+    reserved: u32,
+    va: u64,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ProgramSource {
+    bytes: u64,
+    banks: *const ProgramBank,
+    aliases: *const Alias,
+    count: u32,
+    maps: u32,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ProgramBinding {
+    source: ProgramSource,
+    owner_bytes: u64,
+    banks_offset: u64,
+    maps_offset: u64,
+}
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Description {
@@ -15,86 +75,198 @@ pub struct Description {
     pub context: u64,
     pub vocab: u32,
 }
-fn u32at(bytes: &[u8], at: usize) -> Result<u32, i32> {
-    Ok(u32::from_le_bytes(
-        bytes
-            .get(at..at + 4)
-            .ok_or(-22)?
-            .try_into()
-            .map_err(|_| -22)?,
-    ))
-}
-fn u64at(bytes: &[u8], at: usize) -> Result<u64, i32> {
-    Ok(u64::from_le_bytes(
-        bytes
-            .get(at..at + 8)
-            .ok_or(-22)?
-            .try_into()
-            .map_err(|_| -22)?,
-    ))
-}
-/// Validated metadata borrows the footer, independently of transport or GPU
-/// visibility. Publication of an Instance still requires all of its fences.
+/// Checked metadata is independent of transport, allocation and GPU visibility.
+/// Instance publication still requires its initialization and Program fences.
 pub struct Flash<'a> {
+    root: Root,
+    directory: &'a [u8],
     name: &'a [u8],
-    context: u64,
-    vocab: u32,
+}
+fn align(n: u64, a: u64) -> Result<u64, i32> {
+    if !a.is_power_of_two() {
+        return Err(-22);
+    }
+    n.checked_add(a - 1).map(|n| n & !(a - 1)).ok_or(-22)
 }
 impl<'a> Flash<'a> {
     pub fn parse(input: &'a [u8]) -> Result<Self, i32> {
-        let start = input.len().checked_sub(PAGE).ok_or(-22)?;
-        let page = &input[start..];
-        if &page[..8] != b"MOSFLS01"
-            || u32at(page, 8)? != 1
-            || u32at(page, 12)? != HEADER as u32
-            || u64at(page, 16)? != start as u64
-            || u64at(page, 24)? != 2
-            || u32at(page, 44)? != HEADER as u32
-            || page[48..HEADER].iter().any(|&b| b != 0)
+        let locator_at = input.len().checked_sub(LOCATOR_BYTES).ok_or(-22)?;
+        let loc: Locator = record(input, locator_at)?;
+        if loc.magic != *b"MOSFLEND"
+            || loc.version != 1
+            || loc.reserved != 0
+            || loc.offset > locator_at as u64
+            || loc.bytes > locator_at as u64 - loc.offset
+            || loc.bytes < ROOT_BYTES as u64
+            || loc.offset & 7 != 0
+            || input.len() & 511 != 0
         {
             return Err(-22);
         }
-        let context = u64at(page, 32)?;
-        let vocab = u32at(page, 40)?;
-        if !(2..=u32::MAX as u64).contains(&context) || vocab == 0 || start == 0 {
+        let directory = &input[loc.offset as usize..(loc.offset + loc.bytes) as usize];
+        let padding = &input[(loc.offset + loc.bytes) as usize..locator_at];
+        if padding.len() >= 512 || padding.iter().any(|&b| b != 0) {
             return Err(-22);
         }
-        let strings = &page[HEADER..];
+        let r: Root = record(directory, 0)?;
+        let maps = u64::from(r.banks) + u64::from(r.bank_count) * size_of::<ProgramBank>() as u64;
+        let name = u64::from(r.maps) + u64::from(r.map_count) * size_of::<Alias>() as u64;
+        if r.magic != *b"MOSFLS01"
+            || r.version != 2
+            || r.header_bytes != ROOT_BYTES as u32
+            || r.payload_bytes == 0
+            || align(r.payload_bytes, 8)? != loc.offset
+            || r.key != 2
+            || !(2..=u32::MAX as u64).contains(&r.context)
+            || r.vocab == 0
+            || r.program_bytes == 0
+            || r.bank_count == 0
+            || r.map_count == 0
+            || r.banks != ROOT_BYTES as u32
+            || u64::from(r.maps) != maps
+            || u64::from(r.name) != name
+            || r.reserved != [0; 24]
+        {
+            return Err(-22);
+        }
+        let strings = directory.get(r.name as usize..).ok_or(-22)?;
         let end = strings.iter().position(|&b| b == 0).ok_or(-22)?;
-        if end == 0 || strings[end..].iter().any(|&b| b != 0) {
+        if end == 0 || end + 1 != strings.len() {
             return Err(-22);
         }
-        Ok(Self {
+        let image = Self {
+            root: r,
+            directory,
             name: &strings[..end],
-            context,
-            vocab,
-        })
+        };
+        let mut cursor = 0u64;
+        let mut alias_cursor = 0u32;
+        for n in 0..r.bank_count {
+            let bank = image.bank(n)?;
+            if bank.source != cursor
+                || bank.bytes == 0
+                || bank.bytes & 4095 != 0
+                || bank.first != alias_cursor
+                || bank.count == 0
+                || bank.count > r.map_count - alias_cursor
+            {
+                return Err(-22);
+            }
+            cursor = cursor.checked_add(bank.bytes).ok_or(-22)?;
+            for i in bank.first..bank.first + bank.count {
+                let alias = image.alias(i)?;
+                if alias.bank != n
+                    || alias.reserved != 0
+                    || alias.va == 0
+                    || alias.va & 4095 != 0
+                    || alias.va >= (1u64 << 47)
+                    || bank.bytes > (1u64 << 47) - alias.va
+                {
+                    return Err(-22);
+                }
+                for j in 0..i {
+                    let other = image.alias(j)?;
+                    let other_bank = image.bank(other.bank)?;
+                    if alias.va < other.va + other_bank.bytes && other.va < alias.va + bank.bytes {
+                        return Err(-22);
+                    }
+                }
+            }
+            alias_cursor += bank.count;
+        }
+        if cursor != r.program_bytes || alias_cursor != r.map_count {
+            return Err(-22);
+        }
+        Ok(image)
+    }
+    fn bank(&self, index: u32) -> Result<ProgramBank, i32> {
+        if index >= self.root.bank_count {
+            return Err(-22);
+        }
+        record(
+            self.directory,
+            self.root.banks as usize + index as usize * size_of::<ProgramBank>(),
+        )
+    }
+    fn alias(&self, index: u32) -> Result<Alias, i32> {
+        if index >= self.root.map_count {
+            return Err(-22);
+        }
+        record(
+            self.directory,
+            self.root.maps as usize + index as usize * size_of::<Alias>(),
+        )
     }
     fn description(&self) -> Description {
         Description {
             name: self.name.as_ptr().cast(),
-            context: self.context,
-            vocab: self.vocab,
+            context: self.root.context,
+            vocab: self.root.vocab,
         }
     }
+    fn programs(
+        &self,
+        prefix: u64,
+        bank_stride: u32,
+        map_stride: u32,
+    ) -> Result<ProgramBinding, i32> {
+        if bank_stride == 0
+            || map_stride == 0
+            || bank_stride & 7 != 0
+            || map_stride & 7 != 0
+            || self.directory.as_ptr() as usize & 7 != 0
+        {
+            return Err(-22);
+        }
+        let banks_offset = align(prefix, 8)?;
+        let banks_bytes = u64::from(self.root.bank_count)
+            .checked_mul(u64::from(bank_stride))
+            .ok_or(-22)?;
+        let maps_offset = banks_offset.checked_add(banks_bytes).ok_or(-22)?;
+        let maps_bytes = u64::from(self.root.map_count)
+            .checked_mul(u64::from(map_stride))
+            .ok_or(-22)?;
+        let owner_bytes = align(maps_offset.checked_add(maps_bytes).ok_or(-22)?, 4096)?;
+        if owner_bytes > isize::MAX as u64 {
+            return Err(-22);
+        }
+        Ok(ProgramBinding {
+            source: ProgramSource {
+                bytes: self.root.program_bytes,
+                banks: self.directory[self.root.banks as usize..].as_ptr().cast(),
+                aliases: self.directory[self.root.maps as usize..].as_ptr().cast(),
+                count: self.root.bank_count,
+                maps: self.root.map_count,
+            },
+            owner_bytes,
+            banks_offset,
+            maps_offset,
+        })
+    }
+}
+unsafe fn input<'a>(raw: *const c_void, bytes: u64) -> Result<Flash<'a>, i32> {
+    if raw.is_null() || bytes > isize::MAX as u64 {
+        return Err(-22);
+    }
+    Flash::parse(slice::from_raw_parts(raw.cast(), bytes as usize))
 }
 /// # Safety
-/// input names bytes readable bytes and remains immutable through every
-/// borrower; out is a disjoint writable ABI record. Failure preserves out.
+/// Input is readable immutable RAM, retained through every borrower. Output
+/// names a disjoint writable ABI record; failure leaves it unchanged.
 #[no_mangle]
 pub unsafe extern "C" fn mos_flash_image_describe(
-    input: *const c_void,
+    raw: *const c_void,
     bytes: u64,
     context_capacity: u64,
     vocab: u32,
     out: *mut Description,
 ) -> i32 {
-    if input.is_null() || out.is_null() || bytes > isize::MAX as u64 {
+    if out.is_null() {
         return -22;
     }
-    match Flash::parse(slice::from_raw_parts(input.cast(), bytes as usize)) {
+    match input(raw, bytes) {
         Ok(image) => {
-            if image.context > context_capacity || image.vocab != vocab {
+            if image.root.context > context_capacity || image.root.vocab != vocab {
                 return -95;
             }
             ptr::write(out, image.description());
@@ -103,52 +275,58 @@ pub unsafe extern "C" fn mos_flash_image_describe(
         Err(e) => e,
     }
 }
+/// # Safety
+/// Same immutable borrowed input contract as describe. prefix and strides
+/// describe the caller's actual owner ABI, not model-selected object sizes.
+/// No allocation occurs here; output is published only after complete checks.
+#[no_mangle]
+pub unsafe extern "C" fn mos_flash_image_bind_programs(
+    raw: *const c_void,
+    bytes: u64,
+    prefix: u64,
+    bank_stride: u32,
+    map_stride: u32,
+    out: *mut ProgramBinding,
+) -> i32 {
+    if out.is_null() {
+        return -22;
+    }
+    match input(raw, bytes).and_then(|image| image.programs(prefix, bank_stride, map_stride)) {
+        Ok(binding) => {
+            out.write(binding);
+            0
+        }
+        Err(e) => e,
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn input() -> [u8; PAGE + 8] {
-        let mut input = [0; PAGE + 8];
-        let p = &mut input[8..];
-        p[..8].copy_from_slice(b"MOSFLS01");
-        for (at, v) in [(8, 1u32), (12, 64), (40, 151936), (44, 64)] {
-            p[at..at + 4].copy_from_slice(&v.to_le_bytes());
-        }
-        for (at, v) in [(16, 8u64), (24, 2), (32, 8192)] {
-            p[at..at + 8].copy_from_slice(&v.to_le_bytes());
-        }
-        p[64..70].copy_from_slice(b"Flash!");
-        input
+    #[test]
+    fn disk_and_borrowed_program_abi_sizes_are_explicit() {
+        assert_eq!(size_of::<Root>(), ROOT_BYTES);
+        assert_eq!(size_of::<Locator>(), LOCATOR_BYTES);
+        assert_eq!(size_of::<ProgramBank>(), 24);
+        assert_eq!(size_of::<Alias>(), 16);
+        assert_eq!(size_of::<ProgramSource>(), 32);
+        assert_eq!(size_of::<ProgramBinding>(), 56);
+        assert_eq!(size_of::<Description>(), 24);
     }
     #[test]
-    fn identity_is_borrowed_from_the_admitted_input() {
-        let raw = input();
-        let flash = Flash::parse(&raw).unwrap();
-        assert_eq!(flash.name, b"Flash!");
-        assert_eq!(flash.context, 8192);
-        assert_eq!(flash.name.as_ptr(), raw[8 + 64..].as_ptr());
-    }
-    #[test]
-    fn truncated_or_foreign_footer_does_not_replace_output() {
-        let mut raw = input();
-        let mut out = Description {
-            name: ptr::null(),
-            context: 99,
-            vocab: 17,
+    fn truncated_and_overflowing_directory_ranges_are_rejected() {
+        assert!(Flash::parse(&[0; 31]).is_err());
+        assert_eq!(align(u64::MAX, 8), Err(-22));
+        let mut raw = [0u8; 512];
+        let locator = Locator {
+            magic: *b"MOSFLEND",
+            offset: u64::MAX,
+            bytes: 96,
+            version: 1,
+            reserved: 0,
         };
-        raw[8 + 24] = 3;
-        assert_eq!(
-            unsafe {
-                mos_flash_image_describe(
-                    raw.as_ptr().cast(),
-                    raw.len() as u64,
-                    8192,
-                    151936,
-                    &mut out,
-                )
-            },
-            -22
-        );
-        assert_eq!((out.context, out.vocab), (99, 17));
-        assert!(Flash::parse(&raw[..PAGE]).is_err());
+        unsafe {
+            ptr::write_unaligned(raw[480..].as_mut_ptr().cast(), locator);
+        }
+        assert!(Flash::parse(&raw).is_err());
     }
 }

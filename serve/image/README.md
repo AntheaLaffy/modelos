@@ -14,9 +14,11 @@ from original engine binaries; these tools describe and package it.
   is not a model identity or a native serving schedule.
 - strata_data.py, strata_programs.py and strata_graphs.py describe retained
   Flash inputs. flash_descriptor.py appends model identity to the immutable
-  initialization source; the Rust core admits it at binding. Flash banks,
-  graph patch points and prefill geometry still need migration from generated
-  C tables. Paired training requires a runtime Job descriptor before admission.
+  initialization source, together with original Program banks and aliases.
+  Rust checks the directory and sizes each Instance's mutable Program tables
+  from its admitted counts. No model-specific Program C header is compiled.
+  Flash Tensor/control banks, graph patch points and prefill geometry still
+  need migration from generated C tables. Paired training requires a runtime Job descriptor before admission.
 - text.py and strata_tokenizer.py bind the actual tokenizer inputs.
 
 The runtime owner is in ../engine; the core Image/Instance contract is in
