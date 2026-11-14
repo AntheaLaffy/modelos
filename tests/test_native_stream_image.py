@@ -190,6 +190,14 @@ int main(int argc,char **argv){
  struct source_instance foreign={.input=&input,.binding_input=&input};
  assert(source_stream_image_acquire(&foreign)==-EOPNOTSUPP&&!foreign.descriptor_bound&&!foreign.image.allocated&&foreign.image_reader);
  d->rows=rows_capacity;
+ /* Catalogue identity belongs to this actual input, not the bootstrap key. */
+ d->key=3;foreign=(struct source_instance){.input=&input,.binding_input=&input};
+ assert(!source_stream_image_acquire(&foreign)&&foreign.descriptor_bound&&foreign.input->key==3);
+ assert(!strcmp(foreign.input->name,"CPU-Qwen")&&foreign.input->program_family==0);
+ assert(!source_image_drop(&foreign));assert(!source_retire_object(&foreign.descriptor));
+ d->key=2;foreign=(struct source_instance){.input=&input,.binding_input=&input};
+ assert(source_stream_image_acquire(&foreign)==-EOPNOTSUPP&&!foreign.descriptor_bound&&!foreign.image.allocated);
+ d->key=1;
  /* Correct geometry with a wrong semantic weight shape is rejected too. */
  struct mos_native_descriptor_tensor *t=(void *)(directory+d->tensors);u32 rows=t->rows,cols=t->columns;
  t->rows=cols;t->columns=rows;foreign=(struct source_instance){.input=&input,.binding_input=&input};

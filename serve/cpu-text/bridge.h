@@ -34,6 +34,7 @@ int mos_text_init(const void *json, size_t bytes, size_t slots);
 int mos_owner_text_init(void);
 int mos_text_http_image(const void *,size_t,const char *);
 int mos_owner_text_image(void);
+int mos_owner_text_post_open_named(const char *,struct mos_text_model *,const void *,size_t,void *,size_t);
 int mos_owner_text_post_open_routed(struct mos_text_model *,const void *,size_t,void *,size_t);
 int mos_owner_text_post_open_for(struct mos_text_model *, const void *, size_t, void *, size_t);
 int mos_owner_text_event_for(struct mos_text_model *, unsigned int, unsigned int, unsigned int, void *, size_t);

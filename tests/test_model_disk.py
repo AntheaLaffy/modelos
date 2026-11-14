@@ -11,6 +11,25 @@ from serve.image.model_disk import attach, describe, device_index
 
 
 class ModelDisk(unittest.TestCase):
+    def test_shared_text_input_requires_actual_equal_tokenizer_bytes(self):
+        from serve.image.model_disk import text_inputs
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);boot=root/'boot.json';boot.write_bytes(b'{"vocab":{"x":0}}')
+            rows=[]
+            for name, key in [('small',1),('large',3)]:
+                target=root/name;target.mkdir();(target/'tokenizer.json').write_bytes(boot.read_bytes())
+                rows.append(dict(model={},manifest=dict(catalog=dict(key=key,name=name),
+                    checkpoint=dict(path=str(target/'model.safetensors')))))
+            receipts=text_inputs(rows,boot)
+            self.assertEqual([r['catalog']['key'] for r in receipts],[1,3])
+            self.assertTrue(all(r['bytes']==boot.stat().st_size for r in receipts))
+            (root/'large/tokenizer.json').write_bytes(b'{"vocab":{"y":0}}')
+            with self.assertRaisesRegex(ValueError,'tokenizer differs'):text_inputs(rows,boot)
+            rows[1]['model']['tokenizer']=str(boot)
+            self.assertEqual(len(text_inputs(rows,boot)),2)
+            del rows[1]['manifest']['checkpoint'];del rows[1]['model']['tokenizer']
+            with self.assertRaisesRegex(ValueError,'explicit checkpoint tokenizer'):text_inputs(rows,boot)
+
     def test_two_directory_images_publish_one_boot_catalogue_without_copying_models(self):
         from serve.image.native_descriptor import append_to_unpublished
         from serve.image.model_disk import catalog_inputs, attach_all

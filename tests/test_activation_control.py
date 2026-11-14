@@ -41,9 +41,11 @@ int mos_engine_native_copy_post(struct engine_instance **out){
 }
 int mos_engine_native_copy_from_post(u32 slot,struct engine_instance **out){selected_slot=slot;return mos_engine_native_copy_post(out);}
 int mos_engine_image_poll(struct engine_instance *context){assert(context==last_context);polls++;return poll_status;}
-u64 mos_engine_native_model_key(void){return 3;}
+static u64 prepared_image=3;
+u64 mos_engine_native_model_key(void){return 1;}
+u64 mos_engine_instance_image(struct engine_instance *context){assert(context==last_context);return prepared_image;}
 int mos_instance_adopt(u64 image,struct engine_instance *context,u32 policy,u64 *out){
- assert(image==3&&context==last_context&&policy==0&&poll_status==1);adopts++;
+ assert(image==prepared_image&&context==last_context&&policy==0&&poll_status==1);adopts++;
  if(adopt_status)return adopt_status;*out=++instance_next;states[*out]=1;return 0;
 }
 int mos_instance_next(u64 after,struct mos_instance_info *out){
@@ -104,7 +106,9 @@ int main(void){
  mos_copy_activation_progress();assert(b->done&&b->status==-EIO&&b->instance==14&&!b->context&&states[14]==1);
  assert(mos_copy_activation_find(retained->id)==retained&&!freed);
  quiesce_status=0;placement_status=-EIO;
+ prepared_image=9;
  assert(!mos_copy_activation_post_retained(0,&b));mos_copy_activation_progress();
+ assert(b->image==9&&retained->image==3&&a->image==3);
  id=b->instance;mos_copy_activation_progress();assert(states[id]==7);
  mos_copy_activation_progress();assert(b->done&&b->status==-EIO&&b->instance==id&&states[id]==4&&!b->context&&!freed);
  /* Exhaustion never wraps/reuses an operation identity. */

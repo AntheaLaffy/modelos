@@ -44,6 +44,7 @@ struct text_call {
     struct mos_text_model *model;
     bool routed;
     int image;
+    char native_name[256]; /* owned until the exact CPU prepare fence */
     const void *in;
     void *out;
     size_t bytes, capacity;
@@ -63,7 +64,7 @@ static int encode(void *p,mos_u32 child) {
     if (profiling)
         c->entered = role_now_ns();
     if (c->routed) {
-        c->image=mos_text_http_image(c->in,c->bytes,mos_engine_native_model_name());
+        c->image=mos_text_http_image(c->in,c->bytes,c->native_name);
         if (c->image<0 || (c->image==2&&!c->model)) {
             c->result=c->image<0?-EINVAL:-ENODEV;
             goto done;
@@ -77,10 +78,13 @@ done:
         c->finished = role_now_ns();
     return 0;
 }
-static int post_open(struct mos_text_model *model, bool routed, const void *in, size_t bytes, void *out, size_t capacity) {
+static int post_open(struct mos_text_model *model, bool routed, const char *native_name,
+                     const void *in, size_t bytes, void *out, size_t capacity) {
     if (pending)
         return -EBUSY;
+    if(routed && (!native_name || strlen(native_name)>=sizeof(call.native_name)))return -EINVAL;
     call = (struct text_call){.model = model, .routed = routed, .image = 1, .in = in, .out = out, .bytes = bytes, .capacity = capacity};
+    if(routed)strcpy(call.native_name,native_name);
     if (profiling) {
         call.posted = role_now_ns();
     }
@@ -148,9 +152,16 @@ void mos_owner_text_drop_for(struct mos_text_model *model, unsigned id) {
 }
 
 int mos_owner_text_post_open_for(struct mos_text_model *model,const void *in,size_t bytes,void *out,size_t capacity) {
-    return post_open(model,false,in,bytes,out,capacity);
+    return post_open(model,false,NULL,in,bytes,out,capacity);
 }
 int mos_owner_text_post_open_routed(struct mos_text_model *flash,const void *in,size_t bytes,void *out,size_t capacity) {
-    return post_open(flash,true,in,bytes,out,capacity);
+    return mos_owner_text_post_open_named(mos_engine_native_model_name(),flash,in,bytes,out,capacity);
 }
 int mos_owner_text_image(void) {return call.image;}
+
+/* The owner supplies the selected admitted Instance's name. Preparation uses
+ * the packaged shared native codec, explicitly checked against each input. */
+int mos_owner_text_post_open_named(const char *native_name,struct mos_text_model *flash,
+    const void *in,size_t bytes,void *out,size_t capacity) {
+    return post_open(flash,true,native_name,in,bytes,out,capacity);
+}

@@ -34,7 +34,7 @@ static bool flash_unload,flash_park_requested;
 static unsigned activations,text_calls,replies;static int activate_status,last_status;
 static bool initial_owned;
 static bool mos_copy_activation_owns(u64 id){return initial_owned&&id==22;}
-static struct mos_instance_info info[]={{11,1,5,0},{22,1,5,0}};
+static struct mos_instance_info info[]={{11,1,5,0},{22,3,5,0}};
 u64 mos_instance_default(void){return 11;}
 int mos_instance_next(u64 after,struct mos_instance_info *out){
  for(unsigned i=0;i<2;i++)if(!after||info[i].id==after){
@@ -55,6 +55,11 @@ static u64 flash_state(void){return 0;}
 struct mos_text_model *mos_instance_text(u64 id){(void)id;return NULL;}
 static int mos_owner_text_post_open_routed(void *text,const char *body,u32 length,u32 *wire,size_t bytes){
  (void)text;(void)wire;(void)bytes;assert(length==6&&!strcmp(body,"prompt"));text_calls++;return 0;
+}
+const char *mos_instance_model_name(u64 id){return id==22?"Qwen3-8B":"Qwen3-0.6B";}
+static int mos_owner_text_post_open_named(const char *name,void *text,const char *body,u32 length,u32 *wire,size_t bytes){
+ assert(!strcmp(name,"Qwen3-8B")||!strcmp(name,"Qwen3-0.6B"));
+ return mos_owner_text_post_open_routed(text,body,length,wire,bytes);
 }
 static void control_response(unsigned index,unsigned status,const char *error){
  assert(strstr(error,"activation failed"));replies++;last_status=status;clients[index].phase=RESPONSE;

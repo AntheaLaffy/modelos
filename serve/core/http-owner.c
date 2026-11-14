@@ -1201,7 +1201,9 @@ static int parse_body(unsigned index) {
     if(!ready)return 0;
     if (text_connection >= 0)
         return 0;
-    int status = mos_owner_text_post_open_routed(flash_instance&&flash_state()==1&&!flash_unload&&!flash_park_requested?mos_instance_text(flash_instance):NULL,c->body, c->length, c->wire, sizeof(c->wire));
+    struct mos_text_model *flash=flash_instance&&flash_state()==1&&!flash_unload&&!flash_park_requested?mos_instance_text(flash_instance):NULL;
+    int status = c->instance?mos_owner_text_post_open_named(mos_instance_model_name(c->instance),flash,c->body,c->length,c->wire,sizeof(c->wire)):
+        mos_owner_text_post_open_routed(flash,c->body,c->length,c->wire,sizeof(c->wire));
     if (status == -EBUSY)
         return 0;
     if (status)

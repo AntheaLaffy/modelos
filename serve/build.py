@@ -163,6 +163,9 @@ model_dir = Path(model["directory"])
 model_manifest = native_catalog[0]['manifest']
 from serve.image.model_disk import describe as describe_model_disk
 model_disk = describe_model_disk(model, model_manifest)
+from serve.image.model_disk import text_inputs as native_text_inputs
+native_tokenizer = Path(model["tokenizer"]) if model.get("tokenizer") else paths["models"] / "qwen3-0.6b/hf/tokenizer.json"
+native_text_catalog = native_text_inputs(native_catalog, native_tokenizer)
 from serve.image.native_descriptor import read_published as read_native_header
 with (model_dir / model_manifest["payload"]["file"]).open("rb") as stream:
     model_header = read_native_header(model_manifest, stream)
@@ -292,7 +295,7 @@ if not (fixture_path.is_file() and fixture_path.stat().st_size == len(fixture)
         and fixture_path.read_bytes() == fixture):
     fixture_path.write_bytes(fixture)
 segments = [
-    (1, 0x300000000, Path(model["tokenizer"]) if model.get("tokenizer") else paths["models"] / "qwen3-0.6b/hf/tokenizer.json"),
+    (1, 0x300000000, native_tokenizer),
     (2, 0x310000000, OUT / "fixture.bin"),
     (4, bringup["parameters"]["plan_base"], boot_plan),
     (5, 0x600000000, offload_payload),
@@ -505,6 +508,7 @@ receipt.write_text(
             native_model=model,
             model_disk=model_disk,
             model_disks=model_disks,
+            native_text_catalog=native_text_catalog,
             native_catalog=[dict(device=row['disk']['device'],bytes=row['disk']['bytes'],
                 catalog=row['manifest'].get('catalog'),directory=row['model']['directory']) for row in native_catalog],
             training_state=training_state,

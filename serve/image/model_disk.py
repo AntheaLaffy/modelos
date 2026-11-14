@@ -70,6 +70,32 @@ def catalog_inputs(inputs, default_catalog=None):
     return result
 
 
+def text_inputs(catalog, tokenizer):
+    """Bind one explicit immutable codec to compatible native catalogue inputs.
+
+    Equal vocabulary sizes do not establish tokenizer compatibility. Compare
+    actual JSON bytes, without digests, and retain the selected input receipt.
+    A different codec requires its own runtime text model, not default fallback.
+    """
+    tokenizer = Path(tokenizer).resolve()
+    expected = tokenizer.read_bytes()
+    if not expected:raise ValueError('Empty native tokenizer input')
+    result=[]
+    for row in catalog:
+        model, manifest = row['model'], row['manifest']
+        name = model.get('tokenizer')
+        if name is None:
+            checkpoint = manifest.get('checkpoint', {}).get('path')
+            if not checkpoint:raise ValueError('Native Image needs an explicit checkpoint tokenizer')
+            name = Path(checkpoint).parent/'tokenizer.json'
+        path=Path(name).resolve()
+        if path.read_bytes()!=expected:
+            raise ValueError('Native catalogue tokenizer differs from the shared text input')
+        result.append(dict(catalog=manifest.get('catalog',{}),path=str(path),bytes=len(expected),
+            codec='shared-native-json',comparison='literal bytes equal to boot tokenizer'))
+    return result
+
+
 def attach_all(config, model_disks, *, insert_scene_inputs=False):
     """Attach several model Images to one guest, in device order.
 
