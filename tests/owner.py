@@ -195,22 +195,29 @@ def witness(job, cfg):
 
     A scene turns it on with a `witness` block:
 
-        "witness": {"copies": 1, "model": "Qwen3-8B", "shapes": [[128, 128, 1]]}
+        "witness": {"model": "Qwen3-8B", "shapes": [[128, 128, 1]]}
 
-    Only exact agreement is judged: each request's token ids and final text
-    against the reference. The first token time is recorded because it costs
-    nothing to record, but no threshold is applied to it -- a scene that wants
-    a latency must say so with a perf scene and a table entry.
+    Each normal HTTP/SSE request is checked against its reference token ids
+    and final text. Persist client stages before each potentially blocking
+    call, plus complete replies and common-prefix/agreement ratios. No timed
+    benchmark, cache-flush loop or metrics endpoint participates.
     """
     block = cfg["witness"]
     # The reference rows come from the Oracle (job/oracle.json), not from the
     # corpus: the corpus names the workload, the oracle names the expected
-    # tokens. So the corpus is optional, and `model` is what the request sends.
+    # tokens. Activation and the endpoint select the Instance; `model` labels
+    # the reference being checked.
     model = block.get("model") or "perf"
     result = dict(pass_=False, diagnostic=True, boundary="function-only agreement; no SLO",
                   cases=0, shapes=[], model=model, reference=cfg["text_reference"])
+    def progress(stage, **fields):
+        with (job / "client.jsonl").open("a") as log:
+            log.write(json.dumps(dict(stage=stage, **fields)) + "\n")
+
     try:
-        from eval.boundary import measure
+        from eval.boundary import parse_stream
+        from urllib.request import Request, build_opener, ProxyHandler
+        opener = build_opener(ProxyHandler({}))
         from eval.gates import Oracle
 
         # Which reference judges this witness. `job/oracle.json` is the
@@ -234,14 +241,14 @@ def witness(job, cfg):
         endpoint_override = None
         activate = block.get("activate")
         if activate:
-            import requests as _requests
-
             def control(path, method="POST"):
                 url = base + path
-                reply = (_requests.post(url, timeout=60) if method == "POST"
-                         else _requests.get(url, timeout=60))
-                reply.raise_for_status()
-                body = reply.content
+                progress("control_start", method=method, path=path)
+                request = Request(url, data=b"" if method == "POST" else None, method=method)
+                with opener.open(request, timeout=60) as reply:
+                    body = reply.read()
+                    progress("control_reply", method=method, path=path, status=reply.status,
+                             bytes=len(body))
                 return json.loads(body) if body else {}
 
             if "device" not in activate:
@@ -307,17 +314,44 @@ def witness(job, cfg):
             batch = shape[2]
             for begin in range(0, len(group), batch):
                 selected = group[begin : begin + batch]
-                row, _ = measure(base, selected, shape[0], shape[1],
-                                 job / "witness.jsonl", "witness" + str(shape),
-                                 strict_gate=False, model_name=model,
-                                 endpoint_override=endpoint_override)
-                passed = row["exact_streams"] == row["expected_streams"] == batch
+                endpoint = endpoint_override or "/generate"
+                progress("generation_start", path=endpoint, shape=list(shape), start=begin)
+                payload = dict(text=[case["text"] for case in selected], stream=True,
+                               sampling_params=dict(temperature=0, max_new_tokens=shape[1], ignore_eos=True))
+                request = Request(base + endpoint, data=json.dumps(payload).encode(),
+                                  headers={"Content-Type": "application/json"}, method="POST")
+                with opener.open(request, timeout=cfg.get("timeout_s", 180)) as reply:
+                    progress("generation_headers", status=reply.status)
+                    lines = []
+                    with (job / "witness.sse").open("ab") as transcript:
+                        for raw in reply:
+                            lines.append(raw.rstrip(b"\r\n"))
+                            transcript.write(raw)
+                            transcript.flush()
+                outputs, texts, counts, _ = parse_stream(lines, batch, shape[1], "sglang")
+                protocol_completed = (any(line.strip() == b"data: [DONE]" for line in lines)
+                                      and counts == [shape[1]] * batch)
+                streams = []
+                for case, tokens, text, count in zip(selected, outputs, texts, counts):
+                    expected = case["output_ids"]
+                    prefix = next((i for i, (x, y) in enumerate(zip(tokens, expected)) if x != y),
+                                  min(len(tokens), len(expected)))
+                    matched = sum(x == y for x, y in zip(tokens, expected))
+                    exact = bool(len(tokens) == shape[1] and count == shape[1] and tokens == expected
+                                 and text == case.get("output_text"))
+                    streams.append(dict(output_ids=tokens, output_text=text,
+                                        reference_ids=expected, reference_text=case.get("output_text"),
+                                        completion_tokens=count, common_prefix=f"{prefix}/{len(expected)}",
+                                        agreement=f"{matched}/{len(expected)}", exact=exact))
+                exact_streams = sum(row["exact"] for row in streams)
+                passed = exact_streams == batch and protocol_completed
+                progress("generation_complete", shape=list(shape), start=begin,
+                         exact_streams=exact_streams, expected_streams=batch, protocol_completed=protocol_completed)
                 result["shapes"].append(dict(shape=list(shape), start=begin,
-                    exact_streams=row["exact_streams"], expected_streams=row["expected_streams"],
-                    first_token_ms=row.get("last_ttft"), pass_=passed))
+                    exact_streams=exact_streams, expected_streams=batch, streams=streams,
+                    protocol_completed=protocol_completed, pass_=passed))
                 if not passed:
-                    raise AssertionError(f"witness {shape} start {begin}: "
-                                         f"{row['exact_streams']}/{batch} exact")
+                    raise AssertionError(f"witness {shape} start {begin}: {exact_streams}/{batch} exact, protocol_completed={protocol_completed}")
         result["pass_"] = True
     except BaseException as error:
         result.update(error=repr(error), traceback=traceback.format_exc())
