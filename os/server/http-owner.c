@@ -431,6 +431,13 @@ static int control_instance_snapshot(char *json,size_t capacity,u64 instance) {
         (unsigned long long)accounting.host,(unsigned long long)accounting.device,
         (unsigned long long)accounting.admitted,(unsigned long long)accounting.released,
         (unsigned long long)accounting.steps);
+    struct mos_prefix_stats prefix;u64 prefix_sources[3];
+    int pr=mos_prefix_stats_for(instance,&prefix,prefix_sources);
+    n+=scnprintf(json+n,capacity-n,",\"prefix_status\":%d",pr);
+    if(pr)n+=scnprintf(json+n,capacity-n,",\"prefix_hits\":null,\"prefix_publishes\":null,\"prefix_skipped_tokens\":null");
+    else n+=scnprintf(json+n,capacity-n,",\"prefix_hits\":%llu,\"prefix_publishes\":%llu,\"prefix_skipped_tokens\":%llu,"
+        "\"prefix_vram_tokens\":%llu,\"prefix_ram_tokens\":%llu,\"prefix_disk_tokens\":%llu",
+        prefix.hits,prefix.publishes,prefix.skipped_tokens,prefix_sources[0],prefix_sources[1],prefix_sources[2]);
     u64 http[3];http_waiting_for(instance,http);
     struct mos_idle_policy *idle=mos_idle_find(instance);
     n+=scnprintf(json+n,capacity-n,

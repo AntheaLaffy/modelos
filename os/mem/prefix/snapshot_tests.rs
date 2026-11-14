@@ -77,6 +77,7 @@ fn snapshot_radix_async_lifetimes_and_dependency_keys() {unsafe {
     assert_eq!(mos_prefix_snapshot_save_poll(owner),0);
     assert_eq!((*owner.cast::<Owner>()).entry.phase,EMPTY);
     model.save_ready=true;assert_eq!(mos_prefix_snapshot_save_poll(owner),1);
+    assert_eq!(mos_prefix_snapshot_publications(owner),1);
     key[9]=99;
     assert_eq!(mos_prefix_snapshot_restore(owner,key.as_ptr(),10,7,&mut receipt),2); // changed lookahead
     key[9]=9;
@@ -111,6 +112,7 @@ fn snapshot_radix_async_lifetimes_and_dependency_keys() {unsafe {
     assert_eq!(mos_prefix_snapshot_restore(owner,key.as_ptr(),10,7,&mut receipt),0);
     assert_eq!(mos_prefix_snapshot_restore_poll(owner,receipt.ticket,&mut receipt),1);
     assert_eq!((receipt.consumed,replacement.restored),(9,77));
+    assert_eq!(mos_prefix_snapshot_publications(owner),1);
     // Restore the fixture's original backend through the same park/rebind.
     assert_eq!(mos_prefix_snapshot_park(owner),1);
     assert_eq!(mos_prefix_snapshot_rebind(owner,(&mut model as *mut Model).cast(),&id),1);

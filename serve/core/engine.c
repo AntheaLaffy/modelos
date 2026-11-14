@@ -943,6 +943,9 @@ int mos_engine_instance_prefix_restore_cancel(struct engine_instance *c,u64 tick
   * the Request and suppresses a serving hit/output after cancellation. */
  return 0;
 }
+u64 mos_engine_instance_prefix_publications(struct engine_instance *c) {
+ return c&&c->format==MOS_IMAGE_GRAPH&&c->flash_prefix?mos_prefix_snapshot_publications(c->flash_prefix):0;
+}
 int mos_engine_instance_prefix_publish(struct engine_instance *c,const struct mos_work *w,u64 scope) {
     if(!c || !w || !scope)return -EINVAL;
     if(c->format==MOS_IMAGE_GRAPH || !role_has_gpu ||

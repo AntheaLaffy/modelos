@@ -98,6 +98,10 @@ impl Engine for Gpu {
         extern "C" {fn mos_engine_instance_prefix_invalidate(context:*mut core::ffi::c_void)->i32;}
         checked(unsafe {mos_engine_instance_prefix_invalidate(self.context)})
     }
+    fn prefix_publications(&self)->u64 {
+        extern "C" {fn mos_engine_instance_prefix_publications(context:*mut core::ffi::c_void)->u64;}
+        unsafe {mos_engine_instance_prefix_publications(self.context)}
+    }
     fn prefix_restore_serializes_steps(&self)->bool {
         extern "C" {fn mos_engine_instance_format(context:*mut core::ffi::c_void)->u32;}
         !self.context.is_null() && unsafe {mos_engine_instance_format(self.context)}==image::ImageFormat::Graph as u32
@@ -618,6 +622,12 @@ pub unsafe extern "C" fn mos_prefix_layout(
 #[no_mangle]
 pub unsafe extern "C" fn mos_prefix_flush() -> i32 {
     errno(service().flush_prefix())
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_prefix_stats_for(instance:u64,out:*mut PrefixStats,sources:*mut u64)->i32 {
+    if out.is_null()||sources.is_null(){return -22;}
+    let s=match registry::get(instance){Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
+    out.write(s.prefix_stats());core::ptr::copy_nonoverlapping(s.prefix_sources().as_ptr(),sources,3);0
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_prefix_stats(out: *mut PrefixStats) {

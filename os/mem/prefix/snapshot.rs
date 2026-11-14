@@ -29,7 +29,7 @@ struct Owner {
     cache:Cache, entry:Entry, nodes:[Node;2], lease:Lease,
     pending:*const u32, length:u64, scope:u64, ticket:u64,
     key:*mut u32, key_bytes:u64, extra_bytes:u64,
-    phase:u32, error:i32,
+    phase:u32, error:i32, published:u64,
 }
 const IDLE:u32=0;
 const EVICT:u32=1;
@@ -150,6 +150,7 @@ pub unsafe extern "C" fn mos_prefix_snapshot_save_poll(owner:*mut c_void)->i32 {
         if rc==SPACE {s.phase=DISCARD;return Ok(0);}
         if rc!=0{return Err(rc);}
         let rc=mos_prefix_save_finish(&mut s.entry,0);if rc!=0{return Err(rc);}
+        s.published=s.published.saturating_add(1);
         s.pending=ptr::null();s.phase=IDLE;Ok(1)
     })();
     match result {Ok(rc)=>{if rc<0{s.error=rc;}rc},Err(rc)=>{s.error=rc;rc}}
@@ -186,6 +187,10 @@ pub unsafe extern "C" fn mos_prefix_snapshot_restore_poll(owner:*mut c_void,tick
     let consumed=match u32::try_from(s.entry.consumed) {Ok(n)=>n,Err(_)=>return OVERFLOW};
     let rc=mos_prefix_release(&mut s.lease);if rc!=0{s.error=rc;return rc;}
     s.phase=IDLE;*out=Receipt {ticket,consumed,tier:RAM as u32};1
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_prefix_snapshot_publications(owner:*mut c_void)->u64 {
+    if !ptr_ok(owner){return 0;}(*owner.cast::<Owner>()).published
 }
 /// Park the same cache in RAM. No candidate/epoch/key is replaced. Actual
 /// provider unmap fences retire before the old backend pointer is detached.

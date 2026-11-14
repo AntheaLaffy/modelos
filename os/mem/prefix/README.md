@@ -42,8 +42,8 @@ shares immutable physical blocks through its existing reference counts.
 Removing a lookup does not drop older readers' block references. Parking hides
 the lookup before freeing its physical prefix. Core no longer stores a second
 inline key or runs a second match/fallback path. Flash's full state provider
-must still publish its complete running/main/draft dependency key and fences
-through this same owner contract before it can report reuse.
+publishes its complete running/main/draft dependency key after the actual CE
+save and restores it through this same owner contract.
 
 `snapshot.rs` supplies the owner for one retained complete provider snapshot.
 It allocates charged metadata and an immutable token Object, uses this same
@@ -63,6 +63,21 @@ providers retain their existing concurrency. Cancellation drains the restore
 and Core suppresses a serving hit after cancellation. The RAM envelope is
 reserved in the Instance bounds before admission. Multi-slot snapshot views
 are not implemented; those candidates miss before any copy is accepted. The
-current provider retires its checkpoint before model parking or destruction.
-Actual GPU SAVE/RESTORE and served-hit qualification remain pending; these
-source and CPU checks are not a physical NVMe or three-tier parking result.
+provider suspends its mapping before model parking, retaining the same RAM
+Object, immutable key and committed version. The logical Instance identity
+outlives the physical backend. A retained exact state schema occupies the
+frame's charged prefix; reactivation compares those bytes before remapping
+and rebinds every GPU address after its real mapping fence. Destruction still
+retires the complete checkpoint. No old Image pointer is needed while parked.
+
+Actual function evidence: `kv-prefix-state-witness-r2` saves/restores149317680
+bytes at consumed2047/dependencies2048, then completes both2048/1 requests
+with reference token332/text**. This is a RAM prefix hit in one activation.
+Across-park GPU qualification is the separate committed
+`witness-flash-prefix-park-ram` case; its CPU owner/schema/remap checks passed.
+Neither case claims physical NVMe or complete three-tier parking.
+
+Per-Instance control snapshots expose Core's fenced hit/skipped counters by
+physical source tier and provider publications completed inside a producing
+Step. A parked RAM checkpoint does not create another publication or hit;
+pending/cancelled restores do not enter the serving counters.

@@ -242,6 +242,9 @@ pub trait Engine {
     /// A provider restoring its exclusive session bank also holds that bank's
     /// Step writer. Providers with independent destination banks leave this false.
     fn prefix_restore_serializes_steps(&self)->bool { false }
+    /// Provider publications inside a producing Step, already fenced before
+    /// it completes. Core-owned publication counters cover the other engines.
+    fn prefix_publications(&self)->u64 {0}
     fn poll_prefix_restore(&mut self, _ticket: u64) -> Result<PrefixRestore> {
         Err(Error::State)
     }
@@ -545,7 +548,7 @@ impl<E: Engine> Instance<E> {
     }
     pub fn prefix_stats(&self) -> PrefixStats {
         PrefixStats {
-            publishes: self.prefix.as_ref().map_or(0, |c| c.publishes),
+            publishes: self.prefix.as_ref().map_or(0, |c| c.publishes).saturating_add(self.engine.prefix_publications()),
             ..self.restored
         }
     }

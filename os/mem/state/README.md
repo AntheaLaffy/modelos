@@ -130,3 +130,10 @@ completed mapping and creates no Commit or cache receipt. The provider saves
 only the unchanged described bank version, then waits for both StateCopy
 fences. Retirement waits for every copy user and the real unmap fence. This
 provides snapshot backing; a radix publication and served hit remain separate.
+
+A parked snapshot retains exact immutable schema bytes in the charged frame
+prefix before Q8/Regions. Its logical Instance identity stays stable while
+the physical backend is retired. Resume compares the new admitted schema
+byte for byte before posting any remap, then rebinds CE/readback/payload
+addresses after that actual mapping fence. The saved Commit and payload stay
+unchanged; reactivation itself neither restores state nor reports a hit.

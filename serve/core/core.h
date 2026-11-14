@@ -34,6 +34,8 @@ int mos_prefix_flush(void);
 int mos_engine_prefix_start(void) __attribute__((weak));
 int mos_prefix_layout(u32 enabled,u32 tokens,u32 max_prompt,u64 host,u64 device);
 void mos_prefix_stats(struct mos_prefix_stats *out);
+int mos_prefix_stats_for(u64 instance,struct mos_prefix_stats *,u64 sources[3]);
+
 int mos_engine_prefix(u32 op,const struct mos_work *w);
 int mos_init(u32 round_robin);
 int mos_admit(u64 session,u32 id,const u32 *prompt,u32 count,u32 budget,u64 now,struct mos_handle *h);
@@ -43,6 +45,7 @@ int mos_engine_admit_check(u32 count,const struct mos_submission *items);
  * above also name the captured-provider template's generated bindings. */
 #include "../../os/image/image.h"
 struct engine_instance;
+u64 mos_engine_instance_prefix_publications(struct engine_instance *);
 struct mos_object_id;
 void *mos_owner_ram_address(struct mos_object_id id,u64 need);
 int mos_engine_instance_select(struct engine_instance *context);

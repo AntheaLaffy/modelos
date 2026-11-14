@@ -370,6 +370,15 @@ tolerance = "two identical 2048/1 requests, exact token id 332 and final text; n
 backs = "KV and DMA 2026-11-14: one function case that the C version-0/Commit path and the Rust Program/new-base path can both answer"
 baseline = "two independent sources for the same 2048-token request (retained Strata client and original worker); no speed claim"
 
+[experiment.witness-flash-prefix-park-ram]
+claim = "Diagnostic: committed RAM state survives model parking"
+kind = "gpu"
+case = "bench-witness-flash-prefix-park-ram"
+runtime = "~4 min plus GPU queue"
+tolerance = "four complete 2048/1 streams in two activations; output ratios and fenced prefix receipts reported, no timing threshold"
+backs = "Versioned full state and the same prefix radix across actual Image retirement/reactivation, with an unchanged independent workload"
+baseline = "existing two independent Strata references; no new reference run or speed claim"
+
 [experiment.smoke-fixed-share-128]
 claim = "Diagnostic: serving correctness under one fixed share table"
 kind = "gpu"
