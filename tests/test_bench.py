@@ -322,5 +322,19 @@ class BenchSubmission(unittest.TestCase):
         self.assertEqual(cells[1], "360.22", "the 11-14 measurement must outrank the recovered 11-12 line")
         self.assertIn("71.2%", cells[5])
 
+    def test_throughput_rows_compare_one_basis(self):
+        # The floor table compared ModelOS's WHOLE-SPAN throughput against Strata's DECODE-ONLY one
+        # (101.4 vs 147.70 -- the seventeenth audit). Both sides of the 4-client row are now whole-span.
+        import subprocess
+        from pathlib import Path
+        root = Path(__file__).resolve().parent.parent
+        text = subprocess.run(["./modelos", "bench", "report", "single-model-floor"],
+                              capture_output=True, text=True, cwd=str(root)).stdout
+        row = next(line for line in text.splitlines() if line.startswith("| Flash, distinct prompts, 4 clients"))
+        cells = [cell.strip() for cell in row.strip("|").split("|")]
+        self.assertAlmostEqual(float(cells[1]), 100.83, places=2)
+        self.assertAlmostEqual(float(cells[2]), 138.83, places=2)
+        self.assertEqual(cells[3], "0.73x")
+
 
 if __name__=="__main__":unittest.main()
