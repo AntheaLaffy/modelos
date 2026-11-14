@@ -64,10 +64,11 @@ static int prefill_dequant(u32 type,u32 *kernel,u32 *elements,u32 *bytes) {
 /* A launch's arguments as the flat parameter block the cubin declares: each
  * at the offset its alignment gives (checked against every kernel's layout in
  * the Strata executable), padding zero. */
-struct prefill_args {u8 data[1144];u32 n,used;};
+struct prefill_args {u8 data[1144];u32 n,used;int error;};
 static void prefill_arg(struct prefill_args *p,const void *v,size_t bytes) {
  u32 align=bytes%8==0?8:bytes%4==0?4:bytes%2==0?2:1,at=ALIGN(p->used,align);
- if(p->n>=32||at+bytes>sizeof(p->data)){p->n=33;return;}
+ if(p->error)return;
+ if(at>sizeof(p->data)||bytes>sizeof(p->data)-at){p->error=-ENOSPC;return;}
  memcpy(p->data+at,v,bytes);p->n++;p->used=at+bytes;
 }
 #define PA64(p,x) do{u64 _x=(u64)(x);prefill_arg(p,&_x,8);}while(0)
@@ -83,11 +84,12 @@ static int prefill_run_start(struct joint_owner *o);
 static int prefill_push(struct prefill_path *p,const u32 *w,u32 n);
 static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 bx,u32 by,u32 bz,u32 dynamic,
  const struct prefill_args *args) {
+ if(args->error)return args->error;
  struct prefill_path *p=&o->prefill;
  const struct mos_native_prepared *entry=p->kernels+k;
  struct mos_native_program_op op={.prototype=entry,
   .bank_template=(const u8 *)p->tpl.cpu+p->tpl_off[k],.template_bytes=entry->constant0_bytes,
-  .parameters=args->data,.parameter_capacity=sizeof(args->data),.parameter_used=args->used,.argument_count=args->n,
+  .parameters=args->data,.parameter_capacity=sizeof(args->data),.parameter_used=args->used,
   .grid={gx,gy,gz},.block={bx,by,bz},.dynamic_shared=dynamic,
   .windows={o->graphs.context->shared_window,o->graphs.context->local_window},.local=p->local,
   .release_address=p->push.va+PF_SEM_D,.release_value=p->d_value+1,.first_root=p->d_value==0};

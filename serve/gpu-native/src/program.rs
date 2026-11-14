@@ -25,7 +25,6 @@ pub struct Append {
     pub template_bytes: usize,
     pub parameter_capacity: usize,
     pub parameter_used: u32,
-    pub argument_count: u32,
     pub grid: [u32;3],
     pub block: [u32;3],
     pub dynamic_shared: u32,
@@ -58,7 +57,7 @@ pub fn append(list: &mut List, stage: &mut [u8], device_va: u64,
               prototype: &Prepared, template: &[u8], parameters: &[u8],
               op: &Append) -> Result<()> {
     if device_va==0 || device_va&255!=0 || stage.as_ptr() as usize&3!=0
-        || op.first_root>1 || op.argument_count>32
+        || op.first_root>1
         || op.parameter_used>prototype.parameter_bytes
         || prototype.parameter_bytes as usize>parameters.len()
         || prototype.constant0_bytes>template.len() {
@@ -135,7 +134,7 @@ mod tests {
     }
     fn op() -> Append {
         Append {prototype:core::ptr::null(),bank_template:core::ptr::null(),parameters:core::ptr::null(),
-            template_bytes:0x380+1144,parameter_capacity:1144,parameter_used:1144,argument_count:7,
+            template_bytes:0x380+1144,parameter_capacity:1144,parameter_used:1144,
             grid:[120,2,1],block:[256,1,1],dynamic_shared:0,
             windows:DriverWindows {shared:0x5000000000,local:0x6000000000},
             local:LocalStorage {address:0x700000000,bytes:LocalStorage::requirements(256,512).unwrap().1,
@@ -177,12 +176,6 @@ mod tests {
         let mut stage=Stage([0;8192]);let mut list=List::default();let mut op=op();
         let prototype=prototype();let template=[0;0x380+1144];let parameters=[0;1144];
         let base=0x500000000;
-        for count in [33,u32::MAX] {
-            op.argument_count=count;
-            assert!(append(&mut list,&mut stage.0,base,&prototype,&template,&parameters,&op).is_err());
-            assert_eq!(list,List::default());
-        }
-        op.argument_count=7;
         assert!(append(&mut list,&mut stage.0,base,&prototype,&template,&parameters[..1024],&op).is_err());
         append(&mut list,&mut stage.0,base,&prototype,&template,&parameters,&op).unwrap();
         let used=list.used as usize;let state=list;

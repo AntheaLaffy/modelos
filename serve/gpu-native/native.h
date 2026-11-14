@@ -261,7 +261,7 @@ struct mos_native_program_op {
  const struct mos_native_prepared *prototype;
  const u8 *bank_template,*parameters;
  size_t template_bytes,parameter_capacity;
- u32 parameter_used,argument_count,grid[3],block[3],dynamic_shared;
+ u32 parameter_used,grid[3],block[3],dynamic_shared;
  struct mos_native_windows windows;
  struct mos_native_local local;
  u64 release_address;

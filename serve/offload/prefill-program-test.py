@@ -13,6 +13,7 @@ def function(name):
 args=source[source.index('struct prefill_args {'):source.index('#define PA64')]
 prefix=r'''
 #include <assert.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
@@ -56,9 +57,15 @@ int main(void) {
  u32*child=(u32*)(stage+4608);assert(p->run.count==2 && p->launches==2);
  assert(((u32*)(stage+2048))[9]%2==0 && child[9]%2==1);
  assert((child[14]&(63U<<24))==(15U<<24) && ((child[19]>>16)&3)==3);
- u64 used=p->run.used;args.n=33;
- assert(prefill_launch(&o,0,1,1,1,256,1,1,0,&args));
+ u64 used=p->run.used;struct prefill_args invalid={0};
+ prefill_arg(&invalid,data,sizeof(data)+1);assert(invalid.error==-ENOSPC);
+ assert(prefill_launch(&o,0,1,1,1,256,1,1,0,&invalid)==-ENOSPC);
  assert(p->run.used==used && p->run.count==2 && p->launches==2);
+ struct prefill_args many={0};
+ for(u32 i=0;i<65;i++){u8 value=(u8)i;prefill_arg(&many,&value,1);}
+ assert(many.n==65 && many.used==65 && !many.error);
+ assert(!prefill_launch(&o,0,1,1,1,256,1,1,0,&many));
+ assert(p->run.count==3 && p->launches==3);
  return 0;
 }
 '''
