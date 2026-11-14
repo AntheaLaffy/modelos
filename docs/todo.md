@@ -57,6 +57,11 @@ This lane owns `serve/offload`, `tools/offload`, `serve/hw/` and `serve/gpu-nati
 - `flash-sharegpt-1client`: median first token 435.9 ms, p99 477.4 ms, against Strata's 213 ms median (0.49x).
 - `flash-sharegpt-4clients`: 101.4 tok/s, against Strata's 147.70 (0.69x), at 32.3 ms per token. The fixed 450 build measured 24.96 ms per token in this scene, so 4-client decode regressed. Find which change did it before going on.
 
+**Also in this lane's task** (quotes 255 and 256: "flash 这个你要加上磁盘 offload 和前缀缓存"):
+- **Prefix cache for Flash.** Keep the KV of finished requests by prefix, and reuse the longest matching prefix in the next request. Agent sessions grow turn by turn, up to 256K tokens, so the cache spans three tiers: VRAM, then RAM, then NVMe.
+- **Disk offload for Flash.** Experts are streamed from NVMe when VRAM and RAM cannot hold the model. Test it with a guest RAM limit below the model size. Strata's own disk tier, if it has one, is the comparison.
+- Both are measured on the agent-trace scenes that `flash` adds (item 0 there), against Strata in its standard configuration.
+
 Next, from the comparison table (`experiments/flash-path/strata-vs-modelos.md`) in order of cost:
 1. **Move the reset off the first-token path.** `flash_begin_item` copies 464.5 MB of zeros at the start of every prompt: 57 to 69 ms in `ROLE_FLASH_FIRST_TOKEN_PHASES`, 12 to 14% of the first token. Post it after the previous request completes. Check: `reset_ns` near 0 on one prompt, with unchanged output.
 2. **The grouping metadata.** Quantize, MMQ and combine read the grouping metadata from host-mapped memory, while Strata copies it to VRAM first (`prefill.cpp` lines 4030 and 4199). The ID48 gather alone takes 90.7 ms. Change it directly, without another instrumented run.
@@ -65,6 +70,14 @@ Next, from the comparison table (`experiments/flash-path/strata-vs-modelos.md`) 
 
 ## flash (omp, local-large): the many-model GPU host, ModelOS side; free development
 This lane owns `bench/` and `serve/eval/`.
+0. **Agent trajectories, the standard way** (quotes 255 and 256: "按照标准的办法测试 agent 轨迹吧? 而不是只是 sharegpt?"). Add an agent-trace scene family to `./modelos bench`, following the two methods the engines themselves use:
+   - **SemiAnalysis AgentX v1.0**, the trace set vLLM uses for agentic serving. It holds 393 opt-in Claude Code sessions, each of at least 20 requests. Replay each session as a graph of main-agent turns, subagent branches and auxiliary calls, with the recorded tool and think gaps, in closed loop: a client sends its next request only when its dependencies are done.
+     - Content is synthetic, built from 64-token hashed blocks, so prefix relationships hold without the original text.
+     - Run a warmup, then a fixed measured window, then a concurrency sweep. On one GPU, sweep 1, 2 and 4 agents.
+     - Report TTFT p50 and p90, p90 inter-token latency, output and input throughput, and where every prompt token came from: VRAM, RAM, disk or recompute.
+   - **SGLang `bench_serving --dataset-name agentic-trace`** as a cross-check. It replays OpenHands and SWE-smith multi-turn traces round by round, feeding the server's real reply into the next round.
+   - Every engine runs with prefix caching on in its standard configuration: Strata for Flash, and vLLM and SGLang for Qwen3-8B and Qwen3-0.6B. Use `--flush-cache` or `/reset_prefix_cache` so that every run starts cold.
+   - ShareGPT stays as the single-request floor. The many-model host uses the same agent traces.
 1. **Fix the floor table's comparison.** `bench/bench.py` (`value_of` and `value_any`, lines 357 and 396) takes `min()` over a list. On the Strata side, that picks the fastest of five prompts against ModelOS's median. Report medians on both sides, or pair the prompts one by one. Then put the 8B rows in, from `core-qwen8b-codex-native-vllm032-r6` against `core-qwen8b-codex-vllm-reference-r1`.
 2. **Hold the build lock in shared mode while a job runs**, so that a rebuild waits for running jobs instead of breaking them.
 3. **The many-model host.**
