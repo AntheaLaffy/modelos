@@ -204,7 +204,7 @@ int rotary_arguments(const struct mos_flash_weights *weights,u8 *bytes) {
 
         gdn=next(line for line in runtime.splitlines() if line.startswith(' u64 state='))
         ple=next(line for line in runtime.splitlines()
-                 if 'PA64(&a,o->state_layout.running.ple+' in line and '->ple_conv' in line)
+                 if 'PA64(&a,history)' in line and '->ple_conv' in line)
         code+='''
 int gdn_addresses(const struct mos_flash_weights *weights,u64 base,u64 stride,
  u32 gdn,s64 delta,u64 *out) {
@@ -212,12 +212,13 @@ int gdn_addresses(const struct mos_flash_weights *weights,u64 base,u64 stride,
  owner.prefill.source.weights=*weights;owner.prefill.delta=delta;
  owner.state_layout.running.gdn=base;owner.state_layout.running.gdn_layer_bytes=stride;
 '''+gdn+'''
+ state+=(u64)delta;conv+=(u64)delta;
  out[0]=state;out[1]=conv;return 0;
 }
 int ple_arguments(const struct mos_flash_weights *weights,u64 history,s64 delta,u8 *bytes) {
  struct joint_owner owner={0},*o=&owner;
  owner.prefill.source.weights=*weights;owner.prefill.delta=delta;
- owner.state_layout.running.ple=history;
+ owner.state_layout.running.ple=history;history+=(u64)delta;
  __typeof__(owner.prefill) *p=&owner.prefill;
  struct {u64 ple_query,ple_gated;} buffer={0x800000,0x810000},*b=&buffer;
  struct prefill_args a={0};u64 hidden=0x900000;u32 nb=3;

@@ -9,7 +9,7 @@ PLAN = struct.Struct('<19Q4I')
 ROLE = struct.Struct('<QQ')
 
 
-def encode(roles, shape, max_tokens, plan, residency, draft=None):
+def encode(roles, shape, max_tokens, plan, residency, draft=None, slots=None):
     """Keep addresses as model data; live values are never included."""
     cap, staging_cap = plan[10], plan[9]
     sizes = (16, (cap+1)*4, cap*4, cap*4, cap*8, cap*8, (cap+1)*4, staging_cap*8)
@@ -29,4 +29,10 @@ def encode(roles, shape, max_tokens, plan, residency, draft=None):
     top_k, rem = divmod(roles['ids']['bytes'], max_tokens*4)
     if rem or top_k == 0:
         raise ValueError('Expert role size differs from the live window')
-    return HEADER.pack(b'MOSLIV01', 3, HEADER.size, HEADER.size+len(body), max_tokens, top_k)+body
+    slots = slots or dict(count=1,ranges=[],port_offset=0,port_bytes=0)
+    count=slots['count'];rows=slots['ranges']
+    if count<1 or any(len(dest)!=count-1 for _,_,dest in rows):
+        raise ValueError('Slot view count differs from the Image slot geometry')
+    body += struct.pack('<IIQQII',count,len(rows),slots['port_offset'],slots['port_bytes'],752,0)
+    body += b''.join(struct.pack('<'+'Q'*(count+1),size,base,*dest) for base,size,dest in rows)
+    return HEADER.pack(b'MOSLIV01', 4, HEADER.size, HEADER.size+len(body), max_tokens, top_k)+body

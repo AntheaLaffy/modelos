@@ -55,8 +55,14 @@ class StrataWaits(unittest.TestCase):
             self.assertEqual(native.mos_image_directory_live(image,len(image)-1,c.byref(part)),0)
             workspace=Workspace()
             self.assertEqual(native.mos_model_flash_live_layout(c.addressof(image)+part.offset,part.bytes,131,c.byref(workspace)),0)
-            self.assertEqual(part.bytes,c.sizeof(Live))
+            self.assertEqual(part.bytes,c.sizeof(Live)+len(data['live_roles']['slots']['ranges'])*(data['live_roles']['slots']['count']+1)*8)
             live=workspace.source.contents;expected=data['live_roles']
+            slots=expected['slots']
+            self.assertEqual((live.slots.count,live.slots.ranges,live.slots.port_offset,live.slots.port_bytes),
+                (slots['count'],len(slots['ranges']),slots['port_offset'],slots['port_bytes']))
+            packed=c.string_at(c.addressof(image)+part.offset+live.slots.rows,part.bytes-live.slots.rows)
+            self.assertEqual(packed,b''.join(struct.pack('<'+'Q'*(slots['count']+1),size,base,*dest)
+                for base,size,dest in slots['ranges']))
             self.assertEqual((live.max_tokens,list(live.shape)),(expected['max_t'],list(expected['shape'])))
             from models.flash.live import NAMES
             self.assertEqual([(r.va,r.bytes) for r in live.roles],

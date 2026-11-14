@@ -28,20 +28,21 @@ pub struct Draft {
 pub struct Live {
     magic: [u8;8], version: u32, header: u32, bytes: u64,
     pub max_tokens: u32, pub top_k: u32,
-    pub shape: [u64;9], pub plan: Plan, pub roles: [Role;ROLES], pub residency: Residency, pub draft:Draft,
+    pub shape: [u64;9], pub plan: Plan, pub roles: [Role;ROLES], pub residency: Residency, pub draft:Draft, pub slots:super::slots::Slots,
 }
 #[repr(C)]
 pub struct Workspace { pub source: *const Live, pub window: u64, pub positions: u64, pub bytes: u64, pub draft_tokens:u64, pub draft_out:u64 }
 fn interval(at:u64, bytes:u64)->Result<(),i32> {
     if at==0 || at&3!=0 || bytes==0 || at>=1<<47 || bytes>(1<<47)-at {Err(-22)} else {Ok(())}
 }
-fn layout(data:&[u8],base:u64)->Result<Workspace,i32> {
-    if data.as_ptr() as usize & 7 != 0 || data.len()!=size_of::<Live>() {return Err(-22);}
+pub(super) fn layout(data:&[u8],base:u64)->Result<Workspace,i32> {
+    if data.as_ptr() as usize & 7 != 0 || data.len()<size_of::<Live>() {return Err(-22);}
     let l:Live=record(data,0)?;
-    if l.magic!=*b"MOSLIV01" || l.version!=3 || l.header!=32 || l.bytes!=data.len() as u64
+    if l.magic!=*b"MOSLIV01" || l.version!=4 || l.header!=32 || l.bytes!=data.len() as u64
         || l.max_tokens==0 || l.top_k==0 || l.shape.iter().any(|&n|n==0)
         || l.plan.cap==0 || l.plan.staging_cap==0 || !matches!(l.plan.pcie_mode,1|2)
     {return Err(-22);}
+    super::slots::validate(data,&l)?;
     for (i,r) in l.roles.iter().enumerate() {
         interval(r.va,r.bytes)?;
         for p in &l.roles[..i] {
@@ -73,7 +74,7 @@ fn layout(data:&[u8],base:u64)->Result<Workspace,i32> {
     }
     let draft_rows=u64::from(l.draft.max_rows);
     if draft_rows==0 {
-        if data[size_of::<Live>()-size_of::<Draft>()..].iter().any(|&b|b!=0) {return Err(-22);}
+        if data[584..720].iter().any(|&b|b!=0) {return Err(-22);}
     } else {
         let d=&l.draft;
         if draft_rows<2 || d.max_drafts==0 || d.heads==0 || d.hc==0 || d.embedding==0

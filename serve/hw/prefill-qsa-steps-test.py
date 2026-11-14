@@ -58,6 +58,7 @@ struct prefill_path {
  u32 table_bytes;struct prefill_buffers buf;s64 delta;
 };
 struct joint_owner {struct prefill_path prefill;struct mos_checkpoint_layout state_layout;};
+static int prefill_slot_address(struct joint_owner *o,u64 *address){*address+=(u64)o->prefill.delta;return 0;}
 struct prefill_args {u8 data[1024];u32 used;};
 static void prefill_arg(struct prefill_args *a,const void *p,size_t n){
  size_t align=n%8==0?8:n%4==0?4:n%2==0?2:1,at=ALIGN(a->used,align);

@@ -17,7 +17,6 @@ prefix=r'''
 #undef main
 #include <errno.h>
 typedef uint8_t u8;typedef uint16_t u16;typedef uint32_t u32;typedef uint64_t u64;
-#define MOS_STRATA_SLOTS 4U
 #define PF_WAIT_NS 20000000000ULL
 #define PF_SEM_H 52
 #define READ_ONCE(x) (x)
@@ -74,11 +73,12 @@ main=r'''
 static float output[512*2560+1];
 static struct mos_source_object table={.bytes=128*90,.logical=LOGICAL,.shape={160,128,0,0},.dtype=20,.kind=1};
 static struct joint_owner owner;
-static int owned_tokens[512];
+static int owned_tokens[512],owned_history[4][2];static u32 owned_counts[4];
 static void fresh(void) {
  reset();memset(&owner,0,sizeof(owner));owner.prefill.host.cpu=output;
  owner.prefill.source.weights.geometry=&geometry;
  owner.prefill.ple_job.tokens=owned_tokens;owner.prefill.ple_job.capacity=512;
+ owner.prefill.ple_job.history=owned_history;owner.prefill.ple_job.counts=owned_counts;owner.prefill.ple_job.sequence_capacity=4;
  owner.instance.binding=(struct mos_strata_instance_binding){&table,buffer,(uintptr_t)buffer};
  gpu_pending=gpu_polls=0;gpu_error=submit_error=0;clock_ns=0;allow=true;
  queries=address_waits=release_error=0;release_expected=7;release_word=~release_expected;

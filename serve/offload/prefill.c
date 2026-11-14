@@ -40,6 +40,9 @@ enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_SEM_Y=56,
 #define PF_WEIGHT(l,role) (&o->prefill.source.weights.tensor[(u64)(l)*MOS_PREFILL_ROLES+MOS_PREFILL_W_##role])
 
 /* GGUF block geometry of a format (elements and bytes per block). */
+static int prefill_slot_address(struct joint_owner *o,u64 *address) {
+ return mos_model_flash_slot_address(o->live,o->prefill.slot,*address,address);
+}
 static int prefill_blocks(struct joint_owner *o,u32 type,u32 *elements,u32 *bytes) {
  for(u32 n=0;n<o->prefill.source.weights.block_count;n++)
   if(o->prefill.source.weights.blocks[n].type==type){*elements=o->prefill.source.weights.blocks[n].elements;*bytes=o->prefill.source.weights.blocks[n].bytes;return 0;}
@@ -437,8 +440,9 @@ static int prefill_hc_write(struct joint_owner *o,const struct mos_prefill_weigh
 static int prefill_gdn(struct joint_owner *o,u32 l,u32 gdn,u32 rows) {
  const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;const struct prefill_buffers *b=&o->prefill.buf;
  u32 c=g->zv+2*g->hk*g->s,heads=g->hv/g->hk;
- u64 state=o->state_layout.running.gdn+(u64)o->prefill.delta+(u64)gdn*o->state_layout.running.gdn_layer_bytes,conv=state+o->prefill.source.weights.state->gdn_conv_offset;
+ u64 state=o->state_layout.running.gdn+(u64)gdn*o->state_layout.running.gdn_layer_bytes,conv=state+o->prefill.source.weights.state->gdn_conv_offset;
  struct prefill_args a;int rc;
+ rc=prefill_slot_address(o,&state);if(rc)return rc;rc=prefill_slot_address(o,&conv);if(rc)return rc;
  rc=prefill_native(o,PF_WEIGHT(l,ATTN_QKV),b->mixed_h,g->n,b->qkv,c,rows);if(rc)return rc;
  rc=prefill_native(o,PF_WEIGHT(l,ATTN_GATE),b->mixed_h,g->n,b->z,g->zv,rows);if(rc)return rc;
  rc=prefill_bf16(o,PF_WEIGHT(l,SSM_ALPHA),b->mixed_bf,b->mixed_bf_lo,g->n,b->ab,2*g->hv,rows);if(rc)return rc;
@@ -941,8 +945,9 @@ static int prefill_qsa(struct joint_owner *o,u32 l,u32 qsa,u64 p0,u32 rows) {
  if(qsa>=o->state_layout.running.qsa_layers||qsa>=o->state_layout.positional_count)return -EINVAL;
  struct mos_checkpoint_q8 kvd=o->state_layout.positional[qsa];const struct mos_checkpoint_q8 *kv=&kvd;
  struct mos_checkpoint_qsa idxd=o->state_layout.running.qsa[qsa];const struct mos_checkpoint_qsa *indexer=&idxd;
- kvd.key+=p->delta;kvd.value+=p->delta;kvd.key_scale+=p->delta;kvd.value_scale+=p->delta;kvd.page_table_va+=p->delta;
- idxd.tail+=p->delta;idxd.dead+=p->delta;idxd.pooled+=p->delta;idxd.block_position+=p->delta;
+ u64 *projected[]={&kvd.key,&kvd.value,&kvd.key_scale,&kvd.value_scale,&kvd.page_table_va,
+  &idxd.tail,&idxd.dead,&idxd.pooled,&idxd.block_position};
+ for(u32 i=0;i<ARRAY_SIZE(projected);i++){int rc=prefill_slot_address(o,projected[i]);if(rc)return rc;}
  u32 qz=g->heads*g->head_dim,kvw=g->kv_heads*g->head_dim,iq=g->idx_heads*g->idx_dim;
  u32 cap=g->idx_top_k+PF_IDX_BLOCK-1,max_blocks=indexer->pooled_rows;
  s32 *steps=(s32 *)((u8 *)p->host.cpu+p->steps);
@@ -1076,6 +1081,7 @@ static int prefill_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
  * projections as products over a sub-batch of the chunk's rows, then
  * native_ple_postops_batch's seven launches on the stream residual. */
 static int prefill_ple(struct joint_owner *o,u32 rows) {
+ u64 history=o->state_layout.running.ple;int projected=prefill_slot_address(o,&history);if(projected)return projected;
  const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;struct prefill_path *p=&o->prefill;const struct prefill_buffers *b=&p->buf;
  const struct mos_prefill_weight *key=PF_WEIGHT(1,PLE_KEY),*value=PF_WEIGHT(1,PLE_VALUE);
  u32 d=g->n*g->hc;struct prefill_args a;int rc;
@@ -1103,10 +1109,10 @@ static int prefill_ple(struct joint_owner *o,u32 rows) {
   PA64(&a,b->ple_gated);PA64(&a,PF_WEIGHT(1,PLE_NORM_CONV)->data);PA64(&a,b->ple_query);
   rc=prefill_launch(o,MOS_PREFILL_PLE_RMS,nb*g->hc,1,1,PF_RMS_REP,1,1,0,&a);if(rc)return rc;
   a=(struct prefill_args){0};
-  PA64(&a,o->state_layout.running.ple+(u64)p->delta);PA64(&a,b->ple_query);PA64(&a,o->prefill.source.weights.state->ple_conv);PA64(&a,hidden);PA64(&a,b->ple_gated);PA32(&a,nb);
+  PA64(&a,history);PA64(&a,b->ple_query);PA64(&a,o->prefill.source.weights.state->ple_conv);PA64(&a,hidden);PA64(&a,b->ple_gated);PA32(&a,nb);
   rc=prefill_launch(o,MOS_PREFILL_PLE_CONV_RESIDUAL,DIV_ROUND_UP((u64)nb*d,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
   a=(struct prefill_args){0};
-  PA64(&a,o->state_layout.running.ple+(u64)p->delta);PA64(&a,b->ple_query);PA32(&a,nb);
+  PA64(&a,history);PA64(&a,b->ple_query);PA32(&a,nb);
   rc=prefill_launch(o,MOS_PREFILL_PLE_HISTORY_ROWS,DIV_ROUND_UP(d,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
  }
  return 0;
@@ -1489,10 +1495,10 @@ static u64 prefill_time_copies(struct joint_owner *o,struct mos_native_dma *c,u3
  * carry the same sequence and must produce the same tokens as slot 0 if the slot clones are right. */
 static int prefill_slot_clone(struct joint_owner *o,u32 slot) {   /* slot 0: every slot bank; k>=1: slot k only */
 #if defined(MOS_STRATA_SLOT_PORTS)&&MOS_STRATA_SLOT_PORTS
- struct prefill_path *p=&o->prefill;struct mos_native_dma c[MOS_STRATA_SLOT_RANGES*(MOS_STRATA_SLOTS-1)];u32 n=0;
- if(slot>=MOS_STRATA_SLOTS)return -EINVAL;
- for(u32 r=0;r<MOS_STRATA_SLOT_RANGES;r++)for(u32 k=0;k<MOS_STRATA_SLOTS-1;k++)
-  if(!slot||slot==k+1)c[n++]=(struct mos_native_dma){strata_slot_ranges[r].source,strata_slot_ranges[r].destination[k],p->push.va+PF_SEM_C,(u32)strata_slot_ranges[r].bytes,1};
+ struct prefill_path *p=&o->prefill;struct mos_native_dma *c=o->slot_copies;u32 n=0;
+ if(slot>=o->live->slots.count)return -EINVAL;
+ for(u32 r=0;r<o->live->slots.ranges;r++)for(u32 k=0;k<o->live->slots.count-1;k++)
+  if(!slot||slot==k+1)c[n++]=(struct mos_native_dma){o->slot_rows[(u64)r*(o->live->slots.count+1)+1],o->slot_rows[(u64)r*(o->live->slots.count+1)+k+2],p->push.va+PF_SEM_C,(u32)o->slot_rows[(u64)r*(o->live->slots.count+1)],1};
  u64 ns=prefill_time_copies(o,c,n);
  pr_info("ROLE_FLASH_SLOT_CLONE slot=%u copies=%u ns=%llu\n",slot,n,ns);
  return ns?0:-EIO;
@@ -1565,25 +1571,24 @@ static int prefill_chunk(struct joint_owner *o,const int *tokens,u32 rows,u64 p0
  * buffer); the sequence-specific launches (PLE history, GDN conv and scan, the QSA layers) run once per sequence on its slice of
  * the buffers and on its own session bank (addresses shifted by -bank*0x10000000), the generic ones (norms, projections, the
  * Expert walk) once over all rows, so every Expert is read once for all prompts. */
-struct prefill_seq {u32 row0,rows,bank;int history[2];};
-struct prefill_saved {struct prefill_buffers b;u64 steps,ple;s64 delta;};
+struct prefill_saved {struct prefill_buffers b;u64 steps,ple;u32 slot;};
 static void prefill_enter(struct prefill_path *p,struct prefill_saved *v,u32 row0,u32 bank) {
  const struct mos_prefill_geometry *g=p->source.weights.geometry;struct prefill_buffers *b=&p->buf;
  u64 c=g->zv+2ULL*g->hk*g->s,d=(u64)g->n*g->hc,qz=(u64)g->heads*g->head_dim,kvw=(u64)g->kv_heads*g->head_dim,iq=(u64)g->idx_heads*g->idx_dim;
  u64 cap=g->idx_top_k+PF_IDX_BLOCK-1,r=row0;
- v->b=*b;v->steps=p->steps;v->ple=p->ple;v->delta=p->delta;
+ v->b=*b;v->steps=p->steps;v->ple=p->ple;v->slot=p->slot;
  b->emb+=r*g->n*4;b->R+=r*d*4;b->mixed_bf+=r*g->n*2;b->mixed_bf_lo+=r*g->n*2;b->mixed_h+=r*g->n*2;
  b->qkv+=r*c*4;b->z+=r*g->zv*4;b->ab+=r*2*g->hv*4;b->gate+=r*g->hv*4;b->beta+=r*g->hv*4;b->hbuf+=r*c*4;b->y+=r*g->zv*4;b->y_h+=r*g->zv*2;
  b->qf+=r*qz*2*4;b->kc+=r*kvw*4;b->vc+=r*kvw*4;b->q+=r*qz*4;b->idx_raw+=r*g->idx_dim*4;b->q_idx+=r*iq*4;b->sel_ids+=r*cap*4;
  b->attn+=r*qz*4;b->attn_h+=r*qz*2;
- p->steps+=r*16;p->ple+=r*g->n*4;p->delta=-(s64)bank*0x10000000LL;
+ p->steps+=r*16;p->ple+=r*g->n*4;p->slot=bank;
 }
-static void prefill_leave(struct prefill_path *p,const struct prefill_saved *v) {p->buf=v->b;p->steps=v->steps;p->ple=v->ple;p->delta=v->delta;}
+static void prefill_leave(struct prefill_path *p,const struct prefill_saved *v) {p->buf=v->b;p->steps=v->steps;p->ple=v->ple;p->slot=v->slot;}
 #define PF_FAIL(rc) do{pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u seqs=%u\n",(rc),__LINE__,total,n);return (rc);}while(0)
 static int prefill_chunk_multi(struct joint_owner *o,const int *tokens,struct prefill_seq *seq,u32 n,u32 total) {
  const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;struct prefill_path *p=&o->prefill;struct prefill_saved v;
  u32 qsa=0,gdn=0;bool normed=false;int rc;
- u32 counts[MOS_STRATA_SLOTS];int histories[MOS_STRATA_SLOTS][2];
+ u32 *counts=o->slot_counts;int (*histories)[2]=o->slot_histories;
  for(u32 i=0;i<n;i++){counts[i]=seq[i].rows;memcpy(histories[i],seq[i].history,sizeof(histories[i]));}
  rc=prefill_inputs_begin(o);if(rc)return rc;
  rc=prefill_run_start(o);if(rc)PF_FAIL(rc);
@@ -1619,11 +1624,11 @@ static int prefill_chunk_multi(struct joint_owner *o,const int *tokens,struct pr
 /* Fresh prompts into banks[i]. Local PLE histories are scratch; the caller
  * publishes their version records only after this complete prompt fence. */
 static int prefill_prompt_multi(struct joint_owner *o,const int *tokens,const u32 *counts,const u32 *banks,u32 n) {
- struct prefill_path *p=&o->prefill;struct prefill_seq seq[MOS_STRATA_SLOTS];u32 total=0;int rc;
+ struct prefill_path *p=&o->prefill;struct prefill_seq *seq=o->slot_sequences;u32 total=0;int rc;
  if(!p->ready)return -ENODEV;
  if(p->ple_job.active||p->disk_ticket||p->disk_input.state!=MOS_EXPERT_EMPTY)return -EBUSY;
- if(!n||n>MOS_STRATA_SLOTS)return -EINVAL;
- for(u32 i=0;i<n;i++){if(!counts[i]||banks[i]>=MOS_STRATA_SLOTS)return -EINVAL;seq[i]=(struct prefill_seq){.row0=total,.rows=counts[i],.bank=banks[i]};
+ if(!n||n>o->live->slots.count)return -EINVAL;
+ for(u32 i=0;i<n;i++){if(!counts[i]||banks[i]>=o->live->slots.count)return -EINVAL;seq[i]=(struct prefill_seq){.row0=total,.rows=counts[i],.bank=banks[i]};
   memcpy(seq[i].history,o->slot_versions[banks[i]].history,sizeof(seq[i].history));total+=counts[i];}
  if(total>p->source.chunk)return -EINVAL;
  u64 begin=role_now_ns();
@@ -1631,7 +1636,7 @@ static int prefill_prompt_multi(struct joint_owner *o,const int *tokens,const u3
  p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->segments=p->cpu_ns=p->cpu_experts=p->cpu_rows_total=0;
  prefill_stage_reset(p);
  rc=prefill_chunk_multi(o,tokens,seq,n,total);
- p->delta=0;
+ p->slot=0;
 
  pr_info("ROLE_FLASH_PREFILL_MULTI status=%d seqs=%u tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu launches=%llu copies=%llu copy_bytes=%llu resident_experts=%llu segments=%llu\n",
   rc,n,total,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs,p->launches,p->copy_count,p->copy_bytes,p->resident,p->segments);

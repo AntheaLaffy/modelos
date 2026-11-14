@@ -17,6 +17,7 @@
 #define PF_CPU_SHARE_PERMILLE 0U   /* CPU share of the prompt: of the non-resident Experts a layer routes to (fewest tokens first) this many per mille go to the CPU pool. 0 = off: at 450 (g167) copies fell 7.1 -> 3.5-4.3 GB and layers 16+ ran 1.7 ms faster, but the CPU (about 0.2 ms an Expert, Strata's pool 75 us) held layers 4-15 up for ~13 ms each: prefill 505-555 ms, no gain */
 #define PF_CPU_ROWS_MAX 1536U
 #define PF_CPU_TASK_WAVE 64U
+struct prefill_seq {u32 row0,rows,bank;int history[2];};
 struct prefill_buffers {
  u64 emb,R,grs,xn16,lo,lo16,gated,inj,mixed,mixed_bf,mixed_bf_lo,mixed_h;
  u64 qkv,z,ab,gate,beta,hbuf,y,y_h,chunk,scratch;
@@ -90,7 +91,7 @@ struct prefill_path {
  u64 share_gpu_first_ns;u32 disk_groups,ring_epoch;bool disk_cc;
  u32 ring_wait,ring_release_count,ring_wait_count,pipelined_batches; /* per-group gather reader release, independent of product-chain D */
  u32 cwords;u64 cticket,upload_ticket;bool use_cc;   /* Expert copies on the copy-engine channel (m3 context 2) while compute runs on its own */
- s64 delta;   /* session addresses of the sequence being launched (bank s: -s*0x10000000); 0 = the session bank */
+ u32 slot;   /* selected Image slot; every state address uses its admitted view */
  bool ready;
 };
 #endif

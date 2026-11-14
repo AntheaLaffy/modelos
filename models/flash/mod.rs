@@ -21,3 +21,6 @@ fn record<T: Copy>(data: &[u8], at: u64) -> Result<T, i32> {
 
 mod live;
 pub use live::mos_model_flash_live_layout;
+
+mod slots;
+pub use slots::{mos_model_flash_slots_layout,mos_model_flash_slot_address};

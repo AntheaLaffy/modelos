@@ -9,7 +9,6 @@ from models.flash.weights import prepare as prefill_weights
 from models.flash.state import prepare as prefill_state
 
 
-SLOTS = 4  # concurrent slots: the solo session and the first three slot sessions; the fifth member is shared
 
 
 
@@ -21,13 +20,13 @@ def data_source(banks, spans, aliases, pack_bytes, initialized, raw_bytes):
         spans=[dict(offset=at,bytes=n,source=source,kind=kind) for at,n,source,kind in spans],
         aliases=[dict(bank=bank,va=va) for bank,va,n in aliases])
 
-def slot_map(m, config):
+def slot_map(m, config, slots):
     """Per-slot state banks. The capture ran Strata with --batch 4, so every per-session buffer exists
     five times: banks of identical size and span layout (family), the lowest allocation id being the solo
     session the captured Programs name, the next ones the slot sessions. A family counts when the
-    captured driver controls name its first member. Slot s (0..SLOTS-1) uses member s; the parameter
+    captured driver controls name its first member. Slot s (0..slots-1) uses member s; the parameter
     blocks of slot 0 relocate to slot s by moving every word inside a first member to the same offset
-    in member s. Returns rows (source va, bytes, [destination va for slots 1..SLOTS-1])."""
+    in member s. Returns rows (source va, bytes, [destination va for slots 1..slots-1])."""
     directory = config.get('control_directory')
     if directory is None:
         return []
@@ -45,7 +44,7 @@ def slot_map(m, config):
     rows = []
     for members in families.values():
         members.sort(key=lambda b: b['allocation'])
-        if len(members) < SLOTS + 1:
+        if len(members) < slots + 1:
             continue
         if any(kind == 'pack' for _, _, kind in spans[members[0]['allocation']]):
             continue
@@ -63,7 +62,7 @@ def slot_map(m, config):
                 continue
         if not any(first['va'] <= w < first['va']+first['bytes'] for w in words):
             continue
-        rows.append((first['va'], first['bytes'], [members[i]['aliases'][0]['va'] for i in range(1, SLOTS)]))
+        rows.append((first['va'], first['bytes'], [members[i]['aliases'][0]['va'] for i in range(1, slots)]))
     return sorted(rows)
 
 
@@ -240,7 +239,13 @@ def prepare(config, header, *, programs=None, graphs=None):
             raise ValueError('Live routing geometry differs from selected model weights')
         live_report['residency']=residency
         live_report['draft']=graphs.get('draft')
-        live_binding=encode_live(live_report['roles'],live_report['shape'],live_report['max_t'],live_report['plan'],residency,graphs.get('draft'))
+        args=source_arguments(m['source_run'])
+        count=int(args[args.index('--batch')+1])
+        ports=control_report['slot_ports']
+        slot_views=dict(count=count,ranges=slot_map(m,config,count),
+                        port_offset=ports['offset'] if ports else 0,port_bytes=ports['bytes'] if ports else 0)
+        live_report['slots']=slot_views
+        live_binding=encode_live(live_report['roles'],live_report['shape'],live_report['max_t'],live_report['plan'],residency,graphs.get('draft'),slot_views)
     if text_meta is not None:
         from serve.image.flash_descriptor import encode as flash_descriptor
         arguments=source_arguments(m['source_run'])
@@ -266,13 +271,6 @@ def prepare(config, header, *, programs=None, graphs=None):
     if control_report:control_report['source']['raw_bytes']=payload.stat().st_size
     lines = ['#include "data-image.h"']
     lines += control_lines
-    rows = slot_map(m, config)
-    lines += [f'#define MOS_STRATA_SLOTS {SLOTS}U', f'#define MOS_STRATA_SLOT_RANGES {len(rows)}U',
-              'static const struct {mos_u64 source,bytes,destination[MOS_STRATA_SLOTS-1];} strata_slot_ranges[]={']
-    lines += ['{%dULL,%dULL,{%s}},' % (src, size, ','.join('%dULL' % d for d in dst)) for src, size, dst in rows]
-    if not rows:
-        lines += ['{0,0,{0}}']
-    lines += ['};']
     lines += prefill_lines
     header.write_text('\n'.join(lines)+'\n')
     return payload, dict(manifest=str(manifest), **(dict(live_roles=live_report) if live_report else {}), controls=control_report, description=description,source=tensor_source,
@@ -320,8 +318,7 @@ def controls(directory, model, raw, header, model_aliases, extra_raw_bytes=0):
     if not banks or any(a[1]+a[2] > b[1] for a,b in zip(ordered, ordered[1:])):
         raise ValueError('Overlapping model/control aliases')
     ports = m.get('slot_ports')
-    lines = [f'#define MOS_STRATA_SLOT_PORTS {ports["offset"]}ULL' if ports else '#define MOS_STRATA_SLOT_PORTS 0ULL',
-             f'#define MOS_STRATA_SLOT_PORTS_BYTES {ports["bytes"]}ULL' if ports else '#define MOS_STRATA_SLOT_PORTS_BYTES 0ULL']
+    lines = ['#define MOS_STRATA_SLOT_PORTS %dU' % bool(ports)]
     # Every template's parameter blocks live in disjoint regions of the same
     # objects. The first observed version serves all Programs: later versions
     # only add the regions of Programs instantiated after it.
@@ -358,7 +355,7 @@ def controls(directory, model, raw, header, model_aliases, extra_raw_bytes=0):
         temporary.replace(payload)
     finally:
         temporary.unlink(missing_ok=True)
-    return payload, lines, dict(directory=str(directory),producer_commit=m['producer_commit'],
+    return payload, lines, dict(directory=str(directory),slot_ports=ports,producer_commit=m['producer_commit'],
         source=data_source(banks,initial,aliases,model['source_logical_bytes'],sum(b[0] for b in banks),
                            model['raw_bytes']+m['payload_bytes']+extra_raw_bytes),
         objects=len(banks),aliases=len(aliases),payload_bytes=m['payload_bytes'],bindings=counts,boundary=m['boundary'])

@@ -9,7 +9,7 @@ reifies pointer tables into charged private owner RAM. Its templates, context
 and mutable capacities come from the Image. Root version 10 binds the selected Image original source catalogue as an
 opaque checked extent and its live-role metadata as an opaque directory part;
 older versions are rejected. Models validates the live roles, shape and CPU
-plan operands and the GPU residency table (live wire version 3), plus the original MTP ports and geometry, and charges token and position buffers to the same owner from
+plan operands and the GPU residency table (live wire version 4), plus the original MTP ports and geometry, and charges token and position buffers to the same owner from
 the actual window length. Loader source-view ports
 receive that Image retained raw bytes, and each owner borrows its own catalogue.
 Wire references are directory offsets;
@@ -41,7 +41,7 @@ Offset84 for an optional opaque checkpoint extent in the
 same initialized model payload. Image validates the extent and its alignment;
 Memory's checkpoint codec validates its content. The provider borrows those
 immutable bytes through initial restoration. It no longer rebuilds the state
-description from kernel compilation constants. Slot metadata and external Flash
+description from kernel compilation constants. Slot ranges, commit ports and charged multi-sequence scratch now follow that Image; external Flash
 model-disk activation remain separate unfinished parts of the migration.
 
 Other Rust modules import the public interface from mod.rs. The Image loader
