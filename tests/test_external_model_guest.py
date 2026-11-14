@@ -10,8 +10,8 @@ import unittest
 
 class ExternalModelGuest(unittest.TestCase):
     def test_actual_nonperf_submission_block_freezes_model_disks(self):
-        from serve.eval.artifacts import freeze_perf, snapshot_file
-        source=Path('serve/eval/job.py').read_text()
+        from eval.artifacts import freeze_perf, snapshot_file
+        source=Path('eval/job.py').read_text()
         begin=source.index('        if system_image and suite != "perf":')
         end=source.index('        if suite == "perf":',begin)
         with tempfile.TemporaryDirectory() as directory:
@@ -21,14 +21,15 @@ class ExternalModelGuest(unittest.TestCase):
             # names it uses, not just the ones the test happens to know about.
             context=dict(system_image=True,suite='gpu',build=dict(model_disk=dict(
                 device='vda',path=str(model),bytes=512)),inputs={},owned_storage=storage,
-                job=job,freeze_perf=freeze_perf,snapshot_file=snapshot_file)
+                job=job,freeze_perf=freeze_perf,snapshot_file=snapshot_file,workload=None,Path=Path,
+                dict=dict,str=str,index=0)
             exec(textwrap.dedent(source[begin:end]),context)
             self.assertEqual(context['inputs']['data_disks'],[dict(path=str(model),model_image=True)])
             self.assertEqual(model.read_bytes()[:8],b'MOSNAT01')
             self.assertEqual(list(storage.iterdir()),[])
 
     def test_actual_functional_guest_launch_receives_frozen_disks(self):
-        from serve.eval import job
+        from eval import job
         class StopBeforeGuest(Exception):pass
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);run=root/'modelos';model=root/'model';model.write_bytes(b'MOSNAT01')

@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import urllib.request
 
-from serve.eval.result import path_metadata
+from eval.result import path_metadata
 
 
 

@@ -59,8 +59,8 @@ def execute(job, inputs):
     """Repeat the existing perf adapter in fresh guests, with one request each."""
     import json
     from pathlib import Path
-    from serve.eval.perf import execute as performance
-    from serve.eval.result import save
+    from eval.perf import execute as performance
+    from eval.result import save
 
     config = inputs.get("perf") or inputs["lifecycle"]
     samples = config["cold_start"].get("samples", 5)
@@ -88,7 +88,7 @@ def sample_files(config, payload, disk, job):
     from pathlib import Path
     import json
 
-    from serve.eval.guest import local_timing_copy
+    from eval.guest import local_timing_copy
     files = [Path(disk)] if disk else []
     files.extend(Path(volume["path"]) for volume in config.get("data_disks",[]))
     for index, argument in enumerate(payload[:-1]):
@@ -183,8 +183,8 @@ def run_client(job, cfg, activation):
     import json
     from pathlib import Path
     import time
-    from serve.eval.boundary import measure, original_worker
-    from serve.eval.result import save
+    from eval.boundary import measure, original_worker
+    from eval.result import save
 
     with Path(cfg["corpus"]).open() as corpus:
         case = next(case for line in corpus if (case := json.loads(line)) and len(case["input_ids"]) == 128)
@@ -199,7 +199,7 @@ def run_client(job, cfg, activation):
     complete = time.monotonic_ns()
     resources=None
     if cfg.get("lifecycle"):
-        from serve.eval.lifecycle import control
+        from eval.lifecycle import control
         from urllib.parse import urlsplit
         host=urlsplit(activation["base"]).hostname
         resources=control(f"http://{host}:{cfg['lifecycle'].get('control_port',8002)}",'/resources')

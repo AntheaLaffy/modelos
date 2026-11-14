@@ -28,7 +28,7 @@ scripts = {
     "test": "tools/test_system.py",
     "control": "serve/client.py",
     "audit": "tools/audit.py",
-    "perf": "serve/eval/compare.py",
+    "perf": "eval/compare.py",
     "bench": "bench/bench.py",
     "replay": "eval/replay/main.py",
 }

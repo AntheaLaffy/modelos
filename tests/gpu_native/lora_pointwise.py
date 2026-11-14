@@ -10,7 +10,7 @@ ELEMENTS = 131072
 
 
 def prepare(base, compiled, output):
-    from serve.eval.result import source_identity
+    from eval.result import source_identity
 
     base, compiled, output = map(Path, (base, compiled, output))
     source = json.loads((compiled / "lora-pointwise.json").read_text())

@@ -8,7 +8,7 @@ from serve.training import backward
 
 def prepare(base, snapshot, output, reference_commit):
     import torch
-    from serve.eval.result import source_identity
+    from eval.result import source_identity
 
     torch.set_num_threads(4)
     from safetensors import safe_open

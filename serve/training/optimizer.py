@@ -159,7 +159,7 @@ def export_mutations(reference, mode, output):
     import torch
     from safetensors import safe_open
     from torch._inductor import codecache,config as compiler_config
-    from serve.eval.result import source_identity,save
+    from eval.result import source_identity,save
     from serve.training.reference import versions,write
     output=Path(output);output.mkdir()
     os.link(mode['snapshot'],output/'input.safetensors')
@@ -226,7 +226,7 @@ def export_mutations(reference, mode, output):
 def run(config, output):
     from serve.training.reference import verify, versions, write
 
-    from serve.eval.result import source_identity, save
+    from eval.result import source_identity, save
 
     producer = source_identity()["commit"]
     reference = verify(config)

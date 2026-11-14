@@ -16,7 +16,7 @@ import shutil
 import time
 import subprocess
 
-from serve.eval.result import save
+from eval.result import save
 from serve.image.source import source_tree
 
 ROOT = Path(__file__).resolve().parents[1]

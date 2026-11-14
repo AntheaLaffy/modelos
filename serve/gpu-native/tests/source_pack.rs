@@ -4,7 +4,7 @@ fn original_source_pack_uses_owned_boot_media_and_immutable_reference() {
     let code = r#"
 import importlib, json, tempfile
 from pathlib import Path
-from serve.eval.artifacts import cleanup
+from eval.artifacts import cleanup
 m=importlib.import_module('serve.gpu-native.gpu')
 with tempfile.TemporaryDirectory() as tmp:
  root=Path(tmp);source=root/'original.raw';source.write_bytes(b'original model source')

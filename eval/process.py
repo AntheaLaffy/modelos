@@ -105,7 +105,7 @@ class GuestFaultWatch:
         raise GuestFault(self.error["error"])
 
     def observe(self):
-        from serve.eval.result import save
+        from eval.result import save
         try:
             with self.path.open("rb") as source:
                 pending = b""

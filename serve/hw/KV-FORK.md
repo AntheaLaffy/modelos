@@ -113,7 +113,7 @@ real eviction/admission costs and Strata's snapshot copies remain unquantified.
 
 
 Reproduction on the frozen g485 artifacts: prepare the private NR_CPUS20 image
-with serve/eval/prepare-image.py, then run remap-native-build.py before queuing
+with eval/prepare-image.py, then run remap-native-build.py before queuing
 remap.py. Compile remap-rm.c against the matching stock SDK/common/unix include
 directories and libdl into /workspaces/hw/remap-rm. `remap.py submit JOB` takes
 separate GPU flocks for stock Linux and CPL0; `--resume-linux-job PREVIOUS`

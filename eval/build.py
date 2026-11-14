@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from serve.eval.result import source_identity
+from eval.result import source_identity
 
 
 def metadata(path):

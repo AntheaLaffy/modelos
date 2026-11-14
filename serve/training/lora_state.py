@@ -10,7 +10,7 @@ from pathlib import Path
 import shutil
 import struct
 
-from serve.eval.result import source_identity
+from eval.result import source_identity
 
 
 RANK = 8
@@ -393,8 +393,8 @@ if __name__ == "__main__":
     parser.add_argument("--reference-commit", required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    from serve.eval.memory import Admission
-    from serve.eval.guest import client_affinity
+    from eval.memory import Admission
+    from eval.guest import client_affinity
 
     with Admission(1024, "build"), client_affinity():
         (prepare_step if args.step == 1 else prepare)(args.snapshot, args.reference_commit, args.output)

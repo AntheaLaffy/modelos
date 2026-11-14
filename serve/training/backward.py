@@ -19,7 +19,7 @@ ROLES = ("a_gradient", "b_gradient_transposed", "z_gradient_partials", "z_gradie
 def prepare(base, snapshot, output, reference_commit, native_model):
     import torch
     from safetensors import safe_open
-    from serve.eval.result import source_identity
+    from eval.result import source_identity
 
     base, snapshot, output = Path(base), Path(snapshot), Path(output)
     shutil.copytree(base, output)

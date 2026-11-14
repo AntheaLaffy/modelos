@@ -15,18 +15,18 @@ import time
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from serve.eval.guest import (launch, vendor, STOP, client_affinity, require_disk_headroom,
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from eval.guest import (launch, vendor, STOP, client_affinity, require_disk_headroom,
                                requested_role_memory)
-from serve.eval.gates import Oracle
-from serve.eval.build import needs_modelos
+from eval.gates import Oracle
+from eval.build import needs_modelos
 from tools.paths import paths
-from serve.eval.cold import evict
-from serve.eval.result import record, save
-from serve.eval.process import run_client, GUEST_FATAL_MARKERS
-from serve.eval.artifacts import freeze_perf, freeze_capabilities, cleanup, verify, snapshot_file
+from eval.cold import evict
+from eval.result import record, save
+from eval.process import run_client, GUEST_FATAL_MARKERS
+from eval.artifacts import freeze_perf, freeze_capabilities, cleanup, verify, snapshot_file
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[1]
 
 BASE = paths["jobs"]
 BUILD = paths["build"]
@@ -173,7 +173,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
         files = [kernel, disk, *[Path(row["path"]) for row in settings.get("data_disks",[])]]
         r["kernel"] = str(kernel)
         if cpu:
-            import serve.eval.guest as launcher
+            import eval.guest as launcher
 
             def forbidden_vendor():
                 raise AssertionError("CPU suite attempted GPU PCI access")
@@ -450,7 +450,7 @@ def run(job):
         with (BASE / "queue.lock").open("a") as queue:
             fcntl.flock(queue, fcntl.LOCK_EX)
             if suite == "producer":
-                from serve.eval.producer import execute
+                from eval.producer import execute
 
                 r["native_producer"] = execute(job, inputs["native_producer"])
             else:
@@ -470,13 +470,13 @@ def run(job):
 
                     r["training_reference"] = training_reference(job, inputs["training_reference"])
                 if inputs.get("strata_baseline"):
-                    from serve.eval.strata import execute as strata_baseline
+                    from eval.strata_baseline import execute as strata_baseline
                     r["strata_baseline"] = strata_baseline(job, inputs["strata_baseline"])
                 if inputs.get("lifecycle"):
-                    from serve.eval.perf import execute as lifecycle_measure
+                    from eval.perf import execute as lifecycle_measure
                     r["lifecycle"] = lifecycle_measure(job, inputs)
                 if suite == "perf":
-                    from serve.eval.perf import execute
+                    from eval.perf import execute
 
                     r["measurements"] = execute(job, inputs)
                 elif not (inputs.get("strata_baseline") or inputs.get("lifecycle") or
@@ -556,7 +556,7 @@ def run(job):
                         r["guests"].append(row)
                         if code or not row["pass_"]:
                             if not side.startswith("cpu") and row.get("vendor_after") != "0xffff":
-                                from serve.eval.health import health, HealthSetupError, HealthFailure
+                                from eval.health import health, HealthSetupError, HealthFailure
 
                                 try:
                                     r["health"] = health(job)
@@ -620,7 +620,7 @@ def enqueue(job, inputs, wait, commit):
     save(job / "inputs.json", inputs)
     source = job / "source"
     names = ["paths.toml", "tools/paths.py"] + [
-        "serve/eval/" + name
+        "eval/" + name
         for name in [
             "job.py",
             "build.py",
@@ -637,7 +637,7 @@ def enqueue(job, inputs, wait, commit):
             "stock.py",
             "process.py",
             "artifacts.py",
-            "replay.py",
+            "arrivals.py",
         ]
     ] + [
         "modelos",
@@ -650,7 +650,7 @@ def enqueue(job, inputs, wait, commit):
         "serve/image/disk.py",
     ]
     if (inputs.get("perf") or inputs.get("lifecycle",{})).get("lifecycle"):
-        names += ["serve/eval/lifecycle.py","serve/eval/baselines.py",
+        names += ["eval/lifecycle.py","eval/baselines.py",
                   "eval/strata/bench.py","eval/strata/observe.py","eval/strata/http_client.py"]
     if inputs.get("idle"):
         names.append("tests/idle.py")
@@ -669,7 +669,7 @@ def enqueue(job, inputs, wait, commit):
             "serve/training/job.py",
             "serve/training/recipe.json",
             "serve/training/text.txt",
-            "serve/eval/baselines.py",
+            "eval/baselines.py",
         ]
     native_inputs = inputs.get("native_kernel", {})
     if native_inputs or any(
@@ -697,7 +697,7 @@ def enqueue(job, inputs, wait, commit):
             "serve/image/native_numerics.py",
             "serve/kernels/capture.c",
             "serve/kernels/capture-elf.h",
-            "serve/eval/baselines.py",
+            "eval/baselines.py",
         ]
         if native_inputs.get("context", {}).get("http_scene"):
             names += ["tests/model_lifecycle.py"]
@@ -708,12 +708,12 @@ def enqueue(job, inputs, wait, commit):
             # builder source, and checks those identities in the stock guest.
             names += list(importlib.import_module("serve.gpu-native.linear_check").sources())
     if inputs.get("strata_baseline"):
-        names += ["serve/eval/strata.py", "serve/offload/oracle.py", "eval/strata/bench.py",
+        names += ["eval/strata_baseline.py", "serve/offload/oracle.py", "eval/strata/bench.py",
                   "eval/strata/observe.py", "eval/strata/http_client.py"]
     if inputs.get("offload_oracle"):
         names += ["serve/offload/oracle.py", "eval/strata/bench.py"]
     if inputs.get("native_producer"):
-        names += ["serve/eval/producer.py", "serve/hw/m3/compile_boot.py"]
+        names += ["eval/producer.py", "serve/hw/m3/compile_boot.py"]
         if inputs['native_producer'].get('format') == 'modelos-vllm8b-rotary-producer-v1':
             names += ['serve/gpu-native/rotary_producer.py','serve/gpu-native/model_oracle.py',
                 'serve/image/vllm_image.py','serve/image/vllm_programs.py','serve/image/vllm8b-programs.json',
@@ -729,7 +729,7 @@ def enqueue(job, inputs, wait, commit):
         MODELOS_SOURCE_COMMIT=commit,
         MODELOS_GATE_LIBRARY=str(job / "libmodelos_gate.so"),
     )
-    command = [sys.executable, str(source / "serve/eval/job.py"), "run", str(job)]
+    command = [sys.executable, str(source / "eval/job.py"), "run", str(job)]
     if os.environ.get("MODELOS_SUPERVISED_JOB") == str(job):
         os.chdir(source)
         os.execve(sys.executable, command, env)
@@ -798,7 +798,7 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, idle
 
 
 def supervise(job):
-    from serve.eval.memory import supervise as bounded
+    from eval.memory import supervise as bounded
 
     request = json.loads((job / "submission.json").read_text())
     suite = request["suite"]
@@ -806,12 +806,12 @@ def supervise(job):
     guest_mib = 26624 if suite == "cpu" else 32768
     budget_error = None
     try:
-        from serve.eval.memory import payload_memory_mib
+        from eval.memory import payload_memory_mib
 
         config = json.loads(Path(request["config"]).read_text()) if request.get("config") else {}
         producer = config.get("format") in ("modelos-native-producer-v1", "modelos-captured-producer-v1", 'modelos-vllm8b-rotary-producer-v1')
         if producer and config.get('format') != 'modelos-vllm8b-rotary-producer-v1':
-            from serve.eval.producer import guest_command
+            from eval.producer import guest_command
             loader_mib = payload_memory_mib(guest_command(config))
         elif suite == "perf":
             loader_mib = payload_memory_mib(config.get("payload", []))
@@ -872,7 +872,7 @@ def supervise(job):
 
 
 def prepare(job):
-    from serve.eval.memory import worker_limit
+    from eval.memory import worker_limit
 
     worker_limit()
     request = json.loads((job / "submission.json").read_text())
@@ -930,7 +930,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
         if suite == "producer":
             if config is None:
                 raise ValueError("Native producer requires a pinned input manifest")
-            from serve.eval.producer import freeze
+            from eval.producer import freeze
 
             DISK_BASE.mkdir(parents=True, exist_ok=True)
             owned_storage = Path(tempfile.mkdtemp(prefix="submission-", dir=DISK_BASE))
@@ -1032,7 +1032,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             if training_samples is not None:inputs['training_samples']=training_samples
             strata_config = capabilities.pop("strata_baseline", None)
             if strata_config is not None:
-                from serve.eval.strata import freeze as freeze_strata
+                from eval.strata_baseline import freeze as freeze_strata
                 inputs["strata_baseline"] = freeze_strata(strata_config, owned_storage, job)
             lifecycle_config = capabilities.pop("lifecycle", None)
             if lifecycle_config is not None:
@@ -1090,7 +1090,7 @@ if __name__ == "__main__":
         raise SystemExit(prepare(a.job))
     if a.action == "run":
         if os.environ.get("MODELOS_JOB_HOST_LIMIT"):
-            from serve.eval.memory import worker_limit
+            from eval.memory import worker_limit
 
             worker_limit()
         raise SystemExit(run(a.job))

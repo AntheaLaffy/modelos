@@ -8,7 +8,7 @@ separate GPT partition with type `c8f9d9b5-1323-4b19-a3a8-4d4f53494d47`.
 Its segment sectors remain relative to that partition. Primary and backup GPT
 headers and partition-array CRCs are generated. Secure Boot is not qualified.
 
-The shared `serve.eval.guest.launch` accepts `firmware_disk=PATH`: OVMF starts
+The shared `eval.guest.launch` accepts `firmware_disk=PATH`: OVMF starts
 from an emulated NVMe ESP with no `-kernel`, `-initrd`, loader device or injected
 command line. This is the sole boot path for the canonical CPU, GPU and
 ModelOS perf suites. The Image is read by the polled NVMe driver.

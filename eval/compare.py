@@ -8,10 +8,10 @@ import statistics
 import subprocess
 import time
 
-from serve.eval.counters import decode
+from eval.counters import decode
 from tools.paths import paths
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def selected(shape, batch, filters):

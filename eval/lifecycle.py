@@ -13,7 +13,7 @@ import urllib.request
 import urllib.error
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-ROOT=Path(__file__).resolve().parents[2]
+ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 
 
@@ -54,7 +54,7 @@ class Backend:
         return value.replace('{job}',str(self.job)).replace('{backend}',str(self.root)).replace('{model_disk}',self.disk_mount)
 
     def start(self):
-        from serve.eval.baselines import command
+        from eval.baselines import command
         if self.child is not None:return
         for name in ('home','tmp','triton','inductor','cache'):(self.root/name).mkdir(exist_ok=True)
         if 'argv' in self.model:
@@ -102,7 +102,7 @@ class Backend:
                 time.sleep(.1)
 
     def stop(self):
-        from serve.eval.process import stop_group
+        from eval.process import stop_group
         if self.child is not None:
             stop_group(self.child);self.child=None
         if self.ipc is not None:self.ipc.cleanup();self.ipc=None
@@ -170,7 +170,7 @@ class CheckpointBackend(Backend):
     def __init__(self,model,root,job):
         super().__init__(model,root,job)
         self.checkpoint=model['checkpoint'];self.stage=None;self.root_mount=None;self.sequence=0
-        from serve.eval.baselines import command
+        from eval.baselines import command
         _,env=command(model['engine'],model['path'],root,ROOT)
         self.environment=dict(os.environ) | env | self.checkpoint.get('environment',{})
 
@@ -237,7 +237,7 @@ def block_reads():
 def together_servers(job,mode,root):
     """Every listed model serves at once, each engine its own process and
     static GPU share, started in list order as an operator would deploy them."""
-    from serve.eval.result import save
+    from eval.result import save
     backends=[Backend(dict(m,together=True),root/('model-'+str(i)),job) for i,m in enumerate(mode['models'])]
     error=[]
     class Handler(BaseHTTPRequestHandler):
@@ -272,7 +272,7 @@ def together(job,cfg,activation):
     (chat for a chat-only engine, else completions of the raw text)."""
     import asyncio
     from urllib.parse import urlsplit
-    from serve.eval.result import save
+    from eval.result import save
     from eval.strata.http_client import upstream
     mode=cfg['lifecycle'];host=urlsplit(activation['base']).hostname
     route={m['model_id']:m for m in mode['models']}
@@ -317,8 +317,8 @@ def together(job,cfg,activation):
 
 
 def servers(job):
-    from serve.eval.process import own_descendants
-    from serve.eval.result import save
+    from eval.process import own_descendants
+    from eval.result import save
     own_descendants()
     inputs=json.loads((job/'inputs.json').read_text())
     mode=(inputs.get('perf') or inputs['lifecycle'])['lifecycle']
@@ -341,7 +341,7 @@ def servers(job):
                     save(root/'idle-cost.json',parked)
                     active.start();result=dict(parked_target=parked)
                 elif self.path=='/prepare':
-                    from serve.eval.cold import evict
+                    from eval.cold import evict
                     files=[];errors=[]
                     for path in target.model.get('guest_cold_files',[]):
                         path=Path(target.expand(path))
@@ -389,10 +389,10 @@ def target_request(job, base, model, case, index):
                     output_texts=[actual['sglang_client']['generated_text']])
         # Upstream start_time and TTFT use the host CLOCK_MONOTONIC clock.
         first=int((actual['started']+actual['ttft_s'])*1e9)
-        from serve.eval.result import save
+        from eval.result import save
         save(root/('target-'+str(index)+'.json'),row)
         return result,actual['output_ids'],first
-    from serve.eval.boundary import measure
+    from eval.boundary import measure
     first=[]
     backend='sglang' if model['engine'].startswith('sglang') else 'vllm'
     result,ids=measure(base,[case],len(case['input_ids']),1,job/'lifecycle/harness.jsonl',
@@ -402,9 +402,9 @@ def target_request(job, base, model, case, index):
 
 
 def run(job,cfg,activation):
-    from serve.eval.boundary import original_worker
-    from serve.eval.cold import evict
-    from serve.eval.result import save
+    from eval.boundary import original_worker
+    from eval.cold import evict
+    from eval.result import save
     from urllib.parse import urlsplit
     if cfg['lifecycle'].get('together'):return together(job,cfg,activation)
     mode=cfg['lifecycle'];active,target=mode['models'];samples=mode.get('samples',5)
@@ -453,6 +453,6 @@ if __name__=='__main__':
     job=Path(sys.argv[1])
     try:servers(job)
     except BaseException as error:
-        from serve.eval.result import save
+        from eval.result import save
         save(job/'lifecycle/ready.json',dict(error=repr(error)))
         raise

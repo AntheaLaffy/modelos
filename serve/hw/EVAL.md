@@ -1,7 +1,7 @@
 # Frozen-launcher setup check
 
 Post-udev-loop diagnostic, 2026-11-05; **not a final paper result**. Shared
-`serve/eval/guest.py`: eight vCPUs pinned 1:1 to host CPUs0–7, 32768 MiB,
+`eval/guest.py`: eight vCPUs pinned 1:1 to host CPUs0–7, 32768 MiB,
 QEMU I/O/vhost/client CPUs20–23, tap/vhost-net, identical read-only local-NVMe
 virtio-blk cache=none/aio=io_uring/iothread/four queues. Native image was rebuilt
 privately with NR_CPUS=20; all eight CPUs came online. Both guests verified
@@ -22,7 +22,7 @@ not an OS speedup or final production-baseline comparison. CPU count, pinning,
 RAM and networking changed alongside removal of the host udev loop, so this
 pair cannot isolate its causal tok/s cost. Earlier rates retain that noise.
 
-`serve/eval/check-pair.py` freezes its scripts with git archive and releases
+`eval/check-pair.py` freezes its scripts with git archive and releases
 its GPU flock between guests. Startup failures always write its end marker;
 `--resume-linux-job` retains a successful Linux half after native startup
 failure without another attribution run. Raw data stays under /workspaces/hw.

@@ -4,9 +4,9 @@ import json
 from pathlib import Path
 import subprocess
 
-from serve.eval.boundary import original_worker
-from serve.eval.gates import policy
-from serve.eval.result import save
+from eval.boundary import original_worker
+from eval.gates import policy
+from eval.result import save
 
 
 def paths(config):

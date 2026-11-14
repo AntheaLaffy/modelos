@@ -42,7 +42,7 @@ The CPU test helper `install-fixture.py` links the existing `text-aot.o` from
 `serve/cpu-text` and the stack archive into private source/output trees. Its
 synchronous fixture owner exists only for the M2 transport comparison; it
 returns token 421, and uses the existing production HTTP/SSE/text component.
-`serve/eval/guest.py --no-gpu` starts a CPU guest without touching `gpu.lock`,
+`eval/guest.py --no-gpu` starts a CPU guest without touching `gpu.lock`,
 GPU PCI config or recovery markers. Optional `--guest-host`/`--tap-host`
 select a distinct test subnet; defaults preserve the frozen GPU setup.
 

@@ -12,9 +12,9 @@ import shutil
 import shlex
 import time
 
-from serve.eval.guest import launch
-from serve.eval.result import save
-from serve.eval import stock
+from eval.guest import launch
+from eval.result import save
+from eval import stock
 
 
 def fixture_module():
@@ -595,7 +595,7 @@ def replay(job, config, oracle_result, cold=False):
     started = False
     try:
         if cold:
-            from serve.eval.cold import evict
+            from eval.cold import evict
             result["cold_files"] = [evict(path) for path in (job / "bzImage", disk)]
         with Path("/workspaces/gpu.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -705,9 +705,9 @@ def replay(job, config, oracle_result, cold=False):
                         finally:
                             connection.close()
                         result["gpu_path"] = "native"
-                    from serve.eval import job as controller
-                    from serve.eval.gates import Oracle
-                    from serve.eval.guest import client_affinity
+                    from eval import job as controller
+                    from eval.gates import Oracle
+                    from eval.guest import client_affinity
                     previous = controller.ORACLE
                     controller.ORACLE = Oracle(job / "oracle.json", job / "libmodelos_gate.so")
                     try:
@@ -757,7 +757,7 @@ def replay(job, config, oracle_result, cold=False):
                         controller.ORACLE = previous
         if pack:
             verify_source_pack(pack)
-        from serve.eval.guest import vendor
+        from eval.guest import vendor
 
         result["vendor_after"] = hex(vendor())
         if result["vendor_after"] != "0x10de":
@@ -767,12 +767,12 @@ def replay(job, config, oracle_result, cold=False):
     except BaseException as error:
         result["error"] = repr(error)
         if started:
-            from serve.eval.guest import vendor, STOP
+            from eval.guest import vendor, STOP
 
             if vendor() == 0xFFFF:
                 STOP.write_text("Native context replay vendor ffff; last guest " + str(root) + "\n")
             else:
-                from serve.eval.health import health, HealthSetupError
+                from eval.health import health, HealthSetupError
 
                 try:
                     result["health"] = health(job)
@@ -841,8 +841,8 @@ def cached_control(config):
 
 def paired_control(job, config, oracle_result, native_result):
     """Use the existing control guest inside the same queued suite."""
-    from serve.eval import job as controller
-    from serve.eval.guest import vendor, STOP
+    from eval import job as controller
+    from eval.guest import vendor, STOP
     result = dict(pass_=False, diagnostic=True)
     try:
         def control(name, cold):
@@ -851,7 +851,7 @@ def paired_control(job, config, oracle_result, native_result):
                 row = controller.guest(job / name, "current", cold=cold, cold_full_text=cold)
             if not row.get("pass_"):
                 if vendor() != 0xFFFF:
-                    from serve.eval.health import health, HealthSetupError
+                    from eval.health import health, HealthSetupError
                     try:
                         result["health"] = health(job)
                     except HealthSetupError as error:
@@ -892,14 +892,14 @@ def oracle_script(root, data, config):
         commands.append(shlex.join(['/workspaces/venvs/perf-sglang/bin/python', str(Path(__file__).with_name('matmul_inventory.py')), 'produce', str(data / 'matmul-inventory'), '--manifest', tool['manifest']]))
     if config.get("attention_inventory"):
         tool=config["attention_inventory"]
-        from serve.eval.baselines import command as baseline_command
+        from eval.baselines import command as baseline_command
         _, cuda_environment = baseline_command("sglang-stock", data, cache, Path(__file__).parents[2])
         commands.append("export " + shlex.join([key+"="+cuda_environment[key]
             for key in ("CUDA_HOME", "PATH", "LD_LIBRARY_PATH")]))
         commands.append(shlex.join(['/workspaces/venvs/perf-sglang/bin/python', str(Path(__file__).with_name('attention_inventory.py')), 'produce', str(data / 'attention-inventory'), '--manifest', tool['manifest']]))
     if config.get("linear_check"):
         tool=config["linear_check"]
-        from serve.eval.baselines import command as baseline_command
+        from eval.baselines import command as baseline_command
         _, cuda_environment = baseline_command("sglang-stock", data, cache, Path(__file__).parents[2])
         # Reuse the accepted toolchain paths for original attention's JIT.
         # No baseline command or flags are changed; only this component runs.
@@ -912,7 +912,7 @@ def oracle_script(root, data, config):
     worker_config = config.get("model_oracle")
     worker_command = None
     if worker_config:
-        from serve.eval.baselines import command as baseline_command
+        from eval.baselines import command as baseline_command
         model_adapter = importlib.import_module("serve.gpu-native.model_oracle")
         model_adapter.verify(worker_config)
         argv, environment = baseline_command("sglang-stock", worker_config["model"], cache, Path(__file__).parents[2])
@@ -955,7 +955,7 @@ def oracle(job, config):
                         raise RuntimeError("Native CUDA oracle failed: " + log[-3000:])
                     time.sleep(0.05)
                 if worker_config:
-                    from serve.eval.guest import client_affinity
+                    from eval.guest import client_affinity
                     with client_affinity():
                         importlib.import_module("serve.gpu-native.model_oracle").query(f"http://{vm.host}:8000", worker_config, data)
         result = json.loads((data / "cuda-oracle.json").read_text())
@@ -1004,12 +1004,12 @@ def oracle(job, config):
         return result
     except Exception as error:
         failure = dict(pass_=False, error=repr(error), boundary="stock CUDA kernel oracle")
-        from serve.eval.guest import vendor, STOP
+        from eval.guest import vendor, STOP
 
         if vendor() == 0xFFFF:
             STOP.write_text("Real vendor ffff after native oracle; last guest " + str(root) + "\n")
         else:
-            from serve.eval.health import health, HealthSetupError
+            from eval.health import health, HealthSetupError
 
             try:
                 failure["health"] = health(job)

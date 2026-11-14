@@ -1,7 +1,7 @@
 set -eu
 # TensorRT-LLM 1.2.1 (trtllm-serve, pytorch backend) for Qwen3-0.6B BF16, the
 # C++-executor control. Flags and environment are the frozen baseline's
-# (serve/eval/baselines.py engine=="trtllm"), and every cache is under /tmp
+# (eval/baselines.py engine=="trtllm"), and every cache is under /tmp
 # because the guest root is read-only.
 ulimit -c 0
 export HOME=/tmp/baseline-home TMPDIR=/tmp

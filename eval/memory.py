@@ -351,9 +351,9 @@ def supervise(job, command, *, budget_mib, host_mib=8192, env=None, cwd=None):
     """
     import signal
     import subprocess
-    from serve.eval.process import own_descendants
-    from serve.eval.guest import client_affinity
-    from serve.eval.result import save
+    from eval.process import own_descendants
+    from eval.guest import client_affinity
+    from eval.result import save
 
     own_descendants()
     job = Path(job)

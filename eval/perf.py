@@ -9,12 +9,12 @@ import sys
 import time
 import urllib.request
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.paths import paths
-from serve.eval.guest import launch, client_affinity, vendor, STOP, requested_role_memory
-from serve.eval.result import save
-from serve.eval.artifacts import verify
-from serve.eval.process import stop_group, own_descendants, client_group
+from eval.guest import launch, client_affinity, vendor, STOP, requested_role_memory
+from eval.result import save
+from eval.artifacts import verify
+from eval.process import stop_group, own_descendants, client_group
 
 
 def served_model(base, cfg):
@@ -42,11 +42,11 @@ def execute(job, inputs):
     config = inputs.get("perf") or inputs["lifecycle"]
     verify(config)
     if config.get("cold_start"):
-        from serve.eval.cold import execute as cold_start
+        from eval.cold import execute as cold_start
         return cold_start(job, inputs)
     if config["engine"] != "modelos" and not config.get("payload"):
         import shutil
-        from serve.eval.stock import prepare, payload
+        from eval.stock import prepare, payload
 
         if config.get("lifecycle"):
             import shlex
@@ -83,7 +83,7 @@ def execute(job, inputs):
         str(job),
     ]
     # A CPU-only guest never touches the GPU, so it does not hold the GPU lock: it runs beside the GPU
-    # job on its own cgroup (serve/eval/memory.py job_cgroup) instead of waiting for it. Every profile
+    # job on its own cgroup (eval/memory.py job_cgroup) instead of waiting for it. Every profile
     # that passes the device through takes the lock.
     if config.get("profile") != "cpu-only":
         command = ["flock", "--no-fork", str(paths["gpu_lock"]), *command]
@@ -128,7 +128,7 @@ def parked_cost(control, requests, target, samples, job, timeout, corpus):
     `perf` -- which compares each sample's traffic against `len(cases)` -- never described what the parked
     Instance actually served. A parking scene therefore names its own small corpus."""
     from urllib.parse import quote
-    from serve.eval.counters import decode
+    from eval.counters import decode
     def counters():return decode(control('GET','/modelos_stats'))['engine']
     def difference(before,after,prefix):
         return {key:after[key]-before[key] if after[key] is not None and before[key] is not None else None
@@ -288,7 +288,7 @@ def closed_loop(job, inputs, cfg, vm, instance_of, base, served_names=None, clie
 
     `perf_client.py` is the client the standard closed measurements already use: it reads `closed_shapes`
     and `closed_repeats`, invokes the stock `one_batch_server.run_one_case(batch_size=len(cases))` through
-    `serve.eval.boundary.measure`, and gates every stream against the original worker's reference. Two
+    `eval.boundary.measure`, and gates every stream against the original worker's reference. Two
     things make it reach a SELECTED Instance rather than the default:
 
     - `http_endpoint=/generate/<id>` -- `perf_client.py:102-117` wraps `requests.post` to rewrite the final
@@ -377,7 +377,7 @@ def scene(job, inputs, cfg):
     suite runs ahead of measurement; all actual outputs/counters are retained.
     """
     import http.client
-    from serve.eval.counters import decode, decode_instances
+    from eval.counters import decode, decode_instances
 
     disk = Path(inputs['build']['disk'])
     target = cfg['scene']['model']
@@ -675,7 +675,7 @@ def guest(job):
             disk_path = inputs["build"]["disk"] if modelos else cfg.get("disk")
             disk = Path(disk_path) if disk_path else None
             if cfg.get("cold_sample"):
-                from serve.eval.cold import sample_files
+                from eval.cold import sample_files
                 result["cold_files"] = sample_files(cfg, payload, disk, job)
             with launch(
                 payload,
@@ -690,7 +690,7 @@ def guest(job):
                 base = f"http://{vm.host}:{cfg.get("port",8000)}"
                 markers = None
                 if cfg.get("cold_sample"):
-                    from serve.eval.cold import watch_markers
+                    from eval.cold import watch_markers
                     markers = watch_markers(vm.run_dir / "eval-boot.log")
                 # A scene may need longer than the default to reach readiness:
                 # several servers loading in turn, or a model whose JIT build is
@@ -737,7 +737,7 @@ def guest(job):
                     raise RuntimeError(measured.get("error", "Benchmark client failed"))
                 result.update(measured)
                 if cfg.get("cold_sample"):
-                    from serve.eval.cold import phases
+                    from eval.cold import phases
                     result["cold_start"]["cold_files"] = result["cold_files"]
                     result["cold_start"]["phases"] = phases((vm.run_dir / "eval-boot.log").read_text(errors="replace"))
                     resumed = vm.record["guest_resume_monotonic_ns"]
@@ -758,5 +758,5 @@ def guest(job):
 
 if __name__ == "__main__":
     # The public entry point is ./modelos test perf; this is its flock child.
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     raise SystemExit(guest(Path(sys.argv[1])))

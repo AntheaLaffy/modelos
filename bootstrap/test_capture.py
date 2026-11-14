@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from bootstrap import capture
-from serve.eval import producer
+from eval import producer
 
 
 class ProducerOwnership(unittest.TestCase):

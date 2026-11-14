@@ -22,8 +22,8 @@ import threading
 import time
 from pathlib import Path
 from tools.paths import paths
-from serve.eval.memory import Admission, QEMU_OVERHEAD_MIB, payload_memory_mib
-from serve.eval.process import GuestFaultWatch
+from eval.memory import Admission, QEMU_OVERHEAD_MIB, payload_memory_mib
+from eval.process import GuestFaultWatch
 
 HOST_CPUS = set(range(20, 24))
 PROFILES = {"small": 8, "offload": 20, "cpu-only": 8}

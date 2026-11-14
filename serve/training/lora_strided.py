@@ -11,7 +11,7 @@ def mutate(qkv, delta, start, width, scale):
 
 
 def run(config, output, packed_source):
-    from serve.eval.result import source_identity
+    from eval.result import source_identity
     from serve.training.reference import verify, write
     from serve.training.optimizer import extract, validate_config
     import torch

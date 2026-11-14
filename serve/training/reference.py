@@ -54,7 +54,7 @@ def prepare(output, model):
     for name in ("config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"):
         os.link(model / name, output / "model" / name)
         pins[name] = str(output / "model" / name)
-    from serve.eval.result import source_identity
+    from eval.result import source_identity
 
     meta = dict(
         producer_commit=source_identity()["commit"],

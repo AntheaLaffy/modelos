@@ -48,8 +48,8 @@ file that produced it. No scene, corpus or wrapper stays outside Git.
 Guests are pinned: the small-model guest gets 8 vCPUs on P-cores 0-7 and 32 GiB;
 the offload guest gets 20 vCPUs on CPUs 0-19 and 32 GiB; CPUs 20-23 hold QEMU
 I/O and the load generator. All systems share one launcher
-(`serve/eval/guest.py`), one timing disk (`format=raw,cache=none,aio=io_uring`),
-and one load generator (`serve/eval/loadgen`). Baselines are the release builds
+(`eval/guest.py`), one timing disk (`format=raw,cache=none,aio=io_uring`),
+and one load generator (`eval/loadgen`). Baselines are the release builds
 the plan freezes: vLLM 0.32.0, SGLang 0.5.23, TensorRT-LLM 1.2.1, Strata
 0.1.45.3.
 

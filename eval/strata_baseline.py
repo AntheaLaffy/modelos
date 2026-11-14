@@ -14,10 +14,10 @@ import subprocess
 import time
 import urllib.request
 
-from serve.eval.artifacts import freeze_perf, snapshot_file
-from serve.eval.guest import launch, client_affinity, vendor, STOP
-from serve.eval.process import client_group
-from serve.eval.result import save
+from eval.artifacts import freeze_perf, snapshot_file
+from eval.guest import launch, client_affinity, vendor, STOP
+from eval.process import client_group
+from eval.result import save
 from serve.offload.oracle import freeze as freeze_runtime, PYTHON, ENGINE
 
 
@@ -92,7 +92,7 @@ def execute(job, config):
     bundle, disk = Path(config["bundle"]), Path(config["disk"])
     root = job / "strata-baseline"
     root.mkdir()
-    source = Path(__file__).resolve().parents[2] / "eval/strata"
+    source = Path(__file__).resolve().parents[1] / "eval/strata"
     for name in ("bench.py", "observe.py", "http_client.py"):
         shutil.copy2(source / name, root / name)
     quality = config.get("quality")

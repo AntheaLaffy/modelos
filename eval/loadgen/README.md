@@ -1,7 +1,7 @@
 # Compiled open-loop generator
 
 Implements evaluation plan v2 section 2; it does not launch a guest or replace
-`serve/eval/guest.py`. No result is final without the shared launcher's manifest
+`eval/guest.py`. No result is final without the shared launcher's manifest
 and guest host CPU counters. Client protocol work uses libcurl and json-c.
 All generated files, dependencies and raw responses live under `/workspaces`.
 

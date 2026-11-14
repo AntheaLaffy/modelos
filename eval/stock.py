@@ -32,9 +32,9 @@ def prepare(job, *, disk_mount=None, switch_root=False, data_mounts=(), read_roo
             lzma.decompress(next(MODULES.rglob(name + ".ko.xz")).read_bytes())
         )
     script = initial_script((root / "init").read_text())
-    from serve.eval.guest import local_timing_copy
+    from eval.guest import local_timing_copy
     import json
-    source=Path(__file__).resolve().parents[2]
+    source=Path(__file__).resolve().parents[1]
     originals=[paths["stock_root"],*([source,*map(Path,read_roots)] if read_roots else [])]
     originals=list(dict.fromkeys(p.resolve() for p in originals))
     originals=[p for p in originals if not any(p!=other and p.is_relative_to(other) for other in originals)]

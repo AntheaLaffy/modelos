@@ -3,7 +3,7 @@ from pathlib import Path
 import json
 import tempfile
 import unittest
-from serve.eval.perf import _copy_model_ids, _model_routes, _scene_client, _source_copies
+from eval.perf import _copy_model_ids, _model_routes, _scene_client, _source_copies
 import os
 import sys
 
@@ -49,7 +49,7 @@ class SceneCopyRoutes(unittest.TestCase):
         # (MODEL_REQUEST_ERROR stage=text status=-22 on all instances, zero prompts served). Assert the source
         # order rather than re-running a 25-minute scene for it.
         import inspect
-        from serve.eval import perf
+        from eval import perf
         source = inspect.getsource(perf.scene)
         load = source.index("for identity in [*cfg['scene'].get('load_models',[]),target]")
         copies = source.index("cfg['scene'].get('copies')")
@@ -92,7 +92,7 @@ class SceneCopyRoutes(unittest.TestCase):
         # and the pass condition compared that sample against the parking corpus's length. `park_samples` was
         # wired to no scene at all, so the whole path had never run.
         import inspect
-        from serve.eval import perf
+        from eval import perf
         source = inspect.getsource(perf.parked_cost)
         self.assertIn("requests('parking-'+str(index)+'-wake',corpus)", source)
         self.assertIn("def parked_cost(control, requests, target, samples, job, timeout, corpus)", source)
@@ -160,7 +160,7 @@ class SceneCopyRoutes(unittest.TestCase):
         # Codex Turn88: a scene that says `closed_shapes` must execute a closed batch. The replay path issues
         # sequential arrivals and reads neither closed_shapes nor closed_repeats, so a B16 "closed" scene routed
         # through it ran sixteen open arrivals once -- open traffic wearing a closed batch's name.
-        import serve.eval.perf as perf
+        import eval.perf as perf
         import urllib.request
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as directory:
@@ -181,7 +181,7 @@ class SceneCopyRoutes(unittest.TestCase):
             self.assertEqual(written['corpus'], 'bench/corpora/qwen3-8b-closed.jsonl')
 
     def test_closed_batch_refuses_an_instance_the_scene_did_not_activate(self):
-        import serve.eval.perf as perf
+        import eval.perf as perf
         with tempfile.TemporaryDirectory() as directory:
             # A different model was activated, so the scene's closed_model has no Instance to route to.
             cfg = dict(python=sys.executable, corpus='bench/corpora/qwen3-8b-closed.jsonl',
@@ -210,7 +210,7 @@ class SceneCopyRoutes(unittest.TestCase):
         # Measured the hard way: job ...1794629599045049751 hung with no error because the helper never
         # wrote client-start.json and the standard client blocks on it (perf_client.py:69). Run the real
         # helper against a fake guest and a client that only reads that file, and assert it completes.
-        import serve.eval.perf as perf
+        import eval.perf as perf
         import urllib.request
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as directory:
@@ -254,7 +254,7 @@ class SceneCopyRoutes(unittest.TestCase):
         # by an earlier attempt let a child that exited nonzero look successful. Both are closed here: the
         # child runs inside client_group (which stops the group in a finally), the result file is cleared
         # first, and a nonzero exit raises.
-        import serve.eval.perf as perf
+        import eval.perf as perf
         import urllib.request
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as directory:

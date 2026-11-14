@@ -12,14 +12,14 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
-from serve.eval import artifacts, boundary, gates, health, job, perf, result, stock
+from eval import artifacts, boundary, gates, health, job, perf, result, stock
 from serve.offload.checkpoint_test_support import placement_object
-from serve.eval.process import client_group
+from eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
     def test_lifecycle_control_drains_body_before_large_reply(self):
-        from serve.eval.lifecycle import discard_request_body,request
+        from eval.lifecycle import discard_request_body,request
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 discard_request_body(self)
@@ -32,7 +32,7 @@ class FrameworkReview(unittest.TestCase):
             finally:server.shutdown();thread.join()
 
     def test_checkpoint_tool_passes_an_owned_log_descriptor(self):
-        from serve.eval.lifecycle import CheckpointBackend
+        from eval.lifecycle import CheckpointBackend
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);original=root/"original.log";original.write_bytes(b"captured\n")
             backend=CheckpointBackend(dict(engine="sglang-stock",path="model",port=8000,checkpoint={}),root/"target",root)
@@ -44,7 +44,7 @@ class FrameworkReview(unittest.TestCase):
             self.assertEqual(working.read_bytes(),b"captured\nrestored\n")
 
     def test_custom_backend_environment_overrides_reach_the_child(self):
-        from serve.eval.lifecycle import Backend,CheckpointBackend
+        from eval.lifecycle import Backend,CheckpointBackend
         import time
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
@@ -54,7 +54,7 @@ class FrameworkReview(unittest.TestCase):
                 env=dict(HOME="{job}/custom-home",TMPDIR="{job}/custom-tmp",OUTPUT=str(output)))
             backend=Backend(model,root/"target",root)
             try:
-                with patch("serve.eval.lifecycle.request",return_value={}):backend.start()
+                with patch("eval.lifecycle.request",return_value={}):backend.start()
                 deadline=time.monotonic()+5
                 while not output.exists() and time.monotonic()<deadline:time.sleep(.01)
                 self.assertEqual(json.loads(output.read_text()),dict(home=str(root/"custom-home"),tmp=str(root/"custom-tmp")))
@@ -64,7 +64,7 @@ class FrameworkReview(unittest.TestCase):
             self.assertEqual(restored.environment["LD_LIBRARY_PATH"],"custom-libs")
 
     def test_restored_child_is_owned_and_reaped(self):
-        from serve.eval.lifecycle import RestoredProcess
+        from eval.lifecycle import RestoredProcess
         pid=os.fork()
         if pid==0:os._exit(7)
         child=RestoredProcess(pid)
@@ -73,7 +73,7 @@ class FrameworkReview(unittest.TestCase):
         with self.assertRaises(ChildProcessError):os.waitpid(pid,os.WNOHANG)
 
     def test_lifecycle_http_failure_keeps_the_controller_reason(self):
-        from serve.eval.lifecycle import request
+        from eval.lifecycle import request
         from urllib.error import HTTPError
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
@@ -88,7 +88,7 @@ class FrameworkReview(unittest.TestCase):
             finally:server.shutdown();thread.join()
 
     def test_lifecycle_nvml_uses_the_returned_optional_memory_value(self):
-        from serve.eval.lifecycle import Backend
+        from eval.lifecycle import Backend
         from types import SimpleNamespace
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
@@ -105,7 +105,7 @@ class FrameworkReview(unittest.TestCase):
                 self.assertIsNone(backend.resources()["vram_bytes"])
 
     def test_lifecycle_unix_socket_is_independent_of_long_job_root(self):
-        from serve.eval.lifecycle import Backend
+        from eval.lifecycle import Backend
         import socket
         from uuid import uuid4
         original=tempfile.TemporaryDirectory
@@ -113,31 +113,31 @@ class FrameworkReview(unittest.TestCase):
             root=Path(folder)
             backend=Backend(dict(engine="vllm",path="model",port=8000),root/("long-job-root-"*12),root)
             def ipc(**kwargs):return original(prefix=kwargs["prefix"],dir=folder)
-            with patch("serve.eval.lifecycle.tempfile.TemporaryDirectory",side_effect=ipc),patch("serve.eval.lifecycle.subprocess.Popen") as start,patch("serve.eval.lifecycle.request",return_value={}):
+            with patch("eval.lifecycle.tempfile.TemporaryDirectory",side_effect=ipc),patch("eval.lifecycle.subprocess.Popen") as start,patch("eval.lifecycle.request",return_value={}):
                 backend.start()
             env=start.call_args.kwargs["env"]
             self.assertGreater(len(env["TMPDIR"]),107)
             rpc=Path(env["VLLM_RPC_BASE_PATH"])
             with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as connection:
                 connection.bind(str(rpc/str(uuid4())))
-            with patch("serve.eval.process.stop_group"):backend.stop()
+            with patch("eval.process.stop_group"):backend.stop()
             self.assertFalse(rpc.exists())
 
     def test_lifecycle_level_two_reloads_after_waking(self):
-        from serve.eval.lifecycle import Backend
+        from eval.lifecycle import Backend
         with tempfile.TemporaryDirectory() as folder:
             backend=Backend(dict(engine="vllm",port=8000),Path(folder)/"target",Path(folder))
             calls=[]
-            with patch("serve.eval.lifecycle.control",side_effect=lambda base,path:calls.append(path)),patch("serve.eval.lifecycle.request",side_effect=lambda base,path,body:calls.append((path,body))):
+            with patch("eval.lifecycle.control",side_effect=lambda base,path:calls.append(path)),patch("eval.lifecycle.request",side_effect=lambda base,path,body:calls.append((path,body))):
                 backend.activate(2)
             self.assertEqual(calls,["/wake_up",("/collective_rpc",dict(method="reload_weights"))])
             calls=[]
-            with patch("serve.eval.lifecycle.control",side_effect=lambda base,path:calls.append(path)):
+            with patch("eval.lifecycle.control",side_effect=lambda base,path:calls.append(path)):
                 backend.activate(1)
             self.assertEqual(calls,["/wake_up"])
 
     def test_local_timing_mirror_refreshes_trees_and_reuses_existing_disk(self):
-        from serve.eval import guest
+        from eval import guest
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);workspace=root/'workspace';local=root/'local'
@@ -171,7 +171,7 @@ class FrameworkReview(unittest.TestCase):
             path=Path(folder)/"sparse.raw"
             with path.open("wb") as stream:stream.truncate((1<<30)+4097)
             script="""import os,resource,sys
-from serve.eval.cold import resident
+from eval.cold import resident
 resource.setrlimit(resource.RLIMIT_AS,(256<<20,256<<20))
 fd=os.open(sys.argv[1],os.O_RDONLY)
 try:
@@ -184,7 +184,7 @@ finally:os.close(fd)
             self.assertEqual(run.returncode,0,run.stderr)
 
     def test_parked_cost_preserves_other_models_and_counts_real_wake_requests(self):
-        from serve.eval.perf import parked_cost
+        from eval.perf import parked_cost
         state='ready';calls=[]
         def control(method,path):
             nonlocal state
@@ -222,13 +222,13 @@ finally:os.close(fd)
             self.assertFalse(any('/other' in path for _,path in calls))
 
     def test_cold_tree_keeps_each_observation_without_retaining_rows(self):
-        from serve.eval.cold import sample_files
+        from eval.cold import sample_files
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);tree=root/"inputs";tree.mkdir()
             (tree/"one").write_bytes(b"a"*8192)
             (tree/"two").write_bytes(b"b"*4096)
             (tree/"link").symlink_to(tree/"one")
-            with patch("serve.eval.guest.local_timing_copy",side_effect=lambda path:path):
+            with patch("eval.guest.local_timing_copy",side_effect=lambda path:path):
                 row=sample_files(dict(cold_sample=dict(files=[str(tree)])),[],None,root)
             observations=[json.loads(line) for line in Path(row["receipt"]).read_text().splitlines()]
             self.assertEqual(row["files"],2)
@@ -237,7 +237,7 @@ finally:os.close(fd)
             self.assertEqual(row["resident_after"],sum(x["resident_after"] for x in observations))
 
     def test_cold_request_precedes_its_reference_and_keeps_mismatches(self):
-        from serve.eval.cold import run_client, phases
+        from eval.cold import run_client, phases
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
             corpus=root/"corpus.jsonl"
@@ -254,7 +254,7 @@ finally:os.close(fd)
                 self.assertEqual(calls,["cold"])
                 calls.append("reference")
                 return dict(output_ids=[6],output_text="reference",reference_boundary="untimed original worker")
-            with patch("serve.eval.boundary.measure",side_effect=measured),patch("serve.eval.boundary.original_worker",side_effect=reference):
+            with patch("eval.boundary.measure",side_effect=measured),patch("eval.boundary.original_worker",side_effect=reference):
                 result=run_client(root,dict(engine="sglang-stock",corpus=str(corpus)),dict(base="http://guest",served_model="perf",launcher=str(launcher)))
             self.assertTrue(result["pass_"])
             row=result["cold_start"]
@@ -299,7 +299,7 @@ finally:os.close(fd)
             self.assertEqual(imported.returncode, 0, imported.stderr)
 
     def test_profile_layouts_keep_overlaps_and_unmeasured_fields(self):
-        from serve.eval.counters import decode, decode_instances
+        from eval.counters import decode, decode_instances
 
         common = decode(dict(engine_profile=[8, (1 << 2) | (1 << 15)] + list(range(2, 26))))
         self.assertEqual(common['engine']['steps'], 2)
@@ -328,7 +328,7 @@ finally:os.close(fd)
         self.assertIsNone(decode_instances([], [routes(10, 2)])[0]['expert_routes']['routed_rows'])
 
     def test_perf_pair_retains_paths_and_uses_disjoint_regression_rule(self):
-        from serve.eval.compare import pair
+        from eval.compare import pair
 
         entry = subprocess.run([sys.executable, str(Path(__file__).parents[1] / 'modelos'),
                                 'perf', '--help'], capture_output=True, text=True)
@@ -740,7 +740,7 @@ finally:os.close(fd)
             self.assertEqual(frozen_head.read_bytes(), (job.REPO / "serve/training/head_backward.py").read_bytes())
 
     def test_recorded_guest_command_retains_normalization_with_host_limit_exemption(self):
-        from serve.eval.guest import normalize
+        from eval.guest import normalize
 
         command = ["qemu-system-x86_64", "-kernel", "fixture"]
         recorded = ["taskset", "-c", "20-23", "prlimit", "--as=unlimited", "--", *command,
@@ -749,7 +749,7 @@ finally:os.close(fd)
         self.assertEqual(normalize(recorded), normalize(command))
 
     def test_frozen_loader_bytes_are_admitted_outside_guest_ram_without_reading_them(self):
-        from serve.eval import memory
+        from eval import memory
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -786,17 +786,17 @@ finally:os.close(fd)
                     "import time\nx=[]\nfor i in range(128):\n x.append(bytearray(1<<20));time.sleep(.02)\n"
                 )
                 (root / "worker.py").write_text(
-                    "import subprocess,sys,time\nfrom serve.eval.memory import worker_limit\n"
+                    "import subprocess,sys,time\nfrom eval.memory import worker_limit\n"
                     "worker_limit()\nsubprocess.Popen([sys.executable,sys.argv[1]],start_new_session=True)\n"
                     "time.sleep(60)\n"
                 )
                 script = """
 import sys
 from pathlib import Path
-from serve.eval import memory
+from eval import memory
 memory.job_cgroup=lambda budget:(None,dict(mode='rss-watchdog',kernel_memory_limit=False))
 import contextlib
-from serve.eval import guest
+from eval import guest
 guest.client_affinity=contextlib.nullcontext
 code,report=memory.supervise(Path(sys.argv[1]),[sys.executable,sys.argv[2],sys.argv[3]],budget_mib=64,host_mib=96)
 assert code==1 and 'budget' in report['error'],report
@@ -830,7 +830,7 @@ assert not memory.process_rows(__import__('os').getpid())
     def test_worker_address_space_limit_rejects_a_bulk_host_allocation(self):
         script = """
 import os
-from serve.eval.memory import worker_limit
+from eval.memory import worker_limit
 os.environ['MODELOS_JOB_HOST_LIMIT']=str(64<<20)
 worker_limit()
 try: bytearray(128<<20)
@@ -842,7 +842,7 @@ else: raise AssertionError('unbounded host allocation')
         )
 
     def test_saved_submission_metadata_is_not_forwarded_as_a_prepare_argument(self):
-        from serve.eval import memory
+        from eval import memory
 
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -858,7 +858,7 @@ else: raise AssertionError('unbounded host allocation')
                 self.assertNotIn("end", prepare.call_args.kwargs)
 
     def test_supervisor_records_killed_preparation_and_cleans_only_its_snapshot(self):
-        from serve.eval import memory
+        from eval import memory
 
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -885,7 +885,7 @@ else: raise AssertionError('unbounded host allocation')
             self.assertTrue((storage / "submission-foreign").exists())
 
     def test_host_memory_reservations_cover_unpopulated_budgets(self):
-        from serve.eval import memory
+        from eval import memory
 
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -895,7 +895,7 @@ else: raise AssertionError('unbounded host allocation')
             script = """
 import sys
 from pathlib import Path
-from serve.eval import memory
+from eval import memory
 memory.LOCK=Path(sys.argv[1])
 memory.BUILD_PROFILE=Path(sys.argv[4])
 memory.host_memory=lambda:(64<<30,64<<30)
@@ -945,7 +945,7 @@ with memory.Admission(memory.build_need,'child') as admission:
                     pass
 
     def test_host_memory_waits_for_available_bytes_and_rejects_impossible_need(self):
-        from serve.eval import memory
+        from eval import memory
 
         with (
             tempfile.TemporaryDirectory() as temp,
@@ -967,7 +967,7 @@ with memory.Admission(memory.build_need,'child') as admission:
             self.assertIsNone(reservation.file)
 
     def test_child_retains_memory_lock_after_the_launcher_releases_its_descriptor(self):
-        from serve.eval import memory
+        from eval import memory
 
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -1011,7 +1011,7 @@ except BlockingIOError:sys.exit(7)
                 )
 
     def test_build_peak_includes_descendants_and_retains_the_largest_measurement(self):
-        from serve.eval import memory
+        from eval import memory
 
         with (
             tempfile.TemporaryDirectory() as temp,
@@ -1303,7 +1303,7 @@ except BlockingIOError:sys.exit(7)
 
         module = importlib.import_module("serve.gpu-native.gpu")
         adapter = importlib.import_module("serve.gpu-native.model_oracle")
-        from serve.eval.baselines import command
+        from eval.baselines import command
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -1379,7 +1379,7 @@ except BlockingIOError:sys.exit(7)
                 for name in [
                     "serve/gpu-native/gpu.py",
                     "serve/gpu-native/model_oracle.py",
-                    "serve/eval/baselines.py",
+                    "eval/baselines.py",
                 ]:
                     self.assertIn(name, frozen["source_files"])
                     self.assertEqual(
@@ -1852,7 +1852,7 @@ except BlockingIOError:sys.exit(7)
         import importlib
 
         module = importlib.import_module("serve.gpu-native.gpu")
-        guest = importlib.import_module("serve.eval.guest")
+        guest = importlib.import_module("eval.guest")
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
             source = base / "input"
@@ -2171,7 +2171,7 @@ except BlockingIOError:sys.exit(7)
             self.assertTrue(receipt["transient_build_removed"])
 
     def test_producer_uses_existing_queue_without_a_serving_image_and_cleans_inputs(self):
-        from serve.eval import producer
+        from eval import producer
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -2205,7 +2205,7 @@ except BlockingIOError:sys.exit(7)
                 )
             inputs = json.loads((output / "inputs.json").read_text())
             self.assertNotIn("build", inputs)
-            self.assertIn("serve/eval/producer.py", inputs["source_files"])
+            self.assertIn("eval/producer.py", inputs["source_files"])
             self.assertIn("serve/hw/m3/compile_boot.py", inputs["source_files"])
             frozen = Path(inputs["native_producer"]["kernel"])
             kernel.write_bytes(b"changed after queue admission")
@@ -2332,7 +2332,7 @@ except BlockingIOError:sys.exit(7)
                 prepare(config, target)
 
     def test_captured_producer_pins_payload_without_another_serving_image(self):
-        from serve.eval import producer
+        from eval import producer
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -2352,7 +2352,7 @@ except BlockingIOError:sys.exit(7)
 
             # Resource-only production never reads model contents: no loader
             # ROM copy and no additional payload memory are needed.
-            from serve.eval.memory import payload_memory_mib
+            from eval.memory import payload_memory_mib
             self.assertEqual(payload_memory_mib(producer.guest_command(frozen)), 1)
             resources = dict(config)
             resources.pop("payload")
@@ -2363,7 +2363,7 @@ except BlockingIOError:sys.exit(7)
             self.assertEqual(payload_memory_mib(producer.guest_command(frozen_resources)), 0)
 
     def test_producer_parser_failure_checks_vendor_but_does_not_invent_a_gpu_fault(self):
-        from serve.eval import producer
+        from eval import producer
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -2468,7 +2468,7 @@ except BlockingIOError:sys.exit(7)
         """
         import re
         root = Path(__file__).resolve().parents[1]
-        guest = (root / "serve/eval/job.py").read_text()
+        guest = (root / "eval/job.py").read_text()
         # The capabilities block is read BEFORE the case selection, and the
         # eight standard rows are skipped when it carries a witness.
         order = [guest.index('capabilities = json.loads((job / "inputs.json")'),
@@ -2495,7 +2495,7 @@ except BlockingIOError:sys.exit(7)
     def test_a_witness_binds_its_own_reference_and_its_instance_route(self):
         """The reference seam KV and DMA both hit: the default oracle is not the model's.
 
-        `serve/eval/job.py` copies the build's default text-reference to
+        `eval/job.py` copies the build's default text-reference to
         `job/oracle.json` and hands that to the witness as `text_reference`,
         whatever model the witness names. A witness that declares
         `reference_corpus` binds the expected tokens of its own model and
@@ -2523,7 +2523,7 @@ except BlockingIOError:sys.exit(7)
         self.assertIn('endpoint_override = "/generate/%d" % created["instance"]', body)
         # The rewrite happens at the one place every POST passes through, and
         # the kind is decided from the harness's own path.
-        boundary = (root / "serve/eval/boundary.py").read_text()
+        boundary = (root / "eval/boundary.py").read_text()
         measure = boundary[boundary.index("def measure("):]
         self.assertIn("if endpoint_override and kind:", measure)
         self.assertIn('str(endpoint).endswith("/v1/completions")', measure)
@@ -3410,7 +3410,7 @@ except BlockingIOError:sys.exit(7)
 
     def test_offload_source_prevented_health_is_not_observed_failure(self):
         from serve.offload import oracle
-        from serve.eval.guest import SetupError
+        from eval.guest import SetupError
 
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp)
@@ -3616,7 +3616,7 @@ except BlockingIOError:sys.exit(7)
 
     def test_replay_runs_once_with_unavailable_references_and_reports_cadence(self):
         from types import SimpleNamespace
-        from serve.eval import replay
+        from eval import arrivals as replay
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);source=root/"trace.jsonl"
             cases=[dict(case_id=str(i),model_id="model",text="x\u2028y\u0085z",input_tokens=1,output_tokens=1,shape="1/1",arrival_ns=i,references={}) for i in range(2)]
@@ -3896,7 +3896,7 @@ except BlockingIOError:sys.exit(7)
                 (folder / "status").write_text(f"Tgid:\t{group}\n")
                 fields = ["S"] + ["0"] * 10 + [str(ticks), "0"]
                 (folder / "stat").write_text(f"{pid} (fixture worker) " + " ".join(fields))
-            header = Path(__file__).resolve().parents[1] / "serve/eval/loadgen/cpu.h"
+            header = Path(__file__).resolve().parents[1] / "eval/loadgen/cpu.h"
             source = root / "counter.cc"
             binary = root / "counter"
             source.write_text(

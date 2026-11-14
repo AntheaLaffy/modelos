@@ -8,7 +8,7 @@ import subprocess
 import time
 import http.client
 from pathlib import Path
-from serve.eval.result import save
+from eval.result import save
 
 
 def control(vm, method, path):

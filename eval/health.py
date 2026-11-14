@@ -9,8 +9,8 @@ import subprocess
 import time
 from pathlib import Path
 from tools.paths import paths
-from serve.eval.guest import launch
-from serve.eval.stock import initial_script
+from eval.guest import launch
+from eval.stock import initial_script
 
 
 class HealthSetupError(RuntimeError):

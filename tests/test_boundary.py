@@ -8,7 +8,7 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from serve.eval.boundary import measure
+from eval.boundary import measure
 
 short = False
 native_failure = None

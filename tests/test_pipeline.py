@@ -14,7 +14,7 @@ class GuestFaultReview(unittest.TestCase):
         script = r'''
 import json, os, signal, sys, threading, time
 from pathlib import Path
-from serve.eval.process import GuestFaultWatch, GuestFault, client_group
+from eval.process import GuestFaultWatch, GuestFault, client_group
 root=Path(sys.argv[1]); log=root/"eval-boot.log"
 log.write_text("SERVE_READY port=8000\n")
 watch=GuestFaultWatch(log).start()
@@ -44,7 +44,7 @@ assert json.loads((root/"guest-fault.json").read_text())["marker"]=="ROLE_RUNTIM
             subprocess.run([sys.executable, "-c", textwrap.dedent(script), folder], check=True, timeout=10)
 
     def test_observation_can_end_before_an_intentional_guest_halt(self):
-        from serve.eval.process import GuestFaultWatch
+        from eval.process import GuestFaultWatch
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/"eval-boot.log";path.write_text("SERVE_READY port=8000\n")
             watch=GuestFaultWatch(path).start();watch.close()
@@ -54,7 +54,7 @@ assert json.loads((root/"guest-fault.json").read_text())["marker"]=="ROLE_RUNTIM
 
 class BuildReuseReview(unittest.TestCase):
     def test_source_inputs_and_outputs_determine_reuse_without_payload_reads(self):
-        from serve.eval.build import state, reusable, metadata
+        from eval.build import state, reusable, metadata
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);repo=root/'repo';repo.mkdir()
             subprocess.run(['git','init','-q',str(repo)],check=True)
@@ -91,7 +91,7 @@ class BuildReuseReview(unittest.TestCase):
 
     def test_build_cli_cache_hit_never_acquires_memory_or_rewrites_receipt(self):
         import contextlib, io, runpy
-        from serve.eval.build import metadata
+        from eval.build import metadata
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);inputs=root/'inputs.json';inputs.write_text('{}')
@@ -101,7 +101,7 @@ class BuildReuseReview(unittest.TestCase):
                 reuse_outputs=[metadata(output)],source_identity={'commit':'fixture'})))
             before=receipt.stat().st_mtime_ns
             stdout=io.StringIO()
-            with patch.object(sys,'argv',['serve/build.py','--out',str(root),'--inputs',str(inputs)]),patch('os.sched_setaffinity'),patch('serve.eval.build.state',return_value={'unchanged':True}),patch('serve.eval.memory.Admission.acquire',side_effect=AssertionError('cache hit reserved memory')),contextlib.redirect_stdout(stdout):
+            with patch.object(sys,'argv',['serve/build.py','--out',str(root),'--inputs',str(inputs)]),patch('os.sched_setaffinity'),patch('eval.build.state',return_value={'unchanged':True}),patch('eval.memory.Admission.acquire',side_effect=AssertionError('cache hit reserved memory')),contextlib.redirect_stdout(stdout):
                 with self.assertRaises(SystemExit) as exit:
                     runpy.run_module('serve.build',run_name='__main__')
             self.assertEqual(exit.exception.code,0)
@@ -109,7 +109,7 @@ class BuildReuseReview(unittest.TestCase):
             self.assertEqual(receipt.stat().st_mtime_ns,before)
 
     def test_stock_boot_payload_preserves_explicit_kernel_arguments(self):
-        from serve.eval import stock
+        from eval import stock
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
             (root/'local-read-inputs.json').write_text(json.dumps(dict(
@@ -123,8 +123,8 @@ class BuildReuseReview(unittest.TestCase):
             self.assertEqual(polling[at].split(),default[at].split()+['idle=poll'])
 
     def test_baseline_submission_does_not_read_a_modelos_build(self):
-        from serve.eval import job
-        from serve.eval.build import needs_modelos
+        from eval import job
+        from eval.build import needs_modelos
         from unittest.mock import patch
         self.assertFalse(needs_modelos('perf',dict(engine='sglang-stock')))
         self.assertFalse(needs_modelos('gpu',dict(strata_baseline={})))
@@ -146,14 +146,14 @@ class BuildReuseReview(unittest.TestCase):
 
 class MemoryReservationReview(unittest.TestCase):
     def test_fitting_reservations_overlap_and_over_budget_waits_for_release(self):
-        from serve.eval import memory
+        from eval import memory
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);lock=root/'lock'
             script="""
 import sys
 from pathlib import Path
-from serve.eval import memory
+from eval import memory
 memory.LOCK=Path(sys.argv[1]);memory.host_memory=lambda:(64<<30,64<<30)
 with memory.Admission(int(sys.argv[2]),'child'):
  print('admitted',flush=True);sys.stdin.read()
@@ -178,14 +178,14 @@ with memory.Admission(int(sys.argv[2]),'child'):
                     for child in children:child.communicate(timeout=5)
 
     def test_crashed_reservation_is_reaped_without_a_timeout(self):
-        from serve.eval import memory
+        from eval import memory
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as folder:
             lock=Path(folder)/'lock'
             script="""
 import os,sys
 from pathlib import Path
-from serve.eval import memory
+from eval import memory
 memory.LOCK=Path(sys.argv[1]);memory.host_memory=lambda:(64<<30,64<<30)
 memory.Admission(40960,'crashed').acquire();os._exit(0)
 """
@@ -196,7 +196,7 @@ memory.Admission(40960,'crashed').acquire();os._exit(0)
                     self.assertEqual([row['kind'] for row in ledger['entries']],['replacement'])
 
     def test_ancestor_and_nested_lease_do_not_credit_the_same_pages_twice(self):
-        from serve.eval import memory
+        from eval import memory
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as folder:
             with patch.object(memory,'LOCK',Path(folder)/'lock'),patch.object(memory,'host_memory',return_value=(64<<30,64<<30)):

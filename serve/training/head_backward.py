@@ -30,7 +30,7 @@ def validate_config(config):
     if mode.get("operation") in ("gate_up", "output"):
         name = mode["weight"] if mode["operation"] == "output" else f"model.layers.{last_layer}.mlp.gate_up_proj.weight"
         head = next(t for t in image["layout"]["tensors"] if t["name"] == name)
-        from serve.eval.result import source_identity
+        from eval.result import source_identity
         return dict(mode,payload=str(image_path.parent/image["payload"]["file"]),head=head,
             image_producer_commit=image["producer_commit"],producer_commit=source_identity()["commit"])
     if mode.get("operation") == "silu":
@@ -116,7 +116,7 @@ def run(config, output):
         return run_silu(config, output)
     if config["head_backward"].get("operation") in ("final_norm", "post_norm"):
         return run_norm(config, output)
-    from serve.eval.result import source_identity
+    from eval.result import source_identity
     from serve.training.reference import recipe, versions, write
     from serve.training.loss_backward import export, save_tensor
     import torch
@@ -213,7 +213,7 @@ def post_norm_gradient(upstream,skip,hidden,residual,weight,epsilon):
 
 
 def run_norm(config, output):
-    from serve.eval.result import source_identity
+    from eval.result import source_identity
     from serve.training.reference import recipe, versions, write
     from serve.training.loss_backward import export, save_tensor
     import torch
@@ -300,7 +300,7 @@ def silu_gradient(upstream,gate_up):
 
 
 def run_silu(config,output):
-    from serve.eval.result import source_identity
+    from eval.result import source_identity
     from serve.training.reference import versions,write
     from serve.training.loss_backward import export,save_tensor
     import torch

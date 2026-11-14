@@ -15,9 +15,9 @@ import shutil
 import subprocess
 import time
 
-from serve.eval.artifacts import snapshot_tree
-from serve.eval.guest import launch, vendor, STOP, SetupError
-from serve.eval.result import save
+from eval.artifacts import snapshot_tree
+from eval.guest import launch, vendor, STOP, SetupError
+from eval.result import save
 
 
 PYTHON = Path("state/image/opt/strata/terminal/python/bin/python3")
@@ -252,7 +252,7 @@ def execute(job, config):
             # its provenance intact; a prevented launch is no CUDA verdict.
             result["health_not_run"] = "Existing GPU recovery marker: " + str(STOP)
         else:
-            from serve.eval.health import health, HealthSetupError, HealthFailure
+            from eval.health import health, HealthSetupError, HealthFailure
 
             try:
                 result["health"] = health(job)

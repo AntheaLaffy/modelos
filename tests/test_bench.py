@@ -123,7 +123,7 @@ class BenchSubmission(unittest.TestCase):
         # so without the same lock a rebuild landing mid-copy leaves a newer receipt with older
         # binaries. Shared: many jobs read at once, only a rebuild waits.
         import fcntl, inspect, subprocess, sys, tempfile
-        from serve.eval import job as job_module
+        from eval import job as job_module
         source = inspect.getsource(job_module.prepare_submission)
         self.assertIn('fcntl.LOCK_SH', source)
         self.assertIn('.build.lock', source)

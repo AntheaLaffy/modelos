@@ -8,10 +8,10 @@ import shlex
 import shutil
 import time
 
-from serve.eval import stock
-from serve.eval.baselines import command
-from serve.eval.guest import STOP, launch, vendor
-from serve.eval.result import save, source_identity
+from eval import stock
+from eval.baselines import command
+from eval.guest import STOP, launch, vendor
+from eval.result import save, source_identity
 from serve.training.reference import verify
 
 
@@ -111,7 +111,7 @@ def execute(job, config):
         if vendor() == 0xFFFF:
             STOP.write_text("Training reference real vendor ffff: " + str(root) + "\n")
         else:
-            from serve.eval.health import health, HealthSetupError, HealthFailure
+            from eval.health import health, HealthSetupError, HealthFailure
             try:
                 result["health"] = health(job)
             except HealthSetupError as setup:

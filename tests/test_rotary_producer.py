@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from serve.eval.producer import freeze, execute
+from eval.producer import freeze, execute
 from serve.image.vllm_programs import CONFIGURATION, FAMILY
 from serve.image.vllm_image import ROTARY_SOURCE_CLASS
 from tools.paths import paths

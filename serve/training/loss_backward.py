@@ -182,7 +182,7 @@ def export(codecache, previous, compiled, inputs, output,
 
 def run(config, output):
     from serve.training.reference import recipe, versions, write
-    from serve.eval.result import source_identity
+    from eval.result import source_identity
     import torch
     from torch._inductor import codecache
     from torch._inductor import config as compiler_config

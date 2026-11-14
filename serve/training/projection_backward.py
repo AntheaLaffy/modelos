@@ -49,7 +49,7 @@ def run(config,output):
     import torch
     from torch._inductor import codecache
     from torch._inductor import config as compiler_config
-    from serve.eval.result import source_identity
+    from eval.result import source_identity
     from serve.training.attention_backward import comparison
     from serve.training.head_backward import validate_config,TOLERANCE
     from serve.training.loss_backward import export,save_tensor

@@ -12,9 +12,9 @@ the production Flash-Next GGUF vocabulary; many-model prompts use the tokenizer
 of their selected Qwen3-0.6B or Qwen3.8-Flash-Next model; other scenes use Qwen3. Every output count is fixed, with ignore-EOS.
 
 ```sh
-python3 serve/eval/traces/fetch.py --unrar /path/to/rar5-capable/unrar
-/workspaces/venvs/perf-sglang/bin/python serve/eval/traces/build.py
-python3 serve/eval/traces/analyze.py --output /workspaces/datasets/traces/analysis.json
+python3 eval/traces/fetch.py --unrar /path/to/rar5-capable/unrar
+/workspaces/venvs/perf-sglang/bin/python eval/traces/build.py
+python3 eval/traces/analyze.py --output /workspaces/datasets/traces/analysis.json
 # Repeat with --source-time for original seconds, especially parking analysis.
 ```
 
@@ -46,7 +46,7 @@ on its exact mixed shapes/model/precision and frozen setup, then freeze
 0.25/0.5/0.75/1/1.25 of that capacity using:
 
 ```sh
-python3 serve/eval/traces/rescale.py serve/eval/traces/azure-code.jsonl \
+python3 eval/traces/rescale.py eval/traces/azure-code.jsonl \
   --capacity-rps "$MEASURED_CAPACITY" --load 0.5 \
   --capacity-evidence "$MEASUREMENT" \
   --output /workspaces/datasets/traces/calibrated-azure-code.jsonl

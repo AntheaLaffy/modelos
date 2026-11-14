@@ -1,8 +1,8 @@
 """Larger Flash context capture on the existing official GPU queue/launcher."""
 import fcntl,json,shlex,shutil,time
 from pathlib import Path
-from serve.eval.artifacts import snapshot_file
-from serve.eval.guest import launch
+from eval.artifacts import snapshot_file
+from eval.guest import launch
 from serve.offload.oracle import PYTHON,ENGINE
 from tools.paths import paths
 

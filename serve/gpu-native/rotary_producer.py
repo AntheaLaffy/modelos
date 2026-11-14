@@ -9,9 +9,9 @@ import shutil
 import tempfile
 import time
 
-from serve.eval import stock
-from serve.eval.guest import launch
-from serve.eval.result import save
+from eval import stock
+from eval.guest import launch
+from eval.result import save
 from serve.image.vllm_image import admit_rotary
 from serve.image.vllm_programs import validate_configuration
 from tools.paths import paths
@@ -25,7 +25,7 @@ def freeze(config, storage):
         raise ValueError('Unsupported coefficient producer')
     configuration = Path(config['configuration']).resolve(strict=True)
     validate_configuration(json.loads(configuration.read_text()))
-    from serve.eval.artifacts import snapshot_file
+    from eval.artifacts import snapshot_file
     frozen = snapshot_file(configuration, Path(storage)/'qwen8b-configuration.json')
     return dict(format=FORMAT, configuration=frozen, boundary=BOUNDARY)
 

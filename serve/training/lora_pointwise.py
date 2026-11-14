@@ -21,7 +21,7 @@ def pointwise(packed, scale):
 
 
 def run(config, output):
-    from serve.eval.result import source_identity
+    from eval.result import source_identity
     from serve.training.reference import verify, versions, write
     from serve.training.optimizer import extract, validate_config
 

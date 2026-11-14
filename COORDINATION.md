@@ -27,7 +27,7 @@ rules requiring measurement-build qualification were withdrawn by quote 242.
 | Lane | Paths and boundaries |
 | --- | --- |
 | `codex` | Serving core/engine/platform, native model inputs and GPU argument composition, tools except the offload tools, and the sole kernel integration. Excludes the paths below. |
-| `flash` / omp | Flash policy/prefill work in `serve/offload/`, `tools/offload/`, its policy defaults in `serve/image/policy.h`, `serve/eval/`, experiments and paper work. Instrumentation follows the current task. |
+| `flash` / omp | Flash policy/prefill work in `serve/offload/`, `tools/offload/`, its policy defaults in `serve/image/policy.h`, `eval/`, experiments and paper work. Instrumentation follows the current task. |
 | `dma` | `serve/hw/`, `serve/gpu-native/src/dma.rs`, and new copy-engine modules. Codex does not edit these. |
 | Shared `serve/platform/restore.c` | Codex's current change is PTIMER initialization for native profiling. DMA's changes concern copy-channel acquisition and handoff. Keep edits to separate functions and commit promptly; do not overwrite another lane's work. |
 
@@ -53,7 +53,7 @@ and reports hold proposals and evidence, not edits to those authority files.
 
 ### Writable CACHE disk (DMA, kv)
 
-`serve/eval/guest.py` exports every input disk `readonly=on` (:570) -- right for a model, wrong for a
+`eval/guest.py` exports every input disk `readonly=on` (:570) -- right for a model, wrong for a
 cache. `Guest(..., writable_disks=[path])` and `launch(..., writable_disks=[...])` now export those
 disks without `readonly=on` and with `cache=writeback`, as `eval-cache-N` virtio-blk devices after the
 read-only ones (a frozen GPU BDF is unaffected: they follow, never precede).

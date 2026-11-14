@@ -91,7 +91,7 @@ class ModelDisk(unittest.TestCase):
             with self.assertRaises(ValueError):attach({},b,insert_scene_inputs=True)
 
     def test_published_model_disk_freezes_as_immutable_without_weight_copy(self):
-        from serve.eval.artifacts import freeze_perf
+        from eval.artifacts import freeze_perf
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);model=root/'image.bin'
             with model.open('wb') as stream:

@@ -12,8 +12,8 @@ import re
 import shutil
 import time
 
-from serve.eval.guest import STOP, launch, vendor
-from serve.eval.result import save
+from eval.guest import STOP, launch, vendor
+from eval.result import save
 from tools.paths import paths
 from serve.hw.m3.compile_boot import compile, records
 
@@ -44,7 +44,7 @@ def freeze(config, storage):
     frozen.pop('canonical_build', None)
     frozen.pop('build_generation', None)
     if config.get("payload"):
-        from serve.eval.artifacts import snapshot_file
+        from eval.artifacts import snapshot_file
 
         payload = storage / "captured-payload.bin"
         frozen["payload"] = snapshot_file(config["payload"], payload, immutable=True)
@@ -181,7 +181,7 @@ def execute(job, config):
         if vendor() == 0xFFFF:
             STOP.write_text("Native producer vendor ffff; last guest " + str(root) + "\n")
         elif result["stage"] == "capture":
-            from serve.eval.health import HealthSetupError, HealthFailure, health
+            from eval.health import HealthSetupError, HealthFailure, health
 
             try:
                 result["health"] = health(job)

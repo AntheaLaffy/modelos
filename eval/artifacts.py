@@ -137,7 +137,7 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
                 checkpoint["stdio"]=dict(checkpoint["stdio"],input=copy(checkpoint["stdio"]["input"]))
                 model["checkpoint"]=checkpoint
         config["lifecycle"]=mode
-    from serve.eval.replay import paths
+    from eval.arrivals import paths
 
     replay_paths = paths(config)
     if replay_paths:

@@ -4,7 +4,7 @@ import struct
 import time
 import zlib
 
-from serve.eval.guest import launch
+from eval.guest import launch
 from serve.boot.disk import prepare
 
 

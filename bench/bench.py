@@ -211,7 +211,7 @@ def cmd_run(a, entry=None):
     print(" ".join(argv), flush=True)
     code = subprocess.call(argv, cwd=ROOT)
     if a.wait and (output / "done.json").is_file():
-        from serve.eval.result import index_row
+        from eval.result import index_row
         receipt = json.loads((output / "done.json").read_text())
         row = index_row(output / "done.json", e["claim"])
         # `case` is the key a table reports by, so it names the experiment
@@ -256,7 +256,7 @@ def cmd_index(a):
     (a `git checkout`, a rebase, a crash between the run and the append) is recoverable from the job
     directory, which is raw data and never rewritten. Prints one line per job it adds."""
     import glob
-    from serve.eval.result import index_row
+    from eval.result import index_row
     from tools.paths import paths
     stream_path = ROOT / "results/index.jsonl"
     seen = set()

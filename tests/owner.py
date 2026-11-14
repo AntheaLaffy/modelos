@@ -53,7 +53,7 @@ def multi_image_smoke(job, cfg):
         image=cfg['multi_image_smoke']['image'],model=cfg['multi_image_smoke']['model'])
         for _ in range(cfg['multi_image_smoke']['copies'])]
     assert len(images)==cfg['multi_image_smoke']['copies'] and images[0]['image']==native['image']
-    from serve.eval.perf import _source_copies
+    from eval.perf import _source_copies
     wanted={entry['model']:entry['device'] for entry in images[1:] if 'device' in entry}
     sources={model:source for source,model,_ in _source_copies(
         lambda method,path:control(path,method),wanted,job) } if wanted else {}
@@ -210,8 +210,8 @@ def witness(job, cfg):
     result = dict(pass_=False, diagnostic=True, boundary="function-only agreement; no SLO",
                   cases=0, shapes=[], model=model, reference=cfg["text_reference"])
     try:
-        from serve.eval.boundary import measure
-        from serve.eval.gates import Oracle
+        from eval.boundary import measure
+        from eval.gates import Oracle
 
         # Which reference judges this witness. `job/oracle.json` is the
         # DEFAULT fixture copied from the build (job.py:986), and the guest
@@ -263,7 +263,7 @@ def witness(job, cfg):
                 result["activation"] = dict(posted=posted, ready=created,
                                             instance=created.get("instance"))
             else:
-                from serve.eval.perf import _source_copies
+                from eval.perf import _source_copies
 
                 wanted = {activate["model"]: activate["device"]}
                 sources = {model: source for source, model, _ in
@@ -356,8 +356,8 @@ try:
     import torch
 
     assert (torch.ones(2, 2) @ torch.ones(2, 2)).tolist() == [[2.0, 2.0], [2.0, 2.0]]
-    from serve.eval.boundary import measure
-    from serve.eval.gates import Oracle, require_owner_trace
+    from eval.boundary import measure
+    from eval.gates import Oracle, require_owner_trace
 
     gate = Oracle(cfg["text_reference"], cfg["gate_library"])
     save(job / "ready.json", dict(torch=torch.__version__))

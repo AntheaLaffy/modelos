@@ -15,10 +15,10 @@ from serve.boot.firmware import prepare as prepare_nic_firmware
 from serve.image.disk import prepare as prepare_disk, retire_superseded
 from serve.image.source import source_tree
 from serve.image.captured import prepare as prepare_captured
-from serve.eval.result import source_identity
-from serve.eval.build import state as build_state, reusable, metadata
+from eval.result import source_identity
+from eval.build import state as build_state, reusable, metadata
 from serve.image.text import prepare as prepare_text
-from serve.eval.memory import Admission, BuildPeak, build_need
+from eval.memory import Admission, BuildPeak, build_need
 from tools.host_client import build as build_client
 from tools.paths import paths
 from tools.runtime import partial_link, crate_manifest

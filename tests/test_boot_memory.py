@@ -65,7 +65,7 @@ fn main(){
         # boot physical ranges). The launcher must not raise it AGAIN: a fixed max(32768, role) gave a
         # 24 GiB request a 32 GiB guest, silently (DMA, 11-14). Unspecified still means the legacy 32 GiB.
         import tempfile
-        from serve.eval.guest import Guest
+        from eval.guest import Guest
         with tempfile.TemporaryDirectory(dir='/workspaces/modelos/jobs') as directory:
             run = Path(directory)
             sized = lambda **kw: Guest(['qemu-system-x86_64'], run, **{'profile': 'small', **kw})
@@ -80,7 +80,7 @@ fn main(){
         # Codex Turn92: passing `requested` alone loses a computed requirement -- an embedded boot end
         # needing 44 GiB yields required 45056 with requested None, and the launcher would default to
         # 32 GiB. The one rule both callers use must keep each case.
-        from serve.eval.guest import requested_role_memory
+        from eval.guest import requested_role_memory
         self.assertEqual(requested_role_memory({'requested_memory_mib': 24576,
                                                 'required_memory_mib': 24576}), 24576)
         self.assertEqual(requested_role_memory({'requested_memory_mib': None,
@@ -95,7 +95,7 @@ fn main(){
         # The Image's fixed physical inputs are placed against q35_ram_top's geometry, so the guest must
         # ask for that geometry rather than inherit whatever qemu's default happens to be.
         import inspect
-        from serve.eval import guest
+        from eval import guest
         source = inspect.getsource(guest.Guest.start)
         self.assertIn('max-ram-below-4g=2G', source)
 
@@ -105,7 +105,7 @@ fn main(){
         # cache. A writable disk must therefore be a SEPARATE copy: a read-only mirror may hard-link the
         # source, and a guest writing through that link would write the input inode (DMA, kv).
         import os
-        from serve.eval import guest as guest_module
+        from eval import guest as guest_module
         from tools.paths import paths
         root = paths["workspace"] / ".writable-disk-test"
         root.mkdir(parents=True, exist_ok=True)

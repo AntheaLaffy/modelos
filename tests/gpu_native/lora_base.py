@@ -9,7 +9,7 @@ from tests.gpu_native import lora_pointwise as lora_pointwise_native
 
 
 def prepare(base, compiled, model_input, output):
-    from serve.eval.result import source_identity
+    from eval.result import source_identity
 
     base, compiled, output = map(Path, (base, compiled, output))
     source = json.loads((compiled / "lora-pointwise.json").read_text())

@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.host_client import build
 from tools.paths import paths
 from tools.runtime import unit_inputs, python_suite
-from serve.eval.result import record, save
+from eval.result import record, save
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -35,7 +35,7 @@ def main():
     if args.idle and args.suite not in ("cpu", "gpu"):
         parser.error("--idle requires the cpu or gpu suite")
     if args.suite != "unit":
-        from serve.eval.job import submit
+        from eval.job import submit
 
         return submit(
             args.output or Path("auto"),

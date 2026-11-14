@@ -11,10 +11,10 @@ import traceback
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[1]
+REPO = HERE.parents[0]
 sys.path.insert(0, str(REPO))
-from serve.eval.gates import policy  # noqa: E402 (snapshot source root)
-from serve.eval.counters import decode as decode_counters
+from eval.gates import policy  # noqa: E402 (snapshot source root)
+from eval.counters import decode as decode_counters
 
 def flush_cache(base, endpoint, headers):
     """Post a cache flush, carrying the scene's auth headers.
@@ -86,7 +86,7 @@ try:
     else:
         backend = "sglang" if engine.startswith("sglang") or engine == "modelos" else "vllm"
     token_ids = engine != "trtllm"
-    from serve.eval.boundary import measure
+    from eval.boundary import measure
 
     options = dict(
         backend=backend,
@@ -119,17 +119,17 @@ try:
 
         requests.post = _post
     if cfg.get("cold_sample"):
-        from serve.eval.cold import run_client
+        from eval.cold import run_client
         result=run_client(job,cfg,activation)
         save(job/"client-done.json",result)
         raise SystemExit(0 if result["pass_"] else 1)
     if cfg.get("lifecycle"):
-        from serve.eval.lifecycle import run
+        from eval.lifecycle import run
         result=run(job,cfg,activation)
         save(job/"client-done.json",result)
         raise SystemExit(0 if result["pass_"] else 1)
     if cfg.get("replay") or cfg.get("replays"):
-        from serve.eval.replay import run
+        from eval.arrivals import run
 
         result = run(job, cfg, activation, harness=harness)
         save(job / "client-done.json", result)
