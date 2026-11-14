@@ -232,3 +232,24 @@ serving snapshots still need the admitted main/draft descriptors and Commit
 receipt; this planner does not by itself publish a prefix hit.
 Focused check: python3 serve/offload/checkpoint-state-test.py exercises a
 complete cross-map CPU roundtrip including draft scales and untouched cells.
+
+### Device rendezvous encoding
+
+All prompt external waits use the Rust native encoder's circular GEQ acquire
+with SWITCH_TSG. CAB5 SYS timestamp releases and QMDv5 secondary releases are
+also encoded in `../gpu-native/src/dma.rs`; the former C command emitters have
+been deleted. An occupied secondary reader release cannot be overwritten.
+The existing disk terminal-tail and CPU-result joins retain their real fences.
+
+The six prompt measurement modes, serial per-kernel waits, skipped-copy mode,
+load-time copy benchmark and diagnostic stamp buffers are removed. Activation
+and requests execute their serving work only. Raw prior measurements stay in
+jobs and results. Per-layer host routing still needs the device-driven Step
+replacement; removing diagnostic code does not establish that replacement.
+
+Focused functional checks: `prefill-share-commands-test.py` links the real Rust
+ABI to the actual owner command functions and checks CPU X -> H2D/Y -> combine,
+independent Expert CE waits and terminal-tail retirement.
+`prefill-ring-release-test.py` checks exact QMD reader preservation through the
+Rust encoder and native chaining. Both tests live beside the serving code;
+neither boots a GPU or measures speed.

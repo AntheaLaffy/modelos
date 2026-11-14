@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Actual host gather release survives actual native QMD chaining and profiling."""
+"""Actual host gather release survives actual native QMD chaining and chain publication."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -24,36 +24,28 @@ c = r'''
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-typedef uint32_t u32;typedef uint64_t u64;
-#include "serve/offload/prefill-share.h"
-#include "serve/offload/prefill-profile.h"
+typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
+#include <stdbool.h>
+#include "serve/gpu-native/native.h"
 int main(void){
  u32 q[96]={0},before[96];
  q[9]=11|512;q[14]=5U<<20;q[15]=0x2000;q[16]=5;q[17]=71;
  memcpy(before,q,sizeof(q));
- prefill_ring_release(q,0x1fffffff0170ULL,23);
+ assert(!mos_native_secondary_release(q,0x1fffffff0170ULL,23,0));
  assert(q[9]==(11U<<16|11|512));
  assert(q[24]==0xffff0170U&&q[25]==0x1fffU&&q[26]==23&&!q[27]);
  for(u32 i=0;i<96;i++)if(i!=9&&(i<24||i>27))assert(q[i]==before[i]);
- /* The diagnostic tail's timestamp/bridge must keep this independent release. */
- u32 diagnostic[96],bridge[14];memcpy(diagnostic,q,sizeof(q));
- prefill_profile_tail(diagnostic,0x600004000ULL,bridge);
- assert(diagnostic[9]>>16==11);
- assert(!memcmp(diagnostic+24,q+24,4*sizeof(u32)));
- assert(bridge[9]==5&&bridge[10]==0x2000&&bridge[11]==71);
  u32 timed[96];memcpy(timed,before,sizeof(timed));
- assert(!prefill_qmd_stamp(timed,0x1fffffff0100ULL));
+ assert(!mos_native_secondary_release(timed,0x1fffffff0100ULL,1,1));
  assert(timed[9]==(9U<<16|11|512));
  assert(timed[24]==0xffff0100U && timed[25]==0x1fffU && timed[26]==1 && !timed[27]);
  for(u32 i=0;i<96;i++)if(i!=9&&(i<24||i>27))assert(timed[i]==before[i]);
  u32 saved[96];memcpy(saved,timed,sizeof(saved));
- assert(prefill_qmd_stamp(timed,0x10000)==-22 && !memcmp(timed,saved,sizeof(saved)));
- assert(prefill_qmd_stamp(q,0x10000)==-22); /* never overwrite gather R */
- assert(prefill_qmd_stamp(0,0x10000)==-22);
+ assert(mos_native_secondary_release(timed,0x10000,1,1)==-22 && !memcmp(timed,saved,sizeof(saved)));
+ assert(mos_native_secondary_release(q,0x10000,1,1)==-22); /* never overwrite gather R */
+ assert(mos_native_secondary_release(0,0x10000,1,1)==-22);
  u32 invalid[96];memcpy(invalid,before,sizeof(invalid));
- assert(prefill_qmd_stamp(invalid,0x10001)==-22 && !memcmp(invalid,before,sizeof(invalid)));
- u32 td[96];memcpy(td,timed,sizeof(td));prefill_profile_tail(td,0x600005000ULL,bridge);
- assert(td[9]>>16==9 && !memcmp(td+24,timed+24,4*sizeof(u32)));
+ assert(mos_native_secondary_release(invalid,0x10001,1,1)==-22 && !memcmp(invalid,before,sizeof(invalid)));
  assert(fwrite(q,1,sizeof(q),stdout)==sizeof(q));
  assert(fwrite(timed,1,sizeof(timed),stdout)==sizeof(timed));return 0;
 }
@@ -81,10 +73,14 @@ fn main(){
 '''
 with tempfile.TemporaryDirectory(prefix='modelos-ring-release-') as directory:
     d = Path(directory)
+    native=d/'libnative.rlib'
+    subprocess.run(['rustc','--edition=2021','--crate-name','modelos_gpu_native','--crate-type','rlib',str(root/'serve/gpu-native/src/lib.rs'),'-O','-o',str(native)],check=True)
+    shim=d/'shim.rs';shim.write_text('extern crate modelos_gpu_native;\n#[no_mangle] pub extern "C" fn retain()->usize{modelos_gpu_native::ffi::mos_native_secondary_release as *const () as usize}\n')
+    subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(shim),'--extern','modelos_gpu_native='+str(native),'-o',str(d/'libnative.so')],check=True)
     subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-I', str(root),
-                    '-x', 'c', '-', '-o', str(d / 'host')], input=c, text=True, check=True)
+                    '-x', 'c', '-', '-x','none','-L'+str(d),'-lnative','-Wl,-rpath,'+str(d),'-o', str(d / 'host')], input=c, text=True, check=True)
     qmd = subprocess.check_output([str(d / 'host')])
     subprocess.run(['rustc', '--edition=2021', '-o', str(d / 'chain'), '-'],
                    input=rust, text=True, check=True)
     subprocess.run([str(d / 'chain')], input=qmd, check=True)
-print('PASS actual ring/timestamp RELEASE1: high VA/value, native chain and profile tail preservation')
+print('PASS actual ring/timestamp RELEASE1: high VA/value, native chain and exact release preservation')

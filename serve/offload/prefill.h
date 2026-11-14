@@ -8,7 +8,6 @@
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
 #include "prefill-resident.h"
 #include "prefill-share.h"
-#include "prefill-profile.h"
 #include "prefill-cache.h"
 #include "prefill-ple.h"
 /* One chunk's device buffers (Prefill::carve), as GPU addresses. */
@@ -27,7 +26,7 @@ struct prefill_buffers {
 };
 /* The chain being written: launches written by the CPU into a RAM stage,
  * each bank 0 and QMD at the offset it keeps in the VRAM list. */
-struct prefill_list {u64 used,root;u32 count,*last,phases;};
+struct prefill_list {u64 used,root;u32 count,*last;};
 struct prefill_path {
  bool resident_prefix;   /* copied from the Instance policy before a prompt */
  struct joint_object code;   /* every module's relocated image, in VRAM */
@@ -50,7 +49,6 @@ struct prefill_path {
  u64 scratch_elements,ticket,ring_stride,fixup_bytes;
  u32 units,copies,push_words,d_value,c_value;
  struct mos_native_local local;  /* the context's local memory, for the QMDs' frames */
- u64 run_us[64],run_mb[64],last_bytes;
  /* Per-layer observed totals/counts. Policy uses the global quarter EMA below:
   * CPU pool work per Expert and GPU Expert span per streamed GPU Expert. */
  u64 share_cpu_ns[MOS_PREFILL_LAYERS],share_gpu_ns[MOS_PREFILL_LAYERS];
@@ -65,19 +63,14 @@ struct prefill_path {
  u32 share_wall_set,share_wall_arm;bool share_wall_active,share_wall_route;
  u32 share_wall_pending_set,share_wall_pending_arm,share_wall_layer,share_wall_streamed;
  bool share_wall_pending;
- bool serial,profiled,skip_copies;u32 prompts;       /* the first prompt launches each kernel alone to time it */
- u64 kernel_ns[MOS_PREFILL_KERNELS],kernel_count[MOS_PREFILL_KERNELS];
  u64 wait_ns,ple_ns,runs,bind_ns,launches,copy_bytes,copy_count,resident,segments;       /* the last prompt's time in PLE rows and in run waits; runs posted */
  u64 upload_ns,post_ns,complete_wait_ns,cpu_work_ns,draft_ns,gpu_expert_ns,gpu_streamed;
  u64 gpu_last_ns,wall_ns,paired_wall_ns,paired_gpu_ns;u32 paired_samples;
  u32 gpu_samples,gpu_invalid,wall_samples,wall_invalid,wall_shared,wall_gate_on;
- struct joint_object stamp;    /* diagnostic completion slots (2), or three timestamp slots per segment (6), RAM */
  struct joint_object group_tables; /* GPU-read grouping and QSA step metadata, published with each descriptor list */
  u32 table_bytes;u64 table_dma_bytes;
  u32 serial_gemms;u64 gemm_semaphore_bytes;
  u32 parallel_gemms;u64 gemm_partial_bytes,gemm_partial_output_bytes;
- u32 stamp_n,stamp_armed,profile_layer,profile_phase;
- u16 stamp_k[16384],stamp_layer[16384];u8 stamp_phase[16384];u32 *stamp_q[16384];
  struct joint_object hmix,hout,cpuws;   /* CPU share: the MoE input rows on the host, the CPU Experts' output rows, per-task scratch */
  struct prefill_cpu_task {const void *blob;u32 layer,expert,row0,nt;} cpu_task[PF_CPU_TASKS_MAX];
  u32 d2h_rows,cpu_seq,   /* cpu_seq: the CPU release counter the compute output join waits on */ cpu_n_tasks,cpu_rows_gpu,cpu_ws_stride,cpu_wave0,cpu_wave;bool d2h,d2h_wait;u64 cpu_ns,cpu_experts,cpu_rows_total,disk_experts;

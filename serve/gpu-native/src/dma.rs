@@ -112,3 +112,56 @@ pub fn batch_pipelined(copies: &[DmaCopy], out: &mut [u32]) -> Result<usize> {
     }
     Ok(words)
 }
+
+/// CAB5 NONE+SYS timestamp release to an owner-held sixteen-byte signal.
+/// This publishes no work and supplies no lifetime or completion receipt.
+pub fn timestamp_pushbuffer(address: u64) -> Result<[u32; 8]> {
+    if address == 0 || address & 15 != 0 || address >= 1 << 57 {
+        return Err(Error::Invalid);
+    }
+    Ok([0x20018000, 0xcab5, 0x20038090,
+        (address >> 32) as u32, address as u32, 1,
+        0x200180c0, (1 << 26) | (1 << 2) | (2 << 3)])
+}
+
+/// Add one owner-selected release1 to an unpublished QMDv5. Preserve release0,
+/// dependency edges and every unrelated field. An occupied release1 is never
+/// overwritten: its reader can still own a ring or timestamp signal.
+pub fn secondary_release(qmd: &mut [u32; 96], address: u64, value: u32,
+                         timestamp: bool) -> Result<()> {
+    let alignment = if timestamp { 15 } else { 3 };
+    if address == 0 || address & alignment != 0 || address >= 1 << 57
+        || (qmd[14] >> 20) & 15 != 5 || qmd[9] & (1 << 16) != 0 {
+        return Err(Error::Invalid);
+    }
+    qmd[9] = (qmd[9] & 0xffff) | ((if timestamp { 9 } else { 11 }) << 16);
+    qmd[24..28].copy_from_slice(&[address as u32, (address >> 32) as u32, value, 0]);
+    Ok(())
+}
+
+#[cfg(test)]
+mod rendezvous_tests {
+    use super::*;
+    #[test]
+    fn secondary_preserves_primary_and_refuses_a_live_reader() {
+        let mut qmd = [0u32; 96];qmd[9]=11|512;qmd[14]=5<<20;
+        qmd[15]=0x2000;qmd[16]=5;qmd[17]=71;
+        let before=qmd;
+        secondary_release(&mut qmd,0x1fffffff0170,23,false).unwrap();
+        assert_eq!(&qmd[15..18],&before[15..18]);
+        assert_eq!(&qmd[24..28],&[0xffff0170,0x1fff,23,0]);
+        let occupied=qmd;
+        assert!(secondary_release(&mut qmd,0x10000,1,true).is_err());
+        assert_eq!(qmd,occupied);
+        for address in [0,0x10001,1<<57] {
+            let mut qmd=before;
+            assert!(secondary_release(&mut qmd,address,1,true).is_err());
+            assert_eq!(qmd,before);
+            assert!(timestamp_pushbuffer(address).is_err());
+        }
+        let mut qmd=before;
+        secondary_release(&mut qmd,0x1fffffff0100,1,true).unwrap();
+        assert_eq!(qmd[9],(9<<16)|11|512);
+        assert_eq!(timestamp_pushbuffer(0x1fffffff0100).unwrap()[3..6],[0x1fff,0xffff0100,1]);
+    }
+}

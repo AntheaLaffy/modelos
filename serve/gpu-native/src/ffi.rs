@@ -1383,3 +1383,27 @@ pub unsafe extern "C" fn mos_native_local_requirements(per_thread:u32,tpc_slots:
         Ok(())
     })())
 }
+
+/// # Safety
+/// `push` names eight writable words in caller-owned unpublished storage.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_timestamp_pushbuffer(address: u64, push: *mut u32) -> i32 {
+    status((|| {
+        if push.is_null() { return Err(Error::Invalid); }
+        let words=crate::dma::timestamp_pushbuffer(address)?;
+        unsafe { ptr::copy_nonoverlapping(words.as_ptr(),push,words.len()); }
+        Ok(())
+    })())
+}
+
+/// # Safety
+/// `qmd` names a caller-owned, unpublished, writable QMDv5 of 96 words.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_secondary_release(qmd: *mut u32, address: u64,
+                                                     value: u32, timestamp: u32) -> i32 {
+    status((|| {
+        if qmd.is_null() || qmd as usize & 3 != 0 || timestamp>1 { return Err(Error::Invalid); }
+        let qmd=unsafe { &mut *(qmd as *mut [u32;96]) };
+        crate::dma::secondary_release(qmd,address,value,timestamp!=0)
+    })())
+}

@@ -74,33 +74,4 @@ static inline u32 prefill_ring_slot(u32 group,u32 within,u32 capacity,u32 group_
  * The first two groups need no prior reader; later groups wait on q-2. */
 static inline u32 prefill_ring_reuse_wait(u32 group,u32 epoch)
 {return group>=epoch&&group-epoch>=2?group-1:0;}
-/* NVIDIA QMDv5 RELEASE_ENABLE(1), ONE_WORD, FE_SYSMEMBAR and semaphore1.
- * A secondary gather completion survives the normal chain's removal of
- * release0. The last ring reader finishes here; MMQ reads compact group
- * storage and the existing dependent chain still orders those products. */
-static inline void prefill_ring_release(u32 *q,u64 address,u32 value)
-{
- q[9]=(q[9]&~(0xffffU<<16))|(11U<<16);
- q[24]=(u32)address;q[25]=(u32)(address>>32);q[26]=value;q[27]=0;
-}
-/* Completion timestamp on a FREE secondary release. FOUR_WORDS writes
- * payload1 and the GPU time at+8; FE_SYS retains host visibility. Never
- * overwrite a gather's ring release, or change the primary D publication. */
-static inline int prefill_qmd_stamp(u32 *q,u64 address)
-{
- if(!q||!address||(address&15)||address>=(1ULL<<57)||(q[9]&(1U<<16)))return -22;
- q[9]=(q[9]&~(0xffffU<<16))|(9U<<16);
- q[24]=(u32)address;q[25]=(u32)(address>>32);q[26]=1;q[27]=0;
- return 0;
-}
-/* CAB5 NONE+SYS-flushing timestamp release, same CE semaphore method as UVM.
- * A following host acquire orders the compute stream after this marker.
- * address names a private mapped16-byte semaphore, payload1, timestamp+8.
- */
-static inline void prefill_share_stamp_words(u64 address,u32 *w)
-{
- w[0]=0x20018000;w[1]=0xcab5;
- w[2]=0x20038090;w[3]=(u32)(address>>32);w[4]=(u32)address;w[5]=1;
- w[6]=0x200180c0;w[7]=(1U<<26)|(1U<<2)|(2U<<3);
-}
 #endif

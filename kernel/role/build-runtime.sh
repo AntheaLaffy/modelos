@@ -32,11 +32,12 @@ roots+=(mos_native_requirements mos_native_prepare mos_native_qmd mos_native_pus
         mos_native_vllm8b_resolve_call_v2
         mos_native_module_bytes mos_native_function_offset mos_native_load mos_native_bind
         mos_native_entry_template mos_native_rebind mos_native_model_forward_image mos_native_model_lora_forward_image mos_native_model_lora_tape_forward_image mos_native_training_loss_gradient mos_native_training_head_gradient mos_native_training_norm_gradient mos_native_training_down_gradient mos_native_training_silu_gradient mos_native_training_gate_up_gradient
-        mos_native_channel_init mos_native_post mos_native_poll mos_native_put
+        mos_native_channel_init mos_native_post mos_native_poll mos_native_put mos_native_release_word
         mos_native_wmma_parameters mos_native_splitk_parameters mos_native_helper_parameters
         mos_native_attention_parameters mos_native_metadata_parameters mos_native_tensor_parameters
         mos_native_copy_parameters mos_native_dma_pushbuffer mos_native_dma_batch_pushbuffer mos_native_dma_batch_pipelined_pushbuffer mos_native_pushbuffer_with_windows
-        mos_native_argmax_parameters mos_native_acquire_pushbuffer mos_native_wait_chain_ranked
+        mos_native_argmax_parameters mos_native_acquire_pushbuffer mos_native_acquire_external_pushbuffer
+        mos_native_timestamp_pushbuffer mos_native_secondary_release mos_native_wait_chain_ranked
         mos_native_qmd_with_local mos_native_local_requirements mos_native_local_pushbuffer mos_native_chain_qmd mos_native_qmd_reuse)
 flags=()
 for root in "${roots[@]}"; do flags+=(-u "$root"); done

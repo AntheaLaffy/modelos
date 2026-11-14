@@ -132,6 +132,8 @@ int mos_native_acquire_pushbuffer(u64 signal_va,u32 value,u32 push[6]);
  * Consumer root must retain its SYS barrier. No submission/fence completion,
  * flag/producer/consumer leases remain owned through the real final fence. */
 int mos_native_acquire_external_pushbuffer(u64 signal_va,u32 value,u32 push[6]);
+int mos_native_timestamp_pushbuffer(u64 signal_va,u32 push[8]);
+int mos_native_secondary_release(u32 qmd[96],u64 signal_va,u32 value,u32 timestamp);
 /* Wait-edge lowering in fresh, disjoint CPU staging. The owner admits
  * unchanged plain-wait code/CB operands and topological publication ownership.
  * Every signal/flag/program/consumer lease survives the final MODEL+CPU fence.

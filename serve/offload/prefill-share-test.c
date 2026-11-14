@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT */
-/* CPU tests of production share policy/ring geometry and CE marker encoding. */
+/* CPU tests of production share policy/ring geometry. */
 #include <assert.h>
 #include <stdint.h>
 typedef uint32_t u32;typedef uint64_t u64;
-#include "../offload/prefill-share.h"
+#include "prefill-share.h"
 int main(void) {
  assert(prefill_share_take(47900,159000,100,100)==77);
  /* A slower CPU can still help concurrently. The separate wall gate decides. */
@@ -47,9 +47,5 @@ int main(void) {
   if(group>=2)assert(slot==prefill_ring_slot(group-2,i,32,16));
   if(group)assert(slot!=prefill_ring_slot(group-1,i,32,16));
  }
- u32 words[8];prefill_share_stamp_words(0x1234000100ULL,words);
- assert(words[0]==0x20018000 && words[1]==0xcab5 && words[2]==0x20038090);
- assert(words[3]==0x12 && words[4]==0x34000100 && words[5]==1);
- assert(words[6]==0x200180c0 && (words[7]&3)==0 && ((words[7]>>3)&3)==2 && (words[7]&4));
  return 0;
 }

@@ -448,3 +448,10 @@ does not imply a committed or reusable prefix. The exported C ABI keeps the
 current owner call sites on this single Rust implementation while the owner
 migration proceeds. Adjacent integration fixtures live with the checkpoint
 transport under serve/offload.
+
+The DMA module also encodes SYS timestamp signals and owner-held QMDv5
+secondary releases. External rendezvous use circular GEQ and SWITCH_TSG from
+the common launch encoder. C callers supply live mappings and keep all
+reader/writer leases through the actual final release; packet preparation
+never supplies a completion receipt. The adjacent `rendezvous_tests` cover
+address/ABI rejection and preservation of an occupied reader signal.
