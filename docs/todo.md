@@ -23,7 +23,7 @@ What the code holds at 21:00 UTC, counted with `git ls-files`:
 
 - Since this morning Rust has grown by about 14k lines, while C stayed near 30k. The new Rust was built beside the old C, and most of that C is still there. The landing rule is that each piece deletes the C it replaces in the same change; that part is behind.
 - Four owner loops are still in C: `serve/core/engine.c` (1,144 lines), `serve/offload/model.c` (2,232), `serve/engine/native-owner.c` (2,270) and `serve/engine/native-vllm-owner.c` (217). They sit beside the Rust engine in `os/engine`.
-- `serve/offload/prefill.c` (1,736 lines) still holds the per-layer host waits, and the GPU sits idle between patch points for 83 to 89% of a prompt.
+- `serve/offload/prefill.c` (1,736 lines) still holds the per-layer host posts and waits of the prompt pass. How busy the GPU is during the prompt pass has never been measured (see "After the 21 UTC audit").
 - 35 files under `serve/` carry an engine name (`strata`). There are none under `os/`.
 - `serve/kernels` (17k lines of Python), `serve/gpu-l1` and `bootstrap` are three capture paths.
 
@@ -62,7 +62,7 @@ So:
 - **Coordinator, after a closer look:** unit-build directories that hold unique result files (`m6/unit-native-*`, `core/unit-*`), the second kernel builds (`core/producer3`, `kexec/build-state-cost-linux-2`) and the older text components (`core/text-models-r1`, `serve/text-build`). For each, keep its small files in the evidence area, then delete the build output. Raw evidence (`logs/audit/…`, `modelos/assets/offload-original-worker-r2`, `uefi/lifecycle-checkpoint-r1.raw`) stays.
 
 ## Lanes since 19:10 UTC on 11-14
-- The local Codex login reached 96%, so `dma` stops after its running turn (operator: "本地可以用到剩下 5%"). **B passes to `flash` (omp)**, together with dma's part of the code. It starts from the handover at the end of `ws/dma/cont.md`. The first target is the 83 to 89% of each prompt the GPU sits idle between patch points (`51694d26`): the per-layer host waits the device-driven Step removes.
+- The local Codex login reached 96%, so `dma` stops after its running turn (operator: "本地可以用到剩下 5%"). **B passes to `flash` (omp)**, together with dma's part of the code. It starts from the handover at the end of `ws/dma/cont.md`. The first target is the prompt pass in `prefill.c`: its per-layer host posts and waits (see "After the 21 UTC audit").
 - `codex` and `kv` run in the Workspace on the cluster Codex login (yusen356) since 18:25 and 18:37, in fresh sessions from `ws/<lane>/brief.md`.
 
 ## Who owns which code (09:55 UTC on 11-14, quotes 270 and 271)
@@ -220,6 +220,19 @@ Every lane now builds its pieces of the design until the code matches `docs/desi
 
 Designs and cross-lane changes go through COORDINATION.md. The omp lane asks a Codex lane to review a design with one line in that lane's `resume-msg.md`.
 
+**After the 21 UTC audit on 11-14** (`audits/detour-2026-11-14T21.md`, checked by the coordinator against `os/dev/gpu/waits.rs` lines 209 to 231):
+- **The "83 to 89% idle" figure was read the wrong way round.**
+  - A patch-point record starts when the producer kernel's QMD release lands, and ends after the front end has taken the host's flag, just before the consumer kernel starts. So a record's length is the device waiting for the host. The gap between two records is the GPU executing kernels.
+  - In `dma-head-smoke-r7` that makes 2.80 ms of 18.80 ms per decode Step (15%) device waiting for the host, and 16.00 ms (85%) execution.
+  - Every record has `publication=0`, so a decode Step is one pushbuffer. Posting ahead (the ticket ring in `os/engine/graph.rs`) cannot change decode.
+  - Rename `events.idle` to "execution between points", and call a point's length "device waiting for the host".
+- **B starts with the prompt pass.** `prefill.c` posts and waits once per layer per prompt (49 times). That is what the design rules out ("rules out posting work per layer from the owner"), and its GPU busy share has never been measured. Put one `timestamp_pushbuffer` before and one after each prompt-pass run; `waits.rs` already uses that mechanism. One smoke job then gives the real busy share. Device-side decisions in decode come after. Owner: `flash`.
+- **E's cost table** prices the execution between points, grouped by producer, consumer and rows. The records in `dma-head-smoke-r7` already hold this, at no GPU cost. Owner: `flash`.
+- **A Flash reference that can catch a regression.** Run the fixed share table twice on one binary. The first run becomes the reference, and the second is compared with it. If they agree 640/640, every later HEAD is compared with that reference. If they disagree, first find the other source of nondeterminism. Two jobs. Owner: `flash`.
+- **8B is reported beside vLLM's own spread.** Under the same chunking, vLLM against its own reference reaches 46/128 and 117/128 (`codex-8b-split-r3`). The split at token 11 is a tie: the top-2 logit gap is 0.0. The smoke report shows vLLM's self-agreement beside the 74/256. Token 53 counts as within the reference's own spread, unless one job that records its top-2 gap says otherwise. Owner: `codex`.
+- **No new C around the owner loops that are going away.** Since 07:25, 83 of 293 commits changed `model.c`, `engine.c`, `native-owner.c` or `prefill.c`, and the runtime's C grew from 22.7k to 24.6k lines. New bindings are written on the Rust side, with C keeping only the call; no new C fixtures for `native-owner.c`. Moving the owner loop into `os/engine` is B's first item, starting with the prompt-pass loop.
+- The architecture review of 21 UTC repeats the idle reading in its B section; the next review reads this paragraph.
+
 **After the 15 UTC audit on 11-14 (`audits/detour-2026-11-14T15.md`, checked by the coordinator):**
 - **Read the smoke by model.** Job `bench-smoke-head-128-1794668858074656610` (HEAD `dc3f51eb`) gave three results:
   - Qwen3-0.6B: 256/256.
@@ -228,7 +241,7 @@ Designs and cross-lane changes go through COORDINATION.md. The omp lane asks a C
 
   So a smoke report gives each model's ratio and calls 9/9 "completed". In the smoke, Flash also runs once with a fixed share table (policy as data), against the previous HEAD's ModelOS output; there, a changed token points at a commit. Strata's self-agreement is shown beside its ratio. These are reports, never gates (quote 157). Owner: `flash`.
 - **The 8B split, in one job.** Record the top-2 logit gap at the split tokens, or run vLLM with ModelOS's prefill chunking. Either one tells numeric noise from a bug in composition. Owner: `codex` (piece D).
-- **What B can win, at no GPU cost.** From the 36,720 paired patch-point records in `dma-head-smoke-r7`, compute per prompt the time the GPU sits idle between patch points. This is the first input of E's cost table. The smoke's first-token phases show the boundary between `prompt_path` and `final_window` moved, with the sum still about 361 to 390 ms. `docs/osdi/single-model-floor.md` still shows the old 681.67 ms and the 7.65 GB copy; mark those as old. Owner: `flash`.
+- **What B can win, at no GPU cost.** Done in `51694d26`, but its idle figure was read the wrong way round; see "After the 21 UTC audit". `docs/osdi/single-model-floor.md` still shows the old 681.67 ms and the 7.65 GB copy; mark those as old. Owner: `flash`.
 - **Moves and the Codex lanes.** Announce a directory move in COORDINATION.md before it happens. Skip directories where another lane has uncommitted edits. After the move, start one canonical build, so that the `.o.cmd` include paths the other lanes read are fresh again.
 - **Before the local Codex quota runs out (84% at 17:10 UTC, about 95% near 19:00):**
   - each Codex lane commits its piece in a state that builds, or returns it to the last commit that builds;
