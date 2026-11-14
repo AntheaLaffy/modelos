@@ -73,7 +73,7 @@ stays outside Git, with durable locations and producer commits in the row.
 
 `tools/index_results.py` reproduces the frozen historical numeric inventory;
 it does not generate experimental provenance or promote a result. Input-bearing
-`docs/perf/results`, megakernel/kernel-trim evidence and selected GPU records
+`results/perf/results`, megakernel/kernel-trim evidence and selected GPU records
 remain where frozen code reads them, as explained in the archive index.
 
 ## Unified test records

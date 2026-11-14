@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Build a local GPU image with the stock engine as compiler."""
+import argparse
+import fcntl
+import importlib.util
+import json
+from pathlib import Path
+import random
+import shutil
+import subprocess
+import sys
+from image_platform import TMP
+
+HERE=Path(__file__).resolve().parent
+BASE=Path('/workspaces/kernels')
+
+
+def load(name):
+    spec=importlib.util.spec_from_file_location(name,HERE/(name+'.py'))
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    return module
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('object',choices=['image'])
+    actions=parser.add_subparsers(dest='action',required=True)
+    build=actions.add_parser('build')
+    build.add_argument('--engine',choices=['sglang','vllm'],required=True)
+    build.add_argument('--model',type=Path,required=True)
+    build.add_argument('--batch',type=int,default=1)
+    build.add_argument('--input-length',type=int,default=128)
+    build.add_argument('--output-length',type=int,default=128)
+    build.add_argument('--config',type=Path,help='Existing command.json/requests.json, including engine environment')
+    build.add_argument('--serve',action='store_true',help='Capture coupled prefill/decode programs and build the Rust TCP service')
+    build.add_argument('--reference',type=Path,help='Qualified engine reference.json for the serving token gate')
+    build.add_argument('--fresh-reference',action='store_true',help='Generate an independent unmodified-worker reference for this exact serving profile')
+    build.add_argument('--text-reference',type=Path,help='Qualified original-worker text oracle; make the text HTTP boundary the serving default')
+    build.add_argument('--benchmark-batches',nargs='+',type=int,help='Build and measure these TCP batches under one GPU reservation')
+    build.add_argument('--benchmark-shape',default='128/128')
+    build.add_argument('--benchmark-gate-shape',action='store_true')
+    build.add_argument('--python',type=Path,help='Stock engine interpreter; defaults to its installed perf venv')
+    build.add_argument('--output',type=Path,required=True)
+    run=actions.add_parser('run');run.add_argument('image',type=Path)
+    run.add_argument('--shape',default='128/128')
+    run.add_argument('--batch',type=int)
+    run.add_argument('--batches',nargs='+',type=int)
+    run.add_argument('--repeats',type=int,default=5)
+    run.add_argument('--text-reference',type=Path)
+    run.add_argument('--owner-tcp',action='store_true')
+    run.add_argument('--gate-shape',action='store_true')
+    args=parser.parse_args()
+    if args.action=='run':
+        binding=args.image/'binding.json'
+        if binding.exists() and json.loads(binding.read_text()).get('provider')=='generic-restore':
+            command=['flock','/workspaces/gpu.lock',sys.executable,str(HERE.parent/'gpu-l1/production/run.py'),'--root',str(args.image.resolve()),'--shape',args.shape,'--repeats',str(args.repeats)]
+            if args.batch:command+=['--batch',str(args.batch)]
+            if args.batches:command+=['--batches',*map(str,args.batches)]
+            if args.text_reference:command+=['--text-reference',str(args.text_reference.resolve())]
+            if args.owner_tcp:command+=['--owner-tcp']
+            if args.gate_shape:command+=['--gate-shape']
+            subprocess.run(command,check=True);return
+        subprocess.run(['flock','/workspaces/gpu.lock',sys.executable,str(HERE/'image.py'),'native',str(args.image.resolve())],check=True);return
+    if args.serve and (args.engine!='sglang' or not(args.reference or args.fresh_reference)):
+        parser.error('--serve requires --engine sglang and either --reference or --fresh-reference')
+    assert args.batch>0 and args.input_length>0 and args.output_length>0
+    out=args.output.resolve();out.mkdir(parents=True,exist_ok=False)
+    config=out/'capture-config';config.mkdir()
+    python=str(args.python or Path('/workspaces/venvs/perf-'+args.engine+'/bin/python'))
+    if args.config:
+        command=json.loads((args.config/'command.json').read_text())
+        requests=json.loads((args.config/'requests.json').read_text())
+        key='--model-path' if args.engine=='sglang' else '--model'
+        command[command.index(key)+1]=str(args.model.resolve())
+        if args.python:command[0]=python
+    else:
+        common=['--served-model-name','perf','--host','127.0.0.1','--port','8000','--dtype','bfloat16']
+        if args.engine=='sglang':
+            command=[python,'-m','sglang.launch_server','--model-path',str(args.model.resolve())]+common+['--context-length','2048','--mem-fraction-static','.85','--max-running-requests',str(max(128,args.batch)),'--chunked-prefill-size','8192','--attention-backend','triton','--cuda-graph-bs-decode',str(args.batch),'--cuda-graph-backend-prefill','disabled','--skip-server-warmup']
+            requests={'record_inputs':True}
+        else:
+            command=[python,'-m','vllm.entrypoints.openai.api_server','--model',str(args.model.resolve())]+common+['--max-model-len','2048','--gpu-memory-utilization','.85','--max-num-seqs',str(args.batch),'--compilation-config',json.dumps({'cudagraph_capture_sizes':[args.batch],'cudagraph_mode':'FULL_DECODE_ONLY'})]
+            requests={'output_method':'vllm.v1.sample.sampler.Sampler.forward','return_tensor':'sampled_token_ids','record_inputs':True,
+                      'input_slots':{'input_ids':'kwargs.input_ids','metadata':['kwargs','forward_context.attn_metadata','forward_context.slot_mapping']}}
+        vocab=json.loads((args.model/'config.json').read_text())['vocab_size']
+        def case(seed):
+            rng=random.Random(seed)
+            prompts=[[rng.randrange(100,min(vocab,12000)) for _ in range(args.input_length)] for _ in range(args.batch)]
+            return dict(input_ids=prompts if args.batch>1 else prompts[0],outputs=args.output_length)
+        requests.update(warmup=case(63),capture=[case(61),case(62)],flush_before_capture=args.engine=='sglang')
+    environment=requests.setdefault('environment',{})
+    if args.fresh_reference:requests['reference_policy']='current-worker'
+    if 'LD_LIBRARY_PATH' not in environment:
+        prefix=Path(command[0]).parent.parent
+        libraries=list(prefix.glob('lib/python*/site-packages/nvidia/*/lib'))+list(prefix.glob('lib/python*/site-packages/torch/lib'))
+        environment['LD_LIBRARY_PATH']=':'.join(map(str,libraries))+':/usr/lib'
+    (config/'command.json').write_text(json.dumps(command)+'\n')
+    (config/'requests.json').write_text(json.dumps(requests)+'\n')
+    capture=load('image');capture.prepare()
+    if args.serve:
+        # Keep the cold builder and its first warm TCP measurements together.
+        # Every guest remains inside the same exclusive GPU reservation.
+        guard=None
+        if args.benchmark_batches:
+            guard=Path('/workspaces/gpu.lock').open('a')
+            fcntl.flock(guard,fcntl.LOCK_EX)
+        command=([] if guard else ['flock','/workspaces/gpu.lock'])+['python3',str(HERE.parent/'gpu-l1/production/stock-guest.py'),'--family-config',str(config),'--family-timeout',str(requests.get('family_timeout_seconds',1800))]
+        if args.reference:command+=['--family-reference',str(args.reference.resolve())]
+        child=subprocess.Popen(command,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,pass_fds=(guard.fileno(),) if guard else ())
+        source=None
+        for line in child.stdout:
+            print(line,end='',flush=True)
+            if line.startswith('STOCK_GRAPH_GUEST '):source=Path(line.split()[1])
+        assert child.wait()==0 and source is not None,'Coupled program capture failed; see the workspace run'
+        subprocess.run(['bash',str(HERE.parent/'gpu-l1/generic/build.sh'),str(out),str(source)],check=True)
+        shutil.copyfile(out/'native/arch/x86/boot/bzImage',out/'bzImage')
+        if args.text_reference:
+            reference=out/'text-reference.json';shutil.copyfile(args.text_reference.resolve(),reference)
+            binding_path=out/'binding.json';binding=json.loads(binding_path.read_text());binding['text_reference']=str(reference);binding_path.write_text(json.dumps(binding,indent=2)+'\n')
+        print('MODELOS_SERVING_IMAGE_BUILT',out,flush=True)
+        if guard:
+            command=[python,str(HERE.parent/'gpu-l1/production/run.py'),'--root',str(out),'--batches',*map(str,args.benchmark_batches),'--shape',args.benchmark_shape,'--repeats','3']
+            if args.benchmark_gate_shape:command+=['--gate-shape']
+            subprocess.run(command,check=True,pass_fds=(guard.fileno(),))
+            guard.close()
+        return
+    child=subprocess.Popen(['flock','/workspaces/gpu.lock','python3',str(HERE/'guest.py'),'image','1',str(config)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+    source=None
+    for line in child.stdout:
+        print(line,end='',flush=True)
+        if line.startswith('KERNEL_GUEST_START '):source=Path(line.split(maxsplit=1)[1].strip())
+    assert child.wait()==0 and source is not None,'Stock engine capture failed; see the printed workspace run'
+    load('image-stream').compile_streams(source)
+    work=BASE/'image-build-native'
+    load('image-native').compile_image(source,work)
+    with (out/'build.log').open('wb') as log:
+        subprocess.run(['bash',str(HERE/'build-state-image.sh'),str(work)],check=True,stdout=log,stderr=subprocess.STDOUT)
+    for name in ['memory.bin','state-data.h','state.json']:shutil.copyfile(work/name,out/name)
+    shutil.copyfile(work/'native/arch/x86/boot/bzImage',out/'bzImage')
+    for pattern in ['slots-*-prompt-a-*.json','output-*-prompt-a.json']:
+        for path in source.glob(pattern):shutil.copyfile(path,out/path.name)
+    print('MODELOS_IMAGE_BUILT',out,flush=True)
+
+
+if __name__=='__main__':main()
