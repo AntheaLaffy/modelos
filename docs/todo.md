@@ -34,6 +34,38 @@ How the shared spots work:
 - **Every lane builds whatever is in the one tree, including the other lanes' uncommitted edits.** So each step is committed and pushed as soon as it builds (the standing rule "commit and push every step"), and no lane ends a turn or starts a long step with edits in the tree that break the build.
 - **No lane waits on another.** If your piece needs a change in another lane's part, make the smallest change yourself, say so in COORDINATION.md, and carry on; the owner reviews it at its next turn. If a lane's edits break your build, write the exact file and line to that lane's `resume-msg.md`, then work on the parts of your piece that need no full build.
 
+## Policies that are hard to build on a Linux LLM server (10:45 UTC on 11-14, quote 274)
+The operator: "我们是不是重点也需要考虑各种不同的 policy, 别的很难实现的 policy?"
+
+`docs/osdi/story.md` §3 makes the argument: our decision algorithms are no more complex than vLLM's, SGLang's or Strata's, and many are borrowed from them. The difference is what a policy can act on. So a policy counts as evidence only when both of these hold:
+- it needs an action that a server on Linux reaches only at a large cost, or never reaches: physical placement, GPU page tables, copy-engine scheduling, runlist priorities, GPU faults and counters, another model's memory;
+- it wins measurably in a real scene.
+
+A policy that vLLM or SGLang can also run, such as prefix caching or chunked prefill, gives no evidence.
+
+Each policy is a short function behind the design's hooks (`fill`, `observe`, `plan`, `route`, `batch`) in `os/engine/policy`, owned by `flash`. The mechanism it drives belongs to the lane in the "Mechanism" column. Each policy gets:
+- its scene;
+- its strongest Linux approximation;
+- an on/off comparison.
+
+The first five serve the many-model headline; P6 and P7 serve the Flash floor.
+
+| # | Policy | Why a Linux server cannot do it cheaply | Mechanism (owner) | Scene |
+|---|---|---|---|---|
+| P1 | One VRAM budget across models by marginal value: shrink one model's expert or KV share when another model's queue grows | Each server process holds a static slice; the driver, MPS or MIG splits VRAM without the models' semantics | Placement and `Move` (`kv`) | Many-model host |
+| P2 | Latency-sensitive models preempt batch work on the GPU, mid-Step | Stream priorities stop at the process boundary, and preemption across processes is the driver's | Runlist priorities and compute preemption (`dma`) | Many-model host, mixed SLOs |
+| P3 | Activation while weights still stream: serve the first layers while the later ones copy | Process start and weight load come before the first request | Copy engines, activation as a Step (`codex`, `dma`) | Many-model host, cold models |
+| P4 | Park a session's KV in RAM or NVMe during an agent's tool call, and restore it before the predicted next turn, under the global budget | Each engine parks only inside its own process and pool | Versioned state, tiers, Commit (`kv`) | Agent traces (quote 255) |
+| P5 | Disk reads and copies ordered by the deadline of the request that needs them | The block layer and the driver's copy queues know no request deadlines | Polled NVMe queues, copy-engine runlists (`kv`, `dma`) | Many-model host, Flash under load |
+| P6 | Router-driven expert prefetch: start the next layer's chosen Experts on their own copy engine as soon as the router picks them, and send the few-token Experts to CPU workers | The copy engine behind a stream is the driver's choice; graphs are captured per shape | Copy engines, device semaphores (`dma`) | Flash floor |
+| P7 | Admission and batching free of shapes: any request into any row at any Step, with a different speculative proposal count per row | A captured graph per shape: Strata admits one new request per Step, with one proposal per slot | Rows as data (`dma`, `codex` D) | Flash floor, 8B at batch 16 |
+| P8 | Placement driven by GPU faults and access counters: KV and n-gram rows on first touch, hot and cold tiers from the counters | Fault handling and counters sit inside the vendor driver, with its generic policy | Replayable faults, access counters (`kv`) | Long context, agent traces |
+
+Order:
+- the policies the headline needs go first (P1, P2, P3, then P4 and P5), as their mechanisms land;
+- `flash` writes the policy functions, and the on/off and Linux-approximation scenes, as the mechanisms arrive;
+- the capacity search reports the full set, then one policy removed at a time.
+
 ## Merging lanes and the repository layout (10:15 UTC on 11-14, quote 272)
 The operator: "我觉得要不要合并一下? 另外代码库的组织结构要不要整理?"
 
