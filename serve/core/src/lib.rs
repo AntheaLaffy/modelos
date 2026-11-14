@@ -2,6 +2,7 @@
 #![no_std]
 mod objects;
 pub use objects::*;
+#[path = "../../../os/dev/disk/mod.rs"]
 pub mod disk;
 #[path = "../../offload/mailbox.rs"]
 pub mod mailbox;
@@ -19,3 +20,6 @@ pub mod image;
 
 #[path = "../../cache/prefix.rs"]
 pub mod prefix;
+
+#[path = "../../../os/engine/execution.rs"]
+pub mod execution;

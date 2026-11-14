@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Disk-to-RAM model-object moves, fenced through a polled transport.
+//! Bidirectional disk/RAM model-object moves through one polled transport.
 //! ObjectMemory owns both locations; transport geometry is not a Step Op.
 //! The transport is an exclusive polled queue; no filesystem or page cache.
 use crate::{
@@ -7,7 +7,7 @@ use crate::{
     step::{Completion, Device, Op, Posted, Ticket},
 };
 use crate::{Error, Result, Work};
-#[path = "disk_extents.rs"]
+#[path = "extents.rs"]
 mod extents;
 pub use extents::{Extent, ExtentQueue};
 
@@ -110,20 +110,37 @@ pub trait BlockQueue {
     /// Maximum physical slice at this address, including transport alignment.
     fn max_bytes(&self, _source: u64, _destination: u64, _bytes: u32) -> u32 { u32::MAX }
     fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted>;
-    /// Completion of any accepted slice; a queue may retire out of order.
-    /// Outer error: ownership uncertain. Inner error: read failed but fenced.
+    /// Writable destinations must be an exclusively owned cache namespace,
+    /// never an immutable Image/model input. Read-only queues reject here
+    /// before any Move ticket or DMA is accepted.
+    fn validate_write(&self, _destination: u64, _bytes: u64) -> Result<()> {
+        Err(Error::Invalid)
+    }
+    fn max_write_bytes(&self, _source: u64, _destination: u64, _bytes: u32) -> u32 { 0 }
+    /// RAM -> disk on the SAME queue. It must retain the RAM source through
+    /// completion; implementations must not read-modify-write outside the
+    /// admitted cache extent to accommodate an unaligned write.
+    fn post_write(&mut self, _source: u64, _destination: u64, _bytes: u32)
+        -> Result<Posted> { Err(Error::Invalid) }
+    /// Ordered persistence fence after every write slice has completed.
+    /// Flush is a queued command and completes through the same poll method.
+    fn post_flush(&mut self) -> Result<Posted> { Err(Error::Invalid) }
+    /// Completion of any accepted data/flush command.
+    /// Outer error: ownership uncertain. Inner error: operation failed but fenced.
     fn poll(&mut self) -> Result<Option<Result<()>>>;
 }
-struct Read {
+struct Transfer {
     ticket: Ticket,
     source: u64,
     destination: u64,
     remaining: u64,
+    write: bool,
 }
+enum Flight { Data(u32), Flush }
 pub struct DiskDevice<Q> {
     queue: Q,
-    active: Option<Read>,
-    flight: Option<u32>,
+    active: Option<Transfer>,
+    flight: Option<Flight>,
     max_bytes: u32,
     quarantined: bool,
 }
@@ -164,20 +181,25 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
         };
         let object = plan.object();
         let destination = plan.destination();
-        if object.location.tier != Tier::Disk
-            || destination.tier != Tier::Ram
-            || object.bytes == 0
+        let write = match (object.location.tier, destination.tier) {
+            (Tier::Disk, Tier::Ram) => false,
+            (Tier::Ram, Tier::Disk) => true,
+            _ => return Err(Error::Invalid),
+        };
+        if object.bytes == 0
             || object.location.address.checked_add(object.bytes).is_none()
             || destination.address.checked_add(object.bytes).is_none()
         {
             return Err(Error::Invalid);
         }
-        self.queue.validate(object.location.address, object.bytes)?;
-        self.active = Some(Read {
+        if write { self.queue.validate_write(destination.address, object.bytes)?; }
+        else { self.queue.validate(object.location.address, object.bytes)?; }
+        self.active = Some(Transfer {
             ticket,
             source: object.location.address,
             destination: destination.address,
             remaining: object.bytes,
+            write,
         });
         Ok(Posted::Accepted)
     }
@@ -188,30 +210,49 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
         if self.active.is_none() {
             return Ok(None);
         }
-        if let Some(bytes) = self.flight {
+        if self.flight.is_some() {
             match self.queue.poll() {
                 Ok(None) => return Ok(None),
                 Err(_) => return Err(self.uncertain()),
                 Ok(Some(result)) => {
-                    self.flight = None;
-                    if result.is_err() {
-                        return Ok(self.finish(result));
+                    let flight = self.flight.take().unwrap();
+                    if result.is_err() { return Ok(self.finish(result)); }
+                    match flight {
+                        Flight::Flush => return Ok(self.finish(Ok(()))),
+                        Flight::Data(bytes) => {
+                            let r = self.active.as_mut().unwrap();
+                            r.source += bytes as u64;
+                            r.destination += bytes as u64;
+                            r.remaining -= bytes as u64;
+                        }
                     }
-                    let r = self.active.as_mut().unwrap();
-                    r.source += bytes as u64;
-                    r.destination += bytes as u64;
-                    r.remaining -= bytes as u64;
                 }
             }
         }
         let r = self.active.as_ref().unwrap();
         if r.remaining == 0 {
-            return Ok(self.finish(Ok(())));
+            if !r.write { return Ok(self.finish(Ok(()))); }
+            match self.queue.post_flush() {
+                Ok(Posted::Busy) => {}
+                Ok(Posted::Accepted) => self.flight = Some(Flight::Flush),
+                Err(_) => return Err(self.uncertain()),
+            }
+            return Ok(None);
         }
-        let bytes = r.remaining.min(self.max_bytes as u64) as u32;
-        match self.queue.post(r.source, r.destination, bytes) {
+        let requested = r.remaining.min(self.max_bytes as u64) as u32;
+        let limit = if r.write {
+            self.queue.max_write_bytes(r.source, r.destination, requested)
+        } else {
+            self.queue.max_bytes(r.source, r.destination, requested)
+        };
+        let bytes = requested.min(limit);
+        if bytes == 0 { return Err(self.uncertain()); }
+        let result = if r.write {
+            self.queue.post_write(r.source, r.destination, bytes)
+        } else { self.queue.post(r.source, r.destination, bytes) };
+        match result {
             Ok(Posted::Busy) => {}
-            Ok(Posted::Accepted) => self.flight = Some(bytes),
+            Ok(Posted::Accepted) => self.flight = Some(Flight::Data(bytes)),
             Err(_) => return Err(self.uncertain()),
         }
         Ok(None)
@@ -300,3 +341,6 @@ mod tests {
         assert_eq!(memory.get(id).unwrap().location.tier, Tier::Ram);
     }
 }
+
+#[cfg(test)]
+mod write_tests;
