@@ -40,9 +40,9 @@ unsafe extern "C" fn retire(m:*mut c_void,s:*mut c_void)->i32 {
     let m=&mut *m.cast::<Model>();
     if !m.retire_ready{return 0;}assert!(s.phase==0||s.phase==3);s.phase=0;1
 }
-unsafe extern "C" fn suspend(m:*mut c_void,s:*mut c_void)->i32 {
+unsafe extern "C" fn suspend(m:*mut c_void,s:*mut c_void,tier:u32)->i32 {
     let m=&mut *m.cast::<Model>();let s=&mut *s.cast::<Snapshot>();
-    if !m.retire_ready{return 0;}assert!(s.phase==0||s.phase==3);s.phase=8;1
+    assert!(tier==0||tier==2);if !m.retire_ready{return 0;}assert!(s.phase==0||s.phase==3);s.phase=8;1
 }
 unsafe extern "C" fn resume(m:*mut c_void,s:*mut c_void)->i32 {
     let m=&mut *m.cast::<Model>();let s=&mut *s.cast::<Snapshot>();
@@ -65,7 +65,7 @@ fn snapshot_radix_async_lifetimes_and_dependency_keys() {unsafe {
     *A.lock().unwrap()=Some(Allocator {memory});
     let mut model=Model {consumed:9,value:77,save_ready:false,restore_ready:false,retire_ready:true,error:0,restored:0};
     let ports=Ports {allocate:Some(allocate),address:Some(address),free:Some(free),post:Some(post),poll:Some(poll),
-        restore:Some(restore),retire:Some(retire),info:Some(info),suspend:Some(suspend),resume:Some(resume),descriptor_bytes:size_of::<Snapshot>() as u64};
+        restore:Some(restore),retire:Some(retire),info:Some(info),suspend:Some(suspend),resume:Some(resume),descriptor_bytes:size_of::<Snapshot>() as u64,disk_bytes:0};
     let id=Identity {image:1,model_generation:2,storage_owner:3,storage_generation:4,layout:5,tokenizer:6,adapter:0,scope:7};
     let mut owner=ptr::null_mut();
     assert_eq!(mos_prefix_snapshot_create((&mut model as *mut Model).cast(),&ports,&id,4<<20,&mut owner),0);
@@ -114,6 +114,32 @@ fn snapshot_radix_async_lifetimes_and_dependency_keys() {unsafe {
     assert_eq!((receipt.consumed,replacement.restored),(9,77));
     assert_eq!(mos_prefix_snapshot_publications(owner),1);
     // Restore the fixture's original backend through the same park/rebind.
+    assert_eq!(mos_prefix_snapshot_park(owner),1);
+    assert_eq!(mos_prefix_snapshot_rebind(owner,(&mut model as *mut Model).cast(),&id),1);
+    // Explicit Disk budget: target stays hidden and both tier allocations
+    // remain charged while the provider's actual fence is pending.
+    let cache=&mut *owner.cast::<Owner>();cache.ports.disk_bytes=8192;cache.cache.capacity[2]=8192;
+    let ram_used=cache.cache.used[0];model.retire_ready=false;
+    assert_eq!(mos_prefix_snapshot_park(owner),0);
+    let cache=&mut *owner.cast::<Owner>();assert_eq!(cache.entry.phase,MOVING);
+    assert_eq!(cache.cache.used[0],ram_used);assert_eq!(cache.cache.used[2],4096);
+    assert_eq!(mos_prefix_snapshot_restore(owner,key.as_ptr(),10,7,&mut receipt),2);
+    model.retire_ready=true;assert_eq!(mos_prefix_snapshot_park(owner),1);
+    let cache=&mut *owner.cast::<Owner>();assert_eq!(cache.entry.backing.tier,2);
+    assert_eq!(cache.cache.used[0],ram_used-4096);assert_eq!(cache.cache.used[2],4096);
+    replacement.restore_ready=false;
+    assert_eq!(mos_prefix_snapshot_rebind(owner,(&mut replacement as *mut Model).cast(),&id),0);
+    let cache=&mut *owner.cast::<Owner>();assert_eq!(cache.cache.used[0],ram_used);assert_eq!(cache.cache.used[2],4096);
+    replacement.restore_ready=true;
+    assert_eq!(mos_prefix_snapshot_rebind(owner,(&mut replacement as *mut Model).cast(),&id),1);
+    assert_eq!((*owner.cast::<Owner>()).cache.used[2],0);
+    assert_eq!(mos_prefix_snapshot_restore(owner,key.as_ptr(),10,7,&mut receipt),0);assert_eq!(receipt.tier,2);
+    assert_eq!(mos_prefix_snapshot_restore_poll(owner,receipt.ticket,&mut receipt),1);assert_eq!(receipt.tier,2);
+    assert_eq!(mos_prefix_snapshot_restore(owner,key.as_ptr(),10,7,&mut receipt),0);
+    assert_eq!(mos_prefix_snapshot_restore_poll(owner,receipt.ticket,&mut receipt),1);assert_eq!(receipt.tier,0);
+    assert_eq!(mos_prefix_snapshot_publications(owner),1);
+    // Return to RAM-only policy for the remaining immutable-key cases.
+    (*owner.cast::<Owner>()).ports.disk_bytes=0;
     assert_eq!(mos_prefix_snapshot_park(owner),1);
     assert_eq!(mos_prefix_snapshot_rebind(owner,(&mut model as *mut Model).cast(),&id),1);
     // Exact immutable key supports a complete 256K dependency sequence.

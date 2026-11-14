@@ -10,6 +10,7 @@ type Address = unsafe extern "C" fn(ObjectId,u64)->*mut c_void;
 type Free = unsafe extern "C" fn(ObjectId)->i32;
 type Post = unsafe extern "C" fn(*mut c_void,*mut c_void)->i32;
 type Info = unsafe extern "C" fn(*mut c_void,*mut SnapshotInfo)->i32;
+type Suspend = unsafe extern "C" fn(*mut c_void,*mut c_void,u32)->i32;
 #[repr(C)]
 #[derive(Clone,Copy)]
 pub struct SnapshotInfo { pub consumed:u64, pub payload_bytes:u64, pub backing_bytes:u64 }
@@ -17,8 +18,8 @@ pub struct SnapshotInfo { pub consumed:u64, pub payload_bytes:u64, pub backing_b
 #[derive(Clone,Copy)]
 pub struct Ports {
     allocate:Option<Allocate>, address:Option<Address>, free:Option<Free>,
-    post:Option<Post>, poll:Option<Post>, restore:Option<Post>, retire:Option<Post>, info:Option<Info>, suspend:Option<Post>, resume:Option<Post>,
-    descriptor_bytes:u64,
+    post:Option<Post>, poll:Option<Post>, restore:Option<Post>, retire:Option<Post>, info:Option<Info>, suspend:Option<Suspend>, resume:Option<Post>,
+    descriptor_bytes:u64, disk_bytes:u64,
 }
 #[repr(C)]
 #[derive(Clone,Copy,Default)]
@@ -30,6 +31,7 @@ struct Owner {
     pending:*const u32, length:u64, scope:u64, ticket:u64,
     key:*mut u32, key_bytes:u64, extra_bytes:u64,
     phase:u32, error:i32, published:u64,
+    movement:MoveOp, item:MoveItem, source:u32,
 }
 const IDLE:u32=0;
 const EVICT:u32=1;
@@ -93,7 +95,7 @@ pub unsafe extern "C" fn mos_prefix_snapshot_create(model:*mut c_void,ports:*con
     let s=&mut *raw;s.owner=id;s.model=model;s.ports=p;
     s.descriptor=raw.cast::<u8>().add(offset as usize).cast();
     s.extra_bytes=bytes-(size_of::<Cache>()+size_of::<Entry>()+2*size_of::<Node>()) as u64;
-    let capacity=[budget,0,0];
+    let capacity=[budget,0,p.disk_bytes];
     let rc=mos_prefix_cache_init(&mut s.cache,s.nodes.as_mut_ptr(),2,identity,capacity.as_ptr());
     if rc!=0 {let free=p.free.unwrap()(id);return if free!=0{free}else{rc};}
     *out=raw.cast();0
@@ -175,7 +177,7 @@ pub unsafe extern "C" fn mos_prefix_snapshot_restore(owner:*mut c_void,tokens:*c
         s.error=rc;return rc;
     }
     s.ticket=ticket;s.phase=RESTORE;
-    *out=Receipt {ticket,consumed:0,tier:RAM as u32};0
+    *out=Receipt {ticket,consumed:0,tier:s.source};0
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_prefix_snapshot_restore_poll(owner:*mut c_void,ticket:u64,out:*mut Receipt)->i32 {
@@ -186,24 +188,40 @@ pub unsafe extern "C" fn mos_prefix_snapshot_restore_poll(owner:*mut c_void,tick
     if rc<0{s.error=rc;return rc;}if rc!=1{return 0;}
     let consumed=match u32::try_from(s.entry.consumed) {Ok(n)=>n,Err(_)=>return OVERFLOW};
     let rc=mos_prefix_release(&mut s.lease);if rc!=0{s.error=rc;return rc;}
-    s.phase=IDLE;*out=Receipt {ticket,consumed,tier:RAM as u32};1
+    s.phase=IDLE;*out=Receipt {ticket,consumed,tier:s.source};s.source=RAM as u32;1
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_prefix_snapshot_publications(owner:*mut c_void)->u64 {
     if !ptr_ok(owner){return 0;}(*owner.cast::<Owner>()).published
 }
-/// Park the same cache in RAM. No candidate/epoch/key is replaced. Actual
-/// provider unmap fences retire before the old backend pointer is detached.
+/// Hide the one radix candidate while the provider unmaps and optionally
+/// moves its full frame to the admitted Disk tier. Both budgets remain
+/// charged through the real data/flush fence; publication count is unchanged.
+unsafe fn tier_begin(s:&mut Owner,tier:u32)->i32 {
+    if s.entry.cache.is_null() || s.entry.backing.tier==tier {return 0;}
+    let handle=s.descriptor as usize as u64 | if tier==Tier::Disk as u32{1}else{0};
+    s.item=MoveItem {entry:&mut s.entry,target:Backing {handle,bytes:s.entry.backing.bytes,tier}};
+    mos_prefix_move_begin(&mut s.movement,&s.item,1)
+}
+unsafe fn tier_finish(s:&mut Owner)->i32 {
+    if s.movement.active==0 {0}else{mos_prefix_move_finish(&mut s.movement,0)}
+}
 #[no_mangle]
 pub unsafe extern "C" fn mos_prefix_snapshot_park(owner:*mut c_void)->i32 {
     if !ptr_ok(owner){return INVALID;}
     let s=&mut *owner.cast::<Owner>();if s.error!=0{return s.error;}
     if s.phase==PARKED{return 1;}
     if s.phase!=IDLE && s.phase!=SUSPEND{return BUSY;}
-    s.phase=SUSPEND;
-    let rc=s.ports.suspend.unwrap()(s.model,s.descriptor);
+    let tier=if s.ports.disk_bytes!=0 {Tier::Disk as u32}else{RAM as u32};
+    if s.phase==IDLE {
+        let rc=tier_begin(s,tier);if rc!=0{return rc;}s.phase=SUSPEND;
+    }
+    let rc=s.ports.suspend.unwrap()(s.model,s.descriptor,tier);
     if rc<0{s.error=rc;return rc;}
-    if rc==1{s.model=ptr::null_mut();s.phase=PARKED;}
+    if rc==1 {
+        let rc=tier_finish(s);if rc!=0{s.error=rc;return rc;}
+        s.model=ptr::null_mut();s.phase=PARKED;
+    }
     rc
 }
 /// The logical Instance/Image identity survives physical backend retirement.
@@ -218,10 +236,17 @@ pub unsafe extern "C" fn mos_prefix_snapshot_rebind(owner:*mut c_void,model:*mut
     if identity!=s.cache.identity{return STALE;}
     if s.phase==IDLE && s.model==model{return 1;}
     if s.phase!=PARKED && (s.phase!=RESUME || s.model!=model){return BUSY;}
+    if s.phase==PARKED {
+        s.source=if s.entry.cache.is_null(){RAM as u32}else{s.entry.backing.tier};
+        let rc=tier_begin(s,RAM as u32);if rc!=0{return rc;}
+    }
     s.model=model;s.phase=RESUME;
     let rc=s.ports.resume.unwrap()(model,s.descriptor);
     if rc<0{s.error=rc;return rc;}
-    if rc==1{s.phase=IDLE;}
+    if rc==1 {
+        let rc=tier_finish(s);if rc!=0{s.error=rc;return rc;}
+        s.phase=IDLE;
+    }
     rc
 }
 /// Called only after all Requests/Flights are drained. Hide the candidate,

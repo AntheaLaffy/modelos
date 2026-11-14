@@ -6,6 +6,7 @@
 #include "../../models/flash/live.h"
 #include "../../models/flash/expert.h"
 #include "model.h"
+#include "../../os/dev/disk/cache.h"
 #include "../../os/engine/execution.h"
 #include "../../os/image/checkpoint.h"
 #include "../../os/mem/placement/placement.h"
@@ -1913,9 +1914,9 @@ FLASH_API int mos_strata_snapshot_restore(void *model,struct mos_strata_snapshot
 }
 FLASH_API int mos_strata_snapshot_retire(void *model,struct mos_strata_snapshot *s) {
  struct joint_owner *o=model;if(!s)return -EINVAL;
- if(!o&&s->phase!=8&&s->phase!=6&&s->phase!=0)return -EINVAL;
+ if(!o&&s->phase!=8&&s->phase!=11&&s->phase!=6&&s->phase!=0)return -EINVAL;
  if(o&&o->state_target==&s->checkpoint&&o->state_phase)return -EBUSY;
- if(s->phase==2||s->phase==4)return -EBUSY;
+ if(s->phase==2||s->phase==4||s->phase==10||s->phase==12)return -EBUSY;
  if(!s->phase||s->phase==6)return 1;
  s->phase=5;int rc=mos_mapped_ram_retire(&s->backing);
  if(rc==1)s->phase=6;return rc;
@@ -1924,19 +1925,45 @@ static int snapshot_post_port(void *model,void *s){return mos_strata_snapshot_po
 static int snapshot_poll_port(void *model,void *s){return mos_strata_snapshot_poll(model,s);}
 static int snapshot_restore_port(void *model,void *s){return mos_strata_snapshot_restore(model,s);}
 static int snapshot_retire_port(void *model,void *s){return mos_strata_snapshot_retire(model,s);}
-static int snapshot_suspend_port(void *model,void *snapshot) {
+static const struct mos_mapped_ram_move_ports checkpoint_move_ports={
+ .post=mos_role_cache_move_post,.poll=mos_role_cache_move_poll};
+static int snapshot_suspend_port(void *model,void *snapshot,u32 tier) {
  struct joint_owner *o=model;struct mos_strata_snapshot *s=snapshot;
- if(!s)return -EINVAL;if(!s->phase||s->phase==8)return 1;
+ if(!s||(tier!=0&&tier!=2))return -EINVAL;if(!s->phase||s->phase==11)return 1;
+ if(s->phase==8&&tier==0)return 1;
  if(!o||s->error)return s->error?s->error:-EINVAL;
  if(o->state_phase||o->execution.phase||joint_drafting(o))return -EBUSY;
- if(s->phase!=3&&s->phase!=7)return -EBUSY;
- s->phase=7;int rc=mos_mapped_ram_suspend(&s->backing);
- if(rc==1)s->phase=8;return rc;
+ if(s->phase==3||s->phase==7) {
+  s->phase=7;int rc=mos_mapped_ram_suspend(&s->backing);if(rc!=1)return rc;
+  s->phase=8;if(!tier)return 1;
+ }
+ if(s->phase==8) {
+  int rc=mos_mapped_ram_move_post(&s->backing,&checkpoint_move_ports,2);
+  if(rc==-EBUSY||rc==-EAGAIN)return 0;if(rc)return s->error=rc;
+  s->phase=10;return 0;
+ }
+ if(s->phase!=10)return -EBUSY;
+ int rc=mos_mapped_ram_move_poll(&s->backing,&checkpoint_move_ports);
+ if(rc==1) {
+  s->phase=11;
+  pr_info("ROLE_FLASH_PREFIX_TIER tier=2 bytes=%llu fenced=1\n",s->backing.bytes);
+ }else if(rc<0)s->error=rc;
+ return rc;
 }
 static int snapshot_resume_port(void *model,void *snapshot) {
  struct joint_owner *o=model;struct mos_strata_snapshot *s=snapshot;
  if(!s||!o)return -EINVAL;if(!s->phase||s->phase==3)return 1;
  if(s->error)return s->error;
+ if(s->phase==11) {
+  int rc=mos_mapped_ram_move_post(&s->backing,&checkpoint_move_ports,0);
+  if(rc==-EBUSY||rc==-EAGAIN)return 0;if(rc)return s->error=rc;
+  s->phase=12;return 0;
+ }
+ if(s->phase==12) {
+  int rc=mos_mapped_ram_move_poll(&s->backing,&checkpoint_move_ports);
+  if(rc!=1){if(rc<0)s->error=rc;return rc;}
+  s->phase=8;pr_info("ROLE_FLASH_PREFIX_TIER tier=0 bytes=%llu fenced=1\n",s->backing.bytes);
+ }
  if(s->phase!=8&&s->phase!=9)return -EBUSY;
  if(s->phase==8) {
   struct mos_image_text_source source;int rc=snapshot_schema(o,&source);if(rc)return rc;
@@ -1971,7 +1998,7 @@ FLASH_API int mos_strata_model_prefix_open(void *model,const struct mos_object_i
   .free=mos_role_object_free,.post=snapshot_post_port,.poll=snapshot_poll_port,
   .restore=snapshot_restore_port,.retire=snapshot_retire_port,.info=snapshot_info_port,
   .suspend=snapshot_suspend_port,.resume=snapshot_resume_port,
-  .descriptor_bytes=sizeof(struct mos_strata_snapshot)};
+  .descriptor_bytes=sizeof(struct mos_strata_snapshot),.disk_bytes=mos_role_cache_bytes()};
  return mos_prefix_snapshot_create(model,&ports,&identity,budget,owner);
 }
 FLASH_API int mos_strata_model_prefix_rebind(void *model,const struct mos_object_id *logical_owner,void *owner) {

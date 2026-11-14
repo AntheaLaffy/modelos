@@ -10,8 +10,8 @@ struct mos_prefix_snapshot_ports {
  int (*post)(void *,void *);int (*poll)(void *,void *);
  int (*restore)(void *,void *);int (*retire)(void *,void *);
  int (*info)(void *,struct mos_prefix_snapshot_info *);
- int (*suspend)(void *,void *);int (*resume)(void *,void *);
- mos_mem_u64 descriptor_bytes;
+ int (*suspend)(void *,void *,mos_mem_u32 target_tier);int (*resume)(void *,void *);
+ mos_mem_u64 descriptor_bytes,disk_bytes;
 };
 struct mos_prefix_restore_receipt {mos_mem_u64 ticket;mos_mem_u32 consumed,tier;};
 int mos_prefix_snapshot_budget(mos_mem_u64 descriptor,mos_mem_u64 tokens,mos_mem_u64 backing,mos_mem_u64 *);
