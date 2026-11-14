@@ -106,7 +106,7 @@ ports. Resume verifies schema before a fresh mapping; Native frame operands
 are rebound before the next actual restore post. No old Image pointer is
 dereferenced while parked, and no separate codec, cache or transport exists.
 
-`python3 serve/offload/checkpoint-parking-test.py` compiles the actual C model
+`python3 tests/checkpoint_provider.py` compiles the actual C model
 adapters with this Rust provider and the original mapping/schema/frame code.
 It covers stale Commit, busy admission, no early publication, immutable saved
 Version, schema mismatch before remap, new fenced VA, pending ownership and

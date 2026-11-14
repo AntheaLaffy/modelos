@@ -3,7 +3,7 @@
 """Actual model adapters -> single Rust provider/mapping/schema/frame; CPU only."""
 from pathlib import Path
 import subprocess,tempfile,sys
-ROOT=Path(__file__).resolve().parents[2];sys.path.insert(0,str(ROOT))
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from tools.offload.context_recorder import function_span
 from serve.image.checkpoint import encode
 source=(ROOT/'serve/offload/model.c').read_text();bodies=[]
@@ -20,7 +20,7 @@ import struct
 blob=encode(dict(running=running,positional=[main,draft],page_map_bytes=16),struct.pack('<4i',1,0,0,1),128)
 with tempfile.TemporaryDirectory(prefix='modelos-checkpoint-provider-') as temporary:
     d=Path(temporary);(d/'host.rs').write_text(rust);(d/'schema.bin').write_bytes(blob)
-    fixture=(ROOT/'os/mem/prefix/tests/provider.c').read_text().replace('/* ACTUAL_MODEL_ADAPTERS */','\n'.join(bodies));(d/'check.c').write_text(fixture)
+    fixture=(ROOT/'tests/checkpoint-provider.c').read_text().replace('/* ACTUAL_MODEL_ADAPTERS */','\n'.join(bodies));(d/'check.c').write_text(fixture)
     subprocess.run(['rustc','--edition=2021','--crate-type=staticlib','-C','opt-level=1',str(d/'host.rs'),'-o',str(d/'host.a')],check=True)
     subprocess.run(['cc','-std=gnu11','-O1','-g','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-fsanitize=address,undefined','-Wl,--gc-sections','-I',str(ROOT),str(d/'check.c'),str(d/'host.a'),'-ldl','-lpthread','-lm','-o',str(d/'check')],check=True)
     subprocess.run([str(d/'check'),str(d/'schema.bin')],check=True)
