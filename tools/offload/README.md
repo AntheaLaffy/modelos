@@ -15,3 +15,14 @@ Run python3 serve/core/strata-model-memory-test.py for that host ABI check.
 A successful rebuild or ownership check does not establish complete capture
 coverage or ModelOS output agreement. Missing source-write coverage still
 fails the capture; failed recordings are retained.
+
+source_annotations.py annotates the original Prefill mapped grouping allocation
+in the existing annotated source tree. Its ids range is written by the GPU;
+slot, src and bounds are CPU inputs. The ranges are separate, including when
+they share a page. This closes an omitted source annotation without widening
+the recorder's device-output mask to neighboring CPU state. Run
+python3 -m unittest tools.offload.test_source_annotations for the host ABI check.
+
+Apply with python3 tools/offload/source_annotations.py <annotated-source>,
+then rebuild that existing original engine before capturing again. A successful
+host annotation check alone does not establish complete capture coverage.
