@@ -84,7 +84,9 @@ static int post_open(struct mos_text_model *model, bool routed, const char *nati
         return -EBUSY;
     if(routed && (!native_name || strlen(native_name)>=sizeof(call.native_name)))return -EINVAL;
     call = (struct text_call){.model = model, .routed = routed, .image = 1, .in = in, .out = out, .bytes = bytes, .capacity = capacity};
-    if(routed)strcpy(call.native_name,native_name);
+    /* `strcpy` is not in the compiled image's symbol set (only memcpy is), so copy the length the
+     * guard above just bounded -- same bytes, no new libc dependency in a freestanding build. */
+    if(routed)memcpy(call.native_name,native_name,strlen(native_name)+1);
     if (profiling) {
         call.posted = role_now_ns();
     }
