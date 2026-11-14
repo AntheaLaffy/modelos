@@ -85,3 +85,17 @@ print(module,'vllm032-r8/'+module.name,p.hex())
     kernel.arguments(&mut cb,&args).unwrap();let base=kernel.parameter_base as usize;
     assert_eq!(&cb[base..base+64],&l.parameters);assert_eq!(kernel.shared_section_bytes,1024);
 }
+
+#[test]
+fn selected_image_width_controls_arguments_and_the_complete_table_span() {
+    let image=EmbeddingRms{rows:3,hidden:1024,vocabulary:151936,
+        token_ids_i32:0x300000000,embedding_weight:0x100000000,norm_weight:0x200000000,
+        raw_embedding:0x400000000,normalized:0x500000000};
+    let launch=image.build().unwrap();
+    assert_eq!((word(&launch.parameters,40),word(&launch.parameters,44)),(3,1024));
+    // Original0.6B embedding tensor is311164928B; an adjacent private output
+    // is valid, while even16B inside that source tensor would clobber weights.
+    let adjacent=EmbeddingRms{raw_embedding:image.embedding_weight+311164928,..image};
+    assert!(adjacent.build().is_ok());
+    assert!(EmbeddingRms{raw_embedding:adjacent.raw_embedding-16,..image}.build().is_err());
+}

@@ -50,7 +50,7 @@ class VllmOwnerAbiTests(unittest.TestCase):
                         for s in SPECS if not s.get('function_only')}
             self.assertEqual(actual, expected)
             from tools.runtime import exports
-            symbols = exports([library], nm="nm")
+            symbols = exports([out/"libmodelos_core.rlib"], nm="nm")
             for name in ('mos_native_vllm8b_arena_bytes_v1', 'mos_native_vllm8b_arena_align_v1',
                          'mos_native_vllm8b_compose_step_v2', 'mos_native_vllm8b_prepare_metadata_v1',
                          'mos_native_vllm8b_bind_metadata_v1', 'mos_native_vllm8b_resolve_call_v2'):

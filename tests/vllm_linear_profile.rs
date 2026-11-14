@@ -91,3 +91,17 @@ fn unsupported_shapes_and_invalid_full_spans_fail_before_emission() {
         assert!(matches!(x.build(), Err(Error::Bounds)));
     }
 }
+
+#[test]
+fn image_dimensions_drive_the_original_argument_fields_and_overflow_rejects() {
+    let mut input=linear(Stage::Qkv,1);
+    input.dimensions=modelos_gpu_native::vllm_linear::Dimensions{
+        hidden:1024,query:2048,kv:1024,intermediate:3072,vocabulary:151936};
+    let launch=input.build().unwrap();
+    assert_eq!((launch.grid,launch.block),([1024,1,1],[32,4,1]));
+    let p=launch.parameters();
+    assert_eq!(u32::from_le_bytes(p[68..72].try_into().unwrap()),4096);
+    assert_eq!(u32::from_le_bytes(p[72..76].try_into().unwrap()),1024);
+    input.dimensions.kv=u32::MAX;
+    assert!(matches!(input.build(),Err(Error::Bounds)));
+}

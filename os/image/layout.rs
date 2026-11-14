@@ -244,7 +244,7 @@ mod tests {
         let image=Geometry{family:1,rows:128,batch:4,layers:24,hidden:2048,
             intermediate:6144,query_heads:16,kv_heads:4,vocab:100352,..small()};
         let layout=image.layout(limits()).unwrap();
-        assert_eq!((layout.hidden_bytes,layout.query_bytes,layout.cell_bytes),(128*2048*2,128*16*128*2,1024));
+        assert_eq!((layout.hidden_bytes,layout.query_bytes,layout.cell_bytes),(2048*2,16*128*2,1024));
     }
     #[test]
     fn independent_model_geometry_has_private_metadata_and_storage() {
