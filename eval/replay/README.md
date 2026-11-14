@@ -53,6 +53,13 @@ it is the only point whose median is above 100 us. The other 143 sum to about
 the kernel, not kernel cost. **Boundary:** one job, one `ProgramKind`; the
 records say nothing about speed, only what the device stamped.
 
+What the table does **not** cover, measured on the same job: the 144 points of
+one Step span 19.2 ms from first start to last end, the point durations sum to
+2.9 ms, and the 16.2 ms between them is the host polling while the device runs.
+The decode window itself is ~143 ms. So the table prices the Ops a policy moves
+and leaves the poll outside it; a replay that adds the table up and calls the sum
+a Step would be short by an order of magnitude. That gap is row 179's open item.
+
 ## Three facts the replay has to get right, each measured
 
 1. **A phase line is not a second interval.** `os/platform/profile.h` says so
