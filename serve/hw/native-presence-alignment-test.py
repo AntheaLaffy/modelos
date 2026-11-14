@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Actual native presence probe against the real platform stream alignment contract."""
+from pathlib import Path
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[2]
+
+
+def function(path, prefix):
+    source = (root / path).read_text()
+    start = source.index(prefix)
+    opening = source.index('{', start)
+    depth, end = 1, opening + 1
+    while depth:
+        depth += (source[end] == '{') - (source[end] == '}')
+        end += 1
+    return source[start:end] + '\n'
+
+
+prefix = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include <errno.h>
+#include <alloca.h>
+typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
+#include "serve/engine/native-descriptor.h"
+struct mos_object_id {u64 value;};
+struct source_image {
+ u64 bytes;u32 program_family;void *reader;
+ int (*acquire)(void *,struct mos_object_id *,u64 *);
+ int (*put)(void *);
+};
+static struct source_image source_default_image;
+static u8 native_expected_header[sizeof(struct mos_native_model_header)];
+static u8 disk_page[4096];static u64 disk_bytes;static u32 reads,closes;
+struct mos_strata_disk {int unused;};static struct mos_strata_disk disk;
+static struct {struct mos_strata_disk *disk;u64 token,bytes;} native_stream;
+static int role_native_image_stream_open(void **reader,u64 *bytes){
+ native_stream.disk=&disk;native_stream.token=7;native_stream.bytes=disk_bytes;
+ *reader=(void *)7;*bytes=disk_bytes;return 0;
+}
+static u32 mos_strata_disk_read_limit(struct mos_strata_disk *d){assert(d==&disk);return 1U<<20;}
+static int mos_strata_disk_read(struct mos_strata_disk *d,u64 sector,void *target,u32 bytes){
+ assert(d==&disk&&!sector&&bytes==512&&!((u64)target&511));
+ memcpy(target,disk_page,bytes);reads++;return 0;
+}
+static int role_native_image_stream_close(void *reader){
+ assert(reader==(void *)7);native_stream.disk=NULL;closes++;return 0;
+}
+static int mos_role_object_location(struct mos_object_id id,u64 *p,u64 *n,u32 *t){
+ (void)id;(void)p;(void)n;(void)t;return -ENODEV;
+}
+static void *role_va(u64 p){return (void *)(uintptr_t)p;}
+'''
+code = prefix
+code += function('serve/platform/image.c', 'int role_native_image_stream_read(')
+code += function('serve/engine/native-owner.c', 'static int source_image_present(')
+code += r'''
+__attribute__((noinline)) static int shifted_stack(unsigned bytes){
+ volatile u8 *space=alloca(bytes+16);space[0]=1;space[bytes]=2;
+ int present=source_image_present();assert(space[0]==1&&space[bytes]==2);return present;
+}
+int main(void){
+ for(u32 version=2;version<=3;version++){
+  memset(disk_page,0,sizeof(disk_page));
+  struct mos_native_model_header h={.version=version,.header_bytes=4096,.bytes=20480,
+   .weights_offset=4096,.weights_bytes=4096,.rope_offset=8192,.rope_bytes=4096,
+   .programs_offset=12288,.programs_bytes=4096,.tensors=1,.programs=1,
+   .attention_backend=1,.attention_maximum=2};
+  memcpy(h.magic,"MOSNAT01",8);memcpy(disk_page,&h,sizeof(h));
+  memcpy(native_expected_header,&h,sizeof(h));disk_bytes=h.bytes;source_default_image.bytes=h.bytes;
+  if(version==3){
+   struct mos_native_descriptor_locator loc={.offset=16384,.bytes=128,.version=1};
+   memcpy(loc.magic,"MOSDESC1",8);memcpy(disk_page+sizeof(h),&loc,sizeof(loc));
+  }
+  for(u32 shift=16;shift<=512;shift+=16)assert(shifted_stack(shift)==1);
+ }
+ assert(reads==64&&closes==64&&!native_stream.disk);return 0;
+}
+'''
+with tempfile.TemporaryDirectory(prefix='modelos-native-presence-') as directory:
+    binary = Path(directory) / 'check'
+    subprocess.run(['cc', '-O0', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-I', str(root),
+                    '-x', 'c', '-', '-o', str(binary)], input=code, text=True, check=True)
+    subprocess.run([str(binary)], check=True)
+print('PASS actual native presence/platform read: aligned v2/v3 header reads at 64 caller stack offsets')
