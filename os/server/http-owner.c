@@ -258,7 +258,8 @@ static void poll_flash_control(void) {
         if (rc<0) {
             /* Retain a partial activation with every accepted/uncertain Op. */
             flash_failed=true;
-            pr_info("ROLE_FLASH_HTTP_LOAD_ERROR status=%d retained=1\n",rc);
+            pr_info("ROLE_FLASH_HTTP_LOAD_ERROR status=%d phase=%u retained=1\n",rc,
+                mos_engine_image_phase(flash_loading));
         }
     }
     if (flash_park_requested && flash_instance && !flash_failed) {

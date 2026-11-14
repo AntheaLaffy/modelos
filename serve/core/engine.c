@@ -174,6 +174,9 @@ int mos_engine_native_copy(struct engine_instance **out) {
  return rc==1?0:rc;
 }
 u32 mos_engine_instance_format(struct engine_instance *c) {return c?c->format:MOS_IMAGE_UNKNOWN;}
+/* The activation phase a Graph load reached, so a failure names where it
+ * stopped instead of only the errno. */
+u32 mos_engine_image_phase(struct engine_instance *c) {return c?c->load_phase:0;}
 u64 mos_engine_instance_image(struct engine_instance *c) {return c?c->image_key:0;}
 const char *mos_engine_instance_name(struct engine_instance *c) {
  if(!c)return NULL;

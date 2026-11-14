@@ -113,6 +113,8 @@ int mos_engine_native_copy(struct engine_instance **context);
 u64 mos_engine_native_model_key(void);
 int mos_engine_image_poll(struct engine_instance *context);
 u64 mos_engine_instance_image(struct engine_instance *context);
+/* The activation phase a Graph load reached when it failed. */
+u32 mos_engine_image_phase(struct engine_instance *context);
 const char *mos_engine_instance_name(struct engine_instance *context);
 const char *mos_instance_model_name(u64 instance);
 u64 mos_instance_image_key(u64 instance); /* stable until logical Instance destroy */
