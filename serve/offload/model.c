@@ -10,6 +10,7 @@
 #include "../memory/policy.h"
 #include "../../os/platform/profile.h"
 #include "../../os/platform/native.h"
+#include "../hw/copy-engine-transfer.h"
 #include "../image/policy.h"
 #include "../core/core.h"
 #include "../core/strata-mtp.h"
@@ -135,8 +136,8 @@ struct joint_owner {
  struct joint_object text_meta,text_linear,text_table;
  struct mos_text_model *text;const void *text_json;
  u32 text_phase;int text_result;
- struct mos_native_channel channel,copy_channel,upload_channel;u64 copy_lease,upload_lease;
- bool copy_initialized,upload_initialized;
+ struct mos_native_channel channel;
+ struct mos_ce_transfer copy_transfer,upload_transfer;
  u64 patch_steps,patch_points,patch_invalid;
  struct mos_strata_graph_submission *submissions;
  struct mos_strata_graph_fence *fences;
@@ -972,45 +973,27 @@ static int joint_channel_get(struct joint_owner *o) {
  o->context_current=o->context_bound&&epoch!=~0ULL&&o->context_epoch==epoch;
  return mos_native_channel_init(&o->channel,&native_aliases);
 }
-/* The copy-engine channel (the boot's third recorded context), leased for the prompt path only: its Expert copies run on their
- * own copy engine while the compute channel works. Best effort: without the context, or when it is busy, the copies stay on
- * the compute channel. */
+/* Prompt transfer owners borrow the available CE queues on their own runlists.
+ * LIST and Expert publications join on the device; pool/credit lifetime belongs
+ * to the same Rust transfer owner used by ObjectMemory Moves. */
 static int joint_copy_get(struct joint_owner *o) {
  o->prefill.use_cc=false;
- if((o->copy_lease&&!o->copy_initialized)||(o->upload_lease&&!o->upload_initialized))return -EUCLEAN;
  if(!o->policy.use_copy_channel)return 0;
- struct mos_native_channel *channels[]={&o->copy_channel,&o->upload_channel};
- u64 *leases[]={&o->copy_lease,&o->upload_lease};
- bool *initialized[]={&o->copy_initialized,&o->upload_initialized};
- for(u32 n=0;n<ARRAY_SIZE(channels);n++) {
-  if(*leases[n])continue;
-  u32 index=m3_native_copy_channel();if(index==~0U)break;
-  struct mos_native_aliases aliases;
-  int rc=m3_native_channel_acquire_on(index,&aliases,leases[n]);
-  if(rc){if(*leases[n])return -EUCLEAN;break;}
-  if(!*leases[n])return -EUCLEAN;
-  struct mos_native_channel_aliases native_aliases;memcpy(&native_aliases,&aliases,sizeof(aliases));
-  rc=mos_native_channel_init(channels[n],&native_aliases);
-  if(rc)return -EUCLEAN; /* An acquired, uninitialized lease remains owned. */
-  *initialized[n]=true;
- }
- o->prefill.use_cc=o->copy_lease!=0;
+ int rc=mos_ce_transfer_acquire(&o->copy_transfer);
+ if(rc)return o->copy_transfer.lease?rc:0;
+ o->prefill.use_cc=true;
+ rc=mos_ce_transfer_acquire(&o->upload_transfer);
+ if(rc&&o->upload_transfer.lease)return rc;
+ struct mos_native_channel *expert=mos_ce_transfer_channel(&o->copy_transfer);
+ struct mos_native_channel *upload=mos_ce_transfer_channel(&o->upload_transfer);
  pr_info("ROLE_FLASH_COPY_CHANNELS queues=%u expert_token=%u descriptor_token=%u\n",
-  (u32)!!o->copy_lease+(u32)!!o->upload_lease,o->copy_lease?o->copy_channel.aliases.token:0,
-  o->upload_lease?o->upload_channel.aliases.token:0);
+  (u32)!!expert+(u32)!!upload,expert?expert->aliases.token:0,upload?upload->aliases.token:0);
  return 0;
 }
 static int joint_copy_put(struct joint_owner *o) {
  if(o->prefill.cticket||o->prefill.upload_ticket||(o->prefill.disk_ticket&&o->prefill.disk_cc))return -EBUSY;
- if((o->copy_lease&&!o->copy_initialized)||(o->upload_lease&&!o->upload_initialized))return -EUCLEAN;
- if(o->upload_lease) {
-  int rc=m3_native_channel_release(o->upload_lease,mos_native_put(&o->upload_channel));if(rc)return rc;
-  o->upload_lease=0;o->upload_initialized=false;
- }
- if(o->copy_lease) {
-  int rc=m3_native_channel_release(o->copy_lease,mos_native_put(&o->copy_channel));if(rc)return rc;
-  o->copy_lease=0;o->copy_initialized=false;
- }
+ int rc=mos_ce_transfer_release(&o->upload_transfer);if(rc)return rc;
+ rc=mos_ce_transfer_release(&o->copy_transfer);if(rc)return rc;
  o->prefill.use_cc=false;
  return 0;
 }

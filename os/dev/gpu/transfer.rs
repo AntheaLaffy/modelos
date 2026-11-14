@@ -182,14 +182,26 @@ pub unsafe extern "C" fn mos_ce_transfer_acquire(t: *mut Transfer) -> i32 {
     let rc =
         m3_native_channel_acquire_on(index, aliases.as_mut_ptr(), ptr::addr_of_mut!((*t).lease));
     if rc != 0 {
-        return rc;
+        return if (*t).lease != 0 { -117 } else { rc };
     }
+    if (*t).lease == 0 { return -117; }
     let rc = mos_native_channel_init(ptr::addr_of_mut!((*t).channel), aliases.as_ptr());
     if rc == 0 {
         (*t).initialized = 1
     }
     rc
 }
+/// Borrow this owner's initialized channel for a caller-built native batch.
+/// Keep this owner and every batch operand alive through exact native poll.
+/// release() also checks the channel's own credit, independently of Linear.
+#[no_mangle]
+pub unsafe extern "C" fn mos_ce_transfer_channel(t: *mut Transfer) -> *mut Channel {
+    if t.is_null() || (*t).lease == 0 || (*t).initialized == 0 {
+        return ptr::null_mut();
+    }
+    ptr::addr_of_mut!((*t).channel)
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn mos_ce_transfer_start(
     t: *mut Transfer,
@@ -239,7 +251,7 @@ pub unsafe extern "C" fn mos_ce_transfer_release(t: *mut Transfer) -> i32 {
     if (*t).lease == 0 {
         return 0;
     }
-    if (*t).movement.ticket != 0 {
+    if (*t).movement.ticket != 0 || (*t).channel.in_flight() {
         return -16;
     }
     if (*t).initialized == 0 {

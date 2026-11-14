@@ -59,7 +59,9 @@ static int mos_expert_input_poll_unused(struct mos_expert_input *i) {assert(!i);
 #define mos_expert_input_poll mos_expert_input_poll_unused
 static int mos_expert_input_retire_unused(struct mos_expert_input *i) {assert(!i);return -16;}
 #define mos_expert_input_retire mos_expert_input_retire_unused
-struct joint_owner {struct prefill_path prefill;struct mos_native_channel channel,copy_channel,upload_channel;u64 upload_lease;};
+struct fixture_ce {struct mos_native_channel channel;u64 lease;};
+struct joint_owner {struct prefill_path prefill;struct mos_native_channel channel;struct fixture_ce copy_transfer,upload_transfer;};
+static struct mos_native_channel *mos_ce_transfer_channel(struct fixture_ce *t){return &t->channel;}
 struct mos_prefill_geometry {u32 n;};
 static const struct mos_prefill_geometry mos_prefill_geometry={2048};
 static int prefill_ple_progress(struct prefill_path *p) {assert(!p->ple_job.active);return 1;}
@@ -150,7 +152,7 @@ int main(void) {
  /* Route-only arm has no H readback. Retiring D alone would race the wall
   * marker and allow run_start to rewrite commands still in use. */
  p->copies=0;p->run.count=0;p->share_wall_route=1;p->share_wall_set=1;
- p->stage.va=0x90000;p->list.va=0xa0000;p->run.used=4096;p->host.va=0xc0000;p->group_tables.va=0xb0000;p->table_bytes=8192;owner.copy_channel.aliases.token=77;
+ p->stage.va=0x90000;p->list.va=0xa0000;p->run.used=4096;p->host.va=0xc0000;p->group_tables.va=0xb0000;p->table_bytes=8192;owner.copy_transfer.channel.aliases.token=77;
  assert(!prefill_run_post(&owner));
  assert(posted_done==push+PF_SEM_END/4 && posted_value==1);
  u32 *route_tail=push+PF_PUSH/4+p->push_words-14;
@@ -264,7 +266,7 @@ int main(void) {
  assert(marker[14]==0x20050017 && marker[19]==4099);
  /* Both copy engines now have their own publication and credit. The
   * descriptor CE fences LIST; Expert CE commands contain no descriptor DMA. */
- owner.upload_lease=2;owner.upload_channel.aliases.token=88;
+ owner.upload_transfer.lease=2;owner.upload_transfer.channel.aliases.token=88;
  assert(!prefill_run_start(&owner));assert(p->cwords==0);
  p->run.count=1;p->run.root=0x60000;p->run.used=4096;p->copies=2;
  assert(!prefill_run_post(&owner));

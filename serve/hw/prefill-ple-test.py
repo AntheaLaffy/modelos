@@ -35,7 +35,9 @@ static int mos_expert_input_poll_unused(struct mos_expert_input *i) {assert(!i);
 #define mos_expert_input_poll mos_expert_input_poll_unused
 static int mos_expert_input_retire_unused(struct mos_expert_input *i) {assert(!i);return -16;}
 #define mos_expert_input_retire mos_expert_input_retire_unused
-struct joint_owner {struct prefill_path prefill;struct {struct mos_strata_instance_binding binding;} instance;int channel,copy_channel,upload_channel;};
+struct fixture_ce {int channel;};
+struct joint_owner {struct prefill_path prefill;struct {struct mos_strata_instance_binding binding;} instance;int channel;struct fixture_ce copy_transfer,upload_transfer;};
+static int *mos_ce_transfer_channel(struct fixture_ce *t){return &t->channel;}
 static const struct {u32 n;} mos_prefill_geometry={2560};
 static u64 clock_ns;static unsigned gpu_pending,gpu_polls;static int gpu_error,submit_error;
 static u64 role_now_ns(void){return clock_ns+=10;}

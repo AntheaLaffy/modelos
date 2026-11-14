@@ -54,12 +54,14 @@ struct prefill_path {
  u64 share_gpu_first_ns,ticket,cticket,upload_ticket;u32 ring_epoch,disk_groups;bool disk_cc,use_cc,share_gpu_pending;
  struct joint_object push;struct {bool active;} ple_job;
 };
+struct fixture_ce {struct mos_native_channel channel;u64 lease;bool initialized;};
+static struct mos_native_channel *mos_ce_transfer_channel(struct fixture_ce *t){return &t->channel;}
 struct joint_owner {
  struct prefill_path prefill;struct mos_expert_layer layers[3];
  struct joint_object expert_stage,frame;u64 expert_stride,placement_command_offset,expert_command_offset,release_offset,copy_release_offset;
  struct mos_expert_backing expert_spare[3];u32 expert_slots,expert_keys[3],expert_layers[3];u64 expert_offsets[3];
  struct {u64 va;} expert_pool;struct mos_native_dma placement_copies[96];
- struct mos_native_channel channel,copy_channel,upload_channel;u64 copy_lease,upload_lease,channel_lease,context_epoch;bool context_current,context_bound,copy_initialized,upload_initialized;
+ struct mos_native_channel channel;struct fixture_ce copy_transfer,upload_transfer;u64 channel_lease,context_epoch;bool context_current,context_bound;
 };
 static struct joint_owner owner;static struct mos_native_dma submitted;
 static unsigned char stage_ram[32768] __attribute__((aligned(4096))),ring[16][48];static u64 sem[64];
@@ -78,12 +80,12 @@ int mos_native_dma_pushbuffer(const struct mos_native_dma *copy,u32 *commands) {
  assert(commands==(u32 *)(stage_ram+owner.placement_command_offset));memset(commands,0,17*4);return 0;
 }
 int mos_native_post(struct mos_native_channel *channel,u64 push,u32 words,u32 *done,u32 value,u64 *ticket) {
- assert(channel==(owner.prefill.use_cc?&owner.copy_channel:&owner.channel));
+ assert(channel==(owner.prefill.use_cc?&owner.copy_transfer.channel:&owner.channel));
  assert(push==(uintptr_t)stage_ram+owner.placement_command_offset&&words==17&&done==(u32 *)sem&&value==1);
  *ticket=88;return unknown_post?-EIO:0;
 }
 int mos_native_poll(struct mos_native_channel *channel,u64 ticket) {
- assert(ticket==88&&channel==(owner.prefill.disk_cc?&owner.copy_channel:&owner.channel));
+ assert(ticket==88&&channel==(owner.prefill.disk_cc?&owner.copy_transfer.channel:&owner.channel));
  if(gpu_error)return gpu_error;if(gpu_hold)return 0;
  if(!gpu_copied){memcpy((void *)(uintptr_t)submitted.destination,(const void *)(uintptr_t)submitted.source,submitted.bytes);gpu_copied=true;}
  return 1;
@@ -91,6 +93,11 @@ int mos_native_poll(struct mos_native_channel *channel,u64 ticket) {
 u32 mos_native_put(const struct mos_native_channel *c){(void)c;return 1;}
 static int m3_native_channel_release(u64 lease,u32 put){assert(lease&&put==1);release_calls++;return 0;}
 static u64 m3_gpu_context_epoch_on(u32 index){assert(!index);return 9;}
+static int mos_ce_transfer_release(struct fixture_ce *t) {
+ if(!t->lease)return 0;
+ int rc=m3_native_channel_release(t->lease,mos_native_put(&t->channel));
+ if(!rc){t->lease=0;t->initialized=false;}return rc;
+}
 static int prefill_submit(struct joint_owner *o) {
  assert(!o->prefill.share_gpu_pending);o->prefill.ticket=o->prefill.cticket=0;
  sem[(PF_SEM_G0+8)/8]=55;return 0;
@@ -112,7 +119,7 @@ static void fresh(void) {
  }
  for(unsigned l=0;l<3;l++)owner.layers[l].format=&format;
  owner.prefill.push.cpu=sem;owner.prefill.use_cc=true;owner.frame.cpu=sem;owner.frame.va=(uintptr_t)sem;
- owner.expert_stride=4096;owner.copy_lease=2;owner.copy_initialized=true;owner.channel_lease=1;
+ owner.expert_stride=4096;owner.copy_transfer.lease=2;owner.copy_transfer.initialized=true;owner.channel_lease=1;
  /* Actual zero-VRAM-cache stage path: one max-Expert prefix plus command
   * capacity, without allocating a spare for each absent cache layer. */
  assert(!expert_stage_start(&owner));assert(owner.expert_command_offset==4096);

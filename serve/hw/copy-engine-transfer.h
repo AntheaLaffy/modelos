@@ -22,6 +22,11 @@ struct mos_ce_transfer {
  */
 int mos_ce_transfer_acquire(struct mos_ce_transfer *transfer);
 
+/* Borrow for a caller-built native batch; NULL unless acquired/initialized.
+ * The owner and operands survive exact native poll. release refuses a live
+ * channel credit even when no Linear copy was started. */
+struct mos_native_channel *mos_ce_transfer_channel(struct mos_ce_transfer *transfer);
+
 /* Acquire separately, then start with the owner's mapped command/completion
  * storage. This separation lets policy handle CE contention before publishing
  * an ObjectMemory move. It never borrows or changes the compute channel.

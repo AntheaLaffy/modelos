@@ -54,11 +54,13 @@ int mos_native_post(struct mos_native_channel *c, u64 push, u32 words,
     assert(c->aliases.token == 0x400d0003 && push == 0x1000 && words == 17);
     assert(release == &completion && value == 3);
     *ticket = ++posts;
+    c->pending_ticket = *ticket;
     return 0;
 }
 int mos_native_poll(struct mos_native_channel *c, u64 ticket)
 {
     assert(c->aliases.token == 0x400d0003 && ticket == posts);
+    if (poll_rc == 1) c->pending_ticket = 0;
     return poll_rc;
 }
 static int start(struct mos_ce_transfer *t, u64 bytes)
@@ -105,10 +107,23 @@ int main(void)
     posted = posts;
     assert(mos_ce_transfer_poll(&t) == -ECANCELED && posts == posted);
     assert(!mos_ce_transfer_release(&t));
+    /* A caller-built batch uses the SAME lease and exact native credit. */
+    assert(!mos_ce_transfer_acquire(&t));
+    struct mos_native_channel *borrowed = mos_ce_transfer_channel(&t);
+    assert(borrowed == &t.channel);
+    u64 ticket;
+    assert(!mos_native_post(borrowed, 0x1000, 17, &completion, 3, &ticket));
+    assert(!t.move.ticket && borrowed->pending_ticket);
+    assert(mos_ce_transfer_release(&t) == -EBUSY);
+    poll_rc = 0; assert(!mos_native_poll(borrowed, ticket));
+    assert(mos_ce_transfer_release(&t) == -EBUSY);
+    poll_rc = 1; assert(mos_native_poll(borrowed, ticket) == 1);
+    assert(!mos_ce_transfer_release(&t) && !mos_ce_transfer_channel(&t));
     /* A malformed inherited context does not silently return its lease. */
     init_rc = -EINVAL;
     assert(mos_ce_transfer_acquire(&t) == -EINVAL && t.lease && !t.initialized);
     assert(mos_ce_transfer_acquire(&t) == -EINVAL);
     assert(mos_ce_transfer_release(&t) == -EINVAL && t.lease);
+    assert(!mos_ce_transfer_channel(&t));
     return 0;
 }

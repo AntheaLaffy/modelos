@@ -42,7 +42,9 @@ struct prefill_path {
  u64 upload_ns,post_ns,complete_wait_ns;
  u64 share_last_copies,share_gpu_ns[48],share_gpu_n[48];u32 walk_layer;
 };
-struct joint_owner {struct prefill_path prefill;int copy_channel,upload_channel;};
+struct fixture_ce {int channel;};
+struct joint_owner {struct prefill_path prefill;struct fixture_ce copy_transfer,upload_transfer;};
+static void *mos_ce_transfer_channel(struct fixture_ce *t){return &t->channel;}
 static u32 sem[32],need_cpu,cpu_done,waits,hold_readback,posted;
 static u64 ticks;
 static int copy_result=1,upload_result=1;static u32 copy_polls,upload_polls,use_upload;

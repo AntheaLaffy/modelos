@@ -39,3 +39,12 @@ continuation, so the full Program fence also covers the record. Each patch
 uses 34 FE words. Serving emits the records after the full fence and before
 reuse; missing observations remain explicit. These are rendezvous intervals,
 not per-kernel active time. The former completion-spacing estimator is removed.
+
+
+`transfer` is the shared owner of copy-channel leases for both linear Moves
+and caller-built native batches. `mos_ce_transfer_channel` borrows its initialized
+channel; the owner stays alive through exact native ticket retirement. Return
+checks both Linear's ticket and the channel's own FIFO credit. Flash uses two
+instances of this owner for LIST and Expert publications; its former C pool
+acquisition/return loop is deleted. An uncertain acquisition or failed return
+retains the lease instead of making it available to another owner.
