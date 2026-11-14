@@ -38,21 +38,21 @@ class SourceDevice(unittest.TestCase):
             for i in range(2):
                 path=root/f'native{i}.bin';path.write_bytes(bytes(512))
                 native.append(dict(disk=dict(path=str(path),device='vd'+chr(97+i),bytes=512)))
-            from serve.image.test_flash_container import inputs
+            from tests.test_flash_parts import inputs
             pack,code,init=inputs(root)
             manifest=root/'model.json';manifest.write_text(json.dumps(dict(source_pack=str(pack))))
             source=source_input(dict(manifest=str(manifest)),native,code,init,root/'container')
             self.assertEqual(source['device'],'vdc')
-            self.assertEqual(source['replaced_path'],str(pack))
-            self.assertGreater(source['bytes'],pack.stat().st_size)
+            self.assertEqual(source['path'],str(pack))
+            self.assertEqual(source['bytes'],pack.stat().st_size)
             result=attach_all(dict(data_disks=[dict(path=str(pack))]),
-                [r['disk'] for r in native]+[source],insert_scene_inputs=True)
+                [r['disk'] for r in native]+[source,source['parts_disk']],insert_scene_inputs=True)
             self.assertEqual([r['path'] for r in result['data_disks']],
-                [r['disk']['path'] for r in native]+[source['path']])
+                [r['disk']['path'] for r in native]+[source['path'],source['parts_disk']['path']])
             self.assertTrue(all(r['immutable'] for r in result['artifacts']))
 
     def test_actual_platform_port_uses_the_selected_descriptor(self):
-        repo=Path(__file__).resolve().parents[2]
+        repo=Path(__file__).resolve().parents[1]
         text=(repo/'os/platform/image.c').read_text()
         a=text.index('static const char *role_image_source_name(');b=text.index('\n}',a)+2
         code='''

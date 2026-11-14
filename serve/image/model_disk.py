@@ -67,16 +67,19 @@ def catalog_inputs(inputs, default_catalog=None):
 
 
 def source_input(data_report, native_catalog, programs, initializer, output):
-    """The selected Flash Image owns its weights, Programs and initializer."""
+    """One readonly weight pack plus its own small cold-parts device."""
     if data_report is None:return None
     manifest=json.loads(Path(data_report['manifest']).read_text())
-    from serve.image.flash_container import prepare
-    disk=prepare(manifest['source_pack'],programs,initializer,output)
-    disk['device']='vd'+chr(ord('a')+len(native_catalog))
+    from serve.image.flash_parts import prepare
+    parts=prepare(manifest['source_pack'],programs,initializer,output)
+    disk=dict(path=parts['weights']['path'],bytes=parts['weights']['bytes'],
+              device='vd'+chr(ord('a')+len(native_catalog)))
     device_index(disk['device'])
     if disk['path'] in {r['disk']['path'] for r in native_catalog}:
         raise ValueError('Flash and Native Images must name distinct model disks')
-    return disk
+    parts['device']='vd'+chr(ord('a')+len(native_catalog)+1);device_index(parts['device'])
+    parts['source']=dict(disk)
+    return dict(disk,parts_disk=parts)
 
 
 def tokenizer_input(row):

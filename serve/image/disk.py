@@ -53,11 +53,19 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
     external_parts=external_parts or {}
     if external_parts and (set(external_parts)!={7,8} or 8 not in source_disks):
         raise ValueError('External Flash Image needs both parts and its source identity')
+    if external_parts:
+        selected=source_disks[8]
+        first=external_parts[7];second=external_parts[8]
+        if any(first[k]!=second[k] for k in ('path','device','bytes','source')):
+            raise ValueError('Flash parts must share their selected metadata disk')
     for kind,disk in external_parts.items():
         rows=[r for r in layout if r['kind']==kind]
         if kind not in (7,8) or len(rows)!=1:raise ValueError('Missing external Flash part')
-        if disk['path']!=source_disks[8]['path'] or disk['device']!=source_disks[8]['device'] or disk['bytes']!=source_disks[8]['bytes']:
-            raise ValueError('Flash parts must belong to the selected model disk')
+        source=disk.get('source',{})
+        if any(source.get(k)!=source_disks[8][k] for k in ('path','device','bytes')):
+            raise ValueError('Flash parts must name the selected weight disk')
+        if disk['device']==source['device'] or disk['path']==source['path'] or Path(disk['path']).stat().st_size!=disk['bytes']:
+            raise ValueError('Flash metadata must use its separate bounded disk')
         row=rows[0];part=disk['part'];device=device_index(disk['device'])+1
         if row['physical'] or part['bytes']!=row['bytes'] or not part['offset'] or part['offset']%512 or part['offset']+part['bytes']>disk['bytes']:
             raise ValueError('External Flash part differs from its model disk')

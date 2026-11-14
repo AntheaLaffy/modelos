@@ -146,7 +146,7 @@ model = native_catalog[0]['model']
 native_disks = [row['disk'] for row in native_catalog]
 from serve.image.model_disk import source_input as model_source_input
 flash_source_disk=model_source_input(strata_data_report,native_catalog,strata_program_payload,strata_data_payload,OUT/"model-disks")
-model_disks = native_disks + ([flash_source_disk] if flash_source_disk else [])
+model_disks = native_disks + ([flash_source_disk,flash_source_disk["parts_disk"]] if flash_source_disk else [])
 # All new native weights live on model disks. Older input manifests remain
 # usable without silently embedding a whole checkpoint in the boot Image.
 if not model.get("disk_device"):
@@ -301,7 +301,7 @@ required_memory_mib=required_boot_memory(physical_end,image_inputs.get("role_mem
 image = prepare_disk(
     OUT, paths["images"], segments, arenas, a.code_only, external_natives=native_disks,
     source_disks={8:flash_source_disk} if flash_source_disk else None,
-    external_parts={kind:dict(flash_source_disk,part=flash_source_disk["parts"][str(kind)]) for kind in (7,8)} if flash_source_disk else None
+    external_parts={kind:dict(flash_source_disk["parts_disk"],part=flash_source_disk["parts_disk"]["parts"][str(kind)]) for kind in (7,8)} if flash_source_disk else None
 )
 shutil.copyfile(REPO / "kernel/modelos.config", OUT / ".config")
 run(
