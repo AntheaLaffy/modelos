@@ -16,6 +16,7 @@ The operator: "你去吧这些架构都落地, 我们说的这些也都用上, �
 Every lane now builds its pieces of the design until the code matches `docs/design.md`.
 - **One codebase.** Each piece replaces the old path in its area, and the old path is deleted in the same change. Git history keeps it. Raw data (`results/`, jobs, captures, logs) is never deleted.
 - **Open-source form.** Clear module boundaries, a README per top-level directory, tests next to the code, no dead code, no copies, no ad hoc scripts in the tree.
+- **The runtime core is Rust wherever possible** (quote 268: "运行时核心是 Rust 尽可能 rust"). Each piece is written in Rust and deletes the C it replaces in its area. Today the runtime in `serve/` is about 30k lines of Rust and 27k of C: `serve/offload` 7.8k C, `serve/core` 6.5k, `serve/hw` 3.6k, `serve/engine` 3.5k, `serve/platform` 2.3k, `serve/memory` 0.5k. C stays only at the Linux early-boot interface and for vendor ABI headers. Python is for build-time tools and evaluation only.
 - **No speed tests for now.** A piece is checked for function: it runs, and the output matches the reference engine. Timing waits until the design is complete.
 - **Every hardware mechanism in `docs/osdi/story.md` §3.4 is supported** ("这些都要支持"). Each gets one probe that it works, then its use in the piece that owns it.
 
