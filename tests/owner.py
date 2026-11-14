@@ -231,7 +231,7 @@ def witness(job, cfg):
         # route is not a model alias -- a request lands on whichever Instance
         # the URL names -- so a model that is not the carrier's default must be
         # activated first and then addressed by its numeric Instance id.
-        endpoint = None
+        endpoint_override = None
         activate = block.get("activate")
         if activate:
             import requests as _requests
