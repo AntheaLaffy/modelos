@@ -7,6 +7,7 @@ Cargo owns Rust module discovery; no source text is parsed by this linker.
 """
 import argparse
 import importlib.util
+import itertools
 import sys
 import types
 import unittest
@@ -75,16 +76,19 @@ def unit_inputs(repo):
     return crates, modules
 
 
+_suite_ids = itertools.count()
+
 def python_suite(repo, files):
     """Load adjacent files in a source namespace, including os/ and hyphens."""
     repo = Path(repo)
     suite = unittest.TestSuite()
+    namespace = "_modelos_unit_" + str(next(_suite_ids))
     for name in files:
         path = Path(name)
-        parent = "_modelos_unit"
+        parent = namespace
         parts = [(), *[path.parts[:i] for i in range(1, len(path.parts))]]
         for components in parts:
-            package = ".".join(("_modelos_unit", *components))
+            package = ".".join((namespace, *components))
             if package not in sys.modules:
                 module = types.ModuleType(package)
                 module.__path__ = [str(repo.joinpath(*components))]
