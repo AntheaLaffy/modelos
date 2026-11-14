@@ -1,6 +1,6 @@
 # ModelOS todo
 
-The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered todo here; lanes may add their progress and proposals to their own sections. The operator's words (quote 244): "尽可能不需要向你申请和协调, 你要给他们准备好 todo … 你作为 advisor, 去 steer 和管理他们, 给他们设置目标和 todo … 多个的话让他们自己想办法协商".
+The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered todo here, and it is the only one who edits this file. The operator's words (quote 244): "尽可能不需要向你申请和协调, 你要给他们准备好 todo … 你作为 advisor, 去 steer 和管理他们, 给他们设置目标和 todo … 多个的话让他们自己想办法协商".
 
 - Lanes work down their list without asking the coordinator.
 - When a lane finishes an item, it takes the next one and says so in its `cont.md`.
@@ -57,13 +57,21 @@ How the shared spots work:
 - **`dma` restructures `model.c` and `engine.c`.** Other lanes change them as their pieces need and say so in COORDINATION.md.
 - **The build is `codex`'s.** Since `cd5441fa` it finds each module and its tests by directory, so most moves need no build-script edit.
 - **`mod` lines in a crate's `lib.rs`** are one-line entries any lane adds for its own module.
-- **Every lane builds whatever is in the one tree, including the other lanes' uncommitted edits.** So each step is committed and pushed as soon as it builds (the standing rule "commit and push every step"), which keeps the tree building for the other lanes.
+- **Every lane builds whatever is in the one tree, including the other lanes' uncommitted edits.** So each step is committed and pushed as soon as it builds (the standing rule "commit and push every step"), and no lane ends a turn or starts a long step with edits in the tree that break the build.
 - **No lane waits on another.** If your piece needs a change in another lane's part, make the smallest change yourself, say so in COORDINATION.md, and carry on; the owner reviews it at its next turn. If a lane's edits break your build, write the exact file and line to that lane's `resume-msg.md`, then work on the parts of your piece that need no full build.
+
+
+**Relaxations kept after quotes 287 and 288** (the operator's own words are never relaxed; another rule is relaxed only when it blocked work):
+- The code ownership table is the operator's suggestion ("建议", quote 271), so `model.c`, `engine.c` and the build are open to every lane. The stricter version blocked work: on 11-14 at 14:08 `flash` found the Flash decode fault in `model.c` and only reported it, "Both files are DMA's" (`6b649a33`).
+- `AGENTS.md` lets code, documents and scripts be deleted (quote 265: "旧的不合理的删掉"), and allows one Image disk per model (`docs/design.md`; the three-model smoke needs them).
+- `docs/engineering.md` has no counting tool for bad practice (operator, 11-13: no fixed linters).
+- The sections removed on 11-14 at 12:10 were stale orders from before the landing; they are in git history.
+All other rules relaxed in `a185e636` are restored.
 
 ## Policies that are hard to build on a Linux LLM server (10:45 UTC on 11-14, quote 274)
 The operator: "我们是不是重点也需要考虑各种不同的 policy, 别的很难实现的 policy?"
 
-**This section starts after the design is implemented** (quote 275: "先把设计实现做好"). The landing only keeps each mechanism drivable from a table, as `docs/design.md` item 7 already requires.
+**This section starts after the design is implemented** (quote 275: "先把设计实现做好"). Until then no lane works on it. The landing only keeps each mechanism drivable from a table, as `docs/design.md` item 7 already requires.
 
 `docs/osdi/story.md` §3 makes the argument: our decision algorithms are no more complex than vLLM's, SGLang's or Strata's, and many are borrowed from them. The difference is what a policy can act on. So a policy counts as evidence only when both of these hold:
 - it needs an action that a server on Linux reaches only at a large cost, or never reaches: physical placement, GPU page tables, copy-engine scheduling, runlist priorities, GPU faults and counters, another model's memory;
@@ -137,7 +145,7 @@ The operator: "我觉得要不要合并一下? 另外代码库的组织结构要
 | `flash` | `os/engine/policy`; `os/platform` and `os/boot` (cores, UMWAIT); `os/server`; `eval/` (bench, baselines, Step replay, tables); the test framework in `tests/`; READMEs and `docs/` except the coordinator's files |
 
 How the moves happen:
-- **One directory per commit**, with `git mv` so that history follows. Moving a directory after its code is committed and builds keeps the other lanes' builds working.
+- **One directory per commit**, with `git mv` so that history follows. A directory moves only after its code is committed and builds (`docs/engineering.md`: "No big-bang rename while three lanes share the tree").
 - **A lane moves its own code**, at the time it lands that code in Rust. So the move costs no extra round.
 - **The first move belongs to `dma`.** It splits `serve/offload/model.c` and `serve/core/engine.c` by function:
   - the owner loop and the Step go to `os/engine` (`dma`);
@@ -200,8 +208,8 @@ Designs and cross-lane changes go through COORDINATION.md. The omp lane asks a C
 
 **After the 09 UTC audit on 11-14 (`audits/detour-2026-11-14T09.md`, checked by the coordinator):**
 - **One function check on HEAD.** The last ModelOS run with correct model output was at 07:08 (`bench-flash-kv-disk24-r2`). The three function jobs after the audit, `dma-kv-flash-function-r1` to `r3`, failed, and no complete canonical build has finished since 08:46. So the landing's check, "the output matches the reference engine" (quote 265), becomes one smoke test in `./modelos test`. It checks Flash on the five ShareGPT prompts at 128 tokens against cold Strata `output_ids`, and Qwen3-0.6B and Qwen3-8B on one or two requests each against vLLM. It reports the common prefix and the agreement as ratios (quote 157). It runs on HEAD whenever a piece lands. `flash` owns it, and the joint function job of `dma` and `kv` moves onto it. A one-token oracle catches too little: the 47 garbled jobs of 11-13 shared 0 to 3 tokens with Strata.
-- **Stashes.** A git stash in the shared tree can carry other lanes' edits with it, and one broke a build before; small commits avoid that. The tree holds 29 stash entries; each lane looks at its own and keeps what it still needs as commits.
-- **B deletes what it replaces.** Host-side code that the device-driven Step removes, such as the per-layer GPU-ready and CPU-finished handshake, is deleted when B lands, rather than translated to Rust first. Running a hardware probe together with its first use saves a GPU job and a turn. B's Programs record a start and an end time at each patch point; E's replay takes its cost table from those times instead of fitting the old records.
+- **No git stash in the shared tree.** The tree held 29 stash entries on 11-14 and holds none now; each lane keeps what it needs as commits.
+- **B deletes what it replaces.** Host-side code that the device-driven Step removes, such as the per-layer GPU-ready and CPU-finished handshake, is deleted when B lands, rather than translated to Rust first. A hardware probe runs together with its first use, in the same job. B's Programs record a start and an end time at each patch point; E's replay takes its cost table from those times instead of fitting the old records.
 - **E takes its cost table from B's patch points (done).** `events.patchpoints` and `replay.patches` price one Op per `kind:rows:point` from the device's own intervals; `valid=0` is counted as a gap, never averaged. `./modelos replay <job> --log modelos/eval-boot.log` prints the table. On `dma-head-smoke-r7` (36 720 records, all valid, `kind=0`, 255 Steps of 144 points): the fenced point is 0.594 ms at 1 row and 1.480 ms at 6, the other 143 points sum to 1.17 and 1.51 ms of owner handshake. The `ROLE_FLASH_KERNEL` aggregation and its completion-spacing fit are deleted. Boundary: one job, one `ProgramKind`, function only.
 - **The audit's one function check at HEAD passed (function only).** Job `flash-head-smoke-r11`, frozen source `066a8ccf`, build 16:41 (`pass_: true`, kernel #357, two model disks from `--inputs /workspaces/core/mtp-many-inputs.json`), 9 cases, all three models. Qwen3-0.6B 256/256 prefix and agreement, 2/2 exact. Flash 392/640 = 0.613 prefix, 401/640 = 0.627 agreement, 2/5 exact (`sg5-0`, `sg5-2`); `sg5-1` 24/128, `sg5-3` 63/128, `sg5-4` 49/128 diverge at a token. Qwen3-8B 64/256 = 0.250 prefix, 74/256 = 0.289 agreement, 0/2 exact (`sharegpt-4` 53/128, `sharegpt-5` 11/128), matching DMA's independent r7 numbers. Pooled 712/1152 = 0.618 prefix, 731/1152 = 0.635 agreement, 4/9 exact. The run before it (`r10`) froze a one-disk build and could not activate the 8B: `serve/image/inputs.json` names the singular `native_model` and `catalog_inputs` reads the list `native_models`, so only a build given the many-model manifest emits both. `tests/owner.py` exits 1 after a complete `capabilities/done.json`, and `bench index` recovers no row from either — a non-zero exit is not "no measurement". Scoring note: the corpora share case ids across models; score each segment against its own reference path.
 - **Quota.** The local Codex login was at 43% at 10:46 UTC and rises about 8 points an hour, so it reaches 95% near 17:00 UTC. Before then each lane commits its piece in a state that builds.
