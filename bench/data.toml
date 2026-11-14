@@ -84,7 +84,7 @@ kind = "corpus"
 source = "derived from {functions2021} and {azure_conv}; the 111/67 split is the trace's own copy index"
 revision = "178 requests, two model identities; text rebuilt 2026-11-14"
 size_gib = 0.00007
-note = "The 8B half uses 128-token prompts because the family composes prefill only at 128 or 2048 rows (serve/engine/native-vllm-owner.c:81): a 181-token prompt lands on a 53-row final chunk and returns -EOPNOTSUPP however well it loaded. The 0.6B half keeps the trace's real 27..1024 lengths."
+note = "Both halves keep the trace's natural lengths (27..1024; the 8B half has 29 distinct lengths and max 1024), each row's text a real azure-conv prompt round-tripped at that length. Earlier the 8B half used 128 only, because a chunked-prefill build rejected any prompt whose final chunk was not 128 or 2048 rows; d7e3db3d composes monolithic natural prefills and the restriction is gone."
 
 [data.qwen3-8b-hf]
 path = "/workspaces/models/qwen3-8b-hf"
