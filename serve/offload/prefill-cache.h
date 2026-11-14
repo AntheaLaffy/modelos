@@ -7,7 +7,8 @@
  * Following roots only refresh data: no code/CB writes can have intervened.
  * A new run resets D to0 and again uses the full global refresh. Object/VA
  * reuse remains fenced by BOTH real tickets, including on failure.
- * Data caches, CWD membars and QMD release0/release1 are never relaxed. */
+ * Data-cache invalidation and QMD release0/release1 stay unchanged. CWD
+ * keeps L1 ordering: SYS for the first root, device scope after D/C/LIST. */
 static inline void prefill_cache_qmd(u32 *q,bool first)
 {
  if(!first){
