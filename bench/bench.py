@@ -263,16 +263,20 @@ def cmd_index(a):
     if stream_path.exists():
         for line in stream_path.read_text().splitlines():
             if line.strip():
-                row_job = json.loads(line).get("job")
-                for one in (row_job if isinstance(row_job, list) else [row_job]):
-                    if isinstance(one, str):
-                        seen.add(one)
+                row = json.loads(line)
+                # A row names its job twice: `job` is the absolute directory when the writer had it,
+                # `id` is always that directory's name (`index_row`). Seeding from `job` alone misses
+                # every row written by `index_row` and re-adds all of them.
+                for one in (row.get("job"), row.get("id")):
+                    for name in (one if isinstance(one, list) else [one]):
+                        if isinstance(name, str):
+                            seen.add(Path(name).name if "/" in name else name)
     experiments = manifest()
     added = 0
     for job in sorted(glob.glob(str(paths["jobs"] / "bench-*"))):
         job = Path(job)
         done = job / "done.json"
-        if not done.is_file() or str(job) in seen:
+        if not done.is_file() or job.name in seen:
             continue
         name = job.name[len("bench-"):].rsplit("-", 1)[0]
         e = experiments.get(name)

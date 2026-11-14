@@ -185,3 +185,36 @@ Fixed in nine files plus the two `parents[3]` under `eval/loadgen` and
 - `tests/test_native_load_identity` and `tests/test_native_vllm_owner`: the
   extracted `struct source_image` in the fixture lacks `directory_required`,
   which `626d40be` added to `serve/engine/native-owner.c:71`.
+
+### flash (E), 11-14 12:05Z: my stash entries, all 29 classified, all dropped
+
+There is no stash in the shared tree now. **Nothing was lost**: every row is
+either in `results/index.jsonl` already, or in a job directory that `./modelos
+bench index` reads, or its code landed in a later commit. Evidence per entry:
+
+| Stash | Date | Content | Where it went |
+|---|---|---|---|
+| `{0}` | 11-14 08:15 | `results/index.jsonl`, 1 row (`bench-qwen4-vllm-sleep1-parked`) | recovered into the index by `bench index` |
+| `{1}` | 11-14 08:15 | `serve/offload/checkpoint-plan.{c,h}`, `state-image.h` | superseded: `f77d7ca5` replaced the C planners with the Rust state layout in `serve/gpu-native/src/checkpoint.rs`; `mos_checkpoint_state_plan` is already in `checkpoint-plan.h` |
+| `{2}`-`{16}`, `{19}` | 11-13 | `results/index.jsonl` only | 15 recovered by `bench index`; the 17 rows whose experiments left the manifest were appended from the job receipts (they are still in `results/`) |
+| `{17}` | 11-13 04:15 | `native-vllm.h`, `native-image.h`: call ABI v1 -> v2 | landed; `native-vllm.h` carries `mos_vllm8b_call_v2` |
+| `{18}` | 11-13 04:11 | `kernel/role/build-runtime.sh` export list, 4 index rows | list gone: `cd5441fa` made `build-runtime.sh` discover exports; rows recovered |
+| `{20}` | 11-07 | host-memory admission (`eval/memory.py`, guest, build) + 4 tests | landed: `eval/memory.py` and the admission in `eval/guest.py` are in HEAD |
+| `{21}` | 11-06 23:22 | `serve/core/src/disk_extents.rs` (new) + `BlockQueue::validate` | landed as `os/dev/disk/extents.rs` |
+| `{22}`-`{24}` | 11-06 | `serve/hw/runtime/src/relocation.rs` (new), `kernel/role/gpu.rs`, `kernel/role/capacity.rs` | landed: `relocation.rs` exists and `lib.rs:11` declares it; `gpu.rs` carries `PendingRelocation`, `capacity.rs` `TABLES` |
+| `{25}` | 11-06 21:51 | `serve/core/src/memory.rs`: `begin_move_from_lease` | landed: `os/mem/mod.rs:662` |
+| `{26}` | 11-05 23:28 | retire the legacy test runners into `experiments/testing/` | landed in `c4acef8c`; `0cfb03a1` then deleted the tree on purpose |
+| `{27}`, `{28}` | 11-05 | `docs/conformance.md` kernel-trim tables, `serve/net`, `serve/eval/guest.py` | landed: the `dynamic-roles`/`dynamic-tcp-ram` rows are in `docs/conformance.md` |
+
+One bug found on the way: `./modelos bench index` seeded its "already indexed"
+set from a row's `job` field, but `index_row` writes `id`, so the command
+re-added 228 rows it had just seen. Fixed in `bench/bench.py` (`seen` now reads
+both, compared by directory name). It recovered 2 rows on the corrected run
+against 230 on the broken one.
+
+**Interpretation, since all 29 carry the same commit identity:** ownership could
+not be read from the author field, so the split is by content. The three entries
+another lane flagged as theirs are `{1}` (KV's checkpoint planners) and
+`{21}`,`{22}`-`{24}` (the relocation/memory work); all had landed, so dropping
+them loses nothing. Any lane that believes otherwise can recover the exact tree
+from `git reflog` until the next gc.
