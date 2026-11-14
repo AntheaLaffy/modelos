@@ -65,3 +65,12 @@ record actual launcher RAM and actual source bytes. Do not repeat these
 healthy standard full scenes for a parameter-plumbing repair. The bounded
 disk path's CPU ownership tests remain evidence; its GPU disk path remains
 unexercised by this attempt. All original raw evidence is retained.
+
+Native boot-memory repair a06663a0 now honors explicit requested RAM. The
+actual highest boot input is the kind5fixture at24GiB+5,644,800B (sector
+rounded), above the arenas noted earlier. Q35 remaps the2GiB PCI hole: a
+24GiB guest has a26GiB physical top, so that input fits without gaining
+extra RAM. The32GiB guest's observed high-RAM Object at0x87fffff00 confirms
+the34GiB physical top. Native affected CPU geometry tests pass; the eval
+launcher must independently honor explicit RAM and name its existing q35
+max-ram-below-4g=2G layout before the fixed24GiB guest can exercise NVMe.
