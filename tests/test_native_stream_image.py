@@ -95,7 +95,8 @@ static int role_native_image_stream_open_for(u32 slot,void **reader,u64 *bytes){
 static int role_native_image_stream_close(void *reader){assert(reader==(void *)7);closed++;return close_error;}
 static int source_backing(struct source_instance *m,struct object *o,u32 tier,u32 kind,u64 bytes){
  (void)m;assert(!tier&&kind==4&&!o->allocated);assert(++allocations<64);
- bytes=ALIGN(bytes,4096);backings[allocations]=calloc(1,bytes);assert(backings[allocations]);
+ bytes=ALIGN(bytes,4096);backings[allocations]=aligned_alloc(4096,bytes);assert(backings[allocations]);
+ memset(backings[allocations],0,bytes);
  *o=(struct object){.allocated=true,.physical=(u64)(uintptr_t)backings[allocations],.bytes=bytes};return 0;
 }
 static int source_retire_object(struct object *o){
@@ -106,7 +107,7 @@ static int source_retire_object(struct object *o){
  return 0;
 }
 static int role_native_image_stream_read(void *reader,u64 offset,void *out,u32 bytes){
- assert(reader==(void *)7);assert(bytes<=1U<<20&&!(bytes&511)&&!(offset&511));reads++;
+ assert(reader==(void *)7);assert(bytes<=1U<<20&&!(bytes&511)&&!(offset&511)&&!((uintptr_t)out&511));reads++;
  if(read_error)return read_error;
  if(!offset){assert(bytes==4096);memcpy(out,runtime?page:legacy,bytes);if(corrupt)((u8 *)out)[0]^=1;}
  else if(runtime&&offset>=expected_header.bytes){

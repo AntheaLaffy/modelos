@@ -252,5 +252,7 @@ def publish_v3(source, output, catalog):
             bytes=info['bytes'], source=str(source/'image.json'),
             boundary='Original weight/rotary/program bytes and offsets unchanged; directory publication only.'))
     partial.replace(output/'image.bin')
-    (output/'image.json').write_text(json.dumps(published, indent=2)+'\n')
+    metadata = output/'image.json.next'
+    metadata.write_text(json.dumps(published, indent=2)+'\n')
+    metadata.replace(output/'image.json')
     return published
