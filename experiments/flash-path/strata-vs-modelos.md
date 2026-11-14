@@ -1,9 +1,50 @@
 # Flash: Strata and ModelOS from HTTP to the first token
 
-2026-11-13; operator quote 249; DMA lane. This comparison uses retained code,
-captures and logs, without a new GPU run. It separates source behavior from
-measurements: the current CPU-share/ring repair has passed host checks but has
-not yet run on the GPU.
+2026-11-14; operator quote 249. E1 below uses valid `full-r1-c1` requests
+and retained cold Strata evidence, without a new GPU run. Later sections
+retain earlier investigations and their original epochs. The seventeenth
+audit withdraws their 47 garbled Flash jobs and warm/fastest-prompt floor
+comparisons; they are not current performance targets.
+
+## E1: valid full-r1-c1, cold request boundary
+
+All five ModelOS requests completed with 128 output tokens each in
+`/workspaces/modelos/jobs/bench-flash-full-r1-c1`. HTTP values come from
+`requests-observed.jsonl`; other columns come from corresponding records in
+`guest/eval-boot.log`. No row comes from the withdrawn garbled jobs.
+
+| Case | Input / prefill rows | HTTP first token ms | Foreground reset ms | Prompt path ms | Batched prefill ms | Final window ms |
+|---|---:|---:|---:|---:|---:|---:|
+|sg5-0|158 / 157|477.412816|0.212468|457.917343|450.303047|10.201290|
+|sg5-1|158 / 157|435.903418|0.237670|417.918332|410.740865|8.712896|
+|sg5-2|154 / 153|415.205399|0.200598|399.100105|391.930395|8.404219|
+|sg5-3|142 / 141|400.417550|0.202261|384.695678|377.528268|8.142588|
+|sg5-4|155 / 154|451.987559|0.202902|421.269649|414.156377|22.359640|
+
+The median HTTP first token is **435.903418 ms**. Prefill is contained in
+prompt path; these elapsed columns are not a sum of kernel execution times.
+Foreground reset is only 0.201–0.238 ms here: the historical 464.5 MB clearing
+cost has already moved to activation/idle preparation. HTTP also contains
+admission, tokenization and stream delivery.
+
+The fair retained Strata reference is each prompt's first occurrence,
+about **234 ms HTTP / 224 ms prompt**, rather than its timed repeat after
+an untimed identical reference. The old 213 ms warm median and 186.47 ms
+fastest prompt cannot be paired with this cold ModelOS median. The gap is
+about **202 ms at HTTP**, not a measured pure GPU or OS-overhead component.
+[Existing QMD evidence](prompt-envelope-r1.md) contains completion boundaries,
+not per-kernel start/end pairs: ModelOS's kernel union remains unavailable.
+Strata's observed cold unions are 113.77–118.27 ms in the separate matched-
+clock capture, subject to its documented clock/capture limitations.
+Instrumented wall time is not the production HTTP floor.
+
+This retakes E1 from the requested baseline. The later
+[full-r2 confirmation](full-r2.md) measured 360.220513 ms c1 and
+100.834300 tok/s c4 with different routes/outputs. At c4 compare whole-span
+with whole-span (full-r1 101.36 versus Strata about 138.8 tok/s), or decode
+with decode (123.8 versus 147.7); the denominators do not mix. Completion
+does not establish output quality; agreement belongs with paired output
+receipts rather than these timing partitions.
 
 Source references below use these roots:
 
@@ -26,9 +67,11 @@ actual reset regression covers this counterexample. The reset row below
 describes the restored behavior; the old 57ms figure remains historical,
 and a measurement of the corrected current build is pending.
 
-The official distinct-prompt floor remains **681.67 ms ModelOS vs 186.47 ms
-Strata** on `flash-sharegpt-1client` ([floor table](../../docs/osdi/single-model-floor.md)).
-The following costs overlap; they must not be summed to explain that gap.
+The historical **681.67 ms ModelOS vs 186.47 ms Strata** comparison is
+withdrawn by the seventeenth audit; use E1 above and the
+[floor table](../../docs/osdi/single-model-floor.md) with current dispositions.
+The following costs describe earlier investigations and overlap; they must
+not be summed to explain the current cold gap.
 In particular, a wait contains kernels, copies and dependencies, and a
 per-launch completion delta is not necessarily kernel execution time.
 
