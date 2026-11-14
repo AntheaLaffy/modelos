@@ -23,40 +23,22 @@ struct source_layout {
 /* Unbound sources have no geometry; activation derives it from the directory. */
 static const struct source_layout source_bootstrap_layout={
 };
+/* ABI adapter for the owner. Geometry admission and byte arithmetic are Rust. */
+struct mos_native_layout_geometry {
+    u32 family,rows,sequence,batch,slots,layers,hidden,intermediate;
+    u32 query_heads,kv_heads,head_dim,vocab,attention_maximum;
+};
+struct mos_native_layout_limits {u32 requests,frames,kernels,slots,cell_bytes,chunk_bytes;};
+int mos_native_layout_derive(const struct mos_native_layout_geometry *,
+    const struct mos_native_layout_limits *,struct source_layout *);
 static inline int source_layout_derive(const struct source_image *in,struct source_layout *out) {
     if(!in || !out)return -EINVAL;
-    if(in->program_family>1)return -EOPNOTSUPP;
-    u32 rows=in->rows,sequence=in->sequence,batch=in->batch,slots=in->kv_slots;
-    if(!rows || rows>8192 || sequence<2 || sequence>8192 || !batch || batch>MOS_REQUEST_CAPACITY || rows<batch ||
-       slots<17 || slots>SOURCE_SLOT_CAPACITY || (slots-1)%16 ||
-       !in->layer_count || in->layer_count>=SOURCE_FRAME_CAPACITY/SOURCE_KERNELS ||
-       !in->hidden_size || in->hidden_size>~0U/2 || !in->intermediate_size || in->intermediate_size>~0U/4 ||
-       !in->query_heads || !in->kv_heads || in->query_heads%in->kv_heads || !in->head_dim || !in->vocab_size)return -EOPNOTSUPP;
-    u64 query=(u64)in->query_heads*in->head_dim,kv=(u64)in->kv_heads*in->head_dim;
-    if(query>~0U/2 || kv>SOURCE_CELL_CAPACITY/2 || ((query+2*kv)*2)>~0U ||
-       SOURCE_KV_CHUNK_BYTES%(kv*2))return -EOPNOTSUPP;
-    /* This is the existing original 8B host ABI, not another model's shape. */
-    if(in->program_family && (rows>2048 || in->layer_count!=36 || in->hidden_size!=4096 ||
-       in->intermediate_size!=12288 || in->query_heads!=32 || in->kv_heads!=8 ||
-       in->head_dim!=128 || in->vocab_size!=151936 || in->attention_maximum!=32 || batch>16))return -EOPNOTSUPP;
-    struct source_layout l={.valid=true,.rows=rows,.sequence=sequence,.batch=batch,.kv_slots=slots,
-        .cell_bytes=(u32)(kv*2),.chunk_tokens=(u32)(SOURCE_KV_CHUNK_BYTES/(kv*2)),
-        .frames=in->program_family?SOURCE_FRAME_CAPACITY:(in->layer_count+1)*SOURCE_KERNELS,
-        .vllm_metadata=in->program_family?16U*65536U:0U};
-    l.kv_region=ALIGN((u64)slots*l.cell_bytes,SOURCE_KV_CHUNK_BYTES);
-    l.index_capacity=(u64)SOURCE_REQUESTS*sequence;
-    l.metadata_bytes=l.index_capacity*8+(u64)rows*128+65536+l.vllm_metadata;
-    l.attn_indices=4096;l.attn_splits=l.attn_indices+l.index_capacity*8;
-    l.attn_uneven=l.attn_splits+4096;l.input_ids=l.attn_uneven+4096;
-    l.input_positions=l.input_ids+(u64)rows*8;l.input_slots=l.input_positions+(u64)rows*8;
-    l.input_lengths=l.input_slots+(u64)rows*8;l.input_qo=l.input_lengths+(u64)rows*4;
-    l.attn_bytes=l.input_qo+4096;
-    l.hidden_bytes=(u64)in->hidden_size*2;l.query_bytes=query*2;l.qkv_bytes=(query+2*kv)*2;
-    l.gate_bytes=(u64)in->intermediate_size*4;l.activation_bytes=(u64)in->intermediate_size*2;
-    u64 extra=in->program_family?(u64)rows*(4*l.hidden_bytes+l.query_bytes+l.cell_bytes)+(16ULL<<20):0;
-    l.scratch_bytes=ALIGN((u64)rows*(2*l.hidden_bytes+l.qkv_bytes+l.query_bytes+l.gate_bytes+
-        l.activation_bytes+(u64)in->hidden_size*16)+(u64)SOURCE_REQUESTS*(query*32+
-        (u64)in->query_heads*32+l.hidden_bytes+(u64)in->vocab_size*6)+l.attn_bytes+65536+extra,SOURCE_KV_CHUNK_BYTES);
-    *out=l;return 0;
+    const struct mos_native_layout_geometry geometry={
+        in->program_family,in->rows,in->sequence,in->batch,in->kv_slots,
+        in->layer_count,in->hidden_size,in->intermediate_size,in->query_heads,
+        in->kv_heads,in->head_dim,in->vocab_size,in->attention_maximum};
+    const struct mos_native_layout_limits limits={MOS_REQUEST_CAPACITY,SOURCE_FRAME_CAPACITY,
+        SOURCE_KERNELS,SOURCE_SLOT_CAPACITY,SOURCE_CELL_CAPACITY,SOURCE_KV_CHUNK_BYTES};
+    return mos_native_layout_derive(&geometry,&limits,out);
 }
 #endif

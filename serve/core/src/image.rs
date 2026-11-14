@@ -707,3 +707,6 @@ mod tests {
         assert!(locate(&[0; 4096], u64::MAX).is_err());
     }
 }
+
+#[path = "image/layout.rs"]
+pub mod layout;
