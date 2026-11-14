@@ -62,7 +62,8 @@ pub unsafe extern "C" fn mos_role_cache_move_post(id:ObjectId,tier:u32,out:*mut 
     let job=mos_owner_ram_address(owner,size_of::<Job>() as u64).cast::<Job>();
     if job.is_null(){let _=super::memory().free(owner);return -22;}
     ptr::write(job,Job{owner,movement});
-    if let Err(e)=Pin::new_unchecked(&mut (*job).movement).begin(super::memory(),id,tier,4096,ticket) {
+    if let Err(e)=Pin::new_unchecked(&mut (*job).movement).begin_within(super::memory(),id,tier,4096,
+        if tier==Tier::Disk{Some(Range{address:DOMAIN,bytes:BYTES})}else{None},ticket) {
         if (*job).movement.status()==MoveStatus::Quarantined {
             ACTIVE=job;NEXT=ticket;out.write(ticket);return code(e);
         }

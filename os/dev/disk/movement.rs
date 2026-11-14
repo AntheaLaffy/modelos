@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Own one non-Copy relocation plan and its original Step/Move fence.
 use super::{BlockQueue, DiskDevice};
-use crate::{memory::{self, Move, ObjectId, ObjectMemory, Tier},
+use crate::{memory::{self, Move, ObjectId, ObjectMemory, Range, Tier},
     step::{Device, Node, Op, Status, Step}, Error, Result};
 use core::{marker::PhantomPinned, pin::Pin};
 
@@ -41,6 +41,14 @@ impl<Q:BlockQueue> ObjectMove<Q> {
     /// before begin; exclude external users through terminal publication.
     pub unsafe fn begin<const O:usize,const R:usize>(self:Pin<&mut Self>,
         memory:&mut ObjectMemory<O,R>,id:ObjectId,tier:Tier,alignment:u64,step_id:u64)->Result<()> {
+        self.begin_within(memory,id,tier,alignment,None,step_id)
+    }
+    /// As begin, with an explicit destination namespace in the same table.
+    /// # Safety
+    /// The identical stable-metadata, memory and joined-user contract applies.
+    pub unsafe fn begin_within<const O:usize,const R:usize>(self:Pin<&mut Self>,
+        memory:&mut ObjectMemory<O,R>,id:ObjectId,tier:Tier,alignment:u64,
+        within:Option<Range>,step_id:u64)->Result<()> {
         let j=self.get_unchecked_mut();
         if j.step.is_some() || j.plan.is_some() || j.status!=MoveStatus::Pending {return Err(Error::State);}
         let mut step=Step::open(step_id,&[])?;
@@ -48,7 +56,10 @@ impl<Q:BlockQueue> ObjectMove<Q> {
         if !matches!((object.location.tier,tier),(Tier::Ram,Tier::Disk)|(Tier::Disk,Tier::Ram)) {
             return Err(Error::Invalid);
         }
-        let plan=memory.begin_move(id,tier,alignment).map_err(admission)?;
+        let plan=match within {
+            Some(range)=>memory.begin_move_within(id,tier,alignment,range),
+            None=>memory.begin_move(id,tier,alignment),
+        }.map_err(admission)?;
         if let Err(error)=j.device.validate_plan(&plan) {
             if let Err((_,plan))=memory.abort_move(plan) {
                 j.plan=Some(plan);j.status=MoveStatus::Quarantined;return Err(Error::Quarantined);

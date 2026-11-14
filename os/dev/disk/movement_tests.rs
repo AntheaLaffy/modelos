@@ -101,3 +101,18 @@ fn drain(j:&mut Pin<Box<ObjectMove<CacheQueue<Queue>>>>,m:&mut ObjectMemory<16,1
     assert_eq!(j.as_mut().begin(&mut m,id,Tier::Disk,512,1),Err(Error::Invalid));
     assert_eq!(m.stats(Tier::Disk).free_bytes,4096);assert_eq!(q.0.borrow().writes,0);assert!(j.plan.is_none());
 }}
+
+#[test]fn disk_destination_is_confined_to_its_writable_namespace_in_the_original_table() {unsafe {
+    let mut m=memory();m.add_range(Tier::Disk,Range{address:0,bytes:4096}).unwrap();
+    let source=m.import(Kind::Program,Tier::Disk,Range{address:512,bytes:512}).unwrap();
+    let id=m.allocate(Kind::KvBlock,Tier::Ram,1536,512).unwrap();let q=Queue::new();let mut j=job(q.clone());
+    j.as_mut().begin_within(&mut m,id,Tier::Disk,512,Some(Range{address:BASE,bytes:4096}),31).unwrap();
+    assert_eq!(drain(&mut j,&mut m,&q),MoveStatus::Committed);
+    assert_eq!(m.get(id).unwrap().location.address,BASE);assert_eq!(m.get(source).unwrap().location.address,512);
+    let mut back=job(q.clone());back.as_mut().begin(&mut m,id,Tier::Ram,512,32).unwrap();
+    assert_eq!(drain(&mut back,&mut m,&q),MoveStatus::Committed);
+    let mut too_small=job(q.clone());
+    assert_eq!(too_small.as_mut().begin_within(&mut m,id,Tier::Disk,512,
+        Some(Range{address:BASE+3584,bytes:512}),33),Err(Error::Capacity));
+    assert!(too_small.plan.is_none());assert_eq!(m.get(id).unwrap().location.tier,Tier::Ram);
+}}

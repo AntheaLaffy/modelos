@@ -125,6 +125,10 @@ impl<const R: usize> RangeAllocator<R> {
             .ok_or(Error::NoSpace)
     }
     fn take(&mut self, bytes: u64, alignment: u64) -> Result<Range> {
+        self.take_within(bytes, alignment, None)
+    }
+    fn take_within(&mut self, bytes: u64, alignment: u64, within: Option<Range>) -> Result<Range> {
+        let bounds = within.map(|r|r.end().map(|end|(r.address,end))).transpose()?;
         if bytes == 0 || !alignment.is_power_of_two() {
             return Err(Error::Invalid);
         }
@@ -133,8 +137,9 @@ impl<const R: usize> RangeAllocator<R> {
         }
         for i in 0..self.region_count {
             let region = self.regions[i];
-            let end = region.end()?;
-            let mut cursor = region.address;
+            let end = region.end()?.min(bounds.map_or(u64::MAX,|(_,end)|end));
+            let mut cursor = region.address.max(bounds.map_or(0,|(start,_)|start));
+            if cursor >= end { continue; }
             for occupied in &self.live[..self.live_count] {
                 if occupied.address >= end {
                     break;
@@ -600,7 +605,13 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     }
     pub fn begin_move(&mut self, id: ObjectId, tier: Tier, alignment: u64) -> Result<Move> {
         let (at, object) = self.movable(id)?;
-        self.reserve_move(at, object, tier, alignment)
+        self.reserve_move(at, object, tier, alignment, None)
+    }
+    /// Place a relocation within an explicitly admitted namespace in the SAME
+    /// allocator. Immutable Disk source gaps must never become cache targets.
+    pub fn begin_move_within(&mut self,id:ObjectId,tier:Tier,alignment:u64,within:Range)->Result<Move> {
+        let (at,object)=self.movable(id)?;
+        self.reserve_move(at,object,tier,alignment,Some(within))
     }
     /// Bind an initialization/copy Op between pinned object subranges.
     /// This descriptor does not reserve new backing or change either object's
@@ -637,8 +648,9 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         object: Object,
         tier: Tier,
         alignment: u64,
+        within: Option<Range>,
     ) -> Result<Move> {
-        let range = self.pools[tier as usize].take(object.bytes, alignment)?;
+        let range = self.pools[tier as usize].take_within(object.bytes, alignment, within)?;
         let destination = Location {
             tier,
             address: range.address,
@@ -672,7 +684,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         if object.version != lease.version {
             return Err((Error::Stale, lease));
         }
-        match self.reserve_move(at, object, tier, alignment) {
+        match self.reserve_move(at, object, tier, alignment, None) {
             Ok(plan) => {
                 // No callback or hardware publication occurs between reserving
                 // destination storage and consuming the unique source lease.
