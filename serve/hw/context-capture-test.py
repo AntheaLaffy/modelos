@@ -8,6 +8,19 @@ from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2];sys.path.insert(0,str(ROOT))
 from serve.offload import oracle,source_capture
 from tools.offload.context_recorder import source
+from tools.offload.context_capture import capture_requests
+# The actual source annotation is entered by a position-zero Verify call,
+# rather than the later post-prefill window. Model this producer precondition.
+class Worker:
+    def __init__(self):self.initial=False;self.calls=[]
+    def generate(self,ids,count,sampling,cancel):
+        self.calls.append((list(ids),count))
+        if len(ids)==1 and count==1:self.initial=True
+        elif not self.initial:raise RuntimeError("missed initial-source boundary")
+        return iter(range(count))
+worker=Worker();initial,output=capture_requests(worker,list(range(128)))
+assert worker.initial and worker.calls==[([0],1),(list(range(128)),128)]
+assert len(initial)==1 and len(output)==128
 with tempfile.TemporaryDirectory(prefix='modelos-context-capture-') as temporary:
     d=Path(temporary);storage=d/'inputs';storage.mkdir();job=d/'job';job.mkdir()
     for name in ['engine','recorder','ids']:(d/name).write_text('fixture')

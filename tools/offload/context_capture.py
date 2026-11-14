@@ -4,6 +4,15 @@
 import argparse,json,os,sys,threading
 from pathlib import Path
 
+def capture_requests(engine, ids):
+    # The initial-source annotation is in Verify at position zero. A normal
+    # batched prompt first enters Verify after prefill and misses that boundary.
+    # One untimed input/output row captures initialized state before advancing
+    # it; the following original128/128 request supplies the row Programs.
+    bootstrap=list(engine.generate(ids[:1],1,{'temperature':0,'seed':42},threading.Event()))
+    output=list(engine.generate(ids,128,{'temperature':0,'seed':42},threading.Event()))
+    return bootstrap,output
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     for name in ('source','engine','recorder','model-config','prompt-ids','out','component'):
@@ -37,7 +46,8 @@ def main():
     try:
         (a.out/'loaded.json').write_text(json.dumps(engine.info,indent=2)+'\n')
         ids=json.loads(a.prompt_ids.read_text())
-        output=list(engine.generate(ids,128,{'temperature':0,'seed':42},threading.Event()))
+        bootstrap,output=capture_requests(engine,ids)
+        (a.out/'bootstrap.json').write_text(json.dumps(dict(input_ids=ids[:1],output_ids=bootstrap),indent=2)+'\n')
         (a.out/'request.json').write_text(json.dumps(dict(input_ids=ids,output_ids=output),indent=2)+'\n')
     finally:engine.close()
     (a.out/'COMPLETE').write_text('closed\n')
