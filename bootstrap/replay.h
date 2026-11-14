@@ -69,6 +69,38 @@ static int capture_second_objects(struct modelos_nv *c)
 fail:
     return ret;
 }
+/* The latency TSG interleaves ahead of bulk work. Both compute contexts are
+ * CTA-preemptible; hardware semaphores also yield the current TSG explicitly.
+ * These are original RM controls applied before the idle context handoff. */
+static int capture_compute_schedule(struct modelos_nv *c)
+{
+    NV2080_CTRL_FIFO_RUNLIST_SET_SCHED_POLICY_PARAMS policy={
+        .schedPolicy=NV2080_CTRL_FIFO_RUNLIST_SCHED_POLICY_CHANNEL_INTERLEAVED};
+    NvHandle groups[]={c->group,second.group},channels[]={c->channel,second.channel};
+    int ret;
+    RM_TRY("compute-runlist-policy",modelos_rm_control(c->stack,c->client,c->subdevice,
+        NV2080_CTRL_CMD_FIFO_RUNLIST_SET_SCHED_POLICY,&policy,sizeof(policy)));
+    for(unsigned i=0;i<ARRAY_SIZE(groups);i++) {
+        NVA06C_CTRL_INTERLEAVE_LEVEL_PARAMS priority={.tsgInterleaveLevel=
+            i?NVA06C_CTRL_INTERLEAVE_LEVEL_HIGH:NVA06C_CTRL_INTERLEAVE_LEVEL_LOW};
+        NV2080_CTRL_GR_SET_CTXSW_PREEMPTION_MODE_PARAMS preempt={
+            .flags=NV2080_CTRL_GR_SET_CTXSW_PREEMPTION_MODE_FLAGS_CILP_SET,
+            .hChannel=channels[i],.cilpPreemptMode=NV2080_CTRL_SET_CTXSW_PREEMPTION_MODE_COMPUTE_CTA};
+        RM_TRY("compute-interleave",modelos_rm_control(c->stack,c->client,groups[i],
+            NVA06C_CTRL_CMD_SET_INTERLEAVE_LEVEL,&priority,sizeof(priority)));
+        RM_TRY("compute-preempt-mode",modelos_rm_control(c->stack,c->client,c->subdevice,
+            NV2080_CTRL_CMD_GR_SET_CTXSW_PREEMPTION_MODE,&preempt,sizeof(preempt)));
+        NVA06C_CTRL_INTERLEAVE_LEVEL_PARAMS actual={0};
+        RM_TRY("compute-interleave-read",modelos_rm_control(c->stack,c->client,groups[i],
+            NVA06C_CTRL_CMD_GET_INTERLEAVE_LEVEL,&actual,sizeof(actual)));
+        if(actual.tsgInterleaveLevel!=priority.tsgInterleaveLevel)return -EINVAL;
+        pr_info("MODELOS_COMPUTE_SCHEDULE channel=%x interleave=%u compute_preempt=%u\n",
+            channels[i],actual.tsgInterleaveLevel,preempt.cilpPreemptMode);
+    }
+    return 0;
+fail:
+    return ret;
+}
 static int capture_second_token(struct modelos_nv *c)
 {
     NVA06C_CTRL_GPFIFO_SCHEDULE_PARAMS schedule={.bEnable=NV_TRUE};
@@ -79,6 +111,7 @@ static int capture_second_token(struct modelos_nv *c)
     RM_TRY("second-work-token",modelos_rm_control(c->stack,c->client,second.channel,
         NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN,&token,sizeof(token)));
     second.token=token.workSubmitToken;
+    ret=capture_compute_schedule(c);if(ret)goto fail;
     ret=capture_copy_token(c);if(ret)goto fail;
     return 0;
 fail:

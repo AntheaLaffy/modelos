@@ -10,6 +10,7 @@ class CopyChannels(unittest.TestCase):
         source = Path(__file__).with_name('replay.h').read_text()
         body = source[source.index('#define COPY_ENGINES'):source.index('static int capture_copy_record(')]
         body += source[source.index('static int capture_copy_record(', source.index('/* Both copy contexts')):]
+        body += source[source.index('static int capture_compute_schedule('):source.index('static int capture_second_token(')]
         prefix = r'''
 #include <assert.h>
 #include <stdint.h>
@@ -35,14 +36,27 @@ typedef u32 NvHandle; typedef u32 NvU32;
 #define NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN 4
 #define NV_TRUE 1
 struct modelos_mem {NvHandle handle;u64 va,size;void *cpu;};
-struct modelos_nv {u32 vaspace,device,subindex,copy_class,client;void *stack;};
+struct modelos_nv {u32 vaspace,device,subindex,copy_class,client,subdevice,group,channel;void *stack;};
 typedef struct {u32 hVASpace,engineType;} NV_CHANNEL_GROUP_ALLOCATION_PARAMETERS;
 typedef struct {u32 hObjectError,hObjectBuffer;u64 gpFifoOffset;u32 gpFifoEntries,hUserdMemory[1];u64 userdOffset[1];u32 engineType;} NV_CHANNELGPFIFO_ALLOCATION_PARAMETERS;
 typedef struct {u32 bEnable;} NVA06C_CTRL_GPFIFO_SCHEDULE_PARAMS;
 typedef struct {u32 workSubmitToken;} NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN_PARAMS;
 typedef struct {u32 GPPut;} AmpereAControlGPFifo;
 #include "serve/hw/m3/native-context.h"
-static struct {u32 token;} second={0x40000003};
+typedef struct {u32 flags,schedPolicy;} NV2080_CTRL_FIFO_RUNLIST_SET_SCHED_POLICY_PARAMS;
+typedef struct {u32 tsgInterleaveLevel;} NVA06C_CTRL_INTERLEAVE_LEVEL_PARAMS;
+typedef struct {u32 flags,hChannel,gfxpPreemptMode,cilpPreemptMode;} NV2080_CTRL_GR_SET_CTXSW_PREEMPTION_MODE_PARAMS;
+#define NV2080_CTRL_FIFO_RUNLIST_SCHED_POLICY_CHANNEL_INTERLEAVED 1
+#define NV2080_CTRL_CMD_FIFO_RUNLIST_SET_SCHED_POLICY 5
+#define NVA06C_CTRL_INTERLEAVE_LEVEL_HIGH 2
+#define NVA06C_CTRL_INTERLEAVE_LEVEL_LOW 0
+#define NV2080_CTRL_GR_SET_CTXSW_PREEMPTION_MODE_FLAGS_CILP_SET 1
+#define NV2080_CTRL_SET_CTXSW_PREEMPTION_MODE_COMPUTE_CTA 1
+#define NVA06C_CTRL_CMD_SET_INTERLEAVE_LEVEL 6
+#define NV2080_CTRL_CMD_GR_SET_CTXSW_PREEMPTION_MODE 7
+#define NVA06C_CTRL_CMD_GET_INTERLEAVE_LEVEL 8
+static struct {u32 token,group,channel;} second={0x40000003,11,21};
+static u32 priority[2],preemptions,deny_preempt,stale_priority;
 static u8 pages[4][65536];
 static unsigned allocations,memories,tokens,records,fail_alloc,duplicate;
 static u32 engines[4];static struct m3_native_context saved[2];
@@ -54,7 +68,12 @@ static int alloc(struct modelos_nv*c,u32 parent,u32*h,u32 cls,void*a,unsigned n)
 static int memory_create(struct modelos_nv*c,struct modelos_mem*m,u64 va,u64 size){
  (void)c;assert(memories<4);*m=(struct modelos_mem){100+memories,va,size,pages[memories]};memories++;return 0;}
 static int modelos_rm_control(void*s,u32 c,u32 h,u32 op,void*a,unsigned n){
- (void)s;(void)c;(void)h;(void)n;if(op==4){((NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN_PARAMS*)a)->workSubmitToken=0x400d0003+(duplicate?0:tokens*0x10001);tokens++;}return 0;}
+ (void)s;(void)c;(void)n;
+ if(op==5)assert(((NV2080_CTRL_FIFO_RUNLIST_SET_SCHED_POLICY_PARAMS*)a)->schedPolicy==1);
+ if(op==6){assert(h>=10&&h<=11);priority[h-10]=((NVA06C_CTRL_INTERLEAVE_LEVEL_PARAMS*)a)->tsgInterleaveLevel;}
+ if(op==7){NV2080_CTRL_GR_SET_CTXSW_PREEMPTION_MODE_PARAMS*p=a;assert(p->flags==1&&p->hChannel>=20&&p->hChannel<=21&&p->cilpPreemptMode==1);preemptions++;if(deny_preempt)return -EIO;}
+ if(op==8){assert(h>=10&&h<=11);((NVA06C_CTRL_INTERLEAVE_LEVEL_PARAMS*)a)->tsgInterleaveLevel=priority[h-10]^stale_priority;}
+ if(op==4){((NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN_PARAMS*)a)->workSubmitToken=0x400d0003+(duplicate?0:tokens*0x10001);tokens++;}return 0;}
 static u64 second_physical(void*p){return (uintptr_t)p;}
 static void l2_record(unsigned k,u64 a,const void*p,unsigned n){assert(k==42&&!a&&n==sizeof(saved[0])&&records<2);saved[records++]=*(const struct m3_native_context*)p;}
 '''
@@ -63,7 +82,10 @@ static void l2_record(unsigned k,u64 a,const void*p,unsigned n){assert(k==42&&!a
         body += '\n#define NATIVE_COMPUTE_CHANNELS 2U\nstatic int native_context_ready=1;\nstatic u32 native_context_count=4;\nstatic int native_channel_held[4];\n'
         body += runtime[runtime.index('u32 m3_native_copy_channel('):runtime.index('static void state_prepare_counters(')]
         main = r''' 
-int main(void){struct modelos_nv c={.copy_class=9};struct m3_native_context first={.version=2};
+int main(void){struct modelos_nv c={.copy_class=9,.group=10,.channel=20};struct m3_native_context first={.version=2};
+ assert(!capture_compute_schedule(&c));assert(preemptions==2&&priority[0]==0&&priority[1]==2);
+ stale_priority=1;assert(capture_compute_schedule(&c)==-EINVAL);stale_priority=0;
+ deny_preempt=1;assert(capture_compute_schedule(&c)==-EIO);deny_preempt=0;
  assert(m3_native_copy_channel()==2);native_channel_held[2]=1;
  assert(m3_native_copy_channel()==3);native_channel_held[3]=1;
  assert(m3_native_copy_channel()==~0U);native_channel_held[2]=0;
