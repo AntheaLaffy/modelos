@@ -887,6 +887,8 @@ static void finish_registered(u64 id) {
 static void kernel_registry_states(void) {
     assert(mos_init(0)==0 && mos_init(0)==-EBUSY);
     u64 a=mos_instance_default(),b=0;assert(a);
+    const char *public_name=mos_instance_model_name(a);assert(public_name&&*public_name);
+    assert(mos_instance_image_key(a)==MOS_NATIVE_CATALOG_KEY);
     assert(mos_instance_create(99,0,&b)==-EINVAL && !b);
     assert(mos_instance_create(MOS_NATIVE_CATALOG_KEY,0,&b)==0 && b && b!=a);
     struct mos_instance_info info;assert(mos_instance_next(0,&info)==1 && info.id==b && info.image==MOS_NATIVE_CATALOG_KEY);
@@ -942,16 +944,26 @@ static void kernel_registry_states(void) {
     assert(mos_stats_for(b,&stats)==-ESTALE);
     assert(mos_management_for(b,unchanged)==-ESTALE&&unchanged[0]==91&&unchanged[1]==92&&unchanged[2]==93);
     finish_registered(a);
-    assert(mos_stop()==0 && mos_reload()==0 && mos_instance_default()==a);
+    assert(mos_stop()==0 && !service_engine);
+    assert(mos_instance_model_name(a)==public_name&&mos_engine_native_model_name()==public_name);
+    assert(mos_engine_native_model_key()==MOS_NATIVE_CATALOG_KEY);
+    assert(mos_reload()==0 && mos_instance_default()==a);
+    assert(mos_instance_model_name(a)==public_name&&mos_engine_native_model_name()==public_name);
     assert(mos_admit(9,7,role_fixture_input,3,2,0,&ha)==0);finish_registered(a);
-    assert(mos_stop()==0 && mos_instance_destroy(a)==0 && !mos_instance_default());
+    assert(mos_stop()==0);reject_registry_free=2;
+    assert(mos_instance_destroy(a)==-EIO&&mos_instance_default()==a);
+    assert(mos_instance_model_name(a)==public_name&&mos_engine_native_model_key()==MOS_NATIVE_CATALOG_KEY);
+    reject_registry_free=0;
+    assert(mos_instance_destroy(a)==0 && !mos_instance_default());
+    assert(!mos_instance_model_name(a)&&!mos_instance_image_key(a));
     assert(mos_stats_for(a,&stats)==-ESTALE && mos_instance_next(0,&info)==0);
     assert(mos_init(0)==0);u64 newer=mos_instance_default();assert(newer>a && newer>b);
     assert(mos_stop()==0 && mos_instance_destroy(newer)==0);
     /* Adoption and the factory use the prepared input's key/identity/envelope,
      * without a generated Rust Image. No GPU arithmetic is exercised. */
     struct engine_instance *adopted=NULL;assert(!mos_engine_instance_create(&adopted));
-    struct source_image actual=source_default_image;actual.key=9;actual.name="CPU-adopted-input";
+    char input_name[]="CPU-adopted-input";
+    struct source_image actual=source_default_image;actual.key=9;actual.name=input_name;
     actual.batch=2;actual.rows=16;actual.sequence=16;actual.output=15;actual.kv_slots=33;
     adopted->image_key=actual.key;adopted->model.input=&actual;adopted->model.live=true;
     assert(!source_layout_derive(&actual,&adopted->model.layout));
@@ -961,15 +973,23 @@ static void kernel_registry_states(void) {
     role_fixture_outputs=2;
     assert(mos_instance_adopt(3,adopted,0,&prepared)==-EINVAL&&!prepared);
     assert(!mos_engine_instance_identity(adopted,labels)&&labels[0]==9&&labels[8]==9&&labels[4]==1);
+    char too_long[257];memset(too_long,'x',256);too_long[256]=0;
+    actual.name=too_long;
+    assert(mos_instance_adopt(9,adopted,0,&prepared)==-EINVAL&&!prepared&&context_objects[adopted->owner.slot].data==adopted);
+    actual.name=input_name;
     assert(!mos_instance_adopt(9,adopted,0,&prepared)&&prepared>newer);
     assert(mos_instance_next(0,&info)==1&&info.id==prepared&&info.image==9);
     assert(!strcmp(mos_instance_model_name(prepared),actual.name));
+    memset(input_name,'x',sizeof(input_name)-1);
+    assert(!strcmp(mos_instance_model_name(prepared),"CPU-adopted-input"));
     u64 actual_bounds[12];assert(!mos_engine_instance_bounds(adopted,actual_bounds));
     /* Owned engine metadata and declared per-Request capacity are separate;
      * neither is a claim that future Request backing is already physical. */
     assert(actual_bounds[0]==actual_bounds[2]+2*actual_bounds[4]);
     assert(actual_bounds[4]==4096&&mos_admission_capacity_for(prepared)==2);
-    assert(!mos_stop_for(prepared)&&!mos_instance_destroy(prepared));
+    assert(!mos_stop_for(prepared));
+    assert(mos_instance_image_key(prepared)==9&&!strcmp(mos_instance_model_name(prepared),"CPU-adopted-input"));
+    assert(!mos_instance_destroy(prepared));
     for(unsigned i=0;i<ARRAY_SIZE(context_objects);i++)assert(!context_objects[i].data);
     puts("KERNEL_REGISTRY_HOST_PASS actual Rust/C multi-Instance API, scoped handles, default compatibility, retirement and no ID reuse; no GPU arithmetic");
 }

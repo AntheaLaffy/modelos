@@ -111,6 +111,7 @@ int mos_engine_image_poll(struct engine_instance *context);
 u64 mos_engine_instance_image(struct engine_instance *context);
 const char *mos_engine_instance_name(struct engine_instance *context);
 const char *mos_instance_model_name(u64 instance);
+u64 mos_instance_image_key(u64 instance); /* stable until logical Instance destroy */
 int mos_engine_instance_identity(struct engine_instance *context,u64 output[11]);
 int mos_engine_instance_bounds(struct engine_instance *context,u64 output[12]);
 struct mos_text_model *mos_engine_instance_text(struct engine_instance *context);

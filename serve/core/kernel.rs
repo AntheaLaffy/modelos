@@ -188,11 +188,15 @@ pub unsafe extern "C" fn mos_instance_adopt(image_key:u64,context:*mut core::ffi
         Ok(id)=>{out.write(id);0},Err(e)=>errno::<()>(Err(e))
     }
 }
-/// Owner-thread borrowed name; an Instance retains its input until teardown.
+/// Owner-thread borrowed name, retained by the logical registry Instance even
+/// while its backend/context is unloaded. Destroy is the final boundary.
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_model_name(id:u64)->*const core::ffi::c_char {
-    extern "C" {fn mos_engine_instance_name(context:*mut core::ffi::c_void)->*const core::ffi::c_char;}
-    match registry::get(id) {Ok(s)=>mos_engine_instance_name(s.engine.context),Err(_)=>core::ptr::null()}
+    registry::model_name(id).unwrap_or(core::ptr::null())
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_instance_image_key(id:u64)->u64 {
+    registry::image_key(id).unwrap_or(0)
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_text(id:u64)->*mut core::ffi::c_void {

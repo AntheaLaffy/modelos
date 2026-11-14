@@ -196,11 +196,22 @@ const char *mos_engine_instance_name(struct engine_instance *c) {
  return !role_has_gpu&&role_fixture_inputs&&role_fixture_outputs?"checked-CPU-fixture":NULL;
 }
 const char *mos_engine_native_model_name(void) {
+ extern u64 mos_instance_default(void) __attribute__((weak));
+ extern const char *mos_instance_model_name(u64) __attribute__((weak));
+ if(mos_instance_default && mos_instance_model_name) {
+  u64 id=mos_instance_default();const char *owned=id?mos_instance_model_name(id):NULL;
+  if(owned)return owned;
+ }
  const char *name=mos_engine_instance_name(service_engine);
  return name&&mos_image_is_native(service_engine->image_key)?name:
      !role_has_gpu?"checked-CPU-fixture":source_default_image.name;
 }
 u64 mos_engine_native_model_key(void) {
+ extern u64 mos_instance_default(void) __attribute__((weak));
+ extern u64 mos_instance_image_key(u64) __attribute__((weak));
+ if(mos_instance_default && mos_instance_image_key) {
+  u64 id=mos_instance_default(),key=id?mos_instance_image_key(id):0;if(key)return key;
+ }
  return service_engine&&mos_image_is_native(service_engine->image_key)?service_engine->image_key:
      source_default_image.key?source_default_image.key:!role_has_gpu?1:0;
 }
