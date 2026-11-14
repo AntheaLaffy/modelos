@@ -19,6 +19,15 @@ tolerance = "diagnostic: a timeline, not a floor row"
 backs = "experiments/flash-path/ (the matched Strata capture the floor lacks)"
 baseline = "uninstrumented: strata-sharegpt-1client"
 
+[experiment.agent-trace-qwen-0_6b]
+claim = "Result 3: concurrency at SLO rates"
+kind = "perf"
+case = "bench-agent-trace-qwen-0.6b"
+runtime = "~10 min (one guest, 16 turns)"
+tolerance = "first-token and per-token quantiles within 15%; completion count exact"
+backs = "flash item 0 (agent traces): TTFT p50/p90, ITL p90 and throughput on an agent loop's request shape, plus where the prompt tokens come from"
+baseline = "none yet: the SGLang agentic-trace shape is the intended cross-check, and SemiAnalysis AgentX is not publicly downloadable (HF returns 401 for every id tried), so this corpus is built from SWE-bench/SWE-smith problem statements with measured token counts"
+
 [experiment.headline-qwen4-modelos]
 claim = "Many-model host"
 kind = "perf"

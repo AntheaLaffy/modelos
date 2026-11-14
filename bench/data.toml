@@ -121,3 +121,11 @@ kind = "original-worker reference"
 source = "passing standard qwen3-8b-sglang run, 2026-11-12"
 revision = "sha256:bd80f1221c19df5f8634905aa276adab10402c371f768c13d0a694a283973969"
 size_gib = 0.012785361148416996
+
+[data.agent_trace_swesmith]
+path = "bench/corpora/agent-trace-2k-swesmith.jsonl"
+kind = "corpus"
+source = "SWE-bench/SWE-smith problem_statement (HuggingFace data/train-00000-of-00011.parquet), 16 agent turns of 4-6 accumulated tool observations over a real GitHub issue"
+revision = "SWE-bench/SWE-smith main, 2026-11-14; input_tokens MEASURED with the Qwen3-0.6B tokenizer, 2084-2560 per turn"
+size_gib = 0.00017
+note = "Agent-loop shape: one growing prompt per turn (the issue plus the observations so far), 64 output tokens, arrivals 1.5 s apart. SemiAnalysis AgentX is not public (HF returns 401 for every id tried), so SWE-smith is the source; say so in any table that uses this."

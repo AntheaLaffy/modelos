@@ -12,7 +12,7 @@
   },
   "artifacts": [
    {
-    "path": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+    "path": "bench/corpora/eval-corpus/cases.jsonl",
     "immutable": true
    },
    {
@@ -179,7 +179,7 @@
      "path": "{data:qwen3-0_6b_hf}",
      "port": 8000,
      "served_model": "perf",
-     "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+     "corpus": "bench/corpora/eval-corpus/cases.jsonl",
      "cold_files": [
       "{data:qwen3-0_6b_hf}/model.safetensors"
      ]
@@ -188,7 +188,7 @@
    "client_environment": "{data:venv_sglang}",
    "python": "{data:venv_sglang}/bin/python",
    "served_model": "perf",
-   "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+   "corpus": "bench/corpora/eval-corpus/cases.jsonl",
    "long_corpus": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
    "open_rates": [
     32,
@@ -218,7 +218,7 @@
    ],
    "storage_boundary": "Local NVMe mirror of stock root, runtimes and both model sources; same server flags and9p cache flags; writable job/control files remain on Workspace; actual local files evicted before cold guests"
   },
-  "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+  "corpus": "bench/corpora/eval-corpus/cases.jsonl",
   "client_environment": "{data:venv_sglang}",
   "python": "{data:venv_sglang}/bin/python",
   "served_model": "perf",
