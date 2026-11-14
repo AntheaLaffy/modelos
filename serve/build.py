@@ -83,9 +83,10 @@ pins = dict(
     if line and not line.startswith("#")
 )
 from serve.image.strata_programs import prepare as prepare_strata_programs
-strata_program_payload, strata_program_report = prepare_strata_programs(image_inputs.get("offload_programs"), GPU / "strata-program-data.h")
+strata_program_payload, strata_program_report = prepare_strata_programs(image_inputs.get("offload_programs"))
 from serve.image.strata_data import prepare as prepare_strata_data
-strata_data_payload, strata_data_report = prepare_strata_data(image_inputs.get("offload_data"), GPU / "strata-data.h")
+strata_data_payload, strata_data_report = prepare_strata_data(image_inputs.get("offload_data"), GPU / "strata-data.h",
+    programs=strata_program_report["source"] if strata_program_report else None)
 from serve.image.strata_graphs import prepare as prepare_strata_graphs
 strata_graph_report = prepare_strata_graphs(image_inputs.get("offload_graphs"), GPU / "strata-graph-data.h",
                                           programs=image_inputs.get("offload_programs"))
@@ -224,6 +225,7 @@ core = GPU / "core"
 # context. Retire the old model-dependent generated Rust input from this build.
 (GPU / "image.rs").unlink(missing_ok=True)
 (GPU / "native-image-data.h").unlink(missing_ok=True)
+(GPU / "strata-program-data.h").unlink(missing_ok=True)
 offload_payload, offload_objects, offload_provenance = prepare_offload(REPO, GPU / "offload", image_inputs.get("offload_source"))
 if strata_data_report and Path(strata_data_report["source_catalog"]).resolve() != (Path(offload_provenance["source_catalog"]["directory"]) / "catalog.bin").resolve():
     raise ValueError("Fresh data must use the canonical offload source catalog")
@@ -264,9 +266,6 @@ if strata_data_report and Path(strata_data_report["source_catalog"]).resolve() !
     + '\"\n'
     + '#include "'
     + str(GPU / "strata-graph-data.h")
-    + '\"\n'
-    + '#include "'
-    + str(GPU / "strata-program-data.h")
     + '\"\n'
     + '#include "'
     + str(HERE / "image.c")
@@ -374,12 +373,15 @@ run(
 roots = "mos_init mos_admit mos_admit_batch mos_admission_capacity mos_advance mos_submit mos_poll mos_in_flight mos_step_budget mos_ready_work mos_cancel mos_ack mos_stats mos_stop mos_quiesce mos_reload mos_management mos_park mos_activate mos_placement_poll mos_prefix_configure mos_prefix_layout mos_prefix_flush mos_prefix_stats".split()
 roots += ['mos_native_descriptor_locate', 'mos_native_descriptor_parse', 'mos_native_descriptor_string',
           'mos_native_descriptor_tensor', 'mos_native_descriptor_program', 'mos_native_descriptor_qwen',
-          'mos_native_descriptor_read_poll', 'mos_native_layout_derive', 'mos_flash_image_describe']
+          'mos_native_descriptor_read_poll', 'mos_native_layout_derive', 'mos_flash_image_describe', 'mos_flash_image_bind_programs']
 roots += ['mos_strata_window_start', 'mos_strata_window_poll', 'mos_strata_window_retire']
 roots += ['mos_strata_graph_start', 'mos_strata_graph_poll', 'mos_strata_graph_retire']
 roots += ['mos_strata_graph_qmds', 'mos_strata_graph_push']
 # Final C dispatch references these production token/commit staging ports.
 roots += ['mos_strata_tokens_stage', 'mos_strata_rows_stage', 'mos_strata_commit_stage', 'mos_mtp_stage', 'mos_mtp_prompt_stage']
+# The route and batch hooks every placement table carries; the policy C object
+# points its tables at these Rust exports (serve/core/src/policy.rs).
+roots += ['mos_policy_route_cheapest', 'mos_policy_batch_work']
 # Preserve the public per-Instance ABI through the partial Rust archive link.
 roots += ['mos_request_memory_headroom', 'mos_instance_adopt', 'mos_instance_storage', 'mos_instance_profile', 'mos_instance_policy', 'mos_instance_policy_get', 'mos_instance_policy_name', 'mos_instance_policy_knob', 'mos_instance_layer_routes', 'mos_instance_channel', 'mos_instance_gather_ns', 'mos_instance_gather_ready', 'mos_instance_text', 'mos_instance_model_name', 'mos_admit_batch_for', 'mos_admission_capacity_for', 'mos_ready_work_for', 'mos_step_budget_for']
 roots += ['mos_ack_for', 'mos_activate_for', 'mos_admit_for', 'mos_advance_for', 'mos_cancel_for', 'mos_in_flight_for', 'mos_instance_create', 'mos_instance_default', 'mos_instance_image_key', 'mos_instance_destroy', 'mos_instance_next', 'mos_management_for', 'mos_park_for', 'mos_placement_poll_for', 'mos_poll_for', 'mos_quiesce_for', 'mos_reload_for', 'mos_stats_for', 'mos_stop_for', 'mos_submit_for']

@@ -6,6 +6,15 @@
 #include "serve/memory/policy.h"
 static int candidate(const void *p,mos_mem_u32 n,mos_mem_u64 *key)
 {const mos_mem_u32 *keys=p;*key=keys[n];return 1;}
+/* The route and batch hooks are Rust (serve/core/src/policy.rs); this C program
+ * links no Rust, so it stands in for them. Their BEHAVIOUR is covered by the
+ * Rust unit tests; here they only have to be non-null, which is what makes the
+ * table's shape visible. */
+int mos_policy_route_cheapest(void *s,const struct mos_policy_costs *c,enum mos_select_variant *v)
+{(void)s;(void)c;(void)v;return 0;}
+int mos_policy_batch_work(void *s,const struct mos_policy_request *r,mos_mem_u64 b,mos_mem_u32 *rows,
+ mos_mem_u64 cap,mos_mem_u64 *chunk)
+{(void)s;(void)r;(void)b;(void)cap;(void)chunk;*rows=1;return 1;}
 static void observe_each_route_once(void)
 {
  const struct mos_group_image image={.name="changing-demand",.rows=1,.members=2,.stride=4096,.variants=~0U};
@@ -184,45 +193,21 @@ int main(void)
   assert(move.key==1&&move.candidate==1&&shuffled[move.candidate]==move.key);
   assert(strata.hooks->plan(&strata,&sv,~0ULL,rows,2,&move)==0);
  }
- /* `route`: the cheapest MEASURED tier wins, and an unmeasured tier (zero
-  * latency) is unknown rather than free, so it never wins by being zero. */
+ /* `route` and `batch`: the hooks are Rust now (serve/core/src/policy.rs), so
+ * the C test checks the STRUCTURE -- every table the mechanism can select
+ * carries both, and an unknown kind carries none -- and the BEHAVIOUR is
+ * checked where it lives, by the Rust unit tests (`cargo test -p
+ * modelos-core policy`). Calling through the pointers here would need the Rust
+ * staticlib linked into a C program, which is not how either side builds. */
  {
-  const struct mos_policy_hooks *hooks=mos_policy_find(MOS_POLICY_STRATA);
-  enum mos_select_variant choice;
-  assert(hooks->route);
-  /* Slots are indexed by the variant, so [GPU], [PCIE], [CPU]. */
   struct mos_policy_costs costs={.latency_ns={0,500,0,900}};
-  assert(hooks->route(0,&costs,&choice)==1&&choice==MOS_SELECT_GPU);
-  costs.latency_ns[MOS_SELECT_GPU]=2000;
-  assert(hooks->route(0,&costs,&choice)==1&&choice==MOS_SELECT_CPU);
-  /* The RAM copy the guest may read across PCIe is cheaper than a CPU read. */
-  costs.latency_ns[MOS_SELECT_PCIE]=100;
-  assert(hooks->route(0,&costs,&choice)==1&&choice==MOS_SELECT_PCIE);
-  /* Nothing measured: the mechanism's own choice stands, not a silent zero. */
-  struct mos_policy_costs none={0};
-  assert(hooks->route(0,&none,&choice)==0);
-  /* Every table the mechanism can select carries both hooks; an unknown kind
-   * carries none. */
+  struct mos_policy_request request={.work=4};
+  (void)costs;(void)request;
   for(mos_mem_u32 kind=0;kind<=MOS_POLICY_STRATA;kind++) {
    const struct mos_policy_hooks *table=mos_policy_find(kind);
    assert(table&&table->route&&table->batch);
   }
   assert(!mos_policy_find(MOS_POLICY_STRATA+1)||!mos_policy_find(MOS_POLICY_STRATA+1)->route);
  }
- /* `batch`: rows and chunk inside the budget, never zero. */
- {
-  const struct mos_policy_hooks *hooks=mos_policy_find(MOS_POLICY_STATIC);
-  struct mos_policy_request request={.work=4};
-  mos_mem_u32 rows=0;mos_mem_u64 chunk=0;
-  /* Room for far more than the request needs: take the request's own work. */
-  assert(hooks->batch(0,&request,64,&rows,16,&chunk)==1);
-  assert(rows==4&&chunk==4);
-  /* A budget smaller than one chunk still yields one row, because zero rows is
-   * indistinguishable from "no plan" to a caller. */
-  assert(hooks->batch(0,&request,1,&rows,16,&chunk)==1&&rows==1);
-  /* The capacity binds when the budget does not. */
-  request.work=64;
-  assert(hooks->batch(0,&request,64,&rows,8,&chunk)==1&&rows==8);
- }
- return 0;
+return 0;
 }

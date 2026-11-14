@@ -6,6 +6,7 @@ pub mod disk;
 #[path = "../../offload/mailbox.rs"]
 pub mod mailbox;
 pub mod memory;
+pub mod policy;
 pub mod step;
 pub mod worker;
 pub mod training;
