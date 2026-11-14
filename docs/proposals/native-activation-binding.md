@@ -255,3 +255,40 @@ concrete fixes to reuse the original stock closed client, original16short
 inputs/reference vectors and five rounds on the selected8B numeric Instance.
 Both old reference corpora carry the same16short texts/inputIDs. Packed GPU
 performance remains pending.
+
+
+## Turn89: next decode candidate from retained evidence
+
+While the current canonical compilation was queued, no owned guest was hung
+and no peer process was stopped. The already retained frame-r1 B1 HTTP subset
+has10.796508ms per token against the retained stock vLLM10.157610ms: a0.638899ms
+difference across those runs. Its separate instrumented component has128valid
+and0invalid device intervals,0.537278ms mean compose time per Step and
+0.167311ms nested emit time. The decode device completion envelope averages
+10.270329ms across127decode Steps. These populations/boundaries are distinct;
+none of those counters is an additive explanation of the HTTP difference or
+a new performance gain.
+
+Source inspection identifies a bounded follow-up after the packed B16 result:
+vLLM decoding reconstructs its full original401-entryB1/473-entryB16Program
+on every Step. The per-token IDs, positions, used-key lengths and block tables
+are fresh GPU metadata, whereas the original kernel CB addresses and decode
+geometry stay fixed for an identical owner/workspace/shape. A future reuse
+path must still validate/transfer fresh metadata and restore every hardware-
+owned QMD from private CPU input. It must include complete original Step
+bindings, loaded-Program generation and mode in its key; discard on profile
+mode, load/unload, placement/workspace rebuild or changed views. Existing
+source_compute_cache excludes round_cpu_write for a reason: vLLM may not
+simply bypass that guard or reuse a prefix/CPU-write plan blindly. The first
+miss must finish the existing final fence before reusable staging is eligible.
+No patch to this decode path or GPU claim is made by this source analysis.
+
+Per-kernel comparison must retain its timing definition. ROLE_NATIVE_KERNEL
+currently charges the preceding completion-to-current completion interval,
+including launch/copy gaps. Stock CUPTI kernel-active durations cannot be
+quoted as the same quantity. Compare matched original entry/geometry/Request
+phases and compatible completion envelopes, or clearly report both boundaries
+without calling the ratio pure kernel slowdown. The oldprofile mixes one
+prefill and127decode Steps and lacks a phase tag per role; its first embedding
+also includes the Step's metadata/frame transfers. A new experiment is needed
+before attributing an individual kernel's serving cost.
