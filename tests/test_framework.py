@@ -1671,7 +1671,7 @@ except BlockingIOError:sys.exit(7)
             subprocess.run(["rustc", "--edition=2021", "--crate-type=lib",
                             "--emit=obj", "-Cpanic=abort", "-Copt-level=2",
                             "--extern", f"native={root / 'libnative.rlib'}",
-                            str(repo / "serve/engine/tests/transfer_host.rs"),
+                            str(repo / "serve/engine/tests/native_host.rs"),
                             "-o", str(root / "transfer.o")], check=True)
             link.append(str(root / "transfer.o"))
             subprocess.run(
