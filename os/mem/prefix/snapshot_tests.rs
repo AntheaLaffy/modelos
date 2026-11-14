@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 use super::super::super::{ObjectMemory,Range,Kind,Tier};
-use std::{alloc::{alloc_zeroed,dealloc,Layout},sync::Mutex,vec,vec::Vec};
+use std::{alloc::{alloc_zeroed,dealloc,Layout},sync::Mutex,vec::Vec};
 struct Allocator {memory:ObjectMemory<16,16>}
 static A:Mutex<Option<Allocator>>=Mutex::new(None);
 unsafe extern "C" fn allocate(_:u32,n:u64,a:u64,id:*mut ObjectId)->i32 {

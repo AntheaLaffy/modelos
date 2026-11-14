@@ -1,3 +1,4 @@
+extern crate std;
 // SPDX-License-Identifier: MIT
 //! CPU execution of emitted original operators, including launch limits.
 use super::*;

@@ -2,7 +2,7 @@
 //! Actual ObjectMemory and VA reservations, with explicit polled MMU replies.
 extern crate std;
 use super::*;
-use crate::{ObjectMemory, Range, Tier, Kind, AddressReservations};
+use super::super::{ObjectMemory, Range, Tier, Kind, AddressReservations};
 use std::{alloc::{alloc_zeroed, dealloc, Layout}, sync::Mutex};
 struct Harness {
     memory: ObjectMemory<16,16>, addresses: AddressReservations<16>,
