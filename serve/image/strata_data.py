@@ -224,7 +224,22 @@ def prepare(config, header, *, programs=None, graphs=None):
     description = None
     live_binding = live_report = None
     if prefill_source is not None:
-        live_binding,live_report = live_roles(m,aliases)
+        live_report = live_roles(m,aliases)
+        residency=graphs['residency']
+        from models.flash.live import encode as encode_live
+        r=residency
+        matches=[b for b in m['banks'] if b['allocation']==r['allocation']]
+        if len(matches)!=1:
+            raise ValueError('Live GPU routing must use a fresh model Tensor')
+        bank=matches[0]
+        if (r['offset']<0 or r['bytes']>bank['backing_bytes']-r['offset'] or
+            not any(a['va']+r['offset']==r['va'] for a in bank['aliases'])):
+            raise ValueError('Live GPU routing view differs from actual Tensor backing')
+        geometry=weight_report['geometry']
+        if r['layers']!=geometry['layers'] or r['experts']!=geometry['experts']:
+            raise ValueError('Live routing geometry differs from selected model weights')
+        live_report['residency']=residency
+        live_binding=encode_live(live_report['roles'],live_report['shape'],live_report['max_t'],live_report['plan'],residency)
     if text_meta is not None:
         from serve.image.flash_descriptor import encode as flash_descriptor
         arguments=source_arguments(m['source_run'])
@@ -395,8 +410,6 @@ def live_roles(model, aliases):
     for va,size in zip(plan[:8],sizes):
         if not (roles['plan']['va']<=va and va+size<=roles['plan']['va']+roles['plan']['bytes']):
             raise ValueError('CPU plan array outside its actual live role')
-    from models.flash.live import encode
-    binding=encode(roles,shape,max_t,plan)
-    return binding, dict(source=str(source), roles=roles, shape=shape, max_t=max_t, plan=plan,
+    return dict(source=str(source), roles=roles, shape=shape, max_t=max_t, plan=plan,
 
         boundary='Named original CPU role intervals bound to actual fresh Tensor GPU views; no captured token, position, routing, activation or completion values admitted')

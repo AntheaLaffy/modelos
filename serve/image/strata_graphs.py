@@ -121,15 +121,14 @@ def prepare(config, header, programs=None):
                 if r['layers'] <= 0 or r['experts'] <= 0 or r['bytes'] != r['layers']*r['experts']*4 or not r['va'] or r['va'] & 3 or r['va']+r['bytes'] > 1 << 47:
                     raise ValueError('Invalid live residency table extent')
                 out.write('#define MOS_STRATA_LIVE_RESIDENCY 1U\n')
-                out.write('struct strata_residency_binding {mos_u64 va,bytes;mos_u32 layers,experts;};\n')
-                out.write('static const struct strata_residency_binding strata_live_residency={%dULL,%dULL,%dU,%dU};\n' % (r['va'], r['bytes'], r['layers'], r['experts']))
             else:
                 out.write('#define MOS_STRATA_LIVE_RESIDENCY 0U\n')
         temporary.replace(header)
     finally:
         temporary.unlink(missing_ok=True)
     return dict(directory=str(directory), producer_commit=m['producer_commit'], templates=rows,
-                source=dict(payload=str(payload), payload_bytes=m['payload_bytes'], context=m['context'], templates=graph_sources),
+                source=dict(payload=str(payload), payload_bytes=m['payload_bytes'], context=m['context'], templates=graph_sources,
+                            residency=live['residency'] if live is not None else None),
                 live_bindings=dict(manifest=str(config['live_bindings']), residency=live['residency']) if live is not None else None,
                 source_run=m['source_run'], source_pack=m['source_pack'], context=m['context'], draft_head=m.get('draft_head'),
                 boundary='Actual Program QMDs/PBs and native tail descriptors of one capture; context/window bindings, '

@@ -61,6 +61,8 @@ class StrataWaits(unittest.TestCase):
             from models.flash.live import NAMES
             self.assertEqual([(r.va,r.bytes) for r in live.roles],
                 [(expected['roles'][name]['va'],expected['roles'][name]['bytes']) for name in NAMES])
+            self.assertEqual({k:getattr(live.residency,k) for k in ('va','bytes','layers','experts')},
+                {k:expected['residency'][k] for k in ('va','bytes','layers','experts')})
             plan=expected['plan']
             self.assertEqual(list(live.plan.arrays),list(plan[:8]))
             self.assertEqual((live.plan.staging,live.plan.staging_cap,live.plan.cap,live.plan.pcie_mode,

@@ -63,7 +63,7 @@ def prepare(executable,programs,banks,controls,data,output):
         or Path(reader.controls["source_pack"]).resolve()!=Path(model["source_pack"]).resolve()):
         raise ValueError("Live control initialization belongs to another source run")
     aliases=[(i,a["va"],a["bytes"]) for i,b in enumerate(model["banks"]) for a in b["aliases"]]
-    _,host=live_roles(model,aliases)
+    host=live_roles(model,aliases)
     r,proof=residency(model,host["roles"],reader)
     result=dict(format="modelos-strata-live-bindings-v1",model=model["model"],
         producer_commit=producer_commit(),source_state=str(state),source_run=model["source_run"],

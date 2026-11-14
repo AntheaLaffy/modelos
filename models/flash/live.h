@@ -14,10 +14,12 @@ struct mos_flash_live_plan {
  u64 arrays[8],sizes[8],staging,cache_base,cache_blob;
  u32 staging_cap,cap,pcie_mode,pcie_num;
 };
+struct mos_flash_residency {u64 va,bytes;u32 layers,experts;};
 struct mos_flash_live {
  u8 magic[8];u32 version,header;u64 bytes;u32 max_tokens,top_k;
  u64 shape[9];struct mos_flash_live_plan plan;
  struct mos_flash_live_role_view roles[MOS_STRATA_LIVE_ROLES];
+ struct mos_flash_residency residency;
 };
 struct mos_flash_live_workspace {
  const struct mos_flash_live *source;

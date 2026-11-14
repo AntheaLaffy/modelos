@@ -16,10 +16,13 @@ pub struct Plan {
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct Residency {pub va:u64,pub bytes:u64,pub layers:u32,pub experts:u32}
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Live {
     magic: [u8;8], version: u32, header: u32, bytes: u64,
     pub max_tokens: u32, pub top_k: u32,
-    pub shape: [u64;9], pub plan: Plan, pub roles: [Role;ROLES],
+    pub shape: [u64;9], pub plan: Plan, pub roles: [Role;ROLES], pub residency: Residency,
 }
 #[repr(C)]
 pub struct Workspace { pub source: *const Live, pub window: u64, pub positions: u64, pub bytes: u64 }
@@ -29,7 +32,7 @@ fn interval(at:u64, bytes:u64)->Result<(),i32> {
 fn layout(data:&[u8],base:u64)->Result<Workspace,i32> {
     if data.as_ptr() as usize & 7 != 0 || data.len()!=size_of::<Live>() {return Err(-22);}
     let l:Live=record(data,0)?;
-    if l.magic!=*b"MOSLIV01" || l.version!=1 || l.header!=32 || l.bytes!=data.len() as u64
+    if l.magic!=*b"MOSLIV01" || l.version!=2 || l.header!=32 || l.bytes!=data.len() as u64
         || l.max_tokens==0 || l.top_k==0 || l.shape.iter().any(|&n|n==0)
         || l.plan.cap==0 || l.plan.staging_cap==0 || !matches!(l.plan.pcie_mode,1|2)
     {return Err(-22);}
@@ -39,6 +42,10 @@ fn layout(data:&[u8],base:u64)->Result<Workspace,i32> {
             if r.va<p.va+p.bytes && p.va<r.va+r.bytes {return Err(-22);}
         }
     }
+    interval(l.residency.va,l.residency.bytes)?;
+    if l.residency.layers==0 || l.residency.experts==0 || l.top_k>l.residency.experts
+        || Some(l.residency.bytes)!=u64::from(l.residency.layers).checked_mul(u64::from(l.residency.experts)).and_then(|n|n.checked_mul(4))
+    {return Err(-22);}
     let t=u64::from(l.max_tokens);
     let pos=l.shape[0].checked_add(l.shape[1]).and_then(|n|n.checked_add(l.shape[4])).ok_or(-22)?;
     for (index,bytes) in [(0,t.checked_mul(4)),(1,t.checked_mul(16)),
