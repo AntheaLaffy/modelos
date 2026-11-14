@@ -1886,7 +1886,7 @@ static int source_prefix(struct source_instance *model,u32 op,const struct mos_w
 /* Decode rows riding in an extend Step take one row each; the prompts share
  * the remaining rows of the Image's row capacity. */
 static int source_prefill_quantum(struct source_instance *model,u32 requested,u32 count,const struct mos_work *w) {
-    if(!requested || !count || count>SOURCE_REQUESTS || model->step_queued)return -EINVAL;
+    if(!requested || !count || count>source_layout_for(model)->batch || model->step_queued)return -EINVAL;
     u32 prompts=0;
     for(unsigned i=0;i<count;i++)prompts+=w[i].position<w[i].count;
     if(!prompts)return -EINVAL;
@@ -1897,7 +1897,7 @@ static int source_submit(struct source_instance *model,u32 phase,u32 count,const
     u64 begin=model->profiling?role_now_ns():0;
     if(!model->live || model->retained || model->placement_queued || model->step_queued)return -EBUSY;
     model->profile_step=false;
-    if(!w || !count || count>SOURCE_REQUESTS || phase>1 || (!phase && !model->quantum))return -EINVAL;
+    if(!w || !count || count>source_layout_for(model)->batch || phase>1 || (!phase && !model->quantum))return -EINVAL;
     struct mos_native_forward *f=&model->forward;unsigned rows=0,decode_rows=0;bool seen[SOURCE_REQUESTS]={0};
     /* An extend Step (phase 0) also carries decode rows: one new token, the
      * last emitted one, each. They lead the Step and take decode attention;

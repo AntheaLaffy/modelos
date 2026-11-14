@@ -513,6 +513,13 @@ static void heterogeneous_layouts(void) {
     assert(!strcmp(source_program_role(a,0),"embedding")&&!strcmp(source_program_role(b,0),"vllm_embedding"));
     assert(!strcmp(source_program_role(a,12),"argmax")&&!strcmp(source_program_role(b,12),"vllm_argmax"));
     assert(!source_program_role(b,20));
+    struct source_layout preserved=*x,invalid=preserved;struct source_image bad=big;
+    bad.query_heads=bad.kv_heads=64;
+    assert(source_layout_derive(&bad,&invalid)==-EOPNOTSUPP&&!memcmp(&invalid,&preserved,sizeof(invalid)));
+    bad=small;bad.layer_count=SOURCE_FRAME_CAPACITY/SOURCE_KERNELS;
+    assert(source_layout_derive(&bad,&invalid)==-EOPNOTSUPP&&!memcmp(&invalid,&preserved,sizeof(invalid)));
+    struct mos_work too_many[17]={0};
+    assert(source_prefill_quantum(b,1,17,too_many)==-EINVAL);
     struct source_instance *models[]={a,b};
     for(unsigned i=0;i<2;i++) {
         struct source_instance *m=models[i];

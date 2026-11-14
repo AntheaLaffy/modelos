@@ -192,7 +192,7 @@ int mos_engine_instance_storage(struct engine_instance *c,u64 out[MOS_STORAGE_WO
  return source_storage_snapshot(&c->model,out);
 }
 int mos_engine_instance_bounds(struct engine_instance *c,u64 out[12]) {
- if(c && out && c->image_key==MOS_NATIVE_CATALOG_KEY && c->model.live) {
+ if(c && out && c->image_key==MOS_NATIVE_CATALOG_KEY && c->model.live && c->model.input) {
   struct source_instance *m=&c->model;
   u64 host=sizeof(*c)+m->metadata.bytes+m->frame_input.bytes+m->descriptor.bytes;
   u64 device=m->kv.bytes+m->scratch.bytes+m->frames.bytes+m->local.bytes;
