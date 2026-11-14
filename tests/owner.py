@@ -184,6 +184,80 @@ def save(path, row):
     temp.replace(path)
 
 
+def witness(job, cfg):
+    """Function-only agreement witness: every declared case, no timing.
+
+    This is the one protocol a lane uses to say "the change I landed still
+    produces the right tokens" without running a measured scene. The coordinator
+    asked for it on 11-14 for A, B, C and E to share: the full GPU suite runs
+    timed standard shapes before any custom worker, so reusing a perf scene to
+    answer a yes/no question would break the no-speed-test direction.
+
+    A scene turns it on with a `witness` block:
+
+        "witness": {"copies": 1, "model": "Qwen3-8B", "shapes": [[128, 128, 1]]}
+
+    Only exact agreement is judged: each request's token ids and final text
+    against the reference. The first token time is recorded because it costs
+    nothing to record, but no threshold is applied to it -- a scene that wants
+    a latency must say so with a perf scene and a table entry.
+    """
+    block = cfg["witness"]
+    cases = [json.loads(line) for line in Path(cfg["corpus"]).read_text().splitlines() if line.strip()]
+    if not cases:
+        raise AssertionError("witness corpus is empty")
+    result = dict(pass_=False, diagnostic=True, boundary="function-only agreement; no SLO",
+                  cases=len(cases), shapes=[], model=block.get("model"))
+    try:
+        from serve.eval.boundary import measure
+        from serve.eval.gates import Oracle
+
+        gate = Oracle(cfg["text_reference"], cfg["gate_library"])
+        while not (job / "start.json").exists():
+            time.sleep(0.1)
+        start = json.loads((job / "start.json").read_text())
+        base = start["base"]
+        cases_by_shape = {}
+        for row in gate.cases:
+            if row.get("phase") == "warmup":
+                continue
+            inputs, outputs = row["input_ids"], row["output_ids"]
+            batch = len(inputs) if isinstance(inputs[0], list) else 1
+            for i, (ids, tokens) in enumerate(zip(inputs if batch > 1 else [inputs],
+                                                  outputs if batch > 1 else [outputs])):
+                cases_by_shape.setdefault((len(ids), len(tokens), batch), []).append(dict(
+                    input_ids=ids, output_ids=tokens,
+                    text=row["text"][i] if batch > 1 else row["text"],
+                    **({"output_text": row["output_text"][i] if batch > 1 else row["output_text"]}
+                       if "output_text" in row else {})))
+        for shape in map(tuple, block.get("shapes") or sorted(cases_by_shape)):
+            group = cases_by_shape.get(shape)
+            if not group:
+                raise AssertionError(f"witness shape {shape} has no reference case")
+            batch = shape[2]
+            for begin in range(0, len(group), batch):
+                selected = group[begin : begin + batch]
+                row, _ = measure(base, selected, shape[0], shape[1],
+                                 job / "witness.jsonl", "witness" + str(shape),
+                                 strict_gate=False)
+                passed = row["exact_streams"] == row["expected_streams"] == batch
+                result["shapes"].append(dict(shape=list(shape), start=begin,
+                    exact_streams=row["exact_streams"], expected_streams=row["expected_streams"],
+                    first_token_ms=row.get("last_ttft"), pass_=passed))
+                if not passed:
+                    raise AssertionError(f"witness {shape} start {begin}: "
+                                         f"{row['exact_streams']}/{batch} exact")
+        result["pass_"] = True
+    except BaseException as error:
+        result.update(error=repr(error), traceback=traceback.format_exc())
+    save(job / "done.json", result)
+    return result
+
+
+if cfg.get("witness"):
+    result = witness(job, cfg)
+    raise SystemExit(0 if result['pass_'] else 1)
+
 if cfg.get("multi_image_smoke"):
     try:
         result = multi_image_smoke(job, cfg)

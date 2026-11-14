@@ -352,6 +352,15 @@ tolerance = "3 distinct Instances, 6/6 requests, park/wake transitions complete;
 backs = "coordinator 2026-11-12 10:45: multi-Image prerequisite for density"
 baseline = "functional native copies of one checkpoint; one boot Image/guest; no density or quality claim"
 
+[experiment.witness-qwen3-8b]
+claim = "Diagnostic: serving correctness"
+kind = "gpu"
+case = "bench-witness-qwen3-8b"
+runtime = "~3 min plus GPU queue"
+tolerance = "one request, exact token ids and final text; no latency threshold"
+backs = "coordinator 2026-11-14: a function-only GPU witness A, B, C and E all reuse instead of a perf scene"
+baseline = "the reference worker's own tokens for the same request; no speed claim"
+
 [experiment.trtllm-short]
 claim = "Why an OS: short requests"
 kind = "perf"
