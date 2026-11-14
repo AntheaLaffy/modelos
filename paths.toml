@@ -3,7 +3,7 @@
 [paths]
 workspace = "/workspaces"
 state = "{workspace}/modelos"
-build = "{state}/build"
+build = "{workspace}/core/mtp-build"
 jobs = "{state}/jobs"
 local_timing = "/var/tmp/modelos-timing"
 snapshots = "{local_timing}/snapshots"
