@@ -183,3 +183,39 @@ The complete engine TU compiles with a header containing no model constants.
 A final ordinary canonical build and mixed functional confirmation for this
 neutral-bootstrap batch is pending. Long/cached/incremental 8B prefill remains
 outside its advertised capability. No new floor or full trace was run.
+
+
+## Turn87: packed16 fresh prefill over original entries
+
+The neutral-bootstrap r3 canonical build succeeded and its build receipt
+reports runtime-directory. The wrapper then read the wrong generated-header
+path and stopped before starting a guest. Its old exit marker incorrectly
+contains zero; the failed phase and traceback are retained. The replacement
+wrapper records exceptions as failure and reads the actual gpu/ subdirectory.
+No successful new neutral-kernel execution is inferred from that compile.
+
+B16 fresh equal prompts no longer require16 complete independent forwards.
+An explicit Step/metadata version2 carries16 sequences and at most2048 total
+rows. Positions reset per sequence, query cumulative lengths and paged KV
+metadata remain independent, and all fresh writable pages must be disjoint.
+The original varlen FA2 batch16 entry shares one projection/MLP graph. After
+that graph,16 calls to the already loaded original int64-copy kernel gather
+only the last hidden row of each Request into a separate16-row object, then
+one original WMMA Head16/cast/argmax emits the outputs in Request order.
+There is no device-code change, padding or new binary/module.
+
+Packed metadata uses a128KiB aperture in the existing1MiB owner staging area
+and a sufficiently large existing GPU attention-metadata allocation. Tokens,
+page arrays, staging, gather object, all Programs and complete copy/compute
+fences stay under the original Instance/Step lifetime. Deep validation precedes
+all callbacks; failure discards private construction without a GPU post.
+Only16 equal fresh prompts of1..128tokens each use this path; v1 single and
+decode APIs remain unchanged. Ragged groups and incremental/cached/chunked
+prefill have no expanded capability claim from this change.
+
+Actual C owner/Rust composer and retained20-entry ABI checks pass. The CPU
+B16 plan has381 device entry descriptors rather than16*365 (5840), one metadata
+copy,36 batched attention entries,16 last-row copy entries and one Head16.
+This is a construction count, not GPU time or a speedup. The one canonical
+neutral mixed functional confirmation remains pending; a standard B16 affected
+measurement must use the real8B scoped Instance and its original corpus.
