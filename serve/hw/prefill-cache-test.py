@@ -16,7 +16,7 @@ impl LocalStorage {pub fn layout(&self)->Result<()> {Ok(())}}
 #[path="NATIVE_LAUNCH_PATH"] mod launch;
 fn main() {
  let mut constants=[launch::ConstantBank::default();8];
- constants[0]=launch::ConstantBank{address:0x500004000,bytes:512};
+ constants[0]=launch::ConstantBank{address:0x500004000,bytes:1024};
  let l=launch::Launch{program:0x400008000,code_bytes:8192,registers:32,
   shared_bytes:16384,local_bytes:0,grid:[120,2,1],block:[256,1,1],constants,
   release_address:0x60000a000,release_value:91};
