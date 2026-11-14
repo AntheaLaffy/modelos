@@ -319,7 +319,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 r["capabilities"] = json.loads((capability_dir / "done.json").read_text())
                 if not r["capabilities"]["pass_"]:
                     raise RuntimeError("Owner capability checks failed")
-            if not cpu and role and not cold and not spin:
+            if not cpu and role and not cold and not spin and not witness:
                 from tests.cpu import gpu_management
 
                 r["management"] = gpu_management(vm.host, cases, request, paths)
