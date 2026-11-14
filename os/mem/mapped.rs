@@ -11,6 +11,12 @@ type Acquire = unsafe extern "C" fn(u64, u64, *mut u64, *mut u64) -> i32;
 type Ticket = unsafe extern "C" fn(u64) -> i32;
 type Map = unsafe extern "C" fn(ObjectId, u64, *mut u64) -> i32;
 #[repr(C)]
+#[derive(Clone,Copy)]
+pub struct MovePorts {
+    post: Option<unsafe extern "C" fn(ObjectId,u32,*mut u64)->i32>,
+    poll: Option<unsafe extern "C" fn(u64,*mut i32)->i32>,
+}
+#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Ports {
     allocate: Option<Alloc>, address: Option<Address>, location: Option<Location>,
@@ -36,6 +42,8 @@ const UNKNOWN: u32 = 9;
 const SUSPENDING: u32 = 10;
 const SUSPEND_RELEASE: u32 = 11;
 const SUSPENDED: u32 = 12;
+const MOVING: u32 = 13;
+const DISK: u32 = 14;
 fn valid<T>(p: *const T) -> bool {
     !p.is_null() && (p as usize) % align_of::<T>() == 0
         && (p as usize).checked_add(size_of::<T>()).is_some()
@@ -153,6 +161,50 @@ pub unsafe extern "C" fn mos_mapped_ram_resume(job: *mut Mapped) -> i32 {
         _ => -16,
     }
 }
+/// Relocate only an already suspended Object, using the SAME ObjectMemory
+/// Move/Step owner. No mappings or data users may remain. During the transfer
+/// CPU/VA pointers are unavailable; both allocations belong to that Move.
+/// The identical immutable ports must be supplied through terminal polling.
+#[no_mangle]
+pub unsafe extern "C" fn mos_mapped_ram_move_post(job:*mut Mapped,ports:*const MovePorts,tier:u32)->i32 {
+    if !valid(job)||!valid(ports)||!disjoint(job,ports){return -22;}
+    let j=&mut *job;let p=ptr::read(ports);
+    if p.post.is_none()||p.poll.is_none(){return -22;}
+    if j.error!=0{return j.error;}
+    if !matches!((j.phase,tier),(SUSPENDED,2)|(DISK,0)) || j.lease!=0 || j.ticket!=0 {return -16;}
+    let mut ticket=0;let rc=p.post.unwrap()(j.object,tier,&mut ticket);
+    if ticket!=0 {
+        j.ticket=ticket;j.cpu=ptr::null_mut();j.phase=MOVING;j.error=rc;
+    }else if rc==0 {j.phase=UNKNOWN;j.error=-5;return -5;}
+    rc
+}
+/// 0 pending,1 relocated; a negative fenced outcome leaves the original
+/// location reusable. An unfenced transport error retains MOVING/error and
+/// cannot retire or resume. Only terminal Memory publication allows fresh
+/// address resolution; never reuse the freed RAM pointer after Disk staging.
+#[no_mangle]
+pub unsafe extern "C" fn mos_mapped_ram_move_poll(job:*mut Mapped,ports:*const MovePorts)->i32 {
+    if !valid(job)||!valid(ports)||!disjoint(job,ports){return -22;}
+    let j=&mut *job;let p=ptr::read(ports);
+    if p.post.is_none()||p.poll.is_none(){return -22;}
+    if j.error!=0{return j.error;}if j.phase!=MOVING{return -16;}
+    let mut result=0;let rc=p.poll.unwrap()(j.ticket,&mut result);
+    if rc<0 {j.error=rc;return rc;}if rc==0{return 0;}
+    if rc!=1 || result>0 {j.phase=UNKNOWN;j.error=-5;return -5;}
+    let (mut address,mut bytes,mut tier)=(0,0,0);
+    let rc=j.ports.location.unwrap()(j.object,&mut address,&mut bytes,&mut tier);
+    if rc!=0 || bytes!=j.bytes || (tier!=0&&tier!=2) {
+        j.phase=UNKNOWN;j.error=if rc!=0{rc}else{-5};return j.error;
+    }
+    if tier==0 {
+        let cpu=j.ports.address.unwrap()(j.object,bytes);
+        if cpu.is_null() || cpu as usize&4095!=0 || (cpu as usize).checked_add(bytes as usize).is_none() {
+            j.phase=UNKNOWN;j.error=-5;return j.error;
+        }
+        j.cpu=cpu;j.phase=SUSPENDED;
+    }else {j.cpu=ptr::null_mut();j.phase=DISK;}
+    j.ticket=0;if result!=0{result}else{1}
+}
 /// Caller has joined every compute/CE user before retiring. Each call posts
 /// or polls at most one MMU operation; backing is freed only after unmap==1.
 #[no_mangle]
@@ -167,7 +219,8 @@ pub unsafe extern "C" fn mos_mapped_ram_retire(job: *mut Mapped) -> i32 {
             if rc != 1 { return rc; }
             j.phase = READY;
         }
-        SUSPENDED => { j.phase = FREE; }
+        SUSPENDED | DISK => { j.phase = FREE; }
+        MOVING => return if j.error!=0{j.error}else{-16},
         SUSPENDING | SUSPEND_RELEASE => return -16,
         UNMAPPING => {
             let rc = j.ports.poll.unwrap()(j.ticket);
