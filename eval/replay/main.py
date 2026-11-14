@@ -83,6 +83,13 @@ def main(argv=None):
                             if point != fenced[0])
             print(f"{rows:>5}{len(points):>8}{fenced[1]['median_ns'] / 1e6:>11.3f}ms"
                   f"{handshake / 1e6:>12.3f}ms")
+        # What the table covers of one decode window is the number a policy
+        # change can move: the points sum to a few ms while the window is
+        # ~143 ms, and the rest is the host's poll between them. Saying so
+        # keeps the table from reading as the window's whole cost.
+        print("\nthe points are the device's own intervals; a decode window costs"
+              " more than their sum,\nbecause the host polls between them and"
+              " nothing here covers that time")
     return 0
 
 
