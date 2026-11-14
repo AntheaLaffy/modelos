@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bootstrap import capture
+from kernels.capture import boot as capture
 from eval import producer
 
 

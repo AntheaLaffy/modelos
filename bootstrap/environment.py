@@ -349,7 +349,7 @@ def main():
         if args.capture_producer:
             if not args.firmware_dir or not args.ptxas:
                 raise ValueError("--capture-producer requires --firmware-dir and --ptxas")
-            from bootstrap.capture import prepare
+            from kernels.capture.boot import prepare
             from eval.job import submit
 
             manifest = prepare(args.capture_producer, args.firmware_dir, args.ptxas, args.captured_input)

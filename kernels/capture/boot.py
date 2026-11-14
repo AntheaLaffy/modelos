@@ -19,7 +19,7 @@ import subprocess
 from eval.result import save
 from serve.image.source import source_tree
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 @contextmanager
@@ -103,9 +103,9 @@ def build(output, firmware, ptxas, captured=None):
         # Source files remain in the one checkout. Only build-generated input
         # metadata is staged alongside the canonical kernel objects.
         adapter = generated / "producer-input.h"
-        adapter.write_text('#include "' + str(ROOT/'bootstrap/replay.h') + '"\n' +
+        adapter.write_text('#include "' + str(ROOT/'kernels/capture/replay.h') + '"\n' +
                            ("" if captured is None else
-                            '#define MODELOS_CAPTURED_PRODUCER 1\n#include "' + str(ROOT/'bootstrap/captured.h') + '"\n'))
+                            '#define MODELOS_CAPTURED_PRODUCER 1\n#include "' + str(ROOT/'kernels/capture/captured.h') + '"\n'))
         if captured is not None:
             captured = Path(captured).resolve(strict=True)
             shutil.copyfile(captured / "state-data.h", generated / "state-data.h")

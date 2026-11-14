@@ -13,8 +13,8 @@ static NV_STATUS l1_alloc(struct l1_context *c, NvHandle parent, NvHandle *handl
 {
     return modelos_rm_alloc(c->stack,c->client,parent,handle,cls,params,bytes);
 }
-#include "../serve/kernels/image-restore.h"
-#include "../serve/hw/m3/generic_capture.h"
+#include "../../serve/kernels/image-restore.h"
+#include "../../serve/hw/m3/generic_capture.h"
 static struct l1_context captured_context;
 static int capture_model_resources(struct modelos_nv *c)
 {
