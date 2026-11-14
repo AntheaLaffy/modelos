@@ -20,6 +20,7 @@ struct joint_object {struct mos_object_id id;u64 bytes,va,lease,map,physical;u32
 static struct {struct joint_object local,valid,headers,samplers,zero,zero_dev;bool ready;} joint_device;
 enum expert_placement_state {EXPERT_PLACE_SELECT,EXPERT_PLACE_POST,EXPERT_PLACE_POLL,
  EXPERT_PLACE_COMMIT,EXPERT_PLACE_REFRESH,EXPERT_PLACE_REFRESH_POLL};
+struct expert_placement_pair {u32 candidate,slot,key,old;};
 struct joint_owner {
  struct mos_object_id id;
  struct mos_program_image programs;
@@ -55,10 +56,10 @@ struct joint_owner {
  u32 expert_keys[ARRAY_SIZE(strata_image_initial)],expert_targets[ARRAY_SIZE(strata_image_initial)];
  u32 expert_layers[ARRAY_SIZE(strata_image_initial)],expert_profile[ARRAY_SIZE(strata_image_initial)];
  u64 expert_offsets[ARRAY_SIZE(strata_image_initial)];
- u32 gpu_layer_slots[ARRAY_SIZE(strata_image_formats)],warm_cursor,warm_layer,placement_key;
+ u32 gpu_layer_slots[ARRAY_SIZE(strata_image_formats)],warm_cursor,warm_layer;
  struct mos_expert_input warm_input;
  u64 expert_stride,expert_command_offset,placement_cpu_ticket,placement_dma_ticket;
- u32 expert_slots,placement_phase,placement_entry,placement_slot;
+ u32 expert_slots,placement_phase;
  /* The positions the next prompt will use, for a reset that zeroes only those
   * cells. Recorded but not yet applied: a state span carries {offset,bytes},
   * with no per-cell stride, so the span -> cells mapping has to come from the
@@ -68,7 +69,12 @@ struct joint_owner {
  u32 reset_length;
  size_t expert_batch_words;
  int placement_error;
- struct mos_move_op placement_move;struct mos_move_item placement_items[2];
+ struct mos_move_op placement_move;
+ struct mos_move_item placement_items[2*ARRAY_SIZE(strata_image_formats)];
+ struct expert_placement_pair placement_pairs[ARRAY_SIZE(strata_image_formats)];
+ struct mos_native_dma placement_copies[2*ARRAY_SIZE(strata_image_formats)];
+ struct mos_policy_move placement_pending;bool placement_has_pending;
+ u32 placement_count,placement_batch_max;u64 placement_command_offset;
  /* One policy table per Instance (serve/memory/policy.h): the hooks, their
   * state and the knobs the mechanisms below read. Never branched on by kind. */
  struct mos_policy_table policy;
@@ -255,7 +261,10 @@ static int expert_stage_start(struct joint_owner *o) {
  o->expert_command_offset=o->expert_stride;
  for(u32 layer=0;layer<ARRAY_SIZE(o->layers);layer++)
   o->expert_command_offset+=ALIGN(o->layers[layer].format->blob_bytes,4096);
- stage->bytes=o->expert_command_offset+ALIGN((u64)o->expert_slots*3*expert_copy_stride(),4096);
+ o->placement_command_offset=o->expert_command_offset+ALIGN((u64)o->expert_slots*3*expert_copy_stride(),4096);
+ /* A batch's mutable commands never overwrite the immutable warm uploads.
+  * This same owner-held RAM object outlives every exact placement ticket. */
+ stage->bytes=o->placement_command_offset+ALIGN((ARRAY_SIZE(o->placement_copies)*11+6)*sizeof(u32),4096);
  int rc=mos_role_ram_alloc(2,stage->bytes,4096,&stage->id);if(rc)return rc;
  stage->cpu=mos_owner_ram_address(stage->id,stage->bytes);
  if(!stage->cpu)return -EINVAL;
@@ -477,40 +486,52 @@ static int expert_placement_poll(struct joint_owner *o) {
  if(!o->expert_slots)return 1;
  switch(o->placement_phase) {
  case EXPERT_PLACE_SELECT: {
-  struct mos_policy_row rows[ARRAY_SIZE(o->layers)];struct mos_policy_move move;
-  struct mos_policy_view view;
+  struct mos_policy_row rows[ARRAY_SIZE(o->layers)];struct mos_policy_view view;
   u32 limit=o->policy.move_limit?o->policy.move_limit:o->frequency.config->move_limit;
-  if(o->policy_moves==limit){o->placement_phase=EXPERT_PLACE_REFRESH;return 0;}
-  joint_policy_view(o,&view);
-  u64 begin=role_now_ns();
-  rc=o->policy.hooks->plan(&o->policy,&view,~0ULL,rows,ARRAY_SIZE(o->layers),&move);
-  o->placement_plan_ns+=role_now_ns()-begin;
-  if(rc<0)return rc;
-  if(!rc){o->placement_phase=EXPERT_PLACE_REFRESH;return 0;}
-  /* A planned pair whose state moved since the plan is skipped, not forced. */
-  if(move.candidate>=o->instance.experts.capacity||move.key>=ARRAY_SIZE(o->residency)||move.slot>=o->expert_slots||
-     o->entries[move.candidate].state!=MOS_EXPERT_ENTRY_READY||
-     (u64)o->entries[move.candidate].layer*o->instance.binding.image->experts+o->entries[move.candidate].expert!=move.key||
-     (o->residency[move.key].flags&MOS_STRATA_GPU)||o->residency[move.key].readers||
-     o->residency[move.key].moving)return 0;
-  u32 candidate=move.candidate,chosen=move.slot;o->placement_key=move.key;
-  o->placement_entry=candidate;o->placement_slot=chosen;
-  struct mos_group *group=&o->instance.tier.group;
-  u32 old=o->expert_keys[chosen],count=1;
-  o->placement_items[0]=(struct mos_move_item){.group=group,.key=o->placement_key,.target=o->residency[o->placement_key]};
-  struct mos_residency *target=&o->placement_items[0].target;
-  target->flags=MOS_MEMORY_GPU|MOS_MEMORY_DISK;target->slot=chosen;target->gpu_va=o->expert_pool.va+o->expert_offsets[chosen];
-  target->gpu_offset=o->expert_offsets[chosen];target->gpu_allocation=o->expert_pool.id.slot;
-  target->cpu=0;target->ram_gpu_va=0;target->ram_allocation=0;target->ram_offset=0;
-  if(old) {
-   o->placement_items[1]=(struct mos_move_item){.group=group,.key=old-1,.target=o->residency[old-1]};
-   target=&o->placement_items[1].target;target->flags=MOS_MEMORY_RAM|MOS_MEMORY_DISK;target->slot=-1;target->gpu_va=0;
-   const struct mos_expert_backing *spare=o->expert_spare+o->entries[candidate].layer;
-   target->cpu=(u64)(unsigned long)spare->ram;target->ram_allocation=spare->object.slot;
-   target->ram_offset=spare->offset;target->ram_gpu_va=spare->gpu;
-   count++;
+  u32 items=0;o->placement_count=0;joint_policy_view(o,&view);
+  while(o->policy_moves+o->placement_count<limit&&o->placement_count<ARRAY_SIZE(o->placement_pairs)) {
+   struct mos_policy_move move;
+   if(o->placement_has_pending){move=o->placement_pending;o->placement_has_pending=false;rc=1;}
+   else {
+    u64 begin=role_now_ns();
+    rc=o->policy.hooks->plan(&o->policy,&view,~0ULL,rows,ARRAY_SIZE(o->layers),&move);
+    o->placement_plan_ns+=role_now_ns()-begin;
+   }
+   if(rc<0)return rc;if(!rc)break;
+   /* Re-check each policy pair against the live tier, as before. */
+   if(move.candidate>=o->instance.experts.capacity||move.key>=ARRAY_SIZE(o->residency)||move.slot>=o->expert_slots||
+      o->entries[move.candidate].state!=MOS_EXPERT_ENTRY_READY||
+      (u64)o->entries[move.candidate].layer*o->instance.binding.image->experts+o->entries[move.candidate].expert!=move.key||
+      (o->residency[move.key].flags&MOS_STRATA_GPU)||o->residency[move.key].readers||
+      o->residency[move.key].moving){if(o->placement_count)break;return 0;}
+   u32 layer=o->entries[move.candidate].layer;bool repeated=false;
+   for(u32 n=0;n<o->placement_count;n++)
+    if(o->entries[o->placement_pairs[n].candidate].layer==layer){repeated=true;break;}
+   /* A layer has ONE spare. Preserve policy order and rotate that spare only
+    * after this fence; never batch two downloads into the same RAM view. */
+   if(repeated){o->placement_pending=move;o->placement_has_pending=true;break;}
+   u32 old=o->expert_keys[move.slot];
+   o->placement_pairs[o->placement_count++]=(struct expert_placement_pair){move.candidate,move.slot,move.key,old};
+   struct mos_group *group=&o->instance.tier.group;
+   struct mos_move_item *item=o->placement_items+items++;
+   *item=(struct mos_move_item){.group=group,.key=move.key,.target=o->residency[move.key]};
+   struct mos_residency *target=&item->target;
+   target->flags=MOS_MEMORY_GPU|MOS_MEMORY_DISK;target->slot=move.slot;
+   target->gpu_va=o->expert_pool.va+o->expert_offsets[move.slot];
+   target->gpu_offset=o->expert_offsets[move.slot];target->gpu_allocation=o->expert_pool.id.slot;
+   target->cpu=0;target->ram_gpu_va=0;target->ram_allocation=0;target->ram_offset=0;
+   if(old) {
+    item=o->placement_items+items++;
+    *item=(struct mos_move_item){.group=group,.key=old-1,.target=o->residency[old-1]};
+    target=&item->target;target->flags=MOS_MEMORY_RAM|MOS_MEMORY_DISK;target->slot=-1;target->gpu_va=0;
+    const struct mos_expert_backing *spare=o->expert_spare+layer;
+    target->cpu=(u64)(unsigned long)spare->ram;target->ram_allocation=spare->object.slot;
+    target->ram_offset=spare->offset;target->ram_gpu_va=spare->gpu;
+   }
   }
-  rc=mos_move_begin(&o->placement_move,o->placement_items,count);if(rc)return rc;
+  if(!o->placement_count){o->placement_phase=EXPERT_PLACE_REFRESH;return 0;}
+  rc=mos_move_begin(&o->placement_move,o->placement_items,items);if(rc)return rc;
+  o->placement_batch_max=max_t(u32,o->placement_batch_max,o->placement_count);
   o->placement_phase=EXPERT_PLACE_POST;return 0;
  }
  case EXPERT_PLACE_REFRESH:
@@ -525,22 +546,26 @@ static int expert_placement_poll(struct joint_owner *o) {
   o->placement_refresh_ns+=role_now_ns()-o->placement_refresh_begin;
   o->placement_cpu_ticket=0;o->placement_phase=EXPERT_PLACE_SELECT;return 1;
  case EXPERT_PLACE_POST: {
-  const struct mos_expert_entry *entry=o->entries+o->placement_entry;
-  const struct mos_expert_backing *spare=o->expert_spare+entry->layer;
-  u64 gpu=o->expert_pool.va+o->expert_offsets[o->placement_slot],tail=o->frame.va+o->release_offset+o->copy_release_offset;
-  if(entry->bytes>~(u32)0)return -E2BIG; /* CE transfer field is32bits. */
-  struct mos_native_dma copies[]={{gpu,spare->gpu,tail,entry->bytes,2},
-                                {entry->gpu,gpu,tail,entry->bytes,1}};
-  u32 exchange=!!o->expert_keys[o->placement_slot];
-  u64 push=expert_copy_push(o,o->placement_slot,1);
-  u32 *commands=(void *)((u8 *)o->expert_stage.cpu+push-o->expert_stage.va);
-  rc=mos_native_dma_batch_pushbuffer(copies+(exchange?0:1),exchange?2:1,commands,
-   2*expert_copy_stride()/sizeof(*commands),&o->expert_batch_words);if(rc)return rc;
-  o->placement_dma_ticket=0;
-  o->placement_dma_begin=role_now_ns();
+  u32 count=0;u64 tail=o->frame.va+o->release_offset+o->copy_release_offset;
+  for(u32 n=0;n<o->placement_count;n++) {
+   const struct expert_placement_pair *pair=o->placement_pairs+n;
+   const struct mos_expert_entry *entry=o->entries+pair->candidate;
+   const struct mos_expert_backing *spare=o->expert_spare+entry->layer;
+   u64 gpu=o->expert_pool.va+o->expert_offsets[pair->slot];
+   if(entry->bytes>~(u32)0)return -E2BIG;
+   if(pair->old)o->placement_copies[count++]=(struct mos_native_dma){gpu,spare->gpu,tail,entry->bytes,1};
+   o->placement_copies[count++]=(struct mos_native_dma){entry->gpu,gpu,tail,entry->bytes,1};
+  }
+  u64 push=o->expert_stage.va+o->placement_command_offset;
+  u32 *commands=(void *)((u8 *)o->expert_stage.cpu+o->placement_command_offset);
+  /* Ordered, NOT pipelined: a victim download must complete before its GPU
+   * source is overwritten. Only the complete batch emits the SYS release. */
+  rc=mos_native_dma_batch_pushbuffer(o->placement_copies,count,commands,
+   (o->expert_stage.bytes-o->placement_command_offset)/sizeof(*commands),&o->expert_batch_words);if(rc)return rc;
+  o->placement_dma_ticket=0;o->placement_dma_begin=role_now_ns();
   rc=mos_native_post(&o->channel,push,o->expert_batch_words,(u32 *)(release+o->copy_release_offset),1,&o->placement_dma_ticket);
   if((rc==-EBUSY||rc==-EAGAIN)&&!o->placement_dma_ticket)return 0;
-  if(rc)return rc;o->placement_posts++;o->placement_phase=EXPERT_PLACE_POLL;return 0;
+  if(rc){if(o->placement_dma_ticket)o->placement_phase=EXPERT_PLACE_POLL;return rc;}o->placement_posts++;o->placement_phase=EXPERT_PLACE_POLL;return 0;
  }
  case EXPERT_PLACE_POLL:
   rc=mos_native_poll(&o->channel,o->placement_dma_ticket);if(rc!=1)return rc;
@@ -548,16 +573,25 @@ static int expert_placement_poll(struct joint_owner *o) {
   o->placement_dma_ticket=0;o->placement_phase=EXPERT_PLACE_COMMIT;return 0;
  case EXPERT_PLACE_COMMIT: {
   u64 begin=role_now_ns();
-  u32 slot=o->placement_slot,old=o->expert_keys[slot];
-  struct mos_expert_entry *entry=o->entries+o->placement_entry;
-  if(old) {
-   rc=mos_expert_set_exchange(&o->instance.experts,o->placement_entry,
-    (old-1)%o->instance.binding.image->experts,o->expert_spare+entry->layer);if(rc)return rc;
-  } else {entry->state=MOS_EXPERT_ENTRY_EMPTY;entry->age=0;entry->selected=0;}
+  for(u32 n=0;n<o->placement_count;n++) {
+   const struct expert_placement_pair *pair=o->placement_pairs+n;
+   struct mos_expert_entry *entry=o->entries+pair->candidate;
+   if(pair->old) {
+    rc=mos_expert_set_exchange(&o->instance.experts,pair->candidate,
+     (pair->old-1)%o->instance.binding.image->experts,o->expert_spare+entry->layer);if(rc)return rc;
+   } else {entry->state=MOS_EXPERT_ENTRY_EMPTY;entry->age=0;entry->selected=0;}
+  }
+  /* No reader resumes between entry exchange and this complete publication. */
   rc=mos_move_finish(&o->placement_move,0);if(rc)return rc;
+  for(u32 n=0;n<o->placement_count;n++) {
+   const struct expert_placement_pair *pair=o->placement_pairs+n;
+   u64 bytes=o->entries[pair->candidate].bytes;
+   o->tier_moves++;o->tier_bytes_in+=bytes;if(pair->old)o->tier_bytes_out+=bytes;
+   o->expert_keys[pair->slot]=pair->key+1;
+  }
   o->placement_commit_ns+=role_now_ns()-begin;
-  o->tier_moves++;o->tier_bytes_in+=entry->bytes;if(old)o->tier_bytes_out+=entry->bytes;
-  o->expert_keys[slot]=o->placement_key+1;o->policy_moves++;o->placement_phase=EXPERT_PLACE_SELECT;return 0;
+  o->policy_moves+=o->placement_count;o->placement_count=0;
+  o->placement_phase=EXPERT_PLACE_SELECT;return 0;
  }
  default:return -EINVAL;
  }
@@ -1438,7 +1472,7 @@ static int joint_close_poll(struct joint_owner *o) {
  switch(o->close_phase) {
  case 0:
   if(o->reset_background){rc=mos_strata_model_reset_poll(o);if(rc!=1)return rc;}
-  if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+  if(o->placement_move.active||o->placement_dma_ticket||o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
   rc=prefill_drain(o);if(rc!=1)return rc?rc:-EBUSY;
 #endif
@@ -1864,8 +1898,8 @@ FLASH_API int mos_strata_model_windows(void *model,mos_u64 out[12]) {
  {extern void mos_strata_dispatch_marks(mos_u64 *);mos_u64 k[8];mos_strata_dispatch_marks(k);
   pr_info("ROLE_FLASH_CPU_RUNS runs=%llu pre_ns=%llu phases_ns=%llu mid_ns=%llu post_ns=%llu nophase_ns=%llu phases=%llu\n",k[0],k[1],k[2],k[3],k[4],k[5],k[6]);}
  pr_info("ROLE_FLASH_CPU_PHASES calls=%llu ns=%llu tasks=%llu max_ns=%llu lt10us=%llu lt20us=%llu lt50us=%llu lt100us=%llu lt200us=%llu ge200us=%llu\n",o->task_calls,o->task_ns,o->task_rows,o->task_max_ns,o->task_hist[0],o->task_hist[1],o->task_hist[2],o->task_hist[3],o->task_hist[4],o->task_hist[5]);
- pr_info("ROLE_FLASH_PLACEMENT rounds=%llu posts=%llu moves=%llu observe_ns=%llu plan_ns=%llu dma_host_ns=%llu refresh_host_ns=%llu commit_ns=%llu\n",
-  o->placement_rounds,o->placement_posts,o->tier_moves,o->placement_observe_ns,o->placement_plan_ns,o->placement_dma_ns,o->placement_refresh_ns,o->placement_commit_ns);
+ pr_info("ROLE_FLASH_PLACEMENT rounds=%llu posts=%llu moves=%llu observe_ns=%llu plan_ns=%llu dma_host_ns=%llu refresh_host_ns=%llu commit_ns=%llu batch_max=%u\n",
+  o->placement_rounds,o->placement_posts,o->tier_moves,o->placement_observe_ns,o->placement_plan_ns,o->placement_dma_ns,o->placement_refresh_ns,o->placement_commit_ns,o->placement_batch_max);
  return 0;
 }
 FLASH_API int mos_strata_model_layer_routes(void *model,mos_u64 *routed,mos_u64 *cpu,mos_u32 n,mos_u64 *moves) {
