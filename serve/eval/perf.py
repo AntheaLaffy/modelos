@@ -11,7 +11,7 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.paths import paths
-from serve.eval.guest import launch, client_affinity, vendor, STOP
+from serve.eval.guest import launch, client_affinity, vendor, STOP, requested_role_memory
 from serve.eval.result import save
 from serve.eval.artifacts import verify
 from serve.eval.process import stop_group, own_descendants, client_group
@@ -384,11 +384,7 @@ def scene(job, inputs, cfg):
     with launch(['qemu-system-x86_64'], job / 'guest',
             profile=cfg.get('profile', 'small'), timing_disk=disk,
             firmware_disk=disk, nvme=True, lock_held=True,
-            # The REQUESTED size, not the resolved one: the build receipt resolved it (and refused a
-            # request that cannot hold the Image's occupied boot physical ranges), so passing the
-            # resolved value would make an implicit default indistinguishable from an explicit ask and
-            # the launcher would floor a 24 GiB request back to 32 GiB.
-            role_memory_mib=inputs['build'].get('requested_memory_mib'),
+            role_memory_mib=requested_role_memory(inputs['build']),
             data_disks=[entry['path'] for entry in cfg.get('data_disks', [])]) as vm, closing(
                 http.client.HTTPConnection(vm.host, cfg.get('port', 8000), timeout=30)) as connection:
         def control(method, path):

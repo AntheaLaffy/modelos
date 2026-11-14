@@ -16,7 +16,8 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from serve.eval.guest import launch, vendor, STOP, client_affinity, require_disk_headroom
+from serve.eval.guest import (launch, vendor, STOP, client_affinity, require_disk_headroom,
+                               requested_role_memory)
 from serve.eval.gates import Oracle
 from serve.eval.build import needs_modelos
 from tools.paths import paths
@@ -196,9 +197,9 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
             timing_disk=timing_disk,
             lock_held=True,
             gpu=not cpu,
-            # cpu keeps its own fixed floor; a role guest passes the REQUESTED size so an implicit
-            # default stays implicit and an explicit ask is honoured exactly (see Guest.__init__).
-            role_memory_mib=26624 if cpu else boot['build'].get('requested_memory_mib'),
+            # cpu keeps its own fixed floor; a role guest passes the receipt's size through the one rule
+            # that distinguishes an explicit request from a resolved requirement.
+            role_memory_mib=26624 if cpu else requested_role_memory(boot['build']),
             firmware_disk=firmware_disk,
             nvme=nvme,
             data_disks=[row["path"] for row in settings.get("data_disks",[])],

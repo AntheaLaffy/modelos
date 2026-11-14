@@ -76,6 +76,21 @@ fn main(){
             self.assertEqual(sized(profile='cpu-only').memory_mib, 26624)
             self.assertEqual(sized(profile='cpu-only', role_memory_mib=45056).memory_mib, 45056)
 
+    def test_the_launcher_passes_an_explicit_request_and_a_computed_requirement(self):
+        # Codex Turn92: passing `requested` alone loses a computed requirement -- an embedded boot end
+        # needing 44 GiB yields required 45056 with requested None, and the launcher would default to
+        # 32 GiB. The one rule both callers use must keep each case.
+        from serve.eval.guest import requested_role_memory
+        self.assertEqual(requested_role_memory({'requested_memory_mib': 24576,
+                                                'required_memory_mib': 24576}), 24576)
+        self.assertEqual(requested_role_memory({'requested_memory_mib': None,
+                                                'required_memory_mib': 45056}), 45056)
+        self.assertEqual(requested_role_memory({'requested_memory_mib': None,
+                                                'required_memory_mib': 32768}), 32768)
+        # Nothing resolved at all: the launcher's own default applies.
+        self.assertIsNone(requested_role_memory({}))
+        self.assertIsNone(requested_role_memory(None))
+
     def test_the_q35_two_gib_low_split_is_named_in_the_machine(self):
         # The Image's fixed physical inputs are placed against q35_ram_top's geometry, so the guest must
         # ask for that geometry rather than inherit whatever qemu's default happens to be.

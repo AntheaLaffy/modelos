@@ -112,6 +112,19 @@ def vendor():
     return int.from_bytes(value, "little")
 
 
+def requested_role_memory(build):
+    """The role-guest size a launcher passes, from a build receipt.
+
+    An explicit request is passed as asked, so the launcher launches it exactly. With no request, the
+    receipt's resolved `required_memory_mib` is passed, because that is the size the Image's fixed
+    physical inputs need -- passing `requested` alone launched 32 GiB for a guest whose computed
+    requirement was 45056 (Codex Turn92). None means the receipt resolved nothing, so the legacy
+    default applies.
+    """
+    receipt = build or {}
+    return receipt.get('requested_memory_mib') or receipt.get('required_memory_mib')
+
+
 @contextlib.contextmanager
 def client_affinity():
     previous = {}
