@@ -29,7 +29,7 @@ prefix = r'''
 #include <errno.h>
 #include <alloca.h>
 typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
-#include "serve/engine/native-descriptor.h"
+#include "os/image/native.h"
 struct mos_object_id {u64 value;};
 struct source_object {bool allocated;u64 physical,bytes;};
 struct source_image {
@@ -45,7 +45,7 @@ static int source_backing(struct source_instance *m,struct source_object *o,u32 
  o->physical=(uintptr_t)p;o->bytes=bytes;o->allocated=true;return 0;
 }
 static u8 native_expected_header[sizeof(struct mos_native_model_header)];
-static u8 disk_page[4096];static u64 disk_bytes;static u32 reads,closes;
+static u8 disk_page[4096];static u64 disk_bytes;static u32 reads,closes;static u32 version;
 struct mos_strata_disk {int unused;};static struct mos_strata_disk disk;
 static struct {struct mos_strata_disk *disk;u64 token,bytes;} native_stream;
 static int role_native_image_stream_open(void **reader,u64 *bytes){
@@ -60,9 +60,6 @@ static int mos_strata_disk_read(struct mos_strata_disk *d,u64 sector,void *targe
 static int role_native_image_stream_close(void *reader){
  assert(reader==(void *)7);native_stream.disk=NULL;closes++;return 0;
 }
-static int mos_role_object_location(struct mos_object_id id,u64 *p,u64 *n,u32 *t){
- (void)id;(void)p;(void)n;(void)t;return -ENODEV;
-}
 static void *role_va(u64 p){return (void *)(uintptr_t)p;}
 '''
 code = prefix
@@ -75,13 +72,17 @@ __attribute__((noinline)) static int shifted_stack(unsigned bytes){
  u32 before=reads;int present=source_image_present();assert(reads==before);
  struct source_instance m={.input=&source_default_image};
  assert(!role_native_image_stream_open(&m.image_reader,&m.image_disk_bytes));
- assert(!source_image_header_poll(&m)&&m.image_header_read&&reads==before+1);
- assert(source_image_header_poll(&m)==1&&reads==before+1);
+ int rc=source_image_header_poll(&m);
+ if(version==2)assert(rc==-EOPNOTSUPP&&!m.image_header_read&&reads==before+1);
+ else {
+  assert(!rc&&m.image_header_read&&reads==before+1);
+  assert(source_image_header_poll(&m)==1&&reads==before+1);
+ }
  assert(!role_native_image_stream_close(m.image_reader));free(role_va(m.image_header.physical));
  assert(space[0]==1&&space[bytes]==2);return present;
 }
 int main(void){
- for(u32 version=2;version<=3;version++){
+ for(version=2;version<=3;version++){
   memset(disk_page,0,sizeof(disk_page));
   struct mos_native_model_header h={.version=version,.header_bytes=4096,.bytes=20480,
    .weights_offset=4096,.weights_bytes=4096,.rope_offset=8192,.rope_bytes=4096,
@@ -100,7 +101,11 @@ int main(void){
 '''
 with tempfile.TemporaryDirectory(prefix='modelos-native-presence-') as directory:
     binary = Path(directory) / 'check'
-    subprocess.run(['cc', '-O0', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-I', str(root),
-                    '-x', 'c', '-', '-o', str(binary)], input=code, text=True, check=True)
+    library = Path(directory) / 'image.a'
+    subprocess.run(['rustc', '--edition=2021', '--crate-type=staticlib',
+                    str(root / 'os/image/tests/image_host.rs'), '-Cpanic=abort',
+                    '-Copt-level=1', '-o', str(library)], check=True)
+    subprocess.run(['cc', '-O0' , '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-I', str(root),
+                    '-x', 'c', '-', '-x', 'none', str(library), '-ldl', '-lpthread', '-lm', '-o', str(binary)], input=code, text=True, check=True)
     subprocess.run([str(binary)], check=True)
-print('PASS actual presence has no I/O; activation/platform reads aligned v2/v3 owned headers at 64 stack offsets')
+print('PASS actual presence has no I/O; actual Rust admission rejects v2 and reads aligned owned v3 headers at 64 stack offsets')

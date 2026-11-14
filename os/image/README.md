@@ -45,3 +45,12 @@ errors retain staging and source ownership; completion is idempotent.
 The former C reader in `serve/engine` is removed. `test_payload.py` calls the
 actual Rust/C interface with simulated disk transport and sanitizer checks;
 it checks byte transfer and lifetime boundaries, not GPU arithmetic.
+
+
+`native.h` owns the native disk wire records and current C interface.
+`binding.rs` derives one checked, charged table tail, then publishes borrowed
+Tensor/Program views over the immutable directory. Architecture admission
+belongs to `models/`; the Image layer has no checkpoint dimensions or tensor
+names. The old engine-side wire headers and table-materialization loops are
+removed. The actual decoder/activation contracts exercise these Rust routines
+through C, including insufficient storage, alignment and overflow rejection.

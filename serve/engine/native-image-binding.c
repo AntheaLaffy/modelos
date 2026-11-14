@@ -22,22 +22,17 @@ static int source_descriptor_bind(struct source_instance *model,const struct mos
     if(!original || original->training_parameter_count || original->training_derivative_count ||
        original->training_forward_ids || original->training_initial || original->training_moments)return -EOPNOTSUPP;
     struct source_image in=*original;
-    u64 at=ALIGN(h->bytes,512),tensor_bytes=(u64)h->tensor_count*sizeof(struct mos_native_tensor_source);
-    u64 program_bytes=(u64)h->program_count*sizeof(struct mos_native_program_source);
-    if(at>model->descriptor.bytes || tensor_bytes>model->descriptor.bytes-at ||
-       program_bytes>model->descriptor.bytes-at-tensor_bytes)return -EINVAL;
-    struct mos_native_tensor_source *t=role_va(model->descriptor.physical+at);
-    struct mos_native_program_source *p=role_va(model->descriptor.physical+at+tensor_bytes);
-    for(u32 i=0;i<h->tensor_count;i++){rc=mos_native_descriptor_tensor(d,i,&t[i]);if(rc)return rc;}
-    for(u32 i=0;i<h->program_count;i++){rc=mos_native_descriptor_program(d,i,&p[i]);if(rc)return rc;}
-    in.bytes=model->image_disk_bytes;in.tensors=t;in.programs=p;
+    struct mos_image_native_tables tables;
+    rc=mos_image_native_bind(d,role_va(model->descriptor.physical),model->descriptor.bytes,&tables);
+    if(rc)return rc;
+    in.bytes=model->image_disk_bytes;in.tensors=tables.tensors;in.programs=tables.programs;
     in.tensor_count=h->tensor_count;in.program_count=h->program_count;
     in.layer_count=h->layers;in.hidden_size=h->hidden;in.intermediate_size=h->intermediate;
     in.query_heads=h->query_heads;in.kv_heads=h->kv_heads;in.head_dim=h->head_dim;
     in.vocab_size=h->vocab;in.epsilon_bits=h->epsilon_bits;in.kv_slots=h->kv_slots;
     in.attention_maximum=h->attention_maximum;in.program_family=h->family;
     in.sequence=h->sequence;in.output=h->output;in.batch=h->batch;in.rows=h->rows;
-    in.key=h->key;in.name=mos_native_descriptor_string(d,h->name);in.captured_kv=false;in.directory_required=false;
+    in.key=h->key;in.name=tables.name;in.captured_kv=false;in.directory_required=false;
     /* Training has its own paired descriptor schema; do not graft compiled
      * derivative pointers onto a foreign directory's inference weights. */
     if(source_lora_programs(&in)!=0 || source_loss_programs(&in)!=0)return -EOPNOTSUPP;
@@ -69,8 +64,8 @@ static int source_image_directory_poll(struct source_instance *model) {
     struct mos_native_descriptor_locator loc;
     int rc=mos_native_descriptor_locate(page,model->image_disk_bytes,&loc);if(rc)return rc;
     if(!model->descriptor.allocated) {
-        u64 bytes=ALIGN(loc.bytes,512)+(u64)h.tensors*sizeof(struct mos_native_tensor_source)+
-            (u64)h.programs*sizeof(struct mos_native_program_source);
+        u64 bytes=mos_image_native_storage(loc.bytes,h.tensors,h.programs);
+        if(!bytes)return -EINVAL;
         rc=source_backing(model,&model->descriptor,0,4,bytes);if(rc)return rc;
     }
     struct mos_native_descriptor d;

@@ -15,7 +15,7 @@ class NativeImageRead(unittest.TestCase):
 #include <stdlib.h>
 #include <string.h>
 typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
-#include "serve/engine/native-image.h"
+#include "os/image/native.h"
 static unsigned calls;static int error,corrupt;
 static struct mos_native_model_header header;
 static int role_native_image_stream_read(void *reader,u64 offset,void *out,u32 bytes){

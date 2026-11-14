@@ -50,14 +50,14 @@ CHECK = r'''
 #include <stdlib.h>
 #include <string.h>
 typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
-#include "serve/engine/native-descriptor.h"
+#include "os/image/native.h"
 static u8 *disk;static u64 disk_size;static unsigned calls;static int failure;
 static int role_native_image_stream_read(void *reader,u64 at,void *out,u32 count){
  assert(reader==(void *)7);assert(count && count<=1U<<20 && !(at&511) && !(count&511));
  assert(at<=disk_size&&count<=disk_size-at);calls++;if(failure)return failure;
  memcpy(out,disk+at,count);return 0;
 }
-#include "serve/engine/native-descriptor-read.h"
+#include "os/image/native.h"
 int main(int argc,char **argv){
  assert(argc==2);FILE *f=fopen(argv[1],"rb");assert(f);fseek(f,0,SEEK_END);disk_size=ftell(f);rewind(f);
  disk=malloc(disk_size);assert(disk&&fread(disk,1,disk_size,f)==disk_size);fclose(f);
@@ -75,6 +75,30 @@ int main(int argc,char **argv){
  for(u32 i=0;i<view.header.program_count;i++){
   struct mos_native_program_source p;assert(!mos_native_descriptor_program(&view,i,&p));assert(p.role&&p.entry&&p.bytes);
  }
+ u64 table_bytes=mos_image_native_storage(view.header.bytes,view.header.tensor_count,view.header.program_count);
+ assert(table_bytes&&!(table_bytes&7));
+ u8 *table_ram=aligned_alloc(512,(table_bytes+511)&~511ULL);assert(table_ram);
+ memcpy(table_ram,view.data,view.header.bytes);
+ struct mos_native_descriptor table_view=view;table_view.data=table_ram;
+ struct mos_image_native_tables tables={.name=(void *)1},oldtables=tables;
+ assert(mos_image_native_bind(&table_view,table_ram,table_bytes-1,&tables)==-22);
+ assert(!memcmp(&tables,&oldtables,sizeof(tables)));
+ assert(mos_image_native_bind(&table_view,table_ram+1,table_bytes,&tables)==-22);
+ assert(!mos_image_native_bind(&table_view,table_ram,table_bytes,&tables));
+ assert(!strcmp(tables.name,mos_native_descriptor_string(&table_view,table_view.header.name)));
+ for(u32 i=0;i<table_view.header.tensor_count;i++){
+  struct mos_native_tensor_source t;assert(!mos_native_descriptor_tensor(&table_view,i,&t));
+  assert(tables.tensors[i].name==t.name&&tables.tensors[i].offset==t.offset&&tables.tensors[i].bytes==t.bytes);
+  assert(tables.tensors[i].rows==t.rows&&tables.tensors[i].columns==t.columns&&tables.tensors[i].dtype==t.dtype);
+ }
+ for(u32 i=0;i<table_view.header.program_count;i++){
+  struct mos_native_program_source p;assert(!mos_native_descriptor_program(&table_view,i,&p));
+  assert(tables.programs[i].role==p.role&&tables.programs[i].entry==p.entry&&tables.programs[i].origin==p.origin);
+  assert(tables.programs[i].offset==p.offset&&tables.programs[i].bytes==p.bytes);
+  assert(tables.programs[i].max_sequences==p.max_sequences&&tables.programs[i].dynamic_shared==p.dynamic_shared);
+ }
+ assert(!mos_image_native_storage(UINT64_MAX,1,1));
+ free(table_ram);
  u64 capacity=(loc.bytes+511)&~511ULL;u8 *ram=malloc(capacity+1);assert(ram);ram[capacity]=0x5a;
  struct mos_native_descriptor_read read={0};view=old;
  /* The selected reader, cursor, backing and output survive errors/pending. */
@@ -257,7 +281,7 @@ class NativeDescriptor(unittest.TestCase):
             # real disk offsets inside its records stay exactly unchanged.
             page, data, info = publication(manifest, image_header(manifest))
             cfile = self.root/'real.c'
-            cfile.write_text('''#include <assert.h>\n#include <stdbool.h>\n#include <stdint.h>\n#include <stddef.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\ntypedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n#include "serve/engine/native-descriptor.h"\n#include "models/qwen3/qwen3.h"\nint main(int argc,char **argv){assert(argc==3);FILE*f=fopen(argv[1],"rb");assert(f);struct mos_native_model_header h;assert(fread(&h,1,sizeof(h),f)==sizeof(h));fclose(f);f=fopen(argv[2],"rb");assert(f);fseek(f,0,SEEK_END);long n=ftell(f);rewind(f);u8*b=malloc(n);assert(b&&fread(b,1,n,f)==(size_t)n);fclose(f);struct mos_native_descriptor d;assert(!mos_native_descriptor_parse(b,n,&h,&d));assert(d.header.tensor_count==h.tensors&&d.header.program_count==h.programs);assert(!mos_model_qwen3_admit(&d));free(b);return 0;}\n''')
+            cfile.write_text('''#include <assert.h>\n#include <stdbool.h>\n#include <stdint.h>\n#include <stddef.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\ntypedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n#include "os/image/native.h"\n#include "models/qwen3/qwen3.h"\nint main(int argc,char **argv){assert(argc==3);FILE*f=fopen(argv[1],"rb");assert(f);struct mos_native_model_header h;assert(fread(&h,1,sizeof(h),f)==sizeof(h));fclose(f);f=fopen(argv[2],"rb");assert(f);fseek(f,0,SEEK_END);long n=ftell(f);rewind(f);u8*b=malloc(n);assert(b&&fread(b,1,n,f)==(size_t)n);fclose(f);struct mos_native_descriptor d;assert(!mos_native_descriptor_parse(b,n,&h,&d));assert(d.header.tensor_count==h.tensors&&d.header.program_count==h.programs);assert(!mos_model_qwen3_admit(&d));free(b);return 0;}\n''')
             (self.root/'page.bin').write_bytes(page)
             (self.root/'directory.bin').write_bytes(data)
             subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',

@@ -645,3 +645,6 @@ pub use loader::{Ports as LoaderPorts, Resident, Mapping, Extent,
 
 mod payload;
 pub use payload::{PayloadReader, mos_image_payload_poll};
+
+mod binding;
+pub use binding::{NativeTables, mos_image_native_bind, mos_image_native_storage};

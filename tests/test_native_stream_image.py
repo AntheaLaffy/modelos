@@ -53,11 +53,10 @@ typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;
 #define ALIGN(n,a) (((n)+(a)-1)&~((a)-1))
 #define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
 #define pr_info(...) ((void)0)
-#include "serve/engine/native-image.h"
+#include "os/image/native.h"
 static int role_native_image_stream_read(void *,u64,void *,u32);
 #include "os/image/payload.h"
-#include "serve/engine/native-descriptor-read.h"
-#include "serve/engine/native-descriptor.h"
+#include "os/image/native.h"
 #define MOS_REQUEST_CAPACITY 128U
 struct mos_object_id {u64 namespace;u32 slot,generation;};
 #include "source-capacities.h"
