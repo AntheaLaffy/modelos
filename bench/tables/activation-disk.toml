@@ -1,0 +1,8 @@
+# Activation from disk: unload a Model, then load it from its Image, and prove the wake serves.
+# `./modelos bench report activation-disk`.
+title = "Activation from disk: activate-to-ready and first token, proved by a served request"
+mode = "activation"
+columns = ["Results line", "Sample", "Activate to ready (ms)", "Activate to first token (ms)", "Requests complete"]
+line = ["activation-modelos-qwen"]
+fields = ["line", "sample", "activate_ms", "first_token_ms", "wake_complete"]
+note = "Qwen3-0.6B, `activation_storage = disk`: each sample unloads the Model to `unloaded`, then loads it back from its Image and sends one 128/1 request; the last column is completed Requests, so a load that reports ready on an engine with nothing bound does not pass. Timings are host wall from the control POST to the observed state and to the first observed HTTP token, so they include control HTTP and a fresh prefill. Boundary: measured 2026-11-12 15:15 UTC, five samples, no other Model serving between activations, one 32 GiB guest -- NOT a park/wake figure (park to retained is ~63 ms, wake to ready ~45.5 ms, which stays in RAM and copies no disk). The scene's own `oracle_provenance` still says 730.8-750.0 ms from an earlier index row and is stale against these."

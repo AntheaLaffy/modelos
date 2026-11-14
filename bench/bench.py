@@ -554,6 +554,8 @@ def cmd_report(a):
         if tables.get("note"):
             print("\n" + tables["note"])
         return
+    if tables.get("mode") == "activation":
+        return report_activation(tables, by_case)
     if tables.get("mode") == "parking":
         return report_parking(tables, by_case)
     if tables.get("mode") == "per-model":
@@ -700,6 +702,47 @@ def report_per_model(tables, by_case):
                 value = entry.get("line", line_case) if field == "line" else at(entry, field)
                 if isinstance(value, float):
                     value = round(value, 2)
+                cells.append("-" if value is None else str(value))
+            print("| " + " | ".join(cells) + " |")
+    if tables.get("note"):
+        print("\n" + tables["note"])
+
+
+def report_activation(tables, by_case):
+    """One row per activation sample: how long it took, and whether the wake served.
+
+    Activation from disk is not a park/wake: a park keeps the weights in RAM and a wake copies them back,
+    while this unloads to `unloaded` and loads again from the Image. The completed count is the proof, for
+    the same reason a wake needs one: a load can report ready with nothing bound.
+    """
+    print(f"# {tables['title']}\n")
+    print("| " + " | ".join(tables["columns"]) + " |")
+    print("|" + "---|" * len(tables["columns"]))
+    for line_case in tables["line"]:
+        row = by_case.get(line_case)
+        activation = None
+        for prefix in ("", "values.", "values.measurements."):
+            found = at(row, prefix + "activation") if row else None
+            if isinstance(found, dict):
+                activation = found
+                break
+        if not activation or not activation.get("samples"):
+            print(f"| {line_case} |" + " not measured |" * (len(tables["columns"]) - 1))
+            continue
+        for sample in activation["samples"]:
+            traffic = sample.get("traffic") or {}
+            cells = []
+            for field in tables["fields"]:
+                if field == "line":
+                    value = line_case
+                elif field == "activate_ms":
+                    value = round((sample.get("activate_to_ready_ns") or 0) / 1e6, 1)
+                elif field == "first_token_ms":
+                    value = round((sample.get("activate_to_first_token_ns") or 0) / 1e6, 1)
+                elif field == "wake_complete":
+                    value = "%s/%s" % (traffic.get("complete"), traffic.get("requests"))
+                else:
+                    value = sample.get(field)
                 cells.append("-" if value is None else str(value))
             print("| " + " | ".join(cells) + " |")
     if tables.get("note"):

@@ -175,5 +175,34 @@ class BenchSubmission(unittest.TestCase):
             self.assertIn('| p | 0 | 63.1 | 45.62 | 4/4 |', text)
             self.assertIn('| p | 1 | 67.77 | 45.54 | 0/4 |', text)
 
+    def test_activation_table_separates_disk_activation_from_a_park(self):
+        # Activation from disk must not read as a park/wake: the table carries the sample's own
+        # activate/first-token times and the served request count, and a load that reports ready
+        # with nothing bound must not pass.
+        import tempfile
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'bench/tables').mkdir(parents=True)
+            (root / 'bench/tables/t.toml').write_text(
+                'title = "t"\n'
+                'mode = "activation"\n'
+                'line = ["a"]\n'
+                'columns = ["Line", "Sample", "Ready", "First", "Complete"]\n'
+                'fields = ["line", "sample", "activate_ms", "first_token_ms", "wake_complete"]\n')
+            row = {'case': 'a', 'values': {'measurements': {'activation': {'storage': 'disk', 'samples': [
+                {'sample': 0, 'activate_to_ready_ns': 314100000, 'activate_to_first_token_ns': 523200000,
+                 'traffic': {'complete': 1, 'requests': 1}},
+                {'sample': 1, 'activate_to_ready_ns': 298000000, 'activate_to_first_token_ns': 512300000,
+                 'traffic': {'complete': 0, 'requests': 1}}]}}}}
+            (root / 'results').mkdir()
+            (root / 'results/index.jsonl').write_text(json.dumps(row) + '\n')
+            out = []
+            with patch.object(bench, 'ROOT', root), patch.object(bench, 'BENCH', root / 'bench'), \
+                    patch('builtins.print', lambda *a, **k: out.append(' '.join(map(str, a)))):
+                bench.cmd_report(argparse.Namespace(table='t'))
+            text = '\n'.join(out)
+            self.assertIn('| a | 0 | 314.1 | 523.2 | 1/1 |', text)
+            self.assertIn('| a | 1 | 298.0 | 512.3 | 0/1 |', text)
+
 
 if __name__=='__main__':unittest.main()
