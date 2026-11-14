@@ -53,12 +53,14 @@ it is the only point whose median is above 100 us. The other 143 sum to about
 the kernel, not kernel cost. **Boundary:** one job, one `ProgramKind`; the
 records say nothing about speed, only what the device stamped.
 
-The idle **between** the points is its own measurement, and the first input a
-cost table needs: a policy that shortens a wait changes the Step without
-changing any point's duration. `events.idle` sums each request's spans minus
-its point durations, and `./modelos replay` prints one row per prompt:
+A point runs from the producer's release to just before the consumer starts,
+so its **length is the device waiting for the host**. The time **between** the
+points is the device executing, and it is the first input a cost table needs: a
+policy that shortens a wait changes the Step without changing any point's
+duration. `events.execution` sums each request's spans minus its point
+durations, and `./modelos replay` prints one row per prompt:
 
-| prompt | windows | span | points | idle | of span |
+| prompt | windows | span | waiting | execution | of span |
 |---|---|---|---|---|---|
 | 1 | 47 | 989.5 ms | 144.2 ms | 845.3 ms | 85% |
 | 2 | 52 | 945.2 ms | 156.8 ms | 788.3 ms | 83% |
@@ -67,10 +69,12 @@ its point durations, and `./modelos replay` prints one row per prompt:
 | 5 | 65 | 995.7 ms | 162.4 ms | 833.3 ms | 84% |
 
 Per prompt on `dma-head-smoke-r7` (36 720 records, all `valid=1`), 4.08 s of
-the 4.80 s the records span is idle, and the span itself excludes the owner's
-poll outside the first and last point. So the table prices the Ops a policy
-moves and leaves the waiting outside it; a replay that adds the table up and
-calls the sum a Step would be short by an order of magnitude.
+the 4.80 s the records span is the device **executing** - 2.80 ms of the
+16.00 ms per decode Step executes, 13.20 ms waits for the host. (The earlier
+`idle` name had it backwards.) The span itself excludes the owner's poll
+outside the first and last point. So the table prices the Ops a policy moves
+and leaves the waiting outside it; a replay that adds the table up and calls
+the sum a Step would be short by an order of magnitude.
 
 ## Four facts the replay has to get right, each measured
 

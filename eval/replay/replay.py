@@ -310,9 +310,9 @@ def job(log, observed_path, fit_logs=()):
         fitted = table(records, list(rows.values()))
     predicted = replay(records, fitted)
     patch_table, unobserved = patches(events.patchpoints(log))
-    # The idle between points is what a table fitted from durations alone
+    # The execution between points is what a table fitted from durations alone
     # cannot price, and it is per request rather than per Op.
-    idle = events.idle(log)
+    execution = events.execution(log)
     return {"log": str(log), "requests": len(records), "cost_table": fitted,
             "patchpoints": patch_table, "patchpoints_unobserved": unobserved,
-            "idle": idle, "replay": predicted, "paired": compare(predicted, rows)}
+            "execution": execution, "replay": predicted, "paired": compare(predicted, rows)}

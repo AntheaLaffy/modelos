@@ -128,15 +128,16 @@ def patchpoints(path):
                fields.get("point"), duration if fields.get("valid") == 1 else None)
 
 
-def idle(path):
-    """Per request, the time the device sits idle between patch points.
+def execution(path):
+    """Per request, the time the device executes between patch points.
 
     A patch point is one interval the device stamps between a producer's
-    publication and a consumer's observation. What a Step costs is more than
-    their sum: between one point's end and the next one's start the device sits
-    waiting, and a table fitted only from durations cannot see that. It is the
-    first input a cost table needs, because a policy that shortens a wait
-    changes the Step without changing any point's duration.
+    publication and a consumer's observation, so its length is the device
+    *waiting for the host*, not working. The complement carries the work: from
+    one point's end to the next one's start the device executes, and a table
+    fitted only from point durations cannot see it. It is the first input a
+    cost table needs, because a policy that shortens a wait changes the Step
+    without changing any point's duration.
 
     Records attach to a request the way `requests` attaches its lines: by the
     order the owner served them. A Step's `step` ordinal is a running count
@@ -166,9 +167,10 @@ def idle(path):
                 span += max(end for _, end in one) - min(start for start, _ in one)
                 total += sum(end - start for start, end in one)
         out.append({"count": record["prompt"].get("count"), "windows": windows,
-                    "span_ns": span, "points_ns": total, "idle_ns": span - total,
-                    # The fraction of the recorded span no point covers. The
+                    "span_ns": span, "waiting_ns": total,
+                    "execution_ns": span - total,
+                    # The fraction of the recorded span spent executing. The
                     # span is not the Step's whole wall time: the owner's poll
                     # sits outside the first and last point as well.
-                    "idle_fraction": (span - total) / span if span else None})
+                    "execution_fraction": (span - total) / span if span else None})
     return out

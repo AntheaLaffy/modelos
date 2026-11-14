@@ -281,21 +281,22 @@ ROLE_FLASH_PATCHPOINT step=1 kind=0 rows=6 publication=0 point=1 producer=3 cons
 """
 
 
-class Idle(unittest.TestCase):
-    def test_idle_is_the_time_between_points_not_inside_them(self):
+class Execution(unittest.TestCase):
+    def test_execution_is_the_time_between_points_not_inside_them(self):
         # Two steps, one request. Step 0 spans 1000 to 9000 with 1100 and 3000
-        # ns inside points, so 4900 ns of it is idle; step 1 is contiguous and
-        # has none. A table fitted from durations alone cannot see the 4900.
+        # ns inside points, so 4900 ns of it is execution; step 1 is contiguous
+        # and has none. A point's length is the device waiting for the host, so
+        # a table fitted from durations alone cannot see the 4900 of work.
         with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "idle.log"
+            path = Path(temporary) / "execution.log"
             path.write_text(IDLELOG)
-            rows = events.idle(path)
+            rows = events.execution(path)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["windows"], 24)
         self.assertEqual(rows[0]["span_ns"], 8000 + 3000)
-        self.assertEqual(rows[0]["points_ns"], 1100 + 3000 + 1000 + 1000)
-        self.assertEqual(rows[0]["idle_ns"], 4900)
-        self.assertAlmostEqual(rows[0]["idle_fraction"], 4900 / 11000, places=6)
+        self.assertEqual(rows[0]["waiting_ns"], 1100 + 3000 + 1000 + 1000)
+        self.assertEqual(rows[0]["execution_ns"], 4900)
+        self.assertAlmostEqual(rows[0]["execution_fraction"], 4900 / 11000, places=6)
 
     def test_a_step_split_across_requests_follows_the_window_counts(self):
         # The step ordinal runs across the whole log, so a request's steps are
@@ -309,10 +310,10 @@ class Idle(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "idle.log"
             path.write_text(text)
-            rows = events.idle(path)
+            rows = events.execution(path)
         self.assertEqual([row["count"] for row in rows], [10, 20])
         self.assertEqual(rows[1]["span_ns"], 1000)
-        self.assertEqual(rows[1]["idle_ns"], 0)
+        self.assertEqual(rows[1]["execution_ns"], 0)
 
 class Retained(unittest.TestCase):
     """Against a real job, when one is on this host."""
