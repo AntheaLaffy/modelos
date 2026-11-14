@@ -18,7 +18,7 @@ Named for what each part is. Nothing is named after a lane, a milestone or a run
 
 | Path | Holds |
 |---|---|
-| `modelos` | The one entry point: `build`, `test`, `perf`, `add-model`, `audit` |
+| `modelos` | The one entry point: `build`, `test`, `perf`, `add-model` |
 | `os/boot`, `os/platform` | UEFI entry, memory map, cores |
 | `os/dev/{gpu,nic,disk}` | Each device behind post and poll. `gpu` holds bring-up, page tables and native launch |
 | `os/image` | Image, Programs, activation and binding of a model at run time |
@@ -32,14 +32,14 @@ Named for what each part is. Nothing is named after a lane, a milestone or a run
 | `tests/` | `unit`, `cpu`, `gpu`, one framework |
 | `experiments/<name>/` | Anything one-off, with a short README, deleted when its result is recorded |
 
-Moves happen one directory per commit, after the code in that directory is clean. No big-bang rename while three lanes share the tree.
+Moving one directory per commit, after the code in it is committed and builds, keeps the other lanes' builds working.
 
 ## Low coupling, one module per function (quotes 281 and 282)
 
 The operator: "代码文件夹组织和低耦合也要做, 减少无意义的代码混乱或者模块重复, 确保设计良好合理".
 
 - **One module per function.** Each function of the system has one implementation, in one directory. When two modules do the same job, one is merged into the other and the rest is deleted in the same change.
-- **One public interface per module**, at the module's root (`mod.rs`, or one header for C kept from Linux). The module's README describes it. Other modules use only that interface, never its internal files.
+- **One public interface per module**, at the module's root (`mod.rs`, or one header for C kept from Linux). The module's README describes it. Other modules use that interface.
 - **Dependencies point one way:**
   - `os/engine` uses `os/image`, `os/mem` and `os/dev`;
   - `os/image` and `os/mem` use `os/dev`;
@@ -83,11 +83,8 @@ These are banned outright (quote 162). They are enforced by each lane and review
 9. **Test behaviour in the runtime.** No hooks, modes or checks that exist only so that a test can pass.
 10. **Names from history.** No lane, milestone or run names (`m5`, `trim`, `strata-*`, `r3`) in file or symbol names. Name what it is.
 
-`./modelos audit` prints a count for each of these and blocks nothing.
+Reviewers judge these by reading the code; there is no counting tool and no fixed lint rule (operator, 11-13).
 
 ## Order of work
 
-1. **Now, every lane, in its area:** delete ad hoc checks and model literals, starting with the runtime files with the most refusal sites. Quote 157 already applies.
-2. **`core`, as part of item 3:** the model facts move into the Image and Instance, removing the Qwen-shaped singletons. Flash is the first model through.
-3. **`perfaudit`:** the one counter path and the compare command; diagnostics out of `serve/gpu-native` and `serve/perf`.
-4. **`uefi`:** one path configuration, `./modelos audit`, generated output out of the source tree, one-off runners out of `serve/core`, unused directories (`gpu-l1`, `multi` and others) removed if nothing uses them, then the directory moves.
+The current order is in `docs/todo.md`.
