@@ -44,8 +44,9 @@ struct owner_connection {bool used;enum connection_phase phase;unsigned have;u64
 static struct owner_connection clients[12];static unsigned connections=12;
 static bool control_failed,drain_requested,unload_requested,model_loading,park_requested,model_placing,copy_control_failed;
 static bool placement,activation;
-static struct mos_instance_info models[]={{11,1,1,0},{22,1,1,0}};
+static struct mos_instance_info models[]={{11,1,1,0},{22,2,1,0}};
 static u64 ktime_get_ns(void){return clock_ns;}
+bool mos_instance_is_native(u64 id){return id==models[0].id||id==models[1].id;}
 u64 mos_instance_default(void){return 11;}
 u64 mos_engine_native_model_key(void){return 1;}
 int mos_instance_next(u64 after,struct mos_instance_info *out){

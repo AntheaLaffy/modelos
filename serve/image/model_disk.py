@@ -58,8 +58,8 @@ def catalog_inputs(inputs, default_catalog=None):
         key, name = catalog.get('key'), catalog.get('name')
         if key is None or name is None:
             raise ValueError('Native model has no catalogue identity')
-        if key == 2 or (key is not None and key in keys) or (name is not None and name in names):
-            raise ValueError('Native catalogue identities must be unique; key 2 belongs to Flash')
+        if (key is not None and key in keys) or (name is not None and name in names):
+            raise ValueError('Native catalogue identities must be unique')
         if key is not None:keys.add(key)
         if name is not None:names.add(name)
         result.append(dict(model=model, manifest=manifest, disk=disk))

@@ -87,6 +87,7 @@ pub struct Description {
     pub name: *const c_char,
     pub context: u64,
     pub vocab: u32,
+    pub key: u64,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -139,7 +140,7 @@ impl<'a> Directory<'a> {
             || r.header_bytes != ROOT_BYTES as u32
             || r.payload_bytes == 0
             || align(r.payload_bytes, 8)? != loc.offset
-            || r.key != 2
+            || r.key == 0
             || !(2..=u32::MAX as u64).contains(&r.context)
             || r.vocab == 0
             || r.program_bytes == 0
@@ -271,6 +272,7 @@ impl<'a> Directory<'a> {
             name: self.name.as_ptr().cast(),
             context: self.root.context,
             vocab: self.root.vocab,
+            key: self.root.key,
         }
     }
     fn owner(&self, prefix: u64, bank_stride: u32, map_stride: u32, abi: Abi) -> Result<OwnerBinding, i32> {
@@ -401,7 +403,7 @@ mod tests {
         assert_eq!(size_of::<Alias>(), 16);
         assert_eq!(size_of::<ProgramSource>(), 32);
         assert_eq!(size_of::<OwnerBinding>(), 192);
-        assert_eq!(size_of::<Description>(), 24);
+        assert_eq!(size_of::<Description>(), 32);
         assert_eq!(size_of::<TextSource>(), 16);
     }
     #[test]

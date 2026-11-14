@@ -212,7 +212,7 @@ static bool native_copy_info(u64 id,struct mos_instance_info *out) {
  struct mos_instance_info info;u64 after=0;
  while(mos_instance_next(after,&info)>0) {
   after=info.id;
-  if(info.id==id&&id!=mos_instance_default()&&mos_image_is_native(info.image)) {
+  if(info.id==id&&id!=mos_instance_default()&&mos_instance_is_native(info.id)) {
    *out=info;return true;
   }
  }
@@ -223,7 +223,7 @@ static void poll_native_copies(void) {
  struct mos_instance_info info;u64 after=0;
  while(mos_instance_next(after,&info)>0) {
   after=info.id;
-  if(info.id==mos_instance_default()||!mos_image_is_native(info.image)||mos_copy_activation_owns(info.id))continue;
+  if(info.id==mos_instance_default()||!mos_instance_is_native(info.id)||mos_copy_activation_owns(info.id))continue;
   int rc=mos_copy_park_progress(&info,text_connection<0);
   if(rc){copy_control_failed=true;pr_err("MODEL_COPY_CONTROL_FAIL instance=%llu status=%d\n",info.id,rc);return;}
  }
@@ -580,7 +580,7 @@ static void poll_idle_models(u64 now) {
         bool is_default=p->instance==mos_instance_default();
         bool unavailable=is_default?(control_failed||drain_requested||unload_requested||model_loading||park_requested||model_placing):copy_control_failed;
         if(found && info.state==1)mos_idle_ready_observed(p,now);
-        bool ready=found && mos_image_is_native(info.image) && info.state==1 && !unavailable;
+        bool ready=found && mos_instance_is_native(info.id) && info.state==1 && !unavailable;
         bool busy=(found && info.live) || http[1];
         if(!mos_idle_observe(p,now,ready,busy,placing||http[2]))continue;
         int rc=mos_quiesce_for(p->instance);
@@ -699,7 +699,7 @@ static void control(unsigned index) {
         else rc=mos_http_instance_id(value,&end,&after);
         if(rc || *end!=' ') {control_response(index,400,"{\"error\":\"invalid idle nanoseconds\"}");return;}
         u64 at=0;while(mos_instance_next(at,&info)>0) {
-            at=info.id;if(info.id==id && info.state && mos_image_is_native(info.image)){found=true;break;}
+            at=info.id;if(info.id==id && info.state && mos_instance_is_native(info.id)){found=true;break;}
         }
         if(!found){control_response(index,404,"{\"error\":\"unknown native Instance\"}");return;}
         rc=mos_idle_configure(id,after,ktime_get_ns());
@@ -789,7 +789,7 @@ static void control(unsigned index) {
         if (flash_failed) {control_response(index,503,"{\"error\":\"Flash activation retained after failure\"}");return;}
         if (!role_has_gpu) {control_response(index,503,"{\"error\":\"GPU unavailable\"}");return;}
         int rc=0;
-        if (!flash_instance && !flash_loading) rc=mos_engine_image_post(2,&flash_loading);
+        if (!flash_instance && !flash_loading) rc=mos_engine_image_post(MOS_IMAGE_GRAPH,&flash_loading);
         else if (flash_instance && flash_state()==5 && !flash_placing) {
             rc=mos_activate_for(flash_instance);if(!rc)flash_placing=true;
         }
@@ -907,7 +907,7 @@ static int parse_header(unsigned index) {
         u64 after=0;
         while(mos_instance_next(after,&info)>0) {
             after=info.id;
-            if(info.id==id && mos_image_is_native(info.image) &&
+            if(info.id==id && mos_instance_is_native(info.id) &&
                (info.state==1 || (info.state>=2 && info.state<=7 && info.state!=4))) {
                 /* Default hard drain/unload stays closed. Retained/default
                  * restore and copy parking may queue a routed wake Request. */

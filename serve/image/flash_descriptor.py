@@ -93,7 +93,7 @@ def _data(source, at):
 def encode(*, payload_bytes, name, context, vocab, programs, data, controls, graphs, text=None, key=2):
     """Return the append-only directory suffix, with no kernel C binding."""
     if (type(payload_bytes) is not int or not 0 < payload_bytes <= 0xffffffffffffffff or
-            type(key) is not int or key != 2 or
+            type(key) is not int or not 0 < key <= 0xffffffffffffffff or
             type(context) is not int or not 2 <= context <= 0xffffffff or
             type(vocab) is not int or not 0 < vocab <= 0xffffffff or
             not isinstance(name, str) or not name or '\0' in name):

@@ -70,3 +70,10 @@ checked, immutable span through the public interface. Each Instance borrows
 its own bytes through CPU text initialization and close; the old compiled
 text offset/length macros and conditional build paths are deleted. A directory
 without text has a zero span and allocates no model text state.
+
+
+Catalogue keys name models; `ImageFormat` names their Program representation.
+They are independent. The32-byte description carries the admitted model key,
+and the activation ABI is56bytes. Native Images can use key2; graph Images
+can use any nonzero key. Engine and server select operations by the retained
+format, including after backend parking, rather than interpreting model keys.

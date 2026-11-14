@@ -650,3 +650,14 @@ mod binding;
 pub use binding::{NativeTables, mos_image_native_bind, mos_image_native_storage};
 
 pub use directory::{TextSource, mos_image_directory_text};
+
+/// Program representation, independent of the catalogue's model identity.
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ImageFormat { Native=1, Graph=2 }
+impl TryFrom<u32> for ImageFormat {
+    type Error=i32;
+    fn try_from(value:u32)->core::result::Result<Self,i32> {
+        match value {1=>Ok(Self::Native),2=>Ok(Self::Graph),_=>Err(-22)}
+    }
+}

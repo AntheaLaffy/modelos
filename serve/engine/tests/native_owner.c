@@ -477,7 +477,7 @@ static void heterogeneous_layouts(void) {
     assert(y->vllm_metadata==16U*65536U&&x->vllm_metadata==0);
     b->live=true;fixture_pool_init(b);
     struct engine_instance *bound=calloc(1,sizeof(*bound));assert(bound);
-    bound->image_key=big.key;bound->model=*b;
+    bound->format=MOS_IMAGE_NATIVE;bound->image_key=big.key;bound->model=*b;
     u64 bounds[12];assert(!mos_engine_instance_bounds(bound,bounds));
     /* Whole-prompt admission must not inherit the per-Step row arena. */
     assert(bounds[6]==8191&&bounds[8]==8192&&bounds[11]==2048);
@@ -888,6 +888,7 @@ static void kernel_registry_states(void) {
     assert(mos_instance_image_key(a)==1ULL);
     assert(mos_instance_create(99,0,&b)==-EINVAL && !b);
     assert(mos_instance_create(1ULL,0,&b)==0 && b && b!=a);
+    assert(mos_instance_is_native(a)&&mos_instance_is_native(b)&&!mos_instance_is_native(0));
     struct mos_instance_info info;assert(mos_instance_next(0,&info)==1 && info.id==b && info.image==1ULL);
     assert(mos_instance_next(b,&info)==1 && info.id==a && info.image==1ULL);
     assert(mos_instance_next(a,&info)==0);
@@ -986,15 +987,28 @@ static void kernel_registry_states(void) {
     assert(actual_bounds[4]==4096&&mos_admission_capacity_for(prepared)==2);
     assert(!mos_stop_for(prepared));
     assert(mos_instance_image_key(prepared)==9&&!strcmp(mos_instance_model_name(prepared),"CPU-adopted-input"));
+    assert(mos_instance_is_native(prepared));
     assert(!mos_instance_destroy(prepared));
+    assert(!mos_instance_is_native(prepared));
     for(unsigned i=0;i<ARRAY_SIZE(context_objects);i++)assert(!context_objects[i].data);
     puts("KERNEL_REGISTRY_HOST_PASS actual Rust/C multi-Instance API, scoped handles, default compatibility, retirement and no ID reuse; no GPU arithmetic");
 }
 #endif
+static void image_formats_are_independent_of_catalogue_keys(void) {
+ struct source_image image=native_fixture_image;image.key=2;
+ struct engine_instance native={.format=MOS_IMAGE_NATIVE,.image_key=2};
+ native.model.input=&image;native.model.live=true;
+ u64 labels[11];assert(!mos_engine_instance_identity(&native,labels));
+ assert(labels[0]==2&&labels[4]==1);
+ struct engine_instance graph={.format=MOS_IMAGE_GRAPH,.image_key=77,.load_phase=4};
+ graph.description=(struct mos_model_description){"borrowed-directory",1024,2048,77};
+ assert(!mos_engine_instance_identity(&graph,labels));
+ assert(labels[0]==77&&labels[4]==2);
+}
 static void captured_context_handback(void) {
     context_epoch=0;resume_calls=resume_error=0;
     struct engine_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b));
-    struct source_instance *native=calloc(1,sizeof(*native));assert(a&&b&&native);
+    struct source_instance *native=calloc(1,sizeof(*native));assert(a&&b&&native);a->format=b->format=MOS_IMAGE_NATIVE;
     a->last_captured=b->last_captured=true;
     assert(!engine_restore_captured(a)&&!resume_calls);
     struct mos_native_aliases aliases;
@@ -1071,7 +1085,7 @@ int mos_strata_model_bind(void *model,struct mos_data_image *data,const void *ra
 int mos_strata_model_bind_poll(void *model) {assert(model==&flash_span&&activation_order.bound);return 1;}
 int mos_strata_model_describe(void *model,struct mos_model_description *out) {
  assert(model==&flash_span&&activation_order.bound);
- *out=(struct mos_model_description){"host-Flash-directory",1024,2048};return 0;
+ *out=(struct mos_model_description){"host-Flash-directory",1024,2048,2};return 0;
 }
 int mos_strata_model_close_poll(void *model) {
  assert(model==&flash_span&&!flash_span.pending&&!flash_span.state_pending);
@@ -1082,7 +1096,7 @@ int mos_strata_image_retire(void *image) {
  memset(&activation_order,0,sizeof(activation_order));return 1;
 }
 static void flash_activation_order(void) {
- struct engine_instance c={.image_key=2,.load_phase=1,.cur=-1};
+ struct engine_instance c={.image_key=2,.format=MOS_IMAGE_GRAPH,.load_phase=1,.cur=-1};
  assert(!mos_strata_image_post(&c.flash_image));int rc;u32 polls=0;
  while((rc=mos_engine_image_poll(&c))==0)assert(++polls<16);
  assert(rc==1&&c.load_phase==4&&c.description.context==1024);
@@ -1097,7 +1111,7 @@ static void flash_activation_order(void) {
  while((rc=mos_engine_instance_placement_poll(&c,101))==0)assert(++polls<64);
  assert(rc==1&&!activation_order.active);
  /* Accepted Program owner and raw source remain reachable after failure. */
- c=(struct engine_instance){.image_key=2,.load_phase=1,.cur=-1};polls=0;
+ c=(struct engine_instance){.image_key=2,.format=MOS_IMAGE_GRAPH,.load_phase=1,.cur=-1};polls=0;
  assert(!mos_strata_image_post(&c.flash_image));activation_prepare_error=-EIO;
  while((rc=mos_engine_image_poll(&c))==0)assert(++polls<16);
  assert(rc==-EIO&&c.load_error==-EIO&&c.flash==&flash_span&&c.flash_image==&activation_order);
@@ -1113,7 +1127,7 @@ static void flash_prompt_spans(void) {
   * FLASH_SHORT_READ tokens takes the window path: the driver posts its own
   * chunks (here the 8-row capacity, then the last token's row), and the
   * owner's quantum is the whole prompt so the Step ends at its first token. */
- struct engine_instance c={.image_key=2,.load_phase=4,.flash=&flash_span,.cur=-1,
+ struct engine_instance c={.image_key=2,.format=MOS_IMAGE_GRAPH,.load_phase=4,.flash=&flash_span,.cur=-1,
   .description={.context=1024,.vocab=2048}};
  u32 prompt[10];for(u32 i=0;i<10;i++)prompt[i]=20+i;
  struct mos_work w={.handle={.slot=0,.generation=1},.request=99,.count=10};
@@ -1154,7 +1168,7 @@ static void flash_prompt_spans(void) {
  puts("FLASH_SPAN_OWNER_HOST_PASS prompt_span=8+1 posts=3 borrowed_inputs_and_output_fences=1 next_position=10 no_gpu_math=1");
 }
 static void captured_request_rows(void) {
-    struct engine_instance *c=calloc(1,sizeof(*c));assert(c);
+    struct engine_instance *c=calloc(1,sizeof(*c));assert(c);c->format=MOS_IMAGE_NATIVE;
     struct mos_work work[64],mapped[64];
     /* Rust can reuse any scheduler slot after earlier requests retire. */
     for(u32 i=0;i<ARRAY_SIZE(work);i++) {
@@ -1176,7 +1190,7 @@ static void captured_request_rows(void) {
     free(c);
 }
 static void native_only_admissions(void) {
-    struct engine_instance *c=calloc(1,sizeof(*c));assert(c);
+    struct engine_instance *c=calloc(1,sizeof(*c));assert(c);c->format=MOS_IMAGE_NATIVE;
     struct source_image image=native_fixture_image;image.captured_kv=true;
     c->model.input=&image;c->model.live=true;fixture_pool_init(&c->model);
     u32 prompt[2048]={0};
@@ -1307,7 +1321,7 @@ static void prefix_block_lifetimes(void) {
     printf("PREFIX_BLOCK_HOST_PASS immutable_alias=1 private_partial_tail=1 replacement_keeps_readers=1 no_gpu_math=1\n");
 }
 static void prefix_aligned_blocks(void) {
-    struct engine_instance *engine=calloc(1,sizeof(*engine));assert(engine);
+    struct engine_instance *engine=calloc(1,sizeof(*engine));assert(engine);engine->format=MOS_IMAGE_NATIVE;
     struct source_instance *model=&engine->model;
     model->live=true;fixture_pool_init(model);
     struct mos_work cache={.handle={.slot=SOURCE_REQUESTS},.request=~0U,.count=1024};
@@ -1410,6 +1424,7 @@ int main(void) {
     prefix_block_lifetimes();
     prefix_aligned_blocks();
     request_index_metadata_extent();
+    image_formats_are_independent_of_catalogue_keys();
     captured_context_handback();
     /* A retained diagnostic skips forward on reload, but cannot leave the
      * fresh activation Tensor behind. Real mapped/MMU retirement is covered

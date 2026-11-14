@@ -146,7 +146,7 @@ mod tests {
     use super::*;
     #[test]
     fn owner_port_and_state_abi_sizes_are_explicit() {
-        assert_eq!(core::mem::size_of::<Activation>(), 48);
+        assert_eq!(core::mem::size_of::<Activation>(), 56);
         assert_eq!(core::mem::size_of::<Ports>(), 72);
     }
 }

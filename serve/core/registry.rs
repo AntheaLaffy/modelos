@@ -11,6 +11,7 @@ struct Entry {
     owner: ObjectId,
     id: u64,
     image: u64,
+    format: u32,
     next: *mut Entry,
     ready: bool,
     // Public model identity belongs to the logical Instance, including its
@@ -66,6 +67,16 @@ pub unsafe fn image_key(id:u64)->Result<u64> {
     let p=find(id)?;if !(*p).ready{return Err(Error::Quarantined);}
     Ok((*p).image)
 }
+pub unsafe fn image_format(id:u64)->Result<crate::image::ImageFormat> {
+    let p=find(id)?;if !(*p).ready{return Err(Error::Quarantined);}
+    crate::image::ImageFormat::try_from((*p).format).map_err(|_|Error::Invalid)
+}
+unsafe fn owned_format(context:*mut core::ffi::c_void)->Result<u32> {
+    extern "C" {fn mos_engine_instance_format(context:*mut core::ffi::c_void)->u32;}
+    let format=mos_engine_instance_format(context);
+    crate::image::ImageFormat::try_from(format).map_err(|_|Error::Invalid)?;
+    Ok(format)
+}
 pub unsafe fn prepare(image_hint:u64, policy:Policy,
     prepare:impl FnOnce(&mut Gpu)->Result<(u64,Image)>)->Result<u64> {
     let id=(*addr_of!(NEXT)).checked_add(1).ok_or(Error::Capacity)?;
@@ -74,11 +85,11 @@ pub unsafe fn prepare(image_hint:u64, policy:Policy,
     let p=mos_owner_ram_address(owner,size_of::<Entry>() as u64).cast::<Entry>();
     if p.is_null() {let _=mos_role_object_free(owner);return Err(Error::Engine);}
     addr_of_mut!((*p).owner).write(owner);addr_of_mut!((*p).id).write(id);
-    addr_of_mut!((*p).image).write(image_hint);addr_of_mut!((*p).next).write(*addr_of!(HEAD));
+    addr_of_mut!((*p).format).write(0);addr_of_mut!((*p).image).write(image_hint);addr_of_mut!((*p).next).write(*addr_of!(HEAD));
     addr_of_mut!((*p).ready).write(false);addr_of_mut!(NEXT).write(id);
     let mut engine=Gpu::new();
-    let prepared=prepare(&mut engine).and_then(|(key,image)|Ok((key,image,owned_name(engine.context)?)));
-    let (image_key,image,name)=match prepared {Ok(prepared)=>prepared,Err(error)=> {
+    let prepared=prepare(&mut engine).and_then(|(key,image)|Ok((key,image,owned_name(engine.context)?,owned_format(engine.context)?)));
+    let (image_key,image,name,format)=match prepared {Ok(prepared)=>prepared,Err(error)=> {
         if engine.context.is_null() && mos_role_object_free(owner)==0 {return Err(error);}
         // Accepted/uncertain hardware still has an explicit owner even though
         // no usable Instance was published. Management can see and retire it.
@@ -90,7 +101,7 @@ pub unsafe fn prepare(image_hint:u64, policy:Policy,
         addr_of_mut!(HEAD).write(p);
         return Err(Error::Quarantined);
     }};
-    addr_of_mut!((*p).image).write(image_key);
+    addr_of_mut!((*p).format).write(format);addr_of_mut!((*p).image).write(image_key);
     addr_of_mut!((*p).name).write(name);
     Instance::loaded_into((*p).instance.as_mut_ptr(),image,engine,policy);
     addr_of_mut!((*p).ready).write(true);addr_of_mut!(HEAD).write(p);
@@ -99,6 +110,7 @@ pub unsafe fn prepare(image_hint:u64, policy:Policy,
 /// The caller retains the prepared engine unless this succeeds. Its Image
 /// activation and device/CPU fences finished before this ownership transfer.
 pub unsafe fn adopt(image_key:u64,image:Image,engine:Gpu,policy:Policy)->Result<u64> {
+    let format=owned_format(engine.context)?;
     let name=owned_name(engine.context)?; // rejection leaves the caller's context owned
     let id=(*addr_of!(NEXT)).checked_add(1).ok_or(Error::Capacity)?;
     let mut owner=ObjectId{namespace:0,slot:0,generation:0};
@@ -106,7 +118,7 @@ pub unsafe fn adopt(image_key:u64,image:Image,engine:Gpu,policy:Policy)->Result<
     let p=mos_owner_ram_address(owner,size_of::<Entry>() as u64).cast::<Entry>();
     if p.is_null() {let _=mos_role_object_free(owner);return Err(Error::Engine);}
     addr_of_mut!((*p).owner).write(owner);addr_of_mut!((*p).id).write(id);
-    addr_of_mut!((*p).image).write(image_key);addr_of_mut!((*p).next).write(*addr_of!(HEAD));
+    addr_of_mut!((*p).format).write(format);addr_of_mut!((*p).image).write(image_key);addr_of_mut!((*p).next).write(*addr_of!(HEAD));
     addr_of_mut!((*p).name).write(name);
     Instance::loaded_into((*p).instance.as_mut_ptr(),image,engine,policy);
     addr_of_mut!((*p).ready).write(true);addr_of_mut!(NEXT).write(id);addr_of_mut!(HEAD).write(p);

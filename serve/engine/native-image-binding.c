@@ -10,9 +10,8 @@ static int source_descriptor_compatible(const struct mos_native_descriptor *d) {
         .head_dim=h->head_dim,.vocab_size=h->vocab,.sequence=h->sequence,.output=h->output,
         .batch=h->batch,.rows=h->rows,.kv_slots=h->kv_slots,.attention_maximum=h->attention_maximum};
     struct source_layout layout;int rc=source_layout_derive(&shape,&layout);if(rc)return rc;
-    /* Catalogue labels are carried by the admitted input. Key 2 belongs to
-     * the distinct Flash provider; it cannot disguise native bytes as Flash. */
-    if(!h->key || h->key==2)return -EOPNOTSUPP;
+    /* Catalogue identity is independent of the admitted Program format. */
+    if(!h->key)return -EOPNOTSUPP;
     return mos_model_qwen3_admit(d);
 }
 static int source_descriptor_bind(struct source_instance *model,const struct mos_native_descriptor *d) {

@@ -274,6 +274,10 @@ pub unsafe extern "C" fn mos_instance_policy_knob(id:u64,knob:u32,value:u64)->i3
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_default()->u64 {*core::ptr::addr_of!(DEFAULT_INSTANCE)}
 #[no_mangle]
+pub unsafe extern "C" fn mos_instance_is_native(id:u64)->bool {
+    matches!(registry::image_format(id),Ok(crate::image::ImageFormat::Native))
+}
+#[no_mangle]
 pub unsafe extern "C" fn mos_instance_next(after:u64,out:*mut registry::Info)->i32 {
     if out.is_null() {return -22;}
     match registry::next(after) {Ok(Some(info))=>{out.write(info);1},Ok(None)=>0,Err(e)=>errno::<()>(Err(e))}

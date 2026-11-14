@@ -14,7 +14,8 @@ typedef uint64_t u64;
 #include "payload.h"
 /* Image owns the model's immutable description. Engine and provider adapters
  * import it here; Image does not import Engine or Request definitions. */
-struct mos_model_description {const char *name;u64 context;u32 vocab;};
+enum mos_image_format {MOS_IMAGE_UNKNOWN=0,MOS_IMAGE_NATIVE=1,MOS_IMAGE_GRAPH=2};
+struct mos_model_description {const char *name;u64 context;u32 vocab;u64 key;};
 struct mos_image_text_source {u64 offset,bytes;};
 int mos_image_directory_text(const void *,u64,struct mos_image_text_source *);
 

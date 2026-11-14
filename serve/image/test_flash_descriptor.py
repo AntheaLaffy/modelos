@@ -56,7 +56,7 @@ class TextSource(c.Structure):
 
 
 class Description(c.Structure):
-    _fields_ = [('name', c.c_void_p), ('context', c.c_uint64), ('vocab', c.c_uint32)]
+    _fields_ = [('name', c.c_void_p), ('context', c.c_uint64), ('vocab', c.c_uint32), ('key', c.c_uint64)]
 class ProgramBank(c.Structure):
     _fields_ = [('source',c.c_uint64),('bytes',c.c_uint64),('first',c.c_uint32),('count',c.c_uint32)]
 class Alias(c.Structure):
@@ -115,6 +115,15 @@ class FlashDescriptor(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.temp.cleanup()
+
+    def test_catalogue_key_is_independent_of_program_format(self):
+        for key in (1,2,77):
+            rc,out,_=self.decode(self.suffix(key=key))
+            self.assertEqual(rc,0)
+            self.assertEqual(out.key,key)
+        payload=bytearray(self.suffix());at=LOCATOR.unpack_from(payload,len(payload)-LOCATOR.size)[1]
+        struct.pack_into('<Q',payload,at+24,0)
+        self.assertLess(self.decode(bytes(payload))[0],0)
 
     def test_tokenizer_extent_is_bound_from_the_same_immutable_image(self):
         for text in [None,dict(offset=2,bytes=5)]:
@@ -219,7 +228,7 @@ class FlashDescriptor(unittest.TestCase):
     def test_foreign_or_incomplete_directory_preserves_output(self):
         payload=self.suffix()
         at=LOCATOR.unpack(payload[-LOCATOR.size:])[1]
-        for offset in (0,8,12,16,24,44,72,95):
+        for offset in (0,8,12,16,44,72,95):
             changed=bytearray(payload);changed[at+offset]^=0x80
             rc,out,_=self.decode(bytes(changed))
             self.assertLess(rc,0)
@@ -341,7 +350,7 @@ class FlashDescriptor(unittest.TestCase):
             self.assertLess(rc,0);self.assertEqual(view.count,999)
 
     def test_invalid_identity_is_rejected_at_publication(self):
-        for fields in [dict(name=''),dict(name='bad\0name'),dict(context=0),dict(vocab=0),dict(key=3)]:
+        for fields in [dict(name=''),dict(name='bad\0name'),dict(context=0),dict(vocab=0),dict(key=0)]:
             with self.assertRaises(ValueError):
                 self.suffix(**fields)
 

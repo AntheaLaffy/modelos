@@ -45,12 +45,12 @@ struct engine_instance;
 struct mos_object_id;
 void *mos_owner_ram_address(struct mos_object_id id,u64 need);
 int mos_engine_instance_select(struct engine_instance *context);
-/* Native catalogue keys are input-owned. 2 is the separate Flash provider;
- * 0 is an unknown/unpublished identity, never an admitted native Image. */
-static inline bool mos_image_is_native(u64 image) {return image && image!=2;}
+/* Provider representation is independent of the model's catalogue key. */
+u32 mos_engine_instance_format(struct engine_instance *);
+bool mos_instance_is_native(u64);
 struct mos_instance_info {u64 id,image,state,live;};
-/* Key1 creates the compiled default model. Key2 adopts a READY Flash
- * context with its own descriptor/payload. Instance IDs are never reused. */
+/* Zero selects the default source; prepared contexts retain their admitted
+ * catalogue identity. Instance IDs are never reused. */
 int mos_instance_create(u64 image,u32 round_robin,u64 *id);
 int mos_instance_adopt(u64 image,struct engine_instance *context,u32 round_robin,u64 *id);
 /* Allocated physical backing plus explicitly named KV sizing metadata.
@@ -102,7 +102,7 @@ int mos_stop_for(u64 instance);
 int mos_engine_instance_create(struct engine_instance **context);
 /* The owner polls native/Flash Image activation while existing Instances
  * keep serving; only a READY context may enter the registry. */
-int mos_engine_image_post(u64 image,struct engine_instance **context);
+int mos_engine_image_post(enum mos_image_format format,struct engine_instance **context);
 int mos_engine_native_copy_post(struct engine_instance **context);
 int mos_engine_native_copy_from_post(u32 source_slot,struct engine_instance **context);
 int mos_engine_native_copy(struct engine_instance **context);

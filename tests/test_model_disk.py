@@ -40,6 +40,7 @@ class ModelDisk(unittest.TestCase):
             for family, device in [(0,'vda'),(1,'vdb')]:
                 target=root/device;target.mkdir()
                 manifest=fixture(family)
+                if family==0:manifest['catalog']['key']=2
                 manifest['payload']=dict(file='image.bin',bytes=manifest['layout']['bytes'])
                 stream=io.BytesIO(image_header(manifest).ljust(4096,b'\0')+b'X'*(manifest['layout']['bytes']-4096))
                 manifest=append_to_unpublished(stream,manifest)
@@ -47,7 +48,7 @@ class ModelDisk(unittest.TestCase):
                 (target/'image.json').write_text(json.dumps(manifest))
                 rows.append(dict(directory=str(target),disk_device=device))
             bound=catalog_inputs(dict(native_models=rows))
-            self.assertEqual([r['manifest']['catalog']['key'] for r in bound],[1,3])
+            self.assertEqual([r['manifest']['catalog']['key'] for r in bound],[2,3])
             self.assertEqual([r['disk']['device'] for r in bound],['vda','vdb'])
             tiny=root/'bootstrap';tiny.write_bytes(b'B'*512)
             segments=[(1,4096,tiny)]+[(6,0,Path(r['disk']['path'])) for r in bound]
@@ -64,7 +65,7 @@ class ModelDisk(unittest.TestCase):
                              [str(root/'vda/image.bin'),str(root/'vdb/image.bin'),str(tiny)])
             with self.assertRaises(ValueError):catalog_inputs(dict(native_models=[rows[0],dict(rows[1],disk_device='vda')]))
             with self.assertRaises(ValueError):catalog_inputs(dict(native_models=[rows[0],dict(rows[0],disk_device='vdb')]))
-            manifest=json.loads((root/'vdb/image.json').read_text());manifest['catalog']['key']=1
+            manifest=json.loads((root/'vdb/image.json').read_text());manifest['catalog']['key']=2
             (root/'vdb/image.json').write_text(json.dumps(manifest))
             with self.assertRaises(ValueError):catalog_inputs(dict(native_models=rows))
 

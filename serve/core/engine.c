@@ -62,6 +62,7 @@ struct flash_req {
     struct mos_work request;struct mos_object_id prompt_owner;u32 *prompt;int *window;int queue[FLASH_QUEUE];
 };
 struct engine_instance {
+    enum mos_image_format format;
     struct mos_object_id owner;
     struct source_instance model;
     struct source_image copy_image; /* immutable checkpoint descriptor, private KV/backend */
@@ -99,20 +100,20 @@ int mos_engine_instance_create(struct engine_instance **out) {
         int drop=mos_role_object_free(id);return drop?drop:rc?rc:-EINVAL;
     }
     struct engine_instance *c=role_va(physical);memset(c,0,sizeof(*c));c->owner=id;c->cur=-1;
-    c->image_key=source_default_image.key;
+    c->format=MOS_IMAGE_NATIVE;c->image_key=source_default_image.key;
     if(!role_has_gpu&&!c->image_key)c->image_key=1; /* independent CPU fixture identity */
     if(!service_engine)service_engine=c;
     *out=c;return 0;
 }
-int mos_engine_image_post(u64 image,struct engine_instance **out) {
- if(image==mos_engine_native_model_key() && role_has_gpu) {
+int mos_engine_image_post(enum mos_image_format format,struct engine_instance **out) {
+ if(format==MOS_IMAGE_NATIVE && role_has_gpu) {
   int rc=mos_engine_instance_create(out);if(rc)return rc;
   rc=source_load_post(&(*out)->model,&source_default_image);
   if(rc)(*out)->load_error=rc;return rc;
  }
- if(image!=2||!role_has_gpu||!mos_strata_model_create||!mos_strata_image_post||!mos_strata_model_describe)return -ENODEV;
+ if(format!=MOS_IMAGE_GRAPH||!role_has_gpu||!mos_strata_model_create||!mos_strata_image_post||!mos_strata_model_describe)return -ENODEV;
  int rc=mos_engine_instance_create(out);if(rc)return rc;
- struct engine_instance *c=*out;c->image_key=2;
+ struct engine_instance *c=*out;c->format=MOS_IMAGE_GRAPH;c->image_key=0;
  rc=mos_strata_image_post(&c->flash_image);
  if(rc){c->load_error=rc;return rc;}c->load_phase=1;return 0;
 }
@@ -144,13 +145,13 @@ int mos_engine_native_copy_from_post(u32 slot,struct engine_instance **out) {
 }
 int mos_engine_image_poll(struct engine_instance *c) {
  if(!c)return -EINVAL;if(c->load_error)return c->load_error;
- if(mos_image_is_native(c->image_key) || !c->image_key) {
+ if(c->format==MOS_IMAGE_NATIVE) {
   if(!role_has_gpu)return -ENODEV;
   int rc=source_load_poll(&c->model);
   if(c->model.descriptor_bound)c->image_key=c->model.input->key;
   if(rc<0)c->load_error=rc;return rc;
  }
- if(c->image_key!=2)return -EINVAL;
+ if(c->format!=MOS_IMAGE_GRAPH)return -EINVAL;
  struct mos_image_activation_step activation={c->load_phase,c->load_error,c->flash,c->flash_image,c->description};
  const struct mos_image_activation_step_ports ports={
   mos_strata_image_poll,mos_strata_image_view,mos_strata_model_create,
@@ -159,6 +160,7 @@ int mos_engine_image_poll(struct engine_instance *c) {
  int rc=mos_image_activate_poll(&activation,&ports);
  c->load_phase=activation.phase;c->load_error=activation.error;
  c->flash=activation.model;c->flash_image=activation.image;c->description=activation.description;
+ if(rc==1)c->image_key=c->description.key;
  return rc;
 }
 /* Compatibility control; new owner operations use copy_post/image_poll. */
@@ -167,10 +169,11 @@ int mos_engine_native_copy(struct engine_instance **out) {
  while((rc=mos_engine_image_poll(*out))==0)role_pause();
  return rc==1?0:rc;
 }
+u32 mos_engine_instance_format(struct engine_instance *c) {return c?c->format:MOS_IMAGE_UNKNOWN;}
 u64 mos_engine_instance_image(struct engine_instance *c) {return c?c->image_key:0;}
 const char *mos_engine_instance_name(struct engine_instance *c) {
  if(!c)return NULL;
- if(c->image_key==2)return c->load_phase==4&&c->flash?c->description.name:NULL;
+ if(c->format==MOS_IMAGE_GRAPH)return c->load_phase==4&&c->flash?c->description.name:NULL;
  if(c->model.input)return c->model.input->name;
  return !role_has_gpu&&role_fixture_inputs&&role_fixture_outputs?"checked-CPU-fixture":NULL;
 }
@@ -182,7 +185,7 @@ const char *mos_engine_native_model_name(void) {
   if(owned)return owned;
  }
  const char *name=mos_engine_instance_name(service_engine);
- return name&&mos_image_is_native(service_engine->image_key)?name:
+ return name&&(service_engine->format==MOS_IMAGE_NATIVE)?name:
      !role_has_gpu?"checked-CPU-fixture":source_default_image.name;
 }
 u64 mos_engine_native_model_key(void) {
@@ -191,7 +194,7 @@ u64 mos_engine_native_model_key(void) {
  if(mos_instance_default && mos_instance_image_key) {
   u64 id=mos_instance_default(),key=id?mos_instance_image_key(id):0;if(key)return key;
  }
- return service_engine&&mos_image_is_native(service_engine->image_key)?service_engine->image_key:
+ return service_engine&&(service_engine->format==MOS_IMAGE_NATIVE)?service_engine->image_key:
      source_default_image.key?source_default_image.key:!role_has_gpu?1:0;
 }
 /* Explicit semantic catalogue/provider labels, not a payload digest. The
@@ -202,7 +205,7 @@ int mos_engine_instance_identity(struct engine_instance *c,u64 out[11]) {
  if(!c || !out)return -EINVAL;
  if(!mos_engine_instance_ready(c))return -EBUSY;
  u64 words[11]={0};words[0]=words[8]=c->image_key;words[9]=120;words[10]=3;
- if(c->image_key==2) {
+ if(c->format==MOS_IMAGE_GRAPH) {
   words[1]=c->description.context;words[2]=c->description.vocab;
   words[4]=2; /* distinct provider, independent of a native family number */
  } else if(!role_has_gpu && !c->model.live) {
@@ -210,7 +213,7 @@ int mos_engine_instance_identity(struct engine_instance *c,u64 out[11]) {
   words[4]=0;words[9]=words[10]=0; /* explicit CPU protocol fixture */
  } else {
   const struct source_image *in=c->model.input;
-  if(!mos_image_is_native(c->image_key) || !in || in->key!=c->image_key)return -EINVAL;
+  if(!(c->format==MOS_IMAGE_NATIVE) || !in || in->key!=c->image_key)return -EINVAL;
   words[1]=in->bytes;words[2]=((u64)in->layer_count<<32)|in->hidden_size;
   words[3]=((u64)in->kv_heads<<32)|in->vocab_size;
   words[4]=1;words[5]=in->program_family;words[6]=in->program_count;
@@ -220,11 +223,11 @@ int mos_engine_instance_identity(struct engine_instance *c,u64 out[11]) {
 }
 int mos_engine_instance_storage(struct engine_instance *c,u64 out[MOS_STORAGE_WORDS]) {
  if(!c || !out)return -EINVAL;
- if(!role_has_gpu || !mos_image_is_native(c->image_key))return -EOPNOTSUPP;
+ if(!role_has_gpu || !(c->format==MOS_IMAGE_NATIVE))return -EOPNOTSUPP;
  return source_storage_snapshot(&c->model,out);
 }
 int mos_engine_instance_bounds(struct engine_instance *c,u64 out[12]) {
- if(c && out && !role_has_gpu && mos_image_is_native(c->image_key) && !c->model.live) {
+ if(c && out && !role_has_gpu && (c->format==MOS_IMAGE_NATIVE) && !c->model.live) {
   if(!role_fixture_inputs || !role_fixture_outputs)return -ENODEV;
   u32 vocab=1;
   for(u32 i=0;i<role_fixture_inputs;i++)vocab=max_t(u32,vocab,role_fixture_input[i]+1);
@@ -233,7 +236,7 @@ int mos_engine_instance_bounds(struct engine_instance *c,u64 out[12]) {
       (u64)role_fixture_inputs+role_fixture_outputs,vocab,MOS_REQUEST_CAPACITY,role_fixture_inputs};
   memcpy(out,fixture,sizeof(fixture));return 0;
  }
- if(c && out && mos_image_is_native(c->image_key) && c->model.live && c->model.input) {
+ if(c && out && (c->format==MOS_IMAGE_NATIVE) && c->model.live && c->model.input) {
   struct source_instance *m=&c->model;
   u64 host=sizeof(*c)+m->metadata.bytes+m->frame_input.bytes+m->descriptor.bytes;
   u64 device=m->kv.bytes+m->scratch.bytes+m->frames.bytes+m->local.bytes;
@@ -257,7 +260,7 @@ int mos_engine_instance_bounds(struct engine_instance *c,u64 out[12]) {
   out[9]=m->input->vocab_size;out[10]=l->batch;out[11]=l->rows;
   return 0;
  }
- if(!c||!out||c->image_key!=2||c->load_phase!=4)return -EINVAL;
+ if(!c||!out||c->format!=MOS_IMAGE_GRAPH||c->load_phase!=4)return -EINVAL;
  u64 model[3],image[2];int rc=mos_strata_model_memory(c->flash,model);if(rc)return rc;
  rc=mos_strata_image_memory(c->flash_image,image);if(rc)return rc;
  out[0]=model[0]+image[0]+FLASH_REQS*model[2];out[1]=model[1]+image[1];   /* host room for FLASH_REQS requests */
@@ -270,7 +273,7 @@ int mos_engine_instance_bounds(struct engine_instance *c,u64 out[12]) {
  return 0;
 }
 struct mos_text_model *mos_engine_instance_text(struct engine_instance *c) {
- return c&&c->image_key==2&&c->load_phase==4?mos_strata_model_text(c->flash):NULL;
+ return c&&c->format==MOS_IMAGE_GRAPH&&c->load_phase==4?mos_strata_model_text(c->flash):NULL;
 }
 /* Strata's short_read: a prompt of at most this many tokens is read in verify
  * windows; a longer one by the batched prompt path, up to its last token. */
@@ -619,7 +622,7 @@ int mos_engine_instance_select(struct engine_instance *c) {
     if(service_engine==c)return 0;
     if(service_engine) {
         struct engine_instance *old=service_engine;
-        if(old->image_key==2&&(flash_any(old)||old->flash_phase||old->load_phase!=4))return -EBUSY;
+        if(old->format==MOS_IMAGE_GRAPH&&(flash_any(old)||old->flash_phase||old->load_phase!=4))return -EBUSY;
         if(old->fixture_pending || old->model.pending || old->model.step_queued ||
            old->model.move_stage || old->model.placement_queued)return -EBUSY;
         for(unsigned i=0;i<MOS_REQUEST_CAPACITY;i++)if(old->fixture_slots[i] || old->model.owners[i])return -EBUSY;
@@ -629,7 +632,7 @@ int mos_engine_instance_select(struct engine_instance *c) {
 int mos_engine_instance_path(struct engine_instance *c,u32 mode) {
     if(!c)return -ENODEV;
     if(mode>2)return -EINVAL;
-    if(c->image_key==2)return mode==1?-EOPNOTSUPP:0;
+    if(c->format==MOS_IMAGE_GRAPH)return mode==1?-EOPNOTSUPP:0;
     if(c->captured_pending || c->model.step_queued)return -EBUSY;
     c->gpu_path=mode;return 0;
 }
@@ -673,11 +676,11 @@ static int reserve_both(struct engine_instance *c,const struct mos_work *w,const
 int mos_native_model_input_present(void) {return source_image_present();}
 int mos_engine_async(void) { return 1; }
 bool mos_engine_instance_ready(struct engine_instance *c) {
-    if(!c)return false;if(c->image_key==2)return c->load_phase==4&&!c->load_error;
+    if(!c)return false;if(c->format==MOS_IMAGE_GRAPH)return c->load_phase==4&&!c->load_error;
     return role_has_gpu ? c->model.live && (!source_uses_captured_kv(&c->model)||mos_gpu_ready()) : role_fixture_outputs != 0; }
 int mos_engine_instance_load(struct engine_instance *c) {
     if(!c)return -ENODEV;
-    if(c->image_key==2)return c->load_phase==4?0:-EBUSY;
+    if(c->format==MOS_IMAGE_GRAPH)return c->load_phase==4?0:-EBUSY;
     if(role_has_gpu){int rc=0;
         if(c->model.live)return source_training_probe(&c->model);
         if(source_default_image.captured_kv){rc=mos_gpu_load();if(rc)return source_activation_error("captured_load",__LINE__,rc);}
@@ -697,38 +700,38 @@ int mos_engine_prefix_start(void) {
 }
 int mos_engine_instance_policy(struct engine_instance *c,u32 kind) {
     if(!c)return -ENODEV;
-    return c->image_key==2&&mos_strata_model_policy?mos_strata_model_policy(c->flash,kind):-EOPNOTSUPP;
+    return c->format==MOS_IMAGE_GRAPH&&mos_strata_model_policy?mos_strata_model_policy(c->flash,kind):-EOPNOTSUPP;
 }
 int mos_engine_instance_policy_get(struct engine_instance *c,u64 *out,u32 count) {
     if(!c)return -ENODEV;
-    return c->image_key==2&&mos_strata_model_policy_get?mos_strata_model_policy_get(c->flash,out,count):-EOPNOTSUPP;
+    return c->format==MOS_IMAGE_GRAPH&&mos_strata_model_policy_get?mos_strata_model_policy_get(c->flash,out,count):-EOPNOTSUPP;
 }
 const char *mos_engine_instance_policy_name(struct engine_instance *c) {
-    if(!c||c->image_key!=2||!mos_strata_model_policy_name)return 0;
+    if(!c||c->format!=MOS_IMAGE_GRAPH||!mos_strata_model_policy_name)return 0;
     return mos_strata_model_policy_name(c->flash);
 }
 int mos_engine_instance_policy_knob(struct engine_instance *c,u32 knob,u64 value) {
     if(!c)return -ENODEV;
-    return c->image_key==2&&mos_strata_model_policy_knob?mos_strata_model_policy_knob(c->flash,knob,value):-EOPNOTSUPP;
+    return c->format==MOS_IMAGE_GRAPH&&mos_strata_model_policy_knob?mos_strata_model_policy_knob(c->flash,knob,value):-EOPNOTSUPP;
 }
 /* The device channel this Instance's Steps run on: Flash keeps the producer's
  * first idle channel and a native Instance its last; -1 when a Step may take
  * the captured path, which borrows the one channel every path can reach. */
 int mos_engine_instance_channel(struct engine_instance *c) {
     if(!c || !role_has_gpu)return -1;
-    if(c->image_key==2)return 0;
+    if(c->format==MOS_IMAGE_GRAPH)return 0;
     if(source_uses_captured_kv(&c->model) && c->gpu_path!=2)return -1;
     u32 channels=m3_native_channel_count();
     return channels?(int)channels-1:-1;
 }
 int mos_engine_instance_layer_routes(struct engine_instance *c,u64 *routed,u64 *cpu,u32 n,u64 *moves) {
     if(!c)return -ENODEV;
-    if(c->image_key!=2||!c->flash||!mos_strata_model_layer_routes)return 0;
+    if(c->format!=MOS_IMAGE_GRAPH||!c->flash||!mos_strata_model_layer_routes)return 0;
     return mos_strata_model_layer_routes(c->flash,routed,cpu,n,moves);
 }
 int mos_engine_instance_profile(struct engine_instance *c,u32 op, u64 *out) {
     if(!c)return -ENODEV;
-    if(c->image_key==2) {
+    if(c->format==MOS_IMAGE_GRAPH) {
         if(!c->flash){if(out)mos_profile_reset(out,0);return 0;}
         int rc=mos_strata_model_profile(c->flash,op==3?1:op,out);
         if(rc || !out || !mos_strata_model_windows)return rc;
@@ -770,22 +773,22 @@ static int fixture_reserve(struct engine_instance *c,const struct mos_work *w,co
 }
 int mos_engine_instance_reserve_budget(struct engine_instance *c,const struct mos_work *w,const u32 *prompt,u32 budget) {
     if(!c)return -ENODEV;
-    if(c->image_key==2)return flash_reserve(c,w,prompt,budget);
+    if(c->format==MOS_IMAGE_GRAPH)return flash_reserve(c,w,prompt,budget);
     return role_has_gpu?reserve_both(c,w,prompt,budget):fixture_reserve(c,w,prompt);
 }
 int mos_engine_instance_admit_check(struct engine_instance *c,u32 count,const struct mos_submission *items) {
     if(!c)return -ENODEV;
-    if(c->image_key==2) {
+    if(c->format==MOS_IMAGE_GRAPH) {
         if(!count||count>FLASH_REQS||!items)return -EMSGSIZE;
         for(u32 i=0;i<count;i++)if(!(items[i].count<c->description.context&&items[i].budget<=c->description.context-items[i].count))return -EMSGSIZE;
         return 0;
     }
     return role_has_gpu?source_admit_check(&c->model,count,items):0;
 }
-u64 mos_engine_instance_gather_ns(struct engine_instance *c) {return c&&c->image_key==2&&FLASH_MULTI?FLASH_GATHER_NS:0;}
+u64 mos_engine_instance_gather_ns(struct engine_instance *c) {return c&&c->format==MOS_IMAGE_GRAPH&&FLASH_MULTI?FLASH_GATHER_NS:0;}
 int mos_engine_instance_release(struct engine_instance *c,const struct mos_work *w) {
     if(!c)return -ENODEV;
-    if(c->image_key==2) {
+    if(c->format==MOS_IMAGE_GRAPH) {
         int idx=w?flash_find(c,w):-1;
         pr_info("ROLE_FLASH_RELEASE request=%llu idx=%d cur=%d phase=%u fb=%u\n",w?(u64)w->request:0,idx,c->cur,c->flash_phase,c->fb_kind);
         if(!w||idx<0)return -EINVAL;
@@ -864,7 +867,7 @@ static int engine_prefix(struct engine_instance *c,u32 op,const struct mos_work 
 }
 int mos_engine_instance_prefix(struct engine_instance *c,u32 op, const struct mos_work *w) {
     if(!c)return -ENODEV;
-    if(c->image_key==2)return op==1?1:-EOPNOTSUPP;
+    if(c->format==MOS_IMAGE_GRAPH)return op==1?1:-EOPNOTSUPP;
     if(role_has_gpu && c->model.input && c->model.input->program_family)return op==1?1:-EOPNOTSUPP;
     if(role_has_gpu)return engine_prefix(c,op,w);
     return op == 1 ? 1 : 0;
@@ -872,7 +875,7 @@ int mos_engine_instance_prefix(struct engine_instance *c,u32 op, const struct mo
 /* The native owner runs ready prompts and decode rows in one extend Step.
  * Flash keeps its own joint owner's Steps; the CPU fixture has no GPU rows. */
 int mos_engine_instance_mixed(struct engine_instance *c) {
-    return c && c->image_key!=2 && role_has_gpu;
+    return c && c->format!=MOS_IMAGE_GRAPH && role_has_gpu;
 }
 static bool engine_mixed_batch(u32 count,const struct mos_work *w) {
     for(u32 i=0;i<count;i++)if(w[i].position>=w[i].count)return true;
@@ -880,7 +883,7 @@ static bool engine_mixed_batch(u32 count,const struct mos_work *w) {
 }
 int mos_engine_instance_prefill_quantum(struct engine_instance *c,u32 requested, u32 count, const struct mos_work *w) {
     if(!c)return -ENODEV;
-    if(c->image_key==2) {
+    if(c->format==MOS_IMAGE_GRAPH) {
         /* Every prompt of the Step runs to its first token inside it, so the
          * quantum is the whole remaining prompt (the driver reads its own
          * chunk sizes; the owner only has to see the Step end at the first
@@ -916,7 +919,7 @@ static int engine_restore_captured(struct engine_instance *c) {
 }
 static int engine_submit(struct engine_instance *c,u32 phase,u32 count,const struct mos_work *w) {
     if(!c)return -ENODEV;
-    if(c->image_key==2)return flash_submit(c,phase,count,w);
+    if(c->format==MOS_IMAGE_GRAPH)return flash_submit(c,phase,count,w);
     if(role_has_gpu) {
         if(c->captured_pending || c->model.step_queued)return -EBUSY;
         struct mos_work captured_work[MOS_REQUEST_CAPACITY];
@@ -950,7 +953,7 @@ int mos_engine_instance_submit(struct engine_instance *c,u32 phase,u32 count,con
 }
 static int engine_poll(struct engine_instance *c,u32 *out) {
     if(!c)return -ENODEV;
-    if(c->image_key==2)return flash_poll(c,out);
+    if(c->format==MOS_IMAGE_GRAPH)return flash_poll(c,out);
     if(role_has_gpu) {
         if(!c->captured_pending)return source_poll(&c->model,out);
         int rc=mos_gpu_poll(out);if(rc!=1)return rc;
@@ -988,7 +991,7 @@ int mos_engine_instance_batch(struct engine_instance *c,u32 phase, u32 count, co
 }
 int mos_engine_instance_placement_post(struct engine_instance *c,u32 resident,u64 step) {
     if(!c)return -ENODEV;
-    if(c->image_key==2) {
+    if(c->format==MOS_IMAGE_GRAPH) {
         if(!step||resident>1)return -EINVAL;
         if(c->flash_placement||flash_any(c)||c->flash_phase)return -EBUSY;
         if(!resident) {
@@ -1009,7 +1012,7 @@ int mos_engine_instance_placement_post(struct engine_instance *c,u32 resident,u6
 }
 int mos_engine_instance_placement_poll(struct engine_instance *c,u64 step) {
     if(!c)return -ENODEV;
-    if(c->image_key==2) {
+    if(c->format==MOS_IMAGE_GRAPH) {
         if(!step||step!=c->flash_placement)return -ESTALE;
         int rc;
         if(c->flash_placement_mode) {
@@ -1029,7 +1032,7 @@ int mos_engine_instance_placement_poll(struct engine_instance *c,u64 step) {
 }
 int mos_engine_instance_unload(struct engine_instance *c) {
     if(!c)return -ENODEV;
-    if(c->image_key==2) {
+    if(c->format==MOS_IMAGE_GRAPH) {
         if((c->load_phase!=4&&c->load_phase!=5)||flash_any(c)||c->flash_phase||c->flash_placement)return -EBUSY;
         if(c->flash){int rc=mos_strata_model_close(c->flash);if(rc)return rc;c->flash=NULL;}
         if(c->flash_image){int rc=mos_strata_image_retire(c->flash_image);if(rc!=1)return rc?rc:-EBUSY;c->flash_image=NULL;}
