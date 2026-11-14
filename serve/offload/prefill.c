@@ -1102,10 +1102,10 @@ static int prefill_workspace(struct joint_owner *o) {
   {&p->cnt,e*4},{&p->off,(e+1)*4},{&p->order,e*4},{&p->ple,t*g->n*4},{&p->fill,e*4}};
  end=0;for(u32 i=0;i<ARRAY_SIZE(host);i++){*host[i].at=end;end=ALIGN(end+host[i].bytes,256);}
  rc=joint_object_new(&p->host,0,ALIGN(end,4096),4096);if(rc)return rc;
- /* All GPU-read metadata is a contiguous prefix, including QSA position
-  * records (Strata steps_dev). CPU-only counters/order and PLE stay after it.
-  * The existing ordered table publication covers this larger prefix. */
- p->table_bytes=ALIGN(p->steps+t*4*4,256);
+ /* The GPU prefix includes QSA positions and the device-written histogram.
+  * LIST must publish the counters' zero initializer as well as reserve their
+  * full range. CPU-only offsets/order and PLE remain beyond this prefix. */
+ p->table_bytes=ALIGN(p->cnt+e*sizeof(u32),256);
  rc=joint_object_new(&p->group_tables,1,ALIGN(p->table_bytes,4096),4096);if(rc)return rc;
  for(u64 i=0;i<tk;i++)((s32 *)((u8 *)p->host.cpu+p->identity))[i]=i;
  rc=joint_object_new(&p->push,0,512ULL<<10,4096);if(rc)return rc;

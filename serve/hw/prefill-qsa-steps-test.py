@@ -60,7 +60,8 @@ static void prefill_arg(struct prefill_args *a,const void *p,size_t n){
 #define PAF(a,x) do{float v=(x);prefill_arg((a),&v,4);}while(0)
 static u64 arg64(const struct prefill_args *a,u32 at){u64 v;memcpy(&v,a->data+at,8);return v;}
 static int joint_object_new(struct buffer *b,u32 tier,u64 bytes,u64 align){
- assert(align==4096);b->cpu=calloc(1,bytes);b->bytes=bytes;b->va=tier?0x500000000ULL:0x400000000ULL;return b->cpu?0:-ENOMEM;
+ assert(align==4096);b->cpu=calloc(1,bytes);b->bytes=bytes;b->va=tier?0x500000000ULL:0x400000000ULL;
+ if(b->cpu&&tier)memset(b->cpu,0xa5,bytes);return b->cpu?0:-ENOMEM;
 }
 static int prefill_native(struct joint_owner *o,const struct mos_prefill_weight *w,u64 x,u32 ld,u64 y,u32 ly,u32 rows){
  (void)o;(void)w;(void)x;(void)ld;(void)y;(void)ly;(void)rows;return 0;
@@ -94,8 +95,15 @@ code += layout + '\n return 0;\n}\n' + qsa
 code += r'''
 int main(void){
  struct joint_owner o={0};o.prefill.source.weights.geometry=&mos_prefill_geometry;struct prefill_path *p=&o.prefill;assert(!allocate(&o));
- assert(p->steps==86272&&p->table_bytes==94464&&p->group_tables.bytes==98304);
- assert(p->steps+512*16<=p->table_bytes&&p->cnt>=p->table_bytes);
+ assert(p->steps==86272&&p->group_tables.bytes>=p->table_bytes);
+ assert(p->steps+512*16<=p->cnt&&p->cnt+512*sizeof(u32)<=p->table_bytes);
+ assert(p->off>=p->table_bytes&&p->table_bytes<=p->host.bytes);
+ /* VRAM is not zeroed by allocation. The REAL published prefix must carry
+  * every histogram zero, including when counters land in allocation padding. */
+ assert(((u8 *)p->group_tables.cpu)[p->cnt]==0xa5);
+ memcpy(p->group_tables.cpu,p->host.cpu,p->table_bytes);
+ for(u32 e=0;e<512;e++)assert(!((u32 *)((u8 *)p->group_tables.cpu+p->cnt))[e]);
+ assert(((u8 *)p->group_tables.cpu)[p->table_bytes]==0xa5);
  for(u32 test=0;test<2;test++){
   u32 rows=test?349:141;u64 p0=test?100:0;tc=tail=topk=attention=0;
   assert(!prefill_qsa(&o,0,0,p0,rows));
