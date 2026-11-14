@@ -12,6 +12,9 @@ from pathlib import Path
 import struct
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.offload.source_layout import decode as q8_layout
+
 FILE_REFERENCE = 1 << 63
 
 
@@ -27,6 +30,7 @@ class SourceRecords:
         self.contexts = []
         self.commits = []
         self.mtp = []
+        self.q8 = []
         self.memory = {}
         self.snapshots = {}
         self.active = None
@@ -73,6 +77,11 @@ class SourceRecords:
                     top=record['c'], step=record['result'], info=self.words(record)))
             elif kind == 56:
                 self.contexts.append(dict(seq=record['seq'], owner=record['a'], info=self.words(record)))
+            elif kind == 61:
+                row = q8_layout(record['data'])
+                if record['b'] != len(record['data']) or record['c'] != 0:
+                    raise ValueError('Source Q8 observation header differs from payload')
+                self.q8.append(dict(seq=record['seq'], owner=record['a'], **row))
             elif kind == 57:
                 key = (record['c'], record['a'])
                 if record['result']:
@@ -115,7 +124,7 @@ def prepare(recording, output):
         files=source.files, host_roles=source.roles, production_graphs=source.graphs,
         tier_maps=source.tiers, windows=source.windows, plan_bindings=source.plans,
         window_contexts=source.contexts, window_commits=source.commits,
-        mtp_transactions=source.mtp, model_memory=source.snapshots,
+        mtp_transactions=source.mtp, model_memory=source.snapshots, q8_layouts=source.q8,
         boundary='Page indices into the retained source recording and immutable file extents; '
                  'no model-bank copy, digest, launch, GPU arithmetic or serving result')
     (output / 'image.json').write_text(json.dumps(image, indent=2) + '\n')

@@ -31,3 +31,12 @@ The same annotation tool publishes each PLE gather's successful CPU output at
 the actual gather return, before the original upload. It records only the
 current chunk's rows in the selected double buffer, including asynchronous
 prefetch; it does not classify the surrounding allocation as device output.
+
+source_layout.py owns the original Q8 observation ABI and generates its C
+binding. The source annotation publishes actual logical pages, physical slots,
+mode, geometry, pool addresses, index state, host pools and residency-map
+operands after successful QSA initialization. The recorder emits metadata
+event 61; capture_state retains these as q8_layouts. Page table contents stay
+in the indexed checkpoint. No identity map, slot capacity or allocator extent
+is inferred from rope/zero-bank size. Missing descriptors remain missing in
+older recordings. Run python3 -m unittest tools.offload.test_source_layout.

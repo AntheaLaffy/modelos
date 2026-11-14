@@ -7,7 +7,9 @@ host source from stdin into its existing recorder.so, under the lane's normal
 build/GPU locks. Streaming output and actual I/O errors remain authoritative.
 """
 from pathlib import Path
-import argparse,subprocess,os
+import argparse,subprocess,os,sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.offload.source_layout import recorder_source
 
 def function_span(text, signature):
     start = text.index(signature)
@@ -29,12 +31,18 @@ def source(text):
     text = text[:old_begin] + canonical[begin:end] + text[old_end:]
     start=text.index('static void write_all(const void *p, size_t n)\n{')
     end=text.index('\nstatic void event(',start)
-    return text[:start]+'''static void write_all(const void *p, size_t n)
+    text = text[:start]+'''static void write_all(const void *p, size_t n)
 {
     __atomic_fetch_add(&mos_capture_bytes,n,__ATOMIC_RELAXED);
     if(sink>=0 && n)mos_output_append(p,n);
 }
 '''+text[end:]
+    observation = recorder_source()
+    if "void modelos_strata_q8_layout(" in text:
+        if not text.endswith(observation):
+            raise ValueError("Source Q8 observer differs from its canonical ABI")
+        return text
+    return text + observation
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)

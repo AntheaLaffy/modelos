@@ -7,7 +7,11 @@ payloads, launch arguments and the recorder's strict coverage check stay owned
 by their original producers.
 """
 import argparse
+import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.offload.source_layout import annotation, header
+from tools.offload.context_recorder import function_span
 
 ANCHOR = "                m.grp_tk = T * K;\n"
 ROLES = """                // ModelOS: mapped ids are device output; the remaining tables are CPU input.
@@ -46,6 +50,23 @@ def prefill_ple_writes(text):
         raise ValueError("Prefill PLE gather publication is missing or ambiguous")
     return text.replace(GATHER, GATHER_WRITTEN, 1)
 
+def qsa_state_layout(text):
+    """Observe successful host state construction, after its initialization fence."""
+    signature = "uint64_t qsa_state_init("
+    start, end = function_span(text, signature)
+    body = text[start:end]
+    anchor = "    cudaDeviceSynchronize();\n    return c.used;"
+    replacement = "    cudaDeviceSynchronize();\n" + annotation() + "    return c.used;"
+    if replacement in body:
+        return text
+    if body.count(anchor) != 1 or "modelos_strata_q8_layout" in body:
+        raise ValueError("QSA state initialization fence is missing or ambiguous")
+    text = text[:start] + body.replace(anchor, replacement) + text[end:]
+    include = '#include "modelos-source-state.h"\n'
+    if include not in text:
+        text = include + text
+    return text
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="existing annotated Strata source directory")
@@ -54,9 +75,18 @@ def main():
     path = args.source / "src/prefill/prefill.cpp"
     before = path.read_text()
     after = prefill_ple_writes(prefill_host_roles(before))
-    if not args.dry_run and after != before:
-        path.write_text(after)
-    print("Prefill host write annotations: " + ("already present" if before == after else
+    layer = args.source / "src/core/layer.cpp"
+    old_layer = layer.read_text()
+    new_layer = qsa_state_layout(old_layer)
+    if not args.dry_run:
+        if after != before:
+            path.write_text(after)
+        if new_layer != old_layer:
+            layer.write_text(new_layer)
+        include = args.source / "include/modelos-source-state.h"
+        if not include.exists() or include.read_text() != header():
+            include.write_text(header())
+    print("Original host write/state annotations: " + ("already present" if before == after and old_layer == new_layer else
           "ready" if args.dry_run else "applied"))
 
 if __name__ == "__main__":
