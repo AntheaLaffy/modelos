@@ -2191,8 +2191,8 @@ except BlockingIOError:sys.exit(7)
             self.assertNotIn("live_roles",report) # data-only restoration has no graph dependency
             role_data,roles=live_roles(model,[(0,0x700000000000,4096)])
             self.assertEqual(len(roles["roles"]),18);self.assertEqual(roles["max_t"],1)
-            self.assertEqual(struct.unpack_from("<8s",role_data)[0],b"MOSLIV01")
-            self.assertEqual(struct.unpack_from("<I",role_data,24)[0],1)
+            self.assertEqual(role_data[:8],b"MOSLIV01")
+            self.assertEqual(int.from_bytes(role_data[24:28],"little"),1)
             with self.assertRaisesRegex(ValueError,"unique admitted Tensor view"):
                 live_roles(model,[])
 
