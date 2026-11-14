@@ -1,11 +1,7 @@
-"""Assemble one capture's Program family for the Image.
+"""Assemble Programs, controls and initialized model data from ONE capture.
 
-Window, draft-prompt and draft Programs, the driver controls and program banks
-they read, and the model data, all at the addresses of the capture that
-recorded the Programs. The data manifest of a sibling capture of the same
-engine and pack is placed at this capture's addresses by pairing the two
-captures' GPU mappings in allocation order; its sources (pack, raw, zero)
-stay as they are, since the engine wrote the same bytes in both runs.
+All operands already name that capture's actual allocations and indexed bytes.
+Another recording's allocation order is never an address-placement contract.
 """
 import argparse
 import bisect
@@ -18,6 +14,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from capture_frames import Checkpoint  # noqa: E402
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from serve.image.metadata import source_arguments
 
 KINDS = {'window': 'window', 'mtp-prefill': 'draft-prompt', 'mtp-draft': 'draft'}
 
@@ -26,28 +24,7 @@ def final_mappings(state):
     return [c for c in state['checkpoints'] if c['label'].startswith('strata-done')][-1]['gpu_mappings']
 
 
-class Placement:
-    """Sibling-capture address -> this capture's address, by mapping order."""
-
-    def __init__(self, sibling, state):
-        old, new = final_mappings(sibling), final_mappings(state)
-        if len(old) != len(new) or any(a['bytes'] != b['bytes'] or a['offset'] != b['offset'] for a, b in zip(old, new)):
-            raise ValueError('The two captures do not share one allocation layout')
-        self.rows = sorted((a['va'], a['bytes'], b['va']) for a, b in zip(old, new))
-        self.starts = [r[0] for r in self.rows]
-
-    def __call__(self, va, size=1):
-        at = bisect.bisect_right(self.starts, va) - 1
-        while at >= 0:
-            base, n, target = self.rows[at]
-            if base <= va and va + size <= base + n:
-                return target + va - base
-            at -= 1
-        raise ValueError('Address %x has no mapping in the sibling capture' % va)
-
-
 def link(source, target):
-    target.unlink(missing_ok=True)
     os.link(source, target)
 
 
@@ -135,38 +112,33 @@ def controls(state, programs, output, source_run, source_pack, forbidden=()):
 
 def prepare(args):
     out = Path(args.output)
-    for d in ('graphs', 'programs'):
-        (out / d).mkdir(parents=True, exist_ok=True)
-    state = json.loads(Path(args.state).read_text())
-    sibling = json.loads(Path(args.sibling_state).read_text())
-    place = Placement(sibling, state)
-    mappings = final_mappings(state)
-    run = str(Path(args.run).resolve())
-    # The capture's --spec-min-p (Strata's Options default is 0, a full chain):
-    # a draft chain continues, and a window takes a draft, at this probability.
-    run_args = json.loads((Path(args.run) / 'config.json').read_text())['args']
-    min_p = float(run_args[run_args.index('--spec-min-p') + 1]) if '--spec-min-p' in run_args else 0.0
-    producer = subprocess.check_output(['git', '-C', str(Path(__file__).resolve().parents[2]), 'rev-parse', 'HEAD'],
-                                       text=True).strip()
-
-    # Model data at this capture's addresses.
-    data = json.loads(Path(args.data).read_text())
-    for bank in data['banks']:
-        for alias in bank['aliases']:
-            alias['va'] = place(alias['va'], alias['bytes'])
-    initial = next(c for c in state['checkpoints'] if c['label'].startswith('strata-model-initial'))
-    pack = data['source_pack']
-    data.update(source_run=run, source_state=str(Path(args.state).resolve()), initial=initial['label'],
-                initial_seq=initial['seq'], placed_from=dict(manifest=str(Path(args.data).resolve()),
-                source_run=data['source_run']))
-    data_aliases = [(a['va'], a['bytes']) for b in data['banks'] for a in b['aliases']]
-
-    live = json.loads(Path(args.live).read_text())
-    r = live['residency']
-    r['va'] = place(r['va'], r['bytes'])
-    live.update(source_run=run, graphs=str((out / 'graphs').resolve()), templates=[],
-                placed_from=str(Path(args.live).resolve()))
-    (out / 'live.json').write_text(json.dumps(live, indent=1) + '\n')
+    state_path=Path(args.state).resolve()
+    state=json.loads(state_path.read_text())
+    run=str(Path(args.run).resolve())
+    data=json.loads(Path(args.data).read_text())
+    live=json.loads(Path(args.live).read_text())
+    for name,source in (("model data",data),("live ports",live)):
+        if (Path(source.get('source_state','')).resolve()!=state_path or
+            Path(source.get('source_run','')).resolve()!=Path(run)):
+            raise ValueError(name+" must come from the same exact source capture")
+    mappings=final_mappings(state)
+    run_args=source_arguments(run)
+    if data.get('source_args',run_args)!=run_args:
+        raise ValueError("Changed source run arguments")
+    min_p=float(run_args[run_args.index('--spec-min-p')+1]) if '--spec-min-p' in run_args else 0.0
+    producer=subprocess.check_output(['git','-C',str(Path(__file__).resolve().parents[2]),
+                                     'rev-parse','HEAD'],text=True).strip()
+    pack=data['source_pack']
+    data_aliases=[(a['va'],a['bytes']) for b in data['banks'] for a in b['aliases']]
+    for name,path in (("streams",Path(args.streams)),("programs",Path(args.programs)/'image.json'),
+                      ("banks",Path(args.banks)/'image.json')):
+        source=json.loads(path.read_text())
+        if Path(source.get('source_state','')).resolve()!=state_path:
+            raise ValueError(name+" must come from the same exact source capture")
+    out.mkdir(parents=True,exist_ok=False)
+    for d in ('graphs','programs'):(out/d).mkdir()
+    live.update(source_run=run,graphs=str((out/'graphs').resolve()),templates=[])
+    (out/'live.json').write_text(json.dumps(live,indent=1)+'\n')
 
     # Program banks of this capture.
     banks = json.loads((Path(args.banks) / 'image.json').read_text())
@@ -244,7 +216,7 @@ def prepare(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('state', 'sibling-state', 'streams', 'programs', 'banks', 'data', 'live', 'run', 'output'):
+    for name in ('state', 'streams', 'programs', 'banks', 'data', 'live', 'run', 'output'):
         parser.add_argument('--' + name, required=True)
     print(json.dumps(prepare(parser.parse_args())))
 

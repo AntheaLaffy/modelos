@@ -70,3 +70,28 @@ pointers must match their own positional pool. The draft has no semantic
 indexer state. Selection never relies on allocation order, and cross-capture
 layouts fail. Initial page maps stay initial; this does not publish a Commit
 or a restored prefix receipt. Run python3 -m unittest tools.offload.test_checkpoint_state.
+
+
+initial_sources.py builds initialized model data from one exact source
+checkpoint. It unions the source-owned intervals by actual Memory handle and
+retains every full GPU alias. The latest original Expert residency observations
+identify the separate Expert backings; those do not become duplicate immutable
+Tensor banks. Zero pages remain zero spans. Original file-page annotations map
+to the admitted source catalogue's logical and physical extents; only raw owned
+bytes enter raw.bin. The recorded page indices remain the provenance for every
+interval. Missing owned pages, foreign file records, ambiguous ownership and
+partial GPU aliases fail rather than creating initialized padding.
+
+The existing strata_data producer consumes this same manifest. program_family
+now requires data, live ports, streams, Programs and banks to name the same
+source checkpoint/run. Its allocation-order sibling Placement and sibling-state
+argument are deleted. Existing raw inputs and earlier derived artifacts stay;
+a new output directory is required. Failed partial raw output is retained and
+has no published image.json. No full model scan, new capture or content digest
+is used. The original config.json and capture-config.json forms share one
+explicit source_arguments reader; ambiguous configurations fail.
+
+Run python3 -m unittest tools.offload.test_initial_sources
+tools.offload.test_program_controls for the indexed raw/file/zero, actual Image
+data-admission and source-identity checks. These do not establish a complete
+MTP prompt family, GPU state restore, prefix hit or ModelOS long-context output.

@@ -1,6 +1,7 @@
 """Bind Tensor initialization sources, excluding live state."""
 import json
 from pathlib import Path
+from serve.image.metadata import source_arguments
 import shutil
 from models.flash.programs import prepare as prefill_modules
 from models.flash.weights import prepare as prefill_weights
@@ -156,7 +157,8 @@ def prepare(config, header, *, programs=None, graphs=None):
     if config.get('prefill_executable') is not None:
         catalog = json.loads(Path(m['source_catalog']).with_name('catalog.json').read_text())['objects']
         expert_types = {o['dtype'] for name, o in catalog.items() if name.endswith('_exps.weight')}
-        arguments = json.loads((Path(m['source_run'])/'config.json').read_text())['args']
+        arguments=source_arguments(m['source_run'])
+        if m.get('source_args',arguments)!=arguments:raise ValueError('Changed source run arguments')
         prefill_source, prefill_lines, prefill_report = prefill_modules(config['prefill_executable'], header.parent,
                                                                         expert_types, config.get('prefill_gemm_modules', ()),
                                                                         chunk=int(arguments[arguments.index('--prefill')+1]))
@@ -201,8 +203,8 @@ def prepare(config, header, *, programs=None, graphs=None):
     description = None
     if text_meta is not None:
         from serve.image.flash_descriptor import encode as flash_descriptor
-        settings = json.loads((Path(m['source_run'])/'config.json').read_text())
-        arguments = settings['args']
+        arguments=source_arguments(m['source_run'])
+        if m.get('source_args',arguments)!=arguments:raise ValueError('Changed source run arguments')
         context = int(arguments[arguments.index('--max-context')+1])
         description = dict(key=2, name=text_meta['model'], context=context, vocab=text_meta['vocab'])
         footer = flash_descriptor(payload_bytes=payload.stat().st_size, programs=programs,

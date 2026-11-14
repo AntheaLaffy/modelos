@@ -67,3 +67,11 @@ disk directory. The unused `native_image.emit_header` path, which baked model
 geometry and tensor/program tables into C, has been deleted together with
 its old fixture path. Metadata checks use the actual runtime directory;
 the Rust/C decoder checks remain the serving ABI evidence.
+
+Original-engine source arguments are read once by metadata.source_arguments,
+which recognizes config.json or capture-config.json explicitly. A producer's
+frozen source_args must agree with that run. Context and prompt chunk sizes
+therefore come from the original run rather than a default or file-layout
+inference. tools/offload/initial_sources.py supplies same-capture Tensor input
+metadata; program_family no longer relocates a sibling capture by allocation
+order.
