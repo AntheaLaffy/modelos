@@ -290,7 +290,7 @@ Focused checks are cargo test --manifest-path serve/gpu-native/Cargo.toml
 FrameworkReview test. The latter holds PLE output before the graph release and
 checks that committed single/slot histories remain unchanged until that fence.
 
-The CPU window service now lives in `window.rs`, linked once through the core
+The CPU window service now lives in `../../os/engine/window.rs`, linked once through the core
 runtime. The old C state machine and separately compiled window object are
 removed. It retains the existing mapped-word, asynchronous input, CPU child
 and PLE fences; a failed or foreign parent ticket cannot free borrowed inputs.
@@ -298,7 +298,7 @@ Adjacent `window_tests.c` and the existing Graph/Instance fixtures link this
 actual Rust ABI. This is the CPU side of the current window; the prompt host
 route/walk replacement remains incomplete.
 
-`graph.rs` likewise owns Program publication and retirement in Rust; the C
+`../../os/engine/graph.rs` likewise owns Program publication and retirement in Rust; the C
 Graph state machine/object are deleted. Publication backpressure retains the
 prepared patch data, and retirement joins native tails, the full CPU service
 and independent MODEL counters. The existing Graph/Instance fixtures link

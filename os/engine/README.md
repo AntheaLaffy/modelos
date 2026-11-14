@@ -21,3 +21,10 @@ bank capacity come from that backing. Keys include handle generation, so a
 reused slot cannot select an earlier Request. Inactive slotted Requests still
 hold their banks until retirement clears their records. The old C lookup and
 bank selection loops are deleted. This does not supply a new batching policy.
+
+`window.rs` provides the CPU-side mapped-word/input/PLE service for a posted
+Program. `graph.rs` joins its CPU parent/children, native publication tails
+and independent MODEL counters before retirement. These are the sole Rust
+implementations; the former `serve/offload` source paths are removed. The
+remaining C ABI declarations and Instance adapter there still provide their
+existing ports. The adjacent serving C fixtures link these files directly.
