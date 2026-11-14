@@ -389,11 +389,17 @@ def witness(job, cfg):
                         prefix = next((i for i, (x, y) in enumerate(zip(tokens, expected)) if x != y),
                                       min(len(tokens), len(expected)))
                         matched = sum(x == y for x, y in zip(tokens, expected))
+                        # A reference that records ids but no text (a Strata
+                        # capture of tokens) cannot disagree about text; saying
+                        # `exact` is false for a byte-identical stream made
+                        # three correct answers read as failures.
+                        reference_text = case.get("output_text")
                         exact = bool(len(tokens) == shape[1] and count == shape[1]
-                                     and tokens == expected and text == case.get("output_text"))
+                                     and tokens == expected
+                                     and (reference_text is None or text == reference_text))
                         streams.append(dict(case_id=case.get("case_id"),
                                             output_ids=tokens, output_text=text,
-                                            reference_ids=expected, reference_text=case.get("output_text"),
+                                            reference_ids=expected, reference_text=reference_text,
                                             completion_tokens=count,
                                             common_prefix=f"{prefix}/{len(expected)}",
                                             common_prefix_fraction=prefix / len(expected) if expected else None,

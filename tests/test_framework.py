@@ -2292,7 +2292,10 @@ except BlockingIOError:sys.exit(7)
         self.assertLess(body.index("endpoint_override = None"),
                         body.index('if activate and "device" not in activate:'))
         self.assertIn('"/modelos/control/load/" + quote(activate["model"]', body)
-        self.assertIn("_source_copies(control, wanted, job)", body)
+        # The enumeration helper takes (method, path) and the witness's own
+        # control takes (path, method), so the adapter is what makes the two
+        # meet; pinning the adapter's local name pinned a rename, not the seam.
+        self.assertRegex(body, r"_source_copies\(\w+, wanted, job\)")
         self.assertIn('endpoint_override = "/generate/%d" % created["instance"]', body)
         # The rewrite happens at the one place every POST passes through, and
         # the kind is decided from the harness's own path.

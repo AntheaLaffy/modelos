@@ -12,7 +12,8 @@
    "corpus.jsonl": "31de0626bd5ea08fec6a0b23526a3e77a29cd631ced3adb9ffcf66b0329fe111"
   },
   "agreement_to_worker": "the two sources agree token-for-token on sg5-2 and diverge later in the other four (see common_prefix_vs_worker), which is why the smoke test reports ratios rather than demanding equality",
-  "checked": "flash (E) 2026-11-14: input_ids identical between the Strata client and the original worker for all five cases; 128 output tokens each"
+  "checked": "flash (E) 2026-11-14: input_ids identical between the Strata client and the original worker for all five cases; 128 output tokens each",
+  "output_text": "sglang_client.generated_text of the same observed-cell-N-repeat-0.json whose output_ids this file already carries, so an id-exact stream can also show that its detokenizer agreed"
  },
  "cases": [
   {
@@ -309,6 +310,7 @@
     1079,
     328
    ],
+   "output_text": "# Completing the `add_player` Function\n\nIt looks like your function is cut off in the middle of the `while` loop. Here's a complete, corrected version of the function:\n\n```cpp\nvoid add_player(vector<Player>& players)\n{\n    string player_name;\n    string player_class;\n    string dummy;\n    PlayerClass pc;\n    string player_sex;\n    int player_gold;\n\n    cout << \"Create a Mage, Warrior, Bowman, or Thief\" << endl;\n\n    cout << \"Name: \";\n    getline(cin, player_name);\n\n    cout << \"",
    "original_worker_ids": [
     2064,
     5686,
@@ -735,6 +737,7 @@
     2644,
     1030
    ],
+   "output_text": "This is a common issue when connecting Hasura GraphQL Engine to DigitalOcean Managed Databases. The error indicates that Hasura is trying to connect but failing, likely due to **SSL/TLS configuration** or **network/firewall restrictions**.\n\nHere\u2019s how to fix it:\n\n---\n\n### \u2705 1. **Use the Correct Connection String Format**\nDigitalOcean Managed Databases require **SSL**. Make sure your `DATABASE_URL` includes `sslmode=require` (which you already have), but also ensure you\u2019re using the **correct host and port**.\n\nExample:\n```bash\nDATABASE_URL=postgresql://doadmin",
    "original_worker_ids": [
     1919,
     369,
@@ -1157,6 +1160,7 @@
     2972,
     90583
    ],
+   "output_text": "Here are a few ways to phrase these questions, depending on the **tone** and **context** of your interview (e.g., a casual podcast, a formal business profile, or a deep-dive personal story).\n\n### Option 1: Conversational & Warm (Best for Podcasts/Interviews)\n*This style feels natural, like a chat between friends, and encourages storytelling.*\n\n1.  **Intro:** \"To kick things off, could you give us a quick snapshot of who you are? Where are you from, and what do you love doing when you\u2019re not working?\"\n2.  **Goals",
    "original_worker_ids": [
     8160,
     513,
@@ -1567,6 +1571,7 @@
     53655,
     735
    ],
+   "output_text": "0%\n\n| Topic | Subtopic | Status | Short Resume |\n| :--- | :--- | :--- | :--- |\n| 1. Introduction to Learning Systems | A. Definition and Scope | untouched | |\n| | B. Historical Context | untouched | |\n| | C. Key Terminology | untouched | |\n| 2. Core Methodologies | A. Active Recall | untouched | |\n| | B. Spaced Repetition | untouched | |\n| | C. Interleaving | untouched | |\n| 3. Practical Application | A. Note-Taking Strategies |",
    "original_worker_ids": [
     15,
     4,
@@ -1990,6 +1995,7 @@
     14665,
     83
    ],
+   "output_text": "This is a strong, cohesive landing page structure! The messaging is clear, motivational, and action-oriented. Here\u2019s a quick breakdown of why it works, along with a few optional suggestions to maximize conversion:\n\n### \u2705 Strengths\n- **Emotional Hook**: \u201cWake Up Excited Every Day!\u201d taps into a universal desire for purpose and energy.\n- **Clear Value Proposition**: \u201cSculpt Your Ideal Life One Day at a Time\u201d positions the product as a manageable, daily habit\u2014not an overwhelming overhaul.\n- **Strong CTA**: \u201cGet Started Now\u201d is direct and urgent.\n- **Visual Storyt",
    "original_worker_ids": [
     1919,
     369,

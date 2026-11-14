@@ -109,6 +109,33 @@ class BenchSubmission(unittest.TestCase):
         self.assertEqual(bench.middle([4.0, 1.0, 3.0, 2.0]), 2.5)
         self.assertEqual(bench.middle([9.0]), 9.0)
 
+    def test_a_witness_that_faults_mid_run_keeps_the_ratios_it_already_scored(self):
+        # Measured: job bench-smoke-head-128-1794663946031131191 answered both
+        # Qwen3-0.6B cases exactly (128/128, 128/128) and then the Flash Step
+        # failed, so done.json holds no `segments` and the row read "not
+        # measured" -- erasing a real exact answer because a later model broke.
+        # The witness saves progress.json after each segment; that is the record.
+        stream = dict(case_id="sg5-0", agreement="128/128", common_prefix="128/128",
+                      agreement_rate=1.0, common_prefix_fraction=1.0, exact=True)
+        progress = dict(segments=[dict(model="Qwen3-0.6B", reference="ref.json", cases=1,
+                                       shapes=[dict(shape="128", exact_streams=1,
+                                                    expected_streams=1, streams=[stream])])])
+        with tempfile.TemporaryDirectory() as temporary:
+            client = Path(temporary) / "modelos" / "capabilities"
+            client.mkdir(parents=True)
+            (client / "progress.json").write_text(json.dumps(progress))
+            measured = bench.output_agreement({}, Path(temporary), {})
+            self.assertTrue(measured["measured"])
+            self.assertEqual(measured["agreement_rate"], 1.0)
+            self.assertEqual(measured["cases"], 1)
+            # A receipt that closed its segments is read first and is unchanged.
+            closed = bench.output_agreement({}, Path(temporary), dict(progress, pass_=True))
+            self.assertEqual(closed["segments"][0]["model"], "Qwen3-0.6B")
+            # Nothing saved and nothing closed: still an explicit reason.
+            empty = Path(temporary) / "empty"
+            empty.mkdir()
+            self.assertFalse(bench.output_agreement({}, empty, {})["measured"])
+
     def test_pairs_row_honours_left_select_not_only_field_select(self):
         # The 8B row declares left_select {input_tokens: 128}; the pairs path read field_select for
         # the left side and right_select for the right, so the left took the median of three shapes

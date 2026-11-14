@@ -84,9 +84,15 @@ def report_witness(receipt, output):
     open `done.json` to find them re-reads the job by hand. The reference is
     named beside each model because the two halves use different engines.
     """
+    verdict = "PASS" if (receipt or {}).get("pass_") else "FAIL"
     if not receipt.get("segments"):
-        return
-    print(f"\nfunction check {output.name}: {'PASS' if receipt.get('pass_') else 'FAIL'}", flush=True)
+        # The run faulted before it closed a segment. The witness saved what
+        # finished, so print that; saying nothing is what hid the 0.6B result.
+        receipt = (witness_progress(output) or [receipt])[-1]
+        if not receipt.get("segments"):
+            print(f"\nfunction check {output.name}: no segment finished; nothing to score", flush=True)
+            return
+    print(f"\nfunction check {output.name}: {verdict}", flush=True)
     for segment in receipt["segments"]:
         print(f"\n{segment.get('model')}  reference {Path(segment.get('reference') or '?').name}", flush=True)
         print(f"  {'case':44s} {'agreement':>10s} {'prefix':>8s}  exact", flush=True)
@@ -320,6 +326,10 @@ def cmd_index(a):
             if candidate.is_file():
                 row["values"].setdefault(label, json.loads(candidate.read_text()))
         row["values"]["pass"] = bool(receipt.get("pass_"))
+        # A recovered row is a row: it carries the agreement a live run would
+        # have written, which for a faulted run is the segments the witness
+        # saved before the fault.
+        row["values"]["agreement"] = output_agreement({}, job, receipt)
         with stream_path.open("a") as stream:
             fcntl.flock(stream, fcntl.LOCK_EX)
             stream.write(json.dumps(row, separators=(",", ":")) + "\n")
@@ -398,6 +408,60 @@ def agreement_cell(line):
                                                     100 * found["common_prefix_median"])
 
 
+def witness_progress(output):
+    """A witness's last saved ratios when the run faulted before writing `done.json`.
+
+    The witness saves `progress.json` after each segment so a fault in a later
+    model keeps the earlier answers. That file is the only record when a guest
+    panics, so it is read here rather than reconstructed from the job by hand.
+    A job may hold several runs (`modelos/`, `cpu/`, `native/`), so every
+    `capabilities` directory below the output is read, not one guessed path.
+    """
+    found = []
+    for path in sorted(Path(output).glob("*/capabilities/progress.json")):
+        try:
+            found.append(json.loads(path.read_text()))
+        except (OSError, ValueError):
+            continue
+    return found
+
+
+def witness_agreement(receipt):
+    """The ratios a witness recorded, or None when this receipt holds none.
+
+    None rather than a "not measured" dict, so the caller can fall through to
+    the next place a number might be.
+    """
+    if not (receipt or {}).get("segments"):
+        return None
+    rows = [dict(model=segment.get("model"), reference=segment.get("reference"),
+                  cases=segment.get("cases"),
+                  shapes=[dict(shape=s["shape"], exact_streams=s["exact_streams"],
+                               expected_streams=s["expected_streams"],
+                               streams=[dict(case=st.get("case_id") or i,
+                                             agreement=st.get("agreement"),
+                                             common_prefix=st.get("common_prefix"),
+                                             agreement_rate=st.get("agreement_rate"),
+                                             common_prefix_fraction=st.get("common_prefix_fraction"),
+                                             exact=st.get("exact"))
+                                        for i, st in enumerate(s["streams"])])
+                          for s in segment.get("shapes") or []])
+            for segment in receipt["segments"]]
+    streams = [stream for row in rows for shape in row["shapes"] for stream in shape["streams"]]
+    rates = [s["agreement_rate"] for s in streams if s["agreement_rate"] is not None]
+    prefixes = sorted(s["common_prefix_fraction"] for s in streams
+                      if s["common_prefix_fraction"] is not None)
+    if not rates:
+        return None
+    return dict(measured=True, segments=rows, cases=len(rates),
+                agreement_rate=sum(rates) / len(rates),
+                common_prefix_median=prefixes[len(prefixes) // 2],
+                # A faulting run stops at the first bad segment, so the models
+                # after it have no number. Saying so is the difference between
+                # "two exact answers" and "two exact answers out of three".
+                boundary="per-stream ratios, one case per stream, over the segments that "
+                         "finished; a model the run never reached has no line")
+
 def output_agreement(scene, output, receipt):
     """This run's output agreement with the reference engine, or why it has none.
 
@@ -416,31 +480,16 @@ def output_agreement(scene, output, receipt):
     # A witness scores itself: it holds the reference ids and the answer
     # side by side, so it reports the ratios directly rather than leaving a
     # `requests-observed.jsonl` for this function to align afterwards.
-    if receipt.get("segments"):
-        rows = [dict(model=segment.get("model"), reference=segment.get("reference"),
-                      cases=segment.get("cases"),
-                      shapes=[dict(shape=s["shape"], exact_streams=s["exact_streams"],
-                                   expected_streams=s["expected_streams"],
-                                   streams=[dict(case=st.get("case_id") or i,
-                                                 agreement=st.get("agreement"),
-                                                 common_prefix=st.get("common_prefix"),
-                                                 agreement_rate=st.get("agreement_rate"),
-                                                 common_prefix_fraction=st.get("common_prefix_fraction"),
-                                                 exact=st.get("exact"))
-                                            for i, st in enumerate(s["streams"])])
-                              for s in segment.get("shapes") or []])
-                for segment in receipt["segments"]]
-        streams = [stream for row in rows for shape in row["shapes"] for stream in shape["streams"]]
-        rates = [s["agreement_rate"] for s in streams if s["agreement_rate"] is not None]
-        prefixes = sorted(s["common_prefix_fraction"] for s in streams
-                          if s["common_prefix_fraction"] is not None)
-        return dict(measured=bool(rates), segments=rows,
-                    cases=len(rates),
-                    agreement_rate=sum(rates) / len(rates) if rates else None,
-                    common_prefix_median=prefixes[len(prefixes) // 2] if prefixes else None,
-                    boundary="mean of the per-stream ratios, because a witness stream is one case; "
-                             "a table that pools by token would weight a long answer more",
-                    **({} if rates else dict(reason="the witness recorded no scorable stream")))
+    #
+    # A run that faults in its third model never writes `done.json`, and the
+    # only surviving numbers are the ones the witness saved after each
+    # segment into the client's `progress.json`. Reading the receipt alone
+    # would report "no agreement" for a run whose first model answered
+    # exactly, which is the shape of loss this whole line exists to stop.
+    for candidate in (receipt, *witness_progress(output)):
+        measured = witness_agreement(candidate)
+        if measured is not None:
+            return measured
     observed = output / "requests-observed.jsonl"
     if not observed.is_file():
         return dict(measured=False, reason="no requests-observed.jsonl: the run's rows were not retained")

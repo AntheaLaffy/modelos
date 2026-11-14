@@ -20,13 +20,19 @@ class WitnessProtocol(unittest.TestCase):
         env = dict(json=json, time=time, traceback=traceback, save=save)
         exec(compile(ast.Module(body=[node], type_ignores=[]), str(Path(__file__).with_name('owner.py')), 'exec'), env)
         reference = dict(input_ids=[7, 8], output_ids=[11, 12, 13], text='hello', output_text='done')
+        # A Strata capture records output ids and no text. Comparing the answer
+        # against the missing field made `exact` false for a stream whose ids
+        # matched, so three correct Flash cases in dma-head-smoke-r2 read as
+        # failures; the plain `reference` above keeps the strict comparison.
+        tokenless = dict(reference, output_text=None)
         class Reference:
             def __init__(self, path, library):
                 self.cases = json.loads(Path(path).read_text())['cases']
-        for tokens, terminal, exact, prefix, agreement in [
-            ([11, 12, 13], True, True, '3/3', '3/3'),
-            ([11, 99, 13], True, False, '1/3', '2/3'),
-            ([11, 12, 13], False, False, '3/3', '3/3'),
+        for tokens, terminal, exact, prefix, agreement, case in [
+            ([11, 12, 13], True, True, '3/3', '3/3', reference),
+            ([11, 99, 13], True, False, '1/3', '2/3', reference),
+            ([11, 12, 13], False, False, '3/3', '3/3', reference),
+            ([11, 12, 13], True, True, '3/3', '3/3', tokenless),
         ]:
             with self.subTest(tokens=tokens, terminal=terminal), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary); received = []
@@ -55,7 +61,7 @@ class WitnessProtocol(unittest.TestCase):
                 thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
                 try:
                     (root/'start.json').write_text(json.dumps(dict(base='http://127.0.0.1:'+str(server.server_port))))
-                    (root/'reference.json').write_text(json.dumps(dict(cases=[reference])))
+                    (root/'reference.json').write_text(json.dumps(dict(cases=[case])))
                     cfg = dict(text_reference=str(root/'reference.json'), gate_library='reference-fixture', timeout_s=2,
                                witness=dict(model='fixture', activate=dict(model='fixture'), shapes=[[2,3,1]]))
                     with patch('eval.gates.Oracle', Reference):
