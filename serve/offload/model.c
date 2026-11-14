@@ -1918,6 +1918,8 @@ FLASH_API int mos_strata_model_windows(void *model,mos_u64 out[12]) {
 }
 FLASH_API int mos_strata_model_layer_routes(void *model,mos_u64 *routed,mos_u64 *cpu,mos_u32 n,mos_u64 *moves) {
  struct joint_owner *o=model;if(!o||!routed||!cpu||!moves)return -EINVAL;
+ /* Park/activation may retain the owner while its provider is unbound. */
+ if(o->load_phase!=10||o->close_phase||!o->instance.binding.image)return -EBUSY;
  moves[0]=o->tier_moves;moves[1]=o->tier_bytes_in;moves[2]=o->tier_bytes_out;
  const struct mos_strata_instance *m=&o->instance;
  mos_u32 layers=min_t(u32,min_t(u32,m->binding.image->layers,MOS_STRATA_ROUTE_LAYERS),n);
