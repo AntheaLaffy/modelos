@@ -52,3 +52,33 @@ class BenchmarkIdentity(unittest.TestCase):
             data['layout']['programs']=[];(model/'image.json').write_text(json.dumps(data))
             validate_expected_model(scene,root)
         validate_expected_model(dict(engine='vllm'),'/not-accessed')
+
+    def test_a_source_selected_image_is_validated_against_its_own_disk(self):
+        # A scene that selects a second native source is not served by the carrier's default checkpoint,
+        # so validating only `catalog`/`native_model` checks the wrong Image. The identity that matters is
+        # the one the selected disk carries.
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            eight=root/'eight';eight.mkdir()
+            (eight/'image.json').write_text(json.dumps(dict(configuration=dict(hidden_size=4096),layout=dict(programs=[]))))
+            receipt=dict(pass_=True,
+                         catalog=dict(name='Qwen3-0.6B',key=1),
+                         native_model=dict(directory=str(eight)),
+                         native_catalog=[dict(device='vda',catalog=dict(name='Qwen3-0.6B',key=1),directory=str(eight)),
+                                         dict(device='vdb',catalog=dict(name='Qwen3-8B',key=3),directory=str(eight))])
+            (root/'build-done.json').write_text(json.dumps(receipt))
+            base=dict(engine='modelos',
+                      expected_model=dict(catalog=dict(name='Qwen3-0.6B',key=1),configuration=dict(hidden_size=4096)),
+                      expected_models=[dict(device='vdb',catalog=dict(name='Qwen3-8B',key=3),
+                                            configuration=dict(hidden_size=4096))])
+            validate_expected_model(base,root)
+            wrong=dict(base,expected_models=[dict(device='vdb',catalog=dict(name='Qwen3-0.6B',key=1))])
+            with self.assertRaisesRegex(ValueError,'the disk carries'):validate_expected_model(wrong,root)
+            absent=dict(base,expected_models=[dict(device='vdc',catalog=dict(name='Qwen3-8B',key=3))])
+            with self.assertRaisesRegex(ValueError,'does not carry'):validate_expected_model(absent,root)
+            dims=dict(base,expected_models=[dict(device='vdb',catalog=dict(name='Qwen3-8B',key=3),
+                                                configuration=dict(hidden_size=1024))])
+            with self.assertRaisesRegex(ValueError,'Selected checkpoint on vdb differs'):validate_expected_model(dims,root)
+
+
+if __name__=='__main__':unittest.main()

@@ -53,4 +53,33 @@ def validate_expected_model(scene, build_dir):
         if model.get('configuration',{}).get(key)!=value:
             raise ValueError('Carrier checkpoint dimension differs: '+key)
     from serve.image.native_admission import reject_retired_programs
+    # A scene that selects a model from a SECOND native source (source_copies) is not served by the carrier's
+    # default checkpoint, so checking only `catalog`/`native_model` would validate the wrong Image. Each entry
+    # of `expected_models` names the device the scene selects and the identity that device's disk must carry;
+    # the receipt lists every disk's catalogue identity in `native_catalog`.
+    selections = scene.get('expected_models')
+    if selections:
+        disks = {d.get('device'): d for d in (receipt.get('native_catalog') or []) if isinstance(d, dict)}
+        if not disks:
+            raise ValueError('Scene selects native sources but the carrier receipt lists no native_catalog')
+        for selection in selections:
+            if not isinstance(selection, dict) or not selection.get('device') or not isinstance(selection.get('catalog'), dict):
+                raise ValueError('expected_models needs a device and a catalog identity per entry')
+            disk = disks.get(selection['device'])
+            if disk is None:
+                raise ValueError('Scene selects %s, which the carrier does not carry; it has %s'
+                                 % (selection['device'], sorted(disks)))
+            for key, value in selection['catalog'].items():
+                actual = (disk.get('catalog') or {}).get(key)
+                if actual != value:
+                    raise ValueError('Scene selects %s expecting catalog[%s]=%r, the disk carries %r'
+                                     % (selection['device'], key, value, actual))
+            for key, value in (selection.get('configuration') or {}).items():
+                directory = disk.get('directory')
+                if not directory:
+                    raise ValueError('%s has no directory to read its checkpoint dimensions' % selection['device'])
+                selected = json.loads((Path(directory) / 'image.json').read_text())
+                if selected.get('configuration', {}).get(key) != value:
+                    raise ValueError('Selected checkpoint on %s differs in %s' % (selection['device'], key))
+                reject_retired_programs(selected)
     reject_retired_programs(model)
