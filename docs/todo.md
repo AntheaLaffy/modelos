@@ -10,6 +10,27 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## Since 23:40 UTC on 11-14: the C is out, write the new runtime in Rust (quotes 292 and 293)
+The operator: "你去直接停下来所有的. 把 c 直接删除到 tmp 里面. 要求他们直接开始写新的, 不需要确保编译过. 把 c 直接删除到 tmp 里面, 仅仅作为参考. 从项目里面移动出去", then "所有不符合设计的, 要拆掉的东西也立刻删掉, 不需要注意是不是编译过".
+
+- **Every C-family file left the tree** (`3594c717`: 205 files moved, 265 files of removed directories deleted; the 7 left are evidence headers under `results/` and one file in `docs/`). They are in `/workspaces/tmp/c-reference-2026-11-14/`, as working-tree copies with uncommitted edits included. That directory is a reference only: read it to port what the code did, and never copy it back. Git history holds the same files.
+- **Deleted, because the design and `docs/engineering.md` name them for removal:** `serve/gpu-l1/`, `experiments/` (one-off code; their results stay in `results/`), `serve/gpu/` and the `serve/` symlinks into `experiments/`.
+- **Write the new runtime directly, in Rust, in the target layout** (`os/`, `models/`). The tree is not expected to compile for now. Commit and push every step anyway (quotes 141 and 288). The smoke runs again once the Rust runtime builds.
+- **Who writes what** (the ownership table above still applies):
+  - `flash`: `os/engine`, meaning the one owner loop, the Step, the prompt pass with no per-layer host post or wait, CPU workers, and the policy hooks; `os/server`, meaning HTTP and SSE; `os/platform`, meaning boot glue and cores.
+  - `codex`: `os/image`, meaning activation and binding; `models/`; in `os/dev/gpu`, launch, channels and page tables; the build.
+  - `kv`: `os/mem`, meaning objects, versioned state, Commit, prefix and placement; `os/dev/disk`, meaning the NVMe queues, tiers and Moves; in `os/dev/gpu`, faults, access counters and BAR.
+- **Suspended by these quotes until the runtime builds again:**
+  - "no lane ends a turn with edits that break the build";
+  - "a directory moves only after its code builds";
+  - the per-landing smoke.
+- **Still in force:**
+  - one tree, one kernel, one image and base;
+  - raw data is kept;
+  - no GPU kernels of our own;
+  - no SHA;
+  - no optimization or timing until the design is implemented and reviewed clean.
+
 ## Before any optimization: correct architecture, clean code (21:10 UTC on 11-14, quotes 285 and 286)
 The operator asked: "代码和功能咋样了? 要不要清理? review 了设计混乱程度和 match 吗". Then: "我们是不是有定时跑的任务? 也要审查软件架构和代码质量? 开始优化之前必须确保架构正确, 代码干净, 清理掉不用的".
 
