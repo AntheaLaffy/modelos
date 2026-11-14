@@ -53,9 +53,22 @@ This lane owns `serve/offload`, `tools/offload`, `serve/hw/` and `serve/gpu-nati
 - ModelOS is at 489 ms today (`2e62f3d9`), down from 668. The automatic share measured 555 against 645 ms for the fixed 450 per mille, 3+3 on one build.
 - On `flash-sharegpt-4clients`, aggregate throughput at or above Strata's 147.70 tok/s.
 
-**Full confirmation at 02:35 UTC on 11-14** (`experiments/flash-path/full-flash-r1.md`):
-- `flash-sharegpt-1client`: median first token 435.9 ms, p99 477.4 ms, against Strata's 213 ms median (0.49x).
-- `flash-sharegpt-4clients`: 101.4 tok/s, against Strata's 147.70 (0.69x), at 32.3 ms per token. The fixed 450 build measured 24.96 ms per token in this scene, so 4-client decode regressed. Find which change did it before going on.
+**Seventeenth audit, 03:41 UTC on 11-14** (`audits/detour-2026-11-14T03.md`):
+- 47 Flash jobs between 11-12 23:16 and 11-13 05:24 produced garbled output, for example `"# C++ `!!add!!_!!_!!_…"`. Their numbers are withdrawn:
+  - the fixed 450 share's 648 against 738 ms;
+  - the 668.25 ms in the floor table;
+  - the 24.96 ms per token at 4 clients, and with it the "4-client regression";
+  - the ModelOS side of E1 in `strata-vs-modelos.md`.
+  Outputs since 07:10 on 11-13 are sound. The valid comparison of the share is the r2 A/B: auto 555 against fixed 450 at 645 ms.
+- The Strata baseline was measured warm. Before each timed request, the frozen client sends the same prompt untimed as a reference (`http_client.py` lines 139 to 147). Strata taken cold, at each prompt's first occurrence: about 224 ms for the prompt (about 234 ms at HTTP), and 6.5 ms per token for decode. The table shows 213 ms and 4.7 ms.
+- Measured cold on both sides: `full-r1-c1` gives 435.9 ms against about 234. At 4 clients the first token is nearly level, 947 against 893 ms. The throughput comparison must use the same basis on both sides: 101.4 against Strata's whole-span 138.8 tok/s (0.73x), or decode only, 123.8 against 147.7.
+
+**Order now:**
+1. **Where the roughly 200 ms per prompt pass goes.** ModelOS moves fewer bytes than Strata and is still slower, and the gap does not grow with rows. From the QMD timestamps you already have (`qmd-timing-r1`), compute ModelOS's GPU kernel union per prompt and set it against Strata's 113 to 118 ms (`matched-clock-r1`). That costs no GPU job. It tells whether the gap is the GPU waiting or the kernels themselves.
+2. **Long prompts.** Run one 2K and one 8K single prompt on each side, to see who leads at the lengths agent traces have.
+3. **Start now** on recapturing the Flash Image at a larger context (it was captured at `--max-context 8192`), and on the prefix cache. The agent traces need both.
+4. Retake E1 in `strata-vs-modelos.md` from `full-r1-c1`.
+5. Stop running one c1 scene per small change. A 5-request scene cannot resolve 5 to 10%.
 
 **Also in this lane's task** (quotes 255 and 256: "flash 这个你要加上磁盘 offload 和前缀缓存"):
 - **Prefix cache for Flash.** Keep the KV of finished requests by prefix, and reuse the longest matching prefix in the next request. Agent sessions grow turn by turn, up to 256K tokens, so the cache spans three tiers: VRAM, then RAM, then NVMe.
@@ -78,11 +91,18 @@ This lane owns `bench/` and `serve/eval/`.
    - **SGLang `bench_serving --dataset-name agentic-trace`** as a cross-check. It replays OpenHands and SWE-smith multi-turn traces round by round, feeding the server's real reply into the next round.
    - Every engine runs with prefix caching on in its standard configuration: Strata for Flash, and vLLM and SGLang for Qwen3-8B and Qwen3-0.6B. Use `--flush-cache` or `/reset_prefix_cache` so that every run starts cold.
    - ShareGPT stays as the single-request floor. The many-model host uses the same agent traces.
+0a. **From the seventeenth audit, first:**
+   - Report on every Flash results line the agreement of its output with Strata's output for the same prompts: common prefix length and agreement rate, as a proportion (quote 157). Strata's `output_ids` are in its own `http-requests.jsonl`.
+   - Mark the 47 garbled jobs (11-12 23:16 to 11-13 05:24) as invalid output in `results/dispositions.json`. Mark them; never delete them.
+   - Take them out of the floor table.
+   - Recompute the Strata row from each prompt's first occurrence (cold). From now on, send the reference requests after the timed cohort, or warm both sides the same way.
+   - Make the c4 throughput row compare the same basis on both sides.
 1. **Fix the floor table's comparison.** `bench/bench.py` (`value_of` and `value_any`, lines 357 and 396) takes `min()` over a list. On the Strata side, that picks the fastest of five prompts against ModelOS's median. Report medians on both sides, or pair the prompts one by one. Then put the 8B rows in, from `core-qwen8b-codex-native-vllm032-r6` against `core-qwen8b-codex-vllm-reference-r1`.
 2. **Hold the build lock in shared mode while a job runs**, so that a rebuild waits for running jobs instead of breaking them.
 3. **The many-model host.**
    - One GPU serves many models under bursty real traces, and the measure is how many models it holds at the same SLO.
    - The comparisons are vLLM sleep mode (rows exist in `headline-real`), CRIU restore and a one-process multi-model engine.
+   - **Make it a capacity search** (seventeenth audit). For ModelOS, vLLM sleep mode and CRIU, raise the number of models until the SLO fails, at 100 ms and at 500 ms, on the rebuilt corpora. A fixed M of 2 cannot give "models per GPU". `docs/design.md` line 521 predicts a tie at 500 ms and the lead at 100 ms. Compute table columns offline from the raw `requests-observed.jsonl`; run no scene again only to add a column.
    - Build it on the runtime pieces Codex made this morning. Use different models once `codex` item 1 lands; until then, copies are a stopgap only. Before any large change, write the design in COORDINATION.md and ask the Codex lanes to review it (one line in their `resume-msg.md`).
    - At the end, run the `headline-real` table once. The vLLM sleep rows there were measured on the placeholder corpus: every prompt was the same 43-token sentence (`7280b01f`). Rerun them on the rebuilt corpora as well.
 4. The producer side of the zero-fill, if the reset still matters after `dma` item 1.
