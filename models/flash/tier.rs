@@ -62,3 +62,39 @@ pub unsafe extern "C" fn mos_model_flash_expert_source(raw:*const c_void,bytes:u
     if raw.is_null() || out.is_null() || bytes>isize::MAX as u64 {return -22;}
     match parse(slice::from_raw_parts(raw.cast(),bytes as usize)) {Ok(s)=>{out.write(s);0},Err(e)=>e}
 }
+
+/// Bind host workspace to the CPU implementation that will execute the Op.
+/// The capture's quantized hidden-row size is not the CPU's private ActQ ABI.
+/// Model/blob geometry is retained; only per-task host scratch is rebound.
+/// # Safety
+/// source is admitted and exclusively owned. formats is disjoint owner storage
+/// retained through all CPU borrowers; hidden_bytes is a pure workspace query.
+#[no_mangle]
+pub unsafe extern "C" fn mos_model_flash_expert_cpu_bind(
+    source:*mut Source,formats:*mut Format,bytes:u64,
+    hidden_bytes:Option<unsafe extern "C" fn(u32,u32)->u64>,
+)->i32 {
+    if source.is_null() || formats.is_null() || formats as usize&7!=0 {return -22;}
+    let Some(hidden_bytes)=hidden_bytes else {return -22;};
+    let s=&mut *source;
+    let count=s.image.layers as usize;
+    let required=match count.checked_mul(size_of::<Format>()) {Some(n)=>n,None=>return -22};
+    if count==0 || s.image.formats.is_null() || bytes<required as u64 {return -22;}
+    let a=s.image.formats as usize;let b=formats as usize;
+    let Some(aend)=a.checked_add(required) else {return -22;};
+    let Some(bend)=b.checked_add(required) else {return -22;};
+    let own=source as usize;let Some(own_end)=own.checked_add(size_of::<Source>()) else {return -22;};
+    if (a<bend&&b<aend)||(own<bend&&b<own_end) {return -22;}
+    // Reject unsupported CPU formats before writing any owner storage.
+    for n in 0..count {
+        let f=&*s.image.formats.add(n);
+        if hidden_bytes(f.down_type,f.ff)==0 {return -22;}
+    }
+    for n in 0..count {
+        let mut f=*s.image.formats.add(n);
+        f.hidden=hidden_bytes(f.down_type,f.ff);
+        formats.add(n).write(f);
+    }
+    s.image.formats=formats;
+    0
+}

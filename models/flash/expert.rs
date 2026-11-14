@@ -3,15 +3,15 @@
 use core::{ffi::c_void, slice};
 #[repr(C)]
 #[derive(Clone,Copy)]
-pub struct Abi {pub residency:u32,pub entry:u32,pub layer:u32,pub object:u32,pub backing:u32,pub move_item:u32,pub placement_pair:u32,pub copy:u32,pub policy_pair:u32,pub observation:u32,pub policy_row:u32}
+pub struct Abi {pub residency:u32,pub entry:u32,pub layer:u32,pub object:u32,pub backing:u32,pub move_item:u32,pub placement_pair:u32,pub copy:u32,pub policy_pair:u32,pub observation:u32,pub policy_row:u32,pub format:u32}
 #[repr(C)]
-pub struct Workspace {pub bytes:u64,pub count:u32,pub layer_count:u32,pub residency:u64,pub selected:u64,pub entries:u64,pub layers:u64,pub expert_ram:u64,pub expert_backing:u64,pub expert_spare:u64,pub expert_keys:u64,pub expert_targets:u64,pub expert_layers:u64,pub expert_profile:u64,pub expert_offsets:u64,pub gpu_layer_slots:u64,pub placement_items:u64,pub placement_pairs:u64,pub placement_copies:u64,pub priorities:u64,pub strata_candidates:u64,pub strata_candidate_indices:u64,pub strata_victims:u64,pub strata_order:u64,pub strata_pairs:u64,pub strata_chosen:u64,pub observations:u64,pub policy_rows:u64}
+pub struct Workspace {pub bytes:u64,pub count:u32,pub layer_count:u32,pub residency:u64,pub selected:u64,pub entries:u64,pub layers:u64,pub expert_ram:u64,pub expert_backing:u64,pub expert_spare:u64,pub expert_keys:u64,pub expert_targets:u64,pub expert_layers:u64,pub expert_profile:u64,pub expert_offsets:u64,pub gpu_layer_slots:u64,pub placement_items:u64,pub placement_pairs:u64,pub placement_copies:u64,pub priorities:u64,pub strata_candidates:u64,pub strata_candidate_indices:u64,pub strata_victims:u64,pub strata_order:u64,pub strata_pairs:u64,pub strata_chosen:u64,pub observations:u64,pub policy_rows:u64,pub formats:u64}
 fn layout(l:&super::live::Live,base:u64,a:Abi)->Result<Workspace,i32> {
     let layer_count=u64::from(l.residency.layers);
     let count=layer_count.checked_mul(u64::from(l.residency.experts)).ok_or(-22)?;
     if count>u32::MAX as u64 {return Err(-22);}
     let twice=layer_count.checked_mul(2).ok_or(-22)?;
-    for stride in [a.residency,a.entry,a.layer,a.object,a.backing,a.move_item,a.placement_pair,a.copy,a.policy_pair,a.observation,a.policy_row] {
+    for stride in [a.residency,a.entry,a.layer,a.object,a.backing,a.move_item,a.placement_pair,a.copy,a.policy_pair,a.observation,a.policy_row,a.format] {
         if stride==0 || stride&3!=0 {return Err(-22);}
     }
     let mut end=base;
@@ -44,7 +44,8 @@ fn layout(l:&super::live::Live,base:u64,a:Abi)->Result<Workspace,i32> {
     let strata_chosen=take(count,u64::from(a.policy_pair))?;
     let observations=take(count,u64::from(a.observation))?;
     let policy_rows=take(layer_count,u64::from(a.policy_row))?;
-    Ok(Workspace{bytes:end,count:count as u32,layer_count:layer_count as u32,residency,selected,entries,layers,expert_ram,expert_backing,expert_spare,expert_keys,expert_targets,expert_layers,expert_profile,expert_offsets,gpu_layer_slots,placement_items,placement_pairs,placement_copies,priorities,strata_candidates,strata_candidate_indices,strata_victims,strata_order,strata_pairs,strata_chosen,observations,policy_rows})
+    let formats=take(layer_count,u64::from(a.format))?;
+    Ok(Workspace{bytes:end,count:count as u32,layer_count:layer_count as u32,residency,selected,entries,layers,expert_ram,expert_backing,expert_spare,expert_keys,expert_targets,expert_layers,expert_profile,expert_offsets,gpu_layer_slots,placement_items,placement_pairs,placement_copies,priorities,strata_candidates,strata_candidate_indices,strata_victims,strata_order,strata_pairs,strata_chosen,observations,policy_rows,formats})
 }
 /// # Safety
 /// raw borrows the admitted immutable Live extent. ABI and out are disjoint.

@@ -96,6 +96,11 @@ class StrataWaits(unittest.TestCase):
             objects=json.loads(Path(manifest['source_catalog']).with_name('catalog.json').read_text())['objects']
             expected_experts=encode_experts(manifest,geometry,objects)
             self.assertEqual(c.string_at(c.addressof(image)+expert_part.offset,expert_part.bytes),expected_experts)
+            from models.flash.expert_cpu_test_support import check as check_cpu_admission
+            cpu=check_cpu_admission(folder,lib,expected_experts)
+            self.assertEqual((cpu['formats'],cpu['q2_formats'],cpu['rejected_before'],cpu['rejected_after']),
+                             (geometry['layers'],9,27,0))
+            self.assertTrue(cpu['immutable_source_unchanged'])
             from serve.offload.catalog import key
             self.assertEqual(c.string_at(expert_source.ple,16),key('tensor/per_layer_token_embd.weight',objects))
             for layer in range(e.layers):

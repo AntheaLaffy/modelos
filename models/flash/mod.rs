@@ -29,4 +29,4 @@ mod expert;
 pub use expert::mos_model_flash_expert_layout;
 
 mod tier;
-pub use tier::mos_model_flash_expert_source;
+pub use tier::{mos_model_flash_expert_source,mos_model_flash_expert_cpu_bind};

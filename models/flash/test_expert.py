@@ -9,7 +9,7 @@ import unittest
 from models.flash.test_live import source
 
 ABI_NAMES=('residency','entry','layer','object','backing','move_item',
-           'placement_pair','copy','policy_pair','observation','policy_row')
+           'placement_pair','copy','policy_pair','observation','policy_row','format')
 FIELDS=(('residency','count','residency'),('selected','count',4),
         ('entries','count','entry'),('layers','layers','layer'),
         ('expert_ram','count','object'),('expert_backing','count','backing'),
@@ -22,7 +22,7 @@ FIELDS=(('residency','count','residency'),('selected','count',4),
         ('strata_candidate_indices','count',4),('strata_victims','count',4),
         ('strata_order','count',4),('strata_pairs','count','policy_pair'),
         ('strata_chosen','count','policy_pair'),('observations','count','observation'),
-        ('policy_rows','layers','policy_row'))
+        ('policy_rows','layers','policy_row'),('formats','layers','format'))
 
 class Abi(c.Structure):
     _fields_=[(n,c.c_uint32) for n in ABI_NAMES]
@@ -50,7 +50,7 @@ class ExpertStorage(unittest.TestCase):
         struct.pack_into('<QII',data,568,layers*experts*4,layers,experts)
         return c.create_string_buffer(bytes(data))
 
-    def abi(self):return Abi(96,72,88,80,40,112,16,32,24,40,16)
+    def abi(self):return Abi(96,72,88,80,40,112,16,32,24,40,16,88)
 
     def test_two_images_charge_complete_nonoverlapping_tables_and_keep_owners(self):
         owners=[]

@@ -33,7 +33,7 @@ struct joint_owner {
  const struct mos_source_catalog *source_catalog; /* borrowed from this Image through retirement */
  struct mos_image_text_source text_source;
  const struct mos_flash_live *live;
- struct mos_flash_expert_source expert_source;
+ struct mos_flash_expert_source expert_source;struct mos_strata_expert_format *cpu_formats;
  struct mos_program_image programs;
  struct mos_program_source program_source;
  struct mos_image_graphs graphs;
@@ -699,7 +699,7 @@ static int joint_program_start(struct joint_owner **out,const void *raw,u64 raw_
  const struct mos_flash_slots_abi slot_abi={sizeof(struct mos_committed_version),sizeof(struct mos_state_commit),sizeof(struct prefill_seq),sizeof(struct mos_native_dma)};
  struct mos_flash_slots_workspace slots;
  rc=mos_model_flash_slots_layout((const u8 *)raw+live_source.offset,live_source.bytes,live.bytes,&slot_abi,&slots);if(rc)return rc;
- const struct mos_flash_expert_abi expert_abi={sizeof(struct mos_strata_residency),sizeof(struct mos_expert_entry),sizeof(struct mos_expert_layer),sizeof(struct joint_object),sizeof(struct mos_expert_backing),sizeof(struct mos_move_item),sizeof(struct expert_placement_pair),sizeof(struct mos_native_dma),sizeof(struct mos_strata_pair),sizeof(struct mos_policy_observation),sizeof(struct mos_policy_row)};
+ const struct mos_flash_expert_abi expert_abi={sizeof(struct mos_strata_residency),sizeof(struct mos_expert_entry),sizeof(struct mos_expert_layer),sizeof(struct joint_object),sizeof(struct mos_expert_backing),sizeof(struct mos_move_item),sizeof(struct expert_placement_pair),sizeof(struct mos_native_dma),sizeof(struct mos_strata_pair),sizeof(struct mos_policy_observation),sizeof(struct mos_policy_row),sizeof(struct mos_strata_expert_format)};
  struct mos_flash_expert_workspace experts;
  rc=mos_model_flash_expert_layout((const u8 *)raw+live_source.offset,live_source.bytes,slots.bytes,&expert_abi,&experts);if(rc)return rc;
  struct mos_image_text_source expert_source;struct mos_flash_expert_source tier;
@@ -742,6 +742,7 @@ static int joint_program_start(struct joint_owner **out,const void *raw,u64 raw_
  o->strata_chosen=(void *)((u8 *)o+experts.strata_chosen);
  o->observations=(void *)((u8 *)o+experts.observations);
  o->policy_rows=(void *)((u8 *)o+experts.policy_rows);
+ o->cpu_formats=(void *)((u8 *)o+experts.formats);
 
  o->slot_rows=(const void *)((const u8 *)o->live+o->live->slots.rows);
  o->slot_bank=(void *)((u8 *)o+slots.banks);o->slot_versions=(void *)((u8 *)o+slots.versions);
@@ -1424,6 +1425,7 @@ static int joint_bind_poll(struct joint_owner *o) {
    .context=o->live->draft.context,.max_rows=o->live->draft.max_rows,.heads=o->live->draft.heads};
  }
 #endif
+ JOINT_CHECK(mos_model_flash_expert_cpu_bind(&o->expert_source,o->cpu_formats,(u64)o->layer_count*sizeof(*o->cpu_formats),mos_strata_iq_hidden_bytes));
  const struct mos_strata_tier_image *image=&o->expert_source.image;
  if(image->layers!=o->layer_count||(u64)image->layers*image->experts!=o->expert_count){rc=-EINVAL;goto failed;}
  for(unsigned l=0;l<o->layer_count;l++) {

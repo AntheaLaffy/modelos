@@ -55,6 +55,25 @@ class ExpertSource(unittest.TestCase):
             self.assertEqual(c.string_at(s.ple,16),bytes([number])*16);holders.append((raw,s))
         self.assertEqual(c.string_at(holders[0][1].ple,16),bytes([1])*16)
 
+    def test_host_binding_rejects_unsupported_or_overlapping_storage_without_publication(self):
+        callback=c.CFUNCTYPE(c.c_uint64,c.c_uint32,c.c_uint32)
+        bind=self.lib.mos_model_flash_expert_cpu_bind
+        bind.argtypes=[c.POINTER(Source),c.c_void_p,c.c_uint64,callback]
+        @callback
+        def unsupported(kind,ff):return 0
+        raw=c.create_string_buffer(fixture());s=Source()
+        self.assertEqual(self.call(raw,len(raw)-1,c.byref(s)),0)
+        out=c.create_string_buffer(c.sizeof(Format)*s.image.layers)
+        c.memset(out,0xa5,c.sizeof(out));before=bytes(out);original=bytes(s)
+        self.assertLess(bind(c.byref(s),out,c.sizeof(out),unsupported),0)
+        self.assertEqual(bytes(s),original);self.assertEqual(bytes(out),before)
+        @callback
+        def supported(kind,ff):return 7424
+        self.assertLess(bind(c.byref(s),s.image.formats,c.sizeof(out),supported),0)
+        self.assertEqual(bytes(s),original)
+        self.assertLess(bind(c.byref(s),out,c.sizeof(out)-1,supported),0)
+        self.assertEqual(bytes(out),before);self.assertEqual(bytes(s),original)
+
     def test_bad_schema_extent_format_initial_or_key_preserves_output(self):
         original=fixture();h=HEADER.unpack_from(original);initial_at,keys_at=h[-3:-1]
         for at,fmt,value in [(8,'<I',0),(16,'<Q',len(original)+1),(24,'<I',0),
