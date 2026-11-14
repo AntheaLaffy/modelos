@@ -6,10 +6,11 @@ rows, NVIDIA device-symbol ownership, and the source engine's prompt chunk.
 
 `prompt.h` names stable architecture operations. The catalogue includes the
 original fused device histogram role. Earlier wire versions are rejected;
-original module bytes remain unchanged. Prompt catalogue version 3
+original module bytes remain unchanged. Prompt catalogue version 4
 carries original weight views, GGUF geometry, scalar bit patterns and format
 block geometry, and retains the original fused histogram role introduced by
-version 2. Versions 1 and 2 are rejected. Optional operation slots remain
+version 2, plus the original device placement role. Versions 1, 2 and 3 are
+rejected. Optional operation slots remain
 empty when the selected Image does not carry them; variable MMQ entries follow
 those slots. No generated C model table participates in this binding.
 
