@@ -32,18 +32,16 @@ DEFAULT_DISK = paths["default_disk"]
 
 
 def local_timing_copy(source, writable=False):
-    """One local-NVMe mirror for timed files and baseline filesystem trees.
+    """Stage non-Image inputs and private writable cache media locally.
 
-    Preserve guest paths beneath inputs/workspaces. Existing flat file copies
-    remain valid and are hard-linked into this namespace without another copy.
-    Directory refresh uses size/mtime, never content digests.
-
-    `writable` selects the writable namespace: a read-only mirror may HARD-LINK the source, so a guest
-    that wrote to it would write the source inode. A writable disk therefore lives in its own subtree and
-    is copied, never linked, so the input stays immutable and two runs cannot share cache state by
-    accident.
+    Model and boot Images retain their single canonical disk. Writable cache
+    outputs are separate per-run evidence, never aliases of immutable inputs.
     """
     source = Path(source).resolve()
+    if not writable and source.is_file():
+        with source.open("rb") as image:
+            if image.read(8) in (b"MOSNAT01", b"MOSFLC01", b"MOSGPU01"):
+                return source
     if not source.is_relative_to(paths["workspace"]):
         return source
     base=paths["local_timing"]/("writable" if writable else "inputs")
@@ -64,11 +62,6 @@ def local_timing_copy(source, writable=False):
                     target.parent.mkdir(parents=True,exist_ok=True)
                     os.link(legacy,target)
                     return target
-            if not writable:
-                from serve.image.flash_container import mirror
-                try:
-                    if mirror(source,target,base):return target
-                except ValueError as error:raise SetupError(str(error)) from error
             required=state.st_blocks*512
         else:
             required=0

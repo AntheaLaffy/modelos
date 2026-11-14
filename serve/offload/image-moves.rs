@@ -46,7 +46,9 @@ struct RowBatch {
     failed: bool,
 }
 static mut ROW_BATCH: Option<RowBatch> = None;
-const SOURCES: usize = 2; // The metadata adapter and the sole timing medium.
+// Bootstrap0, Expert view1, writable cache2, eight external model devices3..10.
+// The readonly adapter never admits the cache namespace.
+const SOURCES: usize = 3 + 8;
 // Each source keeps its own binding: a resident model holds the timing pack
 // for its life while another model's Image reads use the bootstrap source.
 static mut DISK: [*mut c_void; SOURCES] = [core::ptr::null_mut(); SOURCES];
@@ -134,8 +136,9 @@ pub unsafe extern "C" fn mos_offload_image_bind(disk: *mut c_void) -> i32 {
 /// cover its complete source interval without gaps; physical extents may be
 /// noncontiguous. A source's table/capacity cannot change after first
 /// admission. Source0 is the existing bootstrap namespace; source1 is the
-/// timing pack. Each source has its own binding, so a model can keep the
-/// pack bound while another binds source0. Pending Moves keep their original
+/// timing pack; source2 is reserved for writable cache, and source3..10
+/// name the eight model devices. Each binding retains its own immutable
+/// geometry while other devices bind. Pending Moves keep their original
 /// namespace across unbind.
 /// # Safety
 /// The owner holds the fixed-path immutable device exclusively. Input arrays
@@ -150,7 +153,7 @@ pub unsafe extern "C" fn mos_offload_image_bind_view(
     if disk.is_null() || POISONED {
         return -16;
     }
-    if source as usize >= SOURCES
+    if source == 2 || source as usize >= SOURCES
         || extents.is_null()
         || extents as usize % core::mem::align_of::<Extent>() != 0
         || count == 0

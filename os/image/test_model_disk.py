@@ -97,6 +97,11 @@ static struct {u32 segments;struct segment segment[1];} image={1,{{7,3,0,4096,8,
 struct mos_strata_disk {u64 capacity;};
 static struct mos_strata_disk medium={16384},*native_disk;
 static int native_active_slot,native_result;static bool native_planned[1];
+static u32 native_origin;
+#define MOS_OFFLOAD_SOURCE_MODEL 3
+#define MOS_OFFLOAD_SOURCE_BOOT 0
+#define MOS_OFFLOAD_SOURCE(n) ((u64)(n)<<48)
+struct mos_disk_extent {u64 logical,physical,bytes;};
 static struct {u64 physical,bytes,begin,read_end,crc_end;u32 crc;} native_activation;
 static unsigned reserved,posted,closed;static u64 source_offset;
 static bool native_source_slot(u32 n){return n<image.segments;}
@@ -106,8 +111,8 @@ static int image_disk_open(struct mos_strata_disk **out){*out=&medium;return 0;}
 static int mos_strata_disk_open(const char *name,struct mos_strata_disk **out){assert(!strcmp(name,"model-vdc"));*out=&medium;return 0;}
 static u64 mos_strata_disk_bytes(struct mos_strata_disk *d){return d->capacity;}
 static void mos_strata_disk_close(struct mos_strata_disk *d){assert(d==&medium);closed++;}
-static int mos_offload_image_bind(struct mos_strata_disk *d){assert(d==&medium);return 0;}
-static int mos_offload_image_unbind(void){return 0;}
+static int mos_offload_image_bind_view(struct mos_strata_disk *d,u32 origin,const struct mos_disk_extent *e,u32 count){assert(d==&medium&&origin==5&&count==1&&!e->logical&&!e->physical&&e->bytes==medium.capacity);return 0;}
+static int mos_offload_image_unbind_view(u32 origin){assert(origin==5);return 0;}
 static int mos_offload_image_reserve(u32 n,u64 from,u64 into,u64 bytes){assert(!n&&!into&&bytes==4096);source_offset=from;reserved++;return 0;}
 static int mos_offload_image_target(u32 n,u64 *p,u64 *bytes){assert(!n);*p=0x100000;*bytes=4096;return 0;}
 static u64 role_now_ns(void){return 1;}
@@ -115,7 +120,7 @@ static int native_image_crc(void *unused){(void)unused;return 0;}
 static int mos_offload_image_post_cpu(u32 n,int (*fn)(void *),void *arg){assert(!n&&fn==native_image_crc&&arg==&native_activation);posted++;return 0;}
 '''+source[a:b]+r'''
 int main(void){
- assert(!role_image_source_restore_post(0)&&reserved==1&&posted==1&&source_offset==4096);
+ assert(!role_image_source_restore_post(0)&&reserved==1&&posted==1&&source_offset==MOS_OFFLOAD_SOURCE(5)+4096);
  assert(native_activation.bytes==4096&&native_activation.crc==19);
  /* Explicit host completion/reset between independent adapter scenarios. */
  native_disk=NULL;native_planned[0]=false;reserved=posted=0;

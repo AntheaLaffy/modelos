@@ -50,55 +50,15 @@ class FlashContainer(unittest.TestCase):
             self.assertNotEqual(second['parts']['7']['crc32'],first['parts']['7']['crc32'])
             self.assertEqual(Path(second['path']).read_bytes()[512:4096],original[0][512:])
 
-    def test_local_mirror_reuses_cached_prefix_without_copying_or_mutating_inputs(self):
-        from serve.image.flash_container import mirror
-        import os
-        import shutil
+    def test_guest_uses_the_single_canonical_image_disk(self):
+        from eval.guest import local_timing_copy,paths
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);pack,code,init=inputs(root)
-            data=prepare(pack,code,init,root/'container');source=Path(data['path']);original=pack.read_bytes()
-            base=root/'local';cached=base/pack.relative_to('/');cached.parent.mkdir(parents=True)
-            shutil.copy2(pack,cached);target=base/source.relative_to('/')
-            inode=cached.stat().st_ino
-            self.assertTrue(mirror(source,target,base))
-            self.assertEqual(target.stat().st_ino,inode);self.assertFalse(cached.exists())
-            self.assertEqual(target.read_bytes(),source.read_bytes());self.assertEqual(pack.read_bytes(),original)
-            code.write_bytes(b'changed'+bytes(4096-7));prepare(pack,code,init,root/'container')
-            self.assertTrue(mirror(source,target,base));self.assertEqual(target.stat().st_ino,inode)
-            self.assertEqual(target.read_bytes(),source.read_bytes());self.assertEqual(pack.read_bytes(),original)
-
-    def test_local_mirror_refuses_a_live_prefix_reader_and_preserves_its_cache(self):
-        from serve.image.flash_container import mirror
-        import shutil
-        with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);pack,code,init=inputs(root);data=prepare(pack,code,init,root/'container')
-            source=Path(data['path']);base=root/'local';cached=base/pack.relative_to('/')
-            cached.parent.mkdir(parents=True);shutil.copy2(pack,cached);target=base/source.relative_to('/')
-            before=cached.read_bytes()
-            import subprocess,sys
-            reader=subprocess.Popen([sys.executable,'-c',
-                'import sys;f=open(sys.argv[1],"rb");print("ready",flush=True);sys.stdin.readline()',str(cached)],
-                stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
-            try:
-                self.assertEqual(reader.stdout.readline().strip(),'ready')
-                with self.assertRaisesRegex(ValueError,'borrowed'):mirror(source,target,base)
-            finally:reader.communicate('\n',timeout=10)
-            self.assertEqual(cached.read_bytes(),before);self.assertFalse(target.exists())
-
-    def test_local_mirror_failed_tail_write_restores_the_original_prefix_cache(self):
-        from serve.image.flash_container import mirror
-        import shutil
-        with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);pack,code,init=inputs(root);data=prepare(pack,code,init,root/'container')
-            source=Path(data['path']);base=root/'local';cached=base/pack.relative_to('/')
-            cached.parent.mkdir(parents=True);shutil.copy2(pack,cached);target=base/source.relative_to('/')
-            before=cached.read_bytes();stamp=cached.stat().st_mtime_ns
-            # First flush is the publication failure; the rollback's own
-            # flush succeeds before the original cache becomes visible again.
-            with patch('serve.image.flash_container.os.fsync',side_effect=[OSError('fence'),None]):
-                with self.assertRaisesRegex(OSError,'fence'):mirror(source,target,base)
-            self.assertEqual(cached.read_bytes(),before);self.assertEqual(cached.stat().st_mtime_ns,stamp)
-            self.assertFalse(target.exists())
+            root=Path(directory);local=root/'local'
+            with patch.dict(paths,workspace=root,local_timing=local):
+                for index,magic in enumerate((b'MOSNAT01',b'MOSFLC01',b'MOSGPU01')):
+                    image=root/f'image{index}';image.write_bytes(magic+bytes(504))
+                    self.assertEqual(local_timing_copy(image),image)
+                    self.assertFalse(local.exists())
 
     def test_header_cannot_overwrite_an_original_weight_extent(self):
         with tempfile.TemporaryDirectory() as directory:

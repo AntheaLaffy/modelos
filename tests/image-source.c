@@ -72,6 +72,13 @@ int mos_offload_image_unbind(void) {
     if(unbind_broken)return -EIO;
     bound=false;return 0;
 }
+int mos_offload_image_bind_view(struct mos_strata_disk *p,mos_u32 source,const struct mos_disk_extent *extent,mos_u32 count) {
+    assert(source==native_origin && count==1 && !extent->logical && !extent->physical);
+    assert(extent->bytes==mos_strata_disk_bytes(p));return mos_offload_image_bind(p);
+}
+int mos_offload_image_unbind_view(mos_u32 source) {
+    assert(source==native_origin);return mos_offload_image_unbind();
+}
 int mos_offload_image_location(mos_u32 slot,mos_u64 *address,mos_u64 *bytes) {
     if(!slots[slot].resident)return -ENOENT;
     *address=slots[slot].address;*bytes=slots[slot].bytes;return 0;
@@ -82,7 +89,7 @@ int mos_offload_image_target(mos_u32 slot,mos_u64 *address,mos_u64 *bytes) {
 }
 int mos_offload_image_reserve(mos_u32 slot,mos_u64 source,mos_u64 destination,mos_u64 bytes) {
     assert(bound && !slots[slot].allocated && !destination);
-    assert(source==image.segment[slot].sector*512 && bytes==ALIGN(image.segment[slot].bytes,512));
+    assert(source==MOS_OFFLOAD_SOURCE(native_origin)+image.segment[slot].sector*512 && bytes==ALIGN(image.segment[slot].bytes,512));
     slots[slot].source=source;slots[slot].bytes=bytes;slots[slot].allocated=true;reserves++;return 0;
 }
 int mos_offload_image_post_cpu(mos_u32 slot,int (*run)(void *,mos_u32),void *ctx) {

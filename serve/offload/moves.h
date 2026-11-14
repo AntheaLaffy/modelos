@@ -17,10 +17,13 @@ struct mos_disk_extent { mos_u64 logical,physical,bytes; };
  * MOS_OFFLOAD_SOURCE(n)+b. Every reservation and row batch carries it, so a
  * model holding the timing pack and another model's bootstrap Image reads
  * share the Move queue. */
-enum { MOS_OFFLOAD_SOURCE_BOOT=0, MOS_OFFLOAD_SOURCE_PACK=1 };
+enum { MOS_OFFLOAD_SOURCE_BOOT=0, MOS_OFFLOAD_SOURCE_PACK=1,
+       MOS_OFFLOAD_SOURCE_MODEL=3, MOS_OFFLOAD_MODEL_DEVICES=8 };
+/* source2 belongs exclusively to the writable cache device. */
 #define MOS_OFFLOAD_SOURCE(n) ((mos_u64)(n)<<48)
 /* Copy a validated immutable view into owner metadata. source0 is bootstrap,
- * source1 the timing pack; its admitted capacity and extents cannot change.
+ * source1 the timing pack, source3..10 the eight model device ordinals;
+ * source2 is reserved for writable cache. Admitted geometry cannot change.
  * Logical intervals are contiguous from0; physical bytes stay on this selected
  * device. Each source has its own binding; a Move posts only while the source
  * it was reserved in is bound. */

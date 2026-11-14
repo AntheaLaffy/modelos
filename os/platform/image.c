@@ -38,6 +38,7 @@ static bool image_timing_adapter;
 static bool native_planned[ARRAY_SIZE(image.segment)];
 static int native_active_slot = -1, native_result;
 static struct mos_strata_disk *native_disk;
+static u32 native_origin;
 /* The transport has one native data queue. Its borrower keeps its own slot,
  * size and generation; the default selection cannot redirect an open reader. */
 static struct {struct mos_strata_disk *disk;u32 slot;u64 bytes,token;} native_stream;
@@ -168,13 +169,15 @@ int role_image_source_restore_post(u32 slot) {
     rc=s->reserved?mos_strata_disk_open(mos_model_disk_name(s->reserved),&native_disk):image_disk_open(&native_disk);
     if(rc)return rc;
     native_active_slot=slot;native_result=0;
+    native_origin=s->reserved?MOS_OFFLOAD_SOURCE_MODEL+s->reserved-1:MOS_OFFLOAD_SOURCE_BOOT;
     if(s->reserved) {
         u64 capacity=mos_strata_disk_bytes(native_disk),offset=s->sector*512;
         if((s->kind==6 && capacity!=s->bytes) || offset>capacity || ALIGN(s->bytes,512)>capacity-offset){rc=-EINVAL;goto close;}
     }
-    rc=mos_offload_image_bind(native_disk);if(rc)goto close;
+    struct mos_disk_extent extent={.bytes=mos_strata_disk_bytes(native_disk)};
+    rc=mos_offload_image_bind_view(native_disk,native_origin,&extent,1);if(rc)goto close;
     if(!native_planned[slot]) {
-        rc=mos_offload_image_reserve(slot,s->sector*512,0,ALIGN(s->bytes,512));
+        rc=mos_offload_image_reserve(slot,MOS_OFFLOAD_SOURCE(native_origin)+s->sector*512,0,ALIGN(s->bytes,512));
         if(rc)goto unbind;
         native_planned[slot]=true;
     }
@@ -188,7 +191,7 @@ unbind:
     /* An unaccepted Op keeps this Image's reserved destination. A failed
      * unbind keeps the port/context and its known result for the same slot. */
     native_result=rc;
-    if(mos_offload_image_unbind())return -EIO;
+    if(mos_offload_image_unbind_view(native_origin))return -EIO;
 close:
     mos_strata_disk_close(native_disk);native_disk=NULL;
     native_active_slot=-1;native_result=0;return rc;
@@ -201,7 +204,7 @@ int role_image_source_restore_poll(u32 slot) {
     }
     int rc=native_result;
     /* Retrying a failed unbind must not poll/consume the terminal Op twice. */
-    if(mos_offload_image_unbind())return -EIO;
+    if(mos_offload_image_unbind_view(native_origin))return -EIO;
     mos_strata_disk_close(native_disk);native_disk=NULL;
     native_active_slot=-1;native_result=0;
     if(rc>0)pr_info("ROLE_NATIVE_IMAGE_RESTORE_PASS slot=%u source_bytes=%llu move_ops=1 crc_cpu_ops=1 fenced=1 elapsed_ns=%llu read_ns=%llu crc_ns=%llu\n",
