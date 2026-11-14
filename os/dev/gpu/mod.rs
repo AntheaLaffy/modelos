@@ -13,3 +13,6 @@ pub mod fault;
 pub mod mapping;
 
 pub mod page_tables;
+
+mod error;
+pub use error::{Error, Result};

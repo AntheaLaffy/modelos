@@ -3,16 +3,7 @@
 //! `shared_section_bytes` preserves the ELF size; CUDA 13 SM120 includes a
 //! 1024-byte reserved prefix, excluded from `static_shared` and CUDA attributes.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error {
-    Busy,
-    Invalid,
-    Bounds,
-    Unsupported,
-    Missing,
-    Arguments,
-}
-type Result<T> = core::result::Result<T, Error>;
+pub use device::{Error, Result};
 fn bytes(b: &[u8], o: usize, n: usize) -> Result<&[u8]> {
     b.get(o..o.checked_add(n).ok_or(Error::Bounds)?)
         .ok_or(Error::Bounds)

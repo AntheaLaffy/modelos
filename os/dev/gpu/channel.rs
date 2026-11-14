@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Exclusive handoff of an initialized compute channel; post/poll never sleeps.
 use crate::gpu::{Error, Result};
+use crate::memory::table::Table;
 use core::{
     ptr::{read_volatile, write_volatile},
     sync::atomic::{fence, Ordering},
@@ -32,7 +33,7 @@ pub struct Pending {
     pub words: u32,
 }
 impl Pending {
-    const FREE: Self = Self {
+    pub const FREE: Self = Self {
         ticket: 0,
         release: core::ptr::null_mut(),
         value: 0,
@@ -40,15 +41,14 @@ impl Pending {
         words: 0,
     };
 }
-/// Deepest overlap this Channel will post. A layer's chain must not reuse a
-/// FIFO entry before the GPU consumed it, so the real bound is `entries-1`.
-pub const MAX_IN_FLIGHT: usize = 4;
+/// FIFO bookkeeping lives in an exact charged Object supplied by the owner.
+/// Its capacity follows the actual hardware ring, with no fixed model bound.
 #[repr(C)]
 pub struct Channel {
     aliases: Aliases,
     put: u32,
     next: u64,
-    pending: [Pending; MAX_IN_FLIGHT],
+    pending: Table<Pending>,
 }
 impl Channel {
     /// # Safety
@@ -58,11 +58,14 @@ impl Channel {
     /// Reading a producer/consumer cursor is not proof of this precondition.
     /// Blackwell does not publish GPGet at USERD+0x88. The owner must not submit
     /// elsewhere until this channel's last release completes and it is returned.
-    pub unsafe fn inherit_fenced(a: Aliases) -> Result<Self> {
+    /// The charged pending table is initialized, disjoint from every operand,
+    /// and retained until the empty Channel is handed back after its last fence.
+    pub unsafe fn inherit_fenced(a: Aliases, mut pending: Table<Pending>) -> Result<Self> {
         if a.fifo.is_null()
             || a.userd.is_null()
             || a.doorbell.is_null()
             || a.entries < 2
+            || pending.len() != a.entries as usize - 1
             || a.token == 0
             || a.userd_bytes < 0x90
             || a.doorbell_bytes < 0x94
@@ -77,11 +80,12 @@ impl Channel {
             return Err(Error::Invalid);
         }
         fence(Ordering::Acquire);
+        pending.fill(Pending::FREE);
         Ok(Self {
             aliases: a,
             put,
             next: 1,
-            pending: [Pending::FREE; MAX_IN_FLIGHT],
+            pending,
         })
     }
     /// The producer must adopt this index if the channel is handed back after
@@ -104,7 +108,7 @@ impl Channel {
     /// release word, so `entries-1` is the depth both this and the device allow.
     #[inline]
     pub fn depth(&self) -> usize {
-        core::cmp::min(self.aliases.entries as usize - 1, MAX_IN_FLIGHT)
+        self.pending.len()
     }
     #[inline]
     fn slot(&self, ticket: u64) -> Option<usize> {
@@ -193,7 +197,7 @@ impl Channel {
     /// outstanding Op is the one a caller should wait on. Null when nothing is
     /// pending, because there is nothing to wait on yet.
     pub fn release_word(&self) -> (*mut u32, u32) {
-        match self.pending.iter().find(|p| p.ticket != 0) {
+        match self.pending.iter().filter(|p| p.ticket != 0).min_by_key(|p| p.ticket) {
             Some(p) => (p.release, p.value),
             None => (core::ptr::null_mut(), 0),
         }
@@ -219,10 +223,11 @@ mod overlap_tests {
         fifo: [u64; 8],
         userd: [u32; 0x90 / 4],
         doorbell: [u32; 0x94 / 4],
+        pending: [Pending; 7],
     }
     impl Device {
         fn new() -> Self {
-            Self { fifo: [0; 8], userd: [0; 0x90 / 4], doorbell: [0; 0x94 / 4] }
+            Self { fifo: [0; 8], userd: [0; 0x90 / 4], doorbell: [0; 0x94 / 4], pending: [Pending::FREE;7] }
         }
         unsafe fn channel(&mut self) -> Channel {
             Channel::inherit_fenced(Aliases {
@@ -233,7 +238,7 @@ mod overlap_tests {
                 doorbell: self.doorbell.as_mut_ptr(),
                 doorbell_bytes: 0x94,
                 token: 7,
-            })
+            }, Table::from_raw_parts(self.pending.as_mut_ptr(), self.pending.len()))
             .unwrap()
         }
     }
@@ -241,7 +246,7 @@ mod overlap_tests {
     fn several_ops_overlap_and_each_retires_on_its_own_release() {
         let mut device = Device::new();
         let mut channel = unsafe { device.channel() };
-        assert_eq!(channel.depth(), 4); // min(entries-1, MAX_IN_FLIGHT)
+        assert_eq!(channel.depth(), 7); // actual entries minus one
         let mut a = 0u32;
         let mut b = 0u32;
         let first = unsafe { channel.post(0x1000, 4, &mut a, 1) }.unwrap();
@@ -277,13 +282,13 @@ mod overlap_tests {
     fn posting_stops_one_short_of_the_fifo_entries() {
         let mut device = Device::new();
         let mut channel = unsafe { device.channel() };
-        let mut words = [0u32; MAX_IN_FLIGHT];
-        let mut tickets = [0u64; MAX_IN_FLIGHT];
-        for n in 0..MAX_IN_FLIGHT {
+        let mut words = [0u32; 7];
+        let mut tickets = [0u64; 7];
+        for n in 0..7 {
             let push = 0x1000 + n as u64 * 0x100;
             tickets[n] = unsafe { channel.post(push, 4, &mut words[n], 1) }.unwrap();
         }
-        // A fifth post has no FIFO credit left even in a fresh region.
+        // The next post has no FIFO credit left even in a fresh region.
         assert!(unsafe { channel.post(0x9000, 4, &mut words[0], 1) }.is_err());
         // Retiring an older Op returns its credit for the next post.
         words[0] = 1;
@@ -301,4 +306,15 @@ mod overlap_tests {
         let (word, value) = channel.release_word();
         assert_eq!((word, value), (&mut a as *mut u32, 5));
     }
+    #[test]
+    fn recycled_slot_does_not_hide_an_older_outstanding_release() {
+        let mut device=Device::new(); let mut c=unsafe {device.channel()};
+        let (mut a,mut b,mut d)=(0,0,0);
+        let first=unsafe {c.post(0x1000,4,&mut a,1)}.unwrap();
+        unsafe {c.post(0x2000,4,&mut b,2)}.unwrap();
+        a=1;std::hint::black_box(&mut a);assert!(c.poll(first).unwrap());
+        unsafe {c.post(0x3000,4,&mut d,3)}.unwrap();
+        assert_eq!(c.release_word(),(&mut b as *mut u32,2));
+    }
+
 }
