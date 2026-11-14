@@ -123,6 +123,21 @@ How the moves happen:
 - **`codex` makes the build find modules by directory**, so that a move needs no edit to a build script.
 - **The ownership table above names today's paths.** It follows the files as they move.
 
+**Clutter and duplicated modules (quotes 281 and 282: "代码文件夹组织和低耦合也要做, 减少无意义的代码混乱或者模块重复, 确保设计良好合理").** Each lane cuts its code to the coupling rules in `docs/engineering.md` ("Low coupling, one module per function") as it moves it. The table lists the duplicates found in the tree on 11-14, from file names and line counts. The owning lane checks each one, and merges or deletes:
+
+| Duplicate or clutter | Where it is today | Becomes | Lane |
+|---|---|---|---|
+| Four owner loops, where the design has one owner core | `serve/core/engine.c`, `serve/offload/model.c`, `serve/engine/native-owner.c`, `serve/engine/native-vllm-owner.c` | One owner loop in `os/engine`. The native Qwen path moves onto it | `dma` (the loop), `codex` (the native Qwen path) |
+| Three memory and placement modules | `serve/memory/` (C), `serve/core/src/memory.rs` and `objects.rs`, `os/mem` | `os/mem` | `kv` |
+| Three policy places | `serve/memory/policy.c`, `serve/core/idle-policy.h`, `os/engine/policy` | `os/engine/policy` | `flash` |
+| Image code in four places | `os/image` (Rust), `serve/engine/native-image*`, `serve/core/image.h` and `strata-image.c`, `serve/image/*.py` | `os/image` at run time, one build-time tool | `codex` |
+| Runtime files named after another engine | `serve/core/strata-*.c` (about ten files), `serve/engine/native-vllm-*` | Named for what each does, in its module | Each file's owner |
+| GPU code over four directories | `serve/gpu-native`, `serve/gpu-l1`, `serve/hw`, `serve/engine` | `os/dev/gpu` plus `kernels/` | `dma`, `codex`, `kv` by mechanism |
+| Two HTTP and tokenizer paths | `serve/core/http-owner.c`, `serve/cpu-text/` | `os/server` | `flash` |
+| Old bench scripts beside the one entry point | `serve/perf/` (13 files) | `eval/`; evidence that `results/` cites is kept | `flash` |
+| Capture tools in three places | `serve/kernels/`, `serve/gpu-l1/production` and `generic`, `bootstrap/` | One capture tool | `codex` |
+
+
 ## Landing the architecture (08:00 UTC on 11-14, quote 265)
 The operator: "你去吧这些架构都落地, 我们说的这些也都用上, 所有 lane 转去落地, 确保只有一个 代码. 按照良好的开源项目的形态去做. 速度先不测试. 旧的不合理的删掉, 确保完整符合设计先."
 

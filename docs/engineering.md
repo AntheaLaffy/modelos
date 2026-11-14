@@ -34,6 +34,22 @@ Named for what each part is. Nothing is named after a lane, a milestone or a run
 
 Moves happen one directory per commit, after the code in that directory is clean. No big-bang rename while three lanes share the tree.
 
+## Low coupling, one module per function (quotes 281 and 282)
+
+The operator: "代码文件夹组织和低耦合也要做, 减少无意义的代码混乱或者模块重复, 确保设计良好合理".
+
+- **One module per function.** Each function of the system has one implementation, in one directory. When two modules do the same job, one is merged into the other and the rest is deleted in the same change.
+- **One public interface per module**, at the module's root (`mod.rs`, or one header for C kept from Linux). The module's README describes it. Other modules use only that interface, never its internal files.
+- **Dependencies point one way:**
+  - `os/engine` uses `os/image`, `os/mem` and `os/dev`;
+  - `os/image` and `os/mem` use `os/dev`;
+  - `os/dev` knows no model, Request or policy;
+  - `os/engine/policy` reads observations and writes tables, and calls no mechanism directly.
+- **No model or engine names under `os/`.** Model facts live in `models/`. Code taken from another engine is named for what it does, not for its source.
+- **Each type has one owner module**, and every other module imports it from there.
+- **No mutable state shared across modules.** A module's state is reached only through its interface.
+- **An interface change is announced** in COORDINATION.md by the lane that owns the module.
+
 ## Adding a model
 
 **Goal: a new model of a known architecture is one catalog file and one command, with no change to the OS, the engine, the server or the tests. A new architecture adds one directory under `models/`.**
