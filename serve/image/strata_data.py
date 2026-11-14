@@ -167,10 +167,12 @@ def prepare(config, header, *, programs=None, graphs=None):
         prefill_lines += weight_lines
         state_lines, prefill_report['state'] = prefill_state(config['prefill_state'])
         prefill_lines += state_lines
+        if config.get('checkpoint_state'):
+            prefill_report['state']['checkpoint_layout']=str(Path(config['checkpoint_state']).resolve())
         from serve.image.checkpoint import initial as initial_checkpoint
-        arguments = json.loads((Path(m['source_run'])/'config.json').read_text())['args']
         checkpoint_bytes=initial_checkpoint(json.loads(Path(config['prefill_state']).read_text()),
-            prefill_report['weights']['geometry'],int(arguments[arguments.index('--max-context')+1]))
+            prefill_report['weights']['geometry'],int(arguments[arguments.index('--max-context')+1]),
+            layout=config.get('checkpoint_state'),source=m)
     prefill_bytes = prefill_source.stat().st_size if prefill_source is not None else 0
     payload, control_lines, control_report = controls(config.get('control_directory'), m, raw, header, aliases, text_bytes+prefill_bytes)
     text_offset = payload.stat().st_size

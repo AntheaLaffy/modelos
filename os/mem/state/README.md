@@ -24,3 +24,17 @@ bridge in serve/offload: checkpoint-schema-test.py, checkpoint-state-test.py,
 checkpoint-position-test.py and state-image-test.py. Those link this actual
 module. Transport fixtures test the same module with actual DMA/channel ports.
 These are function and lifetime checks, not GPU arithmetic or performance claims.
+
+The Image producer's offload_data.checkpoint_state input can carry the complete
+same-source running/main/draft layout from tools/offload/checkpoint_state.py.
+The one checkpoint encoder checks source initialization identity, typed GGUF
+running geometry, original pool operands, rotary metadata and draft transforms.
+It emits the same schema used by initialized-only inputs. The provider binds
+all pool descriptors but projects out positional cells for initial restore;
+initial page maps are never presented as a live cache receipt.
+
+serve/image/test_checkpoint.py checks source/format/operand rejection.
+serve/offload/state-image-test.py also sends a complete schema with nonidentity
+maps through the actual Image decoder, C provider header and Memory binder.
+The retained256K source uses12main pools and1draft, but source admission and a
+plan remain distinct from serving a long prompt or reusing a committed prefix.

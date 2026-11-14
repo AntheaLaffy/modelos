@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Encode the Memory checkpoint schema; every value comes from admitted metadata."""
 import struct
+from pathlib import Path
+from serve.image.metadata import read_json
 HEADER=struct.Struct("<8sII5Q10I")
 QSA=struct.Struct("<4Q2I")
 Q8=struct.Struct("<5Q10I")
@@ -35,12 +37,14 @@ def encode(layout,page_maps,context):
     return bytes(out)
 
 
-def initial(state, geometry, context):
+def initial(state, geometry, context, *, layout=None, source=None):
     """Initial running state from original Program operands and GGUF geometry.
 
     Original conversation_state.cpp uses NG_HIST=9 and four-token index
     blocks. These are model ABI dimensions, independent of allocation sizes.
-    No positional cells are valid in the initialized version.
+    No positional cells are valid in the initialized version. A complete
+    same-source layout may also carry the original main/draft pool geometry
+    and INITIAL page maps. Those are not live-map or checkpoint receipts.
     """
     layers=geometry["layers"]-len(state["qsa"])
     if layers<=0 or state["gdn_conv"]<=state["gdn_state"]:
@@ -52,4 +56,24 @@ def initial(state, geometry, context):
                  ple=state["ple_history"],ple_bytes=9*geometry["n"]*geometry["hc"]*4,
                  gdn_layers=layers,qsa_layers=len(qsa),index_width=geometry["idx_dim"],
                  index_block=4,qsa=qsa)
-    return encode(dict(running=running,page_map_bytes=0),b"",context)
+    if layout is None:
+        return encode(dict(running=running,page_map_bytes=0),b"",context)
+    path=Path(layout);full=read_json(path.read_text())
+    if (source is None or full.get("format")!="modelos-checkpoint-layout-v1"
+        or Path(full["source_state"]).resolve()!=Path(source["source_state"]).resolve()
+        or full["initial_checkpoint"]!=source["initial"] or full["initial_seq"]!=source["initial_seq"]):
+        raise ValueError("Checkpoint layout must name the same initialized source version")
+    if (full["running"]!=running or full["history_rows"]!=9
+        or full["hc"]!=geometry["hc"] or full["embedding"]!=geometry["n"]
+        or full["source_rotary"]!=state["rope"]
+        or full["draft_key_transforms"]!=state["draft_qsa"]["key_transforms"]):
+        raise ValueError("Checkpoint layout differs from original model state")
+    if len(full["positional"])!=len(state["qsa"])+1:
+        raise ValueError("Checkpoint layout omits main/draft positional state")
+    pairs=dict(key="k",value="v",key_scale="k_scale",value_scale="v_scale",
+               kv_heads="kv_heads",head_dim="head_dim",page_size="page_size")
+    for q,original in zip(full["positional"],[*state["qsa"],state["draft_qsa"]]):
+        if any(q[name]!=original[field] for name,field in pairs.items()):
+            raise ValueError("Checkpoint positional operands differ from original Program")
+    pages=(path.parent/full["page_maps"]).read_bytes()
+    return encode(full,pages,context)

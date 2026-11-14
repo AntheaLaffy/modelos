@@ -11,8 +11,8 @@ from serve.image.test_flash_descriptor import encode,programs,tensors
 state=dict(gdn_state=0x10000,gdn_conv=0x10020,gdn_layer_floats=16,ple_history=0x20000,
            qsa=[dict(idx_tail=0x30000,idx_dead=0x30180,idx_block_pos=0x30200,idx_pooled=0x31000,max_cells=128)])
 schema=initial(state,dict(layers=2,n=4,hc=1,idx_dim=32),128)
-def image(checkpoint):
-    return schema+encode(payload_bytes=len(schema),name="Flash",context=128,vocab=100,
+def image(checkpoint,blob=schema):
+    return blob+encode(payload_bytes=len(blob),name="Flash",context=128,vocab=100,
         programs=programs(),data=tensors(0x7000000000),controls=tensors(0x7100000000,1),
         state=checkpoint)
 C=r"""
@@ -43,7 +43,7 @@ static void *read_file(const char *path,u64 *n){
  void*p=malloc(*n);assert(p&&fread(p,*n,1,f)==1);fclose(f);return p;
 }
 int main(int argc,char**argv){
- assert(argc==3);struct joint_owner owner={0};owner.description.context=128;
+ assert(argc==4);struct joint_owner owner={0};owner.description.context=128;
  struct mos_checkpoint_region regions[5];owner.state_regions=regions;owner.state_regions_capacity=5;
  owner.load_raw=read_file(argv[1],&owner.load_raw_bytes);
  assert(!joint_state_schema(&owner)&&owner.state_regions_count==5);
@@ -57,6 +57,11 @@ int main(int argc,char**argv){
  assert(joint_state_schema(&owner)==-EINVAL&&owner.state_regions_count==91);
  free(raw);owner.load_raw=read_file(argv[2],&owner.load_raw_bytes);
  assert(joint_state_schema(&owner)==-ENODATA&&owner.state_regions_count==91);
+ free((void*)owner.load_raw);owner.load_raw=read_file(argv[3],&owner.load_raw_bytes);
+ struct mos_checkpoint_q8 scratch[2];owner.state_q8=scratch;owner.state_q8_capacity=2;
+ assert(!joint_state_schema(&owner)&&owner.state_regions_count==5);
+ assert(scratch[0].page_table[0]==1&&scratch[0].page_table[1]==0);
+ assert(scratch[1].layer==1&&!scratch[1].pooled);
  free((void*)owner.load_raw);return 0;
 }
 """
@@ -64,6 +69,10 @@ with tempfile.TemporaryDirectory(prefix="modelos-state-image-") as temporary:
     d=Path(temporary)
     (d/"full.bin").write_bytes(image(dict(offset=0,bytes=len(schema))))
     (d/"missing.bin").write_bytes(image(None));(d/"check.c").write_text(C)
+    from serve.image.test_checkpoint import inputs
+    profile,geometry,source,_,_=inputs(d)
+    full=initial(profile,geometry,128,layout=d/"layout.json",source=source)
+    (d/"positional.bin").write_bytes(image(dict(offset=0,bytes=len(full)),full))
     modules={"image":"os/image/mod.rs","memory":"os/mem/mod.rs","models":"models/mod.rs",
              "state":"os/mem/state/mod.rs"}
     (d/"host.rs").write_text("\n".join('#[path="'+str(ROOT/path)+'"] mod '+name+';' for name,path in modules.items()))
@@ -72,5 +81,5 @@ with tempfile.TemporaryDirectory(prefix="modelos-state-image-") as temporary:
     subprocess.run(["cc","-std=gnu11","-Wall","-Wextra","-Werror","-Wno-unused-function",
                     "-ffunction-sections","-fdata-sections","-I",str(ROOT),str(d/"check.c"),str(d/"host.a"),
                     "-Wl,--gc-sections","-ldl","-lpthread","-lm","-o",str(d/"check")],check=True)
-    subprocess.run([str(d/"check"),str(d/"full.bin"),str(d/"missing.bin")],check=True)
-print("PASS actual Image->provider->Memory initial state binding; missing/context/corruption unpublished")
+    subprocess.run([str(d/"check"),str(d/"full.bin"),str(d/"missing.bin"),str(d/"positional.bin")],check=True)
+print("PASS actual Image->provider->Memory initial/full-schema binding; nonidentity maps, missing/context/corruption unpublished")
