@@ -155,8 +155,9 @@ model_dir = Path(model["directory"])
 model_manifest = native_catalog[0]['manifest']
 from serve.image.model_disk import describe as describe_model_disk
 model_disk = describe_model_disk(model, model_manifest)
-from serve.image.model_disk import text_inputs as native_text_inputs
-native_tokenizer = Path(model["tokenizer"]) if model.get("tokenizer") else paths["models"] / "qwen3-0.6b/hf/tokenizer.json"
+from serve.image.model_disk import text_inputs as native_text_inputs, tokenizer_input, reference_input
+native_tokenizer = tokenizer_input(native_catalog[0])
+oracle, reference = reference_input(image_inputs)
 native_text_catalog = native_text_inputs(native_catalog, native_tokenizer)
 from serve.image.native_descriptor import read_published as read_native_header
 with (model_dir / model_manifest["payload"]["file"]).open("rb") as stream:
@@ -255,7 +256,6 @@ if strata_data_report and Path(strata_data_report["source_catalog"]).resolve() !
     + '"\n'
 )
 # The disk contains tokenizer, semantic weights/programs and bootstrap only.
-reference = json.loads((paths["references"] / "text-reference.json").read_text())[0]
 inputs = reference["input_ids"]
 outputs = reference["output_ids"]
 fixture = (
@@ -367,18 +367,17 @@ run(
 build_client(OUT / "client")
 restore_role_source()
 atexit.unregister(restore_role_source)
-oracle = paths["references"] / "text-reference.json"
 # The prepared reference predates the complete provenance schema. Preserve its
 # known origin and disclose missing worker/configuration pins, rather than
 # inventing them. The framework must label this image diagnostic.
 oracle_provenance = dict(
-    engine="SGLang",
-    version="0.5.23",
-    model="Qwen3-0.6B",
-    dtype="BF16",
+    engine=image_inputs.get("reference_provenance",{}).get("engine"),
+    version=image_inputs.get("reference_provenance",{}).get("version"),
+    model=model_manifest["catalog"]["name"],
+    dtype=model_manifest["configuration"]["torch_dtype"],
     reference=str(oracle),
     worker_commit=None,
-    missing=["worker_commit", "configuration"],
+    missing=["worker_commit", "configuration", "engine", "version"],
     boundary="prepared independent original-worker text and token oracle",
     diagnostic=True,
 )

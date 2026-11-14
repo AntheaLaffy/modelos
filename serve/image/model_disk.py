@@ -79,6 +79,32 @@ def source_input(data_report, native_catalog, programs, initializer, output):
     return disk
 
 
+def tokenizer_input(row):
+    """The selected Image names its codec, explicitly or via its checkpoint."""
+    model,manifest=row['model'],row['manifest']
+    name=model.get('tokenizer')
+    if name is None:
+        checkpoint=manifest.get('checkpoint',{}).get('path')
+        if not checkpoint:raise ValueError('Native Image needs an explicit checkpoint tokenizer')
+        name=Path(checkpoint).parent/'tokenizer.json'
+    return Path(name).resolve()
+
+
+def reference_input(inputs):
+    """An independent reference is an explicit evaluation input, not a model default."""
+    name=inputs.get('text_reference')
+    if not name:raise ValueError('Build inputs must name their independent text_reference')
+    path=Path(name).resolve()
+    rows=json.loads(path.read_text())
+    if not isinstance(rows,list) or not rows or not isinstance(rows[0],dict):
+        raise ValueError('Invalid independent text reference')
+    row=rows[0]
+    if any(not isinstance(row.get(k),list) or not row[k] or
+           any(type(x) is not int or x<0 or x>0xffffffff for x in row[k]) for k in ('input_ids','output_ids')):
+        raise ValueError('Invalid independent text reference token arrays')
+    return path,row
+
+
 def text_inputs(catalog, tokenizer):
     """Bind one explicit immutable codec to compatible native catalogue inputs.
 
@@ -91,13 +117,8 @@ def text_inputs(catalog, tokenizer):
     if not expected:raise ValueError('Empty native tokenizer input')
     result=[]
     for row in catalog:
-        model, manifest = row['model'], row['manifest']
-        name = model.get('tokenizer')
-        if name is None:
-            checkpoint = manifest.get('checkpoint', {}).get('path')
-            if not checkpoint:raise ValueError('Native Image needs an explicit checkpoint tokenizer')
-            name = Path(checkpoint).parent/'tokenizer.json'
-        path=Path(name).resolve()
+        manifest=row['manifest']
+        path=tokenizer_input(row)
         if path.read_bytes()!=expected:
             raise ValueError('Native catalogue tokenizer differs from the shared text input')
         result.append(dict(catalog=manifest.get('catalog',{}),path=str(path),bytes=len(expected),

@@ -5,10 +5,6 @@
   "native_kernel": {
     "bundle": "/workspaces/modelos/assets/native-kernels-r1"
   },
-  "native_model": {
-    "directory": "/workspaces/modelos/assets/qwen3-0.6b-native-image-runtime-v3-r1",
-    "disk_device": "vda"
-  },
   "native_boot": {
     "directory": "/workspaces/modelos/assets/native-capacity-boot-r3/input",
     "program": {
@@ -45,5 +41,16 @@
     "live_bindings": "/workspaces/core/mtp-family/family/same-source-r1/live.json"
   },
   "gpu_path": "native",
-  "catalog": "models/catalog/qwen3-0.6b.toml"
+  "catalog": "models/catalog/qwen3-0.6b.toml",
+  "native_models": [
+    {
+      "directory": "/workspaces/modelos/assets/qwen3-0.6b-native-image-runtime-v3-r1",
+      "disk_device": "vda"
+    },
+    {
+      "directory": "/workspaces/modelos/assets/qwen3-8b-native-image-runtime-v3-r1",
+      "disk_device": "vdb"
+    }
+  ],
+  "text_reference": "/workspaces/modelos/references/text-reference.json"
 }
