@@ -134,7 +134,8 @@ struct joint_owner {
  struct joint_object text_meta,text_linear,text_table;
  struct mos_text_model *text;const void *text_json;
  u32 text_phase;int text_result;
- struct mos_native_channel channel,copy_channel;u64 copy_lease;
+ struct mos_native_channel channel,copy_channel,upload_channel;u64 copy_lease,upload_lease;
+ bool copy_initialized,upload_initialized;
  u64 patch_steps,patch_points,patch_invalid;
  struct mos_strata_graph_submission *submissions;
  struct mos_strata_graph_fence *fences;
@@ -968,23 +969,42 @@ static int joint_channel_get(struct joint_owner *o) {
  * the compute channel. */
 static int joint_copy_get(struct joint_owner *o) {
  o->prefill.use_cc=false;
- u32 index=m3_native_copy_channel();
- if(!o->policy.use_copy_channel||index==~0U)return 0;
- if(!o->copy_lease) {
+ if((o->copy_lease&&!o->copy_initialized)||(o->upload_lease&&!o->upload_initialized))return -EUCLEAN;
+ if(!o->policy.use_copy_channel)return 0;
+ struct mos_native_channel *channels[]={&o->copy_channel,&o->upload_channel};
+ u64 *leases[]={&o->copy_lease,&o->upload_lease};
+ bool *initialized[]={&o->copy_initialized,&o->upload_initialized};
+ for(u32 n=0;n<ARRAY_SIZE(channels);n++) {
+  if(*leases[n])continue;
+  u32 index=m3_native_copy_channel();if(index==~0U)break;
   struct mos_native_aliases aliases;
-  if(m3_native_channel_acquire_on(index,&aliases,&o->copy_lease)){o->copy_lease=0;return 0;}
+  int rc=m3_native_channel_acquire_on(index,&aliases,leases[n]);
+  if(rc){if(*leases[n])return -EUCLEAN;break;}
+  if(!*leases[n])return -EUCLEAN;
   struct mos_native_channel_aliases native_aliases;memcpy(&native_aliases,&aliases,sizeof(aliases));
-  if(mos_native_channel_init(&o->copy_channel,&native_aliases)){m3_native_channel_release(o->copy_lease,0);o->copy_lease=0;return 0;}
+  rc=mos_native_channel_init(channels[n],&native_aliases);
+  if(rc)return -EUCLEAN; /* An acquired, uninitialized lease remains owned. */
+  *initialized[n]=true;
  }
- o->prefill.use_cc=true;return 0;
+ o->prefill.use_cc=o->copy_lease!=0;
+ pr_info("ROLE_FLASH_COPY_CHANNELS queues=%u expert_token=%u descriptor_token=%u\n",
+  (u32)!!o->copy_lease+(u32)!!o->upload_lease,o->copy_lease?o->copy_channel.aliases.token:0,
+  o->upload_lease?o->upload_channel.aliases.token:0);
+ return 0;
 }
 static int joint_copy_put(struct joint_owner *o) {
- if(o->prefill.cticket||(o->prefill.disk_ticket&&o->prefill.disk_cc))return -EBUSY;
+ if(o->prefill.cticket||o->prefill.upload_ticket||(o->prefill.disk_ticket&&o->prefill.disk_cc))return -EBUSY;
+ if((o->copy_lease&&!o->copy_initialized)||(o->upload_lease&&!o->upload_initialized))return -EUCLEAN;
+ if(o->upload_lease) {
+  int rc=m3_native_channel_release(o->upload_lease,mos_native_put(&o->upload_channel));if(rc)return rc;
+  o->upload_lease=0;o->upload_initialized=false;
+ }
+ if(o->copy_lease) {
+  int rc=m3_native_channel_release(o->copy_lease,mos_native_put(&o->copy_channel));if(rc)return rc;
+  o->copy_lease=0;o->copy_initialized=false;
+ }
  o->prefill.use_cc=false;
- if(!o->copy_lease)return 0;
- int rc=m3_native_channel_release(o->copy_lease,mos_native_put(&o->copy_channel));
- if(!rc)o->copy_lease=0;
- return rc;
+ return 0;
 }
 static int joint_channel_put(struct joint_owner *o) {
  if(o->prefill.ticket||(o->prefill.disk_ticket&&!o->prefill.disk_cc))return -EBUSY;
@@ -1792,7 +1812,7 @@ FLASH_API int mos_strata_model_prompt(void *model,const int *tokens,mos_u32 coun
  joint_prefill_knobs(o);
  u64 begin=role_now_ns();
  int rc=joint_channel_get(o);if(rc)return rc;
- joint_copy_get(o);
+ rc=joint_copy_get(o);if(rc)return rc;
  rc=prefill_prompt(o,tokens,count,position);
  if(!rc)o->context_current=true;
  int cput=joint_copy_put(o);
@@ -1815,7 +1835,7 @@ FLASH_API int mos_strata_model_prompt_multi(void *model,const int *tokens,const 
  joint_prefill_knobs(o);
  u64 begin=role_now_ns();
  int rc=joint_channel_get(o);if(rc)return rc;
- joint_copy_get(o);
+ rc=joint_copy_get(o);if(rc)return rc;
  rc=prefill_prompt_multi(o,tokens,counts,banks,n);
  if(!rc) {
   struct mos_state_commit committed[MOS_STRATA_SLOTS];u32 row=0;

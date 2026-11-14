@@ -104,8 +104,8 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
  * producer last held the channel. */
 static int prefill_run_start(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
- if(p->ticket||p->cticket)return -EBUSY;
- p->run=(struct mos_native_program_list){0};p->d_value=p->c_value=0;p->copies=0;p->cwords=p->use_cc?PF_PUBLISH_WORDS:0;p->cticket=0;
+ if(p->ticket||p->cticket||p->upload_ticket)return -EBUSY;
+ p->run=(struct mos_native_program_list){0};p->d_value=p->c_value=0;p->copies=0;p->cwords=p->use_cc&&!o->upload_lease?PF_PUBLISH_WORDS:0;p->cticket=0;
  p->share_gpu_pending=false;memset((u8 *)p->push.cpu+PF_SEM_G0,0,32);
  p->gpu_last_ns=0;p->ring_wait=0;p->ring_epoch=0;
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_RING),0);
@@ -197,21 +197,28 @@ static int prefill_run_post(struct joint_owner *o) {
   rc=mos_native_dma_batch_pushbuffer(&c,1,at,(p->push.bytes-PF_PUSH)/sizeof(u32)-p->push_words,&n);if(rc)return rc;
   p->push_words+=n;p->d2h=false;
  }
- if(p->use_cc&&p->cwords) {   /* the copies start at once on their own engine; the chains wait for them on the semaphore */
-  /* First publish this run's QMDs/arguments. The compute stream's LIST
-   * acquire replaces the separate descriptor post and host round trip.
-   * Every source and command stays owned through BOTH final tickets. */
+ if(p->use_cc) {
+  /* LIST publishes immutable descriptors and grouping tables. With two
+   * leases it has its own CE/runlist; Expert transfers start independently.
+   * Compute's LIST acquire joins the publication without a host round trip. */
   struct mos_native_dma publish[]={{p->stage.va,p->list.va,p->push.va+PF_SEM_LIST,p->run.used,1},
    {p->host.va,p->group_tables.va,p->push.va+PF_SEM_LIST,p->table_bytes,1}};size_t words;
-  /* CPU keeps the mapped grouping/readback view. All GPU consumers read a
-   * VRAM mirror, as Strata's slot_dev/src_dev/bounds_dev do. LIST releases
-   * only after BOTH ordered transfers, including the non-CE fallback above. */
-  rc=mos_native_dma_batch_pushbuffer(publish,2,(u32 *)p->cpush.cpu,PF_PUBLISH_WORDS,&words);if(rc)return rc;
-  p->cticket=0;
-  u32 done=p->c_value?PF_SEM_C:PF_SEM_LIST,value=p->c_value?p->c_value:1;
-  rc=mos_native_post(&o->copy_channel,p->cpush.va,p->cwords,(u32 *)((u8 *)p->push.cpu+done),value,&p->cticket);if(rc)return rc;
+  u32 *commands=(u32 *)((u8 *)p->push.cpu+PF_LIST_PUSH);
+  rc=mos_native_dma_batch_pushbuffer(publish,2,commands,PF_PUBLISH_WORDS,&words);if(rc)return rc;
+  if(o->upload_lease) {
+   rc=mos_native_post(&o->upload_channel,p->push.va+PF_LIST_PUSH,words,
+    (u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),1,&p->upload_ticket);if(rc)return rc;
+  } else {
+   memcpy(p->cpush.cpu,commands,words*sizeof(u32));
+  }
   p->table_dma_bytes+=p->table_bytes;
+  if(p->cwords) {
+   u32 done=p->c_value?PF_SEM_C:PF_SEM_LIST,value=p->c_value?p->c_value:1;
+   rc=mos_native_post(&o->copy_channel,p->cpush.va,p->cwords,
+    (u32 *)((u8 *)p->push.cpu+done),value,&p->cticket);if(rc)return rc;
+  }
  }
+
  p->ticket=0;
  /* Retire the auto route's secondary SYS timestamp, including the arm
   * without H readback, at the actual route QMD completion. */
@@ -1286,6 +1293,11 @@ static int prefill_submit(struct joint_owner *o) {
   rc=cr==1?0:cr?cr:-EUCLEAN; /* Contradictory completion retains the lease. */
   if(cr==1)p->cticket=0;
  }
+ if(!rc&&p->upload_ticket) { /* LIST is included in the terminal Run fence. */
+  int cr=mos_native_poll(&o->upload_channel,p->upload_ticket);
+  rc=cr==1?0:cr?cr:-EUCLEAN;
+  if(cr==1)p->upload_ticket=0;
+ }
  if(rc==-ETIMEDOUT)pr_err("ROLE_FLASH_PREFILL_HANG sem_d=%u d_value=%u sem_c=%u c_value=%u\n",READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D)),p->d_value,READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C)),p->c_value);
  p->complete_wait_ns+=role_now_ns()-waiting;
  {u64 w=role_now_ns()-begin;p->wait_ns+=w;p->runs++;
@@ -1552,6 +1564,7 @@ static int prefill_drain(struct joint_owner *o) {
 
  if(p->ticket){rc=mos_native_poll(&o->channel,p->ticket);if(rc!=1)return rc;p->ticket=0;}
  if(p->cticket){rc=mos_native_poll(&o->copy_channel,p->cticket);if(rc!=1)return rc;p->cticket=0;}
+ if(p->upload_ticket){rc=mos_native_poll(&o->upload_channel,p->upload_ticket);if(rc!=1)return rc;p->upload_ticket=0;}
  return 1;
 }
 /* Retire after every prompt launch fenced (close runs with no Step). */

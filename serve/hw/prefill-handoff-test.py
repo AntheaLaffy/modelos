@@ -35,24 +35,25 @@ struct prefill_path {
  struct {u32 count,*last;} run;
  u32 copies,stamp_armed,stamp_n,**stamp_q;
  struct {u64 va;} stamp;
- u64 ticket,cticket;u32 cpu_n_tasks,use_cc,cwords;
+ u64 ticket,cticket,upload_ticket;u32 cpu_n_tasks,use_cc,cwords;
  struct {void *cpu;} push;
  u32 d_value,c_value;
  u64 wait_ns,runs,run_us[64],run_mb[64],copy_bytes,last_bytes,copy_count;
  u64 upload_ns,post_ns,complete_wait_ns;
  u64 share_last_copies,share_gpu_ns[48],share_gpu_n[48];u32 walk_layer;
 };
-struct joint_owner {struct prefill_path prefill;int copy_channel;};
+struct joint_owner {struct prefill_path prefill;int copy_channel,upload_channel;};
 static u32 sem[32],need_cpu,cpu_done,waits,hold_readback,posted;
 static u64 ticks;
-static int copy_result=1;static u32 copy_polls;
+static int copy_result=1,upload_result=1;static u32 copy_polls,upload_polls,use_upload;
 static u64 role_now_ns(void) {return ticks++*1000000000ULL;}
 static int prefill_run_copy(struct joint_owner *o) {(void)o;return 0;}
 static int prefill_run_post(struct joint_owner *o) {
  posted=1;o->prefill.ticket=11;
  /* H refers to the NEXT route. Its transfer follows the previous CPU join. */
  sem[PF_SEM_H/4]=(need_cpu||hold_readback)?0:1;
- if(o->prefill.use_cc)o->prefill.cticket=7;return 0;
+ if(o->prefill.use_cc)o->prefill.cticket=7;
+ if(use_upload)o->prefill.upload_ticket=8;return 0;
 }
 static int prefill_cpu_run(struct joint_owner *o) {
  /* PREVIOUS hmix was fenced before these tasks were constructed. */
@@ -67,7 +68,7 @@ static int prefill_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
 }
 static void prefill_share_observe_gpu(struct joint_owner *o) {(void)o;}
 static void prefill_share_observe_wall(struct joint_owner *o) {(void)o;}
-static int mos_native_poll(void *channel,u64 ticket) {(void)channel;if(ticket!=7)return -EINVAL;copy_polls++;return copy_result;}
+static int mos_native_poll(void *channel,u64 ticket) {(void)channel;if(ticket==8){upload_polls++;return upload_result;}if(ticket!=7)return -EINVAL;copy_polls++;return copy_result;}
 '''
 main = r'''
 int main(void) {
@@ -107,6 +108,14 @@ int main(void) {
   int rc=prefill_submit(&owner);
   if(rc!=-EUCLEAN||p->cticket!=7||copy_polls!=1 )return 1;
   copy_result=1;
+ }
+ /* The second CE's credit also retires once, never via another wait. */
+ {
+  struct joint_owner owner={0};struct prefill_path *p=&owner.prefill;
+  use_upload=1;upload_result=0;upload_polls=copy_polls=0;waits=0;
+  p->run.count=1;p->push.cpu=sem;p->use_cc=1;
+  int rc=prefill_submit(&owner);
+  if(rc!=-EUCLEAN||p->cticket||p->upload_ticket!=8||copy_polls!=1||upload_polls!=1||waits!=1)return 1;
  }
  puts("PASS: CPU-before-next-H liveness and real readback timeout preservation");
  return 0;

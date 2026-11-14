@@ -323,3 +323,14 @@ pending result retains ownership. Disk flushes use the same completion rule.
 The main prompt route/walk still submits per layer and remains to be replaced
 by device-driven grouping and split decisions. The adjacent handoff and share
 command checks cover this completion protocol, not output arithmetic.
+
+
+Prompt publication uses two available copy-engine leases on their independent
+runlists: one publishes descriptors and grouping tables with the LIST release,
+and the other streams Expert/ring copies with C releases. The compute stream
+joins LIST, C and optional H readback before its single terminal Run receipt.
+A descriptor-only Run does not consume Expert-channel FIFO credit. When only
+one copy channel is available, the same descriptor publication precedes its
+Expert transfers there. Every ticket survives a later publication error;
+lease return waits for all credits, and uncertain initialization stays owned.
+The adjacent channel and command fixtures cover these lifetime boundaries.

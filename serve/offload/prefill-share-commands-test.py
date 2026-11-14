@@ -50,7 +50,7 @@ struct prefill_path {
  u32 qmd_time_marks,ce_time_marks;
  struct {bool active;} ple_job;
  struct mos_expert_input disk_input;u64 disk_ticket;bool disk_cc;u32 ring_epoch;
- u32 share_wall_route,share_wall_set,d2h,d2h_rows;u64 ticket,cticket;
+ u32 share_wall_route,share_wall_set,d2h,d2h_rows;u64 ticket,cticket,upload_ticket;
  u32 share_gpu_pending;
  u64 gpu_last_ns,runs;
  struct buffer hmix;struct {u64 mixed;} buf;
@@ -59,22 +59,26 @@ static int mos_expert_input_poll_unused(struct mos_expert_input *i) {assert(!i);
 #define mos_expert_input_poll mos_expert_input_poll_unused
 static int mos_expert_input_retire_unused(struct mos_expert_input *i) {assert(!i);return -16;}
 #define mos_expert_input_retire mos_expert_input_retire_unused
-struct joint_owner {struct prefill_path prefill;struct mos_native_channel channel,copy_channel;};
+struct joint_owner {struct prefill_path prefill;struct mos_native_channel channel,copy_channel,upload_channel;u64 upload_lease;};
 struct mos_prefill_geometry {u32 n;};
 static const struct mos_prefill_geometry mos_prefill_geometry={2048};
 static int prefill_ple_progress(struct prefill_path *p) {assert(!p->ple_job.active);return 1;}
 static u32 *posted_done;static u32 posted_value;
 static u32 *copy_done;static u32 copy_value,expert_pipelines,ordered_publish;
-static int compute_poll=1,copy_poll=1;
+static int compute_poll=1,copy_poll=1,upload_poll=1,fail_compute;
+static u32 *upload_done;static u32 upload_value;
 static int joint_context_registers(struct joint_owner *o,u32 *words,u32 cap) {
  (void)o;(void)words;(void)cap;return 0;
 }
 int mos_native_poll(struct mos_native_channel *channel,u64 ticket) {
- assert(ticket);return channel->aliases.token==77?copy_poll:compute_poll;
+ assert(ticket);return channel->aliases.token==77?copy_poll:channel->aliases.token==88?upload_poll:compute_poll;
 }
 int mos_native_post(struct mos_native_channel *channel,u64 push,u32 words,u32 *done,u32 value,u64 *ticket) {
- (void)push;(void)words;*ticket=1;posted_done=done;posted_value=value;
- if(channel->aliases.token==77){copy_done=done;copy_value=value;}return 0;
+ (void)push;(void)words;
+ if(channel->aliases.token!=77&&channel->aliases.token!=88&&fail_compute){*ticket=0;return -EIO;}
+ *ticket=1;posted_done=done;posted_value=value;
+ if(channel->aliases.token==77){copy_done=done;copy_value=value;}
+ if(channel->aliases.token==88){upload_done=done;upload_value=value;}return 0;
 }
 int mos_native_dma_pushbuffer(const struct mos_native_dma *c,u32 *out) {
  assert(c->source==0x90000 && c->destination==0xa0000 && c->release==0x10000+PF_SEM_LIST && c->bytes==4096 && c->value==1);
@@ -258,6 +262,30 @@ int main(void) {
  u32 *marker=push+PF_PUSH/4+start;
  assert(marker[6]==0x20018000 && marker[7]==0xcab5 && marker[11]==1);
  assert(marker[14]==0x20050017 && marker[19]==4099);
+ /* Both copy engines now have their own publication and credit. The
+  * descriptor CE fences LIST; Expert CE commands contain no descriptor DMA. */
+ owner.upload_lease=2;owner.upload_channel.aliases.token=88;
+ assert(!prefill_run_start(&owner));assert(p->cwords==0);
+ p->run.count=1;p->run.root=0x60000;p->run.used=4096;p->copies=2;
+ assert(!prefill_run_post(&owner));
+ assert(upload_done==push+PF_SEM_LIST/4&&upload_value==1&&p->upload_ticket);
+ assert(copy_done==push+PF_SEM_C/4&&copy_value==1&&p->cticket);
+ assert(push[PF_LIST_PUSH/4]==0xfeed0000&&cpush[0]==0xc0ff0000);
+ compute_poll=0;assert(prefill_drain(&owner)==0&&p->ticket&&p->cticket&&p->upload_ticket);
+ compute_poll=1;upload_poll=0;
+ assert(prefill_drain(&owner)==0&&!p->ticket&&!p->cticket&&p->upload_ticket);
+ assert(prefill_run_start(&owner)==-EBUSY);
+ upload_poll=-EIO;assert(prefill_drain(&owner)==-EIO&&p->upload_ticket);
+ upload_poll=1;assert(prefill_drain(&owner)==1&&!p->upload_ticket);
+ /* A descriptor-only Run consumes no idle Expert-channel FIFO credit. */
+ assert(!prefill_run_start(&owner));p->run.count=1;p->run.root=0x60000;p->run.used=4096;
+ assert(!prefill_run_post(&owner)&&!p->cticket&&p->upload_ticket);
+ assert(prefill_drain(&owner)==1);
+ /* Failure after both CE posts retains both credits and their backing. */
+ assert(!prefill_run_start(&owner));p->run.count=1;p->run.root=0x60000;p->run.used=4096;p->copies=2;
+ fail_compute=1;assert(prefill_run_post(&owner)==-EIO&&!p->ticket&&p->cticket&&p->upload_ticket);
+ assert(prefill_run_start(&owner)==-EBUSY);fail_compute=0;
+ assert(prefill_drain(&owner)==1);
  return 0;
 }
 '''
