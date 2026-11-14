@@ -34,5 +34,4 @@ const char *mos_native_descriptor_string(const struct mos_native_descriptor *,u3
 int mos_native_descriptor_tensor(const struct mos_native_descriptor *,u32,struct mos_native_tensor_source *);
 int mos_native_descriptor_program(const struct mos_native_descriptor *,u32,struct mos_native_program_source *);
 int mos_native_descriptor_parse(const void *,u64,const struct mos_native_model_header *,struct mos_native_descriptor *);
-int mos_native_descriptor_qwen(const struct mos_native_descriptor *);
 #endif

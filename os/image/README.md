@@ -33,6 +33,6 @@ model-disk activation remain separate unfinished parts of the migration.
 
 Other Rust modules import the public interface from mod.rs. The Image loader
 uses Memory ObjectId directly; its host ABI fixture imports that same owner
-module. Directory parsing and activation exports use functional names. The
-remaining native architecture validator and C header boundaries still need
-their model/driver separation.
+module. Directory parsing and activation exports use functional names. Architecture tensor semantics live in models/ and consume the checked
+NativeDirectory view. C header boundaries and native owner execution still
+need their remaining model/driver separation.

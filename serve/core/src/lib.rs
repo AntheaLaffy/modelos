@@ -28,3 +28,6 @@ pub mod execution;
 
 #[path = "../../../os/engine/rows.rs"]
 pub mod request_rows;
+
+#[path = "../../../models/mod.rs"]
+mod models;

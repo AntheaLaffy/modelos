@@ -588,3 +588,6 @@ pub unsafe extern "C" fn mos_prefix_stats(out: *mut PrefixStats) {
 fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
     unsafe { mos_panic() }
 }
+
+#[path = "../../models/mod.rs"]
+mod models;

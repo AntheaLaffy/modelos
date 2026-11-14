@@ -5,3 +5,6 @@ mod image;
 
 #[path = "../../mem/mod.rs"]
 mod memory;
+
+#[path = "../../../models/mod.rs"]
+mod models;

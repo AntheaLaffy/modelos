@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include "../../models/qwen3/qwen3.h"
 /* Included by the native owner. Discovery uses no GPU channel or mapping.
  * Source selection, directory bytes and decoded pointer tables remain held
  * until full Instance teardown, independently of temporary ELF upload RAM. */
@@ -12,7 +13,7 @@ static int source_descriptor_compatible(const struct mos_native_descriptor *d) {
     /* Catalogue labels are carried by the admitted input. Key 2 belongs to
      * the distinct Flash provider; it cannot disguise native bytes as Flash. */
     if(!h->key || h->key==2)return -EOPNOTSUPP;
-    return mos_native_descriptor_qwen(d);
+    return mos_model_qwen3_admit(d);
 }
 static int source_descriptor_bind(struct source_instance *model,const struct mos_native_descriptor *d) {
     int rc=source_descriptor_compatible(d);if(rc)return rc;

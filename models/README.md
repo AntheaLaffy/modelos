@@ -1,7 +1,12 @@
 # models
 
-Model descriptions the image reads at build time: one TOML per model, giving
-the checkpoint's identity and the serving geometry it is qualified for.
+Architecture adapters live in one directory each; mod.rs is their registry.
+They consume the public os/image interface. qwen3/ owns its tensor semantics,
+which are checked against the selected Image at activation.
+
+One catalog TOML describes each model for its Image producer, giving the
+checkpoint identity and serving geometry. Those facts travel in the Image;
+the OS reads them at activation.
 
 ```toml
 [catalog/qwen3-0.6b.toml]

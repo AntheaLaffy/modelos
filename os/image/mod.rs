@@ -48,33 +48,33 @@ pub struct Locator {
 #[repr(C, packed)]
 #[derive(Clone, Copy)]
 pub struct Header {
-    magic: [u8; 8],
-    version: u32,
-    header_bytes: u32,
-    bytes: u64,
-    key: u64,
-    family: u32,
-    layers: u32,
-    hidden: u32,
-    intermediate: u32,
-    query_heads: u32,
-    kv_heads: u32,
-    head_dim: u32,
-    vocab: u32,
-    epsilon_bits: u32,
-    sequence: u32,
-    output: u32,
-    batch: u32,
-    rows: u32,
-    kv_slots: u32,
-    attention_backend: u32,
-    attention_maximum: u32,
-    name: u32,
-    tensor_count: u32,
-    program_count: u32,
-    tensors: u32,
-    programs: u32,
-    strings: u32,
+    pub magic: [u8; 8],
+    pub version: u32,
+    pub header_bytes: u32,
+    pub bytes: u64,
+    pub key: u64,
+    pub family: u32,
+    pub layers: u32,
+    pub hidden: u32,
+    pub intermediate: u32,
+    pub query_heads: u32,
+    pub kv_heads: u32,
+    pub head_dim: u32,
+    pub vocab: u32,
+    pub epsilon_bits: u32,
+    pub sequence: u32,
+    pub output: u32,
+    pub batch: u32,
+    pub rows: u32,
+    pub kv_slots: u32,
+    pub attention_backend: u32,
+    pub attention_maximum: u32,
+    pub name: u32,
+    pub tensor_count: u32,
+    pub program_count: u32,
+    pub tensors: u32,
+    pub programs: u32,
+    pub strings: u32,
 }
 #[repr(C, packed)]
 #[derive(Clone, Copy)]
@@ -110,12 +110,12 @@ pub struct Descriptor {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Tensor {
-    name: *const c_char,
-    offset: u64,
-    bytes: u64,
-    rows: u32,
-    columns: u32,
-    dtype: u32,
+    pub name: *const c_char,
+    pub offset: u64,
+    pub bytes: u64,
+    pub rows: u32,
+    pub columns: u32,
+    pub dtype: u32,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -214,11 +214,11 @@ fn locate(page: &[u8], disk_bytes: u64) -> Result<Locator> {
 }
 /// A checked, allocation-free borrowed view. Integer/string lookups remain
 /// bounds checked; raw pointers appear only at the existing Linux C ABI.
-struct View<'a> {
+pub struct NativeDirectory<'a> {
     header: Header,
     data: &'a [u8],
 }
-impl<'a> View<'a> {
+impl<'a> NativeDirectory<'a> {
     fn string(&self, at: u32) -> Result<&'a [u8]> {
         if at == 0 || at < self.header.strings {
             return Err(INVALID);
@@ -394,116 +394,28 @@ impl<'a> View<'a> {
         }
         Ok(d)
     }
-    fn shape(&self, name: &[u8], rows: u64, columns: u64, dtype: u32) -> Result<()> {
+    pub fn metadata(&self) -> Header { self.header }
+    pub fn tensor_named(&self, name: &[u8]) -> Result<Tensor> {
         for i in 0..self.header.tensor_count {
-            let t = self.tensor_record(i)?;
-            if self.string(t.name)? == name {
-                return if u64::from(t.rows) == rows
-                    && u64::from(t.columns) == columns
-                    && t.dtype == dtype
-                {
-                    Ok(())
-                } else {
-                    Err(INVALID)
-                };
+            if self.string(self.tensor_record(i)?.name)? == name {
+                return self.tensor(i);
             }
         }
         Err(INVALID)
     }
-    fn qwen(&self) -> Result<()> {
-        let h = self.header;
-        if u64::from(h.tensor_count) != u64::from(h.layers) * 8 + 4 {
-            return Err(INVALID);
-        }
-        self.shape(
-            b"model.embed_tokens.weight",
-            h.vocab as u64,
-            h.hidden as u64,
-            0,
-        )?;
-        self.shape(b"lm_head.weight", h.vocab as u64, h.hidden as u64, 0)?;
-        self.shape(b"model.norm.weight", 1, h.hidden as u64, 0)?;
-        for layer in 0..h.layers {
-            use core::fmt::Write;
-            let mut name = Name {
-                data: [0; 96],
-                used: 0,
-            };
-            write!(&mut name, "model.layers.{layer}.").map_err(|_| INVALID)?;
-            let prefix = name.used;
-            let shapes = [
-                ("input_layernorm.weight", 1, h.hidden as u64),
-                ("post_attention_layernorm.weight", 1, h.hidden as u64),
-                ("self_attn.q_norm.weight", 1, h.head_dim as u64),
-                ("self_attn.k_norm.weight", 1, h.head_dim as u64),
-                (
-                    "self_attn.o_proj.weight",
-                    h.hidden as u64,
-                    u64::from(h.query_heads) * u64::from(h.head_dim),
-                ),
-                (
-                    "mlp.down_proj.weight",
-                    h.hidden as u64,
-                    h.intermediate as u64,
-                ),
-                (
-                    "self_attn.qkv_proj.weight",
-                    (u64::from(h.query_heads) + 2 * u64::from(h.kv_heads)) * u64::from(h.head_dim),
-                    h.hidden as u64,
-                ),
-                (
-                    "mlp.gate_up_proj.weight",
-                    2 * u64::from(h.intermediate),
-                    h.hidden as u64,
-                ),
-            ];
-            for (suffix, rows, columns) in shapes {
-                name.used = prefix;
-                name.write_str(suffix).map_err(|_| INVALID)?;
-                self.shape(&name.data[..name.used], rows, columns, 0)?;
-            }
-        }
-        for i in 0..h.tensor_count {
-            let t = self.tensor_record(i)?;
-            if self.string(t.name)? == b"rotary.cos_sin" {
-                return if t.rows >= h.sequence
-                    && t.columns == h.head_dim
-                    && t.dtype == u32::from(h.family == 0)
-                {
-                    Ok(())
-                } else {
-                    Err(INVALID)
-                };
-            }
-        }
-        Err(INVALID)
-    }
-}
-struct Name {
-    data: [u8; 96],
-    used: usize,
-}
-impl core::fmt::Write for Name {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let end = self.used.checked_add(s.len()).ok_or(core::fmt::Error)?;
-        self.data
-            .get_mut(self.used..end)
-            .ok_or(core::fmt::Error)?
-            .copy_from_slice(s.as_bytes());
-        self.used = end;
-        Ok(())
-    }
+
+
 }
 // The C ABI borrows caller-owned input. All output records are assigned only
 // on success. Callers keep directory memory immutable and valid until retired.
 // Input, cursor and output memory must be valid, aligned to their ABI types,
 // and disjoint for every call. The page argument always names 4096 bytes.
-unsafe fn view<'a>(d: *const Descriptor) -> Result<View<'a>> {
+unsafe fn view<'a>(d: *const Descriptor) -> Result<NativeDirectory<'a>> {
     let d = d.as_ref().ok_or(INVALID)?;
     if d.data.is_null() || d.header.bytes > isize::MAX as u64 {
         return Err(INVALID);
     }
-    Ok(View {
+    Ok(NativeDirectory {
         header: d.header,
         data: slice::from_raw_parts(d.data, d.header.bytes as usize),
     })
@@ -536,7 +448,7 @@ pub unsafe extern "C" fn mos_native_descriptor_parse(
         return INVALID;
     }
     let image = ptr::read_unaligned(image);
-    match View::parse(slice::from_raw_parts(data.cast(), bytes as usize), &image) {
+    match NativeDirectory::parse(slice::from_raw_parts(data.cast(), bytes as usize), &image) {
         Ok(d) => {
             out.write(Descriptor {
                 header: d.header,
@@ -591,13 +503,12 @@ pub unsafe extern "C" fn mos_native_descriptor_program(
         Err(e) => e,
     }
 }
-#[no_mangle]
-pub unsafe extern "C" fn mos_native_descriptor_qwen(d: *const Descriptor) -> i32 {
-    match view(d).and_then(|d| d.qwen()) {
-        Ok(()) => 0,
-        Err(e) => e,
-    }
+/// # Safety
+/// d is an unchanged parse result, and its immutable backing outlives the view.
+pub unsafe fn native_directory<'a>(d: *const Descriptor) -> Result<NativeDirectory<'a>> {
+    view(d)
 }
+
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_descriptor_read_poll(
     read: *mut Reader,
@@ -667,7 +578,7 @@ pub unsafe extern "C" fn mos_native_descriptor_read_poll(
             return 0;
         }
     }
-    match View::parse(
+    match NativeDirectory::parse(
         slice::from_raw_parts(ram.cast(), loc.bytes as usize),
         &image,
     ) {
