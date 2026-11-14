@@ -211,7 +211,7 @@ atexit.register(restore_role_source)
 (GPU / "production.c").write_text('#include "' + str(HERE / "restore.c") + '"\n')
 for name, path in [
     ("boot", REPO / "serve/hw/m3/boot.c"),
-    ("owner", REPO / "serve/core/http-owner.c"),
+    ("owner", REPO / "os/server/http-owner.c"),
     ("text", HERE / "text.c"),
     ("image", HERE / "image.c"),
     ("service", HERE / "service.c"),

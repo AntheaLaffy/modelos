@@ -14,7 +14,7 @@
 #include "../image/policy.h"
 #include "../core/core.h"
 #include "../core/strata-mtp.h"
-#include "../cpu-text/bridge.h"
+#include "../../os/server/text/bridge.h"
 #define FLASH_API __attribute__((used,retain,visibility("default")))
 void get_random_bytes(void *,size_t);
 extern int mos_owner_peer_requests(void) __attribute__((weak));
