@@ -18,3 +18,7 @@ crate-type = ["cdylib"]
 [[test]]
 name = "inventory"
 path = "../../tests/gpu_inventory.rs"
+
+[[test]]
+name = "vllm"
+path = "../../tests/gpu_vllm.rs"

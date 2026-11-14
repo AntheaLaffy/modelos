@@ -9,7 +9,7 @@ def os_library(output, *, kernel=False):
     if kernel:
         shared=os_library(output.parent/'libmodelos_core.rlib')
         source=output.parent/'os-host.rs'
-        source.write_text('#![no_std]\nextern crate modelos_core;\npub use modelos_core::*;\n#[panic_handler] fn panic(_: &core::panic::PanicInfo)->!{extern "C"{fn mos_panic()->!;}unsafe{mos_panic()}}\n')
+        source.write_text('#![no_std]\nextern crate modelos_core;\npub use modelos_core::*;\n#[panic_handler] fn panic(_: &core::panic::PanicInfo)->!{extern "C"{fn abort()->!;}unsafe{abort()}}\n')
         subprocess.run(['rustc','--edition=2021','--crate-type=staticlib','-Cpanic=abort','-Copt-level=1',
                         '--extern','modelos_core='+str(shared),str(source),'-o',str(output)],check=True)
     else:
