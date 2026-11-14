@@ -384,7 +384,11 @@ def scene(job, inputs, cfg):
     with launch(['qemu-system-x86_64'], job / 'guest',
             profile=cfg.get('profile', 'small'), timing_disk=disk,
             firmware_disk=disk, nvme=True, lock_held=True,
-            role_memory_mib=inputs['build'].get('required_memory_mib',32768),
+            # The REQUESTED size, not the resolved one: the build receipt resolved it (and refused a
+            # request that cannot hold the Image's occupied boot physical ranges), so passing the
+            # resolved value would make an implicit default indistinguishable from an explicit ask and
+            # the launcher would floor a 24 GiB request back to 32 GiB.
+            role_memory_mib=inputs['build'].get('requested_memory_mib'),
             data_disks=[entry['path'] for entry in cfg.get('data_disks', [])]) as vm, closing(
                 http.client.HTTPConnection(vm.host, cfg.get('port', 8000), timeout=30)) as connection:
         def control(method, path):

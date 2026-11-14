@@ -218,7 +218,10 @@ class Guest:
         gpu=True,
         guest_host=None,
         tap_host=None,
-        role_memory_mib=2048,
+        role_memory_mib=None,
+        # None means "not asked": the legacy default applies. An explicit MiB count is honoured
+        # exactly -- the build receipt already refused it if it cannot hold the Image's occupied
+        # boot physical ranges, so a second floor here gave a 24 GiB request a 32 GiB guest (DMA).
         no_disk=False,
         firmware_disk=None,
         nvme=False,
@@ -228,7 +231,7 @@ class Guest:
         if profile not in PROFILES:
             raise SetupError("Unknown guest profile")
         self.cpu_only = profile == "cpu-only"
-        if not 1024 <= role_memory_mib <= 131072:
+        if role_memory_mib is not None and not 1024 <= role_memory_mib <= 131072:
             raise SetupError("Role guest RAM must be 1 to 128 GiB")
         self.role_memory_mib = role_memory_mib
         self.gpu = bool(gpu and not self.cpu_only)
@@ -285,7 +288,15 @@ class Guest:
         floor = 26624
         if self.cpu_only and cpu_cap:
             floor = max(4096, min(floor, cpu_cap))
-        self.memory_mib = max(floor if self.cpu_only else 32768, role_memory_mib)
+        # Unspecified keeps the legacy default (32 GiB for a role guest, the CPU fixture's floor for a
+        # cpu-only one). An explicit count is EXACT: the fit was decided from the Image's occupied boot
+        # physical ranges, so a second, larger floor here would hide the request, not enforce it.
+        if self.cpu_only:
+            # The CPU fixture keeps its floor: a scene cap may lower it, and an explicit request may
+            # raise it, exactly as before.
+            self.memory_mib = floor if role_memory_mib is None else max(floor, role_memory_mib)
+        else:
+            self.memory_mib = 32768 if role_memory_mib is None else role_memory_mib
         self.vcpus = PROFILES[profile]
         self.lock_held = lock_held
         self.process = None
@@ -475,7 +486,10 @@ class Guest:
                 "-object",
                 f"memory-backend-memfd,id=eval-ram,size={self.memory_mib}M,prealloc=on,prealloc-threads={len(HOST_CPUS)}",
                 "-machine",
-                "q35,accel=kvm,memory-backend=eval-ram",
+                # The 2 GiB low-RAM split is named rather than left to qemu's default: the Image's fixed
+                # physical inputs are placed against this geometry (serve/image/boot_memory.py's
+                # q35_ram_top), so a guest whose layout moved would be checked against the wrong top.
+                "q35,accel=kvm,memory-backend=eval-ram,max-ram-below-4g=2G",
                 "-cpu",
                 "host,host-phys-bits=on",
                 "-global",
@@ -743,7 +757,7 @@ def launch(
     gpu=True,
     guest_host=None,
     tap_host=None,
-    role_memory_mib=2048,
+    role_memory_mib=None,
     no_disk=False,
     firmware_disk=None,
     nvme=False,

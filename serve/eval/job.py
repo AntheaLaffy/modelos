@@ -196,7 +196,9 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
             timing_disk=timing_disk,
             lock_held=True,
             gpu=not cpu,
-            role_memory_mib=26624 if cpu else boot['build'].get('required_memory_mib',32768),
+            # cpu keeps its own fixed floor; a role guest passes the REQUESTED size so an implicit
+            # default stays implicit and an explicit ask is honoured exactly (see Guest.__init__).
+            role_memory_mib=26624 if cpu else boot['build'].get('requested_memory_mib'),
             firmware_disk=firmware_disk,
             nvme=nvme,
             data_disks=[row["path"] for row in settings.get("data_disks",[])],

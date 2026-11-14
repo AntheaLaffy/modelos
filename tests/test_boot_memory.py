@@ -60,5 +60,29 @@ fn main(){
             result=subprocess.run([str(root/'check')],check=True,capture_output=True,text=True)
             print(result.stdout,end='')
 
+    def test_the_launcher_honours_an_explicit_size_and_keeps_the_legacy_default(self):
+        # The build receipt resolves the RAM (and refuses a request that cannot hold the Image's occupied
+        # boot physical ranges). The launcher must not raise it AGAIN: a fixed max(32768, role) gave a
+        # 24 GiB request a 32 GiB guest, silently (DMA, 11-14). Unspecified still means the legacy 32 GiB.
+        import tempfile
+        from serve.eval.guest import Guest
+        with tempfile.TemporaryDirectory(dir='/workspaces/modelos/jobs') as directory:
+            run = Path(directory)
+            sized = lambda **kw: Guest(['qemu-system-x86_64'], run, **{'profile': 'small', **kw})
+            self.assertEqual(sized().memory_mib, 32768)
+            self.assertEqual(sized(role_memory_mib=24576).memory_mib, 24576)
+            self.assertEqual(sized(role_memory_mib=45056).memory_mib, 45056)
+            # cpu-only keeps its own floor semantics, cap included.
+            self.assertEqual(sized(profile='cpu-only').memory_mib, 26624)
+            self.assertEqual(sized(profile='cpu-only', role_memory_mib=45056).memory_mib, 45056)
+
+    def test_the_q35_two_gib_low_split_is_named_in_the_machine(self):
+        # The Image's fixed physical inputs are placed against q35_ram_top's geometry, so the guest must
+        # ask for that geometry rather than inherit whatever qemu's default happens to be.
+        import inspect
+        from serve.eval import guest
+        source = inspect.getsource(guest.Guest.start)
+        self.assertIn('max-ram-below-4g=2G', source)
+
 
 if __name__=='__main__':unittest.main()
