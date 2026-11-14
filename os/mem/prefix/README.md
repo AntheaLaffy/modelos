@@ -44,3 +44,14 @@ the lookup before freeing its physical prefix. Core no longer stores a second
 inline key or runs a second match/fallback path. Flash's full state provider
 must still publish its complete running/main/draft dependency key and fences
 through this same owner contract before it can report reuse.
+
+`snapshot.rs` supplies the owner for one retained complete provider snapshot.
+It allocates charged metadata and an immutable token Object, uses this same
+radix and lease/accounting implementation, and polls the provider's existing
+save/restore/retire ports. No candidate is published before the full save
+fence; a restore receipt carries an exact ticket, consumed position and RAM
+tier only after all restore fences. Scope/lookahead mismatches miss; unknown
+restore errors retain the reader and all backing. Replacing a checkpoint
+waits for the previous mapping's retirement before freeing its key.
+This module is storage ownership, not an additional cache or byte transport.
+The serving adapter still must call it at the actual prefill/bank fence.
