@@ -5,7 +5,7 @@ from pathlib import Path
 import json,subprocess,tempfile,sys
 from checkpoint_test_support import library
 ROOT=Path(__file__).resolve().parents[2];sys.path.insert(0,str(ROOT))
-from serve.image.prefill_weights import prepare as weights
+from models.flash.weights import prepare as weights
 inputs=json.loads((ROOT/'serve/image/inputs.json').read_text())['offload_data']
 state=json.loads(Path(inputs['prefill_state']).read_text())
 manifest=json.loads(Path(inputs['manifest']).read_text())

@@ -3,8 +3,8 @@ import json
 from pathlib import Path
 import shutil
 from models.flash.programs import prepare as prefill_modules
-from serve.image.prefill_weights import prepare as prefill_weights
-from serve.image.prefill_state import prepare as prefill_state
+from models.flash.weights import prepare as prefill_weights
+from models.flash.state import prepare as prefill_state
 
 
 SLOTS = 4  # concurrent slots: the solo session and the first three slot sessions; the fifth member is shared

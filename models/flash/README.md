@@ -22,3 +22,9 @@ the shared three-model smoke, not inferred from metadata admission.
 programs.py selects the original opaque Strata/NVIDIA modules and binds
 them to these operation roles. It never compiles device code. prompt.py
 encodes the immutable catalogue that the Rust reader admits.
+
+weights.py owns GGUF geometry and original tensor placement; state.py
+owns the original Flash state-shape metadata. The generic Image producer
+calls these adapters. Their remaining generated weight/state C tables still
+need the runtime binding migration; checkpoint encoding and Commit belong
+to Memory.
