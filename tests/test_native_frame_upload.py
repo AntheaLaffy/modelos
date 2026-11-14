@@ -28,7 +28,10 @@ typedef uint8_t u8;typedef uint16_t u16;typedef uint32_t u32;typedef uint64_t u6
 #define MOS_PROFILE_DMA_BYTES 0
 #define MOS_PROFILE_ACQUIRES 1
 struct object {u64 va,bytes;bool mapped;};
+struct source_image {u32 program_family;};
+static const struct source_image vllm_input={1};
 struct source_instance {
+ const struct source_image *input;
  unsigned frames_used,words,ops,release,command_bytes;
  bool pending,frame_constants_ready,frame_upload_pending,profile_step;
  struct {bool valid;} compiled;
@@ -58,6 +61,7 @@ int mos_native_acquire_pushbuffer(u64 address,u32 value,u32 out[6]){
 #include "upload.h"
 static void init(struct source_instance *m,unsigned n,bool cached){
  memset(m,0,sizeof(*m));m->frames_used=n;m->words=17;m->ops=1;m->release=1;
+ m->input=&vllm_input;
  m->command_bytes=sizeof(m->push);m->profile_step=true;
  m->compiled.valid=m->frame_constants_ready=cached;
  m->frames=(struct object){0x100000000ULL,8192ULL*2560,true};

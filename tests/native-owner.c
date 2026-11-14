@@ -46,6 +46,15 @@ int mos_native_entry_template(const u8 *p,size_t n,const u8 *name,size_t len,u64
 int mos_role_gpu_va_acquire(u64 bytes,u64 alignment,u64 *ticket,u64 *va){abort();}
 int m3_gpu_placement(struct m3_owner_placement *out){abort();}
 int m3_gpu_compute_units(u32 *out){abort();}
+/* This full-owner fixture submits only its native family0 mocks. The other
+ * family is linked into the same owner, but executing it here is a failure;
+ * the separate vllm_owner fixture calls the real Rust composer instead. */
+size_t mos_native_vllm8b_arena_bytes_v1(void){abort();}
+size_t mos_native_vllm8b_arena_align_v1(void){abort();}
+int mos_native_vllm8b_compose_step_v2(const struct mos_vllm8b_step_v1 *p,u64 *out,void *ctx,int (*emit)(void *,const struct mos_vllm8b_call_v2 *)){abort();}
+int mos_native_vllm8b_prepare_metadata_v1(const struct mos_vllm8b_metadata_v1 *p,struct mos_vllm8b_metadata_views_v1 *out){abort();}
+int mos_native_vllm8b_bind_metadata_v1(struct mos_vllm8b_step_v1 *p,const struct mos_vllm8b_metadata_views_v1 *v,u64 g){abort();}
+int mos_native_vllm8b_resolve_call_v2(const struct mos_vllm8b_call_v2 *p,const struct mos_vllm8b_loaded_v2 *b,size_t n,u64 g,struct mos_vllm8b_binding_v2 *out){abort();}
 static unsigned captured_reserves,captured_binds,captured_releases;
 static u32 captured_prompt_limit=1024,captured_slot_limit=1152;
 u32 mos_gpu_request_capacity(void){return 64;}
@@ -484,6 +493,43 @@ static void directory_lifetime(void) {
     assert(!source_unload(m)&&!m->input&&!m->descriptor_bound&&!context_objects[slot].data);
     free(m);
     puts("NATIVE_DIRECTORY_LIFETIME_HOST_PASS original_source_alias=1 pending_program_fence_and_failed_free_retains_directory=1 no_gpu_math=1");
+}
+static void heterogeneous_layouts(void) {
+    struct source_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b));assert(a&&b);
+    struct source_image small=source_default_image,big=source_default_image;
+    small.captured_kv=big.captured_kv=false;
+    big.program_family=1;big.layer_count=36;big.hidden_size=4096;big.intermediate_size=12288;
+    big.query_heads=32;big.kv_heads=8;big.head_dim=128;big.vocab_size=151936;
+    big.rows=2048;big.sequence=8192;big.batch=16;big.kv_slots=32769;big.key=3;
+    assert(!source_bind_image(a,&small)&&!source_bind_image(b,&big));
+    const struct source_layout *x=source_layout_for(a),*y=source_layout_for(b);
+    assert(x->scratch_bytes==SOURCE_SCRATCH_BYTES&&x->metadata_bytes==SOURCE_METADATA_BYTES);
+    assert(x->kv_region==SOURCE_KV_REGION&&x->cell_bytes==MOS_NATIVE_KV_CELL_BYTES);
+    assert(x->rows==8192&&y->rows==2048&&x->hidden_bytes==2048&&y->hidden_bytes==8192);
+    assert(x->frames==812&&y->frames==8192&&y->cell_bytes==2048&&y->kv_slots==32769);
+    assert(y->vllm_metadata==16U*65536U&&x->vllm_metadata==0);
+    assert(y->scratch_bytes>x->scratch_bytes&&y->kv_region<x->kv_region);
+    assert(!strcmp(source_program_role(a,0),"embedding")&&!strcmp(source_program_role(b,0),"vllm_embedding"));
+    assert(!strcmp(source_program_role(a,12),"argmax")&&!strcmp(source_program_role(b,12),"vllm_argmax"));
+    assert(!source_program_role(b,20));
+    struct source_instance *models[]={a,b};
+    for(unsigned i=0;i<2;i++) {
+        struct source_instance *m=models[i];
+        assert(!mos_role_ram_alloc(4,source_layout_for(m)->metadata_bytes,64,&m->metadata.id));
+        assert(!mos_role_object_location(m->metadata.id,&m->metadata.physical,&m->metadata.bytes,&m->metadata.tier));
+        m->metadata.va=0x6000000000ULL+(u64)i*0x10000000;m->metadata.allocated=true;
+        assert(!source_metadata_bind(m));
+        assert(m->forward.positions-m->forward.ids==(u64)source_layout_for(m)->rows*8);
+        assert(m->forward.indices>=m->metadata.va&&m->forward.indices<m->metadata.va+m->metadata.bytes);
+        m->live=true;source_kv_pool_init(m);
+    }
+    assert(b->vllm_metadata>=b->metadata.va&&b->vllm_metadata+16U*65536U<=b->metadata.va+b->metadata.bytes);
+    const u32 prompt[]={10,20,30};struct mos_work wa={.handle={.slot=0},.request=701,.count=3},wb=wa;wb.request=702;
+    assert(!source_reserve(a,&wa,prompt,2)&&!source_reserve(b,&wb,prompt,2));
+    assert(a->owners[0]==701&&b->owners[0]==702&&a->slot[0]!=b->slot[0]);
+    assert(!source_release(a,&wa)&&b->owners[0]==702&&!source_release(b,&wb));
+    assert(!source_unload(a)&&!source_unload(b));free(a);free(b);
+    puts("NATIVE_HETEROGENEOUS_LAYOUT_HOST_PASS same_owner_binary=1 rows=8192/2048 private_KV_metadata=1 family_roles=0/1 no_gpu_math=1");
 }
 static void instance_states(void) {
     struct source_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b));
@@ -1288,6 +1334,7 @@ int main(void) {
     instance_mapping_bounds();adjacent_compute_dependencies();prepared_compute_reuse();
     image_reader_states();
     directory_lifetime();
+    heterogeneous_layouts();
     instance_states();
     struct mos_native_forward *f=&source_model.forward;
     u64 cursor=initialize_test_instance(&source_model,0x4500000000);

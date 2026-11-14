@@ -35,6 +35,8 @@ static int owner_resolve_call(const struct mos_vllm8b_call_v2 *call,
 #define pr_info(...) ((void)0)
 static u64 role_now_ns(void){return 1;}
 struct source_image {u32 layer_count,hidden_size,intermediate_size,query_heads,kv_heads,head_dim,vocab_size;};
+struct source_layout {u32 rows,vllm_metadata;};
+static const struct source_layout fixture_layout={SOURCE_ROWS,SOURCE_VLLM_METADATA};
 struct source_program {struct mos_native_prepared entry;};
 struct source_object {u64 va,bytes;bool mapped;u8 *cpu;};
 struct source_instance {
@@ -50,6 +52,7 @@ struct source_instance {
     bool pending,round_cpu_write,profile_timestamp;u32 ops,words,frames_used;u64 times[1];
     u32 commands[8192],copies,posted,uploaded,sampled,first_rows;
 };
+static const struct source_layout *source_layout_for(const struct source_instance *m){(void)m;return &fixture_layout;}
 static int upload_error;
 static u64 source_scratch(struct source_instance *m,u64 *cursor,u64 bytes){
     bytes=(bytes+4095)&~4095ULL;assert(*cursor+bytes<=m->scratch.bytes);

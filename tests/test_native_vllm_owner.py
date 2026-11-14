@@ -19,9 +19,9 @@ class NativeVllmOwner(unittest.TestCase):
                 'serve/gpu-native/examples/vllm-ffi-fixture.rs','--extern','modelos_gpu_native='+str(library),
                 '-o',str(out/'libfixture.so')],check=True)
             source=Path('serve/engine/native-owner.c').read_text()
-            start=source.index('static const char *const source_roles[SOURCE_PROGRAM_ROLES]')
+            start=source.index('static const char *const source_vllm_roles[SOURCE_PROGRAM_ROLES]')
             stop=source.index(';',start)+1
-            (out/'owner-roles.h').write_text(source[start:stop])
+            (out/'owner-roles.h').write_text(source[start:stop].replace('source_vllm_roles','source_roles'))
             (out/'catalog').write_text(''.join(f"{r['role']} {r['origin']} {r['entry']} {r['path']} {r['dynamic_shared']}\n"
                 for r in sources if not r.get('function_only')))
             subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror','-I.','-I'+str(out),

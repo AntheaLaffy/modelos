@@ -59,13 +59,16 @@ static void role_pause(void){}
 #include "serve/engine/native-descriptor-read.h"
 #include "serve/engine/native-descriptor-qwen.h"
 #include "native-image-data.h"
+#define MOS_REQUEST_CAPACITY 128U
+#include "source-capacities.h"
 struct mos_native_layer_tape {u64 unused;};
 struct mos_object_id {u64 namespace;u32 slot,generation;};
 #include "source-record.h"
+#include "serve/engine/native-layout.h"
 struct object {u64 physical,bytes;bool allocated,mapped;};
 struct transfer {u64 lease;};
 struct source_instance {
- const struct source_image *input,*binding_input;struct source_image runtime_image;
+ const struct source_image *input,*binding_input;struct source_image runtime_image;struct source_layout layout;
  struct object image,image_header,descriptor;struct mos_native_descriptor_read descriptor_read;
  struct mos_native_image_read image_read;
  bool image_held,image_streamed,image_header_read,descriptor_bound,pending,load_copy_active,image_release_pending;
@@ -183,10 +186,10 @@ int main(int argc,char **argv){
  assert(!strcmp(m.input->programs[0].origin,"original/module.cubin"));
  /* A structurally sound foreign model cannot reach program materialization
   * until the later owner-layout/both-family migration supports its ABI. */
- struct mos_native_descriptor_header *d=(void *)directory;u32 hidden=d->hidden;d->hidden=hidden*2;
+ struct mos_native_descriptor_header *d=(void *)directory;u32 rows_capacity=d->rows;d->rows=8193;
  struct source_instance foreign={.input=&input,.binding_input=&input};
  assert(source_stream_image_acquire(&foreign)==-EOPNOTSUPP&&!foreign.descriptor_bound&&!foreign.image.allocated&&foreign.image_reader);
- d->hidden=hidden;
+ d->rows=rows_capacity;
  /* Correct geometry with a wrong semantic weight shape is rejected too. */
  struct mos_native_descriptor_tensor *t=(void *)(directory+d->tensors);u32 rows=t->rows,cols=t->columns;
  t->rows=cols;t->columns=rows;foreign=(struct source_instance){.input=&input,.binding_input=&input};
@@ -213,6 +216,8 @@ class NativeStreamImage(unittest.TestCase):
             root=Path(directory)
             emit_header(manifest,root/'native-image-data.h')
             (root/'source-record.h').write_text(record)
+            capacities=source[source.index('#ifndef MOS_NATIVE_PROGRAM_FAMILY'):source.index('struct source_object {')]
+            (root/'source-capacities.h').write_text(capacities)
             (root/'stream.h').write_text(source[begin:end])
             (root/'drop.h').write_text(source[drop:drop_end])
             (root/'present.h').write_text(source[present:present_end])

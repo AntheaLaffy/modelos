@@ -4,17 +4,14 @@
  * until full Instance teardown, independently of temporary ELF upload RAM. */
 static int source_descriptor_compatible(const struct mos_native_descriptor *d) {
     const struct mos_native_descriptor_header *h=&d->header;
-    /* Transitional ABI boundary. The next owner-layout batch removes these
-     * compiled-shape restrictions together with both-family dispatch and
-     * catalogue adoption. Never interpret a foreign shape in today's arena. */
-    if(h->family!=MOS_NATIVE_PROGRAM_FAMILY || h->layers!=MOS_NATIVE_LAYERS ||
-       h->hidden!=MOS_NATIVE_HIDDEN || h->intermediate!=MOS_NATIVE_INTERMEDIATE ||
-       h->query_heads!=MOS_NATIVE_QUERY_HEADS || h->kv_heads!=MOS_NATIVE_KV_HEADS ||
-       h->head_dim!=MOS_NATIVE_HEAD_DIM || h->vocab!=MOS_NATIVE_VOCAB ||
-       h->sequence!=MOS_NATIVE_MAX_SEQUENCE || h->output!=MOS_NATIVE_MAX_OUTPUT ||
-       h->batch!=MOS_NATIVE_BATCH || h->rows!=MOS_NATIVE_ROWS || h->kv_slots!=MOS_NATIVE_KV_SLOTS ||
-       h->attention_maximum!=MOS_NATIVE_ATTENTION_MAXIMUM ||
-       h->key!=MOS_NATIVE_CATALOG_KEY ||
+    struct source_image shape={.program_family=h->family,.layer_count=h->layers,.hidden_size=h->hidden,
+        .intermediate_size=h->intermediate,.query_heads=h->query_heads,.kv_heads=h->kv_heads,
+        .head_dim=h->head_dim,.vocab_size=h->vocab,.sequence=h->sequence,.output=h->output,
+        .batch=h->batch,.rows=h->rows,.kv_slots=h->kv_slots};
+    struct source_layout layout;int rc=source_layout_derive(&shape,&layout);if(rc)return rc;
+    /* Catalogue adoption/text routing follows this layout batch. Keep its
+     * current identity boundary explicit until those consumers are migrated. */
+    if(h->key!=MOS_NATIVE_CATALOG_KEY ||
        strcmp(mos_native_descriptor_string(d,h->name),MOS_NATIVE_MODEL_NAME))return -EOPNOTSUPP;
     return mos_native_descriptor_qwen(d);
 }
@@ -44,7 +41,8 @@ static int source_descriptor_bind(struct source_instance *model,const struct mos
     /* Training has its own paired descriptor schema; do not graft compiled
      * derivative pointers onto a foreign directory's inference weights. */
     if(source_lora_programs(&in)!=0 || source_loss_programs(&in)!=0)return -EOPNOTSUPP;
-    model->runtime_image=in;model->input=&model->runtime_image;model->descriptor_bound=true;
+    struct source_layout layout;rc=source_layout_derive(&in,&layout);if(rc)return rc;
+    model->layout=layout;model->runtime_image=in;model->input=&model->runtime_image;model->descriptor_bound=true;
     model->training_programs=model->training_loss_programs=false;
     if(source_captured_owner==model)source_captured_owner=NULL;
     pr_info("ROLE_NATIVE_DIRECTORY_BOUND key=%llu family=%u layers=%u tensors=%u programs=%u bytes=%llu\n",

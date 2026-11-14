@@ -38,8 +38,8 @@
 #define SOURCE_TRAINING_GROUPS SOURCE_PROGRAM_ROLES
 #endif
 #define SOURCE_FAULT_ROLE SOURCE_PROGRAM_ROLES
-#if MOS_NATIVE_PROGRAM_FAMILY == 1
 #define SOURCE_VLLM_GROUPS 16U
+#if MOS_NATIVE_PROGRAM_FAMILY == 1
 #define SOURCE_FRAMES (512U*SOURCE_VLLM_GROUPS)
 #define SOURCE_VLLM_METADATA (SOURCE_VLLM_GROUPS*65536U)
 #define SOURCE_VLLM_SCRATCH ((u64)SOURCE_ROWS*(4*SOURCE_HIDDEN_BYTES+SOURCE_QUERY_BYTES+MOS_NATIVE_KV_HEADS*MOS_NATIVE_HEAD_DIM*2)+(16ULL<<20))
@@ -196,12 +196,13 @@ static const struct source_image source_default_image={
     .captured_kv=true,
 #endif
 };
+#include "native-layout.h"
 /* Owner-generated CPU staging is reusable only for an identical complete
  * semantic launch descriptor and row order. GPU descriptors are overwritten
  * from this CPU input every Step; the hardware-owned copy is never read back. */
 struct source_compute_cache {
     struct mos_native_forward forward;
-    u32 last[SOURCE_REQUESTS],push[SOURCE_COMMAND_BYTES/4];
+    u32 last[SOURCE_REQUESTS],push[SOURCE_COMMAND_CAPACITY/4];
     unsigned count,prefix_words,prefix_ops,prefix_release;
     unsigned words,frames,ops,release,chain_frame;
     u64 copy_bytes,acquires;
@@ -212,6 +213,7 @@ struct source_compute_cache {
 struct source_instance {
     const struct source_image *input;
     const struct source_image *binding_input;
+    struct source_layout layout;
     struct source_image runtime_image;
     struct source_object image_header,descriptor;
     struct mos_native_descriptor_read descriptor_read;
@@ -256,16 +258,15 @@ struct source_instance {
     struct mos_native_local local_storage;
     struct source_program program[SOURCE_PROGRAM_ROLES+2];
     struct mos_native_forward forward;
-#if MOS_NATIVE_PROGRAM_FAMILY == 1
     struct mos_vllm8b_step_v1 vllm;
-    struct mos_vllm8b_layer_v1 vllm_layers[MOS_NATIVE_LAYERS];
+    struct mos_vllm8b_layer_v1 vllm_layers[36];
     struct mos_vllm8b_loaded_v2 vllm_bank[20];
     struct mos_vllm8b_sequence_v1 vllm_sequences[SOURCE_VLLM_GROUPS];
     u32 vllm_pages[SOURCE_VLLM_GROUPS][512];
     u64 vllm_arena[2048],vllm_metadata,vllm_generation;
     struct mos_native_model_op vllm_op;
     bool vllm_bank_checked;
-#endif
+
     unsigned frames_used,words,ops,quantum,count,chain_frame;
     bool chainable,chain_system,round_cpu_write,local_bound;
     bool frame_constants_ready,frame_upload_pending;
@@ -276,9 +277,9 @@ struct source_instance {
     u32 *prompt[SOURCE_OWNERS],*slot[SOURCE_OWNERS];
     u32 credits[SOURCE_OWNERS],reserved_slots;
     struct mos_work work[SOURCE_REQUESTS];u32 ends[SOURCE_REQUESTS];
-    struct source_kv_block kv_blocks[SOURCE_KV_BLOCKS+1];
+    struct source_kv_block kv_blocks[SOURCE_BLOCK_CAPACITY+1];
     u32 free_block,free_blocks;
-    struct source_object kv_table;u32 kv_chunks,kv_chunk_used[SOURCE_KV_CHUNKS];
+    struct source_object kv_table;u32 kv_chunks,kv_chunk_used[SOURCE_CHUNK_CAPACITY];
     u32 prefix_owner,prefix_tokens;
     /* Optional decode-only v6 counters (warm preparation retained). CPU emit is nested in compose;
      * device time includes kernel, semaphore and memory stalls, not pure math.
@@ -293,7 +294,7 @@ struct source_instance {
      * after the frame staging's signal page. frame_role names each frame's
      * program; per-role totals are logged and cleared on each profile read. */
     bool kernel_times;
-    u32 frame_role[SOURCE_FRAMES];
+    u32 frame_role[SOURCE_FRAME_CAPACITY];
     u64 role_ns[SOURCE_PROGRAM_ROLES+1],role_launches[SOURCE_PROGRAM_ROLES+1];
 };
 enum source_placement_phase {SOURCE_PLACEMENT_SUBMIT,SOURCE_PLACEMENT_COPY,
@@ -314,11 +315,17 @@ static struct source_instance *source_captured_owner;
 static bool source_uses_captured_kv(const struct source_instance *model) {
     return model->input && model->input->captured_kv;
 }
+static const struct source_layout *source_layout_for(const struct source_instance *model) {
+    return model->layout.valid?&model->layout:&source_bootstrap_layout;
+}
+static const struct source_image *source_image_for(const struct source_instance *model) {
+    return model->input?model->input:&source_default_image;
+}
 static u32 source_kv_slots(const struct source_instance *model) {
 #ifdef MOS_CAPTURED_KV_SLOTS
     if(source_uses_captured_kv(model))return MOS_CAPTURED_KV_SLOTS;
 #endif
-    return SOURCE_KV_SLOTS;
+    return source_layout_for(model)->kv_slots;
 }
 static int source_kv_layer(struct source_instance *model,u32 layer,u64 *k,u64 *v) {
     if(!model->input || layer>=model->input->layer_count || !k || !v)return -EINVAL;
@@ -330,12 +337,12 @@ static int source_kv_layer(struct source_instance *model,u32 layer,u64 *k,u64 *v
         return -EOPNOTSUPP;
 #endif
     }
-    u64 bytes=(u64)model->input->layer_count*2*SOURCE_KV_REGION;
+    u64 bytes=(u64)model->input->layer_count*2*source_layout_for(model)->kv_region;
     if(!model->kv.allocated || !model->kv.mapped || model->kv.bytes<bytes ||
        model->kv.va>~0ULL-bytes)return -EINVAL;
     struct mos_selection selected;int rc=mos_group_select(&model->kv.group,0,~0U,&selected);if(rc)return rc;
     if(selected.variant==MOS_SELECT_WAIT)return -EAGAIN;
-    *k=selected.gpu+(u64)layer*2*SOURCE_KV_REGION;*v=*k+SOURCE_KV_REGION;
+    *k=selected.gpu+(u64)layer*2*source_layout_for(model)->kv_region;*v=*k+source_layout_for(model)->kv_region;
     return 0;
 }
 static int source_bind_image(struct source_instance *model,const struct source_image *input) {
@@ -350,6 +357,8 @@ static int source_bind_image(struct source_instance *model,const struct source_i
          * immutable tables come from its own lifetime-held directory. */
         return model->descriptor_bound && model->binding_input==input?0:-EBUSY;
     }
+    struct source_layout layout;int layout_status=source_layout_derive(input,&layout);
+    if(layout_status)return layout_status;
     if(input->captured_kv) {
 #ifndef MOS_CAPTURED_KV_SLOTS
         return -EOPNOTSUPP;
@@ -361,18 +370,16 @@ static int source_bind_image(struct source_instance *model,const struct source_i
 #endif
     }
     if(!model->binding_input)model->binding_input=input;
-    model->input=input;return 0;
+    model->input=input;model->layout=layout;return 0;
 }
 static int source_retire_object(struct source_object *o);
-#if MOS_NATIVE_PROGRAM_FAMILY == 1
 /* Keep argmax/KV at their system-ordering role indices. The origin+entry
  * resolver, never a legacy name, binds every vLLM callback to these handles. */
-static const char *const source_roles[SOURCE_PROGRAM_ROLES]={
+static const char *const source_vllm_roles[SOURCE_PROGRAM_ROLES]={
     "vllm_embedding","vllm_rms0","vllm_wmma16","vllm_qk_rope","vllm_group_copy","vllm_kv",
     "vllm_fa_decode","vllm_fa_combine32","vllm_residual","vllm_silu","vllm_fa_combine8",
     "vllm_reset","vllm_argmax","vllm_cast","vllm_fa_prefill","vllm_tensor_qkv",
     "vllm_tensor_other","vllm_final","vllm_gemv64","vllm_gemv128"};
-#else
 static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm","rope","kv_store",
     "attention1","attention2","add_rms_norm","silu","splitk","metadata","argmax","cast","prefill_attention",
     "prefill_qkv_gemm","prefill_output_gemm","prefill_gate_up_gemm","prefill_down_gemm",
@@ -383,8 +390,11 @@ static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm"
     ,MOS_TRAINING_EXTRA_ROLE_NAMES
 #endif
 };
-#endif
 static_assert(ARRAY_SIZE(source_roles)==SOURCE_PROGRAM_ROLES,"program role table capacity");
+static const char *source_program_role(const struct source_instance *model,u32 index) {
+    if(index>=SOURCE_PROGRAM_ROLES)return NULL;
+    return source_image_for(model)->program_family?source_vllm_roles[index]:source_roles[index];
+}
 /* Training programs are one optional paired capability of the immutable
  * Image. A partial/duplicate pair fails before acquiring a GPU channel or
  * publishing any object. Ordinary serving Images still load28 roles. */
@@ -547,12 +557,13 @@ static int source_alloc(struct source_instance *model,struct source_object *o,u3
  * admits its derivative launches in the same private staging before any
  * GPU publication. Command capacity covers each staged Op's wire extent. */
 static unsigned source_stream_frames(const struct source_instance *model) {
-    unsigned frames=model->training_programs?SOURCE_TRAINING_FRAMES:SOURCE_FRAMES;
+    unsigned frames=model->training_programs?SOURCE_TRAINING_FRAMES:source_layout_for(model)->frames;
     if(model->input)for(unsigned i=0;i<model->input->training_derivative_count;i++)frames+=model->input->training_derivatives[i].launch_count;
     return frames;
 }
 static unsigned source_stream_commands(const struct source_instance *model) {
-    unsigned bytes=model->training_programs?2U*SOURCE_COMMAND_BYTES:SOURCE_COMMAND_BYTES;
+    unsigned bytes=source_layout_for(model)->frames*30U*sizeof(u32);
+    if(model->training_programs)bytes*=2;
     /* source_emit reserves at most30 command words for each additional Op. */
     if(model->input)for(unsigned i=0;i<model->input->training_derivative_count;i++)bytes+=model->input->training_derivatives[i].launch_count*30U*sizeof(u32);
     return bytes;
@@ -576,7 +587,7 @@ static void source_profile_control(struct source_instance *model,u32 op) {
     if(op<=1 || op==3)model->compiled.valid=false;
     else for(unsigned r=0;r<ARRAY_SIZE(model->role_ns);r++) if(model->role_launches[r])
         pr_info("ROLE_NATIVE_KERNEL role=%s launches=%llu ns=%llu\n",
-            r<ARRAY_SIZE(source_roles)?source_roles[r]:"other",model->role_launches[r],model->role_ns[r]);
+            source_program_role(model,r)?source_program_role(model,r):"other",model->role_launches[r],model->role_ns[r]);
     memset(model->role_ns,0,sizeof(model->role_ns));memset(model->role_launches,0,sizeof(model->role_launches));
 }
 /* Charge each kernel the GPU time from the previous completion (the Step's
@@ -626,10 +637,10 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
     }
     u32 *push=source_commands(model);unsigned cursor=model->words;
     if(model->ops>=source_stream_frames(model) || cursor+30>source_stream_commands(model)/4)return -ENOSPC;
-    bool bind_local=op->kind==0 && op->role<ARRAY_SIZE(source_roles) &&
+    bool bind_local=op->kind==0 && op->role<SOURCE_PROGRAM_ROLES &&
         model->program[op->role].entry.local_bytes && !model->local_bound;
     bool chain=op->kind==0 && model->chainable && model->frames_used &&
-        op->role<ARRAY_SIZE(source_roles) && !bind_local;
+        op->role<SOURCE_PROGRAM_ROLES && !bind_local;
     if(model->ops && !chain) {
         int rc=mos_native_acquire_pushbuffer(source_signal_va(model),model->release,push+cursor);
         if(rc)return rc;cursor+=6;
@@ -641,7 +652,7 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
         rc=mos_native_dma_pushbuffer(&d,push+cursor);if(rc)return rc;cursor+=17;
         model->chainable=false;
     } else if(op->kind==0) {
-        if(op->role>=ARRAY_SIZE(source_roles) || model->frames_used==source_stream_frames(model))return -EINVAL;
+        if(op->role>=SOURCE_PROGRAM_ROLES || model->frames_used==source_stream_frames(model))return -EINVAL;
         struct source_program *program=&model->program[op->role];
         if(!program->ready || op->parameter_bytes!=program->entry.parameter_bytes ||
            program->entry.constant0_bytes>2048)return -EINVAL;
@@ -727,7 +738,7 @@ static int source_emit(void *context,const struct mos_native_model_op *op) {
  * zero that channel.post writes before publication. It cannot be a stale match. */
 static int source_upload_frames(struct source_instance *model) {
     if(!model->frames_used)return 0;
-#if MOS_NATIVE_PROGRAM_FAMILY == 1
+    if(model->input && model->input->program_family) {
     /* Constants and QMDs occupy separate capacity-sized sections. Upload only
      * their live prefixes: the gap between them is not part of this Program.
      * The first copy cannot satisfy the final acquire, even if it completes
@@ -761,7 +772,7 @@ static int source_upload_frames(struct source_instance *model) {
         model->times[MOS_PROFILE_ACQUIRES]++;
     }
     return 0;
-#else
+    }
     u64 offset=model->compiled.valid && model->frame_constants_ready?source_qmd_offset(model,0):0;
     u64 end=source_qmd_offset(model,model->frames_used),bytes=end-offset;
     if(model->pending || model->frames_used>source_stream_frames(model) ||
@@ -780,7 +791,6 @@ static int source_upload_frames(struct source_instance *model) {
     model->words+=23;model->ops++;model->frame_upload_pending=true;
     if(model->profile_step){model->times[MOS_PROFILE_DMA_BYTES]+=bytes;model->times[MOS_PROFILE_ACQUIRES]++;}
     return 0;
-#endif
 }
 static int source_post(struct source_instance *model) {
     if(!model->ops || model->pending)return -EINVAL;
@@ -836,9 +846,9 @@ static int source_attention_forward(struct source_instance *model,struct mos_nat
     if(!model->attention_metadata || !model->scratch.mapped || !model->scratch.tier ||
        model->attention_metadata<model->scratch.va ||
        model->attention_metadata-model->scratch.va>model->scratch.bytes ||
-       SOURCE_ATTN_BYTES>model->scratch.bytes-(model->attention_metadata-model->scratch.va) ||
-       !model->count || model->count>SOURCE_REQUESTS || !model->forward.rows || model->forward.rows>SOURCE_ROWS ||
-       model->indices_used>SOURCE_INDEX_CAPACITY)return -EINVAL;
+       source_layout_for(model)->attn_bytes>model->scratch.bytes-(model->attention_metadata-model->scratch.va) ||
+       !model->count || model->count>SOURCE_REQUESTS || !model->forward.rows || model->forward.rows>source_layout_for(model)->rows ||
+       model->indices_used>source_layout_for(model)->index_capacity)return -EINVAL;
     *f=model->forward;
     /* Bind a read-only view of final normalized rows when the current Request
      * order is contiguous. Hidden scratch stays leased through the final
@@ -850,8 +860,8 @@ static int source_attention_forward(struct source_instance *model,struct mos_nat
     if(contiguous)f->selected=f->hidden+(u64)model->last[0]*model->input->hidden_size*2;
     f->indptr=model->attention_metadata;
     f->indices=model->attention_metadata+SOURCE_ATTN_INDICES;
-    f->splits=model->attention_metadata+SOURCE_ATTN_SPLITS;
-    f->uneven=model->attention_metadata+SOURCE_ATTN_UNEVEN;
+    f->splits=model->attention_metadata+source_layout_for(model)->attn_splits;
+    f->uneven=model->attention_metadata+source_layout_for(model)->attn_uneven;
     struct mos_native_model_op copy={.kind=1,.source=model->forward.indptr,
         .destination=f->indptr,.copy_bytes=model->indptr_used*4};
     int rc=source_emit(model,&copy);if(rc)return rc;
@@ -863,7 +873,7 @@ static int source_attention_forward(struct source_instance *model,struct mos_nat
      * CPU inputs. Outputs consumed by CPU (tokens) and counter-zero staging
      * remain in owner RAM and keep their real system-visible fences. */
     const u64 source[]={f->ids,f->positions,f->slots,f->lengths,f->qo};
-    const u32 offset[]={SOURCE_INPUT_IDS,SOURCE_INPUT_POSITIONS,SOURCE_INPUT_SLOTS,SOURCE_INPUT_LENGTHS,SOURCE_INPUT_QO};
+    const u32 offset[]={source_layout_for(model)->input_ids,source_layout_for(model)->input_positions,source_layout_for(model)->input_slots,source_layout_for(model)->input_lengths,source_layout_for(model)->input_qo};
     const u32 bytes[]={f->rows*8,f->rows*8,f->rows*8,f->rows*4,(model->count+1)*8};
     u64 *destination[]={&f->ids,&f->positions,&f->slots,&f->lengths,&f->qo};
     for(unsigned i=0;i<ARRAY_SIZE(source);i++) {
@@ -925,8 +935,8 @@ static u64 source_weight_address(struct source_instance *model,u64 offset,u64 by
     return selected.gpu+offset;
 }
 static u64 source_copy_alias_span(const struct source_instance *model) {
-    u64 bytes=max_t(u64,model->input->bytes,SOURCE_SCRATCH_BYTES);
-    u64 kv=(u64)model->input->layer_count*2*SOURCE_KV_REGION;
+    u64 bytes=max_t(u64,model->input->bytes,source_layout_for(model)->scratch_bytes);
+    u64 kv=(u64)model->input->layer_count*2*source_layout_for(model)->kv_region;
     bytes=max_t(u64,bytes,kv);
     return ALIGN(max_t(u64,bytes,2ULL<<30),2ULL<<20);
 }
@@ -981,9 +991,7 @@ static int source_stream_image_acquire(struct source_instance *model) {
     int rc;while((rc=source_stream_image_acquire_poll(model))==0)role_pause();
     return rc==1?0:rc;
 }
-#if MOS_NATIVE_PROGRAM_FAMILY == 1
 static int source_vllm_post(struct source_instance *,u64);
-#endif
 #include "native-relocation.c"
 static int source_image_acquire_poll(struct source_instance *model) {
     if(!model->input || model->image_release_pending)return -EBUSY;
@@ -1109,14 +1117,14 @@ static void *source_meta_cpu(struct source_instance *model,u64 va) {
 static int source_metadata_bind(struct source_instance *model) {
     struct mos_native_forward *f=&model->forward;u64 cursor=0;
 #define SOURCE_META(field,bytes) do {f->field=source_meta(model,&cursor,bytes);if(!f->field)return -ENOSPC;} while(0)
-    SOURCE_META(ids,SOURCE_ROWS*8);SOURCE_META(positions,SOURCE_ROWS*8);SOURCE_META(slots,SOURCE_ROWS*8);
-    SOURCE_META(lengths,SOURCE_ROWS*4);SOURCE_META(indptr,(SOURCE_ROWS+1)*4);
-    SOURCE_META(indices,SOURCE_INDEX_CAPACITY*8);SOURCE_META(splits,SOURCE_ROWS*4);
+    SOURCE_META(ids,source_layout_for(model)->rows*8);SOURCE_META(positions,source_layout_for(model)->rows*8);SOURCE_META(slots,source_layout_for(model)->rows*8);
+    SOURCE_META(lengths,source_layout_for(model)->rows*4);SOURCE_META(indptr,(source_layout_for(model)->rows+1)*4);
+    SOURCE_META(indices,source_layout_for(model)->index_capacity*8);SOURCE_META(splits,source_layout_for(model)->rows*4);
     SOURCE_META(uneven,4096);SOURCE_META(tokens,SOURCE_REQUESTS*8);SOURCE_META(counter_zero,SOURCE_REQUESTS*4);SOURCE_META(qo,(SOURCE_REQUESTS+1)*8);
-#if MOS_NATIVE_PROGRAM_FAMILY == 1
-    model->vllm_metadata=source_meta(model,&cursor,SOURCE_VLLM_METADATA);
+    if(model->input->program_family) {
+    model->vllm_metadata=source_meta(model,&cursor,source_layout_for(model)->vllm_metadata);
     if(!model->vllm_metadata)return -ENOSPC;
-#endif
+    }
 #undef SOURCE_META
     return 0;
 }
@@ -1170,13 +1178,13 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
     const u64 objects[]={
         (u64)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096,
         (u64)source_stream_frames(model)*SOURCE_FRAME_BYTES,*staging_bytes,weights,
-        SOURCE_METADATA_BYTES,
-        model->image.bytes,SOURCE_SCRATCH_BYTES,model->local_storage.bytes,
+        source_layout_for(model)->metadata_bytes,
+        model->image.bytes,source_layout_for(model)->scratch_bytes,model->local_storage.bytes,
     };
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_va_add(&total,objects[i]);if(rc)return rc;}
     rc=source_va_add(&total,model->image.bytes);if(rc)return rc;
     if(!source_uses_captured_kv(model)) {
-        rc=source_va_add(&total,(u64)model->input->layer_count*2*SOURCE_KV_REGION);if(rc)return rc;
+        rc=source_va_add(&total,(u64)model->input->layer_count*2*source_layout_for(model)->kv_region);if(rc)return rc;
     }
     if(model->input->training_forward_ids) {
         if(model->input->training_parameter_count>ARRAY_SIZE(model->training_objects))return -ENOSPC;
@@ -1284,7 +1292,7 @@ static int source_training_bind(struct source_instance *model) {
             rc=source_alloc(model,&model->training_gradient,1,3,MOS_TRAINING_LOGITS_BYTES);if(rc)return rc;
             rc=source_alloc(model,&model->training_loss_workspace,1,0,8192);if(rc)return rc;
             rc=source_alloc(model,&model->training_labels,0,0,4096);if(rc)return rc;
-            for(unsigned i=0;i<64;i++)if(in->training_forward_labels[i]>=MOS_NATIVE_VOCAB)return -EINVAL;
+            for(unsigned i=0;i<64;i++)if(in->training_forward_labels[i]>=source_image_for(model)->vocab_size)return -EINVAL;
             memcpy(role_va(model->training_labels.physical),in->training_forward_labels,64*sizeof(u64));
         }
         if(model->training_head_program) {
@@ -1336,9 +1344,7 @@ static int source_activation_error(const char *phase,unsigned line,int rc) {
 static void source_kv_pool_init(struct source_instance *);
 static int source_kv_reserve(struct source_instance *,u64 bytes);
 static int source_kv_resize(struct source_instance *,u32 chunks);
-#if MOS_NATIVE_PROGRAM_FAMILY == 1
 #include "native-vllm-owner.c"
-#endif
 /* Initial activation is separate from Request/placement Steps. A poll retires
  * bounded work and never publishes Ready before the final MMU/setup fences.
  * Program materialization and individual disk reads still use synchronous
@@ -1346,7 +1352,7 @@ static int source_kv_resize(struct source_instance *,u32 chunks);
 static u64 source_storage_serial; /* owner-serialized, distinct from reusable VA leases */
 static int source_load_post(struct source_instance *model,const struct source_image *input) {
     if(!model || !input)return -EINVAL;
-    if(input->program_family!=MOS_NATIVE_PROGRAM_FAMILY || input->program_family>1)return -EOPNOTSUPP;
+    if(input->program_family>1)return -EOPNOTSUPP;
     int training=source_lora_programs(input);if(training<0)return training;
     int loss=source_loss_programs(input);if(loss<0)return loss;
     int rc=source_bind_image(model,input);if(rc)return source_activation_error("source_load",__LINE__,rc);
@@ -1368,6 +1374,7 @@ static int source_load_post(struct source_instance *model,const struct source_im
 static int source_load_prepare(struct source_instance *model) {
     int rc=source_image_acquire_poll(model);
     if(rc!=1)return rc<0?source_activation_error("source_load",__LINE__,rc):0;
+    if(source_stream_frames(model)>SOURCE_FRAME_CAPACITY || source_stream_commands(model)>sizeof(model->compiled.push))return -ENOSPC;
     rc=m3_gpu_placement(&model->placement);if(rc)return source_activation_error("source_load",__LINE__,rc);
     if(model->placement.version!=M3_OWNER_PLACEMENT_VERSION ||
        model->placement.va&((1ULL<<32)-1) || model->placement.va_bytes<=8ULL<<30 ||
@@ -1392,7 +1399,7 @@ static int source_load_program(struct source_instance *model) {
     if(!fault || !fault->function_only || (asmfuncs && !asmfuncs->function_only))return -EINVAL;
     if(model->load_phase==2 && !asmfuncs){model->load_phase=3;return 0;}
     if(model->load_phase==4) {
-        while(model->load_program<SOURCE_PROGRAM_ROLES && !source_roles[model->load_program])model->load_program++;
+        while(model->load_program<SOURCE_PROGRAM_ROLES && !source_program_role(model,model->load_program))model->load_program++;
         if(model->load_program==SOURCE_PROGRAM_ROLES){model->load_phase=5;return 0;}
     }
     int rc=source_take_channel(model);if(rc==-EBUSY || rc==-EAGAIN)return 0;if(rc)return rc;
@@ -1418,7 +1425,7 @@ static int source_load_program(struct source_instance *model) {
         if(lora && !model->training_programs){model->load_program++;return source_drop_channel(model);}
         const struct mos_native_program_source *input=NULL;
         for(unsigned j=0;j<model->input->program_count;j++)
-            if(!strcmp(model->input->programs[j].role,source_roles[i]))input=&model->input->programs[j];
+            if(!strcmp(model->input->programs[j].role,source_program_role(model,i)))input=&model->input->programs[j];
         /* Retained Images without the new variant still qualify their old
          * shapes; using the absent role fails before channel publication. */
         if(!input && i>=MOS_NATIVE_T64X256_K32_ROLE){model->load_program++;return source_drop_channel(model);}
@@ -1429,14 +1436,14 @@ static int source_load_program(struct source_instance *model) {
         if(lora && model->program[i].entry.parameter_bytes!=48)return -EINVAL;
         model->load_roles++;
         model->program[i].dynamic_shared=input->dynamic_shared;
-        if(!model->input->program_family && i==MOS_NATIVE_METADATA_ROLE && (input->max_sequences< SOURCE_ROWS || input->dynamic_shared!=16))return -EINVAL;
-#if MOS_NATIVE_PROGRAM_FAMILY == 1
+        if(!model->input->program_family && i==MOS_NATIVE_METADATA_ROLE && (input->max_sequences< source_layout_for(model)->rows || input->dynamic_shared!=16))return -EINVAL;
+        if(model->input->program_family) {
         if(i>=20 || !input->origin)return -EINVAL;
         model->vllm_bank[i]=(struct mos_vllm8b_loaded_v2){.version=2,.structure_bytes=sizeof(model->vllm_bank[i]),
             .generation=1,.handle=i,.max_dynamic_shared=input->dynamic_shared,
             .origin=(const u8 *)input->origin,.origin_bytes=strlen(input->origin),
             .entry=(const u8 *)input->entry,.entry_bytes=strlen(input->entry),.prepared=&model->program[i].entry};
-#endif
+        }
 
         model->load_program++;
     }
@@ -1450,7 +1457,7 @@ static int source_load_weights(struct source_instance *model) {
     pr_info("ROLE_MODEL_ACTIVATE phase=programs elapsed_ns=%llu\n",role_now_ns()-model->load_phase_at);
     model->load_phase_at=role_now_ns();
     int rc=source_alloc(model,&model->weights,1,0,weight_bytes);if(rc)return rc;
-    rc=source_alloc(model,&model->metadata,0,0,SOURCE_METADATA_BYTES);if(rc)return rc;
+    rc=source_alloc(model,&model->metadata,0,0,source_layout_for(model)->metadata_bytes);if(rc)return rc;
     if(!model->image_streamed) {
         u64 temporary=(model->move_va-model->image.bytes)&~((2ULL<<20)-1);
         rc=source_map(model,&model->image,temporary);if(rc)return rc;
@@ -1525,9 +1532,9 @@ static int source_load_buffers(struct source_instance *model) {
     u64 weight_bytes=model->load_weight_bytes;
     int rc;
     if(!source_uses_captured_kv(model)) {
-        rc=source_kv_reserve(model,(u64)model->input->layer_count*2*SOURCE_KV_REGION);if(rc)return source_activation_error("source_load",__LINE__,rc);
+        rc=source_kv_reserve(model,(u64)model->input->layer_count*2*source_layout_for(model)->kv_region);if(rc)return source_activation_error("source_load",__LINE__,rc);
     }
-    rc=source_alloc(model,&model->scratch,1,0,SOURCE_SCRATCH_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    rc=source_alloc(model,&model->scratch,1,0,source_layout_for(model)->scratch_bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
     /* Complete architecture-capacity arena, sized from the maximum local
      * requirement of the admitted Programs before any launch is accepted. */
     model->next_va=ALIGN(model->next_va,1ULL<<17);
@@ -1568,25 +1575,25 @@ static int source_load_buffers(struct source_instance *model) {
     }
     u64 cursor=0;
 #define SOURCE_BUFFER(field,bytes) do {f->field=source_scratch(model,&cursor,bytes);if(!f->field)return -ENOSPC;} while(0)
-    SOURCE_BUFFER(residual,(u64)SOURCE_ROWS*SOURCE_HIDDEN_BYTES);SOURCE_BUFFER(hidden,(u64)SOURCE_ROWS*SOURCE_HIDDEN_BYTES);
-    SOURCE_BUFFER(qkv,(u64)SOURCE_ROWS*SOURCE_QKV_BYTES);SOURCE_BUFFER(attention,(u64)SOURCE_ROWS*SOURCE_QUERY_BYTES);
-    SOURCE_BUFFER(gate_up,(u64)SOURCE_ROWS*SOURCE_GATE_BYTES);SOURCE_BUFFER(activation,(u64)SOURCE_ROWS*SOURCE_ACTIVATION_BYTES);
+    SOURCE_BUFFER(residual,(u64)source_layout_for(model)->rows*source_layout_for(model)->hidden_bytes);SOURCE_BUFFER(hidden,(u64)source_layout_for(model)->rows*source_layout_for(model)->hidden_bytes);
+    SOURCE_BUFFER(qkv,(u64)source_layout_for(model)->rows*source_layout_for(model)->qkv_bytes);SOURCE_BUFFER(attention,(u64)source_layout_for(model)->rows*source_layout_for(model)->query_bytes);
+    SOURCE_BUFFER(gate_up,(u64)source_layout_for(model)->rows*source_layout_for(model)->gate_bytes);SOURCE_BUFFER(activation,(u64)source_layout_for(model)->rows*source_layout_for(model)->activation_bytes);
     /* Decode workspaces follow admitted Request rows; prefill uses extend
      * attention and does not allocate decode partials per new token. */
-    SOURCE_BUFFER(mid,(u64)SOURCE_REQUESTS*MOS_NATIVE_QUERY_HEADS*8*MOS_NATIVE_HEAD_DIM*4);SOURCE_BUFFER(lse,(u64)SOURCE_REQUESTS*MOS_NATIVE_QUERY_HEADS*8*4);
-    SOURCE_BUFFER(partial,(u64)SOURCE_ROWS*MOS_NATIVE_HIDDEN*8*2);SOURCE_BUFFER(selected,SOURCE_REQUESTS*SOURCE_HIDDEN_BYTES);
-    SOURCE_BUFFER(logits,SOURCE_REQUESTS*MOS_NATIVE_VOCAB*2);SOURCE_BUFFER(logits_f32,SOURCE_REQUESTS*MOS_NATIVE_VOCAB*4);SOURCE_BUFFER(counters,4096);
-    model->attention_metadata=source_scratch(model,&cursor,SOURCE_ATTN_BYTES);if(!model->attention_metadata)return -ENOSPC;
+    SOURCE_BUFFER(mid,(u64)SOURCE_REQUESTS*source_image_for(model)->query_heads*8*source_image_for(model)->head_dim*4);SOURCE_BUFFER(lse,(u64)SOURCE_REQUESTS*source_image_for(model)->query_heads*8*4);
+    SOURCE_BUFFER(partial,(u64)source_layout_for(model)->rows*source_image_for(model)->hidden_size*8*2);SOURCE_BUFFER(selected,SOURCE_REQUESTS*source_layout_for(model)->hidden_bytes);
+    SOURCE_BUFFER(logits,SOURCE_REQUESTS*source_image_for(model)->vocab_size*2);SOURCE_BUFFER(logits_f32,SOURCE_REQUESTS*source_image_for(model)->vocab_size*4);SOURCE_BUFFER(counters,4096);
+    model->attention_metadata=source_scratch(model,&cursor,source_layout_for(model)->attn_bytes);if(!model->attention_metadata)return -ENOSPC;
     pr_info("M6_NATIVE_MODEL_CAPACITY rows=%u scratch_used=%llu scratch_owned=%llu kv_owned=%llu local_owned=%llu\n",
-        SOURCE_ROWS,cursor,model->scratch.bytes,model->kv.bytes,model->local.bytes);
+        source_layout_for(model)->rows,cursor,model->scratch.bytes,model->kv.bytes,model->local.bytes);
     pr_info("M6_NATIVE_WEIGHT_POLICY initial_tier=1 serving_tier=1 bytes=%llu stable_va=%llx\n",
         model->weights.bytes,model->weights.va);
 #undef SOURCE_BUFFER
     rc=source_metadata_bind(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
-#if MOS_NATIVE_PROGRAM_FAMILY == 1
+    if(model->input->program_family) {
     if(role_count!=20)return -EINVAL;
     rc=source_vllm_bind(model,&cursor);if(rc)return source_activation_error("vllm_bind",__LINE__,rc);
-#endif
+    }
     rc=source_training_bind(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_drop_channel(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
     /* Programs and tensors now have their own backing. The temporary input
@@ -1630,16 +1637,16 @@ static u32 source_kv_charge(u32 tokens) {
     return ((tokens+SOURCE_KV_BLOCK_TOKENS-1)/SOURCE_KV_BLOCK_TOKENS)*SOURCE_KV_BLOCK_TOKENS;
 }
 static u32 source_kv_chunk_limit(const struct source_instance *model) {
-    return (source_kv_slots(model)+SOURCE_KV_CHUNK_TOKENS-1)/SOURCE_KV_CHUNK_TOKENS;
+    return (source_kv_slots(model)+source_layout_for(model)->chunk_tokens-1)/source_layout_for(model)->chunk_tokens;
 }
 /* Blocks whose cells all lie in the first `chunks` chunks (cell zero is the
  * sentinel, so block b ends at cell 16b). */
 static u32 source_kv_block_limit(const struct source_instance *model,u32 chunks) {
-    u64 cells=min_t(u64,(u64)chunks*SOURCE_KV_CHUNK_TOKENS,source_kv_slots(model));
+    u64 cells=min_t(u64,(u64)chunks*source_layout_for(model)->chunk_tokens,source_kv_slots(model));
     return cells?(u32)((cells-1)/SOURCE_KV_BLOCK_TOKENS):0;
 }
-static u32 source_kv_block_chunk(u32 block) {
-    return block*SOURCE_KV_BLOCK_TOKENS/SOURCE_KV_CHUNK_TOKENS;
+static u32 source_kv_block_chunk(const struct source_instance *model,u32 block) {
+    return block*SOURCE_KV_BLOCK_TOKENS/source_layout_for(model)->chunk_tokens;
 }
 static void source_kv_free_list(struct source_instance *model) {
     model->free_block=model->free_blocks=0;
@@ -1658,7 +1665,7 @@ static int source_kv_piece_drop(struct source_kv_piece *p) {
  * stays; growth stops at the first piece VRAM cannot hold (-ENOSPC). */
 static int source_kv_resize(struct source_instance *model,u32 chunks) {
     if(source_uses_captured_kv(model) || !model->kv_table.allocated)return 0;
-    u32 halves=2*model->input->layer_count;u64 region=SOURCE_KV_REGION;
+    u32 halves=2*model->input->layer_count;u64 region=source_layout_for(model)->kv_region;
     int rc=0;
     while(!rc && model->kv_chunks<chunks && model->kv_chunks<source_kv_chunk_limit(model)) {
         u32 c=model->kv_chunks;struct source_kv_piece *pieces=source_kv_pieces(model,c);
@@ -1711,8 +1718,8 @@ static int source_admit_check(struct source_instance *model,u32 count,const stru
     if(!model->live || model->retained || model->placement_queued || !count || count>SOURCE_REQUESTS || !items)return -EINVAL;
     u64 need=0;
     for(unsigned i=0;i<count;i++) {
-        if(!items[i].count || items[i].count>=SOURCE_SEQUENCE || !items[i].budget ||
-           items[i].budget>SOURCE_SEQUENCE-items[i].count)return -EINVAL;
+        if(!items[i].count || items[i].count>=source_layout_for(model)->sequence || !items[i].budget ||
+           items[i].budget>source_layout_for(model)->sequence-items[i].count)return -EINVAL;
         need+=source_kv_charge(items[i].count+items[i].budget-1);
     }
     if(need>(u64)((source_kv_slots(model)-1)/SOURCE_KV_BLOCK_TOKENS)*SOURCE_KV_BLOCK_TOKENS)return -EMSGSIZE;
@@ -1744,9 +1751,9 @@ static int source_request_allocate(struct source_instance *model,u32 owner,u32 t
 static int source_reserve_budget(struct source_instance *model,const struct mos_work *w,const u32 *prompt,u32 budget) {
     unsigned owner=w->handle.slot;
     if(!model->live || model->retained || model->placement_queued || owner>=SOURCE_REQUESTS || !w->request || model->owners[owner] ||
-       !w->count || w->count>=SOURCE_SEQUENCE || !prompt || !budget ||
-       budget>SOURCE_SEQUENCE-w->count)return -EINVAL;
-    for(unsigned i=0;i<w->count;i++)if(prompt[i]>=MOS_NATIVE_VOCAB)return -EINVAL;
+       !w->count || w->count>=source_layout_for(model)->sequence || !prompt || !budget ||
+       budget>source_layout_for(model)->sequence-w->count)return -EINVAL;
+    for(unsigned i=0;i<w->count;i++)if(prompt[i]>=source_image_for(model)->vocab_size)return -EINVAL;
     u32 need=w->count+budget-1;
     u32 charge=source_kv_charge(need);
     /* Grow by whole chunks from the shared VRAM budget as Requests arrive. */
@@ -1762,7 +1769,7 @@ static int source_reserve_budget(struct source_instance *model,const struct mos_
     for(u32 p=0;p<need;p+=SOURCE_KV_BLOCK_TOKENS) {
         u32 block=model->free_block;
         model->free_block=model->kv_blocks[block].next;model->free_blocks--;
-        model->kv_blocks[block]=(struct source_kv_block){.refs=1};model->kv_chunk_used[source_kv_block_chunk(block)]++;
+        model->kv_blocks[block]=(struct source_kv_block){.refs=1};model->kv_chunk_used[source_kv_block_chunk(model,block)]++;
         u32 base=1+(block-1)*SOURCE_KV_BLOCK_TOKENS;
         for(u32 j=0;j<min_t(u32,SOURCE_KV_BLOCK_TOKENS,need-p);j++)model->slot[owner][p+j]=base+j;
     }
@@ -1786,7 +1793,7 @@ static void source_kv_put(struct source_instance *model,const u32 *slots,u32 nee
             u32 block=1+(slots[(blocks-1)*SOURCE_KV_BLOCK_TOKENS]-1)/SOURCE_KV_BLOCK_TOKENS;
             if(!--model->kv_blocks[block].refs) {
                 model->kv_blocks[block].next=model->free_block;model->free_block=block;model->free_blocks++;
-                model->kv_chunk_used[source_kv_block_chunk(block)]--;
+                model->kv_chunk_used[source_kv_block_chunk(model,block)]--;
                 model->reserved_slots-=SOURCE_KV_BLOCK_TOKENS;
             }
         }
@@ -1819,7 +1826,7 @@ static int source_prefix(struct source_instance *model,u32 op,const struct mos_w
     if(!w || w->handle.slot>=SOURCE_OWNERS)return -EINVAL;
     u32 owner=w->handle.slot;
     if(op==0) {
-        if(model->prefix_owner || model->owners[owner] || !w->request || !w->count || w->count>=SOURCE_SEQUENCE)return -EINVAL;
+        if(model->prefix_owner || model->owners[owner] || !w->request || !w->count || w->count>=source_layout_for(model)->sequence)return -EINVAL;
         int rc=source_request_allocate(model,owner,0,w->count);if(rc)return rc;
         model->owners[owner]=w->request;model->prefix_owner=owner+1;model->prefix_tokens=w->count;return 0;
     }
@@ -1852,12 +1859,12 @@ static int source_prefix(struct source_instance *model,u32 op,const struct mos_w
          * normal device fences and channel lease. */
         rc=source_take_channel(model);if(rc)return rc;
         bool interleaved=model->input->program_family==1;
-        u64 from=(u64)(model->slot[cache][full]-(interleaved?1:0))*MOS_NATIVE_KV_CELL_BYTES*(interleaved?2:1);
-        u64 to=(u64)(model->slot[owner][full]-(interleaved?1:0))*MOS_NATIVE_KV_CELL_BYTES*(interleaved?2:1);
+        u64 from=(u64)(model->slot[cache][full]-(interleaved?1:0))*source_layout_for(model)->cell_bytes*(interleaved?2:1);
+        u64 to=(u64)(model->slot[owner][full]-(interleaved?1:0))*source_layout_for(model)->cell_bytes*(interleaved?2:1);
         for(u32 layer=0;layer<model->forward.layer_count;layer++) {
             const struct mos_native_layer *l=&model->forward.layers[layer];
-            rc=source_copy_sync(model,l->k+from,l->k+to,tail*MOS_NATIVE_KV_CELL_BYTES*(interleaved?2:1));if(rc)break;
-            if(!interleaved){rc=source_copy_sync(model,l->v+from,l->v+to,tail*MOS_NATIVE_KV_CELL_BYTES);if(rc)break;}
+            rc=source_copy_sync(model,l->k+from,l->k+to,tail*source_layout_for(model)->cell_bytes*(interleaved?2:1));if(rc)break;
+            if(!interleaved){rc=source_copy_sync(model,l->v+from,l->v+to,tail*source_layout_for(model)->cell_bytes);if(rc)break;}
         }
         if(rc) {
             /* An accepted but uncertain copy still owns this Request. */
@@ -1880,7 +1887,7 @@ static int source_prefill_quantum(struct source_instance *model,u32 requested,u3
     u32 prompts=0;
     for(unsigned i=0;i<count;i++)prompts+=w[i].position<w[i].count;
     if(!prompts)return -EINVAL;
-    model->quantum=min_t(u32,requested,(SOURCE_ROWS-(count-prompts))/prompts);
+    model->quantum=min_t(u32,requested,(source_layout_for(model)->rows-(count-prompts))/prompts);
     return model->quantum?model->quantum:-ENOSPC;
 }
 static int source_submit(struct source_instance *model,u32 phase,u32 count,const struct mos_work *w) {
@@ -1900,11 +1907,11 @@ static int source_submit(struct source_instance *model,u32 phase,u32 count,const
         unsigned owner=w[i].handle.slot;
         bool decode=w[i].position>=w[i].count;
         if(owner>=SOURCE_REQUESTS || seen[owner] || model->owners[owner]!=w[i].request ||
-           w[i].position!=model->positions[owner] || w[i].position>=SOURCE_SEQUENCE ||
-           (phase && !decode) || (decode && w[i].token>=MOS_NATIVE_VOCAB))return -EINVAL;
+           w[i].position!=model->positions[owner] || w[i].position>=source_layout_for(model)->sequence ||
+           (phase && !decode) || (decode && w[i].token>=source_image_for(model)->vocab_size))return -EINVAL;
         seen[owner]=true;
         unsigned length=decode?1:min(w[i].count-w[i].position,model->quantum);
-        if(length>SOURCE_ROWS-rows || length>SOURCE_SEQUENCE-w[i].position)return -ENOSPC;
+        if(length>source_layout_for(model)->rows-rows || length>source_layout_for(model)->sequence-w[i].position)return -ENOSPC;
         unsigned *next=decode?&decode_row:&extend_row;
         first[i]=*next;*next+=length;rows+=length;
         model->last[i]=first[i]+length-1;model->ends[i]=w[i].position+length;
@@ -1923,7 +1930,7 @@ static int source_submit(struct source_instance *model,u32 phase,u32 count,const
         ids[row]=w[i].token;positions[row]=p;slots[row]=model->slot[owner][p];lengths[row]=p+1;
         for(unsigned t=0;t<=p;t++) {
             u32 slot=model->slot[owner][t];if(!slot)return -EINVAL;
-            if(index>=SOURCE_INDEX_CAPACITY)return -ENOSPC;
+            if(index>=source_layout_for(model)->index_capacity)return -ENOSPC;
             indices[index++]=slot;
         }
         indptr[row+1]=index;
@@ -1935,7 +1942,7 @@ static int source_submit(struct source_instance *model,u32 phase,u32 count,const
         indptr[extend_base+extend]=index;
         for(unsigned t=0;t<w[i].position;t++) {
             u32 slot=model->slot[owner][t];if(!slot)return -EINVAL;
-            if(index>=SOURCE_INDEX_CAPACITY)return -ENOSPC;
+            if(index>=source_layout_for(model)->index_capacity)return -ENOSPC;
             indices[index++]=slot;
         }
         indptr[extend_base+extend+1]=index;
@@ -1981,7 +1988,7 @@ static int source_poll(struct source_instance *model,u32 *out) {
     }
     int rc=source_poll_stream(model);if(rc!=1)return rc;
     u64 *tokens=source_meta_cpu(model,model->forward.tokens);
-    for(unsigned i=0;i<model->count;i++)if(tokens[i]>=MOS_NATIVE_VOCAB)return -EIO;
+    for(unsigned i=0;i<model->count;i++)if(tokens[i]>=source_image_for(model)->vocab_size)return -EIO;
     for(unsigned i=0;i<model->count;i++) {
         out[i]=tokens[i];unsigned owner=model->work[i].handle.slot;model->positions[owner]=model->ends[i];
     }

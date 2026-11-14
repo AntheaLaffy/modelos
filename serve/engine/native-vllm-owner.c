@@ -17,12 +17,12 @@ static int source_vllm_bind(struct source_instance *model,u64 *cursor) {
         .counters=f->counters,.counter_zero=f->counter_zero,.k_scale=f->counter_zero+512,.v_scale=f->counter_zero+516,
         .layers=model->vllm_layers,.layer_count=36,.arena=model->vllm_arena,.arena_bytes=sizeof(model->vllm_arena)};
 #define VLLM_BUFFER(field,bytes) do{p->field=source_scratch(model,cursor,bytes);if(!p->field)return -ENOSPC;}while(0)
-    VLLM_BUFFER(normalized,(u64)SOURCE_ROWS*8192);
-    VLLM_BUFFER(query,(u64)SOURCE_ROWS*8192);VLLM_BUFFER(key,(u64)SOURCE_ROWS*2048);
-    VLLM_BUFFER(projected,(u64)SOURCE_ROWS*8192);VLLM_BUFFER(mlp_normalized,(u64)SOURCE_ROWS*8192);
-    VLLM_BUFFER(down,(u64)SOURCE_ROWS*8192);
+    VLLM_BUFFER(normalized,(u64)source_layout_for(model)->rows*8192);
+    VLLM_BUFFER(query,(u64)source_layout_for(model)->rows*8192);VLLM_BUFFER(key,(u64)source_layout_for(model)->rows*2048);
+    VLLM_BUFFER(projected,(u64)source_layout_for(model)->rows*8192);VLLM_BUFFER(mlp_normalized,(u64)source_layout_for(model)->rows*8192);
+    VLLM_BUFFER(down,(u64)source_layout_for(model)->rows*8192);
     VLLM_BUFFER(group_query,16*8192);VLLM_BUFFER(group_output,16*8192);
-    VLLM_BUFFER(lse,(u64)SOURCE_ROWS*32*4);
+    VLLM_BUFFER(lse,(u64)source_layout_for(model)->rows*32*4);
     VLLM_BUFFER(partial_output,16*32*32*128*4);VLLM_BUFFER(partial_lse,16*32*32*4);
 #undef VLLM_BUFFER
     for(unsigned i=0;i<36;i++) {
@@ -34,7 +34,7 @@ static int source_vllm_bind(struct source_instance *model,u64 *cursor) {
     }
     model->vllm_generation=1;
     pr_info("ROLE_VLLM8B_BOUND bank=20 layers=36 cache_blocks=%u scratch_used=%llu metadata_bytes=%u\n",
-        p->cache_blocks,*cursor,SOURCE_VLLM_METADATA);
+        p->cache_blocks,*cursor,source_layout_for(model)->vllm_metadata);
     return 0;
 }
 

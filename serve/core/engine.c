@@ -204,9 +204,10 @@ int mos_engine_instance_bounds(struct engine_instance *c,u64 out[12]) {
   // only whichever tier happened to hold them at activation.
   out[0]=host+m->weights.bytes;out[1]=device+m->weights.bytes;
   out[2]=m->weights.bytes;out[3]=m->weights.bytes;
-  out[4]=1<<20;out[5]=0;out[6]=MOS_NATIVE_MAX_SEQUENCE-1;
-  out[7]=MOS_NATIVE_MAX_OUTPUT;out[8]=MOS_NATIVE_MAX_SEQUENCE;
-  out[9]=MOS_NATIVE_VOCAB;out[10]=MOS_NATIVE_BATCH;out[11]=MOS_NATIVE_ROWS;
+  const struct source_layout *l=source_layout_for(m);
+  out[4]=1<<20;out[5]=0;out[6]=l->sequence-1;
+  out[7]=m->input->output?m->input->output:l->sequence-1;out[8]=l->sequence;
+  out[9]=m->input->vocab_size;out[10]=l->batch;out[11]=l->rows;
   return 0;
  }
  if(!c||!out||c->image_key!=2||c->load_phase!=4)return -EINVAL;
