@@ -247,6 +247,14 @@ static const char *flash_state_name(void) {
 }
 static void poll_flash_control(void) {
     if (flash_loading && !flash_failed) {
+        static u64 last_poll,last_ns;
+        u64 now=role_now_ns();
+        if(now-last_ns>=2000000000ULL) {
+            u32 phase=mos_engine_image_phase(flash_loading);
+            pr_info("ROLE_FLASH_HTTP_LOAD_STALL phase=%u polls=%llu\n",phase,
+                (unsigned long long)(++last_poll));
+            last_ns=now;
+        }
         int rc=mos_engine_image_poll(flash_loading);
         if (rc>0) {
             rc=mos_instance_adopt(mos_engine_instance_image(flash_loading),flash_loading,0,&flash_instance);
