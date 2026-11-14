@@ -660,7 +660,7 @@ pub mod tensor;
 pub mod tensor_gemm;
 
 pub mod unsplit;
-pub mod wait_chain;
+pub use device::waits as wait_chain;
 
 pub mod loss;
 

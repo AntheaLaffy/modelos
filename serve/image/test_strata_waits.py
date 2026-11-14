@@ -147,7 +147,14 @@ class StrataWaits(unittest.TestCase):
                     self.assertEqual(status,0,(template['name'],pub,len(selected)))
                     self.assertEqual(out.value,len(push));self.assertEqual(list(push[:used-5]),list(original_words[:-5]));self.assertEqual(list(push[-5:]),list(original_words[-5:]))
                     after=bytes(q)
-                    for _,consumer,_,_,_ in selected:self.assertEqual(before[consumer*512:(consumer+1)*512],after[consumer*512:(consumer+1)*512])
+                    for cut_index,(_,consumer,_,_,_) in enumerate(selected):
+                        self.assertEqual(before[consumer*512:(consumer+1)*512],after[consumer*512:(consumer+1)*512])
+                        edge=struct.unpack_from('<I',before,consumer*512+10*4)[0]
+                        successor=struct.unpack_from('<I',before,consumer*512+12*4)[0]
+                        root=used-5+cut_index*20+12
+                        self.assertEqual(push[root+5],successor)
+                        self.assertEqual(push[root+7],7 if (edge>>17)&7==4 else 9)
+                        self.assertNotEqual(push[root+5],(target.qmd_va+consumer*512)>>8)
                     total+=len(selected)
                 print('ORIGINAL_WAIT_TEMPLATE_HOST_PASS',template['name'],'cuts',len(cuts),'publications',len(pubs),flush=True)
             self.assertGreater(total,0)

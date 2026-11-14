@@ -147,6 +147,13 @@ def classify(qmds, publications, plain_heads):
         program = ((words[33] & 0x1fffff) << 32 | words[32]) << 4
         if program not in plain_heads or len(parents[i]) != 1:
             continue
+        # This qualified Program is only a read-only scalar wait. Its QMD
+        # must also have no releases and exactly one ordinary continuation;
+        # native FE commands reproduce that edge without launching the wait.
+        if (words[9] & 0x10001 or len(edges[i]) != 1 or
+                not words[10] & 0x10000 or words[10] & 0x1000000 or
+                (words[10] >> 17) & 7 not in (1, 4)):
+            continue
         producer, edge, action = parents[i][0]
         previous = qmds[producer][1]
         mask = owners[i]

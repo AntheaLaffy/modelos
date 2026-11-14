@@ -5,3 +5,4 @@ pub mod channel;
 pub mod dma;
 pub mod launch;
 pub mod transfer;
+pub mod waits;

@@ -17,7 +17,7 @@ fn put(q:&mut[u8],i:usize,k:usize,v:u32) {q[i*512+k*4..i*512+k*4+4].copy_from_sl
 fn get(q:&[u8],i:usize,k:usize)->u32 {u32::from_le_bytes(q[i*512+k*4..i*512+k*4+4].try_into().unwrap())}
 
 #[test]
-fn predecessor_then_external_flag_then_unchanged_consumer() {
+fn predecessor_and_external_flag_continue_without_launching_the_wait() {
     let (mut q,mut p,mut signals,cut)=setup();
     let before=q.clone();let prefix=p[..4].to_vec();let tail=p[4..9].to_vec();
     assert_eq!(apply(&mut q,3,0x10000,&mut p,9,&mut signals,0x80000,&[0,1,2],&[cut]),Ok(29));
@@ -25,7 +25,7 @@ fn predecessor_then_external_flag_then_unchanged_consumer() {
     assert_eq!(&p[..4],prefix);assert_eq!(&p[24..29],tail);
     assert_eq!(&p[4..10],&[0x20050017,0x80000,0,1,0,0]);
     assert_eq!(&p[10..16],&[0x20050017,0x40,0x4000,48,0,3|1<<12]);
-    assert_eq!(&p[16..24],&[0x20012000,0xcec0,0x20012087,0x1011,0x200120ad,0x102,0x200120b0,9]);
+    assert_eq!(&p[16..24],&[0x20012000,0xcec0,0x20012087,0x1011,0x200120ad,0x104,0x200120b0,9]);
     assert_eq!(get(&q,0,9),0xb0000);assert_eq!(get(&q,0,24),0x80000);
     assert_eq!(get(&q,0,26),1);assert_eq!(get(&q,0,10)&0x10000,0);
     assert_eq!(signals,vec![0u8;16]);
@@ -44,23 +44,26 @@ fn backward_addresses_require_a_valid_causal_order_certificate() {
         let result=apply(&mut q,3,0x10000,&mut p,9,&mut signals,0x80000,&ranks,&[cut]);
         if bad!=0 {assert!(result.is_err());assert_eq!((q,p,signals),before);continue;}
         assert_eq!(result,Ok(29));assert_eq!(&q[..1024],&before.0[..1024]);
-        assert_eq!(p[21],0x102);assert_eq!(get(&q,2,10)&0x10000,0);
+        assert_eq!(p[21],0x100);assert_eq!(get(&q,2,10)&0x10000,0);
     }
 }
 
 #[test]
 fn gates_follow_causal_rank_even_when_consumer_addresses_decrease() {
-    let (_,_,_,base)=setup();let mut q=vec![0u8;4*512];
-    for i in 0..4 {put(&mut q,i,14,5<<20);}
+    let (_,_,_,base)=setup();let mut q=vec![0u8;5*512];
+    for i in 0..5 {put(&mut q,i,14,5<<20);}
     for i in [1,3] {put(&mut q,i,10,1<<16|1<<17);put(&mut q,i,12,(0x10000+(i as u32-1)*512)>>8);}
+    // 3 -> wait2 -> 1 -> wait0 -> 4, in decreasing address order.
+    put(&mut q,2,10,1<<16|1<<17);put(&mut q,2,12,0x102);
+    put(&mut q,0,10,1<<16|1<<17);put(&mut q,0,12,0x108);
     let cuts=[Cut{producer:3,consumer:2,value:1,..base},Cut{producer:1,consumer:0,value:2,..base}];
     let mut p=vec![0u32;64];let mut signals=vec![0u8;32];
     p[..13].copy_from_slice(&[0x200120ad,0x106,0x200120b0,7,0x200120ad,0x102,0x200120b0,7,0x200426c0,0,0x90000,17,4]);
     let before=(q.clone(),p.clone(),signals.clone());
-    assert!(apply(&mut q,4,0x10000,&mut p,13,&mut signals,0x80000,&[3,2,1,0],&[cuts[1],cuts[0]]).is_err());
+    assert!(apply(&mut q,5,0x10000,&mut p,13,&mut signals,0x80000,&[3,2,1,0,4],&[cuts[1],cuts[0]]).is_err());
     assert_eq!((&q,&p,&signals),(&before.0,&before.1,&before.2));
-    assert_eq!(apply(&mut q,4,0x10000,&mut p,13,&mut signals,0x80000,&[3,2,1,0],&cuts),Ok(53));
-    assert_eq!(p[25],0x104);assert_eq!(p[45],0x100);
+    assert_eq!(apply(&mut q,5,0x10000,&mut p,13,&mut signals,0x80000,&[3,2,1,0,4],&cuts),Ok(53));
+    assert_eq!(p[25],0x102);assert_eq!(p[45],0x108);
     assert_eq!(&q[..512],&before.0[..512]);assert_eq!(&q[1024..1536],&before.0[1024..1536]);
 }
 
@@ -94,7 +97,7 @@ fn an_extra_forward_arrival_is_rejected_before_any_write() {
 }
 
 #[test]
-fn counter_join_keeps_original_arrival_and_replaces_only_parent_decrement() {
+fn wait_join_keeps_its_nontriggering_arrival_and_continues_the_child() {
     for bad in 0..5 {
         let (mut q,_,mut signals,mut cut)=setup();cut.mode=1;
         put(&mut q,0,10,1<<16|4<<17);put(&mut q,1,4,2);put(&mut q,1,6,2);
@@ -117,13 +120,13 @@ fn counter_join_keeps_original_arrival_and_replaces_only_parent_decrement() {
         assert_eq!(result,Ok(33));
         assert_eq!(&q[512..],&before.0[512..]);
         assert_eq!(&p[..8],&before.1[..8]);assert_eq!(&p[28..33],&before.1[8..13]);
-        assert_eq!(p[27],7);assert_eq!(get(&q,1,4),2);assert_eq!(get(&q,1,6),2);
+        assert_eq!(p[25],0x104);assert_eq!(p[27],9);assert_eq!(get(&q,1,4),2);assert_eq!(get(&q,1,6),2);
     }
 }
 
 #[test]
 fn unsupported_edges_waits_and_overlaps_leave_staging_unchanged() {
-    for mode in 0..8 {
+    for mode in 0..13 {
         let(mut q,mut p,mut s,mut cut)=setup();
         match mode {
             0=>put(&mut q,0,10,1<<16|4<<17),
@@ -133,7 +136,12 @@ fn unsupported_edges_waits_and_overlaps_leave_staging_unchanged() {
             4=>p[0]=0x20012044, // WAIT_FOR_IDLE is not an admitted prefix.
             5=>cut.flag=0,
             6=>cut.mode=2,
-            _=>p[1]=0x102, // An original root cannot bypass its new gate.
+            7=>p[1]=0x102, // An original root cannot bypass its new gate.
+            8=>put(&mut q,1,9,1), // A release is a side effect, not a pure wait.
+            9=>put(&mut q,1,9,1<<16),
+            10=>put(&mut q,1,10,1<<16|2<<17),
+            11=>put(&mut q,1,10,1<<16|1<<17|1<<24),
+            _=>put(&mut q,1,10,0),
         }
         let before=(q.clone(),p.clone(),s.clone());
         assert!(apply(&mut q,3,0x10000,&mut p,9,&mut s,0x80000,&[0,1,2],&[cut]).is_err());
@@ -151,4 +159,15 @@ fn unsupported_edges_waits_and_overlaps_leave_staging_unchanged() {
             s.as_mut_ptr(),s.len(),0x80000,ranks.as_ptr(),&cut,1,&mut words),0);
     }
     assert_ne!(q,before);assert_eq!(words,29);
+}
+
+#[test]
+fn continuation_preserves_the_childs_decrement_instead_of_scheduling_it() {
+    let (mut q,mut p,mut signals,cut)=setup();
+    put(&mut q,1,10,1<<16|4<<17);
+    put(&mut q,2,4,2);put(&mut q,2,6,2);
+    let before=q.clone();
+    assert_eq!(apply(&mut q,3,0x10000,&mut p,9,&mut signals,0x80000,&[0,1,2],&[cut]),Ok(29));
+    assert_eq!(&q[512..],&before[512..]);
+    assert_eq!(p[21],0x104);assert_eq!(p[23],7);
 }

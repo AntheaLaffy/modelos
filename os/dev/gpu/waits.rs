@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! CPU lowering of qualified graph waits. Original consumer kernels
-//! and their SYS fences remain unchanged. Owners admit the production entry,
+//! CPU lowering of side-effect-free waits into device semaphores.
+//! Wait kernels are not scheduled: FE commands continue their original edge.
+//! Owners admit the production entry,
 //! live CB operands, publication partition and bounded flag domain separately.
 use crate::{launch, Error, Result};
 
@@ -20,6 +21,23 @@ fn word(q: &[u8], index: usize, at: usize) -> u32 {
 }
 fn put(q: &mut [u8], index: usize, at: usize, value: u32) {
     q[index*512+at*4..index*512+at*4+4].copy_from_slice(&value.to_le_bytes());
+}
+
+/// A pure wait writes no QMD releases and has one continuation. FE can
+/// perform that original SCHEDULE/DECREMENT after the same readiness fence.
+/// Counter joins at the wait retain their first non-triggering arrival in
+/// the original publication; no second arrival ever schedules the wait.
+fn continuation(q: &[u8], count: usize, va: u64, wait: usize) -> Result<(u64, u32)> {
+    let edge = word(q, wait, 10);
+    let action = (edge >> 17) & 7;
+    let target = u64::from(word(q, wait, 12)) << 8;
+    if word(q, wait, 9) & 0x10001 != 0 || edge & 0x10000 == 0 ||
+        edge & 0x1000000 != 0 || !matches!(action, 1 | 4) ||
+        target < va || (target - va) % 512 != 0 ||
+        (target - va) / 512 >= count as u64 {
+        return Err(Error::Invalid);
+    }
+    Ok((target, if action == 4 { 7 } else { 9 }))
 }
 
 /// Only the witnessed nonblocking compute packets are admitted. Inserting
@@ -144,7 +162,8 @@ pub fn apply(q: &mut [u8], count: usize, va: u64, p: &mut [u32], used: usize,
         launch::acquire_external_pushbuffer(c.flag,c.value)?;
         if (c.flag<signal_end && signal_va<c.flag+4) ||
             (c.flag<va+count as u64*512 && va<c.flag+4) {return Err(Error::Invalid);}
-        launch::pushbuffer(va+b as u64*512)?;
+        let (target, _) = continuation(q, count, va, b)?;
+        launch::pushbuffer(target)?;
     }
     commands(q,count,va,&p[..used],ranks,cuts)?;
     // Retain the original native completion packet after the added waits.
@@ -165,10 +184,11 @@ pub fn apply(q: &mut [u8], count: usize, va: u64, p: &mut [u32], used: usize,
         put(q,a,10,edge);
         let predecessor=launch::acquire_pushbuffer(signal,1)?;
         let flag=launch::acquire_external_pushbuffer(c.flag,c.value)?;
-        let mut root=launch::pushbuffer(va+u64::from(c.consumer)*512)?;
-        // Preserve counter2 and the original publication's first arrival.
-        // This exactly replaces the cut parent's second DECREMENT arrival.
-        if c.mode==1 {root[7]=7;}
+        let (target, operation) = continuation(q, count, va, c.consumer as usize)?;
+        let mut root=launch::pushbuffer(target)?;
+        // The wait's own counter never receives a triggering arrival. Carry
+        // its outgoing action to its child, including a child's counter join.
+        root[7]=operation;
         for packet in [predecessor.as_slice(),flag.as_slice(),root.as_slice()] {
             p[at..at+packet.len()].copy_from_slice(packet);at+=packet.len();
         }
