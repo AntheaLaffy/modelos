@@ -22,6 +22,10 @@ struct mos_mapped_ram {
  * retain accepted ownership. Never free a failed/unknown mapping by hand. */
 int mos_mapped_ram_post(struct mos_mapped_ram *,const struct mos_mapped_ram_ports *,mos_mem_u64 bytes);
 int mos_mapped_ram_poll(struct mos_mapped_ram *);
+/* Drop only the mapping after all data users fence; preserve Object/bytes.
+ * resume acquires a fresh VA and mapping; 1 follows its actual MMU fence. */
+int mos_mapped_ram_suspend(struct mos_mapped_ram *);
+int mos_mapped_ram_resume(struct mos_mapped_ram *);
 /* Join all data/compute users first. 0 pending,1 retired,negative retained.
  * Physical backing and VA remain owned until the actual unmap fence. */
 int mos_mapped_ram_retire(struct mos_mapped_ram *);

@@ -115,3 +115,10 @@ existing ObjectMemory and MMU ports. Post/poll/retire contain no wait loop.
 Cancellation drains an accepted map and its unmap fence before releasing VA
 and physical bytes. Missing tickets retain ownership for recovery. A caller
 must join every compute/copy user before starting retirement.
+
+Suspend drops a mapped RAM Object's GPU mapping only after its actual unmap
+fence, then releases its VA while preserving the Object generation and every
+payload byte. Resume maps that same Object with a fresh lease and waits for
+its MMU fence. Consumers rebind addresses afterwards; no initialization or
+copy is implied. A suspended Object can be retired directly without a second
+unmap, while a pending suspension still owns its fence.

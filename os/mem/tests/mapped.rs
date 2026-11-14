@@ -85,6 +85,38 @@ fn mapped_object_exact_fences_and_uncertain_ownership() { unsafe {
     assert_eq!(mos_mapped_ram_retire(&mut job),1);
     assert_eq!(counts(),(1,1,1,0));
     assert_eq!(mos_mapped_ram_retire(&mut job),1);
+    // Parking releases only the fenced GPU mapping. The exact RAM Object
+    // generation/payload survive a different VA on resume, without a copy.
+    change(|h|{h.map_error=0;h.map_reply=1});
+    assert_eq!(mos_mapped_ram_post(&mut job,&ports,4096),0);
+    assert_eq!(mos_mapped_ram_poll(&mut job),1);
+    let object=job.object;let cpu=job.cpu;let old_va=job.va;
+    *(job.cpu.cast::<u64>())=0x123456789abcdef0;
+    assert_eq!(mos_mapped_ram_suspend(&mut job),0);
+    assert_eq!(counts(),(2,1,1,4096));
+    assert_eq!(mos_mapped_ram_suspend(&mut job),0);
+    assert_eq!(mos_mapped_ram_retire(&mut job),-16);
+    change(|h|h.map_reply=1);
+    assert_eq!(mos_mapped_ram_suspend(&mut job),0);
+    assert_eq!(mos_mapped_ram_suspend(&mut job),1);
+    assert_eq!(job.object,object);assert_eq!(job.cpu,cpu);assert_eq!(job.va,0);
+    assert_eq!(*(job.cpu.cast::<u64>()),0x123456789abcdef0);
+    // Occupy the old VA so a same-address remap cannot hide stale operands.
+    let blocker=H.lock().unwrap().as_mut().unwrap().addresses.reserve_at(Range {address:old_va,bytes:4096},4096).unwrap();
+    change(|h|h.map_reply=0);
+    assert_eq!(mos_mapped_ram_resume(&mut job),0);
+    assert_ne!(job.va,old_va);assert_eq!(job.object,object);
+    assert_eq!(mos_mapped_ram_resume(&mut job),0);
+    change(|h|h.map_reply=1);
+    assert_eq!(mos_mapped_ram_resume(&mut job),1);
+    assert_eq!(*(job.cpu.cast::<u64>()),0x123456789abcdef0);
+    assert_eq!(mos_mapped_ram_suspend(&mut job),0);
+    change(|h|h.map_reply=1);
+    assert_eq!(mos_mapped_ram_suspend(&mut job),0);
+    assert_eq!(mos_mapped_ram_suspend(&mut job),1);
+    assert_eq!(mos_mapped_ram_retire(&mut job),1);
+    H.lock().unwrap().as_mut().unwrap().addresses.release(blocker.ticket).unwrap();
+    assert_eq!(counts(),(3,3,2,0));
     // An error accompanying an actual map ticket still drains and retires.
     change(|h|{h.map_error=-5;h.map_reply=0});
     assert_eq!(mos_mapped_ram_post(&mut job,&ports,4096),-5);
@@ -95,12 +127,12 @@ fn mapped_object_exact_fences_and_uncertain_ownership() { unsafe {
     assert_eq!(mos_mapped_ram_retire(&mut job),0);
     assert_eq!(mos_mapped_ram_retire(&mut job),0);
     assert_eq!(mos_mapped_ram_retire(&mut job),1);
-    assert_eq!(counts(),(2,2,2,0));
+    assert_eq!(counts(),(4,4,3,0));
     // No actual map ticket: retain Object and VA for ownership recovery.
     change(|h|{h.map_error=0;h.map_ticket=0});
     assert_eq!(mos_mapped_ram_post(&mut job,&ports,4096),-5);
     assert_eq!(mos_mapped_ram_retire(&mut job),-5);
-    assert_eq!(counts(),(2,2,2,4096));
+    assert_eq!(counts(),(4,4,3,4096));
     *H.lock().unwrap()=None;
     dealloc(backing,layout); // fixture teardown, not a runtime recovery claim
 }}

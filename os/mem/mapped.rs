@@ -33,6 +33,9 @@ const RELEASE: u32 = 6;
 const FREE: u32 = 7;
 const DONE: u32 = 8;
 const UNKNOWN: u32 = 9;
+const SUSPENDING: u32 = 10;
+const SUSPEND_RELEASE: u32 = 11;
+const SUSPENDED: u32 = 12;
 fn valid<T>(p: *const T) -> bool {
     !p.is_null() && (p as usize) % align_of::<T>() == 0
         && (p as usize).checked_add(size_of::<T>()).is_some()
@@ -75,6 +78,10 @@ pub unsafe extern "C" fn mos_mapped_ram_post(job: *mut Mapped, ports: *const Por
         || (j.cpu as usize).checked_add(j.bytes as usize).is_none() {
         j.error = -22; return j.error;
     }
+    map_existing(j)
+}
+unsafe fn map_existing(j: &mut Mapped) -> i32 {
+    let p = j.ports;
     let rc = p.acquire.unwrap()(j.bytes, 4096, &mut j.lease, &mut j.va);
     if rc != 0 {
         if j.lease != 0 { j.phase = UNKNOWN; }
@@ -91,6 +98,7 @@ pub unsafe extern "C" fn mos_mapped_ram_post(job: *mut Mapped, ports: *const Por
     j.error = if rc != 0 { rc } else if j.ticket == 0 { -5 } else { 0 };
     j.error
 }
+
 #[no_mangle]
 pub unsafe extern "C" fn mos_mapped_ram_poll(job: *mut Mapped) -> i32 {
     if !valid(job) { return -22; }
@@ -101,6 +109,49 @@ pub unsafe extern "C" fn mos_mapped_ram_poll(job: *mut Mapped) -> i32 {
     if rc == 1 { j.phase = READY; }
     if rc < 0 { j.error = rc; }
     if j.error != 0 { j.error } else { rc }
+}
+/// Park in RAM after all data users have fenced. Only the actual unmap/MMU
+/// fence permits release of the VA. The Object, CPU bytes and generation stay
+/// owned, including its immutable payload; this is not retirement.
+#[no_mangle]
+pub unsafe extern "C" fn mos_mapped_ram_suspend(job: *mut Mapped) -> i32 {
+    if !valid(job) { return -22; }
+    let j = &mut *job;
+    if j.error != 0 { return j.error; }
+    match j.phase {
+        SUSPENDED => 1,
+        READY => {
+            let rc = j.ports.unmap.unwrap()(j.ticket);
+            if rc != 0 { return rc; }
+            j.phase = SUSPENDING; 0
+        }
+        SUSPENDING => {
+            let rc = j.ports.poll.unwrap()(j.ticket);
+            if rc != 1 { return rc; }
+            j.ticket = 0; j.phase = SUSPEND_RELEASE; 0
+        }
+        SUSPEND_RELEASE => {
+            let rc = j.ports.release.unwrap()(j.lease);
+            if rc != 0 { return rc; }
+            j.lease = 0; j.va = 0; j.phase = SUSPENDED; 1
+        }
+        _ => -16,
+    }
+}
+/// Remap that same generation-bearing Object into a fresh VA lease. No
+/// allocation, copy or initialized-state reset is performed. 1 follows its
+/// real mapping fence; callers then rebind command/payload addresses.
+#[no_mangle]
+pub unsafe extern "C" fn mos_mapped_ram_resume(job: *mut Mapped) -> i32 {
+    if !valid(job) { return -22; }
+    let j = &mut *job;
+    if j.error != 0 { return j.error; }
+    match j.phase {
+        READY => 1,
+        MAPPING => mos_mapped_ram_poll(job),
+        SUSPENDED => map_existing(j),
+        _ => -16,
+    }
 }
 /// Caller has joined every compute/CE user before retiring. Each call posts
 /// or polls at most one MMU operation; backing is freed only after unmap==1.
@@ -116,6 +167,8 @@ pub unsafe extern "C" fn mos_mapped_ram_retire(job: *mut Mapped) -> i32 {
             if rc != 1 { return rc; }
             j.phase = READY;
         }
+        SUSPENDED => { j.phase = FREE; }
+        SUSPENDING | SUSPEND_RELEASE => return -16,
         UNMAPPING => {
             let rc = j.ports.poll.unwrap()(j.ticket);
             if rc != 1 { return rc; }
