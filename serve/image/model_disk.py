@@ -33,7 +33,7 @@ def catalog_inputs(inputs, default_catalog=None):
         rows = [inputs['native_model']]
     if not isinstance(rows, list) or not rows:
         raise ValueError('Missing native model catalogue')
-    result, devices, names, keys, paths = [], set(), set(), set(), set(), set()
+    result, devices, names, keys, paths = [], set(), set(), set(), set()
     for ordinal, original in enumerate(rows):
         model = dict(original)
         if not model.get('disk_device'):model['disk_device'] = 'vd'+chr(ord('a')+ordinal)
