@@ -27,6 +27,7 @@ typedef uint8_t u8;typedef uint16_t u16;typedef uint32_t u32;typedef uint64_t u6
 #endif
 #include "serve/offload/prefill-share.h"
 #include "serve/offload/prefill-profile.h"
+#include "serve/offload/prefill-cache.h"
 #define PF_CC_STRICT 0
 #define PF_PUSH 4096
 #define PF_PUBLISH_WORDS 28
@@ -49,6 +50,7 @@ struct prefill_path {
  struct buffer push,cpush,hout,stage,list,stamp,host,group_tables;u32 table_bytes;u64 table_dma_bytes;struct prefill_list run;
  u32 push_words,cwords,copies,c_value,d_value,cpu_seq,use_cc,ring_wait,ring_wait_count,pipelined_batches;bool serial;
  struct mos_native_dma copy[32];u64 copy_bytes,copy_count,segments;
+ u32 cache_full_roots,cache_reused_roots;
  u32 stamp_armed,stamp_n,profile_layer;u32 **stamp_q;
  u16 stamp_k[5461],stamp_layer[5461];u8 stamp_phase[5461];
  u32 share_wall_route,share_wall_set,d2h,d2h_rows,d2h_wait;u64 ticket,cticket;
@@ -76,7 +78,7 @@ int mos_native_dma_pushbuffer(const struct mos_native_dma *c,u32 *out) {
  assert(c->source==0x90000 && c->destination==0xa0000 && c->release==0x10000+PF_SEM_LIST && c->bytes==4096 && c->value==1);
  for(u32 i=0;i<17;i++)out[i]=0xfeed0000+i;return 0;
 }
-int mos_native_pushbuffer(u64 root,u32 out[8]) {(void)root;memset(out,0,32);return 0;}
+int mos_native_pushbuffer(u64 root,u32 out[8]) {memset(out,0,32);out[2]=0x20012087;out[3]=0x1011;out[5]=(u32)(root>>8);return 0;}
 int mos_native_acquire_pushbuffer(u64 address,u32 value,u32 out[6]) {
  out[0]=0x20050017;out[1]=(u32)address;out[2]=(u32)(address>>32);out[3]=value;out[4]=out[5]=0;return 0;
 }
@@ -126,6 +128,7 @@ int main(void) {
  p->run.count=1;p->run.root=0x60000;
  p->copy[0]=(struct mos_native_dma){0x70000,0x80000,0x10000+PF_SEM_C,4096,0};p->copy[1]=p->copy[0];p->copy[1].source=0x71000;p->copy[1].destination=0x82000;
  assert(!prefill_segment(&owner));
+ assert(w[15]==0x10 && p->cache_reused_roots==1 && !p->cache_full_roots);
  assert(p->cwords==51 && cpush[28]==0x20050017 && cpush[29]==0x10000+PF_SEM_RING);
  assert(cpush[31]==1 && cpush[33]==3 && cpush[34]==0xc0ff0000);
  assert(p->ring_wait_count==1 && !p->ring_wait && p->pipelined_batches==1 && expert_pipelines==1);
@@ -193,6 +196,9 @@ int main(void) {
  copy_poll=1;p->d2h_wait=1;push[PF_SEM_H/4]=0;
  assert(prefill_drain(&owner)==0 && !p->cticket && p->d2h_wait);
  push[PF_SEM_H/4]=1;assert(prefill_drain(&owner)==1 && !p->d2h_wait);
+ assert(!prefill_run_start(&owner));p->run.count=1;p->run.root=0x60000;
+ assert(!prefill_segment(&owner));
+ assert(push[PF_PUSH/4+6+3]==0x1011 && p->cache_full_roots==1);
  return 0;
 }
 '''

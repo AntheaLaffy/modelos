@@ -1,0 +1,33 @@
+# Immutable code and constants within a published prompt run
+
+The segment diagnostic completed5/5 requests with every expected interval
+recorded, and identified135.907ms mean Expert ready-chain intervals plus
+about106ms of mixed/setup ready-chain intervals. These include scheduling
+and marker flushes. They do not isolate a cache cost. The result and its
+limits are in [the diagnostic report](segment-ready-r1.md).
+
+Every existing native root packet carries method021c with1011: instruction,
+data and constant cache invalidation. Its fresh root QMD also enables all
+refresh flags. The owner publishes **all** QMDs and CB banks for the run
+before compute passes LIST, and then retains immutable banks/code and both
+channel tickets until retirement. Thus repeated instruction/constant
+invalidation within that run discards bytes that cannot have changed.
+The existing native dependent-QMD ABI already uses this invariant.
+
+The offload call site now retains the first root's exact global1011 method
+and QMD refresh. Subsequent roots retain DATA10 and all QMD data refreshes,
+but clear only instruction/constant bits. Resident gather children follow
+the same dependent-QMD rule instead of reenabling these two bits. A new run
+resets D to0 and again uses a full first-root refresh, including after another
+producer, new descriptor upload, or virtual-address reuse. Serial diagnostic
+runs still have a full refresh at every fresh run. Data, CWD membars, FE SYS,
+release0 D, release1 R, C/LIST acquires and dual-ticket lifetime stay intact.
+
+`prefill-cache.h` modifies only documented host method/QMD fields, with no
+native API, program, kernel, math, tile, channel, post or wait change. Its
+fixture consumes the actual Rust native encoders and checks exact first
+packet retention, subsequent bit-only changes, high addresses, unchanged
+R/D/SYS/CWD and per-run refresh restoration. Actual segment fixtures also
+check packet selection, and metric reset checks the counters. One ordinary
+PF0 affected scene will establish whether this candidate helps; no gain is
+inferred from removing flags. Full c1/c4 remains after the overall batch.

@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef MODELOS_PREFILL_CACHE_H
+#define MODELOS_PREFILL_CACHE_H
+/* All code and CB banks for one run are immutable after its LIST publication.
+ * Its FIRST root retains the global NVCEC0_INVALIDATE_SHADER_CACHES method
+ * (0x021c, instruction bit0 + data bit4 + constant bit12) and QMD refresh.
+ * Following roots only refresh data: no code/CB writes can have intervened.
+ * A new run resets D to0 and again uses the full global refresh. Object/VA
+ * reuse remains fenced by BOTH real tickets, including on failure.
+ * Data caches, CWD membars and QMD release0/release1 are never relaxed. */
+static inline void prefill_cache_qmd(u32 *q,bool first)
+{
+ if(!first)q[14]&=~((1U<<28)|(1U<<29)); /* QMDv5 instruction/constant, bits476/477 */
+}
+/* The existing mos_native_pushbuffer eight-word root packet has method021c
+ * at words2/3. Keep every unrelated bit; the QMD/root address is untouched. */
+static inline void prefill_cache_root(u32 *w,bool first)
+{
+ if(!first)w[3]&=~((1U<<0)|(1U<<12));
+}
+#endif

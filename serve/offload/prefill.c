@@ -118,13 +118,12 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
  rc=mos_native_qmd_with_local(&launch,&p->local,words,(u8 *)p->stage.cpu+bank,d.constant0_bytes);
  if(rc){pr_err("ROLE_FLASH_PREFILL_LAUNCH_ERROR qmd status=%d kernel=%s grid=%u,%u,%u block=%u,%u,%u shared=%u local=%u regs=%u\n",rc,e->name,gx,gy,gz,bx,by,bz,launch.shared_bytes,launch.local_bytes,launch.registers);return rc;}
  if(l->count){
-  u32 refresh=words[14]&((1U<<28)|(1U<<29));
   rc=mos_native_chain_qmd(l->last,p->list.va+qmd,words,0);if(rc)return rc;
-  /* A fused resident group keeps the same gather-root refresh flags it
-   * had as a separate segment. Only its root launch/fence disappears. */
-  if(p->resident_prefix&&k==MOS_PREFILL_GROUP_GATHER)words[14]|=refresh;
+ }else{
+  /* The first root's GLOBAL code/constant refresh covers all of this
+   * already-published run, including resident gathers in later chains. */
+  prefill_cache_qmd(words,p->d_value==0);l->root=p->list.va+qmd;
  }
- else l->root=p->list.va+qmd;
  l->last=words;l->used=qmd+96*sizeof(u32);l->count++;if(PF_MEASURE==6)l->phases|=1U<<p->profile_phase;
  if((PF_MEASURE==2||PF_MEASURE==4)&&p->stamp_n<16384){u32 i=p->stamp_n++;
   p->stamp_k[i]=k;p->stamp_q[i]=words;p->stamp_layer[i]=p->profile_layer;p->stamp_phase[i]=p->profile_phase;}
@@ -224,7 +223,10 @@ static int prefill_segment(struct joint_owner *o) {
   if(rc)return rc;
  }
  if(PF_MEASURE==6){rc=prefill_segment_mark(p,p->stamp.va+(u64)p->stamp_n*48+16);if(rc)return rc;}
- rc=mos_native_pushbuffer(l->root,w);if(rc||(rc=prefill_push(p,w,8)))return rc;
+ rc=mos_native_pushbuffer(l->root,w);if(rc)return rc;
+ prefill_cache_root(w,p->d_value==0);
+ rc=prefill_push(p,w,8);if(rc)return rc;
+ if(p->d_value)p->cache_reused_roots++;else p->cache_full_roots++;
  if(PF_MEASURE==6){
   prefill_acquire_geq(p->push.va+PF_SEM_D,p->d_value+1,w);rc=prefill_push(p,w,6);if(rc)return rc;
   rc=prefill_segment_mark(p,p->stamp.va+(u64)p->stamp_n*48+32);if(rc)return rc;
@@ -1490,7 +1492,7 @@ static int prefill_copy_bench_experts(struct joint_owner *o) {
  * from one MoE half's route to its readback; the CPU groups; the walk and
  * the layers after it are the next run. */
 static void prefill_stage_reset(struct prefill_path *p) {
- p->table_dma_bytes=0;
+ p->table_dma_bytes=0;p->cache_full_roots=p->cache_reused_roots=0;
  p->serial_gemms=0;p->gemm_semaphore_bytes=0;
  p->parallel_gemms=0;p->gemm_partial_output_bytes=0;p->ring_release_count=p->ring_wait_count=p->pipelined_batches=0;
  p->upload_ns=p->post_ns=p->complete_wait_ns=p->cpu_work_ns=p->draft_ns=p->gpu_expert_ns=p->gpu_streamed=0;
@@ -1517,6 +1519,7 @@ static void prefill_segment_report(struct prefill_path *p) {
 }
 static void prefill_stage_report(struct prefill_path *p) {
  if(PF_MEASURE==6)prefill_segment_report(p);
+ pr_info("ROLE_FLASH_PREFILL_CACHE full_roots=%u reused_roots=%u\n",p->cache_full_roots,p->cache_reused_roots);
  pr_info("ROLE_FLASH_PREFILL_TABLES bytes_per_run=%u published_bytes=%llu gpu_resident=1\n",p->table_bytes,p->table_dma_bytes);
  pr_info("ROLE_FLASH_PREFILL_GEMM serial_split_launches=%u semaphore_bytes=%llu\n",p->serial_gemms,p->gemm_semaphore_bytes);
  pr_info("ROLE_FLASH_PREFILL_PARALLEL gemms=%u workspace_bytes=%llu partial_output_bytes=%llu\n",p->parallel_gemms,p->gemm_partial_bytes,p->gemm_partial_output_bytes);
