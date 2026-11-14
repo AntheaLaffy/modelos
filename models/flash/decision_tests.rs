@@ -121,6 +121,21 @@ impl Machine {
                     self.put(a(0) + u64::from(i) * 4, self.get(a(8) + u64::from(i) * 4));
                 }
             }
+            7 => {
+                assert_eq!(op.used, 80);
+                for i in 0..a(8) {
+                    let expert = self.get(a(0) + i * 4);
+                    if expert >= n(20) {
+                        self.put(a(64) + i * 4, 0);
+                        continue;
+                    }
+                    let cursor = a(40) + u64::from(expert) * 4;
+                    let row = self.get(cursor);
+                    self.put(cursor, row + 1);
+                    self.put(a(64) + i * 4, row);
+                    self.put(a(72) + u64::from(row) * 4, (i / u64::from(n(16))) as u32);
+                }
+            }
             _ => panic!("unknown original role"),
         }
     }
@@ -266,4 +281,173 @@ fn rejected_admission_and_emitter_failure() {
         -5
     );
     assert_eq!(m.calls, 7);
+}
+
+fn compare_rows(
+    counts: &[u32],
+    placement: &[u32],
+    take: impl Fn(u32) -> u32,
+    prefix: bool,
+    sharing: bool,
+) {
+    use super::rows::*;
+    let e = counts.len() as u32;
+    let entries = counts.iter().sum::<u32>().max(1);
+    let mut m = compare(counts, placement, take, 1536);
+    let cl = Layout::new(e, entries).unwrap();
+    let mut layout = RowsLayout::default();
+    assert_eq!(unsafe { mos_flash_rows_layout(e, entries, &mut layout) }, 0);
+    m.host.resize(
+        layout.host_bytes as usize / 4 + entries as usize * 2 + 16,
+        77,
+    );
+    m.device.resize(
+        layout.device_bytes as usize / 4 + entries as usize + e as usize + 1,
+        99,
+    );
+    assert_eq!(
+        unsafe { mos_flash_rows_seed(e, entries, m.host.as_mut_ptr().cast(), layout.host_bytes) },
+        0
+    );
+    for expert in 0..e as usize {
+        m.host[layout.tiers as usize / 4 + expert] = if prefix && placement[expert] == 0 {
+            0
+        } else {
+            1
+        };
+    }
+    let flags: Vec<_> = (0..e as usize)
+        .map(|i| {
+            if sharing {
+                m.device[cl.flags as usize / 4 + i]
+            } else {
+                0
+            }
+        })
+        .collect();
+    if !sharing {
+        for i in 0..=e as usize {
+            m.device[cl.flags as usize / 4 + i] = 99;
+        }
+    }
+    let ids = HOST + layout.host_bytes;
+    let src = ids + u64::from(entries) * 4;
+    let slot = DEVICE + layout.device_bytes;
+    let bounds = slot + u64::from(entries) * 4;
+    let mut routed = Vec::new();
+    for (expert, &count) in counts.iter().enumerate() {
+        for _ in 0..count {
+            routed.push(expert as u32);
+        }
+    }
+    if routed.is_empty() {
+        routed.push(e);
+    } // original guarded invalid-ID placement
+    for (i, &expert) in routed.iter().enumerate() {
+        m.put(ids + i as u64 * 4, expert);
+    }
+    let input = ChoiceInput {
+        experts: e,
+        entries,
+        cpu_patches: 0,
+        gpu_patches: 0,
+        host: HOST,
+        device: DEVICE,
+        counts: COUNTS,
+        roles: [0, 1, 2, 3, 4, 5, 6],
+    };
+    let rows = RowsInput {
+        ids,
+        slot,
+        src,
+        bounds,
+        rows: entries,
+        top_k: 1,
+        place_role: 7,
+        choice: u32::from(sharing),
+    };
+    assert_eq!(
+        unsafe {
+            mos_flash_rows_compose(&input, &rows, (&mut m as *mut Machine).cast(), Some(emit))
+        },
+        0
+    );
+    let mut expected: Vec<_> = (0..e as usize).filter(|&i| counts[i] != 0).collect();
+    let group = |i: usize| {
+        if flags[i] != 0 {
+            2
+        } else if prefix && placement[i] == 0 {
+            0
+        } else {
+            1
+        }
+    };
+    expected.sort_by_key(|&i| (group(i), i));
+    let ng = expected.iter().filter(|&&i| group(i) != 2).count();
+    let rows_gpu = expected[..ng].iter().map(|&i| counts[i]).sum::<u32>();
+    let order = DEVICE + layout.order;
+    assert_eq!(
+        [
+            m.get(order + u64::from(e) * 4),
+            m.get(order + u64::from(e + 1) * 4),
+            m.get(order + u64::from(e + 2) * 4)
+        ],
+        [expected.len() as u32, ng as u32, rows_gpu]
+    );
+    let mut offsets = vec![0; e as usize];
+    let mut total = 0;
+    for (rank, &expert) in expected.iter().enumerate() {
+        assert_eq!(m.get(order + rank as u64 * 4), expert as u32);
+        assert_eq!(m.get(bounds + rank as u64 * 4), total);
+        offsets[expert] = total;
+        total += counts[expert];
+    }
+    for rank in expected.len()..=e as usize {
+        assert_eq!(m.get(bounds + rank as u64 * 4), total);
+    }
+    let mut used = vec![false; entries as usize];
+    for (i, &expert) in routed.iter().enumerate() {
+        let row = m.get(slot + i as u64 * 4);
+        if expert == e {
+            assert_eq!(row, 0);
+            continue;
+        }
+        assert!(
+            row >= offsets[expert as usize]
+                && row < offsets[expert as usize] + counts[expert as usize]
+        );
+        assert!(!used[row as usize]);
+        used[row as usize] = true;
+        assert_eq!(m.get(src + u64::from(row) * 4), i as u32);
+    }
+    if !sharing {
+        for i in 0..=e {
+            assert_eq!(m.get(DEVICE + cl.flags + u64::from(i) * 4), 0);
+        }
+    }
+    let calls = m.calls;
+    m.calls = 0;
+    m.fail = 7;
+    assert_eq!(
+        unsafe {
+            mos_flash_rows_compose(&input, &rows, (&mut m as *mut Machine).cast(), Some(emit))
+        },
+        -5
+    );
+    assert_eq!(m.calls, 7);
+    assert!(calls > 70);
+}
+#[test]
+fn device_rows_stable_tiers_bounds_and_guarded_placement() {
+    let counts: Vec<_> = (0..32).map(|i| [0, 1, 2, 8, 9, 3, 5, 1][i % 8]).collect();
+    let places: Vec<_> = (0..32).map(|i| [0, 1, 1, 2, 1][i % 5]).collect();
+    compare_rows(&counts, &places, |n| (n + 1) / 2, true, true);
+    compare_rows(&counts, &places, |n| n, false, true);
+    compare_rows(&counts, &places, |_| 0, true, false);
+    compare_rows(&[0; 32], &[1; 32], |_| 0, true, false);
+    compare_rows(&[8; 512], &[1; 512], |n| n, true, true);
+    // One long-count Expert stresses scan's carried tile backing beyond8*E.
+    let mut long = vec![0; 512];
+    long[0] = 8192;
+    compare_rows(&long, &[0; 512], |_| 0, true, false);
 }

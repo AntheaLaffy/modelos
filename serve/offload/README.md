@@ -417,3 +417,14 @@ before routing; the GPU produces the stable fewest-token split and its row
 budget. The single H/END readback includes split flags and streamed count.
 `prefill_moe_walk` consumes those records and retains the existing CPU task
 and Expert-copy interfaces; its CPU selection algorithm has been removed.
+
+The routing Program also composes stable resident/streamed/CPU row order,
+compact bounds and original guarded token placement in `decision_rows.rs`.
+Counts and CPU flags select data through original gather/copy/scan modules;
+no new device code is generated. Order, bounds and source rows retire at the
+same H/END receipt. Their host shadows preserve later descriptor publication.
+The owner validates these descriptors and makes no row partition or prefix
+sum. CPU workers begin with fenced rows, so the old GROUP generation release
+and worker GPU-ready polling loop are deleted. Previous CPU readers finish
+through the existing X join before the next route may overwrite source rows.
+Per-layer owner submissions remain for the later whole-Program replacement.

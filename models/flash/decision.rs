@@ -37,7 +37,7 @@ pub struct ChoiceOp {
     pub shared: u32,
     pub used: u32,
     pub reserved: u32,
-    pub args: [u8; 48],
+    pub args: [u8; 80],
 }
 pub type Emit = unsafe extern "C" fn(*mut c_void, *const ChoiceOp) -> i32;
 struct Arena(u64);
@@ -256,9 +256,9 @@ impl Composer<'_> {
     fn d(&self, at: u64) -> u64 {
         self.input.device + at
     }
-    fn op(
+    fn op_role(
         &mut self,
-        role: usize,
+        role: u32,
         grid: u32,
         block: u32,
         shared: u32,
@@ -266,13 +266,13 @@ impl Composer<'_> {
         widths: &[u32],
     ) -> Result<(), i32> {
         let mut op = ChoiceOp {
-            role: self.input.roles[role],
+            role,
             grid,
             block,
             shared,
             used: 0,
             reserved: 0,
-            args: [0; 48],
+            args: [0; 80],
         };
         for (&arg, &width) in args.iter().zip(widths) {
             let align = u64::from(width);
@@ -287,6 +287,17 @@ impl Composer<'_> {
         } else {
             Err(rc)
         }
+    }
+    fn op(
+        &mut self,
+        role: usize,
+        grid: u32,
+        block: u32,
+        shared: u32,
+        args: &[u64],
+        widths: &[u32],
+    ) -> Result<(), i32> {
+        self.op_role(self.input.roles[role], grid, block, shared, args, widths)
     }
     fn copy(&mut self, dst: u64, src: u64, n: u32) -> Result<(), i32> {
         self.op(6, 1, 128, 0, &[dst, src, u64::from(n)], &[8, 8, 4])
@@ -516,3 +527,6 @@ pub unsafe extern "C" fn mos_flash_choice_compose(
 #[cfg(test)]
 #[path = "decision_tests.rs"]
 mod tests;
+
+#[path = "decision_rows.rs"]
+mod rows;

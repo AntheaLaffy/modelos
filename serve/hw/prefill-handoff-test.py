@@ -47,12 +47,13 @@ struct fixture_ce {int channel;};
 struct joint_owner {struct prefill_path prefill;struct fixture_ce copy_transfer,upload_transfer;};
 static void *mos_ce_transfer_channel(struct fixture_ce *t){return &t->channel;}
 static u32 sem[32],need_cpu,cpu_done,waits,hold_readback,posted;
-static u64 ticks;
+static u64 ticks;static u32 source_value,mix_value;
 static int copy_result=1,upload_result=1;static u32 copy_polls,upload_polls,use_upload;
 static u64 role_now_ns(void) {return ticks++*1000000000ULL;}
 static int prefill_run_copy(struct joint_owner *o) {(void)o;return 0;}
 static int prefill_run_post(struct joint_owner *o) {
  posted=1;o->prefill.ticket=11;
+ source_value=need_cpu?11:33;mix_value=need_cpu?22:44;
  /* H refers to the NEXT route. Its transfer follows the previous CPU join. */
  sem[PF_SEM_H/4]=(need_cpu||hold_readback)?0:1;
  if(o->prefill.use_cc)o->prefill.cticket=7;
@@ -60,13 +61,16 @@ static int prefill_run_post(struct joint_owner *o) {
 }
 static int prefill_cpu_run(struct joint_owner *o) {
  /* PREVIOUS hmix was fenced before these tasks were constructed. */
- cpu_done=1;o->prefill.cpu_n_tasks=0;
+ assert(source_value==11&&mix_value==22);cpu_done=1;o->prefill.cpu_n_tasks=0;
+ /* Current device placement and H may now replace the previous rows. */
+ source_value=33;mix_value=44;
  /* X now permits combine/next route and its new D2H to finish. */
  if(!hold_readback)sem[PF_SEM_H/4]=1;return 0;
 }
 static int prefill_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
  (void)o;(void)ticket;(void)timeout;waits++;
  if(posted && ((need_cpu && !cpu_done)||hold_readback))return -ETIMEDOUT;
+ if(posted&&need_cpu)assert(source_value==33&&mix_value==44);
  return 0;
 }
 static void prefill_share_observe_gpu(struct joint_owner *o) {(void)o;}
@@ -139,8 +143,8 @@ with tempfile.TemporaryDirectory(prefix='modelos-handoff-') as directory:
                     '-o',str(binary)], input=prefix+function+main, text=True, check=True)
     subprocess.run([str(binary)],check=True)
 
-# The actual CPU Expert task must acquire the GPU placement generation before
-# reading src. Poison source rows make an early gather fail under ASan.
+# The actual CPU Expert task consumes source rows already retired at H/END.
+# Its fixture exposes no GPU-ready polling port.
 a=source.index('static int prefill_cpu_task(void *opaque,u32 idx) {')
 b=source.index('\n}',a)+2
 worker=source[a:b]
@@ -157,7 +161,6 @@ worker_prefix=r"""
 #include <stdio.h>
 typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;typedef int32_t s32;
 #define ALIGN(x,a) (((x)+(a)-1)&~((a)-1))
-#define PF_SEM_GROUP 400
 #define PF_SEM_X 48
 #define PF_CPU_TASKS_MAX 1024
 #define PF_CPU_TASK_WAVE 64
@@ -173,26 +176,19 @@ struct prefill_path {
  struct {struct {const struct mos_prefill_geometry *geometry;} weights;} source;
  struct {void *cpu;} cpuws,host,hmix,hout,push;
  struct prefill_cpu_task {const void *blob;u32 layer,expert,row0,nt;} cpu_task[4];
- u32 cpu_wave0,cpu_ws_stride,cpu_rows_gpu,group_seq;u64 src,cpu_ready_ns;
+ u32 cpu_wave0,cpu_ws_stride,cpu_rows_gpu;u64 src,cpu_ready_ns;
  u32 cpu_n_tasks,cpu_wave,cpu_layer,cpu_experts_layer,cpu_seq;
  u64 cpu_work_ns,cpu_ns,share_c_ema,share_cpu_ns[1];u32 share_cpu_n[1];
 };
 struct joint_owner {struct prefill_path prefill;
  struct {struct {struct {struct mos_strata_expert_format formats[1];} *image;} binding;int experts,tier;} instance;
 };
-static u32 sem[104],waits,mode,computed;static u64 ticks,gpu_delay;
+static u32 sem[104],computed;static u64 ticks;
 static s32 sources[16];static float input[64],output[64];static u8 scratch[4096];
 static u64 role_now_ns(void){return ticks++;}
-static int mos_role_wait_word(const u32 *word,u32 expected,u32 cycles){
- assert(word==sem+100&&expected==9&&cycles==4096);waits++;
- if(mode==1)return -EINVAL;
- if(mode==2)return 0;
- if(waits==2){ticks+=gpu_delay;for(u32 i=0;i<8;i++)sources[8+i]=(i*3)%8;sem[100]=9;}
- return *word==expected;
-}
 static int mos_strata_expert_iq(const struct mos_strata_expert_format *f,const void *blob,
  const float *gather,u32 nt,float *out,struct mos_strata_expert_workspace *w){
- assert(sem[100]==9&&waits==2&&f->n_ff==8&&blob==(void *)1&&nt==8&&out==output&&w->a==scratch);
+ assert(sem[52/4]==1&&sem[384/4]==1&&f->n_ff==8&&blob==(void *)1&&nt==8&&out==output&&w->a==scratch);
  for(u32 i=0;i<8;i++)for(u32 n=0;n<8;n++)assert(gather[8*i+n]==100*((i*3)%8)+n);
  ticks+=20;computed++;return 0;
 }
@@ -222,29 +218,23 @@ int main(void){
  struct prefill_path *p=&owner.prefill;
  owner.instance.binding.image=&image;p->source.weights.geometry=&geometry;
  p->cpuws.cpu=scratch;p->host.cpu=sources;p->hmix.cpu=input;p->hout.cpu=output;p->push.cpu=sem;
- p->cpu_ws_stride=sizeof(scratch);p->cpu_rows_gpu=8;p->group_seq=9;
+ p->cpu_ws_stride=sizeof(scratch);p->cpu_rows_gpu=8;
  p->cpu_task[0]=(struct prefill_cpu_task){(void *)1,0,3,8,8};
  for(u32 i=0;i<8;i++)for(u32 n=0;n<8;n++)input[8*i+n]=100*i+n;
- for(mode=0;mode<3;mode++){
-  for(u32 i=0;i<16;i++)sources[i]=-999;
-  sem[100]=8;ticks=waits=computed=0;p->cpu_ready_ns=0;
-  int rc=prefill_cpu_task(&owner,0);
-  if(!mode)assert(!rc&&computed==1);
-  if(mode==1)assert(rc==-EINVAL&&!computed&&waits==1);
-  if(mode==2)assert(rc==-ETIMEDOUT&&!computed&&waits==3);
- }
  u64 sample=0,wall=0;
  for(u32 delayed=0;delayed<2;delayed++) {
-  mode=0;gpu_delay=delayed?1000:0;sem[100]=8;ticks=waits=computed=observed=0;
-  for(u32 i=0;i<16;i++)sources[i]=-999;
+  /* H/END already retired routing and placement before these task
+   * descriptors were created. Worker has no GPU-ready polling port. */
+  ticks=delayed?1000:0;computed=observed=0;sem[52/4]=sem[384/4]=1;
+  for(u32 i=0;i<8;i++)sources[8+i]=(i*3)%8;
   p->cpu_n_tasks=1;p->cpu_layer=0;p->cpu_experts_layer=1;p->cpu_seq=23;
   p->cpu_work_ns=p->cpu_ns=p->share_c_ema=p->share_cpu_ns[0]=p->share_cpu_n[0]=0;
   assert(!prefill_cpu_run(&owner)&&computed==1&&!p->cpu_n_tasks&&sem[48/4]==23);
   assert(observed&&p->cpu_work_ns==observed&&p->share_cpu_ns[0]==observed&&p->share_cpu_n[0]==1);
   if(!delayed){sample=observed;wall=p->cpu_ns;}
-  else assert(observed==sample&&p->cpu_ns-wall==1000);
+  else assert(observed==sample&&p->cpu_ns==wall);
  }
- puts("PASS actual CPU task/pool: input generation before gather; errors preserve poisoned rows; GPU readiness delay excluded from CPU EMA and retained in wall accounting");
+ puts("PASS actual CPU task/pool: H/END-fenced source rows, no GPU-ready worker port; CPU EMA independent of preceding route time");
  return 0;
 }
 """

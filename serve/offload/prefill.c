@@ -35,7 +35,7 @@ enum {PF_COPY_CHANNEL=1,PF_BULK_COPY=1};
  * Retain it for diagnosis; the normal path keeps the faster measured layout. */
 enum {PF_DENSE_DISPATCH=MOS_PREFILL_DENSE_DISPATCH};
 #define PF_CPU_SHARE_AUTO 0xFFFFFFFFu   /* cpu_share_permille = this: the measured split, Strata's `auto` default */
-enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_SEM_Y=56,PF_LIST_PUSH=64,PF_SEM_G0=256,PF_SEM_G1=272,PF_SEM_WALL=288,PF_SEM_START=352,PF_SEM_RING=368,PF_SEM_END=384,PF_SEM_GROUP=400,PF_PUSH=4096,PF_PUBLISH_WORDS=28};
+enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_SEM_Y=56,PF_LIST_PUSH=64,PF_SEM_G0=256,PF_SEM_G1=272,PF_SEM_WALL=288,PF_SEM_START=352,PF_SEM_RING=368,PF_SEM_END=384,PF_PUSH=4096,PF_PUBLISH_WORDS=28};
 #define PF_WAIT_NS 20000000000ULL   /* a run's wait */
 #define PF_WEIGHT(l,role) (&o->prefill.source.weights.tensor[(u64)(l)*MOS_PREFILL_ROLES+MOS_PREFILL_W_##role])
 
@@ -195,11 +195,15 @@ static int prefill_run_post(struct joint_owner *o) {
   const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;u32 w[6],count=0;size_t n;
   WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_H),0);
   if(p->d_value){rc=mos_native_acquire_pushbuffer(p->push.va+PF_SEM_D,p->d_value,w);if(rc||(rc=prefill_push(p,w,6)))return rc;}
-  struct mos_native_dma copy[3];
+  struct mos_native_dma copy[5];
   /* The original histogram runs in VRAM. Its counts and optional CPU-share
    * activations become visible at the same H fence and the same Run END. */
   if(p->counts_readback)copy[count++]=(struct mos_native_dma){p->group_tables.va+p->cnt,p->host.va+p->cnt,p->push.va+PF_SEM_H,g->experts*sizeof(u32),1};
   if(p->choice_readback)copy[count++]=(struct mos_native_dma){p->buf.gu+p->choice.device_flags,p->host.va+p->choice_host+p->choice.flags,p->push.va+PF_SEM_H,(g->experts+1)*sizeof(u32),1};
+  if(p->choice_readback) {
+   copy[count++]=(struct mos_native_dma){p->buf.gu+p->rows.order,p->host.va+p->order,p->push.va+PF_SEM_H,(g->experts+3)*sizeof(u32),1};
+   copy[count++]=(struct mos_native_dma){p->group_tables.va+p->bounds,p->host.va+p->bounds,p->push.va+PF_SEM_H,(g->experts+1)*sizeof(u32),1};
+  }
   if(p->d2h)copy[count++]=(struct mos_native_dma){p->buf.mixed,p->hmix.va,p->push.va+PF_SEM_H,p->d2h_rows*g->n*4,1};
   u32 *at=(u32 *)((u8 *)p->push.cpu+PF_PUSH)+p->push_words;
   rc=mos_native_dma_batch_pushbuffer(copy,count,at,(p->push.bytes-PF_PUSH)/sizeof(u32)-p->push_words,&n);if(rc)return rc;
@@ -601,6 +605,28 @@ static int prefill_choice(struct joint_owner *o,u32 l,bool armed) {
  if(!rc)p->choice_readback=true;
  return rc;
 }
+/* GPU-produced row metadata belongs to the same route H/END receipt.
+ * Previous-layer workers finish before this route through their existing X
+ * join; current workers are created only after its complete readback. */
+static int prefill_rows(struct joint_owner *o,u32 l,u32 rows,bool choice) {
+ struct prefill_path *p=&o->prefill;const struct mos_prefill_geometry *g=p->source.weights.geometry;
+ u32 *tier=(u32 *)((u8 *)p->host.cpu+p->choice_host+p->rows.tiers);
+ for(u32 e=0;e<g->experts;e++) {
+  const struct mos_strata_residency *r=o->instance.tier.residency+(u64)l*g->experts+e;
+  bool resident=(r->flags&MOS_STRATA_GPU)&&r->gpu_va&&r->slot>=0;
+  tier[e]=p->resident_prefix&&!resident?1:0;
+ }
+ struct mos_flash_choice_input input={.experts=g->experts,.entries=p->source.chunk*g->top_k,
+  .host=p->host.va+p->choice_host,.device=p->buf.gu,.counts=p->group_tables.va+p->cnt,
+  .roles={MOS_PREFILL_GROUP_COUNT,MOS_PREFILL_CHOICE_SCAN,MOS_PREFILL_CHOICE_MAP,MOS_PREFILL_CHOICE_PATCH,
+   MOS_PREFILL_CHOICE_GATHER,MOS_PREFILL_CHOICE_DIAGONAL,MOS_PREFILL_CHOICE_COPY}};
+ struct mos_flash_rows_input row={.ids=p->host.va+p->ids,.slot=p->group_tables.va+p->slot,
+  .src=p->host.va+p->src,.bounds=p->group_tables.va+p->bounds,.rows=rows,.top_k=g->top_k,
+  .place_role=MOS_PREFILL_GROUP_PLACE,.choice=choice};
+ int rc=mos_flash_rows_compose(&input,&row,o,prefill_choice_op);
+ if(!rc)p->choice_readback=true;
+ return rc;
+}
 /* The MoE half up to its readback (run_impl): the hyper-connection read,
  * the router on the BF16 input and its low half, and the top-k route. */
 static int prefill_moe_route(struct joint_owner *o,u32 l,u32 rows,bool normed) {
@@ -637,6 +663,7 @@ static int prefill_moe_route(struct joint_owner *o,u32 l,u32 rows,bool normed) {
   share=p->share_wall_arm;
  }
  if(choose){rc=prefill_choice(o,l,share);if(rc)return rc;}
+ rc=prefill_rows(o,l,rows,choose);if(rc)return rc;
  if(share){p->d2h=true;p->d2h_rows=rows;}
  return 0;
 }
@@ -722,19 +749,6 @@ static int prefill_disk_copy(struct joint_owner *o,u32 layer,u32 expert,u64 ring
 /* Original fused::place_kernel: published fill offsets are its only table
  * input. Slot stays device-owned; src is a coherent RAM output consumed by
  * CPU workers only after this exact generation's SYS release. */
-static int prefill_moe_place(struct joint_owner *o,u32 rows) {
- struct prefill_path *p=&o->prefill;const struct mos_prefill_geometry *g=p->source.weights.geometry;
- if(p->group_seq==0xffffffffU)return -EOVERFLOW;
- struct {u64 cnt,off,fill,ts,tiles;} tables={.fill=p->group_tables.va+p->fill};
- struct prefill_args a={0};
- PA64(&a,p->host.va+p->ids);PA64(&a,(u64)rows*g->top_k);PA32(&a,g->top_k);PA32(&a,g->experts);
- prefill_arg(&a,&tables,sizeof(tables));PA64(&a,p->group_tables.va+p->slot);PA64(&a,p->host.va+p->src);
- int rc=prefill_launch(o,MOS_PREFILL_GROUP_PLACE,DIV_ROUND_UP(rows*g->top_k,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);
- if(rc)return rc;
- rc=mos_native_secondary_release(p->run.last,p->push.va+PF_SEM_GROUP,p->group_seq+1,0);
- if(!rc)p->group_seq++;
- return rc;
-}
 /* Gather only the current product's plane. Both passes share the same
  * monotonic ring-reader sequence, including across disk-flush epochs. */
 static int prefill_moe_gather(struct joint_owner *o,u32 l,const u32 *order,u32 first,u32 count,
@@ -813,9 +827,9 @@ static int prefill_moe_products(struct joint_owner *o,u32 l,const u32 *order,con
 static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mos_prefill_weight *next) {
  const struct mos_prefill_geometry *g=o->prefill.source.weights.geometry;struct prefill_path *p=&o->prefill;
  const struct prefill_buffers *b=&p->buf;struct prefill_args a;
- u8 *host=p->host.cpu;s32 *src=(s32 *)(host+p->src);
- s32 *bounds=(s32 *)(host+p->bounds);u32 *cnt=(u32 *)(host+p->cnt),*off=(u32 *)(host+p->off),*order=(u32 *)(host+p->order);
- u32 e_count=g->experts,k=g->top_k,entries=rows*k,n=0,ff=g->ff,two=2*g->ff;int rc;
+ u8 *host=p->host.cpu;
+ const u32 *bounds=(const u32 *)(host+p->bounds),*cnt=(const u32 *)(host+p->cnt),*order=(const u32 *)(host+p->order);
+ u32 e_count=g->experts,k=g->top_k,entries=rows*k,ff=g->ff,two=2*g->ff;int rc;
  const struct mos_strata_expert_format *f=&o->instance.binding.image->formats[l];
  u32 gu_elements,gu_bytes,d_elements,d_bytes;
  if(f->tail_offset)return -EOPNOTSUPP;   /* scaled (NVFP4) formats take swiglu_scaled; not this pack */
@@ -823,35 +837,25 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
  p->walk_layer=l;p->cpu_experts_layer=0;   /* the layer this walk serves, for the per-layer share measurement */
  if((rc=prefill_blocks(o,f->gu_type,&gu_elements,&gu_bytes))||(rc=prefill_blocks(o,f->down_type,&d_elements,&d_bytes)))return rc;
  u64 gub=(u64)two*(g->n/gu_elements)*gu_bytes,db=(u64)g->n*(ff/d_elements)*d_bytes;
- u32 counted=0;
- for(u32 e=0;e<e_count;e++) {
-  u32 routed=READ_ONCE(cnt[e]);
-  if(routed>entries-counted)return -ERANGE;
-  counted+=routed;if(routed)order[n++]=e;
+ /* Validate device row descriptors; no owner routing or prefix sum. */
+ u32 counted=0;for(u32 e=0;e<e_count;e++) {
+  u32 routed=READ_ONCE(cnt[e]);if(routed>entries-counted)return -ERANGE;counted+=routed;
  }
- /* The source count kernel ignores out-of-range IDs. A missing or corrupt
-  * entry therefore fails before IDs can index the later placement tables. */
  if(counted!=entries)return -ERANGE;
- /* Resident groups need no ring reuse or copy wait. Keep them together so
-  * their launches can stay on one dependency chain before streamed groups. */
- if(p->resident_prefix)mos_prefill_resident_first(o->instance.tier.residency+(u64)l*e_count,order,off,n);
- /* The existing H/END receipt makes the device's split visible. The
-  * owner consumes flags as row descriptors; it makes no routing choice. */
- u32 *chosen=(u32 *)(host+p->choice_host+p->choice.flags),*fill=(u32 *)(host+p->fill);
- u32 ng=0,rows_gpu=entries,streamed=READ_ONCE(chosen[e_count]);
- if(streamed>n)return -ERANGE;
+ const u32 *chosen=(const u32 *)(host+p->choice_host+p->choice.flags);
+ u32 n=order[e_count],ng=order[e_count+1],rows_gpu=order[e_count+2],streamed=READ_ONCE(chosen[e_count]);
+ if(!n||n>e_count||ng>n||rows_gpu>entries||streamed>n||n-ng>streamed)return -ERANGE;
+ if(entries-rows_gpu>PF_CPU_ROWS_MAX)return -ERANGE;
+ if(bounds[0]||bounds[n]!=entries||bounds[ng]!=rows_gpu)return -ERANGE;
  for(u32 e=0;e<e_count;e++)if(chosen[e]>1||(chosen[e]&&(!cnt[e]||cnt[e]>8)))return -ERANGE;
- for(u32 j=0;j<n;j++)if(!chosen[order[j]])((u32 *)src)[ng++]=order[j];
- for(u32 j=0,m=ng;j<n;j++)if(chosen[order[j]])((u32 *)src)[m++]=order[j];
- for(u32 j=0;j<n;j++)order[j]=((u32 *)src)[j];
- if(n-ng>streamed)return -ERANGE;
+ u64 seen[16]={0}; /* the original scan admits at most1024 Expert threads */
+ for(u32 j=0;j<n;j++) {
+  u32 e=order[j];if(e>=e_count||seen[e/64]&(1ULL<<(e%64)))return -ERANGE;
+  seen[e/64]|=1ULL<<(e%64);
+  if(bounds[j]>bounds[j+1]||bounds[j+1]>entries||bounds[j+1]-bounds[j]!=cnt[e]||!cnt[e]
+   ||!!chosen[e]!=(j>=ng))return -ERANGE;
+ }
  p->share_take[l]=n-ng;
- for(u32 j=0,r=0;j<n;j++){u32 e=order[j];off[e]=r;fill[e]=r;r+=cnt[e];}
- /* Row placement is produced once on the device, independent of later
-  * disk-flush descriptor publications. */
- rc=prefill_moe_place(o,rows);if(rc)return rc;
- for(u32 j=0;j<n;j++)bounds[j]=off[order[j]];bounds[n]=entries;
- rows_gpu=ng<n?bounds[ng]:entries;
 
  /* The shared Expert, on the half's input. */
  rc=prefill_native(o,PF_WEIGHT(l,FFN_GATE_SHEXP),b->mixed_h,g->n,b->sgate,ff,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
@@ -1139,6 +1143,7 @@ static int prefill_workspace(struct joint_owner *o) {
  for(u32 r=0;r<p->source.mmq_rows;r++){max_j=max_t(u64,max_j,p->source.mmq[r].j);max_i=max_t(u64,max_i,p->source.mmq[r].i);}
  if(tk>0x7fffffffU)return -EINVAL;
  rc=mos_flash_choice_layout(g->experts,tk,&p->choice);if(rc)return rc;
+ rc=mos_flash_rows_layout(g->experts,tk,&p->rows);if(rc)return rc;
  rc=m3_gpu_compute_units(&p->units);if(rc)return rc;
  p->gemm_partial_bytes=0;
  p->ring_stride=ALIGN(blob,256);p->fixup_bytes=(u64)p->units*max_i*max_j*sizeof(float);
@@ -1151,7 +1156,7 @@ static int prefill_workspace(struct joint_owner *o) {
   {&b->mixed_h,t*g->n*2},{&b->qkv,t*c*4},{&b->z,t*g->zv*4},{&b->ab,t*2*g->hv*4},{&b->gate,t*g->hv*4},
   {&b->beta,t*g->hv*4},{&b->hbuf,t*c*4},{&b->y,t*g->zv*4},{&b->y_h,t*g->zv*2},
   {&b->chunk,nb*g->hv*(2ULL*PF_GCH*PF_GCH+PF_GCH)*4},{&b->scratch,p->scratch_elements*2},
-  {&b->logits,t*g->experts*4},{&b->w,tk*4},{&b->xq,prefill_q8_bytes(tk,g->n)},{&b->gu,max_t(u64,tk*2*g->ff*4,p->choice.device_bytes)},{&b->h,tk*g->ff*4},
+  {&b->logits,t*g->experts*4},{&b->w,tk*4},{&b->xq,prefill_q8_bytes(tk,g->n)},{&b->gu,max_t(u64,tk*2*g->ff*4,p->rows.device_bytes)},{&b->h,tk*g->ff*4},
   {&b->hq,prefill_q8_bytes(tk,g->ff)},{&b->dm,tk*g->n*4},{&b->sgate,t*g->ff*4},{&b->sup,t*g->ff*4},{&b->sh_h,t*g->ff*2},
   {&b->shared,t*g->n*4},{&b->sg,t*4},{&b->grp_gu,PF_MMQ_GROUP*gub+PF_MMQ_TAIL},{&b->grp_d,PF_MMQ_GROUP*db+PF_MMQ_TAIL},
   {&b->fixup,p->fixup_bytes},{&b->ring,PF_STAGE_GROUP*p->ring_stride},
@@ -1173,17 +1178,18 @@ static int prefill_workspace(struct joint_owner *o) {
  p->input_count=(u32)members;
  struct {u64 *at,bytes;} host[]={{&p->identity,tk*4},
   {&p->bounds,(e+1)*4},{&p->steps,t*4*4},
-  {&p->cnt,e*4},{&p->fill,e*4},{&p->choice_host,p->choice.host_bytes},{&p->ids,tk*4},{&p->src,tk*4},
-  {&p->off,(e+1)*4},{&p->order,e*4},{&p->pins,members*sizeof(struct mos_input_lease)},{&p->input_keys,members*sizeof(u32)},{&p->ple,t*g->n*4}};
+  {&p->cnt,e*4},{&p->choice_host,p->rows.host_bytes},{&p->ids,tk*4},{&p->src,tk*4},
+  {&p->order,(e+3)*4},{&p->pins,members*sizeof(struct mos_input_lease)},{&p->input_keys,members*sizeof(u32)},{&p->ple,t*g->n*4}};
  end=0;for(u32 i=0;i<ARRAY_SIZE(host);i++){*host[i].at=end;end=ALIGN(end+host[i].bytes,256);}
- if(ALIGN(p->choice_host+p->choice.host_bytes,256)>0xffffffffU)return -EOVERFLOW;
+ if(ALIGN(p->choice_host+p->rows.host_bytes,256)>0xffffffffU)return -EOVERFLOW;
  rc=joint_object_new(&p->host,0,ALIGN(end,4096),4096);if(rc)return rc;
- /* LIST includes both histogram zeros and placement offsets. Device slot
-  * follows the prefix and is NEVER copied from RAM, including disk-flush
-  * epochs. No host shadow of the device-produced slot table is allocated. */
- p->table_bytes=ALIGN(p->choice_host+p->choice.host_bytes,256);p->slot=p->table_bytes;
+ /* LIST publishes policy data and the fenced row-metadata shadow. Device
+  * slot follows the prefix and is NEVER copied from RAM, including disk
+  * epochs. The GPU produces order, bounds and placement before H/END. */
+ p->table_bytes=ALIGN(p->choice_host+p->rows.host_bytes,256);p->slot=p->table_bytes;
  rc=joint_object_new(&p->group_tables,1,ALIGN(p->slot+tk*sizeof(s32),4096),4096);if(rc)return rc;
  rc=mos_flash_choice_seed(g->experts,tk,PF_CPU_ROWS_MAX,(u8 *)p->host.cpu+p->choice_host,p->choice.host_bytes);if(rc)return rc;
+ rc=mos_flash_rows_seed(g->experts,tk,(u8 *)p->host.cpu+p->choice_host,p->rows.host_bytes);if(rc)return rc;
  for(u64 i=0;i<tk;i++)((s32 *)((u8 *)p->host.cpu+p->identity))[i]=i;
  for(u32 i=0;i<p->input_count;i++)((u32 *)((u8 *)p->host.cpu+p->input_keys))[i]=i;
  rc=joint_object_new(&p->push,0,512ULL<<10,4096);if(rc)return rc;
@@ -1336,16 +1342,6 @@ static int prefill_cpu_task(void *opaque,u32 idx) {
  struct mos_strata_expert_workspace w={ws,ws+8*astride,(float *)(ws+8*(astride+hstride)),astride,hstride,(u64)f->n_ff*sizeof(float)};
  float *gather=(float *)(ws+8*(astride+hstride+(u64)f->n_ff*sizeof(float)));
  const s32 *src=(const s32 *)((u8 *)p->host.cpu+p->src);const float *hm=p->hmix.cpu;
- /* This rendezvous belongs to the worker reading device-produced rows.
-  * The owner posts the Run and its existing CPU work without a new wait. */
- const u32 *ready=(const u32 *)((const u8 *)p->push.cpu+PF_SEM_GROUP);
- u64 end=role_now_ns()+PF_WAIT_NS;
- for(;;) {
-  int rc=mos_role_wait_word(ready,p->group_seq,4096);
-  if(rc==1)break;
-  if(rc<0)return rc;
-  if(role_now_ns()>=end)return -ETIMEDOUT;
- }
  u64 unset=0;
  __atomic_compare_exchange_n(&p->cpu_ready_ns,&unset,role_now_ns(),false,__ATOMIC_RELEASE,__ATOMIC_RELAXED);
  for(u32 i=0;i<t->nt;i++)memcpy(gather+(u64)i*g->n,hm+(u64)src[t->row0+i]*g->n,g->n*sizeof(float));

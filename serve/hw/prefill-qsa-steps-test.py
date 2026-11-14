@@ -54,7 +54,7 @@ struct prefill_buffers {u64 mixed_h,kc,vc,qf,mixed_bf,mixed_bf_lo,idx_raw,q_idx,
 struct buffer {void *cpu;u64 va,bytes;};
 struct prefill_path {
  struct {struct mos_flash_weights weights;} source;
- struct buffer host,group_tables;u64 ids,slot,src,identity,bounds,cnt,off,order,ple,steps,fill,pins,input_keys;u32 input_count;struct mos_flash_choice_layout choice;u64 choice_host;
+ struct buffer host,group_tables;u64 ids,slot,src,identity,bounds,cnt,order,ple,steps,pins,input_keys;u32 input_count;struct mos_flash_choice_layout choice;struct mos_flash_rows_layout rows;u64 choice_host;
  u32 table_bytes;struct prefill_buffers buf;s64 delta;
 };
 struct joint_owner {struct prefill_path prefill;struct mos_checkpoint_layout state_layout;};
@@ -108,7 +108,7 @@ static int prefill_launch(struct joint_owner *o,u32 kernel,u32 x,u32 y,u32 z,u32
 static int allocate(struct joint_owner *o){
  struct prefill_path *p=&o->prefill;const struct mos_prefill_geometry *g=&mos_prefill_geometry;
  u64 t=512,tk=t*10,end=0;int rc;
- assert(!mos_flash_choice_layout(g->experts,tk,&p->choice));
+ assert(!mos_flash_choice_layout(g->experts,tk,&p->choice));assert(!mos_flash_rows_layout(g->experts,tk,&p->rows));
 '''
 start=source.index(' u64 qz=(u64)g->heads*g->head_dim,cap=g->idx_top_k+PF_IDX_BLOCK-1,max_blocks=0;')
 end=source.index('pooled_rows);',start)+len('pooled_rows);')
@@ -122,8 +122,8 @@ int main(void){
  assert(p->group_tables.bytes>=p->slot+512*10*sizeof(s32));
  assert(p->slot==p->table_bytes&&p->ids>=p->table_bytes&&p->src>=p->table_bytes);
  assert(p->steps+512*16<=p->cnt&&p->cnt+512*sizeof(u32)<=p->table_bytes);
- assert(p->off>=p->table_bytes&&p->table_bytes<=p->host.bytes);
- assert(p->fill+512*sizeof(u32)<=p->table_bytes);
+ assert(p->order>=p->table_bytes&&p->table_bytes<=p->host.bytes);
+ assert(p->choice_host+p->rows.host_bytes<=p->table_bytes);
  assert(p->pins>=p->table_bytes&&p->pins+p->input_count*sizeof(struct mos_input_lease)<=p->host.bytes);
  _Static_assert(sizeof(struct mos_input_lease)==16,"input epoch ABI");
  _Static_assert(sizeof(struct mos_inputs)==24,"input borrow ABI");

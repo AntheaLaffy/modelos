@@ -46,10 +46,10 @@ struct prefill_path {
  struct joint_object stage,list; /* launch descriptors: RAM as written, VRAM as run */
  struct joint_object push;       /* the run pushbuffer and its semaphores, RAM */
  struct joint_object host;       /* routing and grouping tables, RAM */
- u64 ids,slot,src,identity,bounds,cnt,off,order,ple,steps,fill,pins,input_keys;   /* slot: device offset; others: host/published-prefix offsets */
- struct mos_flash_choice_layout choice;u64 choice_host;bool choice_readback;
- u32 group_seq; /* monotonic GPU placement -> CPU worker generation, never reset by run_start */
- u64 cpu_ready_ns; /* first worker after the input fence, for CPU-compute observation */
+ u64 ids,slot,src,identity,bounds,cnt,order,ple,steps,pins,input_keys;   /* slot: device offset; others: host/published-prefix offsets */
+ struct mos_flash_choice_layout choice;struct mos_flash_rows_layout rows;u64 choice_host;bool choice_readback;
+
+ u64 cpu_ready_ns; /* first worker with H/END-fenced rows, for CPU observation */
  struct mos_inputs inputs;u32 input_count; /* one frozen Expert placement per main prompt chunk */
  struct prefill_buffers buf;
  struct mos_native_program_list run;
@@ -75,7 +75,7 @@ struct prefill_path {
  u64 upload_ns,post_ns,complete_wait_ns,cpu_work_ns,draft_ns,gpu_expert_ns,gpu_streamed;
  u64 gpu_last_ns,wall_ns,paired_wall_ns,paired_gpu_ns;u32 paired_samples;
  u32 gpu_samples,gpu_invalid,wall_samples,wall_invalid,wall_shared,wall_gate_on;
- struct joint_object group_tables; /* published inputs followed by the device-owned slot table */
+ struct joint_object group_tables; /* published policy/row shadow followed by device-owned slots */
  u32 table_bytes;u64 table_dma_bytes;
  u32 serial_gemms;u64 gemm_semaphore_bytes;
  u32 parallel_gemms;u64 gemm_partial_bytes,gemm_partial_output_bytes;

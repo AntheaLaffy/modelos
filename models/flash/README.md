@@ -60,3 +60,14 @@ these flags as descriptors; the former CPU selection loop is deleted.
 Run `python3 -m unittest models.flash.test_decision` for original-operator ABI,
 actual C/Rust composition and stable split checks. Per-layer owner grouping
 and submissions remain until whole-Program composition replaces them.
+
+The routing Program also composes stable resident/streamed/CPU row order,
+compact bounds and original guarded token placement in `decision_rows.rs`.
+Counts and CPU flags select data through original gather/copy/scan modules;
+no new device code is generated. Order, bounds and source rows retire at the
+same H/END receipt. Their host shadows preserve later descriptor publication.
+The owner validates these descriptors and makes no row partition or prefix
+sum. CPU workers begin with fenced rows, so the old GROUP generation release
+and worker GPU-ready polling loop are deleted. Previous CPU readers finish
+through the existing X join before the next route may overwrite source rows.
+Per-layer owner submissions remain for the later whole-Program replacement.
