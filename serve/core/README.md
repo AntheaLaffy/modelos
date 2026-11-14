@@ -57,3 +57,13 @@ The production GPU adapter uses its existing request-slot capacity for B;
 each Instance retains its own task batch through completion or quarantine.
 The C engine still copies descriptors at post, and its default service remains
 one model. This storage change alone does not qualify multiple model Images.
+
+
+Prefix restoration has an explicit asynchronous Engine contract. A Restoring
+Request remains live but cannot enter a compute Step. Only a terminal receipt
+for all data/mapping fences publishes consumed position and hit/source counters;
+cancellation retains backing until a terminal poll and transport acknowledgement.
+The common transition also handles the existing synchronous native snapshot.
+See [provider restoration](../../docs/proposals/provider-prefix-restore.md).
+The adjacent prefix_restore_tests.rs checks this lifetime with a delayed
+provider; it does not establish a Flash cache hit or physical tier transfer.

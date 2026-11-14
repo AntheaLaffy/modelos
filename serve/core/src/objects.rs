@@ -24,7 +24,6 @@ struct PrefixCache {
     host: u64,
     device: u64,
     key: Option<PrefixKey>,
-    hits: u64,
     publishes: u64,
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -82,6 +81,7 @@ pub trait ActivationStep {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RequestState {
     Admitted,
+    Restoring,
     Prefill,
     Decode,
     Completing,
@@ -90,6 +90,21 @@ pub enum RequestState {
     Draining,
     Cancelled,
     Quarantined,
+}
+/// A receipt is valid only after ALL running/KV/fixup/mapping fences.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrefixSource { Vram, Ram, Nvme }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PrefixReceipt {
+    /// Main consumed INPUT position, independent of dependency key length.
+    pub consumed: u32,
+    pub source: PrefixSource,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrefixRestore {
+    Miss,
+    Pending(u64),
+    Restored(PrefixReceipt),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
@@ -252,6 +267,24 @@ pub trait Engine {
         Err(Error::State)
     }
 
+    /// Reserve already owns the prompt. A provider retaining a key must use
+    /// that owned copy or independent budgeted storage, never this call's slice.
+    /// Pending tickets own the Image generation, destination and source lease.
+    /// Miss guarantees a valid version-zero destination. Errors are uncertain
+    /// and retain the Request; they never mean a cache miss.
+    fn start_prefix_restore(&mut self, _work: Work, _prompt: &[u32], _scope: u64)
+        -> Result<PrefixRestore> { Ok(PrefixRestore::Miss) }
+    /// Pending must echo the exact nonzero ticket. Terminal receipts retire
+    /// every data and mapping borrow before Core can dispatch this Request.
+    fn poll_prefix_restore(&mut self, _ticket: u64) -> Result<PrefixRestore> {
+        Err(Error::State)
+    }
+    /// Cancellation requests retirement, not completion. Core keeps polling
+    /// and retains every Request reservation until a terminal receipt.
+    fn cancel_prefix_restore(&mut self, _ticket: u64) -> Result<()> {
+        Err(Error::State)
+    }
+
     /// Fenced, typed KV transfer. Prefix storage is private to this Instance.
     /// Reserve must roll back on failure; uncertain copies are quarantined.
     fn prefix(&mut self, op: PrefixOp, work: Work) -> Result<()>;
@@ -266,6 +299,7 @@ pub trait Engine {
 #[derive(Clone, Copy)]
 struct Request {
     prefix: Option<PrefixKey>,
+    restoring: Option<u64>,
     admission: Admission,
     handle: Handle,
     state: RequestState,
@@ -350,6 +384,8 @@ pub struct Instance<E: Engine> {
     request_slots: usize,
     accounting: Accounting,
     prefix: Option<PrefixCache>,
+    restored: PrefixStats,
+    prefix_sources: [u64; 3],
 }
 impl<E: Engine> Instance<E> {
     pub fn load(image: Image, engine: E, policy: Policy) -> Result<Self> {
@@ -433,6 +469,8 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).request_slots).write(request_slots);
         core::ptr::addr_of_mut!((*storage).accounting).write(accounting);
         core::ptr::addr_of_mut!((*storage).prefix).write(None);
+        core::ptr::addr_of_mut!((*storage).restored).write(PrefixStats::default());
+        core::ptr::addr_of_mut!((*storage).prefix_sources).write([0; 3]);
     }
     /// Compatibility layout: one private arena, one immutable 64-token entry.
     pub fn configure_prefix(&mut self, enabled: bool) -> Result<()> {
@@ -501,7 +539,6 @@ impl<E: Engine> Instance<E> {
             host: host_bytes,
             device: device_bytes,
             key: None,
-            hits: 0,
             publishes: 0,
         });
         Ok(())
@@ -534,15 +571,15 @@ impl<E: Engine> Instance<E> {
         Ok(())
     }
     pub fn prefix_stats(&self) -> PrefixStats {
-        match &self.prefix {
-            Some(c) => PrefixStats {
-                hits: c.hits,
-                publishes: c.publishes,
-                skipped_tokens: c.hits * c.tokens as u64,
-            },
-            None => PrefixStats::default(),
+        PrefixStats {
+            publishes: self.prefix.as_ref().map_or(0, |c| c.publishes),
+            ..self.restored
         }
     }
+    /// Skipped main input tokens by the restored checkpoint's physical tier.
+    /// Candidates and pending/cancelled copies never enter these counters.
+    pub fn prefix_sources(&self) -> [u64; 3] { self.prefix_sources }
+
     pub fn state(&self) -> InstanceState {
         self.state
     }
@@ -678,10 +715,11 @@ impl<E: Engine> Instance<E> {
             let posted = self
                 .flight
                 .is_some_and(|f| self.batch[..f.count].iter().any(|w| w.handle == r.handle));
-            if posted
+            if posted || r.restoring.is_some()
                 || matches!(
                     r.state,
-                    RequestState::Completing
+                    RequestState::Restoring
+                        | RequestState::Completing
                         | RequestState::Done
                         | RequestState::Draining
                         | RequestState::Cancelled
@@ -847,22 +885,14 @@ impl<E: Engine> Instance<E> {
             slot: slot as u32,
             generation: self.generations[slot],
         };
-        let start = if prefix_hit {
-            self.prefix.as_ref().unwrap().tokens
-        } else {
-            0
-        };
         let r = Request {
             prefix,
+            restoring: None,
             admission: a,
             handle,
-            state: if prefix_hit {
-                RequestState::Prefill
-            } else {
-                RequestState::Admitted
-            },
+            state: RequestState::Admitted,
             prompt: n,
-            position: start,
+            position: 0,
             token: 0,
             sequence: 0,
             deadline: a.first_deadline,
@@ -875,18 +905,83 @@ impl<E: Engine> Instance<E> {
         self.accounting.peak = self.accounting.peak.max(self.accounting.live);
         self.accounting.host = host;
         self.accounting.device = device;
-        if prefix_hit {
-            if self.engine.prefix(PrefixOp::Restore, r.work()).is_err() {
-                self.requests[slot].as_mut().unwrap().state = RequestState::Quarantined;
-                self.state = InstanceState::Failed;
-                return Err(Error::Quarantined);
+        if a.sharing_scope != 0 {
+            let result = self.engine.start_prefix_restore(r.work(), prompt, a.sharing_scope);
+            match result {
+                Ok(PrefixRestore::Miss) if prefix_hit => {
+                    // The existing native snapshot adapter is synchronous. It
+                    // uses the SAME receipt publication as asynchronous providers.
+                    let mut work = r.work();
+                    work.position = self.prefix.as_ref().unwrap().tokens;
+                    if self.engine.prefix(PrefixOp::Restore, work).is_err() {
+                        return Err(self.quarantine_restore(slot));
+                    }
+                    self.accept_prefix_restore(slot, PrefixRestore::Restored(PrefixReceipt {
+                        consumed: work.position, source: PrefixSource::Vram,
+                    }))?;
+                }
+                Ok(result) => self.accept_prefix_restore(slot, result)?,
+                Err(_) => return Err(self.quarantine_restore(slot)),
             }
-            let r = self.requests[slot].as_mut().unwrap();
-            r.position = self.prefix.as_ref().unwrap().tokens;
-            r.state = RequestState::Prefill;
-            self.prefix.as_mut().unwrap().hits += 1;
         }
         Ok(handle)
+    }
+    fn quarantine_restore(&mut self, slot: usize) -> Error {
+        self.requests[slot].as_mut().unwrap().state = RequestState::Quarantined;
+        self.state = InstanceState::Failed;
+        Error::Quarantined
+    }
+    fn accept_prefix_restore(&mut self, slot: usize, result: PrefixRestore) -> Result<()> {
+        if let PrefixRestore::Pending(ticket) = result {
+            if self.requests.iter().enumerate().any(|(other, r)|
+                other != slot && r.is_some_and(|r| r.restoring == Some(ticket))) {
+                return Err(self.quarantine_restore(slot));
+            }
+        }
+        let r = self.requests[slot].as_mut().unwrap();
+        match result {
+            PrefixRestore::Pending(ticket) => {
+                if ticket == 0 || r.restoring.is_some_and(|old| old != ticket) {
+                    return Err(self.quarantine_restore(slot));
+                }
+                r.restoring = Some(ticket);
+                if r.state != RequestState::Cancelling { r.state = RequestState::Restoring; }
+            }
+            PrefixRestore::Miss => {
+                r.restoring = None;
+                if r.state != RequestState::Cancelling { r.state = RequestState::Admitted; }
+            }
+            PrefixRestore::Restored(receipt) => {
+                if receipt.consumed == 0 || receipt.consumed >= r.prompt {
+                    return Err(self.quarantine_restore(slot));
+                }
+                // A cancelled transfer may finish successfully; the data fence
+                // retires, but cancellation must never publish a serving hit.
+                r.restoring = None;
+                if r.state != RequestState::Cancelling {
+                    r.position = receipt.consumed;
+                    r.state = RequestState::Prefill;
+                    self.restored.hits = self.restored.hits.saturating_add(1);
+                    self.restored.skipped_tokens = self.restored.skipped_tokens
+                        .saturating_add(receipt.consumed as u64);
+                    let tier = receipt.source as usize;
+                    self.prefix_sources[tier] = self.prefix_sources[tier]
+                        .saturating_add(receipt.consumed as u64);
+                }
+            }
+        }
+        Ok(())
+    }
+    fn poll_prefix_restores(&mut self) -> Result<()> {
+        for slot in 0..SLOTS {
+            if let Some(ticket) = self.requests[slot].and_then(|r| r.restoring) {
+                match self.engine.poll_prefix_restore(ticket) {
+                    Ok(result) => self.accept_prefix_restore(slot, result)?,
+                    Err(_) => return Err(self.quarantine_restore(slot)),
+                }
+            }
+        }
+        Ok(())
     }
     fn request(&self, session: u64, h: Handle) -> Result<&Request> {
         let r = self
@@ -910,7 +1005,15 @@ impl<E: Engine> Instance<E> {
         if matches!(state, RequestState::Done | RequestState::Cancelled) {
             return Ok(());
         }
-        self.requests[h.slot as usize].as_mut().unwrap().state = RequestState::Cancelling;
+        let slot = h.slot as usize;
+        if state != RequestState::Cancelling {
+            self.requests[slot].as_mut().unwrap().state = RequestState::Cancelling;
+            if let Some(ticket) = self.requests[slot].unwrap().restoring {
+                if self.engine.cancel_prefix_restore(ticket).is_err() {
+                    return Err(self.quarantine_restore(slot));
+                }
+            }
+        }
         Ok(())
     }
     /// Roll back a serialized admission transaction before any advance/output.
@@ -1178,9 +1281,10 @@ impl<E: Engine> Instance<E> {
         if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
             return Err(Error::State);
         }
+        self.poll_prefix_restores()?;
         let Some(flight) = self.flight else {
             for r in self.requests.iter_mut().flatten() {
-                if r.state == RequestState::Cancelling {
+                if r.state == RequestState::Cancelling && r.restoring.is_none() {
                     r.state = RequestState::Draining; // no outstanding device fence
                     r.state = RequestState::Cancelled;
                     events[0] = Some(Event {

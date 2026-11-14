@@ -764,3 +764,6 @@ fn mixed_engine_runs_a_new_prompt_with_the_decode_rows_in_one_step() {
     assert_eq!(c.advance(&mut events), Ok(1));
     assert_eq!(c.engine.steps[2], (Phase::Decode, self::std::vec![(2, 3)]));
 }
+
+#[path = "prefix_restore_tests.rs"]
+mod prefix_restore_tests;
