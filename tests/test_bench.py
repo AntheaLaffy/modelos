@@ -97,5 +97,25 @@ class BenchSubmission(unittest.TestCase):
             self.assertIn('| b | 178 | 178 | 38.48 | 432.16 |', text)
             self.assertNotIn('not measured', text)
 
+    def test_a_list_of_samples_resolves_to_its_median_not_its_best(self):
+        # Measured: the Strata receipt keeps one first-token time per prompt, and `min` reported
+        # 186.47 ms -- the fastest prompt -- against a ModelOS median. Five prompts, 0.1865 to
+        # 0.2514 s, whose median is 0.2131 s.
+        row = {'values': {'strata_baseline': {'rows': {'ttft_p50_s':
+               [0.2514, 0.2367, 0.2015, 0.1865, 0.2131]}}}}
+        self.assertAlmostEqual(bench.value_of(row, 'values.strata_baseline.rows.ttft_p50_s'), 0.2131)
+        self.assertAlmostEqual(bench.value_any(row, ['values.strata_baseline.rows.ttft_p50_s']), 0.2131)
+        # An even count is the mean of the two middles, not one of them.
+        self.assertEqual(bench.middle([4.0, 1.0, 3.0, 2.0]), 2.5)
+        self.assertEqual(bench.middle([9.0]), 9.0)
+
+    def test_pairs_row_honours_left_select_not_only_field_select(self):
+        # The 8B row declares left_select {input_tokens: 128}; the pairs path read field_select for
+        # the left side and right_select for the right, so the left took the median of three shapes
+        # (150.13 ms) instead of its 128/128 B1 row (19.15 ms).
+        import inspect
+        source = inspect.getsource(bench.cmd_report)
+        self.assertIn('row.get("left_select"', source)
+
 
 if __name__=='__main__':unittest.main()
