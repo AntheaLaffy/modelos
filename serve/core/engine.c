@@ -709,6 +709,7 @@ int mos_engine_prefix_start(void) {
     /* The existing framework owns the exact scoped key and one cache slot;
      * the provider charges only that slot's actual index metadata. */
     if(!service_engine || !service_engine->model.live || !service_engine->model.input)return -ENODEV;
+    if(service_engine->model.input->program_family)return 0;
     return mos_prefix_layout(1,1024,source_layout_for(&service_engine->model)->sequence-1,1024*sizeof(u32),0);
 }
 int mos_engine_instance_policy(struct engine_instance *c,u32 kind) {
@@ -881,6 +882,7 @@ static int engine_prefix(struct engine_instance *c,u32 op,const struct mos_work 
 int mos_engine_instance_prefix(struct engine_instance *c,u32 op, const struct mos_work *w) {
     if(!c)return -ENODEV;
     if(c->image_key==2)return op==1?1:-EOPNOTSUPP;
+    if(role_has_gpu && c->model.input && c->model.input->program_family)return op==1?1:-EOPNOTSUPP;
     if(role_has_gpu)return engine_prefix(c,op,w);
     return op == 1 ? 1 : 0;
 }

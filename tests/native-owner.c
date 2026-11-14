@@ -534,6 +534,7 @@ static void heterogeneous_layouts(void) {
     }
     assert(b->vllm_metadata>=b->metadata.va&&b->vllm_metadata+16U*65536U<=b->metadata.va+b->metadata.bytes);
     const u32 prompt[]={10,20,30};struct mos_work wa={.handle={.slot=0},.request=701,.count=3},wb=wa;wb.request=702;
+    assert(source_prefix(b,0,&wb)==-EOPNOTSUPP&&!b->prefix_owner&&!b->request_data[0].allocated);
     assert(!source_reserve_budget(a,&wa,prompt,2)&&!source_reserve_budget(b,&wb,prompt,2));
     assert(a->owners[0]==701&&b->owners[0]==702&&a->slot[0]!=b->slot[0]);
     assert(!source_release(a,&wa)&&b->owners[0]==702&&!source_release(b,&wb));

@@ -1828,6 +1828,9 @@ static int source_release(struct source_instance *model,const struct mos_work *w
  * Release contract. The framework's reserved metadata owner holds only the
  * cache's actual index metadata, never another model or a copied KV arena. */
 static int source_prefix(struct source_instance *model,u32 op,const struct mos_work *w) {
+    /* This adapter composes monolithic vLLM prefills. Do not publish a
+     * cached-prefix capability until its incremental metadata path exists. */
+    if(source_image_for(model)->program_family)return -EOPNOTSUPP;
     if(!model->live || (model->retained && op!=3) || model->pending || model->step_queued || model->placement_queued)return -EBUSY;
     if(!w || w->handle.slot>=SOURCE_OWNERS)return -EINVAL;
     u32 owner=w->handle.slot;
