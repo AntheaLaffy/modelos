@@ -33,8 +33,9 @@ M5 will bring Strata CPU experts, moves, offload and multi-model activation
 through this owner and object API. Existing component math/parity checks do
 not establish full-model Step-engine serving. Training Jobs, reusable device
 reset recovery and adversarial isolation remain unimplemented. Historical
-AlpinDale/threaded/standalone-image instructions are retained only as
-[archived evidence](../../experiments/pre-one-system/docs/core-README.md).
+AlpinDale/threaded/standalone-image instructions were retained under
+`experiments/pre-one-system`, which has since been deleted; their results keep
+their original boundaries under `results/`.
 See [architecture](../../docs/architecture.md), [status](../../docs/STATUS.md)
 and the [merge report](../../docs/proposals/one-system-merge.md).
 

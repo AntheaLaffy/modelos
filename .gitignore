@@ -5,6 +5,7 @@
 /src/
 /models/*
 !/models/catalog/
+!/models/README.md
 /artifacts/
 /traces/
 /logs/

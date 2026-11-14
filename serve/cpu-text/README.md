@@ -47,17 +47,17 @@ select prepared caches/tools without changing the model or guest setup.
 The canonical build supplies these paths and never imports the old frozen AOT
 object instead of compiling current sources.
 
-[Historical preparation counts and Linux bindings](../../experiments/pre-one-system/cpu-text-README.md)
-retain their original qualification only. Old binding sources still needed to
-rebuild the pinned control remain frozen until final retirement; they are not
-current ModelOS installation paths. Keep the allowed stock-Linux baseline tools.
+Historical preparation counts and Linux bindings retain their original
+qualification only. Their source lived under `experiments/pre-one-system`,
+which has been deleted; the qualification stands as recorded in `results/`.
+They are not current ModelOS installation paths. Keep the allowed stock-Linux baseline tools.
 
 Upstream code retains its licenses and attribution:
 [Hugging Face tokenizers](https://github.com/huggingface/tokenizers) and
 [WABT](https://github.com/WebAssembly/wabt/tree/1.0.36/wasm2c).
 
 The old Linux-task/socket bindings and standalone linker are historical source
-in `experiments/pre-one-system/serve/cpu-text/`. They cannot be combined with
+in the deleted `experiments/pre-one-system/serve/cpu-text/`. They cannot be combined with
 the current two-context AOT object. Only `./modelos build` links the role image.
 
 The model API in `bridge.h` accepts caller-owned metadata instead of using a

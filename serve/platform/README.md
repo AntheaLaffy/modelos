@@ -2,7 +2,7 @@
 
 `./modelos build` compiles these adapters with the one Linux-source role entry,
 owner, object/Step core, polled NIC and smoltcp. CPU fixture and GPU service use
-the same image. Historical adapters are under experiments/pre-one-system.
+the same image. Historical adapters are under experiments/pre-one-system (since deleted).
 
 ## Optional regression counters
 

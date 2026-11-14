@@ -22,9 +22,9 @@ NVMe, read-only, `cache=none`, `aio=io_uring`, one I/O thread, four queues of
 setup, TCG fallback or host HTTP gateway qualifies a plan result.
 
 `quiet-host.sh` is the existing host-side receipt wrapper for final runs.
-Before M5 all runs are diagnostics. Superseded standalone controllers, including
-the owner/threaded pair and capture/oracle wrappers, are preserved under
-`experiments/testing`; there is no second supported launcher or queue. Numerical,
+Before M5 all runs are diagnostics. Superseded standalone controllers, including the owner/threaded pair and
+capture/oracle wrappers, were preserved under `experiments/testing`, since
+deleted; there is no second supported launcher or queue. Numerical,
 prefix, cancellation, idle and drain checks remain in the new capability adapter.
 B24/B48/prefix adapter scenarios are not_run until the system supports them;
 archiving their old source does not qualify those features. See
