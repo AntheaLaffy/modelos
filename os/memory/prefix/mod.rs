@@ -121,7 +121,7 @@ unsafe fn edge(n: *mut Node, token: u32) -> *mut *mut Node {
 }
 /// # Safety
 /// Stable exclusive index/arena storage, disjoint from all live keys/payloads.
-pub unsafe extern "C" fn mos_prefix_index_init(t: *mut Index, nodes: *mut Node, count: u32) {
+pub unsafe fn mos_prefix_index_init(t: *mut Index, nodes: *mut Node, count: u32) {
     if !storage(t, 1) || !storage(nodes, count as u64) {
         return;
     }
@@ -138,7 +138,7 @@ pub unsafe extern "C" fn mos_prefix_index_init(t: *mut Index, nodes: *mut Node, 
 }
 /// # Safety
 /// Single owner; immutable keys, payload and arena remain live through remove.
-pub unsafe extern "C" fn mos_prefix_index_insert(
+pub unsafe fn mos_prefix_index_insert(
     t: *mut Index,
     key: *const u32,
     length: u64,
@@ -235,7 +235,7 @@ pub unsafe extern "C" fn mos_prefix_index_insert(
 }
 /// # Safety
 /// key has limit immutable token IDs. Result borrows the index until mutation.
-pub unsafe extern "C" fn mos_prefix_index_longest(
+pub unsafe fn mos_prefix_index_longest(
     t: *const Index,
     key: *const u32,
     limit: u64,
@@ -274,7 +274,7 @@ pub unsafe extern "C" fn mos_prefix_index_longest(
 }
 /// # Safety
 /// Same owner/key lifetime contract. Representative pointers are repaired first.
-pub unsafe extern "C" fn mos_prefix_index_remove(
+pub unsafe fn mos_prefix_index_remove(
     t: *mut Index,
     key: *const u32,
     length: u64,
@@ -375,7 +375,7 @@ unsafe fn identity(c: *const Cache, id: *const Identity) -> bool {
 }
 /// # Safety
 /// All metadata/arena are stable disjoint caller storage; capacities are real budgets.
-pub unsafe extern "C" fn mos_prefix_cache_init(
+pub unsafe fn mos_prefix_cache_init(
     c: *mut Cache,
     nodes: *mut Node,
     count: u32,
@@ -420,7 +420,7 @@ pub unsafe extern "C" fn mos_prefix_cache_init(
 /// key length covers ALL state dependencies; consumed is the independently
 /// proved main input position. Provider retains actual writer/storage leases
 /// until terminal save_finish, and owns every byte counted here.
-pub unsafe extern "C" fn mos_prefix_save_begin(
+pub unsafe fn mos_prefix_save_begin(
     c: *mut Cache,
     e: *mut Entry,
     id: *const Identity,
@@ -510,7 +510,7 @@ unsafe fn erase(e: *mut Entry) {
 }
 /// # Safety
 /// result is a terminal real save fence, never an uncertain transfer result.
-pub unsafe extern "C" fn mos_prefix_save_finish(e: *mut Entry, result: i32) -> i32 {
+pub unsafe fn mos_prefix_save_finish(e: *mut Entry, result: i32) -> i32 {
     if !storage(e, 1) || (*e).cache.is_null() || (*e).phase != SAVING || result > 0 {
         return INVALID;
     }
@@ -523,7 +523,7 @@ pub unsafe extern "C" fn mos_prefix_save_finish(e: *mut Entry, result: i32) -> i
 }
 /// # Safety
 /// Single owner; immutable prompt through call, stable lease through all restore fences.
-pub unsafe extern "C" fn mos_prefix_acquire(
+pub unsafe fn mos_prefix_acquire(
     c: *mut Cache,
     id: *const Identity,
     tokens: *const u32,
@@ -577,7 +577,7 @@ pub unsafe extern "C" fn mos_prefix_acquire(
 }
 /// # Safety
 /// Exact stable lease returned by acquire; no copying or timeout retirement.
-pub unsafe extern "C" fn mos_prefix_release(lease: *mut Lease) -> i32 {
+pub unsafe fn mos_prefix_release(lease: *mut Lease) -> i32 {
     if !storage(lease, 1) || (*lease).entry.is_null() {
         return INVALID;
     }
@@ -597,7 +597,7 @@ pub unsafe extern "C" fn mos_prefix_release(lease: *mut Lease) -> i32 {
 }
 /// # Safety
 /// No readers/savers/Move may borrow this entry or its actual backing.
-pub unsafe extern "C" fn mos_prefix_remove(e: *mut Entry) -> i32 {
+pub unsafe fn mos_prefix_remove(e: *mut Entry) -> i32 {
     if !storage(e, 1) || (*e).cache.is_null() {
         return INVALID;
     }
@@ -623,7 +623,7 @@ pub struct MoveOp {
 /// # Safety
 /// The complete immutable batch and all actual source/target backings stay
 /// leased through the shared data+mapping fence. No physical I/O is submitted.
-pub unsafe extern "C" fn mos_prefix_move_begin(
+pub unsafe fn mos_prefix_move_begin(
     op: *mut MoveOp,
     items: *const MoveItem,
     count: u64,
@@ -707,7 +707,7 @@ pub unsafe extern "C" fn mos_prefix_move_begin(
 /// # Safety
 /// One terminal fence covers ALL items. Unknown completion retains active Op
 /// and both backings; it must not call finish. No per-entry early publication.
-pub unsafe extern "C" fn mos_prefix_move_finish(op: *mut MoveOp, result: i32) -> i32 {
+pub unsafe fn mos_prefix_move_finish(op: *mut MoveOp, result: i32) -> i32 {
     if !storage(op, 1) || (*op).active == 0 || result > 0 {
         return INVALID;
     }
@@ -746,7 +746,7 @@ pub unsafe extern "C" fn mos_prefix_move_finish(op: *mut MoveOp, result: i32) ->
 }
 /// # Safety
 /// Stable owner metadata, writable disjoint output. Policy only.
-pub unsafe extern "C" fn mos_prefix_choose_tier(
+pub unsafe fn mos_prefix_choose_tier(
     c: *const Cache,
     bytes: u64,
     ram: u64,
@@ -769,7 +769,7 @@ pub unsafe extern "C" fn mos_prefix_choose_tier(
 }
 /// # Safety
 /// Stable caller-owned cache/entries. Result borrows metadata until mutation.
-pub unsafe extern "C" fn mos_prefix_victim(c: *const Cache, tier: u32) -> *mut Entry {
+pub unsafe fn mos_prefix_victim(c: *const Cache, tier: u32) -> *mut Entry {
     if !storage(c, 1) || tier as usize >= TIERS {
         return ptr::null_mut();
     }
