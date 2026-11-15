@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: MIT
+//! The owner's whole loop: for every Instance, poll what fenced, post what may.
+//!
+//! `drive.rs` decides which Instance may take a Step, `turn.rs` runs one
+//! Instance's turn, and `server::cycle.rs` runs the server's stages around
+//! them. This is the composition the C loop's `poll_step` / `post_step` pair
+//! performed: walk the Instances, poll each, then post where a channel is
+//! free.
+//!
+//! The walk reads a caller-supplied slice rather than the registry, so the
+//! loop can be driven over any set of Instances - the registry in the image, a
+//! plain array in a test - and a caller keeps its Instances wherever it does.
+
+use crate::engine::drive::{poll_set, post, Candidate};
+use crate::engine::turn::{self, Instance, Turn};
+use crate::objects::Event;
+use crate::Result;
+
+/// The most Instances one pass visits. The registry's own limit is smaller;
+/// a pass that meets more reports the rest as overflow rather than truncating
+/// silently.
+pub const MAX_INSTANCES: usize = 64;
+
+/// The Event storage one loop uses, sized to the owner's row batch.
+pub const EVENTS: usize = 2 * turn::OWNER_BATCH as usize;
+
+/// One pass over every Instance: poll each, then post where a channel is free.
+///
+/// Polling comes first for both reasons: a fence publishes tokens *and* frees
+/// the channel the post needs, so an Instance whose Step fenced this pass can
+/// post in it rather than waiting a turn.
+///
+/// `lookup` finds the Instance a candidate names, in `storage` - the set the
+/// caller keeps its Instances in, which is what makes the returned borrow
+/// outlive the closure. An Instance with a Step
+/// in flight that `lookup` cannot find is reported in `lost`, because the
+/// driver cannot see its channel and must not post another Step alongside it.
+pub fn pass<S>(
+    candidates: &mut [Candidate],
+    storage: &mut S,
+    mut lookup: impl for<'b> FnMut(&'b mut S, u64) -> Option<&'b mut (dyn Instance + 'b)>,
+    now: u64,
+) -> Result<Pass> {
+    let mut events: [Option<Event>; EVENTS] = [None; EVENTS];
+    let mut pass = Pass::default();
+    let mut visited = [0u64; MAX_INSTANCES];
+    let mut count = 0;
+    for id in poll_set(candidates, &[]) {
+        if count == MAX_INSTANCES {
+            pass.overflow = true;
+            break;
+        }
+        visited[count] = id;
+        count += 1;
+    }
+    for &id in &visited[..count] {
+        let Some(instance) = lookup(storage, id) else {
+            if pass.lost == MAX_INSTANCES {
+                pass.overflow = true;
+            } else {
+                pass.lost_ids[pass.lost] = id;
+                pass.lost += 1;
+            }
+            continue;
+        };
+        let turn = turn::turn(instance, &mut events, now)?;
+        pass.polled += turn.polled;
+        pass.posted += turn.posted;
+        // The events are the caller's to detokenize before the next pass
+        // overwrites the buffer.
+        pass.events += turn.polled;
+    }
+    let mut cursor = 0;
+    // The post's own device work belongs to each Instance's turn; this counts
+    // what the channel rule would let start, which is what the caller reports.
+    pass.dispatchable = post(candidates, &mut cursor, |_| Ok(1))?;
+    Ok(pass)
+}
+
+/// What one pass did.
+#[derive(Clone, Copy, Debug)]
+pub struct Pass {
+    pub polled: usize,
+    pub posted: usize,
+    pub events: usize,
+    pub dispatchable: usize,
+    pub lost: usize,
+    pub lost_ids: [u64; MAX_INSTANCES],
+    /// More Instances than one pass visits.
+    pub overflow: bool,
+}
+
+impl Default for Pass {
+    fn default() -> Self {
+        Self {
+            polled: 0,
+            posted: 0,
+            events: 0,
+            dispatchable: 0,
+            lost: 0,
+            lost_ids: [0; MAX_INSTANCES],
+            overflow: false,
+        }
+    }
+}
+
+impl Pass {
+    /// Whether anything moved.
+    pub fn active(&self) -> bool {
+        self.polled > 0 || self.posted > 0 || self.dispatchable > 0
+    }
+    /// The Instances the caller could not find, in visit order.
+    pub fn lost(&self) -> &[u64] {
+        &self.lost_ids[..self.lost]
+    }
+    /// Whether the driver may post at all. An Instance in flight whose
+    /// channel is unknown could hold the one a post wants, so a pass with a
+    /// lost Instance does not post past it.
+    pub fn may_dispatch(&self) -> bool {
+        self.lost == 0 && !self.overflow
+    }
+}
+
+/// A turn's counts, for a caller that drives one Instance directly.
+pub const fn counts(turn: Turn) -> (usize, usize) {
+    (turn.polled, turn.posted)
+}
+
+#[cfg(test)]
+#[path = "owner_loop_tests.rs"]
+mod tests;

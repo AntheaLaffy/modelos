@@ -59,7 +59,7 @@ pub const RETRY_BATCH: u32 = 1;
 /// Returns how many Steps were posted, which is 0 or 1: an Instance has at
 /// most one Step posted at a time, and a Step with a fence outstanding blocks
 /// the next.
-pub fn post(instance: &mut impl Instance, now: u64) -> Result<usize> {
+pub fn post<I: Instance + ?Sized>(instance: &mut I, now: u64) -> Result<usize> {
     if instance.in_flight() {
         return Ok(0);
     }
@@ -86,7 +86,7 @@ pub fn post(instance: &mut impl Instance, now: u64) -> Result<usize> {
 /// `ack` runs for each event after its token is recorded, because the next
 /// Step may not become eligible before this one is acknowledged. It returns
 /// how many events were seen.
-pub fn poll(instance: &mut impl Instance, events: &mut [Option<Event>], now: u64) -> Result<usize> {
+pub fn poll<I: Instance + ?Sized>(instance: &mut I, events: &mut [Option<Event>], now: u64) -> Result<usize> {
     let Some(count) = instance.poll(events)? else {
         return Ok(0);
     };
@@ -100,7 +100,7 @@ pub fn poll(instance: &mut impl Instance, events: &mut [Option<Event>], now: u64
 ///
 /// In this order, because a Step that fenced frees the channel its next Step
 /// needs; posting first would make every Instance wait one turn per token.
-pub fn turn(instance: &mut impl Instance, events: &mut [Option<Event>], now: u64) -> Result<Turn> {
+pub fn turn<I: Instance + ?Sized>(instance: &mut I, events: &mut [Option<Event>], now: u64) -> Result<Turn> {
     let polled = poll(instance, events, now)?;
     let posted = post(instance, now)?;
     Ok(Turn { polled, posted })
@@ -113,5 +113,5 @@ pub struct Turn {
 }
 
 #[cfg(test)]
-#[path = "loop_tests.rs"]
+#[path = "turn_tests.rs"]
 mod tests;
