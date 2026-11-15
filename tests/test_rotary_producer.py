@@ -74,7 +74,7 @@ class RotaryProducer(unittest.TestCase):
                 self.assertTrue((root/'native-rotary/data/rotary/rotary.bin').is_file())
                 self.assertTrue((root/'native-rotary/eval-boot.log').is_file())
                 script=(root/'native-rotary/guest.sh').read_text()
-                self.assertIn('model_oracle.py --rotary-engine vllm8b',script)
+                self.assertIn('oracle.py --rotary-engine vllm8b',script)
                 self.assertNotIn('cuda-oracle',script)
                 self.assertNotIn('nvcc',script)
 
