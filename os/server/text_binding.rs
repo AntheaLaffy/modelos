@@ -410,11 +410,14 @@ pub unsafe extern "C" fn posix_memalign(out: *mut *mut u8, alignment: usize, byt
 /// Measured, not guessed: `cpu` ran the real Qwen3 tokenizer on the host
 /// against this same heap (`jobs/text-runtime-services-r1/`) and the
 /// encode/decode pass peaked at 118,634,768 payload bytes over 1,560,618
-/// allocations, with 27,700,912 still live at the end. A first extent of
-/// `input_bytes` (the tokenizer's 11,422,654) therefore grows about ten
-/// times before the tokenizer has loaded. This is the extent to admit
-/// first; later pressure still grows the SAME heap, so it is not a ceiling.
-const TOKENIZER_PEAK_BYTES: usize = 128 << 20;
+/// allocations, 27,700,912 of them live at the end. The arena keeps a
+/// 32-byte node per live block, so payload plus headers is about 134 MiB.
+///
+/// 160 MiB, so one region carries the whole load. A first extent of
+/// `input_bytes` alone (11,422,654) grew about ten times while loading, and
+/// 128 MiB still needed three. Later pressure grows the SAME heap, so this
+/// is a starting size, not a ceiling.
+const TOKENIZER_PEAK_BYTES: usize = 160 << 20;
 
 /// Admit the first original RAM extent from the selected tokenizer's logical
 /// input bytes. Later pressure grows the SAME heap through ObjectMemory;
