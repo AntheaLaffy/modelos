@@ -1,46 +1,10 @@
 {
-  "offload_source": {
-    "directory": "/workspaces/modelos/assets/qwen38-iq3s-source-catalog-r2"
-  },
-  "native_kernel": {
-    "bundle": "/workspaces/modelos/assets/native-kernels-r1"
-  },
   "native_boot": {
     "directory": "/workspaces/modelos/assets/native-capacity-boot-r3/input",
     "program": {
       "directory": "/workspaces/modelos/assets/native-capacity-boot-r3/bringup"
     }
   },
-  "captured": {
-    "directory": "/workspaces/perfaudit/flash-vram/shared-input",
-    "program": {
-      "directory": "/workspaces/perfaudit/flash-vram/shared-input/bringup"
-    }
-  },
-  "offload_programs": {
-    "directory": "/workspaces/core/mtp-family/family/programs",
-    "wait_program": {
-      "module": "/workspaces/build/core-strata/runs/20261111T074843Z-matrix/kernels/module-352-88.cubin",
-      "entry": "_ZN6strata7kernels50_GLOBAL__N__f2d4ec6a_17_verify_kernels_cu_54ee8a6919wait_flag_ge_kernelEPVKjj"
-    }
-  },
-  "offload_data": {
-    "manifest": "/workspaces/core/mtp-family/family/same-source-r1/data.json",
-    "control_directory": "/workspaces/core/mtp-family/family2/controls",
-    "tokenizer_directory": "/workspaces/core/flash-tokenizer-r1",
-    "prefill_executable": "/workspaces/build/core-strata/annotated-build/strata",
-    "prefill_state": "/workspaces/core/mtp-family/family/same-source-r1/profile.json",
-    "prefill_gemm_modules": [
-      "/workspaces/core/prefill-gemm-modules-r1/bf16.cubin",
-      "/workspaces/core/prefill-gemm-modules-r1/f16.cubin"
-    ],
-    "checkpoint_state": "/workspaces/core/mtp-family/family/same-source-r1/checkpoint/image.json"
-  },
-  "offload_graphs": {
-    "directory": "/workspaces/core/mtp-family/family2/graphs",
-    "live_bindings": "/workspaces/core/mtp-family/family/same-source-r1/live.json"
-  },
-  "gpu_path": "native",
   "catalog": "models/catalog/qwen3-0.6b.toml",
   "native_models": [
     {
@@ -52,5 +16,22 @@
       "disk_device": "vdb"
     }
   ],
-  "text_reference": "/workspaces/modelos/references/text-reference.json"
+  "text_reference": "/workspaces/modelos/references/text-reference.json",
+  "graph_models": [
+    {
+      "parts_manifest": "/workspaces/core/mtp-build/model-disks/flash-parts.json"
+    }
+  ],
+  "boot_arenas": [
+    [
+      1073741824,
+      536870912,
+      4
+    ],
+    [
+      17179869184,
+      2147483648,
+      4
+    ]
+  ]
 }

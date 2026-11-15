@@ -21,7 +21,7 @@ TARGET = "x86_64-unknown-none"
 
 
 def commands(build):
-    return ["cargo", "build", "--release", "--target="+TARGET,
+    return ["cargo", "build", "--jobs=4", "--release", "--target="+TARGET,
         "-Zbuild-std=core,compiler_builtins", "-Zbuild-std-features=compiler-builtins-mem",
         "--manifest-path", str(ROOT/"kernel/role/Cargo.toml")]
 
@@ -122,6 +122,9 @@ def main():
             RUSTFLAGS="-Crelocation-model=static -Ccode-model=kernel -Cno-redzone=yes -Cforce-unwind-tables=no -Cpanic=abort")
         record=dict(pass_=False,scope="runtime-archive",source_identity=identity,inputs=str(a.inputs.resolve()))
         publish(receipt,record)
+        # These are retired Cargo outputs, never jobs, recordings or results.
+        shutil.rmtree(build/"role-runtime/target",ignore_errors=True)
+        shutil.rmtree(build/"core-target",ignore_errors=True)
         subprocess.run(commands(build),cwd=ROOT,env=env,check=True)
         archive=build/"cargo"/TARGET/"release/libmodelos_role_runtime.a"
         out=build/"init/modelos_role/role-runtime.o";out.parent.mkdir(parents=True,exist_ok=True)

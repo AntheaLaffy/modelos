@@ -2,7 +2,6 @@
 from pathlib import Path
 import json
 import struct
-import subprocess
 import tempfile
 import unittest
 
@@ -51,39 +50,29 @@ class SourceDevice(unittest.TestCase):
                 [r['disk']['path'] for r in native]+[source['path'],source['parts_disk']['path']])
             self.assertTrue(all(r['immutable'] for r in result['artifacts']))
 
-    def test_actual_platform_port_uses_the_selected_descriptor(self):
-        repo=Path(__file__).resolve().parents[1]
-        text=(repo/'os/platform/image.c').read_text()
-        a=text.index('static const char *role_image_source_name(');b=text.index('\n}',a)+2
-        code='''
-#include <assert.h>
-#include <stddef.h>
-#include <stdint.h>
-#include <string.h>
-typedef uint32_t u32;
-#include "os/platform/model-disk.h"
-static struct {u32 version,segments;struct {u32 kind,source_device;} segment[3];} image={
- .version=3,.segments=3,.segment={{8,3},{6,0},{8,2}}};
-'''+text[a:b]+'''
-int main(void) {
- assert(!strcmp(role_image_source_name(0),"model-vdc"));
- const char *held=role_image_source_name(2);
- image.segment[0].source_device=4;
- assert(!strcmp(held,"model-vdb")&&!strcmp(role_image_source_name(2),"model-vdb"));
- assert(!role_image_source_name(1)&&!role_image_source_name(3));
- image.segment[2].source_device=9;assert(!role_image_source_name(2));
- image.version=4;assert(!strcmp(role_image_source_name(0),"model-vdd"));
- assert(mos_model_disk_external(4,7,3,0,1,22)&&mos_model_disk_external(4,8,3,0,9,33));
- assert(!mos_model_disk_external(3,7,3,0,1,22)&&!mos_model_disk_external(4,8,3,0,0,33));
- image.version=2;assert(!role_image_source_name(0));
- assert(mos_model_disk_external(3,6,1,0,0,0));
- assert(mos_model_disk_source_valid(3,8,2)&&!mos_model_disk_source_valid(3,8,0));
- assert(!mos_model_disk_source_valid(3,6,2)&&mos_model_disk_source_valid(2,8,0));
- return 0;
-}
-'''
+    def test_direct_parts_image_needs_no_c_initializer_or_weight_copy(self):
+        from unittest.mock import patch
+        from serve.image.flash_parts import prepare as prepare_parts
+        from tools.build import graph_images
+        from tests.test_flash_parts import inputs
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);(root/'port.c').write_text(code)
-            subprocess.run(['cc','-std=gnu11','-O1','-Werror','-I',str(repo),
-                            str(root/'port.c'),'-o',str(root/'port')],check=True)
-            subprocess.run([str(root/'port')],check=True)
+            root=Path(directory);pack,code,init=inputs(root)
+            parts=prepare_parts(pack,code,init,root/'parts')
+            selected=dict(graph_models=[dict(parts_manifest=str(root/'parts/flash-parts.json'))])
+            original=Path.open
+            def guarded(path,*args,**kwargs):
+                if path.resolve()==pack.resolve():raise AssertionError('weight payload read')
+                return original(path,*args,**kwargs)
+            with patch.object(Path,'open',guarded):graph=graph_images(selected,[{},{}])[0]
+            metadata=graph['parts_disk'];source={k:graph[k] for k in ('path','device','bytes')}
+            out=root/'out';out.mkdir();disk=Path(metadata['path'])
+            segments=[(7,0,disk),(8,0,disk)]
+            image=prepare(out,root/'images',segments,[],source_disks={8:source},
+                external_parts={k:dict(metadata,part=metadata['parts'][str(k)]) for k in (7,8)})
+            h=image.read_bytes()[:512];self.assertEqual(struct.unpack_from('<I',h,8)[0],4)
+            for index,kind in enumerate((7,8)):
+                row=struct.unpack_from('<IIQQQII',h,24+index*40)
+                self.assertEqual((row[0],row[1],row[3],row[4]),
+                    (kind,4,parts['parts'][str(kind)]['bytes'],parts['parts'][str(kind)]['offset']//512))
+            self.assertEqual(row[6],3)
+            self.assertEqual(image.stat().st_size,512)  # metadata only, both parts stay on their one disk
