@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 import shutil
-from kernels.capture.training import backward
+from tools.training import backward
 from tests.gpu_native import optimizer as optimizer_native
 
 PAYLOAD = 64 * 4096 * 2

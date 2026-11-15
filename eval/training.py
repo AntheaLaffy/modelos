@@ -12,7 +12,7 @@ from eval import stock
 from eval.baselines import command
 from eval.guest import STOP, launch, vendor
 from eval.result import save, source_identity
-from kernels.capture.training.reference import verify
+from tools.training.reference import verify
 
 
 def execute(job, config):
@@ -22,13 +22,13 @@ def execute(job, config):
     loss_backward = config.get("loss_backward") is not None
     head_backward = config.get("head_backward") is not None
     if head_backward:
-        from kernels.capture.training.head_backward import validate_config as validate_head
+        from tools.training.head_backward import validate_config as validate_head
         validate_head(config)
     if loss_backward:
-        from kernels.capture.training.loss_backward import validate_config as validate_loss
+        from tools.training.loss_backward import validate_config as validate_loss
         validate_loss(config)
     if optimizer or lora:
-        from kernels.capture.training.optimizer import validate_config
+        from tools.training.optimizer import validate_config
         validate_config(dict(config, optimizer=config["lora_scale_add"]) if lora else config)
     if config.get("after_modelos") and head_backward:
         operation=config["head_backward"].get("operation")

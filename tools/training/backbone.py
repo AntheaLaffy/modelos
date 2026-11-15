@@ -11,10 +11,10 @@ def run(config,output):
     from torch._inductor import codecache
     from torch._inductor import config as compiler_config
     from eval.result import source_identity
-    from kernels.capture.training.head_backward import validate_config,TOLERANCE
-    from kernels.capture.training.loss_backward import export,save_tensor
-    from kernels.capture.training.projection_backward import layer_derivative
-    from kernels.capture.training.reference import versions,write
+    from tools.training.head_backward import validate_config,TOLERANCE
+    from tools.training.loss_backward import export,save_tensor
+    from tools.training.projection_backward import layer_derivative
+    from tools.training.reference import versions,write
 
     mode=validate_config(config)
     image=json.loads(Path(mode['image']).read_text());geometry=image['configuration']
@@ -120,7 +120,7 @@ def run(config,output):
 
 def native_programs(directory):
     """Instantiate logical layer groups with shared compiled kernel roles."""
-    from kernels.capture.training.loss_image import program_description
+    from tools.training.loss_image import program_description
     directory=Path(directory);evidence=json.loads((directory/'backbone.json').read_text())
     variants={kind:program_description(directory/info['directory'],info['description']) for kind,info in evidence['variants'].items()}
     programs=[]
@@ -132,7 +132,7 @@ def native_programs(directory):
 
 
 def prepare(source,compiled,output):
-    from kernels.capture.training.loss_image import _assemble,_compiled_module,compiler_roles
+    from tools.training.loss_image import _assemble,_compiled_module,compiler_roles
     compiled=Path(compiled);evidence=json.loads((compiled/'backbone.json').read_text())
     modules=[]
     for variant in evidence['variants'].values():
@@ -148,7 +148,7 @@ def collect(vm,probe,log):
     import filecmp
     import re
     import shutil
-    from kernels.capture.training.backward import metrics_files
+    from tools.training.backward import metrics_files
     mode=probe['backbone_gradient'];root=Path(mode['compiled'])
     evidence=json.loads((root/'backbone.json').read_text())
     rows=re.findall(r'M7_TRAINING_BACKBONE_(\d+)_GRADIENT physical=([0-9a-f]+) bytes=(\d+) rows=(\d+) width=(\d+) dtype=BF16 retained_ram=1 compute_fenced=1',log)

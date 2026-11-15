@@ -2,7 +2,7 @@
 
 `./modelos capture` is the offline entry. It owns `image` packaging,
 `recording` readers, original-engine `offload` capture/link metadata,
-`training` export and the pinned host `environment`. The production CPU
+the pinned host `environment`. Offline training exporters are in `tools/training`. The production CPU
 compiler is `cpu.py`; it compiles unchanged Strata/ggml kernels into the
 canonical build. Evaluation and original-worker orchestration live in `eval`.
 

@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import sys
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 # The compiled pointwise ABI pads every packed row to the largest projection.
 ELEMENTS = 64 * 2048
@@ -22,8 +22,8 @@ def pointwise(packed, scale):
 
 def run(config, output):
     from eval.result import source_identity
-    from kernels.capture.training.reference import verify, versions, write
-    from kernels.capture.training.optimizer import extract, validate_config
+    from tools.training.reference import verify, versions, write
+    from tools.training.optimizer import extract, validate_config
 
     producer = source_identity()["commit"]
     reference = verify(config)
@@ -96,7 +96,7 @@ def run(config, output):
                 max_absolute=max(c["max_absolute"] for c in cases),tolerance=TOLERANCE,
                 artifacts={name:None for name in ("lora-pointwise.json","optimizer-lora.cubin",
                            "optimizer-lora-triton.py","optimizer-lora-abi.json")},boundary=manifest["boundary"])
-    from kernels.capture.training.lora_strided import run as run_strided
+    from tools.training.lora_strided import run as run_strided
     strided = run_strided(config,output/"strided",output)
     done["strided"] = strided
     done["comparison_pass"] = done["comparison_pass"] and strided["comparison_pass"]

@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import sys
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 BLOCK = 8192
@@ -17,7 +17,7 @@ TOLERANCE = dict(absolute=1e-8, relative=0.01)
 
 
 def validate_config(config):
-    from kernels.capture.training.reference import verify
+    from tools.training.reference import verify
 
     verify(config)
     return config["optimizer"]
@@ -77,7 +77,7 @@ def native_snapshot(mode, reference, output):
     import math
     import torch
     from safetensors.torch import save_file
-    from kernels.capture.training.reference import write
+    from tools.training.reference import write
 
     source=mode['native_gradient']
     state_path=Path(source['state']);state=json.loads(state_path.read_text())
@@ -160,7 +160,7 @@ def export_mutations(reference, mode, output):
     from safetensors import safe_open
     from torch._inductor import codecache,config as compiler_config
     from eval.result import source_identity,save
-    from kernels.capture.training.reference import versions,write
+    from tools.training.reference import versions,write
     output=Path(output);output.mkdir()
     os.link(mode['snapshot'],output/'input.safetensors')
     os.link(mode['native_layout'],output/'parameter-layout.json')
@@ -224,7 +224,7 @@ def export_mutations(reference, mode, output):
 
 
 def run(config, output):
-    from kernels.capture.training.reference import verify, versions, write
+    from tools.training.reference import verify, versions, write
 
     from eval.result import source_identity, save
 
@@ -347,7 +347,7 @@ def run(config, output):
 def native_programs(directory, backbone):
     """Bind mutation ABIs to parameter/moment objects and the live Gradients."""
     import copy
-    from kernels.capture.training.loss_image import resolve_program_abi
+    from tools.training.loss_image import resolve_program_abi
     directory=Path(directory);evidence=json.loads((directory/'native-adam.json').read_text())
     backward=json.loads((Path(backbone)/'backbone.json').read_text())
     layers={row['layer']:row for row in backward['layers']};views={row['name']:row for row in backward['output_layout']}
@@ -376,7 +376,7 @@ def native_programs(directory, backbone):
 
 
 def prepare_mutations(source, compiled, backbone, output):
-    from kernels.capture.training.loss_image import _assemble,_compiled_module,compiler_roles
+    from tools.training.loss_image import _assemble,_compiled_module,compiler_roles
     description=native_programs(compiled,backbone)[0][1]
     roles=compiler_roles(description,'adamw');calls={call['program']:call for call in description['observed_calls']}
     modules=[_compiled_module(compiled,description,call,roles[index]) for index,call in calls.items()]
@@ -385,7 +385,7 @@ def prepare_mutations(source, compiled, backbone, output):
 
 def collect_mutations(vm, probe, log):
     import filecmp,re
-    from kernels.capture.training.backward import metrics_files
+    from tools.training.backward import metrics_files
     root=Path(probe['optimizer']['compiled']);evidence=json.loads((root/'native-adam.json').read_text())
     results=[]
     for parameter,component,address,size in re.findall(r'M7_TRAINING_STATE parameter=(\d+) component=(\d+) physical=([0-9a-f]+) bytes=(\d+) compute_fenced=1',log):

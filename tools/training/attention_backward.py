@@ -98,9 +98,9 @@ def run(config, output):
     from torch._inductor import codecache
     from torch._inductor import config as compiler_config
     from eval.result import source_identity
-    from kernels.capture.training.head_backward import validate_config, TOLERANCE
-    from kernels.capture.training.loss_backward import export, save_tensor
-    from kernels.capture.training.reference import recipe, versions, write
+    from tools.training.head_backward import validate_config, TOLERANCE
+    from tools.training.loss_backward import export, save_tensor
+    from tools.training.reference import recipe, versions, write
 
     mode = validate_config(config)
     geometry = mode["configuration"]

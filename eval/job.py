@@ -716,19 +716,19 @@ def enqueue(job, inputs, wait, commit):
         names.append("tests/idle.py")
     if inputs.get("training_reference"):
         names += [
-            "kernels/capture/training/reference.py",
-            "kernels/capture/training/head_backward.py",
-            "kernels/capture/training/attention_backward.py",
-            "kernels/capture/training/projection_backward.py",
-            "kernels/capture/training/backbone.py",
-            "kernels/capture/training/optimizer.py",
-            "kernels/capture/training/loss_backward.py",
+            "tools/training/reference.py",
+            "tools/training/head_backward.py",
+            "tools/training/attention_backward.py",
+            "tools/training/projection_backward.py",
+            "tools/training/backbone.py",
+            "tools/training/optimizer.py",
+            "tools/training/loss_backward.py",
             "kernels/capture/recording/abi.py",
-            "kernels/capture/training/lora_pointwise.py",
-            "kernels/capture/training/lora_strided.py",
+            "tools/training/lora_pointwise.py",
+            "tools/training/lora_strided.py",
             "eval/training.py",
-            "kernels/capture/training/recipe.json",
-            "kernels/capture/training/text.txt",
+            "tools/training/recipe.json",
+            "tools/training/text.txt",
             "eval/baselines.py",
         ]
     native_inputs = inputs.get("native_kernel", {})
@@ -739,13 +739,13 @@ def enqueue(job, inputs, wait, commit):
         names += [
             "eval/native.py",
             "tests/gpu_native/fixtures.py",
-            "kernels/capture/training/backward.py",
-            "kernels/capture/training/optimizer.py",
-            "kernels/capture/training/head_backward.py",
-            "kernels/capture/training/attention_backward.py",
-            "kernels/capture/training/projection_backward.py",
-            "kernels/capture/training/backbone.py",
-            "kernels/capture/training/loss_backward.py",
+            "tools/training/backward.py",
+            "tools/training/optimizer.py",
+            "tools/training/head_backward.py",
+            "tools/training/attention_backward.py",
+            "tools/training/projection_backward.py",
+            "tools/training/backbone.py",
+            "tools/training/loss_backward.py",
             "kernels/capture/recording/abi.py",
             "tests/gpu_native/optimizer.py",
             "tests/gpu_native/lora_forward.py",
@@ -1114,7 +1114,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
                 inputs["lifecycle"] = freeze_perf(lifecycle_config, owned_storage, job)
             training_config = capabilities.pop("training_reference", None)
             if training_config is not None:
-                from kernels.capture.training.reference import freeze as freeze_training
+                from tools.training.reference import freeze as freeze_training
 
                 inputs["training_reference"] = freeze_training(training_config, owned_storage)
             offload_config = capabilities.pop("offload_oracle", None)

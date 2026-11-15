@@ -2,7 +2,7 @@
 
 Original CUBINs and capture-derived Programs are model inputs, not alternate
 runtime owner loops. `capture/` is the public build-time workflow for named
-bootstrap inputs; runtime admission and execution live in `os/dev/gpu`.
+bootstrap inputs; runtime admission and execution live in `os/gpu`.
 
 The tools depend on retained original recordings, immutable producer metadata
 and original CUDA workers. They never synthesize replacement GPU arithmetic.
