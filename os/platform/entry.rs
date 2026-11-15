@@ -174,6 +174,25 @@ mod kernel_entry {
     /// is what the image stage reads, and the image's directory is what the
     /// model stage binds. Keeping them here is what makes `poll` one pass the
     /// driver can re-enter, instead of a body the driver has to stay inside.
+    /// The boot, as one ordered list: each entry is one stage's whole
+    /// lifetime, and the order is the C boot log's. `poll` walks it, and a
+    /// stage that has finished does nothing, so the list stays one pass.
+    const STAGES: [unsafe fn(&mut Owner); 13] = [
+        Owner::disk,
+        Owner::payloads,
+        Owner::gpu_restore,
+        Owner::native_image,
+        Owner::native_body,
+        Owner::native_upload_start,
+        Owner::native_upload,
+        Owner::native_code_start,
+        Owner::native_code,
+        Owner::native_resources_start,
+        Owner::native_resources,
+        Owner::native_acceptance_start,
+        Owner::native_acceptance,
+    ];
+
     /// Every stage's position, as one number: one bit per flag, in stage
     /// order. A pass that leaves it unchanged moved nothing, so the driver
     /// spins instead of re-polling devices that are idle.
@@ -293,19 +312,11 @@ mod kernel_entry {
         /// and serving continues regardless.
         unsafe fn poll(&mut self) -> bool {
             let before = self.progress();
-            self.disk();
-            self.payloads();
-            self.gpu_restore();
-            self.native_image();
-            self.native_body();
-            self.native_upload_start();
-            self.native_upload();
-            self.native_code_start();
-            self.native_code();
-            self.native_resources_start();
-            self.native_resources();
-            self.native_acceptance_start();
-            self.native_acceptance();
+            for stage in STAGES {
+                // Safety: `poll` is the one core, and each stage has the
+                // single-core contract the C boot had.
+                unsafe { stage(self) };
+            }
             self.serve();
             self.progress() != before
         }
@@ -1095,7 +1106,7 @@ mod kernel_entry {
 
     #[cfg(test)]
     mod progress_tests {
-        use super::positions;
+        use super::{positions, STAGES};
 
         #[test]
         fn each_stage_owns_its_own_bit() {
@@ -1109,6 +1120,10 @@ mod kernel_entry {
             flags[12] = true;
             assert_eq!(positions(flags), 1 | (1 << 12), "and acceptance's");
             assert_ne!(positions(flags), 1);
+            // One bit per stage and one stage per bit: a stage added to the
+            // list without a flag (or the reverse) would make the driver's
+            // "nothing moved" answer lie.
+            assert_eq!(STAGES.len(), flags.len());
         }
     }
 }
