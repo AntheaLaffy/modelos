@@ -73,6 +73,13 @@ recurrence row boundaries. They neither initialize/commit state nor execute
 GPU arithmetic. QSA attention and the complete Expert/CPU-join forward remain
 unfinished.
 
+Flash compile_gdn_half lowers HC read, the complete GDN and HC write/next
+normalization directly into one recorder, root and tail release. It validates
+that stage consumers name the exact producer views, and retains the selected
+bank with the Program. The stage APIs reuse these same lowerers; this adds no
+temporary Programs, separate submissions or owner loops. Actual Image CPU
+checks cover the complete half at the same row and bank boundaries.
+
 Adapter layers are borrowed from the selected forward instead of a fixed
 28-entry array. Tape base extents use that same checked layer count. The
 original adapter binaries' row/channel specialization remains an explicit
