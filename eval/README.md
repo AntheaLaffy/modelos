@@ -10,14 +10,16 @@ device. It is the layer under `./modelos bench`, `./modelos perf` and
 | Module | What it does |
 |---|---|
 | `job.py` | The single VM-suite controller: one job directory, one guest, one `done.json` |
+| `boot.py` | The boot suites' modes: what a boot waits for, what it then claims, and `run(job, config, result, vm)` — the boot wait over a launched guest |
 | `guest.py` | Launch a guest (kernel, Image, disk), and stop it |
 | `baselines.py`, `compare.py` | The pinned comparator and the paired comparison |
 | `counters.py`, `health.py`, `boundary.py` | Profile counters, health, and the boundary a number was measured at |
 | `build.py` | Build the artifacts a job needs |
 | `replay/` | Step replay: price a recorded job with no device |
 
-A job writes its inputs, its source revision, its raw output and a `done.json`;
-nothing is launched directly from here.
+A job writes its inputs, its source revision, its raw output and a `done.json`.
+Every guest suite goes through `job.py`, `./modelos test boot` included: a boot
+is a suite, and `boot.py` supplies its modes rather than a second controller.
 
 ## Depends on
 
