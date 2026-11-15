@@ -6,6 +6,7 @@ base, checkout or framework source tree is copied into the job.
 """
 import argparse
 import fcntl
+import hashlib
 import http.client
 import json
 import os
@@ -76,6 +77,18 @@ def inputs(mode='control',cpu_expert=None):
     with disk.open('rb')as stream:
         stream.seek(512)
         if stream.read(8)!=b'EFI PART':raise ValueError('Canonical boot Image has no GPT')
+    # The Image is a path that a later build replaces. Record what was there
+    # when the job was submitted, so a guest that booted a different Image is
+    # visible as such rather than passing for the one that was named.
+    # Size and mtime are what changes when a build replaces the file, and they
+    # cost one `stat`. The digest is the byte-level identity, taken once and
+    # recorded, so a reader can prove it without trusting mtimes.
+    stat=disk.stat()
+    digest=hashlib.sha256()
+    with disk.open('rb')as stream:
+        for block in iter(lambda:stream.read(1<<22),b''):digest.update(block)
+    image=dict(path=str(disk),bytes=stat.st_size,modified_ns=stat.st_mtime_ns,
+               sha256=digest.hexdigest())
     memory=max(26624,build.get('required_memory_mib',0))
     if cpu_expert:
         from tests.cpu_expert import inputs as expert_inputs
@@ -86,7 +99,7 @@ def inputs(mode='control',cpu_expert=None):
         gpu=mode['gpu'],gpu_passthrough=mode['gpu'],deadline=mode['deadline'],
         requires=list(mode['requires']),failures=list(FAILURES.get(mode['name'],())),
         cpu_expert=cpu_expert,role_memory_mib=memory,
-        build=build,
+        build=build,image=image,
         budget_mib=memory+QEMU_OVERHEAD_MIB+8192,host_budget_mib=8192,
         request=dict(method='GET',path='/modelos_stats'),
         source_identity=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip())
@@ -168,12 +181,20 @@ def worker(job):
                     # that read nothing cannot look like a full read.
                     result['native_body_bytes']={field.split('=')[0]:int(field.split('=')[1].removesuffix(';'),16)
                         for field in line.split()if '=' in field}
+                # The Image named at submit is the one the guest ran: another
+                # build may have replaced the file under it between the two.
+                stat=Path(config['image']['path']).stat()
+                result['image_unchanged']=(stat.st_size,stat.st_mtime_ns)==(
+                    config['image']['bytes'],config['image']['modified_ns'])
                 result['pass_']=bool(observed and observed['status']==200
                     and json.loads(observed['body']).get('control_plane')is True
                     and all(row for row in result['requires_lines'].values())
+                    and result['image_unchanged']
                     and (not config.get('cpu_expert')or result['cpu_expert']['pass_']))
                 if not result['pass_']:
                     result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
+                    if not result['image_unchanged']:
+                        raise RuntimeError('The Image was replaced while the guest ran; this is not a receipt for the Image the job named')
                     raise RuntimeError('Required real boot/HTTP/GPU-resource evidence absent at the declared deadline')
     except BaseException as error:result['error']=repr(error);traceback.print_exc()
     finally:save(job/'done.json',result)
