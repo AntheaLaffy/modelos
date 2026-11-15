@@ -7,7 +7,7 @@
 //! completion. This module neither recomputes routing nor combines arithmetic.
 use crate::{
     engine::cpu::Kernel,
-    step::{Op, Producer, Release, Rows},
+    step::{Node, Op, Producer, Release, Rows},
     Error, Result,
 };
 
@@ -33,6 +33,10 @@ pub struct Route {
     pub argument: u64,
 }
 impl Route {
+    /// Join the same owner-issued Step as the GPU and disk Ops.
+    pub fn node(&self, device: usize) -> Node<'static> {
+        Node { device, op: self.op(), after: &[] }
+    }
     /// Exactly one token row in the registered Expert's full-window buffers.
     /// The owner has already observed the routing/input producer fence.
     pub fn op(&self) -> Op<'static> {
@@ -151,6 +155,37 @@ impl<'a> Layer<'a> {
             weight: self.weights[index],
             argument: binding.argument,
         }))
+    }
+}
+
+impl super::Model<'_> {
+    /// CPU geometry belongs to this Image. The backend must agree on every
+    /// packed span before a source blob can be registered with its queue.
+    pub fn cpu_format(&self, layer: u32) -> Result<crate::engine::cpu::Format> {
+        let f = self.experts().format(layer).map_err(|_| Error::Invalid)?;
+        let format = crate::engine::cpu::Format {
+            input: f.n as usize, hidden: f.ff as usize,
+            gate_up: f.gu_type, down: f.down_type,
+        };
+        let layout = format.layout()?;
+        if f.hadamard != 0 { return Err(Error::Engine); }
+        if f.gu_row != layout.gate_up_row_bytes as u64
+            || f.down_row != layout.down_row_bytes as u64
+            || f.bytes != layout.blob_bytes as u64
+            || f.act != layout.activation_bytes as u64
+            || f.hidden != layout.hidden_bytes as u64 {
+            return Err(Error::Invalid);
+        }
+        Ok(format)
+    }
+    /// Bind fenced routing to this Image's top-k and Expert count. Placement
+    /// is the owner's current table, not the Image's initial residency.
+    pub fn cpu_layer<'a>(&self, layer: u32, rows: u32, ids: &'a [u32], weights: &'a [f32],
+        placements: &'a [Placement], bindings: &'a [Binding]) -> Result<Layer<'a>> {
+        self.cpu_format(layer)?;
+        let geometry = self.prompt().weights().geometry().map_err(|_| Error::Invalid)?;
+        if placements.len() != self.experts().experts() as usize { return Err(Error::Invalid); }
+        Layer::new(rows, geometry.top_k, ids, weights, placements, bindings)
     }
 }
 

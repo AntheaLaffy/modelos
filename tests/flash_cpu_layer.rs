@@ -5,12 +5,13 @@ use modelos_core::{
         cpu::{Expert, Format, ProductionKernels},
         worker::CpuQueue,
     },
-    models::flash::cpu_layer::{Binding, Layer, Placement},
-    step::{Device, Posted, Ticket},
+    models::flash::cpu_layer::{Binding, Placement},
+    step::{Device, Status, Step},
 };
 use std::{
     alloc::{alloc_zeroed, dealloc, Layout},
     fs,
+    io::{Read, Seek, SeekFrom},
     path::PathBuf,
 };
 struct Aligned {
@@ -55,19 +56,31 @@ fn integers(raw: &[u8]) -> Vec<u32> {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     assert!(
-        args.len() >= 11,
-        "input_dir output_dir n h gu down tokens k experts cpu_rows expert=blob..."
+        args.len() >= 13,
+        "input_dir output_dir n h gu down tokens k experts cpu_rows model_image layer expert=blob..."
     );
     let input_dir = PathBuf::from(&args[0]);
     let output_dir = PathBuf::from(&args[1]);
     fs::create_dir_all(&output_dir).unwrap();
     let number = |i: usize| args[i].parse::<usize>().unwrap();
-    let format = Format {
+    let declared_format = Format {
         input: number(2),
         hidden: number(3),
         gate_up: number(4) as u32,
         down: number(5) as u32,
     };
+    let mut image = fs::File::open(&args[10]).unwrap();
+    let mut header = [0u8; 512];
+    image.read_exact(&mut header).unwrap();
+    let word = |at| u64::from_le_bytes(header[at..at + 8].try_into().unwrap());
+    let mut metadata = vec![0; word(56) as usize];
+    image.seek(SeekFrom::Start(word(48))).unwrap();
+    image.read_exact(&mut metadata).unwrap();
+    let model = modelos_core::models::flash::Model::parse(&metadata).unwrap();
+    let layer_id = number(11) as u32;
+    let format = model.cpu_format(layer_id).unwrap();
+    assert_eq!((format.input, format.hidden, format.gate_up, format.down),
+        (declared_format.input, declared_format.hidden, declared_format.gate_up, declared_format.down));
     let tokens = number(6);
     let k = number(7);
     let experts = number(8);
@@ -86,7 +99,7 @@ fn main() {
     let mut placements = vec![Placement::Gpu; experts];
     let mut bindings = Vec::new();
     let mut buffers = Vec::new();
-    for source in &args[10..] {
+    for source in &args[12..] {
         let (id, path) = source.split_once('=').unwrap();
         let id = id.parse::<u32>().unwrap();
         let bytes = fs::read(path).unwrap();
@@ -109,9 +122,9 @@ fn main() {
             output: vec![f32::NAN; tokens * format.input],
         });
     }
-    let layer = Layer::new(
+    let layer = model.cpu_layer(
+        layer_id,
         tokens as u32,
-        k as u32,
         &ids,
         &weights,
         &placements,
@@ -139,27 +152,25 @@ fn main() {
     let mut kernels = ProductionKernels::new(&mut jobs);
     let mut queue = CpuQueue::<2>::new();
     let (mut owner, mut worker) = queue.split().unwrap();
-    let mut observed_pairs = Vec::new();
-    for index in 0..layer.pairs() {
-        let Some(route) = layer.route(index).unwrap() else {
-            continue;
-        };
-        let ticket = Ticket {
-            step: 1,
-            op: index.try_into().unwrap(),
-        };
-        assert_eq!(
-            owner.post(ticket, &route.op(), &[]).unwrap(),
-            Posted::Accepted
-        );
-        assert!(owner.poll().unwrap().is_none());
+    let observed_pairs: Vec<_> = (0..layer.pairs())
+        .filter(|&i| layer.route(i).unwrap().is_some()).collect();
+    let nodes: Vec<_> = observed_pairs.iter()
+        .map(|&i| layer.route(i).unwrap().unwrap().node(0)).collect();
+    // Fixed storage is a host-control resource budget, not a model limit.
+    let mut step = Step::<256>::new(1, &nodes, &[]).unwrap();
+    let mut completed_pairs = Vec::new();
+    while step.status() != Status::Complete {
+        assert!(matches!(step.status(), Status::Ready | Status::Running));
+        step.post_ready(&mut [&mut owner]).unwrap();
         assert!(worker.run_one(&mut kernels));
-        let completed = owner.poll().unwrap().unwrap();
-        assert_eq!(completed.ticket, ticket);
-        completed.result.unwrap();
-        assert!(owner.poll().unwrap().is_none());
-        observed_pairs.push(index);
+        while let Some(completed) = owner.poll().unwrap() {
+            completed.result.unwrap();
+            completed_pairs.push(observed_pairs[completed.ticket.op as usize]);
+            step.complete(0, completed).unwrap();
+        }
     }
+    assert_eq!(completed_pairs, observed_pairs);
+    assert!(owner.poll().unwrap().is_none());
     drop(kernels);
     drop(jobs);
     assert_eq!(

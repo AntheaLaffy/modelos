@@ -33,7 +33,8 @@ def commands(manifest, output):
         result.append([str(binary), str(directory), str(output / directory.name),
             *[str(case[key]) for key in ('input_width', 'hidden_width', 'gate_up_type',
                 'down_type', 'tokens', 'top_k', 'experts')],
-            ','.join(map(str, case['cpu_rows'])), *blobs])
+            ','.join(map(str, case['cpu_rows'])),
+            str(paths['build'] / 'model-disks/flash-parts.raw'), str(case['layer']), *blobs])
     return result
 
 
