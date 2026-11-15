@@ -49,7 +49,7 @@ fn actual(){
  let sources:Vec<_>=(0..d.metadata().program_count).map(|i|d.program(i).unwrap()).collect();
  let mut code=Vec::new();let mut templates=Vec::new();let mut base=0x2000000000u64;let mut max_local=16;
  for source in &sources{let module=gpu::Cubin::parse(payload.module(*source).unwrap()).unwrap();let name=std::str::from_utf8(source.entry).unwrap();
-  let p=gpu::entry::requirements(module,name).unwrap();max_local=max_local.max(p.local_bytes.div_ceil(16)*16);
+  let p=gpu::entry::requirements(module,name).unwrap_or_else(|e|panic!("actual Image entry {} / {} / {:?}: {e:?}",String::from_utf8_lossy(source.role),name,source.origin.map(String::from_utf8_lossy)));max_local=max_local.max(p.local_bytes.div_ceil(16)*16);
   let m=owner.map(base,p.image_bytes as u64);base+=(m.bytes()+((2<<20)-1))&!((2<<20)-1);
   code.push(m);templates.push(vec![0;p.constant0_bytes]);
  }
