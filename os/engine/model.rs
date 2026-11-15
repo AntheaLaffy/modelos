@@ -122,7 +122,7 @@ impl<'a> Readback<'a> {
 pub struct Binding<'a> {
     activation_id: u64,
     queue_id: u32,
-    device: GpuDevice<'a>,
+    device: GpuDevice<'a, 'a>,
     compiler: Compiler<'a>,
 }
 struct Compiler<'a> {
@@ -136,7 +136,7 @@ struct Compiler<'a> {
 }
 pub(crate) struct Native<'a> {
     pub(crate) queue_id: u32,
-    pub(crate) device: GpuDevice<'a>,
+    pub(crate) device: GpuDevice<'a, 'a>,
     compiler: Compiler<'a>,
     current: Option<Compiled<'a, 'a>>,
 }

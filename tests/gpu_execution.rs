@@ -40,13 +40,19 @@ impl Owner {
         pending.finish(&mut self.memory,&mut self.tables,&mut self.hw).ok().unwrap();self.memory.free(id).unwrap();
     }
 }
-struct Registers{fifo:[u64;4],userd:[u32;36],doorbell:[u32;37],pending:[Pending;3]}
+struct RegistersData{fifo:[u64;4],userd:[u32;36],doorbell:[u32;37],pending:[Pending;3]}
+struct Registers{data:UnsafeCell<RegistersData>}
 impl Registers {
-    fn new()->Self{Self{fifo:[0;4],userd:[0;36],doorbell:[0;37],pending:[Pending::FREE;3]}}
-    unsafe fn inherit(&mut self)->Channel{Channel::inherit_fenced(Aliases{
-        fifo:self.fifo.as_mut_ptr(),entries:4,userd:self.userd.as_mut_ptr(),userd_bytes:144,
-        doorbell:self.doorbell.as_mut_ptr(),doorbell_bytes:148,token:7},
-        Table::from_raw_parts(self.pending.as_mut_ptr(),3)).unwrap()}
+    fn new()->Self{Self{data:UnsafeCell::new(RegistersData{fifo:[0;4],userd:[0;36],doorbell:[0;37],pending:[Pending::FREE;3]})}}
+    // CPU hardware-emulation storage is interior mutable. Its retained shared
+    // borrow permits volatile observations without aliasing a live &mut owner.
+    unsafe fn inherit(&self)->Channel<'_>{let r=&mut*self.data.get();Channel::inherit_fenced(Aliases{
+        fifo:r.fifo.as_mut_ptr(),entries:4,userd:r.userd.as_mut_ptr(),userd_bytes:144,
+        doorbell:r.doorbell.as_mut_ptr(),doorbell_bytes:148,token:7},
+        Table::from_raw_parts(r.pending.as_mut_ptr(),3)).unwrap()}
+    fn userd(&self,i:usize)->u32{assert!(i<36);unsafe{core::ptr::read_volatile(core::ptr::addr_of!((*self.data.get()).userd).cast::<u32>().add(i))}}
+    fn doorbell(&self,i:usize)->u32{assert!(i<37);unsafe{core::ptr::read_volatile(core::ptr::addr_of!((*self.data.get()).doorbell).cast::<u32>().add(i))}}
+    fn fifo(&self,i:usize)->u64{assert!(i<4);unsafe{core::ptr::read_volatile(core::ptr::addr_of!((*self.data.get()).fifo).cast::<u64>().add(i))}}
 }
 fn key(i:usize)->Key{Key{program:30+i as u64,segment:2,bindings:99}}
 fn op(i:usize)->Op<'static>{let k=key(i);Op::Gpu{program:k.program,segment:k.segment,bindings:k.bindings}}
@@ -62,15 +68,15 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release(){
     let mut step=Step::<4>::new(81,&nodes,&[]).unwrap();
     assert_eq!(device.depth(),3);assert_eq!(step.post_ready(&mut[&mut device]),Ok(3));
     assert_eq!(device.in_flight(),3);assert_eq!(device.poll(),Ok(None));
-    assert_eq!(registers.userd[35],3);assert_eq!(registers.doorbell[36],7);
-    assert_eq!(registers.fifo[0],0x10000|(8<<42)|(1<<41));
+    assert_eq!(registers.userd(35),3);assert_eq!(registers.doorbell(36),7);
+    assert_eq!(registers.fifo(0),0x10000|(8<<42)|(1<<41));
     assert_eq!(owner.memory.free(mapping.object()),Err(memory::Error::Busy));
     // Returning a Channel with accepted work is refused and preserves it.
     device=device.into_channel().err().unwrap();
     unsafe{release(&words[0],7)};
     let completion=device.poll().unwrap().unwrap();assert_eq!(completion.ticket,Ticket{step:81,op:0});
     step.complete(0,completion).unwrap();assert_eq!(step.complete(0,completion),Err(Error::Stale));
-    assert_eq!(step.post_ready(&mut[&mut device]),Ok(1));assert_eq!(registers.userd[35],0);
+    assert_eq!(step.post_ready(&mut[&mut device]),Ok(1));assert_eq!(registers.userd(35),0);
     assert_eq!(device.release_word(),(words[1].get(),7));
     for(i,word)in words.iter().enumerate().skip(1){
         unsafe{release(word,7)};let done=device.poll().unwrap().unwrap();
@@ -93,7 +99,7 @@ fn cancellation_keeps_accepted_program_and_refuses_unposted_success(){
     assert_eq!(device.poll(),Ok(None));assert!(step.complete(0,modelos_core::engine::Completion{
         ticket:Ticket{step:8,op:1},result:Ok(())}).is_err());
     unsafe{release(&words[0],11)};step.complete(0,device.poll().unwrap().unwrap()).unwrap();
-    assert_eq!(step.status(),Status::Cancelled);assert_eq!(registers.userd[35],1);
+    assert_eq!(step.status(),Status::Cancelled);assert_eq!(registers.userd(35),1);
     assert!(device.into_channel().is_ok());drop(submissions);owner.retire(mapping);
 }
 #[test]
@@ -110,7 +116,7 @@ fn admission_preserves_original_channel_and_never_guesses_a_program_mapping(){
     let submissions=[unsafe{Submission::new(key(0),0x10000,8,&word,1,&mappings)}.unwrap()];
     let mut device=GpuDevice::new(channel,&submissions,&mut flights).ok().unwrap();
     assert_eq!(device.post(Ticket{step:1,op:0},&op(1),&[]),Err(Error::Invalid));
-    assert_eq!(registers.userd[35],0);assert_eq!(registers.doorbell[36],0);
+    assert_eq!(registers.userd(35),0);assert_eq!(registers.doorbell(36),0);
     assert_eq!(device.post(Ticket{step:1,op:0},&op(0),&[]),Ok(Posted::Accepted));
     assert_eq!(device.post(Ticket{step:1,op:0},&op(0),&[]),Err(Error::Stale));
     // Same linked Program/release cannot be concurrently reused by another Op.
@@ -143,7 +149,7 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
     let mut registers=Registers::new();let channel=unsafe{registers.inherit()};let mut flights=[Flight::FREE;3];
     let mut device=GpuDevice::new(channel,&submissions,&mut flights).ok().unwrap();
     let mut step=Step::<1>::new(61,&[Node{device:0,op:op(0),after:&[]}],&[]).unwrap();
-    assert_eq!(step.post_ready(&mut[&mut device]),Ok(1));assert_eq!(registers.userd[35],1);
+    assert_eq!(step.post_ready(&mut[&mut device]),Ok(1));assert_eq!(registers.userd(35),1);
     step.cancel();assert_eq!(step.status(),Status::Draining);assert_eq!(device.poll(),Ok(None));
     for m in &operands{assert_eq!(owner.memory.free(m.object()),Err(memory::Error::Busy));}
     unsafe{release(&release_word,9)};step.complete(0,device.poll().unwrap().unwrap()).unwrap();

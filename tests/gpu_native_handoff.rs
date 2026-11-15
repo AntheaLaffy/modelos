@@ -137,9 +137,8 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         .err()
         .unwrap();
     assert_eq!(error_code, modelos_core::gpu::Error::Missing);
-    drop(table);
+    assert_eq!(table.entries()[0].ticket, 55);
     drop(missing);
-    assert_eq!(pending[0].ticket, 55);
     let ram = [
         unsafe { Ram::after_mapping(&owner.memory, &arena_lease, arena_bytes) }.unwrap(),
         error_ram,
@@ -153,19 +152,12 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
             .cast_mut()
     };
     unsafe { std::ptr::write_volatile(userd.add(35), 1) };
-    let table =
-        unsafe { PendingStorage::after_mapping(&owner.memory, &pending_lease, &mut pending) }
-            .unwrap();
     let (error_code, doorbell, table) = unsafe { context.inherit(&ram, doorbell, table) }
         .err()
         .unwrap();
     assert_eq!(error_code, modelos_core::gpu::Error::Busy);
-    drop(table);
-    assert_eq!(pending[0].ticket, 55);
+    assert_eq!(table.entries()[0].ticket, 55);
     unsafe { std::ptr::write_volatile(userd.add(35), 0) };
-    let table =
-        unsafe { PendingStorage::after_mapping(&owner.memory, &pending_lease, &mut pending) }
-            .unwrap();
     let channel = unsafe { context.inherit(&ram, doorbell, table) }
         .ok()
         .unwrap();

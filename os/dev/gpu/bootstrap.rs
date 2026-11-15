@@ -141,7 +141,7 @@ impl Context {
     /// adjacent integers. None of the returned lifetime's resources may move.
     pub unsafe fn inherit<'a>(
         &self,
-        ram: &'a [Ram<'a>],
+        ram: &[Ram<'a>],
         doorbell: Doorbell<'a>,
         pending: PendingStorage<'a>,
     ) -> core::result::Result<Channel<'a>, (Error, Doorbell<'a>, PendingStorage<'a>)> {
@@ -283,6 +283,12 @@ pub struct PendingStorage<'a> {
     cpu: &'a mut [Pending],
 }
 impl<'a> PendingStorage<'a> {
+    /// Caller-owned CPU bookkeeping before admission or after a refusal. The
+    /// Channel owns the exclusive slice once handoff succeeds.
+    pub fn entries(&self) -> &[Pending] {
+        self.cpu
+    }
+
     /// # Safety
     /// Same table and exact exclusive CPU alias/visibility/retention contract
     /// as Ram::after_mapping, with no previous live Pending records or users.

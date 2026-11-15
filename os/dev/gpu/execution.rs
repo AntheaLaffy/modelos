@@ -57,18 +57,20 @@ impl<'a> Submission<'a> {
 pub struct Flight {step:Option<Ticket>, native:u64}
 impl Flight {pub const FREE:Self=Self{step:None,native:0};}
 
-pub struct GpuDevice<'a> {
-    channel: Channel<'a>,
+/// Operation metadata ('a) and the original Channel resources ('c) have
+/// independent borrows. Admission failure and hand-back preserve 'c exactly.
+pub struct GpuDevice<'a,'c> {
+    channel: Channel<'c>,
     submissions: &'a [Submission<'a>],
     prepared:Option<Submission<'a>>,
     flights: &'a mut [Flight],
     quarantined: bool,
 }
-impl<'a> GpuDevice<'a> {
+impl<'a,'c> GpuDevice<'a,'c> {
     /// `flights` is exclusive metadata storage from the owner's charged RAM
     /// Object. Admission errors return the original Channel without mutation.
-    pub fn new(channel:Channel<'a>, submissions:&'a [Submission<'a>],
-        flights:&'a mut [Flight]) -> core::result::Result<Self,(Error,Channel<'a>)>
+    pub fn new(channel:Channel<'c>, submissions:&'a [Submission<'a>],
+        flights:&'a mut [Flight]) -> core::result::Result<Self,(Error,Channel<'c>)>
     {
         if channel.in_flight() || flights.len()!=channel.depth()
             || submissions.iter().enumerate().any(|(i,s)|
@@ -100,15 +102,15 @@ impl<'a> GpuDevice<'a> {
     /// ownership across posts. `into_channel` is the checked hand-back; this is
     /// for the case where something is still in flight and the ring must stay
     /// readable, so it does not consume the device.
-    pub fn channel(&self)->&Channel<'a> {&self.channel}
+    pub fn channel(&self)->&Channel<'c> {&self.channel}
     /// Only actual completion permits returning the Channel to another owner.
     /// An uncertain device still owns every operand; recovery is outside Step.
-    pub fn into_channel(self)->core::result::Result<Channel<'a>,Self> {
+    pub fn into_channel(self)->core::result::Result<Channel<'c>,Self> {
         if self.quarantined || self.in_flight()!=0 || self.channel.in_flight() {Err(self)}
         else {Ok(self.channel)}
     }
 }
-impl Device for GpuDevice<'_> {
+impl Device for GpuDevice<'_,'_> {
     fn post(&mut self,ticket:Ticket,op:&Op<'_>,_batch:&[Work])->Result<Posted> {
         if self.quarantined {return Err(Error::Quarantined);}
         let key=match *op {Op::Gpu{program,segment,bindings}=>Key{program,segment,bindings},
