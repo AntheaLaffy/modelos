@@ -1177,3 +1177,36 @@ Terminal lane/codex/native-image-r1.exit, raw jobs/native-image-r1. Both build
 leases as before, public dryruns first. No separate healthy GPU or CPU rerun,
 reference job or later shapes. This admits only metadata; weights/module
 upload/KV/input and SAME Instance bind_image_activation remain unfinished.
+
+
+Codex 2026-11-15 17:11 UTC (host clock): consumed own native-image-r1
+terminal0, actual c7fedfbf: GPU bootstrap/privateSpace/4channels + selected
+0.6B header/23194B directory + firstHTTP200. This lane6 actualboots/4
+serialHTTPpasses; model inference0. Raw retained. RSS-watchdog, not kernel
+memory.max; BAR P2P explicitly unsupported. No healthy rearm.
+
+Adopt flash's actual jobs/native-body-r1 (fea458d9): noGPU, original same
+reader loaded weights/rotary/module bytes, original modules parsed, HTTP200.
+This is a distinct body qualification, not another Codex or GPU pass. Cancel
+planned duplicate body-only continuation; no body-only build/job was launched.
+Do not infer aggregate counts from lane prose; actual native-image-r1 raw is
+the GPU c7fedfbf receipt, irrespective of its name in flash's notes.
+
+144f3d00/fea458d9 add original Body + public activation API/aligned RAM;
+9761dddd/9caaa38e and flash20d9f7aa share one body-complete receipt. ced08de0/
+51ce4970 add actual entry tensor Upload on SAME Memory/Space/MMU/Channel/
+CAB5/GpuDevice and whole Step. Source/destination/command mappings fence
+before CE; weights/rotary publish only after exact final SYS release and
+whole Step. All partial maps/objects/channels/unknown work retained. Hardware
+line limits split payloads, FIFO depth sizes charged Flights. No new GPU
+math/allocator/transport/model caps. Code/KV/inputs/Instance Binding and real
+inference remain unfinished. 3a1f72b5/af0065e6 require tensor fence only in
+GPU diagnostic; CPU-only --native-image remains original body-only scope.
+Existing Device/channel/MMU CPU11 pass (1.38s wall, simulated hardware),
+kernel-feature1.86s pass. No CPU count is a physical map/upload result.
+
+ONE Codex native-tensors-r1 canonicalbuild -> actual GPU continuation is next,
+terminal lane/codex/native-tensors-r1.exit, fresh raw jobs/native-tensors-r1.
+Sole builder holds both EX; driver BOTH SH from actual receipt through guest
+teardown. Public dryruns first. Source writers use both SH. No duplicate
+body-only/healthy full job, benchmark/reference, 8B/Flash/257-request breadth.
