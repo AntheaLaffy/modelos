@@ -23,8 +23,22 @@ struct Request {
     text: String,
     index: usize,
     budget: usize,
+    /// Which Image's tokenizer this request was opened with. Two Images can
+    /// differ, so the decode has to use the one the request was encoded with.
+    binding: usize,
 }
-static TOKENIZER: OnceLock<Tokenizer> = OnceLock::new();
+/// The tokenizers this component carries, one per Image binding. A Graph Image
+/// brings its own part, so a request must decode with the binding it was
+/// opened under rather than with whichever Image loaded last.
+///
+/// They live for the component's life because a `DecodeStream` borrows its
+/// tokenizer for `'static`; that is the same contract the single `OnceLock`
+/// had, now one per binding.
+static TOKENIZERS: OnceLock<Mutex<Vec<&'static Tokenizer>>> = OnceLock::new();
+
+fn tokenizers() -> &'static Mutex<Vec<&'static Tokenizer>> {
+    TOKENIZERS.get_or_init(|| Mutex::new(Vec::new()))
+}
 static REQUESTS: Mutex<Vec<Option<Request>>> = Mutex::new(Vec::new());
 
 #[cfg(target_arch = "wasm32")]
@@ -63,8 +77,13 @@ pub unsafe extern "C" fn mos_text_free(pointer: *mut u8, bytes: usize) {
 /// # Safety
 /// `json` must remain readable for `bytes` bytes for this serialized call.
 #[no_mangle]
-pub unsafe extern "C" fn mos_text_init(json: *const u8, bytes: usize, slots: usize) -> i32 {
-    if slots == 0 || u32::try_from(slots).is_err() {
+pub unsafe extern "C" fn mos_text_init(
+    json: *const u8,
+    bytes: usize,
+    slots: usize,
+    binding: usize,
+) -> i32 {
+    if slots == 0 || binding == 0 || u32::try_from(slots).is_err() {
         return -7;
     }
     tokenizers::utils::parallelism::set_parallelism(false);
@@ -72,11 +91,26 @@ pub unsafe extern "C" fn mos_text_init(json: *const u8, bytes: usize, slots: usi
         Ok(value) => value,
         Err(_) => return -1,
     };
-    if TOKENIZER.set(tokenizer).is_err() {
-        return -2;
+    let mut table = tokenizers().lock().unwrap();
+    // Each binding is one Image's part. A rebind of the same Image replaces
+    // the part; both the old and the new live on, because a request opened
+    // under the old one still holds a stream borrowed from it.
+    if table.len() < binding {
+        table.resize_with(binding, || &*Box::leak(Box::new(tokenizer.clone())));
     }
+    table[binding - 1] = Box::leak(Box::new(tokenizer));
+    drop(table);
     REQUESTS.lock().unwrap().resize_with(slots, || None);
     0
+}
+
+/// The tokenizer bound to one Image, cloned so a caller holds it across a
+/// call without keeping the table locked.
+fn tokenizer(binding: usize) -> Option<&'static Tokenizer> {
+    if binding == 0 {
+        return None;
+    }
+    tokenizers().lock().unwrap().get(binding - 1).copied()
 }
 /// Owner checks this only after its encoder/network Ops are fenced. A
 /// terminal publication retains its decoder until the explicit HTTP drop.
@@ -93,8 +127,9 @@ pub unsafe extern "C" fn mos_text_encode(
     bytes: usize,
     output: *mut u32,
     capacity: usize,
+    binding: usize,
 ) -> i32 {
-    let tokenizer = match TOKENIZER.get() {
+    let tokenizer = match tokenizer(binding) {
         Some(value) => value,
         None => return -2,
     };
@@ -114,8 +149,8 @@ pub unsafe extern "C" fn mos_text_encode(
     ids.len() as i32
 }
 #[no_mangle]
-pub extern "C" fn mos_text_reset(slot: usize) -> i32 {
-    let tokenizer = match TOKENIZER.get() {
+pub extern "C" fn mos_text_reset(slot: usize, binding: usize) -> i32 {
+    let tokenizer = match tokenizer(binding) {
         Some(value) => value,
         None => return -2,
     };
@@ -130,6 +165,7 @@ pub extern "C" fn mos_text_reset(slot: usize) -> i32 {
         text: String::new(),
         index: 0,
         budget: 0,
+        binding,
     });
     0
 }
@@ -156,9 +192,9 @@ pub unsafe extern "C" fn mos_text_step(
         Err(_) => return -6,
     }
     if final_token != 0 {
-        let complete = match TOKENIZER.get().unwrap().decode(&request.ids, true) {
-            Ok(value) => value,
-            Err(_) => return -6,
+        let complete = match tokenizer(request.binding).map(|t| t.decode(&request.ids, true)) {
+            Some(Ok(value)) => value,
+            _ => return -6,
         };
         if !complete.starts_with(&request.text) {
             return -6;
@@ -220,9 +256,10 @@ pub unsafe extern "C" fn mos_text_http_prepare(
     bytes: usize,
     output: *mut u8,
     capacity: usize,
+    binding: usize,
 ) -> i32 {
     let start = clock();
-    let tokenizer = match TOKENIZER.get() {
+    let tokenizer = match tokenizer(binding) {
         Some(value) => value,
         None => return -2,
     };
@@ -352,9 +389,9 @@ pub extern "C" fn mos_text_http_available() -> usize {
 /// `wire` must be writable for `bytes` bytes during this serialized owner call.
 /// It contains the fenced result of `mos_text_http_prepare`, not live IDs.
 #[no_mangle]
-pub unsafe extern "C" fn mos_text_http_adopt(wire: *mut u8, bytes: usize) -> i32 {
+pub unsafe extern "C" fn mos_text_http_adopt(wire: *mut u8, bytes: usize, binding: usize) -> i32 {
     let start = clock();
-    let tokenizer = match TOKENIZER.get() {
+    let tokenizer = match tokenizer(binding) {
         Some(value) => value,
         None => return -2,
     };
@@ -416,6 +453,7 @@ pub unsafe extern "C" fn mos_text_http_adopt(wire: *mut u8, bytes: usize) -> i32
             text: String::new(),
             index,
             budget,
+            binding,
         });
     }
     account(2, start);
@@ -474,9 +512,9 @@ pub unsafe extern "C" fn mos_text_http_event(
             Err(_) => return -6,
         }
         if request.ids.len() == request.budget {
-            let complete = match TOKENIZER.get().unwrap().decode(&request.ids, true) {
-                Ok(value) => value,
-                Err(_) => return -6,
+            let complete = match tokenizer(request.binding).map(|t| t.decode(&request.ids, true)) {
+                Some(Ok(value)) => value,
+                _ => return -6,
             };
             request.text = complete;
         }
