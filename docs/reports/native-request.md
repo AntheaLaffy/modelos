@@ -33,7 +33,7 @@ reference tokens. `native-model-varied-r2` completed its original 128/128
 request on `d696f32b`, with 128 GPU Step fences and publications, but failed
 strict comparison: prefix 81, first mismatch at output 82 (reference 323,
 observed 892), and 47 positional mismatches in total. Final text differed too.
-The second-case milestone therefore remains open. Raw input, SSE, comparison,
+That attempt did not meet the second-case milestone. Raw input, SSE, comparison,
 symbols, serial and memory records remain under that job directory.
 
 The automatic Rust path had substituted a compute-unit budget of one and a
@@ -42,6 +42,27 @@ and bounded eight-way reduction recipe. These alter original kernel selection
 and reduction ordering. The correction obtains geometry from the matching
 already-posted static-GR control's actual successful GSP reply, retains it
 through the original channel handoffs, and restores the original reduction
-bound with charged scratch. CPU transcript/command checks pass; whether this
-accounts for the numerical divergence requires the next real request. Neither
+bound with charged scratch. CPU transcript/command checks passed before physical confirmation. Neither
 the reference nor the original request/benchmark parameters changed.
+
+`native-model-varied-r4` now passes that same second case on the sole
+`527a9966` artifact: all 128 output IDs and final text equal the unchanged
+reference, including its 48 distinct tokens. The real guest reports 170
+compute units from the acknowledged GSP geometry, and completes 128 original
+Step fences and readback/Commit publications. Together with the first retained
+case, this meets the two-case 0.6B functional milestone. It qualifies the
+coherent restored batch; the separate numerical effect of each change was
+not isolated. The intervening `varied-r3` stopped in bootstrap before any
+model POST and supplied no numerical result.
+
+The successful second-case raw evidence is
+`/workspaces/modelos/jobs/native-model-varied-r4/`; its actual build receipt
+records `527a9966`, which replaced the earlier artifact before this reader
+acquired both leases. No retired Image was restored. The reference SHA256
+remains `dc225b140aa3f17a55bcd2e44a67a3675f07e1b57db58c983c085f6d709e285d`.
+The RSS supervisor recorded a 36507222016-byte main budget, an 8589934592-byte
+host budget and main process-tree peak 34472587264 bytes;
+`kernel_memory_limit` remained false. This is not a memory.max or performance
+receipt, and it gives no 8B, Flash, fault/replay, access-counter or peer-I/O
+qualification. These results add one real guest start, control HTTP200,
+whole-job pass and exact model request to this lane, counted separately.
