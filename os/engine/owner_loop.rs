@@ -135,6 +135,15 @@ pub fn pass<S>(
         },
         |_| Ok(1),
     )?;
+    // A copy engine that is free can take a copy now. A runlist the owner
+    // has in flight is busy; one it has never given a Step is free.
+    pass.free_copy = runlists.free_copy(|list| {
+        let at = (0..crate::gpu::runlist::Runlists::MAX)
+            .find(|at| runlists.get(*at).map(|held| held.engine == list.engine
+                && held.priority == list.priority).unwrap_or(false));
+        at.map(|at| candidates.iter().any(|c| c.in_flight > 0 && c.channel == at as i32))
+            .unwrap_or(false)
+    });
     Ok(pass)
 }
 
@@ -149,6 +158,10 @@ pub struct Pass {
     pub lost_ids: [u64; MAX_INSTANCES],
     /// More Instances than one pass visits.
     pub overflow: bool,
+    /// A copy runlist with no Step in flight, so a copy can start beside the
+    /// compute Steps instead of behind them. `None` when both copy engines
+    /// are busy, or the Image provisioned none.
+    pub free_copy: Option<usize>,
 }
 
 impl Default for Pass {
@@ -161,6 +174,7 @@ impl Default for Pass {
             lost: 0,
             lost_ids: [0; MAX_INSTANCES],
             overflow: false,
+            free_copy: None,
         }
     }
 }

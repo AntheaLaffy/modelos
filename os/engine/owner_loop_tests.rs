@@ -263,3 +263,29 @@ fn a_completed_step_feeds_its_latency_into_the_cost_table() {
     assert_eq!(fakes[&1].route(), Some(SELECT_GPU), "a measured Step routes");
     assert_eq!(posted_at[0], 0, "a completed Step clears its post time");
 }
+
+#[test]
+fn a_pass_names_a_free_copy_engine_so_a_copy_can_start_beside_compute() {
+    // Runlists 0 and 1 are compute, 2 and 3 are COPY4 and COPY5. Nothing is
+    // in flight, so the first free copy engine is offered.
+    let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(false, 0))]);
+    let mut candidates = [instance(1, 0, 0)];
+    let mut events = [None; EVENTS];
+    let runlists = Runlists::provisioned();
+    let pass = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events,
+        &runlists, &mut [0; MAX_INSTANCES], 1).unwrap();
+    assert_eq!(pass.free_copy, Some(2), "COPY4 is free");
+}
+
+#[test]
+fn a_busy_copy_engine_is_skipped_for_the_other() {
+    // Instance 1 sits on runlist 2 (COPY4) with a Step in flight, so COPY5 is
+    // the one a new copy can start on.
+    let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(true, 0))]);
+    let mut candidates = [instance(1, 2, 1)];
+    let mut events = [None; EVENTS];
+    let runlists = Runlists::provisioned();
+    let pass = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events,
+        &runlists, &mut [0; MAX_INSTANCES], 1).unwrap();
+    assert_eq!(pass.free_copy, Some(3), "COPY5, not the busy COPY4");
+}

@@ -129,6 +129,23 @@ impl Runlists {
         }
         best.map(|(at, _)| at)
     }
+    /// The runlists the producer provisions: two compute contexts and one per
+    /// copy engine (`COPY4`, `COPY5`). A copy list runs to its fence, since a
+    /// copy that was interrupted would have to restart.
+    pub fn provisioned() -> Self {
+        let mut lists = Self::empty();
+        for list in [
+            Runlist::new(Engine::Compute, Priority::Low, Preemption::Cta),
+            Runlist::new(Engine::Compute, Priority::High, Preemption::Cta),
+            Runlist::new(Engine::Copy(0), Priority::Low, Preemption::Fence),
+            Runlist::new(Engine::Copy(1), Priority::Low, Preemption::Fence),
+        ] {
+            // Four lists in six slots cannot fail, and a set that silently
+            // lost one would make `free_copy` claim a copy engine it lacks.
+            let _ = lists.add(list);
+        }
+        lists
+    }
     /// The first copy runlist with no Step in flight, so a copy can start
     /// beside a compute Step instead of behind it.
     ///
@@ -156,20 +173,7 @@ mod tests {
     use super::*;
 
     fn set() -> Runlists {
-        let mut lists = Runlists::empty();
-        lists
-            .add(Runlist::new(Engine::Compute, Priority::Low, Preemption::Cta))
-            .unwrap();
-        lists
-            .add(Runlist::new(Engine::Compute, Priority::High, Preemption::Cta))
-            .unwrap();
-        lists
-            .add(Runlist::new(Engine::Copy(0), Priority::Low, Preemption::Fence))
-            .unwrap();
-        lists
-            .add(Runlist::new(Engine::Copy(1), Priority::Low, Preemption::Fence))
-            .unwrap();
-        lists
+        Runlists::provisioned()
     }
 
     #[test]
