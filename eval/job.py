@@ -707,6 +707,7 @@ def enqueue(job, inputs, wait, commit):
         for name in [
             "job.py",
             "boot.py",
+            "native_request.py",
             "build.py",
             "guest.py",
             "memory.py",

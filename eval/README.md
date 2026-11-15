@@ -13,6 +13,7 @@ device. It is the layer under `./modelos bench`, `./modelos perf` and
 |---|---|
 | `job.py` | The single VM-suite controller: one job directory, one guest, one `done.json` |
 | `boot.py` | The boot suites' modes: what a boot waits for, what it then claims, and `run(job, config, result, vm)` — the boot wait over a launched guest |
+| `native_request.py` | One selected original reference case through the boot guest; included in the frozen worker dependencies |
 | `guest.py` | Launch a guest (kernel, Image, disk), and stop it |
 | `baselines.py`, `compare.py` | The pinned comparator and the paired comparison |
 | `counters.py`, `health.py`, `boundary.py` | Profile counters, health, and the boundary a number was measured at |
