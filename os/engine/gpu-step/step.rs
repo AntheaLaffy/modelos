@@ -240,12 +240,14 @@ impl Gpu {
         let batch=unsafe {core::slice::from_raw_parts(self.batch,work.len())};
         self.task = Some(Step::new(self.serial,
             if phase==Phase::Prefill {&PREFILL_STEP}else{&DECODE_STEP},batch)?);
-        // A native Instance posts through its own Device; the C path is what
-        // a context without one still uses.
+        // A native Instance posts through its own Device.
         if let Some(native) = self.native.as_mut() {
             self.task.as_mut().unwrap().post_ready(&mut [&mut native.device])?;
             return Ok(false);
         }
+        // With neither a native device nor a C context there is nothing to
+        // post to. Say so, rather than posting to a null context.
+        if self.context.is_null() {return Err(Error::Engine);}
         let mut device = GpuDevice {
             context: self.context,
             ticket: &mut self.ticket,
@@ -276,6 +278,7 @@ impl Gpu {
             self.task.as_mut().unwrap().post_ready(&mut [&mut native.device])?;
             return Ok(self.serial);
         }
+        if self.context.is_null() {return Err(Error::Engine);}
         let mut device = GpuDevice {
             context: self.context,
             ticket: &mut self.ticket,

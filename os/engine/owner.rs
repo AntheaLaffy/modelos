@@ -177,13 +177,22 @@ pub unsafe extern "C" fn mos_instance_image_key(id:u64)->u64 {
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_text(id:u64)->*mut core::ffi::c_void {
+    // Only a Graph Image carries a text component. A native engine has none,
+    // and there is no C to ask.
     extern "C" {fn mos_engine_instance_text(context:*mut core::ffi::c_void)->*mut core::ffi::c_void;}
-    match registry::get(id) {Ok(s)=>mos_engine_instance_text(s.engine.context),Err(_)=>core::ptr::null_mut()}
+    match registry::get(id) {
+        Ok(s) if !s.engine.context.is_null() => mos_engine_instance_text(s.engine.context),
+        _ => core::ptr::null_mut(),
+    }
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_profile(id:u64,op:u32,out:*mut u64)->i32 {
     extern "C" {fn mos_engine_instance_profile(context:*mut core::ffi::c_void,op:u32,out:*mut u64)->i32;}
-    match registry::get(id) {Ok(s)=>mos_engine_instance_profile(s.engine.context,op,out),Err(e)=>errno::<()>(Err(e))}
+    match registry::get(id) {
+        Ok(s) if !s.engine.context.is_null() => mos_engine_instance_profile(s.engine.context,op,out),
+        Ok(_) => -95,
+        Err(e)=>errno::<()>(Err(e)),
+    }
 }
 /// Read-only physical inventory; never publish a half-mapped placement.
 #[no_mangle]
@@ -191,9 +200,9 @@ pub unsafe extern "C" fn mos_instance_storage(id:u64,out:*mut u64)->i32 {
     if out.is_null() {return -22;}
     extern "C" {fn mos_engine_instance_storage(context:*mut core::ffi::c_void,out:*mut u64)->i32;}
     match registry::get(id) {
-        Ok(s)=>if matches!(s.state(),InstanceState::Ready|InstanceState::Retained) {
-            mos_engine_instance_storage(s.engine.context,out)
-        } else {-16},
+        Ok(s) if !matches!(s.state(),InstanceState::Ready|InstanceState::Retained) => -16,
+        Ok(s) if !s.engine.context.is_null() => mos_engine_instance_storage(s.engine.context,out),
+        Ok(_) => -95,
         Err(e)=>errno::<()>(Err(e)),
     }
 }
@@ -223,17 +232,30 @@ pub unsafe extern "C" fn mos_instance_channel(id:u64)->i32 {
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_layer_routes(id:u64,routed:*mut u64,cpu:*mut u64,n:u32,moves:*mut u64)->i32 {
     extern "C" {fn mos_engine_instance_layer_routes(context:*mut core::ffi::c_void,routed:*mut u64,cpu:*mut u64,n:u32,moves:*mut u64)->i32;}
-    match registry::get(id) {Ok(s)=>mos_engine_instance_layer_routes(s.engine.context,routed,cpu,n,moves),Err(e)=>errno::<()>(Err(e))}
+    match registry::get(id) {
+        Ok(s) if !s.engine.context.is_null() =>
+            mos_engine_instance_layer_routes(s.engine.context,routed,cpu,n,moves),
+        Ok(_) => 0,
+        Err(e)=>errno::<()>(Err(e)),
+    }
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_policy(id:u64,kind:u32)->i32 {
     extern "C" {fn mos_engine_instance_policy(context:*mut core::ffi::c_void,kind:u32)->i32;}
-    match registry::get(id) {Ok(s)=>mos_engine_instance_policy(s.engine.context,kind),Err(e)=>errno::<()>(Err(e))}
+    match registry::get(id) {
+        Ok(s) if !s.engine.context.is_null() => mos_engine_instance_policy(s.engine.context,kind),
+        Ok(_) => -95,
+        Err(e)=>errno::<()>(Err(e)),
+    }
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_policy_get(id:u64,out:*mut u64,count:u32)->i32 {
     extern "C" {fn mos_engine_instance_policy_get(context:*mut core::ffi::c_void,out:*mut u64,count:u32)->i32;}
-    match registry::get(id) {Ok(s)=>mos_engine_instance_policy_get(s.engine.context,out,count),Err(e)=>errno::<()>(Err(e))}
+    match registry::get(id) {
+        Ok(s) if !s.engine.context.is_null() => mos_engine_instance_policy_get(s.engine.context,out,count),
+        Ok(_) => -95,
+        Err(e)=>errno::<()>(Err(e)),
+    }
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_policy_name(id:u64)->*const core::ffi::c_char {
