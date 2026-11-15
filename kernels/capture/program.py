@@ -6,6 +6,7 @@ Unknown contents remain explicitly counted, including known register accesses
 whose values implement an as-yet undecoded memory programming sequence.
 """
 
+from contextlib import nullcontext
 import collections
 import gzip
 import json
@@ -393,7 +394,8 @@ def import_capture(capture, directory, driver):
 
 def emit(directory, output, parameters=None):
     """Generate image input solely from named instructions and declared blobs."""
-    directory, output = Path(directory), Path(output)
+    directory = Path(directory)
+    path = None if hasattr(output, "write") else Path(output)
     manifest = json.loads((directory / "program.json").read_text())
     if manifest["version"] != 2:
         raise ValueError("Unknown named program version")
@@ -421,13 +423,14 @@ def emit(directory, output, parameters=None):
         raise ValueError("Invalid GPU BAR parameters")
     if params["plan_base"] & 4095 or not 0 < params["plan_base"] < 32 << 30:
         raise ValueError("Invalid reserved plan base")
-    output.parent.mkdir(parents=True, exist_ok=True)
+    if path is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
     counts = collections.Counter()
     bdf = None
     with (
         (directory / "data.bin").open("rb") as blobs,
         gzip.open(directory / "instructions.jsonl.gz", "rt") as code,
-        output.open("wb") as stream,
+        (path.open("wb") if path is not None else nullcontext(output)) as stream,
     ):
         # Fixed typed metadata, not a captured response or a device operation.
         # Fill it only after inspecting all original PCI records below.
@@ -489,6 +492,7 @@ def emit(directory, output, parameters=None):
         stream.write(OP.pack(33, 7 * 8, 0, 0))
         stream.write(struct.pack("<7Q", 1, 0x10DE, params["gpu_id"], bdf,
                                  params["bar0"], params["bar2"], params["vram_bytes"]))
+        size = stream.seek(0, 2)
     if counts != manifest["counts"]:
         raise ValueError("Named instruction count changed")
     report = dict(
@@ -496,7 +500,7 @@ def emit(directory, output, parameters=None):
         explained=1 + sum(n for k, n in counts.items() if manifest["catalog"][k]["explained"]),
         parameters=params,
         phases={"hardware-identity": dict(operations=1, unexplained=0)},
-        bytes=output.stat().st_size,
+        bytes=size,
         rm_commit=manifest["rm_commit"],
         producer_commit=manifest.get("producer_commit"),
     )
@@ -506,7 +510,8 @@ def emit(directory, output, parameters=None):
         phase = report["phases"].setdefault(definition["phase"], dict(operations=0, unexplained=0))
         phase["operations"] += count
         phase["unexplained"] += 0 if definition["explained"] else count
-    output.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n")
+    if path is not None:
+        path.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n")
     return report
 
 

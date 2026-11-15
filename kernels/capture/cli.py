@@ -14,6 +14,8 @@ def parser():
     commands = root.add_subparsers(dest='command', required=True)
     selected = commands.add_parser('inputs', help='Describe the selected build inputs and their producers')
     selected.add_argument('manifest', type=Path)
+    verify = commands.add_parser('verify', help='Re-encode selected bootstrap and model directories without replacing Images')
+    verify.add_argument('manifest', type=Path)
     boot = commands.add_parser('boot', help='Emit the paired named bootstrap from its retained inputs')
     boot.add_argument('manifest', type=Path)
     boot.add_argument('--output', type=Path, required=True)
@@ -86,9 +88,13 @@ def main(argv=None):
         result = reference(arguments.url, arguments.manifest, arguments.output)
         print(json.dumps(result, indent=2))
         return 0
-    if arguments.command == 'inputs':
+    if arguments.command in ('inputs', 'verify'):
         with build_locks(paths['build']):
-            result = selected_inputs(arguments.manifest)
+            if arguments.command == 'verify':
+                from kernels.capture.verify import selected
+                result = selected(arguments.manifest)
+            else:
+                result = selected_inputs(arguments.manifest)
     else:
         # Offline publication uses the same writer leases as the sole builder.
         # A live guest keeps its shared leases until teardown.

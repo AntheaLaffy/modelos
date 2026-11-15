@@ -248,6 +248,7 @@ def reference(base, manifest, output):
             result['output_ids'] = result['output_ids'][0]
             result['output_text'] = result['output_text'][0]
         observed.append(result)
-    output.write_text(json.dumps(observed, indent=2)+'\n')
+    with output.open('x') as stream:
+        stream.write(json.dumps(observed, indent=2)+'\n')
     return dict(path=str(output), cases=len(observed),
                 boundary='Actual original-worker text outputs; no ModelOS execution or performance')
