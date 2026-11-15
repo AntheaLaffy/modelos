@@ -38,7 +38,7 @@ fn actual(){
         let schema=model.slot_schema(slot).unwrap();assert!(schema.ranges()>1);
         let mut owner=Owner::new();let mut leases=Vec::new();let mut maps=Vec::new();
         for i in 0..schema.ranges(){let r=schema.range(i).unwrap();
-            let id=owner.memory.allocate(Kind::Kv,Tier::Vram,r.bytes,2<<20).unwrap();
+            let id=owner.memory.allocate(Kind::KvBlock,Tier::Vram,r.bytes,2<<20).unwrap();
             leases.push(owner.memory.pin(id).unwrap());maps.push(Some(owner.map(id,r.selected)));
         }
         {
@@ -60,7 +60,7 @@ fn actual(){
         // The same nominal selected VA now maps a different Object. The retained
         // bank lease still names the old generation, so rebinding must fail.
         let first=schema.range(0).unwrap();owner.unmap(maps[0].take().unwrap());
-        let foreign=owner.memory.allocate(Kind::Kv,Tier::Vram,first.bytes,2<<20).unwrap();maps[0]=Some(owner.map(foreign,first.selected));
+        let foreign=owner.memory.allocate(Kind::KvBlock,Tier::Vram,first.bytes,2<<20).unwrap();maps[0]=Some(owner.map(foreign,first.selected));
         let objects:Vec<_>=maps.iter().enumerate().map(|(i,m)|BankObject{range:i as u32,owner:&leases[i],mapping:m.as_ref().unwrap()}).collect();
         assert!(matches!(BankBinding::new(schema,&objects),Err(-116)));drop(objects);
         for m in maps{owner.unmap(m.unwrap());}owner.memory.free(foreign).unwrap();
