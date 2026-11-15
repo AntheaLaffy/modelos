@@ -112,13 +112,13 @@ fn actual(shape:Shape){
  let packed_plan=output::PackedStep{forward:&forward,output:&output,tokens_per_sequence:count};
  let work:Vec<_>=(0..sequences).map(|n|Work{handle:Handle{slot:n,generation:1},request:n+1,position:0,token:7,count}).collect();let key=Key{program:19,segment:0,bindings:7};
  let mut stage=vec![0u8;4<<20];let mut push=[0u32;1024];let signal=UnsafeCell::new(0);
- let compile=|registry,storage,batch:&_|if packed{model.compile_greedy(&packed_plan,registry,storage,key,batch)}else{model.compile_greedy(&contiguous,registry,storage,key,batch)};
- assert!(compile(Registry{entries:&[],functions:&functions},storage(&frame,&mut stage,&mut push,&signal,local),&work).is_err());
+ macro_rules! compile {($registry:expr,$storage:expr,$batch:expr)=>{if packed{model.compile_greedy(&packed_plan,$registry,$storage,key,$batch)}else{model.compile_greedy(&contiguous,$registry,$storage,key,$batch)}};}
+ assert!(compile!(Registry{entries:&[],functions:&functions},storage(&frame,&mut stage,&mut push,&signal,local),&work).is_err());
  assert!(push.iter().all(|&v|v==0));
  let mut wrong=work.clone();wrong[0].count+=1;
- assert!(compile(registry,storage(&frame,&mut stage,&mut push,&signal,local),&wrong).is_err());
- let compiled=compile(registry,storage(&frame,&mut stage,&mut push,&signal,local),&work).unwrap();
- let mut expected=0;let mut sink=|_|{expected+=1;Ok(())};
+ assert!(compile!(registry,storage(&frame,&mut stage,&mut push,&signal,local),&wrong).is_err());
+ let compiled=compile!(registry,storage(&frame,&mut stage,&mut push,&signal,local),&work).unwrap();
+ let mut expected=0;let mut sink=|_:native::vllm_stage::Call<'_>|{expected+=1;Ok(())};
  if packed{packed_plan.build(&mut sink).unwrap();}else{contiguous.build(&mut sink).unwrap();}
  assert_eq!(compiled.kernel_count(),expected);assert!(expected>model.facts().layers*8);
  assert_eq!(compiled.tokens_address(),output.tokens_i64);assert_eq!(compiled.push_words().len(),21);
