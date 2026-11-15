@@ -64,7 +64,7 @@ pub enum Posted {
     Accepted,
     Busy,
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Completion {
     pub ticket: Ticket,
     /// Even a failed completion fences this Op and releases device ownership.
