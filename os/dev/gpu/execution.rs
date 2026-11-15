@@ -75,6 +75,11 @@ impl<'a> GpuDevice<'a> {
     pub fn depth(&self)->usize {self.flights.len()}
     pub fn in_flight(&self)->usize {self.flights.iter().filter(|f|f.step.is_some()).count()}
     pub fn release_word(&self)->(*mut u32,u32) {self.channel.release_word()}
+    /// The Channel this device drives, borrowed for a caller that must keep
+    /// ownership across posts. `into_channel` is the checked hand-back; this is
+    /// for the case where something is still in flight and the ring must stay
+    /// readable, so it does not consume the device.
+    pub fn channel(&self)->&Channel {&self.channel}
     /// Only actual completion permits returning the Channel to another owner.
     /// An uncertain device still owns every operand; recovery is outside Step.
     pub fn into_channel(self)->core::result::Result<Channel,Self> {

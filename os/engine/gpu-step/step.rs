@@ -22,6 +22,24 @@ static DECODE_STEP: [Node<'static>; 1] = [Node {
     },
     after: &[],
 }];
+// The C engine context, for an Instance that has no native device. A test
+// links no kernel, so these four are answered here; the answers are the same
+// "nothing to do" the kernel's own C returns for an idle context, and no test
+// that matters goes through them - the native device is the path under test.
+#[cfg(test)]
+mod c_engine {
+    use super::Work;
+    #[no_mangle]
+    pub extern "C" fn mos_engine_instance_submit(_: *mut core::ffi::c_void, _: u32, _: u32, _: *const Work) -> i32 {
+        -22
+    }
+    #[no_mangle]
+    pub extern "C" fn mos_engine_instance_poll(_: *mut core::ffi::c_void, _: *mut u32) -> i32 { 0 }
+    #[no_mangle]
+    pub extern "C" fn mos_engine_instance_placement_post(_: *mut core::ffi::c_void, _: u32, _: u64) -> i32 { -22 }
+    #[no_mangle]
+    pub extern "C" fn mos_engine_instance_placement_poll(_: *mut core::ffi::c_void, _: u64) -> i32 { 0 }
+}
 extern "C" {
     fn mos_engine_instance_submit(context: *mut core::ffi::c_void, phase: u32, count: u32, work: *const Work) -> i32;
     fn mos_engine_instance_poll(context: *mut core::ffi::c_void, output: *mut u32) -> i32;
@@ -93,8 +111,36 @@ impl Device for GpuDevice<'_> {
         }))
     }
 }
+/// The native device an Instance uses when it holds one: a real Channel and
+/// the submissions its Program compiled.
+///
+/// This is the Rust replacement for `mos_engine_instance_submit`/`_poll`: the
+/// same `Device` trait and Step protocol, with no C. `GpuDevice` borrows the
+/// submission slice and the flight table, so both must outlive it.
+pub(crate) struct Native<'a> {
+    pub(crate) device: crate::gpu::execution::GpuDevice<'a>,
+}
+
+impl<'a> Native<'a> {
+    /// `flights` is the owner's charged RAM Object and must be as deep as the
+    /// Channel, which `GpuDevice::new` checks.
+    pub(crate) fn new(
+        channel: crate::gpu::channel::Channel,
+        submissions: &'a [crate::gpu::execution::Submission<'a>],
+        flights: &'a mut [crate::gpu::execution::Flight],
+    ) -> Result<Self> {
+        match crate::gpu::execution::GpuDevice::new(channel, submissions, flights) {
+            Ok(device) => Ok(Self { device }),
+            Err((error, _)) => Err(error),
+        }
+    }
+}
+
 pub(crate) struct Gpu {
     pub(crate) context: *mut core::ffi::c_void,
+    /// Set when this Instance drives a native device. `context` is then only
+    /// what the C identity calls still read.
+    pub(crate) native: Option<Native<'static>>,
     task: Option<Step<'static, 1>>,
     ticket: Option<Ticket>,
     serial: u64,
@@ -114,6 +160,7 @@ impl Gpu {
             batch:core::ptr::null_mut(),
             capacity:0,
             placement: false,
+            native: None,
         }
     }
     /// Owner supplies one disjoint charged arena, retained through Task fence
@@ -139,6 +186,12 @@ impl Gpu {
         let batch=unsafe {core::slice::from_raw_parts(self.batch,work.len())};
         self.task = Some(Step::new(self.serial,
             if phase==Phase::Prefill {&PREFILL_STEP}else{&DECODE_STEP},batch)?);
+        // A native Instance posts through its own Device; the C path is what
+        // a context without one still uses.
+        if let Some(native) = self.native.as_mut() {
+            self.task.as_mut().unwrap().post_ready(&mut [&mut native.device])?;
+            return Ok(false);
+        }
         let mut device = GpuDevice {
             context: self.context,
             ticket: &mut self.ticket,
@@ -202,6 +255,30 @@ impl Gpu {
         if output.len() != self.count {
             return Err(Error::Invalid);
         }
+        // The native device first: it is the same Step protocol over a real
+        // Channel, and nothing about it needs the C context.
+        if let Some(native) = self.native.as_mut() {
+            let task = self.task.as_mut().ok_or(Error::State)?;
+            if self.ticket.is_none() {
+                task.post_ready(&mut [&mut native.device])?;
+            }
+            match native.device.poll() {
+                Ok(Some(completion)) => {
+                    self.ticket = None;
+                    self.task.as_mut().ok_or(Error::State)?.complete(0, completion)?;
+                }
+                Ok(None) => return Ok(false),
+                Err(_) => {
+                    self.task.as_mut().ok_or(Error::State)?.quarantine();
+                    return Err(Error::Quarantined);
+                }
+            }
+            if self.task.as_ref().ok_or(Error::State)?.status() != Status::Complete {
+                return Ok(false);
+            }
+            self.task = None;
+            return Ok(true);
+        }
         let task = self.task.as_mut().ok_or(Error::State)?;
         let mut device = GpuDevice {
             context: self.context,
@@ -228,3 +305,7 @@ impl Gpu {
         Ok(true)
     }
 }
+
+#[cfg(test)]
+#[path = "native_tests.rs"]
+mod native_tests;
