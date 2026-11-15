@@ -389,7 +389,7 @@ mod heap {
 // Safety: the heap is the role's only allocator, and `reserve` gives it its
 // backing before anything allocates. A host test build has the host's, which
 // is already backed when the first test runs.
-#[cfg(not(test))]
+#[cfg(all(feature = "kernel", target_os = "none", not(test)))]
 #[global_allocator]
 static HEAP: heap::Heap = heap::Heap;
 /// A kernel-feature test build is a `no_std` crate in a host test harness, so
@@ -408,7 +408,7 @@ static HOST: std::alloc::System = std::alloc::System;
 /// out of memory.
 /// The image's C library names: the whole test binary links libc, so under
 /// `test` these would replace its `malloc` and abort before a test runs.
-#[cfg(not(test))]
+#[cfg(all(feature = "kernel", target_os = "none", not(test)))]
 #[no_mangle]
 pub unsafe extern "C" fn malloc(bytes: usize) -> *mut u8 {
     heap::allocate(core::alloc::Layout::from_size_align_unchecked(
@@ -423,7 +423,7 @@ pub unsafe extern "C" fn malloc(bytes: usize) -> *mut u8 {
 /// Standard `calloc`.
 /// The image's C library names: the whole test binary links libc, so under
 /// `test` these would replace its `malloc` and abort before a test runs.
-#[cfg(not(test))]
+#[cfg(all(feature = "kernel", target_os = "none", not(test)))]
 #[no_mangle]
 pub unsafe extern "C" fn calloc(count: usize, bytes: usize) -> *mut u8 {
     let Some(total) = count.checked_mul(bytes) else {
@@ -444,7 +444,7 @@ pub unsafe extern "C" fn calloc(count: usize, bytes: usize) -> *mut u8 {
 /// header would not give.
 /// The image's C library names: the whole test binary links libc, so under
 /// `test` these would replace its `malloc` and abort before a test runs.
-#[cfg(not(test))]
+#[cfg(all(feature = "kernel", target_os = "none", not(test)))]
 #[no_mangle]
 pub unsafe extern "C" fn realloc(pointer: *mut u8, bytes: usize) -> *mut u8 {
     if pointer.is_null() {
@@ -473,7 +473,7 @@ pub unsafe extern "C" fn realloc(pointer: *mut u8, bytes: usize) -> *mut u8 {
 /// `pointer` is null or a live block from `malloc`/`calloc`/`realloc`.
 /// The image's C library names: the whole test binary links libc, so under
 /// `test` these would replace its `malloc` and abort before a test runs.
-#[cfg(not(test))]
+#[cfg(all(feature = "kernel", target_os = "none", not(test)))]
 #[no_mangle]
 pub unsafe extern "C" fn free(pointer: *mut u8) {
     heap::release(pointer)
@@ -486,7 +486,7 @@ pub unsafe extern "C" fn free(pointer: *mut u8) {
 /// `free`.
 /// The image's C library names: the whole test binary links libc, so under
 /// `test` these would replace its `malloc` and abort before a test runs.
-#[cfg(not(test))]
+#[cfg(all(feature = "kernel", target_os = "none", not(test)))]
 #[no_mangle]
 pub unsafe extern "C" fn posix_memalign(out: *mut *mut u8, alignment: usize, bytes: usize) -> i32 {
     if !alignment.is_power_of_two() || alignment % core::mem::size_of::<*mut u8>() != 0 {
