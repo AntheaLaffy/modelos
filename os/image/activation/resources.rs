@@ -22,7 +22,7 @@ use crate::{
         Kind, ObjectId, Tier,
     },
     models::qwen3::{
-        execution::{Inputs, InputsLayout, NativeInputs, Readback},
+        execution::{activation::StateLayout, Inputs, NativeInputs, Readback},
         Model,
     },
     platform::{
@@ -150,42 +150,13 @@ impl<'c> Resources<'c> {
         let local_thread = layout.local_bytes.max(16);
         let (_, local_bytes) =
             LocalStorage::requirements(local_thread, 512).map_err(|_| (Error::Invalid, None))?;
-        let facts = model.facts();
-        // This port publishes the original native causal ABI. Paged backends
-        // must provide their own admitted input port, never reuse this layout.
-        if facts.family != 0 {
-            return Err((Error::Invalid, None));
-        }
-        // One full private context for the first model bring-up. Slot zero is
-        // the original native sentinel; no Request reservation exists yet.
-        let kv_tokens = facts.sequence.min(facts.kv_slots.saturating_sub(1));
-        if kv_tokens == 0 {
-            return Err((Error::Capacity, None));
-        }
-        let kv_stride = (u64::from(kv_tokens) + 1)
-            .checked_mul(u64::from(facts.kv_heads))
-            .and_then(|n| n.checked_mul(u64::from(facts.head_dim)))
-            .and_then(|n| n.checked_mul(2))
-            .and_then(|n| n.checked_add(255))
-            .map(|n| n & !255)
-            .ok_or((Error::Capacity, None))?;
-        let kv_bytes = kv_stride
-            .checked_mul(2)
-            .and_then(|n| n.checked_mul(u64::from(facts.layers)))
-            .and_then(|n| n.checked_add(ZERO_BYTES - 1))
-            .map(|n| n & !(ZERO_BYTES - 1))
-            .ok_or((Error::Capacity, None))?;
-        let input_bytes = InputsLayout::new(facts.sequence, facts.batch as usize)
-            .map_err(|e| (e, None))?
-            .bytes;
-        // Across private reservations, the active index total cannot exceed
-        // the same physical pool's token capacity. No batch*context fake map.
-        let native_bytes = crate::models::qwen3::native::metadata::Layout::capacity(
-            facts.rows,
-            facts.batch,
-            kv_tokens,
-        )
-        .map_err(|_| (Error::Capacity, None))?;
+        let state = StateLayout::for_model(model).map_err(|e| (e, None))?;
+        let kv_tokens = state.kv_tokens;
+        let kv_stride = state.kv_stride;
+        let kv_bytes = state.kv_bytes.checked_add(ZERO_BYTES - 1)
+            .map(|n| n & !(ZERO_BYTES - 1)).ok_or((Error::Capacity, None))?;
+        let input_bytes = state.input_bytes;
+        let native_bytes = state.metadata_bytes;
         let id = code
             .completed_step()
             .map_err(|e| (e, None))?
@@ -818,16 +789,13 @@ impl<'c> Resources<'c> {
     pub fn kv_slots(&self) -> u32 {
         self.kv_tokens + 1
     }
-    /// Same actual per-layer K/V backing ranges, never a synthetic slot map.
-    pub fn kv_layer(&self, layer: u32) -> Result<(u64, u64)> {
-        if !self.done || layer >= self.model.facts().layers {
-            return Err(Error::State);
-        }
-        unsafe {
-            let base = self.mapping(4)?.virtual_address() + u64::from(layer) * 2 * self.kv_stride;
-            Ok((base, base + self.kv_stride))
-        }
+    /// Actual private initialized KV extent, borrowed only after its full Step.
+    pub fn kv_range(&self) -> Result<MappedRange<'static>> {
+        if !self.done || self.failed.is_some() { return Err(Error::State); }
+        unsafe { MappedRange::new(self.mapping(4)?, 0, self.kv_bytes).map_err(|_| Error::Invalid) }
     }
+    /// Model-requested per-layer K or V stride in that same Mapping.
+    pub fn kv_stride(&self) -> u64 { self.kv_stride }
     /// Exact charged KV bytes, not a completed Request or prefix claim.
     pub fn kv_bytes(&self) -> u64 {
         self.kv_bytes

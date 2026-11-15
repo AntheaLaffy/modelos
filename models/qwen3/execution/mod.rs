@@ -18,6 +18,8 @@ use crate::{
     ActivationState, ActivationStep, Error, Image, Phase, Result, Work,
 };
 use core::cell::UnsafeCell;
+/// Model requirements and argument initialization for the single Image activation.
+pub mod activation;
 mod inputs;
 pub use inputs::{Inputs, InputsLayout};
 mod native_inputs;

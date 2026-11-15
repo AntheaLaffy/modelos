@@ -27,3 +27,9 @@ attention/linear recipes; a missing reply has no guessed hardware fallback.
 Code uses the Image-owned original module upload and registry, without a
 Qwen Program uploader. Its selected tensor binding and Resources/Forward ports
 still depend directly on Qwen; the model-interface cleanup remains open.
+
+Qwen's state sizes and CPU argument records now come from its model activation
+port. Acceptance reserves one opaque charged frame and the requested staging
+and scratch extents. It does not lay out Layer or Forward records or construct
+per-layer tensor operands. Image keeps the actual Mapping/Step/channel owners;
+the direct model selection and input/binding interfaces still need separation.

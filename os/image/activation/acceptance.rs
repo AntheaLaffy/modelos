@@ -4,16 +4,10 @@
 //! their own real MMU fences. No new GPU packet, Step or owner loop is invented.
 use super::resources::Resources;
 use crate::{
-    models::qwen3::execution::{Binding, NativeRounds},
+    models::qwen3::execution::{activation::{Arguments, ExecutionLayout}, Binding},
     gpu::{checkpoint::MappedRange, execution::Flight, page_tables::Mapping, program::Storage},
     memory::{Kind, ObjectId, Tier},
-    models::qwen3::{
-        native::{
-            model::{Forward, Layer},
-            workspace::WorkspaceLayout,
-        },
-        program::StagingLayout,
-    },
+    models::qwen3::program::StagingLayout,
     platform::{
         gpu::{
             channels::Taken,
@@ -69,10 +63,8 @@ pub struct Acceptance {
     mapped: usize,
     upstream: &'static [&'static Mapping],
     layout: StagingLayout,
-    workspace: WorkspaceLayout,
-    layers: *mut Layer,
-    last_rows: *mut u32,
-    forward: *mut Option<Forward<'static>>,
+    execution: ExecutionLayout,
+    arguments: Option<Arguments<'static>>,
     binding: Option<Binding<'static>>,
     refused_channel: Option<Taken<'static>>,
     failed: Option<Error>,
@@ -93,12 +85,9 @@ impl Acceptance {
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let upstream = resources.mappings().map_err(|e| (e, None))?;
         let registry = resources.registry().map_err(|e| (e, None))?;
-        let layout = resources
-            .model()
-            .native_staging_layout(registry)
-            .map_err(|_| (Error::Invalid, None))?;
-        let workspace =
-            WorkspaceLayout::for_model(resources.model()).map_err(|_| (Error::Invalid, None))?;
+        let execution = ExecutionLayout::for_model(resources.model(), registry)
+            .map_err(|e| (e, None))?;
+        let layout = execution.staging;
         let depth = resources.channel_depth();
         let compute_units = resources.compute_units().map_err(|e| (e, None))?;
         let mut this = Self {
@@ -112,10 +101,8 @@ impl Acceptance {
             mapped: 0,
             upstream,
             layout,
-            workspace,
-            layers: ptr::null_mut(),
-            last_rows: ptr::null_mut(),
-            forward: ptr::null_mut(),
+            execution,
+            arguments: None,
             binding: None,
             refused_channel: None,
             failed: None,
@@ -148,30 +135,12 @@ impl Acceptance {
             align_of::<&Mapping>(),
         )?;
         let (flights, end) = place(end, self.depth, size_of::<Flight>(), align_of::<Flight>())?;
-        let facts = resources.model().facts();
-        let (layers, end) = place(
-            end,
-            facts.layers as usize,
-            size_of::<Layer>(),
-            align_of::<Layer>(),
-        )?;
-        let (last, end) = place(
-            end,
-            facts.batch as usize,
-            size_of::<u32>(),
-            align_of::<u32>(),
-        )?;
-        let (forward, end) = place(
-            end,
-            1,
-            size_of::<Option<Forward>>(),
-            align_of::<Option<Forward>>(),
-        )?;
+        let (arguments, end) = place(end, 1, self.execution.frame.size(), self.execution.frame.align())?;
         self.metadata = Some(
             RamBuffer::allocate(
                 4,
                 end as u64,
-                align_of::<Slot>().max(align_of::<Flight>()) as u64,
+                align_of::<Slot>().max(align_of::<Flight>()).max(self.execution.frame.align()) as u64,
             )
             .map_err(|_| Error::Capacity)?,
         );
@@ -179,27 +148,12 @@ impl Acceptance {
         self.slots = cpu.add(slots).cast();
         self.refs = cpu.add(refs).cast();
         self.flights = cpu.add(flights).cast();
-        self.layers = cpu.add(layers).cast();
-        self.last_rows = cpu.add(last).cast();
-        self.forward = cpu.add(forward).cast();
-        self.forward.write(None);
-        for i in 0..facts.layers {
-            let l = resources.model().layer(i).map_err(|_| Error::Invalid)?;
-            let (k, v) = resources.kv_layer(i)?;
-            self.layers.add(i as usize).write(Layer {
-                input_norm: l.input_norm.address,
-                qkv_weight: l.qkv.address,
-                q_norm: l.query_norm.address,
-                k_norm: l.key_norm.address,
-                k,
-                v,
-                output_weight: l.output.address,
-                post_norm: l.output_norm.address,
-                gate_up_weight: l.gate_up.address,
-                down_weight: l.down.address,
-            });
-        }
-        ptr::write_bytes(self.last_rows, 0, facts.batch as usize);
+        self.arguments = Some(self.execution.initialize(
+            resources.model(),
+            core::slice::from_raw_parts_mut(cpu.add(arguments), self.execution.frame.size()),
+            resources.kv_range()?,
+            resources.kv_stride(),
+        )?);
         for i in 0..MAPS {
             self.slots.add(i).write(Slot {
                 object: None,
@@ -231,8 +185,8 @@ impl Acceptance {
                 })?);
         }
         let bytes = self
-            .workspace
-            .bytes
+            .execution
+            .workspace_bytes
             .checked_add((2 << 20) - 1)
             .map(|n| n & !((2 << 20) - 1))
             .ok_or(Error::Capacity)?;
@@ -361,20 +315,11 @@ impl Acceptance {
         // CPU writes to these exact SYS-coherent aliases precede GPPut. No GPU
         // descriptor upload or completion is inferred from zero-filled memory.
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
-        let rounds = NativeRounds::after_mapping(
-            resources.model(),
-            resources.registry()?,
-            MappedRange::new(self.mapping(2)?, 0, self.workspace.bytes)
-                .map_err(|_| Error::Invalid)?,
-            core::slice::from_raw_parts(self.layers, resources.model().facts().layers as usize),
-            resources.native_inputs()?,
-            &*self.forward.cast::<UnsafeCell<Option<Forward>>>(),
-            core::slice::from_raw_parts_mut(
-                self.last_rows,
-                resources.model().facts().batch as usize,
-            ),
-            resources.kv_slots(),
-            self.compute_units,
+        let scratch = MappedRange::new(self.mapping(2)?, 0, self.execution.workspace_bytes)
+            .map_err(|_| Error::Invalid)?;
+        let rounds = self.arguments.take().ok_or(Error::State)?.rounds(
+            resources.model(), resources.registry()?, scratch,
+            resources.native_inputs()?, resources.kv_slots(), self.compute_units,
         )?;
         let readback = resources.take_readback()?;
         let inputs = resources.take_inputs()?;
@@ -437,7 +382,7 @@ impl Acceptance {
     /// Actual live GSP compute count used by the original library recipes.
     pub fn compute_units(&self) -> u32 { self.compute_units }
     pub fn workspace_bytes(&self) -> u64 {
-        self.workspace.bytes
+        self.execution.workspace_bytes
     }
     pub fn instance(&self) -> u64 {
         self.instance

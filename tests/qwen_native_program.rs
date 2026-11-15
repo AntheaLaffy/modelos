@@ -600,14 +600,36 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
         .unwrap()
         .named(model.name().unwrap())
         .unwrap();
-    let generated_forward = UnsafeCell::new(None);
-    let mut generated_last = vec![0;facts.batch as usize];
+    let recipe = qwen3::execution::activation::ExecutionLayout::for_model(&model, registry).unwrap();
+    let state = qwen3::execution::activation::StateLayout::for_model(&model).unwrap();
+    assert_eq!(state.kv_tokens, facts.sequence.min(facts.kv_slots - 1));
+    assert_eq!(state.kv_bytes, state.kv_stride * 2 * u64::from(facts.layers));
+    assert_eq!(recipe.staging.descriptors, model.native_staging_layout(registry).unwrap().descriptors);
+    assert!(recipe.frame.align() <= core::mem::align_of::<u64>());
+    let mut argument_words = vec![0xa5a5_a5a5_a5a5_a5a5u64; recipe.frame.size().div_ceil(8)];
+    let argument_bytes = unsafe { core::slice::from_raw_parts_mut(
+        argument_words.as_mut_ptr().cast::<u8>(), argument_words.len() * 8,
+    ) };
+    // Refuse undersized CPU and KV extents before writing the caller's frame.
+    assert!(unsafe { recipe.initialize(&model, &mut argument_bytes[..recipe.frame.size()-1],
+        MappedRange::new(&kv_map,0,kv_map.bytes()).unwrap(), tensor_bytes) }.is_err());
+    assert!(unsafe { recipe.initialize(&model, argument_bytes,
+        MappedRange::new(&kv_map,0,tensor_bytes).unwrap(), tensor_bytes) }.is_err());
+    assert!(argument_bytes.iter().all(|b| *b == 0xa5));
+    let arguments = unsafe { recipe.initialize(&model, argument_bytes,
+        MappedRange::new(&kv_map,0,kv_map.bytes()).unwrap(), tensor_bytes) }.unwrap();
+    assert_eq!(arguments.layers.len(), layers.len());
+    for (actual, expected) in arguments.layers.iter().zip(&layers) {
+        assert_eq!((actual.k, actual.v, actual.down_weight),
+            (expected.k, expected.v, expected.down_weight));
+    }
+    let generated_forward = arguments.forward;
     // Synthetic geometry exercises the owner port; this is not a live SM count.
     let simulated_compute_units = 11;
     let binding = if automatic {
-        let rounds = unsafe { modelos_core::models::qwen3::execution::NativeRounds::after_mapping(
+        let rounds = unsafe { arguments.rounds(
             &model, registry, MappedRange::new(&work_map,0,work_map.bytes()).unwrap(),
-            &layers, &native_inputs, &generated_forward, &mut generated_last, kv_slots as u32, simulated_compute_units) }.unwrap();
+            &native_inputs, kv_slots as u32, simulated_compute_units) }.unwrap();
         binding.with_native_rounds(rounds).ok().unwrap()
     } else { binding };
     let round = modelos_core::models::qwen3::execution::Round {

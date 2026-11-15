@@ -23,3 +23,11 @@ automatic prefill→decode, prompt ownership and metadata, with emulated device
 math/fences. Actual guest `native-acceptance-r1` qualifies resource binding;
 the pre-move `native-model-r10` receipt qualifies one exact original 128/128
 GPU request. The CPU case is not a second physical qualification.
+
+`activation::StateLayout` and `ExecutionLayout` are the model's requirement
+and argument ports for that same Image activation. Image allocates the charged
+CPU frame and device extents; `initialize` binds original tensors and bounded
+K/V views there. The model owns Layer/Forward ABI offsets and the live scratch
+recipe. `Arguments::rounds` attaches the same NativeRounds without another
+allocator, mapping, upload, submission or lifecycle owner. The automatic native
+CPU case also checks refused short frames/KV and the initialized operands.
