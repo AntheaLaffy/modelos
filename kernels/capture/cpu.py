@@ -41,6 +41,33 @@ def compile(path, name, cpp=False, extra=()):
     objects.append(target)
 
 
+def original_tables():
+    # ggml's singleton dot reads this initialized table. Capture it from the
+    # original baseline libraries with their own initializer, not a conversion
+    # reimplementation or a second runtime initialization mechanism.
+    libraries = paths['offload_legacy_state']/'annotated-build/ggml/src'
+    helper = out/'tables'
+    table = out/'f16-table.bin'
+    subprocess.run(['rustc', '--edition=2021', '-Copt-level=1',
+        '-Clink-arg=-no-pie', str(repo/'kernels/capture/cpu_tables.rs'),
+        '-Clink-arg=-Wl,--start-group',
+        *('-Clink-arg='+str(libraries/name) for name in ('libggml-cpu.a', 'libggml-base.a')),
+        '-Clink-arg=-Wl,--end-group', '-Clink-arg=-lstdc++', '-Clink-arg=-lgomp',
+        '-o', str(helper)], check=True, env=env)
+    subprocess.run([str(helper), str(table)], check=True, env=env)
+    if table.stat().st_size != (1 << 16)*4:
+        raise RuntimeError('original ggml FP16 table has the wrong extent')
+    target = out/'ggml-table.o'
+    subprocess.run(['objcopy', '-I', 'binary', '-O', 'elf64-x86-64', '-B', 'i386:x86-64',
+        '--rename-section', '.data=.rodata.mos_strata_f16,alloc,load,readonly,data,contents',
+        '--redefine-sym', '_binary_f16_table_bin_start=ggml_table_f32_f16',
+        '--strip-symbol', '_binary_f16_table_bin_end',
+        '--strip-symbol', '_binary_f16_table_bin_size', table.name, str(target)],
+        cwd=out, check=True, env=env)
+    objects.append(target)
+    print('STRATA_ORIGINAL_FP16_TABLE', libraries, table.stat().st_size, flush=True)
+
+
 def emit_abi(destination):
     # Compile-only header introspection. Array symbol sizes encode the vendor
     # ABI without executing target code or creating a runtime C adapter.
@@ -88,6 +115,7 @@ with (state/'cpu-build.lock').open('a') as lock:
     compile(source/'src/kernels/cpu/iq_avx2.cpp', 'strata-iq', True, ('-DSTRATA_AVXVNNI=0',))
     compile(source/'src/kernels/cpu/q2_avx2.cpp', 'strata-q2', True, ('-DSTRATA_AVXVNNI=0',))
     compile(ggml/'src/ggml-cpu/arch/x86/quants.c', 'ggml-x86')
+    original_tables()
     math_out = out/'musl'
     math_out.mkdir(parents=True,exist_ok=True)
     math_env = dict(env, CC='gcc', CFLAGS=' '.join(flags))
@@ -118,7 +146,7 @@ with (state/'cpu-build.lock').open('a') as lock:
         *(str(x) for x in objects),
         '-o', str(linked)], check=True, env=env)
     names = ['getenv', 'atoi', 'strtol', '__cxa_guard_acquire', '__cxa_guard_release', '__cxa_guard_abort',
-             'ggml_abort', 'quantize_row_q8_0', 'ggml_vec_dot_iq4_nl_q8_0', 'expf', '__exp2f_data',
+             'ggml_abort', 'quantize_row_q8_0', 'ggml_vec_dot_iq4_nl_q8_0', 'ggml_table_f32_f16', 'expf', '__exp2f_data',
              '__math_oflowf', '__math_uflowf', '__math_xflowf']
     symbols = {line.split()[0] for line in subprocess.check_output(['nm', '-P', str(linked)], text=True).splitlines() if line.split()}
     command = ['objcopy']
