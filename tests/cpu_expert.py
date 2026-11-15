@@ -32,7 +32,7 @@ def run(vm, configuration, job, kernel):
     config = root / 'inputs.json'
     config.write_text(json.dumps(configuration, indent=2) + '\n')
     socket = root / 'debug.sock'
-    response = vm.qmp('human-monitor-command', {'command-line': f'gdbserver unix:{socket}'})
+    response = vm.qmp('human-monitor-command', {'command-line': f'gdbserver unix:{socket},server=on,wait=off'})
     (root / 'debug-server.json').write_text(json.dumps(response) + '\n')
     script = root / 'check.gdb'
     # GDB's embedded Python handles bytes and pointer arithmetic; paths are
