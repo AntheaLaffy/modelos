@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 import shutil
-from serve.training import backward
+from kernels.capture.training import backward
 
 
 def prepare(base, snapshot, output, reference_commit):

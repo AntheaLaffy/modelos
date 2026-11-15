@@ -362,7 +362,7 @@ def validate(root):
         from tests.gpu_native.optimizer import validate as validate_optimizer
         validate_optimizer(root, manifest)
     if "training_backward" in manifest:
-        from serve.training.backward import validate as validate_backward
+        from kernels.capture.training.backward import validate as validate_backward
         validate_backward(root, manifest)
     return manifest
 
@@ -485,7 +485,7 @@ def cuda_oracle(root):
             )
         if "training_backward" in m:
             import sys
-            from serve.training import backward
+            from kernels.capture.training import backward
             result["training_backward"] = backward.cuda(root, m, api, sys.modules[__name__])
         if "training_lora_forward" in m:
             from tests.gpu_native import lora_forward
@@ -569,7 +569,7 @@ def emit_header(root, affine, output):
         lines.append("static const u32 m6_argmax_shape[]={9,151936};")
     training_cases = []
     if "training_backward" in m:
-        from serve.training.backward import emit_header as emit_backward
+        from kernels.capture.training.backward import emit_header as emit_backward
         training_cases = emit_backward(root, m, lines)
     from tests.gpu_native import optimizer as optimizer_native
     optimizer_cases = optimizer_native.emit_header(root, m, lines)

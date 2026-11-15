@@ -26,7 +26,7 @@ def source_tree(path, pins, explicit=False):
         raise ValueError("Linux source must be clean: " + str(path))
     if git("rev-parse", "HEAD", capture=True) != pins["LINUX_COMMIT"]:
         if explicit:
-            raise ValueError("Linux source must match serve/sources.env: " + str(path))
+            raise ValueError("Linux source must match kernels/capture/environment/sources.env: " + str(path))
         git("fetch", "--depth=1", pins["LINUX_URL"], pins["LINUX_COMMIT"])
         git("checkout", "--detach", pins["LINUX_COMMIT"])
     return path

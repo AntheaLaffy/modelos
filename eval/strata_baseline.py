@@ -18,7 +18,7 @@ from eval.artifacts import freeze_perf, snapshot_file
 from eval.guest import launch, client_affinity, vendor, STOP
 from eval.process import client_group
 from eval.result import save
-from serve.offload.oracle import freeze as freeze_runtime, PYTHON, ENGINE
+from eval.strata.oracle import freeze as freeze_runtime, PYTHON, ENGINE
 
 
 SHAPES = ((128, 128, 1), (128, 128, 4), (2048, 16, 4))

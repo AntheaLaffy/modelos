@@ -3,7 +3,7 @@ import fcntl,json,shlex,shutil,time
 from pathlib import Path
 from eval.artifacts import snapshot_file
 from eval.guest import launch
-from serve.offload.oracle import PYTHON,ENGINE
+from eval.strata.oracle import PYTHON,ENGINE
 from tools.paths import paths
 
 def freeze(config,storage):

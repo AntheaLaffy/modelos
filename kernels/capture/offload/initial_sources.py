@@ -11,7 +11,7 @@ import struct
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[3]))
 from kernels.capture.image.metadata import producer_commit,read_json,source_arguments
-from serve.offload.catalog import HEADER,EXTENT
+from kernels.capture.image.catalog import HEADER,EXTENT
 
 PAGE=4096
 MISSING=(1<<64)-1

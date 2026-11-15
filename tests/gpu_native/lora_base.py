@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import shutil
 import struct
-from serve.training import backward
+from kernels.capture.training import backward
 from tests.gpu_native import lora_pointwise as lora_pointwise_native
 
 
@@ -13,7 +13,7 @@ def prepare(base, compiled, model_input, output):
 
     base, compiled, output = map(Path, (base, compiled, output))
     source = json.loads((compiled / "lora-pointwise.json").read_text())
-    from serve.training.reference import verify
+    from kernels.capture.training.reference import verify
 
     model_input = Path(model_input)
     pins = verify(dict(manifest=str(model_input)))

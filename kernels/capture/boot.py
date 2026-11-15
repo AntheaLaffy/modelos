@@ -61,7 +61,7 @@ def build(output, firmware, ptxas, captured=None):
 
     pins = dict(
         line.split("=", 1)
-        for line in committed("serve/sources.env").decode().splitlines()
+        for line in committed("kernels/capture/environment/sources.env").decode().splitlines()
         if line and not line.startswith("#")
     )
     public = json.loads(committed("kernels/capture/environment/pins.json"))

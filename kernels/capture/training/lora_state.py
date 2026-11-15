@@ -258,7 +258,7 @@ def emit(directory, output, forward=None):
                     raise ValueError("Adam moment exceeds linked payload: " + row["name"] + "." + kind)
     probe = None
     if forward is not None:
-        from serve.training.reference import recipe
+        from kernels.capture.training.reference import recipe
         meta_path, loss_path = Path(forward["reference"]), Path(forward["loss_reference"])
         meta, losses = json.loads(meta_path.read_text()), json.loads(loss_path.read_text())
         inputs = json.loads((meta_path.parent / "inputs.json").read_text())
@@ -281,7 +281,7 @@ def emit(directory, output, forward=None):
             tolerance=settings["loss_tolerance"], reference_observations=reference_observations,
             boundary="actual combined LoRA forward on retained state; host-computed diagnostic loss only, no native training transition/backward/optimizer")
     if probe and forward.get("loss_gradient"):
-        from serve.training.loss_image import qualified
+        from kernels.capture.training.loss_image import qualified
         gradient = forward["loss_gradient"]
         evidence = qualified(Path(gradient["compiled"]))
         logits = Path(gradient["logits"])
@@ -341,7 +341,7 @@ def emit(directory, output, forward=None):
            + ",".join(map(str, probe["input_ids"])) + "};\nstatic const u64 training_forward_labels[]={"
            + ",".join(map(str, probe["labels"])) + "};\n" if probe else "#define MOS_TRAINING_FORWARD 0U\n"))
     if probe:
-        from serve.training.loss_image import emit_programs, program_description
+        from kernels.capture.training.loss_image import emit_programs, program_description
         programs = []
         for name, description in (("post_norm_gradient", "post_norm.json"),
                                   ("attention_output_gradient", "output.json"),
@@ -352,10 +352,10 @@ def emit(directory, output, forward=None):
             if probe.get(name):
                 programs.append(({"attention_gradient":"attention_backward","layer_gradient":"layer_backward"}.get(name,name), program_description(probe[name]["compiled"], description)))
         if probe.get("backbone_gradient"):
-            from serve.training.backbone import native_programs
+            from kernels.capture.training.backbone import native_programs
             programs.extend(native_programs(probe["backbone_gradient"]["compiled"]))
         if probe.get("optimizer"):
-            from serve.training.optimizer import native_programs as optimizer_programs
+            from kernels.capture.training.optimizer import native_programs as optimizer_programs
             programs.extend(optimizer_programs(probe['optimizer']['compiled'],probe['optimizer']['backbone']))
         if programs:
             with header.open("a") as stream:

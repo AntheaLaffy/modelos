@@ -12,7 +12,7 @@ from eval import stock
 from eval.baselines import command
 from eval.guest import STOP, launch, vendor
 from eval.result import save, source_identity
-from serve.training.reference import verify
+from kernels.capture.training.reference import verify
 
 
 def execute(job, config):
@@ -22,13 +22,13 @@ def execute(job, config):
     loss_backward = config.get("loss_backward") is not None
     head_backward = config.get("head_backward") is not None
     if head_backward:
-        from serve.training.head_backward import validate_config as validate_head
+        from kernels.capture.training.head_backward import validate_config as validate_head
         validate_head(config)
     if loss_backward:
-        from serve.training.loss_backward import validate_config as validate_loss
+        from kernels.capture.training.loss_backward import validate_config as validate_loss
         validate_loss(config)
     if optimizer or lora:
-        from serve.training.optimizer import validate_config
+        from kernels.capture.training.optimizer import validate_config
         validate_config(dict(config, optimizer=config["lora_scale_add"]) if lora else config)
     if config.get("after_modelos") and head_backward:
         operation=config["head_backward"].get("operation")
@@ -60,7 +60,7 @@ def execute(job, config):
     try:
         cache = root / "cache"
         _, env = command("sglang-stock", Path(config["manifest"]).parent / "model", cache,
-                         Path(__file__).resolve().parents[2])
+                         Path(__file__).resolve().parents[1])
         for name in ("home", "tmp", "triton", "inductor"):
             (cache / name).mkdir(parents=True, exist_ok=True)
         env.update(MODELOS_SOURCE_COMMIT=source_identity()["commit"],

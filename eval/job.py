@@ -514,11 +514,11 @@ def run(job):
                 if inputs.get("capabilities"):
                     verify(inputs["capabilities"])
                 if inputs.get("offload_oracle"):
-                    from serve.offload.oracle import execute as source_oracle
+                    from eval.strata.oracle import execute as source_oracle
 
                     r["offload_oracle"] = source_oracle(job, inputs["offload_oracle"])
                 if inputs.get("training_reference") and not inputs["training_reference"].get("after_modelos"):
-                    from serve.training.job import execute as training_reference
+                    from eval.training import execute as training_reference
 
                     r["training_reference"] = training_reference(job, inputs["training_reference"])
                 if inputs.get("strata_baseline"):
@@ -650,7 +650,7 @@ def run(job):
 
                         r["idle_comparison"] = compare(r["guests"])
                 if inputs.get("training_reference", {}).get("after_modelos"):
-                    from serve.training.job import execute as training_reference
+                    from eval.training import execute as training_reference
                     r["training_reference"] = training_reference(job, inputs["training_reference"])
                 for key in ("perf", "capabilities"):
                     if inputs.get(key):
@@ -717,19 +717,19 @@ def enqueue(job, inputs, wait, commit):
         names.append("tests/idle.py")
     if inputs.get("training_reference"):
         names += [
-            "serve/training/reference.py",
-            "serve/training/head_backward.py",
-            "serve/training/attention_backward.py",
-            "serve/training/projection_backward.py",
-            "serve/training/backbone.py",
-            "serve/training/optimizer.py",
-            "serve/training/loss_backward.py",
+            "kernels/capture/training/reference.py",
+            "kernels/capture/training/head_backward.py",
+            "kernels/capture/training/attention_backward.py",
+            "kernels/capture/training/projection_backward.py",
+            "kernels/capture/training/backbone.py",
+            "kernels/capture/training/optimizer.py",
+            "kernels/capture/training/loss_backward.py",
             "kernels/capture/recording/abi.py",
-            "serve/training/lora_pointwise.py",
-            "serve/training/lora_strided.py",
-            "serve/training/job.py",
-            "serve/training/recipe.json",
-            "serve/training/text.txt",
+            "kernels/capture/training/lora_pointwise.py",
+            "kernels/capture/training/lora_strided.py",
+            "eval/training.py",
+            "kernels/capture/training/recipe.json",
+            "kernels/capture/training/text.txt",
             "eval/baselines.py",
         ]
     native_inputs = inputs.get("native_kernel", {})
@@ -740,13 +740,13 @@ def enqueue(job, inputs, wait, commit):
         names += [
             "eval/native.py",
             "tests/gpu_native/fixtures.py",
-            "serve/training/backward.py",
-            "serve/training/optimizer.py",
-            "serve/training/head_backward.py",
-            "serve/training/attention_backward.py",
-            "serve/training/projection_backward.py",
-            "serve/training/backbone.py",
-            "serve/training/loss_backward.py",
+            "kernels/capture/training/backward.py",
+            "kernels/capture/training/optimizer.py",
+            "kernels/capture/training/head_backward.py",
+            "kernels/capture/training/attention_backward.py",
+            "kernels/capture/training/projection_backward.py",
+            "kernels/capture/training/backbone.py",
+            "kernels/capture/training/loss_backward.py",
             "kernels/capture/recording/abi.py",
             "tests/gpu_native/optimizer.py",
             "tests/gpu_native/lora_forward.py",
@@ -763,10 +763,10 @@ def enqueue(job, inputs, wait, commit):
         if native_inputs.get("attention_inventory"):
             names += ["kernels/capture/attention.py"]
     if inputs.get("strata_baseline"):
-        names += ["eval/strata_baseline.py", "serve/offload/oracle.py", "eval/strata/bench.py",
+        names += ["eval/strata_baseline.py", "eval/strata/oracle.py", "eval/strata/bench.py",
                   "eval/strata/observe.py", "eval/strata/http_client.py"]
     if inputs.get("offload_oracle"):
-        names += ["serve/offload/oracle.py", "eval/strata/bench.py"]
+        names += ["eval/strata/oracle.py", "eval/strata/bench.py"]
     if inputs.get("native_producer"):
         names += ["eval/producer.py", "kernels/capture/replay.py"]
         if inputs['native_producer'].get('format') == 'modelos-vllm8b-rotary-producer-v1':
@@ -1115,7 +1115,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
                 inputs["lifecycle"] = freeze_perf(lifecycle_config, owned_storage, job)
             training_config = capabilities.pop("training_reference", None)
             if training_config is not None:
-                from serve.training.reference import freeze as freeze_training
+                from kernels.capture.training.reference import freeze as freeze_training
 
                 inputs["training_reference"] = freeze_training(training_config, owned_storage)
             offload_config = capabilities.pop("offload_oracle", None)
@@ -1124,7 +1124,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
                     raise RuntimeError(
                         "Offload source oracle deferred: existing GPU recovery marker " + str(STOP)
                     )
-                from serve.offload.oracle import freeze as freeze_source_oracle
+                from eval.strata.oracle import freeze as freeze_source_oracle
 
                 inputs["offload_oracle"] = freeze_source_oracle(offload_config, owned_storage)
             native_config = capabilities.pop("native_kernel", None)

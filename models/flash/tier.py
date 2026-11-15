@@ -2,7 +2,7 @@
 import json
 import struct
 from pathlib import Path
-from serve.offload.catalog import key
+from kernels.capture.image.catalog import key
 from kernels.capture.offload.initial_sources import Initial
 
 HEADER=struct.Struct('<8sIIQ6I16s')

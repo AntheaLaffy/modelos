@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
 from eval import artifacts, boundary, gates, health, job, perf, result, stock
-from serve.offload.checkpoint_test_support import placement_object
+from tests.support.checkpoint import placement_object
 from eval.process import client_group
 
 
@@ -371,7 +371,7 @@ finally:os.close(fd)
         self.assertIsNone(pair(dict(closed=[a, a]), dict(closed=[b]))[0]['b_vs_a_percent'])
 
     def test_backbone_readback_joins_disjoint_fenced_layer_extents(self):
-        from serve.training.backbone import collect
+        from kernels.capture.training.backbone import collect
         from types import SimpleNamespace
         import shlex
         with tempfile.TemporaryDirectory() as temporary:
@@ -394,7 +394,7 @@ finally:os.close(fd)
             self.assertEqual([row['observed_bytes'] for row in measured['readbacks']],[4,4])
 
     def test_bf16_file_comparison_crosses_stream_chunk_boundary(self):
-        from serve.training.backward import metrics_files
+        from kernels.capture.training.backward import metrics_files
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);reference=root/"reference.bf16";actual=root/"actual.bf16"
             prefix=b"\x80\x3f"*(1<<19)
@@ -407,8 +407,8 @@ finally:os.close(fd)
             self.assertEqual(result["max_absolute"],1.0)
 
     def test_attention_freeze_keeps_image_before_native_operands_exist(self):
-        from serve.training.head_backward import freeze
-        from serve.training.reference import recipe
+        from kernels.capture.training.head_backward import freeze
+        from kernels.capture.training.reference import recipe
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -441,7 +441,7 @@ finally:os.close(fd)
 
     def test_training_image_preserves_weights_and_all_compiler_programs(self):
         from kernels.capture.image.native_image import HEADER, PAGE
-        from serve.training.loss_image import prepare_derivative, prepare_program_catalog
+        from kernels.capture.training.loss_image import prepare_derivative, prepare_program_catalog
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -493,7 +493,7 @@ finally:os.close(fd)
             self.assertEqual((source / "image.bin").read_bytes(), original)
 
     def test_optimizer_span_includes_padded_matrix_row_gaps(self):
-        from serve.training.optimizer import tensor_span
+        from kernels.capture.training.optimizer import tensor_span
         from types import SimpleNamespace
         padded_view=SimpleNamespace(shape=(2048,8),stride=lambda:(128,1),element_size=lambda:2,numel=lambda:2048*8)
         self.assertEqual(tensor_span(padded_view),(0,524048))
@@ -501,7 +501,7 @@ finally:os.close(fd)
         self.assertEqual(tensor_span(contiguous),(0,65536))
 
     def test_native_gradient_adam_freeze_preserves_the_actual_inputs(self):
-        from serve.training import reference
+        from kernels.capture.training import reference
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);source=root/'source';source.mkdir();storage=root/'storage';storage.mkdir()
             (source/'inputs.json').write_text(json.dumps(dict(input_ids=[[1,2]],labels=[[2,3]])))
@@ -531,7 +531,7 @@ finally:os.close(fd)
             self.assertTrue(os.path.samefile(frozen['native_layout'],source/'state.json'))
 
     def test_training_worker_cli_preserves_performance_state_and_sample_count(self):
-        from serve.training import reference
+        from kernels.capture.training import reference
         from unittest.mock import patch
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -544,7 +544,7 @@ finally:os.close(fd)
             execute.assert_called_once_with(settings,str(root/'output'))
 
     def test_training_inputs_freeze_and_report_label_alignment(self):
-        from serve.training import reference
+        from kernels.capture.training import reference
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -584,7 +584,7 @@ finally:os.close(fd)
 
     def test_backward_observes_tolerance_nonfinite_and_zero_padding(self):
         import struct
-        from serve.training.backward import metrics
+        from kernels.capture.training.backward import metrics
 
         case = dict(adapter="actual-shape-test", role="a_gradient", shape=[2, 2, 1],
                     valid_columns=2, output_payload=dict(bytes=8))
@@ -602,7 +602,7 @@ finally:os.close(fd)
         self.assertEqual(comparison["failures"], 1)
 
     def test_training_inventory_correlates_shapes_and_preserves_absent_trace(self):
-        from serve.training.reference import inventory
+        from kernels.capture.training.reference import inventory
 
         trace = dict(
             traceEvents=[
@@ -631,15 +631,15 @@ finally:os.close(fd)
             with patch.object(job.subprocess, "call", return_value=0):
                 self.assertEqual(job.enqueue(root, inputs, True, "fixture"), 0)
             for name in [
-                "serve/training/reference.py",
-                "serve/training/head_backward.py",
-                "serve/training/attention_backward.py",
-                "serve/training/optimizer.py",
-                "serve/training/loss_backward.py",
+                "kernels/capture/training/reference.py",
+                "kernels/capture/training/head_backward.py",
+                "kernels/capture/training/attention_backward.py",
+                "kernels/capture/training/optimizer.py",
+                "kernels/capture/training/loss_backward.py",
                 "kernels/capture/recording/abi.py",
-                "serve/training/job.py",
-                "serve/training/recipe.json",
-                "serve/training/text.txt",
+                "eval/training.py",
+                "kernels/capture/training/recipe.json",
+                "kernels/capture/training/text.txt",
             ]:
                 self.assertEqual(
                     (root / "source" / name).read_bytes(), (job.REPO / name).read_bytes()
@@ -647,7 +647,7 @@ finally:os.close(fd)
 
     def test_gradient_export_separates_fixed_grid_from_cuda_operands(self):
         from types import SimpleNamespace
-        from serve.training.loss_backward import interpret_launch
+        from kernels.capture.training.loss_backward import interpret_launch
         tensors = (object(), object(), object())
         runner = SimpleNamespace(inductor_meta=dict(extra_launcher_args=["_grid_0", "_grid_1", "_grid_2"]),
             _interpret_args_grid=lambda args, config: (args[:-3], tuple(args[-3:])))
@@ -662,7 +662,7 @@ finally:os.close(fd)
             interpret_launch(runner, (*tensors,64,1,1), {}, SimpleNamespace(config=None))
 
     def test_head_export_observes_reduction_only_and_unbound_temporary(self):
-        from serve.training.head_backward import validate_programs
+        from kernels.capture.training.head_backward import validate_programs
         sizes = dict(loss_gradient=12, head_weight=24, hidden_gradient=16)
         complete = dict(buffers={name: dict(bytes=size) for name, size in sizes.items()},
             observed_calls=[dict(parameters=[dict(buffer=name) for name in sizes])])
@@ -680,13 +680,13 @@ finally:os.close(fd)
                 forward=dict(loss_gradient=dict(compiled="fixture")))))
             with patch.object(job.subprocess, "call", return_value=0):
                 self.assertEqual(job.enqueue(root, inputs, True, "fixture"), 0)
-            frozen = root / "source/serve/training/loss_backward.py"
-            self.assertEqual(frozen.read_bytes(), (job.REPO / "serve/training/loss_backward.py").read_bytes())
-            code = "import serve.training.loss_backward as m; print(m.__file__)"
+            frozen = root / "source/kernels/capture/training/loss_backward.py"
+            self.assertEqual(frozen.read_bytes(), (job.REPO / "kernels/capture/training/loss_backward.py").read_bytes())
+            code = "import kernels.capture.training.loss_backward as m; print(m.__file__)"
             imported = subprocess.check_output([sys.executable, "-c", code], cwd=root / "source", text=True)
             self.assertEqual(Path(imported.strip()), frozen)
-            frozen_head = root / "source/serve/training/head_backward.py"
-            self.assertEqual(frozen_head.read_bytes(), (job.REPO / "serve/training/head_backward.py").read_bytes())
+            frozen_head = root / "source/kernels/capture/training/head_backward.py"
+            self.assertEqual(frozen_head.read_bytes(), (job.REPO / "kernels/capture/training/head_backward.py").read_bytes())
 
     def test_recorded_guest_command_retains_normalization_with_host_limit_exemption(self):
         from eval.guest import normalize
@@ -2450,7 +2450,7 @@ except BlockingIOError:sys.exit(7)
             boot_media.assert_not_called()
             self.assertFalse(inputs["build"] or inputs["uefi"] or inputs["nvme"])
             self.assertNotIn("capabilities", inputs)
-            self.assertIn("serve/offload/oracle.py", inputs["source_files"])
+            self.assertIn("eval/strata/oracle.py", inputs["source_files"])
             self.assertEqual(Path(inputs["offload_oracle"]["disk"]).read_bytes(), b"original-pack")
             marker = root / "recovery"
             marker.write_text("prior observed health failure")

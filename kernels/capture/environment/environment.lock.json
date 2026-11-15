@@ -385,7 +385,7 @@
       "bytes": 1539500389,
       "kind": "tree",
       "recipe": "linux",
-      "provenance": "Canonical clean Linux-derived source, serve/sources.env @ 4961867df00b5fd1567f28e61cec5dde5487f62d",
+      "provenance": "Canonical clean Linux-derived source, kernels/capture/environment/sources.env @ 4961867df00b5fd1567f28e61cec5dde5487f62d",
       "source": {
         "kind": "git",
         "url": "https://github.com/yunwei37/linux.git",

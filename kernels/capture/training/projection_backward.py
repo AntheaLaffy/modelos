@@ -31,8 +31,8 @@ def layer_derivative(x,zq,zv,weight,aq,bq,av,bv,upstream,raw,rotated,
     query_weight,key_weight,rope,*,settings,dimensions,epsilon,include_input_norm=True):
     """Compose one dense layer adjoint from the actual forward tape."""
     import torch
-    from serve.training.head_backward import silu_gradient,post_norm_gradient
-    from serve.training.attention_backward import derivative as attention_derivative,qk_norm_rope_derivative
+    from kernels.capture.training.head_backward import silu_gradient,post_norm_gradient
+    from kernels.capture.training.attention_backward import derivative as attention_derivative,qk_norm_rope_derivative
     mlp_gradient=torch.mm(silu_gradient(torch.mm(upstream,down_weight),gate_up),gate_up_weight)
     residual_gradient=post_norm_gradient(mlp_gradient,upstream,post_hidden,post_residual,post_norm_weight,epsilon)
     attention_gradient=torch.mm(residual_gradient,output_weight)
@@ -50,10 +50,10 @@ def run(config,output):
     from torch._inductor import codecache
     from torch._inductor import config as compiler_config
     from eval.result import source_identity
-    from serve.training.attention_backward import comparison
-    from serve.training.head_backward import validate_config,TOLERANCE
-    from serve.training.loss_backward import export,save_tensor
-    from serve.training.reference import recipe,versions,write
+    from kernels.capture.training.attention_backward import comparison
+    from kernels.capture.training.head_backward import validate_config,TOLERANCE
+    from kernels.capture.training.loss_backward import export,save_tensor
+    from kernels.capture.training.reference import recipe,versions,write
 
     mode=validate_config(config)
     image=json.loads(Path(mode['image']).read_text())

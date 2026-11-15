@@ -11,13 +11,13 @@ from pathlib import Path
 import re
 import sys
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 TOLERANCE = dict(absolute=1e-8, relative=0.02)
 
 
 def validate_config(config):
-    from serve.training.reference import verify
+    from kernels.capture.training.reference import verify
 
     verify(config)
     mode = config["loss_backward"]
@@ -181,7 +181,7 @@ def export(codecache, previous, compiled, inputs, output,
 
 
 def run(config, output):
-    from serve.training.reference import recipe, versions, write
+    from kernels.capture.training.reference import recipe, versions, write
     from eval.result import source_identity
     import torch
     from torch._inductor import codecache

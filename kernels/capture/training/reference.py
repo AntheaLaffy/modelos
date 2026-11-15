@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import sys
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
 
@@ -108,7 +108,7 @@ def freeze(config, storage):
     for component in ("optimizer", "lora_scale_add"):
         if component not in config:
             continue
-        from serve.training.optimizer import validate_config
+        from kernels.capture.training.optimizer import validate_config
         mode = validate_config(dict(config, optimizer=config[component]))
         if mode.get("native_gradient"):
             source=mode["native_gradient"];directory=storage/"training-native-gradient";directory.mkdir()
@@ -127,14 +127,14 @@ def freeze(config, storage):
                 layout=storage/"training-parameter-layout.json";os.link(mode["native_layout"],layout)
                 frozen[component]["native_layout"]=str(layout)
     if "loss_backward" in config:
-        from serve.training.loss_backward import validate_config
+        from kernels.capture.training.loss_backward import validate_config
         mode = validate_config(config)
         logits, receipt = storage / "training-loss-logits.bf16", storage / "training-loss-receipt.json"
         os.link(mode["logits"], logits)
         os.link(mode["receipt"], receipt)
         frozen["loss_backward"] = dict(logits=str(logits), receipt=str(receipt), producer_commit=mode["producer_commit"])
     if "head_backward" in config:
-        from serve.training.head_backward import freeze as freeze_head
+        from kernels.capture.training.head_backward import freeze as freeze_head
         frozen["head_backward"] = freeze_head(config, storage)
     if config.get('performance'):
         performance=dict(config['performance'])

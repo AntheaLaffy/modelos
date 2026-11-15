@@ -1100,62 +1100,62 @@ def collect_training_forward(vm, config):
             model_objects=1, views=84, compute_fenced=True, readback_fenced=True, mmu_retired=True,
             boundary="Actual native x/z from all28 layers, separate owner Tensor with84 views; finite and padded ranks checked. No reference activations, backward or gradients substituted.")
     if probe.get("loss_gradient"):
-        from serve.training.loss_backward import collect_native
+        from kernels.capture.training.loss_backward import collect_native
         result["loss_gradient"] = collect_native(vm,probe,path,physical,log)
     if probe.get("head_gradient"):
-        from serve.training.head_backward import collect_native as collect_head
+        from kernels.capture.training.head_backward import collect_native as collect_head
         result["head_gradient"] = collect_head(vm,probe,log)
     if probe.get("norm_gradient"):
-        from serve.training.head_backward import collect_native_norm
+        from kernels.capture.training.head_backward import collect_native_norm
         result["norm_gradient"] = collect_native_norm(vm,probe,log)
     if probe.get("down_gradient"):
-        from serve.training.head_backward import collect_native_down
+        from kernels.capture.training.head_backward import collect_native_down
         result["down_gradient"] = collect_native_down(vm,probe,log)
     if probe.get("silu_gradient"):
-        from serve.training.head_backward import collect_native_silu
+        from kernels.capture.training.head_backward import collect_native_silu
         result["silu_gradient"] = collect_native_silu(vm,probe,log)
     if probe.get("gate_up_gradient"):
-        from serve.training.head_backward import collect_native_gate_up
+        from kernels.capture.training.head_backward import collect_native_gate_up
         result["gate_up_gradient"] = collect_native_gate_up(vm,probe,log)
     if probe.get("post_norm_gradient"):
-        from serve.training.head_backward import collect_native_norm
+        from kernels.capture.training.head_backward import collect_native_norm
         result["post_norm_gradient"] = collect_native_norm(vm,probe,log,post=True)
     if probe.get("attention_output_gradient"):
-        from serve.training.head_backward import collect_native_projection
+        from kernels.capture.training.head_backward import collect_native_projection
         result["attention_output_gradient"] = collect_native_projection(vm, probe, log,
             name="attention_output_gradient", prefix="output", wire="OUTPUT",
             upstream="training-post-norm-gradient.bf16")
     if probe.get("attention_gradient"):
-        from serve.training.head_backward import collect_native_projection
+        from kernels.capture.training.head_backward import collect_native_projection
         result["attention_gradient"] = collect_native_projection(vm, probe, log,
             name="attention_gradient", prefix="attention", wire="ATTENTION",
             upstream="training-output-gradient.bf16")
     if probe.get("qk_norm_rope_gradient"):
-        from serve.training.head_backward import collect_native_projection
+        from kernels.capture.training.head_backward import collect_native_projection
         result["qk_norm_rope_gradient"] = collect_native_projection(vm, probe, log,
             name="qk_norm_rope_gradient", prefix="qk_norm_rope", wire="QK_NORM_ROPE",
             upstream="training-attention-gradient.bf16")
     if probe.get("qkv_projection_gradient"):
-        from serve.training.head_backward import collect_native_projection
+        from kernels.capture.training.head_backward import collect_native_projection
         result["qkv_projection_gradient"] = collect_native_projection(vm, probe, log,
             name="qkv_projection_gradient", prefix="qkv", wire="QKV",
             upstream="training-qk_norm_rope-gradient.bf16")
     if probe.get("layer_gradient"):
-        from serve.training.head_backward import collect_native_projection
+        from kernels.capture.training.head_backward import collect_native_projection
         result["layer_gradient"] = collect_native_projection(vm,probe,log,
             name="layer_gradient",prefix="layer",wire="LAYER",
             upstream="training-final-norm-gradient.bf16")
     if probe.get("backbone_gradient"):
-        from serve.training.backbone import collect
+        from kernels.capture.training.backbone import collect
         result["backbone_gradient"]=collect(vm,probe,log)
     if probe.get("attention_inputs"):
-        from serve.training.attention_backward import collect_inputs
+        from kernels.capture.training.attention_backward import collect_inputs
         result["attention_inputs"] = collect_inputs(vm, probe, log)
     if step == 0:
         result.update(native_initial_loss=loss, reference_initial_loss=reference)
     save(vm.run_dir / ("training-initial-forward.json" if step == 0 else "training-restored-forward.json"), result)
     if probe.get("optimizer"):
-        from serve.training.optimizer import collect_mutations
+        from kernels.capture.training.optimizer import collect_mutations
         result["optimizer"]=collect_mutations(vm,probe,log)
     return result
 
@@ -1310,7 +1310,7 @@ def compare(log, config, oracle_result, output_dir=None):
         result["argmax"]["shape"] = manifest["argmax"]["shape"]
         result["argmax"]["cpu_exact"] = expected.get("cpu_exact")
     if "training_backward" in manifest:
-        from serve.training.backward import compare as compare_backward
+        from kernels.capture.training.backward import compare as compare_backward
         result["training_backward"] = compare_backward(Path(config["bundle"]), manifest,
                                                        oracle_result["training_backward"], output_dir)
     if "training_lora_forward" in manifest:

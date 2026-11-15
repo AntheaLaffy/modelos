@@ -17,7 +17,7 @@ import struct
 from pathlib import Path
 
 from kernels.capture.image.ext4 import Ext4
-from serve.offload.catalog import GEOMETRY as BLOCKS
+from kernels.capture.image.catalog import GEOMETRY as BLOCKS
 
 # Per-layer tensors Prefill::run_impl reads, by their name after "blk.N.".
 ROLES = [

@@ -338,7 +338,7 @@ def main():
                 str(paths["venvs"] / "perf-sglang/bin/python"),
                 "-c",
                 "import sys,json;sys.path.insert(0,sys.argv[1]);"
-                "from serve.training.reference import prepare;"
+                "from kernels.capture.training.reference import prepare;"
                 "print(json.dumps(prepare(sys.argv[2],sys.argv[3])))",
                 ROOT,
                 args.training,

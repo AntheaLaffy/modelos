@@ -123,7 +123,7 @@ def freeze(config, storage):
         result["prompt_ids"] = str(shutil.copy2(config["prompt_ids"], Path(storage) / "prompt-ids.json"))
     if config.get('capture'):
         from importlib import import_module
-        result['capture']=import_module('serve.offload.source_capture').freeze(config['capture'],Path(storage))
+        result['capture']=import_module('eval.strata.capture').freeze(config['capture'],Path(storage))
     return result
 
 

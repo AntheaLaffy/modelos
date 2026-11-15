@@ -10,13 +10,13 @@ from pathlib import Path
 import re
 import sys
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 TOLERANCE = dict(absolute=1e-6, relative=0.02)
 
 
 def validate_config(config):
-    from serve.training.reference import verify
+    from kernels.capture.training.reference import verify
 
     verify(config)
     mode = config["head_backward"]
@@ -104,21 +104,21 @@ def head_gradient(loss_gradient, head_weight):
 
 def run(config, output):
     if config["head_backward"].get("operation")=="backbone":
-        from serve.training.backbone import run as run_backbone
+        from kernels.capture.training.backbone import run as run_backbone
         return run_backbone(config,output)
     if config["head_backward"].get("operation") in ("qkv","layer"):
-        from serve.training.projection_backward import run as run_projection
+        from kernels.capture.training.projection_backward import run as run_projection
         return run_projection(config,output)
     if config["head_backward"].get("operation") in ("attention", "qk_norm_rope"):
-        from serve.training.attention_backward import run as run_attention
+        from kernels.capture.training.attention_backward import run as run_attention
         return run_attention(config, output)
     if config["head_backward"].get("operation") == "silu":
         return run_silu(config, output)
     if config["head_backward"].get("operation") in ("final_norm", "post_norm"):
         return run_norm(config, output)
     from eval.result import source_identity
-    from serve.training.reference import recipe, versions, write
-    from serve.training.loss_backward import export, save_tensor
+    from kernels.capture.training.reference import recipe, versions, write
+    from kernels.capture.training.loss_backward import export, save_tensor
     import torch
     from torch._inductor import codecache
     from torch._inductor import config as compiler_config
@@ -214,8 +214,8 @@ def post_norm_gradient(upstream,skip,hidden,residual,weight,epsilon):
 
 def run_norm(config, output):
     from eval.result import source_identity
-    from serve.training.reference import recipe, versions, write
-    from serve.training.loss_backward import export, save_tensor
+    from kernels.capture.training.reference import recipe, versions, write
+    from kernels.capture.training.loss_backward import export, save_tensor
     import torch
     from torch._inductor import codecache
     from torch._inductor import config as compiler_config
@@ -301,8 +301,8 @@ def silu_gradient(upstream,gate_up):
 
 def run_silu(config,output):
     from eval.result import source_identity
-    from serve.training.reference import versions,write
-    from serve.training.loss_backward import export,save_tensor
+    from kernels.capture.training.reference import versions,write
+    from kernels.capture.training.loss_backward import export,save_tensor
     import torch
     from torch._inductor import codecache
     from torch._inductor import config as compiler_config
@@ -559,7 +559,7 @@ def collect_native_projection(vm, probe, log, *, name, prefix, wire, upstream):
     """Read an Image-program Gradient using the shared BF16 comparison."""
     import filecmp
     import struct
-    from serve.training.backward import metrics
+    from kernels.capture.training.backward import metrics
 
     mode = probe[name]
     root = Path(mode["compiled"])
