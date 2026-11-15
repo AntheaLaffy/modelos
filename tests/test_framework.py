@@ -2081,7 +2081,7 @@ except BlockingIOError:sys.exit(7)
     def test_vllm_entry_library_checks_evidence_and_packs_no_argument_values(self):
         import copy,hashlib
         from unittest.mock import patch
-        from kernels.capture.image import native_vllm
+        from kernels.capture.image import entry_library
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);capture=root/'capture';capture.mkdir()
             # Host metadata fixture only: no GPU instructions or executable
@@ -2099,9 +2099,9 @@ except BlockingIOError:sys.exit(7)
             unknown=copy.deepcopy(kernel);unknown['arguments_match_observed_entry']=False
             data=dict(mutations=0,gaps=0,executions=[dict(pid=11,kernels=[kernel,copy.deepcopy(kernel),unknown])])
             report=root/'report.json';report.write_text(json.dumps(data))
-            with patch.object(native_vllm.inventory,'elf_sections',return_value=({'.text.original-entry':{}},[])), \
-                 patch.object(native_vllm.inventory,'parameter_layout',return_value=layout):
-                manifest,evidence=native_vllm.prepare(capture,report,root/'bank')
+            with patch.object(entry_library.inventory,'elf_sections',return_value=({'.text.original-entry':{}},[])), \
+                 patch.object(entry_library.inventory,'parameter_layout',return_value=layout):
+                manifest,evidence=entry_library.prepare(capture,report,root/'bank')
                 self.assertEqual((evidence['entries'],evidence['accepted_launches'],evidence['excluded_launches']),(1,2,1))
                 self.assertFalse(evidence['complete_schedule'])
                 self.assertEqual((root/'bank/programs.bin').read_bytes(),blob)
@@ -2126,13 +2126,13 @@ except BlockingIOError:sys.exit(7)
                 case(lambda d:selected(d)['provenance']['launch'].update(parameters=[]))
                 for bad in cases:
                     report.write_text(json.dumps(bad))
-                    with self.assertRaises(ValueError):native_vllm.collect(capture,report)
+                    with self.assertRaises(ValueError):entry_library.collect(capture,report)
                 data['executions'][0]['kernels']=[unknown];report.write_text(json.dumps(data))
-                with self.assertRaisesRegex(ValueError,'No verified'):native_vllm.collect(capture,report)
+                with self.assertRaisesRegex(ValueError,'No verified'):entry_library.collect(capture,report)
 
     def test_vllm_entry_library_preserves_all_actual_qualified_r7_cubins(self):
         import hashlib
-        from kernels.capture.image.native_vllm import prepare
+        from kernels.capture.image.entry_library import prepare
         job=Path('/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r7')
         if not (job/'provenance-r2.json').is_file():
             self.skipTest('external corrected r7 capture absent; portable admission checks still run')

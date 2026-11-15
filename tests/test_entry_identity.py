@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from kernels.capture.recording.entry_identity import fingerprint
-from kernels.capture.image import native_vllm
+from kernels.capture.image import entry_library
 
 
 def metadata_fixture(root, *, label="internal-a", shift=0, external=False, addend=0):
@@ -92,32 +92,32 @@ class EntryIdentity(unittest.TestCase):
                     modules_unsaved=0,parse_errors=0,activity_records_dropped=0,observer_issue_examples=[])))
             inventory_receipt(1)
             save()
-            with patch.object(native_vllm.inventory,"elf_sections",return_value=({".text.original":{}},[])), \
-                 patch.object(native_vllm.inventory,"parameter_layout",return_value=layout):
-                with self.assertRaisesRegex(ValueError,"No verified"):native_vllm.collect(capture,report)
+            with patch.object(entry_library.inventory,"elf_sections",return_value=({".text.original":{}},[])), \
+                 patch.object(entry_library.inventory,"parameter_layout",return_value=layout):
+                with self.assertRaisesRegex(ValueError,"No verified"):entry_library.collect(capture,report)
                 for invalid in (1,"yes",None):
                     with self.assertRaisesRegex(ValueError,"boolean"):
-                        native_vllm.collect(capture,report,infer_entries=invalid)
-                entries,evidence=native_vllm.collect(capture,report,infer_entries=True)
+                        entry_library.collect(capture,report,infer_entries=invalid)
+                entries,evidence=entry_library.collect(capture,report,infer_entries=True)
                 self.assertEqual(evidence["selection_proofs"],{"unique_saved_entry":1})
                 self.assertFalse(entries[0]["provenance"]["selection_proof"]["runtime_module_observed"])
                 second=capture/"module-11-43.cubin";second.write_bytes(b"\x7fELFdifferent host metadata, no GPU instructions")
                 with self.assertRaisesRegex(ValueError,"inventory changed"):
-                    native_vllm.collect(capture,report,infer_entries=True)
+                    entry_library.collect(capture,report,infer_entries=True)
                 inventory_receipt(2)
                 with self.assertRaisesRegex(ValueError,"inventory changed"):
-                    native_vllm.collect(capture,report,infer_entries=True)
+                    entry_library.collect(capture,report,infer_entries=True)
                 kernel["loaded_module_candidates"].append(dict(candidate,module_id=43,file=str(second),sha256=hashlib.sha256(second.read_bytes()).hexdigest()));save()
-                with patch.object(native_vllm,"fingerprint",return_value=dict(supported=True,sha256="same-referents")):
-                    entries,evidence=native_vllm.collect(capture,report,infer_entries=True)
+                with patch.object(entry_library,"fingerprint",return_value=dict(supported=True,sha256="same-referents")):
+                    entries,evidence=entry_library.collect(capture,report,infer_entries=True)
                     self.assertEqual(evidence["selection_proofs"],{"equivalent_entries":1})
                     self.assertEqual(len(entries[0]["provenance"]["selection_proof"]["candidate_module_sha256s"]),2)
-                with patch.object(native_vllm,"fingerprint",side_effect=[dict(supported=True,sha256="one"),dict(supported=True,sha256="two")]):
+                with patch.object(entry_library,"fingerprint",side_effect=[dict(supported=True,sha256="one"),dict(supported=True,sha256="two")]):
                     with self.assertRaisesRegex(ValueError,"No verified"):
-                        native_vllm.collect(capture,report,infer_entries=True)
-                with patch.object(native_vllm,"fingerprint",return_value=dict(supported=False,sha256="same-referents")):
+                        entry_library.collect(capture,report,infer_entries=True)
+                with patch.object(entry_library,"fingerprint",return_value=dict(supported=False,sha256="same-referents")):
                     with self.assertRaisesRegex(ValueError,"No verified"):
-                        native_vllm.collect(capture,report,infer_entries=True)
+                        entry_library.collect(capture,report,infer_entries=True)
 
     def test_actual_decode_and_prefill_source_selections_keep_distinct_proof_kinds(self):
         job=Path("/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r7")
@@ -126,7 +126,7 @@ class EntryIdentity(unittest.TestCase):
         for name,counts in [("provenance-r2.json",{"observed_module":578,"unique_saved_entry":216,"equivalent_entries":72}),
                             ("prefill-provenance-r1.json",{"observed_module":338,"unique_saved_entry":41})]:
             with tempfile.TemporaryDirectory() as directory:
-                manifest,evidence=native_vllm.prepare(job/"kernel-capture",job/name,Path(directory)/"bank",infer_entries=True)
+                manifest,evidence=entry_library.prepare(job/"kernel-capture",job/name,Path(directory)/"bank",infer_entries=True)
                 self.assertEqual(evidence["selection_proofs"],counts)
                 self.assertEqual(evidence["accepted_launches"],sum(counts.values()));self.assertEqual(evidence["excluded_launches"],0)
                 self.assertFalse(evidence["complete_schedule"]);self.assertFalse(evidence["external_imports_qualified"])

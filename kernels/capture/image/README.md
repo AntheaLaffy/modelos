@@ -7,6 +7,7 @@ the selected `inputs.json`. Runtime readers and activation live in `os/image`.
 `program_templates` describes original QMD/PB templates; `semaphores` lowers
 declared dependencies. `tokenizer_import` reads original model metadata.
 `paged_programs` and `paged_image` describe the original paged input family.
+`entry_library` admits observed ELF entries without packing captured arguments.
 The model/family/origin identifiers in their data remain the producer's own.
 
 Dependencies are the original immutable checkpoint/capture inputs and the
