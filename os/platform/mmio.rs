@@ -201,5 +201,5 @@ mod kernel;
 #[cfg(feature = "kernel")]
 pub use kernel::map_resource;
 
-// Same request bookkeeping in real processor mailbox service and CPU tests.
+// The one request/acknowledgement bookkeeping a cache/TLB fence uses.
 pub(crate) mod fence;

@@ -7,7 +7,7 @@
 //! ones the C used: the kernel's own segments and a 64-bit code segment, an
 //! IDT whose every vector is the fault stub and whose wake/spurious vectors
 //! are the assembly handlers, and APs woken one at a time by their INIT and
-//! two SIPIs, each park in `role_ap_entry` waiting for a mailbox command.
+//! two SIPIs, each park in `role_ap_entry` until the boot releases it.
 //!
 //! Nothing here allocates, and nothing here is re-entrant: the booting core
 //! runs it once, before the owner loop starts.
@@ -481,7 +481,8 @@ unsafe fn calibrate_tsc() {
 
 /// `role_ap_entry`: what an AP runs after the trampoline jumps to it. It
 /// installs its own GDT/TSS/IDT, reports itself up, waits for the release,
-/// then services its mailbox for the rest of the boot.
+/// then serves the cache/TLB rendezvous for the rest of the boot and sleeps
+/// until one arrives.
 ///
 /// # Safety
 /// Entered by the trampoline with `slot` in `%edi`, on that AP, with the
@@ -500,7 +501,7 @@ pub unsafe extern "C" fn role_ap_entry(slot: u32) -> ! {
     }
 }
 
-// Same atomic generation mechanism used by the real mailbox and CPU tests.
+// The fence's own generation word: an AP acknowledges the generation it saw.
 static CACHE_TLB: crate::platform::mmio::fence::Rendezvous<MAX_CPUS> =
     crate::platform::mmio::fence::Rendezvous::new();
 /// Every online core acknowledged its actual cache/TLB work for this generation.
