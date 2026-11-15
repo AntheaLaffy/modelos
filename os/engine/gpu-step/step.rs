@@ -229,6 +229,10 @@ impl Gpu {
             after: &[],
         }];
         self.task = Some(Step::new_owned(self.serial, &nodes, &[])?);
+        if let Some(native) = self.native.as_mut() {
+            self.task.as_mut().unwrap().post_ready(&mut [&mut native.device])?;
+            return Ok(self.serial);
+        }
         let mut device = GpuDevice {
             context: self.context,
             ticket: &mut self.ticket,
@@ -243,17 +247,24 @@ impl Gpu {
             return Err(Error::Stale);
         }
         if self.ticket.is_none() {
-            let mut device = GpuDevice {
-            context: self.context,
-                ticket: &mut self.ticket,
-                output: &mut [],
-                placement: true,
-            };
-            self.task.as_mut().unwrap().post_ready(&mut [&mut device])?;
+            if let Some(native) = self.native.as_mut() {
+                self.task.as_mut().unwrap().post_ready(&mut [&mut native.device])?;
+            } else {
+                let mut device = GpuDevice {
+                    context: self.context,
+                    ticket: &mut self.ticket,
+                    output: &mut [],
+                    placement: true,
+                };
+                self.task.as_mut().unwrap().post_ready(&mut [&mut device])?;
+            }
             if self.ticket.is_none() {
                 return Ok(false);
             }
         }
+        // A placement Step's Op is a GPU program like any other, so the
+        // native branch in `poll_task` completes it; the empty output slice
+        // matches `count == 0`.
         self.poll_task(&mut [])
     }
     pub(crate) fn poll_gpu(&mut self, output: &mut [u32]) -> Result<bool> {
@@ -268,6 +279,12 @@ impl Gpu {
         }
         // The native device first: it is the same Step protocol over a real
         // Channel, and nothing about it needs the C context.
+        //
+        // `output` is not written here. The C's poll copied tokens into the
+        // caller's buffer; a native Step leaves them where the compiled
+        // Program put them (`Compiled::tokens_address`), because the device
+        // wrote into a mapping the owner already holds. Copying them again
+        // would be a second, uncosted transfer.
         if let Some(native) = self.native.as_mut() {
             let task = self.task.as_mut().ok_or(Error::State)?;
             if self.ticket.is_none() {
