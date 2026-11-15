@@ -884,6 +884,8 @@ All CPU alias/MMIO/PCI/DMA behavior in fixtures remains explicitly simulated.
 Actual entry import/async payload Move+CRC/RAM aliases, live bootstrap Step,
 Native module/weights/KV/MMU initialization and SAME Instance Binding caller
 are still unfinished. Do not label Claim/Clock symbols as completed entry or
-GPU readiness. ONE changed full canonical build now prepares the actual named
-op33 input plus kernel, to be shared by flash's first serial boot. No duplicate
-GPU, healthy serving run or physical replay is launched by codex.
+GPU readiness. The shared full build receipt now records actual20a2a445 and
+emitted126273744B/32297operations including one op33 hardware identity prelude.
+Codex does NOT repeat that build. Read-only cohort r25 confirms the new actual
+input/receipt/source correspondence for flash to consume at first serial boot.
+No duplicate GPU, healthy serving run or physical replay is launched here.

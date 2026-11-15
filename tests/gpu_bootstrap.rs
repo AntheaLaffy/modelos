@@ -918,3 +918,27 @@ fn live_clock_busy_yields_without_timer_publication_or_quarantine() {
     assert_eq!(step.status(), Status::Complete);
     assert!(executor.finish(&step, 0, 0).is_ok());
 }
+
+#[test]
+fn canonical_named_program_publishes_hardware_facts_without_executing_a_device() {
+    // Read the ONE actual generated input. This does NOT read PCI/MMIO, claim
+    // a function, replay firmware or count as a guest/device first-use check.
+    let path = "/workspaces/core/mtp-build/boot/named-boot.bin";
+    let bytes = std::fs::read(path).unwrap();
+    assert_eq!(word(&bytes, 0), 33);
+    let program = Program::parse(&bytes).unwrap();
+    let facts = program.hardware().unwrap();
+    let mut pci = 0;
+    program
+        .visit_accesses(|access| {
+            if let Access::Pci { bdf, .. } = access {
+                assert_eq!(bdf, facts.bdf() as u64);
+                pci += 1;
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert!(pci > 0);
+    assert!(!program.contexts().is_empty());
+    println!("canonical named metadata ONLY: bytes={} identity={:#x} bdf={:#x} bar0={:#x} named_bar2={:#x} declared_vram={} contexts={} pci={} scratch={:?}",bytes.len(),facts.identity(),facts.bdf(),facts.bar0(),facts.bar2(),facts.vram_bytes(),program.contexts().len(),pci,program.scratch());
+}
