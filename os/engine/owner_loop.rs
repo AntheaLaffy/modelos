@@ -1,11 +1,23 @@
 // SPDX-License-Identifier: MIT
 //! The owner's whole loop: for every Instance, poll what fenced, post what may.
 //!
-//! `drive.rs` decides which Instance may take a Step, `turn.rs` runs one
-//! Instance's turn, and `server::cycle.rs` runs the server's stages around
-//! them. This is the composition the C loop's `poll_step` / `post_step` pair
-//! performed: walk the Instances, poll each, then post where a channel is
-//! free.
+//! `drive.rs` decides which Instance may take a Step and `turn.rs` runs one
+//! Instance's turn; this is the composition the C loop's `poll_step` /
+//! `post_step` pair performed, over every Instance rather than one.
+//!
+//! The C cycle's stage order is the order here, and it is not arbitrary -
+//! each stage frees work the next needs:
+//!
+//! 1. **Poll** the Steps in flight. A fence both publishes tokens and frees
+//!    the channel the next Step needs, so polling first is what lets the rest
+//!    of the pass post. `pass` does this for every Instance before posting.
+//! 2. **Admit and post** where a channel is free (`turn`), highest runlist
+//!    first so a device with priority work is not queued behind a low channel.
+//! 3. **Drain** output: a token produced by this pass's fence leaves in the
+//!    same pass rather than waiting for the next.
+//!
+//! Text, the control port and the NIC are the server's own stages around this
+//! one; they run in `os/server` and hand admitted Requests here.
 //!
 //! The walk reads a caller-supplied slice rather than the registry, so the
 //! loop can be driven over any set of Instances - the registry in the image, a
