@@ -42,3 +42,7 @@ path = "../tests/native_image.rs"
 [[example]]
 name = "native-image-decoder"
 path = "../tests/native_decode.rs"
+
+[[test]]
+name = "gpu_execution"
+path = "../tests/gpu_execution.rs"
