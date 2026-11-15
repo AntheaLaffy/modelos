@@ -90,10 +90,14 @@ unsafe fn rsdp(address: u64) -> Option<(u64, usize)> {
 const EFI_INFO: usize = 0x1c0;
 const SYSTAB_LO: usize = EFI_INFO + 4;
 const SYSTAB_HI: usize = EFI_INFO + 24;
-/// The configuration table's entry count and array, in `EFI_SYSTEM_TABLE`,
-/// and one `EFI_CONFIGURATION_TABLE`: a GUID then the table's address.
+/// `EFI_SYSTEM_TABLE`'s number of tables, and the **pointer** to its
+/// configuration array. The array is not in the system table: field 112 holds
+/// its address, which is the word an earlier reader mistook for the array
+/// itself — the array began at 112 and every entry was shifted garbage.
 const SYSTAB_ENTRIES: usize = 104;
 const SYSTAB_CONFIG: usize = 112;
+/// One `EFI_CONFIGURATION_TABLE`: a GUID then the table's address.
+const SYSTAB_HEAD: usize = SYSTAB_CONFIG + 8;
 const CONFIG_ENTRY: usize = 24;
 /// An honest bound: a loader has never published more tables than this.
 const MAX_CONFIG: u64 = 4096;
@@ -140,13 +144,17 @@ unsafe fn efi_system_table() -> Option<u64> {
 /// which is why the BIOS scan below finds nothing on such a guest.
 unsafe fn efi_rsdp() -> Option<u64> {
     let table = efi_system_table()?;
-    let head = physical(table, SYSTAB_CONFIG)?;
+    let head = physical(table, SYSTAB_HEAD)?;
     let entries = u64::from_le_bytes(head[SYSTAB_ENTRIES..SYSTAB_ENTRIES + 8].try_into().unwrap());
     if entries == 0 || entries > MAX_CONFIG {
         return None;
     }
+    let array = u64::from_le_bytes(head[SYSTAB_CONFIG..SYSTAB_HEAD].try_into().unwrap());
+    if array == 0 {
+        return None;
+    }
     let bytes = usize::try_from(entries).ok()?.checked_mul(CONFIG_ENTRY)?;
-    config_rsdp(physical(table + SYSTAB_CONFIG as u64, bytes)?)
+    config_rsdp(physical(array, bytes)?)
 }
 /// What the loader actually handed over, for the boot log. Each field is a
 /// fact the walk below reads; together they say which route can work.
@@ -177,7 +185,7 @@ pub unsafe fn loader() -> Loader {
     facts.signature = ptr::read_unaligned(page.add(EFI_INFO).cast::<u32>());
     facts.system_table = efi_system_table().unwrap_or(0);
     if facts.system_table != 0 {
-        if let Some(head) = physical(facts.system_table, SYSTAB_CONFIG) {
+        if let Some(head) = physical(facts.system_table, SYSTAB_HEAD) {
             facts.entries =
                 u64::from_le_bytes(head[SYSTAB_ENTRIES..SYSTAB_ENTRIES + 8].try_into().unwrap());
         }
