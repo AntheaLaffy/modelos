@@ -39,6 +39,21 @@ mod c_engine {
     pub extern "C" fn mos_engine_instance_placement_post(_: *mut core::ffi::c_void, _: u32, _: u64) -> i32 { -22 }
     #[no_mangle]
     pub extern "C" fn mos_engine_instance_placement_poll(_: *mut core::ffi::c_void, _: u64) -> i32 { 0 }
+    // The queries the owner loop reaches, answered as an idle C context does.
+    #[no_mangle]
+    pub extern "C" fn mos_engine_instance_batch(_: *mut core::ffi::c_void, _: u32, _: u32, _: *const Work, _: *mut u32) -> i32 { -22 }
+    #[no_mangle]
+    pub extern "C" fn mos_engine_instance_channel(_: *mut core::ffi::c_void) -> i32 { -1 }
+    #[no_mangle]
+    pub extern "C" fn mos_engine_instance_prefill_quantum(_: *mut core::ffi::c_void, requested: u32, _: u32, _: *const Work) -> i32 { requested as i32 }
+    #[no_mangle]
+    pub extern "C" fn mos_engine_instance_prefix_invalidate(_: *mut core::ffi::c_void) -> i32 { 0 }
+    #[no_mangle]
+    pub extern "C" fn mos_engine_instance_prefix_publish(_: *mut core::ffi::c_void, _: *const Work, _: u64) -> i32 { 1 }
+    #[no_mangle]
+    pub extern "C" fn mos_engine_instance_prefix_restore_poll(_: *mut core::ffi::c_void, _: u64) -> i32 { 1 }
+    #[no_mangle]
+    pub extern "C" fn mos_engine_instance_release(_: *mut core::ffi::c_void, _: *const Work) -> i32 { 0 }
 }
 extern "C" {
     fn mos_engine_instance_submit(context: *mut core::ffi::c_void, phase: u32, count: u32, work: *const Work) -> i32;

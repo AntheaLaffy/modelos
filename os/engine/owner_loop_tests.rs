@@ -289,3 +289,13 @@ fn a_busy_copy_engine_is_skipped_for_the_other() {
         &runlists, &mut [0; MAX_INSTANCES], 1).unwrap();
     assert_eq!(pass.free_copy, Some(3), "COPY5, not the busy COPY4");
 }
+
+
+#[test]
+fn a_pass_with_no_registered_instance_moves_nothing() {
+    // The boot loop starts before any Instance exists, so an empty registry
+    // must answer "nothing moved" rather than fault.
+    // Safety: the test registry is empty and this is the only holder here.
+    let moved = unsafe { pass_once(1) };
+    assert!(!moved);
+}
