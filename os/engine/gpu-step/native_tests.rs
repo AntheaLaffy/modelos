@@ -56,7 +56,6 @@ fn a_native_gpu_takes_the_native_branch_before_the_c_one() {
     let flights: &'static mut [Flight] =
         std::boxed::Box::leak(std::vec![Flight::FREE; 3].into_boxed_slice());
     let mut gpu = Gpu::new();
-    gpu.context = core::ptr::null_mut();
     gpu.native = Some(Native::new(channel, submissions, flights).unwrap());
 
     // The batch arena is the owner's to bind; without it the post is refused
@@ -104,7 +103,7 @@ fn with_native_makes_an_instance_that_drives_the_device_from_its_first_step() {
     let native = Native::new(channel, submissions, flights).unwrap();
     let gpu = Gpu::with_native(native);
     assert!(gpu.is_native());
-    assert!(gpu.context.is_null());
+    assert!(gpu.native.is_some());
 }
 
 #[test]
@@ -133,7 +132,6 @@ fn a_native_gpu_posts_a_placement_step_through_its_own_device() {
     let flights: &'static mut [Flight] =
         std::boxed::Box::leak(std::vec![Flight::FREE; 3].into_boxed_slice());
     let mut gpu = Gpu::with_native(Native::new(channel, submissions, flights).unwrap());
-    gpu.context = core::ptr::null_mut();
     // The post reaches the native device instead of faulting on a null C
     // context. The device quarantines because the submission table is empty,
     // which is its own verdict and not a link failure - the point is which

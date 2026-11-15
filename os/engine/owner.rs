@@ -1,17 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Serialized Instance C ABI over the one runtime registry.
 use crate::{objects::*, image, memory};
-extern "C" {
-    fn mos_engine_instance_create(context: *mut *mut core::ffi::c_void) -> i32;
-    fn mos_engine_instance_load(context: *mut core::ffi::c_void) -> i32;
-    fn mos_engine_instance_image(context:*mut core::ffi::c_void)->u64;
-    fn mos_engine_native_model_key()->u64;
-    fn mos_engine_instance_reserve_budget(context: *mut core::ffi::c_void, w: *const Work, prompt: *const u32, budget: u32) -> i32;
-    fn mos_engine_instance_batch(context: *mut core::ffi::c_void, phase: u32, count: u32, w: *const Work, out: *mut u32) -> i32;
-    fn mos_engine_instance_release(context: *mut core::ffi::c_void, w: *const Work) -> i32;
-    fn mos_engine_instance_prefix(context: *mut core::ffi::c_void, op: u32, w: *const Work) -> i32;
-    fn mos_engine_instance_unload(context: *mut core::ffi::c_void) -> i32;
-}
 fn checked(status: i32) -> Result<()> {
     if status == 0 {
         Ok(())
@@ -177,31 +166,22 @@ pub unsafe extern "C" fn mos_instance_image_key(id:u64)->u64 {
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_text(id:u64)->*mut core::ffi::c_void {
-    // Only a Graph Image carries a text component. A native engine has none,
-    // and there is no C to ask.
-    extern "C" {fn mos_engine_instance_text(context:*mut core::ffi::c_void)->*mut core::ffi::c_void;}
-    match registry::get(id) {
-        Ok(s) if !s.engine.context.is_null() => mos_engine_instance_text(s.engine.context),
-        _ => core::ptr::null_mut(),
-    }
+    // Only a Graph Image carries a text component; a native engine has none.
+    let _ = id;
+    core::ptr::null_mut()
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_profile(id:u64,op:u32,out:*mut u64)->i32 {
-    extern "C" {fn mos_engine_instance_profile(context:*mut core::ffi::c_void,op:u32,out:*mut u64)->i32;}
-    match registry::get(id) {
-        Ok(s) if !s.engine.context.is_null() => mos_engine_instance_profile(s.engine.context,op,out),
-        Ok(_) => -95,
-        Err(e)=>errno::<()>(Err(e)),
-    }
+    // A native Image has no profile to report.
+    let _ = (op, out);
+    match registry::get(id) { Ok(_) => -95, Err(e)=>errno::<()>(Err(e)) }
 }
 /// Read-only physical inventory; never publish a half-mapped placement.
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_storage(id:u64,out:*mut u64)->i32 {
     if out.is_null() {return -22;}
-    extern "C" {fn mos_engine_instance_storage(context:*mut core::ffi::c_void,out:*mut u64)->i32;}
     match registry::get(id) {
         Ok(s) if !matches!(s.state(),InstanceState::Ready|InstanceState::Retained) => -16,
-        Ok(s) if !s.engine.context.is_null() => mos_engine_instance_storage(s.engine.context,out),
         Ok(_) => -95,
         Err(e)=>errno::<()>(Err(e)),
     }
@@ -231,31 +211,21 @@ pub unsafe extern "C" fn mos_instance_channel(id:u64)->i32 {
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_layer_routes(id:u64,routed:*mut u64,cpu:*mut u64,n:u32,moves:*mut u64)->i32 {
-    extern "C" {fn mos_engine_instance_layer_routes(context:*mut core::ffi::c_void,routed:*mut u64,cpu:*mut u64,n:u32,moves:*mut u64)->i32;}
-    match registry::get(id) {
-        Ok(s) if !s.engine.context.is_null() =>
-            mos_engine_instance_layer_routes(s.engine.context,routed,cpu,n,moves),
-        Ok(_) => 0,
-        Err(e)=>errno::<()>(Err(e)),
-    }
+    // A native Image routes no layer: every node runs where it was placed.
+    if routed.is_null()||cpu.is_null()||moves.is_null() {return -22;}
+    let _ = n;
+    match registry::get(id) { Ok(_) => 0, Err(e)=>errno::<()>(Err(e)) }
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_policy(id:u64,kind:u32)->i32 {
-    extern "C" {fn mos_engine_instance_policy(context:*mut core::ffi::c_void,kind:u32)->i32;}
-    match registry::get(id) {
-        Ok(s) if !s.engine.context.is_null() => mos_engine_instance_policy(s.engine.context,kind),
-        Ok(_) => -95,
-        Err(e)=>errno::<()>(Err(e)),
-    }
+    let _ = kind;
+    match registry::get(id) { Ok(_) => -95, Err(e)=>errno::<()>(Err(e)) }
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_policy_get(id:u64,out:*mut u64,count:u32)->i32 {
-    extern "C" {fn mos_engine_instance_policy_get(context:*mut core::ffi::c_void,out:*mut u64,count:u32)->i32;}
-    match registry::get(id) {
-        Ok(s) if !s.engine.context.is_null() => mos_engine_instance_policy_get(s.engine.context,out,count),
-        Ok(_) => -95,
-        Err(e)=>errno::<()>(Err(e)),
-    }
+    if out.is_null() {return -22;}
+    let _ = count;
+    match registry::get(id) { Ok(_) => -95, Err(e)=>errno::<()>(Err(e)) }
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_policy_name(id:u64)->*const core::ffi::c_char {
@@ -265,8 +235,8 @@ pub unsafe extern "C" fn mos_instance_policy_name(id:u64)->*const core::ffi::c_c
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_policy_knob(id:u64,knob:u32,value:u64)->i32 {
-    extern "C" {fn mos_engine_instance_policy_knob(context:*mut core::ffi::c_void,knob:u32,value:u64)->i32;}
-    match registry::get(id) {Ok(s)=>mos_engine_instance_policy_knob(s.engine.context,knob,value),Err(e)=>errno::<()>(Err(e))}
+    let _ = (knob, value);
+    match registry::get(id) { Ok(_) => -95, Err(e)=>errno::<()>(Err(e)) }
 }
 #[no_mangle]
 #[no_mangle]
@@ -336,10 +306,6 @@ pub unsafe extern "C" fn mos_admit_batch_for(instance:u64,session:u64,count:u32,
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
     if count==0||submissions.is_null()||handles.is_null() {return -22;}
     if count as usize>s.admission_capacity() {return -90;}
-    extern "C" {fn mos_engine_instance_admit_check(context:*mut core::ffi::c_void,
-        count:u32,items:*const Submission)->i32;}
-    let status=mos_engine_instance_admit_check(s.engine.context,count,submissions);
-    if status!=0 {return status;}
     if count as usize>s.available_admissions() {return -28;}
     for index in 0..count as usize {
         let item=&*submissions.add(index);

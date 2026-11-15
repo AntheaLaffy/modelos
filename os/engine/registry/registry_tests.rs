@@ -86,13 +86,9 @@ fn a_typed_instance_is_created_with_no_context_at_all() {
         let identity = img.identity();
         let img = img.named(b"typed-image").unwrap();
         assert_eq!(img.format(), crate::image::ImageFormat::Native);
-        let id = prepare(0, Policy::Deadline, |engine| {
-            assert!(engine.context.is_null(), "the typed path has no context");
-            Ok((identity.layout, img))
-        })
+        let id = prepare(0, Policy::Deadline, |_engine| Ok((identity.layout, img)))
         .expect("a typed Instance must be creatable");
         let instance = get(id).expect("it is ready, not quarantined");
-        assert!(instance.engine.context.is_null());
         assert_eq!(instance.engine.format, crate::image::ImageFormat::Native as u32);
         let entry = find(id).unwrap();
         let name = core::slice::from_raw_parts(
@@ -131,7 +127,6 @@ fn an_instance_created_from_an_image_alone_is_ready() {
             &header, b"typed-from-image", 1 << 18, Policy::Deadline)
             .expect("the Image alone must be enough");
         let instance = get(id).unwrap();
-        assert!(instance.engine.context.is_null());
         assert_eq!(instance.image().bounds().max_batch, 2);
         assert_eq!(instance.image().format(), crate::image::ImageFormat::Native);
         assert_eq!(instance.policy(), Policy::Deadline);

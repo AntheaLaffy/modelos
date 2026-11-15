@@ -107,13 +107,9 @@ pub unsafe fn prepare(image_hint:u64, policy:Policy,
         let storage=workspace(p,&image)?;Ok((key,image,name,format,storage))
     });
     let (image_key,image,name,format,storage)=match prepared {Ok(prepared)=>prepared,Err(error)=> {
-        if engine.context.is_null() && free_workspace(p).is_ok() && mos_role_object_free(owner)==0 {return Err(error);}
+        if free_workspace(p).is_ok() && mos_role_object_free(owner)==0 {return Err(error);}
         // Accepted/uncertain hardware still has an explicit owner even though
         // no usable Instance was published. Management can see and retire it.
-        if !engine.context.is_null() {
-            extern "C" {fn mos_engine_instance_image(context:*mut core::ffi::c_void)->u64;}
-            addr_of_mut!((*p).image).write(mos_engine_instance_image(engine.context));
-        }
         addr_of_mut!((*p).failed).write(MaybeUninit::new(engine));
         addr_of_mut!(HEAD).write(p);
         return Err(Error::Quarantined);
@@ -137,8 +133,7 @@ pub unsafe fn destroy(id:u64)->Result<()> {
     if (*p).ready {
         if (*p).instance.assume_init_ref().state()!=InstanceState::Retired {return Err(Error::State);}
     } else {
-        let engine=(*p).failed.assume_init_mut();
-        if !engine.context.is_null() {engine.unload()?;}
+        (*p).failed.assume_init_mut().unload()?;
     }
     free_workspace(p)?;
     // The workspace may now be gone even if freeing the Entry is refused.
