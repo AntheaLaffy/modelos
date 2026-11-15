@@ -726,7 +726,7 @@ fn actual(shape: Shape, sample: bool) {
     }
     let embedding = entries
         .iter()
-        .find(|entry| entry.source().role == b"embedding")
+        .find(|entry| entry.source().entry == qwen3::native::vllm_embedding::ENTRY.as_bytes())
         .unwrap();
     let parameter = embedding.resources().parameter_base as usize;
     assert_eq!(
