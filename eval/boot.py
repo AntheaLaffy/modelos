@@ -24,7 +24,42 @@ def locks():
     """The one build's two leases, shared: a rebuild waits for this read."""
     return build_locks(paths['build'])
 
-def inputs(gpu_bootstrap=False,native_image=False,cpu_expert=None):
+# One table for every mode: what it waits for, and what it then claims. The
+# wait and the pass condition are the same list, so a mode cannot stop on
+# less than it claims, and a claim cannot be narrower than its wait.
+MODES = {
+    'control': dict(
+        boundary='No-GPU Rust serial/System metadata/control-plane HTTP only; no model arithmetic, parity or performance',
+        gpu=False, deadline=90, requires=()),
+    'native-image': dict(
+        boundary='Actual no-GPU selected Native Image header, directory and body (weights/module bytes) reads plus control-plane HTTP; no model arithmetic, parity or performance',
+        gpu=False, deadline=90, requires=(
+            'ROLE_NATIVE_IMAGE admitted key=', 'ROLE_NATIVE_BODY disk_steps_complete')),
+    'gpu-bootstrap': dict(
+        boundary='Actual original GPU bootstrap/private MMU/channel and selected Native Image payload reads and fenced tensor/original-module upload plus control-plane HTTP; no model arithmetic, parity or performance',
+        gpu=True, deadline=600, requires=(
+            'ROLE_GPU_BOOTSTRAP fenced_complete',
+            'ROLE_NATIVE_RESOURCES private_space_ready',
+            'ROLE_NATIVE_RESOURCES channels_ready',
+            'ROLE_NATIVE_IMAGE admitted key=',
+            'ROLE_NATIVE_BODY disk_steps_complete',
+            'ROLE_NATIVE_UPLOAD tensors_fenced',
+            'ROLE_NATIVE_CODE modules_fenced')),
+}
+# A mode's own failure markers: reaching one ends its wait at once rather than
+# at the deadline, so the failing phase is what the receipt records.
+FAILURES = {
+    'gpu-bootstrap': ('ROLE_GPU_BOOTSTRAP_ERROR', 'ROLE_GPU_BOOTSTRAP prepare_error',
+                      'ROLE_NATIVE_RESOURCES private_space_error',
+                      'ROLE_NATIVE_RESOURCES channels_error', 'ROLE_NATIVE_IMAGE_ERROR',
+                      'ROLE_NATIVE_IMAGE source_error', 'ROLE_NATIVE_BODY_ERROR',
+                      'ROLE_NATIVE_UPLOAD_ERROR', 'ROLE_NATIVE_CODE_ERROR'),
+    'native-image': ('ROLE_NATIVE_IMAGE_ERROR', 'ROLE_NATIVE_IMAGE source_error',
+                     'ROLE_NATIVE_BODY_ERROR'),
+}
+
+def inputs(mode='control',cpu_expert=None):
+    mode=dict(MODES[mode],name=mode)
     build=json.loads((paths['build']/'build-done.json').read_text())
     if not build.get('pass_')or build.get('boot_format')!='uefi-gpt':
         raise ValueError('Run the canonical full build with its one EFI/GPT Image first')
@@ -37,8 +72,11 @@ def inputs(gpu_bootstrap=False,native_image=False,cpu_expert=None):
     if cpu_expert:
         from tests.cpu_expert import inputs as expert_inputs
         cpu_expert=expert_inputs(cpu_expert)
-    result=dict(suite='boot',boundary=('Actual original GPU bootstrap/private MMU/channel and selected Native Image payload reads and fenced tensor/original-module upload plus control-plane HTTP; no model arithmetic, parity or performance' if gpu_bootstrap else 'Actual no-GPU selected Native Image header, directory and body (weights/module bytes) reads plus control-plane HTTP; no model arithmetic, parity or performance' if native_image else 'No-GPU Rust serial/System metadata/control-plane HTTP only; no model arithmetic, parity or performance'),
-        build=build,gpu=gpu_bootstrap,gpu_passthrough=gpu_bootstrap,native_image=native_image,cpu_expert=cpu_expert,role_memory_mib=memory,
+    result=dict(suite='boot',mode=mode['name'],boundary=mode['boundary'],
+        gpu=mode['gpu'],gpu_passthrough=mode['gpu'],deadline=mode['deadline'],
+        requires=list(mode['requires']),failures=list(FAILURES.get(mode['name'],())),
+        cpu_expert=cpu_expert,role_memory_mib=memory,
+        build=build,
         budget_mib=memory+QEMU_OVERHEAD_MIB+8192,host_budget_mib=8192,
         request=dict(method='GET',path='/modelos_stats'),
         source_identity=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip())
@@ -46,7 +84,8 @@ def inputs(gpu_bootstrap=False,native_image=False,cpu_expert=None):
     return result
 
 def worker(job):
-    config=json.loads((job/'inputs.json').read_text());result=dict(pass_=False,boundary=config['boundary'],real_guest_started=False,http_attempts=0,http_errors={})
+    config=json.loads((job/'inputs.json').read_text())
+    result=dict(pass_=False,mode=config['mode'],boundary=config['boundary'],real_guest_started=False,http_attempts=0,http_errors={})
     try:
         with locks(),(paths['jobs']/'queue.lock').open('a')as queue:
             fcntl.flock(queue,fcntl.LOCK_EX)
@@ -55,16 +94,12 @@ def worker(job):
                     firmware_disk=build['disk'],nvme=True,gpu=config['gpu'],
                     role_memory_mib=config['role_memory_mib'],data_disks=disks)as vm:
                 result['real_guest_started']=True;result['qemu_pid']=vm.pid
-                deadline=time.monotonic()+(600 if config['gpu']else 90);observed=None
+                deadline=time.monotonic()+config['deadline'];observed=None
                 while time.monotonic()<deadline:
                     log=(job/'guest/eval-boot.log').read_text(errors='replace')
                     if 'ROLE_EXCEPTION' in log or 'ROLE_PANIC' in log:raise RuntimeError('Rust guest fault; see retained serial log')
                     if vm.poll()is not None:raise RuntimeError('Guest exited before first HTTP response')
-                    if config['gpu']and any(marker in log for marker in (
-                            'ROLE_GPU_BOOTSTRAP_ERROR','ROLE_GPU_BOOTSTRAP prepare_error',
-                            'ROLE_NATIVE_RESOURCES private_space_error',
-                            'ROLE_NATIVE_RESOURCES channels_error','ROLE_NATIVE_IMAGE_ERROR',
-                            'ROLE_NATIVE_IMAGE source_error','ROLE_NATIVE_BODY_ERROR','ROLE_NATIVE_UPLOAD_ERROR','ROLE_NATIVE_CODE_ERROR')):
+                    if any(marker in log for marker in config['failures']):
                         result['pci']=vm.qmp('human-monitor-command',{'command-line':'info pci'})
                         result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
                         raise RuntimeError('Actual GPU resource activation refused; see original serial diagnostic')
@@ -81,20 +116,10 @@ def worker(job):
                             result['http_errors'][kind]=result['http_errors'].get(kind,0)+1
                             result['last_http_error']=repr(error)
                         finally:connection.close()
-                    # A no-GPU run stops at the first answered request unless
-                    # the selected model disk's own read is what is under
-                    # test, which needs the payloads and the read to finish.
-                    if observed is not None and config.get('native_image')and 'ROLE_NATIVE_BODY disk_steps_complete' in log:break
-                    if config.get('native_image')and ('ROLE_NATIVE_BODY_ERROR' in log or 'ROLE_NATIVE_IMAGE_ERROR' in log):break
-                    if config.get('native_image')and ('ROLE_NATIVE_IMAGE_ERROR' in log or 'ROLE_NATIVE_IMAGE source_error' in log):break
-                    if observed is not None and not config.get('native_image')and (not config['gpu']or
-                            'ROLE_GPU_BOOTSTRAP fenced_complete' in log and
-                            'ROLE_NATIVE_RESOURCES private_space_ready' in log and
-                            'ROLE_NATIVE_RESOURCES channels_ready' in log and
-                            'ROLE_NATIVE_IMAGE admitted key=' in log and
-                            'ROLE_NATIVE_BODY disk_steps_complete' in log and
-                            'ROLE_NATIVE_UPLOAD tensors_fenced' in log and
-                            'ROLE_NATIVE_CODE modules_fenced' in log):break
+                    # The mode is done when the answer is in and every line it
+                    # requires has been written. Nothing narrower stops it: the
+                    # pass condition below is this same list.
+                    if observed is not None and all(marker in log for marker in config['requires']):break
                     time.sleep(.05)
                 if config.get('cpu_expert'):
                     from tests.cpu_expert import run as expert_check
@@ -102,15 +127,16 @@ def worker(job):
                 result['http']=observed
                 result['rust_entry']='ROLE_BOOT rust entry' in log
                 result['system_header_read']='ROLE_SYSTEM_IMAGE segments=' in log
+                # Every line the mode requires, kept verbatim: the receipt is
+                # the guest's own words, not this file's summary of them.
+                result['requires_lines']={marker:[row for row in log.splitlines()if marker in row][-1:]
+                    for marker in config['requires']}
                 result['gpu_bootstrap_complete']='ROLE_GPU_BOOTSTRAP fenced_complete' in log
                 result['private_space_ready']='ROLE_NATIVE_RESOURCES private_space_ready' in log
                 result['native_channels_ready']='ROLE_NATIVE_RESOURCES channels_ready' in log
                 result['native_image_admitted']='ROLE_NATIVE_IMAGE admitted key=' in log
-                if config.get('native_image')and result['native_image_admitted']:
-                    # The read's own receipt: the header's directory bytes and
-                    # the admitted key, straight from the serial line.
-                    line=[row for row in log.splitlines()if 'ROLE_NATIVE_IMAGE admitted key=' in row][-1]
-                    result['native_image_line']=line
+                if result['native_image_admitted']:
+                    result['native_image_line']=[row for row in log.splitlines()if 'ROLE_NATIVE_IMAGE admitted key=' in row][-1]
                     result['model_disk_features']=[row for row in log.splitlines()if 'ROLE_MODEL_DISK_FEATURES' in row]
                 result['native_code_uploaded']='ROLE_NATIVE_CODE modules_fenced' in log
                 if result['native_code_uploaded']:
@@ -119,17 +145,16 @@ def worker(job):
                 if result['native_tensors_uploaded']:
                     result['native_upload_line']=[row for row in log.splitlines()if 'ROLE_NATIVE_UPLOAD tensors_fenced' in row][-1]
                 result['native_body_complete']='ROLE_NATIVE_BODY disk_steps_complete' in log
-                if (config['gpu']or config.get('native_image'))and result['native_body_complete']:
+                if result['native_body_complete']:
                     line=[row for row in log.splitlines()if 'ROLE_NATIVE_BODY disk_steps_complete' in row][-1]
                     result['native_body_line']=line
                     # What the read moved, as its own line states it, so a run
                     # that read nothing cannot look like a full read.
                     result['native_body_bytes']={field.split('=')[0]:int(field.split('=')[1].removesuffix(';'),16)
                         for field in line.split()if '=' in field}
-                result['pass_']=bool(observed and observed['status']==200 and json.loads(observed['body']).get('control_plane')is True
-                    and (not config['gpu']or result['gpu_bootstrap_complete']and result['private_space_ready']and result['native_channels_ready']and result['native_image_admitted']and result['native_body_complete']and result['native_tensors_uploaded']and result['native_code_uploaded'])
-                    and (not config.get('native_image')or result['native_image_admitted']
-                         and result['native_body_complete'])
+                result['pass_']=bool(observed and observed['status']==200
+                    and json.loads(observed['body']).get('control_plane')is True
+                    and all(row for row in result['requires_lines'].values())
                     and (not config.get('cpu_expert')or result['cpu_expert']['pass_']))
                 if not result['pass_']:
                     result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
@@ -139,11 +164,24 @@ def worker(job):
     return 0 if result['pass_']else 1
 
 def main(argv=None):
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);p.add_argument('--dry-run',action='store_true');p.add_argument('--worker',action='store_true');p.add_argument('--gpu-bootstrap',action='store_true');p.add_argument('--native-image',action='store_true');p.add_argument('--cpu-expert',type=Path);args=p.parse_args(argv)
-    if args.cpu_expert and (args.gpu_bootstrap or args.native_image):p.error('--cpu-expert uses the no-GPU control boot')
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--output',type=Path)
+    p.add_argument('--dry-run',action='store_true')
+    p.add_argument('--worker',action='store_true')
+    # One mode says what the run waits for and what it claims. The two older
+    # spellings stay as aliases of their mode rather than as second switches,
+    # so a caller cannot ask for a combination no mode describes.
+    p.add_argument('--mode',choices=sorted(MODES),default='control')
+    p.add_argument('--gpu-bootstrap',dest='mode',action='store_const',const='gpu-bootstrap',
+        help='the gpu-bootstrap mode (alias)')
+    p.add_argument('--native-image',dest='mode',action='store_const',const='native-image',
+        help='the native-image mode (alias)')
+    p.add_argument('--cpu-expert',type=Path)
+    args=p.parse_args(argv)
+    if args.cpu_expert and args.mode!='control':p.error('--cpu-expert uses the no-GPU control boot')
     if args.worker:return worker(args.output.resolve())
     with locks():
-        config=inputs(args.gpu_bootstrap,args.native_image,args.cpu_expert)
+        config=inputs(args.mode,args.cpu_expert)
         if args.dry_run:print(json.dumps(config,indent=2));return 0
         job=(args.output or paths['jobs']/('rust-boot-'+str(time.time_ns()))).resolve()
         if not job.is_relative_to(paths['jobs'].resolve())or job.exists():raise ValueError('Use a fresh job directory under the Workspace jobs root')
