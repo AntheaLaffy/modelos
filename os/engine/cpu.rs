@@ -7,6 +7,8 @@
 //! their arithmetic. A full Expert Op interprets Rows as a range of tokens.
 mod ffi;
 mod support;
+mod command;
+pub use command::{Command, Buffer, mos_cpu_expert};
 #[allow(dead_code)]
 mod abi { include!(concat!(env!("OUT_DIR"), "/cpu_abi.rs")); }
 use crate::{engine::worker::CpuKernels, step::Rows, Error, Result};
