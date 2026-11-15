@@ -117,7 +117,7 @@ fn two_faults_map_without_fake_work_fence_and_share_one_actual_replay() {
         let mut tables = tables();
         let mut hw = Mmu::default();
         let binding = binding();
-        let context = Context::inherit(&binding, tables.root).unwrap();
+        let context = Context::inherit(&binding, Location{tier:Tier::Ram,address:0x1000}).unwrap();
         let first = memory
             .allocate(Kind::KvBlock, Tier::Vram, 0x200000, 0x200000)
             .unwrap();
@@ -180,7 +180,7 @@ fn rejected_role_or_binding_does_not_map_or_pin_and_partial_publication_is_retai
         let mut tables = tables();
         let mut hw = Mmu::default();
         let binding = binding();
-        let context = Context::inherit(&binding, tables.root).unwrap();
+        let context = Context::inherit(&binding, Location{tier:Tier::Ram,address:0x1000}).unwrap();
         let expert = memory
             .allocate(Kind::Expert, Tier::Vram, 4096, 4096)
             .unwrap();
@@ -249,7 +249,7 @@ fn replay_post_error_retains_every_mapping_and_never_marks_original_work_complet
             ..Mmu::default()
         };
         let binding = binding();
-        let context = Context::inherit(&binding, tables.root).unwrap();
+        let context = Context::inherit(&binding, Location{tier:Tier::Ram,address:0x1000}).unwrap();
         let id = memory
             .allocate(Kind::KvBlock, Tier::Vram, 4096, 4096)
             .unwrap();

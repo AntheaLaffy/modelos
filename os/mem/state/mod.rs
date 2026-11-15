@@ -11,7 +11,7 @@ pub use checkpoint::{Qsa, Shape, Region, Q8, Layout, SchemaInfo, SchemaWorkspace
     mos_checkpoint_schema_info, mos_checkpoint_schema_bind, mos_checkpoint_schema_workspace,
     mos_checkpoint_schema_plan, mos_checkpoint_map_plan, mos_checkpoint_maps_bind, mos_checkpoint_initial_maps_bind};
 pub use commit::{Version, Commit, mos_commit_initialize, mos_commit_clone, mos_commit_batch};
-pub(crate) use checkpoint::{add, extent, mul, overlap, storage};
+pub(crate) use checkpoint::{add,mul};
 #[cfg(test)]
 #[path="tests/commit.rs"]
 mod tests;

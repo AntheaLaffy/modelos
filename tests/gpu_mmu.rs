@@ -19,7 +19,8 @@ impl Ram for Tables {
     fn flush(&mut self)->Result<(),Error> {if self.fail_flush {Err(Error::Uncertain)} else {Ok(())}}
 }
 const INVALIDATE:usize=0xb830b0/4;
-fn main() {
+#[test]
+fn actual_mmu_publication_requires_map_and_unmap_fences() {
     let mut bar=vec![0u32;INVALIDATE+1];let hwbar=bar.as_mut_ptr();
     let mut hw=Mmu::inherit(&mut bar,32<<30,Tables::default()).unwrap();
     let root=Location {tier:Tier::Ram,address:0x1000};

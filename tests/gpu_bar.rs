@@ -2,7 +2,7 @@
 //! Full VRAM aperture with actual PageTables preparation and readback; the
 //! hardware port is CPU-only. No physical peer DMA qualification is implied.
 extern crate std;
-use modelos_core::gpu::page_tables::{bar::*,Hardware,PageTables};
+use modelos_core::gpu::page_tables::{bar::*,Hardware,PageTables,Quiescent};
 use modelos_core::memory::{Error,Kind,Location,ObjectMemory,Range,Tier};
 use modelos_core::disk::{DmaAddress,PeerDma,Visibility};
 use std::{collections::BTreeMap,rc::Rc,cell::RefCell};
@@ -37,19 +37,19 @@ fn full_vram_over_four_gib_uses_one_mmu_and_nonidentity_bar_offsets() {unsafe {
 fn wrong_pdb_or_changed_pte_never_yields_a_peer_dma_window() {unsafe {
     let mut memory=memory();let root=Location{tier:Tier::Ram,address:0x1000};
     let mut tables=PageTables::<32>::new_in(root,Range{address:0,bytes:0x200000000},Tier::Ram).unwrap();let mut hw=Mmu::default();
-    let mut foreign=resource(0x400000);foreign.root.address=0x2000;
+    let foreign=Resource::inherit(0x100,0x200,0x380000000000,0x200000000,0x400000,0x800000,Location{tier:Tier::Ram,address:0x2000}).unwrap();
     assert!(matches!(tables.map_bar(&mut memory,&mut hw,foreign,&Quiescent::after_work_fence()),Err((Error::Stale,_))));assert!(hw.words.is_empty());
     let pending=match tables.map_bar(&mut memory,&mut hw,resource(0x400000),&Quiescent::after_work_fence()){Ok(p)=>p,Err((e,_))=>panic!("{e:?}")};
     hw.ready=true;hw.tamper=true;assert!(matches!(pending.finish(&mut memory,&mut tables,&mut hw),Err((Error::Uncertain,_))));assert!(tables.uncertain());
 }}
 struct Ram;
-impl DmaAddress for Ram {fn bus(&self,location:Location,bytes:u64,_:bool)->crate::Result<u64>{if location.tier!=Tier::Ram||bytes==0{return Err(crate::Error::Invalid);}Ok(0x100000000+location.address)}}
+impl DmaAddress for Ram {fn bus(&self,location:Location,bytes:u64,_:bool)->modelos_core::Result<u64>{if location.tier!=Tier::Ram||bytes==0{return Err(modelos_core::Error::Invalid);}Ok(0x100000000+location.address)}}
 #[derive(Default)]
 struct Coherence {ready:bool,before:usize,after:usize}
 struct Port(Rc<RefCell<Coherence>>);
 impl Visibility for Port {
-    fn before(&mut self,_:u64,_:u32,_:bool)->crate::Result<bool>{let mut c=self.0.borrow_mut();c.before+=1;Ok(c.ready)}
-    fn after(&mut self,_:u64,_:u32,_:bool)->crate::Result<bool>{let mut c=self.0.borrow_mut();c.after+=1;Ok(c.ready)}
+    fn before(&mut self,_:u64,_:u32,_:bool)->modelos_core::Result<bool>{let mut c=self.0.borrow_mut();c.before+=1;Ok(c.ready)}
+    fn after(&mut self,_:u64,_:u32,_:bool)->modelos_core::Result<bool>{let mut c=self.0.borrow_mut();c.after+=1;Ok(c.ready)}
 }
 #[test]
 fn peer_mapper_keeps_ram_bus_domain_and_requires_both_gpu_visibility_actions() {unsafe {
