@@ -167,6 +167,10 @@ pub(crate) struct Gpu {
     /// How long the owner waits for a prefill set to fill before it starts
     /// one. Recorded at creation, so a gather does not ask the C context.
     pub(crate) gather_ns: u64,
+    /// The Image key this engine was loaded from. The typed path has no C
+    /// context to ask, so the key is held here; a context path fills it from
+    /// the C once, at creation.
+    pub(crate) image_key: u64,
     task: Option<Step<'static, 1>>,
     ticket: Option<Ticket>,
     serial: u64,
@@ -190,6 +194,7 @@ impl Gpu {
             format: 0,
             mixed: false,
             gather_ns: 0,
+            image_key: 0,
         }
     }
     /// An Instance that drives a native device from its first Step: no C

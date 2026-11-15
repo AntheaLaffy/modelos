@@ -143,6 +143,12 @@ fn align(value: u64, to: u64) -> Result<u64> {
 pub struct Image {
     identity: Identity,
     bounds: Envelope,
+    /// Which representation this Image holds. Fixed when the Image is named,
+    /// so a later Step reads it here rather than from a live context.
+    format: crate::image::ImageFormat,
+    /// The model's own name, at most 255 bytes, as the Image directory
+    /// spells it. A typed Instance is named from here, not from a context.
+    name: [u8; 256],
     state: ImageState,
 }
 impl Image {
@@ -150,6 +156,8 @@ impl Image {
         Self {
             identity,
             bounds,
+            format: crate::image::ImageFormat::Native,
+            name: [0; 256],
             state: ImageState::Candidate,
         }
     }
@@ -211,6 +219,23 @@ impl Image {
     }
     pub fn bounds(&self) -> Envelope {
         self.bounds
+    }
+    pub fn format(&self) -> crate::image::ImageFormat {
+        self.format
+    }
+    /// The model's name, copied from the Image directory at load and held for
+    /// the Instance's whole life, so retirement keeps it readable.
+    pub fn name(&self) -> [u8; 256] {
+        self.name
+    }
+    /// Record the name the Image directory spells. Rejects an empty name or
+    /// one that fills the buffer, the same two cases the C name read rejected.
+    pub fn named(mut self, name: &[u8]) -> Result<Self> {
+        if name.is_empty() || name.len() >= self.name.len() {
+            return Err(Error::Invalid);
+        }
+        self.name[..name.len()].copy_from_slice(name);
+        Ok(self)
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

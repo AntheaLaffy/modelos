@@ -109,7 +109,16 @@ pub unsafe fn prepare(image_hint:u64, policy:Policy,
     addr_of_mut!((*p).ready).write(false);addr_of_mut!(NEXT).write(id);
     let mut engine=Gpu::new();
     let prepared=prepare(&mut engine).and_then(|(key,image)| {
-        let name=owned_name(engine.context)?;let format=owned_format(engine.context)?;
+        let format=if engine.context.is_null() {
+            image.format() as u32
+        } else {
+            owned_format(engine.context)?
+        };
+        let name=if engine.context.is_null() {
+            image.name()
+        } else {
+            owned_name(engine.context)?
+        };
         // A model's Step builder says whether one Step may carry prompts and
         // decode rows together; record it once, at creation.
         extern "C" {fn mos_engine_instance_mixed(context:*mut core::ffi::c_void)->i32;}

@@ -43,6 +43,16 @@ impl Engine for Gpu {
     fn prefix_uses_request_slot(&self) -> bool { false }
     unsafe fn bind_batch_storage(&mut self,storage:*mut Work,capacity:usize) {Gpu::bind_batch_storage(self,storage,capacity);}
     fn load(&mut self, image: &Image) -> Result<()> {
+        // A typed engine holds no C context: its Image is the one the caller
+        // validated, and its key is the key that Image carries.
+        if self.context.is_null() {
+            if self.image_key != 0 && self.image_key != image.identity().layout {
+                return Err(Error::Invalid);
+            }
+            self.image_key = image.identity().layout;
+            self.format = image.format() as u32;
+            return Ok(());
+        }
         self.materialize()?;
         // Record the format now, so a later Step asks the Image it was loaded
         // from rather than the C context, which may be gone by then.
@@ -53,6 +63,7 @@ impl Engine for Gpu {
         let key=unsafe {mos_engine_instance_image(self.context)};
         let prepared=unsafe {prepared_image(self.context,key)}.map_err(|_|Error::Engine)?;
         if prepared.identity()!=image.identity() {return Err(Error::Invalid);}
+        self.image_key = key;
         Ok(())
     }
     fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
@@ -133,6 +144,12 @@ impl Engine for Gpu {
     fn post_placement(&mut self, resident: bool) -> Result<u64> { self.post_placement_step(resident) }
     fn poll_placement(&mut self, ticket: u64) -> Result<bool> { self.poll_placement_step(ticket) }
     fn unload(&mut self) -> Result<()> {
+        // A typed engine has no C to unload; its Image is its own state, so
+        // retirement frees nothing here.
+        if self.context.is_null() {
+            self.image_key = 0;
+            return Ok(());
+        }
         checked(unsafe { mos_engine_instance_unload(self.context) })?;
         self.context = core::ptr::null_mut();
         Ok(())
