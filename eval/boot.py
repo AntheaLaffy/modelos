@@ -36,7 +36,7 @@ MODES = {
         gpu=False, deadline=90, requires=(
             'ROLE_NATIVE_IMAGE admitted key=', 'ROLE_NATIVE_BODY disk_steps_complete')),
     'gpu-bootstrap': dict(
-        boundary='Actual original GPU bootstrap/private MMU/channel and selected Native Image payload reads and fenced tensor/original-module upload plus control-plane HTTP; no model arithmetic, parity or performance',
+        boundary='Actual original GPU bootstrap/private MMU/channel and selected Native Image payload reads and fenced tensor/module/template/local initialization plus control-plane HTTP; no model arithmetic, parity or performance',
         gpu=True, deadline=600, requires=(
             'ROLE_GPU_BOOTSTRAP fenced_complete',
             'ROLE_NATIVE_RESOURCES private_space_ready',
@@ -44,7 +44,9 @@ MODES = {
             'ROLE_NATIVE_IMAGE admitted key=',
             'ROLE_NATIVE_BODY disk_steps_complete',
             'ROLE_NATIVE_UPLOAD tensors_fenced',
-            'ROLE_NATIVE_CODE modules_fenced')),
+            'ROLE_NATIVE_CODE modules_fenced',
+            'ROLE_NATIVE_INSTANCE registered id=',
+            'ROLE_NATIVE_RESOURCES entries_local_fenced')),
 }
 # A mode's own failure markers: reaching one ends its wait at once rather than
 # at the deadline, so the failing phase is what the receipt records.
@@ -53,7 +55,7 @@ FAILURES = {
                       'ROLE_NATIVE_RESOURCES private_space_error',
                       'ROLE_NATIVE_RESOURCES channels_error', 'ROLE_NATIVE_IMAGE_ERROR',
                       'ROLE_NATIVE_IMAGE source_error', 'ROLE_NATIVE_BODY_ERROR',
-                      'ROLE_NATIVE_UPLOAD_ERROR', 'ROLE_NATIVE_CODE_ERROR'),
+                      'ROLE_NATIVE_UPLOAD_ERROR', 'ROLE_NATIVE_CODE_ERROR', 'ROLE_NATIVE_RESOURCES init_error'),
     'native-image': ('ROLE_NATIVE_IMAGE_ERROR', 'ROLE_NATIVE_IMAGE source_error',
                      'ROLE_NATIVE_BODY_ERROR'),
 }
@@ -138,6 +140,10 @@ def worker(job):
                 if result['native_image_admitted']:
                     result['native_image_line']=[row for row in log.splitlines()if 'ROLE_NATIVE_IMAGE admitted key=' in row][-1]
                     result['model_disk_features']=[row for row in log.splitlines()if 'ROLE_MODEL_DISK_FEATURES' in row]
+                result['native_instance_registered']='ROLE_NATIVE_INSTANCE registered id=' in log
+                result['native_entries_local_initialized']='ROLE_NATIVE_RESOURCES entries_local_fenced' in log
+                if result['native_entries_local_initialized']:
+                    result['native_resources_line']=[row for row in log.splitlines()if 'ROLE_NATIVE_RESOURCES entries_local_fenced' in row][-1]
                 result['native_code_uploaded']='ROLE_NATIVE_CODE modules_fenced' in log
                 if result['native_code_uploaded']:
                     result['native_code_line']=[row for row in log.splitlines()if 'ROLE_NATIVE_CODE modules_fenced' in row][-1]

@@ -52,3 +52,11 @@ full modules and resolves callable dependencies, then its existing CE Program
 runs through the same retained channel and exact whole Step. Only the original
 Prepared::finish issues Uploaded. Neither CPU parsing nor a completed tensor
 copy qualifies code. KV, inputs, Instance binding and arithmetic still follow.
+
+The GPU continuation now also waits for `native_entries_local_initialized` and
+the selected Image's one registered logical Instance. Original Uploaded methods
+construct and validate its real Entry/Function templates. Its private shader
+local backing is initialized through the original CE and exact full Step.
+Serial reports entry/function counts, actual local bytes and leased special VA
+windows. The first model Program still has to bind those context windows;
+KV, inputs, final Instance Binding and model execution remain unqualified.

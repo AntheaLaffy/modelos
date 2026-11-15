@@ -181,6 +181,9 @@ mod kernel_entry {
         let mut native_code = None;
         let mut native_code_started = false;
         let mut native_code_done = false;
+        let mut native_resources = None;
+        let mut native_resources_started = false;
+        let mut native_resources_done = false;
         loop {
             if !disk_done {
                 let polled = match disk_startup.as_mut().unwrap() {
@@ -441,6 +444,9 @@ mod kernel_entry {
                             puts(c"; activation_pending\n");
                             match image.take_parts() {
                                 Ok(parts) => {
+                                    puts(c"ROLE_NATIVE_INSTANCE registered id=");
+                                    envelope::role_hex(parts.instance);
+                                    puts(c"; activating\n");
                                     native_body =
                                         Some(crate::platform::native_image::body::Body::new(
                                             parts,
@@ -671,6 +677,85 @@ mod kernel_entry {
                                 }
                                 if let Some(e) = module {
                                     puts(c" module_code=");
+                                    envelope::role_hex(e as u64);
+                                }
+                            }
+                            puts(c"; owners_retained\n");
+                        }
+                    }
+                }
+            }
+
+            if native_code_done && !native_resources_started {
+                if let (Some(Ok(code)), Some(Ok(space))) =
+                    (native_code.as_mut(), gpu_space.as_mut())
+                {
+                    native_resources_started = true;
+                    native_resources =
+                        Some(crate::platform::native_image::resources::Resources::new(
+                            code,
+                            space,
+                            envelope::role_now_ns(),
+                        ));
+                }
+            }
+            if !native_resources_done {
+                if let (Some(resources), Some(Ok(space))) =
+                    (native_resources.as_mut(), gpu_space.as_mut())
+                {
+                    match resources {
+                        Ok(resources) => match resources.poll(space, envelope::role_now_ns()) {
+                            Ok(true) => {
+                                native_resources_done = true;
+                                let registry = resources.registry().unwrap();
+                                let windows = resources.windows().unwrap();
+                                puts(c"ROLE_NATIVE_RESOURCES entries_local_fenced instance=");
+                                envelope::role_hex(resources.instance());
+                                puts(c" entries=");
+                                envelope::role_hex(registry.entries.len() as u64);
+                                puts(c" functions=");
+                                envelope::role_hex(registry.functions.len() as u64);
+                                puts(c" local_bytes=");
+                                envelope::role_hex(resources.local_bytes());
+                                puts(c" local_window=");
+                                envelope::role_hex(windows.local);
+                                puts(c" shared_window=");
+                                envelope::role_hex(windows.shared);
+                                puts(c"; context_kv_inputs_binding_pending\n");
+                            }
+                            Ok(false) => {}
+                            Err(error) => {
+                                native_resources_done = true;
+                                boot.fail(envelope::role_now_ns());
+                                puts(c"ROLE_NATIVE_RESOURCES init_error code=");
+                                envelope::role_hex(error as u64);
+                                let (index, mmu, entry) = resources.errors();
+                                puts(c" map_index=");
+                                envelope::role_hex(index as u64);
+                                if let Some(e) = mmu {
+                                    puts(c" mmu_code=");
+                                    envelope::role_hex(e as u64);
+                                }
+                                if let Some(e) = entry {
+                                    puts(c" entry_code=");
+                                    envelope::role_hex(e as u64);
+                                }
+                                puts(c"; owners_retained\n");
+                            }
+                        },
+                        Err((error, resources)) => {
+                            native_resources_done = true;
+                            boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_NATIVE_RESOURCES init_error prepare_code=");
+                            envelope::role_hex(*error as u64);
+                            if let Some(resources) = resources {
+                                let (_, mmu, entry) = resources.errors();
+                                if let Some(e) = mmu {
+                                    puts(c" mmu_code=");
+                                    envelope::role_hex(e as u64);
+                                }
+                                if let Some(e) = entry {
+                                    puts(c" entry_code=");
                                     envelope::role_hex(e as u64);
                                 }
                             }
