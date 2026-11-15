@@ -8,7 +8,7 @@ use super::{
     Model,
 };
 use crate::{
-    gpu::{self, checkpoint::MappedRange, execution::Key, page_tables::Mapping, program::Storage},
+    gpu::{self, checkpoint::MappedRange, execution::Key, page_tables::Mapping, program::{overlap,Storage}},
     Work,
 };
 type Result<T> = gpu::Result<T>;
@@ -74,6 +74,23 @@ pub struct Gather<'a, 'image> {
 pub struct Group<'a, 'image> {
     pub gather: Gather<'a, 'image>,
     pub product: Product<'a>,
+}
+/// One already-fenced source and one owner-selected ring extent. The source
+/// may reside in RAM; these are actual mappings, never initial-residency VAs.
+pub struct StreamInput<'a,'image> {
+    pub source:&'a ExpertBlob<'a,'image>,
+    pub destination:MappedRange<'a>,
+}
+/// Original group gather/MMQ after ordered CE transfers in the SAME Program.
+/// Only the selected phase's source bytes are copied; the other phase is not
+/// declared initialized. Pending disk Moves must fence before source admission.
+pub struct StreamGroup<'a,'image> {
+    pub layer:u32,
+    pub phase:Phase,
+    pub inputs:&'a [StreamInput<'a,'image>],
+    pub gate_up:MappedRange<'a>,
+    pub down:MappedRange<'a>,
+    pub product:Product<'a>,
 }
 pub struct Hidden<'a> {
     pub layer: u32,
@@ -426,6 +443,84 @@ impl<'image> Model<'image> {
         self.record(registry, storage, key, batch, operands, |sink| {
             self.gather_calls(g, &private, operands, sink)?;
             self.mmq_calls(m, &private, batch, operands, sink)
+        })
+    }
+    /// The owner supplies frozen group membership and real source/ring leases.
+    /// No CPU prefix sum, policy decision, host post or per-layer wait occurs.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_streamed_expert_group<'a>(
+        &'a self,p:&'a StreamGroup<'a,'image>,registry:Registry<'a>,storage:Storage<'a>,
+        key:Key,batch:&'a [Work],operands:&'a [&'a Mapping],
+    )->Result<Program<'a,'image>> {
+        let count=p.inputs.len();
+        let weights=match p.phase {Phase::GateUp=>p.gate_up,Phase::Down=>p.down};
+        if count==0 || count>16 || p.product.experts as usize!=count
+            || p.product.layer!=p.layer || p.product.phase!=p.phase
+            || !same(weights,p.product.buffers.weights) {
+            return Err(gpu::Error::Invalid);
+        }
+        let f=self.experts().format(p.layer).map_err(|_|gpu::Error::Invalid)?;
+        let (_,_,_,gu,_,_)=self.mmq_geometry(p.layer,Phase::GateUp)?;
+        let (_,_,_,down,_,_)=self.mmq_geometry(p.layer,Phase::Down)?;
+        if gu&1!=0 || gu/2>f.bytes || f.up>f.bytes-gu/2
+            || down>f.bytes || f.down>f.bytes-down {
+            return Err(gpu::Error::Invalid);
+        }
+        let private=[storage.descriptors,storage.push,storage.signal];
+        let mut sources=[None;16];let mut rings=[None;16];
+        let b=&p.product.buffers;
+        let buffers=[Some(p.gate_up),Some(p.down),Some(b.quantized),Some(b.bounds),
+            Some(b.identity),Some(b.output),b.fixup];
+        for (i,input) in p.inputs.iter().enumerate() {
+            let source=input.source;
+            if !core::ptr::eq(source.model,self) || source.layer!=p.layer
+                || input.destination.address()&15!=0
+                || p.inputs[..i].iter().any(|old|old.source.expert==source.expert) {
+                return Err(gpu::Error::Invalid);
+            }
+            let from=view(source.data,f.bytes)?;let to=view(input.destination,f.bytes)?;
+            mmq::aliases(&[from],&[to],&private,operands)?;
+            // Copy destinations cannot overwrite another live blob, any MMQ
+            // operand or original executable module, including physical aliases.
+            for range in [from,to] {
+                if buffers.iter().flatten().any(|&b|overlap(range,b))
+                    || registry.entries.iter().map(|e|e.code())
+                        .chain(registry.functions.iter().map(|f|f.code()))
+                        .any(|code|overlap(range,MappedRange::new(code,0,code.bytes()).unwrap())) {
+                    return Err(gpu::Error::Invalid);
+                }
+            }
+            sources[i]=Some(from);rings[i]=Some(to);
+        }
+        for i in 0..count {
+            let to=rings[i].unwrap();
+            if sources.iter().flatten().any(|&from|overlap(to,from))
+                || rings[..i].iter().flatten().any(|&old|overlap(to,old)) {
+                return Err(gpu::Error::Invalid);
+            }
+        }
+        self.record_sequence(registry,storage,key,batch,operands,|sequence| {
+            for i in 0..count {
+                let from=sources[i].unwrap().address();let to=rings[i].unwrap().address();
+                let mut copy=|offset:u64,bytes:u64|sequence.copy(from+offset,to+offset,
+                    u32::try_from(bytes).map_err(|_|gpu::Error::Bounds)?);
+                match p.phase {
+                    Phase::GateUp=>{copy(0,gu/2)?;copy(f.up,gu/2)?;},
+                    Phase::Down=>copy(f.down,down)?,
+                }
+            }
+            // These private bindings are valid for this selected-phase gather
+            // only AFTER the recorded CE acquires. They cannot escape as a
+            // public already-fenced ExpertBlob or be used by the other phase.
+            let planned:[ExpertBlob<'_,'image>;16]=core::array::from_fn(|i|ExpertBlob {
+                model:self,layer:p.layer,expert:p.inputs[i.min(count-1)].source.expert,
+                data:rings[i.min(count-1)].unwrap(),
+            });
+            let gather=Gather {layer:p.layer,phase:p.phase,blobs:&planned[..count],
+                gate_up:p.gate_up,down:p.down};
+            let mut sink=|call|Self::record_call(registry,sequence,call);
+            self.gather_calls(&gather,&private,operands,&mut sink)?;
+            self.mmq_calls(&p.product,&private,batch,operands,&mut sink)
         })
     }
     pub(super) fn gather_calls(

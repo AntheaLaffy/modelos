@@ -71,6 +71,7 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
 #[test]
 fn copy_h_uses_actual_ce_sys_release_and_invalid_recipes_never_finish() {
     let mut owner=support::Owner::new();let flags=owner.map_in(Tier::Ram,0x1fff00001000,4096);
+    let collision=owner.map_in(Tier::Ram,0x60000a000,4096);
     let cpu=AtomicU32::new(0);let flag=unsafe{CoherentFlag::after_prepare(
         MappedRange::new(&flags,0,4).unwrap(),&cpu,7)}.unwrap();
     let mut stage=Stage([0;8192]);let mut push=[0;128];
@@ -94,12 +95,8 @@ fn copy_h_uses_actual_ce_sys_release_and_invalid_recipes_never_finish() {
             2=>{assert!(seq.copy_publish(flag.range().address(),0x600030000,4,&flag).is_err());},
             3=>{seq.copy_publish(0x600020000,0x600030000,4096,&flag).unwrap();},
             _=>{
-                let alias=unsafe{CoherentFlag::after_prepare(MappedRange::new(&flags,0,4).unwrap(),&cpu,7)}.unwrap();
-                // An external flag may never reuse the native final release.
-                drop(seq);
-                let mut seq2=Sequence::new(&mut stage.0,0x500000000,&mut push,&w,&local,flag.range().address(),91,false);
-                // Native acquire VA is deliberately restricted to 40 bits.
-                assert!(seq2.is_err());drop(alias);continue;
+                let alias=unsafe{CoherentFlag::after_prepare(MappedRange::new(&collision,0,4).unwrap(),&cpu,7)}.unwrap();
+                assert!(seq.publish(&alias).is_err());
             }
         }
         assert!(seq.finish().is_err());
@@ -108,5 +105,5 @@ fn copy_h_uses_actual_ce_sys_release_and_invalid_recipes_never_finish() {
         let word=AtomicU32::new(initial);
         assert!(unsafe{CoherentFlag::after_prepare(MappedRange::new(&flags,0,bytes).unwrap(),&word,value)}.is_err());
     }
-    drop(flag);owner.retire(flags);
+    drop(flag);owner.retire(flags);owner.retire(collision);
 }

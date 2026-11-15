@@ -478,6 +478,26 @@ impl<'image> Model<'image> {
         operands: &'a [&'a Mapping],
         encode: impl FnOnce(&mut dyn FnMut(Call<'_>) -> Result<()>) -> Result<()>,
     ) -> Result<Program<'a, 'image>> {
+        self.record_sequence(registry,storage,key,batch,operands,|sequence| {
+            encode(&mut |call| Self::record_call(registry,sequence,call))
+        })
+    }
+    pub(super) fn record_call(registry:Registry<'_>,sequence:&mut Sequence<'_>,call:Call<'_>)->Result<()> {
+        let mut found=registry.entries.iter().filter(|e|e.index==call.index);
+        let e=found.next().ok_or(gpu::Error::Missing)?;
+        if found.next().is_some() || call.parameters.len()!=e.prepared.parameter_bytes as usize {
+            return Err(gpu::Error::Arguments);
+        }
+        sequence.kernel(&e.prepared,e.template,call.parameters,call.grid,call.block,call.shared)
+    }
+    /// All architecture stages and ordered copies share this recorder and
+    /// retained Program. There is no separate streaming graph or submit loop.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn record_sequence<'a>(
+        &'a self,registry:Registry<'a>,storage:Storage<'a>,key:Key,
+        batch:&'a [Work],operands:&'a [&'a Mapping],
+        encode:impl FnOnce(&mut Sequence<'_>)->Result<()>,
+    )->Result<Program<'a,'image>> {
         self.validate_work(batch)?;
         for entry in registry.entries {
             if !core::ptr::eq(entry.prompt, self.prompt()) {
@@ -521,23 +541,7 @@ impl<'image> Model<'image> {
             storage.value,
             storage.initialize_context,
         )?;
-        encode(&mut |call: Call<'_>| {
-            let mut found = registry.entries.iter().filter(|e| e.index == call.index);
-            let e = found.next().ok_or(gpu::Error::Missing)?;
-            if found.next().is_some()
-                || call.parameters.len() != e.prepared.parameter_bytes as usize
-            {
-                return Err(gpu::Error::Arguments);
-            }
-            sequence.kernel(
-                &e.prepared,
-                e.template,
-                call.parameters,
-                call.grid,
-                call.block,
-                call.shared,
-            )
-        })?;
+        encode(&mut sequence)?;
         let recording = sequence.finish()?;
         Ok(Program {
             _model: self,
