@@ -16,7 +16,7 @@ pub fn drain(
     output: &mut [u8],
     now: u64,
 ) -> bool {
-    let mut net = crate::platform::net::Net {
+    let mut net = crate::net::Net {
         now,
         _marker: core::marker::PhantomData,
     };
@@ -64,7 +64,7 @@ pub fn serve(
     // Safety: one owner core, which is the rule for every static here.
     unsafe {
         if !*core::ptr::addr_of!(UP) {
-            let status = crate::platform::net::bring_up(connections.len() as u32, now);
+            let status = crate::net::bring_up(connections.len() as u32, now);
             if status != 0 {
                 crate::platform::envelope::write_str(
                     c"ROLE_NET_INIT_ERROR code=\n".as_ptr().cast(),
@@ -75,7 +75,7 @@ pub fn serve(
             *core::ptr::addr_of_mut!(UP) = true;
         }
     }
-    let mut net = crate::platform::net::Net {
+    let mut net = crate::net::Net {
         now,
         _marker: core::marker::PhantomData,
     };
