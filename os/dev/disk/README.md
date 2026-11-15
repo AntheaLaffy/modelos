@@ -19,5 +19,13 @@ headers need an explicit owned RAM staging plan; peer bus addresses must come
 from a proved BAR mapping, never from a GPU physical offset. The deleted C
 role queue and opaque global cache wrappers are not compatibility paths.
 
-Controller bring-up, byte-read staging and actual NVMe/BAR first use remain
-unfinished. CPU queue fixtures cannot establish physical DMA or serving output.
+`nvme_controller.rs` owns bounded asynchronous disable/drain, Identify for the
+explicit NSID, and admin Create CQ/SQ completion. It checks CAP queue/page
+geometry and the namespace's LBA format/MDTS before exposing an I/O queue.
+Stop disables the controller and PCI bus mastering, then waits for the
+platform's actual DMA-drain proof. A timeout or unknown completion never grants
+permission to free DMA Objects. Failed block-adapter admission returns the
+controller and its other owners so recovery remains reachable.
+
+Platform PCI takeover/drain wiring, byte-read staging and actual NVMe/BAR first
+use remain unfinished. CPU queue fixtures cannot establish physical DMA or serving output.

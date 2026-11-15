@@ -4,7 +4,7 @@
 //! A completion phase is a DMA fence; an unknown completion retains all leases.
 use core::{marker::PhantomData,mem::{align_of,size_of},ptr,sync::atomic::{fence,Ordering}};
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum Error {Invalid,Capacity,Uncertain}
+pub enum Error {Invalid,Capacity,Uncertain,Io(u16)}
 pub type Result<T>=core::result::Result<T,Error>;
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Submitted {Accepted,Busy}
@@ -171,6 +171,7 @@ impl<'a> PrpLists<'a> {
         Ok(Self{region,page,slots,_owner:PhantomData})
     }
     pub fn slots(&self)->usize {self.slots}
+    pub fn page_bytes(&self)->u64 {self.page}
     pub fn max_bytes(&self,bus:u64)->u64 {(self.page-bus%self.page)+(self.page/8)*self.page}
     pub fn prepare(&mut self,cid:u16,bus:u64,bytes:u32)->Result<Prp> {
         if cid as usize>=self.slots||bus==0||bus&3!=0||bytes==0
@@ -185,6 +186,10 @@ impl<'a> PrpLists<'a> {
         Ok(Prp{first:bus,second:self.region.bus+cid as u64*self.page})
     }
 }
+
+#[path="nvme_controller.rs"]
+mod controller;
+pub use controller::{Controller,ControllerRegisters,Progress};
 
 #[cfg(test)]
 #[path="nvme_tests.rs"]
