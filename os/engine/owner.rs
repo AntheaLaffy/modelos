@@ -221,6 +221,31 @@ pub unsafe extern "C" fn mos_instance_create(image:u64,round_robin:u32,out:*mut 
     out.write(0);
     match create_instance(image,round_robin) {Ok(id)=>{out.write(id);0},Err(e)=>errno::<()>(Err(e))}
 }
+/// Create an Instance from the Image alone: no C context, no source copy.
+///
+/// The boot knows three things about the Image - its header, its directory
+/// and the bytes its weights occupy - and those are every word the envelope,
+/// the identity and the name need. `weights` is what the model's weights
+/// occupy in each tier; a caller that has parsed the model knows it.
+///
+/// # Safety
+/// `directory` must be the Image directory the header locates, live for this
+/// call; the envelope and name are copied out of it.
+pub unsafe fn create_from_image(
+    header: &crate::image::Envelope,
+    name: &[u8],
+    weights: u64,
+    policy: Policy,
+) -> Result<u64> {
+    let mut image = Image::native(header, weights)?.named(name)?;
+    let identity = image.identity();
+    image.validate(identity)?;
+    registry::prepare(identity.layout, policy, move |engine| {
+        // The typed engine holds the Image it was loaded from, and no context.
+        engine.load(&image)?;
+        Ok((identity.layout, image))
+    })
+}
 /// Both the default factory and source-copy adoption read the same fenced
 /// input metadata. No compiled model identity or resource envelope is used.
 unsafe fn prepared_image(context:*mut core::ffi::c_void,image_key:u64)->core::result::Result<Image,i32> {

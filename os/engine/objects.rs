@@ -689,6 +689,11 @@ impl<E: Engine> Instance<E> {
     /// Candidates and pending/cancelled copies never enter these counters.
     pub fn prefix_sources(&self) -> [u64; 3] { self.prefix_sources }
 
+    /// The Image this Instance was loaded from. It keeps the envelope the
+    /// caller validated, including through retirement.
+    pub fn image(&self) -> &Image {
+        &self.image
+    }
     pub fn state(&self) -> InstanceState {
         self.state
     }

@@ -113,3 +113,41 @@ unsafe extern "C" fn mos_engine_instance_mixed(_context:*mut core::ffi::c_void)-
 unsafe extern "C" fn mos_engine_instance_gather_ns(_context:*mut core::ffi::c_void)->u64 { 0 }
 #[no_mangle]
 unsafe extern "C" fn mos_engine_instance_image(_context:*mut core::ffi::c_void)->u64 { 0 }
+
+#[test]
+fn an_instance_created_from_an_image_alone_is_ready() {
+    // The boot's typed path: header, name and weight bytes in; a ready
+    // Instance out, with no context anywhere in between.
+    let header = crate::image::Envelope {
+        bytes: 1 << 20, layers: 8, hidden: 512, kv_heads: 2, vocab: 1000,
+        family: 1, programs: 12, sequence: 32, output: 16, batch: 2, rows: 4,
+    };
+    unsafe {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let id = crate::engine::owner::create_from_image(
+            &header, b"typed-from-image", 1 << 18, Policy::Deadline)
+            .expect("the Image alone must be enough");
+        let instance = get(id).unwrap();
+        assert!(instance.engine.context.is_null());
+        assert_eq!(instance.image().bounds().max_batch, 2);
+        assert_eq!(instance.image().format(), crate::image::ImageFormat::Native);
+        assert_eq!(instance.policy(), Policy::Deadline);
+        instance.quiesce().unwrap();
+        instance.retire().unwrap();
+        destroy(id).unwrap();
+        assert!(next(0).unwrap().is_none(), "the typed Instance left nothing behind");
+    }
+}
+
+// The context path of the owner's factory. A typed Instance never takes it,
+// but the reference is compiled into this binary either way.
+#[no_mangle]
+unsafe extern "C" fn mos_engine_instance_bounds(_c:*mut core::ffi::c_void,_out:*mut u64)->i32 { -19 }
+#[no_mangle]
+unsafe extern "C" fn mos_engine_instance_identity(_c:*mut core::ffi::c_void,_out:*mut u64)->i32 { -19 }
+#[no_mangle]
+unsafe extern "C" fn mos_engine_instance_create(_c:*mut *mut core::ffi::c_void)->i32 { -19 }
+#[no_mangle]
+unsafe extern "C" fn mos_engine_instance_load(_c:*mut core::ffi::c_void)->i32 { 0 }
+#[no_mangle]
+unsafe extern "C" fn mos_engine_instance_ready(_c:*mut core::ffi::c_void)->bool { false }
