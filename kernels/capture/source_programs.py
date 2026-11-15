@@ -9,6 +9,41 @@ from kernels.capture.image.native_image import copy_input, rotary_rows
 from kernels.capture.source_weights import Compare
 
 
+def record(directory, roles, output):
+    """Retain opaque original ELF inputs whose earlier packaging cache is gone.
+
+    The Image is the observed binary source; this records no claim about an
+    unavailable upstream compilation/capture producer. Never synthesize code.
+    """
+    directory, output = Path(directory), Path(output)
+    model = json.loads((directory/'image.json').read_text())
+    rows = {row['role']:row for row in model['layout']['programs']}
+    if not roles or len(set(roles)) != len(roles) or any(role not in rows for role in roles):
+        raise ValueError('Requested original Image roles are absent/duplicate')
+    output.mkdir(parents=True, exist_ok=False)
+    programs = []
+    image = directory/model['payload']['file']
+    observed = image.stat()
+    with image.open('rb') as stream:
+        for role in roles:
+            row = rows[role]
+            stream.seek(row['offset'])
+            data = stream.read(row['bytes'])
+            if len(data) != row['bytes'] or data[:4] != b'\x7fELF' or row['entry'].encode()+b'\0' not in data:
+                raise ValueError('Invalid original Image ELF: '+role)
+            path = output/(str(len(programs))+'.cubin')
+            with path.open('xb') as destination: destination.write(data)
+            programs.append(dict(row, provenance=dict(input=str(path), source_image=str(image),
+                offset=row['offset'], bytes=row['bytes'],
+                boundary='Opaque original Image ELF observation; no fresh source compilation/capture origin claim')))
+    receipt = dict(programs=programs, image=str(image),
+        source_identity=dict(device=observed.st_dev,inode=observed.st_ino,
+                             bytes=observed.st_size,modified_ns=observed.st_mtime_ns),
+        boundary='Retained original module data only; no Image copy or generated device code')
+    (output/'records.json').write_text(json.dumps(receipt,indent=2)+'\n')
+    return receipt
+
+
 def prepare(directory, sources, output):
     directory, output = Path(directory), Path(output)
     model = json.loads((directory/'image.json').read_text())
@@ -35,7 +70,7 @@ def prepare(directory, sources, output):
             original = stream.read(row['bytes'])
             if len(original) != row['bytes'] or original[:4] != b'\x7fELF':
                 raise ValueError('Truncated/non-ELF selected Program')
-            choices = [explicit[row['role']]] if explicit else candidates
+            choices = [explicit[row['role']]] if row['role'] in explicit else candidates
             found = None
             for path in choices:
                 if path.stat().st_size != len(original): continue

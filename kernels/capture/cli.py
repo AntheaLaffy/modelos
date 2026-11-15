@@ -19,6 +19,10 @@ def parser():
     flash.add_argument('recipe', type=Path)
     flash.add_argument('--output', type=Path, required=True)
     flash.add_argument('--compare-parts', type=Path)
+    record = commands.add_parser('record-programs', help='Retain explicitly selected original Image ELF inputs without regenerating code')
+    record.add_argument('image', type=Path)
+    record.add_argument('--roles', nargs='+', required=True)
+    record.add_argument('--output', type=Path, required=True)
     sources = commands.add_parser('native-source', help='Rebuild/check native ELF and rotary inputs from explicit original sources')
     sources.add_argument('image', type=Path)
     sources.add_argument('--sources', type=Path, required=True)
@@ -123,6 +127,9 @@ def main(argv=None):
             if arguments.command == 'flash':
                 from kernels.capture.flash import prepare
                 result = prepare(arguments.recipe, arguments.output, compare=arguments.compare_parts)
+            elif arguments.command == 'record-programs':
+                from kernels.capture.source_programs import record
+                result = record(arguments.image, arguments.roles, arguments.output)
             elif arguments.command == 'native-source':
                 from kernels.capture.source_programs import prepare
                 result = prepare(arguments.image, arguments.sources, arguments.output)
