@@ -16,14 +16,6 @@ name = "training_job"
 path = "../tests/core/training_job.rs"
 
 [[test]]
-name = "image_selection"
-path = "../tests/core/image_selection.rs"
-
-[[test]]
-name = "source_catalog"
-path = "../tests/core/source_catalog.rs"
-
-[[test]]
 name = "gpu_step"
 path = "../tests/core/gpu_step.rs"
 

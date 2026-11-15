@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: MIT
+//! Original SGLang Qwen calls and copies, one prepared channel Program.
+//! Engine still owns placement, upload, readback, cancellation and Commit.
+use super::{native, overlap, Compiled, Model, Product, Registry, Result, Storage};
+use crate::{
+    gpu::{self, checkpoint::MappedRange, execution::Key, page_tables::Mapping, program::Sequence},
+    Work,
+};
+
+fn range<'a>(maps: &[&'a Mapping], address: u64, bytes: u64) -> Result<MappedRange<'a>> {
+    let mut result = None;
+    for &mapping in maps {
+        if address >= mapping.virtual_address() {
+            let offset = address - mapping.virtual_address();
+            if offset < mapping.bytes() && bytes <= mapping.bytes() - offset {
+                if result.is_some() {
+                    return Err(gpu::Error::Invalid);
+                }
+                result = Some(MappedRange::new(mapping, offset, bytes)?);
+            }
+        }
+    }
+    result.ok_or(gpu::Error::Missing)
+}
+impl<'image> Model<'image> {
+    /// Compile the original backend's entire forward, gather and sampling plan.
+    /// Copy operands use actual Mapping identity and remain borrowed along with
+    /// code, staging, Image and the exact original Work. No CE/compute boundary
+    /// returns to the CPU, posts a second Op, or produces an intermediate Commit.
+    /// All input metadata contents and full kernel operands must be prepared and
+    /// owned before the unsafe Submission admission, exactly as for compile_greedy.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_native<'a>(
+        &'a self,
+        plan: &native::model::Forward<'_>,
+        last_rows: &[u32],
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> Result<Compiled<'a, 'image>> {
+        let facts = self.facts();
+        let f = &plan.config;
+        if facts.family != 0 {
+            return Err(gpu::Error::Unsupported);
+        }
+        if batch.is_empty()
+            || batch.len() > facts.batch as usize
+            || f.outputs as usize != batch.len()
+            || last_rows.len() != batch.len()
+            || f.layer_count != facts.layers
+            || plan.layers.len() != facts.layers as usize
+            || [
+                f.hidden_size,
+                f.intermediate_size,
+                f.query_heads,
+                f.kv_heads,
+                f.head_dim,
+                f.vocab_size,
+                f.epsilon_bits,
+            ] != [
+                facts.hidden,
+                facts.intermediate,
+                facts.query_heads,
+                facts.kv_heads,
+                facts.head_dim,
+                facts.vocab,
+                facts.epsilon_bits,
+            ]
+            || f.rows > facts.rows
+            || f.max_sequences > facts.rows
+            || f.kv_slots > facts.kv_slots as u64
+            || f.attention_maximum > facts.attention_maximum
+            || f.embedding != self.embedding().map_err(|_| gpu::Error::Invalid)?.address
+            || f.rope != self.rotary().map_err(|_| gpu::Error::Invalid)?.address
+            || f.final_norm != self.final_norm().map_err(|_| gpu::Error::Invalid)?.address
+            || f.head != self.head().map_err(|_| gpu::Error::Invalid)?.address
+        {
+            return Err(gpu::Error::Invalid);
+        }
+        let mut rows = 0u32;
+        for (i, work) in batch.iter().enumerate() {
+            if work.count == 0
+                || work.token >= facts.vocab
+                || work
+                    .position
+                    .checked_add(work.count)
+                    .is_none_or(|end| end > facts.sequence)
+                || batch[..i]
+                    .iter()
+                    .any(|old| old.handle == work.handle || old.request == work.request)
+            {
+                return Err(gpu::Error::Invalid);
+            }
+            rows = rows.checked_add(work.count).ok_or(gpu::Error::Bounds)?;
+            if last_rows[i] != rows - 1
+                || ((f.phase == 1 || i < f.decode_rows as usize) && work.count != 1)
+            {
+                return Err(gpu::Error::Invalid);
+            }
+        }
+        if rows != f.rows {
+            return Err(gpu::Error::Invalid);
+        }
+        for (i, layer) in plan.layers.iter().enumerate() {
+            let actual = self.layer(i as u32).map_err(|_| gpu::Error::Invalid)?;
+            if [
+                layer.input_norm,
+                layer.qkv_weight,
+                layer.q_norm,
+                layer.k_norm,
+                layer.output_weight,
+                layer.post_norm,
+                layer.gate_up_weight,
+                layer.down_weight,
+            ] != [
+                actual.input_norm.address,
+                actual.qkv.address,
+                actual.query_norm.address,
+                actual.key_norm.address,
+                actual.output.address,
+                actual.output_norm.address,
+                actual.gate_up.address,
+                actual.down.address,
+            ] {
+                return Err(gpu::Error::Invalid);
+            }
+        }
+        self.validate_registry(registry)?;
+        storage.validate()?;
+        let descriptors = storage.descriptors;
+        let push = storage.push;
+        let signal = storage.signal;
+        let mut sequence = Sequence::new(
+            storage.descriptor_bytes,
+            descriptors.address(),
+            storage.push_words,
+            &storage.windows,
+            &storage.local,
+            signal.address(),
+            storage.value,
+            storage.initialize_context,
+        )?;
+        plan.build(last_rows, |op| match op {
+            native::model::Op::Kernel(call) => {
+                let mut found = registry
+                    .entries
+                    .iter()
+                    .filter(|e| e.source.role == call.role.name().as_bytes());
+                let entry = found.next().ok_or(gpu::Error::Missing)?;
+                if found.next().is_some()
+                    || entry.prepared.parameter_bytes as usize != call.parameters.len()
+                    || call.shared > entry.source.dynamic_shared
+                {
+                    return Err(gpu::Error::Arguments);
+                }
+                sequence.kernel(
+                    &entry.prepared,
+                    entry.template,
+                    call.parameters,
+                    call.grid,
+                    call.block,
+                    call.shared,
+                )
+            }
+            native::model::Op::Copy {
+                source,
+                destination,
+                bytes,
+            } => {
+                let a = range(operands, source, bytes as u64)?;
+                let b = range(operands, destination, bytes as u64)?;
+                if overlap(a, b)
+                    || [descriptors, push, signal]
+                        .iter()
+                        .any(|&private| overlap(a, private) || overlap(b, private))
+                {
+                    return Err(gpu::Error::Invalid);
+                }
+                sequence.copy(source, destination, bytes)
+            }
+            // No current inference builder emits host writes. They cannot be silently
+            // discarded, moved before their dependencies or replaced by device code.
+            native::model::Op::Write { .. } => Err(gpu::Error::Unsupported),
+        })?;
+        let done = sequence.finish()?;
+        Ok(Compiled {
+            _model: self,
+            registry,
+            storage,
+            key,
+            root: done.first_root,
+            used: done.bytes,
+            words: done.words,
+            kernels: done.kernels,
+            product: Product::Tokens(f.tokens),
+            batch,
+            operands,
+            roots: done.roots,
+            copies: done.copies,
+        })
+    }
+}

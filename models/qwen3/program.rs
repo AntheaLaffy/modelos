@@ -20,6 +20,7 @@ use crate::{
     Work,
 };
 use core::{cell::UnsafeCell, str};
+mod native_program;
 type Result<T> = gpu::Result<T>;
 
 /// Actual Image symbol, original module template and retained uploaded code.
@@ -48,7 +49,7 @@ impl<'a> Entry<'a> {
         if source.function_only {
             return Err(gpu::Error::Unsupported);
         }
-        if source.origin.is_none_or(|s| s.is_empty()) {
+        if source.origin.is_some_and(|s| s.is_empty()) {
             return Err(gpu::Error::Missing);
         }
         let bytes = payload.module(source).map_err(|_| gpu::Error::Invalid)?;
@@ -107,7 +108,7 @@ impl<'a> Function<'a> {
         if !source.function_only {
             return Err(gpu::Error::Unsupported);
         }
-        if source.origin.is_none_or(|s| s.is_empty()) {
+        if source.origin.is_some_and(|s| s.is_empty()) {
             return Err(gpu::Error::Missing);
         }
         let module = gpu::Cubin::parse(payload.module(source).map_err(|_| gpu::Error::Invalid)?)?;
@@ -212,6 +213,9 @@ pub struct Compiled<'a, 'image> {
     kernels: u32,
     product: Product,
     batch: &'a [Work],
+    operands: &'a [&'a Mapping],
+    roots: u32,
+    copies: u32,
 }
 impl<'a, 'image> Compiled<'a, 'image> {
     pub fn root(&self) -> u64 {
@@ -222,6 +226,12 @@ impl<'a, 'image> Compiled<'a, 'image> {
     }
     pub fn product(&self) -> Product {
         self.product
+    }
+    pub fn root_count(&self) -> u32 {
+        self.roots
+    }
+    pub fn copy_count(&self) -> u32 {
+        self.copies
     }
     pub fn tokens_address(&self) -> Option<u64> {
         if let Product::Tokens(address) = self.product {
@@ -275,6 +285,7 @@ impl<'a, 'image> Compiled<'a, 'image> {
         .into_iter()
         .chain(self.registry.entries.iter().map(|entry| entry.code))
         .chain(self.registry.functions.iter().map(|function| function.code))
+        .chain(self.operands.iter().copied())
         {
             if !mappings.iter().any(|m| core::ptr::eq(*m, required)) {
                 return Err(crate::Error::Invalid);
@@ -382,6 +393,48 @@ impl<'image> Model<'image> {
         batch: &'a [Work],
     ) -> Result<Compiled<'a, 'image>> {
         self.compile(plan, registry, storage, key, batch)
+    }
+    fn validate_registry(&self, registry: Registry<'_>) -> Result<()> {
+        // An uploaded kernel can call any callable-only module admitted by
+        // this Image. Retain the entire immutable function dependency set;
+        // omitting one must not shorten the lifetime of linked call targets.
+        for source in self.programs() {
+            let source = source.map_err(|_| gpu::Error::Invalid)?;
+            if source.function_only
+                && registry
+                    .functions
+                    .iter()
+                    .filter(|f| f.source == source)
+                    .count()
+                    != 1
+            {
+                return Err(gpu::Error::Missing);
+            }
+        }
+        for function in registry.functions {
+            if self
+                .program(function.source.role)
+                .map_err(|_| gpu::Error::Missing)?
+                != function.source
+            {
+                return Err(gpu::Error::Invalid);
+            }
+            if registry.functions.iter().any(|other| {
+                other.source.entry == function.source.entry && other.address != function.address
+            }) {
+                return Err(gpu::Error::Invalid);
+            }
+        }
+        for entry in registry.entries {
+            if self
+                .program(entry.source.role)
+                .map_err(|_| gpu::Error::Missing)?
+                != entry.source
+            {
+                return Err(gpu::Error::Invalid);
+            }
+        }
+        Ok(())
     }
     fn compile<'a>(
         &'a self,
@@ -491,46 +544,8 @@ impl<'image> Model<'image> {
                 return Err(gpu::Error::Invalid);
             }
         }
-        // An uploaded kernel can call any callable-only module admitted by
-        // this Image. Retain the entire immutable function dependency set;
-        // omitting one must not shorten the lifetime of linked call targets.
-        for source in self.programs() {
-            let source = source.map_err(|_| gpu::Error::Invalid)?;
-            if source.function_only
-                && registry
-                    .functions
-                    .iter()
-                    .filter(|f| f.source == source)
-                    .count()
-                    != 1
-            {
-                return Err(gpu::Error::Missing);
-            }
-        }
+        self.validate_registry(registry)?;
         let entries = registry.entries;
-        for function in registry.functions {
-            if self
-                .program(function.source.role)
-                .map_err(|_| gpu::Error::Missing)?
-                != function.source
-            {
-                return Err(gpu::Error::Invalid);
-            }
-            if registry.functions.iter().any(|other| {
-                other.source.entry == function.source.entry && other.address != function.address
-            }) {
-                return Err(gpu::Error::Invalid);
-            }
-        }
-        for entry in entries {
-            if self
-                .program(entry.source.role)
-                .map_err(|_| gpu::Error::Missing)?
-                != entry.source
-            {
-                return Err(gpu::Error::Invalid);
-            }
-        }
         let words = storage.validate()?;
         let mut list = List::default();
         let product = plan.emit(&mut |call| {
@@ -591,6 +606,9 @@ impl<'image> Model<'image> {
             kernels: list.count,
             product,
             batch,
+            operands: &[],
+            roots: 1,
+            copies: 0,
         })
     }
 }
