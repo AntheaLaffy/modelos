@@ -11,12 +11,6 @@ pub mod envelope;
 /// their own transport.
 #[cfg(feature = "kernel")]
 pub mod net;
-/// One polled virtio split-ring transport, shared by the NIC and the model
-/// disks: the capability walk, the common-configuration fields and the
-/// descriptor/available/used rings, with nothing about one device class.
-pub mod virtio;
-/// The model disks' one reader: virtio-blk over that transport.
-pub mod virtio_blk;
 /// The `mos_nic_*` device the net crate polls, over the one object pool.
 #[cfg(feature = "kernel")]
 pub mod nic;
@@ -35,6 +29,12 @@ pub mod support;
 /// process and is reached through `os/server/text`.
 #[cfg(feature = "kernel")]
 pub mod text;
+/// One polled virtio split-ring transport, shared by the NIC and the model
+/// disks: the capability walk, the common-configuration fields and the
+/// descriptor/available/used rings, with nothing about one device class.
+pub mod virtio;
+/// The model disks' one reader: virtio-blk over that transport.
+pub mod virtio_blk;
 pub mod wait;
 
 /// One actual CPU MMIO mapper shared by NIC, NVMe and GPU resource factories.
@@ -52,3 +52,7 @@ pub mod clock;
 /// Original firmware System Image resources and existing disk Step handoff.
 #[cfg(feature = "kernel")]
 pub mod system;
+
+/// Retained selected Native Image metadata over the existing disk/Step owners.
+#[cfg(feature = "kernel")]
+pub mod native_image;

@@ -1,0 +1,360 @@
+// SPDX-License-Identifier: MIT
+//! One selected Native Image, read by the original virtio BlockQueue through
+//! the existing DiskDevice/Move/Step. Header-derived directory storage and all
+//! source/target pins remain owned through failure; metadata is not model Ready.
+use crate::{
+    disk::{DiskDevice, ExtentQueue},
+    engine::{Device, Node, Op, Status, Step},
+    image::{FileRange, ModelSource, NativeDirectory, NativeHeader},
+    memory::{Kind, Lease, Move, ObjectId, Range, Tier},
+    platform::{
+        objects::{self, RamBuffer},
+        virtio_blk::ModelDisk,
+    },
+    resources::SourceExtent,
+    Error, Result,
+};
+use core::{
+    mem::{align_of, size_of, MaybeUninit},
+    ptr,
+};
+type Source = DiskDevice<ExtentQueue<'static, ModelDisk>>;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Header,
+    Directory,
+    Done,
+    Taken,
+}
+struct Read {
+    buffer: RamBuffer,
+    plan: MaybeUninit<Move>,
+    leading: usize,
+    logical: usize,
+    step: u64,
+}
+struct State {
+    disk: Option<Source>,
+    source_id: Option<ObjectId>,
+    source_pin: Option<Lease>,
+    header_buffer: Option<RamBuffer>,
+    directory_buffer: Option<RamBuffer>,
+    header: Option<NativeHeader>,
+    directory: Option<NativeDirectory<'static>>,
+    phase: Phase,
+    next: u64,
+    read_live: bool,
+    failed: Option<Error>,
+    started: u64,
+}
+/// Retained original reader, exact source namespace and pinned header/directory.
+/// No allocator/cache/transport or synchronous payload loop is duplicated here.
+#[must_use = "Retain selected Image and every accepted DMA owner through recovery"]
+pub struct NativeImage {
+    metadata: RamBuffer,
+    state: *mut State,
+    extent: *mut SourceExtent,
+    read: *mut Read,
+    step: Option<Step<'static, 1, 0>>,
+}
+/// The SAME namespace/reader after metadata admission, handed off exactly once
+/// to the actual weights/program activation. These pins and views remain in
+/// the original retained Image frame, without automatic retirement on drop.
+pub struct Parts {
+    pub disk: Source,
+    pub source: &'static Lease,
+    pub header: NativeHeader,
+    pub directory: NativeDirectory<'static>,
+    pub next_step: u64,
+}
+fn align(n: usize, a: usize) -> Result<usize> {
+    n.checked_add(a - 1)
+        .map(|n| n & !(a - 1))
+        .ok_or(Error::Capacity)
+}
+impl NativeImage {
+    /// Open only the selected catalogue source; its device ordinal names the
+    /// existing frozen attachment. The first selected Native source is the
+    /// current 0.6B bring-up, never a path/name/compiled model table.
+    /// # Safety
+    /// Serialized activation owner after actual Memory/direct-map setup. This
+    /// is the sole opener/reader of the selected PCI function. Keep all source,
+    /// frame and target objects live through actual DMA or reset. Step IDs are
+    /// this owner's unique non-reused activation IDs. Failure never grants drain.
+    pub unsafe fn open(
+        source: ModelSource,
+        first_step: u64,
+        now: u64,
+    ) -> core::result::Result<Self, (Error, Option<Self>)> {
+        let extent_at =
+            align(size_of::<State>(), align_of::<SourceExtent>()).map_err(|e| (e, None))?;
+        let read_at = align(extent_at + size_of::<SourceExtent>(), align_of::<Read>())
+            .map_err(|e| (e, None))?;
+        let bytes = read_at
+            .checked_add(size_of::<Read>())
+            .ok_or((Error::Capacity, None))?;
+        let metadata = RamBuffer::allocate(
+            4,
+            bytes as u64,
+            align_of::<State>().max(align_of::<Read>()) as u64,
+        )
+        .map_err(|_| (Error::Capacity, None))?;
+        let base = metadata.pointer();
+        let state = base.cast::<State>();
+        state.write(State {
+            disk: None,
+            source_id: None,
+            source_pin: None,
+            header_buffer: None,
+            directory_buffer: None,
+            header: None,
+            directory: None,
+            phase: Phase::Header,
+            next: first_step,
+            read_live: false,
+            failed: None,
+            started: now,
+        });
+        let mut owner = Self {
+            metadata,
+            state,
+            extent: base.add(extent_at).cast(),
+            read: base.add(read_at).cast(),
+            step: None,
+        };
+        match owner.prepare(source) {
+            Ok(()) => Ok(owner),
+            Err(e) => {
+                (*state).failed = Some(e);
+                Err((e, Some(owner)))
+            }
+        }
+    }
+    unsafe fn prepare(&mut self, source: ModelSource) -> Result<()> {
+        if (*self.state).next == 0 || (*self.state).next.checked_add(2).is_none() {
+            return Err(Error::Invalid);
+        }
+        let ModelSource::Native { image } = source else {
+            return Err(Error::Invalid);
+        };
+        let ordinal = image.device.checked_sub(1).ok_or(Error::Invalid)?;
+        let index = u16::try_from(ordinal).map_err(|_| Error::Capacity)?;
+        let disk = ModelDisk::bring_up(index, 4).map_err(|_| Error::Engine)?;
+        let capacity = disk.bytes();
+        // Read-only domains start at3: System0 and writable cache2 are never
+        // reused as model sources. ExtentQueue projects this original device.
+        let domain = ordinal
+            .checked_add(3)
+            .filter(|n| *n <= u16::MAX as u32)
+            .ok_or(Error::Invalid)?;
+        let logical = (domain as u64) << 48;
+        if capacity == 0 || capacity > 1 << 48 || image.bytes != capacity {
+            return Err(Error::Invalid);
+        }
+        let range = Range {
+            address: logical,
+            bytes: capacity,
+        };
+        let id = objects::with_memory(|m| {
+            m.add_range(Tier::Disk, range)?;
+            m.import(Kind::Program, Tier::Disk, range)
+        })
+        .map_err(|_| Error::Capacity)?;
+        (*self.state).source_id = Some(id);
+        (*self.state).source_pin =
+            Some(objects::with_memory(|m| m.pin(id)).map_err(|_| Error::State)?);
+        self.extent.write(SourceExtent {
+            logical,
+            physical: 0,
+            bytes: capacity,
+        });
+        // Immutable extent and current Move live OUTSIDE State, so advancing
+        // State never creates a mutable alias over a borrowed Step/extent.
+        let extents: &'static [SourceExtent] = core::slice::from_raw_parts(self.extent, 1);
+        let queue = ExtentQueue::try_new(disk, extents, capacity).map_err(|_| Error::Invalid)?;
+        (*self.state).disk = Some(DiskDevice::new(queue, u32::MAX)?);
+        self.start_read(FileRange {
+            offset: 0,
+            bytes: 4096,
+        })
+    }
+    unsafe fn start_read(&mut self, source: FileRange) -> Result<()> {
+        let state = &mut *self.state;
+        if state.read_live || self.step.is_some() || source.bytes == 0 {
+            return Err(Error::State);
+        }
+        let first = source.offset & !511;
+        let leading = (source.offset - first) as usize;
+        let total = source
+            .bytes
+            .checked_add(leading as u64)
+            .and_then(|n| n.checked_add(511))
+            .map(|n| n & !511)
+            .filter(|n| *n <= isize::MAX as u64)
+            .ok_or(Error::Capacity)?;
+        let logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
+        let buffer = RamBuffer::allocate(4, total, 4096).map_err(|_| Error::Capacity)?;
+        let id = state.next;
+        state.next = state.next.checked_add(1).ok_or(Error::Capacity)?;
+        self.read.write(Read {
+            buffer,
+            plan: MaybeUninit::uninit(),
+            leading,
+            logical,
+            step: id,
+        });
+        state.read_live = true;
+        let current = &mut *self.read;
+        let plan = objects::with_memory(|m| {
+            m.copy_range(
+                state.source_pin.as_ref().unwrap(),
+                current.buffer.lease()?,
+                first,
+                0,
+                total,
+            )
+        })
+        .map_err(|_| Error::Invalid)?;
+        current.plan.write(plan);
+        let plan: &'static Move = &*current.plan.as_ptr();
+        self.step = Some(Step::new(
+            id,
+            &[Node {
+                device: 0,
+                op: Op::Move { plan },
+                after: &[],
+            }],
+            &[],
+        )?);
+        Ok(())
+    }
+    /// One bounded original disk/Step action per existing owner pass. Only the
+    /// exact complete nonempty Step grants CPU parsing; timeout retains every
+    /// accepted DMA owner and is never a reset, placement commit or Ready proof.
+    pub fn poll(&mut self, now: u64) -> Result<bool> {
+        let state = unsafe { &mut *self.state };
+        if let Some(e) = state.failed {
+            return Err(e);
+        }
+        if state.phase == Phase::Done || state.phase == Phase::Taken {
+            return Ok(true);
+        }
+        if now.saturating_sub(state.started) > 10_000_000_000 {
+            state.failed = Some(Error::Quarantined);
+            if let Some(s) = self.step.as_mut() {
+                s.quarantine();
+            }
+            return Err(Error::Quarantined);
+        }
+        let result = unsafe { self.advance() };
+        if let Err(e) = result {
+            unsafe { (*self.state).failed = Some(e) };
+            if let Some(s) = self.step.as_mut() {
+                if !s.is_drained() {
+                    s.quarantine();
+                }
+            }
+        }
+        result
+    }
+    unsafe fn advance(&mut self) -> Result<bool> {
+        let state = &mut *self.state;
+        let step = self.step.as_mut().ok_or(Error::State)?;
+        let disk = state.disk.as_mut().ok_or(Error::State)?;
+        if let Some(completion) = disk.poll()? {
+            step.complete(0, completion)?;
+        }
+        if step.status() != Status::Complete {
+            step.post_ready(&mut [disk])?;
+            return Ok(false);
+        }
+        let current = &*self.read;
+        let plan = current.plan.assume_init_ref();
+        let node = step.drained_node(0)?;
+        if step.id() != current.step
+            || !step.batch().is_empty()
+            || node.device != 0
+            || !matches!(node.op,Op::Move{plan:p}if ptr::eq(p,plan))
+        {
+            return Err(Error::Stale);
+        }
+        objects::with_memory(|m| {
+            let o = m.get(current.buffer.object())?;
+            if o.location.tier != Tier::Ram
+                || o.location.address != plan.destination().address
+                || o.bytes < plan.object().bytes
+            {
+                return Err(crate::memory::Error::Stale);
+            }
+            Ok(())
+        })
+        .map_err(|_| Error::Stale)?;
+        let bytes: &'static [u8] = core::slice::from_raw_parts(
+            current.buffer.pointer().add(current.leading),
+            current.logical,
+        );
+        self.step = None; // release the exact Move borrow before moving its backing holder.
+        let read = ptr::read(self.read);
+        state.read_live = false;
+        match state.phase {
+            Phase::Header => {
+                let capacity = objects::with_memory(|m| m.get(state.source_id.unwrap()))
+                    .map_err(|_| Error::Stale)?
+                    .bytes;
+                state.header_buffer = Some(read.buffer);
+                let header = NativeHeader::parse(bytes, capacity).map_err(|_| Error::Invalid)?;
+                let directory = header.directory();
+                state.header = Some(header);
+                state.phase = Phase::Directory;
+                self.start_read(directory)?;
+                Ok(false)
+            }
+            Phase::Directory => {
+                state.directory_buffer = Some(read.buffer);
+                let directory = state
+                    .header
+                    .unwrap()
+                    .bind(bytes)
+                    .map_err(|_| Error::Invalid)?;
+                crate::models::qwen3::validate(&directory).map_err(|_| Error::Invalid)?;
+                state.directory = Some(directory);
+                state.phase = Phase::Done;
+                Ok(true)
+            }
+            _ => Err(Error::State),
+        }
+    }
+    /// Metadata only after both original read Steps. No Instance/Ready flag,
+    /// weight/code bytes, mapped tensors or device completion is manufactured.
+    pub fn directory(&self) -> Result<NativeDirectory<'static>> {
+        let state = unsafe { &*self.state };
+        if state.failed.is_some() || !matches!(state.phase, Phase::Done | Phase::Taken) {
+            return Err(Error::State);
+        }
+        state.directory.ok_or(Error::State)
+    }
+    /// Pass the original reader/namespace on to body activation exactly once.
+    /// Its original pinned frame survives even on drop/refusal; no new open,
+    /// namespace alias, source copy, decoder or queue is constructed.
+    pub fn take_parts(&mut self) -> Result<Parts> {
+        self.directory()?;
+        let state = unsafe { &mut *self.state };
+        if state.phase != Phase::Done || self.step.is_some() {
+            return Err(Error::State);
+        }
+        let disk = state.disk.take().ok_or(Error::State)?;
+        state.phase = Phase::Taken;
+        let source: &'static Lease = unsafe { (&*self.state).source_pin.as_ref().unwrap() };
+        Ok(Parts {
+            disk,
+            source,
+            header: state.header.unwrap(),
+            directory: state.directory.unwrap(),
+            next_step: state.next,
+        })
+    }
+    /// Canonical charged metadata identity, for accounting only.
+    pub fn metadata_object(&self) -> ObjectId {
+        self.metadata.object()
+    }
+}

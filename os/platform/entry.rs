@@ -171,6 +171,8 @@ mod kernel_entry {
         let mut restore_done = false;
         let mut gpu_space = None;
         let mut native_channels = None;
+        let mut native_image = None;
+        let mut native_image_done = false;
         loop {
             if !disk_done {
                 let polled = match disk_startup.as_mut().unwrap() {
@@ -194,7 +196,6 @@ mod kernel_entry {
                             envelope::role_now_ns(),
                         );
                         puts(c"ROLE_STARTUP phase=image_metadata\n");
-                        report_model_disks();
                         let block_bytes = disk.block_bytes();
                         match crate::platform::system::System::open(disk, block_bytes) {
                             Ok(opened) => {
@@ -272,49 +273,57 @@ mod kernel_entry {
             }
             if !restore_done {
                 match restore.as_mut() {
-                    Some(Ok(gpu)) => match gpu.poll() {
-                        Ok(true) => {
-                            restore_done = true;
-                            puts(c"ROLE_GPU_BOOTSTRAP fenced_complete; model_activation_pending\n");
-                            let _ = boot.enter(
-                                crate::platform::boot::Stage::NativeAcceptance,
-                                envelope::role_now_ns(),
-                            );
-                            gpu_space = Some(crate::platform::gpu::space::Space::new(gpu));
-                            if matches!(gpu_space, Some(Ok(_))) {
-                                puts(c"ROLE_NATIVE_RESOURCES private_space_ready; model_image_pending\n");
-                                native_channels = Some(gpu.take_channels());
-                                match native_channels.as_ref().unwrap() {
-                                    Ok(channels) => {
-                                        puts(c"ROLE_NATIVE_RESOURCES channels_ready count=");
-                                        envelope::role_hex(channels.len() as u64);
-                                        puts(c"; model_image_pending\n");
+                    Some(Ok(gpu)) => {
+                        match gpu.poll() {
+                            Ok(true) => {
+                                restore_done = true;
+                                puts(c"ROLE_GPU_BOOTSTRAP fenced_complete; model_activation_pending\n");
+                                let _ = boot.enter(
+                                    crate::platform::boot::Stage::NativeAcceptance,
+                                    envelope::role_now_ns(),
+                                );
+                                gpu_space = Some(crate::platform::gpu::space::Space::new(gpu));
+                                if matches!(gpu_space, Some(Ok(_))) {
+                                    puts(c"ROLE_NATIVE_RESOURCES private_space_ready; model_image_pending\n");
+                                    native_channels = Some(gpu.take_channels());
+                                    match native_channels.as_ref().unwrap() {
+                                        Ok(channels) => {
+                                            puts(c"ROLE_NATIVE_RESOURCES channels_ready count=");
+                                            envelope::role_hex(channels.len() as u64);
+                                            puts(c"; model_image_pending\n");
+                                            let selected =
+                                                (&*system_ptr).catalogue().and_then(|c| c.model(0));
+                                            match (selected,gpu.next_activation_step_id()) {
+                                            (Ok(source),Ok(id))=>native_image=Some(crate::platform::native_image::NativeImage::open(source,id,envelope::role_now_ns())),
+                                            _=>{native_image_done=true;boot.fail(envelope::role_now_ns());puts(c"ROLE_NATIVE_IMAGE source_error; owners_retained\n");},
+                                        }
+                                        }
+                                        Err((code, _)) => {
+                                            boot.fail(envelope::role_now_ns());
+                                            puts(c"ROLE_NATIVE_RESOURCES channels_error code=");
+                                            envelope::role_hex(*code as u64);
+                                            puts(c"; owners_retained\n");
+                                        }
                                     }
-                                    Err((code, _)) => {
-                                        boot.fail(envelope::role_now_ns());
-                                        puts(c"ROLE_NATIVE_RESOURCES channels_error code=");
+                                } else {
+                                    boot.fail(envelope::role_now_ns());
+                                    puts(c"ROLE_NATIVE_RESOURCES private_space_error; owners_retained code=");
+                                    if let Some(Err((code, _))) = gpu_space.as_ref() {
                                         envelope::role_hex(*code as u64);
-                                        puts(c"; owners_retained\n");
                                     }
+                                    puts(c"\n");
                                 }
-                            } else {
+                            }
+                            Ok(false) => {}
+                            Err(code) => {
+                                restore_done = true;
                                 boot.fail(envelope::role_now_ns());
-                                puts(c"ROLE_NATIVE_RESOURCES private_space_error; owners_retained code=");
-                                if let Some(Err((code, _))) = gpu_space.as_ref() {
-                                    envelope::role_hex(*code as u64);
-                                }
+                                puts(c"ROLE_GPU_BOOTSTRAP_ERROR code=");
+                                envelope::role_hex(code as u64);
                                 puts(c"\n");
                             }
                         }
-                        Ok(false) => {}
-                        Err(code) => {
-                            restore_done = true;
-                            boot.fail(envelope::role_now_ns());
-                            puts(c"ROLE_GPU_BOOTSTRAP_ERROR code=");
-                            envelope::role_hex(code as u64);
-                            puts(c"\n");
-                        }
-                    },
+                    }
                     Some(Err((code, owner))) => {
                         restore_done = true;
                         puts(c"ROLE_GPU_PREPARE_ERROR core_code=");
@@ -350,6 +359,37 @@ mod kernel_entry {
                     None => {}
                 }
             }
+            if !native_image_done {
+                match native_image.as_mut() {
+                    Some(Ok(image)) => match image.poll(envelope::role_now_ns()) {
+                        Ok(true) => {
+                            native_image_done = true;
+                            let directory = image.directory().unwrap();
+                            puts(c"ROLE_NATIVE_IMAGE admitted key=");
+                            envelope::role_hex(directory.metadata().key);
+                            puts(c" directory_bytes=");
+                            envelope::role_hex(directory.bytes().len() as u64);
+                            puts(c"; activation_pending\n");
+                        }
+                        Ok(false) => {}
+                        Err(code) => {
+                            native_image_done = true;
+                            boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_NATIVE_IMAGE_ERROR code=");
+                            envelope::role_hex(code as u64);
+                            puts(c"; owners_retained\n");
+                        }
+                    },
+                    Some(Err((code, _))) => {
+                        native_image_done = true;
+                        boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_NATIVE_IMAGE_ERROR prepare_code=");
+                        envelope::role_hex(*code as u64);
+                        puts(c"; owners_retained\n");
+                    }
+                    None => {}
+                }
+            }
             let _retained_gpu_space = &gpu_space;
             let _retained_native_channels = &native_channels;
             if !crate::engine::owner_loop::pass_once(envelope::role_now_ns()) {
@@ -362,37 +402,6 @@ mod kernel_entry {
     /// namespace's bytes. A disk that does not come up reports its own code
     /// and the boot keeps the ones that did, so the log names the device
     /// rather than only a later segment failure.
-    ///
-    /// # Safety
-    /// Once, on the boot core, after the RAM pool is live and before any
-    /// segment off a model disk is read.
-    unsafe fn report_model_disks() {
-        let found = crate::platform::virtio_blk::virtio_block_functions();
-        puts(c"ROLE_MODEL_DISKS count=");
-        envelope::role_hex(found.len as u64);
-        puts(c"\n");
-        for index in 0..found.len {
-            // Four requests in flight per disk is what a segment read needs:
-            // one per buffer the owner keeps, and the owner's depth is four.
-            match crate::platform::virtio_blk::ModelDisk::bring_up(index as u16, 4) {
-                Ok(disk) => {
-                    puts(c"ROLE_MODEL_DISK index=");
-                    envelope::role_hex(index as u64);
-                    puts(c" bytes=");
-                    envelope::role_hex(disk.bytes());
-                    puts(c"\n");
-                }
-                Err(code) => {
-                    puts(c"ROLE_MODEL_DISK_ERROR index=");
-                    envelope::role_hex(index as u64);
-                    puts(c" code=");
-                    envelope::role_hex(code as u64);
-                    puts(c"\n");
-                }
-            }
-        }
-    }
-
     /// `Stage::name` is a `&str`; the envelope prints NUL-terminated bytes, so
     /// each name is a static it can read.
     fn boot_names(stage: crate::platform::boot::Stage) -> *const core::ffi::c_char {
