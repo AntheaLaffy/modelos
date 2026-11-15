@@ -11,7 +11,6 @@ pub struct WeightPlan {
     reserved: u32,
     pub metadata_bytes: u64,
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_image_weight_plan(
     bytes: u64,
     granule: u64,

@@ -43,7 +43,6 @@ fn checked(v: &Version) -> Result<(), i32> {
 /// # Safety
 /// version is exclusive stable owner storage. Its device state has already
 /// reached the initialized-version restore fence. No live snapshot borrows it.
-#[no_mangle]
 pub unsafe extern "C" fn mos_commit_initialize(version: *mut Version) -> i32 {
     if storage(version, 1).is_err() {
         return -22;
@@ -68,7 +67,6 @@ pub unsafe extern "C" fn mos_commit_initialize(version: *mut Version) -> i32 {
 /// # Safety
 /// Both records are live, disjoint (or identical), and serialized by the
 /// owner. The actual bank copy/restore has completed before this metadata copy.
-#[no_mangle]
 pub unsafe extern "C" fn mos_commit_clone(
     destination: *mut Version,
     source: *const Version,
@@ -157,7 +155,6 @@ unsafe fn validate(items: *const Commit, count: u32) -> Result<(), i32> {
 /// calling. Items/tokens are immutable and all destinations are exclusive.
 /// Whole validation precedes every write. Saving a prefix additionally requires
 /// valid!=0, complete positional/draft backing and its actual restore fence.
-#[no_mangle]
 pub unsafe extern "C" fn mos_commit_batch(items: *const Commit, count: u32) -> i32 {
     if let Err(rc) = validate(items, count) {
         return rc;

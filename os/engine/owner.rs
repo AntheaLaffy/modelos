@@ -118,7 +118,6 @@ fn prefix_restore_receipt(status:i32,r:memory::prefix::snapshot::Receipt)->Resul
 #[path = "registry/registry.rs"]
 pub mod registry;
 
-#[no_mangle]
 pub unsafe extern "C" fn mos_request_memory_headroom(out:*mut u64)->i32 {
     if out.is_null() {return -22;}
     let mut total=[0u64;2];let mut after=0;
@@ -156,28 +155,23 @@ pub unsafe fn create_from_image(
 }
 /// Owner-thread borrowed name, retained by the logical registry Instance even
 /// while its backend/context is unloaded. Destroy is the final boundary.
-#[no_mangle]
 pub unsafe extern "C" fn mos_instance_model_name(id:u64)->*const core::ffi::c_char {
     registry::model_name(id).unwrap_or(core::ptr::null())
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_instance_image_key(id:u64)->u64 {
     registry::image_key(id).unwrap_or(0)
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_instance_text(id:u64)->*mut core::ffi::c_void {
     // Only a Graph Image carries a text component; a native engine has none.
     let _ = id;
     core::ptr::null_mut()
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_instance_profile(id:u64,op:u32,out:*mut u64)->i32 {
     // A native Image has no profile to report.
     let _ = (op, out);
     match registry::get(id) { Ok(_) => -95, Err(e)=>errno::<()>(Err(e)) }
 }
 /// Read-only physical inventory; never publish a half-mapped placement.
-#[no_mangle]
 pub unsafe extern "C" fn mos_instance_storage(id:u64,out:*mut u64)->i32 {
     if out.is_null() {return -22;}
     match registry::get(id) {
@@ -187,11 +181,9 @@ pub unsafe extern "C" fn mos_instance_storage(id:u64,out:*mut u64)->i32 {
     }
 }
 /// How long the owner may hold a lone ready prompt so prompts that arrive together are read together (0: post at once).
-#[no_mangle]
 pub unsafe extern "C" fn mos_instance_gather_ns(id:u64)->u64 {
     match registry::get(id) {Ok(s)=>s.engine.gather_ns,Err(_)=>0}
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_instance_gather_ready(id:u64,ready:*const ReadyWork,now:u64)->i32 {
     if ready.is_null() {return -22;}
     match registry::get(id) {
@@ -202,53 +194,43 @@ pub unsafe extern "C" fn mos_instance_gather_ready(id:u64,ready:*const ReadyWork
         Err(e)=>errno::<()>(Err(e)),
     }
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_instance_channel(id:u64)->i32 {
     match registry::get(id) {
         Ok(s) => <Gpu as Engine>::channel(&s.engine),
         Err(_) => -1,
     }
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_instance_layer_routes(id:u64,routed:*mut u64,cpu:*mut u64,n:u32,moves:*mut u64)->i32 {
     // A native Image routes no layer: every node runs where it was placed.
     if routed.is_null()||cpu.is_null()||moves.is_null() {return -22;}
     let _ = n;
     match registry::get(id) { Ok(_) => 0, Err(e)=>errno::<()>(Err(e)) }
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_instance_policy(id:u64,kind:u32)->i32 {
     let _ = kind;
     match registry::get(id) { Ok(_) => -95, Err(e)=>errno::<()>(Err(e)) }
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_instance_policy_get(id:u64,out:*mut u64,count:u32)->i32 {
     if out.is_null() {return -22;}
     let _ = count;
     match registry::get(id) { Ok(_) => -95, Err(e)=>errno::<()>(Err(e)) }
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_instance_policy_name(id:u64)->*const core::ffi::c_char {
     // The policy is a Rust enum, so its name is a Rust answer; the C string
     // table it used to come from is gone with the C.
     match registry::get(id) {Ok(s)=>s.policy().name().as_ptr(),Err(_)=>core::ptr::null()}
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_instance_policy_knob(id:u64,knob:u32,value:u64)->i32 {
     let _ = (knob, value);
     match registry::get(id) { Ok(_) => -95, Err(e)=>errno::<()>(Err(e)) }
 }
-#[no_mangle]
-#[no_mangle]
 pub unsafe extern "C" fn mos_instance_is_native(id:u64)->bool {
     matches!(registry::image_format(id),Ok(crate::image::ImageFormat::Native))
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_instance_next(after:u64,out:*mut registry::Info)->i32 {
     if out.is_null() {return -22;}
     match registry::next(after) {Ok(Some(info))=>{out.write(info);1},Ok(None)=>0,Err(e)=>errno::<()>(Err(e))}
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_instance_destroy(id:u64)->i32 {
     match registry::destroy(id) {
         Ok(())=>0,
@@ -265,7 +247,6 @@ fn errno<T>(r: Result<T>) -> i32 {
         Err(_) => -5,
     }
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_admit_for(instance:u64,session: u64,
     id: u32,
     prompt: *const u32,
@@ -296,11 +277,9 @@ pub struct Submission {
 /// Caller holds the Instance owner lock for this entire transaction. Existing
 /// requests keep running between transactions; a single HTTP batch is admitted
 /// before the next GPU advance, matching the reference engine's batch envelope.
-#[no_mangle]
 pub unsafe extern "C" fn mos_admission_capacity_for(instance:u64) -> u32 {
     registry::get(instance).map(|s|s.admission_capacity() as u32).unwrap_or(0)
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_admit_batch_for(instance:u64,session:u64,count:u32,
     submissions:*const Submission,now:u64,handles:*mut Handle)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
@@ -324,7 +303,6 @@ pub unsafe extern "C" fn mos_admit_batch_for(instance:u64,session:u64,count:u32,
     }
     0
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_advance_for(instance:u64,out: *mut Event)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
     if out.is_null(){return -22;}
@@ -349,7 +327,6 @@ pub unsafe extern "C" fn mos_advance_for(instance:u64,out: *mut Event)->i32 {
 }
 #[no_mangle]
 /// Publish one step without waiting; 1 means submitted, 0 means idle.
-#[no_mangle]
 pub unsafe extern "C" fn mos_submit_for(instance:u64)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
     match s.submit_step() {
@@ -357,15 +334,12 @@ pub unsafe extern "C" fn mos_submit_for(instance:u64)->i32 {
         Err(e) => errno::<()>(Err(e)),
     }
 }
-#[no_mangle]
-#[no_mangle]
 pub unsafe extern "C" fn mos_in_flight_for(instance:u64)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
     s.step_in_flight() as i32
 }
 #[no_mangle]
 /// Observe once. Pending/idle return 0; events appear only after the fence.
-#[no_mangle]
 pub unsafe extern "C" fn mos_poll_for(instance:u64,out: *mut Event)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
     if out.is_null(){return -22;}
@@ -384,66 +358,48 @@ pub unsafe extern "C" fn mos_poll_for(instance:u64,out: *mut Event)->i32 {
         Err(e) => errno::<()>(Err(e)),
     }
 }
-#[no_mangle]
-#[no_mangle]
 pub unsafe extern "C" fn mos_step_budget_for(instance:u64,tokens:u32,prefill:u32,decode:u32)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
     errno(s.configure_step_budget(StepBudget{prefill_tokens:tokens,prefill_batch:prefill as usize,decode_batch:decode as usize}))
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_ready_work_for(instance:u64,out:*mut ReadyWork)->i32 {
     if out.is_null() {return -22;}
     match registry::get(instance) {Ok(s)=>{out.write(s.ready_work());0},Err(e)=>errno::<()>(Err(e))}
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_cancel_for(instance:u64,session: u64, h: Handle)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
     errno(s.cancel(session, h))
 }
-#[no_mangle]
-#[no_mangle]
 pub unsafe extern "C" fn mos_ack_for(instance:u64,session: u64, h: Handle, now: u64)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
     errno(s.acknowledge(session, h, now))
 }
-#[no_mangle]
-#[no_mangle]
 pub unsafe extern "C" fn mos_stats_for(instance:u64,out: *mut Accounting)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
     out.write(s.accounting());
 
     0
 }
-#[no_mangle]
-#[no_mangle]
 pub unsafe extern "C" fn mos_quiesce_for(instance:u64)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
     
     if matches!(s.state(), InstanceState::Quiescing | InstanceState::Drained | InstanceState::Retained) { return 0; }
     errno(s.quiesce())
 }
-#[no_mangle]
-#[no_mangle]
 pub unsafe extern "C" fn mos_park_for(instance:u64)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))}; errno(s.park()) }
-#[no_mangle]
-#[no_mangle]
 pub unsafe extern "C" fn mos_activate_for(instance:u64)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))}; errno(s.activate()) }
-#[no_mangle]
-#[no_mangle]
 pub unsafe extern "C" fn mos_placement_poll_for(instance:u64)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
     match s.poll_placement() { Ok(true) => 1, Ok(false) => 0, Err(e) => errno::<()>(Err(e)) }
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_reload_for(instance:u64)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
     errno(s.reload())
 }
 #[no_mangle]
 /// state, queued, running. Kept separate from the stable accounting ABI.
-#[no_mangle]
 pub unsafe extern "C" fn mos_management_for(instance:u64,out:*mut u64)->i32 {
     if out.is_null() {return -22;}
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
@@ -452,7 +408,6 @@ pub unsafe extern "C" fn mos_management_for(instance:u64,out:*mut u64)->i32 {
     out.add(1).write(queued);out.add(2).write(running);
     0
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_stop_for(instance:u64)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
     
@@ -466,7 +421,6 @@ pub unsafe extern "C" fn mos_stop_for(instance:u64)->i32 {
     }
     errno(s.retire())
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_prefix_layout_for(instance:u64,
     enabled: u32,
     tokens: u32,
@@ -477,18 +431,15 @@ pub unsafe extern "C" fn mos_prefix_layout_for(instance:u64,
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
     errno(s.configure_prefix_layout(enabled != 0, tokens, max_prompt, host, device))
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_prefix_flush_for(instance:u64) -> i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
     errno(s.flush_prefix())
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_prefix_stats_for(instance:u64,out:*mut PrefixStats,sources:*mut u64)->i32 {
     if out.is_null()||sources.is_null(){return -22;}
     let s=match registry::get(instance){Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
     out.write(s.prefix_stats());core::ptr::copy_nonoverlapping(s.prefix_sources().as_ptr(),sources,3);0
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_prefix_stats_of(instance:u64,out: *mut PrefixStats) {
     if out.is_null() {return;}
     let s=match registry::get(instance) {Ok(s)=>s,Err(_)=>return};

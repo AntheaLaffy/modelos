@@ -117,7 +117,6 @@ unsafe fn group(g: *const Group) -> Result<Group, i32> {
 
 /// # Safety
 /// Stable disjoint caller-owned group/Image/table storage; one serialized owner.
-#[no_mangle]
 pub unsafe extern "C" fn mos_group_bind(
     g: *mut Group,
     image: *const Image,
@@ -221,7 +220,6 @@ unsafe fn select(g: *const Group, key: u64, variants: u32) -> Result<Selection, 
 }
 /// # Safety
 /// Group and its immutable Image/live table are valid; output is disjoint.
-#[no_mangle]
 pub unsafe extern "C" fn mos_group_select(
     g: *const Group,
     key: u64,
@@ -241,7 +239,6 @@ pub unsafe extern "C" fn mos_group_select(
 }
 /// # Safety
 /// Stable serialized table/output; retain the returned epoch through all users.
-#[no_mangle]
 pub unsafe extern "C" fn mos_group_acquire(g: *mut Group, key: u64, out: *mut Selection) -> i32 {
     if !valid(out, 1) {
         return INVALID;
@@ -267,7 +264,6 @@ pub unsafe extern "C" fn mos_group_acquire(g: *mut Group, key: u64, out: *mut Se
 /// # Safety
 /// Serialized stable group/table; disjoint writable epoch; retain it until
 /// every CPU/GPU/copy user fences. This does not make a backing readable.
-#[no_mangle]
 pub unsafe extern "C" fn mos_group_pin(g: *mut Group, key: u64, epoch: *mut u64) -> i32 {
     if !valid(epoch, 1) { return INVALID; }
     let value = match table(g) { Ok(v) => v, Err(e) => return e };
@@ -285,7 +281,6 @@ pub unsafe extern "C" fn mos_group_pin(g: *mut Group, key: u64, epoch: *mut u64)
 }
 /// # Safety
 /// Exact live reader epoch, released only after its CPU/GPU operands fence.
-#[no_mangle]
 pub unsafe extern "C" fn mos_group_release(g: *mut Group, key: u64, epoch: u64) -> i32 {
     let g = match table(g) {
         Ok(g) => g,
@@ -303,7 +298,6 @@ pub unsafe extern "C" fn mos_group_release(g: *mut Group, key: u64, epoch: u64) 
 }
 /// # Safety
 /// Stable owner table; writable slots are disjoint from all group inputs.
-#[no_mangle]
 pub unsafe extern "C" fn mos_group_slots(g: *const Group, slots: *mut i32, capacity: u64) -> i32 {
     let value = match group(g) {
         Ok(g) => g,
@@ -378,7 +372,6 @@ unsafe fn entry(item: MoveItem) -> Result<*mut Residency, i32> {
 /// # Safety
 /// Stable immutable items and exclusive groups throughout the real data and
 /// mapping fences. Both physical extents were reserved by ObjectMemory.
-#[no_mangle]
 pub unsafe extern "C" fn mos_move_begin(op: *mut MoveOp, items: *mut MoveItem, count: u64) -> i32 {
     if !valid(op, 1) || !valid(items, count) {
         return INVALID;
@@ -427,7 +420,6 @@ pub unsafe extern "C" fn mos_move_begin(op: *mut MoveOp, items: *mut MoveItem, c
 /// # Safety
 /// result is one terminal fence for the complete batch, including all mappings.
 /// Unknown completion retains this active Op and both backings; never finish it.
-#[no_mangle]
 pub unsafe extern "C" fn mos_move_finish(op: *mut MoveOp, result: i32) -> i32 {
     if !valid(op, 1) || (*op).active == 0 || result > 0 || !valid((*op).items, (*op).count) {
         return INVALID;
@@ -471,7 +463,6 @@ pub unsafe extern "C" fn mos_move_finish(op: *mut MoveOp, result: i32) -> i32 {
 /// Aligned physical bank capacity for a logical amount of unplaced data.
 /// The packer consumes only complete members and reports their actual bytes;
 /// rounding padding is reserved physical capacity, never logical consumption.
-#[no_mangle]
 pub extern "C" fn mos_mem_bank_bytes(remaining:u64,largest:u64,granule:u64)->u64 {
     if remaining==0 || !granule.is_power_of_two(){return 0;}
     let available=largest & !(granule-1);

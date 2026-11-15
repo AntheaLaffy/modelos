@@ -420,7 +420,6 @@ unsafe fn emit_positional(q: &Q8, m: Positional, out: *mut Region, mut offset: u
 /// # Safety
 /// The single owner supplies live immutable descriptors/maps and disjoint
 /// writable output storage. No address in the described GPU state is followed.
-#[no_mangle]
 pub unsafe extern "C" fn mos_checkpoint_running_plan(
     shape: *const Shape,
     tokens: u64,
@@ -450,7 +449,6 @@ pub unsafe extern "C" fn mos_checkpoint_running_plan(
 /// # Safety
 /// Same ownership contract as mos_checkpoint_running_plan. page_table is the
 /// actual resident owner-held map, not a presumed identity mapping.
-#[no_mangle]
 pub unsafe extern "C" fn mos_checkpoint_q8_plan(
     descriptor: *const Q8,
     tokens: u64,
@@ -497,7 +495,6 @@ unsafe fn positional_span(q: &Q8, tokens: u64, part: usize) -> (u64, u64) {
 /// # Safety
 /// Same owner contract. Nonzero versions include every main pool and the draft
 /// pool. Descriptors/maps remain unchanged between validation and emission.
-#[no_mangle]
 pub unsafe extern "C" fn mos_checkpoint_state_plan(
     descriptor: *const Layout,
     tokens: u64,
@@ -823,7 +820,6 @@ pub fn gdn_layer(raw: &[u8], layer: u32) -> Result<(u64, u64)> {
 }
 /// # Safety
 /// Readable immutable Image storage; output is exclusive and disjoint.
-#[no_mangle]
 pub unsafe extern "C" fn mos_checkpoint_schema_info(
     raw: *const u8,
     bytes: u64,
@@ -860,7 +856,6 @@ pub unsafe extern "C" fn mos_checkpoint_schema_info(
 /// Raw Image bytes and scratch remain live through every use of the returned
 /// layout. Scratch is private staging and MAY change on failure; out is only
 /// published after complete validation. No allocation, transfer or Commit.
-#[no_mangle]
 pub unsafe extern "C" fn mos_checkpoint_schema_bind(
     raw: *const u8,
     bytes: u64,
@@ -922,7 +917,6 @@ pub unsafe extern "C" fn mos_checkpoint_schema_bind(
 /// # Safety
 /// Immutable readable schema; disjoint exclusive output. The prefix describes
 /// existing owner storage. This only sizes metadata, never allocates or binds.
-#[no_mangle]
 pub unsafe extern "C" fn mos_checkpoint_schema_workspace(
     raw: *const u8,
     bytes: u64,
@@ -1030,7 +1024,6 @@ pub struct LiveMap {
 /// # Safety
 /// Readable schema/live maps, exclusive disjoint scratch and outputs. A map
 /// view must describe the same admitted pool, after its real mapping fence.
-#[no_mangle]
 pub unsafe extern "C" fn mos_checkpoint_schema_plan(
     raw: *const u8,
     bytes: u64,
@@ -1127,7 +1120,6 @@ pub unsafe extern "C" fn mos_checkpoint_schema_plan(
 /// Stable admitted layout/descriptors; disjoint exclusive output storage.
 /// CPU page_table pointers are deliberately not read: their current contents
 /// are exactly what this readback must obtain.
-#[no_mangle]
 pub unsafe extern "C" fn mos_checkpoint_map_plan(
     descriptor: *const Layout,
     regions: *mut Region,
@@ -1194,7 +1186,6 @@ pub unsafe extern "C" fn mos_checkpoint_map_plan(
 /// # Safety
 /// Stable admitted source, readable aligned RAM and exclusive output/scratch.
 /// Exact in-place Q8/Layout rebinding is allowed; partial aliasing is not.
-#[no_mangle]
 pub unsafe extern "C" fn mos_checkpoint_maps_bind(
     descriptor: *const Layout,
     ram: *const u8,
@@ -1270,7 +1261,6 @@ pub unsafe extern "C" fn mos_checkpoint_maps_bind(
 /// # Safety
 /// Same live/disjoint storage contract as maps_bind. Expected initial maps
 /// are immutable and distinct from readback RAM and every output.
-#[no_mangle]
 pub unsafe extern "C" fn mos_checkpoint_initial_maps_bind(
     descriptor: *const Layout,
     ram: *const u8,

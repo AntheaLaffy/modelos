@@ -96,7 +96,6 @@ pub fn batch_work(request: &Request, budget: u64, chunk_capacity: u64) -> (u32, 
 
 /// # Safety
 /// `costs` and `variant` must be null or valid for the duration of the call.
-#[no_mangle]
 pub unsafe extern "C" fn mos_policy_route_cheapest(
     _state: *mut c_void,
     costs: *const Costs,
@@ -116,7 +115,6 @@ pub unsafe extern "C" fn mos_policy_route_cheapest(
 
 /// # Safety
 /// `request`, `rows` and `chunk` must be null or valid for the call.
-#[no_mangle]
 pub unsafe extern "C" fn mos_policy_batch_work(
     _state: *mut c_void,
     request: *const Request,
@@ -245,7 +243,6 @@ pub fn plan(queue: &Queue, request: &Request, budget: u64, chunk_capacity: u64) 
 
 /// # Safety
 /// `queue` and `rows`/`row_bytes` must be null or valid for the call.
-#[no_mangle]
 pub unsafe extern "C" fn mos_policy_fill(
     _state: *mut c_void,
     queue: *const Queue,
@@ -267,7 +264,6 @@ pub unsafe extern "C" fn mos_policy_fill(
 
 /// # Safety
 /// `seen` must be null or valid; `costs` must be valid and writable.
-#[no_mangle]
 pub unsafe extern "C" fn mos_policy_observe(
     costs: *mut Costs,
     seen: *const Observation,
@@ -282,7 +278,6 @@ pub unsafe extern "C" fn mos_policy_observe(
 
 /// # Safety
 /// `queue`, `request` and `out` must be null or valid for the call.
-#[no_mangle]
 pub unsafe extern "C" fn mos_policy_plan(
     _state: *mut c_void,
     queue: *const Queue,

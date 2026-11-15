@@ -60,7 +60,6 @@ impl Table {
         -1
     }
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_request_rows_find(
     base: *const u8,
     stride: usize,
@@ -75,7 +74,6 @@ pub unsafe extern "C" fn mos_request_rows_find(
     };
     t.find(|r| r.used != 0 && r.slot == slot && r.generation == generation && r.request == request)
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_request_rows_empty(base: *const u8, stride: usize, count: u32) -> i32 {
     let t = match Table::new(base, stride, count) {
         Ok(t) => t,
@@ -83,7 +81,6 @@ pub unsafe extern "C" fn mos_request_rows_empty(base: *const u8, stride: usize, 
     };
     t.find(|r| r.used == 0)
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_request_rows_any(base: *const u8, stride: usize, count: u32) -> i32 {
     let t = match Table::new(base, stride, count) {
         Ok(t) => t,
@@ -95,7 +92,6 @@ pub unsafe extern "C" fn mos_request_rows_any(base: *const u8, stride: usize, co
         0
     }
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_request_rows_live(base: *const u8, stride: usize, count: u32) -> i32 {
     let t = match Table::new(base, stride, count) {
         Ok(t) => t,
@@ -107,7 +103,6 @@ pub unsafe extern "C" fn mos_request_rows_live(base: *const u8, stride: usize, c
         0
     }
 }
-#[no_mangle]
 pub unsafe extern "C" fn mos_request_rows_bank(
     base: *const u8,
     stride: usize,
