@@ -33,19 +33,26 @@ def selected(manifest):
                 shape=[config['vocab_size'], config['hidden_size']], dtype='BF16')
         weights = dict(format='modelos-native-weights-v1',configuration=config,
             payload=dict(bytes=original['weights_bytes']),objects=objects)
+        logical = max(p['offset']+p['bytes'] for p in original['programs'])-original['programs_offset']
         programs = dict(format='modelos-native-programs-v1',
-            payload=dict(bytes=original['programs_bytes']),
+            payload=dict(bytes=logical),
             programs=[dict(p, offset=p['offset']-original['programs_offset']) for p in original['programs']])
         if 'family' in original:
             programs['family'] = original['family']
         rebuilt = layout(weights, programs)
-        if any(rebuilt[k] != v for k,v in original.items() if k != 'bytes'):
+        if any(rebuilt[k] != v for k,v in original.items() if k not in ('bytes', 'programs_bytes')):
             raise ValueError('Rebuilt model layout differs from the selected original')
+        padding = original['programs_bytes']-logical
+        if not 0 <= padding < PAGE:
+            raise ValueError('Declared program bank exceeds its page padding')
         with Path(row['disk']['path']).open('rb') as stream:
+            stream.seek(original['programs_offset']+logical)
+            if stream.read(padding) != bytes(padding):
+                raise ValueError('Unaccounted nonzero bytes after original ELF modules')
             header = read_published(model, stream)
         models.append(dict(path=row['disk']['path'],version=HEADER.unpack(header)[1],
             tensors=len(rebuilt['tensors']),programs=len(rebuilt['programs']),
-            directory_reencoded=True,body_rebuilt=False))
+            directory_reencoded=True,bank_padding_bytes=padding,body_rebuilt=False))
     graphs = graph_images(value, rows)
     reference, case = reference_input(value)
     return dict(pass_=True,bootstrap=program,models=models,

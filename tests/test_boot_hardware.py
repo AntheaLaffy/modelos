@@ -1,4 +1,5 @@
 """Typed hardware publication from unchanged original named parameters/PCI rows."""
+import io
 import gzip
 import json
 from pathlib import Path
@@ -29,6 +30,19 @@ class BootHardware(unittest.TestCase):
             self.assertEqual((report['operations'],report['explained'],report['unexplained']),(3,3,0))
             self.assertEqual(report['parameters'],DEFAULTS)
             self.assertEqual(report['bytes'],80+2*(24+16))
+    def test_memory_and_file_outputs_preserve_every_named_input(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);self.bundle(root,[24,24])
+            names=['program.json','instructions.jsonl.gz','data.bin']
+            before={n:(root/n).read_bytes() for n in names}
+            with io.BytesIO() as output:
+                memory=emit(root,output)
+                contents=output.getvalue()
+            destination=root/'emitted.bin'
+            file=emit(root,destination)
+            self.assertEqual(contents,destination.read_bytes())
+            self.assertEqual(memory,file)
+            self.assertEqual(before,{n:(root/n).read_bytes() for n in names})
     def test_missing_mixed_or_out_of_domain_pci_identity_is_refused(self):
         for bdfs in ([],[24,25],[0x10000]):
             with self.subTest(bdfs=bdfs), tempfile.TemporaryDirectory() as temporary:
