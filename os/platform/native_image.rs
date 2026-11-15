@@ -387,7 +387,7 @@ impl NativeImage {
                 // bind the existing text component to this SAME Image key.
                 let binding = usize::try_from(directory.metadata().key)
                     .map_err(|_| Error::Invalid)?;
-                crate::server::text_binding::reserve_heap()?;
+                crate::server::text_binding::reserve_heap(tokenizer.len())?;
                 crate::server::text_binding::init(tokenizer,
                     crate::server::stage::MIN_CONNECTIONS, binding, name)?;
                 // Safety: serialized boot owner; all strings are static.
@@ -396,6 +396,11 @@ impl NativeImage {
                     crate::platform::envelope::role_hex(binding as u64);
                     crate::platform::envelope::write_str(c" bytes=".as_ptr().cast());
                     crate::platform::envelope::role_hex(tokenizer.len() as u64);
+                    let (retained,free)=crate::server::text_binding::memory_stats();
+                    crate::platform::envelope::write_str(c" retained_object_bytes=".as_ptr().cast());
+                    crate::platform::envelope::role_hex(retained as u64);
+                    crate::platform::envelope::write_str(c" free_payload_bytes=".as_ptr().cast());
+                    crate::platform::envelope::role_hex(free as u64);
                     crate::platform::envelope::write_str(c"; model_execution_pending\n".as_ptr().cast());
                 }
                 // A single first request uses the original round-robin policy.

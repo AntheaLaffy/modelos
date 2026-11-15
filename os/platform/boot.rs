@@ -188,7 +188,7 @@ pub unsafe fn create_image(
             // The component is `std`, so it allocates through the role's own
             // heap, and the heap takes its share of RAM before the first
             // allocation happens.
-            crate::server::text_binding::reserve_heap().map_err(|_| -12)?;
+            crate::server::text_binding::reserve_heap(text.len()).map_err(|_| -12)?;
             crate::server::text_binding::init(
                 text,
                 crate::server::stage::MIN_CONNECTIONS,

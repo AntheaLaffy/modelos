@@ -39,9 +39,9 @@ static NAMES: Mutex<Vec<Option<String>>> = Mutex::new(Vec::new());
 /// They live for the component's life because a `DecodeStream` borrows its
 /// tokenizer for `'static`; that is the same contract the single `OnceLock`
 /// had, now one per binding.
-static TOKENIZERS: OnceLock<Mutex<Vec<&'static Tokenizer>>> = OnceLock::new();
+static TOKENIZERS: OnceLock<Mutex<Vec<Option<&'static Tokenizer>>>> = OnceLock::new();
 
-fn tokenizers() -> &'static Mutex<Vec<&'static Tokenizer>> {
+fn tokenizers() -> &'static Mutex<Vec<Option<&'static Tokenizer>>> {
     TOKENIZERS.get_or_init(|| Mutex::new(Vec::new()))
 }
 static REQUESTS: Mutex<Vec<Option<Request>>> = Mutex::new(Vec::new());
@@ -92,9 +92,9 @@ pub unsafe extern "C" fn mos_text_init(
     // the part; both the old and the new live on, because a request opened
     // under the old one still holds a stream borrowed from it.
     if table.len() < binding {
-        table.resize_with(binding, || &*Box::leak(Box::new(tokenizer.clone())));
+        table.resize_with(binding, || None);
     }
-    table[binding - 1] = Box::leak(Box::new(tokenizer));
+    table[binding - 1] = Some(Box::leak(Box::new(tokenizer)));
     drop(table);
     // The name is what a request may ask for; an Image that states none is
     // reachable only by naming nothing or by its binding.
@@ -121,7 +121,7 @@ fn tokenizer(binding: usize) -> Option<&'static Tokenizer> {
     if binding == 0 {
         return None;
     }
-    tokenizers().lock().unwrap().get(binding - 1).copied()
+    tokenizers().lock().unwrap().get(binding - 1).copied().flatten()
 }
 /// Owner checks this only after its encoder/network Ops are fenced. A
 /// terminal publication retains its decoder until the explicit HTTP drop.

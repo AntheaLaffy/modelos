@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Model-object placement, serialized by the owner; no heap or page metadata.
+//! Model-object placement and retained RAM byte allocations, serialized by the owner.
 //!
 //! Feed usable E820 RAM ranges after subtracting kernel/firmware/device ranges.
 //! The identical range code manages VRAM (and optional disk byte extents).
@@ -9,6 +9,9 @@
 //! to a page. Metadata capacity is a deployment bound, not a fixed placement.
 
 pub use crate::resources::{table, Error, ObjectId, Range, Result};
+
+/// Coalescing byte allocations over retained original RAM Objects.
+pub mod heap;
 
 /// Sorted allocations within caller-declared ranges, not a buddy or page map.
 /// Backing bytes and logical address domains share this same range mechanism.

@@ -21,3 +21,10 @@ Cargo tests through `os/Cargo.toml`, with output in mtp-build/cargo. CPU tests
 exercise actual Object/lease/state metadata with simulated device fences.
 Physical initialization, mapping/transfer visibility, activation and served
 prefix reuse still need actual device/boot receipts and remain unfinished.
+
+`heap::Heap` is the one coalescing byte heap over externally retained RAM
+regions. It never obtains backing itself; the serving adapter adds original
+ObjectMemory allocations on demand and retains each Object/pin in its own
+charged header. Adjacent distinct Objects never coalesce. Alignment is per
+allocation, not assumed from a model or chunk size. Run `memory::heap::tests`
+for multi-region growth, payload preservation, aligned reuse and region bounds.
