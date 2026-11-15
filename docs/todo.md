@@ -10,6 +10,52 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## Code and documents in open-source form (07:50 UTC on 11-15, quote 310)
+The operator: "代吗文档都需要按照高价值开源项目整理". Code and documents are organized the way a high-value open-source project organizes them: a reader finds what the project is, its status, how to build and test it, and where each piece lives, from the root README in a few minutes; every directory says what it is; no link points at a moved or deleted file. The design, paper, story and benchmark settings stay as they are (quote 300); only how they are presented and found changes.
+
+Stale now (read at 07:40 UTC):
+- `README.md` describes M5 offload, `./modelos bootstrap`, the `c33f97a` pair and the old serve path.
+- `docs/README.md` links `architecture.md` and `STATUS.md` (now in `docs/tmp`), `serve/core/README.md`, `serve/gpu-l1/generic/README.md`, `experiments/README.md` and `test-plan.md`, all moved or deleted.
+- `docs/repo-layout.md` lists `serve/core`, `serve/gpu-l1`, `serve/eval` and `experiments`, none of which exist.
+- `CONTRIBUTING.md` tells lanes to use private worktrees; quote 290 allows one tree on main only.
+- `os/dev`, `os/mem`, `os/resources`, `kernels/` and `models/catalog` have no README.
+
+The form, with owners:
+1. **Root `README.md` (`flash`).** It has:
+   - one paragraph on what ModelOS is;
+   - the status in two or three lines, from the latest architecture review: what boots and what does not yet;
+   - a quick start (`./modelos build`, `./modelos test ...`, and what each needs);
+   - one layout table, one line per top-level directory;
+   - links to design, engineering, getting started, contributing and license.
+   No history. Measured numbers appear only as the paper states them, with a link to where they come from.
+2. **`docs/README.md` (`flash`).** An index by reader, in which every link resolves:
+   - users: getting started, environment, bring-up;
+   - developers: engineering, repo layout, conformance, kernels;
+   - research: design, `osdi/`, related work, `research/`;
+   - project records: user-instruction, todo, `audit/`, `history/`;
+   - `docs/tmp`: superseded documents, kept for reference.
+3. **`docs/repo-layout.md` (`flash`).** The current tree, one row per directory, with its owner and its one public interface (quote 282). The root README table is a short form of it.
+4. **`CONTRIBUTING.md` (`flash`).** It covers:
+   - one tree on main, with no worktrees, clones, branches or stash (quote 290);
+   - the build and test commands;
+   - the commit style;
+   - where the rules live.
+5. **Module READMEs, one screen at most.** Every module directory under `os/`, `models/`, `kernels/`, `kernel/`, `eval/`, `bench/`, `tests/` and `tools/` has one. It says:
+   - what the module does;
+   - its one public interface;
+   - what it depends on;
+   - how to test it.
+   Each owner writes its own:
+   - `codex`: `os/image`, `os/mem`, `os/dev`, `os/resources`, `models/`, `kernels/`, `kernel/`;
+   - `flash`: `os/engine`, `os/server`, `os/platform`, `os/boot`, `tests/`, `eval/`, `bench/`, `tools/`.
+6. **Doc comments.** Public Rust items carry `///` doc comments, and each module file starts with a `//!` paragraph. A lane that rewrites a module puts the README and the doc comments in the same commit.
+7. **`serve/`.** It empties into the target layout as its code is rewritten or deleted (quote 304), and no document presents it as current.
+8. **Kept as they are:**
+   - the coordinator files `docs/design.md`, `docs/osdi/`, `docs/todo.md` and `docs/user-instruction.md` (quote 300);
+   - `results/` and all other raw data, which is never deleted and is indexed from `results/README.md`.
+
+Order: wiring the entry (06 UTC review, item 1) stays first for both lanes. `flash` does items 1 to 4 right after its current commit, because those files mislead readers today (quote 304), then returns to the wiring. Items 5 and 6 go with each module as it is wired.
+
 ## Two lanes since 01:00 UTC on 11-15: one omp, one Codex (quotes 301 to 305)
 The operator: "每个 workspace 一个 omp 一个 codex?" and "是切换到集群里面 workspace 里面跑的 codex 吧". The other two projects run the same way.
 - **`flash` (omp):** B, E, `os/server` and `os/platform`, as below.
