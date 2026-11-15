@@ -211,6 +211,47 @@ pub fn order(events: &mut [Event]) -> usize {
     count
 }
 
+/// Order the events a pass collected and pack them to the front, so a caller
+/// writes them in the order the model made them. `slots` is the pass's own
+/// storage; anything past the last event is set back to `None`.
+pub fn order_events(slots: &mut [Option<Event>]) -> usize {
+    let mut written = 0usize;
+    for at in 0..slots.len() {
+        if let Some(event) = slots[at] {
+            slots[written] = Some(event);
+            if written != at {
+                slots[at] = None;
+            }
+            written += 1;
+        }
+    }
+    if written > MAX_EVENTS {
+        written = MAX_EVENTS;
+    }
+    // Packing left the first `written` slots occupied, so `order` can work on
+    // them where they are.
+    let mut packed = [Event {
+        handle: crate::Handle { slot: 0, generation: 0 },
+        request: 0,
+        session: 0,
+        token: 0,
+        sequence: 0,
+        terminal: false,
+        cancelled: false,
+    }; MAX_EVENTS];
+    for at in 0..written {
+        packed[at] = slots[at].expect("packed above");
+    }
+    order(&mut packed[..written]);
+    for at in 0..written {
+        slots[at] = Some(packed[at]);
+    }
+    written
+}
+
+/// The events one pass may collect, for `order_events`' plain buffer.
+pub const MAX_EVENTS: usize = 2 * crate::engine::turn::OWNER_BATCH as usize;
+
 /// Map the engine's completion onto the owner's poll result.
 pub fn advance<E: crate::Engine>(
     instance: &mut Instance<E>,

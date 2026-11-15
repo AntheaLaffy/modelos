@@ -11,6 +11,9 @@ struct Fake {
     pending: usize,
     posted: usize,
     acks: usize,
+    /// Sequences this fake emits, in the order it emits them. Empty means the
+    /// plain one-event answer.
+    sequences: [u32; 4],
 }
 
 impl Fake {
@@ -20,6 +23,7 @@ impl Fake {
             pending,
             posted: 0,
             acks: 0,
+            sequences: [0; 4],
         }
     }
 }
@@ -50,7 +54,8 @@ impl Instance for Fake {
             return Ok(None);
         }
         let count = self.pending.min(events.len());
-        for slot in events[..count].iter_mut() {
+        let emitted = self.acks;
+        for (at, slot) in events[..count].iter_mut().enumerate() {
             *slot = Some(Event {
                 handle: Handle {
                     slot: 0,
@@ -59,7 +64,7 @@ impl Instance for Fake {
                 request: 1,
                 session: 1,
                 token: 7,
-                sequence: 0,
+                sequence: self.sequences[(emitted + at) % 4],
                 terminal: false,
                 cancelled: false,
             });
@@ -96,7 +101,8 @@ fn a_pass_polls_every_instance_with_a_step_in_flight() {
         (3, Fake::new(false, 0)),
     ]);
     let mut candidates = [instance(1, 0, 1), instance(2, 1, 1), instance(3, 2, 0)];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), 0).unwrap();
+    let mut events = [None; EVENTS];
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, 0).unwrap();
     assert_eq!(done.polled, 3, "one event from each in-flight Step");
     assert_eq!(done.events, 3);
     assert_eq!(fakes[&1].acks, 1);
@@ -108,7 +114,8 @@ fn a_pass_polls_every_instance_with_a_step_in_flight() {
 fn an_instance_the_pass_cannot_find_is_reported_not_skipped() {
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(true, 1))]);
     let mut candidates = [instance(1, 0, 1), instance(2, 1, 1)];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), 0).unwrap();
+    let mut events = [None; EVENTS];
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, 0).unwrap();
     assert_eq!(done.lost(), [2]);
     assert!(!done.may_dispatch(), "the driver cannot see instance 2's channel");
 }
@@ -117,7 +124,8 @@ fn an_instance_the_pass_cannot_find_is_reported_not_skipped() {
 fn a_pass_with_every_instance_found_may_dispatch() {
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(true, 1)), (2, Fake::new(false, 0))]);
     let mut candidates = [instance(1, 0, 1), instance(2, 1, 0)];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), 0).unwrap();
+    let mut events = [None; EVENTS];
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, 0).unwrap();
     assert_eq!(done.lost(), []);
     assert!(done.may_dispatch());
     // Both channels are free after the fences, so both are dispatchable.
@@ -130,7 +138,8 @@ fn a_pass_polls_before_it_counts_a_dispatch() {
     // can post in the same pass. That is the whole reason polling comes first.
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(true, 1))]);
     let mut candidates = [instance(1, 0, 1)];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), 0).unwrap();
+    let mut events = [None; EVENTS];
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, 0).unwrap();
     assert_eq!(done.polled, 1);
     assert_eq!(fakes[&1].posted, 1, "the turn posted after its poll");
     assert!(done.active());
@@ -140,7 +149,8 @@ fn a_pass_polls_before_it_counts_a_dispatch() {
 fn an_empty_set_does_nothing() {
     let mut candidates: [Candidate; 0] = [];
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::new();
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), 0).unwrap();
+    let mut events = [None; EVENTS];
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, 0).unwrap();
     assert!(!done.active());
     assert_eq!(done.lost(), []);
     assert!(done.may_dispatch());
@@ -153,4 +163,33 @@ fn a_turns_counts_are_the_two_numbers_a_caller_reports() {
         posted: 1,
     };
     assert_eq!(counts(turn), (2, 1));
+}
+#[test]
+fn the_events_a_pass_collected_reach_the_caller() {
+    // Before this, the buffer was local to the pass and every token was
+    // dropped with it: the counts came back and the events did not.
+    let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(true, 2))]);
+    let mut candidates = [instance(1, 0, 1)];
+    let mut events = [None; EVENTS];
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, 0).unwrap();
+    assert_eq!(done.events, 2);
+    assert!(events[0].is_some() && events[1].is_some());
+    assert!(events[2].is_none(), "nothing past the collected events");
+}
+
+#[test]
+fn a_pass_hands_out_events_in_sequence_order() {
+    // Two Instances emit in each other's sequence order; the peer must still
+    // read one request's tokens in the order the model made them.
+    let mut first = Fake::new(true, 2);
+    first.sequences = [3, 1, 0, 0];
+    let mut second = Fake::new(true, 2);
+    second.sequences = [2, 0, 0, 0];
+    let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, first), (2, second)]);
+    let mut candidates = [instance(1, 0, 1), instance(2, 1, 1)];
+    let mut events = [None; EVENTS];
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, 0).unwrap();
+    assert_eq!(done.events, 4);
+    let got: [u32; 4] = [0, 1, 2, 3].map(|at| events[at].unwrap().sequence);
+    assert_eq!(got, [0, 1, 2, 3]);
 }

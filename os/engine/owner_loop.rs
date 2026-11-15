@@ -39,9 +39,9 @@ pub fn pass<S>(
     candidates: &mut [Candidate],
     storage: &mut S,
     mut lookup: impl for<'b> FnMut(&'b mut S, u64) -> Option<&'b mut (dyn Instance + 'b)>,
+    events: &mut [Option<Event>; EVENTS],
     now: u64,
 ) -> Result<Pass> {
-    let mut events: [Option<Event>; EVENTS] = [None; EVENTS];
     let mut pass = Pass::default();
     let mut visited = [0u64; MAX_INSTANCES];
     let mut count = 0;
@@ -63,13 +63,18 @@ pub fn pass<S>(
             }
             continue;
         };
-        let turn = turn::turn(instance, &mut events, now)?;
+        // Each Instance's events are appended after the ones already
+        // collected, so one pass hands out every request's tokens rather than
+        // the last Instance's alone.
+        let room = pass.events.min(EVENTS);
+        let turn = turn::turn(instance, &mut events[room..], now)?;
         pass.polled += turn.polled;
         pass.posted += turn.posted;
-        // The events are the caller's to detokenize before the next pass
-        // overwrites the buffer.
         pass.events += turn.polled;
     }
+    // A peer reads a request's tokens in the order the model made them, so
+    // they are ordered once here rather than at every socket write.
+    crate::engine::sched::order_events(&mut events[..pass.events]);
     let mut cursor = 0;
     // The post's own device work belongs to each Instance's turn; this counts
     // what the channel rule would let start, which is what the caller reports.
