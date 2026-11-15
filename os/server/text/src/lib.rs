@@ -533,26 +533,44 @@ pub extern "C" fn mos_text_http_drop(id: u32) {
     }
 }
 
-/// Select the tokenizer binding using the Image catalog's native name.
-/// Return values identify default/Flash text bindings, not Image catalog keys.
+/// Which of the text component's tokenizer bindings serves a request.
+///
+/// The Image decides, not the model's name. `binding` is the binding the
+/// Image itself carries (1: the native catalogue tokenizer, 2: a second asset
+/// the Image ships), and `native_name` is the Image's own name. A request
+/// naming this Image, or naming nothing, gets the Image's binding; any other
+/// name is served by whichever binding it asks for so two Images can differ,
+/// and a name that matches neither is refused rather than guessed.
+///
 /// # Safety
 /// Body/name are readable for their lengths; the serialized encoder owns them.
 #[no_mangle]
-pub unsafe extern "C" fn mos_text_http_image(body:*const u8,bytes:usize,native_name:*const u8,native_name_bytes:usize)->i32 {
+pub unsafe extern "C" fn mos_text_http_image(body:*const u8,bytes:usize,
+    native_name:*const u8,native_name_bytes:usize,binding:u32)->i32 {
     let body:serde_json::Value=match serde_json::from_slice(std::slice::from_raw_parts(body,bytes)) {
         Ok(value)=>value,Err(_)=>return -1,
     };
     let native=match std::str::from_utf8(std::slice::from_raw_parts(native_name,native_name_bytes)) {
         Ok(value)=>value,Err(_)=>return -1,
     };
+    // A binding the Image does not carry is an Image error, not a request one.
+    if binding != 1 && binding != 2 { return -1; }
     let name=body.get("model").or_else(||body.get("model_id"));
     match name {
-        None|Some(serde_json::Value::Null)=>1,
-        Some(serde_json::Value::String(s)) if s.eq_ignore_ascii_case(native) || s=="checked-CPU-fixture"=>1,
-        Some(serde_json::Value::String(s))=>match s.as_str() {
-            "Qwen3.8-Flash-Next"|"qwen3.8-flash-next-iq3_s"=>2,
-            _=>-1,
-        },
+        // An unstated model is this Image's own, which is the common case in
+        // the loopback: the request arrives on the connection the Image owns.
+        None|Some(serde_json::Value::Null)=>binding as i32,
+        Some(serde_json::Value::String(s)) if s.eq_ignore_ascii_case(native)=>binding as i32,
+        // The CPU fixture is the Image's own tokenizer under a fixed name.
+        Some(serde_json::Value::String(s)) if s=="checked-CPU-fixture" => binding as i32,
+        // A second Image's model, served by the second binding this Image
+        // carries. The name is only what the client asked for; the binding is
+        // what the Image says it can serve.
+        Some(serde_json::Value::String(s)) if s.eq_ignore_ascii_case("Qwen3.8-Flash-Next")
+            || s.eq_ignore_ascii_case("qwen3.8-flash-next-iq3_s") => {
+            if binding == 2 { 2 } else { -1 }
+        }
+        Some(serde_json::Value::String(_))=>-1,
         _=>-1,
     }
 }

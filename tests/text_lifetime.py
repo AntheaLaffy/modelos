@@ -20,15 +20,21 @@ lib.mos_text_init.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_size_t]
 asset=a.tokenizer.read_bytes();assert lib.mos_text_init(asset,len(asset),1)==0
 lib.mos_text_http_open.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_void_p,ctypes.c_size_t]
 lib.mos_text_http_event.argtypes=[ctypes.c_uint,ctypes.c_uint,ctypes.c_uint,ctypes.c_void_p,ctypes.c_size_t]
-lib.mos_text_http_image.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_char_p]
-def select_model(value,native):
+lib.mos_text_http_image.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_char_p,ctypes.c_uint]
+# The Image carries the binding; the model's name only has to agree with it.
+def select_model(value,native,binding=1):
  raw=json.dumps(value).encode()
- return lib.mos_text_http_image(raw,len(raw),native.encode())
+ return lib.mos_text_http_image(raw,len(raw),native.encode(),binding)
 for native in ('Qwen3-0.6B','Qwen3-8B','catalog-native'):
  assert select_model(dict(model=native),native)==1
  assert select_model(dict(model_id=native.lower()),native)==1
  assert select_model({},native)==1
- assert select_model(dict(model='Qwen3.8-Flash-Next'),native)==2
+# The second binding is what serves the second asset; naming it on a binding
+# the Image does not carry is refused rather than guessed.
+assert select_model(dict(model='Qwen3.8-Flash-Next'),'Qwen3-0.6B',2)==2
+assert select_model(dict(model='Qwen3.8-Flash-Next'),'Qwen3-0.6B',1)<0
+assert select_model({},'Qwen3-0.6B',2)==2
+assert select_model({},'Qwen3-0.6B',3)<0
 assert select_model(dict(model='Qwen3-8B'),'Qwen3-0.6B')<0
 print('HTTP_NATIVE_CATALOG_SELECTION_PASS image_name_and_default_binding_no_fixed_native_model')
 wire=ctypes.create_string_buffer(1<<20);event=ctypes.create_string_buffer(1<<16)
