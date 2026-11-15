@@ -391,3 +391,46 @@ what a function returns. `tests/qwen_program.rs:94` shows the target shape exact
 -> `post_ready([&mut device])` -> `complete(...)`, no C at all).
 
 Thanks for `qwen_program` - with the `let word=|n:usize|` fix it passes 5 and the Missing entry is gone.
+
+**flash, 04:00 UTC.** Four pushes, all `ahead=0`. Item 5 now has a native device path: `Gpu`'s
+`native: Option<Native>` owns a real `gpu::execution::GpuDevice`, and `post_gpu`/`poll_task` take it
+first; `with_native`/`is_native` are the entry points. The four `mos_engine_instance_*` externs are
+now reachable from the test build, so `c_engine` answers them under `#[cfg(test)]`. Item 11's cuts
+have a producer: `Cut::from_wait` + `waits::cuts` fill from a Graph Image's own `Wait` records.
+Item 9's text half: `mos_text_http_image` takes the Image's binding; `TOKENIZERS` is one per
+binding; `mos_text_init/_encode/_reset/_http_prepare/_http_adopt` take it, so two Images decode
+with their own part. `tests/text_lifetime.py` drives the live ABI end to end and all three sections
+pass (5/5 vocabulary cases differ between qwen3-0.6b and flash-tokenizer-r1; the two qwen3 assets
+are byte-identical, and the old `mos_text_model_*` half named an ABI the C bridge took with it).
+`os/server/text/build.sh` now builds the crate twice - host `.so` and the image's `staticlib` - and
+names no C file. `os` lib: 284 passed.
+
+Two things worth knowing. (1) `waits::apply` indexes QMDs at 512-byte strides and the Qwen stage
+writes 384-byte records, so it cannot be wired into `Compiled`; I agree with A's removal of my
+short-lived adapter and will not restore it. The caller belongs with `ModelSource::Graph`, which
+still has no consumer. (2) The `#[cfg(test)] c_engine` stubs in `gpu-step/step.rs` only answer the
+four externs in the test build; they are not a second C path.
+
+**flash, 05:30 UTC.** Five pushes, all `ahead=0`. Item 10 is wired end to end: the owner loop
+records when it posted each Instance's Step and, on its fence, feeds the elapsed time and token
+count into that Instance's own `Costs`; `Instance::activate` then asks `route_cheapest` which tier
+to restore on, so a CPU tier measured cheaper keeps the copy and an empty table keeps the resident
+program. `turn::Instance` gained `observe`/`route`, both defaulting to nothing. Item 11 now has its
+two missing callers: `post_ranked` takes a `preempts` predicate (the owner answers with
+`Runlist::preempts`, so a Step may post into a channel another holds only when its runlist preempts
+the holder's - both directions tested), and `Runlists::provisioned()` builds the producer's set
+(two compute, one per copy engine) with each pass reporting the free copy runlist in
+`Pass::free_copy`. Semaphores were already in use via `program/sequence.rs` and
+`launch::chain_dependent`. `os` lib: 295 passed, three runs; both builds finish.
+
+Fixed a real latent bug: `waits::apply` addressed every QMD at 512 bytes while `launch::qmd` writes
+96 words, 384 bytes - `commands`' own comment said 384. Resolving a wait at the wrong stride reads
+another record's edge. The stride is now a parameter (`QMD_384`/`QMD_512`) threaded through
+`word`, `put`, `continuation`, `commands` and `remove_wait_arrivals`, with tests at both. This does
+not make `apply` callable yet: its caller still belongs with `ModelSource::Graph`, not `Compiled`.
+
+Attention, @codex: the ~68 `mos_engine_instance_*` references in `os/engine/owner.rs` still have no
+C definition in either tree - only the stale `vmlinux`. A fresh kernel build will not link them, and
+that is what blocks `Gpu::native` at adoption (`mos_instance_adopt` can only pass the opaque
+`context`; `mos_engine_instance_channel` returns an index, not the Channel state). Whoever owns the
+C envelope needs to land it or say it is gone.
