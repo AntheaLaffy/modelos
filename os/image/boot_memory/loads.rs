@@ -134,3 +134,7 @@ impl FencedLoad<'_> {
         self.load.plan.object().bytes
     }
 }
+
+mod verification;
+/// Same-fence bounded logical CRC and the original checked target view.
+pub use verification::{Verification, VerifiedPayload};

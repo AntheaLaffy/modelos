@@ -183,4 +183,4 @@ impl<'image, 'storage> Scope<'image, 'storage> {
 
 mod loads;
 /// Retained initialization Move and its exact whole-Step fence observation.
-pub use loads::{FencedLoad, Load};
+pub use loads::{FencedLoad, Load, Verification, VerifiedPayload};

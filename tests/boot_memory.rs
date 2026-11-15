@@ -276,7 +276,17 @@ impl BlockQueue for Queue {
 }
 #[test]
 fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
-    let (b, capacity) = catalogue(1);
+    let (mut b, _) = catalogue(1);
+    // Explicit simulated DMA/CPU alias over a logical payload spanning three
+    // CRC polls. Padding is transferred and retained but never checksummed.
+    let data_bytes = 8193usize;
+    p64(&mut b, 32 + 16, data_bytes as u64);
+    p64(&mut b, 32 + 40 + 24, b.len() as u64 / 512 + 17);
+    let pattern: Vec<u8> = (0..data_bytes).map(|i| (i % 251) as u8).collect();
+    p32(&mut b, 32 + 32, crc(&pattern));
+    p32(&mut b, 32 + 40 + 32, crc(&vec![0x37; 512]));
+    sign(&mut b);
+    let capacity = b.len() as u64 + 18 * 512;
     let c = BootCatalogue::parse(&b, capacity).unwrap();
     let mut m = ObjectMemory::<16, 32>::new(16);
     add(&mut m, &c);
@@ -311,7 +321,7 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
     assert!(unsafe { scope.payload(&m, &pin, 0, 0) }.is_err());
     let mut data = vec![0xcc; capacity as usize];
     let offset = first.segment().sector as usize * 512;
-    for (i, x) in data[offset..offset + 513].iter_mut().enumerate() {
+    for (i, x) in data[offset..offset + data_bytes].iter_mut().enumerate() {
         *x = (i % 251) as u8;
     }
     let second_offset = second.segment().sector as usize * 512;
@@ -357,17 +367,61 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
     assert!(first.fenced(&step, 1, 0).is_err());
     assert!(first.fenced(&step, 0, 1).is_err());
     let fenced = first.fenced(&step, 0, 0).unwrap();
-    assert_eq!(fenced.transferred_bytes(), 1024);
-    assert_eq!(fenced.segment().bytes, 513);
+    assert_eq!(fenced.transferred_bytes(), 8704);
+    assert_eq!(fenced.segment().bytes, data_bytes as u64);
     assert_eq!(fenced.object(), first.objects().1);
-    assert_eq!(io.borrow().posted, 3);
+    assert_eq!(io.borrow().posted, 4);
     let dest = scope.object(&m, 1).unwrap().location.address;
     assert_eq!(
-        &io.borrow().targets[&dest][..513],
-        &io.borrow().source[offset..offset + 513]
+        &io.borrow().targets[&dest][..data_bytes],
+        &io.borrow().source[offset..offset + data_bytes]
     );
-    assert!(io.borrow().targets[&dest][513..].iter().all(|v| *v == 0xcc));
-    drop(fenced);
+    assert!(io.borrow().targets[&dest][data_bytes..]
+        .iter()
+        .all(|v| *v == 0xcc));
+    // Unsafe coherent aliases below are SIMULATED by this CPU queue's target
+    // Vec, not physical DMA, a mapped kernel address or a GPU boot proof.
+    let cpu_owner = io.borrow();
+    let cpu = &cpu_owner.targets[&dest];
+    assert!(unsafe {
+        first
+            .fenced(&step, 0, 0)
+            .unwrap()
+            .checking(&m, &cpu[..data_bytes])
+    }
+    .is_err());
+    let wrong = ObjectMemory::<16, 32>::new(999);
+    assert!(unsafe { first.fenced(&step, 0, 0).unwrap().checking(&wrong, cpu) }.is_err());
+    let mut checking = unsafe { fenced.checking(&m, cpu) }.unwrap();
+    checking = checking.finish().err().unwrap();
+    assert_eq!(checking.advance(), Ok(false));
+    checking = checking.finish().err().unwrap();
+    assert_eq!(checking.advance(), Ok(false));
+    assert_eq!(checking.advance(), Ok(true));
+    let verified = checking.finish().ok().unwrap();
+    assert_eq!(verified.object(), first.objects().1);
+    assert_eq!(verified.bytes(), &pattern);
+    assert_eq!(verified.segment().bytes, data_bytes as u64);
+    assert_eq!(m.free(verified.object()), Err(memory::Error::Busy));
+    drop(verified);
+    drop(cpu_owner);
+    let mut corrupted = io.borrow().targets[&dest].clone();
+    corrupted[0] ^= 1;
+    let mut bad = unsafe { first.fenced(&step, 0, 0).unwrap().checking(&m, &corrupted) }.unwrap();
+    assert_eq!(bad.advance(), Ok(false));
+    assert_eq!(bad.advance(), Ok(false));
+    assert_eq!(bad.advance(), Err(memory::Error::Invalid));
+    assert_eq!(bad.advance(), Err(memory::Error::Invalid));
+    assert!(bad.finish().is_err());
+    // Altering padding does not alter logical verification.
+    corrupted[0] ^= 1;
+    corrupted[data_bytes..].fill(0x81);
+    let mut padded =
+        unsafe { first.fenced(&step, 0, 0).unwrap().checking(&m, &corrupted) }.unwrap();
+    assert_eq!(padded.advance(), Ok(false));
+    assert_eq!(padded.advance(), Ok(false));
+    assert_eq!(padded.advance(), Ok(true));
+    assert_eq!(padded.finish().ok().unwrap().bytes(), &pattern);
     drop(step);
     drop(first);
     drop(second);
