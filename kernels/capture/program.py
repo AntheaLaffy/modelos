@@ -395,7 +395,7 @@ def import_capture(capture, directory, driver):
 def emit(directory, output, parameters=None):
     """Generate image input solely from named instructions and declared blobs."""
     directory = Path(directory)
-    path = None if hasattr(output, "write") else Path(output)
+    destination = None if hasattr(output, "write") else Path(output)
     manifest = json.loads((directory / "program.json").read_text())
     if manifest["version"] != 2:
         raise ValueError("Unknown named program version")
@@ -423,14 +423,14 @@ def emit(directory, output, parameters=None):
         raise ValueError("Invalid GPU BAR parameters")
     if params["plan_base"] & 4095 or not 0 < params["plan_base"] < 32 << 30:
         raise ValueError("Invalid reserved plan base")
-    if path is not None:
-        path.parent.mkdir(parents=True, exist_ok=True)
+    if destination is not None:
+        destination.parent.mkdir(parents=True, exist_ok=True)
     counts = collections.Counter()
     bdf = None
     with (
         (directory / "data.bin").open("rb") as blobs,
         gzip.open(directory / "instructions.jsonl.gz", "rt") as code,
-        (path.open("wb") if path is not None else nullcontext(output)) as stream,
+        (destination.open("wb") if destination is not None else nullcontext(output)) as stream,
     ):
         # Fixed typed metadata, not a captured response or a device operation.
         # Fill it only after inspecting all original PCI records below.
@@ -510,8 +510,8 @@ def emit(directory, output, parameters=None):
         phase = report["phases"].setdefault(definition["phase"], dict(operations=0, unexplained=0))
         phase["operations"] += count
         phase["unexplained"] += 0 if definition["explained"] else count
-    if path is not None:
-        path.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n")
+    if destination is not None:
+        destination.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n")
     return report
 
 
