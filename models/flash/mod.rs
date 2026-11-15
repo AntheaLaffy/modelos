@@ -65,3 +65,5 @@ pub mod linear;
 pub mod hc;
 
 pub mod gdn;
+
+pub mod qsa;
