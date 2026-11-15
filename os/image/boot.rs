@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: MIT
+//! Borrowed dynamic system-disk descriptors. Model metadata is read from each
+//! selected Image at activation; this catalogue contains no model geometry.
+use crate::resources::Range;
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct Segment {
+    pub kind:u32,pub device:u32,pub physical:u64,pub bytes:u64,
+    pub sector:u64,pub crc:u32,pub source_device:u32,
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct Arena {pub range:Range,pub kind:u32}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum ModelSource {
+    Native{image:Segment},
+    Graph{programs:Segment,initializer:Segment,source_device:u32},
+}
+pub struct BootCatalogue<'a>{bytes:&'a[u8],segments:u32,arenas:u32,arena_start:usize}
+fn u32at(b:&[u8],at:usize)->u32{u32::from_le_bytes(b[at..at+4].try_into().unwrap())}
+fn u64at(b:&[u8],at:usize)->u64{u64::from_le_bytes(b[at..at+8].try_into().unwrap())}
+fn crc(bytes:&[u8])->u32{
+    let mut c=!0u32;
+    for(i,&b)in bytes.iter().enumerate(){c^=if (12..16).contains(&i){0}else{b as u32};
+        for _ in 0..8{c=(c>>1)^(0xedb88320u32 & (c&1).wrapping_neg());}}
+    !c
+}
+impl<'a> BootCatalogue<'a>{
+    /// The platform first reads the32-byte prefix, then the exact declared
+    /// header bytes under one retained disk/read lease. Payload CRC and actual
+    /// external-device capacities are checked by the activation Step later.
+    pub fn parse(bytes:&'a[u8],disk_bytes:u64)->Result<Self,i32>{
+        if bytes.len()<32||&bytes[..8]!=b"MOSGPU01"||u32at(bytes,8)!=5||u32at(bytes,28)!=40{return Err(-22);}
+        let segments=u32at(bytes,16);let arenas=u32at(bytes,20);let extent=u32at(bytes,24) as usize;
+        let arena_start=32u64+segments as u64*40;
+        let end=arena_start.checked_add(arenas as u64*24).ok_or(-22)?;
+        if extent!=bytes.len()||extent&511!=0||extent as u64>disk_bytes||end>extent as u64
+            ||bytes[end as usize..].iter().any(|&b|b!=0)||crc(bytes)!=u32at(bytes,12){return Err(-22);}
+        let view=Self{bytes,segments,arenas,arena_start:arena_start as usize};
+        for i in 0..segments{let s=view.segment(i)?;
+            if s.bytes==0||s.sector.checked_mul(512).and_then(|v|v.checked_add(s.bytes)).is_none(){return Err(-22);}
+            if s.device==0{
+                if s.source_device!=0||s.sector<extent as u64/512||s.sector*512+s.bytes>disk_bytes
+                    ||s.physical.checked_add(s.bytes).is_none(){return Err(-22);}
+            }else if s.physical!=0{return Err(-22);}
+            match s.kind{
+                6=>{if s.device==0||s.sector!=0||s.bytes&511!=0||s.source_device!=0{return Err(-22);}},
+                7=>{if s.device==0||s.sector==0||s.source_device!=0{return Err(-22);}},
+                8=>{if s.device==0||s.sector==0||s.source_device==0||s.source_device==s.device{return Err(-22);}},
+                _=>{if s.source_device!=0{return Err(-22);}},
+            }
+            if matches!(s.kind,6|8){
+                for j in 0..i{let old=view.segment(j)?;if matches!(old.kind,6|8)&&old.device==s.device{return Err(-22);}}
+            }
+        }
+        // Each Graph has exactly one original Program part on its same
+        // metadata disk. Several models may share a separately retained source.
+        for i in 0..segments{let s=view.segment(i)?;
+            if matches!(s.kind,7|8){
+                let other=if s.kind==7{8}else{7};let mut matches=0;
+                for j in 0..segments{let p=view.segment(j)?;if p.kind==other&&p.device==s.device{
+                    if s.sector*512<p.sector*512+p.bytes&&p.sector*512<s.sector*512+s.bytes{return Err(-22);}
+                    matches+=1;
+                }}if matches!=1{return Err(-22);}
+            }
+        }
+        for i in 0..arenas{let a=view.arena(i)?;
+            if a.range.bytes==0||a.range.address.checked_add(a.range.bytes).is_none(){return Err(-22);}
+            for j in 0..i{if a.range.overlaps(view.arena(j)?.range){return Err(-22);}}
+        }Ok(view)
+    }
+    pub fn segment_count(&self)->u32{self.segments}
+    pub fn arena_count(&self)->u32{self.arenas}
+    pub fn segment(&self,index:u32)->Result<Segment,i32>{
+        if index>=self.segments{return Err(-22);}let at=32+index as usize*40;let b=self.bytes;
+        Ok(Segment{kind:u32at(b,at),device:u32at(b,at+4),physical:u64at(b,at+8),bytes:u64at(b,at+16),
+            sector:u64at(b,at+24),crc:u32at(b,at+32),source_device:u32at(b,at+36)})
+    }
+    pub fn arena(&self,index:u32)->Result<Arena,i32>{
+        if index>=self.arenas{return Err(-22);}let at=self.arena_start+index as usize*24;
+        if u32at(self.bytes,at+20)!=0{return Err(-22);}
+        Ok(Arena{range:Range{address:u64at(self.bytes,at),bytes:u64at(self.bytes,at+8)},kind:u32at(self.bytes,at+16)})
+    }
+    pub fn model_count(&self)->u32{(0..self.segments).filter(|&i|matches!(self.segment(i).unwrap().kind,6|8)).count() as u32}
+    pub fn model(&self,index:u32)->Result<ModelSource,i32>{
+        let i=(0..self.segments).filter(|&i|matches!(self.segment(i).unwrap().kind,6|8)).nth(index as usize).ok_or(-22)?;
+        let s=self.segment(i)?;if s.kind==6{return Ok(ModelSource::Native{image:s});}
+        let p=(0..self.segments).map(|j|self.segment(j).unwrap()).find(|p|p.kind==7&&p.device==s.device).ok_or(-22)?;
+        Ok(ModelSource::Graph{programs:p,initializer:s,source_device:s.source_device})
+    }
+}

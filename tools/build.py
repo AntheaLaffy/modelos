@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import tomllib
 from tools.paths import paths
 from eval.result import source_identity
 from eval.build import metadata
@@ -41,9 +42,11 @@ def native_images(inputs):
 
 def graph_images(inputs,native):
     """Attach existing immutable Image disks; never regenerate a C data table."""
-    from serve.image.flash_parts import source_identity
+    from serve.image.flash_parts import source_identity,model_identity
     from serve.image.model_disk import device_name
     result=[]
+    keys={r.get('manifest',{}).get('catalog',{}).get('key') for r in native}
+    names={r.get('manifest',{}).get('catalog',{}).get('name') for r in native}
     for row in inputs.get("graph_models",[]):
         parts=json.loads(Path(row["parts_manifest"]).read_text())
         weight=parts["weights"]
@@ -52,10 +55,17 @@ def graph_images(inputs,native):
         path=Path(parts["path"])
         if path.stat().st_size!=parts["bytes"] or path.resolve()==Path(weight["path"]).resolve():
             raise ValueError("Graph cold parts must be their own bounded disk")
+        identity=model_identity(parts)
+        if identity['key'] in keys or identity['name'] in names:raise ValueError('Model catalogue identities must be unique')
+        if row.get('catalog'):
+            catalog=tomllib.loads((ROOT/row['catalog']).read_text())
+            if any(catalog[k]!=identity[k] for k in ('key','name')):raise ValueError('Graph catalogue differs from selected Image')
+            identity['architecture']=catalog['architecture']
+        keys.add(identity['key']);names.add(identity['name'])
         ordinal=len(native)+len(result)*2
         source=dict(path=weight["path"],bytes=weight["bytes"],device=device_name(ordinal))
         parts=dict(parts,device=device_name(ordinal+1),source=source)
-        result.append(dict(source,parts_disk=parts))
+        result.append(dict(source,parts_disk=parts,model=identity))
     # Former offload_* fields describe a producer, not a validated model disk.
     # A model producer publishes its Image first; the build only attaches it.
     if inputs.get("offload_data") and not result:

@@ -471,3 +471,6 @@ pub use weights::{WeightPlan, mos_image_weight_plan};
 
 mod bank_binding;
 pub use bank_binding::{BankBinding,BankObject,BoundRange};
+
+mod boot;
+pub use boot::{BootCatalogue,ModelSource,Segment as BootSegment,Arena as BootArena};

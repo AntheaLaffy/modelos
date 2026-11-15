@@ -81,3 +81,24 @@ def prepare(pack,programs,initializer,directory):
     pending.write_text(json.dumps(report,indent=2)+'\n');pending.replace(receipt)
     print(f'FLASH_MODEL_PARTS bytes={offset} original_weight_bytes={original["bytes"]} weight_copy_bytes=0',flush=True)
     return report
+
+
+def model_identity(parts):
+    """Read only the opaque Image identity, never its weights or module bodies."""
+    span=parts['parts']['8'];base=span['offset'];size=span['bytes']
+    with Path(parts['path']).open('rb') as stream:
+        stream.seek(base+size-LOCATOR.size);magic,root,extent,version,reserved=LOCATOR.unpack(stream.read(LOCATOR.size))
+        if magic!=b'MOSFLEND' or version!=1 or reserved or root+extent>size-32 or extent<112:raise ValueError('Invalid Graph Image directory')
+        stream.seek(base+root);header=stream.read(112)
+        if struct.unpack_from('<8sII',header)!=(b'MOSFLS01',11,112):raise ValueError('Unknown Graph Image version')
+        key,context,vocab,name=struct.unpack_from('<QQII',header,24)
+        if not key or not context or not vocab or name>=extent:raise ValueError('Missing Graph Image identity')
+        stream.seek(base+root+name);name_bytes=bytearray()
+        for _ in range(extent-name):
+            value=stream.read(1)
+            if value==b'\0':break
+            if not value:raise ValueError('Truncated Graph Image name')
+            name_bytes+=value
+        else:raise ValueError('Unterminated Graph Image name')
+        if not name_bytes:raise ValueError('Empty Graph Image name')
+    return dict(key=key,name=name_bytes.decode('utf-8'),context=context,vocab=vocab)
