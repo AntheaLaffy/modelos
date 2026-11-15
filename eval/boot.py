@@ -37,7 +37,7 @@ def inputs(gpu_bootstrap=False,native_image=False):
         stream.seek(512)
         if stream.read(8)!=b'EFI PART':raise ValueError('Canonical boot Image has no GPT')
     memory=max(26624,build.get('required_memory_mib',0))
-    return dict(suite='boot',boundary=('Actual original GPU bootstrap/private MMU/channel and selected Native Image payload reads and fenced tensor upload plus control-plane HTTP; no model arithmetic, parity or performance' if gpu_bootstrap else 'Actual no-GPU selected Native Image header, directory and body (weights/module bytes) reads plus control-plane HTTP; no model arithmetic, parity or performance' if native_image else 'No-GPU Rust serial/System metadata/control-plane HTTP only; no model arithmetic, parity or performance'),
+    return dict(suite='boot',boundary=('Actual original GPU bootstrap/private MMU/channel and selected Native Image payload reads and fenced tensor/original-module upload plus control-plane HTTP; no model arithmetic, parity or performance' if gpu_bootstrap else 'Actual no-GPU selected Native Image header, directory and body (weights/module bytes) reads plus control-plane HTTP; no model arithmetic, parity or performance' if native_image else 'No-GPU Rust serial/System metadata/control-plane HTTP only; no model arithmetic, parity or performance'),
         build=build,gpu=gpu_bootstrap,gpu_passthrough=gpu_bootstrap,native_image=native_image,role_memory_mib=memory,
         budget_mib=memory+QEMU_OVERHEAD_MIB+8192,host_budget_mib=8192,
         request=dict(method='GET',path='/modelos_stats'),
@@ -62,7 +62,7 @@ def worker(job):
                             'ROLE_GPU_BOOTSTRAP_ERROR','ROLE_GPU_BOOTSTRAP prepare_error',
                             'ROLE_NATIVE_RESOURCES private_space_error',
                             'ROLE_NATIVE_RESOURCES channels_error','ROLE_NATIVE_IMAGE_ERROR',
-                            'ROLE_NATIVE_IMAGE source_error','ROLE_NATIVE_BODY_ERROR','ROLE_NATIVE_UPLOAD_ERROR')):
+                            'ROLE_NATIVE_IMAGE source_error','ROLE_NATIVE_BODY_ERROR','ROLE_NATIVE_UPLOAD_ERROR','ROLE_NATIVE_CODE_ERROR')):
                         result['pci']=vm.qmp('human-monitor-command',{'command-line':'info pci'})
                         result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
                         raise RuntimeError('Actual GPU resource activation refused; see original serial diagnostic')
@@ -91,7 +91,8 @@ def worker(job):
                             'ROLE_NATIVE_RESOURCES channels_ready' in log and
                             'ROLE_NATIVE_IMAGE admitted key=' in log and
                             'ROLE_NATIVE_BODY disk_steps_complete' in log and
-                            'ROLE_NATIVE_UPLOAD tensors_fenced' in log):break
+                            'ROLE_NATIVE_UPLOAD tensors_fenced' in log and
+                            'ROLE_NATIVE_CODE modules_fenced' in log):break
                     time.sleep(.05)
                 result['http']=observed
                 result['rust_entry']='ROLE_BOOT rust entry' in log
@@ -106,6 +107,9 @@ def worker(job):
                     line=[row for row in log.splitlines()if 'ROLE_NATIVE_IMAGE admitted key=' in row][-1]
                     result['native_image_line']=line
                     result['model_disk_features']=[row for row in log.splitlines()if 'ROLE_MODEL_DISK_FEATURES' in row]
+                result['native_code_uploaded']='ROLE_NATIVE_CODE modules_fenced' in log
+                if result['native_code_uploaded']:
+                    result['native_code_line']=[row for row in log.splitlines()if 'ROLE_NATIVE_CODE modules_fenced' in row][-1]
                 result['native_tensors_uploaded']='ROLE_NATIVE_UPLOAD tensors_fenced' in log
                 if result['native_tensors_uploaded']:
                     result['native_upload_line']=[row for row in log.splitlines()if 'ROLE_NATIVE_UPLOAD tensors_fenced' in row][-1]
@@ -118,7 +122,7 @@ def worker(job):
                     result['native_body_bytes']={field.split('=')[0]:int(field.split('=')[1],16)
                         for field in line.split()if '=' in field}
                 result['pass_']=bool(observed and observed['status']==200 and json.loads(observed['body']).get('control_plane')is True
-                    and (not config['gpu']or result['gpu_bootstrap_complete']and result['private_space_ready']and result['native_channels_ready']and result['native_image_admitted']and result['native_body_complete']and result['native_tensors_uploaded'])
+                    and (not config['gpu']or result['gpu_bootstrap_complete']and result['private_space_ready']and result['native_channels_ready']and result['native_image_admitted']and result['native_body_complete']and result['native_tensors_uploaded']and result['native_code_uploaded'])
                     and (not config.get('native_image')or result['native_image_admitted']
                          and result['native_body_complete']))
                 if not result['pass_']:

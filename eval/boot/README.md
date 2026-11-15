@@ -45,3 +45,10 @@ weights and rotary copied by the original CE/GpuDevice and the exact whole
 activation Step's SYS release. Partial maps/unknown work remain owned. Module
 code upload, KV/inputs, Instance Binding and model arithmetic remain pending.
 The CPU-only selected-Image read requires no GPU or tensor-upload evidence.
+
+The GPU continuation now also requires `native_code_uploaded`. Every admitted
+original module has its own real code Mapping; the existing loader relocates
+full modules and resolves callable dependencies, then its existing CE Program
+runs through the same retained channel and exact whole Step. Only the original
+Prepared::finish issues Uploaded. Neither CPU parsing nor a completed tensor
+copy qualifies code. KV, inputs, Instance binding and arithmetic still follow.

@@ -178,6 +178,9 @@ mod kernel_entry {
         let mut native_upload = None;
         let mut native_upload_started = false;
         let mut native_upload_done = false;
+        let mut native_code = None;
+        let mut native_code_started = false;
+        let mut native_code_done = false;
         loop {
             if !disk_done {
                 let polled = match disk_startup.as_mut().unwrap() {
@@ -594,6 +597,80 @@ mod kernel_entry {
                             if let Some(u) = upload {
                                 if let Some(e) = u.mmu_error() {
                                     puts(c" mmu_code=");
+                                    envelope::role_hex(e as u64);
+                                }
+                            }
+                            puts(c"; owners_retained\n");
+                        }
+                    }
+                }
+            }
+
+            if native_upload_done && !native_code_started {
+                if let (Some(Ok(body)), Some(Ok(tensors)), Some(Ok(space))) = (
+                    native_body.as_ref(),
+                    native_upload.as_mut(),
+                    gpu_space.as_mut(),
+                ) {
+                    native_code_started = true;
+                    native_code = Some(crate::platform::native_image::code::Code::new(
+                        body,
+                        tensors,
+                        space,
+                        envelope::role_now_ns(),
+                    ));
+                }
+            }
+            if !native_code_done {
+                if let (Some(code), Some(Ok(space))) = (native_code.as_mut(), gpu_space.as_mut()) {
+                    match code {
+                        Ok(code) => match code.poll(space, envelope::role_now_ns()) {
+                            Ok(true) => {
+                                native_code_done = true;
+                                let layout = code.layout();
+                                puts(c"ROLE_NATIVE_CODE modules_fenced count=");
+                                envelope::role_hex(layout.modules as u64);
+                                puts(c" entries=");
+                                envelope::role_hex(layout.entries as u64);
+                                puts(c" functions=");
+                                envelope::role_hex(layout.functions as u64);
+                                puts(c" staging_bytes=");
+                                envelope::role_hex(layout.staging_bytes as u64);
+                                puts(c"; kv_inputs_binding_pending\n");
+                            }
+                            Ok(false) => {}
+                            Err(error) => {
+                                native_code_done = true;
+                                boot.fail(envelope::role_now_ns());
+                                puts(c"ROLE_NATIVE_CODE_ERROR code=");
+                                envelope::role_hex(error as u64);
+                                puts(c" map_index=");
+                                envelope::role_hex(code.map_index() as u64);
+                                let (mmu, module) = code.errors();
+                                if let Some(e) = mmu {
+                                    puts(c" mmu_code=");
+                                    envelope::role_hex(e as u64);
+                                }
+                                if let Some(e) = module {
+                                    puts(c" module_code=");
+                                    envelope::role_hex(e as u64);
+                                }
+                                puts(c"; owners_retained\n");
+                            }
+                        },
+                        Err((error, code)) => {
+                            native_code_done = true;
+                            boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_NATIVE_CODE_ERROR prepare_code=");
+                            envelope::role_hex(*error as u64);
+                            if let Some(code) = code {
+                                let (mmu, module) = code.errors();
+                                if let Some(e) = mmu {
+                                    puts(c" mmu_code=");
+                                    envelope::role_hex(e as u64);
+                                }
+                                if let Some(e) = module {
+                                    puts(c" module_code=");
                                     envelope::role_hex(e as u64);
                                 }
                             }
