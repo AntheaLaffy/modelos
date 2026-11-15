@@ -59,3 +59,5 @@ impl<'a> Model<'a> {
 }
 
 pub mod program;
+
+pub mod linear;
