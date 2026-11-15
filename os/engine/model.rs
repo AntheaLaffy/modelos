@@ -287,14 +287,14 @@ impl Compiler<'_> {
             }
         }
         let storage = c.storage.as_ref().ok_or(Error::State)?;
-        for range in [
+        for private in [
             storage.descriptors,
             storage.push,
             storage.signal,
             c.readback.range,
             c.inputs.range(),
         ] {
-            if overlap(range, range) {
+            if overlap(range, private) {
                 return Err(Error::Invalid);
             }
         }
