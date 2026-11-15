@@ -150,6 +150,11 @@ impl<'c> Resources<'c> {
         let (_, local_bytes) =
             LocalStorage::requirements(local_thread, 512).map_err(|_| (Error::Invalid, None))?;
         let facts = model.facts();
+        // This port publishes the original native causal ABI. Paged backends
+        // must provide their own admitted input port, never reuse this layout.
+        if facts.family != 0 {
+            return Err((Error::Invalid, None));
+        }
         // One full private context for the first model bring-up. Slot zero is
         // the original native sentinel; no Request reservation exists yet.
         let kv_tokens = facts.sequence.min(facts.kv_slots.saturating_sub(1));

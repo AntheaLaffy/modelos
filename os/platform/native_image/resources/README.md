@@ -1,28 +1,23 @@
-# Native entry resources
+# Native entry and input resources
 
-`Resources::new` consumes the original drained Code channel and its genuine
-Uploaded capability. `poll` advances the same private Space/MMU and original
-CE/GpuDevice/whole Step. Charged disjoint storage retains every original Entry,
-Function, template and Mapping; the original model validates the registry.
-The actual local pool is initialized by copying a coherent zero source through
-CE, with final SYS release. Partial/unknown owners remain retained on failure.
+`Resources::new` consumes Code's original drained channel and genuine Uploaded
+capability. `poll` uses the same Space/MMU, CE/GpuDevice and whole Step to
+initialize shader-local and private KV backing. It retains original validated
+Entry/Function templates and every Mapping in disjoint charged storage.
+Partial or unknown resources remain owned on failure; no Drop frees or resets.
 
-Driver windows are two disjoint 4 GiB VA leases from the same address broker,
-not guessed physical maps. NativeContext v2 does not carry these windows. The
-existing first model Program binds them and this initialized local pool through
-its initialize_context path. No model arithmetic or context setup is claimed
-from the local-copy Step. KV, inputs, round storage and final Binding follow.
+The native causal input port admits family 0. Its Image supplies dimensions,
+row/batch/context limits and KV geometry. No Request is reserved at activation.
+Only after the complete initialization fence may PoolSource, owned Inputs,
+NativeInputs and coherent Readback (-1 initially) pass to the Binding factory.
+Metadata sizing and serialization share one ABI layout implementation.
 
-Run canonical kernel-feature and the existing model/module/Step CPU subsets;
-simulated MMU/DMA does not qualify physical initialization. Confirm changed
-resources in the next actual GPU boot, with their exact byte footprint.
+Two disjoint 4 GiB VA leases supply driver windows, not physical mappings.
+NativeContext v2 carries no windows; the original first model Program binds
+these and the initialized local pool through initialize_context. Context
+setup, round storage, final Binding and model arithmetic still follow.
 
-The same initialization Step now also clears one private KV Object through CE.
-Its token geometry comes from the admitted Image and reserves the native zero
-sentinel. No Request is reserved during activation. Prompt/Version arena size
-comes from InputsLayout and the Image's batch/context; causal-metadata storage
-uses its row/Request limits and the same pool's token capacity. Readback cells
-start at -1. Only after the complete initialization Step may PoolSource,
-Inputs, NativeInputs and Readback be handed to the final Binding factory.
-There is still one Memory, logical reservation broker, Version/Commit path,
-channel and Step; no second cache or synthetic mapping is introduced.
+Use canonical kernel-feature checks and the original registry/metadata/Step
+CPU tests. The single-request consumer checks prefill, canonical Commit and
+decode within the charged arena. Simulated MMU/DMA never qualifies hardware;
+the changed-source GPU guest must confirm the actual initialization Step.
