@@ -28,3 +28,5 @@ pub use crate::memory::state;
 pub use checkpoint as checkpoint_copy;
 pub use waits as wait_chain;
 pub mod state_owner;
+
+pub use checkpoint::frame_layout;

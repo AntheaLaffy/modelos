@@ -623,7 +623,7 @@ pub unsafe extern "C" fn mos_checkpoint_state_copy_cancel(job: *mut StateCopy) {
 
 /// All private staging and payload for one committed version, in one charged
 /// mapped RAM Object. No maximum-context allocation or initial-map assumption.
-fn frame_layout(space: crate::gpu::state::SchemaWorkspace) -> Result<FrameLayout, i32> {
+pub fn frame_layout(space: crate::gpu::state::SchemaWorkspace) -> Result<FrameLayout, i32> {
     use core::mem::size_of;
     let q8_end = add(space.q8, mul(space.positional_capacity as u64, size_of::<crate::gpu::state::Q8>() as u64)?)?;
     let end = add(space.regions, mul(space.region_capacity as u64, size_of::<Region>() as u64)?)?;

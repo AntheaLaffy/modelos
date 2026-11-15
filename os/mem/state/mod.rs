@@ -15,3 +15,11 @@ pub(crate) use checkpoint::{add, extent, mul, overlap, storage};
 #[cfg(test)]
 #[path="tests/commit.rs"]
 mod tests;
+
+/// Safe sizing view over the one canonical schema decoder. This describes
+/// bytes and ranges only; it neither copies state nor proves a Commit fence.
+pub fn schema_workspace(raw:&[u8],prefix:u64,tokens:u64)->Result<SchemaWorkspace,i32> {
+    let mut out=SchemaWorkspace::default();
+    let rc=unsafe {mos_checkpoint_schema_workspace(raw.as_ptr(),raw.len() as u64,prefix,tokens,&mut out)};
+    if rc==0 {Ok(out)} else {Err(rc)}
+}

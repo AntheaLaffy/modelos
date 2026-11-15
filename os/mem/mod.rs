@@ -562,15 +562,15 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             version: e.object.unwrap().version,
         })
     }
-    pub fn unpin(&mut self, lease: Lease) -> Result<()> {
-        let at = self.index(lease.id)?;
-        let e = &mut self.entries[at];
-        if e.object.unwrap().version != lease.version || e.pins == 0 {
-            return Err(Error::Stale);
-        }
-        e.pins -= 1;
-        Ok(())
+    /// Failure returns the exact still-owned lease; an uncertain operation
+    /// cannot lose its pin by consuming an error-only result.
+    pub fn try_unpin(&mut self,lease:Lease)->core::result::Result<(),(Error,Lease)> {
+        let at=match self.index(lease.id){Ok(at)=>at,Err(e)=>return Err((e,lease))};
+        let e=&mut self.entries[at];
+        if e.object.unwrap().version!=lease.version || e.pins==0 {return Err((Error::Stale,lease));}
+        e.pins-=1;Ok(())
     }
+    pub fn unpin(&mut self,lease:Lease)->Result<()> {self.try_unpin(lease).map_err(|(e,_)|e)}
     pub fn free(&mut self, id: ObjectId) -> Result<()> {
         let at = self.index(id)?;
         let e = self.entries[at];
@@ -1173,7 +1173,6 @@ mod tests {
 pub mod placement;
 pub mod prefix;
 
-pub mod mapped;
 
 pub mod state;
 pub use state::abi as state_abi;
