@@ -120,7 +120,7 @@ def install_unit():
         "serve/core",
         "serve/hw/runtime",
         "os/server/text",
-        "serve/net",
+        "os/dev/nic",
         "kernel/role",
     ]:
         lock = ROOT / manifest / "Cargo.lock"

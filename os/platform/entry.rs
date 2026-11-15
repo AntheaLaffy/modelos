@@ -75,6 +75,7 @@ mod kernel_entry {
     use super::{read_e820, usable_bytes, zero_page, Range};
 
     extern "C" {
+        fn role_boot_params_store(physical: *mut core::ffi::c_void);
         fn role_core_init(slot: u32);
         fn role_start_aps();
         fn role_service() -> !;
@@ -101,6 +102,10 @@ mod kernel_entry {
     pub unsafe extern "C" fn start_kernel(physical_boot_params: u64) -> ! {
         core::arch::asm!("cli", options(nomem, nostack, preserves_flags));
         let zero_page = (zero_page::DIRECT + physical_boot_params) as *const u8;
+        // The zero page's C layout lives with the envelope, which also reads it
+        // later (`role_rsdp_address`, `role_memory_init`), so one copy is kept
+        // there and this side only sums what is in it.
+        role_boot_params_store(zero_page as *mut core::ffi::c_void);
         // Core 0 first: it installs the GDT, IDT and its own stack, so every
         // later call is safe to make.
         role_core_init(0);

@@ -24,7 +24,7 @@ M2 acceptance requires a CPU-only guest, the existing text component and a
 fixture engine, a matched Linux TCP run, tap/vhost-net plus a netem loss run,
 and an ELF symbol audit. An interface commit alone is not M2 completion.
 
-Build the freestanding archive with `bash serve/net/build.sh OUTPUT` (Rust
+Build the freestanding archive with `bash os/dev/nic/build.sh OUTPUT` (Rust
 source component and LLVM lld required). Link `OUTPUT/net-stack.o` into the
 kernel service, alongside `CONFIG_MODELOS_POLL_NET=y` from the pinned Linux
 fork. The hardware calls are `mos_nic_poll/receive/tx_ready/tx_acquire/tx_commit/flush`;
