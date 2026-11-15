@@ -864,7 +864,9 @@ impl Owner {
                             envelope::role_hex(a.instance());
                             puts(c" workspace_bytes=");
                             envelope::role_hex(a.workspace_bytes());
-                            puts(c" scheduling_budget=0000000000000001; model_execution_pending\n");
+                            puts(c" compute_units=");
+                            envelope::role_hex(a.compute_units() as u64);
+                            puts(c"; model_execution_pending\n");
                         }
                         Ok(false) => {}
                         Err(e) => {
