@@ -49,3 +49,14 @@ Platform channel/PCI/BAR/drain/cache handoff and Engine serving integration are
 still incomplete. CPU Object/PTE/command/Step checks do not qualify physical
 GPU copies, faults, counters, peer NVMe, or new serving outputs. Historical C
 runtime measurements do not qualify this Rust runtime.
+
+`bootstrap::Contexts` reads the existing paired-producer NativeContext v2 ABI,
+including dynamic queue counts and actual engine roles. It is metadata only.
+`Context::inherit` requires actual bootstrap/idle/MMU fences, exact pinned RAM
+CPU aliases and the actual retained doorbell BAR mapping. Channel's lifetime
+now carries those RAM/BAR/metadata borrows through GpuDevice and hand-back;
+its legacy raw-pointer constructor remains explicitly unsafe. Original FIFO
+geometry is an ABI contract, never a model capacity. No RM calls, allocation,
+polling, replay execution or GPU Ready fallback is introduced. Scoped
+`gpu_native_handoff` tests use the existing original bootstrap and CPU aliases;
+physical GPU bootstrap still needs the real platform execution/owner path.

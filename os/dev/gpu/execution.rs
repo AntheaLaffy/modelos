@@ -58,7 +58,7 @@ pub struct Flight {step:Option<Ticket>, native:u64}
 impl Flight {pub const FREE:Self=Self{step:None,native:0};}
 
 pub struct GpuDevice<'a> {
-    channel: Channel,
+    channel: Channel<'a>,
     submissions: &'a [Submission<'a>],
     prepared:Option<Submission<'a>>,
     flights: &'a mut [Flight],
@@ -67,8 +67,8 @@ pub struct GpuDevice<'a> {
 impl<'a> GpuDevice<'a> {
     /// `flights` is exclusive metadata storage from the owner's charged RAM
     /// Object. Admission errors return the original Channel without mutation.
-    pub fn new(channel:Channel, submissions:&'a [Submission<'a>],
-        flights:&'a mut [Flight]) -> core::result::Result<Self,(Error,Channel)>
+    pub fn new(channel:Channel<'a>, submissions:&'a [Submission<'a>],
+        flights:&'a mut [Flight]) -> core::result::Result<Self,(Error,Channel<'a>)>
     {
         if channel.in_flight() || flights.len()!=channel.depth()
             || submissions.iter().enumerate().any(|(i,s)|
@@ -100,10 +100,10 @@ impl<'a> GpuDevice<'a> {
     /// ownership across posts. `into_channel` is the checked hand-back; this is
     /// for the case where something is still in flight and the ring must stay
     /// readable, so it does not consume the device.
-    pub fn channel(&self)->&Channel {&self.channel}
+    pub fn channel(&self)->&Channel<'a> {&self.channel}
     /// Only actual completion permits returning the Channel to another owner.
     /// An uncertain device still owns every operand; recovery is outside Step.
-    pub fn into_channel(self)->core::result::Result<Channel,Self> {
+    pub fn into_channel(self)->core::result::Result<Channel<'a>,Self> {
         if self.quarantined || self.in_flight()!=0 || self.channel.in_flight() {Err(self)}
         else {Ok(self.channel)}
     }

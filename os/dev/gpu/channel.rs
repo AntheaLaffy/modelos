@@ -44,13 +44,14 @@ impl Pending {
 /// FIFO bookkeeping lives in an exact charged Object supplied by the owner.
 /// Its capacity follows the actual hardware ring, with no fixed model bound.
 #[repr(C)]
-pub struct Channel {
+pub struct Channel<'a> {
     aliases: Aliases,
     put: u32,
     next: u64,
     pending: Table<Pending>,
+    _resources: core::marker::PhantomData<&'a ()>,
 }
-impl Channel {
+impl<'a> Channel<'a> {
     /// # Safety
     /// Bring-up and every previously submitted Op have completed through actual
     /// GPU completion/release fences. The caller holds an exclusive owner lease
@@ -88,6 +89,7 @@ impl Channel {
             put,
             next: 1,
             pending,
+            _resources: core::marker::PhantomData,
         })
     }
     /// The producer must adopt this index if the channel is handed back after
@@ -146,7 +148,11 @@ impl Channel {
         }
         // A release word claimed by an Op that has not retired would make a
         // second wait ambiguous: refuse it rather than pick an owner.
-        if self.pending.iter().any(|p| p.ticket != 0 && p.release == release) {
+        if self
+            .pending
+            .iter()
+            .any(|p| p.ticket != 0 && p.release == release)
+        {
             return Err(Error::Busy);
         }
         // The GPU fetches a pushbuffer when the Op reaches the front of the
@@ -155,9 +161,11 @@ impl Channel {
         // fetched would run the next Op on a mix of both. Overlap is for
         // distinct regions; a shared region keeps the old one-at-a-time order.
         let end = push.saturating_add(words as u64 * 4);
-        if self.pending.iter().any(|p| {
-            p.ticket != 0 && push < p.push + p.words as u64 * 4 && p.push < end
-        }) {
+        if self
+            .pending
+            .iter()
+            .any(|p| p.ticket != 0 && push < p.push + p.words as u64 * 4 && p.push < end)
+        {
             return Err(Error::Busy);
         }
         let put = if self.put + 1 == self.aliases.entries {
@@ -186,7 +194,13 @@ impl Channel {
         }
         fence(Ordering::SeqCst);
         self.put = put;
-        self.pending[slot] = Pending { ticket, release, value, push, words };
+        self.pending[slot] = Pending {
+            ticket,
+            release,
+            value,
+            push,
+            words,
+        };
         unsafe {
             write_volatile(self.aliases.doorbell.add(0x90 / 4), self.aliases.token);
         }
@@ -199,7 +213,12 @@ impl Channel {
     /// outstanding Op is the one a caller should wait on. Null when nothing is
     /// pending, because there is nothing to wait on yet.
     pub fn release_word(&self) -> (*mut u32, u32) {
-        match self.pending.iter().filter(|p| p.ticket != 0).min_by_key(|p| p.ticket) {
+        match self
+            .pending
+            .iter()
+            .filter(|p| p.ticket != 0)
+            .min_by_key(|p| p.ticket)
+        {
             Some(p) => (p.release, p.value),
             None => (core::ptr::null_mut(), 0),
         }
@@ -230,18 +249,26 @@ mod overlap_tests {
     }
     impl Device {
         fn new() -> Self {
-            Self { fifo: [0; 8], userd: [0; 0x90 / 4], doorbell: [0; 0x94 / 4], pending: [Pending::FREE;7] }
+            Self {
+                fifo: [0; 8],
+                userd: [0; 0x90 / 4],
+                doorbell: [0; 0x94 / 4],
+                pending: [Pending::FREE; 7],
+            }
         }
         unsafe fn channel(&mut self) -> Channel {
-            Channel::inherit_fenced(Aliases {
-                fifo: self.fifo.as_mut_ptr(),
-                entries: 8,
-                userd: self.userd.as_mut_ptr(),
-                userd_bytes: 0x90,
-                doorbell: self.doorbell.as_mut_ptr(),
-                doorbell_bytes: 0x94,
-                token: 7,
-            }, Table::from_raw_parts(self.pending.as_mut_ptr(), self.pending.len()))
+            Channel::inherit_fenced(
+                Aliases {
+                    fifo: self.fifo.as_mut_ptr(),
+                    entries: 8,
+                    userd: self.userd.as_mut_ptr(),
+                    userd_bytes: 0x90,
+                    doorbell: self.doorbell.as_mut_ptr(),
+                    doorbell_bytes: 0x94,
+                    token: 7,
+                },
+                Table::from_raw_parts(self.pending.as_mut_ptr(), self.pending.len()),
+            )
             .unwrap()
         }
     }
@@ -311,13 +338,15 @@ mod overlap_tests {
     }
     #[test]
     fn recycled_slot_does_not_hide_an_older_outstanding_release() {
-        let mut device=Device::new(); let mut c=unsafe {device.channel()};
-        let (mut a,mut b,mut d)=(0,0,0);
-        let first=unsafe {c.post(0x1000,4,&mut a,1)}.unwrap();
-        unsafe {c.post(0x2000,4,&mut b,2)}.unwrap();
-        a=1;std::hint::black_box(&mut a);assert!(c.poll(first).unwrap());
-        unsafe {c.post(0x3000,4,&mut d,3)}.unwrap();
-        assert_eq!(c.release_word(),(&mut b as *mut u32,2));
+        let mut device = Device::new();
+        let mut c = unsafe { device.channel() };
+        let (mut a, mut b, mut d) = (0, 0, 0);
+        let first = unsafe { c.post(0x1000, 4, &mut a, 1) }.unwrap();
+        unsafe { c.post(0x2000, 4, &mut b, 2) }.unwrap();
+        a = 1;
+        std::hint::black_box(&mut a);
+        assert!(c.poll(first).unwrap());
+        unsafe { c.post(0x3000, 4, &mut d, 3) }.unwrap();
+        assert_eq!(c.release_word(), (&mut b as *mut u32, 2));
     }
-
 }

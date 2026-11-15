@@ -168,7 +168,7 @@ impl<'a> Binding<'a> {
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn after_activation(
         activation: &(impl ActivationStep + ?Sized),
-        channel: Channel,
+        channel: Channel<'a>,
         queue_id: u32,
         flights: &'a mut [Flight],
         model: &'a qwen3::Model<'a>,
@@ -177,7 +177,7 @@ impl<'a> Binding<'a> {
         mappings: &'a [&'a Mapping],
         readback: Readback<'a>,
         inputs: Inputs<'a>,
-    ) -> core::result::Result<Self, (Error, Channel)> {
+    ) -> core::result::Result<Self, (Error, Channel<'a>)> {
         let admitted = (|| {
             if queue_id > i32::MAX as u32 || model.facts().vocab > i32::MAX as u32 {
                 return Err(Error::Invalid);
