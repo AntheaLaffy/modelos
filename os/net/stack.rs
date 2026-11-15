@@ -20,7 +20,37 @@ const FRAME: usize = 1536;
 const AGAIN: i32 = -11;
 const INVALID: i32 = -22;
 const RESET: i32 = -104;
-use crate::nic;
+/// The device, as the stack calls it.
+///
+/// The image calls the NIC's Rust functions direct. A test replaces the whole
+/// device by defining the `mos_nic_*` C names, which is what it can do from
+/// outside this module, so under `test` the calls go through those names.
+#[cfg(not(test))]
+mod device {
+    pub unsafe fn poll()      {super::device::poll()}
+    pub unsafe fn flush()     {super::device::flush()}
+    pub unsafe fn tx_ready() -> i32 {super::device::tx_ready()}
+    pub unsafe fn tx_acquire(bytes: usize) -> *mut u8 {crate::nic::tx_acquire(bytes)}
+    pub unsafe fn tx_commit(bytes: usize) -> i32 {crate::nic::tx_commit(bytes)}
+    pub unsafe fn receive(out: &mut [u8]) -> i32 {crate::nic::receive(out)}
+}
+#[cfg(test)]
+mod device {
+    extern "C" {
+        pub fn mos_nic_poll();
+        pub fn mos_nic_flush();
+        pub fn mos_nic_tx_ready() -> i32;
+        pub fn mos_nic_tx_acquire(bytes: usize) -> *mut u8;
+        pub fn mos_nic_tx_commit(bytes: usize) -> i32;
+        pub fn mos_nic_receive(out: *mut u8, capacity: usize) -> i32;
+    }
+    pub unsafe fn poll()  {mos_nic_poll()}
+    pub unsafe fn flush() {mos_nic_flush()}
+    pub unsafe fn tx_ready() -> i32 {mos_nic_tx_ready()}
+    pub unsafe fn tx_acquire(bytes: usize) -> *mut u8 {mos_nic_tx_acquire(bytes)}
+    pub unsafe fn tx_commit(bytes: usize) -> i32 {mos_nic_tx_commit(bytes)}
+    pub unsafe fn receive(out: &mut [u8]) -> i32 {mos_nic_receive(out.as_mut_ptr(), out.len())}
+}
 /// The role's serial print-and-halt, for a ring the driver no longer shares.
 fn halt() -> ! {
     unsafe { crate::platform::envelope::mos_net_panic() }
@@ -59,10 +89,10 @@ impl TxToken for Transmit {
     {
         // The sole owner reserves one fixed DMA descriptor until consume ends.
         // smoltcp writes the complete frame directly into that DMA buffer.
-        let buffer = unsafe { nic::tx_acquire(len) };
+        let buffer = unsafe { device::tx_acquire(len) };
         assert!(!buffer.is_null());
         let result = f(unsafe { core::slice::from_raw_parts_mut(buffer, len) });
-        assert_eq!(unsafe { nic::tx_commit(len) }, 0);
+        assert_eq!(unsafe { device::tx_commit(len) }, 0);
         result
     }
 }
@@ -70,10 +100,10 @@ impl Device for Nic {
     type RxToken<'a> = Receive<'a>;
     type TxToken<'a> = Transmit;
     fn receive(&mut self, _: Instant) -> Option<(Receive<'_>, Transmit)> {
-        if unsafe { nic::tx_ready() } <= 0 {
+        if unsafe { device::tx_ready() } <= 0 {
             return None;
         }
-        let n = unsafe { nic::receive(&mut self.frame) };
+        let n = unsafe { device::receive(&mut self.frame) };
         if n <= 0 || n as usize > FRAME {
             None
         } else if self.blocked_port.is_some_and(|port| deferred_open(&self.frame[..n as usize], port)) {
@@ -87,7 +117,7 @@ impl Device for Nic {
         }
     }
     fn transmit(&mut self, _: Instant) -> Option<Transmit> {
-        if unsafe { nic::tx_ready() } > 0 {
+        if unsafe { device::tx_ready() } > 0 {
             Some(Transmit)
         } else {
             None
@@ -292,7 +322,7 @@ pub unsafe extern "C" fn mos_net_poll(now: u64) -> i32 {
         return INVALID;
     }
     s.now = now;
-    unsafe { nic::poll() };
+    unsafe { device::poll() };
     // Upstream's poll() drains until empty. Use bounded ingress/egress passes
     // so a flood cannot prevent Step progress or HTTP admission in the owner.
     for _ in 0..32 {
@@ -325,7 +355,7 @@ pub unsafe extern "C" fn mos_net_poll(now: u64) -> i32 {
             break;
         }
     }
-    unsafe { nic::flush() };
+    unsafe { device::flush() };
     for i in 0..s.handles.len() {
         let Some(h) = s.handles[i] else {
             continue;
