@@ -12,7 +12,7 @@ decoding, admission into an Instance, and the text path.
 publishes).
 
 - `serve::Transport` is the one seam to the network. The kernel build's
-  implementation is `platform::net` over the NIC ABI; a test supplies its own,
+  implementation is `os::net` over the NIC ABI; a test supplies its own,
   so the same admission runs in both.
 - `body::decode` reads a body as words; a body follows a variable-length head,
   so it is **not** word-aligned and `body::align` copies it into caller words
@@ -23,7 +23,7 @@ publishes).
 
 ## Depends on
 
-`os::engine` (Instance, `sched`), `os::platform::net` (kernel build only).
+`os::engine` (Instance, `sched`), `os::net` (kernel build only).
 
 ## Test
 

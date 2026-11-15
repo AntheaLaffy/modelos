@@ -18,7 +18,7 @@ use crate::disk::nvme::{
 use crate::disk::{BlockQueue, DmaTransfer, NvmeBlockQueue};
 use crate::platform::boot::{ImageSource, PAGE_BYTES};
 use crate::platform::objects;
-use crate::platform::pci;
+use crate::pci;
 use crate::{disk::DmaAddress, memory::Location, memory::Tier, step::Posted, Error, Result};
 
 /// The NVMe class code: mass storage, non-volatile memory.

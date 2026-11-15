@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! The polled virtio-net device the net stack drives.
 //!
-//! This is the layer under `platform::net::stack`: that module owns smoltcp
+//! This is the layer under `crate::net::stack`: that module owns smoltcp
 //! and the sockets, and asks this one for frames. Everything here is polled: rings are
 //! split virtqueues in model objects, the doorbell is a write to the notify
 //! BAR, and completion is a used-ring index. No interrupt handler, no netdev,
@@ -15,7 +15,7 @@
 //! device's own address is that object's physical address, which is what the
 //! direct map makes reachable at `DIRECT + address`.
 
-use crate::platform::{objects, pci};
+use crate::{pci, platform::objects};
 
 /// Ring entries per queue. The device may offer more; the C driver capped at
 /// this, and every extra entry is a 2 KiB buffer held forever.

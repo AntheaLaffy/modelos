@@ -10,7 +10,7 @@
 
 pub mod stack;
 
-use crate::platform::nic;
+use crate::nic;
 use crate::server::serve::Transport;
 use crate::{Error, Result};
 

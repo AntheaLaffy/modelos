@@ -11,7 +11,8 @@
 //! signals only through the used ring and the owner makes progress by
 //! reaching deadlines, never by waiting on an interrupt.
 
-use super::{objects, pci};
+use super::objects;
+use crate::pci;
 
 /// Entries in one queue. The device may offer fewer; the driver takes the
 /// minimum and refuses a queue smaller than this, because a queue that cannot

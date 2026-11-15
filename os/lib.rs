@@ -16,6 +16,16 @@ pub use engine::objects::{
 pub use engine::{policy, step, training, worker};
 #[path = "dev/disk/mod.rs"]
 pub mod disk;
+/// The NIC and the stack over it are the kernel build's: they map device
+/// BARs and poll real rings. A lib test supplies its own transport.
+#[cfg(feature = "kernel")]
+#[path = "dev/nic/mod.rs"]
+pub mod nic;
+#[cfg(feature = "kernel")]
+#[path = "dev/net/mod.rs"]
+pub mod net;
+#[path = "dev/pci.rs"]
+pub mod pci;
 pub mod server;
 pub mod platform;
 #[path = "../models/mod.rs"]

@@ -7,18 +7,11 @@ pub mod disk;
 pub mod entry;
 /// The boot envelope in Rust: serial, clock, zero page and the RAM pool.
 pub mod envelope;
-/// The NIC ABI is only linked in the kernel build; the lib tests supply
-/// their own transport.
-#[cfg(feature = "kernel")]
-pub mod net;
-/// The `mos_nic_*` device the net crate polls, over the one object pool.
-#[cfg(feature = "kernel")]
-pub mod nic;
+
+
 /// The allocator ports the registry calls, over `os/mem`'s one object table.
 pub mod objects;
-/// PCI configuration space and BARs shared by boot devices. Pure cycle
-/// admission is available in CPU tests; actual I/O remains unsafe.
-pub mod pci;
+
 /// GDT, IDT, local APIC and the AP startup sequence.
 pub mod processor;
 /// The C library surface a `std` staticlib names, at plain `extern "C"` names.

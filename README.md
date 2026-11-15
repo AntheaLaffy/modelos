@@ -22,8 +22,8 @@ served Request:
 - the boot allocator and object table work, so an **Instance can be created**;
 - `Gpu::load` records metadata; the real model binding and per-Work builders
   are being wired, so **no model has run end to end in the current tree**;
-- the NIC is a Rust device driver (`os/platform/nic.rs`, polled through
-  `os/platform/net.rs`); a real guest answers HTTP 200 on it;
+- the NIC is a Rust device driver (`os/dev/nic`, polled through
+  `os/dev/net`); a real guest answers HTTP 200 on it;
 - the CPU worker path runs the production Expert objects through
   `ProductionKernels`, and one Expert's ring-0 call has matched its host
   reference; a full model request on the CPU has not run;

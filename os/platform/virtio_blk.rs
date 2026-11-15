@@ -405,7 +405,7 @@ impl ModelDisk {
             .ok_or(-19)?;
         // Memory and bus-master decode off while the BARs are sized and
         // mapped, then on: the device must not touch its rings yet.
-        crate::platform::pci::command(bdf, 0, 7);
+        crate::pci::command(bdf, 0, 7);
         let mut device = virtio::Device::empty();
         virtio::map_capabilities(bdf, &mut device).map_err(|code| {
             report_stage(index, "capabilities", code);
@@ -413,8 +413,8 @@ impl ModelDisk {
         })?;
         // Mapping a BAR does not enable PCI memory decode. Common-config
         // MMIO must be live before reset/features/queue setup, with DMA off.
-        crate::platform::pci::command(bdf, 2, 0);
-        if crate::platform::pci::config_read(bdf, 4) & 7 != 2 {
+        crate::pci::command(bdf, 2, 0);
+        if crate::pci::config_read(bdf, 4) & 7 != 2 {
             return Err(-5);
         }
         virtio::reset(&mut device);
@@ -460,8 +460,8 @@ impl ModelDisk {
         })?;
         virtio::driver_ok(&mut device);
         // Only complete initialized queue ownership permits actual DMA.
-        crate::platform::pci::command(bdf, 6, 0);
-        if crate::platform::pci::config_read(bdf, 4) & 7 != 6 {
+        crate::pci::command(bdf, 6, 0);
+        if crate::pci::config_read(bdf, 4) & 7 != 6 {
             return Err(-5);
         }
         // The capacity the device declares, in 512-byte sectors.
@@ -556,12 +556,12 @@ pub mod heapless_functions {
             while bus < 256 {
                 for slot in 0..32u32 {
                     let base = (bus << 8) | (slot << 3);
-                    let first = crate::platform::pci::config_read(base, 0);
+                    let first = crate::pci::config_read(base, 0);
                     if first as u16 == 0xffff {
                         continue;
                     }
                     let functions =
-                        if crate::platform::pci::config_read(base, 12) & 0x0080_0000 != 0 {
+                        if crate::pci::config_read(base, 12) & 0x0080_0000 != 0 {
                             8
                         } else {
                             1
@@ -571,7 +571,7 @@ pub mod heapless_functions {
                         let found = if function == 0 {
                             first
                         } else {
-                            crate::platform::pci::config_read(bdf, 0)
+                            crate::pci::config_read(bdf, 0)
                         };
                         if found as u16 == 0xffff || found as u16 != VENDOR {
                             continue;
@@ -580,7 +580,7 @@ pub mod heapless_functions {
                         if id != DEVICE && id != DEVICE_TRANSITIONAL {
                             continue;
                         }
-                        let class = (crate::platform::pci::config_read(bdf, 0x08) >> 16) as u16;
+                        let class = (crate::pci::config_read(bdf, 0x08) >> 16) as u16;
                         if class != CLASS || list.len == MAX {
                             continue;
                         }

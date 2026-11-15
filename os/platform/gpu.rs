@@ -2,10 +2,8 @@
 //! Claim the Program's actual PCI function, size its BARs with decoding off,
 //! and obtain UC windows through the one retained CPU MMIO mapper. This does
 //! not execute bootstrap, initialize model memory, or grant GPU/Model Ready.
-use super::{
-    mmio::{self, Cache, Mapping},
-    pci,
-};
+use super::mmio::{self, Cache, Mapping};
+use crate::pci;
 use crate::{
     gpu::{
         bootstrap::{

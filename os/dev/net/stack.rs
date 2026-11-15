@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Allocation-free, single-owner adapter over upstream smoltcp 0.12.
 //!
-//! The device under it is `platform::nic`; this module owns the sockets and
+//! The device under it is `crate::nic`; this module owns the sockets and
 //! the TCP state, and asks the driver for frames.
 use core::{
     mem::{align_of, size_of, MaybeUninit},
@@ -20,7 +20,7 @@ const FRAME: usize = 1536;
 const AGAIN: i32 = -11;
 const INVALID: i32 = -22;
 const RESET: i32 = -104;
-use crate::platform::nic;
+use crate::nic;
 /// The role's serial print-and-halt, for a ring the driver no longer shares.
 fn halt() -> ! {
     unsafe { crate::platform::envelope::mos_net_panic() }
