@@ -14,6 +14,8 @@ pub mod objects;
 
 /// GDT, IDT, local APIC and the AP startup sequence.
 pub mod processor;
+/// The serving owner's charged ELF TLS block and x86-64 thread pointer.
+pub(crate) mod tls;
 /// A host test build's definitions of the image's assembly and text symbols,
 /// so `cargo test --features kernel` links. Never compiled into the image.
 #[cfg(all(feature = "kernel", test))]

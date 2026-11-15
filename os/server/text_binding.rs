@@ -69,6 +69,10 @@ pub fn event(id: u32, op: u32, value: u32, out: &mut [u8]) -> Result<Option<usiz
 pub fn init(part: &[u8], slots: usize, binding: usize, name: &[u8]) -> Result<()> {
     // Safety: `part` and `name` are the Image's live mapped bytes, which
     // outlive the call because the component copies what it needs.
+    // The Linux-target std component needs a Variant II TCB, not the linker
+    // template as FS. Memory is already initialized by this admission point.
+    #[cfg(all(target_os="none",not(test)))]
+    unsafe {crate::platform::tls::initialize()?;}
     let status = unsafe {
         mos_text_init(part.as_ptr(), part.len(), slots, binding, name.as_ptr(), name.len())
     };

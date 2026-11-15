@@ -72,3 +72,11 @@ The original RAM address ABI remains a physical-address observation for DMA
 and debugger clients. Registry CPU writes use ram_cpu_address, which validates
 the same current RAM Object and resolves its actual kernel direct-map alias.
 Returning a physical scalar does not grant a CPU-dereferenceable pointer.
+
+The serving std component uses `tls::initialize` after Memory is available. It
+copies only linker-declared initialized bytes into one charged RAM Object,
+zeros the TLS tail, then installs a Variant II TCB after the aligned template.
+Processor startup and AP numerical kernels do not share its thread-local state.
+The `platform::tls::tests` subset checks copied data, negative offsets, zero
+tail, independent backing and refusal without mutation; real FS/MSR behavior
+requires the next actual guest.

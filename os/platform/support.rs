@@ -575,21 +575,14 @@ pub struct TlsIndex {
     pub offset: usize,
 }
 
-/// `__tls_get_addr`: the address of one thread-local slot.
-///
-/// `std` asks for a slot by index where a general-dynamic access would, and
-/// the block is the one `set_thread_pointer` put at `FS`. A release build of
-/// the runtime resolves nearly every access locally, so this is the few that
-/// are not, and one core has one block.
+/// Resolve a dynamic TLS offset through the serving owner's SAME initialized
+/// block. Local-exec accesses use its TCB/FS; neither touches the immutable
+/// linker template. The sole statically linked module has index one.
 ///
 /// # Safety
-/// `index` must be a readable `TlsIndex`.
+/// `index` is readable for this serialized std call, after TLS installation.
 #[no_mangle]
 pub unsafe extern "C" fn __tls_get_addr(index: *mut TlsIndex) -> *mut u8 {
-    extern "C" {
-        static __tdata_start: u8;
-    }
-    let base = core::ptr::addr_of!(__tdata_start) as *mut u8;
-    // Safety: the caller owns `index`; the block is the image's own.
-    unsafe { base.add((*index).offset) }
+    if (*index).module!=1 {return core::ptr::null_mut();}
+    crate::platform::tls::address((*index).offset)
 }

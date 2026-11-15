@@ -126,98 +126,107 @@ def worker(job):
             with launch([],job/'guest',profile='small'if config['gpu']else'cpu-only',timing_disk=build['disk'],
                     firmware_disk=build['disk'],nvme=True,gpu=config['gpu'],
                     role_memory_mib=config['role_memory_mib'],data_disks=disks)as vm:
-                result['real_guest_started']=True;result['qemu_pid']=vm.pid
-                deadline=time.monotonic()+config['deadline'];observed=None
-                while time.monotonic()<deadline:
-                    log=(job/'guest/eval-boot.log').read_text(errors='replace')
-                    # A stage-boundary observation, once, without a timeout
-                    # threshold or another boot. Keep CPU states if the owner
-                    # never gets as far as the NVMe/HTTP failure collector.
-                    if 'ROLE_READY cores started' in log and 'ROLE_NVME_READY' not in log and 'after_cores' not in result:
-                        result['after_cores'] = dict(
-                            registers=vm.qmp('human-monitor-command',{'command-line':'info registers'}),
-                            cpus=vm.qmp('human-monitor-command',{'command-line':'info cpus'}))
-                    if 'ROLE_EXCEPTION' in log or 'ROLE_PANIC' in log:raise RuntimeError('Rust guest fault; see retained serial log')
-                    if vm.poll()is not None:raise RuntimeError('Guest exited before first HTTP response')
-                    if any(marker in log for marker in config['failures']):
-                        result['pci']=vm.qmp('human-monitor-command',{'command-line':'info pci'})
+                try:
+                    result['real_guest_started']=True;result['qemu_pid']=vm.pid
+                    deadline=time.monotonic()+config['deadline'];observed=None
+                    while time.monotonic()<deadline:
+                        log=(job/'guest/eval-boot.log').read_text(errors='replace')
+                        # A stage-boundary observation, once, without a timeout
+                        # threshold or another boot. Keep CPU states if the owner
+                        # never gets as far as the NVMe/HTTP failure collector.
+                        if 'ROLE_READY cores started' in log and 'ROLE_NVME_READY' not in log and 'after_cores' not in result:
+                            result['after_cores'] = dict(
+                                registers=vm.qmp('human-monitor-command',{'command-line':'info registers'}),
+                                cpus=vm.qmp('human-monitor-command',{'command-line':'info cpus'}))
+                        if 'ROLE_EXCEPTION' in log or 'ROLE_PANIC' in log:raise RuntimeError('Rust guest fault; see retained serial log')
+                        if vm.poll()is not None:raise RuntimeError('Guest exited before first HTTP response')
+                        if any(marker in log for marker in config['failures']):
+                            result['pci']=vm.qmp('human-monitor-command',{'command-line':'info pci'})
+                            result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
+                            raise RuntimeError('Actual GPU resource activation refused; see original serial diagnostic')
+                        if 'ROLE_BOOT rust entry' in log and 'ROLE_SYSTEM_IMAGE segments=' in log and observed is None:
+                            connection=http.client.HTTPConnection(vm.host,8000,timeout=.5)
+                            try:
+                                result['http_attempts']+=1
+                                connection.request('GET','/modelos_stats',headers={'Connection':'close'})
+                                response=connection.getresponse();body=response.read(4096)
+                                observed=dict(status=response.status,body=body.decode('utf-8',errors='replace'))
+                                result['http']=observed
+                            except(OSError,http.client.HTTPException)as error:
+                                kind=type(error).__name__
+                                result['http_errors'][kind]=result['http_errors'].get(kind,0)+1
+                                result['last_http_error']=repr(error)
+                            finally:connection.close()
+                        # The mode is done when the answer is in and every line it
+                        # requires has been written. Nothing narrower stops it: the
+                        # pass condition below is this same list.
+                        if observed is not None and all(marker in log for marker in config['requires']):break
+                        time.sleep(.05)
+                    if config.get('native_request'):
+                        if not all(marker in log for marker in config['requires']):
+                            result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
+                            result['cpus']=vm.qmp('human-monitor-command',{'command-line':'info cpus'})
+                            raise RuntimeError('No model request before actual round-data readiness')
+                        from eval.native_request import run as request_check
+                        result['native_request']=request_check(vm,job,config['native_request'],deadline)
+                        log=(job/'guest/eval-boot.log').read_text(errors='replace')
+                    result['http']=observed
+                    result['rust_entry']='ROLE_BOOT rust entry' in log
+                    result['system_header_read']='ROLE_SYSTEM_IMAGE segments=' in log
+                    # Every line the mode requires, kept verbatim: the receipt is
+                    # the guest's own words, not this file's summary of them.
+                    result['requires_lines']={marker:[row for row in log.splitlines()if marker in row][-1:]
+                        for marker in config['requires']}
+                    result['gpu_bootstrap_complete']='ROLE_GPU_BOOTSTRAP fenced_complete' in log
+                    result['private_space_ready']='ROLE_NATIVE_RESOURCES private_space_ready' in log
+                    result['native_channels_ready']='ROLE_NATIVE_RESOURCES channels_ready' in log
+                    result['native_image_admitted']='ROLE_NATIVE_IMAGE admitted key=' in log
+                    if result['native_image_admitted']:
+                        result['native_image_line']=[row for row in log.splitlines()if 'ROLE_NATIVE_IMAGE admitted key=' in row][-1]
+                        result['model_disk_features']=[row for row in log.splitlines()if 'ROLE_MODEL_DISK_FEATURES' in row]
+                    result['native_bound']='ROLE_NATIVE_ACCEPTANCE bound instance=' in log
+                    result['native_kv_inputs_initialized']='ROLE_NATIVE_INPUTS pool_inputs_fenced' in log
+                    result['native_instance_registered']='ROLE_NATIVE_INSTANCE registered id=' in log
+                    result['native_entries_local_initialized']='ROLE_NATIVE_RESOURCES entries_local_fenced' in log
+                    if result['native_entries_local_initialized']:
+                        result['native_resources_line']=[row for row in log.splitlines()if 'ROLE_NATIVE_RESOURCES entries_local_fenced' in row][-1]
+                    result['native_code_uploaded']='ROLE_NATIVE_CODE modules_fenced' in log
+                    if result['native_code_uploaded']:
+                        result['native_code_line']=[row for row in log.splitlines()if 'ROLE_NATIVE_CODE modules_fenced' in row][-1]
+                    result['native_tensors_uploaded']='ROLE_NATIVE_UPLOAD tensors_fenced' in log
+                    if result['native_tensors_uploaded']:
+                        result['native_upload_line']=[row for row in log.splitlines()if 'ROLE_NATIVE_UPLOAD tensors_fenced' in row][-1]
+                    result['native_body_complete']='ROLE_NATIVE_BODY disk_steps_complete' in log
+                    if result['native_body_complete']:
+                        line=[row for row in log.splitlines()if 'ROLE_NATIVE_BODY disk_steps_complete' in row][-1]
+                        result['native_body_line']=line
+                        # What the read moved, as its own line states it, so a run
+                        # that read nothing cannot look like a full read.
+                        result['native_body_bytes']={field.split('=')[0]:int(field.split('=')[1].removesuffix(';'),16)
+                            for field in line.split()if '=' in field}
+                    # The Image named at submit is the one the guest ran: another
+                    # build may have replaced the file under it between the two.
+                    stat=Path(config['image']['path']).stat()
+                    result['image_unchanged']=(stat.st_size,stat.st_mtime_ns)==(
+                        config['image']['bytes'],config['image']['modified_ns'])
+                    result['pass_']=bool(observed and observed['status']==200
+                        and json.loads(observed['body']).get('control_plane')is True
+                        and all(row for row in result['requires_lines'].values())
+                        and result['image_unchanged']
+                        and (not config.get('native_request')or result['native_request']['pass_']))
+                    if not result['pass_']:
                         result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
-                        raise RuntimeError('Actual GPU resource activation refused; see original serial diagnostic')
-                    if 'ROLE_BOOT rust entry' in log and 'ROLE_SYSTEM_IMAGE segments=' in log and observed is None:
-                        connection=http.client.HTTPConnection(vm.host,8000,timeout=.5)
+                        if not result['image_unchanged']:
+                            raise RuntimeError('The Image was replaced while the guest ran; this is not a receipt for the Image the job named')
+                        raise RuntimeError('Required real boot/HTTP/GPU-resource evidence absent at the declared deadline')
+                finally:
+                    if not result.get('pass_'):
                         try:
-                            result['http_attempts']+=1
-                            connection.request('GET','/modelos_stats',headers={'Connection':'close'})
-                            response=connection.getresponse();body=response.read(4096)
-                            observed=dict(status=response.status,body=body.decode('utf-8',errors='replace'))
-                            result['http']=observed
-                        except(OSError,http.client.HTTPException)as error:
-                            kind=type(error).__name__
-                            result['http_errors'][kind]=result['http_errors'].get(kind,0)+1
-                            result['last_http_error']=repr(error)
-                        finally:connection.close()
-                    # The mode is done when the answer is in and every line it
-                    # requires has been written. Nothing narrower stops it: the
-                    # pass condition below is this same list.
-                    if observed is not None and all(marker in log for marker in config['requires']):break
-                    time.sleep(.05)
-                if config.get('native_request'):
-                    if not all(marker in log for marker in config['requires']):
-                        result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
-                        result['cpus']=vm.qmp('human-monitor-command',{'command-line':'info cpus'})
-                        raise RuntimeError('No model request before actual round-data readiness')
-                    from eval.native_request import run as request_check
-                    result['native_request']=request_check(vm,job,config['native_request'],deadline)
-                    log=(job/'guest/eval-boot.log').read_text(errors='replace')
-                result['http']=observed
-                result['rust_entry']='ROLE_BOOT rust entry' in log
-                result['system_header_read']='ROLE_SYSTEM_IMAGE segments=' in log
-                # Every line the mode requires, kept verbatim: the receipt is
-                # the guest's own words, not this file's summary of them.
-                result['requires_lines']={marker:[row for row in log.splitlines()if marker in row][-1:]
-                    for marker in config['requires']}
-                result['gpu_bootstrap_complete']='ROLE_GPU_BOOTSTRAP fenced_complete' in log
-                result['private_space_ready']='ROLE_NATIVE_RESOURCES private_space_ready' in log
-                result['native_channels_ready']='ROLE_NATIVE_RESOURCES channels_ready' in log
-                result['native_image_admitted']='ROLE_NATIVE_IMAGE admitted key=' in log
-                if result['native_image_admitted']:
-                    result['native_image_line']=[row for row in log.splitlines()if 'ROLE_NATIVE_IMAGE admitted key=' in row][-1]
-                    result['model_disk_features']=[row for row in log.splitlines()if 'ROLE_MODEL_DISK_FEATURES' in row]
-                result['native_bound']='ROLE_NATIVE_ACCEPTANCE bound instance=' in log
-                result['native_kv_inputs_initialized']='ROLE_NATIVE_INPUTS pool_inputs_fenced' in log
-                result['native_instance_registered']='ROLE_NATIVE_INSTANCE registered id=' in log
-                result['native_entries_local_initialized']='ROLE_NATIVE_RESOURCES entries_local_fenced' in log
-                if result['native_entries_local_initialized']:
-                    result['native_resources_line']=[row for row in log.splitlines()if 'ROLE_NATIVE_RESOURCES entries_local_fenced' in row][-1]
-                result['native_code_uploaded']='ROLE_NATIVE_CODE modules_fenced' in log
-                if result['native_code_uploaded']:
-                    result['native_code_line']=[row for row in log.splitlines()if 'ROLE_NATIVE_CODE modules_fenced' in row][-1]
-                result['native_tensors_uploaded']='ROLE_NATIVE_UPLOAD tensors_fenced' in log
-                if result['native_tensors_uploaded']:
-                    result['native_upload_line']=[row for row in log.splitlines()if 'ROLE_NATIVE_UPLOAD tensors_fenced' in row][-1]
-                result['native_body_complete']='ROLE_NATIVE_BODY disk_steps_complete' in log
-                if result['native_body_complete']:
-                    line=[row for row in log.splitlines()if 'ROLE_NATIVE_BODY disk_steps_complete' in row][-1]
-                    result['native_body_line']=line
-                    # What the read moved, as its own line states it, so a run
-                    # that read nothing cannot look like a full read.
-                    result['native_body_bytes']={field.split('=')[0]:int(field.split('=')[1].removesuffix(';'),16)
-                        for field in line.split()if '=' in field}
-                # The Image named at submit is the one the guest ran: another
-                # build may have replaced the file under it between the two.
-                stat=Path(config['image']['path']).stat()
-                result['image_unchanged']=(stat.st_size,stat.st_mtime_ns)==(
-                    config['image']['bytes'],config['image']['modified_ns'])
-                result['pass_']=bool(observed and observed['status']==200
-                    and json.loads(observed['body']).get('control_plane')is True
-                    and all(row for row in result['requires_lines'].values())
-                    and result['image_unchanged']
-                    and (not config.get('native_request')or result['native_request']['pass_']))
-                if not result['pass_']:
-                    result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
-                    if not result['image_unchanged']:
-                        raise RuntimeError('The Image was replaced while the guest ran; this is not a receipt for the Image the job named')
-                    raise RuntimeError('Required real boot/HTTP/GPU-resource evidence absent at the declared deadline')
+                            result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
+                            result['cpus']=vm.qmp('human-monitor-command',{'command-line':'info cpus'})
+                        except BaseException as diagnostic:
+                            result['register_error']=repr(diagnostic)
+
     except BaseException as error:result['error']=repr(error);traceback.print_exc()
     finally:save(job/'done.json',result)
     return 0 if result['pass_']else 1
