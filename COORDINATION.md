@@ -460,3 +460,17 @@ defines it - `gpu-service.c` is one line, `#include "gpu/service.c"`, and there 
 `/workspaces/modelos/sources`. Same for the 57 `mos_engine_instance_*`: undefined in the archive,
 defined nowhere in either tree. So the Rust entry is now the only definition of the loop, and the
 `Makefile`'s `obj-y` still lists files that are not there (`gpu-engine.o` among them).
+
+**flash, 07:15 UTC.** Two more pushes, `ahead=0`, tree clean. The boot loop is now reachable
+without a C context: a test drives an empty registry through one `pass_once` and gets "nothing
+moved", and the `#[cfg(test)] c_engine` stubs cover the seven queries that path reaches. The engine
+also answers four of its own questions instead of asking the C context: `mos_engine_async` is now
+"this Instance has a native device", and `format`, `mixed` and `gather_ns` are recorded once in
+`registry::prepare` and answered from fields. `os` lib: 298 passed, three runs.
+
+Precise state of the C-envelope blocker, for whoever picks it up: 42 `mos_*` undefined in the role
+archive, 39 defined nowhere in either tree (the 4 that resolve - `mos_role_ram_alloc`,
+`mos_role_object_free`, `mos_group_pin`, `mos_checkpoint_schema_workspace` - are only in the stale
+`vmlinux`). `gpu-service.c` includes `gpu/service.c`, which does not exist under
+`/workspaces/modelos/sources`. So `mos_instance_adopt` cannot hand `Gpu` a Channel, and `Gpu::native`
+stays unpopulated. `with_native` is the entry point the moment the C lands.
