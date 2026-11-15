@@ -67,6 +67,8 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
         if disk['device']==source['device'] or disk['path']==source['path'] or Path(disk['path']).stat().st_size!=disk['bytes']:
             raise ValueError('Flash metadata must use its separate bounded disk')
         row=rows[0];part=disk['part'];device=device_index(disk['device'])+1
+        if row['path']==disk['path']:
+            row['bytes']=part['bytes']
         if row['physical'] or part['bytes']!=row['bytes'] or not part['offset'] or part['offset']%512 or part['offset']+part['bytes']>disk['bytes']:
             raise ValueError('External Flash part differs from its model disk')
         row.update(device=device,component_sector=part['offset']//512,component_crc=part['crc32'])
