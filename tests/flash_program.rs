@@ -1226,8 +1226,12 @@ fn actual() {
             qsa.pool.logical_pages as usize
         );
         assert!(memory::state::qsa_layer(raw, g.layers / g.attention_interval).is_err());
+        let mut bad_schema = raw.to_vec();
+        let map_at = qsa.initial_page_map().as_ptr() as usize - raw.as_ptr() as usize;
+        bad_schema[map_at..map_at + 4].copy_from_slice(&(-1i32).to_le_bytes());
+        assert!(memory::state::qsa_layer(&bad_schema, 0).is_err());
         let mut views = Vec::new();
-        for role in 17..=26 {
+        for role in [0, 1, 2, 3, 4, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26] {
             let w = prompt.weights().tensor(layer, role).unwrap();
             let n = u64::from(w.ne1.max(1));
             let k = u64::from(w.ne0);
@@ -1395,7 +1399,90 @@ fn actual() {
             drain_program(&compiled, &retained, &signal);
             println!("actual Flash QSA slot{slot} position{position} rows{m}: {count} original kernels/one root/Step/post; device map VA, CPU only");
             drop(compiled);
-            let mut p = p;
+            let d = u64::from(g.n) * u64::from(g.hc);
+            let residual = take(row * d * 4);
+            let scales = take(row * u64::from(g.hc) * 4);
+            let normalized = take(row * d * 2);
+            let injection = take(row * 8 * 4);
+            let read = HcRead {
+                layer,
+                half: Half::Attention,
+                rows: m,
+                normalized: false,
+                buffers: HcBuffers {
+                    residual,
+                    scales,
+                    normalized,
+                    low_rank: take(row * u64::from(g.lr) * 4),
+                    low_rank_bf16: take(row * u64::from(g.lr) * 2),
+                    gated: if m < 33 {
+                        Some(take(row * d * 4))
+                    } else {
+                        None
+                    },
+                    mixed: take(row * u64::from(g.n) * 4),
+                    mixed_bf16: p.buffers.mixed_bf16,
+                    mixed_f16: p.buffers.mixed_f16,
+                    mixed_low: p.buffers.mixed_low.unwrap(),
+                    injection,
+                },
+            };
+            let write = flash::hc::Write {
+                layer,
+                half: Half::Attention,
+                rows: m,
+                residual,
+                value: p.buffers.output,
+                injection,
+                next: Some(flash::hc::Next {
+                    layer,
+                    half: Half::Ffn,
+                    scales,
+                    normalized,
+                }),
+            };
+            let mut half = flash::qsa::QsaHalf {
+                read,
+                qsa: p,
+                write,
+            };
+            let compiled = model
+                .compile_qsa_half(
+                    &half,
+                    registry,
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    key,
+                    &work,
+                    &operands,
+                )
+                .unwrap_or_else(|e| {
+                    panic!("actual QSA half slot{slot} position{position} rows{m}: {e:?}")
+                });
+            let total = count + if m < 33 { 6 } else { 5 } + 1;
+            assert_eq!(
+                (
+                    compiled.recording().kernels,
+                    compiled.recording().roots,
+                    compiled.recording().words
+                ),
+                (total, 1, 21)
+            );
+            drain_program(&compiled, &retained, &signal);
+            println!("actual Flash complete QSA half slot{slot} position{position} rows{m}: {total} original kernels/one root/Step/post; CPU only");
+            drop(compiled);
+            half.write.value = half.qsa.buffers.attention;
+            assert!(matches!(
+                model.compile_qsa_half(
+                    &half,
+                    registry,
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    key,
+                    &work,
+                    &operands
+                ),
+                Err(gpu::Error::Invalid)
+            ));
+            let mut p = half.qsa;
             p.layer = 0;
             assert!(matches!(
                 model.compile_qsa(
