@@ -40,6 +40,10 @@ def parser():
     parts.add_argument('--programs', type=Path, required=True)
     parts.add_argument('--initializer', type=Path, required=True)
     parts.add_argument('--output', type=Path, required=True)
+    reference = commands.add_parser('reference', help='Record outputs from the original running worker')
+    reference.add_argument('manifest', type=Path)
+    reference.add_argument('--url', required=True)
+    reference.add_argument('--output', type=Path, required=True)
     environment = commands.add_parser('environment', help='Prepare the pinned host capture/build environment')
     environment.add_argument('arguments', nargs=argparse.REMAINDER)
     return root
@@ -54,13 +58,15 @@ def selected_inputs(manifest):
     graphs = graph_images(value, native)
     boot = value['native_boot']
     original = json.loads((Path(boot['directory'])/'bootstrap.json').read_text())
+    reference, case = reference_input(value)
     return dict(
         bootstrap=dict(inputs=boot, producer='boot', recordings=original['captures']),
         models=[dict(disk=row['disk'], producers=['weights', 'programs', 'image', 'publish'],
                      source=row['manifest'].get('checkpoint'),
                      original_inputs=row['manifest'].get('inputs')) for row in native],
         graphs=[dict(inputs=row, producer='parts') for row in graphs],
-        tokenizer=str(tokenizer), reference=str(reference_input(value)),
+        tokenizer=str(tokenizer), reference=dict(path=str(reference), producer='reference',
+            batch=case['batch'], input_length=case['input_length'], outputs=case['outputs']),
         boundary='Selected original inputs and offline producers; no capture or guest execution')
 
 
@@ -75,6 +81,11 @@ def main(argv=None):
             return prepare_environment()
         finally:
             sys.argv = previous
+    if arguments.command == 'reference':
+        from kernels.capture.oracle import reference
+        result = reference(arguments.url, arguments.manifest, arguments.output)
+        print(json.dumps(result, indent=2))
+        return 0
     if arguments.command == 'inputs':
         with build_locks(paths['build']):
             result = selected_inputs(arguments.manifest)

@@ -216,3 +216,38 @@ if __name__ == "__main__":
         rotary_vllm8b(args.rotary_output,args.model_configuration)
     else:
         rotary(args.rotary_output)
+
+
+def reference(base, manifest, output):
+    """Publish the text reference from actual original-worker responses.
+
+    The selected corpus supplies prompts and generation lengths. Existing
+    outputs are never supplied to the worker and no candidate output is used.
+    """
+    rows = json.loads(Path(manifest).read_text())
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    observed = []
+    for row in rows:
+        texts = row['text'] if isinstance(row['text'], list) else [row['text']]
+        inputs = row['input_ids']
+        if inputs and not isinstance(inputs[0], list):
+            inputs = [inputs]
+        case = dict(text=texts, input_ids=inputs, batch=len(texts),
+                    input_length=row['input_length'], outputs=row['outputs'])
+        body = dict(text=texts, stream=False,
+                    sampling_params=dict(temperature=0, max_new_tokens=case['outputs'], ignore_eos=True))
+        request = urllib.request.Request(base.rstrip('/')+'/generate', json.dumps(body).encode(),
+                                         {'Content-Type':'application/json'})
+        with opener.open(request, timeout=120) as response:
+            raw = json.load(response)
+        actual = parse_batch(case, raw)
+        result = dict(row, output_ids=actual['output_ids'], output_text=actual['output_text'])
+        if not isinstance(row['text'], list):
+            result['output_ids'] = result['output_ids'][0]
+            result['output_text'] = result['output_text'][0]
+        observed.append(result)
+    output.write_text(json.dumps(observed, indent=2)+'\n')
+    return dict(path=str(output), cases=len(observed),
+                boundary='Actual original-worker text outputs; no ModelOS execution or performance')
