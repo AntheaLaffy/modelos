@@ -20,6 +20,9 @@ Where it stands:
   - every passing count since then is a CPU test.
 
 The milestone (the coordinator's decision, audit 09 UTC finding 1):
+- **Item 1 passed at 15:57 UTC.** Job `firstboot-control-r8`, no GPU: eight cores, NVMe ready, the System catalogue read, and the first GET answered HTTP 200 (`5de4b628`).
+- **The GPU bring-up also passed, at about 16:10 UTC.** Job `gpu-bootstrap-r1`, real VFIO guest: the whole original bootstrap Step ran, the private MMU space was set up, and HTTP answered 200 (`ee001aa7`). QEMU reports BAR peer-to-peer as unsupported (-22).
+- The boundary of every pass so far: no model arithmetic, parity or performance. Item 2 is next.
 1. **Today, 11-15: first serial boot with no GPU.**
    - Boot the 13:46 build, or the next full `tools/build.py` build, in one guest with no GPU passed through.
    - Done when the serial log shows the Rust envelope running after `start_kernel`, the Image header read from disk, and the owner loop answering one HTTP request. The answer's text may still be empty.
