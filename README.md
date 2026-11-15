@@ -6,7 +6,9 @@ programs placed by the runtime, not pages handed out by an MMU. It boots from
 the early x86 code in the Linux source tree and then owns the machine: no
 tasks, no periodic tick, no buddy/SLUB, no sockets, no NVIDIA RM. A polled NIC
 and Rust HTTP/SSE serve text; the owner core does HTTP, tokenization, batching
-and GPU post/poll, and worker cores run Ops, including row-experts on the CPU.
+and GPU post/poll, and worker cores run Ops, including row-experts on the CPU
+(the Expert path is linked and checks against its reference; a full model
+request has not run on it yet).
 Core roles and object placement can change between Steps. The invariants and
 the target contracts are in [the design](docs/design.md).
 
@@ -20,9 +22,11 @@ served Request:
 - the boot allocator and object table work, so an **Instance can be created**;
 - `Gpu::load` records metadata; the real model binding and per-Work builders
   are being wired, so **no model has run end to end in the current tree**;
-- the NIC still needs a Rust device driver (six `mos_nic_*` calls are
-  unresolved at link), so no packet has been received;
-- `run_batch` is synchronous-only and returns an error.
+- the NIC is a Rust device driver (`os/platform/nic.rs`, polled through
+  `os/platform/net.rs`); a real guest answers HTTP 200 on it;
+- the CPU worker path runs the production Expert objects through
+  `ProductionKernels`, and one Expert's ring-0 call has matched its host
+  reference; a full model request on the CPU has not run;
 
 Previously measured numbers belong to earlier trees and earlier setups; they are
 kept in [`results/`](results/README.md) with their boundaries. Nothing in this
