@@ -148,16 +148,21 @@ pub unsafe fn map<B: Backend>(
             }
         }
     }
-    for gb in first / GIGA..=last / GIGA {
-        let previous = backend.pud(gb)?;
-        if previous & 0x80 != 0 {
-            if let Err(error) = backend.reserve(gb, previous) {
-                return match backend.discard() {
-                    Ok(()) => Err(error),
-                    Err(_) => Err(Error::Uncertain),
-                };
+    let prepare: Result<()> = (|| {
+        for gb in first / GIGA..=last / GIGA {
+            let previous = backend.pud(gb)?;
+            if previous & 0x80 != 0 {
+                backend.reserve(gb, previous)?;
             }
         }
+        Ok(())
+    })();
+    if let Err(error) = prepare {
+        if backend.discard().is_err() {
+            backend.quarantine();
+            return Err(Error::Uncertain);
+        }
+        return Err(error);
     }
     let change: Result<()> = (|| {
         for gb in first / GIGA..=last / GIGA {
@@ -177,7 +182,10 @@ pub unsafe fn map<B: Backend>(
         return Err(Error::Uncertain);
     }
     backend.retain();
-    backend.flush().map_err(|_| Error::Uncertain)?;
+    if backend.flush().is_err() {
+        backend.quarantine();
+        return Err(Error::Uncertain);
+    }
     Ok(Mapping {
         physical: Range {
             address: start,

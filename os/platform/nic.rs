@@ -15,7 +15,7 @@
 //! device's own address is that object's physical address, which is what the
 //! direct map makes reachable at `DIRECT + address`.
 
-use crate::platform::{envelope::physical, objects, pci};
+use crate::platform::{objects, pci};
 
 /// Ring entries per queue. The device may offer more; the C driver capped at
 /// this, and every extra entry is a 2 KiB buffer held forever.
@@ -414,19 +414,19 @@ unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), i32> {
     }
     common_write16(common, common::QUEUE_SIZE, num);
     common_write16(common, common::QUEUE_MSIX_VECTOR, NO_VECTOR);
+    let queue=&mut device.queues[index as usize];
     if queue.held_ring.is_some()||queue.held_buffers.is_some(){return Err(-16);}
     let held=objects::RamBuffer::allocate(4,RING_BYTES as u64,PAGE).map_err(|_|-12)?;
     let(ring_bus,ring)=(held.physical().address,held.pointer());queue.held_ring=Some(held);
     for at in 0..RING_BYTES {
         ring.add(at).write_volatile(0);
     }
-    let buffers = (num as usize * BUFFER_BYTES) as u64;
-    let held=objects::RamBuffer::allocate(4,buffers,PAGE).map_err(|_|-12)?;
+    let buffer_bytes = (num as usize * BUFFER_BYTES) as u64;
+    let held=objects::RamBuffer::allocate(4,buffer_bytes,PAGE).map_err(|_|-12)?;
     let(buffers_bus,buffers)=(held.physical().address,held.pointer());queue.held_buffers=Some(held);
-    for at in 0..buffers as usize {
+    for at in 0..buffer_bytes as usize {
         buffers.add(at).write_volatile(0);
     }
-    let queue = &mut device.queues[index as usize];
     init_queue(queue, num, ring_bus, ring);
     queue.buffers = buffers;
     queue.buffers_bus = buffers_bus;
