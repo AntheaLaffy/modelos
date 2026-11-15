@@ -23,3 +23,20 @@ Native Images are immutable v3 disks. Graph Images name a published cold-parts
 manifest and their original read-only weight pack. The builder attaches those
 sources; it neither compiles model facts nor copies the weight payload. Boot
 arenas are explicit substrate resources, not per-model runtime allocations.
+
+The current builder emits MOSGPU01 v5 with a dynamic header. Its32-byte prefix
+is magic[8], version, CRC32, segment count, arena count, header bytes and
+segment bytes (40), all little endian. The header is padded to512 bytes;
+CRC32 covers the whole header with its own word zero. Segment rows start at32;
+24-byte arena rows follow the actual segment count. There is no fixed8/6 slot
+array. The existing segment fields remain kind/device/physical/bytes/sector/
+CRC/source-device. Source device numbers are one based; zero selects the boot
+disk. Model Images stay on their own retained readonly disks.
+
+image::BootCatalogue borrows the exact header and exposes Native model disks
+or paired Graph Program/init ranges plus the explicit weight source. It checks
+framing, CRC, complete Graph pairs, source identity references and arena ranges.
+Platform still reads each selected Image's actual header/directory and checks
+payload/device extents through the same activation Step. This parser does not
+restore a GPU, acquire memory or qualify a boot. New v5 emission has only CPU
+producer/decoder evidence so far; legacy v1..4 raw recordings remain preserved.
