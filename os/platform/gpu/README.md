@@ -26,3 +26,11 @@ Booted completion. It shares retained RefCell register ports with GSP instead
 of inventing a mutable BAR slice. Original arenas resolve RAM table words;
 immutable payloads never do. MMU port/coherence uncertainty retains ownership
 and refuses ticket completion until actual reset.
+
+Actual `gpu-bootstrap-r1` on source5de4b628 reached the full original
+bootstrap Step and private MMU Space in a GPU guest, with a real HTTP200.
+It did not activate/serve a model. The launcher reported BAR P2P unsupported;
+no peer-DMA qualification follows. Native channel handoff is now wired through
+`Restore::take_channels` and its charged one-time registry; physical handoff
+still awaits the changed-source continuation. Its README describes the exact
+ownership seam and touched CPU checks.

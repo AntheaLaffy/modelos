@@ -60,7 +60,8 @@ def worker(job):
                     if vm.poll()is not None:raise RuntimeError('Guest exited before first HTTP response')
                     if config['gpu']and any(marker in log for marker in (
                             'ROLE_GPU_BOOTSTRAP_ERROR','ROLE_GPU_BOOTSTRAP prepare_error',
-                            'ROLE_NATIVE_RESOURCES private_space_error')):
+                            'ROLE_NATIVE_RESOURCES private_space_error',
+                            'ROLE_NATIVE_RESOURCES channels_error')):
                         result['pci']=vm.qmp('human-monitor-command',{'command-line':'info pci'})
                         result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
                         raise RuntimeError('Actual GPU resource activation refused; see original serial diagnostic')
@@ -79,14 +80,16 @@ def worker(job):
                         finally:connection.close()
                     if observed is not None and (not config['gpu']or
                             'ROLE_GPU_BOOTSTRAP fenced_complete' in log and
-                            'ROLE_NATIVE_RESOURCES private_space_ready' in log):break
+                            'ROLE_NATIVE_RESOURCES private_space_ready' in log and
+                            'ROLE_NATIVE_RESOURCES channels_ready' in log):break
                     time.sleep(.05)
                 result['http']=observed
                 result['rust_entry']='ROLE_BOOT rust entry' in log
                 result['system_header_read']='ROLE_SYSTEM_IMAGE segments=' in log
                 result['gpu_bootstrap_complete']='ROLE_GPU_BOOTSTRAP fenced_complete' in log
                 result['private_space_ready']='ROLE_NATIVE_RESOURCES private_space_ready' in log
-                result['pass_']=bool(observed and observed['status']==200 and json.loads(observed['body']).get('control_plane')is True and (not config['gpu']or result['gpu_bootstrap_complete']and result['private_space_ready']))
+                result['native_channels_ready']='ROLE_NATIVE_RESOURCES channels_ready' in log
+                result['pass_']=bool(observed and observed['status']==200 and json.loads(observed['body']).get('control_plane')is True and (not config['gpu']or result['gpu_bootstrap_complete']and result['private_space_ready']and result['native_channels_ready']))
                 if not result['pass_']:
                     result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
                     raise RuntimeError('Required real boot/HTTP/GPU-resource evidence absent at the declared deadline')

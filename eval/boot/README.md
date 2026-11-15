@@ -18,3 +18,9 @@ MMU Space, in addition to the original System/HTTP response. Its fixed
 functional deadline is 600 seconds. It does not serve a model or establish
 model parity. Use the public dry-run first. The mode retains the same resource,
 memory, original model disks and teardown rules; benchmark scenes stay fixed.
+
+The current GPU-resource continuation also requires the actual original
+channel set to be inherited after that fence (`channels_ready`). Its dynamic
+pending tables and one-time owner transfer are runtime resources for model
+activation. Earlier bootstrap-only receipts qualify their recorded narrower
+boundary; none is evidence of a served model.
