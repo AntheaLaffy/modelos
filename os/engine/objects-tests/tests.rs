@@ -1,3 +1,4 @@
+//! The engine object table: prefix publish and restore.
 use super::*;
 extern crate std;
 use self::std::boxed::Box;

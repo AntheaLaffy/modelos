@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+//! HTTP: request line, head and route.
 extern crate std;
 
 use super::*;

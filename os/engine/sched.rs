@@ -23,6 +23,7 @@ pub const MIN_CONNECTIONS: usize = 32;
 /// An idle connection is closed after this long.
 pub const DEADLINE_NS: u64 = 30_000_000_000;
 
+/// Connection lifecycle position; each variant names the step in flight.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Phase {
     /// Reading request bytes; the head may not be complete yet.
@@ -76,6 +77,7 @@ pub struct Connection {
 }
 
 impl Connection {
+    /// An unused connection, in the head phase with nothing buffered.
     pub const EMPTY: Self = Self {
         used: false,
         served: false,

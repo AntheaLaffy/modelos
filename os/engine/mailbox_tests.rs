@@ -1,3 +1,4 @@
+//! Mailboxes: a worker core and the owner exchanging words.
 use super::*;
 use crate::step::{Producer, Release};
 use crate::step::{Node, Status, Step};

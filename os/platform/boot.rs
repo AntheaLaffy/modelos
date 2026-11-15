@@ -50,14 +50,18 @@ impl Stage {
 /// elapsed figure is measured from the same origin.
 #[derive(Clone, Copy)]
 pub struct Boot {
+    /// The boot's first timestamp; every elapsed figure counts from it.
     pub started: u64,
+    /// The stage now running.
     pub stage: Stage,
+    /// The timestamp of the last stage entry or failure.
     pub stage_at: u64,
     /// The stage that failed, if any.
     pub failed: Option<Stage>,
 }
 
 impl Boot {
+    /// A boot that starts in `ImageMetadata` at `now`.
     pub const fn new(now: u64) -> Self {
         Self {
             started: now,
@@ -177,6 +181,7 @@ pub unsafe fn create_image(
     Ok((id, recorded))
 }
 
+/// Why a stage could not be entered. The stage a boot stopped in is `Boot::stopped`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BootError {
     /// A stage was entered after one at or past it.
@@ -189,7 +194,9 @@ pub enum BootError {
 /// workers take the rest of the set; no core is shared with the host.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Cores {
+    /// The lowest core in the set.
     pub first: u32,
+    /// How many consecutive cores the set holds; never zero.
     pub count: u32,
 }
 
@@ -236,6 +243,7 @@ impl Cores {
     }
 }
 
+/// Why a core set could not be formed: an empty set, or a range past `u32::MAX`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CoreError {
     None,
@@ -252,6 +260,7 @@ pub enum Fixture {
 }
 
 impl Fixture {
+    /// The core count this fixture boots with, host fixtures included.
     pub const fn cores(self) -> u32 {
         match self {
             Self::Small => 8,
@@ -259,6 +268,7 @@ impl Fixture {
             Self::CpuOnly => 8,
         }
     }
+    /// The launcher's name for this fixture.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Small => "small",

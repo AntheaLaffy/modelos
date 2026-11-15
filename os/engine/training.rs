@@ -8,6 +8,8 @@
 use crate::memory::{self, Kind, Lease, ObjectId, ObjectMemory, Tier};
 use crate::step::{Completion, Device, Node, Status, Step};
 
+/// One trainable parameter: its BF16 weight and the two Adam moment tensors,
+/// all Tensor objects of identical byte length in the same ObjectMemory.
 #[derive(Clone, Copy, Debug)]
 pub struct Parameter {
     pub weight: ObjectId,
@@ -19,6 +21,8 @@ impl Parameter {
         [self.weight, self.first_moment, self.second_moment]
     }
 }
+/// Round admission, memory and graph failures. `State` means the Job's own
+/// admission rules rejected the call and nothing was pinned or allocated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     State,
@@ -35,8 +39,12 @@ impl From<crate::Error> for Error {
         Self::Graph(value)
     }
 }
+/// `Result` over this module's `Error`.
 pub type Result<T> = core::result::Result<T, Error>;
 
+/// Exclusive owner of P parameters, their Adam moments and Step admission.
+/// `P` is the parameter count; a Job admits one Round at a time and only
+/// increasing Step IDs.
 pub struct Job<const P: usize> {
     parameters: [Parameter; P],
     last_step: u64,
@@ -45,6 +53,11 @@ pub struct Job<const P: usize> {
     failed: bool,
 }
 impl<const P: usize> Job<P> {
+    /// Bind P already-initialized parameter triples, pinning nothing yet.
+    /// Every weight and both moments must be Tensor objects of equal byte
+    /// length, distinct within and across parameters, and the weight length
+    /// must be even (BF16 elements). A rejected table leaves the memory
+    /// untouched.
     pub fn bind<const O: usize, const R: usize>(
         memory: &ObjectMemory<O, R>,
         parameters: [Parameter; P],
@@ -77,17 +90,26 @@ impl<const P: usize> Job<P> {
             failed: false,
         })
     }
+    /// True while a Round is open, admitted by `begin` and not yet `finish`ed.
     /// The owner may release persistent operands only after no Round remains.
     pub fn active(&self) -> bool {
         self.active != 0
     }
+    /// Updates whose Ops actually fenced. Monotone for the Job's life, and
+    /// the count a caller uses to decide whether training is making progress.
     pub fn fenced_updates(&self) -> u64 {
         self.fenced_updates
     }
+    /// True once any Round ended other than `Complete`; a failed Job admits
+    /// no further Round, so its owner must rebuild it.
     pub fn failed(&self) -> bool {
         self.failed
     }
+    /// Open one Round: pin all P weight and moment objects, allocate and pin a
+    /// Gradient of equal byte length for each, and reserve Step `id`.
     /// Allocation/pin failure posts nothing and rolls back only this attempt.
+    /// Requires no open Round, a Job not yet failed and `id` above every
+    /// earlier one.
     pub fn begin<'job, 'graph, const N: usize, const O: usize, const R: usize>(
         &'job mut self,
         memory: &mut ObjectMemory<O, R>,
@@ -152,33 +174,52 @@ pub struct Round<'job, 'graph, const P: usize, const N: usize> {
     retired: bool,
 }
 impl<'graph, const P: usize, const N: usize> Round<'_, 'graph, P, N> {
+    /// The bound parameter at `index`, or `None` past `P`.
     pub fn parameter(&self, index: usize) -> Option<Parameter> {
         self.job.parameters.get(index).copied()
     }
+    /// The gradient object allocated for parameter `index`, or `None` past `P`
+    /// or after `finish`, which frees it.
     pub fn gradient(&self, index: usize) -> Option<ObjectId> {
         self.gradients.get(index).copied().flatten()
     }
+    /// Append one Op to this round's graph, returning the node index used as a
+    /// predecessor. The Step's own capacity and predecessor rules apply.
     pub fn append(&mut self, node: Node<'graph>) -> Result<u16> {
         Ok(self.step.append(node)?)
     }
+    /// Close the graph so no further Op can be appended; post and poll to
+    /// drain it.
     pub fn seal(&mut self) -> Result<()> {
         Ok(self.step.seal()?)
     }
+    /// Post pending Ops to the devices and return how many were accepted.
     pub fn post_ready(&mut self, devices: &mut [&mut dyn Device]) -> Result<usize> {
         Ok(self.step.post_ready(devices)?)
     }
+    /// Route a device completion into the graph; a stale, duplicate or
+    /// foreign ticket yields `Error::Graph(Error::Stale)`.
     pub fn complete(&mut self, device: usize, completion: Completion) -> Result<()> {
         Ok(self.step.complete(device, completion)?)
     }
+    /// Post nothing new and drain the Ops already in flight.
     pub fn cancel(&mut self) {
         self.step.cancel();
     }
+    /// Keep all pins and gradients past drainage: a poll error left ownership
+    /// uncertain, so only device recovery may release them.
     pub fn quarantine(&mut self) {
         self.step.quarantine();
     }
+    /// The Step's lifecycle status; the Round is over only once it is drained.
     pub fn status(&self) -> Status {
         self.step.status()
     }
+    /// Release this round's pins and gradients and clear Job admission.
+    /// Requires a drained Step and a memory table still owning every pinned
+    /// object; returns the final status. Any status other than `Complete`
+    /// marks the Job failed; a non-`Complete` round does not raise the
+    /// fenced-update count. Call at most once.
     pub fn finish<const O: usize, const R: usize>(
         &mut self,
         memory: &mut ObjectMemory<O, R>,

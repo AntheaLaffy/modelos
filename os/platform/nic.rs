@@ -254,22 +254,39 @@ unsafe fn common_read8(common: *mut u8, offset: usize) -> u8 {
     core::ptr::read_volatile(common.add(offset))
 }
 
-/// The common configuration's field offsets, in the device's own order.
+/// The device's own field offsets into the common configuration, as the
+/// virtio spec lays it out: every accessor above names one of these rather
+/// than repeating a number.
 mod common {
+    /// Which feature word the device's features are read from.
     pub const DEVICE_FEATURE_SELECT: usize = 0;
+    /// The device's offered features, for the selected word.
     pub const DEVICE_FEATURE: usize = 4;
+    /// Which feature word the driver's features are written to.
     pub const GUEST_FEATURE_SELECT: usize = 8;
+    /// The features the driver accepts, for the selected word.
     pub const GUEST_FEATURE: usize = 12;
+    /// The MSI-X vector for configuration changes; unused, since MSI-X is off.
     pub const MSIX_CONFIG: usize = 16;
+    /// How many virtqueues the device has.
     pub const NUM_QUEUES: usize = 18;
+    /// The device status byte.
     pub const DEVICE_STATUS: usize = 20;
+    /// Which queue the following queue fields address.
     pub const QUEUE_SELECT: usize = 22;
+    /// Entries in the selected queue.
     pub const QUEUE_SIZE: usize = 24;
+    /// The MSI-X vector for the selected queue; unused.
     pub const QUEUE_MSIX_VECTOR: usize = 26;
+    /// Whether the selected queue is live.
     pub const QUEUE_ENABLE: usize = 28;
+    /// The queue's notification offset within the notify window.
     pub const QUEUE_NOTIFY_OFF: usize = 30;
+    /// The selected queue's descriptor table.
     pub const QUEUE_DESC: usize = 32;
+    /// The selected queue's available ring.
     pub const QUEUE_AVAIL: usize = 40;
+    /// The selected queue's used ring.
     pub const QUEUE_USED: usize = 48;
 }
 

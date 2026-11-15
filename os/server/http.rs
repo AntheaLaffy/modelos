@@ -11,6 +11,8 @@ pub const HEAD_BYTES: usize = 16 << 10;
 /// The largest body `/generate` accepts. Context limits belong to the Image.
 pub const BODY_BYTES: usize = 128 << 10;
 
+/// The route a request line names. Anything the owner does not serve is
+/// `Unknown`, which it answers 404 to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Route {
     /// `POST /generate` and `POST /generate/<instance>`; carries the ordinal.
@@ -27,6 +29,7 @@ pub enum Route {
     Unknown,
 }
 
+/// What one pass over a connection's buffered bytes concluded.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Progress {
     /// More bytes are needed; the connection keeps reading.

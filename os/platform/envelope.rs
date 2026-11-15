@@ -49,6 +49,7 @@ pub fn ticks_per_second() -> u64 {
     TSC_HZ.load(Ordering::Acquire)
 }
 
+/// The TSC, for the elapsed figures a boot reports.
 #[inline]
 pub fn tsc() -> u64 {
     // Safety: `rdtsc` reads a counter and has no memory effect.

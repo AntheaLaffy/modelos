@@ -6,6 +6,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 mod arch {
     use core::sync::atomic::{AtomicU8, Ordering};
     static WAITPKG: AtomicU8 = AtomicU8::new(0);
+    /// Whether this CPU has `UMONITOR`/`UMWAIT`, cached after the first probe.
     pub fn supported() -> bool {
         let cached = WAITPKG.load(Ordering::Relaxed);
         if cached != 0 { return cached == 2; }
@@ -16,16 +17,20 @@ mod arch {
         WAITPKG.store(if available { 2 } else { 1 }, Ordering::Relaxed);
         available
     }
+    /// The TSC, as the wait deadline's unit.
     pub unsafe fn ticks() -> u64 { core::arch::x86_64::_rdtsc() }
+    /// Arm the monitor on `word`, so a store to it ends the next sleep.
     pub unsafe fn monitor(word: *const u32) {
         core::arch::asm!("umonitor {word}", word = in(reg) word,
                          options(nostack, preserves_flags));
     }
+    /// Sleep until the TSC reaches `deadline`.
     pub unsafe fn sleep(deadline: u64) {
         core::arch::asm!("umwait ecx", in("ecx") 0u32,
                          in("eax") deadline as u32, in("edx") (deadline >> 32) as u32,
                          options(nostack));
     }
+    /// One pause hint, for a CPU without the wait instructions.
     pub unsafe fn pause() {
         core::arch::asm!("pause", options(nostack, preserves_flags));
     }

@@ -1,3 +1,4 @@
+//! Step inputs: what a Step is given and what it refuses.
 use super::*;
 use crate::memory::placement::{Group,Residency,MoveItem,MoveOp,mos_move_begin,mos_move_finish};
 fn group(rows:&mut [Residency])->Group {Group {image:ptr::null(),table:rows.as_mut_ptr(),count:rows.len() as u64,table_va:0}}

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+//! Scheduling: admission and batch choice.
 extern crate std;
 
 use super::*;

@@ -1,3 +1,4 @@
+//! Serving: connection storage and framing over a transport.
 extern crate std;
 use super::*;
 use crate::engine::sched::{Connection, Phase};

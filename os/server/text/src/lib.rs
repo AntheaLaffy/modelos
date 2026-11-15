@@ -60,6 +60,8 @@ unsafe extern "Rust" fn __getrandom_v03_custom(
     }
 }
 
+/// `mos_text_alloc`: a `bytes`-sized buffer the caller owns, freed with
+/// `mos_text_free`.
 #[no_mangle]
 pub extern "C" fn mos_text_alloc(bytes: usize) -> *mut u8 {
     let mut buffer = Vec::<u8>::with_capacity(bytes);
@@ -148,6 +150,8 @@ pub unsafe extern "C" fn mos_text_encode(
     std::ptr::copy_nonoverlapping(ids.as_ptr(), output, ids.len());
     ids.len() as i32
 }
+/// `mos_text_reset`: open a fresh decode stream for `binding` in `slot`, which
+/// replaces whatever that slot held.
 #[no_mangle]
 pub extern "C" fn mos_text_reset(slot: usize, binding: usize) -> i32 {
     let tokenizer = match tokenizer(binding) {
@@ -562,6 +566,8 @@ pub unsafe extern "C" fn mos_text_http_event(
     account(2, start);
     bytes
 }
+/// `mos_text_http_drop`: release the decoder `id` (one-based) names, so the
+/// slot can be credited to a later request.
 #[no_mangle]
 pub extern "C" fn mos_text_http_drop(id: u32) {
     if let Some(slot) = id.checked_sub(1) {

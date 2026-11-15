@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+//! The one owner loop: what one pass does.
 extern crate std;
 
 use super::*;

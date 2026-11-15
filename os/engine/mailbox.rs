@@ -5,8 +5,10 @@ use crate::step::{Completion, Device, Op, Posted, Rows, Ticket};
 use crate::{Error, Result, Work};
 use core::{cell::UnsafeCell, ffi::c_void};
 
+/// A posted role kernel: (program, args, first row, row count) -> status.
 pub type Kernel = unsafe extern "C" fn(u64, u64, u32, u32) -> i32;
 
+/// One role core's mailbox descriptor; cache-line aligned and C layout.
 #[repr(C, align(64))]
 pub struct Slot {
     kernel: Kernel,
@@ -16,6 +18,7 @@ pub struct Slot {
     result: i32,
 }
 impl Slot {
+    /// A slot for `kernel` with no program or rows posted yet.
     pub const fn new(kernel: Kernel) -> Self {
         Self {
             kernel,
@@ -50,6 +53,7 @@ unsafe extern "C" fn run(pointer: *mut c_void) {
     slot.result = (slot.kernel)(slot.program, slot.args, slot.rows.first, slot.rows.count);
 }
 
+/// A Step device over `N` role cores, one mailbox slot per core.
 pub struct MailboxDevice<'a, P, const N: usize> {
     platform: P,
     slots: &'a [UnsafeCell<Slot>; N],
@@ -90,9 +94,11 @@ impl<'a, P: Roles, const N: usize> MailboxDevice<'a, P, N> {
             next: 0,
         })
     }
+    /// Cores currently accepting work.
     pub fn workers(&self) -> usize {
         self.active
     }
+    /// True when no posted call is outstanding and the port is not quarantined.
     pub fn is_drained(&self) -> bool {
         !self.poisoned && self.tickets.iter().all(Option::is_none)
     }

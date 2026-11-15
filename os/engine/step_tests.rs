@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+//! Step: append, validate and ordering rules.
 use super::*;
 #[derive(Default)]
 struct Queue {

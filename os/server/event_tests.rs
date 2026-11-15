@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+//! Events: the SSE frames a completion publishes.
 extern crate std;
 
 use super::*;

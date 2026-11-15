@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+//! Prefix publish: a computed prefix leaving its Step.
 extern crate std;
 use super::*;
 use self::std::{collections::VecDeque, vec::Vec};

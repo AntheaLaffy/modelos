@@ -93,10 +93,12 @@ impl Slot {
 // cannot become FREE again until its completion has been consumed by the owner.
 unsafe impl Sync for Slot {}
 
+/// A fixed ring of `N` slots, one worker core draining it.
 pub struct CpuQueue<const N: usize> {
     slots: [Slot; N],
 }
 impl<const N: usize> CpuQueue<N> {
+    /// An empty ring with every slot free.
     pub const fn new() -> Self {
         assert!(N > 0);
         Self {
@@ -132,6 +134,7 @@ impl<const N: usize> Default for CpuQueue<N> {
     }
 }
 
+/// The producer half of one ring; the owner posts Ops through it.
 pub struct CpuDevice<'a, const N: usize> {
     queue: &'a CpuQueue<N>,
     post: usize,
@@ -147,6 +150,7 @@ pub struct CpuPool<'a, 'q, const N: usize> {
     poll: usize,
 }
 impl<'a, 'q, const N: usize> CpuPool<'a, 'q, N> {
+    /// A port over `workers`; each must be a distinct ring's device half.
     pub fn new(workers: &'a mut [CpuDevice<'q, N>]) -> Result<Self> {
         if workers.is_empty() {
             return Err(Error::Invalid);
@@ -252,11 +256,13 @@ pub trait CpuKernels {
         Err(Error::Invalid)
     }
 }
+/// The consumer half of one ring; the worker core owns it.
 pub struct Worker<'a, const N: usize> {
     queue: &'a CpuQueue<N>,
     next: usize,
 }
 impl<const N: usize> Worker<'_, N> {
+    /// Run the next posted slot, if any; false when the ring has no work.
     pub fn run_one(&mut self, kernels: &mut impl CpuKernels) -> bool {
         let slot = &self.queue.slots[self.next];
         if slot.state.load(Ordering::Acquire) != POSTED {

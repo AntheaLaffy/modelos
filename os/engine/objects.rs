@@ -3,24 +3,40 @@
 pub use crate::memory::prefix::{PrefixOp, PrefixStats, PrefixSource, PrefixReceipt, PrefixRestore, PrefixPublish};
 use crate::memory::table::Table;
 use crate::memory::prefix::Reservation as PrefixReservation;
+/// Failure class of a core call; the control port maps each to an errno.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    /// An argument, field or admission failed validation.
     Invalid,
+    /// The Handle names no current Request of that session.
     Stale,
+    /// The declared envelope has no room for the reservation.
     Capacity,
+    /// The Instance or Request is not in a lifecycle state that allows the call.
     State,
+    /// The engine adapter reported failure.
     Engine,
+    /// A fence outcome is uncertain; the reservation is retained until retried.
     Quarantined,
 }
+/// A core call's result: `Error` on the failure classes above.
 pub type Result<T> = core::result::Result<T, Error>;
+/// Image lifecycle, published by the call that proves each stage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageState {
+    /// Built with an identity and envelope, not yet checked.
     Candidate,
+    /// `validate` accepted it; the only state an Instance loads.
     Validated,
+    /// Owned by a loaded Instance; a second load must not claim it.
     Available,
+    /// `validate` refused it; the Image is unusable from here.
     Rejected,
+    /// Its Instance unloaded it; loading again starts from a fresh candidate.
     Retired,
 }
+/// Instance lifecycle. Admission, Steps and placement are legal only in
+/// `Ready`; every transition below is published by the core, never by an owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InstanceState {
     /// Built from an Image and registered, but no activation Step has fenced
@@ -28,13 +44,24 @@ pub enum InstanceState {
     /// proven. Codex: `native=None` with a null context is not a fenced
     /// activation, so an Instance in this state admits nothing.
     Activating,
+    /// An activation or placement Step fenced: admission, Steps and placement
+    /// are legal.
     Ready,
+    /// Admission is closed; the last acknowledged Request publishes `Drained`.
     Quiescing,
+    /// No Request is live; `retire`, `retain` and `park` are legal here.
     Drained,
+    /// A fence reported failure or uncertainty; only inspection is legal.
     Failed,
+    /// The engine unloaded the Image; `reload` is the only way back.
     Retired,
+    /// Parked with its memory and channels intact; `activate` or
+    /// `begin_restore` resumes it.
     Retained,
+    /// An activation, placement or restore Step owns the move into service.
     Restoring,
+    /// A placement Step is posting the device copy out; `poll_placement`
+    /// completes it.
     Parking,
 }
 /// Completion view of an activation Step; no dependency on a particular device.
@@ -49,32 +76,54 @@ pub enum ActivationState {
 /// Implementations retain every accepted DMA until their completion fence.
 /// The owner builds the graph from this Instance's admitted Image layout.
 pub trait ActivationStep {
+    /// The device's id for this Step; zero means no Step was posted.
     fn activation_id(&self) -> u64;
+    /// True when the Step carried no batch row, the only shape activation
+    /// accepts.
     fn activation_batch_empty(&self) -> bool;
+    /// The Step's completion state; `Pending` until its fences retire.
     fn activation_state(&self) -> ActivationState;
 }
+/// Per-Request progress; the owning Instance is the only writer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RequestState {
+    /// Reserved and holding a slot, before any prompt token is dispatched.
     Admitted,
+    /// A pending prefix transfer owns the admission; no Work may be posted.
     Restoring,
+    /// Prompt tokens are being consumed in fenced Steps.
     Prefill,
+    /// The prompt is consumed; Steps emit one token at a time.
     Decode,
+    /// The output is written and waits on `acknowledge`.
     Completing,
+    /// Every output was acknowledged; the reservation waits on transport
+    /// release.
     Done,
+    /// Cancellation was requested; device fences still own the reservation.
     Cancelling,
+    /// Cancellation is retiring queued Work that never reached a device.
     Draining,
+    /// Cancellation is fenced; the next `acknowledge` releases the reservation.
     Cancelled,
+    /// A fence outcome was uncertain; the slot is never served again.
     Quarantined,
 }
+/// Which half of a Request a Step serves; a Step carries exactly one phase.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Phase {
+    /// Consume prompt tokens; `Work::count` is the row's prompt width.
     Prefill,
+    /// Emit one token for a Request whose prompt is already consumed.
     Decode,
 }
+/// Order in which `submit_step` takes the eligible Requests of a Step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Policy {
+    /// Slot order from the rotation cursor; deadlines are ignored.
     RoundRobin,
+    /// Earliest deadline first, with the deadline refreshed per token.
     Deadline,
 }
 impl Policy {
@@ -86,6 +135,9 @@ impl Policy {
         }
     }
 }
+/// What an Image claims to be: two 32-byte digests plus the catalogue,
+/// platform and adapter words. `Image::validate` accepts only an exact match,
+/// and `layout` is the catalogue key a loaded Image is keyed by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Identity {
     pub weights: [u8; 32],
@@ -97,6 +149,9 @@ pub struct Identity {
 /// One Request's reservation, as the C engine rounded it: a u32 prompt token
 /// and a u32 KV-cell index per sequence token, to the actual RAM page.
 pub const REQUEST_BYTES: u64 = 4096;
+/// Capacity an Image declares: byte ceilings for host and device, the weights
+/// those already hold, the per-Request charge, and the prompt, output,
+/// sequence, vocabulary, batch and prefill-row limits admission checks.
 #[derive(Clone, Copy, Debug)]
 pub struct Envelope {
     pub host: u64,
@@ -145,6 +200,8 @@ impl Envelope {
 fn align(value: u64, to: u64) -> Result<u64> {
     value.checked_add(to - 1).map(|n| n & !(to - 1)).ok_or(Error::Capacity)
 }
+/// One model generation: what it claims to be, the envelope it may use, its
+/// representation and its directory name. One loaded Instance owns it.
 pub struct Image {
     identity: Identity,
     bounds: Envelope,
@@ -157,6 +214,8 @@ pub struct Image {
     state: ImageState,
 }
 impl Image {
+    /// An unchecked Image with the given identity and envelope; only `validate`
+    /// may move it on, and only a validated Image may be loaded.
     pub fn candidate(identity: Identity, bounds: Envelope) -> Self {
         Self {
             identity,
@@ -194,6 +253,10 @@ impl Image {
             adapter:3,
         },bounds))
     }
+    /// Check the Image against the caller's expected identity and against its own
+    /// envelope, then publish `Validated`. An identity mismatch, a zero limit, a
+    /// prompt wider than the sequence, or weights charged beyond a tier's ceiling
+    /// publishes `Rejected` and fails. Only a `Candidate` may be validated.
     pub fn validate(&mut self, expected: Identity) -> Result<()> {
         if self.state != ImageState::Candidate {
             return Err(Error::State);
@@ -216,15 +279,20 @@ impl Image {
         self.state = ImageState::Validated;
         Ok(())
     }
+    /// The Image's lifecycle state.
     pub fn state(&self) -> ImageState {
         self.state
     }
+    /// The identity the Image was built with; `validate` compares callers to it.
     pub fn identity(&self) -> Identity {
         self.identity
     }
+    /// The envelope admission is checked against; it stays readable after
+    /// retirement.
     pub fn bounds(&self) -> Envelope {
         self.bounds
     }
+    /// The representation the Image holds, fixed when it was named.
     pub fn format(&self) -> crate::image::ImageFormat {
         self.format
     }
@@ -244,6 +312,9 @@ impl Image {
     }
 }
 pub use crate::resources::Handle;
+/// One admission request: the session and Request id it belongs to, the output
+/// tokens it wants, and the deadline it starts with plus the interval each
+/// acknowledged token adds.
 #[derive(Clone, Copy, Debug)]
 pub struct Admission {
     pub session: u64,
@@ -253,6 +324,8 @@ pub struct Admission {
     pub first_deadline: u64,
     pub token_interval: u64,
 }
+/// One Request's row in a Step: the slot it owns, the next token to emit and
+/// the prompt span. `position < count` marks a prefill row, otherwise decode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub struct Work {
@@ -262,6 +335,8 @@ pub struct Work {
     pub token: u32,
     pub count: u32,
 }
+/// One fenced row of a Step. `terminal` marks the Request's last output;
+/// `cancelled` marks a cancellation, which carries no token.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
 pub struct Event {
@@ -288,8 +363,13 @@ pub trait Engine {
     /// Private initialized Work storage, retained through every accepted Task,
     /// including quarantine. The adapter owns its writes until that Task fences.
     unsafe fn bind_batch_storage(&mut self,_storage:*mut Work,_capacity:usize) {}
+    /// Load the Image's weights and initial state. The Instance is not ready
+    /// until an activation Step fences.
     fn load(&mut self, image: &Image) -> Result<()>;
+    /// Own one Request's prompt and output budget. A failure must leave no
+    /// engine state behind.
     fn reserve(&mut self, work: Work, prompt: &[u32], output: u32) -> Result<()>;
+    /// Run one bounded Step to completion, writing one output token per Work row.
     fn run_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<()>;
     /// Metadata-only planning, before submission. Return a supported nonzero
     /// quantum at most requested. Legacy adapters keep their initial quantum;
@@ -300,6 +380,8 @@ pub trait Engine {
         }
         Ok(initial)
     }
+    /// Post a Step; `true` means the output is already complete. The default
+    /// runs it synchronously.
     fn submit_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<bool> {
         self.run_batch(phase, work, output)?;
         Ok(true)
@@ -315,16 +397,23 @@ pub trait Engine {
     fn channel(&self) -> i32 {
         -1
     }
+    /// Poll a posted Step; `Ok(false)` while it runs. The default has no posted
+    /// Step, so it fails.
     fn poll_batch(&mut self, _output: &mut [u32]) -> Result<bool> {
         Err(Error::State)
     }
+    /// Retire a Request's reservation; only after every output was acknowledged.
     fn release(&mut self, work: Work) -> Result<()>;
+    /// Drop the Image's weights and channel; the caller has released every
+    /// Request.
     fn unload(&mut self) -> Result<()>;
     /// Owner-issued empty-batch placement Step. Accepted moves remain owned
     /// until poll reports every copy and mapping fence, even on failure.
     fn post_placement(&mut self, _resident: bool) -> Result<u64> {
         Err(Error::State)
     }
+    /// Poll the ticket `post_placement` returned; `Ok(false)` while copies and
+    /// mappings are outstanding.
     fn poll_placement(&mut self, _ticket: u64) -> Result<bool> {
         Err(Error::State)
     }
@@ -397,6 +486,9 @@ impl Request {
         }
     }
 }
+/// Instance lifetime counters. `host` and `device` are the bytes charged now,
+/// `live` the Requests holding a reservation, `admitted`/`released`/`peak` the
+/// count history, and `steps` the device rows run.
 #[derive(Clone, Copy, Debug, Default)]
 #[repr(C)]
 pub struct Accounting {
@@ -426,6 +518,8 @@ pub struct StepBudget {
     pub prefill_batch: usize,
     pub decode_batch: usize,
 }
+/// How many admitted Requests are ready to prefill and how many to decode; a
+/// Request is counted in exactly one of the two fields.
 #[derive(Clone, Copy, Debug, Default)]
 #[repr(C)]
 pub struct ReadyWork {
@@ -450,6 +544,9 @@ pub struct InstanceWorkspaceLayout {
     requests:usize,generations:usize,batch:usize,output:usize,events:usize,posted:usize,
 }
 impl InstanceWorkspaceLayout {
+    /// The slot count and byte offsets an Instance needs for this Image. Capacity
+    /// is the smaller of the two tiers' per-Request limits, or the Image's declared
+    /// batch when neither tier charges per Request.
     pub fn for_image(image:&Image)->Result<Self> {
         let b=image.bounds();
         let available=|bytes:u64,weights:u64,each:u64|->Result<Option<u64>> {
@@ -683,6 +780,8 @@ impl<E: Engine> Instance<E> {
         if self.prefix.is_some() { self.engine.invalidate_prefix()?; }
         Ok(())
     }
+    /// Cache hits, publications and skipped input tokens accumulated so far,
+    /// including the engine's own publication count.
     pub fn prefix_stats(&self) -> PrefixStats {
         PrefixStats {
             publishes: self.prefix.as_ref().map_or(0, |c| c.publishes).saturating_add(self.engine.prefix_publications()),
@@ -698,6 +797,7 @@ impl<E: Engine> Instance<E> {
     pub fn image(&self) -> &Image {
         &self.image
     }
+    /// The lifecycle state; admission is legal only in `Ready`.
     pub fn state(&self) -> InstanceState {
         self.state
     }
@@ -748,6 +848,9 @@ impl<E: Engine> Instance<E> {
     pub fn route(&self) -> Option<usize> {
         crate::engine::policy::route_cheapest(Some(&self.costs))
     }
+    /// Post the engine's empty-batch placement Step that brings a `Retained` or
+    /// `Activating` Instance back into service, invalidating prefix lookups first.
+    /// `poll_placement` publishes the arrival; a zero ticket means `Failed`.
     pub fn activate(&mut self) -> Result<()> {
         // A just-registered Instance activates from `Activating`; one that was
         // parked activates from `Retained`. Both post the engine's own
@@ -804,6 +907,9 @@ impl<E: Engine> Instance<E> {
             }
         }
     }
+    /// Poll the placement Step `activate` or `park` posted: `Ok(false)` while it is
+    /// outstanding, `Ok(true)` once it fenced, publishing `Ready` for a restore and
+    /// `Retained` for a park. An engine error records `Failed`.
     pub fn poll_placement(&mut self) -> Result<bool> {
         if !self.engine_activation
             || !matches!(
@@ -848,6 +954,9 @@ impl<E: Engine> Instance<E> {
         self.state = InstanceState::Restoring;
         Ok(())
     }
+    /// Poll the caller's activation Step for a `Restoring` Instance. `Stale` when
+    /// the Step is not the bound one; a cancelled or failed Step returns to
+    /// `Retained` with its error, a quarantined one records `Failed`.
     pub fn poll_restore(&mut self, step: &impl ActivationStep) -> Result<bool> {
         if self.engine_activation
             || self.state != InstanceState::Restoring
@@ -939,10 +1048,15 @@ impl<E: Engine> Instance<E> {
         self.state = InstanceState::Ready;
         Ok(())
     }
+    /// The Request slots the workspace reserved, including any slot the prefix
+    /// cache borrows.
     pub fn request_capacity(&self)->usize {self.request_slots}
+    /// The most events one `poll_step` can return: the batch width, doubled for a
+    /// mixed-step engine, capped by the slot count.
     pub fn event_capacity(&self)->usize {self.request_slots.min(self.image.bounds.max_batch.saturating_mul(if self.engine.mixed_steps(){2}else{1}))}
     /// Only the serialized C owner calls this while no other event view exists.
     pub(crate) fn event_storage(&mut self)->(*mut Option<Event>,usize) {(self.events.as_mut_ptr(),self.events.len())}
+    /// A copy of the lifetime counters, including the bytes charged now.
     pub fn accounting(&self) -> Accounting {
         self.accounting
     }
@@ -1002,6 +1116,11 @@ impl<E: Engine> Instance<E> {
                     .unwrap_or(self.request_slots as u64) as usize,
             )
     }
+    /// Reserve a Request and return its Handle. The prompt must be nonempty, no
+    /// longer than `max_prompt`, every token below the vocabulary, and prompt plus
+    /// output within `max_sequence`; `output` must be in `1..=max_output`, and the
+    /// session/request pair must name no live Request. An uncertain prefix restore
+    /// quarantines the slot and fails the Instance.
     pub fn admit(&mut self, a: Admission, prompt: &[u32]) -> Result<Handle> {
         if self.state != InstanceState::Ready {
             return Err(Error::State);
@@ -1153,9 +1272,14 @@ impl<E: Engine> Instance<E> {
         }
         Ok(r)
     }
+    /// The Request's state; `Stale` when the Handle is no longer current in that
+    /// session.
     pub fn request_state(&self, session: u64, h: Handle) -> Result<RequestState> {
         Ok(self.request(session, h)?.state)
     }
+    /// Ask for cancellation. `Done` and `Cancelled` are settled and return `Ok`;
+    /// anything else publishes `Cancelling` and keeps the reservation until the
+    /// device fences and the transport acknowledges.
     pub fn cancel(&mut self, session: u64, h: Handle) -> Result<()> {
         let state = self.request(session, h)?.state;
         if state == RequestState::Quarantined {
@@ -1223,6 +1347,7 @@ impl<E: Engine> Instance<E> {
         }
         Ok(())
     }
+    /// Whether a submitted Step is still outstanding.
     pub fn step_in_flight(&self) -> bool {
         self.flight.is_some()
     }
@@ -1236,10 +1361,13 @@ impl<E: Engine> Instance<E> {
         let since = *self.gather_since.get_or_insert(now);
         now.saturating_sub(since) >= window
     }
+    /// Host and device bytes still available for admissions, one per tier.
     pub fn request_memory_headroom(&self) -> [u64; 2] {
         let free = self.available_admissions() as u64;
         [free * self.image.bounds.request_host, free * self.image.bounds.request_device]
     }
+    /// Count the Requests waiting to prefill and to decode; restoring, cancelling
+    /// and finished Requests are not counted.
     pub fn ready_work(&self) -> ReadyWork {
         let mut ready = ReadyWork::default();
         for r in self.requests.iter().flatten() {
@@ -1601,6 +1729,9 @@ impl<E: Engine> Instance<E> {
             core::hint::spin_loop();
         }
     }
+    /// Close admission and drain: `Drained` at once when nothing is live, else
+    /// `Quiescing` until the last `acknowledge`. Must precede `retire`, `retain` and
+    /// `park`; a registered but never activated Instance drains here.
     pub fn quiesce(&mut self) -> Result<()> {
         // An Instance that never activated holds no Request: admission is
         // closed until the fence, so it drains at once rather than leaking.
@@ -1618,6 +1749,9 @@ impl<E: Engine> Instance<E> {
         };
         Ok(())
     }
+    /// Release the prefix reservation and unload the engine, publishing `Retired`
+    /// for the Instance and its Image. Legal only from `Drained` or `Retained`, so
+    /// every Request must be acknowledged and every Step fenced first.
     pub fn retire(&mut self) -> Result<()> {
         if !matches!(self.state, InstanceState::Drained | InstanceState::Retained) {
             return Err(Error::State);

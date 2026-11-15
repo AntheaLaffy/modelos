@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+//! Drive: connection slots and the ready set.
 extern crate std;
 
 use super::*;

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+//! Rows: the data a Step moves between Ops.
 use super::*;
 #[repr(C)]
 struct Request {

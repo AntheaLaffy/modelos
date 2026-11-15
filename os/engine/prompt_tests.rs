@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+//! Prompt passes: one Request through its Ops.
 extern crate std;
 
 use super::*;

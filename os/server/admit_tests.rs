@@ -1,3 +1,4 @@
+//! Admission: a decoded Request reaching an Instance.
 use super::*;
 use crate::engine::objects::tests::instance;
 

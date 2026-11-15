@@ -6,6 +6,8 @@ use crate::{
     Error, Phase, Result, Work,
 };
 
+/// One Instance's model binding and the Step each round compiles through the
+/// native Device. A `Gpu` owns at most one Step at a time.
 pub struct Gpu<'a> {
     pub(crate) native: Option<Native<'a>>,
     pending: Option<Binding<'a>>,
@@ -24,6 +26,7 @@ pub struct Gpu<'a> {
     capacity: usize,
 }
 impl<'a> Gpu<'a> {
+    /// An unbound `Gpu`: no model, no pending binding, no Step.
     pub const fn new() -> Self {
         Self {
             native: None,
@@ -43,11 +46,13 @@ impl<'a> Gpu<'a> {
             capacity: 0,
         }
     }
+    /// A `Gpu` holding `binding` until `load_model` takes it.
     pub fn with_binding(binding: Binding<'a>) -> Self {
         let mut gpu = Self::new();
         gpu.pending = Some(binding);
         gpu
     }
+    /// Hold `binding` for the next `load_model`. Requires an idle `Gpu`.
     pub(crate) fn stage_binding(&mut self, binding: Binding<'a>) -> Result<()> {
         if self.native.is_some() || self.pending.is_some() || self.task.is_some() {
             return Err(Error::State);
@@ -55,6 +60,7 @@ impl<'a> Gpu<'a> {
         self.pending = Some(binding);
         Ok(())
     }
+    /// Take the pending binding, if any, and check it against `image`.
     pub(crate) fn load_model(&mut self, image: &crate::Image) -> Result<()> {
         if self.task.is_some() {
             return Err(Error::State);
@@ -79,12 +85,15 @@ impl<'a> Gpu<'a> {
         }
         Ok(())
     }
+    /// The token ids `work` carries, as the bound model recorded them.
     pub fn owned_prompt(&self, work: Work) -> Result<&[u32]> {
         self.native.as_ref().ok_or(Error::State)?.prompt(work)
     }
+    /// Whether this `Gpu` can take a binding: no model, binding or Step held.
     pub(crate) fn can_bind_model(&self) -> bool {
         self.native.is_none() && self.pending.is_none() && self.task.is_none()
     }
+    /// Whether a model is bound, so rounds may be queued.
     pub fn is_native(&self) -> bool {
         self.native.is_some()
     }
@@ -123,9 +132,11 @@ impl<'a> Gpu<'a> {
         self.task.as_mut().ok_or(Error::State)?.cancel();
         Ok(())
     }
+    /// The program the bound model currently holds.
     pub fn current_program(&self) -> Option<ProgramInfo> {
         self.native.as_ref().and_then(|n| n.info())
     }
+    /// The bound model's program descriptors, when it has loaded one.
     pub fn descriptor_bytes(&self) -> Option<&[u8]> {
         self.native.as_ref().and_then(|n| n.descriptors())
     }
@@ -136,6 +147,8 @@ impl<'a> Gpu<'a> {
         self.batch = batch;
         self.capacity = capacity;
     }
+    /// Compile and post one round over `work`, copied into the bound storage.
+    /// Returns whether the round already completed.
     pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work]) -> Result<bool> {
         if self.task.is_some() {
             return Err(Error::State);
@@ -160,6 +173,8 @@ impl<'a> Gpu<'a> {
             .post_ready(&mut [&mut native.device])?;
         Ok(false)
     }
+    /// Drain the current Step into `output`. Returns whether it completed; a
+    /// quarantined device leaves the `Gpu` unusable until it is released.
     pub(crate) fn poll_gpu(&mut self, output: &mut [u32]) -> Result<bool> {
         if output.len() != self.count {
             return Err(Error::Invalid);
@@ -190,6 +205,7 @@ impl<'a> Gpu<'a> {
         result?;
         Ok(true)
     }
+    /// Drop the binding and any model. Requires an idle `Gpu` with no Step.
     pub(crate) fn release_model(&mut self) -> Result<()> {
         if self.task.is_some() || self.native.as_ref().is_some_and(|n| !n.is_idle()) {
             return Err(Error::State);

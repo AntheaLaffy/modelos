@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+//! Bodies: decoding what follows an HTTP head.
 extern crate std;
 
 use super::*;

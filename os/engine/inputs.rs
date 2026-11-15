@@ -3,9 +3,11 @@
 //! Memory owns pins and placement; this module only owns the borrowed list.
 use crate::memory::placement::{Group, Residency, mos_group_pin, mos_group_release};
 use core::{mem::{align_of,size_of},ptr};
+/// One pinned Memory Group key and the epoch its pin returned.
 #[repr(C)]
 #[derive(Clone,Copy,Default)]
 pub struct Lease {pub key:u64,pub epoch:u64}
+/// The Group pins one Step reads: keys, capacity and the borrowed records.
 #[repr(C)]
 pub struct Inputs {pub group:*mut Group,pub leases:*mut Lease,pub count:u32,pub capacity:u32}
 impl Default for Inputs {

@@ -10,6 +10,8 @@
 //! immutable Image. Only the bounded storage capacity N is chosen at build time.
 use crate::{memory::Move, Error, Handle, Result, Work};
 
+/// A half-open interval of batch rows: `first` plus `count` rows, as a Cpu Op
+/// indexes the batch. The sum must not overflow; append rejects it when it does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rows {
     pub first: u32,
@@ -36,6 +38,9 @@ pub struct Release {
     pub(crate) value: u32,
 }
 impl Release {
+    /// Build the publish flag for `value` from the word the Op will store to.
+    /// Rejects a zero value, a misaligned or out-of-range address, and a word
+    /// already at or past `value`.
     /// # Safety
     /// word is the ACTUAL CPU atomic alias of retained coherent storage, not
     /// its GPU VA. Retain it, its mapping and every cooperating data producer
@@ -56,10 +61,14 @@ impl Release {
         Ok(flag)
     }
 
+    /// The no-publish flag: zero address and value, which `is_none` recognizes
+    /// and `validate` accepts.
     pub const NONE: Self = Self {
         address: 0,
         value: 0,
     };
+    /// True when this is the zero `NONE` value, the only valid flag with a zero
+    /// address.
     pub fn is_none(&self) -> bool {
         self.address == 0 && self.value == 0
     }
@@ -81,6 +90,9 @@ impl Release {
     }
 }
 impl Producer {
+    /// Build the wait flag for `value` from the word the producer will store
+    /// to. Rejects a zero value, a misaligned or out-of-range address, and a
+    /// word already at or past 2^31.
     /// # Safety
     /// word is the ACTUAL CPU atomic alias of retained coherent storage, not
     /// its GPU VA. Retain it, its mapping and every cooperating data producer
@@ -101,10 +113,14 @@ impl Producer {
         Ok(flag)
     }
 
+    /// The no-dependency flag: zero address and value, which `is_none`
+    /// recognizes and `validate` accepts.
     pub const NONE: Self = Self {
         address: 0,
         value: 0,
     };
+    /// True when this is the zero `NONE` value, the only valid flag with a zero
+    /// address.
     pub fn is_none(&self) -> bool {
         self.address == 0 && self.value == 0
     }
@@ -126,6 +142,8 @@ impl Producer {
         Ok(())
     }
 }
+/// One network frame: the address the selected device queue reads or writes,
+/// and its byte length.
 #[derive(Clone, Copy, Debug)]
 pub struct Frame {
     pub address: u64,
@@ -136,11 +154,15 @@ pub struct Frame {
 /// defined by the selected device queue.
 #[derive(Clone, Copy, Debug)]
 pub enum Op<'a> {
+    /// A recorded Program segment on a GPU device. The owner resolved
+    /// `program` and `bindings` from current Instance state; their targets stay
+    /// valid until the Op's fence.
     Gpu {
         program: u64,
         segment: u32,
         bindings: u64,
     },
+    /// A kernel call on a CPU device, covering `rows` of the current batch.
     Cpu {
         kernel: u64,
         args: u64,
@@ -165,10 +187,14 @@ pub enum Op<'a> {
     Move {
         plan: &'a Move,
     },
+    /// Transmit or receive work, as the selected device queue defines it.
     Network {
         frames: &'a [Frame],
     },
 }
+/// One graph node: the device that runs `op` plus the earlier node indices in
+/// this Step that must complete first. Every `after` entry must be below the
+/// node's own index.
 #[derive(Clone, Copy, Debug)]
 pub struct Node<'a> {
     pub device: usize,
@@ -182,11 +208,15 @@ pub struct Ticket {
     pub step: u64,
     pub op: u16,
 }
+/// Outcome of a post: `Accepted` owes exactly one completion, `Busy` took
+/// nothing and may be retried.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Posted {
     Accepted,
     Busy,
 }
+/// A finished Op, as the owner routes it from the device's ring. The ticket
+/// must name a posted Op of this Step on that device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Completion {
     pub ticket: Ticket,
@@ -200,6 +230,9 @@ pub trait Device {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, batch: &[Work]) -> Result<Posted>;
     fn poll(&mut self) -> Result<Option<Completion>>;
 }
+/// Lifecycle of a Step. `Ready`, `Running` and `Draining` still own memory and
+/// leases; `Complete`, `Cancelled` and `Failed` are drained; `Quarantined`
+/// keeps every reservation until device recovery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Ready,
@@ -311,6 +344,10 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         }
         self.nodes[index as usize].ok_or(Error::Stale)
     }
+    /// Append one node and return the index later nodes use as a predecessor.
+    /// Requires an open Step with storage left and every `after` entry below
+    /// the new index; Cpu row ranges and producer/release flags are validated
+    /// here, before any worker can observe them.
     pub fn append(&mut self, node: Node<'a>) -> Result<u16> {
         if self.sealed || self.cancelled || self.failure.is_some() || self.quarantined {
             return Err(Error::State);
@@ -341,6 +378,9 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         self.count += 1;
         Ok(at as u16)
     }
+    /// Close the graph to further `append`, after which the Step can finish
+    /// once every posted Op completes. Fails if cancelled, failed or
+    /// quarantined.
     pub fn seal(&mut self) -> Result<()> {
         if self.cancelled || self.failure.is_some() || self.quarantined {
             return Err(Error::State);
@@ -348,15 +388,21 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         self.sealed = true;
         Ok(())
     }
+    /// The owner-issued Step ID this graph was opened with; every ticket of
+    /// this round carries it.
     pub fn id(&self) -> u64 {
         self.id
     }
+    /// True once no Op can still complete - status `Complete`, `Cancelled` or
+    /// `Failed`. Only then may the owner release the Step's buffers and leases.
     pub fn is_drained(&self) -> bool {
         matches!(
             self.status(),
             Status::Complete | Status::Cancelled | Status::Failed(_)
         )
     }
+    /// Current lifecycle state. A cancelled or failed Step reports `Draining`
+    /// while Ops are in flight, and `Quarantined` takes precedence over all.
     pub fn status(&self) -> Status {
         if self.quarantined {
             Status::Quarantined
@@ -376,6 +422,8 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
             Status::Ready
         }
     }
+    /// Accept no further Ops and post nothing new. Ops already in flight still
+    /// complete and must be polled until `is_drained`.
     pub fn cancel(&mut self) {
         self.cancelled = true;
     }
@@ -384,6 +432,10 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
     pub fn quarantine(&mut self) {
         self.quarantined = true;
     }
+    /// Post every pending node whose predecessors have all completed, and
+    /// return how many devices accepted. `Busy` nodes stay pending; a post
+    /// error fails and quarantines the Step because that Op's ownership is
+    /// uncertain.
     pub fn post_ready(&mut self, devices: &mut [&mut dyn Device]) -> Result<usize> {
         if self.quarantined {
             return Err(Error::Quarantined);

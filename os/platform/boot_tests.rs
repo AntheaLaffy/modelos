@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+//! The boot: stages in order, and the Instance the image stage builds.
 extern crate std;
 
 use super::*;

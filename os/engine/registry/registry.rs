@@ -25,8 +25,10 @@ struct Entry {
 }
 static mut HEAD:*mut Entry = null_mut();
 static mut NEXT:u64 = 0;
+/// One Instance's identity and live accounting, as management reads it.
 #[repr(C)]
 pub struct Info { pub id:u64, pub image:u64, pub state:u64, pub live:u64 }
+/// The numeric state code the management ABI reports for `state`.
 pub fn state_code(state:InstanceState)->u64 {
     match state {
         InstanceState::Retired=>0, InstanceState::Ready=>1,
@@ -45,19 +47,23 @@ unsafe fn find(id:u64)->Result<*mut Entry> {
     }
     Err(Error::Stale)
 }
+/// The registered Instance `id` names; `Quarantined` if it is not ready.
 pub unsafe fn get(id:u64)->Result<&'static mut Instance<Gpu>> {
     let p=find(id)?;
     if !(*p).ready {return Err(Error::Quarantined);}
     Ok((*p).instance.assume_init_mut())
 }
+/// Borrowed NUL-terminated model name, owned by the registry entry.
 pub unsafe fn model_name(id:u64)->Result<*const core::ffi::c_char> {
     let p=find(id)?;if !(*p).ready{return Err(Error::Quarantined);}
     Ok(core::ptr::addr_of!((*p).name).cast())
 }
+/// The Image key the Instance was loaded from.
 pub unsafe fn image_key(id:u64)->Result<u64> {
     let p=find(id)?;if !(*p).ready{return Err(Error::Quarantined);}
     Ok((*p).image)
 }
+/// The Image format the Instance was loaded from.
 pub unsafe fn image_format(id:u64)->Result<crate::image::ImageFormat> {
     let p=find(id)?;if !(*p).ready{return Err(Error::Quarantined);}
     crate::image::ImageFormat::try_from((*p).format).map_err(|_|Error::Invalid)
@@ -77,6 +83,7 @@ unsafe fn free_workspace(p:*mut Entry)->Result<()> {
         checked(mos_role_object_free((*p).workspace_owner))?;(*p).workspace_bytes=0;
     }Ok(())
 }
+/// Allocate and publish one Instance: metadata, GPU engine and workspace.
 pub unsafe fn prepare(image_hint:u64, policy:Policy,
     prepare:impl FnOnce(&mut Gpu)->Result<(u64,Image)>)->Result<u64> {
     let id=(*addr_of!(NEXT)).checked_add(1).ok_or(Error::Capacity)?;
@@ -115,6 +122,7 @@ pub unsafe fn prepare(image_hint:u64, policy:Policy,
     addr_of_mut!((*p).ready).write(true);addr_of_mut!(HEAD).write(p);
     Ok(id)
 }
+/// The entry after `after` in registry order; `None` at the end of the list.
 pub unsafe fn next(after:u64)->Result<Option<Info>> {
     let p=if after==0 {*addr_of!(HEAD)} else {(*find(after)?).next};
     if p.is_null() {return Ok(None);}
@@ -123,6 +131,7 @@ pub unsafe fn next(after:u64)->Result<Option<Info>> {
     } else {(4,0)};
     Ok(Some(Info{id:(*p).id,image:(*p).image,state,live}))
 }
+/// Retire and free a retired Instance's workspace and its registry entry.
 pub unsafe fn destroy(id:u64)->Result<()> {
     let p=find(id)?;
     if (*p).ready {

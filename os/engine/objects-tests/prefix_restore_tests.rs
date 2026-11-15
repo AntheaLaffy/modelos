@@ -1,3 +1,4 @@
+//! Prefix restore: a saved prefix reloaded into a live table.
 extern crate std;
 use self::std::{collections::VecDeque, vec, vec::Vec};
 use super::*;

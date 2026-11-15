@@ -29,6 +29,7 @@ pub struct Ready {
 }
 
 impl Ready {
+    /// No prompt or decode work is ready.
     pub fn idle(&self) -> bool {
         self.prefill == 0 && self.decode == 0
     }
@@ -113,6 +114,7 @@ pub fn turn<I: Instance + ?Sized>(instance: &mut I, events: &mut [Option<Event>]
     Ok(Turn { polled, posted })
 }
 
+/// One turn's counts: events observed and Steps posted.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Turn {
     pub polled: usize,
