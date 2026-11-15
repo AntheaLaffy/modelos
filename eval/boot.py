@@ -54,6 +54,12 @@ MODES = {
             'ROLE_NATIVE_INPUTS pool_inputs_fenced',
             'ROLE_NATIVE_ACCEPTANCE bound instance=')),
 }
+# The same boot and resource table; this one continues with an original model
+# request instead of ending at control-plane readiness.
+MODES['native-request'] = dict(MODES['gpu-bootstrap'], native_request=True,
+    boundary='Actual0.6B original128/128 HTTP request and exact reference IDs/text; no performance or8B/Flash claim',
+    requires=MODES['gpu-bootstrap']['requires']+('ROLE_NATIVE_ROUNDS work_data_ready',))
+
 # A mode's own failure markers: reaching one ends its wait at once rather than
 # at the deadline, so the failing phase is what the receipt records.
 FAILURES = {
@@ -66,6 +72,8 @@ FAILURES = {
     'native-image': ('ROLE_NATIVE_IMAGE_ERROR', 'ROLE_NATIVE_IMAGE source_error',
                      'ROLE_NATIVE_BODY_ERROR'),
 }
+
+FAILURES['native-request'] = FAILURES['gpu-bootstrap'] + ('ROLE_NATIVE_ROUND prepare_error',)
 
 def inputs(mode='control',cpu_expert=None):
     mode=dict(MODES[mode],name=mode)
@@ -103,6 +111,9 @@ def inputs(mode='control',cpu_expert=None):
         budget_mib=memory+QEMU_OVERHEAD_MIB+8192,host_budget_mib=8192,
         request=dict(method='GET',path='/modelos_stats'),
         source_identity=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip())
+    if mode.get('native_request'):
+        from eval.native_request import inputs as request_inputs
+        result['native_request']=request_inputs()
     if cpu_expert:result['boundary']='Actual no-GPU ring-0 production Expert callback parity plus control-plane HTTP; no full model request or performance'
     return result
 
@@ -144,6 +155,12 @@ def worker(job):
                     # pass condition below is this same list.
                     if observed is not None and all(marker in log for marker in config['requires']):break
                     time.sleep(.05)
+                if config.get('native_request'):
+                    if not all(marker in log for marker in config['requires']):
+                        raise RuntimeError('No model request before actual round-data readiness')
+                    from eval.native_request import run as request_check
+                    result['native_request']=request_check(vm,job,config['native_request'],deadline)
+                    log=(job/'guest/eval-boot.log').read_text(errors='replace')
                 if config.get('cpu_expert'):
                     from tests.cpu_expert import run as expert_check
                     result['cpu_expert']=expert_check(vm,config['cpu_expert'],job,Path(build['kernel']).parents[3]/'vmlinux')
@@ -190,7 +207,8 @@ def worker(job):
                     and json.loads(observed['body']).get('control_plane')is True
                     and all(row for row in result['requires_lines'].values())
                     and result['image_unchanged']
-                    and (not config.get('cpu_expert')or result['cpu_expert']['pass_']))
+                    and (not config.get('cpu_expert')or result['cpu_expert']['pass_'])
+                    and (not config.get('native_request')or result['native_request']['pass_']))
                 if not result['pass_']:
                     result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
                     if not result['image_unchanged']:

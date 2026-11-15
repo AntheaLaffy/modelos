@@ -112,7 +112,9 @@ where
     // The decoded Requests borrow the body for this call only, so the
     // caller's storage keeps its own lifetime: only the batch bound and the
     // handles leave here.
-    let (admitted, refused, count) = {
+    #[cfg(feature = "kernel")]
+    let mut text_id = 0;
+    let admission = (|| -> Result<(usize, bool, usize)> {
         let mut storage: [Request<'_>; 128] = [Request {
             id: 0,
             tokens: 0,
@@ -122,40 +124,44 @@ where
         let batch = scratch.len().min(storage.len());
         // The body starts after a variable-length head, so it is not
         // word-aligned; `align` copies it into the caller's words.
+        #[cfg(feature = "kernel")]
+        let count_words = if slice.iter().copied().find(|b|!b.is_ascii_whitespace()) == Some(b'{') {
+            // Prepare/adopt the original text component's wire BEFORE Core
+            // validates and owns the prompt. No second JSON/tokenizer codec.
+            let binding = usize::try_from(instance.image().identity().layout).map_err(|_|Error::Invalid)?;
+            text_id = crate::platform::text::open(slice,scratch_words,binding)?;
+            let bytes = 16usize.checked_add(scratch_words[2] as usize).ok_or(Error::Capacity)?;
+            if bytes%4!=0 || bytes/4>scratch_words.len() {return Err(Error::Invalid);}
+            bytes/4
+        } else {body::align(slice,scratch_words)?};
+        #[cfg(not(feature = "kernel"))]
         let count_words = body::align(slice, scratch_words)?;
         let decoded = body::decode_words(
             &scratch_words[..count_words],
-            slice,
+            unsafe {core::slice::from_raw_parts(scratch_words.as_ptr().cast::<u8>(),count_words*4)},
             batch,
             &mut storage[..batch],
         )?;
         let (admitted, refused) =
             super::admit::admit(instance, session, now, decoded.requests, handles)?;
-        (admitted, refused, decoded.requests.len())
-    };
+        Ok((admitted, refused.is_some(), decoded.requests.len()))
+    })();
+    #[cfg(feature = "kernel")]
+    if admission.is_err() && text_id!=0 {crate::platform::text::drop(text_id);}
+    let (admitted,refused,count)=admission?;
     connection.count = count as u32;
     connection.live = admitted as u32;
     if admitted == 0 {
+        #[cfg(feature = "kernel")]
+        if text_id!=0 {crate::platform::text::drop(text_id);}
         connection.restart();
-        return Ok((0, refused.is_some() as usize));
+        return Ok((0, usize::from(refused)));
     }
-    // The tokens' text comes from the one text component: it is adopted here,
-    // once per served body, so the decoder slot travels with the connection
-    // and each token frames from it. Its own failure is not fatal to serving:
-    // the body is admitted either way and the events then carry no text.
+    // The original decoder ID was adopted with the very wire Core admitted.
     #[cfg(feature = "kernel")]
-    if admitted != 0 {
-        let mut wire = [0u32; 512];
-        match crate::platform::text::open(slice, &mut wire, 1) {
-            Ok(id) => connection.text_id = id,
-            // No tokenizer bound yet: the tokens leave as empty frames.
-            Err(_) => connection.text_id = 0,
-        }
-    }
-    #[cfg(not(feature = "kernel"))]
-    let _ = slice;
+    { connection.text_id = text_id; }
     connection.phase = Phase::Stream;
-    Ok((admitted, refused.is_some() as usize))
+    Ok((admitted, usize::from(refused)))
 }
 
 /// Accept every connection the transport has, each with a fresh session.
@@ -192,7 +198,7 @@ pub fn frame(event: &Event, text: &[u8], out: &mut [u8]) -> Option<usize> {
     if event.terminal {
         return event::terminal(out);
     }
-    event::event(text, out)
+    http::chunk_parts(&[event::EVENT_PREFIX,text,event::EVENT_SUFFIX],out)
 }
 
 /// Write every event a streaming connection has to send, then let the
@@ -225,7 +231,7 @@ pub fn drain(
         }
         // The token's text and the whole frame are separate regions of the
         // caller's buffer, so framing never reads what it is writing.
-        let (piece_at, frame_at) = output.split_at_mut(TEXT_BYTES);
+        let (piece_at, frame_at) = output.split_at_mut(output.len()/2);
         for event in events.iter().flatten() {
             if event.session != connection.session || event.terminal && connection.ended != 0 {
                 continue;
@@ -237,12 +243,21 @@ pub fn drain(
             let mut bytes = 0;
             #[cfg(feature = "kernel")]
             if held != 0 {
-                let op = if event.terminal { 17 } else { 16 };
-                let value = if event.terminal { 0 } else { event.token };
-                bytes = match crate::platform::text::event(held, op, value, frame_at) {
-                    Ok(Some(n)) => n,
-                    _ => 0,
-                };
+                let mut payload = None;
+                // The terminal successful Event includes its last token.
+                // Feed it once, then serialize the completed cumulative IDs.
+                if !event.cancelled {
+                    payload=crate::platform::text::event(held,16,event.token,piece_at)?;
+                }
+                if event.terminal {
+                    payload=crate::platform::text::event(held,17,u32::from(event.cancelled),piece_at)?;
+                }
+                if let Some(n)=payload {
+                    bytes=http::chunk(&piece_at[..n],frame_at).ok_or(Error::Capacity)?;
+                    if event.terminal {
+                        bytes+=event::terminal(&mut frame_at[bytes..]).ok_or(Error::Capacity)?;
+                    }
+                }
             }
             #[cfg(not(feature = "kernel"))]
             let _ = held;

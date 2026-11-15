@@ -178,7 +178,7 @@ fn a_terminal_event_frames_as_the_stream_s_end() {
         ..event
     };
     let written = frame(&piece, b"hi", &mut out).expect("a data frame fits");
-    assert_eq!(&out[..written], b"data: hi\n\n");
+    assert_eq!(&out[..written], b"a\r\ndata: hi\n\n\r\n");
 }
 
 #[test]

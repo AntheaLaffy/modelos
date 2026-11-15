@@ -128,11 +128,12 @@ pub fn admit_ready(
             // `/generate` with no ordinal serves the first registered
             // Instance, which is the Image the boot built.
             crate::server::http::Route::Generate(ordinal) => {
-                let start = if ordinal == 0 { 0 } else { ordinal };
-                match unsafe { crate::engine::owner::registry::next(start) } {
-                    Ok(Some(info)) => info.id,
-                    _ => break,
-                }
+                if ordinal==0 {
+                    match unsafe { crate::engine::owner::registry::next(0) } {
+                        Ok(Some(info)) => info.id,
+                        _ => break,
+                    }
+                } else { ordinal }
             }
             // Not a serving route: no body to admit.
             _ => continue,

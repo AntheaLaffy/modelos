@@ -14,12 +14,19 @@ publishes).
 - `serve::Transport` is the one seam to the network. The kernel build's
   implementation is `os::net` over the NIC ABI; a test supplies its own,
   so the same admission runs in both.
+- The kernel prepares/adopts JSON through the original text component before
+  Core decodes that exact wire and owns its prompts. An explicit generate
+  ordinal selects that Instance, not the next registry entry.
 - `body::decode` reads a body as words; a body follows a variable-length head,
   so it is **not** word-aligned and `body::align` copies it into caller words
   first. Both entry points stay.
 - `admit(instance, session, now, requests, handles)` maps each decoded Request
   through `sched::admit` to `Instance::admit`, reporting the index of the one
   that was refused and keeping the ones already admitted.
+
+Core's last successful Event contains the final token. Drain feeds that token
+to the retained decoder, then emits its final JSON and the normal DONE/zero
+chunk. Every SSE payload uses the one HTTP chunk encoder.
 
 ## Depends on
 
