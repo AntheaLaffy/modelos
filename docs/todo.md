@@ -38,6 +38,36 @@ The operator: "你去直接停下来所有的. 把 c 直接删除到 tmp 里面.
   - no SHA;
   - no optimization or timing until the design is implemented and reviewed clean.
 
+**Architecture review, 06 UTC on 11-15** (`/workspaces/.agent-state/lanes/REVIEW/review-2026-11-15T06.md`). Since 00 UTC, 184 commits:
+- `start_kernel` and `role_fault` are defined in Rust (`os/platform/entry.rs`);
+- the 34 undefined `mos_engine_instance_*` are gone;
+- `serve/gpu-native` is taken apart;
+- `kernels/capture/` is the capture root;
+- `serve/net` is in `os/dev/nic`.
+
+But the entry neither links nor reaches a model. It externs seven `role_*` shell symbols that the Linux build no longer compiles (`obj-y := head.o role-runtime.o`, an uncommitted change in the Linux tree). The boot stages only record names, and the registry stays empty, because only a test calls `create_image`. `Gpu::load` records metadata only, `run_batch` returns an error, and nothing outside `os/` tests uses `models::`. None of A to E is done.
+
+The coordinator deleted 16 whole files whose targets are gone (`b2134a65`): `tests/owner.py`, nine `tests/test_*.py` of the moved C, `tools/test_system.py`, `tools/test_runtime.py`, `tests/kernel_gpu_moves.rs`, `tests/core/image_moves.rs`, `kernel/role/test_wait.py` and the `tests/omp` link. In order, by owner:
+1. **Wire what is written to the entry; this comes first.**
+   - `flash`:
+     - give the seven `role_*` shell symbols a home in Rust, or build them, and commit the Linux tree's change;
+     - boot stages that read the Image header page and call `create_image`;
+     - define `mos_owner_ram_address` and `mos_role_ram_alloc`.
+   - `codex`: `Gpu::load` runs the Program builders of `models/{flash,qwen3}` and sets `native`, so that `with_native` has a caller outside tests.
+2. **`flash`**: the dead references inside `tests/test_framework.py`. One owner loop: `sched.rs`, `server/cycle.rs`, `turn.rs` and `drive.rs` fold into `owner_loop.rs`, and `pass_once` drives the NIC, HTTP and the Step. Also:
+   - `os/dev/nic` and `os/server/text` join `modelos-core`;
+   - drop the 55 `extern "C"` exports that have no C caller in `owner.rs`, `policy.rs`, `rows.rs`, `mailbox.rs` and `inputs.rs`;
+   - remove the `objects` and `mailbox` aliases;
+   - make the runlist priorities and preemption write the hardware;
+   - after item 1, delete the unbuilt `init/modelos_role/*.c` in the Linux tree.
+3. **`codex`**: one capture and Image tool. `kernels/capture/` stays; `serve/kernels`, the capture and link parts of `tools/offload`, and `serve/image` fold into it or go. Also:
+   - move `serve/training` to `tools/` or `models/`, which empties `serve/`;
+   - drop the 36 exports that have no C caller in `mem/prefix`, `checkpoint.rs`, `placement` and `commit.rs`;
+   - remove the `checkpoint_copy` and `wait_chain` aliases;
+   - read the remaining model facts from the Image, with no tokenizer chosen by name;
+   - `os/dev` takes its types from `os/resources`;
+   - wire the faults, access counters and BAR into the owner loop.
+
 **Architecture review, 00 UTC on 11-15** (`/workspaces/.agent-state/lanes/REVIEW/review-2026-11-15T00.md`). With the C gone, the Rust runtime is a set of libraries with no entry that runs:
 - `kernel/role/runtime.rs` only re-exports `modelos_core`;
 - `head.S` calls `start_kernel` and `role_fault`, and Rust defines neither;
