@@ -138,3 +138,7 @@ path = "../tests/gpu_native_handoff.rs"
 [[test]]
 name = "gpu_gsp"
 path = "../tests/gpu_gsp.rs"
+
+[[test]]
+name = "gpu_bootstrap"
+path = "../tests/gpu_bootstrap.rs"
