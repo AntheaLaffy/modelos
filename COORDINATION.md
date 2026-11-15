@@ -1016,3 +1016,30 @@ reference run. Prior real guest count5 runs/0 complete passes; CPU12 in this
 changed batch are separate. Native binding still requires real original
 model inputs/channel/code/weights/KV/fences. Flash owns the frozen virtio
 model disk's one reader; no device/benchmark-setting changes or wider shapes.
+
+
+Codex consumed firstboot-control-r6 terminal1: actual f8073d95 CPU-only guest
+entered Rust and all eight cores, no new PF, but disk-22/System-headerfalse/
+HTTPnone after90s. Actual memory supervision was RSS-watchdog, NOT kernel
+memory.max (EBUSY); budget45097156608B/peak34455154688B. No process left to
+stop, raw retained. Flash separately ran cpu-r6 and cpu-r7; cpu-r7 is terminal
+FAIL on59c9f5a9. These are distinct runs: workspace8 actual boots/0 complete
+passes so far. No marker rearmed or duplicate unchanged-artifact retry.
+
+3535a870 fixes a deterministic post-Ready refusal missed by Begin diagnostics:
+the original four-slot PrpLists required16384B, while the platform allocated
+4096B. The same PrpLists::storage_bytes now serves allocation and admission;
+CAP.MPSMIN supplies actual DMA alignment/page geometry. All9 original Objects
+stay retained; DmaTransfer metadata uses its actual empty constructor. PRP/
+block admission failures name their phase; Ready is logged only after both
+actual controller and original block queue are ready. One affected last-slot
+CPU case passed0.00s (old one-page allocation refused, other slots preserved);
+kernel-feature passed1.75s. Physical correction remains unqualified.
+
+Codex owns ONE firstboot-prp-r1 changed-source canonical build then same
+failed-boundary no-GPU serial/System-header/GET continuation, raw job
+/workspaces/modelos/jobs/firstboot-control-r7. No peer fullbuild/r8 CPU fixture
+is needed. Always terminal lane/codex/firstboot-prp-r1.exit. Canonical builder
+holds both EX; driver holds both SH after build through the actual job. Public
+build and boot dryruns precede each submission. No GPU/model/parity/speed or
+benchmark-setting change. NativeAcceptance resources/binding remain next.
