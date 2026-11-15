@@ -146,6 +146,26 @@ impl Runlists {
         }
         lists
     }
+    /// Whether a channel's own engine agrees with the runlist the owner gave
+    /// the channel's index.
+    ///
+    /// The table is provisioned from what the producer created, so this is a
+    /// check rather than a query: a channel whose engine contradicts its
+    /// runlist would have its priority applied to the wrong context, which is
+    /// worse than not scheduling it at all.
+    pub fn check(&self, at: usize, engine: crate::gpu::channel::Engine) -> Result<(), Error> {
+        let list = self.get(at).ok_or(Error::Unranked)?;
+        let agrees = match (list.engine, engine) {
+            (Engine::Compute, crate::gpu::channel::Engine::Compute) => true,
+            (Engine::Copy(_), crate::gpu::channel::Engine::Copy) => true,
+            _ => false,
+        };
+        if agrees {
+            Ok(())
+        } else {
+            Err(Error::EngineMismatch)
+        }
+    }
     /// The first copy runlist with no Step in flight, so a copy can start
     /// beside a compute Step instead of behind it.
     ///
@@ -166,6 +186,25 @@ pub enum Error {
     Full,
     /// This engine already has a runlist at this priority.
     Duplicate,
+    /// The channel's own engine is not the one this runlist describes.
+    EngineMismatch,
+    /// The owner gave this channel no runlist.
+    Unranked,
+}
+
+#[test]
+fn a_channel_must_be_the_engine_its_runlist_describes() {
+    use crate::gpu::channel::Engine as Channel;
+    let set = Runlists::provisioned();
+    // 0 and 1 are compute; 2 and 3 are the copy contexts.
+    assert_eq!(set.check(0, Channel::Compute), Ok(()));
+    assert_eq!(set.check(2, Channel::Copy), Ok(()));
+    // A copy channel given a compute runlist would have compute's priority
+    // and preemption applied to a copy context.
+    assert_eq!(set.check(0, Channel::Copy), Err(Error::EngineMismatch));
+    assert_eq!(set.check(2, Channel::Compute), Err(Error::EngineMismatch));
+    // An index the owner never ranked has no priority at all.
+    assert_eq!(set.check(Runlists::MAX - 1, Channel::Copy), Err(Error::Unranked));
 }
 
 #[cfg(test)]

@@ -26,7 +26,7 @@
 use crate::engine::drive::{poll_set, post, Candidate};
 use crate::engine::policy::Observation;
 use crate::engine::turn::{self, Instance, Turn};
-use crate::objects::Event;
+use crate::engine::objects::Event;
 use crate::Result;
 
 /// The most Instances one pass visits. The registry's own limit is smaller;

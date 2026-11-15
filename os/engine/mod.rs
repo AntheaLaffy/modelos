@@ -13,6 +13,8 @@ pub mod step;
 pub mod training;
 pub mod prompt;
 pub mod worker;
+/// One core's command slot and its completion: how a worker takes work.
+pub mod mailbox;
 
 #[path = "policy/policy.rs"]
 pub mod policy;

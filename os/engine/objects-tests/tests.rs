@@ -971,7 +971,7 @@ fn an_image_builds_its_envelope_from_its_own_header() {
         family: 1, programs: 24, sequence: 64, output: 32, batch: 4, rows: 8,
     };
     let weights = 1 << 19;
-    let image = crate::objects::Image::native(&header, weights).unwrap();
+    let image = crate::engine::objects::Image::native(&header, weights).unwrap();
     let b = image.bounds();
     assert_eq!(b.vocab, 32000);
     assert_eq!(b.max_sequence, 64);
@@ -1007,7 +1007,7 @@ fn an_unusable_header_is_rejected_not_rounded_to_zero() {
         key:17,bytes: 1 << 20, layers: 16, hidden: 1024, kv_heads: 4, vocab: 32000,
         family: 1, programs: 24, sequence: 64, output: 32, batch: 4, rows: 0,
     };
-    let mut image = crate::objects::Image::native(&header, 1 << 19).unwrap();
+    let mut image = crate::engine::objects::Image::native(&header, 1 << 19).unwrap();
     let identity = image.identity();
     assert_eq!(image.validate(identity), Err(crate::Error::Invalid));
 }

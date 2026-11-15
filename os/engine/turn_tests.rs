@@ -3,7 +3,7 @@
 extern crate std;
 
 use super::*;
-use crate::objects::Handle;
+use crate::engine::objects::Handle;
 
 /// A plain Instance: records what the loop asked for and answers yes or no,
 /// so a test can state a rule without a device.

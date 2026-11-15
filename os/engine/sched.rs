@@ -14,7 +14,7 @@
 //! a step is a function of its state and the round's timestamp.
 
 use crate::server::http::Route;
-use crate::objects::{Admission, Event, Handle, Instance};
+use crate::engine::objects::{Admission, Event, Handle, Instance};
 
 /// Requests one connection may pipeline in one body.
 pub const BATCH: usize = 64;

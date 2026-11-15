@@ -6,7 +6,7 @@ use super::*;
 use crate::engine::policy::{Costs, Observation, SELECT_GPU};
 use crate::engine::turn::Ready;
 use crate::gpu::runlist::Runlists;
-use crate::objects::Handle;
+use crate::engine::objects::Handle;
 use std::collections::BTreeMap;
 
 struct Fake {

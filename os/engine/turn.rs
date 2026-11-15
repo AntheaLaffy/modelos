@@ -18,7 +18,7 @@
 //! - **A failed post posts nothing.** The caller stops the pass rather than
 //!   posting past it.
 
-use crate::objects::Event;
+use crate::engine::objects::Event;
 use crate::{Error, Result};
 
 /// What one Instance reports about its ready work.
