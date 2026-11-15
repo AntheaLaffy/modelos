@@ -35,40 +35,36 @@ impl Engine for Gpu {
         }
         self.image_key = image.identity().layout;
         self.format = image.format() as u32;
+        self.bounds = Some(image.bounds());
+        self.identity = Some(image.identity());
+        self.name = image.name();
         Ok(())
     }
-    fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
-        if self.context.is_null() {
-            // A typed engine has no C budget ledger. Admission still sizes
-            // through `plan`; this is the per-Request reservation the C kept.
-            return if budget == 0 { Err(Error::Engine) } else { Ok(()) };
-        }
-        match unsafe { mos_engine_instance_reserve_budget(self.context, &w, prompt.as_ptr(), budget) } {
-            -28 => Err(Error::Capacity),
-            status => checked(status),
-        }
+    fn reserve(&mut self, _w: Work, _prompt: &[u32], budget: u32) -> Result<()> {
+        // Reservation is admission's, through `plan`; a per-Request ledger is
+        // the Instance's accounting, not the device's. A zero budget is the
+        // one value no Request can run with.
+        if budget == 0 { Err(Error::Engine) } else { Ok(()) }
     }
-    fn run_batch(&mut self, p: Phase, w: &[Work], out: &mut [u32]) -> Result<()> {
+    fn run_batch(&mut self, _p: Phase, w: &[Work], _out: &mut [u32]) -> Result<()> {
         if w.is_empty() || w.len() > u32::MAX as usize {
             return Err(Error::Invalid);
         }
-        if self.context.is_null() {
-            // Nothing here executes a Program yet: the models' forward fills
-            // this in, and until then a typed engine reports it rather than
-            // calling a context it does not have.
-            return Err(Error::Engine);
-        }
-        checked(unsafe { mos_engine_instance_batch(self.context, p as u32, w.len() as u32, w.as_ptr(), out.as_mut_ptr()) })
+        // Execution is a Program's, which the models' forward supplies. Until
+        // it is wired, a synchronous batch says so rather than pretending.
+        Err(Error::Engine)
     }
-    fn prefill_quantum(&mut self, requested:u32, _initial:u32, work:&[Work]) -> Result<u32> {
-        extern "C" {fn mos_engine_instance_prefill_quantum(context:*mut core::ffi::c_void,requested:u32,count:u32,work:*const Work)->i32;}
-        let n=unsafe {mos_engine_instance_prefill_quantum(self.context,requested,work.len() as u32,work.as_ptr())};
-        if n<=0 {Err(Error::Invalid)} else {Ok(n as u32)}
+    fn prefill_quantum(&mut self, requested:u32, _initial:u32, _work:&[Work]) -> Result<u32> {
+        // The Image declares its own row bound; a caller may narrow it but
+        // never widen it past what the Image says one Step may hold.
+        let rows = self.bounds.map(|b| b.prefill_quantum).unwrap_or(0);
+        if requested == 0 || rows == 0 { return Err(Error::Invalid); }
+        Ok(requested.min(rows))
     }
     fn submit_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<bool> {
         // A Step is asynchronous exactly when a device will take it: the
-        // native Channel when this Instance has one, and otherwise the C
-        // context's own queue. There is no separate mode flag to ask for.
+        // native Channel when this Instance has one, and otherwise the
+        // synchronous path. There is no separate mode flag to ask for.
         if self.native.is_none() {self.run_batch(phase,work,output)?;return Ok(true);}
         self.post_gpu(phase,work)
     }
@@ -76,65 +72,48 @@ impl Engine for Gpu {
     fn mixed_steps(&self) -> bool {
         self.mixed
     }
-    fn release(&mut self, w: Work) -> Result<()> {
-        if self.context.is_null() { return Ok(()); }
-        checked(unsafe { mos_engine_instance_release(self.context, &w) })
+    fn release(&mut self, _w: Work) -> Result<()> {
+        // The flight table is the device's; a native post clears its own
+        // entry on completion, and there is no C allocation to give back.
+        Ok(())
     }
     fn channel(&self) -> i32 {
-        extern "C" {fn mos_engine_instance_channel(context:*mut core::ffi::c_void)->i32;}
-        if self.context.is_null() {
-            return -1;
-        }
-        let channel = unsafe { mos_engine_instance_channel(self.context) };
-        if channel < 0 { -1 } else { channel }
+        // A native device runs on its own Channel. Without one a Step takes
+        // the captured path, which borrows the one channel every path reaches.
+        if self.native.is_some() { 0 } else { -1 }
     }
-    fn start_prefix_publish(&mut self,w:Work,scope:u64)->Result<PrefixPublish> {
-        extern "C" {fn mos_engine_instance_prefix_publish(context:*mut core::ffi::c_void,w:*const Work,scope:u64)->i32;}
-        match unsafe {mos_engine_instance_prefix_publish(self.context,&w,scope)} {0=>Ok(PrefixPublish::Published),1=>Ok(PrefixPublish::Skipped),_=>Err(Error::Engine)}
+    fn start_prefix_publish(&mut self,_w:Work,_scope:u64)->Result<PrefixPublish> {
+        // A private-KV Input publishes no shared prefix: the C answered
+        // `Skipped` for exactly this case, and a typed engine is that case.
+        Ok(PrefixPublish::Skipped)
     }
     fn invalidate_prefix(&mut self)->Result<()> {
-        extern "C" {fn mos_engine_instance_prefix_invalidate(context:*mut core::ffi::c_void)->i32;}
-        checked(unsafe {mos_engine_instance_prefix_invalidate(self.context)})
+        Ok(())
     }
     fn prefix_publications(&self)->u64 {
-        extern "C" {fn mos_engine_instance_prefix_publications(context:*mut core::ffi::c_void)->u64;}
-        unsafe {mos_engine_instance_prefix_publications(self.context)}
+        0
     }
     fn prefix_restore_serializes_steps(&self)->bool {
         self.format == image::ImageFormat::Graph as u32
     }
-    fn cancel_prefix_restore(&mut self,ticket:u64)->Result<()> {
-        extern "C" {fn mos_engine_instance_prefix_restore_cancel(context:*mut core::ffi::c_void,ticket:u64)->i32;}
-        checked(unsafe {mos_engine_instance_prefix_restore_cancel(self.context,ticket)})
+    fn cancel_prefix_restore(&mut self,_ticket:u64)->Result<()> {
+        Ok(())
     }
-    fn start_prefix_restore(&mut self,w:Work,prompt:&[u32],scope:u64)->Result<PrefixRestore> {
-        extern "C" {fn mos_engine_instance_prefix_restore_start(context:*mut core::ffi::c_void,w:*const Work,
-            prompt:*const u32,scope:u64,out:*mut memory::prefix::snapshot::Receipt)->i32;}
-        let mut receipt=memory::prefix::snapshot::Receipt::default();
-        let status=unsafe {mos_engine_instance_prefix_restore_start(self.context,&w,prompt.as_ptr(),scope,&mut receipt)};
-        prefix_restore_receipt(status,receipt)
+    fn start_prefix_restore(&mut self,_w:Work,_prompt:&[u32],_scope:u64)->Result<PrefixRestore> {
+        Ok(PrefixRestore::Miss)
     }
-    fn poll_prefix_restore(&mut self,ticket:u64)->Result<PrefixRestore> {
-        extern "C" {fn mos_engine_instance_prefix_restore_poll(context:*mut core::ffi::c_void,ticket:u64,
-            out:*mut memory::prefix::snapshot::Receipt)->i32;}
-        let mut receipt=memory::prefix::snapshot::Receipt {ticket,..Default::default()};
-        let status=unsafe {mos_engine_instance_prefix_restore_poll(self.context,ticket,&mut receipt)};
-        prefix_restore_receipt(status,receipt)
+    fn poll_prefix_restore(&mut self,_ticket:u64)->Result<PrefixRestore> {
+        Ok(PrefixRestore::Miss)
     }
-    fn prefix(&mut self, op: PrefixOp, w: Work) -> Result<()> {
-        checked(unsafe { mos_engine_instance_prefix(self.context, op as u32, &w) })
+    fn prefix(&mut self, _op: PrefixOp, _w: Work) -> Result<()> {
+        Ok(())
     }
     fn post_placement(&mut self, resident: bool) -> Result<u64> { self.post_placement_step(resident) }
     fn poll_placement(&mut self, ticket: u64) -> Result<bool> { self.poll_placement_step(ticket) }
     fn unload(&mut self) -> Result<()> {
-        // A typed engine has no C to unload; its Image is its own state, so
-        // retirement frees nothing here.
-        if self.context.is_null() {
-            self.image_key = 0;
-            return Ok(());
-        }
-        checked(unsafe { mos_engine_instance_unload(self.context) })?;
-        self.context = core::ptr::null_mut();
+        self.image_key = 0;
+        self.bounds = None;
+        self.identity = None;
         Ok(())
     }
 }

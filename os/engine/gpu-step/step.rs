@@ -167,6 +167,12 @@ pub(crate) struct Gpu {
     /// How long the owner waits for a prefill set to fill before it starts
     /// one. Recorded at creation, so a gather does not ask the C context.
     pub(crate) gather_ns: u64,
+    /// The envelope, identity and name of the Image this engine was loaded
+    /// from. They are what every one of the old `mos_engine_instance_*`
+    /// metadata queries read, so the engine answers them itself.
+    pub(crate) bounds: Option<crate::Envelope>,
+    pub(crate) identity: Option<crate::Identity>,
+    pub(crate) name: [u8; 256],
     /// The Image key this engine was loaded from. The typed path has no C
     /// context to ask, so the key is held here; a context path fills it from
     /// the C once, at creation.
@@ -194,6 +200,9 @@ impl Gpu {
             format: 0,
             mixed: false,
             gather_ns: 0,
+            bounds: None,
+            identity: None,
+            name: [0; 256],
             image_key: 0,
         }
     }
