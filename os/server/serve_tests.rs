@@ -32,7 +32,9 @@ impl Transport for Wired {
         Ok(bytes.len())
     }
     fn eof(&mut self, index: u32) -> bool {
-        self.streams.get(index as usize).map_or(true, |b| b.is_empty())
+        self.streams
+            .get(index as usize)
+            .map_or(true, |b| b.is_empty())
     }
 }
 impl Flush for Wired {
@@ -41,7 +43,11 @@ impl Flush for Wired {
     }
 }
 fn wired(head: &[u8]) -> Wired {
-    Wired { streams: std::vec![head.to_vec()], accepted: std::vec::Vec::new(), written: std::vec::Vec::new() }
+    Wired {
+        streams: std::vec![head.to_vec()],
+        accepted: std::vec::Vec::new(),
+        written: std::vec::Vec::new(),
+    }
 }
 
 #[test]
@@ -79,7 +85,11 @@ fn a_full_connection_table_keeps_the_socket_waiting() {
         accepted: std::vec::Vec::new(),
         written: std::vec::Vec::new(),
     };
-    assert_eq!(accept(&mut t, &mut connections, 1, 100), Ok(1), "one slot, one accept");
+    assert_eq!(
+        accept(&mut t, &mut connections, 1, 100),
+        Ok(1),
+        "one slot, one accept"
+    );
     assert_eq!(connections[0].phase, Phase::Head);
     let _ = &mut input;
 }
@@ -96,7 +106,10 @@ fn a_streaming_connection_writes_its_head_once_then_its_frames() {
     let mut events = [None; 3];
     for (at, sequence) in [0u32, 1, 2].into_iter().enumerate() {
         events[at] = Some(Event {
-            handle: Handle { slot: 0, generation: 1 },
+            handle: Handle {
+                slot: 0,
+                generation: 1,
+            },
             request: 1,
             session: 7,
             token: sequence as u32,
@@ -106,7 +119,11 @@ fn a_streaming_connection_writes_its_head_once_then_its_frames() {
         });
     }
     let mut output = [0u8; 1024];
-    let mut t = Wired { streams: std::vec::Vec::new(), accepted: std::vec::Vec::new(), written: std::vec::Vec::new() };
+    let mut t = Wired {
+        streams: std::vec::Vec::new(),
+        accepted: std::vec::Vec::new(),
+        written: std::vec::Vec::new(),
+    };
     let written = drain(&mut t, &mut connections, &events, &mut output, |_, out| {
         out[..2].copy_from_slice(b"hi");
         Some(2)
@@ -115,15 +132,25 @@ fn a_streaming_connection_writes_its_head_once_then_its_frames() {
     assert!(written > 0, "something left");
     assert!(t.written.starts_with(http::SSE_HEAD), "the head goes first");
     assert_eq!(
-        t.written.windows(http::SSE_HEAD.len()).filter(|w| *w == http::SSE_HEAD).count(),
+        t.written
+            .windows(http::SSE_HEAD.len())
+            .filter(|w| *w == http::SSE_HEAD)
+            .count(),
         1,
         "the head is written once, not per event"
     );
-    assert_eq!(connections[0].phase, Phase::Response, "the terminal event ends the stream");
+    assert_eq!(
+        connections[0].phase,
+        Phase::Response,
+        "the terminal event ends the stream"
+    );
     assert_eq!(connections[0].ended, 1);
     // Draining again writes no second head and no second terminal frame.
     let before = t.written.len();
-    drain(&mut t, &mut connections, &events, &mut output, |_, _| Some(0)).unwrap();
+    drain(&mut t, &mut connections, &events, &mut output, |_, _| {
+        Some(0)
+    })
+    .unwrap();
     assert_eq!(t.written.len(), before, "nothing more left");
 }
 
@@ -131,7 +158,10 @@ fn a_streaming_connection_writes_its_head_once_then_its_frames() {
 fn a_terminal_event_frames_as_the_stream_s_end() {
     let mut out = [0u8; 64];
     let event = Event {
-        handle: Handle { slot: 0, generation: 1 },
+        handle: Handle {
+            slot: 0,
+            generation: 1,
+        },
         request: 1,
         session: 1,
         token: 5,
@@ -139,8 +169,14 @@ fn a_terminal_event_frames_as_the_stream_s_end() {
         terminal: true,
         cancelled: false,
     };
-    assert_eq!(frame(&event, b"", &mut out), crate::server::event::terminal(&mut [0u8; 64]));
-    let piece = Event { terminal: false, ..event };
+    assert_eq!(
+        frame(&event, b"", &mut out),
+        crate::server::event::terminal(&mut [0u8; 64])
+    );
+    let piece = Event {
+        terminal: false,
+        ..event
+    };
     let written = frame(&piece, b"hi", &mut out).expect("a data frame fits");
     assert_eq!(&out[..written], b"data: hi\n\n");
 }
@@ -162,9 +198,100 @@ fn a_body_after_its_head_decodes_and_admits() {
     conn.phase = Phase::Body;
     conn.have = head.len() + words.len() * 4;
     conn.body = words.len() * 4;
-    let mut requests: [Request<'static>; 2] = [Request { id: 0, tokens: 0, budget: 0, prompt: &[] }; 2];
+    let mut requests: [Request<'static>; 2] = [Request {
+        id: 0,
+        tokens: 0,
+        budget: 0,
+        prompt: &[],
+    }; 2];
     let mut words = [0u32; crate::server::http::BODY_BYTES / 4];
-    let mut handles = [Handle { slot: 0, generation: 0 }; 2];
-    let got = admit_body(&mut instance, 5, 10, &mut conn, &input, &mut requests, &mut words, &mut handles);
+    let mut handles = [Handle {
+        slot: 0,
+        generation: 0,
+    }; 2];
+    let got = admit_body(
+        &mut instance,
+        5,
+        10,
+        &mut conn,
+        &input,
+        &mut requests,
+        &mut words,
+        &mut handles,
+    );
     assert_eq!(got, Ok((1, 0)));
+}
+
+#[test]
+fn control_plane_reply_survives_short_writes_and_again_without_a_model() {
+    struct Short {
+        bytes: std::vec::Vec<u8>,
+        again: bool,
+    }
+    impl Transport for Short {
+        fn accept(&mut self) -> Option<u32> {
+            None
+        }
+        fn read(&mut self, _: u32, _: &mut [u8]) -> Result<usize> {
+            Err(Error::State)
+        }
+        fn eof(&mut self, _: u32) -> bool {
+            false
+        }
+        fn write(&mut self, _: u32, b: &[u8]) -> Result<usize> {
+            if self.again {
+                self.again = false;
+                return Err(Error::State);
+            }
+            let n = b.len().min(3);
+            self.bytes.extend_from_slice(&b[..n]);
+            Ok(n)
+        }
+    }
+    let mut c = [Connection::EMPTY];
+    c[0].used = true;
+    c[0].phase = Phase::Body;
+    c[0].route = crate::server::http::Route::Stats;
+    let mut t = Short {
+        bytes: std::vec::Vec::new(),
+        again: true,
+    };
+    let mut out = [0u8; 256];
+    assert_eq!(control_reply(&mut t, &mut c, &mut out), Ok(0));
+    assert_eq!(c[0].tx_sent, 0);
+    for _ in 0..100 {
+        control_reply(&mut t, &mut c, &mut out).unwrap();
+        if c[0].phase == Phase::Head {
+            break;
+        }
+    }
+    let body = b"{\"control_plane\":true}";
+    let mut expected = [0u8; 256];
+    let n = crate::server::http::content_length(body.len(), &mut expected).unwrap();
+    expected[n..n + body.len()].copy_from_slice(body);
+    assert_eq!(t.bytes, &expected[..n + body.len()]);
+    assert!(c[0].served);
+    assert_eq!(c[0].phase, Phase::Head);
+    let old = t.bytes.len();
+    assert_eq!(control_reply(&mut t, &mut c, &mut out), Ok(0));
+    assert_eq!(t.bytes.len(), old);
+}
+#[test]
+fn stats_reply_does_not_admit_generate_or_claim_model_readiness() {
+    let mut c = [Connection::EMPTY];
+    c[0].used = true;
+    c[0].phase = Phase::Body;
+    c[0].route = crate::server::http::Route::Generate(0);
+    let mut t = wired(b"");
+    let mut out = [0u8; 256];
+    assert_eq!(control_reply(&mut t, &mut c, &mut out), Ok(0));
+    assert!(t.written.is_empty());
+    assert_eq!(c[0].phase, Phase::Body);
+    c[0].route = crate::server::http::Route::Stats;
+    assert_eq!(
+        control_reply(&mut t, &mut c, &mut [0u8; 2]),
+        Err(Error::Capacity)
+    );
+    assert!(t.written.is_empty());
+    assert_eq!(c[0].tx_have, 0);
 }

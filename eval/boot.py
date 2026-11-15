@@ -1,0 +1,93 @@
+"""Focused no-GPU serial/HTTP boot diagnostic over the canonical framework.
+
+This is functional bring-up, not a changed benchmark scene or a model test.
+It reuses the guest launcher, queue and memory supervisor. No kernel, image,
+base, checkout or framework source tree is copied into the job.
+"""
+import argparse
+from contextlib import ExitStack
+import fcntl
+import http.client
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import traceback
+from tools.paths import paths
+from eval.guest import launch
+from eval.memory import QEMU_OVERHEAD_MIB, supervise
+from eval.result import save
+ROOT=Path(__file__).resolve().parents[1]
+
+def locks():
+    held=ExitStack()
+    for p in [paths['build'].with_name(paths['build'].name+'.lock'),paths['build']/'.build.lock']:
+        f=held.enter_context(p.open('a'));fcntl.flock(f,fcntl.LOCK_SH)
+    return held
+
+def inputs():
+    build=json.loads((paths['build']/'build-done.json').read_text())
+    if not build.get('pass_')or build.get('boot_format')!='uefi-gpt':
+        raise ValueError('Run the canonical full build with its one EFI/GPT Image first')
+    disk=Path(build['disk']).resolve();kernel=Path(build['kernel']).resolve()
+    if not disk.is_file()or not kernel.is_file():raise ValueError('Missing canonical build artifact')
+    with disk.open('rb')as stream:
+        stream.seek(512)
+        if stream.read(8)!=b'EFI PART':raise ValueError('Canonical boot Image has no GPT')
+    memory=max(26624,build.get('required_memory_mib',0))
+    return dict(suite='boot',boundary='No-GPU Rust serial/System metadata/control-plane HTTP only; no model arithmetic, parity or performance',
+        build=build,gpu=False,gpu_passthrough=False,role_memory_mib=memory,
+        budget_mib=memory+QEMU_OVERHEAD_MIB+8192,host_budget_mib=8192,
+        request=dict(method='GET',path='/modelos_stats'),
+        source_identity=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip())
+
+def worker(job):
+    config=json.loads((job/'inputs.json').read_text());result=dict(pass_=False,boundary=config['boundary'],real_guest_started=False)
+    try:
+        with locks(),(paths['jobs']/'queue.lock').open('a')as queue:
+            fcntl.flock(queue,fcntl.LOCK_EX)
+            build=config['build'];disks=[row['path']for row in build.get('model_disks',[])]
+            with launch([],job/'guest',profile='cpu-only',timing_disk=build['disk'],
+                    firmware_disk=build['disk'],nvme=True,gpu=False,
+                    role_memory_mib=config['role_memory_mib'],data_disks=disks)as vm:
+                result['real_guest_started']=True;result['qemu_pid']=vm.pid
+                deadline=time.monotonic()+90;observed=None
+                while time.monotonic()<deadline:
+                    log=(job/'guest/eval-boot.log').read_text(errors='replace')
+                    if 'ROLE_EXCEPTION' in log or 'ROLE_PANIC' in log:raise RuntimeError('Rust guest fault; see retained serial log')
+                    if vm.poll()is not None:raise RuntimeError('Guest exited before first HTTP response')
+                    if 'ROLE_BOOT rust entry' in log and 'ROLE_SYSTEM_IMAGE segments=' in log:
+                        connection=http.client.HTTPConnection(vm.host,8000,timeout=.5)
+                        try:
+                            connection.request('GET','/modelos_stats',headers={'Connection':'close'})
+                            response=connection.getresponse();body=response.read(4096)
+                            observed=dict(status=response.status,body=body.decode('utf-8',errors='replace'));break
+                        except(OSError,http.client.HTTPException):pass
+                        finally:connection.close()
+                    time.sleep(.05)
+                result['http']=observed
+                result['rust_entry']='ROLE_BOOT rust entry' in log
+                result['system_header_read']='ROLE_SYSTEM_IMAGE segments=' in log
+                result['pass_']=bool(observed and observed['status']==200 and json.loads(observed['body']).get('control_plane')is True)
+                if not result['pass_']:
+                    result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
+                    raise RuntimeError('No successful control-plane HTTP response in 90s')
+    except BaseException as error:result['error']=repr(error);traceback.print_exc()
+    finally:save(job/'done.json',result)
+    return 0 if result['pass_']else 1
+
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);p.add_argument('--dry-run',action='store_true');p.add_argument('--worker',action='store_true');args=p.parse_args(argv)
+    if args.worker:return worker(args.output.resolve())
+    with locks():
+        config=inputs()
+        if args.dry_run:print(json.dumps(config,indent=2));return 0
+        job=(args.output or paths['jobs']/('rust-boot-'+str(time.time_ns()))).resolve()
+        if not job.is_relative_to(paths['jobs'].resolve())or job.exists():raise ValueError('Use a fresh job directory under the Workspace jobs root')
+        job.mkdir(parents=True);save(job/'inputs.json',config)
+        command=[sys.executable,'-m','eval.boot','--worker','--output',str(job)]
+        code,memory=supervise(job,command,budget_mib=config['budget_mib'],host_mib=config['host_budget_mib'],cwd=ROOT)
+        print(job/'done.json',flush=True);return code
+if __name__=='__main__':raise SystemExit(main())

@@ -9,7 +9,10 @@ use modelos_core::{
     },
     memory::{self, Kind, ObjectMemory, Range, Tier},
 };
-use std::{fs::File, io::Read};
+use std::{
+    fs::File,
+    io::{Read, Seek, SeekFrom},
+};
 fn p32(b: &mut [u8], n: usize, x: u32) {
     b[n..n + 4].copy_from_slice(&x.to_le_bytes());
 }
@@ -187,9 +190,24 @@ fn canonical_current_system_image_reserves_ram_but_not_external_model_disks() {
         return;
     };
     let mut f = File::open(path).unwrap();
-    let capacity = f.metadata().unwrap().len();
-    let mut prefix = [0; 512];
+    let mut capacity = f.metadata().unwrap().len();
+    let mut prefix = [0u8; 32];
     f.read_exact(&mut prefix).unwrap();
+    let mut base = 0;
+    if &prefix[..8] != b"MOSGPU01" {
+        f.seek(SeekFrom::Start(512)).unwrap();
+        let mut primary = [0u8; 512];
+        f.read_exact(&mut primary).unwrap();
+        let h = modelos_core::image::gpt::Header::parse(&primary, capacity, 512).unwrap();
+        let mut array = vec![0u8; h.entry_bytes()];
+        f.seek(SeekFrom::Start(h.entry_read().address)).unwrap();
+        f.read_exact(&mut array).unwrap();
+        let part = h.image(&array).unwrap();
+        base = part.range().address;
+        capacity = part.range().bytes;
+        f.seek(SeekFrom::Start(base)).unwrap();
+        f.read_exact(&mut prefix).unwrap();
+    }
     let n = BootCatalogue::header_bytes(&prefix, capacity).unwrap();
     let mut bytes = vec![0; n];
     bytes[..512].copy_from_slice(&prefix);

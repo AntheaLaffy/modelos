@@ -161,11 +161,18 @@ pub fn pass<S>(
     // A copy engine that is free can take a copy now. A runlist the owner
     // has in flight is busy; one it has never given a Step is free.
     pass.free_copy = runlists.free_copy(|list| {
-        let at = (0..crate::gpu::runlist::Runlists::MAX)
-            .find(|at| runlists.get(*at).map(|held| held.engine == list.engine
-                && held.priority == list.priority).unwrap_or(false));
-        at.map(|at| candidates.iter().any(|c| c.in_flight > 0 && c.channel == at as i32))
-            .unwrap_or(false)
+        let at = (0..crate::gpu::runlist::Runlists::MAX).find(|at| {
+            runlists
+                .get(*at)
+                .map(|held| held.engine == list.engine && held.priority == list.priority)
+                .unwrap_or(false)
+        });
+        at.map(|at| {
+            candidates
+                .iter()
+                .any(|c| c.in_flight > 0 && c.channel == at as i32)
+        })
+        .unwrap_or(false)
     });
     Ok(pass)
 }
@@ -279,7 +286,9 @@ pub trait Instance {
     /// Default: nothing, for an Instance that does not route by cost.
     fn observe(&mut self, _seen: &crate::engine::policy::Observation) {}
     /// The tier this Instance would route to, if it routes by measured cost.
-    fn route(&self) -> Option<usize> { None }
+    fn route(&self) -> Option<usize> {
+        None
+    }
 }
 
 /// The Step bounds the owner asks for: no token ceiling, the owner's row batch.
@@ -319,7 +328,11 @@ pub fn post<I: Instance + ?Sized>(instance: &mut I, now: u64) -> Result<usize> {
 /// `ack` runs for each event after its token is recorded, because the next
 /// Step may not become eligible before this one is acknowledged. It returns
 /// how many events were seen.
-pub fn poll<I: Instance + ?Sized>(instance: &mut I, events: &mut [Option<Event>], now: u64) -> Result<usize> {
+pub fn poll<I: Instance + ?Sized>(
+    instance: &mut I,
+    events: &mut [Option<Event>],
+    now: u64,
+) -> Result<usize> {
     let Some(count) = instance.poll(events)? else {
         return Ok(0);
     };
@@ -333,7 +346,11 @@ pub fn poll<I: Instance + ?Sized>(instance: &mut I, events: &mut [Option<Event>]
 ///
 /// In this order, because a Step that fenced frees the channel its next Step
 /// needs; posting first would make every Instance wait one turn per token.
-pub fn turn<I: Instance + ?Sized>(instance: &mut I, events: &mut [Option<Event>], now: u64) -> Result<Turn> {
+pub fn turn<I: Instance + ?Sized>(
+    instance: &mut I,
+    events: &mut [Option<Event>],
+    now: u64,
+) -> Result<Turn> {
     let polled = poll(instance, events, now)?;
     let posted = post(instance, now)?;
     Ok(Turn { polled, posted })
@@ -434,7 +451,9 @@ pub fn post_rotating(
         let id = all[index].id;
         let count = post_one(id)?;
         if count > 0 {
-            let in_flight = all[index].in_flight.saturating_add(count.min(u32::MAX as u64) as u32);
+            let in_flight = all[index]
+                .in_flight
+                .saturating_add(count.min(u32::MAX as u64) as u32);
             all[index].in_flight = in_flight;
             *cursor = id;
             posted += count as usize;
@@ -480,9 +499,8 @@ pub fn post_ranked(
     for at in 0..count {
         order[at] = (start + at) % all.len();
     }
-    let priority = |index: usize| -> u8 {
-        rank(&all[index]).map(&rank_priority).unwrap_or(u8::MAX)
-    };
+    let priority =
+        |index: usize| -> u8 { rank(&all[index]).map(&rank_priority).unwrap_or(u8::MAX) };
     // Insertion sort over at most `MAX_CANDIDATES`: no allocation, stable, and
     // the rotation order inside one priority is preserved.
     for at in 1..count {
@@ -522,7 +540,9 @@ pub fn post_ranked(
         let id = all[index].id;
         let count = post_one(id)?;
         if count > 0 {
-            let in_flight = all[index].in_flight.saturating_add(count.min(u32::MAX as u64) as u32);
+            let in_flight = all[index]
+                .in_flight
+                .saturating_add(count.min(u32::MAX as u64) as u32);
             all[index].in_flight = in_flight;
             *cursor = id;
             posted += count as usize;
@@ -769,7 +789,10 @@ pub fn order_events(slots: &mut [Option<Event>]) -> usize {
     // Packing left the first `written` slots occupied, so `order` can work on
     // them where they are.
     let mut packed = [Event {
-        handle: crate::Handle { slot: 0, generation: 0 },
+        handle: crate::Handle {
+            slot: 0,
+            generation: 0,
+        },
         request: 0,
         session: 0,
         token: 0,
@@ -899,17 +922,32 @@ pub unsafe fn pass_once(now: u64) -> bool {
         runlists: crate::gpu::runlist::Runlists::provisioned(),
         connections: [Connection::EMPTY; CONNECTIONS],
         input: [0; INPUT_BYTES],
-        requests: [crate::server::body::Request { id: 0, tokens: 0, budget: 0, prompt: &[] };
-            crate::server::body::MAX_REQUESTS],
+        requests: [crate::server::body::Request {
+            id: 0,
+            tokens: 0,
+            budget: 0,
+            prompt: &[],
+        }; crate::server::body::MAX_REQUESTS],
         words: [0; crate::server::http::BODY_BYTES / 4],
-        handles: [crate::Handle { slot: 0, generation: 0 }; crate::server::body::MAX_REQUESTS],
+        handles: [crate::Handle {
+            slot: 0,
+            generation: 0,
+        }; crate::server::body::MAX_REQUESTS],
         output: [0; OUTPUT_BYTES],
         session: 1,
     });
     // Serving comes before the pass, because a Request admitted here may post
     // in it - the C cycle admitted before posting for the same reason.
-    let served = serve(&mut live.connections, &mut live.input, &mut live.requests,
-        &mut live.words, &mut live.handles, &mut live.output, &mut live.session, now);
+    let served = serve(
+        &mut live.connections,
+        &mut live.input,
+        &mut live.requests,
+        &mut live.words,
+        &mut live.handles,
+        &mut live.output,
+        &mut live.session,
+        now,
+    );
     let mut candidates = [Candidate {
         id: 0,
         state: 0,
@@ -928,7 +966,10 @@ pub unsafe fn pass_once(now: u64) -> bool {
         candidates[count] = Candidate {
             id: info.id,
             state: info.state as u8,
-            channel: <crate::engine::owner::gpu_step::Gpu as crate::engine::objects::Engine>::channel(&instance.engine),
+            channel:
+                <crate::engine::owner::gpu_step::Gpu as crate::engine::objects::Engine>::channel(
+                    &instance.engine,
+                ),
             in_flight: u32::from(instance.step_in_flight()),
         };
         count += 1;
@@ -940,9 +981,11 @@ pub unsafe fn pass_once(now: u64) -> bool {
     let pass = pass(
         &mut candidates[..count],
         &mut (),
-        |_, id| crate::engine::owner::registry::get(id)
-            .ok()
-            .map(|instance| instance as &mut dyn Instance),
+        |_, id| {
+            crate::engine::owner::registry::get(id)
+                .ok()
+                .map(|instance| instance as &mut dyn Instance)
+        },
         &mut live.events,
         &live.runlists,
         &mut live.posted_at,
@@ -965,14 +1008,12 @@ fn drain(
     output: &mut [u8],
     now: u64,
 ) -> bool {
-    let mut net = crate::platform::net::Net { now, _marker: core::marker::PhantomData };
-    let drained = crate::server::serve::drain(
-        &mut net,
-        connections,
-        events,
-        output,
-        |_, _| Some(0),
-    );
+    let mut net = crate::platform::net::Net {
+        now,
+        _marker: core::marker::PhantomData,
+    };
+    let drained =
+        crate::server::serve::drain(&mut net, connections, events, output, |_, _| Some(0));
     drained.map(|written| written > 0).unwrap_or(false)
 }
 
@@ -1017,14 +1058,19 @@ fn serve(
         if !*core::ptr::addr_of!(UP) {
             let status = crate::platform::net::bring_up(connections.len() as u32, now);
             if status != 0 {
-                crate::platform::envelope::write_str(c"ROLE_NET_INIT_ERROR code=\n".as_ptr().cast());
+                crate::platform::envelope::write_str(
+                    c"ROLE_NET_INIT_ERROR code=\n".as_ptr().cast(),
+                );
                 crate::platform::envelope::role_hex((-status) as u64);
                 crate::platform::envelope::write_str(c"\n".as_ptr().cast());
             }
             *core::ptr::addr_of_mut!(UP) = true;
         }
     }
-    let mut net = crate::platform::net::Net { now, _marker: core::marker::PhantomData };
+    let mut net = crate::platform::net::Net {
+        now,
+        _marker: core::marker::PhantomData,
+    };
     if !matches!(net.poll(), Ok(true)) && connections.iter().all(|c| !c.used) {
         return false;
     }
@@ -1036,8 +1082,8 @@ fn serve(
     if let Ok(read) = crate::server::serve::read(&mut net, connections, input, now) {
         moved += read;
     }
+    moved += crate::server::serve::control_reply(&mut net, connections, output).unwrap_or(0);
     moved += admit_ready(connections, input, requests, words, handles, now);
-    let _ = output;
     moved != 0
 }
 
@@ -1085,7 +1131,14 @@ fn admit_ready(
         };
         let session = connections[index].session;
         if let Ok((admitted, _)) = crate::server::serve::admit_body(
-            instance, session, now, &mut connections[index], input, requests, words, handles,
+            instance,
+            session,
+            now,
+            &mut connections[index],
+            input,
+            requests,
+            words,
+            handles,
         ) {
             moved += admitted;
         }

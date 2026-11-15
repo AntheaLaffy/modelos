@@ -8,10 +8,10 @@
 //! set of connections and buffers is the only one there is.
 
 use crate::engine::objects::{Engine, Event, Handle, Instance};
+use crate::engine::owner_loop::{Connection, Phase};
 use crate::server::body::{self, Request};
 use crate::server::event;
 use crate::server::http::{self, Progress, Route};
-use crate::engine::owner_loop::{Connection, Phase};
 use crate::{Error, Result};
 
 /// The transport a serving pass reads and writes. The production
@@ -113,14 +113,22 @@ where
     // caller's storage keeps its own lifetime: only the batch bound and the
     // handles leave here.
     let (admitted, refused, count) = {
-        let mut storage: [Request<'_>; 128] =
-            [Request { id: 0, tokens: 0, budget: 0, prompt: &[] }; 128];
+        let mut storage: [Request<'_>; 128] = [Request {
+            id: 0,
+            tokens: 0,
+            budget: 0,
+            prompt: &[],
+        }; 128];
         let batch = scratch.len().min(storage.len());
         // The body starts after a variable-length head, so it is not
         // word-aligned; `align` copies it into the caller's words.
         let count_words = body::align(slice, scratch_words)?;
-        let decoded = body::decode_words(&scratch_words[..count_words], slice, batch,
-            &mut storage[..batch])?;
+        let decoded = body::decode_words(
+            &scratch_words[..count_words],
+            slice,
+            batch,
+            &mut storage[..batch],
+        )?;
         let (admitted, refused) =
             super::admit::admit(instance, session, now, decoded.requests, handles)?;
         (admitted, refused, decoded.requests.len())
@@ -269,3 +277,49 @@ pub trait Flush {
 #[cfg(test)]
 #[path = "serve_tests.rs"]
 mod tests;
+
+/// Answer the existing stats route even before a model is activated. This
+/// reports only the actual control plane; it never fabricates model counters,
+/// tokens, initialized resources or Ready. One bounded write per connection.
+pub fn control_reply(
+    t: &mut impl Transport,
+    connections: &mut [Connection],
+    out: &mut [u8],
+) -> Result<usize> {
+    let body = b"{\"control_plane\":true}";
+    let head = http::content_length(body.len(), out).ok_or(Error::Capacity)?;
+    if head + body.len() > out.len() {
+        return Err(Error::Capacity);
+    }
+    out[head..head + body.len()].copy_from_slice(body);
+    let bytes = head + body.len();
+    let mut moved = 0;
+    for (index, c) in connections.iter_mut().enumerate() {
+        if !c.used || c.phase != Phase::Body || c.route != http::Route::Stats || c.body != 0 {
+            continue;
+        }
+        if c.tx_have == 0 {
+            c.tx_have = bytes;
+            c.tx_sent = 0;
+        }
+        if c.tx_have != bytes || c.tx_sent > bytes {
+            return Err(Error::State);
+        }
+        match t.write(index as u32, &out[c.tx_sent..bytes]) {
+            Ok(n) if n <= bytes - c.tx_sent => {
+                c.tx_sent += n;
+                moved += usize::from(n > 0);
+            }
+            Err(Error::State) => continue,
+            _ => {
+                c.phase = Phase::Lost;
+                continue;
+            }
+        }
+        if c.tx_sent == bytes {
+            c.served = true;
+            c.restart();
+        }
+    }
+    Ok(moved)
+}

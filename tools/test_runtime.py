@@ -51,13 +51,21 @@ def unit(args):
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", nargs="?", default="unit",
-                        choices=["unit", "cpu", "gpu", "perf", "smoke"])
+                        choices=["unit","boot","cpu","gpu","perf","smoke"])
     parser.add_argument("--output", type=Path)
     parser.add_argument("--build", type=Path, default=paths["build"])
     parser.add_argument("--config", type=Path)
     parser.add_argument("--wait", action="store_true")
     parser.add_argument("--loss", type=float, default=0)
+    parser.add_argument("--dry-run",action="store_true",help="Describe a focused boot diagnostic without submitting it")
     args = parser.parse_args(argv)
+    if args.suite=="boot":
+        if args.config is not None or args.build.resolve()!=paths["build"].resolve():parser.error("boot uses the one canonical build, with no benchmark config")
+        from eval.boot import main as boot
+        options=["--output",str(args.output)]if args.output else[]
+        if args.dry_run:options.append("--dry-run")
+        return boot(options)
+    if args.dry_run:parser.error("--dry-run here describes the focused boot diagnostic; bench run has its own dry-run")
     if args.suite == "unit":
         return unit(args)
     if args.suite == "smoke":
