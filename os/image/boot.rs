@@ -42,15 +42,13 @@ fn u64at(b: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(b[at..at + 8].try_into().unwrap())
 }
 fn crc(bytes: &[u8]) -> u32 {
-    let mut c = !0u32;
-    for (i, &b) in bytes.iter().enumerate() {
-        c ^= if (12..16).contains(&i) { 0 } else { b as u32 };
-        for _ in 0..8 {
-            c = (c >> 1) ^ (0xedb88320u32 & (c & 1).wrapping_neg());
-        }
-    }
-    !c
+    let mut c = super::checksum::Crc32::new();
+    c.update(&bytes[..12]);
+    c.update(&[0; 4]);
+    c.update(&bytes[16..]);
+    c.value()
 }
+
 impl<'a> BootCatalogue<'a> {
     /// The platform first reads the32-byte prefix, then the exact declared
     /// header bytes under one retained disk/read lease. Payload CRC and actual

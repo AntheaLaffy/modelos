@@ -4,10 +4,7 @@
 //!
 //! This module performs no allocation, GPU work or transport selection. The
 //! bounded reader retains its original source and RAM even when a read fails.
-use core::{
-    mem::size_of,
-    ptr,
-};
+use core::{mem::size_of, ptr};
 
 const INVALID: i32 = -22;
 const UNSUPPORTED: i32 = -95;
@@ -198,7 +195,7 @@ fn locate(page: &[u8], disk_bytes: u64) -> Result<Locator> {
 #[derive(Clone, Copy)]
 pub struct NativeDirectory<'a> {
     header: Header,
-    disk_bytes:u64,
+    disk_bytes: u64,
     data: &'a [u8],
 }
 impl<'a> NativeDirectory<'a> {
@@ -261,7 +258,11 @@ impl<'a> NativeDirectory<'a> {
     }
     fn parse(data: &'a [u8], image: &ModelHeader) -> Result<Self> {
         let h: Header = record(data, 0)?;
-        let d = Self { header: h, data, disk_bytes:image.bytes };
+        let d = Self {
+            header: h,
+            data,
+            disk_bytes: image.bytes,
+        };
         let epsilon = h.epsilon_bits;
         let programs =
             u64::from(h.tensors) + u64::from(h.tensor_count) * size_of::<TensorRecord>() as u64;
@@ -377,7 +378,9 @@ impl<'a> NativeDirectory<'a> {
         }
         Ok(d)
     }
-    pub fn metadata(&self) -> Header { self.header }
+    pub fn metadata(&self) -> Header {
+        self.header
+    }
     pub fn tensor_named(&self, name: &[u8]) -> Result<Tensor<'a>> {
         for i in 0..self.header.tensor_count {
             if self.string(self.tensor_record(i)?.name)? == name {
@@ -386,8 +389,6 @@ impl<'a> NativeDirectory<'a> {
         }
         Err(INVALID)
     }
-
-
 }
 /// Header admission precedes any live allocation. The actual opened disk's
 /// capacity is authoritative, independently for every selected model.
@@ -397,12 +398,15 @@ pub struct NativeHeader {
     directory: Locator,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FileRange { pub offset: u64, pub bytes: u64 }
+pub struct FileRange {
+    pub offset: u64,
+    pub bytes: u64,
+}
 /// Admitted catalogue key, whole model-disk size and declared capacity.
 /// Directory length and disk size are not substitutes for model identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Envelope {
-    pub key:u64,
+    pub key: u64,
     pub bytes: u64,
     pub layers: u32,
     pub hidden: u32,
@@ -417,20 +421,37 @@ pub struct Envelope {
 }
 impl NativeHeader {
     pub fn parse(page: &[u8], disk_bytes: u64) -> Result<Self> {
-        if page.len() != 4096 { return Err(INVALID); }
-        Ok(Self { raw: record(page, 0)?, directory: locate(page, disk_bytes)? })
+        if page.len() != 4096 {
+            return Err(INVALID);
+        }
+        Ok(Self {
+            raw: record(page, 0)?,
+            directory: locate(page, disk_bytes)?,
+        })
     }
     pub fn directory(&self) -> FileRange {
-        FileRange { offset: self.directory.offset, bytes: self.directory.bytes }
+        FileRange {
+            offset: self.directory.offset,
+            bytes: self.directory.bytes,
+        }
     }
     pub fn weights(&self) -> FileRange {
-        FileRange { offset: self.raw.weights_offset, bytes: self.raw.weights_bytes }
+        FileRange {
+            offset: self.raw.weights_offset,
+            bytes: self.raw.weights_bytes,
+        }
     }
     pub fn rotary(&self) -> FileRange {
-        FileRange { offset: self.raw.rope_offset, bytes: self.raw.rope_bytes }
+        FileRange {
+            offset: self.raw.rope_offset,
+            bytes: self.raw.rope_bytes,
+        }
     }
     pub fn programs(&self) -> FileRange {
-        FileRange { offset: self.raw.programs_offset, bytes: self.raw.programs_bytes }
+        FileRange {
+            offset: self.raw.programs_offset,
+            bytes: self.raw.programs_bytes,
+        }
     }
     /// The declared capacity envelope, read from the Image's own header.
     /// These are the words the C engine took from the loaded source, and they
@@ -439,7 +460,9 @@ impl NativeHeader {
         self.bind(directory)?.envelope()
     }
     pub fn bind<'a>(&self, directory: &'a [u8]) -> Result<NativeDirectory<'a>> {
-        if directory.len() as u64 != self.directory.bytes { return Err(INVALID); }
+        if directory.len() as u64 != self.directory.bytes {
+            return Err(INVALID);
+        }
         NativeDirectory::parse(directory, &self.raw)
     }
 }
@@ -452,7 +475,7 @@ impl<'a> NativeDirectory<'a> {
             return Err(INVALID);
         }
         Ok(Envelope {
-            key:h.key,
+            key: h.key,
             bytes: self.disk_bytes,
             layers: h.layers,
             hidden: h.hidden,
@@ -466,11 +489,15 @@ impl<'a> NativeDirectory<'a> {
             rows: h.rows,
         })
     }
-    pub fn name(&self) -> Result<&'a [u8]> { self.string(self.header.name) }
+    pub fn name(&self) -> Result<&'a [u8]> {
+        self.string(self.header.name)
+    }
     pub fn program_named(&self, role: &[u8]) -> Result<Program<'a>> {
         for i in 0..self.header.program_count {
             let p = self.program(i)?;
-            if p.role == role { return Ok(p); }
+            if p.role == role {
+                return Ok(p);
+            }
         }
         Err(INVALID)
     }
@@ -479,7 +506,7 @@ impl<'a> NativeDirectory<'a> {
 mod directory;
 
 mod activation;
-pub use activation::{GraphActivation,GraphBank,GraphLoad,GraphSource};
+pub use activation::{GraphActivation, GraphBank, GraphLoad, GraphSource};
 
 mod tensors;
 
@@ -487,44 +514,57 @@ mod graphs;
 
 // The module root is the Rust interface. Parsed views borrow the immutable
 // Image, while allocation, activation Steps and retirement belong to Engine.
-pub use directory::{Directory, Description, Part, ProgramBank, Alias};
 pub use activation::{ActivationPlan, Load, LoadKind};
-pub use graphs::{Graphs, Template as GraphTemplate, Push as GraphPush,
-    Context as ProgramContext, Qmd as GraphQmd, Counter as GraphCounter,
-    Fence as GraphFence, Wait as GraphWait};
-pub use tensors::{Tensors, Bank as TensorBank, Span as TensorSpan, InitSpan, Initialization};
+pub use directory::{Alias, Description, Directory, Part, ProgramBank};
+pub use graphs::{
+    Context as ProgramContext, Counter as GraphCounter, Fence as GraphFence, Graphs,
+    Push as GraphPush, Qmd as GraphQmd, Template as GraphTemplate, Wait as GraphWait,
+};
+pub use tensors::{Bank as TensorBank, InitSpan, Initialization, Span as TensorSpan, Tensors};
 
 mod payload;
 pub use payload::ProgramPayload;
 
 mod binding;
-pub use binding::{NativeBinding, MappedPart, BoundTensor};
-
+pub use binding::{BoundTensor, MappedPart, NativeBinding};
 
 /// Program representation, independent of the catalogue's model identity.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImageFormat { Native=1, Graph=2 }
+pub enum ImageFormat {
+    Native = 1,
+    Graph = 2,
+}
 impl TryFrom<u32> for ImageFormat {
-    type Error=i32;
-    fn try_from(value:u32)->core::result::Result<Self,i32> {
-        match value {1=>Ok(Self::Native),2=>Ok(Self::Graph),_=>Err(-22)}
+    type Error = i32;
+    fn try_from(value: u32) -> core::result::Result<Self, i32> {
+        match value {
+            1 => Ok(Self::Native),
+            2 => Ok(Self::Graph),
+            _ => Err(-22),
+        }
     }
 }
 
 mod weights;
-pub use weights::{WeightPlan, mos_image_weight_plan};
-
+pub use weights::{mos_image_weight_plan, WeightPlan};
 
 mod bank_binding;
-pub use bank_binding::{BankBinding,BankObject,BoundRange};
+pub use bank_binding::{BankBinding, BankObject, BoundRange};
 
 mod boot;
-pub use boot::{BootCatalogue,ModelSource,Segment as BootSegment,Arena as BootArena,
-    RamDescriptor as BootRamDescriptor,RamSource as BootRamSource};
+pub use boot::{
+    Arena as BootArena, BootCatalogue, ModelSource, RamDescriptor as BootRamDescriptor,
+    RamSource as BootRamSource, Segment as BootSegment,
+};
 
 mod sources;
-pub use sources::{Sources,SourceObject};
+pub use sources::{SourceObject, Sources};
 
 /// Original system boot placements and payload Ops bound to canonical Memory/Step.
 pub mod boot_memory;
+
+/// Shared original Image checksum, including bounded payload verification.
+pub mod checksum;
+/// Checked original GPT partition geometry; no storage driver.
+pub mod gpt;

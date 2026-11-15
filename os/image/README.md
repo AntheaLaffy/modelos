@@ -58,3 +58,8 @@ prefix, exposes original RAM arena/internal-payload descriptors and identifies
 the unique bootstrap Program without a fixed PA. Image activation’s boot_memory::Scope imports
 those extents in the same allocator before payload writes; neither catalogue
 parse nor original pins prove initialized bytes, boot or model Ready.
+
+The firmware namespace is GPT/ESP, not a model-header-at-LBA0 disk.
+`gpt::Header` admits the unique original ModelOS Image extent with CRC/range
+checks; its same SourceExtent feeds the existing queue. `checksum::Crc32`
+is shared by GPT, system metadata and bounded logical payload verification.

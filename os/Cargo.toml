@@ -154,3 +154,7 @@ path = "../tests/boot_memory.rs"
 [[test]]
 name = "cpu_mmio"
 path = "../tests/cpu_mmio.rs"
+
+[[test]]
+name = "image_partition"
+path = "../tests/image_partition.rs"
