@@ -1,5 +1,7 @@
 # bench
 
+## What it is
+
 Scenes, the runner that executes them, and the tables they produce. One
 experiment is a scene; the manifest names the data it loads; a run writes a job
 directory whose rows the tables read back.

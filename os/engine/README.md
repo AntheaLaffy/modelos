@@ -1,5 +1,7 @@
 # Request execution
 
+## What it is
+
 `owner_loop::pass_once(&mut Live, now)` is the engine's public running pass.
 The server owns admission/transport and calls it between input and output.
 The pass polls original in-flight Instances, refreshes their actual channel
@@ -8,14 +10,23 @@ Missing or overflowed owners forbid dispatch. Counters report accepted
 submissions; a refusal returns its error without a guessed-shape retry.
 Fenced publications remain available even if a later post refuses.
 
+## Public interface
+
+`Step`, `Op`, `Device`, `Worker`, `owner_loop::pass_once`, and the CPU role
+contract's `CpuKernels`.
+
 `Step` and `Device` share the original ordered Ops and completion tickets.
 `ModelGpu` binds the Image's original Program builders and uses the same Step,
 channel, immutable Work, readback and Commit. `CpuQueue`, `CpuDevice` and Worker
 provide the CPU role contract; production math remains in its upstream objects.
+## Depends on
+
 `owner/` owns charged Instance lifetime metadata. Memory owns objects, version
 and reuse; devices own DMA/fences; model adapters in `models` own operands, compilation and math.
 The engine retains the generic Instance handoff; Qwen input/compiler storage
 is `models::qwen3::execution`, with no compatibility module in the engine.
+
+## Test
 
 ```sh
 CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo cargo test --manifest-path os/Cargo.toml --lib engine::owner_loop::tests

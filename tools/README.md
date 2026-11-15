@@ -1,5 +1,7 @@
 # tools
 
+## What it is
+
 Build, path and repository scripts. Nothing here runs inside the Image: each
 tool reads the tree, the build directory or the retained evidence, and writes a
 receipt, a report or an artifact.

@@ -1,5 +1,7 @@
 # os/platform
 
+## What it is
+
 Boot glue and the machine-level envelope: the ordered boot stages, the entry
 assembly calls into, the serial line, the clock, the zero page, the object RAM
 pool, the processor state and the AP startup sequence, and the bounded wait the

@@ -1,5 +1,7 @@
 # eval
 
+## What it is
+
 The evaluation harness: one controller for a VM run, the guest launcher, the
 baselines and counters, and the Step replay that prices a recorded job without a
 device. It is the layer under `./modelos bench`, `./modelos perf` and

@@ -1,5 +1,7 @@
 # os/server
 
+## What it is
+
 The HTTP/SSE server inside the Image: connection storage, head parsing, body
 decoding, admission into an Instance, and the text path.
 
