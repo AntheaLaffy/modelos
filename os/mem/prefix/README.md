@@ -1,0 +1,23 @@
+# Prefix state
+
+The parent module holds the one exact-token radix, dependency keys, leases and
+tier accounting. Snapshot contains no second cache or allocator. Its backing
+is a charged Object from the same ObjectMemory used by every other Op.
+
+Snapshot preparation copies the immutable schema into the Object's prefix and
+pins that Object. SAVE publishes a ready descriptor only on the exact Engine
+Step ticket, successful device completion and unchanged frozen Commit. RESTORE
+requires the same logical Instance identity and exact retained schema. Neither
+operation posts or polls a device or publishes a model Version itself.
+
+Mismatched tickets, stale versions and failed copies retain ownership. Known
+terminal errors can be discarded after drainage; cancellation before posting
+has an explicit unsafe no-accepted-work contract. ObjectMemory::try_unpin
+returns the exact lease on failure. A ready Snapshot still owns its Object;
+its original radix entry/readers and every mapping retire before Memory frees it.
+
+Disk/RAM Moves use the existing Move and post/poll devices. The frame must be
+back in RAM with its mapping and data fences complete before restoration.
+Opaque provider/mapped C-vtables and their duplicate polling phases are deleted.
+Typed Step metadata is present; serving integration, charged radix ownership
+ports and actual GPU/Disk first use of this new path remain pending.

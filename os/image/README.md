@@ -1,27 +1,28 @@
 # Model Image
 
-NativeHeader validates the selected disk's header and capacity before live
-allocation. Its directory range is read by the Engine's activation Step.
-NativeDirectory borrows the checked immutable bytes and exposes named Tensor
-and original Program sources. NativeHeader::bind validates those bytes against
-the same header; it neither substitutes a catalogue nor embeds a model shape.
+NativeHeader checks the selected disk header and actual capacity before live
+allocation. Its directory range is read by the Engine activation Step.
+NativeDirectory borrows that admitted immutable directory and exposes named
+Tensor and original Program sources. NativeBinding borrows actual non-Copy
+MMU-fenced Mapping owners. A tensor crossing physical parts requires continuous
+actual VA. A large leaf can have a4KiB tail. Neither copied mapping metadata
+nor a nominal captured alias is a mapping ownership proof.
 
-ActivationPlan supplies weight, rotary and module ranges. The Engine owns
-submission, completion, cancellation and initial state publication. Image has
-no separate activation owner or polling loop.
+Directory admits the initialized graph Image. Program banks, Tensor/control
+initialization spans, Graph templates and opaque architecture/state parts all
+borrow the same immutable backing. GraphTemplate exposes original QMDs,
+pushbuffers, counters, wait edges and ranks without materializing a second
+pointer table. Initialization is zero fill, Image payload or selected source
+disk; the Image does not own an allocator, transport or polling loop.
 
-NativeBinding borrows an Instance's retained fenced MappingView records. It
-resolves tensors over physical parts only when their actual GPU aliases are
-continuous. A Move or unmap must end that borrow before replacing the mapping.
-The caller retains the Object generation and mapping tickets until its final
-Step drains; constructing a view does not acquire or fence device resources.
-Qwen3 tensor names, layer shapes and architecture semantics live in models/.
+ActivationPlan supplies Native source ranges to the same Engine Step. The
+Engine owns allocation, submission, cancellation, initial state publication
+and retirement. Old loader callbacks, C owner-layout tables and fixed native
+descriptor capacities are deleted. Architecture facts and argument composition
+are in models/; state schema, Commit and snapshots remain in Memory.
 
-The graph directory, graph binding and initialized-data loader still contain
-legacy raw-pointer adapters; their replacement is pending. The direct Native
-interface does not use those adapters. Runtime compilation and GPU first use
-of the new Rust path are pending; previous C-runtime results do not qualify it.
-
-Cross-module checks are tests/native_image.rs and tests/test_native_descriptor.py.
-They read only the header/directory of the current sole model Images, with CPU
-mapping fixtures. They claim admission and address checking, not GPU execution.
+CPU checks use the sole os crate: tests/native_image.rs exercises actual
+ObjectMemory/PTE transactions against mock completion, and the host decoders
+read the current sole model Images. These checks establish metadata, address
+and lifetime rules, not GPU execution. The new Rust archive has compiled;
+full platform binding, boot and serving are still pending.
