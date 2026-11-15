@@ -266,6 +266,9 @@ pub unsafe extern "C" fn role_core_init(slot: u32) {
         base: core::ptr::addr_of!(IDT) as u64,
     };
     core::arch::asm!("lidt [{}]", in(reg) &idt, options(nostack, preserves_flags));
+    // Each fixed role core owns its FPU permanently. Enable YMM before any
+    // production CPU Op; there is no task/FPU state to save or restore.
+    crate::engine::enable_role_fpu().expect("CPU lacks the production AVX2 kernel ISA");
     // PAT slot 4 is write-combining, for the GPU's BAR1 aperture, which the
     // direct map reaches with that attribute.
     const PAT_MSR: u32 = 0x277;
