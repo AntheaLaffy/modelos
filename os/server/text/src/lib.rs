@@ -1,4 +1,4 @@
-//! C/Wasm entrypoints for the same Hugging Face tokenizer used by SGLang.
+//! Native entrypoints for the same Hugging Face tokenizer used by SGLang.
 //! The host serializes calls; no tokenizer algorithm or vocabulary is authored.
 use serde::Serialize;
 use std::io::{Cursor, Write};
@@ -46,24 +46,10 @@ fn tokenizers() -> &'static Mutex<Vec<&'static Tokenizer>> {
 }
 static REQUESTS: Mutex<Vec<Option<Request>>> = Mutex::new(Vec::new());
 
-#[cfg(target_arch = "wasm32")]
-#[link(wasm_import_module = "env")]
-extern "C" {
-    fn mos_random_fill(destination: *mut u8, bytes: usize) -> i32;
-    fn mos_cpu_clock_ns() -> u64;
-}
-#[cfg(target_arch = "wasm32")]
-#[no_mangle]
-unsafe extern "Rust" fn __getrandom_v03_custom(
-    destination: *mut u8,
-    bytes: usize,
-) -> Result<(), getrandom::Error> {
-    if mos_random_fill(destination, bytes) == 0 {
-        Ok(())
-    } else {
-        Err(getrandom::Error::UNSUPPORTED)
-    }
-}
+// The host library keeps its normal OS backend. Only the role staticlib
+// provides std's libc entropy call through the same upstream hardware backend.
+#[cfg(feature="freestanding")]
+mod entropy;
 
 /// `mos_text_alloc`: a `bytes`-sized buffer the caller owns, freed with
 /// `mos_text_free`.
@@ -247,14 +233,7 @@ fn clock() -> u64 {
     if !PROFILE_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
         return 0;
     }
-    #[cfg(target_arch = "wasm32")]
-    {
-        unsafe { mos_cpu_clock_ns() }
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        0
-    }
+    0
 }
 fn account(component: usize, begin: u64) {
     if begin != 0 {

@@ -7,6 +7,10 @@ license = "MIT"
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+# The role has hardware entropy, without Linux system calls.
+freestanding = []
+
 [dependencies]
 tokenizers = { version = "=0.23.2", default-features = false, features = ["fancy-regex"] }
 getrandom = "=0.3.4"

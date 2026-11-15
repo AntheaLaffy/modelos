@@ -17,6 +17,21 @@ os/server/text/build.sh
 It takes no output-directory argument. There is no Wasm step, no WABT, no
 generated C, and no `bridge.h`.
 
+The role staticlib enables `freestanding` and the pinned getrandom crate's
+upstream `rdrand` backend. Its existing CPUID/self-test and hardware failure
+checks supply both ahash and std's libc entropy entry; no Linux entropy syscall
+is assumed. The normal host library uses its OS backend. A hardware refusal
+remains an error, never a fixed seed. The focused CPU check is:
+
+```sh
+RUSTFLAGS='--cfg getrandom_backend="rdrand"' CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo \
+  cargo test --manifest-path os/server/text/Cargo.toml --features freestanding --lib entropy::tests
+```
+
+This verifies host hardware fill and ABI bounds, not guest initialization or
+model arithmetic. The next original native-request guest supplies that receipt.
+
+
 ## What the component does
 
 Hugging Face `tokenizers` 0.23.2 supplies the BPE encoder and the streaming

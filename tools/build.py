@@ -228,10 +228,16 @@ def main():
         # `-Zbuild-std` because the flag has to reach `core` itself: a
         # precompiled std still carries its own jump tables, which is exactly
         # the switch objtool cannot follow.
-        subprocess.run(["cargo","rustc","--locked","--release", "--target="+HOST,
+        # This guest supplies no Linux getrandom syscall. Use upstream's
+        # CPUID-checked RDRAND backend, also shared by std's libc entropy call.
+        text_flags='-Cjump-tables=no --cfg getrandom_backend="rdrand"'
+        text_command=["cargo","rustc","--locked","--release", "--target="+HOST,
             "-Zbuild-std=std,panic_abort", "--manifest-path",
-            str(ROOT/"os/server/text/Cargo.toml"),"--lib","--crate-type","staticlib"],
-            cwd=ROOT,env=dict(env,RUSTFLAGS="-Cjump-tables=no"),check=True)
+            str(ROOT/"os/server/text/Cargo.toml"),"--features","freestanding",
+            "--lib","--crate-type","staticlib"]
+        record['text']=dict(command=text_command,rustflags=text_flags,
+            entropy_backend="upstream getrandom0.3.4 RDRAND; no Linux syscall")
+        subprocess.run(text_command,cwd=ROOT,env=dict(env,RUSTFLAGS=text_flags),check=True)
         text_archive=build/"cargo"/HOST/"release"/"libmodelos_production_text.a"
         # The CPU lane's Rust adapter calls the unchanged vendor kernels.
         # This is their sole producer/output; it runs under these same two EX

@@ -33,8 +33,8 @@ install -m 755 "$CARGO_TARGET_DIR/release/libmodelos_production_text.so" \
 # The role image's object: the same crate, built the way the role runtime is
 # (`kernel/role`) - a staticlib on the host target with `panicking = abort`,
 # which is what the image links. No wasm, no C, no second implementation.
-cargo rustc --locked --release \
-    --manifest-path "$source_dir/Cargo.toml" --lib --crate-type staticlib
+RUSTFLAGS='--cfg getrandom_backend="rdrand"' cargo rustc --locked --release \
+    --manifest-path "$source_dir/Cargo.toml" --features freestanding --lib --crate-type staticlib
 install -m 644 "$CARGO_TARGET_DIR/release/libmodelos_production_text.a" \
     "$out/text-aot.a"
 echo "built $out/libmodelos-text.so and $out/text-aot.a"

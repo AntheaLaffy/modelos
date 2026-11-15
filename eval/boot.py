@@ -138,7 +138,7 @@ def worker(job):
                             result['after_cores'] = dict(
                                 registers=vm.qmp('human-monitor-command',{'command-line':'info registers'}),
                                 cpus=vm.qmp('human-monitor-command',{'command-line':'info cpus'}))
-                        if 'ROLE_EXCEPTION' in log or 'ROLE_PANIC' in log:raise RuntimeError('Rust guest fault; see retained serial log')
+                        if any(marker in log for marker in ('ROLE_EXCEPTION','ROLE_PANIC','ROLE_ABORT')):raise RuntimeError('Rust guest fault or abort; see retained serial log')
                         if vm.poll()is not None:raise RuntimeError('Guest exited before first HTTP response')
                         if any(marker in log for marker in config['failures']):
                             result['pci']=vm.qmp('human-monitor-command',{'command-line':'info pci'})
