@@ -314,4 +314,58 @@ mod tests {
         assert_eq!(owner.poll().unwrap().unwrap().ticket, ticket(2));
         assert!(!worker.run_one(&mut kernels));
     }
+
+    #[test]
+    fn the_pool_moves_to_the_next_worker_when_one_ring_is_full() {
+        // Two one-slot rings. The pool must not report Busy while another
+        // worker has room: a busy first ring is not a busy pool.
+        let mut a = CpuQueue::<1>::new();
+        let mut b = CpuQueue::<1>::new();
+        let (mut device_a, _) = a.split().unwrap();
+        let (mut device_b, _) = b.split().unwrap();
+        let mut workers = [device_a, device_b];
+        let mut pool = CpuPool::new(&mut workers).unwrap();
+        let op = |i| Op::Cpu {
+            kernel: 4,
+            args: 8192,
+            rows: Rows { first: i, count: 1 },
+        };
+        let ticket = |i| Ticket { step: 9, op: i };
+        assert_eq!(pool.post(ticket(0), &op(0), &[]), Ok(Posted::Accepted));
+        assert_eq!(
+            pool.post(ticket(1), &op(1), &[]),
+            Ok(Posted::Accepted),
+            "the first ring is full, the second is not"
+        );
+        assert_eq!(
+            pool.post(ticket(2), &op(2), &[]),
+            Ok(Posted::Busy),
+            "both rings full is the only Busy"
+        );
+    }
+
+    #[test]
+    fn an_empty_pool_is_refused() {
+        let mut none: [CpuDevice<'_, 1>; 0] = [];
+        assert_eq!(
+            CpuPool::<1>::new(&mut none).err(),
+            Some(Error::Invalid)
+        );
+    }
+
+    #[test]
+    fn an_occupied_ring_cannot_be_split_again() {
+        let mut queue = CpuQueue::<2>::new();
+        let (mut owner, _) = queue.split().unwrap();
+        let op = Op::Cpu {
+            kernel: 4,
+            args: 8192,
+            rows: Rows { first: 0, count: 1 },
+        };
+        assert_eq!(owner.post(Ticket { step: 9, op: 0 }, &op, &[]), Ok(Posted::Accepted));
+        // Splitting again with reset cursors would hand the same slot to a
+        // second producer.
+        drop(owner);
+        assert_eq!(queue.split().err(), Some(Error::State));
+    }
 }
