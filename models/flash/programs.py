@@ -19,25 +19,10 @@ from pathlib import Path
 from kernels.capture.image.nvidia_device import extract as nvidia_device
 from tools.paths import paths
 
-# The expert products are ggml's MMQ kernels as Strata's build instantiated
-# them; kernels/capture/offload/mmq_table.cu prints ggml's launch table for them, built
-# against the same overlay headers Strata's MMQ target used.
-MMQ_TABLE = Path(__file__).resolve().parents[2] / 'kernels/capture/offload/mmq_table.cu'
-
-
 def mmq_table(directory, device, types):
-    """Rows (type, fallback, J, I, threads, occupancy, stream_k, shared, layout) from ggml's own config."""
-    overlay = paths['offload_legacy_state'] / 'annotated-build/ggml-tq-overlay'
-    ggml = paths['llama_source'] / 'ggml'
-    tool = Path(directory) / 'mmq_table'
-    includes = [overlay, overlay / 'include', ggml / 'include', ggml / 'src', ggml / 'src/ggml-cuda',
-                paths['offload_legacy_state'] / 'annotated-source/include']
-    subprocess.run([str(paths['cuda'] / 'bin/nvcc'), '-O1', '-std=c++20',
-                    f'--generate-code=arch=compute_{device},code=[compute_{device},sm_{device}]',
-                    '-DSTRATA_MMQ_TQ=1', '-DSTRATA_Q6K_EXPERTS=1', *[f'-I{i}' for i in includes],
-                    '-o', str(tool), str(MMQ_TABLE)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    out = subprocess.run([str(tool), str(device * 10), *map(str, types)], check=True, capture_output=True, text=True)
-    return [tuple(map(int, line.split())) for line in out.stdout.splitlines()]
+    """Read ggml's own host configuration through the Rust offline bridge."""
+    from kernels.capture.mmq import table
+    return table(directory, device, types)
 
 # (name, namespace, identifier, template arguments as mangled). The prompt
 # path's operation vocabulary is consumed by the Rust Flash Program compiler.

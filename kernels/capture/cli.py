@@ -12,6 +12,9 @@ from tools.paths import build_locks, paths
 def parser():
     root = argparse.ArgumentParser(description=__doc__)
     commands = root.add_subparsers(dest='command', required=True)
+    mmq = commands.add_parser('mmq', help='Read unchanged ggml MMQ launch metadata through Rust')
+    mmq.add_argument('device', type=int)
+    mmq.add_argument('types', type=int, nargs='+')
     selected = commands.add_parser('inputs', help='Describe the selected build inputs and their producers')
     selected.add_argument('manifest', type=Path)
     verify = commands.add_parser('verify', help='Re-encode selected bootstrap and model directories without replacing Images')
@@ -109,7 +112,10 @@ def main(argv=None):
         # Offline publication uses the same writer leases as the sole builder.
         # A live guest keeps its shared leases until teardown.
         with build_locks(paths['build'], exclusive=True):
-            if arguments.command == 'boot':
+            if arguments.command == 'mmq':
+                from kernels.capture.mmq import table
+                result = table(paths['build']/'capture/mmq', arguments.device, arguments.types)
+            elif arguments.command == 'boot':
                 from kernels.capture.native import prepare_program
                 value = json.loads(arguments.manifest.read_text())
                 plan, _, receipt = prepare_program(value['native_boot'], arguments.output)
