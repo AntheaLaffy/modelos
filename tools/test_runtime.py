@@ -60,6 +60,7 @@ def main(argv):
     parser.add_argument("--dry-run",action="store_true",help="Describe a focused boot diagnostic without submitting it")
     parser.add_argument("--gpu-bootstrap",action="store_true",help="For boot only: require actual GPU bootstrap and private MMU resources")
     parser.add_argument("--native-image",action="store_true",help="For boot only: require the selected model disk's header/directory read, with no GPU")
+    parser.add_argument("--cpu-expert",type=Path,help="For boot only: real CPU Expert parity from the supplied fixture manifest")
     args = parser.parse_args(argv)
     if args.suite=="boot":
         if args.config is not None or args.build.resolve()!=paths["build"].resolve():parser.error("boot uses the one canonical build, with no benchmark config")
@@ -68,7 +69,9 @@ def main(argv):
         if args.dry_run:options.append("--dry-run")
         if args.gpu_bootstrap:options.append("--gpu-bootstrap")
         if args.native_image:options.append("--native-image")
+        if args.cpu_expert:options += ["--cpu-expert",str(args.cpu_expert)]
         return boot(options)
+    if args.cpu_expert:parser.error("--cpu-expert is a functional boot diagnostic only")
     if args.gpu_bootstrap:parser.error("--gpu-bootstrap is a functional boot diagnostic only")
     if args.native_image:parser.error("--native-image is a functional boot diagnostic only")
     if args.dry_run:parser.error("--dry-run here describes the focused boot diagnostic; bench run has its own dry-run")
