@@ -100,3 +100,10 @@ for PRAMIN selection, readback, partial byte access and write drainage. There
 is no second walker, allocator or VRAM copy transport. Entry still must import
 original memory, claim/map actual PCI resources and supply the clock/PCI ports;
 CPU tests do not qualify physical bootstrap or serving.
+
+The original RM_ALLOC ABI declares fixed 64-byte RPC length and separately
+names allocation parameters with paramsSize. NVIDIA rpcRmApiAlloc_GSP and
+message_queue_cpu.c publish those declared parameters in the same whole TX
+page. Domain validation reads only that bounded declared typed extent from
+ACTUALLY posted Frame bytes; it neither truncates parameters to the logical
+header nor treats arbitrary padding as a grant. Original framing is unchanged.

@@ -578,7 +578,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
                     other => other?,
                 }
                 if a == 0x25 {
-                    self.domain.request(frame.payload());
+                    self.domain.request(frame);
                     if payload_len >= 32 {
                         self.next_sequence = self.next_sequence.max(
                             w32(frame.payload(), 24)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original private-VAS contract, derived from actual sent RPCs and successful
 //! live replies. Recorded domain metadata is only an expectation to compare.
-use super::super::{Error, Result};
+use super::super::{gsp::Frame, Error, Result};
 fn u32at(b: &[u8], n: usize) -> u32 {
     u32::from_le_bytes(b[n..n + 4].try_into().unwrap())
 }
@@ -81,8 +81,14 @@ pub(super) struct Trace {
 }
 impl Trace {
     /// Called only AFTER the same prepared request was actually posted.
-    pub(super) fn request(&mut self, p: &[u8]) {
-        if p.len() < 64 || self.invalid {
+    pub(super) fn request(&mut self, frame: Frame<'_>) {
+        // rpcRmApiAlloc_GSP sets the RPC length to the fixed 64-byte header,
+        // declares paramsSize separately and copies params immediately after
+        // it. message_queue_cpu.c publishes WHOLE selected 4096-byte elements.
+        // Only declared typed parameters within those ACTUALLY sent pages may
+        // extend past the logical payload. Never infer authority from padding.
+        let p = &frame.bytes()[24..];
+        if frame.payload().len() < 64 || self.invalid {
             return;
         }
         let (f, seq, client, parent, object, class) = (
@@ -94,6 +100,9 @@ impl Trace {
             u32at(p, 44),
         );
         if f == 0x67 && class == 0x90f1 && p.len() >= 120 {
+            if u32at(p, 52) != 56 || u32at(p, 56) != 0 {
+                return;
+            }
             let a = &p[64..];
             if u32at(a, 0) != 0
                 || u32at(a, 4) != 0
@@ -134,7 +143,17 @@ impl Trace {
                 self.invalid = true;
                 return;
             }
-            let a = &p[72..];
+            let declared = u32at(p, 48) as usize;
+            if u32at(p, 52) != 0
+                || declared < 40
+                || 72usize
+                    .checked_add(declared)
+                    .is_none_or(|end| end > p.len())
+            {
+                self.invalid = true;
+                return;
+            }
+            let a = &p[72..72 + declared];
             let (page, low, high, count) = (
                 u64at(a, 8),
                 u64at(a, 16),
@@ -142,7 +161,7 @@ impl Trace {
                 u32at(a, 32) as usize,
             );
             if !(1..=6).contains(&count)
-                || p.len() < 112 + count * 24
+                || declared < 40 + count * 24
                 || !page.is_power_of_two()
                 || low & (page - 1) != 0
                 || high.checked_add(1).is_none_or(|v| v & (page - 1) != 0)

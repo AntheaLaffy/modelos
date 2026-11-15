@@ -76,6 +76,7 @@ fn tape(
     p32(&mut alloc, 32, client);
     p32(&mut alloc, 40, vas);
     p32(&mut alloc, 44, 0x90f1);
+    p32(&mut alloc, 52, 56);
     p64(&mut alloc, 72, (1 << 47) - 4096);
     p64(&mut alloc, 104, 4096);
     record(&mut t, 10, 0x25, 0, &frame(&alloc));
@@ -95,6 +96,7 @@ fn tape(
     p32(&mut root, 32, client);
     p32(&mut root, 36, vas);
     p32(&mut root, 40, 0x90f10106);
+    p32(&mut root, 48, 64);
     p64(&mut root, 80, 4096);
     p64(&mut root, 88, 4096);
     p64(&mut root, 96, 8191);
