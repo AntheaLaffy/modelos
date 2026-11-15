@@ -463,6 +463,13 @@ impl Move {
     }
 }
 
+/// Physical record capacity for an explicitly reserved metadata-byte budget.
+/// This counts complete entries, including pins and in-flight Move state; it
+/// is not a model, Request, batch, prompt or KV capacity.
+pub const fn object_capacity_for_metadata(bytes: usize) -> usize {
+    bytes / core::mem::size_of::<Entry>()
+}
+
 /// Use a distinct namespace per table. All methods are single-owner calls.
 /// R bounds live ranges in EACH tier, including pending move destinations.
 /// Capacity/NoSpace are admission failures, never a fallback to Linux memory.
@@ -1367,4 +1374,3 @@ pub mod prefix;
 
 pub mod state;
 pub use state::abi as state_abi;
-

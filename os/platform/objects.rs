@@ -13,12 +13,14 @@
 use crate::memory::{Kind, ObjectId, ObjectMemory, Tier};
 use crate::resources::Range;
 
-/// Entries and live ranges. Both are admission bounds, not a fixed layout:
-/// one Entry and one workspace per published Instance, and each tier's live
-/// extents. 64 objects covers the registry plus the model's own allocations
-/// while a boot runs.
-pub const OBJECTS: usize = 64;
-pub const RANGES: usize = 128;
+/// Eight physical pages of boot Object records. The kernel's static image
+/// charges this storage before usable RAM is admitted. Full Entry size (pins,
+/// Move state and generations included) determines capacity, not a guess about
+/// the number of model allocations. Range records cover each Object's current
+/// and pending destination. Exhaustion is explicit admission failure.
+const OBJECT_RECORD_BYTES: usize = 8 * 4096;
+pub const OBJECTS: usize = crate::memory::object_capacity_for_metadata(OBJECT_RECORD_BYTES);
+pub const RANGES: usize = 2 * OBJECTS;
 /// Every object this port hands out comes from one namespace, so an id from
 /// another table can never name one of these.
 pub const NAMESPACE: u64 = 1;
