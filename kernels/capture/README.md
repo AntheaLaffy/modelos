@@ -1,72 +1,32 @@
-# Original capture and Image production
+# Capture and Image inputs
 
-`./modelos capture` is the offline entry. It owns `image` packaging,
-`recording` readers, original-engine `offload` capture/link metadata,
-the pinned host `environment`. Offline training exporters are in `tools/training`. The production CPU
-compiler is `cpu.py`; it compiles unchanged Strata/ggml kernels into the
-canonical build. Evaluation and original-worker orchestration live in `eval`.
-
-The selected input list is `kernels/capture/image/inputs.json`. Run:
+`./modelos capture` owns offline original-device input reconstruction and
+Image packaging. It reads retained checkpoints, ELF files, recordings and
+producer receipts. Runtime activation lives in `os/image`.
 
 ```sh
 ./modelos capture inputs kernels/capture/image/inputs.json
 ./modelos capture verify kernels/capture/image/inputs.json
-./modelos capture environment --help
+./modelos capture rebuild kernels/capture/image/inputs.json --sources kernels/capture/image/rebuild.json --output /workspaces/core/mtp-build/capture/reconstructed
 ```
 
-`inputs` describes source records and producers. `verify` re-encodes the
-bootstrap and native directories, checks declared bank padding and admits
-Flash parts, tokenizer and original reference. Its receipt explicitly excludes
-fresh capture, body reconstruction, GPU execution and numerical qualification.
+`inputs` describes producers; `verify` re-encodes bootstrap/directories and
+admits original inputs; `rebuild` compares full source banks and metadata.
+The recipe explicitly marks seven old 0.6B ELF roles as existing-Image binary
+observations. They have no fresh upstream compiler provenance claim.
 
-For an explicitly relocated checkpoint mapping (Image disk path to checkpoint
-path), add `--checkpoints SOURCES.json` to `verify`. `--plan-only` validates
-source shard ranges and every semantic tensor extent; omitting it streams the
-existing checkpoint packer into a byte comparator against the selected Image.
-This never creates a packed weight copy or a second Image. Kernel, rotary and
-Flash initializer reconstruction need their own original-source receipts.
+`image/` holds serializers, initializers, code banks, program templates,
+semaphores, tokenizer import and paged input contracts. `recording/` reads raw
+records; `offload/` recovers original-engine publication/link metadata;
+`environment/` prepares pinned host inputs. `cpu.py` compiles unchanged
+Strata/ggml/musl objects; `mmq.py`/`mmq.rs` read original host launch metadata.
+Use `./modelos capture --help` for publication and reference subcommands.
 
-`rebuild` reconstructs and compares every selected input against an explicit
-retained-source recipe. The current recipe is `image/rebuild.json`:
+Inspection and nonpublishing reconstruction hold both canonical SH leases;
+Image publication takes both EX, and the derived MMQ tool has its own writer
+lock. Generated input objects stay in the sole build; every model has one Image.
+Raw evidence stays. Live capture requires an explicit published observer.
 
-```sh
-./modelos capture rebuild kernels/capture/image/inputs.json \
-  --sources kernels/capture/image/rebuild.json \
-  --output /workspaces/core/mtp-build/capture/reconstructed
-```
-
-The output contains partial input objects and a receipt. It never publishes
-a second model Image, boot Image or base. The source recipe explicitly records
-which original module bytes have only existing-Image provenance. Recompiling
-the current upstream source did not reproduce those old ELF bytes; no fresh
-compiler/capture origin or clean-machine qualification follows.
-
-The publication commands are `boot`, `weights`, `programs`, `image`, `publish`
-and `parts`. `import-boot` imports an original compiled bring-up recording;
-`promote-boot` regenerates its paired handoff metadata from the retained
-producer receipt. `flash` rebuilds cold Program/initializer inputs from an
-explicit source recipe and can compare them with the sole selected parts disk.
-`native-source` checks full original ELF and rotary inputs and emits a source
-manifest for `programs`. `mmq` obtains the unchanged ggml launch configuration
-through a Rust bridge. No CUDA context is created by these offline commands.
-
-When an old packaging cache has gone, `record-programs` can explicitly retain
-selected ELF bytes from their existing Image as raw input evidence. Its
-receipt identifies the Image extent and makes no claim of fresh upstream
-compilation/capture provenance. Such records preserve original opaque code;
-they do not qualify it as a new production export. Publication uses the
-canonical serializers and both exclusive build leases. Inspection and nonpublishing reconstruction hold both shared leases;
-the derived MMQ compiler has its own exclusive lock. Raw recordings are inputs, never
-disposable output. A new model Image replaces its previous publication; never
-retain a second model Image or build tree.
-
-`reference` records the original running worker with the manifest's existing
-prompts and lengths. Original CUDA workers in `linears.py`, `attention.py`,
-`rotary.py` and `offload` keep kernel payloads unchanged. Published observers
-remain explicit inputs. The retired C observer and alternate capture-kernel
-builder depended on removed sources and are deleted. A fresh observer rebuild
-is not qualified by the retained-input checks.
-
-The normal build consumes these inputs through `native.prepare_program` and
-`image` admission; runtime readers and activation are in `os/image`. No model
-inference, extra guest launcher or alternate kernel build lives here.
+Offline training exporters live in [tools/training](../../tools/training/README.md);
+worker orchestration stays in `eval`. The [reconstruction report](../../docs/reports/capture-image-consolidation.md)
+records exact byte checks, CPU cases and their qualification boundaries.

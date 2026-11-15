@@ -51,3 +51,11 @@ CPU 检查为 125 项合并子集通过；最后路径修复的 12 项现有用�
 `/workspaces/.agent-state/lanes/ws/cpu/selected-rebuild-r4/{done,profile,result}.json`；
 完整输入配方和命令见 [capture README](../../kernels/capture/README.md)。
 18 UTC 新清单的功能改名与训练归位另行继续，未改设计、论文、故事或 benchmark。
+
+18 UTC 后续归位：`be018766` 把 capture 的 `strata_*`／`vllm_*` 模块及其
+调用者改为功能名；原 family/origin 标识与 catalogue JSON 内容保持原样。
+`9752c9fd` 将离线训练导出器移到 `tools/training`，同步 worker 冻结清单和
+路径根；`recipe.json`、`text.txt` 字节不变。改名后 Image/目录检查 10 项、
+训练导入与冻结检查 98 项、offload 检查 23 项各自通过；输入 re-encode 与
+构建 dry-run 通过，没有重跑已通过的完整字节比较或 GPU 检查。
+联合 CPU 队列工作由 Flash 驱动，CPU 数值侧使用原 `CpuKernels` 表接口。
