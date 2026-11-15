@@ -135,11 +135,11 @@ pub struct LoraLayer {
     pub b_v: u64,
 }
 #[repr(C)]
-pub struct Lora {
+pub struct Lora<'a> {
     pub partial: u64, // 64*128*8 BF16
     pub z: u64,       // 64*128 BF16
     pub delta: u64,   // 64*2048 BF16
-    pub layers: [LoraLayer; 28],
+    pub layers: &'a [LoraLayer],
 }
 /// Owner-held Tensor storage for actual forward activations needed by LoRA
 /// backward. Per layer: x[64,1024], zq[64,128], zv[64,128], all BF16.
@@ -168,16 +168,20 @@ pub struct LoraTape {
 }
 impl LoraTape {
     pub const LAYER_BYTES: u64 = 163840;
-    pub const BYTES: u64 = 28 * Self::LAYER_BYTES;
+    /// Source entry stride is fixed; the layer count comes from the selected
+    /// forward, not an encoded model constant or another allocation table.
+    pub fn base_bytes(layers:usize)->Result<u64>{
+        u64::try_from(layers).map_err(|_|Error::Bounds)?.checked_mul(Self::LAYER_BYTES).ok_or(Error::Bounds)
+    }
     fn save(&self, layer:usize, layers:usize, view:SavedActivation, source:u64,
         sink:&mut impl FnMut(Op<'_>)->Result<()>) -> Result<()> {
         if view.bytes==0 {return Ok(());}
-        let destination=self.address+Self::BYTES+layers as u64*self.qkv_layer_bytes+layer as u64*self.saved.layer_bytes+view.offset;
+        let destination=self.address+Self::base_bytes(layers)?+layers as u64*self.qkv_layer_bytes+layer as u64*self.saved.layer_bytes+view.offset;
         sink(Op::Copy{source,destination,bytes:view.bytes as u32})
     }
     fn validate(&self, lora: &Lora) -> Result<()> {
         let per_layer=self.qkv_layer_bytes.checked_add(self.saved.layer_bytes).ok_or(Error::Bounds)?;
-        let required=Self::BYTES.checked_add(per_layer.checked_mul(lora.layers.len() as u64).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?;
+        let required=Self::base_bytes(lora.layers.len())?.checked_add(per_layer.checked_mul(lora.layers.len() as u64).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?;
         for view in [self.saved.input_hidden,self.saved.input_residual,self.saved.post_hidden,self.saved.post_residual,self.saved.gate_up,self.saved.rotated_qkv,self.saved.attention] {
             if view.offset>self.saved.layer_bytes || view.bytes>self.saved.layer_bytes-view.offset || view.bytes>u32::MAX as u64 {return Err(Error::Bounds);}
         }
@@ -194,12 +198,11 @@ impl LoraTape {
         Ok(())
     }
 }
-impl Lora {
-    fn validate(&self, rows: u32) -> Result<()> {
+impl Lora<'_> {
+    fn validate(&self, f:&Forward<'_>) -> Result<()> {
         // These two source-compiled slice binaries have fixed64-row extents.
-        if rows != 64 {
-            return Err(Error::Bounds);
-        }
+        if f.rows!=64||f.hidden_size!=1024||f.query_heads.checked_mul(f.head_dim)!=Some(2048)||f.kv_heads.checked_mul(f.head_dim)!=Some(1024){return Err(Error::Bounds);}
+        if self.layers.is_empty()||self.layers.len()!=f.layers.len(){return Err(Error::Invalid);}
         let scratch = [
             (self.partial, 131072),
             (self.z, 16384),
@@ -624,7 +627,7 @@ impl Forward<'_> {
         mut sink:impl FnMut(Op<'_>)->Result<()>)->Result<()>{
         let f = self;
         if let Some(lora) = adapters {
-            lora.validate(f.rows)?;
+            lora.validate(f)?;
         }
         if let Some(tape) = tape {
             tape.validate(adapters.ok_or(Error::Invalid)?)?;
@@ -743,7 +746,7 @@ impl Forward<'_> {
             if let Some(tape) = tape.filter(|t| t.qkv_layer_bytes != 0) {
                 let bytes = u32::try_from(tape.qkv_layer_bytes).map_err(|_| Error::Bounds)?;
                 sink(Op::Copy { source: f.qkv,
-                    destination: tape.address + LoraTape::BYTES + i as u64 * tape.qkv_layer_bytes,
+                    destination: tape.address + LoraTape::base_bytes(f.layers.len())? + i as u64 * tape.qkv_layer_bytes,
                     bytes })?;
             }
             // The three upstream SGLang launches the fused kernel replaced:

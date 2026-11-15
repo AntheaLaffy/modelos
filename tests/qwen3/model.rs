@@ -399,7 +399,7 @@ fn final_row_copy_runs_preserve_gaps_and_request_order() {
 
 
 
-fn adapters() -> Lora {
+fn adapters() -> Lora<'static> {
     let mut p = 0x7000000000;
     let mut next = || {
         p += 0x4000000;
@@ -409,12 +409,12 @@ fn adapters() -> Lora {
         partial: next(),
         z: next(),
         delta: next(),
-        layers: core::array::from_fn(|_| LoraLayer {
+        layers: Box::leak((0..28).map(|_| LoraLayer {
             a_q: next(),
             b_q: next(),
             a_v: next(),
             b_v: next(),
-        }),
+        }).collect::<Vec<_>>().into_boxed_slice()),
     }
 }
 #[test]
@@ -513,7 +513,7 @@ fn exact_contiguous_hidden_view_needs_no_selection_dma() {
 #[test]
 fn training_tape_preserves_x_and_each_reduced_z_before_scratch_reuse() {
     let f=forward(64,1,8);let lora=adapters();
-    let tape=LoraTape{address:0x9000000000,bytes:LoraTape::BYTES+28*524288,final_inputs:0xa000000000,qkv_layer_bytes:524288,saved:LayerTape::default()};
+    let tape=LoraTape{address:0x9000000000,bytes:LoraTape::base_bytes(f.layers.len()).unwrap()+28*524288,final_inputs:0xa000000000,qkv_layer_bytes:524288,saved:LayerTape::default()};
     let mut views=0;let mut raw_views=0;let mut final_inputs=0;let mut last_role=None;
     f.build_with_lora_tape(&(0..64).collect::<Vec<_>>(),Some(&lora),Some(&tape),|op| {
         match op {
@@ -526,9 +526,9 @@ fn training_tape_preserves_x_and_each_reduced_z_before_scratch_reuse() {
                 assert_eq!(source,if final_inputs==0 {f.hidden} else {f.residual});
                 assert_eq!(bytes,131072);final_inputs+=1;
             },
-            Op::Copy {source,destination,bytes} if destination>=tape.address+LoraTape::BYTES && destination<tape.address+tape.bytes=>{
+            Op::Copy {source,destination,bytes} if destination>=tape.address+LoraTape::base_bytes(f.layers.len()).unwrap() && destination<tape.address+tape.bytes=>{
                 assert_eq!(source,f.qkv);
-                assert_eq!(destination,tape.address+LoraTape::BYTES+raw_views*tape.qkv_layer_bytes);
+                assert_eq!(destination,tape.address+LoraTape::base_bytes(f.layers.len()).unwrap()+raw_views*tape.qkv_layer_bytes);
                 assert_eq!(bytes as u64,tape.qkv_layer_bytes);
                 assert_eq!(last_role,Some(Role::LoraAddV));
                 raw_views+=1;
@@ -545,7 +545,7 @@ fn training_tape_preserves_x_and_each_reduced_z_before_scratch_reuse() {
         Ok(())
     }).unwrap();
     assert_eq!(views,84);assert_eq!(raw_views,28);assert_eq!(final_inputs,2);
-    let alias=LoraTape{address:lora.z,bytes:LoraTape::BYTES,final_inputs:0,qkv_layer_bytes:0,saved:LayerTape::default()};let mut staged=0;
+    let alias=LoraTape{address:lora.z,bytes:LoraTape::base_bytes(f.layers.len()).unwrap(),final_inputs:0,qkv_layer_bytes:0,saved:LayerTape::default()};let mut staged=0;
     assert_eq!(f.build_with_lora_tape(&[63],Some(&lora),Some(&alias),|_|{staged+=1;Ok(())}),Err(Error::Invalid));
     assert_eq!(staged,0);
 }
@@ -556,9 +556,9 @@ fn layer_activation_tape_preserves_sources_and_rejects_short_owner_storage() {
     let view=|slot:u64| SavedActivation{offset:slot*16,bytes:16};
     let saved=LayerTape{layer_bytes:7*16,input_hidden:view(0),input_residual:view(1),
         post_hidden:view(2),post_residual:view(3),gate_up:view(4),rotated_qkv:view(5),attention:view(6)};
-    let tape=LoraTape{address:0x9000000000,bytes:LoraTape::BYTES+28*(524288+saved.layer_bytes),final_inputs:0,
+    let tape=LoraTape{address:0x9000000000,bytes:LoraTape::base_bytes(f.layers.len()).unwrap()+28*(524288+saved.layer_bytes),final_inputs:0,
         qkv_layer_bytes:524288,saved};
-    let base=tape.address+LoraTape::BYTES+28*tape.qkv_layer_bytes;
+    let base=tape.address+LoraTape::base_bytes(f.layers.len()).unwrap()+28*tape.qkv_layer_bytes;
     let mut seen=std::collections::BTreeSet::new();let mut last=None;
     f.build_with_lora_tape(&[63],Some(&lora),Some(&tape),|op| {
         match op {
@@ -578,4 +578,29 @@ fn layer_activation_tape_preserves_sources_and_rejects_short_owner_storage() {
     let short=LoraTape{bytes:tape.bytes-1,..tape};let mut staged=0;
     assert_eq!(f.build_with_lora_tape(&[63],Some(&lora),Some(&short),|_|{staged+=1;Ok(())}),Err(Error::Bounds));
     assert_eq!(staged,0);
+}
+
+#[test]
+fn adapter_layer_count_and_tape_offsets_follow_the_selected_forward(){
+    for count in [1usize,3,28,36]{
+        let original=forward(64,1,8);let original_lora=adapters();
+        let layers:Vec<_>=original.layers.iter().copied().cycle().take(count).collect();
+        let adapters:Vec<_>=original_lora.layers.iter().copied().cycle().take(count).collect();
+        let f=Forward{config:ForwardConfig{layer_count:count as u32,..original.config},layers:&layers};
+        let lora=Lora{partial:original_lora.partial,z:original_lora.z,delta:original_lora.delta,layers:&adapters};
+        let base=LoraTape::base_bytes(count).unwrap();
+        let tape=LoraTape{address:0x9000000000,bytes:base+count as u64*524288,final_inputs:0,qkv_layer_bytes:524288,saved:LayerTape::default()};
+        let mut raw=Vec::new();let mut adds=0;
+        f.build_with_lora_tape(&[63],Some(&lora),Some(&tape),|op|{
+            match op{
+                Op::Copy{destination,bytes,..}if bytes==524288=>raw.push(destination),
+                Op::Kernel(k)if matches!(k.role,Role::LoraAddQ|Role::LoraAddV)=>adds+=1,
+                _=>{}
+            }Ok(())
+        }).unwrap();
+        assert_eq!(adds,count*2);assert_eq!(raw,(0..count).map(|i|tape.address+base+i as u64*524288).collect::<Vec<_>>());
+        let bad=Lora{layers:&adapters[..count-1],..lora};let mut staged=0;
+        assert_eq!(f.build_with_lora(&[63],Some(&bad),|_|{staged+=1;Ok(())}),Err(Error::Invalid));assert_eq!(staged,0);
+    }
+    assert_eq!(LoraTape::base_bytes(usize::MAX),Err(Error::Bounds));
 }
