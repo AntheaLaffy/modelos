@@ -217,10 +217,7 @@ def compile_streams(run):
     auxiliary, phase = False, 'setup'
     publication_mode=False
     # Decode only the CPU's MMIO store, never GPU program/QMD/parameter bytes.
-    import importlib.util, sys
-    sys.path.insert(0,str(Path(__file__).resolve().parents[1] / 'gpu-l1'))
-    spec = importlib.util.spec_from_file_location('store_decoder', Path(__file__).resolve().parents[1] / 'gpu-l1/normalize.py')
-    decoder = importlib.util.module_from_spec(spec);spec.loader.exec_module(decoder)
+    from kernels.capture.recording import decode as decoder
 
     def observed_index(memory, offset, count):
         """First view whose captured pages hold this range, else None."""

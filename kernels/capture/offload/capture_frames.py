@@ -257,9 +257,8 @@ def prepare(streams, output):
     source = json.loads(streams.read_text())
     image = json.loads(Path(source['source_state']).read_text())
     root = Path(__file__).resolve().parents[3]
-    sys.path.insert(0, str(root / 'serve/gpu-l1'))
     packets = module('frame_packets', root / 'kernels/capture/recording/image-stream.py')
-    decoder = module('frame_stores', root / 'serve/gpu-l1/normalize.py')
+    from kernels.capture.recording import decode as decoder
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     with (output / 'frames.bin').open('wb') as payload:

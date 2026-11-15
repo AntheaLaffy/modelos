@@ -53,9 +53,8 @@ def owned_spans(image):
 def prepare(state, output):
     image = json.loads(Path(state).read_text())
     root = Path(__file__).resolve().parents[3]
-    sys.path.insert(0, str(root / 'serve/gpu-l1'))
     records = module('program_pages', root / 'kernels/capture/recording/image-state.py').records
-    decoder = module('program_stores', root / 'serve/gpu-l1/normalize.py')
+    from kernels.capture.recording import decode as decoder
     packets = module('program_packets', root / 'kernels/capture/recording/image-stream.py')
     views = {int(k): v for k, v in image['cpu_mappings'].items()}
     spans = owned_spans(image)

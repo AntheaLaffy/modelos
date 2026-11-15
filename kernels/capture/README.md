@@ -1,26 +1,37 @@
-# Capture inputs
+# Original capture and Image production
 
-This package owns offline original-device capture input handling. replay.py
-checks paired bring-up records; program.py imports their named instructions
-and emits a binary bootstrap. linears.py and attention.py run original CUDA
-workers and admit an already published observer. oracle.py and rotary.py retain
-original-worker reference/coefficient production. Evaluation orchestration is
-in eval/native.py; no runtime owner or model inference is defined here.
+`./modelos capture` is the offline entry. It owns `image` packaging,
+`recording` readers, original-engine `offload` capture/link metadata,
+`training` export and the pinned host `environment`. The production CPU
+compiler is `cpu.py`; it compiles unchanged Strata/ggml kernels into the
+canonical build. Evaluation and original-worker orchestration live in `eval`.
 
-The old native Rust shell and its C-binding diagnostics are removed. The dead
-C observer compiler and generated C hardware-header writer are removed too.
-No raw recording, existing observer library or model payload was deleted.
+The selected input list is `kernels/capture/image/inputs.json`. Run:
 
-A new Rust observer/producer that regenerates every capture input is not yet
-implemented. Existing raw inputs and published observers remain readable; this
-relocation is not proof of fresh capture, GPU replay, serving or reproduction.
-The remaining serve/kernels recorder tooling needs consolidation here after
-its actual replacement covers every selected input. Never copy the retired C
-reference back into this tree to make a capture build pass.
+```sh
+./modelos capture inputs kernels/capture/image/inputs.json
+./modelos capture verify kernels/capture/image/inputs.json
+./modelos capture environment --help
+```
 
-`native.prepare_program` is the canonical build entry for the paired native
-bootstrap. The former serve/image direct raw builder is deleted. Emission
-adds one op33 hardware descriptor from unchanged declared parameters and all
-original PCI BDF records. Runtime checks those facts against actual PCI BARs;
-metadata alone grants no device ownership or readiness. Run
-`python3 -m unittest tests.test_native_boot_promotion tests.test_boot_hardware`.
+`inputs` describes source records and producers. `verify` re-encodes the
+bootstrap and native directories, checks declared bank padding and admits
+Flash parts, tokenizer and original reference. Its receipt explicitly excludes
+fresh capture, body reconstruction, GPU execution and numerical qualification.
+
+The publication commands are `boot`, `weights`, `programs`, `image`, `publish`
+and `parts`. Each uses the canonical serializers and both exclusive build
+leases. Inspection holds the shared leases. Raw recordings are inputs, never
+disposable output. A new model Image replaces its previous publication; never
+retain a second model Image or build tree.
+
+`reference` records the original running worker with the manifest's existing
+prompts and lengths. Original CUDA workers in `linears.py`, `attention.py`,
+`rotary.py` and `offload` keep kernel payloads unchanged. Published observers
+remain explicit inputs. The retired C observer and alternate capture-kernel
+builder depended on removed sources and are deleted. A fresh observer rebuild
+is not qualified by the retained-input checks.
+
+The normal build consumes these inputs through `native.prepare_program` and
+`image` admission; runtime readers and activation are in `os/image`. No model
+inference, extra guest launcher or alternate kernel build lives here.

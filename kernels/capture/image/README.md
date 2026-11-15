@@ -12,8 +12,7 @@ Programs and initializer bytes have one separate small parts disk.
 Run the touched metadata checks in `tests/`, including
 `python3 -m unittest tests.test_native_boot_promotion`. Historical jobs and
 measurements remain under `results/` and the Workspace evidence directories;
-they do not qualify the new Rust runtime. Remaining packaging tools will move
-into the target layout as their actual callers are replaced.
+they do not qualify the new Rust runtime. All active packaging callers now use this package.
 
 Canonical builds now publish one bootable GPT/ESP containing the existing
 EFI kernel and MOSGPU01 payload. Raw MOSGPU01 is only an unpublished transient

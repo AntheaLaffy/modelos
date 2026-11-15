@@ -70,12 +70,7 @@ def restore_observer_tags(image):
 
 
 def compile_state(run, metadata_only=False, *, raw=None, record_source=None):
-    from importlib.util import module_from_spec, spec_from_file_location
-    # Reuse the existing instruction decoder only for the recorded CPU store.
-    if not metadata_only:
-        spec = spec_from_file_location('normalizer', Path(__file__).resolve().parents[1] / 'gpu-l1/normalize.py')
-        module = module_from_spec(spec)
-        spec.loader.exec_module(module)
+    from kernels.capture.recording import decode as module
     if raw is None:
         slot_files = sorted(run.glob('slots-*-prompt-a-*.json'))
         pid = (slot_files[0].name.split('-')[1] if slot_files else

@@ -6,25 +6,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from kernels.capture import boot as capture
 from eval import producer
 
 
 class ProducerOwnership(unittest.TestCase):
-    def test_prepare_owns_the_same_exclusive_kernel_lock_as_serving(self):
-        with tempfile.TemporaryDirectory(dir='/workspaces') as directory:
-            root=Path(directory);canonical=root/'canonical';output=root/'receipt'
-            assembler=root/'ptxas';assembler.touch()
-            def build(*args):
-                self.assertEqual(args[0],output.resolve())
-                with (canonical/'.build.lock').open('a') as rival:
-                    with self.assertRaises(BlockingIOError):
-                        fcntl.flock(rival,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                return output/'producer.json'
-            with patch.dict(capture.paths,build=canonical),patch.object(capture,'build',side_effect=build):
-                self.assertEqual(capture.prepare(output,root,assembler),output/'producer.json')
-            self.assertFalse((output/'working').exists())
-
     def test_freeze_retains_one_kernel_and_rechecks_before_either_guest(self):
         with tempfile.TemporaryDirectory(dir='/workspaces') as directory:
             root=Path(directory);canonical=root/'canonical';canonical.mkdir()

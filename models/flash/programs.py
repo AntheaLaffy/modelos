@@ -40,7 +40,7 @@ def mmq_table(directory, device, types):
     return [tuple(map(int, line.split())) for line in out.stdout.splitlines()]
 
 # (name, namespace, identifier, template arguments as mangled). The prompt
-# path's operation for each is in serve/offload/prefill.c.
+# path's operation vocabulary is consumed by the Rust Flash Program compiler.
 KERNELS = [
     ('broadcast', '6strata7prefill', 'gr_broadcast_kernel', ''),
     ('norm_rs', '6strata7prefill', 'gr_norm_rs_kernel', ''),

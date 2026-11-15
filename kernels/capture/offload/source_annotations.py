@@ -11,7 +11,16 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from kernels.capture.offload.source_layout import annotation, header
-from kernels.capture.offload.context_recorder import function_span
+
+def function_span(text, signature):
+    start = text.index(signature)
+    body = text.index('{', start)
+    depth, end = 1, body + 1
+    while depth:
+        depth += (text[end] == '{') - (text[end] == '}')
+        end += 1
+    return start, end
+
 
 ANCHOR = "                m.grp_tk = T * K;\n"
 ROLES = """                // ModelOS: mapped ids are device output; the remaining tables are CPU input.
