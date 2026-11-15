@@ -273,7 +273,30 @@ mod kernel_entry {
                                 envelope::role_now_ns(),
                             );
                             puts(c"ROLE_STARTUP phase=gpu_boot_restore\n");
+                            // The selected model disk's header and directory
+                            // are read here, before any GPU owner exists: its
+                            // reader needs the disk and the catalogue, not
+                            // the GPU. Its step id is the one the sealed
+                            // payload owner leaves free.
+                            let free_step = initialized.next_step_id();
                             restore = Some(crate::platform::gpu::Restore::new(initialized));
+                            match (&*system_ptr).catalogue().and_then(|c| c.model(0)) {
+                                Ok(source) => {
+                                    native_image = Some(
+                                        crate::platform::native_image::NativeImage::open(
+                                            source,
+                                            free_step,
+                                            envelope::role_now_ns(),
+                                        ),
+                                    );
+                                }
+                                Err(code) => {
+                                    native_image_done = true;
+                                    puts(c"ROLE_NATIVE_IMAGE source_error code=");
+                                    envelope::role_hex(code as u64);
+                                    puts(c"; owners_retained\n");
+                                }
+                            }
                         }
                         Ok(false) => {}
                         Err(code) => {
