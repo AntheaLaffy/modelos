@@ -14,8 +14,42 @@ pub struct KvAssignment<'a> {
     request: u32,
     slots: &'a [u32],
     pool: &'a Mapping,
+    reservation: Option<&'a crate::memory::state::kv::KvReservation>,
 }
 impl<'a> KvAssignment<'a> {
+    /// Bind the SAME Memory reservation and actual mapped Object generation.
+    /// This borrows its non-Copy pin; it cannot be released while this view
+    /// lives. IDs must be the exact private span emitted by Memory, not caller
+    /// integers. Valid Version still depends on the provider's actual fences.
+    pub fn from_memory(
+        reservation: &'a crate::memory::state::kv::KvReservation,
+        slots: &'a [u32],
+        pool: &'a Mapping,
+    ) -> Result<Self> {
+        if reservation.object() != pool.object()
+            || slots.len() != reservation.capacity() as usize
+            || reservation.writer().is_some()
+        {
+            return Err(Error::Invalid);
+        }
+        reservation
+            .version()
+            .checkpoint()
+            .map_err(|_| Error::Invalid)?;
+        for (i, &slot) in slots.iter().enumerate() {
+            if reservation.slot(i as u32).map_err(|_| Error::Invalid)? != slot {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(Self {
+            handle: reservation.handle(),
+            request: reservation.request(),
+            slots,
+            pool,
+            reservation: Some(reservation),
+        })
+    }
+
     /// Bind existing reservation data; this never allocates slots or initializes KV.
     /// # Safety
     /// Memory owns these logical tokens for this Request generation in pool.
@@ -41,6 +75,7 @@ impl<'a> KvAssignment<'a> {
             request,
             slots,
             pool,
+            reservation: None,
         })
     }
     /// Existing logical reservation, not a generated slot or physical address.
@@ -49,6 +84,15 @@ impl<'a> KvAssignment<'a> {
     }
     /// Verify identity and full consumed token extent before either serializer.
     pub(crate) fn validate(&self, work: Work, capacity: u64) -> Result<()> {
+        if let Some(reservation) = self.reservation {
+            let version = reservation
+                .version()
+                .checkpoint()
+                .map_err(|_| Error::Invalid)?;
+            if reservation.writer().is_some() || version.position != u64::from(work.position) {
+                return Err(Error::Invalid);
+            }
+        }
         let end = work.position.checked_add(work.count).ok_or(Error::Bounds)?;
         if work.count == 0
             || work.handle != self.handle

@@ -88,6 +88,10 @@ impl Owner {
             .memory
             .allocate(Kind::Program, tier, bytes, 2 << 20)
             .unwrap();
+        self.map_object(id, va)
+    }
+    /// Map an already allocated real Object without a second allocator/copy.
+    pub fn map_object(&mut self, id: memory::ObjectId, va: u64) -> Mapping {
         self.hw.ready = false;
         let p = self
             .tables

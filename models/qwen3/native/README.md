@@ -8,7 +8,10 @@ bounds remain explicit. No device code or replacement mathematics is defined.
 `metadata::Metadata` writes the native token/position/causal ABI from owned
 known prompts and generation-matched Memory reservations. Its KvAssignment
 borrows the real pool Mapping and existing logical slots: it does not allocate,
-initialize or Commit KV. Validation precedes all private output mutation.
+initialize or Commit KV. `KvAssignment::from_memory` borrows an actual
+KvReservation pin, checks Object generation and every logical slot, and refuses
+pending writers/stale consumed positions. The older unsafe provider port still
+requires external ownership/fence proof; native serving adoption is unfinished. Validation precedes all private output mutation.
 `vllm_metadata::Metadata` is the one paged FA2 metadata serializer. Engine's
 VllmInputs adapts these same reservations and owned prompts to that existing
 interface; its charged page/sequence/layer records are CPU preparation data,

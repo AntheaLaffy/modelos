@@ -183,3 +183,81 @@ fn dynamic_257_real_request_pins_use_the_existing_broker_capacity() {
     }
     pool.retire(&mut m).ok().unwrap();
 }
+
+#[path = "support/gpu_program.rs"]
+mod support;
+#[test]
+fn model_borrows_real_memory_reservation_and_rejects_pending_or_stale_position() {
+    use modelos_core::{
+        models::qwen3::native::metadata::{KvAssignment, Layout, Metadata},
+        Work,
+    };
+    let mut owner = support::Owner::new();
+    let mut pool =
+        KvPool::<4>::allocate(&mut owner.memory, Tier::Vram, 4096, 4096, 32, 16).unwrap();
+    let mapping = owner.map_object(pool.object(), 0x100000000);
+    let r = pool
+        .reserve(&mut owner.memory, handle(0), 17, 4, 2)
+        .unwrap();
+    let mut slots = vec![0; r.capacity() as usize];
+    r.write_slots(&mut slots).unwrap();
+    assert!(KvAssignment::from_memory(&r, &slots, &mapping).is_err()); // No initialized Version yet.
+    unsafe { r.initialize_after_fence() }.unwrap(); // Simulated data/init fence only.
+    let mut bad = slots.clone();
+    bad.swap(0, 1);
+    assert!(KvAssignment::from_memory(&r, &bad, &mapping).is_err());
+    let assignments = [KvAssignment::from_memory(&r, &slots, &mapping).unwrap()];
+    let w = [Work {
+        handle: handle(0),
+        request: 17,
+        position: 0,
+        count: 4,
+        token: 0,
+    }];
+    let prompt = [9, 10, 11, 12, 0, 0];
+    let metadata = Metadata {
+        work: &w,
+        decode_rows: 0,
+        vocabulary: 100,
+        context: 6,
+        kv_slots: 33,
+        prompt_words: &prompt,
+        prompt_stride: 6,
+        assignments: &assignments,
+    };
+    let layout = Layout::for_work(&w, 0).unwrap();
+    let mut out = vec![0xa5; layout.bytes as usize];
+    metadata.write(&mut out).unwrap();
+    assert_eq!(
+        u64::from_le_bytes(
+            out[layout.ids as usize..layout.ids as usize + 8]
+                .try_into()
+                .unwrap()
+        ),
+        9
+    );
+    assert_eq!(
+        owner
+            .memory
+            .begin_move(pool.object(), Tier::Ram, 4096)
+            .err(),
+        Some(Error::Busy)
+    );
+    r.begin_write(101, 0, 4).unwrap();
+    out.fill(0xa5);
+    assert!(metadata.write(&mut out).is_err());
+    assert!(out.iter().all(|&v| v == 0xa5));
+    // The actual CPU state publication uses the SAME canonical Commit. The
+    // physical KV/Step completion here is emulated, not a hardware receipt.
+    unsafe { r.commit_after_fence(101, &[9, 10, 11, 12], 4) }.unwrap();
+    assert_eq!(r.version().position, 4);
+    assert!(metadata.write(&mut out).is_err());
+    assert!(out.iter().all(|&v| v == 0xa5));
+    drop(metadata);
+    drop(assignments);
+    pool.release(&mut owner.memory, r).ok().unwrap();
+    let (error, pool) = pool.retire(&mut owner.memory).err().unwrap();
+    assert_eq!(error, Error::Busy); // Mapping lease still owns Object.
+    owner.unmap(mapping);
+    pool.retire(&mut owner.memory).ok().unwrap();
+}
