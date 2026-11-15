@@ -940,3 +940,48 @@ EX leases, then observes actual fullreceipt/entry System/Scope monomorphs and
 ELF undefined names. It is shared by flash's first serialboot/HTTP, not another
 GPU or healthy serving measurement. Source presence/ELF symbols cannot give
 physical first-use: actual guest count remains0 until serial/HTTP evidence.
+
+
+Codex original boot activation, 2026-11-15 UTC
+-------------------------------------------
+r26 consumedPASS actual9cd7ea8e+recordedWIP fullbuild: object10000552B,
+vmlinux7659280B, only4weak ELF probes, System/Scope kernelmonos and8relocations.
+Executor kernelmono remainedABSENT at that exact receipt. No guest/GPU job;
+realguest0. No reused-marker, raw kept; r26 cannot qualify subsequent source.
+
+6390c8a9/ba45ae86/eb559aba add exact-fence logical verification and actual entry
+initializer. FencedLoad::checking validates original Object generation/extent
+and unsafe exactcoherentCPU alias; each advance <=4KiB, no early/bad CRC view.
+Padding stays pinned/transported but is not CRC input. Actual original Memory/
+Move/Step CPU fixture covers8193logical/8704transfer/18sectorposts, threeCRC
+passes, wrongtable/wronglength/noearlyview/corruption/padding/cancel/fences.
+Only DMA/CPU aliases are simulated. One scopedcasePASS0.00s; not many GPU cases.
+Initial fixture compile borrow and expected4vsactual18 sector count were fixed,
+raw retained. No queue-bound loosening or benchmark/input change.
+
+Initialize uses exactcharged Load/arena-view metadata from actual catalogue
+counts. Entry drives SAME DiskDevice/Step then bounded CRC in EXISTING owner
+passes while HTTP can progress. Sealed Initialized keeps original source,
+metadata and Scope pins. Only actual arena RAM becomes writable GPU ports;
+CRC-verified Program/tokenizer payloads remain immutable/read-only consumers.
+No second allocator, namespace, transport, data cache, owner loop or copy tree.
+
+48b5b665 and diagnostics assemble real Claim/PCI/UC MMIO/RTC/arenaRAM and one
+charged exact TX/RX/copy frame into SAME Mapped/Executor. Entry GpuBootRestore
+now has an ACTUAL caller of Executor and whole nonempty Step. Partial setup/
+unknown post/poll retains original owners; no Drop/reset/free/clockfallback.
+The SAME Booted/GSP owner is available for later model/live control work.
+Actual PCI absence beforeclaim is distinct from badidentity/map/clock. No-GPU
+control plane continues, never publishes NativeAcceptance/model Ready. Old
+linear placeholder stage labels removed; actual model activation still pending.
+Final kernel-featurePASS0.59s beforediagnostics, finaldiagnosticscheckrecorded
+separately in kernel-restore-r5.log. No physical PCI/RTC/DMA/GSP/guest claim.
+
+Flash owns first noGPUserial/HTTP and ONE reader for frozen virtio model disks;
+NVMe remains original System disk. Codex actual NativeAcceptance binding still
+needs original model disk/code/weights/KV/MMU/channel/frame initialization;
+there is no None/fake-proof placeholder. First0.6B only, no later breadth.
+ONE changedfullcanonicalbuild r27 batches these new actual entry consumers
+and peerWIP coherently for the shared firstboot artifact, not a repeat healthy
+serving/GPU measurement. Observations must use actual source receipt, and
+Executor monomorphs remain source evidence until a guest executes them.

@@ -1,22 +1,22 @@
 # GPU platform resources
 
-`platform::gpu::Claim::for_program` is the physical resource entry. It compares
-op33 identity with real PCI, disables decode/master before sizing BARs, skips
-each 64-bit high word and maps only required windows through the shared UC
-mapper and its actual all-core fence. `bar` and `configuration` borrow this
-same non-Copy claim. Failure keeps the original claim and partial mappings;
-Drop never resets, frees or grants completion.
+`Restore::new` consumes sealed original System payload initialization and owns
+the actual bootstrap activation. Entry advances its existing Executor/Step
+once per owner pass, beside the control plane. Successful whole completion
+exposes the same `Booted`/GSP owner; code, weights, KV and Native binding still
+require model activation.
 
-Depends on `dev/gpu/bootstrap::{Program, hardware::Plan, ports}`, canonical PCI
-config cycles, E820/ObjectMemory and `platform/mmio`. Run the `gpu_bootstrap`
-CPU tests, `platform::pci` lib tests, then the kernel-feature check in the
-canonical Cargo target directory. These tests simulate hardware facts and
-resources. First physical claim/bootstrap still needs an actual entry caller,
-imported RAM, a real clock, an empty Step and subsequent model activation.
+Resources come from `Claim::for_program`: actual PCI identity/header, decode
+and master off during BAR sizing, high halves skipped, only required windows
+mapped through shared UC MMIO and the all-core fence. Exact-width config writes
+preserve W1C status. Actual FADT-described RTC, original arena pins and one
+charged exact metadata/TX/RX/copy frame survive partial/unknown failure. No
+Drop releases a claim, resets, frees or grants completion. Immutable Program
+and tokenizer payloads never become writable bootstrap RAM ports.
 
-`Restore::new` now consumes sealed actual system payload initialization and
-assembles Claim, RTC, same arena aliases, shared MMIO/GSP and charged exact
-TX/RX/copy scratch. Entry drives its original Executor/Step once per existing
-owner pass. Whole completion yields Booted; partial/unknown failures retain
-all original owners. Model code/weights/KV/MMU initialization and Native
-Binding remain later steps, never inferred from bootstrap completion.
+Depends on `dev/gpu/bootstrap`, original System Scope/CRC/CPU aliases, canonical
+PCI/MMIO/ObjectMemory, RTC and Engine Step. Run touched boot_memory CPU checks
+and kernel-feature check in the canonical target. Physical bootstrap/PCI/DMA
+and first served model still require actual guest evidence. Actual PCI absence
+is distinguished from bad identity/mapping/clock, while retaining the control
+plane; neither case publishes NativeAcceptance or model Ready.

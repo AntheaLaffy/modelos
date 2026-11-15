@@ -1,34 +1,21 @@
-# System Image resources
+# System Image activation
 
-`System::open` reads GPT and the MOSGPU01 catalogue from the actual retained
-system namespace. All table/header/Slot storage is charged and pinned in the
-same global ObjectMemory. Original boot RAM gets original Scope leases.
-Failure returns the partial System, including its actual disk and DMA owners;
-no Drop frees potentially active bytes.
+`System::open` admits GPT and the MOSGPU01 catalogue from the actual retained
+system namespace. Array/header/Slot/extent storage is charged and pinned by
+the same global ObjectMemory; original boot RAM uses original Scope pins.
+Failures return the same partial disk, metadata and imported owners.
 
-`take_parts` transfers that same transport into the existing ExtentQueue and
-DiskDevice, borrowing the same Scope/source pin. Payloads use Scope::payload
-and the original Step fence; this factory does not bulk-read payloads, poll a
-second loop or grant Ready. Metadata reads precede any transfer to the Step.
-Depends on checked GPT, BootCatalogue, original RAM/direct-map setup and the
-one platform disk queue. Run image_partition/boot_memory CPU checks plus the
-kernel-feature check. Actual DMA, GPU restore and binding require guest first
-use; kernel type/symbol checks alone do not qualify those boundaries.
+`take_parts` hands the original queue to existing ExtentQueue/DiskDevice.
+Entry advances `Initialize::poll` once per existing owner pass: original Move
+and whole Step fence first, then at most4KiB logical CRC. Sector padding stays
+retained but is not checksummed. `finish` seals only complete verified data.
+`Initialized` retains every original owner and supplies the unique Program
+and original arena aliases to `platform::gpu::Restore`; immutable payloads
+never enter its writable RAM ports. No second transport/owner loop or implicit
+Drop reset/free exists. Header parse alone never publishes model Ready.
 
-`entry::ImageMetadata` now calls this actual loader and prints the original
-System catalogue after its small metadata reads. It does not reinterpret the
-NVMe MBR as MOSNAT01 or publish a model binding from a name. The original
-System remains held for subsequent bootstrap and model activation.
-
-`Initialize::poll` now runs from each existing entry owner pass. Its exact
-charged Load/RAM-view frame follows actual payload/arena counts. Each original
-Move has a real Step; only its whole completion permits bounded logical CRC.
-Immutable Program/tokenizer payloads stay out of writable bootstrap RAM ports.
-After all checks, Program parsing and arena views borrow these same owners.
-The remaining GPU and Native stages are not logged as completed placeholders.
-
-`Initialize::finish` seals only actual completed payloads; Initialized retains
-the same source/Scope/frame and exports the unique Program plus arena views
-to `platform::gpu::Restore`. Entry now calls Restore from those same owner
-passes. No-GPU/preparation errors leave the control plane running while
-retaining resources; they do not publish a model or NativeAcceptance success.
+Dependencies: actual read-only namespace, checked GPT/BootCatalogue, canonical
+Memory/direct-map/CPU visibility, original disk and Engine Step. Test the touched
+boot_memory/image_partition CPU subset plus kernel-feature build in the sole
+canonical target. Actual import, NVMe DMA/aliases, GPU restore and native model
+activation require guest first-use, not type checking or ELF symbol presence.
