@@ -2,7 +2,7 @@
 //! Admit a decoded `/generate` body into an Instance.
 //!
 //! `body::decode` turns the request body into Requests and
-//! `engine::sched::admit` admits one of them through the policy's own plan.
+//! `engine::owner_loop::admit` admits one of them through the policy's own plan.
 //! This is only the loop between them, so there is one admission path and the
 //! server adds no second idea of what a Request's deadline means.
 //!
@@ -35,7 +35,7 @@ where
     let queue = instance.queue();
     let mut admitted = 0;
     for (index, request) in requests.iter().enumerate() {
-        match crate::engine::sched::admit(
+        match crate::engine::owner_loop::admit(
             instance,
             session,
             request.id,

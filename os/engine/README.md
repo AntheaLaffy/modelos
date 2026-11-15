@@ -22,8 +22,9 @@ worker ring, the policy hooks, and the one owner loop that drives all of it.
   model owner. Registration publishes `Activating`; only
   `complete_activation` publishes `Ready`.
 - `policy/` — `route` and `batch`, the two hooks every placement table carries.
-- `sched.rs`, `turn.rs`, `drive.rs` — connection slots, the ready set and the
-  per-pass scheduling decisions.
+- `owner_loop.rs` — the whole loop in one file: the connection table and its
+  phases, admission order, which Instance posts next, one Instance's turn,
+  event order, and the pass that runs them in sequence.
 
 ## Depends on
 

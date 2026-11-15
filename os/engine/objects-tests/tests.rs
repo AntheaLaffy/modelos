@@ -939,7 +939,7 @@ fn a_queue_snapshot_sizes_from_waiting_requests_and_the_image_capacity() {
 
 #[test]
 fn a_served_instance_is_the_owner_loops_view_of_one_step() {
-    use crate::engine::turn::Instance as Loop;
+    use crate::engine::owner_loop::Instance as Loop;
     let mut c = instance(Policy::Deadline, 1);
     c.admit(admission(1, 1), &[1, 2, 3]).unwrap();
     let c: &mut Instance<Cpu> = &mut c;

@@ -333,7 +333,7 @@ pub unsafe fn admit_for(
         return Err(Error::Invalid);
     }
     let queue = s.queue();
-    crate::engine::sched::admit(s, session, id, prompt, budget, &queue, now)
+    crate::engine::owner_loop::admit(s, session, id, prompt, budget, &queue, now)
 }
 /// Caller holds the Instance owner lock for this entire transaction. Existing
 /// requests keep running between transactions; a single HTTP batch is admitted

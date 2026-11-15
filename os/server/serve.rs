@@ -11,7 +11,7 @@ use crate::engine::objects::{Engine, Event, Handle, Instance};
 use crate::server::body::{self, Request};
 use crate::server::event;
 use crate::server::http::{self, Progress, Route};
-use crate::engine::sched::{Connection, Phase};
+use crate::engine::owner_loop::{Connection, Phase};
 use crate::{Error, Result};
 
 /// The transport a serving pass reads and writes. The production

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! The one owner loop: what one pass does.
+
 extern crate std;
 
 use super::*;
 use crate::engine::policy::{Costs, Observation, SELECT_GPU};
-use crate::engine::turn::Ready;
+use crate::engine::owner_loop::Ready;
 use crate::gpu::runlist::Runlists;
 use crate::engine::objects::Handle;
 use std::collections::BTreeMap;
@@ -291,7 +292,6 @@ fn a_busy_copy_engine_is_skipped_for_the_other() {
     assert_eq!(pass.free_copy, Some(3), "COPY5, not the busy COPY4");
 }
 
-
 #[test]
 fn a_pass_with_no_registered_instance_moves_nothing() {
     // The boot loop starts before any Instance exists, so an empty registry
@@ -305,7 +305,7 @@ fn a_pass_with_no_registered_instance_moves_nothing() {
 fn a_whole_generate_body_reaches_the_instance_through_the_loop() {
     // The live serving path, minus transport and registry: a buffered head and
     // body admit their Requests, and the Instance has them.
-    use crate::engine::sched::{Connection, Phase};
+    use crate::engine::owner_loop::{Connection, Phase};
     use crate::server::body::{MAGIC, VERSION};
     use crate::server::http::Route;
     let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 2);
@@ -336,4 +336,608 @@ fn a_whole_generate_body_reaches_the_instance_through_the_loop() {
     assert_eq!((admitted, refused), (1, 0), "the body's one Request was admitted");
     assert_eq!(connections[0].phase, Phase::Stream);
     assert_eq!(instance.request_counts().0, 1);
+}
+
+// ---- turn ----
+mod turn {
+extern crate std;
+use super::*;
+
+use crate::engine::objects::Handle;
+
+/// A plain Instance: records what the loop asked for and answers yes or no,
+/// so a test can state a rule without a device.
+struct Fake {
+    in_flight: bool,
+    ready: Ready,
+    window_open: bool,
+    budget: std::vec::Vec<(u32, u32, u32)>,
+    submitted: std::vec::Vec<bool>,
+    /// The result each `submit` returns, consumed in order.
+    submissions: std::vec::Vec<Result<bool>>,
+    pending_events: usize,
+    acks: usize,
+    /// Whether a failed submit leaves the Instance in flight.
+    fail_in_flight: bool,
+}
+
+impl Fake {
+    fn new(ready: Ready) -> Self {
+        Self {
+            in_flight: false,
+            ready,
+            window_open: true,
+            budget: std::vec::Vec::new(),
+            submitted: std::vec::Vec::new(),
+            submissions: std::vec::Vec::new(),
+            pending_events: 0,
+            acks: 0,
+            fail_in_flight: false,
+        }
+    }
+    fn answering(mut self, results: std::vec::Vec<Result<bool>>) -> Self {
+        self.submissions = results;
+        self
+    }
+}
+
+impl Instance for Fake {
+    fn in_flight(&self) -> bool {
+        self.in_flight
+    }
+    fn ready(&self) -> Result<Ready> {
+        Ok(self.ready)
+    }
+    fn gather(&mut self, _: Ready, _: u64) -> bool {
+        self.window_open
+    }
+    fn budget(&mut self, tokens: u32, prefill: u32, decode: u32) -> Result<()> {
+        self.budget.push((tokens, prefill, decode));
+        Ok(())
+    }
+    fn submit(&mut self) -> Result<bool> {
+        let next = if self.submissions.is_empty() {
+            Ok(true)
+        } else {
+            self.submissions.remove(0)
+        };
+        self.submitted.push(next.is_ok());
+        match next {
+            Ok(accepted) => {
+                self.in_flight = accepted;
+                Ok(accepted)
+            }
+            Err(error) => {
+                self.in_flight = self.fail_in_flight;
+                Err(error)
+            }
+        }
+    }
+    fn poll(&mut self, events: &mut [Option<Event>]) -> Result<Option<usize>> {
+        if self.pending_events == 0 {
+            return Ok(None);
+        }
+        let count = self.pending_events.min(events.len());
+        for (index, slot) in events[..count].iter_mut().enumerate() {
+            *slot = Some(Event {
+                handle: Handle {
+                    slot: index as u32,
+                    generation: 1,
+                },
+                request: 1,
+                session: 1,
+                token: 7,
+                sequence: index as u32,
+                terminal: false,
+                cancelled: false,
+            });
+        }
+        self.pending_events -= count;
+        // Publishing events is the fence: the Step has ended, so the
+        // Instance's channel is free for the next post.
+        self.in_flight = false;
+        Ok(Some(count))
+    }
+    fn ack(&mut self, _: &Event, _: u64) -> Result<()> {
+        self.acks += 1;
+        Ok(())
+    }
+}
+
+#[test]
+fn a_step_in_flight_blocks_the_next_post() {
+    let mut fake = Fake::new(Ready {
+        prefill: 0,
+        decode: 1,
+    });
+    fake.in_flight = true;
+    assert_eq!(post(&mut fake, 0), Ok(0));
+    assert!(fake.submitted.is_empty(), "nothing posted over a live Step");
+    assert!(fake.budget.is_empty());
+}
+
+#[test]
+fn an_idle_instance_posts_nothing() {
+    let mut fake = Fake::new(Ready::default());
+    assert_eq!(post(&mut fake, 0), Ok(0));
+    assert!(fake.submitted.is_empty());
+}
+
+#[test]
+fn a_prompt_inside_its_window_waits() {
+    let mut fake = Fake::new(Ready {
+        prefill: 3,
+        decode: 0,
+    });
+    fake.window_open = false;
+    assert_eq!(post(&mut fake, 10), Ok(0));
+    assert!(fake.submitted.is_empty(), "the window has not passed");
+}
+
+#[test]
+fn a_ready_step_is_bounded_then_submitted() {
+    let mut fake = Fake::new(Ready {
+        prefill: 1,
+        decode: 2,
+    });
+    assert_eq!(post(&mut fake, 0), Ok(1));
+    assert_eq!(fake.budget, [(u32::MAX, OWNER_BATCH, OWNER_BATCH)]);
+    assert_eq!(fake.submitted.len(), 1);
+}
+
+#[test]
+fn a_refused_frame_retries_once_with_one_row() {
+    // An old Image rejects the whole-prefill frame before accepting any Op.
+    let mut fake = Fake::new(Ready {
+        prefill: 0,
+        decode: 4,
+    })
+    .answering(std::vec![Err(Error::Invalid), Ok(true)]);
+    assert_eq!(post(&mut fake, 0), Ok(1));
+    assert_eq!(
+        fake.budget,
+        [
+            (u32::MAX, OWNER_BATCH, OWNER_BATCH),
+            (u32::MAX, RETRY_BATCH, RETRY_BATCH)
+        ],
+        "the retry asks for one row, not the batch"
+    );
+}
+
+#[test]
+fn a_refused_frame_with_no_decode_work_is_not_retried() {
+    let mut fake = Fake::new(Ready {
+        prefill: 2,
+        decode: 0,
+    })
+    .answering(std::vec![Err(Error::Invalid)]);
+    assert_eq!(post(&mut fake, 0), Err(Error::Invalid));
+    assert_eq!(fake.submitted.len(), 1, "one attempt, not two");
+}
+
+#[test]
+fn an_uncertain_submission_is_never_retried() {
+    // The retry needs proof that no Op was accepted; a live Step is that
+    // proof's absence, so the failure is reported instead.
+    let mut fake = Fake::new(Ready {
+        prefill: 0,
+        decode: 1,
+    })
+    .answering(std::vec![Err(Error::Invalid)]);
+    fake.fail_in_flight = true;
+    assert_eq!(post(&mut fake, 0), Err(Error::Invalid));
+    assert_eq!(fake.submitted.len(), 1);
+}
+
+#[test]
+fn a_poll_with_no_events_accounts_nothing() {
+    let mut fake = Fake::new(Ready::default());
+    let mut events = [None, None];
+    assert_eq!(poll(&mut fake, &mut events, 0), Ok(0));
+    assert_eq!(fake.acks, 0);
+}
+
+#[test]
+fn every_polled_event_is_acknowledged_in_order() {
+    let mut fake = Fake::new(Ready::default());
+    fake.pending_events = 2;
+    let mut events = [None, None];
+    assert_eq!(poll(&mut fake, &mut events, 0), Ok(2));
+    assert_eq!(fake.acks, 2, "each event is acknowledged after its token");
+}
+
+#[test]
+fn a_turn_polls_before_it_posts() {
+    // The fence that says a Step finished is what frees the channel its next
+    // Step needs. Posting first would cost every Instance a turn per token.
+    let mut fake = Fake::new(Ready {
+        prefill: 0,
+        decode: 1,
+    });
+    fake.in_flight = true;
+    fake.pending_events = 1;
+    let mut events = [None];
+    let turn = turn(&mut fake, &mut events, 0).unwrap();
+    assert_eq!(turn.polled, 1);
+    assert_eq!(turn.posted, 1, "the polled Step freed the channel");
+    assert_eq!(turn, Turn { polled: 1, posted: 1 });
+}
+
+}
+// ---- drive ----
+mod drive {
+extern crate std;
+use super::*;
+
+
+fn instance(id: u64, channel: i32, in_flight: u32) -> Candidate {
+    Candidate {
+        id,
+        state: 1,
+        channel,
+        in_flight,
+    }
+}
+
+#[test]
+fn two_instances_on_separate_channels_post_independently() {
+    let mut all = [instance(1, 0, 0), instance(2, 1, 0)];
+    let mut cursor = 0;
+    let mut posted = std::vec::Vec::new();
+    let count = post_rotating(&mut all, &mut cursor, |id| {
+        posted.push(id);
+        Ok(1)
+    })
+    .unwrap();
+    assert_eq!(count, 2, "both Steps start; the device time-slices them");
+    assert_eq!(posted, [1, 2]);
+    assert_eq!(cursor, 2, "the next pass starts after the last to post");
+}
+
+#[test]
+fn a_step_whose_channel_another_instance_holds_waits() {
+    // Instance 2's Step occupies channel 0, which is also instance 1's channel.
+    let all = [instance(1, 0, 0), instance(2, 0, 2)];
+    assert!(!all[0].channel_free(&all), "channel 0 is taken");
+    assert!(all[1].channel_free(&all), "an Instance's own Step does not block it");
+}
+
+#[test]
+fn the_captured_path_channel_collides_with_every_channel() {
+    // Instance 2 already runs a Step on channel 0. Instance 1's Step may take
+    // the captured path, which every path reaches, so it must wait.
+    let all = [instance(1, -1, 0), instance(2, 0, 1)];
+    assert!(!all[0].channel_free(&all), "-1 reaches every path");
+    // And with the captured-path Step in flight, a channel-0 Step waits too.
+    let mut busy = all;
+    busy[0].in_flight = 1;
+    busy[1].in_flight = 0;
+    assert!(!busy[1].channel_free(&busy), "channel 0 reaches the captured path");
+}
+
+#[test]
+fn a_captured_path_step_posts_alone() {
+    let all = [instance(1, -1, 0), instance(2, 0, 0)];
+    assert!(all[0].channel_free(&all));
+    assert!(all[1].channel_free(&all));
+    // Once either is in flight, the other waits.
+    let mut busy = all;
+    busy[0].in_flight = 1;
+    assert!(!busy[1].channel_free(&busy));
+}
+
+#[test]
+fn only_postable_states_may_start_a_step() {
+    for state in 0..5u8 {
+        let all = [instance(1, 0, 0)];
+        let mut candidate = all[0];
+        candidate.state = state;
+        assert_eq!(
+            candidate.may_post(&all),
+            state == 1 || state == 2,
+            "state {state}"
+        );
+    }
+}
+
+#[test]
+fn the_rotation_starts_after_the_last_instance_that_posted() {
+    let mut all = [instance(1, 0, 0), instance(2, 1, 0), instance(3, 2, 0)];
+    let mut cursor = 1;
+    let mut posted = std::vec::Vec::new();
+    post_rotating(&mut all, &mut cursor, |id| {
+        posted.push(id);
+        Ok(1)
+    })
+    .unwrap();
+    // Cursor 1 means start at 2, then wrap to 1.
+    assert_eq!(posted, [2, 3, 1]);
+}
+
+#[test]
+fn a_step_that_posts_nothing_does_not_move_the_cursor() {
+    let mut all = [instance(1, 0, 1)];
+    let mut cursor = 1;
+    post_rotating(&mut all, &mut cursor, |_| Ok(1)).unwrap();
+    assert_eq!(cursor, 1, "nothing posted, nothing to rotate past");
+}
+
+#[test]
+fn a_set_that_all_collides_posts_once_and_stops() {
+    // Three Instances, one channel, none in flight: the first takes it, the
+    // other two see it taken and stop. The pass must not spin.
+    let mut all = [instance(1, 0, 0), instance(2, 0, 0), instance(3, 0, 0)];
+    let mut cursor = 0;
+    let mut posted = std::vec::Vec::new();
+    let count = post_rotating(&mut all, &mut cursor, |id| {
+        posted.push(id);
+        Ok(1)
+    })
+    .unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(posted, [1]);
+    assert_eq!(all[0].in_flight, 1);
+}
+
+#[test]
+fn a_failed_post_ends_the_pass() {
+    let mut all = [instance(1, 0, 0), instance(2, 1, 0)];
+    let mut cursor = 0;
+    let result = post_rotating(&mut all, &mut cursor, |_| Err(crate::Error::Invalid));
+    assert_eq!(result, Err(crate::Error::Invalid));
+}
+
+#[test]
+fn every_live_instance_and_every_one_with_a_step_in_flight_is_polled() {
+    let all = [instance(1, 0, 2), instance(2, 1, 0), instance(3, 2, 0)];
+    let polled: std::vec::Vec<u64> = poll_set(&all, &[2]).collect();
+    assert_eq!(polled, [1, 2], "1 is in flight, 2 is live, 3 is idle");
+}
+#[test]
+fn a_ranked_post_takes_the_high_priority_channel_first() {
+    // Two Instances on separate channels, both free. The rotation would visit
+    // whichever comes first in the array; the ranking must visit the one on
+    // the high runlist first instead.
+    let mut all = [instance(1, 0, 0), instance(2, 1, 0)];
+    let mut order: std::vec::Vec<u64> = std::vec::Vec::new();
+    let mut cursor = 0;
+    // Channel 0 is runlist 0 (low), channel 1 is runlist 1 (high).
+    let rank = |c: &Candidate| Some(c.channel as usize);
+    let priority = |list: usize| if list == 1 { 0u8 } else { 1 };
+    let posted = post_ranked(&mut all, &mut cursor, rank, priority, |_, _| false, |id| {
+        order.push(id);
+        Ok(1)
+    })
+    .unwrap();
+    assert_eq!(posted, 2);
+    assert_eq!(order, [2, 1], "the high runlist asked first");
+}
+
+#[test]
+fn a_ranked_post_keeps_the_rotation_within_one_priority() {
+    // Both Instances are on the same runlist, so the order must be the
+    // rotation's, not the array's: a fixed order would starve the second.
+    let mut all = [instance(1, 0, 0), instance(2, 1, 0)];
+    let rank = |_: &Candidate| Some(0usize);
+    let priority = |_: usize| 0u8;
+    let mut order: std::vec::Vec<u64> = std::vec::Vec::new();
+    let mut cursor = 1;
+    post_ranked(&mut all, &mut cursor, rank, priority, |_, _| false, |id| {
+        order.push(id);
+        Ok(1)
+    })
+    .unwrap();
+    // The rotation starts after the Instance that posted last, so id 2 comes
+    // first and id 1 second; the point is that both posted in one pass, which
+    // a fixed order would not do.
+    assert_eq!(order, [2, 1], "starts after the Instance that posted last");
+}
+
+#[test]
+fn a_higher_runlist_posts_into_a_channel_a_lower_one_holds() {
+    // Instance 1 holds channel 0 with a Step in flight; instance 2 wants the
+    // same channel and is on a runlist that preempts it. Without preemption
+    // the channel rule would keep 2 waiting for the whole Step.
+    let mut all = [instance(1, 0, 1), instance(2, 0, 0)];
+    let rank = |c: &Candidate| Some(usize::from(c.id == 2));
+    let priority = |list: usize| if list == 1 { 0u8 } else { 1 };
+    let mut order: std::vec::Vec<u64> = std::vec::Vec::new();
+    let mut cursor = 1;
+    let posted = post_ranked(
+        &mut all,
+        &mut cursor,
+        rank,
+        priority,
+        // Runlist 1 preempts runlist 0; nothing preempts runlist 1.
+        |mine, theirs| mine == 1 && theirs == 0,
+        |id| {
+            order.push(id);
+            Ok(1)
+        },
+    )
+    .unwrap();
+    assert_eq!(posted, 1, "only the preempting Step posts");
+    assert_eq!(order, [2], "the preempting Instance posted into the held channel");
+}
+
+#[test]
+fn without_preemption_a_held_channel_keeps_the_second_step_waiting() {
+    let mut all = [instance(1, 0, 1), instance(2, 0, 0)];
+    let rank = |c: &Candidate| Some(usize::from(c.id == 2));
+    let priority = |list: usize| if list == 1 { 0u8 } else { 1 };
+    let mut order: std::vec::Vec<u64> = std::vec::Vec::new();
+    let mut cursor = 1;
+    let posted = post_ranked(&mut all, &mut cursor, rank, priority, |_, _| false, |id| {
+        order.push(id);
+        Ok(1)
+    })
+    .unwrap();
+    assert_eq!(posted, 1, "the holder posts again; its own engine refuses or not");
+    assert_eq!(order, [1], "the second Step waited for the held channel");
+}
+
+}
+// ---- sched ----
+mod sched {
+extern crate std;
+use super::*;
+
+
+fn waiting(instance: u64, arrival: u64) -> Connection {
+    let mut connection = Connection::EMPTY;
+    connection.used = true;
+    connection.phase = Phase::Adopt;
+    connection.instance = instance;
+    connection.arrival = arrival;
+    connection
+}
+
+#[test]
+fn a_freed_slot_goes_to_the_longest_wait_not_the_lowest_connection() {
+    // Connection 0 arrived last, so it is the *shortest* wait. If the owner
+    // walked the array it would serve 0; it must serve 2.
+    let mut connections = [
+        waiting(1, 300),
+        waiting(1, 100),
+        waiting(1, 200),
+    ];
+    assert_eq!(next_adopter(&connections, 1, Some(1)), Some(1));
+    connections[1].held = 1;
+    assert_eq!(next_adopter(&connections, 1, Some(1)), Some(2));
+    connections[2].held = 1;
+    assert_eq!(next_adopter(&connections, 1, Some(1)), Some(0));
+    connections[0].held = 1;
+    assert_eq!(next_adopter(&connections, 1, Some(1)), None);
+}
+
+#[test]
+fn a_waiter_that_does_not_fit_holds_its_models_younger_waiters_only() {
+    // The oldest waiter of model 1 does not fit this pass. Its younger
+    // waiters are held, so the entry cannot go to a shorter wait; model 2's
+    // waiters are untouched.
+    let mut connections = [
+        waiting(1, 100),
+        waiting(1, 200),
+        waiting(2, 150),
+    ];
+    hold_behind(&mut connections, 7, 1, None, 100);
+    assert_eq!(connections[0].held, 0, "the waiter that did not fit stays ready");
+    assert_eq!(connections[1].held, 7, "a younger waiter of the same model is held");
+    assert_eq!(connections[2].held, 0, "another model's waiter is free");
+    assert_eq!(next_adopter(&connections, 7, Some(1)), Some(0));
+    assert_eq!(next_adopter(&connections, 7, Some(2)), Some(2));
+}
+
+#[test]
+fn an_older_waiter_is_not_held_by_a_younger_one() {
+    // Only waiters arriving after the one that did not fit are held.
+    let mut connections = [waiting(1, 50), waiting(1, 100)];
+    hold_behind(&mut connections, 3, 1, None, 100);
+    assert_eq!(connections[0].held, 0);
+    assert_eq!(connections[1].held, 0);
+}
+
+#[test]
+fn a_model_filter_keeps_other_models_out_of_its_pass() {
+    let connections = [waiting(1, 10), waiting(2, 20)];
+    assert_eq!(next_adopter(&connections, 1, Some(2)), Some(1));
+    assert_eq!(next_adopter(&connections, 1, Some(1)), Some(0));
+    assert_eq!(next_adopter(&connections, 1, Some(3)), None);
+}
+
+#[test]
+fn adoption_skips_connections_that_are_not_waiting() {
+    let mut streaming = waiting(1, 1);
+    streaming.phase = Phase::Stream;
+    let mut lost = waiting(1, 2);
+    lost.phase = Phase::Lost;
+    let mut idle = waiting(1, 3);
+    idle.used = false;
+    let connections = [streaming, lost, idle, waiting(1, 4)];
+    assert_eq!(next_adopter(&connections, 1, Some(1)), Some(3));
+}
+
+#[test]
+fn an_absent_slot_is_backpressure_not_a_refusal() {
+    assert!(can_admit(2, 1));
+    assert!(!can_admit(2, 2));
+    assert!(!can_admit(0, 0), "a full Model admits nothing");
+}
+
+#[test]
+fn connections_follow_the_image_batch_and_keep_a_floor() {
+    // One batch runs while one waits, plus the control port.
+    assert_eq!(connections_for(16), 33);
+    assert_eq!(connections_for(2), MIN_CONNECTIONS);
+    assert_eq!(connections_for(0), MIN_CONNECTIONS);
+}
+
+#[test]
+fn a_served_connection_keeps_its_session_and_deadline_on_restart() {
+    let mut connection = Connection::EMPTY;
+    connection.used = true;
+    connection.served = true;
+    connection.session = 9;
+    connection.deadline = 42;
+    connection.arrival = 5;
+    connection.have = 17;
+    connection.phase = Phase::Response;
+    connection.instance = 3;
+    connection.restart();
+    assert_eq!(connection.session, 9);
+    assert_eq!(connection.deadline, 42);
+    assert_eq!(connection.arrival, 5);
+    assert!(connection.served, "a keep-alive connection stays served");
+    assert!(connection.used);
+    assert_eq!(connection.have, 0, "the next request starts at its first byte");
+    assert_eq!(connection.phase, Phase::Head);
+    assert_eq!(connection.instance, 0, "the route is re-read, not carried over");
+}
+
+#[test]
+fn events_are_ordered_by_request_then_sequence() {
+    let event = |request: u32, sequence: u32, terminal: bool| Event {
+        handle: Handle { slot: 0, generation: 0 },
+        request,
+        session: 1,
+        token: request,
+        sequence,
+        terminal,
+        cancelled: false,
+    };
+    let mut events = [
+        event(2, 0, false),
+        event(1, 1, false),
+        event(1, 0, false),
+    ];
+    order(&mut events);
+    assert_eq!(
+        events.map(|event| (event.request, event.sequence)),
+        [(1, 0), (1, 1), (2, 0)]
+    );
+}
+
+#[test]
+fn a_request_owes_one_frame_per_token_and_one_terminal() {
+    assert_eq!(frames(0), 1);
+    assert_eq!(frames(128), 129);
+    assert_eq!(frames(u32::MAX), u32::MAX);
+}
+#[test]
+fn an_admission_is_sized_by_the_policy_not_a_constant() {
+    use crate::engine::policy::{Queue, Request};
+    let queue = Queue { waiting: 1, rows: 4, capacity: 8 };
+    // The request's own work is four, so the plan gives four even though the
+    // budget allows sixteen: the policy narrowed it.
+    let small = Request { request: 1, instance: 1, deadline: 0, work: 4 };
+    assert_eq!(admitted_output(&queue, &small, 16), 4);
+    // Work larger than the budget: the budget is the bound.
+    let large = Request { request: 1, instance: 1, deadline: 0, work: 4096 };
+    assert_eq!(admitted_output(&queue, &large, 16), 16);
+    assert_eq!(admitted_output(&queue, &large, 2), 2);
+    // A queue with nothing in it plans nothing, so the request's own budget
+    // stands rather than an admission of zero tokens.
+    assert_eq!(admitted_output(&Queue::default(), &large, 9), 9);
+}
+
 }

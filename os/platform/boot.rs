@@ -189,7 +189,7 @@ pub unsafe fn create_image(
             // heap, and the heap takes its share of RAM before the first
             // allocation happens.
             crate::platform::text::reserve_heap().map_err(|_| -12)?;
-            crate::platform::text::init(text, crate::engine::sched::MIN_CONNECTIONS, 1)
+            crate::platform::text::init(text, crate::engine::owner_loop::MIN_CONNECTIONS, 1)
                 .map_err(|_| -22)?;
         }
     }

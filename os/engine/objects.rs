@@ -1789,18 +1789,18 @@ impl<E: Engine> Instance<E> {
 /// The loop asks for one Step's worth of work; every method here is the
 /// Instance's own, under the names the loop uses. `gather` passes a zero
 /// window, because a Step whose whole prefill fits starts at once.
-impl<E: Engine> crate::engine::turn::Instance for Instance<E> {
+impl<E: Engine> crate::engine::owner_loop::Instance for Instance<E> {
     fn in_flight(&self) -> bool {
         self.step_in_flight()
     }
-    fn ready(&self) -> Result<crate::engine::turn::Ready> {
+    fn ready(&self) -> Result<crate::engine::owner_loop::Ready> {
         let ready = self.ready_work();
-        Ok(crate::engine::turn::Ready {
+        Ok(crate::engine::owner_loop::Ready {
             prefill: ready.prefill,
             decode: ready.decode,
         })
     }
-    fn gather(&mut self, ready: crate::engine::turn::Ready, now: u64) -> bool {
+    fn gather(&mut self, ready: crate::engine::owner_loop::Ready, now: u64) -> bool {
         self.gather_ready(
             ReadyWork {
                 prefill: ready.prefill,

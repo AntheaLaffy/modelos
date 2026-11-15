@@ -1,7 +1,7 @@
 //! Serving: connection storage and framing over a transport.
 extern crate std;
 use super::*;
-use crate::engine::sched::{Connection, Phase};
+use crate::engine::owner_loop::{Connection, Phase};
 
 /// A transport that hands out prepared byte streams, one per connection.
 struct Wired {
@@ -147,7 +147,7 @@ fn a_terminal_event_frames_as_the_stream_s_end() {
 
 #[test]
 fn a_body_after_its_head_decodes_and_admits() {
-    use crate::engine::sched::{Connection, Phase};
+    use crate::engine::owner_loop::{Connection, Phase};
     use crate::server::body::{MAGIC, VERSION};
     let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 2);
     let words: [u32; 8] = [MAGIC, VERSION, 16, 1, 7, 1, 3, 42];
