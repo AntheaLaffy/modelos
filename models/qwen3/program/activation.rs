@@ -236,7 +236,7 @@ impl<'a, 'image> Modules<'a, 'image> {
     /// the same address space; a fake Device/Step cannot supply the copy proof.
     pub unsafe fn prepare<'s>(
         self,
-        mut storage: UploadStorage<'s>,
+        storage: UploadStorage<'s>,
         retained: &'s [&'s Mapping],
         key: Key,
     ) -> Result<Prepared<'a, 'image, 's>> {
@@ -392,6 +392,47 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
         let m = self.modules.module(index)?;
         Ok(&self.storage.source_bytes[m.staging_offset..m.staging_offset + m.image_bytes])
     }
+    fn check<const N: usize, const B: usize>(
+        &self,
+        step: &Step<'_, N, B>,
+        index: u16,
+        device: usize,
+    ) -> crate::Result<()> {
+        if step.id() != self.key.bindings || !step.batch().is_empty() {
+            return Err(crate::Error::State);
+        }
+        let node = step.drained_node(index)?;
+        match node.op {
+            Op::Gpu {
+                program,
+                segment,
+                bindings,
+            } if node.device == device
+                && Key {
+                    program,
+                    segment,
+                    bindings,
+                } == self.key =>
+            {
+                Ok(())
+            }
+            _ => Err(crate::Error::Stale),
+        }
+    }
+    /// Reclaim private upload storage after THIS whole Step has drained,
+    /// including cancellation/failure. Returns the original plan for retry;
+    /// unlike finish, it creates no kernel/function readiness capability.
+    pub fn discard<const N: usize, const B: usize>(
+        self,
+        step: &Step<'_, N, B>,
+        index: u16,
+        device: usize,
+    ) -> core::result::Result<(Modules<'a, 'image>, UploadStorage<'s>), (crate::Error, Self)> {
+        if let Err(error) = self.check(step, index, device) {
+            return Err((error, self));
+        }
+        Ok((self.modules, self.storage))
+    }
     /// Admit kernel/function constructors only after THIS exact GPU Op and the
     /// WHOLE empty-batch activation Step succeeded. Any error returns the same
     /// owner; cancelled/failed/pending Steps never publish a Registry. Storage
@@ -403,31 +444,11 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
         index: u16,
         device: usize,
     ) -> core::result::Result<(Uploaded<'a, 'image>, UploadStorage<'s>), (crate::Error, Self)> {
-        let valid = (|| {
-            if step.id() != self.key.bindings
-                || step.status() != Status::Complete
-                || !step.batch().is_empty()
-            {
-                return Err(crate::Error::State);
-            }
-            let node = step.completed_node(index)?;
-            match node.op {
-                Op::Gpu {
-                    program,
-                    segment,
-                    bindings,
-                } if node.device == device
-                    && Key {
-                        program,
-                        segment,
-                        bindings,
-                    } == self.key =>
-                {
-                    Ok(())
-                }
-                _ => Err(crate::Error::Stale),
-            }
-        })();
+        let valid = if step.status() != Status::Complete {
+            Err(crate::Error::State)
+        } else {
+            self.check(step, index, device)
+        };
         if let Err(e) = valid {
             return Err((e, self));
         }
