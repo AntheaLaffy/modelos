@@ -262,7 +262,7 @@ impl KvReservation {
     }
     /// Claim a contiguous append before posting. This changes NO Version and
     /// cannot make any prefix reusable or free any reservation.
-    pub fn begin_write(&self, step: u64, position: u32, rows: u32) -> Result<()> {
+    pub(crate) fn check_begin(&self, step: u64, position: u32, rows: u32) -> Result<()> {
         if self.pin.is_none() || step == 0 || rows == 0 {
             return Err(Error::Invalid);
         }
@@ -283,6 +283,11 @@ impl KvReservation {
         {
             return Err(Error::NoSpace);
         }
+        Ok(())
+    }
+    /// Claim an already validated contiguous writer, without publication.
+    pub fn begin_write(&self, step: u64, position: u32, rows: u32) -> Result<()> {
+        self.check_begin(step, position, rows)?;
         self.writer.set(Some(Writer {
             step,
             position,
@@ -290,15 +295,7 @@ impl KvReservation {
         }));
         Ok(())
     }
-    /// Canonical Commit(n_keep) over CONSUMED known inputs, after the exact Step.
-    /// Failure leaves pending ownership/version unchanged. Output tokens are
-    /// never used here, and keep-zero does not advance lineage.
-    /// # Safety
-    /// ALL GPU/CPU/transfer producers and readers for this exact Step drained
-    /// successfully. tokens is that Step's immutable consumed-input sequence;
-    /// no snapshot or other writer may race publication. No timeout/cursor flag
-    /// can substitute for the actual device completion and cache visibility.
-    pub unsafe fn commit_after_fence(&self, step: u64, tokens: &[i32], keep: u32) -> Result<()> {
+    pub(crate) fn commit_item(&self, step: u64, tokens: &[i32], keep: u32) -> Result<Commit> {
         let w = self.writer.get().ok_or(Error::Stale)?;
         if w.step != step {
             return Err(Error::Stale);
@@ -313,6 +310,53 @@ impl KvReservation {
             keep,
             position: u64::from(w.position),
         };
+        // `validate` reports its own error class now; the caller maps it.
+        if let Err(rc) = unsafe { super::commit::validate(&item, 1) } {
+            return Err(if rc == -75 {
+                Error::Capacity
+            } else {
+                Error::Invalid
+            });
+        }
+        Ok(item)
+    }
+    /// Called only after canonical WHOLE-batch publication succeeded.
+    pub(crate) fn finish_commit(&self, step: u64) -> Result<()> {
+        if self.writer.get().is_none_or(|writer| writer.step != step) {
+            return Err(Error::Stale);
+        }
+        self.writer.set(None);
+        Ok(())
+    }
+    /// Adopt an already copied known-input prefix into a fresh private span.
+    /// # Safety
+    /// The actual state copy/init/MMU/visibility fences have drained. source is
+    /// the immutable frozen Version of those EXACT consumed rows, with no
+    /// concurrent writer. This method copies metadata, never physical KV.
+    pub unsafe fn restore_after_fence(&self, source: &Version) -> Result<()> {
+        if self.pin.is_none() || self.writer.get().is_some() || self.version().position != 0 {
+            return Err(Error::Busy);
+        }
+        source.checkpoint().map_err(|_| Error::Invalid)?;
+        if source.position > u64::from(self.demand) {
+            return Err(Error::NoSpace);
+        }
+        match super::copy_version(self.version.get(), source) {
+            0 => Ok(()),
+            -75 => Err(Error::Capacity),
+            _ => Err(Error::Invalid),
+        }
+    }
+    /// Canonical Commit(n_keep) over CONSUMED known inputs, after the exact Step.
+    /// Failure leaves pending ownership/version unchanged. Output tokens are
+    /// never used here, and keep-zero does not advance lineage.
+    /// # Safety
+    /// ALL GPU/CPU/transfer producers and readers for this exact Step drained
+    /// successfully. tokens is that Step's immutable consumed-input sequence;
+    /// no snapshot or other writer may race publication. No timeout/cursor flag
+    /// can substitute for the actual device completion and cache visibility.
+    pub unsafe fn commit_after_fence(&self, step: u64, tokens: &[i32], keep: u32) -> Result<()> {
+        let item = self.commit_item(step, tokens, keep)?;
         let rc = commit_batch(&item, 1);
         if rc != 0 {
             return Err(if rc == -75 {
@@ -321,8 +365,7 @@ impl KvReservation {
                 Error::Invalid
             });
         }
-        self.writer.set(None);
-        Ok(())
+        self.finish_commit(step)
     }
     /// Cancel only after ALL accepted users have drained or actual reset proves
     /// ownership ended. Append-only writes never touched committed prefix rows.
@@ -334,5 +377,79 @@ impl KvReservation {
         }
         self.writer.set(None);
         Ok(())
+    }
+}
+
+/// Admission/release use the SAME Memory pool; this is no execution callback,
+/// allocator implementation or separate Request owner loop.
+pub trait ReservationSource {
+    /// Exact parent Object generation this source owns.
+    fn object(&self) -> ObjectId;
+    /// Reserve and initialize one private logical context after pool init.
+    fn reserve(
+        &mut self,
+        handle: Handle,
+        request: u32,
+        prompt: u32,
+        output: u32,
+    ) -> Result<KvReservation>;
+    /// Return the exact pin after all accepted users drain; preserve on refusal.
+    fn release(
+        &mut self,
+        reservation: KvReservation,
+    ) -> core::result::Result<(), (Error, KvReservation)>;
+}
+/// Borrow bridge to one EXISTING ObjectMemory and one exclusive pool broker.
+/// No reference to the global Memory is held between these short methods.
+pub struct PoolSource<'a, const O: usize, const A: usize, const R: usize> {
+    memory: *mut ObjectMemory<O, A>,
+    pool: &'a mut KvPool<R>,
+}
+impl<'a, const O: usize, const A: usize, const R: usize> PoolSource<'a, O, A, R> {
+    /// # Safety
+    /// memory is the SAME stable owner table that allocated pool and remains
+    /// alive here. Only its serialized owner invokes these methods; exclude
+    /// reentrant/concurrent table access during each method. The pool's actual
+    /// initialization/MMU/visibility fences completed. A fresh private context
+    /// has zero consumed rows; old tail bytes are never read as committed KV.
+    pub unsafe fn after_pool_init(
+        memory: *mut ObjectMemory<O, A>,
+        pool: &'a mut KvPool<R>,
+    ) -> Result<Self> {
+        if memory.is_null() || (*memory).get(pool.object())?.kind != Kind::KvBlock {
+            return Err(Error::Invalid);
+        }
+        Ok(Self { memory, pool })
+    }
+}
+impl<const O: usize, const A: usize, const R: usize> ReservationSource for PoolSource<'_, O, A, R> {
+    fn object(&self) -> ObjectId {
+        self.pool.object()
+    }
+    fn reserve(
+        &mut self,
+        handle: Handle,
+        request: u32,
+        prompt: u32,
+        output: u32,
+    ) -> Result<KvReservation> {
+        let reservation = self.pool.reserve(
+            unsafe { &mut *self.memory },
+            handle,
+            request,
+            prompt,
+            output,
+        )?;
+        // Fresh, exclusive Version only: no device Op or external callback can
+        // intervene. The provider retains the actual initialized-pool proof.
+        unsafe { reservation.initialize_after_fence() }
+            .expect("fresh private KV Version is initialized once");
+        Ok(reservation)
+    }
+    fn release(
+        &mut self,
+        reservation: KvReservation,
+    ) -> core::result::Result<(), (Error, KvReservation)> {
+        self.pool.release(unsafe { &mut *self.memory }, reservation)
     }
 }

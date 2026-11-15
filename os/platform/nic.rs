@@ -16,7 +16,7 @@
 //! device's own address is that object's physical address, which is what the
 //! direct map makes reachable at `DIRECT + address`.
 
-use crate::platform::objects;
+use crate::platform::{objects, pci};
 
 /// Ring entries per queue. The device may offer more; the C driver capped at
 /// this, and every extra entry is a 2 KiB buffer held forever.
@@ -131,113 +131,6 @@ static mut DEVICE: Device = Device::empty();
 /// whole of the synchronization: every call is made from the one owner loop.
 unsafe fn device() -> &'static mut Device {
     &mut *core::ptr::addr_of_mut!(DEVICE)
-}
-
-// ---------------------------------------------------------------------------
-// PCI configuration space, through the type-1 mechanism the firmware leaves
-// enabled. The C driver used the same two ports and no other device framework.
-// ---------------------------------------------------------------------------
-
-unsafe fn config_read(bdf: u32, offset: u8) -> u32 {
-    let address = 0x8000_0000u32 | (bdf << 8) | (offset as u32 & !3);
-    core::arch::asm!("out dx, eax", in("dx") 0xcf8u16, in("eax") address, options(nostack));
-    let mut value: u32;
-    core::arch::asm!("in eax, dx", in("dx") 0xcfcu16, out("eax") value, options(nostack));
-    value
-}
-
-unsafe fn config_write(bdf: u32, offset: u8, value: u32) {
-    let address = 0x8000_0000u32 | (bdf << 8) | (offset as u32 & !3);
-    core::arch::asm!("out dx, eax", in("dx") 0xcf8u16, in("eax") address, options(nostack));
-    core::arch::asm!("out dx, eax", in("dx") 0xcfcu16, in("eax") value, options(nostack));
-}
-
-unsafe fn config_byte(bdf: u32, offset: u8) -> u8 {
-    (config_read(bdf, offset) >> ((offset & 3) * 8)) as u8
-}
-
-/// The device's command register, with the bits a caller names set or cleared.
-/// Bits 0 and 1 are I/O and memory decode, 2 is bus master.
-unsafe fn command(bdf: u32, set: u16, clear: u16) {
-    let current = config_read(bdf, 4) as u16;
-    config_write(bdf, 4, ((current & !clear) | set) as u32);
-}
-
-/// The first `vendor:device` on any numbered bus, as a BDF, or `None`.
-///
-/// The bridge walk matters: firmware is free to put the NIC behind one, and a
-/// search of bus 0 alone then finds nothing. Each configuration cycle is a VM
-/// exit, so an absent function is skipped by its vendor word.
-unsafe fn find(vendor: u16, device_id: u16) -> Option<u32> {
-    let mut pending = [0u8; 256];
-    let mut queued = [false; 256];
-    let mut head = 0;
-    let mut tail = 1;
-    pending[0] = 0;
-    queued[0] = true;
-    while head < tail {
-        let bus = pending[head] as u32;
-        head += 1;
-        for slot in 0..32u32 {
-            let base = (bus << 8) | (slot << 3);
-            let first = config_read(base, 0);
-            if first as u16 == 0xffff {
-                continue;
-            }
-            let functions = if config_read(base, 12) & 0x0080_0000 != 0 { 8 } else { 1 };
-            for function in 0..functions {
-                let bdf = base | function;
-                let found = if function == 0 { first } else { config_read(bdf, 0) };
-                if found as u16 == 0xffff {
-                    continue;
-                }
-                if found as u16 == vendor && (found >> 16) as u16 == device_id {
-                    return Some(bdf);
-                }
-                let header = (config_read(bdf, 12) >> 16) & 0x7f;
-                let secondary = ((config_read(bdf, 0x18) >> 8) & 0xff) as usize;
-                if (header == 1 || header == 2) && secondary != 0 && !queued[secondary] {
-                    queued[secondary] = true;
-                    pending[tail] = secondary as u8;
-                    tail += 1;
-                }
-            }
-        }
-    }
-    None
-}
-
-/// The BARs, as the device's own addresses and lengths. A 64-bit BAR takes two
-/// configuration words, and the high half says it is 64-bit in its type field.
-unsafe fn bar(bdf: u32, index: u8) -> Option<(u64, u64)> {
-    let offset = 16 + index * 4;
-    let low = config_read(bdf, offset);
-    if low == 0 || low & 1 == 1 {
-        // Absent, or I/O space: this driver maps memory only.
-        return None;
-    }
-    let wide = (low >> 1) & 3 == 2;
-    let high = if wide { config_read(bdf, offset + 4) } else { 0 };
-    config_write(bdf, offset, !0);
-    if wide {
-        config_write(bdf, offset + 4, !0);
-    }
-    let mut mask = config_read(bdf, offset) as u64;
-    if wide {
-        mask |= (config_read(bdf, offset + 4) as u64) << 32;
-    }
-    config_write(bdf, offset, low);
-    if wide {
-        config_write(bdf, offset + 4, high);
-    }
-    // Bit 0 is the space indicator and bits 1 and 2 are the type, so neither
-    // is part of the address mask.
-    mask &= !0xf;
-    if !wide {
-        mask |= 0xffff_ffff_0000_0000;
-    }
-    let base = (((high as u64) << 32) | low as u64) & !0xf;
-    Some((base, (!mask).wrapping_add(1)))
 }
 
 /// The virtual-address mapping of one physical MMIO interval.
@@ -395,15 +288,15 @@ struct Window {
 unsafe fn map_capabilities(bdf: u32, device: &mut Device) -> Result<(), i32> {
     let mut window = [Window { bar: 0, offset: 0, bytes: 0 }; 3];
     let mut present = [false; 3];
-    let mut capability = (config_read(bdf, 0x34) >> 0) as u8 & !3;
+    let mut capability = (pci::config_read(bdf, 0x34) >> 0) as u8 & !3;
     let mut guard = 0;
     while capability >= 0x40 && capability != 0xff && guard < 48 {
         guard += 1;
-        let id = config_byte(bdf, capability);
-        let next = config_byte(bdf, capability + 1) & !3;
+        let id = pci::config_byte(bdf, capability);
+        let next = pci::config_byte(bdf, capability + 1) & !3;
         if id == 9 {
-            let length = config_byte(bdf, capability + 2);
-            let kind = config_byte(bdf, capability + 3);
+            let length = pci::config_byte(bdf, capability + 2);
+            let kind = pci::config_byte(bdf, capability + 3);
             let index = match kind {
                 // 1 common, 2 notify, 4 device configuration.
                 1 => Some(0),
@@ -416,16 +309,16 @@ unsafe fn map_capabilities(bdf: u32, device: &mut Device) -> Result<(), i32> {
                     return Err(-22);
                 }
                 window[index] = Window {
-                    bar: config_byte(bdf, capability + 4),
-                    offset: config_read(bdf, capability + 8),
-                    bytes: config_read(bdf, capability + 12),
+                    bar: pci::config_byte(bdf, capability + 4),
+                    offset: pci::config_read(bdf, capability + 8),
+                    bytes: pci::config_read(bdf, capability + 12),
                 };
                 present[index] = true;
                 if kind == 2 {
                     if length < 20 {
                         return Err(-22);
                     }
-                    device.notify_multiplier = config_read(bdf, capability + 16);
+                    device.notify_multiplier = pci::config_read(bdf, capability + 16);
                 }
             }
         }
@@ -439,7 +332,7 @@ unsafe fn map_capabilities(bdf: u32, device: &mut Device) -> Result<(), i32> {
         if wanted.bytes == 0 || wanted.bar >= 6 {
             return Err(-22);
         }
-        let Some((base, length)) = bar(bdf, wanted.bar) else { return Err(-22) };
+        let Some((base, length)) = pci::bar(bdf, wanted.bar) else { return Err(-22) };
         if wanted.offset as u64 > length
             || wanted.bytes as u64 > length - wanted.offset as u64
         {
@@ -519,14 +412,14 @@ pub unsafe extern "C" fn mos_nic_init(mac: *mut u8) -> i32 {
     if device.ready || !device.common.is_null() {
         return -16;
     }
-    let Some(bdf) = find(VIRTIO_VENDOR as u16, NET_MODERN as u16)
-        .or_else(|| find(VIRTIO_VENDOR as u16, NET_TRANSITIONAL as u16))
+    let Some(bdf) = pci::find(VIRTIO_VENDOR as u16, NET_MODERN as u16)
+        .or_else(|| pci::find(VIRTIO_VENDOR as u16, NET_TRANSITIONAL as u16))
     else {
         return -19;
     };
     device.bdf = bdf;
     // Decode memory and accept DMA, before any BAR is read as an address.
-    command(bdf, 0x0003, 0);
+    pci::command(bdf, 0x0003, 0);
     let mut status = map_capabilities(bdf, device);
     if status.is_err() {
         return status.unwrap_err();

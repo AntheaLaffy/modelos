@@ -1,0 +1,299 @@
+// SPDX-License-Identifier: MIT
+//! The boot's own disk: PCI function to a polled NVMe queue, and that queue
+//! as the `ImageSource` the `image_metadata` stage reads.
+//!
+//! `os/dev/disk` owns the controller state machine, the queues and the block
+//! queue; this module owns only what a boot must do before any of it exists:
+//! find the function, map BAR0, hand the controller its DMA objects, and poll
+//! until it is ready. Nothing here is a second driver: every register access
+//! goes through `nvme::Mmio`, and every command through the controller.
+//!
+//! All storage is model objects from the one pool, so the device's addresses
+//! are those objects' physical addresses and the CPU sees the same bytes
+//! through the direct map.
+
+use crate::disk::nvme::{self, Access, Controller, ControllerRegisters, DmaRegion, Mmio, PrpLists, Queue};
+use crate::disk::{BlockQueue, DmaTransfer, NvmeBlockQueue};
+use crate::platform::boot::{ImageSource, PAGE_BYTES};
+use crate::platform::objects;
+use crate::platform::pci;
+use crate::{memory::Location, memory::Tier, disk::DmaAddress, step::Posted, Error, Result};
+
+/// The NVMe class code: mass storage, non-volatile memory.
+const CLASS: u16 = 0x0108;
+/// Queue entries. Four is the smallest legal depth and enough for a boot;
+/// every entry is a command and a completion the device may write.
+const DEPTH: usize = 4;
+/// The one namespace an Image disk exposes.
+const NAMESPACE: u32 = 1;
+
+/// BAR0 as the controller's registers.
+struct Bar {
+    mmio: Mmio<'static>,
+    bdf: u32,
+}
+
+impl nvme::Registers for Bar {
+    fn read32(&mut self, offset: u64) -> nvme::Result<u32> {
+        nvme::Registers::read32(&mut self.mmio, offset)
+    }
+    fn write32(&mut self, offset: u64, value: u32) -> nvme::Result<()> {
+        nvme::Registers::write32(&mut self.mmio, offset, value)
+    }
+}
+
+impl ControllerRegisters for Bar {
+    /// Bus mastering is the command register's bit 2; the controller requires
+    /// it off before its own reset and on before its queues may run.
+    fn bus_master(&mut self, enabled: bool) -> nvme::Result<()> {
+        unsafe {
+            if enabled {
+                pci::command(self.bdf, 4, 0);
+            } else {
+                pci::command(self.bdf, 0, 4);
+            }
+        }
+        Ok(())
+    }
+    /// The device has stopped its DMA when its status register's ready bit is
+    /// clear. A controller that is still ready is still the bus master, so no
+    /// object it can write is freed until this answers true.
+    fn dma_stopped(&mut self) -> nvme::Result<bool> {
+        Ok(nvme::Registers::read32(&mut self.mmio, 0x1c)? & 1 == 0)
+    }
+}
+
+/// RAM objects as the device's own addresses. Disk DMA is CPU-only, so a RAM
+/// object's physical address is the whole mapping; no peer fence is involved.
+struct Ram;
+
+impl DmaAddress for Ram {
+    fn bus(&self, location: Location, bytes: u64, _device_writes: bool) -> Result<u64> {
+        if location.tier != Tier::Ram || location.address == 0 {
+            return Err(Error::Invalid);
+        }
+        if location.address.checked_add(bytes).is_none() {
+            return Err(Error::Invalid);
+        }
+        Ok(location.address)
+    }
+}
+
+/// One object from the pool, held as its physical address and CPU pointer.
+struct Buffer {
+    id: crate::memory::ObjectId,
+    bus: u64,
+    cpu: *mut u8,
+    bytes: u64,
+}
+
+impl Buffer {
+    /// A zeroed object of `bytes`, aligned to `alignment`.
+    unsafe fn new(bytes: u64, alignment: u64) -> Option<Self> {
+        // Kind 0 is the tensor class, which is what a buffer this generic is.
+        let id = objects::ram_alloc(0, bytes, alignment).ok()?;
+        let cpu = objects::ram_address(id, bytes);
+        if cpu.is_null() {
+            return None;
+        }
+        for at in 0..bytes as usize {
+            cpu.add(at).write_volatile(0);
+        }
+        let physical = physical(cpu)?;
+        Some(Self { id, bus: physical, cpu, bytes })
+    }
+    fn region<T>(&self) -> DmaRegion<T> {
+        DmaRegion {
+            cpu: self.cpu.cast::<T>(),
+            bus: self.bus,
+            entries: (self.bytes as usize) / core::mem::size_of::<T>(),
+        }
+    }
+    fn slot<T>(&self) -> &'static mut [T] {
+        unsafe { core::slice::from_raw_parts_mut(self.cpu.cast::<T>(), (self.bytes as usize) / core::mem::size_of::<T>()) }
+    }
+}
+
+/// A kernel virtual address's physical one, as `head.S` lays the maps out.
+unsafe fn physical(at: *const u8) -> Option<u64> {
+    extern "C" {
+        static role_phys_delta: u64;
+    }
+    let address = at as u64;
+    if address >= 0xffff_ffff_8000_0000 {
+        Some(address - 0xffff_ffff_8000_0000 + role_phys_delta)
+    } else if address >= 0xffff_8880_0000_0000 {
+        Some(address - 0xffff_8880_0000_0000)
+    } else {
+        None
+    }
+}
+
+/// The disk the boot reads its Image from: one controller, one queue.
+pub struct Disk {
+    queue: NvmeBlockQueue<'static, Bar, Ram>,
+    /// The objects the controller's DMA regions are made of; they must outlive
+    /// the queue, which is why they are retained rather than dropped after
+    /// bring-up.
+    _held: [Buffer; 6],
+    namespace_bytes: u64,
+}
+
+impl Disk {
+    /// Find the first NVMe function, bring it up, and return a queue over it.
+    ///
+    /// # Safety
+    /// Once, on the boot core, before any other device is claimed. The
+    /// platform owns PCIe configuration space and the RAM pool.
+    pub unsafe fn bring_up() -> core::result::Result<Self, i32> {
+        let mut bdf = None;
+        for function in 0..32u32 {
+            let candidate = function << 3;
+            if pci::config_read(candidate, 0) as u16 == 0xffff {
+                continue;
+            }
+            // Class code: byte 0x0b's high half is the base class and its low
+            // half the subclass; 0x01/0x08 is non-volatile memory.
+            let class = (pci::config_read(candidate, 0x0c) >> 16) as u16;
+            if class == CLASS {
+                bdf = Some(candidate);
+                break;
+            }
+        }
+        let bdf = bdf.ok_or(-19)?;
+        pci::command(bdf, 3, 0);
+        let (base, length) = pci::bar(bdf, 0).ok_or(-19)?;
+        if length < 0x1008 {
+            return Err(-22);
+        }
+        let registers = (0xffff_8880_0000_0000u64 + base) as *mut u8;
+        let mmio = Mmio::bind(registers, length as usize).map_err(|_| -22)?;
+        let mut bar = Bar { mmio, bdf };
+
+        // Admin and I/O queue pairs, one Identify region and one PRP list
+        // region: every one an object, and every one retained to the end.
+        let admin_sq = Buffer::new(DEPTH as u64 * 64, 4096).ok_or(-12)?;
+        let admin_cq = Buffer::new(DEPTH as u64 * 16, 4096).ok_or(-12)?;
+        let admin_slots = Buffer::new(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64).ok_or(-12)?;
+        let io_sq = Buffer::new(DEPTH as u64 * 64, 4096).ok_or(-12)?;
+        let io_cq = Buffer::new(DEPTH as u64 * 16, 4096).ok_or(-12)?;
+        let io_slots = Buffer::new(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64).ok_or(-12)?;
+        let identify = Buffer::new(4096, 4096).ok_or(-12)?;
+        let prps = Buffer::new(4096, 4096).ok_or(-12)?;
+
+        let stride = 4u32 << ((bar.mmio_capability()? >> 32) & 15);
+        let admin = Queue::bind(
+            0,
+            DmaRegion { cpu: admin_sq.cpu.cast(), bus: admin_sq.bus, entries: DEPTH },
+            DmaRegion { cpu: admin_cq.cpu.cast(), bus: admin_cq.bus, entries: DEPTH },
+            admin_slots.slot(),
+            stride,
+        )
+        .map_err(|_| -22)?;
+        let io = Queue::bind(
+            1,
+            DmaRegion { cpu: io_sq.cpu.cast(), bus: io_sq.bus, entries: DEPTH },
+            DmaRegion { cpu: io_cq.cpu.cast(), bus: io_cq.bus, entries: DEPTH },
+            io_slots.slot(),
+            stride,
+        )
+        .map_err(|_| -22)?;
+        let identify_region = DmaRegion {
+            cpu: identify.cpu,
+            bus: identify.bus,
+            entries: 4096,
+        };
+        let mut controller = Controller::bind(bar, admin, io, identify_region, NAMESPACE, Access::ReadOnly)
+            .map_err(|_| -22)?;
+        // The controller reaches Ready through its own bounded stages; each
+        // poll is one step, so the bound is the stage count, not a wait.
+        let mut ready = false;
+        for _ in 0..64 {
+            match controller.poll() {
+                Ok(nvme::Progress::Ready) => {
+                    ready = true;
+                    break;
+                }
+                Ok(nvme::Progress::Pending) => {}
+                Ok(nvme::Progress::Stopped) | Err(_) => break,
+            }
+        }
+        if !ready {
+            return Err(-5);
+        }
+        let namespace_bytes = controller.namespace().map(|n| n.capacity()).ok_or(-5)?;
+        let prp_lists = PrpLists::bind(prps.region::<u64>(), controller.page_bytes(), DEPTH)
+            .map_err(|_| -22)?;
+        let commands = Buffer::new(DEPTH as u64 * core::mem::size_of::<DmaTransfer>() as u64, 64).ok_or(-12)?;
+        let transfers: &'static mut [DmaTransfer] = commands.slot();
+        let queue = NvmeBlockQueue::new(controller, prp_lists, Ram, transfers)
+            .map_err(|_| -22)?;
+        Ok(Self {
+            queue,
+            _held: [admin_sq, admin_cq, admin_slots, io_sq, io_cq, io_slots],
+            namespace_bytes,
+        })
+    }
+
+    /// One read of `out.len()` bytes at `offset`, completed before it returns.
+    ///
+    /// The boot's reads are few and in sequence, so the poll loop is bounded
+    /// by the command's own completion rather than by a clock: a disk that
+    /// never completes is reported, not spun on.
+    fn read_at(&mut self, offset: u64, out: &mut [u8]) -> core::result::Result<(), i32> {
+        let bytes = out.len() as u64;
+        if offset % 512 != 0 || bytes % 512 != 0 {
+            return Err(-22);
+        }
+        // A sink object for the controller's DMA; the copy out is the caller's.
+        let staging = unsafe { Buffer::new(bytes, 4096) }.ok_or(-12)?;
+        let location = Location { tier: Tier::Ram, address: staging.bus };
+        match self.queue.post_to(offset, location, bytes as u32) {
+            Ok(Posted::Accepted) => {}
+            Ok(Posted::Busy) => return Err(-11),
+            Err(_) => return Err(-5),
+        }
+        let mut budget = 1 << 20;
+        loop {
+            budget -= 1;
+            if budget == 0 {
+                return Err(-110);
+            }
+            match self.queue.poll() {
+                Ok(Some(Ok(()))) => break,
+                Ok(Some(Err(_))) => return Err(-5),
+                Ok(None) => {}
+                Err(_) => return Err(-5),
+            }
+        }
+        unsafe { core::ptr::copy_nonoverlapping(staging.cpu, out.as_mut_ptr(), bytes as usize) };
+        // The staging object is released only after the completion above.
+        unsafe {
+            objects::object_free(staging.id).map_err(|_| -5)?;
+        }
+        Ok(())
+    }
+}
+
+impl Bar {
+    /// The controller's capability register, read once before the queues are
+    /// bound because the doorbell stride comes from it.
+    fn mmio_capability(&mut self) -> core::result::Result<u64, i32> {
+        let low = nvme::Registers::read32(&mut self.mmio, 0).map_err(|_| -22)? as u64;
+        let high = nvme::Registers::read32(&mut self.mmio, 4).map_err(|_| -22)? as u64;
+        Ok(low | (high << 32))
+    }
+}
+
+impl ImageSource for Disk {
+    fn capacity(&self) -> u64 {
+        self.namespace_bytes
+    }
+    fn read(&mut self, offset: u64, out: &mut [u8]) -> core::result::Result<(), i32> {
+        self.read_at(offset, out)
+    }
+}
+
+/// The header page a boot reads first, so the stage can name the offset of the
+/// directory that follows it.
+pub const HEADER: usize = PAGE_BYTES;

@@ -12,6 +12,12 @@ pub mod entry;
 /// their own transport.
 #[cfg(feature = "kernel")]
 pub mod net;
+/// The boot's own NVMe disk, as the `ImageSource` the image stage reads.
+#[cfg(feature = "kernel")]
+pub mod disk;
+/// PCI configuration space and BARs, shared by both boot devices.
+#[cfg(feature = "kernel")]
+pub mod pci;
 /// The `mos_nic_*` device the net crate polls, over the one object pool.
 #[cfg(feature = "kernel")]
 pub mod nic;

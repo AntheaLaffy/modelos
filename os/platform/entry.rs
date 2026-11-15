@@ -134,6 +134,21 @@ mod kernel_entry {
         // log did. Nothing is skipped: a stage that did not run must not look
         // like one that did.
         let mut boot = crate::platform::boot::Boot::new(envelope::role_now_ns());
+        // The first stage reads the Image's own header from the disk it is on,
+        // so the stage after it works over a registered Instance rather than a
+        // name. A disk that does not come up leaves the registry empty, and
+        // the log says so rather than pretending the stage ran.
+        let mut source = match crate::platform::disk::Disk::bring_up() {
+            Ok(disk) => Some(disk),
+            Err(code) => {
+                puts(c"ROLE_DISK_ERROR code=\n");
+                envelope::role_hex(code as u64);
+                puts(c"\n");
+                None
+            }
+        };
+        let mut image = [0u8; crate::platform::disk::HEADER];
+        let mut directory = [0u8; 8192];
         for stage in crate::platform::boot::Stage::ALL {
             if boot.enter(stage, envelope::role_now_ns()).is_err() {
                 let failed = boot.fail(envelope::role_now_ns());
@@ -145,6 +160,24 @@ mod kernel_entry {
             puts(c"ROLE_STARTUP phase=\n");
             puts(unsafe { core::ffi::CStr::from_ptr(boot_names(stage)) });
             puts(c"\n");
+            if stage == crate::platform::boot::Stage::ImageMetadata {
+                if let Some(disk) = source.as_mut() {
+                    match crate::platform::boot::create_image_from(disk, &mut image, &mut directory) {
+                        Ok((id, name)) => {
+                            puts(c"ROLE_IMAGE instance=\n");
+                            envelope::role_hex(id);
+                            puts(c" name=\n");
+                            envelope::write_str(name.as_ptr().cast());
+                            puts(c"\n");
+                        }
+                        Err(code) => {
+                            puts(c"ROLE_IMAGE_ERROR code=\n");
+                            envelope::role_hex((-code) as u64);
+                            puts(c"\n");
+                        }
+                    }
+                }
+            }
         }
         loop {
             if !crate::engine::owner_loop::pass_once(envelope::role_now_ns()) {
