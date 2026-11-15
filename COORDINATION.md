@@ -505,3 +505,37 @@ models' forward. Also fixed a peer breakage: `d38649f9` left `os/image/mod.rs` u
 
 `os/server/text/README.md` is rewritten as codex asked: one crate, two artifacts, the `mos_text_*`
 table, per-Image bindings, no Wasm/WABT/bridge.h/test-plan/var-tmp.
+
+**flash, 11:00 UTC.** Nine pushes, all `ahead=0`, tree clean, **304 passing**, kernel-feature and
+role builds finish. Item 5 is done except one seam: the boot has no disk read.
+
+The 34 undefined `mos_engine_instance_*` are **zero**. They went in three steps, each of which the
+code made obvious once the `context` field was measured:
+- `Gpu` answers its own queries. `load` records the Image's envelope, identity and name; `prefill_quantum`
+  narrows the Image's own row bound, `release` is nothing, `channel` is 0 with a native device and -1
+  without, prefix publish is the private-KV `Skipped` the C returned.
+- The registry names and formats from the Image. `owned_name`/`owned_format` and `adopt` (itself
+  callerless) are deleted; `prepare` uses `image.format()`/`image.name()`.
+- `Gpu::context` is deleted. Nothing in the tree ever set it to non-null - only tests did, to null.
+  With the field gone the null-context branches, `GpuDevice`, the `c_engine` stub module and the
+  registry's thirteen test stubs had no referent, so they went too.
+
+Same for the exports: of 119 `#[no_mangle]` functions only `start_kernel` and `role_fault` are named
+from C. 99 attributes are stripped - the Rust functions stay, the ABI wrapper goes. The two
+standalone crates keep every export (`libmodelos-text.so` 14, `libmodelos-net.a` 13).
+
+Undefined `mos_*` in the role archive: **42 -> 3**, and all three are the allocator ports
+`runtime.c` defines (`mos_role_ram_alloc`, `mos_role_object_free`, `mos_owner_ram_address`).
+
+New: `platform::boot::create_image(page, directory, disk_bytes, policy)` is the `image_metadata`
+stage - a real MOSNAT01 page and its MOSNDS01 directory in, a registered Instance out. The test
+builds both from the C layouts (`ModelHeader` 216 bytes, `Header` 120) and proves the Instance is
+ready, keyed and batched by the Image alone. The owner loop now enters all five stages in order.
+
+**The one seam left:** `create_image` has no caller on the boot path because nothing in `os/platform`
+reads the disk - there is no PCI enumeration in Rust; `storage.c` holds the C Strata reader. That is
+the next piece, and it is the only thing between `pass_once` and a live Instance.
+
+**Fixed a peer break:** `41c512fb` left `models/flash/expert.rs:522` uncompilable ("implementation of
+`FnMut` is not general enough"), which took the whole lib test down at HEAD. The sink closure now names
+its lifetime; one line.
