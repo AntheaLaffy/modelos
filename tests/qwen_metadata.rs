@@ -288,7 +288,7 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
     drop(metadata);drop(assignments);
     reservation.begin_write(33,0,128).unwrap();
     unsafe{reservation.commit_after_fence(33,&prompt[..128].iter().map(|&t|t as i32).collect::<Vec<_>>(),128)}.unwrap();
-    assert_eq!(reservation.version().committed,128);
+    assert_eq!(reservation.version().position,128);
     let decode = [work(0,17,128,1)];
     let assignments = [KvAssignment::from_memory(&reservation,&slots,&mapped).unwrap()];
     let metadata = Metadata{work:&decode,decode_rows:1,vocabulary:50,context:256,
