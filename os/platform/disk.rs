@@ -28,6 +28,9 @@ const CLASS: u16 = 0x0108;
 const DEPTH: usize = 4;
 /// The one namespace an Image disk exposes.
 const NAMESPACE: u32 = 1;
+/// Existing boot I/O cancellation policy, shared by controller startup and
+/// bounded metadata reads. Expiry never proves completion or DMA drainage.
+const BOOT_IO_TIMEOUT_NS: u64 = 5_000_000_000;
 
 /// BAR0 as the controller's registers.
 struct Bar {
@@ -173,7 +176,7 @@ impl Startup {
         }
         let c = self.controller.as_mut().ok_or(-22)?;
         let phase = c.phase();
-        if now.saturating_sub(self.started) >= 5_000_000_000 {
+        if now.saturating_sub(self.started) >= BOOT_IO_TIMEOUT_NS {
             self.failed = true;
             report(phase, -110);
             return Err(-110);
@@ -416,9 +419,10 @@ impl Disk {
 
     /// One read of `out.len()` bytes at `offset`, completed before it returns.
     ///
-    /// The boot's reads are few and in sequence, so the poll loop is bounded
-    /// by the command's own completion rather than by a clock: a disk that
-    /// never completes is reported, not spun on.
+    /// Small metadata reads use the existing boot I/O elapsed-time policy.
+    /// Poll count is not device latency: preemption and emulation may delay
+    /// completion. Expiry retains the accepted queue and staging owner, so no
+    /// later read or consumer can mistake cancellation for a DMA fence.
     fn read_at(&mut self, offset: u64, out: &mut [u8]) -> core::result::Result<(), i32> {
         let bytes = out.len() as u64;
         if offset % 512 != 0 || bytes % 512 != 0 {
@@ -443,12 +447,8 @@ impl Disk {
             }
             Err(_) => return Err(-5), // original staging owner retained after possible publication.
         }
-        let mut budget = 1 << 20;
+        let started = unsafe { crate::platform::envelope::role_now_ns() };
         loop {
-            budget -= 1;
-            if budget == 0 {
-                return Err(-110);
-            }
             match self.queue.poll() {
                 Ok(Some(Ok(()))) => break,
                 Ok(Some(Err(_))) => {
@@ -461,6 +461,23 @@ impl Disk {
                 Ok(None) => {}
                 Err(_) => return Err(-5),
             }
+            let elapsed = unsafe { crate::platform::envelope::role_now_ns() }
+                .saturating_sub(started);
+            if elapsed >= BOOT_IO_TIMEOUT_NS {
+                // Accepted DMA and its original buffer remain owned on this
+                // error. Diagnostics describe the failed command, not a retry.
+                unsafe {
+                    use crate::platform::envelope::{role_hex, write_str};
+                    write_str(c"ROLE_METADATA_READ_ERROR code=".as_ptr().cast());
+                    role_hex((-110i64) as u64);
+                    write_str(c" offset=".as_ptr().cast());role_hex(offset);
+                    write_str(c" bytes=".as_ptr().cast());role_hex(bytes);
+                    write_str(c" elapsed_ns=".as_ptr().cast());role_hex(elapsed);
+                    write_str(c"; accepted_dma_retained\n".as_ptr().cast());
+                }
+                return Err(-110);
+            }
+            core::hint::spin_loop();
         }
         let staging = self.staging.take().unwrap();
         unsafe {

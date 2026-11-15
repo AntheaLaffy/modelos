@@ -23,3 +23,9 @@ activation require guest first-use, not type checking or ELF symbol presence.
 The sealed `Initialized::tokenizer` view uses the same checked Object generation
 and Scope pin as the bootstrap Program. It excludes sector padding and is
 passed to the selected default Native Image, without another disk read.
+
+Small GPT/catalogue metadata reads share controller startup's existing
+five-second elapsed-time cancellation policy. There is no poll-count limit.
+An accepted command that expires retains its queue and staging Object; failure
+records offset, bytes and elapsed time and cannot grant initialized data.
+Payload reads still use the original asynchronous Step path.
