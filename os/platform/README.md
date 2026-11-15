@@ -13,8 +13,9 @@ workers sleep on.
   fills caller bytes) and `create_image_from(source, page, directory)`, the
   `image_metadata` stage, which reads the header page, then the directory the
   page names, then calls `create_image(page, directory, disk_bytes, policy)`.
-  No producer implements `ImageSource` yet: the disk has no Rust controller
-  bind path, so the stage runs over a test source only.
+  `disk::Disk` is the producer: it brings the NVMe controller up behind BAR0
+  and answers `ImageSource`, so a boot registers the Instance its Image
+  declares. `entry.rs` runs the stage.
 - `entry.rs` — `start_kernel` and `role_fault`, the two symbols `head.S`
   calls. `start_kernel` runs `Cores`, the stages, then `owner_loop::pass_once`.
 - `envelope.rs` — `role_puts`, `role_hex`, `role_now_ns`,
@@ -25,6 +26,10 @@ workers sleep on.
   `role_ap_entry` with its mailbox.
 - `objects.rs` — the three allocator ports over `os/mem`'s one table:
   `mos_role_ram_alloc`, `mos_owner_ram_address`, `mos_role_object_free`.
+- `pci.rs` — configuration space, the bridge walk and BAR sizing, shared by
+  both boot devices.
+- `disk.rs` — the boot's NVMe disk: class 0x0108 to a ready controller, and
+  that controller as `ImageSource`.
 - `net.rs` — `Net`, the NIC ABI as `server::serve::Transport`.
 - `nic.rs` — the device the net crate polls: the six `mos_nic_*` calls, over
   PCI configuration space, split virtqueues in model objects, the notify BAR,
