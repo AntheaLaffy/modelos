@@ -124,10 +124,13 @@ pub unsafe fn compute_preemption(channel: u32, mode: u32, route: u64, out: &mut 
 pub enum Control {
     /// Global: the runlist interleaves rather than drains.
     RunlistPolicy,
-    /// Per group: this group's share of the runlist.
-    Interleave { level: u32 },
-    /// Per channel: its compute preemption granularity.
-    Preemption { channel: u32, mode: u32 },
+    /// Per group: this group's share of the runlist. `at` is the runlist
+    /// index the control belongs to, so a caller can name that group and not
+    /// the one that happens to sit at the same offset in this list.
+    Interleave { at: usize, level: u32 },
+    /// Per channel: its compute preemption granularity, for the runlist at
+    /// `at`, naming `channel`'s RM handle.
+    Preemption { at: usize, channel: u32, mode: u32 },
 }
 
 /// The command number a control carries.
@@ -156,9 +159,67 @@ pub fn payload_bytes(control: Control) -> usize {
 pub unsafe fn encode(control: Control, route: u64, out: &mut [u8]) -> Result<()> {
     match control {
         Control::RunlistPolicy => runlist_schedule_policy(out),
-        Control::Interleave { level } => interleave_level(level, out),
-        Control::Preemption { channel, mode } => compute_preemption(channel, mode, route, out),
+        Control::Interleave { level, .. } => interleave_level(level, out),
+        Control::Preemption { channel, mode, .. } => compute_preemption(channel, mode, route, out),
     }
+}
+
+/// `NV_VGPU_MSG_FUNCTION_GSP_RM_CONTROL`: the function number inside the
+/// message (`nvrm/rpcfn.h`, `X(GSP, GSP_RM_CONTROL) //76`).
+pub const FUNCTION_RM_CONTROL: u32 = 76;
+
+/// The function's own header: `rpc_gsp_rm_control_v03_00` — two handles,
+/// the command, the status the firmware fills, the declared working-set size
+/// and the flags — followed by the parameters.
+///
+/// The tree's own trace of a real frame fixes the offsets
+/// (`bootstrap/domain.rs`): `cmd` at 40, `status` at 44, `paramsSize` at 48,
+/// `flags` at 52, parameters at 72. The gap is the message header's
+/// `rpc_result`/`sequence`/`spare` words, which are published as they are
+/// rather than being repacked.
+pub const CONTROL_HEAD: usize = 72;
+
+/// Bytes one control RPC occupies before padding: the message header, the
+/// control header, and the control's own parameters.
+pub fn control_rpc_bytes(control: Control) -> usize {
+    CONTROL_HEAD + payload_bytes(control)
+}
+
+/// Write `rpc_gsp_rm_control_v03_00` and its parameters into `out`.
+///
+/// `client` and `object` are the RM handles the control acts on — the
+/// channel's group for an interleave level, the subdevice for the other two.
+/// The caller supplies the sequence number, because the count belongs to the
+/// live ring and not to an encoder.
+///
+/// # Safety
+/// `out` is the caller's own buffer; these are plain words.
+pub unsafe fn control_params(
+    client: u32,
+    object: u32,
+    control: Control,
+    sequence: u32,
+    route: u64,
+    out: &mut [u8],
+) -> Result<usize> {
+    let bytes = control_rpc_bytes(control);
+    if out.len() < bytes {
+        return Err(Error::Bounds);
+    }
+    out[..bytes].fill(0);
+    let put = |out: &mut [u8], at: usize, value: u32| {
+        out[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    };
+    put(out, 12, FUNCTION_RM_CONTROL);
+    put(out, 24, sequence);
+    put(out, 28, 0);
+    put(out, 32, client);
+    put(out, 36, object);
+    put(out, 40, command(control));
+    put(out, 44, 0);
+    put(out, 48, payload_bytes(control) as u32);
+    encode(control, route, &mut out[CONTROL_HEAD..bytes])?;
+    Ok(bytes)
 }
 
 #[cfg(test)]

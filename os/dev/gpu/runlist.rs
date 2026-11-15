@@ -249,7 +249,7 @@ impl Runlists {
                 Priority::Low => super::rm::INTERLEAVE_LEVEL_LOW,
                 Priority::High => super::rm::INTERLEAVE_LEVEL_HIGH,
             };
-            out[count] = super::rm::Control::Interleave { level };
+            out[count] = super::rm::Control::Interleave { at, level };
             count += 1;
             let Some(handle) = channel(at) else { continue };
             if count == Self::MAX {
@@ -259,7 +259,7 @@ impl Runlists {
                 Preemption::Cta => super::rm::COMPUTE_CTA,
                 Preemption::Fence => super::rm::COMPUTE_WFI,
             };
-            out[count] = super::rm::Control::Preemption { channel: handle, mode };
+            out[count] = super::rm::Control::Preemption { at, channel: handle, mode };
             count += 1;
         }
         (out, count)
@@ -412,10 +412,10 @@ mod tests {
             &controls[..count],
             &[
                 crate::gpu::rm::Control::RunlistPolicy,
-                crate::gpu::rm::Control::Interleave { level: crate::gpu::rm::INTERLEAVE_LEVEL_LOW },
-                crate::gpu::rm::Control::Preemption { channel: 0x11, mode: crate::gpu::rm::COMPUTE_CTA },
-                crate::gpu::rm::Control::Interleave { level: crate::gpu::rm::INTERLEAVE_LEVEL_HIGH },
-                crate::gpu::rm::Control::Preemption { channel: 0x22, mode: crate::gpu::rm::COMPUTE_CTA },
+                crate::gpu::rm::Control::Interleave { at: 0, level: crate::gpu::rm::INTERLEAVE_LEVEL_LOW },
+                crate::gpu::rm::Control::Preemption { at: 0, channel: 0x11, mode: crate::gpu::rm::COMPUTE_CTA },
+                crate::gpu::rm::Control::Interleave { at: 1, level: crate::gpu::rm::INTERLEAVE_LEVEL_HIGH },
+                crate::gpu::rm::Control::Preemption { at: 1, channel: 0x22, mode: crate::gpu::rm::COMPUTE_CTA },
             ]
         );
     }
@@ -436,9 +436,9 @@ mod tests {
         lists.add(Runlist::new(Engine::Compute, Priority::High, Preemption::Cta)).unwrap();
         let (controls, count) = lists.controls(|at| Some(at as u32 + 1));
         assert!(controls[..count]
-            .contains(&crate::gpu::rm::Control::Preemption { channel: 1, mode: crate::gpu::rm::COMPUTE_WFI }));
+            .contains(&crate::gpu::rm::Control::Preemption { at: 0, channel: 1, mode: crate::gpu::rm::COMPUTE_WFI }));
         assert!(controls[..count]
-            .contains(&crate::gpu::rm::Control::Preemption { channel: 2, mode: crate::gpu::rm::COMPUTE_CTA }));
+            .contains(&crate::gpu::rm::Control::Preemption { at: 1, channel: 2, mode: crate::gpu::rm::COMPUTE_CTA }));
     }
 
     #[test]
@@ -449,8 +449,8 @@ mod tests {
             &controls[..count],
             &[
                 crate::gpu::rm::Control::RunlistPolicy,
-                crate::gpu::rm::Control::Interleave { level: crate::gpu::rm::INTERLEAVE_LEVEL_LOW },
-                crate::gpu::rm::Control::Interleave { level: crate::gpu::rm::INTERLEAVE_LEVEL_HIGH },
+                crate::gpu::rm::Control::Interleave { at: 0, level: crate::gpu::rm::INTERLEAVE_LEVEL_LOW },
+                crate::gpu::rm::Control::Interleave { at: 1, level: crate::gpu::rm::INTERLEAVE_LEVEL_HIGH },
             ]
         );
     }
