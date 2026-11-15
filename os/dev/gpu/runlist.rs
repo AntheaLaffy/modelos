@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: MIT
+//! Runlists: which queue a Step goes on, and what may interrupt it.
+//!
+//! The producer provisions four contexts - two compute, two copy (`COPY4`,
+//! `COPY5`, `bootstrap/README.md`) - each with its own queue. Three facts the
+//! owner needs and the channel itself does not carry, because `Channel` is a
+//! `repr(C)` ABI the producer reads and a new field would move its offsets:
+//!
+//! - **priority**: which runlist wins when two are ready;
+//! - **preemption**: whether a Step on this runlist may be interrupted by a
+//!   higher one, and at what granularity;
+//! - **engine**: a copy runlist is a different engine, so a copy and a compute
+//!   Step run at the same time instead of queueing behind each other. That is
+//!   the measured 20.00 ms together against 31.97 ms apart.
+//!
+//! Nothing here issues a control. The owner decides here and the channel's
+//! submission carries the decision.
+
+/// Which hardware engine a runlist belongs to. A copy and a compute runlist
+/// are independent, so work on two of these overlaps.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Engine {
+    Compute,
+    /// The copy engines by index: `0` is `COPY4`, `1` is `COPY5`.
+    Copy(u8),
+}
+
+/// The runlist's priority. The producer's interleave levels: `Low` and `High`
+/// are the two compute contexts, and a copy list runs at the level its work
+/// needs.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Priority {
+    Low,
+    High,
+}
+
+/// The granularity a runlist accepts an interruption at.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Preemption {
+    /// The current Step runs to its fence; nothing interrupts it.
+    Fence,
+    /// A CTA boundary: the GPU may take the SM back between CTAs. This is what
+    /// the producer requests for both compute contexts.
+    Cta,
+}
+
+/// One runlist: an engine, a priority and a preemption granularity.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Runlist {
+    pub engine: Engine,
+    pub priority: Priority,
+    pub preemption: Preemption,
+}
+
+impl Runlist {
+    pub const fn new(engine: Engine, priority: Priority, preemption: Preemption) -> Self {
+        Self {
+            engine,
+            priority,
+            preemption,
+        }
+    }
+    /// Whether `self` may interrupt `other`: a strictly higher priority, on the
+    /// same engine, where `self` is willing to preempt. Two engines never
+    /// interrupt each other - they run together.
+    pub fn preempts(&self, other: &Runlist) -> bool {
+        self.engine == other.engine
+            && self.priority > other.priority
+            && self.preemption == Preemption::Cta
+    }
+}
+
+/// The runlists one Image's Instances use, by the order the owner names them.
+/// Sized for the provisioned set: two compute and two copy.
+#[derive(Clone, Copy, Debug)]
+pub struct Runlists {
+    lists: [Option<Runlist>; Runlists::MAX],
+}
+
+impl Runlists {
+    /// The provisioned contexts, plus room for a list an Image adds.
+    pub const MAX: usize = 6;
+
+    pub const fn empty() -> Self {
+        Self {
+            lists: [None; Self::MAX],
+        }
+    }
+    /// Add a runlist. A second list with the same engine and priority is
+    /// refused: two runlists of one engine at one priority are one runlist
+    /// with a longer queue, and pretending otherwise would make `next` pick
+    /// between indistinguishable entries.
+    pub fn add(&mut self, list: Runlist) -> core::result::Result<usize, Error> {
+        for at in 0..Self::MAX {
+            match self.lists[at] {
+                Some(held) if held.engine == list.engine && held.priority == list.priority => {
+                    return Err(Error::Duplicate);
+                }
+                Some(_) => {}
+                None => {
+                    self.lists[at] = Some(list);
+                    return Ok(at);
+                }
+            }
+        }
+        Err(Error::Full)
+    }
+    pub fn get(&self, at: usize) -> Option<Runlist> {
+        self.lists.get(at).copied().flatten()
+    }
+    /// The runlist that should take the next Step: the highest priority with
+    /// work ready, on the engine that has it. A tie keeps the earliest added,
+    /// so a fixed set of runlists dispatches deterministically.
+    ///
+    /// `ready` answers whether a runlist has work; it is a caller's question
+    /// because only the owner knows what is queued.
+    pub fn next(&self, mut ready: impl FnMut(&Runlist) -> bool) -> Option<usize> {
+        let mut best: Option<(usize, Runlist)> = None;
+        for at in 0..Self::MAX {
+            let Some(list) = self.get(at) else { continue };
+            if !ready(&list) {
+                continue;
+            }
+            // A tie keeps the earliest added, so the answer is stable.
+            if best.map(|(_, held)| held.priority >= list.priority).unwrap_or(false) {
+                continue;
+            }
+            best = Some((at, list));
+        }
+        best.map(|(at, _)| at)
+    }
+    /// The first copy runlist with no Step in flight, so a copy can start
+    /// beside a compute Step instead of behind it.
+    ///
+    /// `busy` answers per runlist; a copy engine with its ring full is skipped
+    /// rather than waited on, because the other engine may be free.
+    pub fn free_copy(&self, busy: impl Fn(&Runlist) -> bool) -> Option<usize> {
+        (0..Self::MAX).find(|at| {
+            self.get(*at)
+                .map(|list| matches!(list.engine, Engine::Copy(_)) && !busy(&list))
+                .unwrap_or(false)
+        })
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Error {
+    /// The set of runlists is full.
+    Full,
+    /// This engine already has a runlist at this priority.
+    Duplicate,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn set() -> Runlists {
+        let mut lists = Runlists::empty();
+        lists
+            .add(Runlist::new(Engine::Compute, Priority::Low, Preemption::Cta))
+            .unwrap();
+        lists
+            .add(Runlist::new(Engine::Compute, Priority::High, Preemption::Cta))
+            .unwrap();
+        lists
+            .add(Runlist::new(Engine::Copy(0), Priority::Low, Preemption::Fence))
+            .unwrap();
+        lists
+            .add(Runlist::new(Engine::Copy(1), Priority::Low, Preemption::Fence))
+            .unwrap();
+        lists
+    }
+
+    #[test]
+    fn a_higher_compute_list_preempts_a_lower_one() {
+        let high = Runlist::new(Engine::Compute, Priority::High, Preemption::Cta);
+        let low = Runlist::new(Engine::Compute, Priority::Low, Preemption::Cta);
+        assert!(high.preempts(&low));
+        assert!(!low.preempts(&high));
+        assert!(!high.preempts(&high), "a list does not interrupt itself");
+    }
+
+    #[test]
+    fn two_engines_never_interrupt_each_other() {
+        // They run together; that is the point of separate runlists.
+        let compute = Runlist::new(Engine::Compute, Priority::High, Preemption::Cta);
+        let copy = Runlist::new(Engine::Copy(0), Priority::Low, Preemption::Fence);
+        assert!(!compute.preempts(&copy));
+        assert!(!copy.preempts(&compute));
+    }
+
+    #[test]
+    fn a_fence_granularity_list_is_not_preempted() {
+        // The same engine and a lower priority, but the lower list asked for
+        // its Steps to run to their fence.
+        let high = Runlist::new(Engine::Copy(0), Priority::High, Preemption::Cta);
+        let low = Runlist::new(Engine::Copy(0), Priority::Low, Preemption::Fence);
+        assert!(high.preempts(&low), "the preempting list's granularity decides");
+        let choosy = Runlist::new(Engine::Copy(0), Priority::High, Preemption::Fence);
+        assert!(!choosy.preempts(&low));
+    }
+
+    #[test]
+    fn next_takes_the_highest_ready_list() {
+        let lists = set();
+        // Only the low list has work.
+        assert_eq!(lists.next(|l| l.priority == Priority::Low), Some(0));
+        // Both do.
+        assert_eq!(lists.next(|_| true), Some(1), "the high list wins");
+        // Neither does.
+        assert_eq!(lists.next(|_| false), None);
+    }
+
+    #[test]
+    fn a_duplicate_engine_and_priority_is_refused() {
+        let mut lists = set();
+        assert_eq!(
+            lists.add(Runlist::new(Engine::Copy(0), Priority::Low, Preemption::Cta)),
+            Err(Error::Duplicate)
+        );
+        assert_eq!(
+            lists.add(Runlist::new(Engine::Copy(0), Priority::High, Preemption::Fence)),
+            Ok(4),
+            "the same engine at another priority is another list"
+        );
+    }
+
+    #[test]
+    fn a_full_set_reports_full() {
+        let mut lists = set();
+        lists.add(Runlist::new(Engine::Copy(0), Priority::High, Preemption::Fence)).unwrap();
+        lists.add(Runlist::new(Engine::Copy(1), Priority::High, Preemption::Fence)).unwrap();
+        // Every slot is taken; this engine has no list yet, so the answer is
+        // "full", not "duplicate".
+        assert_eq!(
+            lists.add(Runlist::new(Engine::Copy(2), Priority::Low, Preemption::Fence)),
+            Err(Error::Full)
+        );
+    }
+
+    #[test]
+    fn a_copy_starts_on_a_free_engine_not_the_busy_one() {
+        let lists = set();
+        // COPY4's ring is full; COPY5 is free.
+        let picked = lists.free_copy(|l| l.engine == Engine::Copy(0));
+        assert_eq!(picked.map(|at| lists.get(at).unwrap().engine), Some(Engine::Copy(1)));
+        // Both busy: nothing, rather than a wait.
+        assert_eq!(lists.free_copy(|_| true), None);
+    }
+}

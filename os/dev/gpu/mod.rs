@@ -5,6 +5,7 @@ pub mod channel;
 pub mod execution;
 pub mod checkpoint;
 pub mod dma;
+pub mod runlist;
 pub mod launch;
 pub mod waits;
 
