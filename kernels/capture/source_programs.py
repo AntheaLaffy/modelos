@@ -4,6 +4,7 @@ The normal ELF packer consumes the resulting entries. This reader compares
 full original modules, never regenerates device instructions or launch data.
 """
 import json
+import os
 from pathlib import Path
 from kernels.capture.image.native_image import copy_input, rotary_rows
 from kernels.capture.source_weights import Compare
@@ -97,8 +98,41 @@ def prepare(directory, sources, output):
                 sink.write(chunk)
         if sink.bytes != image['rope_bytes']:
             raise ValueError('Rebuilt rotary length differs from selected Image')
+    # Keep the original module-sharing graph when invoking the sole packer.
+    # Hardlink aliases are build inputs to its path-based sharing key; no
+    # source bytes, model Image or private source checkout is copied.
+    from kernels.capture.image.native_programs import pack
+    aliases = output/'modules'
+    aliases.mkdir()
+    inputs, shared = [], {}
+    for entry in entries:
+        offset = entry['offset']
+        if offset not in shared:
+            alias = aliases/(str(len(shared))+'.cubin')
+            os.link(entry['path'], alias)
+            shared[offset] = alias
+        inputs.append(dict(entry, path=shared[offset]))
+    packed = pack(inputs, output/'programs', family=model['layout'].get('family'))
+    base = model['layout']['programs_offset']
+    for old, new in zip(model['layout']['programs'], packed['programs']):
+        if old['offset']-base != new['offset'] or old['bytes'] != new['bytes']:
+            raise ValueError('Repacked original module geometry differs: '+old['role'])
+    padding = model['layout']['programs_bytes']-packed['payload']['bytes']
+    if not 0 <= padding < 4096:
+        raise ValueError('Original Program bank has unsupported trailing padding')
+    payload = output/'programs/programs.bin'
+    with payload.open('ab') as stream: stream.write(bytes(padding))
+    packed['payload']['bytes'] += padding
+    (output/'programs/programs.json').write_text(json.dumps(packed,indent=2)+'\n')
+    with disk.open('rb') as stream:
+        stream.seek(base)
+        bank = Compare(stream)
+        copy_input(payload, bank)
+    if bank.bytes != model['layout']['programs_bytes']:
+        raise ValueError('Repacked original Program bank extent differs')
     result = dict(entries=entries, program_bytes_compared=compared,
-        rotary_bytes_compared=sink.bytes, pass_=True,
+        rotary_bytes_compared=sink.bytes, rebuilt_programs=str(output/'programs'),
+        complete_program_bank_bytes=bank.bytes, pass_=True,
         boundary='Exact complete source ELF and original rotary producer bytes; no model Image write, GPU context, guest or inference')
     if 'family' in image:result['family']=image['family']
     (output/'programs-inputs.json').write_text(json.dumps(result, indent=2)+'\n')
