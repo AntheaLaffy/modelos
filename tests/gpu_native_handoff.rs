@@ -217,10 +217,10 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     }
     .unwrap()];
     let mut flights = vec![Flight::FREE; 1023];
-    let (error, channel) = GpuDevice::new(channel, &ordinary, &mut flights)
+    let (refusal, channel) = GpuDevice::new(channel, &ordinary, &mut flights)
         .err()
         .unwrap();
-    assert_eq!(error, modelos_core::Error::Invalid);
+    assert_eq!(refusal, modelos_core::Error::Invalid);
     assert_eq!(channel.engine(), Role::Copy);
     assert_eq!(unsafe { std::ptr::read_volatile(userd.add(35)) }, 0);
     let submissions = [unsafe {
