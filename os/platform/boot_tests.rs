@@ -114,3 +114,117 @@ fn the_fixtures_report_their_core_counts_and_names() {
     assert_eq!(Fixture::named("elsewhere"), None);
     assert_eq!(Fixture::Offload.cores(), 20);
 }
+// The `image_metadata` stage end to end: a real Image page and its directory
+// in, one registered Instance out. Everything the stage needs is on the disk,
+// so this proves the image_metadata stage without a machine.
+mod image_stage {
+    extern crate std;
+    use std::vec;
+    use std::vec::Vec;
+
+    fn put_u32(at: usize, v: u32, out: &mut [u8]) { out[at..at + 4].copy_from_slice(&v.to_le_bytes()); }
+    fn put_u64(at: usize, v: u64, out: &mut [u8]) { out[at..at + 8].copy_from_slice(&v.to_le_bytes()); }
+
+    /// A page the Image parser admits, plus the directory it names.
+    /// Offsets are the C layouts: `ModelHeader` is 216 bytes and its locator
+    /// sits directly after it; `Header` is 144 bytes.
+    fn image_page() -> (&'static [u8; 4096], &'static [u8], u64) {
+        const DISK: u64 = 24576;
+        // The directory starts at the aligned end of the program range and
+        // runs to the end of the disk, so the trailing space is zero.
+        const DIRECTORY: u64 = 16384;
+        let mut page = [0u8; 4096];
+        page[0..8].copy_from_slice(b"MOSNAT01");
+        put_u32(8, 3, &mut page);
+        put_u32(12, 4096, &mut page);
+        put_u64(16, DISK, &mut page);
+        put_u64(24, 4096, &mut page);      // weights offset
+        put_u64(32, 4096, &mut page);      // weights bytes
+        put_u64(40, 8192, &mut page);      // rope offset
+        put_u64(48, 4096, &mut page);      // rope bytes
+        put_u64(56, 12288, &mut page);     // programs offset
+        put_u64(64, 4096, &mut page);      // programs bytes
+        put_u32(168, 1, &mut page);        // tensors
+        put_u32(172, 1, &mut page);        // programs
+        put_u32(176, 2, &mut page);        // attention_backend
+        put_u32(180, 4, &mut page);        // attention_maximum
+        let locator = 216usize;
+        page[locator..locator + 8].copy_from_slice(b"MOSDESC1");
+        put_u64(locator + 8, DIRECTORY, &mut page);
+        put_u64(locator + 16, 8192, &mut page);  // directory file length
+        put_u32(locator + 24, 1, &mut page);
+
+        let mut directory: &'static mut [u8] =
+            std::boxed::Box::leak(vec![0u8; 8192].into_boxed_slice());
+        directory[0..8].copy_from_slice(b"MOSNDS01");
+        put_u32(8, 1, &mut directory);
+        put_u32(12, 120, &mut directory);   // Header size
+        put_u64(16, 8192, &mut directory);
+        put_u64(24, 77, &mut directory);    // key
+        put_u32(32, 1, &mut directory);     // family
+        put_u32(36, 8, &mut directory);     // layers
+        put_u32(40, 512, &mut directory);   // hidden
+        put_u32(44, 1024, &mut directory);  // intermediate
+        put_u32(48, 8, &mut directory);     // query_heads
+        put_u32(52, 2, &mut directory);     // kv_heads
+        put_u32(56, 64, &mut directory);    // head_dim
+        put_u32(60, 1000, &mut directory);  // vocab
+        put_u32(64, 0x3f80_0000, &mut directory); // epsilon 1.0
+        put_u32(68, 32, &mut directory);    // sequence
+        put_u32(72, 16, &mut directory);    // output
+        put_u32(76, 2, &mut directory);     // batch
+        put_u32(80, 4, &mut directory);     // rows
+        put_u32(84, 17, &mut directory);    // kv_slots
+        put_u32(88, 2, &mut directory);     // attention_backend
+        put_u32(92, 4, &mut directory);     // attention_maximum
+        // The last six Header words: name, the two counts, then the three
+        // table offsets.
+        put_u32(96, 216, &mut directory);    // name: a string in the blob
+        put_u32(100, 1, &mut directory);     // tensor_count
+        put_u32(104, 1, &mut directory);     // program_count
+        put_u32(108, 120, &mut directory);   // tensors: == Header size
+        put_u32(112, 160, &mut directory);   // programs table
+        put_u32(116, 208, &mut directory);   // strings
+        // One tensor in the weights range: 32x64 at two bytes each.
+        put_u32(120, 226, &mut directory);   // name
+        put_u64(128, 4096, &mut directory);  // offset
+        put_u64(136, 4096, &mut directory);  // bytes
+        put_u32(144, 32, &mut directory);    // rows
+        put_u32(148, 64, &mut directory);    // columns
+        // One program over the programs range.
+        put_u32(160, 230, &mut directory);   // role
+        put_u32(164, 234, &mut directory);   // entry
+        put_u64(176, 12288, &mut directory); // offset
+        put_u64(184, 4096, &mut directory);  // bytes
+        put_u32(192, 1, &mut directory);     // max_sequences
+        // The string blob, NUL terminated. Its first byte must be NUL (the
+        // parser checks that offset) and no string may start there.
+        directory[208] = 0;
+        directory[216..222].copy_from_slice(b"model\0");
+        directory[222..226].copy_from_slice(b"fwd\0");
+        directory[226..228].copy_from_slice(b"w\0");
+        directory[230..234].copy_from_slice(b"run\0");
+        directory[234..239].copy_from_slice(b"main\0");
+        (std::boxed::Box::leak(std::boxed::Box::new(page)), directory, DISK)
+    }
+
+    #[test]
+    fn the_boot_creates_an_instance_from_a_page_and_a_directory() {
+        let (page, directory, disk) = image_page();
+        unsafe {
+            let (id, name) = super::super::create_image(page, directory, disk, crate::Policy::Deadline)
+                .expect("a page and its directory are all the boot has");
+            // The Instance it created is registered, ready, and named by the
+            // Image rather than by the caller.
+            let instance = crate::engine::owner::registry::get(id).expect("it is registered");
+            assert_eq!(&name[..5], b"model");
+            assert_eq!(instance.image().identity().layout, 77);
+            assert_eq!(instance.image().bounds().max_batch, 2);
+            assert_eq!(instance.policy(), crate::Policy::Deadline);
+            instance.quiesce().unwrap();
+            instance.retire().unwrap();
+            crate::engine::owner::registry::destroy(id).unwrap();
+            assert!(crate::engine::owner::registry::next(0).unwrap().is_none());
+        }
+    }
+}

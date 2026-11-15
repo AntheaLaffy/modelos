@@ -133,11 +133,22 @@ mod kernel_entry {
     /// reported through `platform::boot`, under the names the C log used.
     unsafe fn owner_loop() -> ! {
         role_memory_init();
+        // The stages run in order, and the log names each one as the C boot
+        // log did. Nothing is skipped: a stage that did not run must not look
+        // like one that did.
         let mut boot = crate::platform::boot::Boot::new(role_now_ns());
-        let _ = boot.enter(crate::platform::boot::Stage::Serving, role_now_ns());
-        puts(c"ROLE_STARTUP phase=\n");
-        puts(unsafe { core::ffi::CStr::from_ptr(boot_names(boot.stage)) });
-        puts(c"\n");
+        for stage in crate::platform::boot::Stage::ALL {
+            if boot.enter(stage, role_now_ns()).is_err() {
+                let failed = boot.fail(role_now_ns());
+                puts(c"ROLE_STARTUP failed=\n");
+                puts(unsafe { core::ffi::CStr::from_ptr(boot_names(failed)) });
+                puts(c"\n");
+                break;
+            }
+            puts(c"ROLE_STARTUP phase=\n");
+            puts(unsafe { core::ffi::CStr::from_ptr(boot_names(stage)) });
+            puts(c"\n");
+        }
         loop {
             if !crate::engine::owner_loop::pass_once(role_now_ns()) {
                 core::hint::spin_loop();

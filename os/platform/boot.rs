@@ -102,6 +102,35 @@ impl Boot {
     }
 }
 
+
+/// The `image_metadata` stage: what one Image says about itself, and the
+/// Instance the boot creates from it.
+///
+/// The boot reads three things from the disk - the header page, the
+/// directory it names, and the disk's own length - and those are every word
+/// an Instance needs. No context is created and nothing is measured: the
+/// envelope, the name and the format are the Image's own declarations.
+///
+/// # Safety
+/// `page` and `directory` are the live, mapped bytes the disk read filled,
+/// and they stay readable through the call.
+pub unsafe fn create_image(
+    page: &[u8],
+    directory: &[u8],
+    disk_bytes: u64,
+    policy: crate::Policy,
+) -> core::result::Result<(u64, [u8; 256]), i32> {
+    let header = crate::image::NativeHeader::parse(page, disk_bytes)?;
+    let bound = header.bind(directory)?;
+    let envelope = bound.envelope()?;
+    let name = bound.name()?;
+    let id = crate::engine::owner::create_from_image(&envelope, name, disk_bytes, policy)
+        .map_err(|_| -22)?;
+    let mut recorded = [0u8; 256];
+    recorded[..name.len()].copy_from_slice(name);
+    Ok((id, recorded))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BootError {
     /// A stage was entered after one at or past it.
