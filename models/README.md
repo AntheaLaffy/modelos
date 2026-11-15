@@ -24,8 +24,16 @@ Image, original Work batch, code dependencies and private staging, and builds
 one GPU Op in the existing Engine Step. It does not post, advance KV, publish a
 Commit or create another owner loop.
 
-The current compiler admits the Image's 8B FA2 family and the original entry
-shape contracts (decode1/16, bounded contiguous/packed queries). General batch
-partitioning and long-prompt continuation still belong to the shared Engine;
-0.6B and Flash Program builders and real platform upload/readback integration
-remain unfinished. CPU-emulated command/fence checks do not qualify serving.
+`compile_native` consumes the original 0.6B inference Forward and owner-selected
+last rows. Its kernel roles bind to the complete selected Image records; an
+optional source origin is not required by older records. Actual ELF entry
+arguments remain mandatory. The GPU Program recorder links compute runs and
+CAB5 copies into one pushbuffer: intermediate producers use distinct signals
+and device acquires, and the final QMD alone publishes the ticket's release.
+Copy operands retain their actual mappings and reject Object-offset aliases.
+
+The original entry shape contracts still apply (8B decode1/16 and bounded
+contiguous/packed queries; the native backend's dynamic rows). General batch
+partitioning and long-prompt continuation belong to the shared Engine. Flash
+Program construction and real platform upload/readback integration remain
+unfinished. CPU-emulated command/fence checks do not qualify serving.

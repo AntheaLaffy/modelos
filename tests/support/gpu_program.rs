@@ -95,16 +95,28 @@ impl Owner {
         self.hw.ready = true;
         p.finish(&mut self.tables, &mut self.hw).ok().unwrap()
     }
-    pub fn retire(&mut self, m: Mapping) {
-        let id = m.object();
-        let p = self
+    pub fn alias(&mut self, m: &Mapping, va: u64) -> Mapping {
+        self.hw.ready = true;
+        let pending = self
+            .tables
+            .map(&mut self.memory, &mut self.hw, m.object(), va, &self.q)
+            .unwrap();
+        pending.finish(&mut self.tables, &mut self.hw).ok().unwrap()
+    }
+    pub fn unmap(&mut self, m: Mapping) {
+        let pending = self
             .tables
             .unmap(&mut self.memory, &mut self.hw, m, &self.q)
             .ok()
             .unwrap();
-        p.finish(&mut self.memory, &mut self.tables, &mut self.hw)
+        pending
+            .finish(&mut self.memory, &mut self.tables, &mut self.hw)
             .ok()
             .unwrap();
+    }
+    pub fn retire(&mut self, m: Mapping) {
+        let id = m.object();
+        self.unmap(m);
         self.memory.free(id).unwrap();
     }
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Actual 0.6B Image -> original SGLang calls/copies -> ONE Program/Step.
 //! Full original CUBIN relocation is real CPU work; upload/execution are mock.
+use modelos_core::gpu::page_tables::Mapping;
 use modelos_core::{
     gpu::{
         self,
@@ -35,6 +36,29 @@ impl Scratch {
         self.used = at + bytes;
         assert!(self.used <= self.bytes);
         self.base + at
+    }
+}
+fn staging<'a>(
+    frame: &'a Mapping,
+    stage: &'a mut [u8],
+    push: &'a mut [u32],
+    signal: &'a UnsafeCell<u32>,
+    local: LocalStorage,
+) -> Storage<'a> {
+    Storage {
+        descriptors: MappedRange::new(frame, 0, 4 << 20).unwrap(),
+        descriptor_bytes: stage,
+        push: MappedRange::new(frame, 4 << 20, 32768).unwrap(),
+        push_words: push,
+        signal: MappedRange::new(frame, (4 << 20) + 32768, 4).unwrap(),
+        signal_cpu: signal,
+        value: 91,
+        windows: DriverWindows {
+            shared: 0x5000000000,
+            local: 0x5800000000,
+        },
+        local,
+        initialize_context: true,
     }
 }
 fn actual(counts: &[u32]) {
@@ -288,18 +312,6 @@ fn actual(counts: &[u32]) {
         segment: 0,
         bindings: 7,
     };
-    let storage = Storage {
-        descriptors: MappedRange::new(&frame, 0, 4 << 20).unwrap(),
-        descriptor_bytes: &mut stage,
-        push: MappedRange::new(&frame, 4 << 20, 32768).unwrap(),
-        push_words: &mut push,
-        signal: MappedRange::new(&frame, (4 << 20) + 32768, 4).unwrap(),
-        signal_cpu: &signal,
-        value: 91,
-        windows,
-        local,
-        initialize_context: true,
-    };
     let operands = [&work_map];
     let (mut kernels, mut copies) = (0, 0);
     f.build(&last, |op| {
@@ -323,15 +335,40 @@ fn actual(counts: &[u32]) {
         Ok(())
     })
     .unwrap();
+    let registry = Registry {
+        entries: &entries,
+        functions: &functions,
+    };
+    let mut wrong_last = last.clone();
+    wrong_last[0] = rows;
+    assert!(model
+        .compile_native(
+            &f,
+            &wrong_last,
+            registry,
+            staging(&frame, &mut stage, &mut push, &signal, local),
+            key,
+            &work,
+            &operands
+        )
+        .is_err());
+    assert!(model
+        .compile_native(
+            &f,
+            &last,
+            registry,
+            staging(&frame, &mut stage, &mut push, &signal, local),
+            key,
+            &work,
+            &[]
+        )
+        .is_err());
     let compiled = model
         .compile_native(
             &f,
             &last,
-            Registry {
-                entries: &entries,
-                functions: &functions,
-            },
-            storage,
+            registry,
+            staging(&frame, &mut stage, &mut push, &signal, local),
             key,
             &work,
             &operands,
@@ -375,6 +412,13 @@ fn actual(counts: &[u32]) {
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
     assert_eq!(userd[35], 1);
     assert_eq!(device.poll(), Ok(None));
+    // Neither a compute-run release nor a CE intermediate release may retire
+    // the only native ticket or make the owner's output ready.
+    for intermediate in [1, 2] {
+        unsafe { std::ptr::write_volatile(signal.get(), intermediate) };
+        assert_eq!(device.poll(), Ok(None));
+        assert_eq!(step.status(), Status::Running);
+    }
     unsafe { std::ptr::write_volatile(signal.get(), 91) };
     step.complete(0, device.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.status(), Status::Complete);
@@ -382,6 +426,30 @@ fn actual(counts: &[u32]) {
     println!("actual0.6B {counts:?}: {rows}rows/{outputs}Requests -> {} kernels/{} CE copies/{}roots/{}words, {}B workspace, one Step/post; CPU only",kernels,copies,compiled.root_count(),compiled.push_words().len(),scratch.used);
     drop(submissions);
     drop(compiled);
+    let alias = owner.alias(&work_map, 0xa000000000);
+    let aliased = Forward {
+        config: ForwardConfig {
+            selected: alias.virtual_address()
+                + (f.hidden - work_map.virtual_address())
+                + u64::from(last[0]) * hidden * 2,
+            ..f.config
+        },
+        layers: &layers,
+    };
+    let aliased_operands = [&work_map, &alias];
+    assert!(model
+        .compile_native(
+            &aliased,
+            &last,
+            registry,
+            staging(&frame, &mut stage, &mut push, &signal, local),
+            key,
+            &work,
+            &aliased_operands
+        )
+        .is_err());
+    owner.unmap(alias);
+
     drop(entries);
     drop(functions);
     drop(model);
