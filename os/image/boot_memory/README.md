@@ -16,7 +16,9 @@ sector padding; external model disks do not turn into RAM reservations.
 
 Run `cargo test --manifest-path os/Cargo.toml --test boot_memory` with the sole
 `CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo` and Workspace build leases.
-CPU tests cover actual allocator ownership, not physical DMA/bootstrap fences.
+The actual-header case also needs `MODELOS_SYSTEM_IMAGE` set to the one current
+system Image from the canonical build receipt. Otherwise it reports that this
+case was not run. CPU checks do not prove physical DMA/bootstrap fences.
 
 `Scope::payload` binds the original whole read-only system namespace and target
 pins into `copy_range`; `Load::node` feeds the existing DiskDevice/Step. Both
