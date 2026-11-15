@@ -21,7 +21,6 @@ static mut SERVER_TX: [u8; FRAME] = [0; FRAME];
     CLIENT_RX.lock().unwrap().push_back(core::slice::from_raw_parts(addr_of!(SERVER_TX).cast::<u8>(), bytes).to_vec());0
 }
 #[no_mangle] extern "C" fn mos_nic_flush() {}
-#[no_mangle] extern "C" fn mos_net_panic() -> ! {panic!("TCP adapter panicked")}
 struct ClientNic;
 struct ClientRx(Vec<u8>);
 struct ClientTx;

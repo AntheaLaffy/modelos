@@ -67,8 +67,12 @@ pub unsafe fn read_e820(zero_page: *const u8, out: &mut [Range; zero_page::E820_
     kept
 }
 
+/// The two symbols the boot path enters: the kernel entry the boot protocol
+/// jumps to, and the fault handler every exception vector points at. Named
+/// rather than globbed, so a helper added inside the module is not silently
+/// part of the platform's surface.
 #[cfg(feature = "kernel")]
-pub use kernel_entry::*;
+pub use kernel_entry::{role_fault, start_kernel};
 
 #[cfg(feature = "kernel")]
 mod kernel_entry {

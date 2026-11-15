@@ -514,5 +514,5 @@ pub unsafe extern "C" fn mos_net_flush(now: u64) -> i32 {
 }
 
 #[cfg(test)]
-#[path = "../../../../tests/net.rs"]
+#[path = "stack_tests.rs"]
 mod tests;
