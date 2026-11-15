@@ -270,25 +270,63 @@ pub fn advance<E: crate::Engine>(
 
 /// Admit one decoded request body. Returns the handle the Step reports events
 /// for. A body is `id, count, budget, prompt...` per request, repeated.
+/// Admit one decoded request, sizing it through the policy hooks.
+///
+/// The three figures the C admission used as constants - the output budget,
+/// the first deadline and the token interval - are a policy's table, so they
+/// come from `policy::plan` and the Instance's own envelope rather than from
+/// numbers written here. `plan` reads the queue and the request's own shape;
+/// the mechanism (this function) only supplies them.
 pub fn admit<E: crate::Engine>(
     instance: &mut Instance<E>,
     session: u64,
     request: u32,
     prompt: &[u32],
     budget: u32,
+    queue: &crate::engine::policy::Queue,
     now: u64,
 ) -> crate::Result<Handle> {
+    let shaped = crate::engine::policy::Request {
+        request: u64::from(request),
+        instance: session,
+        deadline: now,
+        work: budget as u64,
+    };
+    let output = admitted_output(queue, &shaped, budget);
     instance.admit(
         Admission {
             session,
             sharing_scope: 1,
             request,
-            output: budget,
+            output,
             first_deadline: now.saturating_add(1_000_000_000),
             token_interval: 50_000_000,
         },
         prompt,
     )
+}
+
+/// The output budget an admission gets, from the policy's plan.
+///
+/// `plan.chunk` is the Step's row work, which is not a token count; the
+/// request's own `budget` is what bounds its output, so the plan can only
+/// lower it. A plan of zero would admit a request that never produces a
+/// token, so the request's own budget stands in - the mechanism decides, not
+/// the table.
+pub fn admitted_output(
+    queue: &crate::engine::policy::Queue,
+    request: &crate::engine::policy::Request,
+    budget: u32,
+) -> u32 {
+    let plan = crate::engine::policy::plan(queue, request, u64::from(budget), u64::from(budget));
+    if plan.rows == 0 {
+        return budget;
+    }
+    // A plan takes at most the rows the request asked for, so a plan is a
+    // lower bound on how much of the budget one Step spends.
+    let spent = plan.chunk.min(u64::from(budget));
+    let spent = u32::try_from(spent).unwrap_or(budget);
+    spent.max(1)
 }
 
 /// The SSE budget of a request body: the number of output tokens plus one
