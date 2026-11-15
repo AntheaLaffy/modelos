@@ -122,3 +122,7 @@ path = "../tests/flash_mmq.rs"
 [[test]]
 name = "gpu_rendezvous"
 path = "../tests/gpu_rendezvous.rs"
+
+[[test]]
+name = "image_sources"
+path = "../tests/image_sources.rs"

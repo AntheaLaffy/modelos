@@ -50,7 +50,7 @@ impl SourceObject {
                 count = count.checked_mul(n).ok_or(-22)?;
             }
         }
-        if count / u64::from(elements) * u64::from(bytes) != self.bytes {
+        if (count / u64::from(elements)).checked_mul(u64::from(bytes)) != Some(self.bytes) {
             return Err(-22);
         }
         Ok(())
