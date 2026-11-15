@@ -214,7 +214,7 @@ fn actual(counts: &[u32], sample: bool) {
         .iter()
         .map(|w| model_owner::prompt_length(*w, !sample))
         .collect();
-    let kv_slots = 1 + prompt_lengths.iter().map(|n| u64::from(n + 1)).sum::<u64>();
+    let kv_slots = 3 + prompt_lengths.iter().map(|n| u64::from(n + 1)).sum::<u64>();
     let tensor_bytes = (kv_slots * kv * 2 + 255) & !255;
     let mut kv_pool = memory::state::kv::KvPool::<1024>::allocate(
         &mut owner.memory,

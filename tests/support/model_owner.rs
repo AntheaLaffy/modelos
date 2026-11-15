@@ -140,6 +140,18 @@ pub fn drive_with_rejected<'a>(
         }
     }
 
+    assert!(image.bounds().max_batch > round.work.len());
+    let unrelated = Work {
+        handle: modelos_core::Handle {
+            slot: (image.bounds().max_batch - 1) as u32,
+            generation: 1,
+        },
+        request: u32::MAX,
+        position: 0,
+        count: 1,
+        token: 0,
+    };
+    gpu.reserve(unrelated, &[7], 1).unwrap();
     let mut wrong_phase = round;
     wrong_phase.phase = if round.phase == modelos_core::Phase::Prefill {
         modelos_core::Phase::Decode
@@ -221,6 +233,10 @@ pub fn drive_with_rejected<'a>(
         previous = info.key.bindings;
         assert!(gpu.descriptor_bytes().unwrap().len() > 384);
         if pass == 0 {
+            // A transport can retire an unrelated finished Request while the
+            // next batch is running. Only current/queued pins stay borrowed.
+            assert_eq!(gpu.release(round.work[0]), Err(Error::State));
+            gpu.release(unrelated).unwrap();
             gpu.cancel_step().unwrap();
         }
         assert_eq!(gpu.poll_batch(&mut out), Ok(false));

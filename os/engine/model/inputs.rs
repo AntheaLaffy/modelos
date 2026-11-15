@@ -164,9 +164,6 @@ impl<'a> Inputs<'a> {
     pub(super) fn sequence(&self) -> usize {
         self.layout.sequence
     }
-    pub(super) fn object(&self) -> crate::resources::ObjectId {
-        self.source.object()
-    }
     pub(super) fn reserve(
         &mut self,
         w: Work,
@@ -289,7 +286,11 @@ impl<'a> Inputs<'a> {
     }
     pub(super) fn release(&mut self, w: Work) -> Result<()> {
         self.reservation(w)?;
-        if self.assigned != 0 {
+        if self
+            .assignments()
+            .iter()
+            .any(|a| a.reservation().handle() == w.handle)
+        {
             return Err(Error::State);
         }
         let r = self

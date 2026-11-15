@@ -105,29 +105,15 @@ impl<'a> Readback<'a> {
         }
         Ok(())
     }
-    fn read(&self, address: u64, out: &mut [u32], vocab: u32) -> Result<()> {
-        let offset = address
-            .checked_sub(self.range.address())
-            .ok_or(Error::Invalid)?;
-        if offset & 7 != 0 {
-            return Err(Error::Invalid);
-        }
-        let first = usize::try_from(offset / 8).map_err(|_| Error::Invalid)?;
+    // Whole-batch validate already succeeded before Commit. The unsafe frame
+    // contract excludes any other writer until this accepted Step retires.
+    fn read_validated(&self, address: u64, out: &mut [u32]) {
         let cells = self
-            .cpu
-            .get(first..first.checked_add(out.len()).ok_or(Error::Capacity)?)
-            .ok_or(Error::Invalid)?;
-        // Validate the whole batch before publishing any sampled token.
-        for cell in cells {
-            let value = unsafe { core::ptr::read_volatile(cell.get()) };
-            if value < 0 || value >= i64::from(vocab) {
-                return Err(Error::Engine);
-            }
-        }
+            .cells(address, out.len())
+            .expect("same validated readback range");
         for (value, cell) in out.iter_mut().zip(cells) {
             *value = unsafe { core::ptr::read_volatile(cell.get()) } as u32;
         }
-        Ok(())
     }
 }
 /// A real fenced model binding. Missing resources cannot be replaced by an
@@ -655,7 +641,10 @@ impl<'a> Native<'a> {
             return Err(Error::State);
         }
         let current = self.current.as_ref().ok_or(Error::State)?;
-        if current.key().bindings != step.id() || current.work() != step.batch() {
+        if current.key().bindings != step.id()
+            || current.work() != step.batch()
+            || out.len() != step.batch().len()
+        {
             return Err(Error::Stale);
         }
         let validation = if publish {
@@ -689,9 +678,8 @@ impl<'a> Native<'a> {
                     Ok(())
                 }
                 Product::Tokens(address) => {
-                    self.compiler
-                        .readback
-                        .read(address, out, self.compiler.model.facts().vocab)
+                    self.compiler.readback.read_validated(address, out);
+                    Ok(())
                 }
             },
             (Err(error), _) | (_, Err(error)) => Err(error),
