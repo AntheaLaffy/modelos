@@ -111,8 +111,8 @@ fn actual() {
     // Original MOSPRM01/v5 kernel catalogue indices, not model geometry.
     let roles = CHOICE_ROLES;
     let indices = [
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 44, 45, 46, 47, 58, 59, 60, 61, 62, 63,
-        64, 65, 66, 67, 68, 69, 70, 71,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
+        41, 42, 43, 44, 45, 46, 47, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71,
     ];
     let (a, b) = prompt.symbol_modules();
     let mut modules = vec![a, b];
@@ -1178,6 +1178,254 @@ fn actual() {
                     Err(gpu::Error::Missing)
                 ));
             }
+            owner.retire(arena);
+            owner.retire(scratch);
+        }
+        drop(binding);
+        drop(objects);
+        for lease in leases {
+            owner.memory.unpin(lease).unwrap();
+        }
+        for mapped in banks.into_iter().chain(weights) {
+            owner.retire(mapped);
+        }
+    }
+
+    use flash::qsa::{Buffers as QsaBuffers, PositionRows, Qsa as QsaRequest};
+    for slot in [0, model.live().slots.count - 1] {
+        let layer = g.attention_interval - 1;
+        let schema = model.slot_schema(slot).unwrap();
+        let banks: Vec<_> = (0..schema.ranges())
+            .map(|i| {
+                let r = schema.range(i).unwrap();
+                owner.map(r.selected, r.bytes)
+            })
+            .collect();
+        let leases: Vec<_> = banks
+            .iter()
+            .map(|m| owner.memory.pin(m.object()).unwrap())
+            .collect();
+        let objects: Vec<_> = banks
+            .iter()
+            .enumerate()
+            .map(|(i, m)| BankObject {
+                range: i as u32,
+                owner: &leases[i],
+                mapping: m,
+            })
+            .collect();
+        let binding = model.bind_slot(slot, &objects).unwrap();
+        let raw = model
+            .image()
+            .part(modelos_core::image::Part::State)
+            .unwrap()
+            .unwrap();
+        let qsa = memory::state::qsa_layer(raw, 0).unwrap();
+        assert_eq!(
+            qsa.initial_page_map().len(),
+            qsa.pool.logical_pages as usize
+        );
+        assert!(memory::state::qsa_layer(raw, g.layers / g.attention_interval).is_err());
+        let mut views = Vec::new();
+        for role in 17..=26 {
+            let w = prompt.weights().tensor(layer, role).unwrap();
+            let n = u64::from(w.ne1.max(1));
+            let k = u64::from(w.ne0);
+            let (address, bytes) = if w.kind == 30 {
+                (w.data, k * n * 2)
+            } else if w.kind == 0 {
+                (w.data, k * n * 4)
+            } else {
+                let b = (0..prompt.weights().blocks())
+                    .map(|i| prompt.weights().block(i).unwrap())
+                    .find(|b| b.kind == w.kind)
+                    .unwrap();
+                (w.native, k / u64::from(b.elements) * u64::from(b.bytes) * n)
+            };
+            views.push((address, bytes));
+        }
+        let rotary = prompt.weights().state().unwrap().rotary;
+        for address in [rotary.cos, rotary.sin] {
+            views.push((address, u64::from(rotary.max_pos) * 32 * 4));
+        }
+        for &(address, bytes) in &views {
+            assert!([&model.image().tensors, model.image().controls()]
+                .iter()
+                .any(|ts| (0..ts.maps()).any(|i| {
+                    let a = ts.alias(i).unwrap();
+                    let b = ts.bank(a.bank).unwrap();
+                    address >= a.va
+                        && address - a.va < b.bytes
+                        && bytes <= b.bytes - (address - a.va)
+                })));
+        }
+        let mut ranges: Vec<_> = views
+            .into_iter()
+            .map(|(a, n)| (a & !4095, (a + n + 4095) & !4095))
+            .collect();
+        ranges.sort();
+        let mut spans: Vec<(u64, u64)> = Vec::new();
+        for (base, end) in ranges {
+            if let Some(last) = spans.last_mut() {
+                if base <= last.1 {
+                    last.1 = last.1.max(end);
+                    continue;
+                }
+            }
+            spans.push((base, end));
+        }
+        let weights: Vec<_> = spans
+            .iter()
+            .map(|&(base, end)| owner.map(base, end - base))
+            .collect();
+        for (position, m) in [
+            (0u32, 1u32),
+            (0, 4),
+            (3, 2),
+            (7, 128),
+            (37, 257),
+            (qsa.context as u32 - prompt.chunk(), prompt.chunk()),
+        ] {
+            let arena = owner.map(0xe000000000, 128 << 20);
+            let scratch = owner.map(0xf000000000, 64 << 20);
+            let mut at = 0u64;
+            let mut take = |bytes| {
+                let start = (at + 255) & !255;
+                at = start + bytes;
+                MappedRange::new(&arena, start, bytes).unwrap()
+            };
+            let qz = g.heads * g.head_dim;
+            let kvw = g.kv_heads * g.head_dim;
+            let iq = g.idx_heads * g.idx_dim;
+            let cap = g.idx_top_k + 3;
+            let row = u64::from(m);
+            let positions = take(row * 16);
+            let mut words = vec![0; m as usize * 4];
+            PositionRows::write(&mut words, position, m, g.idx_top_k, 4).unwrap();
+            let p = QsaRequest {
+                layer,
+                rows: m,
+                position,
+                bank: &binding,
+                positions: unsafe { PositionRows::after_upload(&words, positions) }.unwrap(),
+                buffers: QsaBuffers {
+                    mixed_f16: take(row * u64::from(g.n) * 2),
+                    mixed_bf16: take(row * u64::from(g.n) * 2),
+                    mixed_low: Some(take(row * u64::from(g.n) * 2)),
+                    key: take(row * u64::from(kvw) * 4),
+                    value: take(row * u64::from(kvw) * 4),
+                    query_gate: take(row * u64::from(qz) * 2 * 4),
+                    query: take(row * u64::from(qz) * 4),
+                    index_key: take(row * u64::from(g.idx_dim) * 4),
+                    index_query: take(row * u64::from(iq) * 4),
+                    scores: take(256 * u64::from(qsa.running.pooled_rows) * 4),
+                    ids: take(row * u64::from(cap) * 4),
+                    attention: take(row * u64::from(qz) * 4),
+                    attention_f16: take(row * u64::from(qz) * 2),
+                    output: take(row * u64::from(g.n) * 4),
+                    scratch: MappedRange::new(&scratch, 0, scratch.bytes()).unwrap(),
+                },
+            };
+            let work = [Work {
+                handle: Handle {
+                    slot,
+                    generation: 1,
+                },
+                request: slot + 1,
+                position,
+                token: 7,
+                count: m,
+            }];
+            let mut operands = vec![&arena, &scratch];
+            operands.extend(banks.iter());
+            operands.extend(weights.iter());
+            let registry = Registry {
+                entries: &entries,
+                functions: &functions,
+            };
+            let key = Key {
+                program: 40,
+                segment: 0,
+                bindings: u64::from(slot) + 1,
+            };
+            let compiled = model
+                .compile_qsa(
+                    &p,
+                    registry,
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    key,
+                    &work,
+                    &operands,
+                )
+                .unwrap_or_else(|e| {
+                    panic!("actual QSA slot{slot} position{position} rows{m}: {e:?}")
+                });
+            let blocks = (position + m - 1)
+                .checked_sub(3)
+                .is_some_and(|last| last / 4 >= position / 4);
+            let count = 27 + 3 * m.div_ceil(256) + u32::from(position == 0) + u32::from(blocks);
+            assert_eq!(
+                (
+                    compiled.recording().kernels,
+                    compiled.recording().roots,
+                    compiled.recording().words
+                ),
+                (count, 1, 21)
+            );
+            let pages = binding
+                .range(
+                    qsa.pool.page_table_va,
+                    u64::from(qsa.pool.logical_pages) * 4,
+                )
+                .unwrap();
+            assert!(compiled
+                .descriptor_bytes()
+                .windows(8)
+                .any(|v| v == pages.address().to_le_bytes()));
+            if slot != 0 {
+                assert_ne!(pages.address(), qsa.pool.page_table_va);
+                assert!(!compiled
+                    .descriptor_bytes()
+                    .windows(8)
+                    .any(|v| v == qsa.pool.page_table_va.to_le_bytes()));
+            }
+            let mut retained = operands.clone();
+            retained.extend(code.iter());
+            retained.extend([&frame, &local_map]);
+            drain_program(&compiled, &retained, &signal);
+            println!("actual Flash QSA slot{slot} position{position} rows{m}: {count} original kernels/one root/Step/post; device map VA, CPU only");
+            drop(compiled);
+            let mut p = p;
+            p.layer = 0;
+            assert!(matches!(
+                model.compile_qsa(
+                    &p,
+                    registry,
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    key,
+                    &work,
+                    &operands
+                ),
+                Err(gpu::Error::Invalid)
+            ));
+            p.layer = layer;
+            let mut corrupt = words.clone();
+            corrupt[3] ^= 1;
+            p.positions = unsafe { PositionRows::after_upload(&corrupt, positions) }.unwrap();
+            assert!(matches!(
+                model.compile_qsa(
+                    &p,
+                    registry,
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    key,
+                    &work,
+                    &operands
+                ),
+                Err(gpu::Error::Invalid)
+            ));
+            let mut guarded = [19; 4];
+            assert!(PositionRows::write(&mut guarded, u32::MAX, 1, g.idx_top_k, 4).is_err());
+            assert_eq!(guarded, [19; 4]);
             owner.retire(arena);
             owner.retire(scratch);
         }
