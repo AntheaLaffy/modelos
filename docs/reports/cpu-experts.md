@@ -104,3 +104,22 @@ role target check also passed in 1.64 seconds. These checks include peer
 uncommitted source changes, recorded in the host profile; they are not a
 clean-commit/full-build or guest claim. Original failed r1 logs remain.
 No new guest or GPU run was started, and AP Mailbox integration stays open.
+
+## Core identity and fence servicing, 21:05 UTC
+
+Flash's `d4d79360` removed the unused platform Mailbox and its function
+pointer dispatcher; `aaf9070e` added cache/TLB servicing to worker idle.
+Review found that BSP slot zero retained its default APIC ID, so APIC ID zero
+on a machine with a nonzero BSP could acknowledge the wrong slot. A busy
+ring also never reached the idle service.
+
+`6cffa954` records the actual BSP ID, returns no slot for unknown identities,
+and services the exact generation before each Op as well as during idle.
+Two identity regression cases and ten existing worker cases pass. The
+actual freestanding role check passes in 4.65 seconds. These are CPU mapping
+and queue tests plus target compilation; they do not execute privileged
+cache/TLB maintenance or prove an AP worker handoff. No Expert arithmetic,
+production object or table interface changed, so the healthy numerical
+control was not repeated. No new full build, guest or GPU run was started.
+Runtime CPU Op production, backend construction and AP provisioning remain
+absent; the original guest numerical receipts keep their historical scope.
