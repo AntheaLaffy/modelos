@@ -24,5 +24,14 @@ relocations. CPU aliases, uploads, MMU fences, arithmetic and native releases
 are emulated. They qualify the Rust mechanism and ABI, not physical activation,
 new serving outputs or parity. Per-round known inputs now come from owned
 prompts and Memory KV reservations through the existing native/paged serializers.
-Actual KV reservation/initialization and the boot caller delivering the real
-fenced Binding to its registered Instance remain unfinished.
+Native admission now calls the same Memory pool and final Step publishes one
+canonical Commit of consumed inputs. Physical pool initialization and the boot
+caller supplying actual resources/Binding remain unfinished.
+
+`program::activation::Modules` derives the complete original module footprint,
+resolves callable-only dependencies through their actual reserved code mappings,
+relocates with the one Cubin loader and encodes one original CAB5 upload batch.
+The same Engine Step/GpuDevice supplies its completion; only its exact completed
+GPU node unlocks kernel/function binding. This composes no forward computation
+and allocates or polls nothing. CPU fixtures emulate device completion, not the
+physical code upload or boot activation.

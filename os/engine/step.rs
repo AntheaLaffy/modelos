@@ -299,6 +299,18 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
             &self.owned_batch[..self.owned_count]
         }
     }
+    /// An exact admitted node after the WHOLE immutable Step succeeded. This
+    /// is metadata inspection, never a replacement for Device completion or
+    /// the resource provider's initialization/visibility contract.
+    pub(crate) fn completed_node(&self, index: u16) -> Result<Node<'a>> {
+        if self.status() != Status::Complete {
+            return Err(Error::State);
+        }
+        if index as usize >= self.count || self.states[index as usize] != State::Complete {
+            return Err(Error::Stale);
+        }
+        self.nodes[index as usize].ok_or(Error::Stale)
+    }
     pub fn append(&mut self, node: Node<'a>) -> Result<u16> {
         if self.sealed || self.cancelled || self.failure.is_some() || self.quarantined {
             return Err(Error::State);

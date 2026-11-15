@@ -1,0 +1,484 @@
+// SPDX-License-Identifier: MIT
+//! Original Image modules -> ONE relocated upload Program -> the SAME Engine
+//! Step. No allocator, device polling, CUDA compiler or second transport.
+use super::{Entry, Function, Model, Result};
+use crate::{
+    gpu::{
+        self,
+        checkpoint::MappedRange,
+        dma::{self, DmaCopy},
+        entry::DriverWindows,
+        execution::{Key, Submission},
+        page_tables::Mapping,
+        program::overlap,
+        Cubin,
+    },
+    image::{Program, ProgramPayload},
+    step::{Node, Op, Status, Step},
+};
+use core::{
+    cell::UnsafeCell,
+    mem::{align_of, size_of},
+    str,
+    sync::atomic::{fence, Ordering},
+};
+fn aligned(n: usize, a: usize) -> Result<usize> {
+    n.checked_add(a - 1)
+        .map(|n| n & !(a - 1))
+        .ok_or(gpu::Error::Bounds)
+}
+/// Exact charged storage requirements, from ALL original Image modules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layout {
+    /// Relocated code plus CPU-only DMA metadata, in one private RAM Object.
+    pub staging_bytes: usize,
+    /// Number of original full modules, kernels and callable-only functions.
+    pub modules: usize,
+    pub entries: usize,
+    pub functions: usize,
+    /// DMA fragments and words for one hardware-bounded GPFIFO post.
+    pub copies: usize,
+    pub push_words: usize,
+    /// Actual maximum local bytes per thread, aligned for the original ABI.
+    pub local_bytes: u32,
+    copy_offset: usize,
+}
+/// One original module's exact loaded extent and place in private staging.
+#[derive(Clone, Copy, Debug)]
+pub struct ModuleInfo<'a> {
+    /// The SAME Image source, not an entry-name substitute.
+    pub source: Program<'a>,
+    /// Aligned private upload-source offset and complete relocated image bytes.
+    pub staging_offset: usize,
+    pub image_bytes: usize,
+    /// Kernel CB0 requirement; zero for a callable-only device function.
+    pub template_bytes: usize,
+    /// Actual original callable target; zero for a dispatchable kernel.
+    pub function_address: u64,
+}
+fn describe<'a>(
+    source: Program<'a>,
+    payload: ProgramPayload<'_>,
+    base: u64,
+    offset: usize,
+) -> Result<ModuleInfo<'a>> {
+    let module = Cubin::parse(payload.module(source).map_err(|_| gpu::Error::Invalid)?)?;
+    let name = str::from_utf8(source.entry).map_err(|_| gpu::Error::Invalid)?;
+    let image_bytes = module.image_bytes()?;
+    let (template_bytes, function_address) = if source.function_only {
+        (
+            0,
+            base.checked_add(module.function_offset(name)? as u64)
+                .ok_or(gpu::Error::Bounds)?,
+        )
+    } else {
+        (gpu::entry::requirements(module, name)?.constant0_bytes, 0)
+    };
+    Ok(ModuleInfo {
+        source,
+        staging_offset: offset,
+        image_bytes,
+        template_bytes,
+        function_address,
+    })
+}
+impl Layout {
+    /// Size only: reserve no Objects, invent no VA and publish no Ready state.
+    pub fn for_model(model: &Model<'_>, payload: ProgramPayload<'_>) -> Result<Self> {
+        let mut layout = Self {
+            staging_bytes: 0,
+            modules: 0,
+            entries: 0,
+            functions: 0,
+            copies: 0,
+            push_words: 0,
+            local_bytes: 0,
+            copy_offset: 0,
+        };
+        for source in model.programs() {
+            let source = source.map_err(|_| gpu::Error::Invalid)?;
+            let info = describe(source, payload, 0, 0)?;
+            layout.modules = layout.modules.checked_add(1).ok_or(gpu::Error::Bounds)?;
+            if source.function_only {
+                layout.functions += 1;
+            } else {
+                layout.entries += 1;
+                let module =
+                    Cubin::parse(payload.module(source).map_err(|_| gpu::Error::Invalid)?)?;
+                let local = gpu::entry::requirements(
+                    module,
+                    str::from_utf8(source.entry).map_err(|_| gpu::Error::Invalid)?,
+                )?
+                .local_bytes;
+                let local = local.checked_add(15).ok_or(gpu::Error::Bounds)? & !15;
+                layout.local_bytes = layout.local_bytes.max(local);
+            }
+            layout.staging_bytes = aligned(layout.staging_bytes, 256)?
+                .checked_add(info.image_bytes)
+                .ok_or(gpu::Error::Bounds)?;
+            layout.copies = layout
+                .copies
+                .checked_add(info.image_bytes.div_ceil(u32::MAX as usize))
+                .ok_or(gpu::Error::Bounds)?;
+        }
+        layout.copy_offset = aligned(layout.staging_bytes, align_of::<DmaCopy>())?;
+        layout.staging_bytes = layout
+            .copy_offset
+            .checked_add(
+                layout
+                    .copies
+                    .checked_mul(size_of::<DmaCopy>())
+                    .ok_or(gpu::Error::Bounds)?,
+            )
+            .ok_or(gpu::Error::Bounds)?;
+        layout.push_words = layout
+            .copies
+            .checked_mul(11)
+            .and_then(|n| n.checked_add(6))
+            .filter(|n| *n < 1 << 21)
+            .ok_or(gpu::Error::Bounds)?;
+        if layout.modules == 0 || layout.staging_bytes > isize::MAX as usize {
+            return Err(gpu::Error::Bounds);
+        }
+        Ok(layout)
+    }
+}
+/// Every code Mapping is an actual non-Copy MMU-fenced owner. The complete
+/// immutable source set and all external function targets stay borrowed.
+pub struct Modules<'a, 'image> {
+    model: &'a Model<'image>,
+    payload: ProgramPayload<'image>,
+    code: &'a [&'a Mapping],
+    layout: Layout,
+}
+impl<'a, 'image> Modules<'a, 'image> {
+    /// Bind exact code Objects in Image order, after their mapping fences.
+    pub fn new(
+        model: &'a Model<'image>,
+        payload: ProgramPayload<'image>,
+        code: &'a [&'a Mapping],
+    ) -> Result<Self> {
+        let layout = Layout::for_model(model, payload)?;
+        if code.len() != layout.modules {
+            return Err(gpu::Error::Invalid);
+        }
+        let modules = Self {
+            model,
+            payload,
+            code,
+            layout,
+        };
+        for i in 0..code.len() {
+            let info = modules.module(i)?;
+            let range = MappedRange::new(code[i], 0, info.image_bytes as u64)?;
+            if range.address() & 4095 != 0 {
+                return Err(gpu::Error::Bounds);
+            }
+            for j in 0..i {
+                let old = modules.module(j)?;
+                if overlap(range, MappedRange::new(code[j], 0, old.image_bytes as u64)?) {
+                    return Err(gpu::Error::Invalid);
+                }
+                if info.source.function_only
+                    && old.source.function_only
+                    && info.source.entry == old.source.entry
+                    && info.function_address != old.function_address
+                {
+                    return Err(gpu::Error::Invalid);
+                }
+            }
+        }
+        Ok(modules)
+    }
+    /// The same exact requirements used before allocation.
+    pub fn layout(&self) -> Layout {
+        self.layout
+    }
+    /// Inspect one original module and its checked address/extent.
+    pub fn module(&self, index: usize) -> Result<ModuleInfo<'image>> {
+        let mut offset = 0;
+        for (i, source) in self.model.programs().enumerate() {
+            let source = source.map_err(|_| gpu::Error::Invalid)?;
+            offset = aligned(offset, 256)?;
+            let info = describe(
+                source,
+                self.payload,
+                self.code
+                    .get(i)
+                    .ok_or(gpu::Error::Bounds)?
+                    .virtual_address(),
+                offset,
+            )?;
+            if i == index {
+                return Ok(info);
+            }
+            offset = offset
+                .checked_add(info.image_bytes)
+                .ok_or(gpu::Error::Bounds)?;
+        }
+        Err(gpu::Error::Bounds)
+    }
+    fn resolve(&self, name: &str) -> Option<u64> {
+        (0..self.layout.modules)
+            .filter_map(|i| self.module(i).ok())
+            .find(|m| m.source.function_only && m.source.entry == name.as_bytes())
+            .map(|m| m.function_address)
+    }
+    /// Relocate with the ONE Cubin loader and encode the ONE existing CAB5 batch.
+    /// Errors may change private unpublished staging, never code, a queue or
+    /// registry. No upload, device polling or readiness transition occurs here.
+    /// # Safety
+    /// Storage slices are the EXACT private coherent CPU aliases of their
+    /// mapped RAM ranges, after actual initialization/MMU fences. No unrelated
+    /// writer/move may race the source/code/command/release until every accepted
+    /// reader drains, including cancellation/quarantine. Retain this Prepared
+    /// owner while posted. Drive its EXACT GPU Op on the original GpuDevice in
+    /// the same address space; a fake Device/Step cannot supply the copy proof.
+    pub unsafe fn prepare<'s>(
+        self,
+        mut storage: UploadStorage<'s>,
+        retained: &'s [&'s Mapping],
+        key: Key,
+    ) -> Result<Prepared<'a, 'image, 's>> {
+        let l = self.layout;
+        if key.program != self.model.facts().key
+            || key.bindings == 0
+            || storage.value == 0
+            || storage.source_bytes.len() < l.staging_bytes
+            || storage.source_bytes.len() as u64 > storage.source.bytes()
+            || storage.source_bytes.as_ptr() as usize % align_of::<DmaCopy>() != 0
+            || storage.push_words.len() < l.push_words
+            || storage.push_words.len() as u64 * 4 > storage.push.bytes()
+            || storage.push.address() & 3 != 0
+            || storage
+                .push
+                .address()
+                .checked_add(l.push_words as u64 * 4)
+                .is_none_or(|n| n > 1 << 40)
+            || storage.signal.bytes() != 4
+            || storage.signal.address() & 3 != 0
+            || overlap(storage.source, storage.push)
+            || overlap(storage.source, storage.signal)
+            || overlap(storage.push, storage.signal)
+        {
+            return Err(gpu::Error::Invalid);
+        }
+        for map in self.code.iter().copied().chain([
+            storage.source.mapping(),
+            storage.push.mapping(),
+            storage.signal.mapping(),
+        ]) {
+            if !retained.iter().any(|m| core::ptr::eq(*m, map)) {
+                return Err(gpu::Error::Missing);
+            }
+        }
+        for (i, code) in self.code.iter().enumerate() {
+            let info = self.module(i)?;
+            let target = MappedRange::new(code, 0, info.image_bytes as u64)?;
+            if [storage.source, storage.push, storage.signal]
+                .into_iter()
+                .any(|r| overlap(r, target))
+            {
+                return Err(gpu::Error::Invalid);
+            }
+        }
+        // All extents/identities are validated before the first private write.
+        // Undefined functions resolve only to this Image's retained full modules.
+        for i in 0..l.modules {
+            let info = self.module(i)?;
+            let cubin = Cubin::parse(
+                self.payload
+                    .module(info.source)
+                    .map_err(|_| gpu::Error::Invalid)?,
+            )?;
+            cubin.load_with(
+                &mut storage.source_bytes
+                    [info.staging_offset..info.staging_offset + info.image_bytes],
+                self.code[i].virtual_address(),
+                |name| self.resolve(name),
+            )?;
+        }
+        let copies = core::slice::from_raw_parts_mut(
+            storage
+                .source_bytes
+                .as_mut_ptr()
+                .add(l.copy_offset)
+                .cast::<DmaCopy>(),
+            l.copies,
+        );
+        let mut next = 0;
+        for i in 0..l.modules {
+            let info = self.module(i)?;
+            let mut offset = 0;
+            while offset < info.image_bytes {
+                let bytes = (info.image_bytes - offset).min(u32::MAX as usize);
+                copies[next] = DmaCopy {
+                    source: storage.source.address() + info.staging_offset as u64 + offset as u64,
+                    destination: self.code[i].virtual_address() + offset as u64,
+                    release: storage.signal.address(),
+                    bytes: bytes as u32,
+                    value: storage.value,
+                };
+                next += 1;
+                offset += bytes;
+            }
+        }
+        let words = dma::batch(copies, storage.push_words)?;
+        debug_assert_eq!(words, l.push_words);
+        fence(Ordering::Release);
+        Ok(Prepared {
+            modules: self,
+            storage,
+            retained,
+            key,
+        })
+    }
+}
+/// Caller-charged upload source, commands and coherent final release. This
+/// uses the SAME Mapping/CPU-alias contract as ordinary Program storage; no
+/// dummy compute windows or local memory are needed for a pure CE upload.
+pub struct UploadStorage<'a> {
+    /// Private relocated source bytes plus CPU-only copy records.
+    pub source: MappedRange<'a>,
+    pub source_bytes: &'a mut [u8],
+    /// One original CE command list in coherent RAM.
+    pub push: MappedRange<'a>,
+    pub push_words: &'a mut [u32],
+    /// Exact final SYS release, with an actual coherent CPU alias.
+    pub signal: MappedRange<'a>,
+    pub signal_cpu: &'a UnsafeCell<u32>,
+    pub value: u32,
+}
+/// Retain this non-Copy owner through the exact original native upload fence.
+#[must_use = "An upload owner is retained through every accepted Op, including recovery"]
+pub struct Prepared<'a, 'image, 's> {
+    modules: Modules<'a, 'image>,
+    storage: UploadStorage<'s>,
+    retained: &'s [&'s Mapping],
+    key: Key,
+}
+impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
+    /// One upload Op for the SAME owner-built activation Step.
+    pub fn node<'n>(&self, device: usize, after: &'n [u16]) -> Node<'n> {
+        Node {
+            device,
+            op: Op::Gpu {
+                program: self.key.program,
+                segment: self.key.segment,
+                bindings: self.key.bindings,
+            },
+            after,
+        }
+    }
+    /// Original GpuDevice submission. Its borrow holds this owner while posted.
+    pub fn submission(&self) -> crate::Result<Submission<'_>> {
+        unsafe {
+            Submission::new(
+                self.key,
+                self.storage.push.address(),
+                self.modules.layout.push_words as u32,
+                self.storage.signal_cpu,
+                self.storage.value,
+                self.retained,
+            )
+        }
+    }
+    /// Exact unpublished commands, for the original native post.
+    pub fn commands(&self) -> &[u32] {
+        &self.storage.push_words[..self.modules.layout.push_words]
+    }
+    /// Relocated full source bytes; this observation is not upload completion.
+    pub fn staged_module(&self, index: usize) -> Result<&[u8]> {
+        let m = self.modules.module(index)?;
+        Ok(&self.storage.source_bytes[m.staging_offset..m.staging_offset + m.image_bytes])
+    }
+    /// Admit kernel/function constructors only after THIS exact GPU Op and the
+    /// WHOLE empty-batch activation Step succeeded. Any error returns the same
+    /// owner; cancelled/failed/pending Steps never publish a Registry. Storage
+    /// returns only at that fence, so it can be reused by the next original
+    /// Program. Module/code/source leases stay with Uploaded.
+    pub fn finish<const N: usize, const B: usize>(
+        self,
+        step: &Step<'_, N, B>,
+        index: u16,
+        device: usize,
+    ) -> core::result::Result<(Uploaded<'a, 'image>, UploadStorage<'s>), (crate::Error, Self)> {
+        let valid = (|| {
+            if step.id() != self.key.bindings
+                || step.status() != Status::Complete
+                || !step.batch().is_empty()
+            {
+                return Err(crate::Error::State);
+            }
+            let node = step.completed_node(index)?;
+            match node.op {
+                Op::Gpu {
+                    program,
+                    segment,
+                    bindings,
+                } if node.device == device
+                    && Key {
+                        program,
+                        segment,
+                        bindings,
+                    } == self.key =>
+                {
+                    Ok(())
+                }
+                _ => Err(crate::Error::Stale),
+            }
+        })();
+        if let Err(e) = valid {
+            return Err((e, self));
+        }
+        Ok((
+            Uploaded {
+                modules: self.modules,
+            },
+            self.storage,
+        ))
+    }
+}
+/// Actual upload-fenced modules. Only the exact admitted source/code set can
+/// produce kernel/function bindings; no integer/empty-Step Ready constructor.
+pub struct Uploaded<'a, 'image> {
+    modules: Modules<'a, 'image>,
+}
+impl Uploaded<'_, '_> {
+    /// Source/count/footprint view of the same modules, without new ownership.
+    pub fn layout(&self) -> Layout {
+        self.modules.layout
+    }
+    /// Exact source in the original Image order.
+    pub fn module(&self, index: usize) -> Result<ModuleInfo<'_>> {
+        self.modules.module(index)
+    }
+    /// Build a zero-parameter template using the ORIGINAL entry constructor.
+    /// The caller retains charged template RAM and its actual constant VA.
+    pub fn entry<'a>(
+        &'a self,
+        index: usize,
+        template: &'a mut [u8],
+        template_va: u64,
+        windows: &DriverWindows,
+    ) -> Result<Entry<'a>> {
+        let source = self.modules.module(index)?.source;
+        unsafe {
+            Entry::after_module_upload(
+                source,
+                self.modules.payload,
+                self.modules.code[index],
+                template,
+                template_va,
+                windows,
+            )
+        }
+    }
+    /// Bind the actual uploaded callable implementation, using the SAME loader.
+    pub fn function(&self, index: usize) -> Result<Function<'_>> {
+        let source = self.modules.module(index)?.source;
+        unsafe {
+            Function::after_module_upload(source, self.modules.payload, self.modules.code[index])
+        }
+    }
+}

@@ -19,6 +19,7 @@ use crate::{
     Work,
 };
 use core::str;
+pub mod activation;
 mod native_program;
 type Result<T> = gpu::Result<T>;
 
