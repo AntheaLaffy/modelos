@@ -224,14 +224,15 @@ impl<'a> Sequence<'a> {
         Ok(())
     }
     fn flag(&self, flag: &CoherentFlag<'_>) -> Result<()> {
-        let address=flag.range().address();
+        let address = flag.range().address();
         // As with copy(), the owner also excludes physical aliases, private
         // pushbuffer/local storage and code. This recorder knows staging VA.
-        if address==self.signal || address<self.base+self.stage.len() as u64
-            && self.base<address+4 {
+        if address == self.signal
+            || address < self.base + self.stage.len() as u64 && self.base < address + 4
+        {
             return Err(Error::Invalid);
         }
-        launch::acquire_external_pushbuffer(address,flag.value())?;
+        launch::acquire_external_pushbuffer(address, flag.value())?;
         Ok(())
     }
     /// Publish a CPU-visible H flag from the current compute run's real SYS
@@ -239,18 +240,22 @@ impl<'a> Sequence<'a> {
     /// past its intended producer. Only finish() can release the Step ticket.
     /// Retain this flag and all data writers/readers through actual drainage.
     pub fn publish(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
-        if self.failed {return Err(Error::Invalid);}
-        let result=(|| {
+        if self.failed {
+            return Err(Error::Invalid);
+        }
+        let result = (|| {
             self.flag(flag)?;
-            let at=usize::try_from(self.list.last.ok_or(Error::Invalid)?)
-                .map_err(|_|Error::Bounds)?;
-            let tail=self.stage.get_mut(at..at+384).ok_or(Error::Bounds)?;
-            let mut q=read_qmd(tail);
-            dma::secondary_release(&mut q,flag.range().address(),flag.value(),false)?;
-            write_qmd(tail,&q);
+            let at = usize::try_from(self.list.last.ok_or(Error::Invalid)?)
+                .map_err(|_| Error::Bounds)?;
+            let tail = self.stage.get_mut(at..at + 384).ok_or(Error::Bounds)?;
+            let mut q = read_qmd(tail);
+            dma::secondary_release(&mut q, flag.range().address(), flag.value(), false)?;
+            write_qmd(tail, &q);
             self.flush(true)
         })();
-        if result.is_err() {self.failed=true;}
+        if result.is_err() {
+            self.failed = true;
+        }
         result
     }
     /// Wait for a cooperating external CPU/CE producer's X flag in this SAME
@@ -258,36 +263,55 @@ impl<'a> Sequence<'a> {
     /// barrier and data invalidations; a semaphore packet alone is insufficient.
     /// Producer success remains the enclosing Step's separate result.
     pub fn wait_external(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
-        if self.failed {return Err(Error::Invalid);}
-        let result=(|| {
+        if self.failed {
+            return Err(Error::Invalid);
+        }
+        let result = (|| {
             self.flag(flag)?;
-            let wait=launch::acquire_external_pushbuffer(flag.range().address(),flag.value())?;
+            let wait = launch::acquire_external_pushbuffer(flag.range().address(), flag.value())?;
             self.flush(true)?;
             self.words(&wait)
         })();
-        if result.is_err() {self.failed=true;}
+        if result.is_err() {
+            self.failed = true;
+        }
         result
     }
     /// Copy data and publish its real SYS-flushing CE completion as H. The
     /// existing CAB5 encoder serves RAM inputs and streaming weights alike;
     /// there is no second transport. Consumer data/flag aliases and lifetime
     /// remain the owner's responsibility, exactly as for copy()/publish().
-    pub fn copy_publish(&mut self, source:u64, destination:u64, bytes:u32,
-                        flag:&CoherentFlag<'_>) -> Result<()> {
-        if self.failed {return Err(Error::Invalid);}
-        let result=(|| {
+    pub fn copy_publish(
+        &mut self,
+        source: u64,
+        destination: u64,
+        bytes: u32,
+        flag: &CoherentFlag<'_>,
+    ) -> Result<()> {
+        if self.failed {
+            return Err(Error::Invalid);
+        }
+        let result = (|| {
             self.flag(flag)?;
-            let count=self.copies.checked_add(1).ok_or(Error::Bounds)?;
-            let copy=DmaCopy {source,destination,bytes,
-                release:flag.range().address(),value:flag.value()}.build()?;
-            let wait=launch::acquire_external_pushbuffer(flag.range().address(),flag.value())?;
+            let count = self.copies.checked_add(1).ok_or(Error::Bounds)?;
+            let copy = DmaCopy {
+                source,
+                destination,
+                bytes,
+                release: flag.range().address(),
+                value: flag.value(),
+            }
+            .build()?;
+            let wait = launch::acquire_external_pushbuffer(flag.range().address(), flag.value())?;
             self.flush(true)?;
             self.words(&copy)?;
             self.words(&wait)?;
-            self.copies=count;
+            self.copies = count;
             Ok(())
         })();
-        if result.is_err() {self.failed=true;}
+        if result.is_err() {
+            self.failed = true;
+        }
         result
     }
     /// The source plan must end in compute. On any prior failure, no Recording

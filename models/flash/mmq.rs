@@ -55,7 +55,7 @@ pub fn q8_bytes(rows: u32, cols: u32) -> Result<u64> {
         .and_then(|n| n.checked_add(128 * 144))
         .ok_or(gpu::Error::Bounds)
 }
-#[derive(Clone,Copy)]
+#[derive(Clone, Copy)]
 pub struct ProductBuffers<'a> {
     pub weights: MappedRange<'a>,
     pub quantized: MappedRange<'a>,
@@ -64,7 +64,7 @@ pub struct ProductBuffers<'a> {
     pub output: MappedRange<'a>,
     pub fixup: Option<MappedRange<'a>>,
 }
-#[derive(Clone,Copy)]
+#[derive(Clone, Copy)]
 pub struct Product<'a> {
     pub layer: u32,
     pub phase: Phase,

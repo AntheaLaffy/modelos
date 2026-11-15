@@ -155,8 +155,13 @@ pub struct Program<'a, 'image> {
     operands: &'a [&'a Mapping],
 }
 impl<'a, 'image> Program<'a, 'image> {
-    pub(super) fn with_exchange(mut self,h:&'a CoherentFlag<'a>,x:&'a CoherentFlag<'a>)->Self {
-        self.exchange=Some((h,x));self
+    pub(super) fn with_exchange(
+        mut self,
+        h: &'a CoherentFlag<'a>,
+        x: &'a CoherentFlag<'a>,
+    ) -> Self {
+        self.exchange = Some((h, x));
+        self
     }
     pub(super) fn with_metadata(mut self, rows: &'a [i32]) -> Self {
         self._metadata = Some(rows);
@@ -186,6 +191,11 @@ impl<'a, 'image> Program<'a, 'image> {
     }
     /// A standalone segment Step, also useful for its device first use.
     pub fn step(&self, id: u64, device: usize) -> crate::Result<Step<'a, 1>> {
+        // An exchange requires the cooperating CPU Op in the SAME Step.
+        // A GPU-only convenience Step cannot establish that ownership.
+        if self.exchange.is_some() {
+            return Err(crate::Error::Invalid);
+        }
         Step::new(
             id,
             &[Node {
@@ -223,9 +233,12 @@ impl<'a, 'image> Program<'a, 'image> {
                 return Err(crate::Error::Invalid);
             }
         }
-        if let Some((h,x))=self.exchange {
-            for flag in [h,x] {
-                if !mappings.iter().any(|m|core::ptr::eq(*m,flag.range().mapping())) {
+        if let Some((h, x)) = self.exchange {
+            for flag in [h, x] {
+                if !mappings
+                    .iter()
+                    .any(|m| core::ptr::eq(*m, flag.range().mapping()))
+                {
                     return Err(crate::Error::Invalid);
                 }
             }
@@ -493,26 +506,41 @@ impl<'image> Model<'image> {
         operands: &'a [&'a Mapping],
         encode: impl FnOnce(&mut dyn FnMut(Call<'_>) -> Result<()>) -> Result<()>,
     ) -> Result<Program<'a, 'image>> {
-        self.record_sequence(registry,storage,key,batch,operands,|sequence| {
-            encode(&mut |call| Self::record_call(registry,sequence,call))
+        self.record_sequence(registry, storage, key, batch, operands, |sequence| {
+            encode(&mut |call| Self::record_call(registry, sequence, call))
         })
     }
-    pub(super) fn record_call(registry:Registry<'_>,sequence:&mut Sequence<'_>,call:Call<'_>)->Result<()> {
-        let mut found=registry.entries.iter().filter(|e|e.index==call.index);
-        let e=found.next().ok_or(gpu::Error::Missing)?;
-        if found.next().is_some() || call.parameters.len()!=e.prepared.parameter_bytes as usize {
+    pub(super) fn record_call(
+        registry: Registry<'_>,
+        sequence: &mut Sequence<'_>,
+        call: Call<'_>,
+    ) -> Result<()> {
+        let mut found = registry.entries.iter().filter(|e| e.index == call.index);
+        let e = found.next().ok_or(gpu::Error::Missing)?;
+        if found.next().is_some() || call.parameters.len() != e.prepared.parameter_bytes as usize {
             return Err(gpu::Error::Arguments);
         }
-        sequence.kernel(&e.prepared,e.template,call.parameters,call.grid,call.block,call.shared)
+        sequence.kernel(
+            &e.prepared,
+            e.template,
+            call.parameters,
+            call.grid,
+            call.block,
+            call.shared,
+        )
     }
     /// All architecture stages and ordered copies share this recorder and
     /// retained Program. There is no separate streaming graph or submit loop.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn record_sequence<'a>(
-        &'a self,registry:Registry<'a>,storage:Storage<'a>,key:Key,
-        batch:&'a [Work],operands:&'a [&'a Mapping],
-        encode:impl FnOnce(&mut Sequence<'_>)->Result<()>,
-    )->Result<Program<'a,'image>> {
+        &'a self,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+        encode: impl FnOnce(&mut Sequence<'_>) -> Result<()>,
+    ) -> Result<Program<'a, 'image>> {
         self.validate_work(batch)?;
         for entry in registry.entries {
             if !core::ptr::eq(entry.prompt, self.prompt()) {

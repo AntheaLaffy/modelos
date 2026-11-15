@@ -20,22 +20,30 @@ impl<'a> CoherentFlag<'a> {
     /// failure. Retain the real Object/assignment with this Mapping borrow.
     /// CPU aliases and GPU stores must support coherent aligned 32-bit access.
     pub unsafe fn after_prepare(
-        range: MappedRange<'a>, cpu: &'a AtomicU32, value: u32,
+        range: MappedRange<'a>,
+        cpu: &'a AtomicU32,
+        value: u32,
     ) -> Result<Self> {
-        launch::acquire_external_pushbuffer(range.address(),value)?;
-        if range.bytes()!=4 || cpu.load(Ordering::Acquire)>=value {
+        launch::acquire_external_pushbuffer(range.address(), value)?;
+        if range.bytes() != 4 || cpu.load(Ordering::Acquire) >= value {
             return Err(Error::Invalid);
         }
-        Ok(Self {range,cpu,value})
+        Ok(Self { range, cpu, value })
     }
-    pub fn range(&self)->MappedRange<'a> {self.range}
-    pub fn value(&self)->u32 {self.value}
+    pub fn range(&self) -> MappedRange<'a> {
+        self.range
+    }
+    pub fn value(&self) -> u32 {
+        self.value
+    }
     /// One readiness observation for the existing worker/owner wait mechanism.
     /// A flag from a reset/wrapped epoch is refused, never interpreted as ready.
-    pub fn ready(&self)->Result<bool> {
-        let value=self.cpu.load(Ordering::Acquire);
-        if value>=1<<31 {return Err(Error::Invalid);}
-        Ok(value>=self.value)
+    pub fn ready(&self) -> Result<bool> {
+        let value = self.cpu.load(Ordering::Acquire);
+        if value >= 1 << 31 {
+            return Err(Error::Invalid);
+        }
+        Ok(value >= self.value)
     }
     /// Publish CPU producer completion, also when its separately held result
     /// is failure. This lets accepted GPU consumers drain; it does not permit
@@ -44,10 +52,14 @@ impl<'a> CoherentFlag<'a> {
     /// # Safety
     /// All producer writes are complete and system-visible. The caller is the
     /// sole producer, and the Step retains their backing through all readers.
-    pub unsafe fn complete(&self)->Result<()> {
-        let before=self.cpu.load(Ordering::Acquire);
-        if before>=self.value {return Err(Error::Invalid);}
-        self.cpu.compare_exchange(before,self.value,Ordering::Release,Ordering::Relaxed)
-            .map(|_|()).map_err(|_|Error::Busy)
+    pub unsafe fn complete(&self) -> Result<()> {
+        let before = self.cpu.load(Ordering::Acquire);
+        if before >= self.value {
+            return Err(Error::Invalid);
+        }
+        self.cpu
+            .compare_exchange(before, self.value, Ordering::Release, Ordering::Relaxed)
+            .map(|_| ())
+            .map_err(|_| Error::Busy)
     }
 }
