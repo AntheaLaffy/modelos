@@ -111,7 +111,12 @@ def worker(job):
                     result['native_upload_line']=[row for row in log.splitlines()if 'ROLE_NATIVE_UPLOAD tensors_fenced' in row][-1]
                 result['native_body_complete']='ROLE_NATIVE_BODY disk_steps_complete' in log
                 if (config['gpu']or config.get('native_image'))and result['native_body_complete']:
-                    result['native_body_line']=[row for row in log.splitlines()if 'ROLE_NATIVE_BODY' in row][-1]
+                    line=[row for row in log.splitlines()if 'ROLE_NATIVE_BODY disk_steps_complete' in row][-1]
+                    result['native_body_line']=line
+                    # What the read moved, as its own line states it, so a run
+                    # that read nothing cannot look like a full read.
+                    result['native_body_bytes']={field.split('=')[0]:int(field.split('=')[1],16)
+                        for field in line.split()if '=' in field}
                 result['pass_']=bool(observed and observed['status']==200 and json.loads(observed['body']).get('control_plane')is True
                     and (not config['gpu']or result['gpu_bootstrap_complete']and result['private_space_ready']and result['native_channels_ready']and result['native_image_admitted']and result['native_body_complete']and result['native_tensors_uploaded'])
                     and (not config.get('native_image')or result['native_image_admitted']
