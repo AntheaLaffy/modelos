@@ -131,6 +131,21 @@ where
         connection.restart();
         return Ok((0, refused.is_some() as usize));
     }
+    // The tokens' text comes from the one text component: it is adopted here,
+    // once per served body, so the decoder slot travels with the connection
+    // and each token frames from it. Its own failure is not fatal to serving:
+    // the body is admitted either way and the events then carry no text.
+    #[cfg(feature = "kernel")]
+    if admitted != 0 {
+        let mut wire = [0u32; 512];
+        match crate::platform::text::open(slice, &mut wire, 1) {
+            Ok(id) => connection.text_id = id,
+            // No tokenizer bound yet: the tokens leave as empty frames.
+            Err(_) => connection.text_id = 0,
+        }
+    }
+    #[cfg(not(feature = "kernel"))]
+    let _ = slice;
     connection.phase = Phase::Stream;
     Ok((admitted, refused.is_some() as usize))
 }
@@ -207,12 +222,31 @@ pub fn drain(
             if event.session != connection.session || event.terminal && connection.ended != 0 {
                 continue;
             }
-            let Some(n) = text(event, piece_at) else {
-                continue;
-            };
-            let Some(bytes) = frame(event, &piece_at[..n], frame_at) else {
-                continue;
-            };
+            // A token produced by an adopted request frames from the text
+            // component, which hands back the whole `data: {...}` frame for
+            // that token; the caller's hook frames anything else.
+            let held = connection.text_id;
+            let mut bytes = 0;
+            #[cfg(feature = "kernel")]
+            if held != 0 {
+                let op = if event.terminal { 17 } else { 16 };
+                let value = if event.terminal { 0 } else { event.token };
+                bytes = match crate::platform::text::event(held, op, value, frame_at) {
+                    Ok(Some(n)) => n,
+                    _ => 0,
+                };
+            }
+            #[cfg(not(feature = "kernel"))]
+            let _ = held;
+            if bytes == 0 {
+                let Some(n) = text(event, piece_at) else {
+                    continue;
+                };
+                match frame(event, &piece_at[..n], frame_at) {
+                    Some(n) => bytes = n,
+                    None => continue,
+                }
+            }
             written += t.write(index as u32, &frame_at[..bytes])?;
             if event.terminal {
                 connection.ended = connection.ended.saturating_add(1);

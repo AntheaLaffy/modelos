@@ -72,6 +72,9 @@ pub struct Connection {
     pub tx_have: usize,
     pub tx_sent: usize,
     pub read_eof: bool,
+    /// The text component's decoder slot for this connection's request, one
+    /// based; 0 until the request's wire is adopted there.
+    pub text_id: u32,
     /// Held this admission pass, so a Model's waiters keep arrival order.
     pub held: u64,
 }
@@ -97,6 +100,7 @@ impl Connection {
         tx_have: 0,
         tx_sent: 0,
         read_eof: false,
+        text_id: 0,
         held: 0,
     };
     /// Clear everything but the fields that outlive a served request.

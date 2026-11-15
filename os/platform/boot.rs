@@ -179,6 +179,16 @@ pub unsafe fn create_image(
     let bound = header.bind(directory)?;
     let envelope = bound.envelope()?;
     let name = bound.name()?;
+    // The Image's tokenizer part, bound to this Image's identity: the serving
+    // stage's tokens are its decoding, and the part is in the directory the
+    // boot already has. `text_owner` is the stage this enters.
+    #[cfg(feature = "kernel")]
+    if let Ok(directory) = crate::image::Directory::parse(directory) {
+        if let Ok(Some(text)) = directory.part(crate::image::Part::Tokenizer) {
+            crate::platform::text::init(text, crate::engine::sched::MIN_CONNECTIONS, 1)
+                .map_err(|_| -22)?;
+        }
+    }
     let id = crate::engine::owner::create_from_image(&envelope, name, disk_bytes, policy)
         .map_err(|_| -22)?;
     let mut recorded = [0u8; 256];

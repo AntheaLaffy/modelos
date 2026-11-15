@@ -21,4 +21,9 @@ pub mod pci;
 /// The `mos_nic_*` device the net crate polls, over the one object pool.
 #[cfg(feature = "kernel")]
 pub mod nic;
+/// The `mos_text_*` component the serving stage tokenizes and frames with.
+/// Only the kernel build links it; the lib build's text lives in the host
+/// process and is reached through `os/server/text`.
+#[cfg(feature = "kernel")]
+pub mod text;
 pub mod wait;

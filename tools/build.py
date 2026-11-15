@@ -20,6 +20,7 @@ from eval.build import metadata
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = "x86_64-unknown-none"
+HOST = "x86_64-unknown-linux-gnu"
 
 
 def commands(build):
@@ -175,7 +176,7 @@ def main():
             PATH=":".join([str(llvm),os.environ.get("PATH","")]),
             HOSTCFLAGS="-I"+str(host/"include"),
             HOSTLDFLAGS="-L"+str(host/"lib/x86_64-linux-gnu"),
-            RUSTFLAGS="-Crelocation-model=static -Ccode-model=kernel -Cno-redzone=yes -Cforce-unwind-tables=no -Cpanic=abort")
+            RUSTFLAGS="-Crelocation-model=static -Ccode-model=kernel -Cno-redzone=yes -Cforce-unwind-tables=no -Cpanic=abort -Cjump-tables=no")
         record=dict(pass_=False,scope="runtime-archive",source_identity=identity,inputs=str(a.inputs.resolve()),
             source_status=subprocess.check_output(["git","status","--porcelain"],cwd=ROOT,text=True),
             # Both EX leases are held: retain the exact tracked WIP that the
@@ -195,12 +196,40 @@ def main():
         out=build/"init/modelos_role/role-runtime.o";out.parent.mkdir(parents=True,exist_ok=True)
         tc=paths["toolchain"]/"usr"
         linker=tc/"lib/llvm-19/bin/ld.lld"
+        # The text component is the one part built over `std`: it carries the
+        # tokenizer and the SSE encoders, and the role links it as the same
+        # staticlib the host loads over `dlopen`. It is a second cargo build
+        # because it is genuinely a different crate with a different profile.
+        # Its own flags: the role's `-Ccode-model=kernel -Cpanic=abort` with no
+        # unwinder is for a freestanding image, and this crate sets its own
+        # `panic = "abort"` profile for the host target. No jump tables, because
+        # objtool cannot follow a switch's table into a Rust frame.
+        # `-Zbuild-std` because the flag has to reach `core` itself: a
+        # precompiled std still carries its own jump tables, which is exactly
+        # the switch objtool cannot follow.
+        subprocess.run(["cargo","rustc","--locked","--release", "--target="+HOST,
+            "-Zbuild-std=std,panic_abort", "--manifest-path",
+            str(ROOT/"os/server/text/Cargo.toml"),"--lib","--crate-type","staticlib"],
+            cwd=ROOT,env=dict(env,RUSTFLAGS="-Cjump-tables=no"),check=True)
+        text_archive=build/"cargo"/HOST/"release"/"libmodelos_production_text.a"
         # One archive: the NIC stack is a module of the core crate, so there is
         # no second object and no second copy of `core` to reconcile. The whole
         # archive is kept because the role's roots are referenced from
         # `head.o`, not from inside it.
+        #
+        # The text crate is `std`, so it carries its own copy of `core` and of
+        # the compiler builtins - 221 symbols the core archive also defines.
+        # Both archives merge into the one runtime object the Kbuild names, so
+        # the kernel link sees one definition of each and `obj-y` stays one
+        # object; the first definition of a builtin wins, which is the same
+        # one the role already used.
+        # The text archive is pulled, not wholly kept: `mos_text_*` are roots
+        # the role references, and keeping the whole archive would drag in
+        # compiler-builtin bodies (`fma`) that objtool cannot decode and
+        # nothing calls.
         subprocess.run([str(linker),"-r","--whole-archive",str(archive),
-            "--no-whole-archive","-o",str(out)],check=True)
+            "--no-whole-archive",str(text_archive),"--allow-multiple-definition",
+            "-o",str(out)],check=True)
         record.update(pass_=True,archive=metadata(archive),object=metadata(out),
             models=[r["disk"] for r in rows],graphs=graphs,
             boundary="Rust archive only; no linked kernel, boot, device or serving qualification")
