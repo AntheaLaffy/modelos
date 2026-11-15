@@ -1,20 +1,32 @@
 # os/server
 
-The one HTTP server inside the Image: connection storage, admission, the
-`/generate` routes, control endpoints, and the text path they call.
+The HTTP/SSE server inside the Image: connection storage, head parsing, body
+decoding, admission into an Instance, and the text path.
 
-| File | What it does |
-|---|---|
-| `http-owner.c` | The owner loop's HTTP half. Owns fixed connection storage,
-  admission, `/generate[/<instance>]`, the `/modelos/control/*` endpoints,
-  publication and idle. |
-| `text/` | The CPU text component: tokenizer/detokenizer, its bridge to the
-  role, and the SSE serialization `/generate` writes. Built to an AOT object
-  by `text/build.sh`. |
+## Public interface
 
-Both are compiled into every Image by `serve/build.py`, which names this
-directory as `MODELOS_TEXT_SOURCE`. `text/README.md` covers the component's own
-build and gates.
+`server/mod.rs` exports `http` (request line and head, `Route`, `BODY_BYTES`),
+`body` (`Request`, `decode`, `decode_words`, `align`, `MAX_REQUESTS`,
+`MAGIC`, `VERSION`), `serve` (`Transport`, `accept`, `read`, `admit_body`,
+`frame`), `admit` (`admit`), and `event` (the SSE frames a Step's completion
+publishes).
 
-The two paths this directory replaces were `serve/core/http-owner.c` and
-`serve/cpu-text/`; they were one server already, in two trees.
+- `serve::Transport` is the one seam to the network. The kernel build's
+  implementation is `platform::net` over the NIC ABI; a test supplies its own,
+  so the same admission runs in both.
+- `body::decode` reads a body as words; a body follows a variable-length head,
+  so it is **not** word-aligned and `body::align` copies it into caller words
+  first. Both entry points stay.
+- `admit(instance, session, now, requests, handles)` maps each decoded Request
+  through `sched::admit` to `Instance::admit`, reporting the index of the one
+  that was refused and keeping the ones already admitted.
+
+## Depends on
+
+`os::engine` (Instance, `sched`), `os::platform::net` (kernel build only).
+
+## Test
+
+```sh
+cargo test --lib --manifest-path os/Cargo.toml server::
+```

@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT))
 scripts = {
     "bootstrap": "bootstrap/environment.py",
     "build": "tools/build.py",
-    "test": "tools/test_system.py",
+    "test": "tools/test_runtime.py",
     "control": "serve/client.py",
     "audit": "tools/audit.py",
     "perf": "eval/compare.py",

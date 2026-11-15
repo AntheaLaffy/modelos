@@ -1,31 +1,33 @@
 # tests
 
-Unit tests for the C and Rust that runs in the image, and the Python that
-checks it. Tests live next to the code they test where the code has its own
-module (`serve/*/tests/`, `eval/replay/tests/`); this directory holds the
-tests that cross modules and the C object tests built as small programs.
+Integration tests: Rust tests that link the runtime and cross more than one
+module, plus the Python fixtures the guest harness shares. A test that belongs
+to one module lives beside it as `*_tests.rs`; this directory is for the ones
+that need a whole Image, a linked library or a second module.
+
+## What is here
+
+- Rust integration tests: `native_image.rs`, `boot_catalogue.rs`,
+  `flash_program.rs`, `gpu_execution.rs`, `gpu_rendezvous.rs`,
+  `net.rs`, `qwen3.rs`, and the rest — each names its subject.
+- `fixtures/` — inputs the tests share.
+- `rust_runtime.py` — builds the OS library and the host/guest static
+  libraries the Rust tests link.
+- `cpu.py`, `idle.py`, `image.py` — guest-side fixtures the harness uses.
+- `test_*.py` — harness tests over the job, capture and result paths.
+
+## Public interface
+
+`tests::rust_runtime.os_library(output, kernel=)` and
+`tests::rust_runtime.native_library(...)` are what a fixture uses to link; the
+integration test names are the rest of the interface.
+
+## Test
 
 ```sh
-./modelos test unit     # the Python and host-side C tests, no VM
-./modelos test cpu      # boots the image without a GPU, runs the fixture
-./modelos test gpu      # boots the image on the GPU
-./modelos test perf     # the timed scenes
+./modelos test unit                    # the OS library's own tests
+cargo test --manifest-path os/Cargo.toml   # including the integration tests
 ```
 
-## Naming
-
-- `test_*.py` — Python tests, run by `unittest`. A test that needs an image
-  or a GPU says so and is skipped under `unit`.
-- `*.c` — a self-contained program linked against the module under test, with
-  a `main` that prints its result. These exist for code that cannot be linked
-  into Python, mostly the object tables and the ring.
-
-## Which test to add
-
-A test catches a bug a consumer could see: an API contract, a boundary, a
-rounding rule. It is not a test of wiring, of a printed message, or of a
-default that nothing depends on. When a changed contract breaks an existing
-test, update that test; do not re-pin the old behaviour.
-
-A GPU behaviour with no unit-testable surface is proven by a run, and the run's
-job directory is the evidence. `tests/` does not simulate a GPU.
+A guest test needs QEMU/KVM and the prepared inputs; see
+[getting started](../docs/getting-started.md).

@@ -1,34 +1,57 @@
 # Repository layout
 
-The [root README](../README.md), [implementation status](STATUS.md) and
-[current index](README.md) are the reader entry points.
+One tree, one kernel, one build directory and one Image at any time; see
+[contributing](../CONTRIBUTING.md). Each row gives the directory, who owns it,
+and the one interface it presents to the rest of the tree.
 
-| Tree | Use |
-|---|---|
-| `serve/core` | Rust objects and native bindings; active core lane |
-| `serve/gpu-l1/generic`, `production`, `serve/kernels` | Active production capture, restore and serving |
-| `os/server/text` | Native CPU text/HTTP component |
-| `serve/eval` | Shared plan-v2 guest launcher and quiet-host helper |
-| `serve/gpu`, `engine`, `hw`, `multi`, `perf` | Active hardware/accounting/baseline/lifecycle tools |
-| `kernel` | Public source pins, configs and integration/build tools |
-| `tests` | Existing suites; Rust core CPU checks also run in CI |
-| `experiments` | Retired DPS, L2, kexec and OMP code |
-| `results` | Numeric registry, final-table destinations and historical evidence |
-| `docs` | Guides, design, research, historical reports and maintenance receipts |
-| `tools` | Repository inventory/result indexing and deferred migrations |
+## Runtime
 
-The [complete directory inventory](maintenance/directories.md) covers every
-original top-level/serve directory and the current compatibility aliases. Its
-[JSON](maintenance/directory-inventory.json) retains conservative consumers
-found by full-path and bare-name references across tracked files.
+| Directory | Owner | Public interface |
+|---|---|---|
+| `os/lib.rs` | flash | The crate: `Image`, `Instance`, `Envelope`, `memory`, `gpu` |
+| `os/engine` | flash | `Step`, `Op`, `Device`, `Worker`, `owner_loop::pass_once` |
+| `os/engine/model` | codex | `Binding`, `Round`, `Plan`: the model-compiler seam |
+| `os/server` | flash | HTTP/SSE framing, body decode, admission |
+| `os/platform` | flash | `boot::Stage`, `entry::start_kernel`, `envelope`, `processor`, `wait` |
+| `os/image` | codex | `Image`, `Envelope`, `NativeHeader`, `BootCatalogue`, `ModelSource` |
+| `os/mem` | codex | `ObjectMemory`: placement, `Commit`, pinning, Moves |
+| `os/resources` | codex | `Error`, `Range`, `ObjectId`, `SourceExtent` (shared leaf) |
+| `os/dev/gpu` | codex | `Device` ops over channels, faults, BAR, page tables |
+| `os/dev/disk` | codex | `DiskDevice`, NVMe queues, `BlockQueue` |
+| `os/dev/nic` | flash | The NIC ABI (`mos_net_*`) as `server::serve::Transport` |
 
-Old retired-code paths are filesystem symlinks; canonical browsing starts in
-`experiments`. Moved evidence is in `results/archive`. Input-bearing evidence
-remains where frozen tools read it, including `git show HEAD:path` consumers.
-No required source input was deleted. See [move receipts](maintenance/README.md)
-and the [freeze commands](../tools/freeze_moves.py).
+## Models and kernel
 
-Large models, firmware, captures, build trees and raw profiles remain outside
-Git. The two previously committed queue-poll cubins are reported for coordinator
-disposition. [Historical layout prose](maintenance/legacy-layout.md) is retained
-for provenance; it is not a current ownership or status authority.
+| Directory | Owner | Public interface |
+|---|---|---|
+| `models/` | codex | `Model` per family: `activation`, `parse`, `bind_slot`, builders |
+| `models/catalog` | codex | One TOML per model: its Image key and geometry |
+| `kernel/role` | flash | The `staticlib` the kernel image links (`start_kernel`) |
+| `kernel/configs`, `kernel/capture` | codex | Configs and capture helpers |
+| `kernels/capture` | codex | The capture root: the one offline input producer |
+
+## Harness, evidence and tools
+
+| Directory | Owner | Public interface |
+|---|---|---|
+| `eval/` | flash | Job model, guest launch, baselines, counters |
+| `bench/` | flash | Scenes, corpora, agreement checks |
+| `tests/` | flash | Integration tests and shared fixtures |
+| `tools/` | flash | `build.py`, `paths.py`, receipts, `test_runtime.py` |
+| `results/` | — | Retained measurements; `index.jsonl` plus plan tables |
+| `docs/` | coordinator | Guides, design, paper, project records |
+| `serve/` | both | Older serving tree; emptied into `os/` as it is rewritten |
+
+`serve/` is not a current entry point: no document presents it as one, and each
+piece leaves as its `os/` replacement lands.
+
+## Rules for a directory
+
+- One owner writes it; another lane may edit it and announces the edit in
+  `COORDINATION.md`.
+- Its README says what it does, its one public interface, what it depends on
+  and how to test it.
+- `os/resources` is the leaf everything may depend on; no runtime module
+  reaches into `tests/` or re-exports another module's types.
+- Doc comments: every module file opens with `//!`, every public item carries
+  `///`. A rewrite ships its README and doc comments in the same commit.

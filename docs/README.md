@@ -1,27 +1,51 @@
 # Documentation
 
-Start with [getting started](getting-started.md), the
-[implemented architecture](architecture.md), and [source-backed status](STATUS.md).
+Every link below resolves. The design, the paper, the story and the benchmark
+settings are the operator's; guides and indexes are edited freely.
 
-| Read | Purpose / currency |
+## Users
+
+| Document | Contents |
 |---|---|
-| [Operator words](user-instruction.md) | Governing instructions; Claude edits only |
-| [Design](design.md) | Target contracts; use STATUS for implementation |
-| [Evaluation plan v2](osdi/plan.md) | Current setup, boundaries and work order |
-| [Clean bootstrap](../bootstrap/README.md) | Isolated pinned Ubuntu; CPU validated, GPU freeze command pending |
-| [Local export](release-export.md) | Tagged tree without history; findings require coordinator review |
-| [Results](../results/README.md) | Numeric reports, missing provenance and empty final tables |
-| [Rust core](../serve/core/README.md) | Current objects and bindings; historical commands are scoped |
-| [Production adapter](../serve/gpu-l1/generic/README.md) | Image tools and bounded gates |
-| [CPU text component](../os/server/text/README.md) | Native HTTP/tokenizer option; GPU qualification pending |
-| [Strata port](osdi/strata.md) | Offload progress; old setup, incomplete optimization parity |
-| [Kernel build/trim](kernel-trim/README.md) | Pinned forks and historical checkpoints |
-| [Test plan](test-plan.md) | Existing suites; CPU CI is the quick check |
-| [Research](research/README.md) | Literature, distinct from measurements |
-| [Retired experiments](../experiments/README.md) | DPS, L2, kexec, OMP; not serving defaults |
-| [Maintenance](maintenance/README.md) | Directory inventory, freeze moves, scan findings |
-| [Historical full index](maintenance/legacy-index.md) | Old navigation; claims may be superseded |
+| [Getting started](getting-started.md) | Host requirements, prepared inputs, `./modelos build` |
+| [Environment](environment.md) | Pinned unit setup, cache, remaining clean-machine blockers |
+| [Bring-up](bring-up.md) | Boot sequence and what each stage proves |
 
-All pre-v2 measurements are **measured under the old setup**, including guides
-that still say “current” inside a dated result. Proposals and historical reports
-do not override the operator record or current evaluation plan.
+## Developers
+
+| Document | Contents |
+|---|---|
+| [Engineering](engineering.md) | The runtime's structure and the reasons behind it |
+| [Repository layout](repo-layout.md) | Every directory, its owner and its public interface |
+| [Conformance](conformance.md) | Text accounting and symbol observations (not a gate) |
+| [Kernels](kernels/README.md) | Kernel sources, configs and trimming |
+| [Kernel trim](kernel-trim/README.md) | Pinned forks and historical checkpoints |
+| [Bare metal](bare-metal.md) | Machine-level notes |
+| [Release export](release-export.md) | Tagged tree without history |
+
+## Research
+
+| Document | Contents |
+|---|---|
+| [Design](design.md) | The target contracts (operator-owned) |
+| [Evaluation plan](osdi/plan.md) | Setups, baselines and work order |
+| [Related work](related-work.md) | Literature index |
+| [Research notes](research/README.md) | Surveys and closest-work readings |
+| [Proposals](proposals/) | Design proposals awaiting the coordinator |
+| [References](references/) | Papers and upstream sources |
+
+## Project records
+
+| Document | Contents |
+|---|---|
+| [Operator words](user-instruction.md) | Governing instructions (the coordinator edits only) |
+| [Todo](todo.md) | Current lane goals and order |
+| [Audit](audit/) | Dated control and reproduction records |
+| [History](history/) | Decisions with their dates |
+| [Maintenance](maintenance/README.md) | Directory inventory and move receipts |
+
+## Superseded
+
+[`tmp/`](tmp/) holds documents that a later one replaced, kept for reference
+only: `STATUS.md`, `architecture.md` and the migration and handoff records. A
+document there describes its own date, never the current tree.
