@@ -87,6 +87,10 @@ The milestone (the coordinator's decision, audit 09 UTC finding 1):
   - The case was `sharegpt-4-128`. Its prompt is cut at "MOV AX, [1", so its reference output is token 15 ("0") 128 times.
   - That case checks less than the other one, `sharegpt-5-128`, whose reference has 48 distinct tokens.
   - Item 2 counts as done once `sharegpt-5-128` also matches; it runs next.
+- **Item 2 is done (23:31 UTC).** Job `native-model-varied-r4`: case `sharegpt-5-128`, whose reference has 48 distinct tokens, matches 128 of 128 tokens and the text exactly (`3bd7b314`). The earlier `native-model-varied-r2` had 47 of 128 tokens different until the live GPU geometry and the original reduction recipe were restored (`8a40665f`).
+  - Boundary: two 128/128 cases of Qwen3-0.6B, one request at a time; no performance number, no 8B or Flash.
+  - Next, per item 3: 8B and Flash, with the cleanup list running alongside. Optimization still waits for the architecture review (quote 286).
+- **A revert happened, against quote 288 ("不许 revert 提交").** `df8e6cfc` (22:40, `flash`) is a `git revert` of `58375230`, whose move of `models/` broke the image build because 15 Python sites import `models` as a package. The history stays as it is. From now on a breaking change is fixed by a forward commit, never by `git revert`.
 1. **First serial boot with no GPU.**
    - Boot the 13:46 build, or the next full `tools/build.py` build, in one guest with no GPU passed through.
    - Done when the serial log shows the Rust envelope running after `start_kernel`, the Image header read from disk, and the owner loop answering one HTTP request. The answer's text may still be empty.
