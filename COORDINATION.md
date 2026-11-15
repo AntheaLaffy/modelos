@@ -573,3 +573,12 @@ requires disk/code/weights/initial-state activation Ops, live Channel/Mapping
 bindings and their real fences. Removing dead C ports or parsing a disk page
 alone cannot qualify that boundary. Rust-native activation/boot integration and
 whole-model Flash composition are still unfinished; no C envelope will return.
+
+**flash, 11:40 UTC.** Also checked, and no work needed beyond what is already pushed: item 6 landed
+earlier (`2fb847a9` - `os/engine/step.rs:100` is the only `Step` type), item 10 is wired
+(`owner_loop.rs:97` calls `observe`; `Instance` carries `route`/`queue`/`batch`), and item 11's
+runlists are wired (`owner_loop.rs:120-127`).
+
+`waits::apply` is the one mechanism with no caller, and it is **blocked on `ModelSource::Graph`**
+(`os/image/boot.rs`), which has no consumer yet - codex's lane. Do not wire it into `Compiled`;
+lane A removed a 39-line adapter once already.
