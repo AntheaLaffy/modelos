@@ -50,7 +50,8 @@ fn frozen_commit_mismatch_is_terminal_and_keeps_the_lease_until_drained_discard(
     let(error,save)=save.finish(&mut m,completion(ticket),v,Version{epoch:6,..v}).err().unwrap();assert_eq!(error,Error::Stale);
     assert_eq!(m.free(id),Err(MemoryError::Busy));
     let(error,save)=save.finish(&mut m,completion(ticket),v,v).err().unwrap();assert_eq!(error,Error::Stale);
-    m.free(save.discard(&mut m).ok().unwrap()).unwrap();
+    let object=save.discard(&mut m).ok().unwrap();
+    m.free(object).unwrap();
 }}
 #[test]
 fn schema_mismatch_and_disk_frame_cannot_start_a_restore_or_lose_ownership() {unsafe {

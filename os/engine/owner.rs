@@ -20,8 +20,9 @@ fn checked(status: i32) -> Result<()> {
     }
 }
 #[path = "gpu-step/step.rs"]
-mod gpu_step;
+pub(crate) mod gpu_step;
 use gpu_step::Gpu;
+pub(crate) use gpu_step::Gpu as RoleGpu;
 impl Gpu {
     fn materialize(&mut self)->Result<()> {
         if self.context.is_null() {
@@ -135,7 +136,7 @@ fn prefix_restore_receipt(status:i32,r:memory::prefix::snapshot::Receipt)->Resul
     }
 }
 #[path = "registry/registry.rs"]
-mod registry;
+pub mod registry;
 static mut DEFAULT_INSTANCE:u64 = 0;
 extern "C" { fn mos_engine_instance_select(context:*mut core::ffi::c_void)->i32; }
 unsafe fn service() -> &'static mut Instance<Gpu> {
