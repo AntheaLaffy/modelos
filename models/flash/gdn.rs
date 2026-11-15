@@ -48,9 +48,6 @@ pub struct GdnHalf<'a> {
     pub gdn: Gdn<'a>,
     pub write: super::hc::Write<'a>,
 }
-fn same(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
-    core::ptr::eq(a.mapping(), b.mapping()) && a.address() == b.address()
-}
 fn view<'a>(r: MappedRange<'a>, bytes: u64) -> Result<MappedRange<'a>> {
     if bytes > r.bytes() {
         return Err(gpu::Error::Bounds);
@@ -79,26 +76,17 @@ impl<'image> Model<'image> {
         batch: &'a [Work],
         operands: &'a [&'a Mapping],
     ) -> Result<Program<'a, 'image>> {
-        use super::hc::Half;
         let (read, gdn, write) = (&p.read, &p.gdn, &p.write);
-        if !matches!(read.half, Half::Attention)
-            || !matches!(write.half, Half::Attention)
-            || read.layer != gdn.layer
-            || write.layer != gdn.layer
-            || read.rows != gdn.rows
-            || write.rows != gdn.rows
-            || !same(read.buffers.residual, write.residual)
-            || !same(read.buffers.injection, write.injection)
-            || !same(read.buffers.mixed_bf16, gdn.buffers.mixed_bf16)
-            || !same(read.buffers.mixed_f16, gdn.buffers.mixed_f16)
-            || gdn
-                .buffers
-                .mixed_low
-                .is_some_and(|low| !same(read.buffers.mixed_low, low))
-            || !same(gdn.buffers.output, write.value)
-        {
-            return Err(gpu::Error::Invalid);
-        }
+        super::hc::attention_views(
+            read,
+            write,
+            gdn.layer,
+            gdn.rows,
+            gdn.buffers.mixed_bf16,
+            gdn.buffers.mixed_f16,
+            gdn.buffers.mixed_low,
+            gdn.buffers.output,
+        )?;
         let private = [storage.descriptors, storage.push, storage.signal];
         self.record(registry, storage, key, batch, operands, |sink| {
             self.hc_read_calls(read, &private, batch, operands, sink)?;

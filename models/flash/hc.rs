@@ -58,6 +58,39 @@ pub struct Write<'a> {
     pub injection: MappedRange<'a>,
     pub next: Option<Next<'a>>,
 }
+/// Exact HC producer/consumer ports for either original attention backend.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn attention_views(
+    read: &Read<'_>,
+    write: &Write<'_>,
+    layer: u32,
+    rows: u32,
+    mixed_bf: MappedRange<'_>,
+    mixed_f16: MappedRange<'_>,
+    low: Option<MappedRange<'_>>,
+    output: MappedRange<'_>,
+) -> Result<()> {
+    let same = |a: MappedRange<'_>, b: MappedRange<'_>| {
+        core::ptr::eq(a.mapping(), b.mapping()) && a.address() == b.address()
+    };
+    if !matches!(read.half, Half::Attention)
+        || !matches!(write.half, Half::Attention)
+        || read.layer != layer
+        || write.layer != layer
+        || read.rows != rows
+        || write.rows != rows
+        || !same(read.buffers.residual, write.residual)
+        || !same(read.buffers.injection, write.injection)
+        || !same(read.buffers.mixed_bf16, mixed_bf)
+        || !same(read.buffers.mixed_f16, mixed_f16)
+        || low.is_some_and(|low| !same(read.buffers.mixed_low, low))
+        || !same(output, write.value)
+    {
+        Err(gpu::Error::Invalid)
+    } else {
+        Ok(())
+    }
+}
 fn view<'a>(range: MappedRange<'a>, bytes: u64) -> Result<MappedRange<'a>> {
     if range.bytes() < bytes {
         return Err(gpu::Error::Bounds);
