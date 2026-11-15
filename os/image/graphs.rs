@@ -196,7 +196,70 @@ impl<'a> Template<'a> {
 }
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
+    /// One Template wire over a buffer holding `count` Wait records, enough to
+    /// drive `waits::cuts` without the whole layout chain `parse` checks.
+    fn template_with_waits(waits: &[Wait]) -> std::vec::Vec<u8> {
+        let mut bytes = std::vec![0u8; size_of::<Wire>() + waits.len() * size_of::<Wait>()];
+        let wire = Wire {
+            kind: 0, rows: 1, counters: 1, reserved: 0,
+            qmds: 0, qmd_count: 1, pushes: 0, push_count: 1,
+            counter: 0, fence: 0, fence_of: 0,
+            waits: size_of::<Wire>() as u32,
+            wait_count: waits.len() as u32,
+            ranks: 0, padding: [0; 2],
+        };
+        // Safety: `Wire` is plain data and the buffer is exactly its size.
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                &wire as *const Wire as *const u8,
+                bytes.as_mut_ptr(),
+                size_of::<Wire>(),
+            );
+        }
+        for (i, w) in waits.iter().enumerate() {
+            // Safety: same, inside the allocated tail.
+            unsafe {
+                core::ptr::copy_nonoverlapping(
+                    w as *const Wait as *const u8,
+                    bytes.as_mut_ptr().add(size_of::<Wire>() + i * size_of::<Wait>()),
+                    size_of::<Wait>(),
+                );
+            }
+        }
+        bytes
+    }
+
+    #[test]
+    fn a_templates_waits_become_cuts_in_image_order() {
+        let waits = [
+            Wait { producer: 0, consumer: 1, publication: 0, mode: 0, flag: 0x1000, value: 1, reserved: 0 },
+            Wait { producer: 1, consumer: 2, publication: 0, mode: 1, flag: 0x2000, value: 7, reserved: 0 },
+        ];
+        let bytes = template_with_waits(&waits);
+        let template = Template { data: &bytes, wire: record(&bytes, 0).unwrap() };
+        let mut cuts = [crate::gpu::waits::Cut { producer: 9, consumer: 9, flag: 0, value: 0, mode: 9 }; 4];
+        let count = crate::gpu::waits::cuts(&template, &mut cuts).unwrap();
+        assert_eq!(count, 2);
+        assert_eq!((cuts[0].producer, cuts[0].consumer, cuts[0].mode, cuts[0].value), (0, 1, 0, 1));
+        assert_eq!(cuts[0].flag, 0x1000);
+        assert_eq!((cuts[1].producer, cuts[1].consumer, cuts[1].mode, cuts[1].value), (1, 2, 1, 7));
+        assert_eq!(cuts[2].mode, 9, "only the first `count` slots are written");
+    }
+
+    #[test]
+    fn cuts_refuses_a_slice_too_small_for_the_waits() {
+        let waits = [
+            Wait { producer: 0, consumer: 1, publication: 0, mode: 0, flag: 0x1000, value: 1, reserved: 0 },
+            Wait { producer: 1, consumer: 2, publication: 0, mode: 0, flag: 0x2000, value: 2, reserved: 0 },
+        ];
+        let bytes = template_with_waits(&waits);
+        let template = Template { data: &bytes, wire: record(&bytes, 0).unwrap() };
+        let mut cuts = [crate::gpu::waits::Cut { producer: 0, consumer: 0, flag: 0, value: 0, mode: 0 }; 1];
+        assert_eq!(crate::gpu::waits::cuts(&template, &mut cuts), Err(crate::gpu::Error::Bounds));
+    }
+
     #[test]
     fn original_graph_wire_stays_unchanged() {
         assert_eq!(size_of::<Header>(),16); assert_eq!(size_of::<Wire>(),64);
