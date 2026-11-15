@@ -31,13 +31,26 @@ static mut MEMORY: ObjectMemory<OBJECTS, RANGES> = ObjectMemory::new(NAMESPACE);
 /// registry never reuses an Instance id, so a plain counter is enough.
 static mut NEXT_SLOT: u32 = 0;
 
+/// Borrow the SAME canonical table for a bounded resource-factory operation.
+/// No second table, allocation namespace or copied allocator state is created.
+/// The closure's result cannot borrow the temporary table reference. Original
+/// Object IDs/pins may be retained and used by subsequent owner operations.
+/// # Safety
+/// Only the one owner core. No concurrent/reentrant allocator, registry,
+/// device callback or raw table access may run during the closure. The caller
+/// retains every actual DMA/mapping owner through its fences or reset; this
+/// borrow is neither hardware initialization nor a permission to free early.
+pub unsafe fn with_memory<T>(run:impl FnOnce(&mut ObjectMemory<OBJECTS,RANGES>)->T)->T {
+    run(&mut *core::ptr::addr_of_mut!(MEMORY))
+}
+
 /// Add one usable RAM range, the kernel's own image excluded by the caller.
 /// Called by the boot's memory stage before any object exists.
 ///
 /// # Safety
 /// One owner core, and only while no object is live in that region.
 pub unsafe fn add_ram(range: Range) -> crate::resources::Result<()> {
-    MEMORY.add_range(Tier::Ram, range)
+    with_memory(|memory|memory.add_range(Tier::Ram,range))
 }
 
 /// Bytes still free in the RAM pool, for the boot log.
@@ -45,7 +58,7 @@ pub unsafe fn add_ram(range: Range) -> crate::resources::Result<()> {
 /// # Safety
 /// Same single-owner rule as the ports.
 pub unsafe fn free_bytes() -> u64 {
-    MEMORY.stats(Tier::Ram).free_bytes
+    with_memory(|memory|memory.stats(Tier::Ram).free_bytes)
 }
 
 /// A RAM object of `bytes` at `alignment`.
@@ -76,7 +89,7 @@ pub unsafe fn ram_alloc(
     if !alignment.is_power_of_two() {
         return Err(crate::resources::Error::Invalid);
     }
-    let object = MEMORY.allocate(kind, Tier::Ram, bytes, alignment)?;
+    let object=with_memory(|memory|memory.allocate(kind,Tier::Ram,bytes,alignment))?;
     NEXT_SLOT = NEXT_SLOT.wrapping_add(1);
     Ok(object)
 }
@@ -91,7 +104,7 @@ pub unsafe fn ram_address(id: ObjectId, need: u64) -> *mut u8 {
     if need == 0 {
         return core::ptr::null_mut();
     }
-    match MEMORY.get(id) {
+    match with_memory(|memory|memory.get(id)) {
         Ok(object) if object.location.tier == Tier::Ram && object.bytes >= need => {
             object.location.address as *mut u8
         }
@@ -104,7 +117,7 @@ pub unsafe fn ram_address(id: ObjectId, need: u64) -> *mut u8 {
 /// # Safety
 /// Same single-owner rule; nothing may still map or reference the object.
 pub unsafe fn object_free(id: ObjectId) -> crate::resources::Result<()> {
-    MEMORY.free(id)
+    with_memory(|memory|memory.free(id))
 }
 
 /// The three names the registry declares. The lib build's tests supply their
