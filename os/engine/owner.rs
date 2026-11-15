@@ -217,7 +217,7 @@ pub unsafe fn prepare_model_round(
     id: u64,
     round: crate::engine::model::Round<'static>,
 ) -> Result<()> {
-    registry::get(id)?.engine.queue_round(round)
+    registry::get(id)?.queue_model_round(round)
 }
 /// Owner-thread borrowed name, retained by the logical registry Instance even
 /// while its backend/context is unloaded. Destroy is the final boundary.

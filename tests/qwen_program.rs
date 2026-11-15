@@ -364,7 +364,11 @@ fn actual(shape: Shape, sample: bool) {
             } else {
                 0
             },
-            token: 7,
+            token: if matches!(shape, Shape::Prefill { .. } | Shape::PackedPrefill { .. }) {
+                0
+            } else {
+                7
+            },
             count,
         })
         .collect();

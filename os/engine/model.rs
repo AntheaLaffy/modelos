@@ -515,3 +515,18 @@ impl<'a> Native<'a> {
         self.current.is_none() && self.device.in_flight() == 0 && !self.device.channel().in_flight()
     }
 }
+
+/// Serialized owner data port over the existing Instance and native compiler.
+impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
+    /// Queue original model arguments for the next scheduler-selected Step.
+    /// The adapter compares exact normalized Work before publishing a Program.
+    /// # Safety
+    /// Same initialized operands and retain-through-drain contract as
+    /// ModelGpu::queue_round. This is called by the one owner between Steps.
+    pub unsafe fn queue_model_round(&mut self, round: Round<'a>) -> Result<()> {
+        if self.step_in_flight() {
+            return Err(Error::State);
+        }
+        self.engine.queue_round(round)
+    }
+}

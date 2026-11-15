@@ -47,6 +47,17 @@ pub fn drive<'a>(
     signal: &UnsafeCell<u32>,
     tokens: &[UnsafeCell<i64>],
 ) {
+    let sampled = match round.plan {
+        modelos_core::engine::model::Plan::Native { sample, .. } => sample,
+        modelos_core::engine::model::Plan::Vllm { greedy, .. } => greedy.is_some(),
+    };
+    if sampled
+        && round.phase == modelos_core::Phase::Prefill
+        && round.work.iter().all(|w| w.position == 0)
+    {
+        drive_instance(binding, image, round, signal, tokens);
+        return;
+    }
     let mut arena: Vec<Work> = vec![round.work[0]; image.bounds().max_batch];
     let key = image.identity();
     image.validate(key).unwrap();
@@ -186,4 +197,97 @@ pub fn drive<'a>(
     Engine::unload(&mut gpu).unwrap();
     assert!(!gpu.is_native());
     drop(gpu);
+}
+
+/// The real Instance owns admission/generation, scheduler count semantics,
+/// immutable posted Work, output events, two transport acknowledgements and
+/// retirement. Device math/activation remain CPU-emulated, as above.
+fn drive_instance<'a>(
+    binding: Binding<'a>,
+    mut image: Image,
+    round: Round<'a>,
+    signal: &UnsafeCell<u32>,
+    tokens: &[UnsafeCell<i64>],
+) {
+    use modelos_core::{
+        Admission, Instance, InstanceState, InstanceWorkspace, InstanceWorkspaceLayout, Policy,
+        StepBudget,
+    };
+    let identity = image.identity();
+    image.validate(identity).unwrap();
+    let layout = InstanceWorkspaceLayout::for_image(&image).unwrap();
+    let mut backing = vec![0u64; layout.bytes.div_ceil(8)];
+    let workspace =
+        unsafe { InstanceWorkspace::bind(&image, backing.as_mut_ptr().cast(), layout.bytes) }
+            .unwrap();
+    let gpu = ModelGpu::with_binding(binding);
+    let mut cell = Box::<Instance<ModelGpu<'a>>>::new_uninit();
+    unsafe { Instance::load_into(cell.as_mut_ptr(), image, gpu, Policy::Deadline, workspace) }
+        .unwrap();
+    let mut instance = unsafe { cell.assume_init() };
+    assert_eq!(instance.state(), InstanceState::Activating);
+    // This fixture's initial Step stands for emulated activation only.
+    instance.complete_activation(&activation()).unwrap();
+    let quantum = round.work.iter().map(|w| w.count).max().unwrap();
+    instance
+        .configure_step_budget(StepBudget {
+            prefill_tokens: quantum,
+            prefill_batch: round.work.len(),
+            decode_batch: round.work.len(),
+        })
+        .unwrap();
+    let mut handles = Vec::new();
+    for w in round.work {
+        assert_eq!(w.token, 0);
+        let mut prompt: Vec<_> = (0..w.count)
+            .map(|i| (i + 7) % instance.image().bounds().vocab)
+            .collect();
+        let handle = instance
+            .admit(
+                Admission {
+                    session: 41,
+                    sharing_scope: 0,
+                    request: w.request,
+                    output: 1,
+                    first_deadline: 100,
+                    token_interval: 1,
+                },
+                &prompt,
+            )
+            .unwrap();
+        assert_eq!(handle, w.handle);
+        prompt.fill(0); // reserve owns the earlier known input.
+        handles.push(handle);
+    }
+    unsafe { instance.queue_model_round(round) }.unwrap();
+    assert_eq!(instance.submit_step(), Ok(true));
+    assert_eq!(
+        unsafe { instance.queue_model_round(round) },
+        Err(Error::State)
+    );
+    let mut events = vec![None; round.work.len()];
+    assert_eq!(instance.poll_step(&mut events), Ok(None));
+    assert!(events.iter().all(Option::is_none));
+    for (i, token) in tokens.iter().enumerate() {
+        unsafe { std::ptr::write_volatile(token.get(), 17 + i as i64) }
+    }
+    unsafe { std::ptr::write_volatile(signal.get(), 91) };
+    assert_eq!(instance.poll_step(&mut events), Ok(Some(round.work.len())));
+    for (i, event) in events.iter().enumerate() {
+        let event = event.unwrap();
+        assert_eq!(event.handle, handles[i]);
+        assert_eq!(event.token, 17 + i as u32);
+        assert!(event.terminal && !event.cancelled);
+        assert_eq!(event.sequence, 1);
+        instance.acknowledge(41, handles[i], 101).unwrap();
+        assert_eq!(instance.accounting().live, (handles.len() - i) as u64);
+        instance.acknowledge(41, handles[i], 102).unwrap();
+    }
+    assert_eq!(instance.accounting().live, 0);
+    instance.quiesce().unwrap();
+    instance.retire().unwrap();
+    assert_eq!(instance.state(), InstanceState::Retired);
+    println!("actual Instance admission/scheduler/native Step/events/two acknowledgements/retire: Image-key{} batch{} quantum{}; CPU-emulated device",identity.layout,round.work.len(),quantum);
+    drop(instance);
+    drop(backing);
 }

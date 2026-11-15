@@ -202,7 +202,11 @@ fn actual(counts: &[u32], sample: bool) {
             } else {
                 0
             },
-            token: 7,
+            token: if sample && phase == 0 && i >= leading as usize {
+                0
+            } else {
+                7
+            },
             count,
         })
         .collect();
