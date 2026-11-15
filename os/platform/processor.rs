@@ -15,9 +15,6 @@
 use crate::platform::envelope;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-/// How long one idle mailbox wait may sleep, in TSC ticks: the same bound a
-/// row worker uses, about 50 microseconds at 3 GHz.
-const IDLE_CYCLES: u32 = 150_000;
 /// Cores this runtime will start. A bound, not a layout: `role_cpus` grows as
 /// each AP answers.
 pub const MAX_CPUS: usize = 32;
@@ -499,47 +496,9 @@ pub unsafe extern "C" fn role_ap_entry(slot: u32) -> ! {
     core::arch::asm!("mov {}, cr3", in(reg) physical(role_pml4.as_ptr().cast()),
         options(nostack, preserves_flags));
     loop {
-        mailbox(slot);
+        ap_idle(slot);
     }
 }
-
-/// One core's mailbox: a posted command, its completion, and the boundary it
-/// belongs to. Shared with the owner via ordinary atomics.
-#[repr(C, align(64))]
-pub struct Mailbox {
-    /// The owner writes a command here; a non-zero value is work to take.
-    pub posted: AtomicU32,
-    /// The worker writes its result here; the owner polls it, never waits.
-    pub done: AtomicU32,
-    /// The Step boundary both sides agree the work belongs to.
-    pub boundary: u64,
-    /// Which Op the command names.
-    pub operation: AtomicU32,
-    /// Which role the worker runs the Op as, so it picks the same kernels.
-    pub role: AtomicU32,
-    /// The worker sets this before it parks, so the owner may idle it.
-    pub sleeping: AtomicU32,
-    /// Guest-physical source of the bytes the Op reads.
-    pub source: u64,
-    /// Guest-physical destination of the bytes the Op writes.
-    pub destination: u64,
-    /// Length of the transfer, in bytes.
-    pub bytes: u64,
-}
-
-static MAILBOX: [Mailbox; MAX_CPUS] = [const {
-    Mailbox {
-        posted: AtomicU32::new(0),
-        done: AtomicU32::new(0),
-        boundary: 0,
-        operation: AtomicU32::new(0),
-        role: AtomicU32::new(0),
-        sleeping: AtomicU32::new(0),
-        source: 0,
-        destination: 0,
-        bytes: 0,
-    }
-}; MAX_CPUS];
 
 // Same atomic generation mechanism used by the real mailbox and CPU tests.
 static CACHE_TLB: crate::platform::mmio::fence::Rendezvous<MAX_CPUS> =
@@ -613,61 +572,29 @@ pub unsafe fn cache_tlb_fence() -> crate::resources::Result<()> {
     Ok(())
 }
 
-/// Service one posted command, then wait for the next. The commands are the
-/// C's three: change role, copy RAM, and run a function.
-unsafe fn mailbox(slot: u32) {
+/// One AP's turn after it is up: serve the cache/TLB rendezvous, then wait
+/// again. The wait is the same bounded one a row worker uses, rechecked after
+/// it, so an interrupt that arrives inside it is not missed and a rendezvous
+/// that lands between the check and the sleep is still seen.
+///
+/// The C's three commands - change role, copy RAM, run a function pointer -
+/// are gone with the C envelope. What an AP takes work from is the engine's
+/// `CpuQueue`, whose slots a worker core drains; this loop is what an AP does
+/// when it is in no ring, which is every AP until an owner provisions one.
+unsafe fn ap_idle(slot: u32) {
     if service_cache_tlb(slot) {
         return;
     }
-    let m = &MAILBOX[slot as usize];
-    let posted = m.posted.load(Ordering::Acquire);
-    if posted != m.done.load(Ordering::Relaxed) {
-        match m.operation.load(Ordering::Relaxed) {
-            // Change role: the payload is the new role.
-            1 => m.role.store(m.bytes as u32, Ordering::Relaxed),
-            // Copy RAM between two physical addresses.
-            2 => core::ptr::copy_nonoverlapping(
-                (DIRECT + m.source) as *const u8,
-                (DIRECT + m.destination) as *mut u8,
-                m.bytes as usize,
-            ),
-            // Run one function on this core.
-            3 => {
-                let function: extern "C" fn(*mut core::ffi::c_void) =
-                    core::mem::transmute(m.source as usize);
-                function(m.destination as *mut core::ffi::c_void);
-            }
-            _ => halt(),
-        }
-        m.done.store(posted, Ordering::Release);
-        return;
-    }
-    // Idle: publish the intent, then recheck. The owner's post rechecks after
-    // its own fence, so neither side can miss the other's store.
-    m.sleeping.store(1, Ordering::Release);
-    core::sync::atomic::fence(Ordering::SeqCst);
-    if m.posted.load(Ordering::Acquire) == m.done.load(Ordering::Relaxed)
-        && CACHE_TLB
-            .pending(slot as usize)
-            .expect("online CPU slot")
-            .is_none()
+    if CACHE_TLB
+        .pending(slot as usize)
+        .expect("online CPU slot")
+        .is_none()
     {
-        // The same bounded wait a row worker uses, not `hlt`: one idle
-        // algorithm for both cores. It returns on the next command's own
-        // store, so a post needs no IPI to be seen, and it returns when the
-        // bound expires, so a completion the word does not cover is still
-        // noticed. Interrupts stay enabled across it, because the cache/TLB
-        // rendezvous arrives as one; a wake inside the wait restarts the
-        // wait, which is bounded, and the loop rechecks after it.
-        core::arch::asm!("sti", options(nomem, nostack, preserves_flags));
-        crate::platform::wait::mos_role_wait_word(
-            m.posted.as_ptr().cast_const(),
-            m.done.load(Ordering::Relaxed).wrapping_add(1),
-            IDLE_CYCLES,
-        );
+        // Sleep until an interrupt: the cache/TLB rendezvous arrives as one,
+        // so an AP with no ring costs nothing and still answers a fence.
+        core::arch::asm!("sti", "hlt", options(nomem, nostack, preserves_flags));
         core::arch::asm!("cli", options(nomem, nostack, preserves_flags));
     }
-    m.sleeping.store(0, Ordering::Release);
 }
 
 /// Stop this core with interrupts off.
