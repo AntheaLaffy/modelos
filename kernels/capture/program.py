@@ -121,6 +121,7 @@ def import_capture(capture, directory, driver):
     The caller holds the canonical build writer while replacing generated
     objects. Original tapes and the retained typed capture are never changed.
     """
+    capture, directory, driver = map(Path, (capture, directory, driver))
     directory.mkdir(parents=True, exist_ok=True)
     registers, constants, functions = definitions(driver)
     catalog, counts = {}, collections.Counter()

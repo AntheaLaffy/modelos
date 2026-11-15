@@ -37,7 +37,7 @@ class BringupProgram(unittest.TestCase):
             + program.OP.pack(0, 0, 0, 0)
         )
         self.bundle = self.root / "named"
-        program.import_capture(self.capture, self.bundle, self.driver)
+        program.import_capture(str(self.capture), str(self.bundle), str(self.driver))
         self.output = self.root / "generated.bin"
 
     def identity(self):
