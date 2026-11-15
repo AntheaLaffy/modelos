@@ -160,7 +160,10 @@ def main():
         graphs=graph_images(spec,rows)
         if a.dry_run:
             print(json.dumps(dict(scope="runtime-archive" if a.runtime_only else "system",
-                output=str(build),command=commands(build),models=[r["disk"] for r in rows],graphs=graphs),indent=2))
+                output=str(build),command=commands(build),
+                production_math_command=[sys.executable,str(ROOT/"tools/offload/build_math.py")],
+                production_math_output=str(build/"offload/cpu-production/production.o"),
+                models=[r["disk"] for r in rows],graphs=graphs),indent=2))
             return
         # The canonical Kbuild is permanent for this source tree. Never put
         # the retired C envelope back after a build or an archive-only check.
@@ -233,6 +236,19 @@ def main():
             str(ROOT/"os/server/text/Cargo.toml"),"--lib","--crate-type","staticlib"],
             cwd=ROOT,env=dict(env,RUSTFLAGS="-Cjump-tables=no"),check=True)
         text_archive=build/"cargo"/HOST/"release"/"libmodelos_production_text.a"
+        # The CPU lane's Rust adapter calls the unchanged vendor kernels.
+        # This is their sole producer/output; it runs under these same two EX
+        # leases and the producer's own CPU-object lease, never in a cache.
+        math_command=[sys.executable,str(ROOT/"tools/offload/build_math.py")]
+        subprocess.run(math_command,cwd=ROOT,env=env,check=True)
+        math_object=build/"offload/cpu-production/production.o"
+        record["production_math"]=dict(command=math_command,object=metadata(math_object),
+            undefined=subprocess.check_output(["nm","-u",str(math_object)],text=True).splitlines(),
+            sources=[metadata(p)for p in [
+                paths["offload_source"]/"src/kernels/cpu/nvfp4_avx2.cpp",
+                paths["offload_source"]/"src/kernels/cpu/iq_avx2.cpp",
+                paths["offload_source"]/"src/kernels/cpu/q2_avx2.cpp",
+                paths["llama_source"]/"ggml/src/ggml-cpu/arch/x86/quants.c"]])
         # One archive: the NIC stack is a module of the core crate, so there is
         # no second object and no second copy of `core` to reconcile. The whole
         # archive is kept because the role's roots are referenced from
@@ -264,7 +280,7 @@ def main():
             "--whole-archive",str(archive),"--no-whole-archive",
             "-u","mos_text_init","-u","mos_text_http_event","-u","mos_text_http_prepare",
             "-u","mos_text_http_adopt","-u","mos_text_http_available","-u","mos_text_http_drop",
-            str(text_archive),"--allow-multiple-definition","-o",str(out)],check=True)
+            str(text_archive),str(math_object),"--allow-multiple-definition","-o",str(out)],check=True)
         # The text crate keeps its own copy of `core` and of the compiler
         # builtins, so its object and the runtime's define the same symbols;
         # they meet in the kernel link, which is told to keep the first.

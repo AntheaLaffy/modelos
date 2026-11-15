@@ -14,7 +14,8 @@ from tools.paths import paths
 import subprocess
 
 repo = Path(__file__).resolve().parents[2]
-state = paths['offload_build']
+# Compiled vendor objects belong to the one canonical build, never a cache.
+state = paths['build']/'offload'
 source = paths['offload_source']
 ggml = paths['llama_source']/'ggml'
 musl = paths['math_source']

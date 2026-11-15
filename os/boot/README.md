@@ -24,7 +24,11 @@ The `obj-y` list, and the `.o` names the link expects:
 
 ## Depends on
 
-`kernel/role` for the archive; `tools/build.py` for the link.
+`kernel/role` for the archive; `tools/build.py` for the link. Its sole
+`role-runtime.o` also contains the existing text archive and the unchanged
+Strata/ggml production CPU object built by `tools/offload/build_math.py`.
+Those vendor objects are compiled only under the canonical build directory;
+CPU arithmetic and guest parity need their own actual execution receipts.
 
 ## Test
 
