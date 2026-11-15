@@ -54,7 +54,7 @@ def parser():
 def selected_inputs(manifest):
     """Use the build's own admission functions; this never rebuilds an Image."""
     from tools.build import native_images, graph_images
-    from serve.image.model_disk import reference_input
+    from kernels.capture.image.model_disk import reference_input
     value = json.loads(Path(manifest).read_text())
     native, tokenizer, _ = native_images(value)
     graphs = graph_images(value, native)
@@ -75,7 +75,7 @@ def selected_inputs(manifest):
 def main(argv=None):
     arguments = parser().parse_args(argv)
     if arguments.command == 'environment':
-        from bootstrap.environment import main as prepare_environment
+        from kernels.capture.environment.environment import main as prepare_environment
         import sys
         previous = sys.argv
         try:
@@ -108,19 +108,19 @@ def main(argv=None):
                 from models.qwen3.producer import prepare
                 result = prepare(arguments.checkpoint, arguments.configuration, arguments.output)
             elif arguments.command == 'image':
-                from serve.image.native_image import prepare
+                from kernels.capture.image.native_image import prepare
                 result = prepare(arguments.weights, arguments.programs, arguments.output,
                     rotary=arguments.rotary, numerical=arguments.numerical,
                     runtime_metadata=True, catalog=arguments.catalog)
             elif arguments.command == 'publish':
-                from serve.image.native_descriptor import publish_v3
+                from kernels.capture.image.native_descriptor import publish_v3
                 result = publish_v3(arguments.source, arguments.output, arguments.catalog)
             elif arguments.command == 'programs':
-                from serve.image.native_programs import pack
+                from kernels.capture.image.native_programs import pack
                 value = json.loads(arguments.manifest.read_text())
                 result = pack(value['entries'], arguments.output, family=value.get('family'))
             elif arguments.command == 'parts':
-                from serve.image.flash_parts import prepare
+                from kernels.capture.image.flash_parts import prepare
                 result = prepare(arguments.weights, arguments.programs, arguments.initializer, arguments.output)
     print(json.dumps(result, indent=2))
     return 0

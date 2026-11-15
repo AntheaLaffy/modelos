@@ -3,7 +3,7 @@ import json
 import struct
 from pathlib import Path
 from serve.offload.catalog import key
-from tools.offload.initial_sources import Initial
+from kernels.capture.offload.initial_sources import Initial
 
 HEADER=struct.Struct('<8sIIQ6I16s')
 FORMAT=struct.Struct('<4I8Q2I')

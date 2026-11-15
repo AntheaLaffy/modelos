@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Bind original system payloads to the existing Memory copy_range and disk
 //! Device/Step. These are initialization copies, never placement commits or
-//! a second disk protocol. Data CRC/bootstrap/Ready remain separate consumers.
+//! a second disk protocol. Data CRC/kernels/capture/environment/Ready remain separate consumers.
 use super::Scope;
 use crate::{
     engine::{Node, Op, Status, Step},

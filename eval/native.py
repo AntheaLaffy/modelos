@@ -150,7 +150,7 @@ def freeze_context(config, storage):
         control_cache = dict(manifest=str(cache_target))
     if model is not None:
         if model.get("numerical") is not None:
-            from serve.image.native_numerics import validate as validate_numerics
+            from kernels.capture.image.native_numerics import validate as validate_numerics
             validate_numerics(model["numerical"])
         if (model.get('format') != 'modelos-native-image-v1' or type(model.get('bytes')) is not int or model['bytes'] <= 0):
             raise ValueError("Invalid native model input descriptor")
@@ -908,7 +908,7 @@ def oracle_script(root, data, config):
         model_adapter.verify(worker_config)
         argv, environment = baseline_command("sglang-stock", worker_config["model"], cache, Path(__file__).resolve().parents[1])
         if worker_config.get("numerical") is not None:
-            from serve.image.native_numerics import oracle_arguments
+            from kernels.capture.image.native_numerics import oracle_arguments
             extra = oracle_arguments(worker_config["numerical"])
             if any(flag in argv for flag in extra[::2]):
                 raise ValueError("Ambiguous original-worker numerical command")

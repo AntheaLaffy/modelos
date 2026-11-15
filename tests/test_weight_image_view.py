@@ -3,7 +3,7 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
-from serve.image.native_image import HEADER, PAGE, input_view, copy_input
+from kernels.capture.image.native_image import HEADER, PAGE, input_view, copy_input
 
 
 class WeightImageView(unittest.TestCase):

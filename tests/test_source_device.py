@@ -5,8 +5,8 @@ import struct
 import tempfile
 import unittest
 
-from serve.image.disk import prepare
-from serve.image.model_disk import source_input, attach_all
+from kernels.capture.image.disk import prepare
+from kernels.capture.image.model_disk import source_input, attach_all
 
 
 class SourceDevice(unittest.TestCase):
@@ -52,7 +52,7 @@ class SourceDevice(unittest.TestCase):
 
     def test_direct_parts_image_needs_no_c_initializer_or_weight_copy(self):
         from unittest.mock import patch
-        from serve.image.flash_parts import prepare as prepare_parts
+        from kernels.capture.image.flash_parts import prepare as prepare_parts
         from tools.build import graph_images
         from tests.test_flash_parts import inputs
         with tempfile.TemporaryDirectory() as directory:

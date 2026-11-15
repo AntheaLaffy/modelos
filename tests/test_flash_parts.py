@@ -2,10 +2,10 @@
 from pathlib import Path
 import json,struct,tempfile,unittest,zlib
 from unittest.mock import patch
-from serve.image.flash_parts import prepare,HEADER
+from kernels.capture.image.flash_parts import prepare,HEADER
 from tests.support.flash_image import encode,source_catalog,programs,tensors
-from serve.image.disk import prepare as boot_disk
-from serve.image.model_disk import source_input,attach_all
+from kernels.capture.image.disk import prepare as boot_disk
+from kernels.capture.image.model_disk import source_input,attach_all
 
 def inputs(root,physical=512):
     pack=root/'pack.raw'

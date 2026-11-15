@@ -55,7 +55,7 @@ def publish(path, data):
 
 
 def native_images(inputs):
-    from serve.image.model_disk import catalog_inputs,tokenizer_input,text_inputs
+    from kernels.capture.image.model_disk import catalog_inputs,tokenizer_input,text_inputs
     rows=catalog_inputs(inputs,default_catalog=inputs.get("catalog"))
     tokenizer=tokenizer_input(rows[0])
     return rows,tokenizer,text_inputs(rows,tokenizer)
@@ -63,8 +63,8 @@ def native_images(inputs):
 
 def graph_images(inputs,native):
     """Attach existing immutable Image disks; never regenerate a C data table."""
-    from serve.image.flash_parts import source_identity,model_identity
-    from serve.image.model_disk import device_name
+    from kernels.capture.image.flash_parts import source_identity,model_identity
+    from kernels.capture.image.model_disk import device_name
     result=[];sources={};next_device=len(native)
     keys={r.get('manifest',{}).get('catalog',{}).get('key') for r in native}
     names={r.get('manifest',{}).get('catalog',{}).get('name') for r in native}
@@ -99,8 +99,8 @@ def graph_images(inputs,native):
 
 def image(build,inputs,rows,tokenizer,graphs):
     from kernels.capture.native import prepare_program
-    from serve.image.disk import prepare,retire_superseded
-    from serve.image.boot_memory import required_memory_mib
+    from kernels.capture.image.disk import prepare,retire_superseded
+    from kernels.capture.image.boot_memory import required_memory_mib
     plan,_,boot=prepare_program(inputs["native_boot"],build/"boot")
     base=boot["named_program"]["parameters"]["plan_base"]
     segments=[(1,0x300000000,tokenizer),(4,base,plan)]
@@ -130,7 +130,7 @@ def image(build,inputs,rows,tokenizer,graphs):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--out",type=Path,default=paths["build"])
-    p.add_argument("--inputs",type=Path,default=ROOT/"serve/image/inputs.json")
+    p.add_argument("--inputs",type=Path,default=ROOT/"kernels/capture/image/inputs.json")
     p.add_argument("--runtime-only",action="store_true",help="Compile the Rust archive, without a boot receipt")
     p.add_argument("--dry-run",action="store_true")
     a=p.parse_args();build=a.out.resolve()
@@ -158,7 +158,7 @@ def main():
         if a.dry_run:
             print(json.dumps(dict(scope="runtime-archive" if a.runtime_only else "system",
                 output=str(build),command=commands(build),
-                production_math_command=[sys.executable,str(ROOT/"tools/offload/build_math.py")],
+                production_math_command=[sys.executable,str(ROOT/"kernels/capture/cpu.py")],
                 production_math_output=str(build/"offload/cpu-production/production.o"),
                 models=[r["disk"] for r in rows],graphs=graphs),indent=2))
             return
@@ -236,7 +236,7 @@ def main():
         # The CPU lane's Rust adapter calls the unchanged vendor kernels.
         # This is their sole producer/output; it runs under these same two EX
         # leases and the producer's own CPU-object lease, never in a cache.
-        math_command=[sys.executable,str(ROOT/"tools/offload/build_math.py")]
+        math_command=[sys.executable,str(ROOT/"kernels/capture/cpu.py")]
         subprocess.run(math_command,cwd=ROOT,env=env,check=True)
         math_object=build/"offload/cpu-production/production.o"
         record["production_math"]=dict(command=math_command,object=metadata(math_object),

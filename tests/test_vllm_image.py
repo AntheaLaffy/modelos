@@ -10,12 +10,12 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from serve.image.native_image import layout, HEADER
-from serve.image.native_descriptor import encode, HEADER as DIRECTORY_HEADER, FIELDS, TENSOR
+from kernels.capture.image.native_image import layout, HEADER
+from kernels.capture.image.native_descriptor import encode, HEADER as DIRECTORY_HEADER, FIELDS, TENSOR
 from models.qwen3.producer import groups
-from serve.image.native_rotary import admit
-from serve.image.vllm_image import admit_rotary, NUMERICAL, ROTARY_SOURCE_CLASS, validate_numerical
-from serve.image.vllm_programs import FAMILY, CONFIGURATION, collect
+from kernels.capture.image.native_rotary import admit
+from kernels.capture.image.vllm_image import admit_rotary, NUMERICAL, ROTARY_SOURCE_CLASS, validate_numerical
+from kernels.capture.image.vllm_programs import FAMILY, CONFIGURATION, collect
 from tests.test_vllm_programs import DIRECTORIES, FAULT
 
 

@@ -2,7 +2,7 @@
 import struct
 import unittest
 
-from tools.offload.wait_map import decode
+from kernels.capture.offload.wait_map import decode
 
 
 class WaitMap(unittest.TestCase):

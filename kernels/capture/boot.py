@@ -17,7 +17,7 @@ import time
 import subprocess
 
 from eval.result import save
-from serve.image.source import source_tree
+from kernels.capture.image.source import source_tree
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -64,7 +64,7 @@ def build(output, firmware, ptxas, captured=None):
         for line in committed("serve/sources.env").decode().splitlines()
         if line and not line.startswith("#")
     )
-    public = json.loads(committed("bootstrap/pins.json"))
+    public = json.loads(committed("kernels/capture/environment/pins.json"))
     result = dict(
         pass_=False,
         diagnostic=True,

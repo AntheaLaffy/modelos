@@ -9,7 +9,7 @@ import math
 from pathlib import Path
 import struct
 
-from serve.image.metadata import producer_commit, read_json
+from kernels.capture.image.metadata import producer_commit, read_json
 
 
 def groups(config):

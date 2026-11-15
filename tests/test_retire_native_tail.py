@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from serve.image.native_image import HEADER, PAGE, emit_header
+from kernels.capture.image.native_image import HEADER, PAGE, emit_header
 from tools.retire_native_tail import ROLES, retire
 
 

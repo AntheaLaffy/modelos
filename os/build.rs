@@ -4,7 +4,7 @@
 use std::{env, path::PathBuf, process::Command};
 fn main() {
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).parent().unwrap().to_owned();
-    let script = root.join("tools/offload/build_math.py");
+    let script = root.join("kernels/capture/cpu.py");
     println!("cargo:rerun-if-changed={}", script.display());
     println!("cargo:rerun-if-changed={}", root.join("paths.toml").display());
     let target = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("cpu_abi.rs");

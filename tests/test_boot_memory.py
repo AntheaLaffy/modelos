@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from serve.image.boot_memory import required_memory_mib, q35_ram_top
+from kernels.capture.image.boot_memory import required_memory_mib, q35_ram_top
 
 
 class BootMemory(unittest.TestCase):

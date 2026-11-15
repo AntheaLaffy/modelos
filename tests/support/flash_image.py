@@ -1,7 +1,7 @@
 """Small opaque host Image fixtures, never submitted to a GPU."""
 from pathlib import Path
 import struct,tempfile
-from serve.image.flash_descriptor import encode as directory,CONTEXT_FIELDS
+from kernels.capture.image.flash_descriptor import encode as directory,CONTEXT_FIELDS
 
 def source_catalog(capacity=1000,physical=0,key=1):
     return struct.pack('<8sII3Q2I2Q64s',b'MOSCAT02',2,128,232,capacity,100,1,1,128,152,bytes(64))+struct.pack('<3Q',0,physical,100)+struct.pack('<16s6Q4I',bytes([key])+bytes(15),0,100,100,0,0,0,0xffffffff,2,1,0)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Original bootstrap metadata + actual ObjectMemory/PTE/Channel protocol.
-//! CPU aliases/MMU/bootstrap/device DMA/release are explicitly simulated.
+//! CPU aliases/MMU/kernels/capture/environment/device DMA/release are explicitly simulated.
 use modelos_core::{
     gpu::{
         bootstrap::{Context, Contexts, Doorbell, PendingStorage, Ram, Role},
@@ -287,5 +287,5 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     owner.memory.free(arena).unwrap();
     owner.memory.free(error).unwrap();
     owner.memory.free(pending_object).unwrap();
-    println!("native handoff actual Object/pin/Channel/GpuDevice: original1024 FIFO/1023 charged pending/one CAB5 post; simulated bootstrap/MMU/DMA/final SYS release");
+    println!("native handoff actual Object/pin/Channel/GpuDevice: original1024 FIFO/1023 charged pending/one CAB5 post; simulated kernels/capture/environment/MMU/DMA/final SYS release");
 }

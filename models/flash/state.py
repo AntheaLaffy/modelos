@@ -1,6 +1,6 @@
 """The session state the prompt path writes, as the decode window reads it.
 
-Input: the JSON of tools/offload/prefill_state.py, read from the same capture
+Input: the JSON of kernels/capture/offload/prefill_state.py, read from the same capture
 as the Image's Programs. Each GDN layer's recurrent state and convolution
 history, every QSA layer's INT8 K/V pools, scales and page table, and the PLE
 history, and each QSA layer's indexer buffers with the rotary constants the window launched them

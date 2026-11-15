@@ -157,7 +157,7 @@ impl<S: ImageSource> System<S> {
         }
         Ok(())
     }
-    /// Parsed catalogue is metadata only, never loaded bootstrap/model bytes.
+    /// Parsed catalogue is metadata only, never loaded kernels/capture/environment/model bytes.
     pub fn catalogue(&self) -> Result<&BootCatalogue<'_>> {
         Ok(self.scope.as_ref().ok_or(-16)?.catalogue())
     }

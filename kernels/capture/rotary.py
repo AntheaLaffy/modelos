@@ -12,8 +12,8 @@ import time
 from eval import stock
 from eval.guest import launch
 from eval.result import save
-from serve.image.vllm_image import admit_rotary
-from serve.image.vllm_programs import validate_configuration
+from kernels.capture.image.vllm_image import admit_rotary
+from kernels.capture.image.vllm_programs import validate_configuration
 from tools.paths import paths
 
 FORMAT = 'modelos-vllm8b-rotary-producer-v1'

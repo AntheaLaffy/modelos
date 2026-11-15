@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 import shutil
 
-from serve.image.native_image import HEADER, PAGE, align
-from serve.image.metadata import producer_commit
+from kernels.capture.image.native_image import HEADER, PAGE, align
+from kernels.capture.image.metadata import producer_commit
 
 ROLES = ["loss_partial", "loss_reduce", "loss_gradient"]
 

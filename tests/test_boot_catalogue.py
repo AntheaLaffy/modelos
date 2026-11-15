@@ -1,9 +1,9 @@
 """Dynamic boot records -> actual Rust decoder; no GPU or model payload copies."""
 from pathlib import Path
 import json,struct,subprocess,tempfile,unittest,zlib
-from serve.image.disk import prepare
-from serve.image.flash_parts import prepare as parts
-from serve.image.model_disk import device_name,device_index
+from kernels.capture.image.disk import prepare
+from kernels.capture.image.flash_parts import prepare as parts
+from kernels.capture.image.model_disk import device_name,device_index
 from tools.build import graph_images
 from tools.paths import paths
 from tests.support.flash_image import encode,source_catalog,programs,tensors
@@ -48,7 +48,7 @@ class BootCatalogue(unittest.TestCase):
             with self.assertRaises(ValueError):graph_images(dict(graph_models=[dict(parts_manifest=str(root/'0/parts/flash-parts.json'))]*2),[])
 
     def test_native_and_graph_models_can_share_one_readonly_weight_source(self):
-        from serve.image.flash_parts import source_identity
+        from kernels.capture.image.flash_parts import source_identity
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);native=root/'native';native.write_bytes(bytes(512))
             disk=dict(path=str(native),bytes=512,device='vda');base=[dict(manifest=dict(catalog=dict(key=1,name='Native')),disk=disk)]

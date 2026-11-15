@@ -16,13 +16,13 @@ import struct
 import subprocess
 from pathlib import Path
 
-from serve.image.nvidia_device import extract as nvidia_device
+from kernels.capture.image.nvidia_device import extract as nvidia_device
 from tools.paths import paths
 
 # The expert products are ggml's MMQ kernels as Strata's build instantiated
-# them; tools/offload/mmq_table.cu prints ggml's launch table for them, built
+# them; kernels/capture/offload/mmq_table.cu prints ggml's launch table for them, built
 # against the same overlay headers Strata's MMQ target used.
-MMQ_TABLE = Path(__file__).resolve().parents[2] / 'tools/offload/mmq_table.cu'
+MMQ_TABLE = Path(__file__).resolve().parents[2] / 'kernels/capture/offload/mmq_table.cu'
 
 
 def mmq_table(directory, device, types):

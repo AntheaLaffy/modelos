@@ -12,7 +12,7 @@ def freeze(config,storage):
     out={k:config[k] for k in ('context','slot_context','slots')}
     for name in ('engine','recorder','prompt_ids'):
         out[name]=snapshot_file(config[name],storage/('capture-'+name),immutable=name!='prompt_ids')
-    worker=Path(__file__).resolve().parents[2]/'tools/offload/context_capture.py'
+    worker=Path(__file__).resolve().parents[2]/'kernels/capture/offload/context_capture.py'
     out['worker']=snapshot_file(worker,storage/'context-capture.py')
     out['adapter']=snapshot_file(Path(__file__),storage/'source-capture-adapter.py')
     return out

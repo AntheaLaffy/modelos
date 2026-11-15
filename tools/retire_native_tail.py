@@ -9,7 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from serve.image.native_image import HEADER, PAGE, align
+from kernels.capture.image.native_image import HEADER, PAGE, align
 
 ROLES = frozenset('gemm_unsplit_output gemm_unsplit_down gemm_unsplit_qkv gemm_unsplit_gate_up'.split())
 

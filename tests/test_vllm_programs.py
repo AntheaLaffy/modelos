@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from serve.image.vllm_programs import (CONFIGURATION, FAMILY, SPECS, collect,
+from kernels.capture.image.vllm_programs import (CONFIGURATION, FAMILY, SPECS, collect,
     prepare, validate_configuration, validate_programs)
 
 DIRECTORIES = [Path('/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r8/kernel-capture'),

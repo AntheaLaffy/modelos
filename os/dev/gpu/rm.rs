@@ -4,7 +4,7 @@
 //! Provisioning gives the owner four channels and nothing about how they share
 //! the device. Which one runs first, and whether a running one may be
 //! interrupted, are RM controls the producer sends while it provisions
-//! (`bootstrap/README.md`); until the owner sends them, `Runlists` is only the
+//! (`kernels/capture/environment/README.md`); until the owner sends them, `Runlists` is only the
 //! owner's own idea of priority, and the device schedules by arrival.
 //!
 //! Three controls, all from the pinned `nvidia-capture` headers:
@@ -173,7 +173,7 @@ pub const FUNCTION_RM_CONTROL: u32 = 76;
 /// and the flags — followed by the parameters.
 ///
 /// The tree's own trace of a real frame fixes the offsets
-/// (`bootstrap/domain.rs`): `cmd` at 40, `status` at 44, `paramsSize` at 48,
+/// (`kernels/capture/environment/domain.rs`): `cmd` at 40, `status` at 44, `paramsSize` at 48,
 /// `flags` at 52, parameters at 72. The gap is the message header's
 /// `rpc_result`/`sequence`/`spare` words, which are published as they are
 /// rather than being repacked.

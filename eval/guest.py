@@ -520,7 +520,7 @@ class Guest:
                 f"memory-backend-memfd,id=eval-ram,size={self.memory_mib}M,prealloc=on,prealloc-threads={len(HOST_CPUS)}",
                 "-machine",
                 # The 2 GiB low-RAM split is named rather than left to qemu's default: the Image's fixed
-                # physical inputs are placed against this geometry (serve/image/boot_memory.py's
+                # physical inputs are placed against this geometry (kernels/capture/image/boot_memory.py's
                 # q35_ram_top), so a guest whose layout moved would be checked against the wrong top.
                 "q35,accel=kvm,memory-backend=eval-ram,max-ram-below-4g=2G",
                 "-cpu",

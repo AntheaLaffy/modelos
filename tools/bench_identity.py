@@ -52,7 +52,7 @@ def validate_expected_model(scene, build_dir):
     for key,value in expected['configuration'].items():
         if model.get('configuration',{}).get(key)!=value:
             raise ValueError('Carrier checkpoint dimension differs: '+key)
-    from serve.image.native_admission import reject_retired_programs
+    from kernels.capture.image.native_admission import reject_retired_programs
     # A scene that selects a model from a SECOND native source (source_copies) is not served by the carrier's
     # default checkpoint, so checking only `catalog`/`native_model` would validate the wrong Image. Each entry
     # of `expected_models` names the device the scene selects and the identity that device's disk must carry;

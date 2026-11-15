@@ -702,8 +702,8 @@ def enqueue(job, inputs, wait, commit):
         "tests/cpu.py",
         "tests/owner.py",
         "tests/test_boundary.py",
-        "serve/image/esp.py",
-        "serve/image/disk.py",
+        "kernels/capture/image/esp.py",
+        "kernels/capture/image/disk.py",
         # A witness scores its answers with the one agreement module. It lives
         # under bench/ (it is a reporting concern, not job plumbing), and a job
         # freezes only the names it lists, so it must be named here or the
@@ -755,7 +755,7 @@ def enqueue(job, inputs, wait, commit):
             "tests/gpu_native/lora_strided.py",
             "kernels/capture/oracle.py",
             "kernels/capture/linears.py",
-            "serve/image/native_numerics.py",
+            "kernels/capture/image/native_numerics.py",
             "eval/baselines.py",
         ]
         if native_inputs.get("context", {}).get("http_scene"):
@@ -771,8 +771,8 @@ def enqueue(job, inputs, wait, commit):
         names += ["eval/producer.py", "kernels/capture/replay.py"]
         if inputs['native_producer'].get('format') == 'modelos-vllm8b-rotary-producer-v1':
             names += ['kernels/capture/rotary.py','kernels/capture/oracle.py',
-                'serve/image/vllm_image.py','serve/image/vllm_programs.py','serve/image/vllm8b-programs.json',
-                'serve/image/metadata.py','models/qwen3/producer.py','serve/image/native_programs.py','serve/image/native_rotary.py']
+                'kernels/capture/image/vllm_image.py','kernels/capture/image/vllm_programs.py','kernels/capture/image/vllm8b-programs.json',
+                'kernels/capture/image/metadata.py','models/qwen3/producer.py','kernels/capture/image/native_programs.py','kernels/capture/image/native_rotary.py']
     for name in names:
         dest = source / name
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -917,7 +917,7 @@ def supervise(job):
                 r["cleanup"] = cleanup(owner.parent, job)
             except Exception as error:
                 r.update(pass_=False, cleanup_error=repr(error))
-    from serve.image.disk import retire_superseded
+    from kernels.capture.image.disk import retire_superseded
     configuration = json.loads(Path(request["config"]).read_text()) if request.get("config") else None
     if request.get("build_dir") and needs_modelos(request["suite"], configuration):
         r["image_cleanup"] = retire_superseded(request["build_dir"],finished_job=job)
@@ -1027,7 +1027,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             from tools.paths import build_locks
             with build_locks(build_dir):
                 build = build_record(build_dir)
-                from serve.image.disk import retain_images
+                from kernels.capture.image.disk import retain_images
                 image_guard = retain_images(Path(build["disk"]).parent)
                 # One kernel build, one copy of it: link the build's image in
                 # rather than writing a second one per job. The build directory
@@ -1058,7 +1058,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             frozen = Path(snapshot_file(disk, owned_storage / "image.raw", immutable=True))
             build = dict(build, disk=str(frozen), source_disk=str(disk), kernel=str(job / "bzImage"))
             if uefi and build.get("boot_format")!="uefi-gpt":
-                from serve.image.esp import prepare
+                from kernels.capture.image.esp import prepare
                 boot_disk = prepare(job / "bzImage", owned_storage / "uefi.raw", frozen)
                 build = dict(build, raw_disk=str(frozen), disk=str(boot_disk))
         save(owned_storage / "owner.json", dict(job=str(job),
@@ -1069,7 +1069,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
         if system_image and suite != "perf":
             # Functional CPU/GPU guests boot the same external model Images
             # as perf. Freeze these immutable disks before enqueue too.
-            from serve.image.model_disk import attach_all
+            from kernels.capture.image.model_disk import attach_all
             disks = build.get('model_disks') or ([build['model_disk']] if build.get('model_disk') else [])
             # The scene may also own data disks (for example an Expert pack).
             # Model ordinals come first; attach_all preserves scene disk order.
@@ -1095,7 +1095,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             if system_image:
                 # A many-model scene names several model Images; a single-model scene names one. `attach_all`
                 # applies `attach` per disk in device order, so one Image behaves exactly as before.
-                from serve.image.model_disk import attach, attach_all
+                from kernels.capture.image.model_disk import attach, attach_all
                 disks = build.get('model_disks') or ([build['model_disk']] if build.get('model_disk') else [])
                 if len(disks) == 1:
                     perf_config = attach(perf_config, disks[0], insert_scene_inputs=True)

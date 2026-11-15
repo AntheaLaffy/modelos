@@ -12,9 +12,9 @@ from kernels.capture.program import emit
 
 def selected(manifest):
     from tools.build import native_images, graph_images
-    from serve.image.native_descriptor import read_published
-    from serve.image.native_image import layout, HEADER, PAGE
-    from serve.image.model_disk import reference_input
+    from kernels.capture.image.native_descriptor import read_published
+    from kernels.capture.image.native_image import layout, HEADER, PAGE
+    from kernels.capture.image.model_disk import reference_input
     value = json.loads(Path(manifest).read_text())
     rows, tokenizer, _ = native_images(value)
     boot = value['native_boot']
@@ -58,4 +58,4 @@ def selected(manifest):
     return dict(pass_=True,bootstrap=program,models=models,
         graph_inputs=[dict(path=r['parts_disk']['path'],bytes=r['parts_disk']['bytes']) for r in graphs],
         tokenizer=str(tokenizer),reference=str(reference),
-        boundary='Actual selected bootstrap/layout/directory serializers and original input admission; no model body rewrite, fresh GPU capture, guest or numerical pass')
+        boundary='Actual selected kernels/capture/environment/layout/directory serializers and original input admission; no model body rewrite, fresh GPU capture, guest or numerical pass')

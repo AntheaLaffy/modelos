@@ -36,7 +36,7 @@ def freeze(config, storage):
     source = path_metadata(json.loads(path.read_text()))
     numerical = source.get("numerical")
     if numerical is not None:
-        from serve.image.native_numerics import validate as validate_numerics
+        from kernels.capture.image.native_numerics import validate as validate_numerics
         validate_numerics(numerical)
     validate(source)
     model = source["model"]
@@ -73,7 +73,7 @@ def verify(config):
     if source.get("numerical") != config.get("numerical"):
         raise ValueError("Changed original-worker numerical configuration")
     if config.get("numerical") is not None:
-        from serve.image.native_numerics import validate as validate_numerics
+        from kernels.capture.image.native_numerics import validate as validate_numerics
         validate_numerics(config["numerical"])
     return validate(source)
 
@@ -157,8 +157,8 @@ def rotary_vllm8b(output, configuration_path):
     """
     import inspect
     import importlib.metadata
-    from serve.image.vllm_image import ROTARY_SOURCE_CLASS, NUMERICAL
-    from serve.image.vllm_programs import FAMILY, validate_configuration
+    from kernels.capture.image.vllm_image import ROTARY_SOURCE_CLASS, NUMERICAL
+    from kernels.capture.image.vllm_programs import FAMILY, validate_configuration
     configuration = json.loads(Path(configuration_path).read_text())
     validate_configuration(configuration)
     if importlib.metadata.version('vllm') != '0.32.0':

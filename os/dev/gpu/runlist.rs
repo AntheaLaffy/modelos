@@ -2,7 +2,7 @@
 //! Runlists: which queue a Step goes on, and what may interrupt it.
 //!
 //! The producer provisions four contexts - two compute, two copy (`COPY4`,
-//! `COPY5`, `bootstrap/README.md`) - each with its own queue. Three facts the
+//! `COPY5`, `kernels/capture/environment/README.md`) - each with its own queue. Three facts the
 //! owner needs and the channel itself does not carry, because `Channel` is a
 //! `repr(C)` ABI the producer reads and a new field would move its offsets:
 //!
@@ -15,7 +15,7 @@
 //!
 //! Nothing here issues a control, because the interleave level and the CTA
 //! preemption request are RM controls the producer sends when it provisions
-//! the contexts (`bootstrap/README.md`). What the owner can do is derive the
+//! the contexts (`kernels/capture/environment/README.md`). What the owner can do is derive the
 //! table from the channels it actually inherited and check that a channel
 //! agrees with the runlist it is given (`Runlists::of`, `Runlists::check`), so
 //! a priority is never applied to a context that contradicts it.
@@ -138,7 +138,7 @@ impl Runlists {
     /// each copy channel is its own `Copy` list at `Low`.
     ///
     /// The producer gives the compute pair LOW/HIGH interleave and asks for
-    /// CTA preemption on both (`bootstrap/README.md`); it sends those as RM
+    /// CTA preemption on both (`kernels/capture/environment/README.md`); it sends those as RM
     /// SET controls while it provisions, and GB202 answers no GET for the
     /// level, so the owner cannot read them back. What it can do is take the
     /// engine from the channel it actually inherited, which is what this does:

@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from kernels.capture.recording.entry_identity import fingerprint
-from serve.image import native_vllm
+from kernels.capture.image import native_vllm
 
 
 def metadata_fixture(root, *, label="internal-a", shift=0, external=False, addend=0):

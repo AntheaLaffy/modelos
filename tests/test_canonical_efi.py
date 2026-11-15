@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from serve.image.disk import prepare
+from kernels.capture.image.disk import prepare
 
 class CanonicalEfi(unittest.TestCase):
     def test_wrapping_reuse_and_kernel_replacement_keep_one_published_boot_disk(self):
@@ -15,7 +15,7 @@ class CanonicalEfi(unittest.TestCase):
             calls=[]
             def wrap(kernel,output,image,*,metadata):
                 calls.append(Path(image).read_bytes());Path(output).write_bytes(b'GPT-wrap'+calls[-1]);metadata.update(boot_format='uefi-gpt',payload_offset=8,payload_bytes=len(calls[-1]),firmware_disk_bytes=len(calls[-1])+8)
-            with patch('serve.image.esp.prepare',wrap):
+            with patch('kernels.capture.image.esp.prepare',wrap):
                 disk=prepare(out,images,[(4,0x200000000,payload)],[],external_graphs=[],kernel=kernel)
                 self.assertEqual(len(calls),1);self.assertEqual(disk.read_bytes()[:8],b'GPT-wrap')
                 self.assertEqual(list(images.glob('.building-*')),[])
@@ -34,7 +34,7 @@ class CanonicalEfi(unittest.TestCase):
             root=Path(d);out=root/'build';out.mkdir();images=root/'images';images.mkdir()
             kernel=root/'bzImage';kernel.write_bytes(b'MZkernel');payload=root/'data';payload.write_bytes(b'data')
             def fail(kernel,output,image,*,metadata):Path(output).write_bytes(b'partial');raise RuntimeError('wrapper failure')
-            with patch('serve.image.esp.prepare',fail),self.assertRaisesRegex(RuntimeError,'wrapper failure'):
+            with patch('kernels.capture.image.esp.prepare',fail),self.assertRaisesRegex(RuntimeError,'wrapper failure'):
                 prepare(out,images,[(4,0x200000000,payload)],[],external_graphs=[],kernel=kernel)
             self.assertEqual(list(images.iterdir()),[]);self.assertFalse((out/'image.json').exists())
 if __name__=='__main__':unittest.main()

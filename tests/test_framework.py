@@ -440,7 +440,7 @@ finally:os.close(fd)
             self.assertEqual(frozen["producer_commit"], "fixture")
 
     def test_training_image_preserves_weights_and_all_compiler_programs(self):
-        from serve.image.native_image import HEADER, PAGE
+        from kernels.capture.image.native_image import HEADER, PAGE
         from serve.training.loss_image import prepare_derivative, prepare_program_catalog
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -1348,8 +1348,8 @@ except BlockingIOError:sys.exit(7)
 
     def test_source_cuda_rotary_input_uses_producer_shape_and_actual_extent(self):
         import struct
-        from serve.image import native_rotary
-        from serve.image.native_image import rotary_rows
+        from kernels.capture.image import native_rotary
+        from kernels.capture.image.native_image import rotary_rows
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -1601,7 +1601,7 @@ except BlockingIOError:sys.exit(7)
             self.assertTrue(json.loads((output / "done.json").read_text())["pass_"])
 
     def test_code_only_disk_reuses_regenerated_bytes_but_refuses_changed_tail(self):
-        from serve.image.disk import prepare
+        from kernels.capture.image.disk import prepare
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -1630,7 +1630,7 @@ except BlockingIOError:sys.exit(7)
             self.assertEqual(len(list(images.glob("image-*.raw"))), 1)
 
     def test_superseded_images_preserve_queue_users_and_retire_after_completion(self):
-        from serve.image.disk import prepare,retire_superseded,retain_images
+        from kernels.capture.image.disk import prepare,retire_superseded,retain_images
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);output=root/"build";images=root/"images";jobs=root/"jobs"
             output.mkdir();jobs.mkdir();source=root/"input.bin";source.write_bytes(b"first")
@@ -1670,7 +1670,7 @@ except BlockingIOError:sys.exit(7)
             self.assertIn(str(newer),cleanup["retained"])
 
     def test_dual_path_inputs_preserve_actual_owner_capacity_and_reject_invalid_extents(self):
-        from serve.image.captured import prepare
+        from kernels.capture.image.captured import prepare
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -1768,7 +1768,7 @@ except BlockingIOError:sys.exit(7)
             self.assertFalse(result["pass_"])
 
     def test_driver_templates_share_one_source_without_model_alias_overlap(self):
-        from serve.image.strata_data import prepare, live_roles
+        from kernels.capture.image.strata_data import prepare, live_roles
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);(root/"raw.bin").write_bytes(b"R"*128)
             (root/"pack.bin").write_bytes(b"P"*100);(root/"catalog.bin").write_bytes(b"catalog")
@@ -2081,7 +2081,7 @@ except BlockingIOError:sys.exit(7)
     def test_vllm_entry_library_checks_evidence_and_packs_no_argument_values(self):
         import copy,hashlib
         from unittest.mock import patch
-        from serve.image import native_vllm
+        from kernels.capture.image import native_vllm
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);capture=root/'capture';capture.mkdir()
             # Host metadata fixture only: no GPU instructions or executable
@@ -2132,7 +2132,7 @@ except BlockingIOError:sys.exit(7)
 
     def test_vllm_entry_library_preserves_all_actual_qualified_r7_cubins(self):
         import hashlib
-        from serve.image.native_vllm import prepare
+        from kernels.capture.image.native_vllm import prepare
         job=Path('/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r7')
         if not (job/'provenance-r2.json').is_file():
             self.skipTest('external corrected r7 capture absent; portable admission checks still run')
@@ -2251,7 +2251,7 @@ except BlockingIOError:sys.exit(7)
 
     def test_model_image_keeps_storage_aliases_and_strided_view_bounds(self):
         from types import SimpleNamespace
-        from serve.image.model import describe, tensor_view
+        from kernels.capture.image.model import describe, tensor_view
 
         class Tensor:
             device = SimpleNamespace(type="cuda")
@@ -2435,7 +2435,7 @@ except BlockingIOError:sys.exit(7)
                 patch.object(Path, "is_relative_to", return_value=True),
                 patch.object(job.subprocess, "call", return_value=0),
                 patch(
-                    "serve.image.esp.prepare", side_effect=lambda kernel, output, image: image
+                    "kernels.capture.image.esp.prepare", side_effect=lambda kernel, output, image: image
                 ) as boot_media,
             ):
                 self.assertEqual(
@@ -3102,7 +3102,7 @@ if __name__ == "__main__":
 
 class SourceExtentReaderReview(unittest.TestCase):
     def test_source_file_reads_cross_real_disk_extents_and_sparse_ranges(self):
-        from serve.image.extents import ExtentReader
+        from kernels.capture.image.extents import ExtentReader
         import json
         from pathlib import Path
         from tempfile import TemporaryDirectory

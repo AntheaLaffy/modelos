@@ -5,7 +5,7 @@ import time
 import zlib
 
 from eval.guest import launch
-from serve.image.esp import prepare
+from kernels.capture.image.esp import prepare
 
 
 def negative_images(job, disk):

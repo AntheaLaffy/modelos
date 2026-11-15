@@ -700,7 +700,7 @@ def extract_fault(directory, device=120):
     fault.cubin is the driver's device module that defines __assertfail (and
     vprintf); fault-asm.cubin the small one that defines the syscall table it
     calls. Extraction only, no compiler and no device code of ours."""
-    from serve.image.nvidia_device import LIBCUDA, extract
+    from kernels.capture.image.nvidia_device import LIBCUDA, extract
     from tools.paths import paths
 
     directory.mkdir(parents=True, exist_ok=True)

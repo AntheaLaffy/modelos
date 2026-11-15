@@ -97,7 +97,7 @@ class BringupProgram(unittest.TestCase):
                           definition["name"])
 
     def test_one_image_emits_named_boot_without_opening_recorded_plan(self):
-        from serve.image.captured import prepare
+        from kernels.capture.image.captured import prepare
 
         owner = [1, 0x20000000, 2 << 30, 0x4000000000, 34189869056, 1, 2, 3]
         rows = list(program.operations(self.capture))

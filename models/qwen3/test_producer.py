@@ -9,7 +9,7 @@ class CheckpointPacking(unittest.TestCase):
     def test_native_weight_layout_validates_hf_sources_without_a_graph_or_gpu_addresses(self):
         import copy
         import struct
-        from serve.image.metadata import read_json
+        from kernels.capture.image.metadata import read_json
         from models.qwen3.producer import layout
 
         config = dict(
@@ -90,19 +90,19 @@ class CheckpointPacking(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read_json(invalid)
 
-        from serve.image.native_image import (
+        from kernels.capture.image.native_image import (
             layout as image_layout,
             rotary_rows,
             HEADER,
         )
-        from serve.image.native_numerics import from_command
+        from kernels.capture.image.native_numerics import from_command
 
         numerical = from_command(
             json.dumps(
                 ["worker", "--attention-backend", "triton", "--triton-attention-num-kv-splits", "2"]
             )
         )
-        from serve.image.native_programs import PRODUCTION
+        from kernels.capture.image.native_programs import PRODUCTION
 
         weight_meta = dict(
             format="modelos-native-weights-v1",
