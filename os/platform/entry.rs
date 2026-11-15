@@ -158,7 +158,13 @@ mod kernel_entry {
         // Even failed owners remain here until reboot. NVMe readiness is not
         // inferred from a poll count, and its wait never blocks the control port.
         let mut disk_done = false;
-        let mut system = None;
+        // The catalogue/Scope must not move after Parts borrows it. Initialize
+        // this pinned stack owner exactly once when NVMe becomes ready; the
+        // enclosing owner loop never returns or writes it again after handoff.
+        let mut system = core::pin::pin!(core::mem::MaybeUninit::<
+            crate::platform::system::System<crate::platform::disk::Disk>,
+        >::uninit());
+        let system_ptr = system.as_mut().get_unchecked_mut().as_mut_ptr();
         let mut initialization = None;
         let mut payloads_done = false;
         let mut restore = None;
@@ -199,8 +205,8 @@ mod kernel_entry {
                                 puts(c" bytes=");
                                 envelope::role_hex(catalogue.capacity());
                                 puts(c"\n");
-                                system = Some(opened);
-                                match system.as_mut().unwrap().take_parts(u32::MAX) {
+                                system_ptr.write(opened);
+                                match (&mut *system_ptr).take_parts(u32::MAX) {
                                     Ok(parts) => {
                                         initialization =
                                             Some(crate::platform::system::Initialize::new(parts, 1))
@@ -215,7 +221,7 @@ mod kernel_entry {
                                 }
                             }
                             Err((code, failed)) => {
-                                system = Some(failed);
+                                system_ptr.write(failed);
                                 payloads_done = true;
                                 boot.fail(envelope::role_now_ns());
                                 puts(c"ROLE_SYSTEM_IMAGE_ERROR code=");
@@ -226,7 +232,6 @@ mod kernel_entry {
                     }
                 }
             }
-            let _retained_system = &system;
             if !payloads_done {
                 if let Some(Ok(loads)) = initialization.as_mut() {
                     match loads.poll() {
