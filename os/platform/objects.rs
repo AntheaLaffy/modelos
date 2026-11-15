@@ -19,7 +19,9 @@ use crate::resources::Range;
 /// the number of model allocations. Range records cover each Object's current
 /// and pending destination. Exhaustion is explicit admission failure.
 const OBJECT_RECORD_BYTES: usize = 8 * 4096;
+/// How many Objects that storage holds, from the Entry's full size.
 pub const OBJECTS: usize = crate::memory::object_capacity_for_metadata(OBJECT_RECORD_BYTES);
+/// Placement ranges: two per object, a source and a destination.
 pub const RANGES: usize = 2 * OBJECTS;
 /// Every object this port hands out comes from one namespace, so an id from
 /// another table can never name one of these.

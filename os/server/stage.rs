@@ -308,11 +308,11 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
     matches!(pass, Ok(done) if done.active()) || served || drained
 }
 
-/// Connections one owner keeps, and the bytes one read may hold: a head plus
-/// the largest body it names.
 /// Connections the stage keeps open.
 pub const CONNECTIONS: usize = MIN_CONNECTIONS;
+/// The bytes one read may hold: a head plus the largest body it names.
 pub const INPUT_BYTES: usize = crate::server::http::HEAD_BYTES + crate::server::http::BODY_BYTES;
+/// What the stage buffers for one connection's frames.
 pub const OUTPUT_BYTES: usize = 8 << 10;
 
 /// The serving stage: accept, read, admit. Returns whether anything moved.

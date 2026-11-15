@@ -9,6 +9,7 @@
 
 /// One token's frame, as the body of a single HTTP chunk.
 pub const EVENT_PREFIX: &[u8] = b"data: ";
+/// Closes one event, one blank line after the payload.
 pub const EVENT_SUFFIX: &[u8] = b"\n\n";
 
 /// The terminal event a finished request ends with.

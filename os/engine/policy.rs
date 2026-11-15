@@ -37,6 +37,7 @@ pub struct Request {
 
 /// `mos_select_variant`: WAIT is not a tier a member can be routed to.
 pub const SELECT_GPU: usize = 1;
+/// The CPU tier's slot, the other tier a member may be routed to.
 pub const SELECT_CPU: usize = 3;
 /// Returned when the caller's capacity is too small.
 pub const CAPACITY: i32 = -28;
