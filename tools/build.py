@@ -162,7 +162,19 @@ def main():
             old_receipt.unlink()
         receipt=build/"runtime-build.json"
         identity=source_identity(ROOT)
+        # The kernel's `make LLVM=1` resolves `clang`, `ld.lld` and the
+        # `llvm-*` tools by bare name; the toolchain ships them unversioned
+        # only under its llvm-19 bin directory, so that directory is on PATH
+        # for every step of the build.
+        llvm=paths["toolchain"]/"usr/lib/llvm-19/bin"
+        # objtool is a host program the kernel builds, and it needs libelf:
+        # the headers and the library are in the same toolchain root, so the
+        # host compile and link get those two paths and nothing else.
+        host=paths["toolchain"]/"usr"
         env=dict(os.environ,CARGO_TARGET_DIR=str(build/"cargo"),RUSTC_BOOTSTRAP="1",
+            PATH=":".join([str(llvm),os.environ.get("PATH","")]),
+            HOSTCFLAGS="-I"+str(host/"include"),
+            HOSTLDFLAGS="-L"+str(host/"lib/x86_64-linux-gnu"),
             RUSTFLAGS="-Crelocation-model=static -Ccode-model=kernel -Cno-redzone=yes -Cforce-unwind-tables=no -Cpanic=abort")
         record=dict(pass_=False,scope="runtime-archive",source_identity=identity,inputs=str(a.inputs.resolve()),
             source_status=subprocess.check_output(["git","status","--porcelain"],cwd=ROOT,text=True),

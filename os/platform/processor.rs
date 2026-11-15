@@ -210,6 +210,9 @@ pub unsafe extern "C" fn role_core_init(slot: u32) {
     // written any other way.
     // Intel syntax: push the target selector and return address, then a far
     // return, which is the only way `cs` can be loaded.
+    // The two pushes below do write the stack, so this block must not claim
+    // `nostack`; and the numeric label keeps the far return out of the named
+    // label set that `deny(named_asm_labels)` forbids.
     core::arch::asm!(
         "lea rax, [rip + 2f]",
         "push {cs}",
@@ -218,7 +221,7 @@ pub unsafe extern "C" fn role_core_init(slot: u32) {
         "2:",
         cs = in(reg) KERNEL_CS as u64,
         out("rax") _,
-        options(nostack, preserves_flags),
+        options(preserves_flags),
     );
     core::arch::asm!(
         "mov ds, {ds:x}",

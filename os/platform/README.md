@@ -26,6 +26,10 @@ workers sleep on.
 - `objects.rs` — the three allocator ports over `os/mem`'s one table:
   `mos_role_ram_alloc`, `mos_owner_ram_address`, `mos_role_object_free`.
 - `net.rs` — `Net`, the NIC ABI as `server::serve::Transport`.
+- `nic.rs` — the device the net crate polls: the six `mos_nic_*` calls, over
+  PCI configuration space, split virtqueues in model objects, the notify BAR,
+  and a fixed 2 MiB-leaf mmap pool. Polled only: no interrupt handler, no
+  MSI-X, no netdev.
 - `wait.rs` — `mos_role_wait_word`: one bounded `UMWAIT` on a live 32-bit
   word, returning 1 only on an exact match.
 
@@ -41,4 +45,5 @@ cargo test --lib --manifest-path os/Cargo.toml platform::
 ```
 
 The kernel-side half is verified at link time: `head.o` plus
-`role-runtime.o` resolves every envelope symbol.
+`role-runtime.o` resolves every symbol, NIC included. `./modelos build` reaches
+`vmlinux` with no undefined symbol.

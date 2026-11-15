@@ -167,14 +167,20 @@ mod ports {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
     use crate::resources::Error;
+
+    /// One pool, one process: a test that allocates while another is mid-way
+    /// sees the other's objects, so only one runs at a time.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// The ports are one table, so each test names its own range: two tests
     /// adding the same RAM would see it as an overlap, which is correct but
     /// not what either test is about.
     #[test]
     fn an_object_is_its_own_address_until_freed() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
             // The one boot pool; a test adds its own non-overlapping range.
             add_ram(Range { address: 0x4000_0000, bytes: 0x10_0000 }).unwrap();
@@ -196,6 +202,7 @@ mod tests {
 
     #[test]
     fn an_unknown_kind_and_a_bad_alignment_are_the_callers_error() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
             assert_eq!(ram_alloc(9, 64, 64), Err(Error::Invalid));
             assert_eq!(ram_alloc(0, 64, 48), Err(Error::Invalid));
@@ -204,6 +211,7 @@ mod tests {
 
     #[test]
     fn a_freed_extent_is_reused_by_the_next_object() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
             add_ram(Range { address: 0x8000_0000, bytes: 0x2000 }).unwrap();
             // Other tests share this pool, so the figure is the pool's, not

@@ -12,4 +12,7 @@ pub mod entry;
 /// their own transport.
 #[cfg(feature = "kernel")]
 pub mod net;
+/// The `mos_nic_*` device the net crate polls, over the one object pool.
+#[cfg(feature = "kernel")]
+pub mod nic;
 pub mod wait;
