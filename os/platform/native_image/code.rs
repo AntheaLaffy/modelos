@@ -504,6 +504,22 @@ impl<'c> Code<'c> {
     pub fn map_index(&self) -> usize {
         self.mapped
     }
+    /// Exact retained code/staging/control mappings after the original upload.
+    pub fn mappings(&self) -> Result<&'static [&'static gpu::page_tables::Mapping]> {
+        if !self.done || self.failed.is_some() {
+            return Err(Error::State);
+        }
+        unsafe {
+            Ok(core::slice::from_raw_parts(
+                self.refs,
+                self.layout.modules + 2,
+            ))
+        }
+    }
+    /// Exact original initialized tensor Mapping references, not new aliases.
+    pub fn tensors(&self) -> [&'static gpu::page_tables::Mapping; 2] {
+        [self.parts[0].mapping, self.parts[1].mapping]
+    }
     /// Same inherited queue, returned only after all upload work has drained.
     pub fn take_channel(&mut self) -> Result<Taken<'c>> {
         if !self.done || self.failed.is_some() {

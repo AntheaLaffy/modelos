@@ -1,0 +1,618 @@
+// SPDX-License-Identifier: MIT
+//! Original uploaded entries and private shader-local backing, prepared on
+//! the SAME address broker, MMU, Channel, CAB5 and whole initialization Step.
+use super::code::Code;
+use crate::{
+    engine::{Device, Node, Op, Status, Step},
+    gpu::{
+        self,
+        dma::{self, DmaCopy},
+        entry::DriverWindows,
+        execution::{Flight, GpuDevice, Key, Submission},
+        launch::LocalStorage,
+        page_tables::Mapping,
+    },
+    memory::{self, Kind, ObjectId, Tier},
+    models::qwen3::{
+        program::{activation::Uploaded, Entry, Function, Registry},
+        Model,
+    },
+    platform::{
+        gpu::{
+            channels::Taken,
+            space::{Mapped, Pending, Reservation, Space},
+        },
+        objects::RamBuffer,
+    },
+    Error, Result,
+};
+use core::{
+    cell::UnsafeCell,
+    mem::{align_of, size_of},
+    ptr,
+};
+const MAPS: usize = 4;
+const ZERO_BYTES: u64 = 2 << 20;
+struct Slot {
+    id: Option<ObjectId>,
+    reservation: Option<Reservation>,
+    pending: Option<Pending>,
+    mapped: Option<Mapped>,
+}
+fn region(at: usize, count: usize, bytes: usize, alignment: usize) -> Result<(usize, usize)> {
+    let start = at
+        .checked_add(alignment - 1)
+        .map(|n| n & !(alignment - 1))
+        .ok_or(Error::Capacity)?;
+    let end = count
+        .checked_mul(bytes)
+        .and_then(|n| start.checked_add(n))
+        .filter(|n| *n <= isize::MAX as usize)
+        .ok_or(Error::Capacity)?;
+    Ok((start, end))
+}
+fn page(bytes: u64) -> Result<u64> {
+    bytes
+        .checked_add(4095)
+        .map(|n| n & !4095)
+        .ok_or(Error::Capacity)
+}
+/// Charged immutable templates/registry and actual initialized local mapping.
+/// Windows are leased VA apertures, not fabricated physical Mapping objects.
+#[must_use = "Retain original model resources through every reader or actual reset"]
+pub struct Resources<'c> {
+    metadata: Option<RamBuffer>,
+    templates: Option<RamBuffer>,
+    zero: Option<RamBuffer>,
+    command: Option<RamBuffer>,
+    windows: [Option<Reservation>; 2],
+    slots: *mut Slot,
+    refs: *mut &'static Mapping,
+    entries: *mut Entry<'static>,
+    functions: *mut Function<'static>,
+    flights: *mut Flight,
+    copies: *mut DmaCopy,
+    model: &'static Model<'static>,
+    uploaded: &'static Uploaded<'static, 'static>,
+    upstream: &'static [&'static Mapping],
+    tensors: [&'static Mapping; 2],
+    entry_count: usize,
+    function_count: usize,
+    templates_bytes: usize,
+    local_thread: u32,
+    local_bytes: u64,
+    copy_count: usize,
+    depth: usize,
+    id: u64,
+    instance: u64,
+    queue: u32,
+    rm_handle: u32,
+    mapped: usize,
+    taken: Option<Taken<'c>>,
+    device: Option<GpuDevice<'static, 'c>>,
+    step: Option<Step<'static, 1, 0>>,
+    failed: Option<Error>,
+    mmu_error: Option<memory::Error>,
+    entry_error: Option<gpu::Error>,
+    done: bool,
+    started: u64,
+}
+impl<'c> Resources<'c> {
+    /// Borrow the exact Uploaded capability and consume its original drained
+    /// channel once. No CUBIN loader, allocator or device transport is duplicated.
+    /// # Safety
+    /// Serialized first activation, retaining Code, Body, Space and all original
+    /// pins. This owner alone initializes its templates and shader-local storage.
+    pub unsafe fn new(
+        code: &mut Code<'c>,
+        space: &mut Space<'_>,
+        now: u64,
+    ) -> core::result::Result<Self, (Error, Option<Self>)> {
+        let model = code.model().map_err(|e| (e, None))?;
+        let uploaded = code.uploaded().map_err(|e| (e, None))?;
+        let upstream = code.mappings().map_err(|e| (e, None))?;
+        let layout = uploaded.layout();
+        let mut templates_bytes = 0;
+        for i in 0..layout.modules {
+            let info = uploaded.module(i).map_err(|_| (Error::Invalid, None))?;
+            if !info.source.function_only {
+                templates_bytes = region(templates_bytes, 1, info.template_bytes, 256)
+                    .map_err(|e| (e, None))?
+                    .1;
+            }
+        }
+        let local_thread = layout.local_bytes.max(16);
+        let (_, local_bytes) =
+            LocalStorage::requirements(local_thread, 512).map_err(|_| (Error::Invalid, None))?;
+        let id = code
+            .completed_step()
+            .map_err(|e| (e, None))?
+            .id()
+            .checked_add(1)
+            .filter(|n| *n < u64::MAX)
+            .ok_or((Error::Capacity, None))?;
+        let tensors = code.tensors();
+        let instance = code.instance();
+        let taken = code.take_channel().map_err(|e| (e, None))?;
+        let depth = taken.channel.depth();
+        let queue = taken.id;
+        let rm_handle = taken.rm_handle;
+        let mut this = Self {
+            metadata: None,
+            templates: None,
+            zero: None,
+            command: None,
+            windows: [None, None],
+            slots: ptr::null_mut(),
+            refs: ptr::null_mut(),
+            entries: ptr::null_mut(),
+            functions: ptr::null_mut(),
+            flights: ptr::null_mut(),
+            copies: ptr::null_mut(),
+            model,
+            uploaded,
+            upstream,
+            tensors,
+            entry_count: 0,
+            function_count: 0,
+            templates_bytes,
+            local_thread,
+            local_bytes,
+            copy_count: local_bytes.div_ceil(ZERO_BYTES) as usize,
+            depth,
+            id,
+            instance,
+            queue,
+            rm_handle,
+            mapped: 0,
+            taken: Some(taken),
+            device: None,
+            step: None,
+            failed: None,
+            mmu_error: None,
+            entry_error: None,
+            done: false,
+            started: now,
+        };
+        match this.prepare(space) {
+            Ok(()) => Ok(this),
+            Err(e) => {
+                this.failed = Some(e);
+                Err((e, Some(this)))
+            }
+        }
+    }
+    unsafe fn prepare(&mut self, space: &mut Space<'_>) -> Result<()> {
+        let layout = self.uploaded.layout();
+        let retained = self
+            .upstream
+            .len()
+            .checked_add(2 + MAPS)
+            .ok_or(Error::Capacity)?;
+        let (slots, end) = region(0, MAPS, size_of::<Slot>(), align_of::<Slot>())?;
+        let (refs, end) = region(end, retained, size_of::<&Mapping>(), align_of::<&Mapping>())?;
+        let (entries, end) = region(end, layout.entries, size_of::<Entry>(), align_of::<Entry>())?;
+        let (functions, end) = region(
+            end,
+            layout.functions,
+            size_of::<Function>(),
+            align_of::<Function>(),
+        )?;
+        let (flights, end) = region(end, self.depth, size_of::<Flight>(), align_of::<Flight>())?;
+        let (copies, end) = region(
+            end,
+            self.copy_count,
+            size_of::<DmaCopy>(),
+            align_of::<DmaCopy>(),
+        )?;
+        self.metadata = Some(
+            RamBuffer::allocate(
+                4,
+                end as u64,
+                align_of::<Slot>()
+                    .max(align_of::<Entry>())
+                    .max(align_of::<Function>())
+                    .max(align_of::<Flight>()) as u64,
+            )
+            .map_err(|_| Error::Capacity)?,
+        );
+        let base = self.metadata.as_ref().unwrap().pointer();
+        self.slots = base.add(slots).cast();
+        self.refs = base.add(refs).cast();
+        self.entries = base.add(entries).cast();
+        self.functions = base.add(functions).cast();
+        self.flights = base.add(flights).cast();
+        self.copies = base.add(copies).cast();
+        for i in 0..MAPS {
+            self.slots.add(i).write(Slot {
+                id: None,
+                reservation: None,
+                pending: None,
+                mapped: None,
+            });
+        }
+        for i in 0..self.depth {
+            self.flights.add(i).write(Flight::FREE);
+        }
+        // NativeContext v2 contains no driver windows. Lease new disjoint 4GiB
+        // apertures in the actual private VA broker; original context methods in
+        // the first model Program bind them. They consume no physical data backing.
+        for w in &mut self.windows {
+            *w = Some(space.reserve(1 << 32, 1 << 32).map_err(|e| {
+                self.mmu_error = Some(e);
+                Error::Capacity
+            })?);
+        }
+        self.templates = Some(
+            RamBuffer::allocate(4, page(self.templates_bytes as u64)?, 4096)
+                .map_err(|_| Error::Capacity)?,
+        );
+        self.zero =
+            Some(RamBuffer::allocate(4, ZERO_BYTES, ZERO_BYTES).map_err(|_| Error::Capacity)?);
+        ptr::write_bytes(
+            self.zero.as_ref().unwrap().pointer(),
+            0,
+            ZERO_BYTES as usize,
+        );
+        let words = self
+            .copy_count
+            .checked_mul(11)
+            .and_then(|n| n.checked_add(6))
+            .filter(|n| *n < (1 << 21))
+            .ok_or(Error::Capacity)?;
+        let command_bytes = page(
+            words
+                .checked_mul(4)
+                .and_then(|n| n.checked_add(4))
+                .ok_or(Error::Capacity)? as u64,
+        )?;
+        self.command =
+            Some(RamBuffer::allocate(4, command_bytes, 4096).map_err(|_| Error::Capacity)?);
+        for i in 0..MAPS {
+            let (id, bytes, align) = if i == 1 {
+                let id = space
+                    .allocate(Kind::Program, Tier::Vram, self.local_bytes, ZERO_BYTES)
+                    .map_err(|e| {
+                        self.mmu_error = Some(e);
+                        Error::Capacity
+                    })?;
+                (id, self.local_bytes, ZERO_BYTES)
+            } else {
+                let ram = match i {
+                    0 => self.templates.as_ref().unwrap(),
+                    2 => self.zero.as_ref().unwrap(),
+                    _ => self.command.as_ref().unwrap(),
+                };
+                (
+                    ram.object(),
+                    ram.physical().bytes,
+                    if i == 2 { ZERO_BYTES } else { 4096 },
+                )
+            };
+            let slot = &mut *self.slots.add(i);
+            slot.id = Some(id);
+            slot.reservation = Some(space.reserve(bytes, align).map_err(|e| {
+                self.mmu_error = Some(e);
+                Error::Capacity
+            })?);
+        }
+        Ok(())
+    }
+    fn own(&self) -> usize {
+        self.upstream.len() + 2
+    }
+    unsafe fn mapping(&self, i: usize) -> Result<&'static Mapping> {
+        (*self.slots.add(i))
+            .mapped
+            .as_ref()
+            .map(|m| m.mapping())
+            .ok_or(Error::State)
+    }
+    /// The exact leased special windows; not physical pointers or topology facts.
+    pub fn windows(&self) -> Result<DriverWindows> {
+        Ok(DriverWindows {
+            local: self.windows[0]
+                .as_ref()
+                .ok_or(Error::State)?
+                .range()
+                .address,
+            shared: self.windows[1]
+                .as_ref()
+                .ok_or(Error::State)?
+                .range()
+                .address,
+        })
+    }
+    /// Original LocalStorage contract over its retained actual backing Mapping.
+    pub fn local(&self) -> Result<LocalStorage> {
+        unsafe {
+            let m = self.mapping(1)?;
+            Ok(LocalStorage {
+                address: m.virtual_address(),
+                bytes: m.bytes(),
+                bytes_per_thread: self.local_thread,
+                tpc_slots: 512,
+            })
+        }
+    }
+    /// One map/fence or original initialization Step action per owner pass.
+    pub fn poll(&mut self, space: &mut Space<'_>, now: u64) -> Result<bool> {
+        if let Some(e) = self.failed {
+            return Err(e);
+        }
+        if self.done {
+            return Ok(true);
+        }
+        if now.saturating_sub(self.started) > 120_000_000_000 {
+            self.failed = Some(Error::Quarantined);
+            if let Some(s) = self.step.as_mut() {
+                s.quarantine();
+            }
+            return Err(Error::Quarantined);
+        }
+        let r = unsafe { self.advance(space) };
+        if let Err(e) = r {
+            self.failed = Some(e);
+            if let Some(s) = self.step.as_mut() {
+                if !s.is_drained() {
+                    s.quarantine();
+                }
+            }
+        }
+        r
+    }
+    unsafe fn advance(&mut self, space: &mut Space<'_>) -> Result<bool> {
+        if self.mapped < MAPS {
+            let slot = &mut *self.slots.add(self.mapped);
+            if let Some(p) = slot.pending.take() {
+                match p.finish(space) {
+                    Ok(m) => {
+                        slot.mapped = Some(m);
+                        self.mapped += 1;
+                    }
+                    Err((memory::Error::Busy, p)) => slot.pending = Some(p),
+                    Err((e, p)) => {
+                        slot.pending = Some(p);
+                        self.mmu_error = Some(e);
+                        return Err(Error::Engine);
+                    }
+                }
+            } else {
+                let r = slot.reservation.take().ok_or(Error::State)?;
+                match space.map(slot.id.ok_or(Error::State)?, r) {
+                    Ok(p) => slot.pending = Some(p),
+                    Err((e, r)) => {
+                        slot.reservation = Some(r);
+                        self.mmu_error = Some(e);
+                        return Err(Error::Engine);
+                    }
+                }
+            }
+            return Ok(false);
+        }
+        if self.step.is_none() {
+            self.prepare_step()?;
+        }
+        let step = self.step.as_mut().unwrap();
+        let device = self.device.as_mut().ok_or(Error::State)?;
+        if let Some(c) = device.poll()? {
+            step.complete(0, c)?;
+        }
+        if step.status() != Status::Complete {
+            step.post_ready(&mut [device])?;
+            return Ok(false);
+        }
+        let n = step.drained_node(0)?;
+        if step.id() != self.id
+            || !step.batch().is_empty()
+            || n.device != 0
+            || !matches!(n.op,Op::Gpu{program,segment:0,bindings}if program==self.model.facts().key&&bindings==self.id)
+        {
+            return Err(Error::Stale);
+        }
+        self.done = true;
+        Ok(true)
+    }
+    unsafe fn prepare_step(&mut self) -> Result<()> {
+        for (i, m) in self.upstream.iter().enumerate() {
+            self.refs.add(i).write(*m);
+        }
+        let own = self.own();
+        for (i, m) in self.tensors.iter().enumerate() {
+            self.refs.add(self.upstream.len() + i).write(*m);
+        }
+        for i in 0..MAPS {
+            self.refs.add(own + i).write(self.mapping(i)?);
+        }
+        let maps: &'static [&'static Mapping] = core::slice::from_raw_parts(self.refs, own + MAPS);
+        let windows = self.windows()?;
+        let templates = self.templates.as_ref().unwrap();
+        let mut offset = 0;
+        // Only the genuine Uploaded owner constructs kernel templates/functions.
+        for i in 0..self.uploaded.layout().modules {
+            let info = self.uploaded.module(i).map_err(|e| {
+                self.entry_error = Some(e);
+                Error::Invalid
+            })?;
+            if info.source.function_only {
+                let f = self.uploaded.function(i).map_err(|e| {
+                    self.entry_error = Some(e);
+                    Error::Invalid
+                })?;
+                self.functions.add(self.function_count).write(f);
+                self.function_count += 1;
+            } else {
+                let (start, end) = region(offset, 1, info.template_bytes, 256)?;
+                offset = end;
+                let cpu = core::slice::from_raw_parts_mut(
+                    templates.pointer().add(start),
+                    info.template_bytes,
+                );
+                let entry = self
+                    .uploaded
+                    .entry(i, cpu, maps[own].virtual_address() + start as u64, &windows)
+                    .map_err(|e| {
+                        self.entry_error = Some(e);
+                        Error::Invalid
+                    })?;
+                self.entries.add(self.entry_count).write(entry);
+                self.entry_count += 1;
+            }
+        }
+        if offset != self.templates_bytes {
+            return Err(Error::Stale);
+        }
+        let registry = Registry {
+            entries: core::slice::from_raw_parts(self.entries, self.entry_count),
+            functions: core::slice::from_raw_parts(self.functions, self.function_count),
+        };
+        self.model.validate_registry(registry).map_err(|e| {
+            self.entry_error = Some(e);
+            Error::Invalid
+        })?;
+        self.local()?.layout().map_err(|e| {
+            self.entry_error = Some(e);
+            Error::Invalid
+        })?;
+        let command = self.command.as_ref().unwrap();
+        let signal_offset = command.physical().bytes - 4;
+        let signal = &*command
+            .pointer()
+            .add(signal_offset as usize)
+            .cast::<UnsafeCell<u32>>();
+        ptr::write_volatile(signal.get(), 0);
+        let release = maps[own + 3].virtual_address() + signal_offset;
+        let mut offset = 0;
+        for i in 0..self.copy_count {
+            let bytes = (self.local_bytes - offset).min(ZERO_BYTES) as u32;
+            self.copies.add(i).write(DmaCopy {
+                source: maps[own + 2].virtual_address(),
+                destination: maps[own + 1].virtual_address() + offset,
+                release,
+                bytes,
+                value: 1,
+            });
+            offset += bytes as u64;
+        }
+        let words = dma::batch(
+            core::slice::from_raw_parts(self.copies, self.copy_count),
+            core::slice::from_raw_parts_mut(
+                command.pointer().cast::<u32>(),
+                signal_offset as usize / 4,
+            ),
+        )
+        .map_err(|e| {
+            self.entry_error = Some(e);
+            Error::Invalid
+        })?;
+        let key = Key {
+            program: self.model.facts().key,
+            segment: 0,
+            bindings: self.id,
+        };
+        let submission = Submission::copy(
+            key,
+            maps[own + 3].virtual_address(),
+            words as u32,
+            signal,
+            1,
+            maps,
+        )?;
+        let Taken {
+            id,
+            rm_handle,
+            channel,
+        } = self.taken.take().ok_or(Error::State)?;
+        let device = match GpuDevice::new(
+            channel,
+            &[],
+            core::slice::from_raw_parts_mut(self.flights, self.depth),
+        ) {
+            Ok(d) => d,
+            Err((e, channel)) => {
+                self.taken = Some(Taken {
+                    id,
+                    rm_handle,
+                    channel,
+                });
+                return Err(e);
+            }
+        };
+        self.device = Some(device);
+        self.device.as_mut().unwrap().prepare(submission)?;
+        self.step = Some(Step::new(
+            self.id,
+            &[Node {
+                device: 0,
+                op: Op::Gpu {
+                    program: key.program,
+                    segment: 0,
+                    bindings: key.bindings,
+                },
+                after: &[],
+            }],
+            &[],
+        )?);
+        Ok(())
+    }
+    /// Actual retained registry only after all templates and local data fences.
+    pub fn registry(&self) -> Result<Registry<'static>> {
+        if !self.done || self.failed.is_some() {
+            return Err(Error::State);
+        }
+        unsafe {
+            Ok(Registry {
+                entries: core::slice::from_raw_parts(self.entries, self.entry_count),
+                functions: core::slice::from_raw_parts(self.functions, self.function_count),
+            })
+        }
+    }
+    /// Exact original model; this reference creates no Instance or admission.
+    pub fn model(&self) -> &'static Model<'static> {
+        self.model
+    }
+    /// Original immutable Mapping references for final Binding validation.
+    pub fn mappings(&self) -> Result<&'static [&'static Mapping]> {
+        if !self.done || self.failed.is_some() {
+            return Err(Error::State);
+        }
+        unsafe { Ok(core::slice::from_raw_parts(self.refs, self.own() + MAPS)) }
+    }
+    /// Same logical Core registry Instance, retained from the one Image reader.
+    pub fn instance(&self) -> u64 {
+        self.instance
+    }
+    /// Real full initialization Step, not a reconstructed or empty Ready flag.
+    pub fn completed_step(&self) -> Result<&Step<'static, 1, 0>> {
+        if !self.done {
+            return Err(Error::State);
+        }
+        self.step.as_ref().ok_or(Error::State)
+    }
+    /// Charged local byte footprint for serial accounting; not readiness.
+    pub fn local_bytes(&self) -> u64 {
+        self.local_bytes
+    }
+    /// Exact retained admission/map diagnostics.
+    pub fn errors(&self) -> (usize, Option<memory::Error>, Option<gpu::Error>) {
+        (self.mapped, self.mmu_error, self.entry_error)
+    }
+    /// Only actual complete work permits handing the same channel forward.
+    pub fn take_channel(&mut self) -> Result<Taken<'c>> {
+        if !self.done || self.failed.is_some() {
+            return Err(Error::State);
+        }
+        let device = self.device.take().ok_or(Error::State)?;
+        match device.into_channel() {
+            Ok(channel) => Ok(Taken {
+                id: self.queue,
+                rm_handle: self.rm_handle,
+                channel,
+            }),
+            Err(d) => {
+                self.device = Some(d);
+                Err(Error::State)
+            }
+        }
+    }
+}

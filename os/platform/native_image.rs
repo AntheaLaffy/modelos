@@ -426,3 +426,6 @@ pub mod upload;
 
 /// Original module relocation and actual code-upload fence.
 pub mod code;
+
+/// Actual entry templates and initialized shader-local backing.
+pub mod resources;
