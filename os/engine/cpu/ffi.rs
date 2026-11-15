@@ -25,6 +25,10 @@ extern "C" {
     #[link_name = "_ZN6strata7kernels3cpu20iq4nl256_down_rows_vEiPKhmiPKPKviPKPfii"]
     pub fn iq_down(variant: i32, blob: *const u8, row: usize, n: i32,
         input: *const *const c_void, nt: i32, output: *const *mut f32, first: i32, end: i32);
+    #[link_name = "mos_strata_ggml_vec_dot_iq4_nl_q8_0"]
+    pub fn iq_down_one(n: i32, output: *mut f32, output_stride: usize,
+        weights: *const c_void, weight_stride: usize, input: *const c_void,
+        input_stride: usize, rows: i32);
     #[link_name = "_ZN6strata7kernels3cpu19act_quant_q8_1_avx2EPKfiRNS1_4ActQE"]
     pub fn quantize_q2(input: *const f32, n: i32, output: *mut c_void);
     #[link_name = "_ZN6strata7kernels3cpu27q2_0_gguf_rows_multi_avx2_vEbPKhmiPKPKNS1_4ActQEiPKPfii"]

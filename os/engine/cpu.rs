@@ -96,6 +96,7 @@ pub struct Expert<'a> {
     hidden: &'a mut [f32],
     output: &'a mut [f32],
     tokens: usize,
+    routed_tokens: Option<usize>,
 }
 impl<'a> Expert<'a> {
     pub fn new(format: Format, blob: &'a [u8], input: &'a [f32], output: &'a mut [f32],
@@ -113,7 +114,15 @@ impl<'a> Expert<'a> {
             || hidden_quantized.as_ptr() as usize % layout.hidden_alignment != 0 {
             return Err(Error::Invalid);
         }
-        Ok(Self { format, layout, blob, input, activation, hidden_quantized, hidden, output, tokens })
+        Ok(Self { format, layout, blob, input, activation, hidden_quantized, hidden, output, tokens, routed_tokens: None })
+    }
+    /// Retain the original Expert group size even when queue Ops split tokens.
+    /// Strata's default IQ4_NL down dispatch uses ggml below two routed tokens.
+    /// Without this metadata the explicit multi-token entry remains selected.
+    pub fn with_routed_tokens(mut self, tokens: usize) -> Result<Self> {
+        if tokens == 0 || tokens > self.tokens { return Err(Error::Invalid); }
+        self.routed_tokens = Some(tokens);
+        Ok(self)
     }
     pub fn output(&self) -> &[f32] { &self.output[..self.tokens * self.format.input] }
     pub fn hidden(&self) -> &[f32] { &self.hidden[..self.tokens * self.format.hidden] }
@@ -169,6 +178,15 @@ impl<'a> Expert<'a> {
                 } else if down {
                     if self.format.down == 42 { ffi::q2_down(false, blob.add(2 * up), self.layout.down_row_bytes,
                         (self.format.hidden / abi::Q2_BLOCK) as i32, input.as_ptr(), count as i32, output.as_ptr(), r0, r1); }
+                    else if self.routed_tokens == Some(1) {
+                        for t in 0..count {
+                            for r in r0..r1 {
+                                ffi::iq_down_one(self.format.hidden as i32, output[t].add(r as usize), 0,
+                                    blob.add(2 * up + r as usize * self.layout.down_row_bytes).cast(), 0,
+                                    input[t], 0, 1);
+                            }
+                        }
+                    }
                     else { ffi::iq_down(0, blob.add(2 * up), self.layout.down_row_bytes, self.format.hidden as i32,
                         input.as_ptr(), count as i32, output.as_ptr(), r0, r1); }
                 } else if count == 1 && self.format.gate_up != 23 {

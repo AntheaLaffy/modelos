@@ -123,6 +123,14 @@ impl<'a> Layer<'a> {
     pub fn pairs(&self) -> usize {
         self.ids.len()
     }
+    /// Original group cardinality for registration, independent of Op splitting.
+    /// A GPU Expert has no CPU group and cannot be registered here.
+    pub fn routed_tokens(&self, expert: u32) -> Result<usize> {
+        if self.placements.get(expert as usize) != Some(&Placement::Cpu) {
+            return Err(Error::Invalid);
+        }
+        Ok(self.ids.iter().filter(|&&id| id == expert).count())
+    }
     /// GPU pairs remain in their original slots and yield no CPU Op. Repeated
     /// Expert IDs in different token rows share a registered read-only blob,
     /// while each Op addresses a distinct token's output/scratch row.
@@ -182,6 +190,9 @@ mod tests {
         let weights = [0.75, 0.25, 0.4, 0.6];
         let layer = Layer::new(2, 2, &ids, &weights, &placement, &bindings).unwrap();
         assert_eq!((layer.rows(), layer.top_k(), layer.pairs()), (2, 2, 4));
+        assert_eq!(layer.routed_tokens(2).unwrap(), 2);
+        assert_eq!(layer.routed_tokens(0).unwrap(), 1);
+        assert!(layer.routed_tokens(1).is_err());
         let mut queue = CpuQueue::<2>::new();
         let (mut owner, mut worker) = queue.split().unwrap();
         let mut record = Recorder {

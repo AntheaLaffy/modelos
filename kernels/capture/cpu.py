@@ -113,11 +113,12 @@ with (state/'cpu-build.lock').open('a') as lock:
             '_ZN6strata7kernels3cpu20iq4nl256_down_rows_vEiPKhmiPKPKviPKPfii',
             '_ZN6strata7kernels3cpu23iq256_gu_rows_exact_oneEiPKhmmiPKvPfii',
             '_ZN6strata7kernels3cpu27q2_0_gguf_rows_multi_avx2_vEbPKhmiPKPKNS1_4ActQEiPKPfii',
+            'ggml_vec_dot_iq4_nl_q8_0',
             'quantize_row_q8_0') for part in ('-u', symbol)],
         *(str(x) for x in objects),
         '-o', str(linked)], check=True, env=env)
     names = ['getenv', 'atoi', 'strtol', '__cxa_guard_acquire', '__cxa_guard_release', '__cxa_guard_abort',
-             'ggml_abort', 'quantize_row_q8_0', 'expf', '__exp2f_data',
+             'ggml_abort', 'quantize_row_q8_0', 'ggml_vec_dot_iq4_nl_q8_0', 'expf', '__exp2f_data',
              '__math_oflowf', '__math_uflowf', '__math_xflowf']
     symbols = {line.split()[0] for line in subprocess.check_output(['nm', '-P', str(linked)], text=True).splitlines() if line.split()}
     command = ['objcopy']
