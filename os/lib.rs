@@ -18,7 +18,8 @@ pub mod disk;
 /// BARs and poll real rings. A lib test supplies its own transport.
 #[cfg(feature = "kernel")]
 pub mod nic;
-#[cfg(feature = "kernel")]
+/// The serving pass's `Transport`, which the kernel build implements over
+/// the NIC. Only the trait is device-free, so the module is in every build.
 pub mod net;
 pub mod pci;
 pub mod server;

@@ -12,21 +12,8 @@ use crate::server::stage::{Connection, Phase};
 use crate::server::body::{self, Request};
 use crate::server::event;
 use crate::server::http::{self, Progress, Route};
+pub use crate::net::Transport;
 use crate::{Error, Result};
-
-/// The transport a serving pass reads and writes. The production
-/// implementation is the NIC crate's `mos_net_*` ABI; a test supplies bytes.
-pub trait Transport {
-    /// Next connection whose socket is accepted, if any.
-    fn accept(&mut self) -> Option<u32>;
-    /// Bytes readable on a connection, into `out`. `Ok(0)` is the peer's EOF,
-    /// `Err(Again)` is nothing yet.
-    fn read(&mut self, index: u32, out: &mut [u8]) -> Result<usize>;
-    /// Write `bytes` to a connection.
-    fn write(&mut self, index: u32, bytes: &[u8]) -> Result<usize>;
-    /// Whether nothing more will arrive on this connection.
-    fn eof(&mut self, index: u32) -> bool;
-}
 
 /// Read what arrived, and parse a head when it is complete.
 ///
