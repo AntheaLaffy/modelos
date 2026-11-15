@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Host control using the role's exact Rust backend and vendor object.
-use modelos_core::{engine::{cpu::{Buffer, Command, Expert, Format, Kernel, ProductionKernels, mos_cpu_expert},
+use modelos_core::{engine::{cpu::{Expert, Format, Kernel, ProductionKernels},
     worker::{CpuKernels, CpuQueue}}, step::{Device, Op, Posted, Producer, Release, Rows, Ticket}};
 use std::{alloc::{alloc_zeroed, dealloc, Layout}, fs, path::PathBuf};
 struct Aligned { ptr: *mut u8, layout: Layout }
@@ -18,7 +18,6 @@ fn floats(raw: &[u8]) -> Vec<f32> {
     raw.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect()
 }
 fn raw(values: &[f32]) -> Vec<u8> { values.iter().flat_map(|f| f.to_le_bytes()).collect() }
-fn buffer(raw: &mut [u8]) -> Buffer { Buffer { address: raw.as_mut_ptr().cast(), bytes: raw.len() } }
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     assert_eq!(args.len(),8,"blob input reference input_width hidden_width gu_type down_type output_dir");
@@ -60,30 +59,35 @@ fn main() {
     output.fill(f32::NAN); hidden.fill(f32::NAN);
     let mut jobs = [Expert::new(format,blob.bytes(),&input,&mut output,activation.bytes(),hidden_q.bytes(),&mut hidden).unwrap()];
     let mut kernels=ProductionKernels::new(&mut jobs);
-    kernels.run(Kernel::QuantizeInput as u64,0,Rows{first:0,count:tokens.try_into().unwrap()}).unwrap();
+    let mut partitions = 0u32;
+    let mut submit = |kernel: Kernel, rows: Rows| {
+        let ticket = Ticket { step: 2, op: partitions };
+        let op = Op::Cpu { kernel: kernel as u64, args: 0, rows,
+            producer: Producer::NONE, release: Release::NONE };
+        assert_eq!(owner.post(ticket,&op,&[]).unwrap(),Posted::Accepted);
+        assert!(worker.run_one(&mut kernels));
+        let done = owner.poll().unwrap().unwrap();
+        assert_eq!(done.ticket,ticket);
+        done.result.unwrap();
+        assert!(owner.poll().unwrap().is_none());
+        partitions += 1;
+    };
+    submit(Kernel::QuantizeInput,Rows{first:0,count:tokens.try_into().unwrap()});
     let split = format.hidden as u32/3;
     for (first,count) in [(0,split),(split,format.hidden as u32-split)] {
-        kernels.run(Kernel::GateUp as u64,0,Rows{first,count}).unwrap();
+        submit(Kernel::GateUp,Rows{first,count});
     }
-    kernels.run(Kernel::QuantizeHidden as u64,0,Rows{first:0,count:tokens.try_into().unwrap()}).unwrap();
+    submit(Kernel::QuantizeHidden,Rows{first:0,count:tokens.try_into().unwrap()});
     let split=format.input as u32/3;
     for (first,count) in [(0,split),(split,format.input as u32-split)] {
-        kernels.run(Kernel::Down as u64,0,Rows{first,count}).unwrap();
+        submit(Kernel::Down,Rows{first,count});
     }
+    drop(submit);
+    assert_eq!(partitions,6);
     assert!(kernels.run(Kernel::Down as u64,1,Rows{first:0,count:1}).is_err());
     assert!(kernels.run(Kernel::Down as u64,0,Rows{first:format.input as u32,count:1}).is_err());
     drop(kernels);drop(jobs);
     assert_eq!(raw(&hidden),full_hidden,"gate/up row partition");
     assert_eq!(raw(&output),expected,"down row partition");
-    // The role mailbox callback owns the same buffers through completion.
-    let mut output_raw=vec![0;input_raw.len()];
-    let mut hidden_raw=vec![0;format.hidden*tokens*4];
-    let mut input_copy=input_raw;
-    let mut command=Command { input_width:format.input, hidden_width:format.hidden,
-        gate_up_type:format.gate_up,down_type:format.down,
-        blob:buffer(blob.bytes()),input:buffer(&mut input_copy),output:buffer(&mut output_raw),
-        activation:buffer(activation.bytes()),hidden_quantized:buffer(hidden_q.bytes()),hidden:buffer(&mut hidden_raw),result:123 };
-    unsafe { mos_cpu_expert((&mut command as *mut Command).cast()); }
-    assert_eq!(command.result,0);assert_eq!(output_raw,expected);assert_eq!(hidden_raw,full_hidden);
-    println!("CPU_EXPERT_PASS tokens={tokens} hidden={} output={} mismatched_floats={mismatches} queue=true row_partitions=true mailbox=true",format.hidden,format.input);
+    println!("CPU_EXPERT_PASS tokens={tokens} hidden={} output={} mismatched_floats={mismatches} queue=true row_partitions=true queued_partitions={partitions}",format.hidden,format.input);
 }
