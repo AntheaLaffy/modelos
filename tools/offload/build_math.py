@@ -61,6 +61,9 @@ def emit_abi(destination):
         expressions[name.upper() + '_BYTES'] = 'sizeof(block_' + name + ')'
     unit = '#include "strata/kernels/cpu/expert.hpp"\n#define GGML_COMMON_DECL_CPP\n#include "ggml-common.h"\n'
     unit += 'extern "C" {\n' + ''.join('char abi_' + k + '[' + v + '];\n' for k, v in expressions.items()) + '}\n'
+    for header in (source/"include/strata/kernels/cpu/expert.hpp", source/"include/strata/core/geometry.hpp",
+                   source/"third_party/ggml/ggml-common.h", ggml/"src/ggml-common.h"):
+        print("cargo:rerun-if-changed="+str(header), flush=True)
     obj = destination.with_suffix('.o')
     subprocess.run(['g++', '-std=c++20', *('-I'+str(x) for x in includes),
                     '-x', 'c++', '-c', '-', '-o', str(obj)], input=unit, text=True, check=True, env=env)

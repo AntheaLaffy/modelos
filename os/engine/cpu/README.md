@@ -1,0 +1,31 @@
+# Production CPU Experts
+
+`cpu.rs` is the public interface. `Expert` borrows one packed weight blob,
+input rows, exclusive scratch and output. `Format::layout` derives byte spans
+and alignment from the admitted dimensions and the vendor ABI. The build
+extracts Q2 scratch capacity and layout from the unchanged production headers;
+no vendor geometry is repeated in Rust.
+
+A worker owns a `ProductionKernels` table until its last completion. `Op::Cpu`
+uses `Kernel` as its kernel ID and the table index as `args`. `Expert` operates
+on token rows; `GateUp` and `Down` operate on projection row ranges, with
+`QuantizeInput` and `QuantizeHidden` between phases. Every phase calls the same
+Strata or ggml production function. Results are unweighted Expert outputs;
+the routing combine belongs to the caller.
+
+`Command` and `mos_cpu_expert` expose that backend to the platform's existing
+function mailbox. The owner retains the descriptor, mappings and exclusive
+buffers until the mailbox completes. Role-core initialization enables vector
+state once. The callback performs no allocation or task/FPU transition.
+
+`tools/offload/build_math.py` compiles the unchanged NVFP4, IQ, Q2 and ggml
+translation units, with musl's production `expf`. The canonical builder merges
+that object into the sole role runtime. Rust supplies the C++ local-static
+synchronization and the role's fixed AVX2/no-gather/no-environment policy.
+
+The host numerical control is the `cpu-expert-check` example in `tests/`.
+It checks a real packed Expert against retained reference bytes, runs the
+original CPU queue and row partitions, and exercises the mailbox callback.
+`tests/cpu_expert.py` supplies the numerical helper to the unified boot entry;
+fixture data and comparisons stay outside the runtime. A host pass does not
+qualify a real guest, GPU arithmetic or a full model request.
