@@ -19,3 +19,10 @@ use; kernel type/symbol checks alone do not qualify those boundaries.
 System catalogue after its small metadata reads. It does not reinterpret the
 NVMe MBR as MOSNAT01 or publish a model binding from a name. The original
 System remains held for subsequent bootstrap and model activation.
+
+`Initialize::poll` now runs from each existing entry owner pass. Its exact
+charged Load/RAM-view frame follows actual payload/arena counts. Each original
+Move has a real Step; only its whole completion permits bounded logical CRC.
+Immutable Program/tokenizer payloads stay out of writable bootstrap RAM ports.
+After all checks, Program parsing and arena views borrow these same owners.
+The remaining GPU and Native stages are not logged as completed placeholders.

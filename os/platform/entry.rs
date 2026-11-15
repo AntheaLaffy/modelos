@@ -150,7 +150,7 @@ mod kernel_entry {
         // This is the firmware System Image's original owner, not a Native
         // model Image. Preserve even partial failed resources through reboot.
         let mut system = None;
-        for stage in crate::platform::boot::Stage::ALL {
+        for stage in [crate::platform::boot::Stage::ImageMetadata] {
             if boot.enter(stage, envelope::role_now_ns()).is_err() {
                 let failed = boot.fail(envelope::role_now_ns());
                 puts(c"ROLE_STARTUP failed=\n");
@@ -191,10 +191,40 @@ mod kernel_entry {
                 }
             }
         }
-        // Borrowed payloads/queues will use this same original System during
-        // GpuBootRestore. No model is published ready merely from its header.
-        let _system = system;
+        // Bootstrap initialization shares the SAME owner passes with the
+        // control plane. No second queue/worker loop blocks HTTP while loading.
+        let mut initialization = if boot.failed.is_none() {
+            system
+                .as_mut()
+                .and_then(|system| system.take_parts(u32::MAX).ok())
+                .map(|parts| crate::platform::system::Initialize::new(parts, 1))
+        } else {
+            None
+        };
+        let mut payloads_done = false;
         loop {
+            if !payloads_done {
+                if let Some(Ok(loads)) = initialization.as_mut() {
+                    match loads.poll() {
+                        Ok(true) => {
+                            payloads_done = true;
+                            puts(c"ROLE_BOOT_PAYLOADS fenced_crc_complete\n");
+                        }
+                        Ok(false) => {}
+                        Err(code) => {
+                            payloads_done = true;
+                            boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_BOOT_PAYLOADS_ERROR code=");
+                            envelope::role_hex(code as u64);
+                            puts(c"\n");
+                        }
+                    }
+                } else if initialization.is_some() {
+                    payloads_done = true;
+                    boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_BOOT_PAYLOADS prepare_error; owners_retained\n");
+                }
+            }
             if !crate::engine::owner_loop::pass_once(envelope::role_now_ns()) {
                 core::hint::spin_loop();
             }

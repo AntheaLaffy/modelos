@@ -281,7 +281,8 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
     // CRC polls. Padding is transferred and retained but never checksummed.
     let data_bytes = 8193usize;
     p64(&mut b, 32 + 16, data_bytes as u64);
-    p64(&mut b, 32 + 40 + 24, b.len() as u64 / 512 + 17);
+    let payload_sector = b.len() as u64 / 512;
+    p64(&mut b, 32 + 40 + 24, payload_sector + 17);
     let pattern: Vec<u8> = (0..data_bytes).map(|i| (i % 251) as u8).collect();
     p32(&mut b, 32 + 32, crc(&pattern));
     p32(&mut b, 32 + 40 + 32, crc(&vec![0x37; 512]));

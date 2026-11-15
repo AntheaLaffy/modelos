@@ -207,3 +207,7 @@ impl<S: ImageSource + BlockQueue> System<S> {
         })
     }
 }
+
+mod initialize;
+/// Same original disk activation, advanced by the existing owner passes.
+pub use initialize::Initialize;
