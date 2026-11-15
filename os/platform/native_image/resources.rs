@@ -846,6 +846,8 @@ impl<'c> Resources<'c> {
     pub fn errors(&self) -> (usize, Option<memory::Error>, Option<gpu::Error>) {
         (self.mapped, self.mmu_error, self.entry_error)
     }
+    /// Actual inherited FIFO depth, used only for retained Flight records.
+    pub fn channel_depth(&self) -> usize { self.depth }
     /// Only actual complete work permits handing the same channel forward.
     pub fn take_channel(&mut self) -> Result<Taken<'c>> {
         if !self.done || self.failed.is_some() {

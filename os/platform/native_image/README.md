@@ -1,23 +1,22 @@
 # Selected Native Image
 
-`NativeImage::open` retains the selected catalogue attachment and advances its
-header/directory reads through the original DiskDevice/Move/Step in the one
-entry owner loop. Directory allocation comes from the actual header, without a
-fixed catalogue buffer. `take_parts` hands the same namespace/reader and pins
-to body activation once. No Instance or model Ready is published by metadata.
+`NativeImage::open` reads the selected Image through one retained virtio-blk
+reader and the original DiskDevice/Move/Step. Its admitted header sizes the
+directory. The handoff registers one logical Instance, which stays Activating.
+Body, tensor and module upload, and Resources retain that same reader/identity.
 
-Depends on flash's one virtio-blk transport, original ObjectMemory/pins and
-read-only ExtentQueue projection. Read-only source domains start at3; System0
-and cache2 stay separate. Source/targets and partial failed resources remain
-owned through actual DMA or reset. No Drop frees, source copies or second loop.
+`Acceptance::poll` completes the original MMU tickets for charged coherent
+command Objects and calls `owner::bind_image_activation` with Resources' actual
+complete initialization Step. It transfers the original compute Channel and
+compiler to that Instance. Driver windows are leased VA apertures; the first
+model Program still has to bind the context. Binding alone is no model output.
 
-Use the canonical kernel-feature build and the actual GPU boot continuation.
-Existing DiskDevice/extent CPU fixtures cover the reused mechanism; physical
-model-header/directory first use passed in the real `native-image-r1` guest.
-Weights, original module upload, KV and actual Binding remain later fences.
+This adapter depends on the original Memory/Space/MMU/Channel/Program ports.
+Source domains start at3; System0 and cache2 stay separate. Partial resources,
+refused Bindings and accepted readers remain retained through actual drainage
+or reset; there is no second allocator, transport, cache or owner loop.
 
-The metadata handoff registers the selected Image once through the original
-Core registry, using its admitted envelope, name and exact weights footprint.
-Parts, Body and Code retain that same Instance identity. Its state stays
-Activating with no native resources; only the later real initialization Step
-and bind_image_activation may make it ready. No second Instance is created.
+Use the kernel-feature subset and `qwen_native_program` single-request case.
+Real `native-resources-r4` confirms registration, original uploaded modules,
+local/KV initialization and coherent inputs. The new command binding and model
+execution need their own actual guest receipt; CPU tests do not qualify them.

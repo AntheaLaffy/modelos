@@ -188,6 +188,9 @@ mod kernel_entry {
         let mut native_resources = None;
         let mut native_resources_started = false;
         let mut native_resources_done = false;
+        let mut native_acceptance = None;
+        let mut native_acceptance_started = false;
+        let mut native_acceptance_done = false;
         loop {
             if !disk_done {
                 let polled = match disk_startup.as_mut().unwrap() {
@@ -770,6 +773,52 @@ mod kernel_entry {
                                     envelope::role_hex(e as u64);
                                 }
                             }
+                            puts(c"; owners_retained\n");
+                        }
+                    }
+                }
+            }
+            if native_resources_done && !native_acceptance_started {
+                if let (Some(Ok(resources)), Some(Ok(space))) = (native_resources.as_ref(), gpu_space.as_mut()) {
+                    if resources.completed_step().is_ok() {
+                        native_acceptance_started = true;
+                        native_acceptance = Some(crate::platform::native_image::acceptance::Acceptance::new(
+                            resources, space, envelope::role_now_ns()));
+                    }
+                }
+            }
+            if !native_acceptance_done {
+                if let (Some(acceptance), Some(Ok(resources)), Some(Ok(space))) =
+                    (native_acceptance.as_mut(), native_resources.as_mut(), gpu_space.as_mut()) {
+                    match acceptance {
+                        Ok(a) => match a.poll(resources, space, envelope::role_now_ns()) {
+                            Ok(true) => {
+                                native_acceptance_done = true;
+                                puts(c"ROLE_NATIVE_ACCEPTANCE bound instance=");
+                                envelope::role_hex(a.instance());
+                                puts(c" descriptor_bytes=");
+                                envelope::role_hex(a.layout().descriptors as u64);
+                                puts(c" push_words=");
+                                envelope::role_hex(a.layout().push_words as u64);
+                                puts(c"; context_and_model_execution_pending\n");
+                            }
+                            Ok(false) => {}
+                            Err(e) => {
+                                native_acceptance_done = true;
+                                boot.fail(envelope::role_now_ns());
+                                puts(c"ROLE_NATIVE_ACCEPTANCE bind_error code=");
+                                envelope::role_hex(e as u64);
+                                let (index, mmu) = a.errors();
+                                puts(c" map_index="); envelope::role_hex(index as u64);
+                                if let Some(e) = mmu {puts(c" mmu_code=");envelope::role_hex(e as u64);}
+                                puts(c"; owners_retained\n");
+                            }
+                        },
+                        Err((e, _retained)) => {
+                            native_acceptance_done = true;
+                            boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_NATIVE_ACCEPTANCE prepare_error code=");
+                            envelope::role_hex(*e as u64);
                             puts(c"; owners_retained\n");
                         }
                     }

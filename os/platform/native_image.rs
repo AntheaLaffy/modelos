@@ -429,3 +429,6 @@ pub mod code;
 
 /// Actual entry templates and initialized shader-local backing.
 pub mod resources;
+
+/// Fenced coherent command storage and same-Instance native binding.
+pub mod acceptance;
