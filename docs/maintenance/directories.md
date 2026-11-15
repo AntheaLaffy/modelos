@@ -19,7 +19,7 @@ jobs cannot be enumerated from Git, so compatibility paths remain.
 | `kernels` | active | `kernels` | no external literal path found; 29 candidates | — |
 | `kernels/capture/recording` | active | `kernels/capture/recording` | no external literal path found; 7 candidates | hold |
 | `models` | active | `models` | no external literal path found; 11 candidates | — |
-| `os` | active | `os` | no external literal path found; 14 candidates | — |
+| `os` | active | `os` | no external literal path found; 13 candidates | — |
 | `os/server/text` | active | `os/server/text` | no external literal path found; 11 candidates | hold |
 | `references` | active | `references` | no external literal path found; 3 candidates | — |
 | `results` | active | `results` | no external literal path found; 179 candidates | — |

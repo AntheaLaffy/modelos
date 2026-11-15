@@ -1,5 +1,5 @@
 {
-  "source_commit": "125530210085f0d2a2b69264b33e52019a74bfac",
+  "source_commit": "e6eff205ceb3852d01529c6b3347b6654e0e7c3d",
   "directories": [
     {
       "path": ".cargo",
@@ -62,7 +62,7 @@
         "tools/dry_run_bench.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 570,
+      "document_consumer_count": 571,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -70,7 +70,7 @@
       "status": "active",
       "owner": "docs",
       "frozen": false,
-      "tracked_files": 1337,
+      "tracked_files": 1338,
       "code_consumers": [
         "bench/agreement.py",
         "bench/bench.py",
@@ -243,7 +243,7 @@
         "tools/host_client.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 1655,
+      "document_consumer_count": 1656,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -264,7 +264,7 @@
         "tools/dry_run_bench.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 994,
+      "document_consumer_count": 995,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -328,7 +328,7 @@
         "tools/build.py",
         "tools/training/optimizer.py"
       ],
-      "document_consumer_count": 1677,
+      "document_consumer_count": 1680,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -369,7 +369,7 @@
         "tools/training/reference.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 521,
+      "document_consumer_count": 522,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -396,7 +396,7 @@
       "status": "active",
       "owner": "models",
       "frozen": false,
-      "tracked_files": 69,
+      "tracked_files": 75,
       "code_consumers": [
         "eval/job.py",
         "eval/workers/prepare-resident.py",
@@ -411,7 +411,7 @@
         "tests/test_framework.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 286,
+      "document_consumer_count": 287,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -419,13 +419,12 @@
       "status": "active",
       "owner": "os",
       "frozen": false,
-      "tracked_files": 202,
+      "tracked_files": 200,
       "code_consumers": [
         "eval/workers/prepare-resident.py",
         "kernels/capture/environment/environment.py",
         "kernels/capture/mmq.py",
         "tests/owner.py",
-        "tests/qwen3.rs",
         "tests/rust_runtime.py",
         "tests/support/checkpoint.py",
         "tests/test_boot_catalogue.py",
@@ -437,7 +436,7 @@
         "tools/test_runtime.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 396,
+      "document_consumer_count": 399,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -460,7 +459,7 @@
         "tools/test_runtime.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 392,
+      "document_consumer_count": 395,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -475,7 +474,7 @@
         "os/gpu/runlist.rs"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 271,
+      "document_consumer_count": 272,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -566,11 +565,11 @@
         "kernels/capture/rotary.py",
         "kernels/capture/verify.py",
         "modelos",
+        "models/qwen3/execution/mod.rs",
         "models/qwen3/native/model.rs",
         "models/qwen3/native/workspace.rs",
         "models/qwen3/producer.py",
         "models/qwen3/test_producer.py",
-        "os/engine/model.rs",
         "os/gpu/access.rs",
         "os/gpu/bootstrap/execution.rs",
         "os/gpu/bootstrap/ports.rs",
@@ -578,7 +577,7 @@
         "os/gpu/program.rs",
         "os/gpu/rm.rs",
         "os/gpu/runlist.rs",
-        "os/net/mod.rs",
+        "os/net/device.rs",
         "os/net/stack.rs",
         "os/net/stack_tests.rs",
         "os/nic/mod.rs",
@@ -666,7 +665,7 @@
         "tools/training/reference.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 583,
+      "document_consumer_count": 584,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -717,7 +716,7 @@
         "tests/vllm_prefill128.rs"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 369,
+      "document_consumer_count": 370,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     }
   ]
