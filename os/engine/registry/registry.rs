@@ -49,19 +49,6 @@ pub unsafe fn get(id:u64)->Result<&'static mut Instance<Gpu>> {
     if !(*p).ready {return Err(Error::Quarantined);}
     Ok((*p).instance.assume_init_mut())
 }
-unsafe fn owned_name(context:*mut core::ffi::c_void)->Result<[u8;256]> {
-    extern "C" {fn mos_engine_instance_name(context:*mut core::ffi::c_void)->*const u8;}
-    let source=mos_engine_instance_name(context);
-    if source.is_null(){return Err(Error::Invalid);}
-    let mut name=[0;256];
-    // Match the existing posted-text name ABI. Source is a caller-held C
-    // string, copied while the admitted descriptor/context remains alive.
-    for i in 0..name.len(){
-        name[i]=source.add(i).read();
-        if name[i]==0{return if i!=0{Ok(name)}else{Err(Error::Invalid)};}
-    }
-    Err(Error::Invalid)
-}
 pub unsafe fn model_name(id:u64)->Result<*const core::ffi::c_char> {
     let p=find(id)?;if !(*p).ready{return Err(Error::Quarantined);}
     Ok(core::ptr::addr_of!((*p).name).cast())
@@ -109,28 +96,14 @@ pub unsafe fn prepare(image_hint:u64, policy:Policy,
     addr_of_mut!((*p).ready).write(false);addr_of_mut!(NEXT).write(id);
     let mut engine=Gpu::new();
     let prepared=prepare(&mut engine).and_then(|(key,image)| {
-        let format=if engine.context.is_null() {
-            image.format() as u32
-        } else {
-            owned_format(engine.context)?
-        };
-        let name=if engine.context.is_null() {
-            image.name()
-        } else {
-            owned_name(engine.context)?
-        };
+        // Format and name are the Image's own; nothing is asked of a context.
+        let format=image.format() as u32;
+        let name=image.name();
         engine.format = format;
-        // A model's Step builder says whether one Step may carry prompts and
-        // decode rows together; record it once, at creation.
-        extern "C" {fn mos_engine_instance_mixed(context:*mut core::ffi::c_void)->i32;}
-        engine.mixed = !engine.context.is_null()
-            && unsafe { mos_engine_instance_mixed(engine.context) } == 1;
-        extern "C" {fn mos_engine_instance_gather_ns(context:*mut core::ffi::c_void)->u64;}
-        engine.gather_ns = if engine.context.is_null() {
-            0
-        } else {
-            unsafe { mos_engine_instance_gather_ns(engine.context) }
-        };
+        // One Step carries ready prompts and ready decode rows together on a
+        // native device; the C answered exactly "not Graph and a GPU exists".
+        // Without a device there is no joint Step to carry them.
+        engine.mixed = engine.native.is_some();
         let storage=workspace(p,&image)?;Ok((key,image,name,format,storage))
     });
     let (image_key,image,name,format,storage)=match prepared {Ok(prepared)=>prepared,Err(error)=> {
@@ -149,31 +122,6 @@ pub unsafe fn prepare(image_hint:u64, policy:Policy,
     addr_of_mut!((*p).name).write(name);
     Instance::loaded_into((*p).instance.as_mut_ptr(),image,engine,policy,storage);
     addr_of_mut!((*p).ready).write(true);addr_of_mut!(HEAD).write(p);
-    Ok(id)
-}
-/// The caller retains the prepared engine unless this succeeds. Its Image
-/// activation and device/CPU fences finished before this ownership transfer.
-pub unsafe fn adopt(image_key:u64,image:Image,engine:Gpu,policy:Policy)->Result<u64> {
-    let format=owned_format(engine.context)?;
-    let name=owned_name(engine.context)?; // rejection leaves the caller's context owned
-    let id=(*addr_of!(NEXT)).checked_add(1).ok_or(Error::Capacity)?;
-    let mut owner=ObjectId{namespace:0,slot:0,generation:0};
-    checked(mos_role_ram_alloc(4,size_of::<Entry>() as u64,align_of::<Entry>() as u64,&mut owner))?;
-    let p=mos_owner_ram_address(owner,size_of::<Entry>() as u64).cast::<Entry>();
-    if p.is_null() {let _=mos_role_object_free(owner);return Err(Error::Engine);}
-    addr_of_mut!((*p).owner).write(owner);addr_of_mut!((*p).id).write(id);
-    addr_of_mut!((*p).workspace_owner).write(ObjectId{namespace:0,slot:0,generation:0});
-    addr_of_mut!((*p).workspace_bytes).write(0);
-    addr_of_mut!((*p).format).write(format);addr_of_mut!((*p).image).write(image_key);addr_of_mut!((*p).next).write(*addr_of!(HEAD));
-    addr_of_mut!((*p).name).write(name);
-    let storage=match workspace(p,&image) {Ok(storage)=>storage,Err(error)=> {
-        if free_workspace(p).is_ok()&&mos_role_object_free(owner)==0 {return Err(error);}
-        (*p).ready=false;(*p).failed=MaybeUninit::new(Gpu::new());
-        addr_of_mut!(NEXT).write(id);addr_of_mut!(HEAD).write(p);
-        return Err(Error::Quarantined);
-    }};
-    Instance::loaded_into((*p).instance.as_mut_ptr(),image,engine,policy,storage);
-    addr_of_mut!((*p).ready).write(true);addr_of_mut!(NEXT).write(id);addr_of_mut!(HEAD).write(p);
     Ok(id)
 }
 pub unsafe fn next(after:u64)->Result<Option<Info>> {

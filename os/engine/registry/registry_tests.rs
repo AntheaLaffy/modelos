@@ -61,10 +61,13 @@ fn workspace_charge_survives_failed_address_and_rejected_free() {unsafe {
     RAM.lock().unwrap().address_fail=false;free_workspace(p).unwrap();
     RAM.lock().unwrap().alloc_fail=true;assert!(matches!(workspace(p,&image),Err(Error::Engine)));
     assert_eq!((*p).workspace_bytes,0);assert!(RAM.lock().unwrap().objects.is_empty());RAM.lock().unwrap().alloc_fail=false;
-    // Actual adopt/destroy: workspace free succeeds, Entry free is refused.
+    // Actual prepare/destroy: workspace free succeeds, Entry free is refused.
     // No reachable Instance may be reloaded with dangling dynamic table views.
-    let mut gpu=Gpu::new();gpu.context=7usize as *mut core::ffi::c_void;
-    let id=adopt(1,self::image(),gpu,Policy::Deadline).unwrap();let p=find(id).unwrap();
+    let img=self::image();
+    let id=prepare(1,Policy::Deadline,move |engine| {
+        engine.load(&img)?;Ok((1,img))
+    }).unwrap();
+    let p=find(id).unwrap();
     get(id).unwrap().quiesce().unwrap();get(id).unwrap().retire().unwrap();
     RAM.lock().unwrap().refuse_slot=Some((*p).owner.slot);
     assert_eq!(destroy(id),Err(Error::Engine));assert_eq!((*p).workspace_bytes,0);
