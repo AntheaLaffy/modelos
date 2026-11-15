@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: MIT
+//! Private append-only KV reservations on ONE ObjectMemory allocation. Logical
+//! spans reuse AddressReservations, and publication reuses the canonical Commit.
+//! There is no second allocator, page map, cache, transport or device loop.
+use super::{commit_batch, initialize, Commit, Version};
+use crate::memory::{
+    AddressLease, AddressReservations, Error, Kind, Lease, ObjectId, ObjectMemory, Range, Result,
+    Stats, Tier,
+};
+use crate::resources::Handle;
+use core::cell::{Cell, UnsafeCell};
+
+/// Owns one real KV Object and the existing logical range/ticket broker.
+/// R is caller-charged deployment metadata capacity, not a model/Request limit.
+/// The caller keeps this non-Copy owner through retirement, including recovery.
+pub struct KvPool<const R: usize> {
+    object: ObjectId,
+    bytes: u64,
+    tokens: u32,
+    granule: u32,
+    ranges: AddressReservations<R>,
+}
+impl<const R: usize> KvPool<R> {
+    /// Allocate the sole physical pool in existing ObjectMemory. Geometry comes
+    /// from the selected model; bytes must cover its full layer/K/V layout.
+    /// This reserves backing ONLY, without initializing data or claiming Ready.
+    pub fn allocate<const O: usize, const A: usize>(
+        memory: &mut ObjectMemory<O, A>,
+        tier: Tier,
+        bytes: u64,
+        alignment: u64,
+        tokens: u32,
+        granule: u32,
+    ) -> Result<Self> {
+        if tokens == 0
+            || !granule.is_power_of_two()
+            || granule > tokens
+            || bytes < u64::from(tokens)
+        {
+            return Err(Error::Invalid);
+        }
+        let ranges = AddressReservations::new(Range {
+            address: 0,
+            bytes: u64::from(tokens),
+        })?;
+        let object = memory.allocate(Kind::KvBlock, tier, bytes, alignment)?;
+        Ok(Self {
+            object,
+            bytes,
+            tokens,
+            granule,
+            ranges,
+        })
+    }
+    /// Exact physical Object generation; mapping remains the GPU owner's task.
+    pub fn object(&self) -> ObjectId {
+        self.object
+    }
+    /// Physical byte footprint held by this owner.
+    pub fn bytes(&self) -> u64 {
+        self.bytes
+    }
+    /// Usable logical tokens, excluding native slot-zero sentinel.
+    pub fn tokens(&self) -> u32 {
+        self.tokens
+    }
+    /// Logical token accounting; this is NOT physical byte accounting.
+    pub fn token_stats(&self) -> Stats {
+        self.ranges.stats()
+    }
+    /// Reserve a private Request span for known prompt plus output budget.
+    /// The original pin prevents Object reuse/move while the span is live.
+    pub fn reserve<const O: usize, const A: usize>(
+        &mut self,
+        memory: &mut ObjectMemory<O, A>,
+        handle: Handle,
+        request: u32,
+        prompt: u32,
+        output: u32,
+    ) -> Result<KvReservation> {
+        if handle.generation == 0 || request == 0 || prompt == 0 || output == 0 {
+            return Err(Error::Invalid);
+        }
+        let demand = prompt.checked_add(output).ok_or(Error::Capacity)?;
+        let rounded = u64::from(demand)
+            .checked_add(u64::from(self.granule) - 1)
+            .ok_or(Error::Capacity)?
+            & !(u64::from(self.granule) - 1);
+        let object = memory.get(self.object)?;
+        if object.kind != Kind::KvBlock || object.bytes != self.bytes {
+            return Err(Error::Stale);
+        }
+        let span = self.ranges.reserve(rounded, u64::from(self.granule))?;
+        let pin = match memory.pin(self.object) {
+            Ok(pin) => pin,
+            Err(error) => {
+                // Serialized metadata only: no GPU Op was submitted or accepted.
+                self.ranges
+                    .release(span.ticket)
+                    .expect("new private KV span must remain owned");
+                return Err(error);
+            }
+        };
+        Ok(KvReservation {
+            object: self.object,
+            span,
+            pin: Some(pin),
+            handle,
+            request,
+            demand,
+            version: UnsafeCell::new(Version::default()),
+            writer: Cell::new(None),
+        })
+    }
+    /// Return a drained Request reservation. Pending writers retain the exact
+    /// owner on error; a timeout supplies neither drain proof nor reusable KV.
+    pub fn release<const O: usize, const A: usize>(
+        &mut self,
+        memory: &mut ObjectMemory<O, A>,
+        mut reservation: KvReservation,
+    ) -> core::result::Result<(), (Error, KvReservation)> {
+        let valid = (|| {
+            if reservation.object != self.object || reservation.pin.is_none() {
+                return Err(Error::Stale);
+            }
+            if reservation.writer.get().is_some() {
+                return Err(Error::Busy);
+            }
+            if self.ranges.get(reservation.span.ticket)? != reservation.span.range {
+                return Err(Error::Stale);
+            }
+            memory.get(self.object)?;
+            Ok(())
+        })();
+        if let Err(error) = valid {
+            return Err((error, reservation));
+        }
+        let pin = reservation.pin.take().unwrap();
+        if let Err((error, pin)) = memory.try_unpin(pin) {
+            reservation.pin = Some(pin);
+            return Err((error, reservation));
+        }
+        self.ranges
+            .release(reservation.span.ticket)
+            .expect("validated private KV span must remain owned");
+        Ok(())
+    }
+    /// Retire after all logical users and all actual mappings have drained.
+    /// Refusal returns this owner; no allocation or uncertain backing is lost.
+    pub fn retire<const O: usize, const A: usize>(
+        self,
+        memory: &mut ObjectMemory<O, A>,
+    ) -> core::result::Result<(), (Error, Self)> {
+        if !self.ranges.is_empty() {
+            return Err((Error::Busy, self));
+        }
+        match memory.free(self.object) {
+            Ok(()) => Ok(()),
+            Err(error) => Err((error, self)),
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Writer {
+    step: u64,
+    position: u32,
+    rows: u32,
+}
+/// Non-Copy Memory reservation, exact Object pin, append progress and Version.
+/// Dropping it is NOT a release: Memory deliberately retains the backing pin
+/// until this owner is explicitly returned after every accepted user drains.
+pub struct KvReservation {
+    object: ObjectId,
+    span: AddressLease,
+    pin: Option<Lease>,
+    handle: Handle,
+    request: u32,
+    demand: u32,
+    version: UnsafeCell<Version>,
+    writer: Cell<Option<Writer>>,
+}
+impl KvReservation {
+    /// The parent Object generation held by the original Memory pin.
+    pub fn object(&self) -> ObjectId {
+        self.object
+    }
+    /// Exact Request capability for which this private span was reserved.
+    pub fn handle(&self) -> Handle {
+        self.handle
+    }
+    /// Owning Request ID within this Instance.
+    pub fn request(&self) -> u32 {
+        self.request
+    }
+    /// Demand excludes alignment padding, which remains reserved privately.
+    pub fn capacity(&self) -> u32 {
+        self.demand
+    }
+    /// Reserved token count includes required original page granularity.
+    pub fn reserved_tokens(&self) -> u64 {
+        self.span.range.bytes
+    }
+    /// Copy only the admitted token IDs into caller-charged metadata. All
+    /// validation precedes writes; zero is never emitted as a native slot.
+    pub fn write_slots(&self, out: &mut [u32]) -> Result<()> {
+        if self.pin.is_none() || out.len() != self.demand as usize {
+            return Err(Error::Invalid);
+        }
+        let start = self
+            .span
+            .range
+            .address
+            .checked_add(1)
+            .ok_or(Error::Capacity)?;
+        if start
+            .checked_add(u64::from(self.demand) - 1)
+            .is_none_or(|end| end > u32::MAX as u64)
+        {
+            return Err(Error::Capacity);
+        }
+        for (i, slot) in out.iter_mut().enumerate() {
+            *slot = (start + i as u64) as u32;
+        }
+        Ok(())
+    }
+    /// Borrow-free metadata observation, never a live checkpoint/data lease.
+    pub fn version(&self) -> Version {
+        unsafe { *self.version.get() }
+    }
+    /// Whether a producing Step still owns the append region.
+    pub fn writer(&self) -> Option<u64> {
+        self.writer.get().map(|w| w.step)
+    }
+    /// Publish the initial logical empty state only after actual initialization.
+    /// # Safety
+    /// The physical KV pool/initialization and mapping fences have completed;
+    /// no writer, consumer or snapshot can observe/reuse this reservation yet.
+    pub unsafe fn initialize_after_fence(&self) -> Result<()> {
+        if self.pin.is_none() || self.writer.get().is_some() || self.version().epoch != 0 {
+            return Err(Error::Busy);
+        }
+        match initialize(self.version.get()) {
+            0 => Ok(()),
+            _ => Err(Error::Invalid),
+        }
+    }
+    /// Claim a contiguous append before posting. This changes NO Version and
+    /// cannot make any prefix reusable or free any reservation.
+    pub fn begin_write(&self, step: u64, position: u32, rows: u32) -> Result<()> {
+        if self.pin.is_none() || step == 0 || rows == 0 {
+            return Err(Error::Invalid);
+        }
+        if self.writer.get().is_some() {
+            return Err(Error::Busy);
+        }
+        let v = self.version();
+        v.checkpoint().map_err(|_| Error::Invalid)?;
+        if v.position != u64::from(position) {
+            return Err(Error::Stale);
+        }
+        if position
+            .checked_add(rows)
+            .is_none_or(|end| end > self.demand)
+        {
+            return Err(Error::NoSpace);
+        }
+        self.writer.set(Some(Writer {
+            step,
+            position,
+            rows,
+        }));
+        Ok(())
+    }
+    /// Canonical Commit(n_keep) over CONSUMED known inputs, after the exact Step.
+    /// Failure leaves pending ownership/version unchanged. Output tokens are
+    /// never used here, and keep-zero does not advance lineage.
+    /// # Safety
+    /// ALL GPU/CPU/transfer producers and readers for this exact Step drained
+    /// successfully. tokens is that Step's immutable consumed-input sequence;
+    /// no snapshot or other writer may race publication. No timeout/cursor flag
+    /// can substitute for the actual device completion and cache visibility.
+    pub unsafe fn commit_after_fence(&self, step: u64, tokens: &[i32], keep: u32) -> Result<()> {
+        let w = self.writer.get().ok_or(Error::Stale)?;
+        if w.step != step {
+            return Err(Error::Stale);
+        }
+        if tokens.len() != w.rows as usize || keep > w.rows {
+            return Err(Error::Invalid);
+        }
+        let item = Commit {
+            version: self.version.get(),
+            tokens: tokens.as_ptr(),
+            rows: w.rows,
+            keep,
+            position: u64::from(w.position),
+        };
+        let rc = commit_batch(&item, 1);
+        if rc != 0 {
+            return Err(if rc == -75 {
+                Error::Capacity
+            } else {
+                Error::Invalid
+            });
+        }
+        self.writer.set(None);
+        Ok(())
+    }
+    /// Cancel only after ALL accepted users have drained or actual reset proves
+    /// ownership ended. Append-only writes never touched committed prefix rows.
+    /// # Safety
+    /// Same complete drain/visibility/exclusive-owner proof as commit_after_fence.
+    pub unsafe fn abort_after_fence(&self, step: u64) -> Result<()> {
+        if self.writer.get().is_none_or(|w| w.step != step) {
+            return Err(Error::Stale);
+        }
+        self.writer.set(None);
+        Ok(())
+    }
+}

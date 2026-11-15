@@ -1,6 +1,6 @@
 # Shared resource values
 
-`resources` defines ObjectId, Range, Location, Tier, SourceExtent and resource
+`resources` defines ObjectId, Request Handle, Range, SourceExtent and resource
 errors, plus the caller-backed Table used for dynamic metadata. Memory and
 device mechanisms import these shared values; neither layer owns another
 copy of their identities or allocates through this module.

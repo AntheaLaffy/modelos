@@ -3,8 +3,8 @@
 //! after the shadow-state GPU/CPU fences; emitted tokens are never inputs here.
 //! A discontinuous physical-bank write loses prefix lineage instead of
 //! manufacturing a reusable prefix. No allocation, transport or device code.
-use super::checkpoint::{add, mul, overlap, storage};
 pub use super::abi::Version;
+use super::checkpoint::{add, mul, overlap, storage};
 use core::{
     mem::size_of,
     ptr,
@@ -25,10 +25,12 @@ impl Version {
     /// bank, with its consumed-input history and a real owner epoch.
     pub fn checkpoint(&self) -> Result<Self, i32> {
         checked(self)?;
-        if self.valid != 1 || self.epoch == 0
+        if self.valid != 1
+            || self.epoch == 0
             || (self.position == 0 && self.history != [-1, -1])
             || (self.position != 0 && self.history[1] < 0)
-            || (self.position > 1 && self.history[0] < 0) {
+            || (self.position > 1 && self.history[0] < 0)
+        {
             return Err(-22);
         }
         Ok(*self)
@@ -43,7 +45,7 @@ fn checked(v: &Version) -> Result<(), i32> {
 /// # Safety
 /// version is exclusive stable owner storage. Its device state has already
 /// reached the initialized-version restore fence. No live snapshot borrows it.
-pub unsafe extern "C" fn mos_commit_initialize(version: *mut Version) -> i32 {
+pub unsafe fn initialize(version: *mut Version) -> i32 {
     if storage(version, 1).is_err() {
         return -22;
     }
@@ -67,10 +69,7 @@ pub unsafe extern "C" fn mos_commit_initialize(version: *mut Version) -> i32 {
 /// # Safety
 /// Both records are live, disjoint (or identical), and serialized by the
 /// owner. The actual bank copy/restore has completed before this metadata copy.
-pub unsafe extern "C" fn mos_commit_clone(
-    destination: *mut Version,
-    source: *const Version,
-) -> i32 {
+pub unsafe fn copy_version(destination: *mut Version, source: *const Version) -> i32 {
     if storage(destination, 1).is_err() || storage(source, 1).is_err() {
         return -22;
     }
@@ -155,7 +154,7 @@ unsafe fn validate(items: *const Commit, count: u32) -> Result<(), i32> {
 /// calling. Items/tokens are immutable and all destinations are exclusive.
 /// Whole validation precedes every write. Saving a prefix additionally requires
 /// valid!=0, complete positional/draft backing and its actual restore fence.
-pub unsafe extern "C" fn mos_commit_batch(items: *const Commit, count: u32) -> i32 {
+pub unsafe fn commit_batch(items: *const Commit, count: u32) -> i32 {
     if let Err(rc) = validate(items, count) {
         return rc;
     }

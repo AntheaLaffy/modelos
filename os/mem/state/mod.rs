@@ -8,13 +8,13 @@ mod commit;
 pub use banks::{Bank, BankRange};
 pub(crate) use checkpoint::{add, mul};
 pub use checkpoint::{
-    gdn_layer, ple_history, mos_checkpoint_initial_maps_bind, mos_checkpoint_map_plan, mos_checkpoint_maps_bind,
+    gdn_layer, mos_checkpoint_initial_maps_bind, mos_checkpoint_map_plan, mos_checkpoint_maps_bind,
     mos_checkpoint_q8_plan, mos_checkpoint_running_plan, mos_checkpoint_schema_bind,
     mos_checkpoint_schema_info, mos_checkpoint_schema_plan, mos_checkpoint_schema_workspace,
-    mos_checkpoint_state_plan, qsa_layer, Layout, LiveMap, Qsa, QsaSchema, Region, SchemaInfo,
-    SchemaWorkspace, Shape, Q8,
+    mos_checkpoint_state_plan, ple_history, qsa_layer, Layout, LiveMap, Qsa, QsaSchema, Region,
+    SchemaInfo, SchemaWorkspace, Shape, Q8,
 };
-pub use commit::{mos_commit_batch, mos_commit_clone, mos_commit_initialize, Commit, Version};
+pub use commit::{commit_batch, copy_version, initialize, Commit, Version};
 #[cfg(test)]
 #[path = "tests/commit.rs"]
 mod tests;
@@ -32,3 +32,6 @@ pub fn schema_workspace(raw: &[u8], prefix: u64, tokens: u64) -> Result<SchemaWo
         Err(rc)
     }
 }
+
+/// Actual private KV reservations and canonical fenced append progress.
+pub mod kv;

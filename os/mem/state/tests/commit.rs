@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-use core::{mem::MaybeUninit, ptr};
 use super::*;
+use core::{mem::MaybeUninit, ptr};
 fn initial() -> Version {
     let mut v = Version::default();
-    assert_eq!(unsafe { mos_commit_initialize(&mut v) }, 0);
+    assert_eq!(unsafe { initialize(&mut v) }, 0);
     v
 }
 fn apply(v: &mut Version, tokens: &[i32], keep: u32, position: u64) -> i32 {
@@ -14,7 +14,7 @@ fn apply(v: &mut Version, tokens: &[i32], keep: u32, position: u64) -> i32 {
         keep,
         position,
     };
-    unsafe { mos_commit_batch(&item, 1) }
+    unsafe { commit_batch(&item, 1) }
 }
 #[test]
 fn accepted_inputs_and_zero_keep_define_consumed_position() {
@@ -37,7 +37,7 @@ fn accepted_inputs_and_zero_keep_define_consumed_position() {
     assert_eq!(v.position, 1);
     assert_eq!(apply(&mut v, &[3], 1, 1), 0);
     assert_eq!(v.valid, 0);
-    assert_eq!(unsafe { mos_commit_initialize(&mut v) }, 0);
+    assert_eq!(unsafe { initialize(&mut v) }, 0);
     assert_eq!((v.position, v.history, v.valid), (0, [-1, -1], 1));
 }
 #[test]
@@ -63,25 +63,25 @@ fn complete_batch_failure_never_publishes_an_earlier_row() {
             position: 0,
         },
     ];
-    assert_eq!(unsafe { mos_commit_batch(items.as_ptr(), 2) }, -22);
+    assert_eq!(unsafe { commit_batch(items.as_ptr(), 2) }, -22);
     assert_eq!((a, b), before);
     let good = [19, 20];
     items[1].tokens = good.as_ptr();
     items[1].version = items[0].version;
-    assert_eq!(unsafe { mos_commit_batch(items.as_ptr(), 2) }, -22);
+    assert_eq!(unsafe { commit_batch(items.as_ptr(), 2) }, -22);
     assert_eq!((a, b), before);
     items[1].version = &mut b;
     items[1].position = u64::MAX;
-    assert_eq!(unsafe { mos_commit_batch(items.as_ptr(), 2) }, -22);
+    assert_eq!(unsafe { commit_batch(items.as_ptr(), 2) }, -22);
     assert_eq!((a, b), before);
     items[1].position = 0;
     b.epoch = u64::MAX;
     let saved = b;
-    assert_eq!(unsafe { mos_commit_batch(items.as_ptr(), 2) }, -75);
+    assert_eq!(unsafe { commit_batch(items.as_ptr(), 2) }, -75);
     assert_eq!(a, before.0);
     assert_eq!(b, saved);
     b = before.1;
-    assert_eq!(unsafe { mos_commit_batch(items.as_ptr(), 2) }, 0);
+    assert_eq!(unsafe { commit_batch(items.as_ptr(), 2) }, 0);
     assert_eq!(
         (a.position, a.history, b.position, b.history),
         (1, [-1, 17], 2, [19, 20])
@@ -93,7 +93,7 @@ fn clone_preserves_consumed_state_but_uses_destination_epoch() {
     assert_eq!(apply(&mut source, &[7, 8, 9], 3, 0), 0);
     let mut destination = initial();
     let epoch = destination.epoch;
-    assert_eq!(unsafe { mos_commit_clone(&mut destination, &source) }, 0);
+    assert_eq!(unsafe { copy_version(&mut destination, &source) }, 0);
     assert_eq!(
         (destination.position, destination.history, destination.valid),
         (3, [8, 9], 1)
@@ -101,20 +101,20 @@ fn clone_preserves_consumed_state_but_uses_destination_epoch() {
     assert_eq!(destination.epoch, epoch + 1);
     let saved = destination;
     let p = &mut destination as *mut Version;
-    assert_eq!(unsafe { mos_commit_clone(p, p) }, 0);
+    assert_eq!(unsafe { copy_version(p, p) }, 0);
     assert_eq!(destination, saved);
     destination.epoch = u64::MAX;
     let saved = destination;
-    assert_eq!(unsafe { mos_commit_clone(&mut destination, &source) }, -75);
+    assert_eq!(unsafe { copy_version(&mut destination, &source) }, -75);
     assert_eq!(destination, saved);
 }
 #[test]
 fn aliases_alignment_and_empty_batch() {
-    assert_eq!(unsafe { mos_commit_batch(ptr::null(), 0) }, 0);
-    assert_eq!(unsafe { mos_commit_initialize(ptr::null_mut()) }, -22);
+    assert_eq!(unsafe { commit_batch(ptr::null(), 0) }, 0);
+    assert_eq!(unsafe { initialize(ptr::null_mut()) }, -22);
     let mut storage = MaybeUninit::<[u64; 8]>::zeroed();
     let misaligned = unsafe { storage.as_mut_ptr().cast::<u8>().add(1).cast::<Version>() };
-    assert_eq!(unsafe { mos_commit_initialize(misaligned) }, -22);
+    assert_eq!(unsafe { initialize(misaligned) }, -22);
     let mut v = initial();
     let old = v;
     let item = Commit {
@@ -124,6 +124,6 @@ fn aliases_alignment_and_empty_batch() {
         keep: 1,
         position: 0,
     };
-    assert_eq!(unsafe { mos_commit_batch(&item, 1) }, -22);
+    assert_eq!(unsafe { commit_batch(&item, 1) }, -22);
     assert_eq!(v, old);
 }

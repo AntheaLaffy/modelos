@@ -200,7 +200,8 @@ impl<const R: usize> Default for RangeAllocator<R> {
         Self::new()
     }
 }
-/// Device address reservation, independent of physical object backing.
+/// Logical address reservation, independent of physical object backing.
+/// Device VA and native KV token domains use this SAME range/ticket mechanism.
 /// A fresh ticket prevents a retired Instance from releasing a reused address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AddressLease {
@@ -287,6 +288,10 @@ impl<const R: usize> AddressReservations<R> {
         self.leases[index] = Some(lease);
         Ok(lease)
     }
+    /// Current allocation accounting in this domain's caller-defined units.
+    pub fn stats(&self)->Stats {self.ranges.stats()}
+    /// No logical lease remains live; physical mappings are a separate owner.
+    pub fn is_empty(&self)->bool {self.leases.iter().all(Option::is_none)}
     pub fn covering(&self, range: Range) -> Result<AddressLease> {
         let end = range.end()?;
         self.leases.iter().flatten().find(|l|

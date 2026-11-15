@@ -243,12 +243,7 @@ impl Image {
         Ok(self)
     }
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-pub struct Handle {
-    pub slot: u32,
-    pub generation: u32,
-}
+pub use crate::resources::Handle;
 #[derive(Clone, Copy, Debug)]
 pub struct Admission {
     pub session: u64,

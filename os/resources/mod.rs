@@ -41,10 +41,24 @@ pub struct ObjectId {
     pub generation: u32,
 }
 
+/// Generation-checked Request identity local to its owning Instance/pool.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub struct Handle {
+    /// Owner-assigned Request table index.
+    pub slot: u32,
+    /// Nonzero, non-wrapping capability generation at this index.
+    pub generation: u32,
+}
+
 pub mod table;
 
 /// Immutable logical bytes on one read-only source device. Shared by Image
 /// admission and the existing disk extent queue, not a second transport.
-#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
-pub struct SourceExtent {pub logical:u64,pub physical:u64,pub bytes:u64}
+pub struct SourceExtent {
+    pub logical: u64,
+    pub physical: u64,
+    pub bytes: u64,
+}
