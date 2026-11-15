@@ -39,17 +39,7 @@ const POST: u32 = 1;
 const POLL: u32 = 2;
 const DONE: u32 = 3;
 const UNKNOWN: u32 = 4;
-extern "C" {
-    fn mos_native_post(
-        channel: *mut c_void,
-        push: u64,
-        words: u32,
-        release: *mut u32,
-        value: u32,
-        ticket: *mut u64,
-    ) -> i32;
-    fn mos_native_poll(channel: *mut c_void, ticket: u64) -> i32;
-}
+
 fn status(e: crate::gpu::Error) -> i32 {
     match e {
         crate::gpu::Error::Busy => -16,
@@ -58,14 +48,10 @@ fn status(e: crate::gpu::Error) -> i32 {
     }
 }
 unsafe fn post(j: &mut Copy) -> i32 {
-    let rc = mos_native_post(
-        j.channel.cast(),
-        j.io.push,
-        j.words,
-        j.io.release_cpu,
-        j.io.value,
-        &mut j.ticket,
-    );
+    let rc = match (&mut *j.channel).post(j.io.push, j.words, j.io.release_cpu, j.io.value) {
+        Ok(ticket) => { j.ticket = ticket; 0 },
+        Err(error) => status(error),
+    };
     if j.ticket != 0 {
         j.phase = POLL;
         if rc != 0 {
@@ -305,7 +291,10 @@ pub unsafe extern "C" fn mos_checkpoint_copy_poll(job: *mut Copy) -> i32 {
     if j.phase != POLL {
         return -22;
     }
-    let rc = mos_native_poll(j.channel.cast(), j.ticket);
+    let rc = match (&mut *j.channel).poll(j.ticket) {
+        Ok(done) => i32::from(done),
+        Err(error) => status(error),
+    };
     if rc < 0 {
         if j.error == 0 {
             j.error = rc

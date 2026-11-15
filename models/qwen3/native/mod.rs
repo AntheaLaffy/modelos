@@ -2,7 +2,7 @@
 //! Qwen3 architecture composition over original registered kernels. Models
 //! depend on the device interface; the GPU module imports no architecture.
 pub use crate::gpu::{Error, Result, Cubin, Kernel, Parameter, Section};
-pub use crate::gpu::{launch, channel, dma, transfer, program};
+pub use crate::gpu::{launch, channel, dma, program};
 pub(crate) use crate::gpu::cubin::align;
 pub mod attention;
 pub mod copy;
