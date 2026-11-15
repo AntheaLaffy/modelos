@@ -517,40 +517,41 @@ fn actual() {
             Half::Attention => 0,
             Half::Ffn => 4,
         };
-        let mut weights = Vec::new();
+        let mut views = Vec::new();
         for i in 0..4 {
             let w = prompt.weights().tensor(0, role + i).unwrap();
-            println!(
-                "actual HC role{} shape{}x{} kind{}",
-                role + i,
-                w.ne0,
-                w.ne1,
-                w.kind
-            );
             let bytes = u64::from(w.ne0) * u64::from(w.ne1.max(1)) * if i == 0 { 4 } else { 2 };
             let tensors = &model.image().tensors;
-            let mut source = None;
-            for j in 0..tensors.maps() {
-                let alias = tensors.alias(j).unwrap();
-                let bank = tensors.bank(alias.bank).unwrap();
-                if w.data >= alias.va
-                    && w.data - alias.va < bank.bytes
-                    && bytes <= bank.bytes - (w.data - alias.va)
-                {
-                    source = Some((alias.va, bank.bytes));
-                    break;
+            assert!((0..tensors.maps()).any(|j| {
+                let a = tensors.alias(j).unwrap();
+                let b = tensors.bank(a.bank).unwrap();
+                w.data >= a.va && w.data - a.va < b.bytes && bytes <= b.bytes - (w.data - a.va)
+            }));
+            views.push((w.data & !4095, (w.data + bytes + 4095) & !4095));
+        }
+        // Exact retained tensor-view union, not a mapping of the potentially
+        // enormous surrounding captured bank. Adjacent tensor views can share
+        // a PTE page and cannot be installed as independent overlapping maps.
+        views.sort();
+        let mut spans: Vec<(u64, u64)> = Vec::new();
+        for (base, end) in views {
+            if let Some(last) = spans.last_mut() {
+                if base <= last.1 {
+                    last.1 = last.1.max(end);
+                    continue;
                 }
             }
-            let (base, bytes) = source.unwrap_or_else(|| {
-                panic!("actual HC role{} view {:x} not backed", role + i, w.data)
-            });
-            if !weights
-                .iter()
-                .any(|m: &Mapping| m.virtual_address() == base)
-            {
-                weights.push(owner.map(base, bytes));
-            }
+            spans.push((base, end));
         }
+        let weights: Vec<_> = spans
+            .iter()
+            .map(|&(base, end)| owner.map(base, end - base))
+            .collect();
+        println!(
+            "HC actual tensor views {}B/{} unions, not whole captured bank",
+            spans.iter().map(|(b, e)| e - b).sum::<u64>(),
+            spans.len()
+        );
         let arena = owner.map(0xd000000000, 64 << 20);
         let mut at = 0u64;
         let mut take = |bytes| {
