@@ -281,6 +281,11 @@ impl Body {
         let part = self.part(LoadKind::Programs)?;
         ProgramPayload::new(part.source, part.bytes()).map_err(|_| Error::Invalid)
     }
+    /// Logical Instance registered at the one metadata handoff. Identity is
+    /// retained on failure; it never supplies a resource or Ready capability.
+    pub fn instance(&self) -> u64 {
+        self.parts.instance
+    }
     /// Same admitted directory for the subsequent binding factory.
     pub fn directory(&self) -> Result<crate::image::NativeDirectory<'static>> {
         if !self.done || self.failed.is_some() {

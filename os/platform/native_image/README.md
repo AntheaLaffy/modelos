@@ -15,3 +15,9 @@ Use the canonical kernel-feature build and the actual GPU boot continuation.
 Existing DiskDevice/extent CPU fixtures cover the reused mechanism; physical
 model-header/directory first use passed in the real `native-image-r1` guest.
 Weights, original module upload, KV and actual Binding remain later fences.
+
+The metadata handoff registers the selected Image once through the original
+Core registry, using its admitted envelope, name and exact weights footprint.
+Parts, Body and Code retain that same Instance identity. Its state stays
+Activating with no native resources; only the later real initialization Step
+and bind_image_activation may make it ready. No second Instance is created.

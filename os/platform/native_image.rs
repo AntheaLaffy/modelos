@@ -44,6 +44,7 @@ struct State {
     directory: Option<NativeDirectory<'static>>,
     phase: Phase,
     next: u64,
+    instance: Option<u64>,
     read_live: bool,
     failed: Option<Error>,
     started: u64,
@@ -67,6 +68,8 @@ pub struct Parts {
     pub header: NativeHeader,
     pub directory: NativeDirectory<'static>,
     pub next_step: u64,
+    /// Same logical registry owner; metadata alone grants no admission.
+    pub instance: u64,
 }
 fn align(n: usize, a: usize) -> Result<usize> {
     n.checked_add(a - 1)
@@ -113,6 +116,7 @@ impl NativeImage {
             directory: None,
             phase: Phase::Header,
             next: first_step,
+            instance: None,
             read_live: false,
             failed: None,
             started: now,
@@ -369,6 +373,29 @@ impl NativeImage {
         if state.phase != Phase::Done || self.step.is_some() {
             return Err(Error::State);
         }
+        // Registration precedes reader transfer and happens exactly once.
+        // Core keeps native=None in Activating until real resource binding.
+        let instance = match state.instance {
+            Some(id) => id,
+            None => {
+                let directory = state.directory.ok_or(Error::State)?;
+                let envelope = directory.envelope().map_err(|_| Error::Invalid)?;
+                let name = directory.name().map_err(|_| Error::Invalid)?;
+                let weights = state.header.ok_or(Error::State)?.weights().bytes;
+                // A single first request uses the original round-robin policy.
+                // Frozen benchmark settings are independent and unchanged.
+                let id = unsafe {
+                    crate::engine::owner::create_from_image(
+                        &envelope,
+                        name,
+                        weights,
+                        crate::Policy::RoundRobin,
+                    )
+                }?;
+                state.instance = Some(id);
+                id
+            }
+        };
         let disk = state.disk.take().ok_or(Error::State)?;
         state.phase = Phase::Taken;
         let header = state.header.unwrap();
@@ -381,6 +408,7 @@ impl NativeImage {
             header,
             directory,
             next_step,
+            instance,
         })
     }
 

@@ -73,6 +73,7 @@ pub struct Code<'c> {
     depth: usize,
     id: u64,
     queue: u32,
+    instance: u64,
     rm_handle: u32,
     taken: Option<Taken<'c>>,
     device: Option<GpuDevice<'static, 'c>>,
@@ -131,6 +132,7 @@ impl<'c> Code<'c> {
             depth,
             id,
             queue,
+            instance: body.instance(),
             rm_handle,
             taken: Some(taken),
             device: None,
@@ -477,6 +479,11 @@ impl<'c> Code<'c> {
             return Err(Error::State);
         }
         unsafe { (&*self.uploaded).as_ref().ok_or(Error::State) }
+    }
+    /// Same logical Instance created by the selected Image's metadata owner.
+    /// Completion/readiness still requires the later exact resource binding.
+    pub fn instance(&self) -> u64 {
+        self.instance
     }
     /// Metadata requirements, never a completion receipt.
     pub fn layout(&self) -> Layout {
