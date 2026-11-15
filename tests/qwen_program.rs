@@ -3,7 +3,7 @@
 //! All GPU data/upload/MMU/releases are CPU-emulated; no GPU arithmetic claim.
 use modelos_core::{image::{NativeHeader,NativeBinding,MappedPart,ProgramPayload},models::qwen3::{self,
     native::{self,vllm_forward as forward,vllm_output as output,vllm_embedding::EmbeddingRms,
-        vllm_attention::{Attention,Buffers,Shape}},program::{Entry,Function,Registry,Storage}},gpu::{self,
+        vllm_attention::{Attention,Buffers,Shape,StorageLayout}},program::{Entry,Function,Registry,Storage}},gpu::{self,
     page_tables::{Hardware,Mapping,PageTables,Quiescent},channel::{Channel,Aliases,Pending},
     execution::{Key,GpuDevice,Flight},checkpoint::MappedRange,launch::{LocalStorage},entry::DriverWindows},
     memory::{self,ObjectMemory,Range,Tier,Location,Kind},Work,Handle,step::{Device,Status}};
@@ -40,7 +40,14 @@ fn storage<'a>(frame:&'a Mapping,stage:&'a mut[u8],push:&'a mut[u32],signal:&'a 
   signal:MappedRange::new(frame,(4<<20)+4096,4).unwrap(),signal_cpu:signal,value:91,
   windows:DriverWindows{shared:0x5000000000,local:0x5800000000},local,initialize_context:true}
 }
-fn actual(){
+// Fixture storage carving only: every span stays within one actual mapped
+// Object and reserves its full shape-derived bytes, including all KV layers.
+struct Scratch {base:u64,used:u64,bytes:u64}
+impl Scratch {fn take(&mut self,bytes:u64)->u64{if bytes==0{return 0;}let at=(self.used+255)&!255;self.used=at.checked_add(bytes).unwrap();assert!(self.used<=self.bytes);self.base+at}}
+fn actual(shape:Shape){
+ let (rows,sequences,count)=match shape{Shape::Decode{sequences}=>(sequences,sequences,1),Shape::Prefill{tokens}|Shape::ChunkedPrefill{tokens}=>(tokens,1,tokens),Shape::PackedPrefill{tokens_per_sequence}=>(tokens_per_sequence*16,16,tokens_per_sequence)};
+ let packed=matches!(shape,Shape::PackedPrefill{..});
+
  let(header,directory,data)=current();let d=header.bind(&directory).unwrap();let mut owner=Owner::new();
  let weights=owner.map(0x100000000,header.weights().bytes);let rotary=owner.map(0x1000000000,header.rotary().bytes);
  let parts=[MappedPart{source:header.weights(),mapping:&weights},MappedPart{source:header.rotary(),mapping:&rotary}];
@@ -74,24 +81,46 @@ fn actual(){
  let registry=Registry{entries:&entries,functions:&functions};
  let (_,local_bytes)=LocalStorage::requirements(max_local,512).unwrap();let local_map=owner.map(0x6000000000,local_bytes);
  let local=LocalStorage{address:local_map.virtual_address(),bytes:local_map.bytes(),bytes_per_thread:max_local,tpc_slots:512};
- let work_map=owner.map(0x9000000000,10<<30);let unit=2<<20;let pointer=|slot:u64|work_map.virtual_address()+slot*unit;
- let mut layers=Vec::new();for i in 0..model.facts().layers{let w=model.layer(i).unwrap();let n=32+i as u64*96;
-  let workspace=forward::Workspace{qkv:pointer(n),query:pointer(n+1),key:pointer(n+2),attention:pointer(n+3),projected:pointer(n+4),mlp_normalized:pointer(n+5),gate_up:pointer(n+6),activated:pointer(n+7),down:pointer(n+8)};
-  let buffers=Buffers{query:workspace.query,cache:pointer(n+16),cache_blocks:512,output:workspace.attention,lse:pointer(n+32),partial_output:pointer(n+33),partial_lse:pointer(n+34),query_cu_lengths:0,key_cu_lengths:pointer(3),used_key_lengths:pointer(4),block_table:pointer(5)};
-  layers.push(forward::Layer{weights:forward::Weights{input_norm:w.input_norm.address,qkv:w.qkv.address,q_norm:w.query_norm.address,k_norm:w.key_norm.address,output:w.output.address,post_norm:w.output_norm.address,gate_up:w.gate_up.address,down:w.down.address},workspace,
-   destination:if i+1==model.facts().layers{forward::Destination::Final}else{forward::Destination::Next(forward::State{normalized:pointer(n+40),residual:pointer(n+41)})},
-   attention:Attention{shape:Shape::Decode{sequences:1},device_sms:170,buffers},slots:pointer(6),k_scale:pointer(7),v_scale:pointer(8)});
+ let work_map=owner.map(0x9000000000,16<<30);let mut scratch=Scratch{base:work_map.virtual_address(),used:0,bytes:work_map.bytes()};
+ let hidden_bytes=u64::from(rows)*u64::from(dimensions.hidden)*2;
+ let ids=scratch.take(u64::from(rows)*4);let positions=scratch.take(u64::from(rows)*8);
+ let key_cu=scratch.take(u64::from(sequences+1)*4);let query_cu=if matches!(shape,Shape::Decode{..}){0}else{scratch.take(u64::from(sequences+1)*4)};
+ let used=scratch.take(u64::from(sequences)*4);let table=scratch.take(u64::from(sequences)*512*4);
+ let slots=scratch.take(u64::from(rows)*8);let k_scale=scratch.take(4);let v_scale=scratch.take(4);
+ let raw=scratch.take(hidden_bytes);let normalized=scratch.take(hidden_bytes);let attention_plan=shape.plan(170).unwrap();
+ let mut layers=Vec::new();for i in 0..model.facts().layers{let w=model.layer(i).unwrap();
+  let workspace=forward::Workspace{
+   qkv:scratch.take(u64::from(rows)*u64::from(dimensions.query_heads+2*dimensions.kv_heads)*u64::from(dimensions.head_dim)*2),
+   query:scratch.take(attention_plan.query_output_bytes),key:scratch.take(u64::from(rows)*u64::from(dimensions.kv_heads)*u64::from(dimensions.head_dim)*2),
+   attention:scratch.take(attention_plan.query_output_bytes),projected:scratch.take(hidden_bytes),mlp_normalized:scratch.take(hidden_bytes),
+   gate_up:scratch.take(u64::from(rows)*u64::from(dimensions.intermediate)*4),activated:scratch.take(u64::from(rows)*u64::from(dimensions.intermediate)*2),down:scratch.take(hidden_bytes)};
+  let grouped=attention_plan.layout==StorageLayout::GroupMajor;
+  let buffers=Buffers{query:if grouped{scratch.take(attention_plan.query_output_bytes)}else{workspace.query},cache:scratch.take(512*16*8*128*2*2),cache_blocks:512,
+   output:if grouped{scratch.take(attention_plan.query_output_bytes)}else{workspace.attention},lse:scratch.take(attention_plan.lse_bytes),
+   partial_output:scratch.take(attention_plan.partial_output_bytes),partial_lse:scratch.take(attention_plan.partial_lse_bytes),
+   query_cu_lengths:query_cu,key_cu_lengths:key_cu,used_key_lengths:used,block_table:table};
+  let destination=if i+1==model.facts().layers{forward::Destination::Final}else{forward::Destination::Next(forward::State{normalized:scratch.take(hidden_bytes),residual:scratch.take(hidden_bytes)})};
+  layers.push(forward::Layer{weights:forward::Weights{input_norm:w.input_norm.address,qkv:w.qkv.address,q_norm:w.query_norm.address,k_norm:w.key_norm.address,output:w.output.address,post_norm:w.output_norm.address,gate_up:w.gate_up.address,down:w.down.address},workspace,destination,
+   attention:Attention{shape,device_sms:170,buffers},slots,k_scale,v_scale});
  }
- let forward=forward::Forward{dimensions,layer_count:model.facts().layers,embedding:EmbeddingRms{hidden:dimensions.hidden,vocabulary:dimensions.vocabulary,rows:1,token_ids_i32:pointer(0),embedding_weight:model.embedding().unwrap().address,norm_weight:model.layer(0).unwrap().input_norm.address,raw_embedding:pointer(10),normalized:pointer(11)},layers:&layers,positions_i64:pointer(1),cos_sin:model.rotary().unwrap().address,final_norm:model.final_norm().unwrap().address};
- let output=output::Greedy{dimensions,device_sms:170,selection:output::Selection{hidden:layers.last().unwrap().workspace.down,hidden_rows:1,first_row:0,outputs:1},head_weight:model.head().unwrap().address,logits_bf16:pointer(12),logits_f32:pointer(13),tokens_i64:pointer(14),reduction_workspace:pointer(15),counters:pointer(16),counter_zero:pointer(17)};
- let plan=output::Step{forward:&forward,output:&output};let work=[Work{handle:Handle{slot:0,generation:1},request:1,position:0,token:7,count:1}];let key=Key{program:19,segment:0,bindings:7};
+ let forward=forward::Forward{dimensions,layer_count:model.facts().layers,embedding:EmbeddingRms{hidden:dimensions.hidden,vocabulary:dimensions.vocabulary,rows,token_ids_i32:ids,embedding_weight:model.embedding().unwrap().address,norm_weight:model.layer(0).unwrap().input_norm.address,raw_embedding:raw,normalized},layers:&layers,positions_i64:positions,cos_sin:model.rotary().unwrap().address,final_norm:model.final_norm().unwrap().address};
+ let outputs=sequences;let output=output::Greedy{dimensions,device_sms:170,
+  selection:if packed{output::Selection{hidden:scratch.take(u64::from(outputs)*u64::from(dimensions.hidden)*2),hidden_rows:outputs,first_row:0,outputs}}else{output::Selection{hidden:layers.last().unwrap().workspace.down,hidden_rows:rows,first_row:if sequences==1{rows-1}else{0},outputs}},
+  head_weight:model.head().unwrap().address,logits_bf16:scratch.take(u64::from(outputs)*u64::from(dimensions.vocabulary)*2),logits_f32:scratch.take(u64::from(outputs)*u64::from(dimensions.vocabulary)*4),tokens_i64:scratch.take(u64::from(outputs)*8),
+  reduction_workspace:scratch.take(16<<20),counters:scratch.take(u64::from(outputs)*8),counter_zero:scratch.take(u64::from(outputs)*8)};
+ let contiguous=output::Step{forward:&forward,output:&output};
+ let packed_plan=output::PackedStep{forward:&forward,output:&output,tokens_per_sequence:count};
+ let work:Vec<_>=(0..sequences).map(|n|Work{handle:Handle{slot:n,generation:1},request:u64::from(n)+1,position:0,token:7,count}).collect();let key=Key{program:19,segment:0,bindings:7};
  let mut stage=vec![0u8;4<<20];let mut push=[0u32;1024];let signal=UnsafeCell::new(0);
- assert!(model.compile_greedy(&plan,Registry{entries:&[],functions:&functions},storage(&frame,&mut stage,&mut push,&signal,local),key,&work).is_err());
- assert!(push.iter().all(|&v|v==0)); // no published root for an absent registry
- let mut wrong=work;wrong[0].count=2;
- assert!(model.compile_greedy(&plan,registry,storage(&frame,&mut stage,&mut push,&signal,local),key,&wrong).is_err());
- let compiled=model.compile_greedy(&plan,registry,storage(&frame,&mut stage,&mut push,&signal,local),key,&work).unwrap();
- let mut expected=0;plan.build(|_|{expected+=1;Ok(())}).unwrap();assert_eq!(compiled.kernel_count(),expected);assert!(expected>model.facts().layers*8);
+ let compile=|registry,storage,batch:&_|if packed{model.compile_greedy(&packed_plan,registry,storage,key,batch)}else{model.compile_greedy(&contiguous,registry,storage,key,batch)};
+ assert!(compile(Registry{entries:&[],functions:&functions},storage(&frame,&mut stage,&mut push,&signal,local),&work).is_err());
+ assert!(push.iter().all(|&v|v==0));
+ let mut wrong=work.clone();wrong[0].count+=1;
+ assert!(compile(registry,storage(&frame,&mut stage,&mut push,&signal,local),&wrong).is_err());
+ let compiled=compile(registry,storage(&frame,&mut stage,&mut push,&signal,local),&work).unwrap();
+ let mut expected=0;let mut sink=|_|{expected+=1;Ok(())};
+ if packed{packed_plan.build(&mut sink).unwrap();}else{contiguous.build(&mut sink).unwrap();}
+ assert_eq!(compiled.kernel_count(),expected);assert!(expected>model.facts().layers*8);
  assert_eq!(compiled.tokens_address(),output.tokens_i64);assert_eq!(compiled.push_words().len(),21);
  let mut at=compiled.root();let mut traversed=0;
  loop{let offset=(at-frame.virtual_address()) as usize;let bytes=&compiled.descriptor_bytes()[offset..offset+384];let word=|n:usize|u32::from_le_bytes(bytes[n*4..n*4+4].try_into().unwrap());traversed+=1;
@@ -108,8 +137,13 @@ fn actual(){
  let mut step=compiled.step(18,0).unwrap();assert_eq!(step.post_ready(&mut[&mut device]),Ok(1));assert_eq!(userd[35],1);assert_eq!(doorbell[36],9);assert_eq!(device.poll(),Ok(None));
  assert_eq!(owner.memory.free(frame.object()),Err(memory::Error::Busy));
  unsafe{std::ptr::write_volatile(signal.get(),91)};step.complete(0,device.poll().unwrap().unwrap()).unwrap();assert_eq!(step.status(),Status::Complete);assert!(device.into_channel().is_ok());
- println!("actual8B Image {} layers/{} original entries -> {} QMDs, one root/Step/doorbell; CPU metadata and emulated fences only",model.facts().layers,entries.len(),expected);
+ println!("actual8B {shape:?}: {} layers/{} original kernels + {} functions -> {} QMDs, workspace {}B; one root/Step/doorbell, CPU only",model.facts().layers,entries.len(),functions.len(),expected,scratch.used);
  drop(submissions);drop(compiled);drop(entries);drop(functions);drop(model);
  for m in code{owner.retire(m);}owner.retire(frame);owner.retire(local_map);owner.retire(work_map);owner.retire(weights);owner.retire(rotary);
 }
-#[test]fn actual_image_original_calls_form_one_retained_program(){std::thread::Builder::new().stack_size(16<<20).spawn(actual).unwrap().join().unwrap();}
+fn run(shape:Shape){std::thread::Builder::new().stack_size(16<<20).spawn(move||actual(shape)).unwrap().join().unwrap();}
+#[test]fn actual_image_decode1(){run(Shape::Decode{sequences:1});}
+#[test]fn actual_image_decode16(){run(Shape::Decode{sequences:16});}
+#[test]fn actual_image_prefill128(){run(Shape::Prefill{tokens:128});}
+#[test]fn actual_image_packed16x128(){run(Shape::PackedPrefill{tokens_per_sequence:128});}
+
