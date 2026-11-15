@@ -209,3 +209,191 @@ fn canonical_current_system_image_reserves_ram_but_not_external_model_disks() {
     assert_eq!(m.stats(Tier::Ram).allocated_bytes, 0);
     println!("actual current system catalogue {}B: {} RAM owners / {}B / {} external models, no payload/boot qualification",n,count,allocated,models);
 }
+
+use modelos_core::{
+    disk::{BlockQueue, DiskDevice},
+    engine::{Device, Posted, Status, Step},
+};
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
+struct Io {
+    source: Vec<u8>,
+    targets: BTreeMap<u64, Vec<u8>>,
+    active: Option<(u64, u64, u32)>,
+    busy: bool,
+    wait: bool,
+    posted: usize,
+}
+#[derive(Clone)]
+struct Queue(Rc<RefCell<Io>>);
+// This is CPU DMA simulation only. The Device/Step/Move and canonical Memory
+// pins are real code; no actual NVMe controller, DMA or CPU mapping is claimed.
+impl BlockQueue for Queue {
+    fn validate(&self, source: u64, bytes: u64) -> modelos_core::Result<()> {
+        if source
+            .checked_add(bytes)
+            .is_some_and(|end| end <= self.0.borrow().source.len() as u64)
+        {
+            Ok(())
+        } else {
+            Err(modelos_core::Error::Invalid)
+        }
+    }
+    fn max_bytes(&self, _: u64, _: u64, _: u32) -> u32 {
+        512
+    }
+    fn post(&mut self, source: u64, destination: u64, bytes: u32) -> modelos_core::Result<Posted> {
+        let mut s = self.0.borrow_mut();
+        if s.busy {
+            s.busy = false;
+            return Ok(Posted::Busy);
+        }
+        assert!(s.active.is_none());
+        s.active = Some((source, destination, bytes));
+        s.wait = true;
+        s.posted += 1;
+        Ok(Posted::Accepted)
+    }
+    fn poll(&mut self) -> modelos_core::Result<Option<modelos_core::Result<()>>> {
+        let mut s = self.0.borrow_mut();
+        if s.wait {
+            s.wait = false;
+            return Ok(None);
+        }
+        let Some((source, destination, bytes)) = s.active.take() else {
+            return Ok(None);
+        };
+        let data = s.source[source as usize..source as usize + bytes as usize].to_vec();
+        let (base, target) = s
+            .targets
+            .iter_mut()
+            .find(|(base, buf)| {
+                destination >= **base && destination + bytes as u64 <= **base + buf.len() as u64
+            })
+            .unwrap();
+        let offset = (destination - *base) as usize;
+        target[offset..offset + data.len()].copy_from_slice(&data);
+        Ok(Some(Ok(())))
+    }
+}
+#[test]
+fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
+    let (b, capacity) = catalogue(1);
+    let c = BootCatalogue::parse(&b, capacity).unwrap();
+    let mut m = ObjectMemory::<16, 32>::new(16);
+    add(&mut m, &c);
+    m.add_range(
+        Tier::Disk,
+        Range {
+            address: 0,
+            bytes: capacity,
+        },
+    )
+    .unwrap();
+    let source = m
+        .import(
+            Kind::Program,
+            Tier::Disk,
+            Range {
+                address: 0,
+                bytes: capacity,
+            },
+        )
+        .unwrap();
+    let pin = m.pin(source).unwrap();
+    let mut slots: Vec<_> = (0..c.ram_count().unwrap()).map(|_| Slot::FREE).collect();
+    let scope = Scope::import(&mut m, c, &mut slots).ok().unwrap();
+    assert_eq!(scope.payload_count(), Ok(2));
+    let first = unsafe { scope.payload(&m, &pin, 0, 83) }.unwrap();
+    let second = unsafe { scope.payload(&m, &pin, 1, 83) }.unwrap();
+    assert_eq!(first.objects().0, source);
+    assert_eq!(m.free(first.objects().1), Err(memory::Error::Busy));
+    assert_eq!(m.free(source), Err(memory::Error::Busy));
+    assert!(unsafe { scope.payload(&m, &pin, 2, 83) }.is_err());
+    assert!(unsafe { scope.payload(&m, &pin, 0, 0) }.is_err());
+    let mut data = vec![0xcc; capacity as usize];
+    let offset = first.segment().sector as usize * 512;
+    for (i, x) in data[offset..offset + 513].iter_mut().enumerate() {
+        *x = (i % 251) as u8;
+    }
+    let second_offset = second.segment().sector as usize * 512;
+    data[second_offset..second_offset + 512].fill(0x37);
+    let mut targets = BTreeMap::new();
+    for i in 1..3 {
+        let o = scope.object(&m, i).unwrap();
+        targets.insert(o.location.address, vec![0xa5; o.bytes as usize]);
+    }
+    let io = Rc::new(RefCell::new(Io {
+        source: data,
+        targets,
+        active: None,
+        busy: true,
+        wait: false,
+        posted: 0,
+    }));
+    let mut device = DiskDevice::new(Queue(io.clone()), 4096).unwrap();
+    let nodes = [first.node(0), second.node(0)];
+    let mut step = Step::<2>::new(83, &nodes, &[]).unwrap();
+    let empty = Step::<2>::new(83, &[], &[]).unwrap();
+    assert!(first.fenced(&empty, 0, 0).is_err());
+    assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
+    assert!(first.fenced(&step, 0, 0).is_err());
+    let mut first_fenced = false;
+    for _ in 0..100 {
+        if let Some(c) = device.poll().unwrap() {
+            let op = c.ticket.op;
+            step.complete(0, c).unwrap();
+            if op == 0 {
+                assert_ne!(step.status(), Status::Complete);
+                assert!(first.fenced(&step, 0, 0).is_err());
+                first_fenced = true;
+            }
+        }
+        step.post_ready(&mut [&mut device]).unwrap();
+        if step.status() == Status::Complete {
+            break;
+        }
+    }
+    assert!(first_fenced);
+    assert_eq!(step.status(), Status::Complete);
+    assert!(first.fenced(&step, 1, 0).is_err());
+    assert!(first.fenced(&step, 0, 1).is_err());
+    let fenced = first.fenced(&step, 0, 0).unwrap();
+    assert_eq!(fenced.transferred_bytes(), 1024);
+    assert_eq!(fenced.segment().bytes, 513);
+    assert_eq!(fenced.object(), first.objects().1);
+    assert_eq!(io.borrow().posted, 3);
+    let dest = scope.object(&m, 1).unwrap().location.address;
+    assert_eq!(
+        &io.borrow().targets[&dest][..513],
+        &io.borrow().source[offset..offset + 513]
+    );
+    assert!(io.borrow().targets[&dest][513..].iter().all(|v| *v == 0xcc));
+    drop(fenced);
+    drop(step);
+    drop(first);
+    drop(second);
+    // A cancelled bootstrap load can drain its already accepted first payload,
+    // but must never acquire a successful FencedLoad or permit GPU parsing.
+    let load = unsafe { scope.payload(&m, &pin, 0, 84) }.unwrap();
+    let mut step = Step::<1>::new(84, &[load.node(0)], &[]).unwrap();
+    step.post_ready(&mut [&mut device]).unwrap();
+    step.cancel();
+    assert_eq!(step.status(), Status::Draining);
+    for _ in 0..100 {
+        if let Some(c) = device.poll().unwrap() {
+            step.complete(0, c).unwrap();
+            break;
+        }
+    }
+    assert_eq!(step.status(), Status::Cancelled);
+    assert!(load.fenced(&step, 0, 0).is_err());
+    assert_eq!(m.free(load.objects().1), Err(memory::Error::Busy));
+    drop(step);
+    drop(load);
+    drop(device);
+    scope.retire(&mut m).ok().unwrap();
+    m.unpin(pin).unwrap();
+    m.free(source).unwrap();
+    assert_eq!(m.stats(Tier::Ram).allocated_bytes, 0);
+    assert_eq!(m.stats(Tier::Disk).allocated_bytes, 0);
+}
