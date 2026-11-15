@@ -1,73 +1,78 @@
 # Production CPU text component
 
-The one image builds this component from its current sources through:
+One Rust crate, `modelos-production-text`, and nothing between it and its two
+callers. Its `#[no_mangle]` entries (`mos_text_*`) are the component's whole
+API: a host loads `libmodelos-text.so` with `dlopen`, and the role image links
+`text-aot.a`, which is the same crate compiled as a staticlib.
+
+`build.sh` builds both from the current sources into the Workspace's sole build
+directory, `/workspaces/core/mtp-build`, under the same two build leases
+(`.build.lock` and the directory lock) that `tools/build.py` takes:
 
 ```sh
-./modelos build --out /var/tmp/modelos-build
+os/server/text/build.sh
+# built /workspaces/core/mtp-build/text/libmodelos-text.so and text-aot.a
 ```
 
-The image is `arch/x86/boot/bzImage` under that output. Its `build-done.json`
-names the paired disk and compiled text outputs by fixed paths and producing commits.
-The same image boots without a GPU for the CPU fixture; it has no Linux TCP
-text gateway. Current use and shared gates are in [the test plan](../../docs/test-plan.md).
+It takes no output-directory argument. There is no Wasm step, no WABT, no
+generated C, and no `bridge.h`.
 
-Hugging Face tokenizers0.23.2 supplies the BPE encoder and streaming/full decoder;
-the model's existing tokenizer.json is an input asset. Rust builds to Wasm, then
-WABT1.0.36 generates native C with explicit memory bounds. The role binding uses
-reserved, capacity-checked linear/table memory and leaves the per-core FPU enabled.
-The tokenizer algorithm and vocabulary are unchanged. The standalone component
-build script is an internal build helper and also emits a host control library;
-it is not another ModelOS image or deployment command.
+## What the component does
 
-HTTP JSON uses the pinned serde/serde_json implementation. SSE serialization
-borrows each Request's accumulated IDs/text and writes through a slice-backed
-Cursor into the bridge's existing bounded buffer. It creates no intermediate
-JSON Value or serialized Vec per token. Cumulative per-token snapshots, terminal
-length/abort reasons, escaping and explicit Request drop remain the protocol.
-A capacity error is returned before the bridge copies any failed result.
+Hugging Face `tokenizers` 0.23.2 supplies the BPE encoder and the streaming
+and full decoder; the model's `tokenizer.json` is an input asset passed to
+`mos_text_init`. The algorithm and vocabulary are the upstream ones, unedited.
 
-One encoder instance owns BPE scratch storage; one owner instance owns Request
-IDs, decoders and SSE state. Each has a separate bounded linear region, table
-region and WABT call-depth guard, while sharing the compiled algorithm. There is
-no native TLS or task context. The generated-code wrapper binds the existing
-call-depth guard to its instance; it does not disable the guard or edit WABT.
+Each Image brings its own tokenizer part, so one process can serve more than
+one. `mos_text_init` takes a `binding` number and stores that Image's
+tokenizer under it; every other call takes the same number and uses it. A
+Request remembers the binding it was opened with, so a decode uses the
+tokenizer that encoded it even after another Image binds. A rebind of one
+binding replaces only that slot, and the previous tokenizer stays allocated
+because an open `DecodeStream` borrows it for `'static`. The Image carries two
+bindings today, numbered 1 and 2.
 
-The encoder produces a wire result with no live IDs. After its CPU Op fences,
-the owner validates every row and all ID credit, then adopts the result in one
-transaction. Event serialization and Request drop can continue while another
-encode runs. The encoding connection's input/wire buffers remain owned by that
-Op until completion. Profile reads/resets still wait for the encoder fence;
-the component totals add separate encoder/owner work and are not an exclusive
-pipeline decomposition. Each instance permits512MiB linear and4MiB table
-capacity; the Image reserves and the loader validates their combined extents.
+The entry points, in the order a caller uses them:
 
-Generated C, Wasm, objects and Cargo data stay under the caller's output/cache.
-`MODELOS_TEXT_CARGO_HOME`, `MODELOS_TEXT_TMPDIR` and `MODELOS_TEXT_TOOLCHAIN`
-select prepared caches/tools without changing the model or guest setup.
-The canonical build supplies these paths and never imports the old frozen AOT
-object instead of compiling current sources.
+| Call | Purpose |
+| --- | --- |
+| `mos_text_alloc` / `mos_text_free` | a buffer the component may read and write |
+| `mos_text_init(json, bytes, slots, binding)` | bind one Image's tokenizer part |
+| `mos_text_encode(text, output, capacity, binding)` | encode one prompt, returning the wire result |
+| `mos_text_reset(slot, binding)` | open a fresh Request in a slot, decoding with that binding |
+| `mos_text_step` | advance the owner: adopt fenced encoder rows, serialize events |
+| `mos_text_http_prepare` / `mos_text_step` | turn bytes into a Request's first events |
+| `mos_text_http_available` | whether a prepared Request is waiting to be adopted |
+| `mos_text_http_adopt` | adopt a prepared Request into the owner's state |
+| `mos_text_http_event` | one SSE event for the next token |
+| `mos_text_http_drop` | drop a Request explicitly and release its decoder |
+| `mos_text_http_image` | which binding serves a request body, from its model name |
+| `mos_text_live` | how many Requests the owner holds |
+| `mos_text_profile` | encoder and owner totals, read and reset |
 
-Historical preparation counts and Linux bindings retain their original
-qualification only. Their source lived under `experiments/pre-one-system`,
-which has been deleted; the qualification stands as recorded in `results/`.
-They are not current ModelOS installation paths. Keep the allowed stock-Linux baseline tools.
+`mos_text_http_event` borrows the Request's accumulated IDs and text and
+writes through a `Cursor` backed by the caller's bounded buffer, so a token
+serializes no intermediate JSON value and allocates no `Vec`. Cumulative
+per-token snapshots, terminal length and abort reasons, JSON escaping, and the
+explicit drop are the protocol. A capacity error is returned before any failed
+result is copied.
 
-Upstream code retains its licenses and attribution:
-[Hugging Face tokenizers](https://github.com/huggingface/tokenizers) and
-[WABT](https://github.com/WebAssembly/wabt/tree/1.0.36/wasm2c).
+`mos_text_live` and `mos_text_profile` may be read once the encoder and
+network Ops are fenced. Closing the component refuses while a Request is live;
+`mos_text_http_drop` after terminal network cleanup is what permits retirement.
+The encoder and owner totals are separate figures, not an exclusive
+decomposition of one pipeline.
 
-The old Linux-task/socket bindings and standalone linker are historical source
-in the deleted `experiments/pre-one-system/serve/cpu-text/`. They cannot be combined with
-the current two-context AOT object. Only `./modelos build` links the role image.
+`getrandom` is routed to the envelope's `mos_random_fill`, so the component
+carries no OS entropy dependency on either target.
 
-The model API in `bridge.h` accepts caller-owned metadata instead of using a
-model-count table. Each model owns its encoder/owner modules, BPE vocabulary,
-Request IDs, decoder state, Wasm heaps, tables and call-depth guards. Kernel
-activation supplies disjoint model-object linear/table regions; the legacy
-default uses the existing reserved regions. Initialization is serialized;
-later encode and owner Ops operate on their model's independent descriptors.
-After CPU/network users fence, close still refuses live Request IDs. Explicit
-drop after terminal network cleanup permits module destruction and caller
-retirement of the RAM objects. The default entrypoints remain compatibility
-wrappers around the default model. This API alone does not register a second
-GPU provider or route its HTTP requests.
+## What is historical
+
+The old Linux-task and socket bindings, the standalone linker, and the frozen
+AOT object lived under `experiments/pre-one-system/serve/cpu-text/`, which has
+been deleted. The qualification that ran there is recorded in `results/` and
+stands as recorded; neither path is a current ModelOS installation. Only the
+canonical build links the role image.
+
+Upstream code keeps its licenses and attribution:
+[Hugging Face tokenizers](https://github.com/huggingface/tokenizers).
