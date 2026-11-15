@@ -1,48 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! Activation is an owner-built Step, not a second polling loop in Image.
-//! This plan contains disk ranges; Memory reserves their destinations and the
-//! Engine posts the Move/Program/state Ops on its existing devices.
-use super::{FileRange, NativeHeader};
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LoadKind {
-    Weights,
-    Rotary,
-    Programs,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Load {
-    pub kind: LoadKind,
-    pub source: FileRange,
-}
-#[derive(Clone, Copy)]
-pub struct ActivationPlan {
-    header: NativeHeader,
-}
-impl ActivationPlan {
-    pub fn new(header: NativeHeader) -> Self {
-        Self { header }
-    }
-    pub fn loads(&self) -> [Load; 3] {
-        [
-            Load {
-                kind: LoadKind::Weights,
-                source: self.header.weights(),
-            },
-            Load {
-                kind: LoadKind::Rotary,
-                source: self.header.rotary(),
-            },
-            Load {
-                kind: LoadKind::Programs,
-                source: self.header.programs(),
-            },
-        ]
-    }
-    pub fn header(&self) -> NativeHeader {
-        self.header
-    }
-}
-
+//! Checked Graph bank load descriptions. These contain no I/O, owner loop,
+//! allocation or Ready publication; the one Image activation consumes them.
+use super::FileRange;
 /// Bank identities are local to the selected Image, never physical addresses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GraphBank {
@@ -75,7 +34,7 @@ pub struct GraphLoad {
 /// loop or Ready publication. Actual device capacity/identity/read-only leases,
 /// payload CRCs and the initialization/mapping/Program fences belong to that
 /// Step. Parsing the directory or constructing this plan proves none of them.
-pub struct GraphActivation<'a, 'image> {
+pub struct GraphLoads<'a, 'image> {
     directory: &'a super::Directory<'image>,
     programs: super::BootSegment,
     initializer: super::BootSegment,
@@ -83,7 +42,7 @@ pub struct GraphActivation<'a, 'image> {
     loads: u32,
     sources: super::Sources<'image>,
 }
-impl<'a, 'image> GraphActivation<'a, 'image> {
+impl<'a, 'image> GraphLoads<'a, 'image> {
     pub fn new(
         source: super::ModelSource,
         directory: &'a super::Directory<'image>,

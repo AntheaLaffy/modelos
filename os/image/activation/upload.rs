@@ -9,7 +9,7 @@ use crate::{
         execution::{Flight, GpuDevice, Key, Submission},
         page_tables::Mapping,
     },
-    image::{LoadKind, MappedPart},
+    image::{NativePart, MappedPart},
     memory::{self, Kind, ObjectId, Tier},
     platform::{
         gpu::{
@@ -85,7 +85,7 @@ impl<'c> Upload<'c> {
         space: &mut Space<'_>,
         now: u64,
     ) -> core::result::Result<Self, (Error, Option<Self>, Option<Taken<'c>>)> {
-        let parts = match (body.part(LoadKind::Weights), body.part(LoadKind::Rotary)) {
+        let parts = match (body.part(NativePart::Weights), body.part(NativePart::Rotary)) {
             (Ok(w), Ok(r)) => [w, r],
             _ => return Err((Error::State, None, Some(taken))),
         };

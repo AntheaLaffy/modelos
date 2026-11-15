@@ -4,7 +4,7 @@
 use super::Parts;
 use crate::{
     engine::{Device, Node, Op, Status, Step},
-    image::{ActivationPlan, FileRange, LoadKind, ProgramPayload},
+    image::{FileRange, NativePart, ProgramPayload},
     memory::{Move, ObjectId, Tier},
     platform::objects::{self, RamBuffer},
     Error, Result,
@@ -14,7 +14,7 @@ use core::{
     ptr,
 };
 struct Read {
-    kind: LoadKind,
+    kind: NativePart,
     source: FileRange,
     buffer: Option<RamBuffer>,
     plan: MaybeUninit<Move>,
@@ -91,7 +91,11 @@ impl Body {
         }
     }
     unsafe fn prepare(&mut self) -> Result<()> {
-        let loads = ActivationPlan::new(self.parts.header).loads();
+        let loads = [
+            (NativePart::Weights,self.parts.header.weights()),
+            (NativePart::Rotary,self.parts.header.rotary()),
+            (NativePart::Programs,self.parts.header.programs()),
+        ];
         self.count = loads.len();
         if self.next == 0 || self.next.checked_add(self.count as u64).is_none() {
             return Err(Error::Capacity);
@@ -106,10 +110,10 @@ impl Body {
                 .map_err(|_| Error::Capacity)?,
         );
         self.reads = self.metadata.as_ref().unwrap().pointer().cast::<Read>();
-        for (index, load) in loads.into_iter().enumerate() {
+        for (index, (kind,source)) in loads.into_iter().enumerate() {
             self.reads.add(index).write(Read {
-                kind: load.kind,
-                source: load.source,
+                kind,
+                source,
                 buffer: None,
                 plan: MaybeUninit::uninit(),
                 leading: 0,
@@ -119,15 +123,13 @@ impl Body {
             });
             self.prepared += 1;
             let read = &mut *self.reads.add(index);
-            if load.source.bytes == 0 {
+            if source.bytes == 0 {
                 return Err(Error::Invalid);
             }
-            let first = load.source.offset & !511;
-            read.leading = (load.source.offset - first) as usize;
-            read.logical = usize::try_from(load.source.bytes).map_err(|_| Error::Capacity)?;
-            read.transfer = load
-                .source
-                .bytes
+            let first = source.offset & !511;
+            read.leading = (source.offset - first) as usize;
+            read.logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
+            read.transfer = source.bytes
                 .checked_add(read.leading as u64)
                 .and_then(|n| n.checked_add(511))
                 .map(|n| n & !511)
@@ -185,7 +187,7 @@ impl Body {
     }
     unsafe fn advance(&mut self) -> Result<bool> {
         if self.current == self.count {
-            let programs = self.raw_part(LoadKind::Programs)?;
+            let programs = self.raw_part(NativePart::Programs)?;
             let payload = ProgramPayload::new(programs.source, programs.bytes())
                 .map_err(|_| Error::Invalid)?;
             payload
@@ -249,7 +251,7 @@ impl Body {
         self.current += 1;
         Ok(false)
     }
-    fn raw_part(&self, kind: LoadKind) -> Result<LoadedPart> {
+    fn raw_part(&self, kind: NativePart) -> Result<LoadedPart> {
         for index in 0..self.prepared {
             let read = unsafe { &*self.reads.add(index) };
             if read.kind == kind {
@@ -270,7 +272,7 @@ impl Body {
     }
     /// Initialized logical data only after ALL actual part Steps and original
     /// module-source bounds/ELF parsing. This is not upload or model readiness.
-    pub fn part(&self, kind: LoadKind) -> Result<LoadedPart> {
+    pub fn part(&self, kind: NativePart) -> Result<LoadedPart> {
         if !self.done || self.failed.is_some() {
             return Err(Error::State);
         }
@@ -278,7 +280,7 @@ impl Body {
     }
     /// Original modules, not recompiled or replaced device code.
     pub fn program_payload(&self) -> Result<ProgramPayload<'static>> {
-        let part = self.part(LoadKind::Programs)?;
+        let part = self.part(NativePart::Programs)?;
         ProgramPayload::new(part.source, part.bytes()).map_err(|_| Error::Invalid)
     }
     /// Logical Instance registered at the one metadata handoff. Identity is
@@ -306,9 +308,9 @@ impl Body {
             return "original_modules";
         }
         match unsafe { (*self.reads.add(self.current)).kind } {
-            LoadKind::Weights => "weights",
-            LoadKind::Rotary => "rotary",
-            LoadKind::Programs => "programs",
+            NativePart::Weights => "weights",
+            NativePart::Rotary => "rotary",
+            NativePart::Programs => "programs",
         }
     }
 }

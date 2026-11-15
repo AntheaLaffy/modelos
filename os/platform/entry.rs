@@ -201,37 +201,37 @@ mod kernel_entry {
             (crate::gpu::Error, Option<crate::platform::gpu::channels::Channels<'static>>),
         >>,
         native_image: Option<core::result::Result<
-            crate::platform::native_image::NativeImage,
-            (crate::engine::objects::Error, Option<crate::platform::native_image::NativeImage>),
+            crate::image::activation::Activation,
+            (crate::engine::objects::Error, Option<crate::image::activation::Activation>),
         >>,
         native_image_done: bool,
         native_tokenizer: Option<&'static [u8]>,
         native_body: Option<core::result::Result<
-            crate::platform::native_image::body::Body,
-            (crate::engine::objects::Error, crate::platform::native_image::body::Body),
+            crate::image::activation::body::Body,
+            (crate::engine::objects::Error, crate::image::activation::body::Body),
         >>,
         native_body_done: bool,
         native_upload: Option<core::result::Result<
-            crate::platform::native_image::upload::Upload<'static>,
-            (crate::engine::objects::Error, Option<crate::platform::native_image::upload::Upload<'static>>, Option<crate::platform::gpu::channels::Taken<'static>>),
+            crate::image::activation::upload::Upload<'static>,
+            (crate::engine::objects::Error, Option<crate::image::activation::upload::Upload<'static>>, Option<crate::platform::gpu::channels::Taken<'static>>),
         >>,
         native_upload_started: bool,
         native_upload_done: bool,
         native_code: Option<core::result::Result<
-            crate::platform::native_image::code::Code<'static>,
-            (crate::engine::objects::Error, Option<crate::platform::native_image::code::Code<'static>>),
+            crate::image::activation::code::Code<'static>,
+            (crate::engine::objects::Error, Option<crate::image::activation::code::Code<'static>>),
         >>,
         native_code_started: bool,
         native_code_done: bool,
         native_resources: Option<core::result::Result<
-            crate::platform::native_image::resources::Resources<'static>,
-            (crate::engine::objects::Error, Option<crate::platform::native_image::resources::Resources<'static>>),
+            crate::image::activation::resources::Resources<'static>,
+            (crate::engine::objects::Error, Option<crate::image::activation::resources::Resources<'static>>),
         >>,
         native_resources_started: bool,
         native_resources_done: bool,
         native_acceptance: Option<core::result::Result<
-            crate::platform::native_image::acceptance::Acceptance,
-            (crate::engine::objects::Error, Option<crate::platform::native_image::acceptance::Acceptance>),
+            crate::image::activation::acceptance::Acceptance,
+            (crate::engine::objects::Error, Option<crate::image::activation::acceptance::Acceptance>),
         >>,
         native_acceptance_started: bool,
         native_acceptance_done: bool,
@@ -415,7 +415,7 @@ mod kernel_entry {
                             match (&*self.system_ptr).catalogue().and_then(|c| c.model(0)) {
                                 Ok(source) => {
                                     self.native_image =
-                                        Some(crate::platform::native_image::NativeImage::open(
+                                        Some(crate::image::activation::Activation::open(
                                             source,
                                             free_step.checked_add(1).unwrap_or(0),
                                             envelope::role_now_ns(),
@@ -480,7 +480,7 @@ mod kernel_entry {
                                                 match (selected, gpu.next_activation_step_id()) {
                                                     (Ok(source), Ok(id)) => {
                                                         self.native_image = Some(
-                                                            crate::platform::native_image::NativeImage::open(
+                                                            crate::image::activation::Activation::open(
                                                                 source,
                                                                 id,
                                                                 envelope::role_now_ns(),
@@ -578,7 +578,7 @@ mod kernel_entry {
                                     envelope::role_hex(parts.instance);
                                     puts(c"; activating\n");
                                     self.native_body =
-                                        Some(crate::platform::native_image::body::Body::new(
+                                        Some(crate::image::activation::body::Body::new(
                                             parts,
                                             envelope::role_now_ns(),
                                         ))
@@ -626,21 +626,21 @@ mod kernel_entry {
                             self.native_body_done = true;
                             puts(c"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=");
                             envelope::role_hex(
-                                body.part(crate::image::LoadKind::Weights)
+                                body.part(crate::image::NativePart::Weights)
                                     .unwrap()
                                     .source
                                     .bytes,
                             );
                             puts(c" rotary_bytes=");
                             envelope::role_hex(
-                                body.part(crate::image::LoadKind::Rotary)
+                                body.part(crate::image::NativePart::Rotary)
                                     .unwrap()
                                     .source
                                     .bytes,
                             );
                             puts(c" programs_bytes=");
                             envelope::role_hex(
-                                body.part(crate::image::LoadKind::Programs)
+                                body.part(crate::image::NativePart::Programs)
                                     .unwrap()
                                     .source
                                     .bytes,
@@ -684,7 +684,7 @@ mod kernel_entry {
                     match channels.take_compute() {
                         Ok(channel) => {
                             self.native_upload =
-                                Some(crate::platform::native_image::upload::Upload::new(
+                                Some(crate::image::activation::upload::Upload::new(
                                     body,
                                     channel,
                                     space,
@@ -764,7 +764,7 @@ mod kernel_entry {
                     self.gpu_space.as_mut(),
                 ) {
                     self.native_code_started = true;
-                    self.native_code = Some(crate::platform::native_image::code::Code::new(
+                    self.native_code = Some(crate::image::activation::code::Code::new(
                         body,
                         tensors,
                         space,
@@ -844,7 +844,7 @@ mod kernel_entry {
                 {
                     self.native_resources_started = true;
                     self.native_resources =
-                        Some(crate::platform::native_image::resources::Resources::new(
+                        Some(crate::image::activation::resources::Resources::new(
                             code,
                             space,
                             envelope::role_now_ns(),
@@ -935,7 +935,7 @@ mod kernel_entry {
                 if let (Some(Ok(resources)), Some(Ok(space))) = (self.native_resources.as_ref(), self.gpu_space.as_mut()) {
                     if resources.completed_step().is_ok() {
                         self.native_acceptance_started = true;
-                        self.native_acceptance = Some(crate::platform::native_image::acceptance::Acceptance::new(
+                        self.native_acceptance = Some(crate::image::activation::acceptance::Acceptance::new(
                             resources, space, envelope::role_now_ns()));
                     }
                 }

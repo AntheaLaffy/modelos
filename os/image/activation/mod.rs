@@ -52,7 +52,7 @@ struct State {
 /// Retained original reader, exact source namespace and pinned header/directory.
 /// No allocator/cache/transport or synchronous payload loop is duplicated here.
 #[must_use = "Retain selected Image and every accepted DMA owner through recovery"]
-pub struct NativeImage {
+pub struct Activation {
     metadata: RamBuffer,
     state: *mut State,
     extent: *mut SourceExtent,
@@ -76,7 +76,7 @@ fn align(n: usize, a: usize) -> Result<usize> {
         .map(|n| n & !(a - 1))
         .ok_or(Error::Capacity)
 }
-impl NativeImage {
+impl Activation {
     /// Open only the selected catalogue source; its device ordinal names the
     /// existing frozen attachment. The first selected Native source is the
     /// current 0.6B bring-up, never a path/name/compiled model table.

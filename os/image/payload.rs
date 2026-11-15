@@ -2,6 +2,10 @@
 //! Original module bytes already materialized by the activation Step.
 //! This view neither submits a read nor owns a transport or polling loop.
 use super::{FileRange, NativeDirectory, Program};
+/// Original Native Image payload roles; physical ranges are read from its header.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum NativePart {Weights,Rotary,Programs}
+
 #[derive(Clone, Copy)]
 pub struct ProgramPayload<'a> { source: FileRange, data: &'a [u8] }
 impl<'a> ProgramPayload<'a> {

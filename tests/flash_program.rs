@@ -371,7 +371,7 @@ fn actual() {
         initializer,
         source_device: 11,
     };
-    let plan = model.activation(source, total, source_bytes).unwrap();
+    let plan = model.loads(source, total, source_bytes).unwrap();
     assert_eq!(plan.source(), source);
     assert!(std::ptr::eq(plan.directory(), model.image()));
     assert_eq!(
@@ -542,10 +542,10 @@ fn actual() {
             11,
         ),
     ] {
-        assert!(model.activation(bad, total, source_bytes).is_err());
+        assert!(model.loads(bad, total, source_bytes).is_err());
     }
-    assert!(model.activation(source, total - 512, source_bytes).is_err());
-    assert!(model.activation(source, total, source_bytes - 512).is_err());
+    assert!(model.loads(source, total - 512, source_bytes).is_err());
+    assert!(model.loads(source, total, source_bytes - 512).is_err());
     drop(plan);
     let prompt = model.prompt();
     let g = prompt.weights().geometry().unwrap();

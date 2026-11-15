@@ -2,8 +2,9 @@
 //! Immutable model-disk directories. Offsets are checked before views are
 //! published; directory bytes stay borrowed through Instance retirement.
 //!
-//! This module performs no allocation, GPU work or transport selection. The
-//! bounded reader retains its original source and RAM even when a read fails.
+//! Parsed metadata remains allocation-free. `activation` owns the one runtime
+//! reader, retained RAM/mappings and initialization Steps; failures preserve
+//! every original owner until actual drainage/reset. Parsing alone is not Ready.
 use core::{mem::size_of, ptr};
 
 const INVALID: i32 = -22;
@@ -505,8 +506,11 @@ impl<'a> NativeDirectory<'a> {
 
 mod directory;
 
-mod activation;
-pub use activation::{GraphActivation, GraphBank, GraphLoad, GraphSource};
+/// The sole retained runtime activation over original devices and Steps.
+#[cfg(feature="kernel")]
+pub mod activation;
+mod graph_loads;
+pub use graph_loads::{GraphLoads, GraphBank, GraphLoad, GraphSource};
 
 mod tensors;
 
@@ -514,7 +518,6 @@ mod graphs;
 
 // The module root is the Rust interface. Parsed views borrow the immutable
 // Image, while allocation, activation Steps and retirement belong to Engine.
-pub use activation::{ActivationPlan, Load, LoadKind};
 pub use directory::{Alias, Description, Directory, Part, ProgramBank};
 pub use graphs::{
     Context as ProgramContext, Counter as GraphCounter, Fence as GraphFence, Graphs,
@@ -523,7 +526,7 @@ pub use graphs::{
 pub use tensors::{Bank as TensorBank, InitSpan, Initialization, Span as TensorSpan, Tensors};
 
 mod payload;
-pub use payload::ProgramPayload;
+pub use payload::{ProgramPayload,NativePart};
 
 mod binding;
 pub use binding::{BoundTensor, MappedPart, NativeBinding};

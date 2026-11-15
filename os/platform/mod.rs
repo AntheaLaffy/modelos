@@ -48,7 +48,3 @@ pub mod clock;
 /// Original firmware System Image resources and existing disk Step handoff.
 #[cfg(feature = "kernel")]
 pub mod system;
-
-/// Retained selected Native Image metadata over the existing disk/Step owners.
-#[cfg(feature = "kernel")]
-pub mod native_image;
