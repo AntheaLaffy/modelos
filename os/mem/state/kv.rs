@@ -13,6 +13,7 @@ use core::cell::{Cell, UnsafeCell};
 /// Owns one real KV Object and the existing logical range/ticket broker.
 /// R is caller-charged deployment metadata capacity, not a model/Request limit.
 /// The caller keeps this non-Copy owner through retirement, including recovery.
+#[must_use = "Retire or retain the actual KV Object owner; dropping is not a device fence"]
 pub struct KvPool<const R: usize> {
     object: ObjectId,
     bytes: u64,
@@ -35,6 +36,7 @@ impl<const R: usize> KvPool<R> {
         if tokens == 0
             || !granule.is_power_of_two()
             || granule > tokens
+            || tokens % granule != 0
             || bytes < u64::from(tokens)
         {
             return Err(Error::Invalid);
@@ -169,6 +171,7 @@ struct Writer {
 /// Non-Copy Memory reservation, exact Object pin, append progress and Version.
 /// Dropping it is NOT a release: Memory deliberately retains the backing pin
 /// until this owner is explicitly returned after every accepted user drains.
+#[must_use = "Return this exact pin to KvPool only after all accepted users drain"]
 pub struct KvReservation {
     object: ObjectId,
     span: AddressLease,
@@ -199,6 +202,19 @@ impl KvReservation {
     /// Reserved token count includes required original page granularity.
     pub fn reserved_tokens(&self) -> u64 {
         self.span.range.bytes
+    }
+    /// One actual reserved logical token, not a device/physical address.
+    pub fn slot(&self, position: u32) -> Result<u32> {
+        if self.pin.is_none() || position >= self.demand {
+            return Err(Error::Invalid);
+        }
+        self.span
+            .range
+            .address
+            .checked_add(1)
+            .and_then(|n| n.checked_add(u64::from(position)))
+            .and_then(|n| u32::try_from(n).ok())
+            .ok_or(Error::Capacity)
     }
     /// Copy only the admitted token IDs into caller-charged metadata. All
     /// validation precedes writes; zero is never emitted as a native slot.
@@ -255,6 +271,9 @@ impl KvReservation {
         }
         let v = self.version();
         v.checkpoint().map_err(|_| Error::Invalid)?;
+        if v.epoch == u64::MAX {
+            return Err(Error::Capacity);
+        }
         if v.position != u64::from(position) {
             return Err(Error::Stale);
         }

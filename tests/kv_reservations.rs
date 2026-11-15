@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: MIT
+//! Real ObjectMemory/range/pin and canonical Commit lifecycle; device data and
+//! fences are simulated. No physical KV, COW sharing, GPU or serving evidence.
+use modelos_core::{
+    engine::{CpuKernels, CpuQueue},
+    memory::{state::kv::KvPool, Error, ObjectMemory, Range, Tier},
+    resources::Handle,
+    step::{Device, Node, Op, Producer, Release, Rows, Status, Step},
+};
+fn memory() -> ObjectMemory<16, 32> {
+    let mut m = ObjectMemory::new(71);
+    for tier in [Tier::Ram, Tier::Vram] {
+        m.add_range(
+            tier,
+            Range {
+                address: 0x100000,
+                bytes: 1 << 20,
+            },
+        )
+        .unwrap();
+    }
+    m
+}
+fn handle(slot: u32) -> Handle {
+    Handle {
+        slot,
+        generation: 1,
+    }
+}
+#[test]
+fn actual_pool_object_private_spans_and_exact_pin_reuse() {
+    let mut m = memory();
+    let mut pool = KvPool::<8>::allocate(&mut m, Tier::Vram, 4096, 4096, 64, 16).unwrap();
+    let id = pool.object();
+    let a = pool.reserve(&mut m, handle(0), 11, 5, 1).unwrap();
+    let b = pool.reserve(&mut m, handle(1), 12, 1, 1).unwrap();
+    assert_eq!((a.capacity(), a.reserved_tokens()), (6, 16));
+    assert_eq!((a.slot(0), b.slot(0)), (Ok(1), Ok(17)));
+    assert_eq!(m.free(id), Err(Error::Busy));
+    assert_eq!(m.begin_move(id, Tier::Ram, 4096).err(), Some(Error::Busy));
+    let mut out = [999; 5];
+    assert!(a.write_slots(&mut out).is_err());
+    assert_eq!(out, [999; 5]);
+    let mut out = [0; 6];
+    a.write_slots(&mut out).unwrap();
+    assert_eq!(out, [1, 2, 3, 4, 5, 6]);
+    assert_eq!(pool.token_stats().allocated_bytes, 32);
+    assert_eq!(pool.token_stats().allocations, 2);
+    pool.release(&mut m, a).ok().unwrap();
+    let c = pool
+        .reserve(
+            &mut m,
+            Handle {
+                generation: 2,
+                ..handle(0)
+            },
+            13,
+            3,
+            1,
+        )
+        .unwrap();
+    assert_eq!(c.slot(0), Ok(1));
+    assert_eq!(c.handle().generation, 2);
+    pool.release(&mut m, c).ok().unwrap();
+    pool.release(&mut m, b).ok().unwrap();
+    assert_eq!(pool.token_stats().allocated_bytes, 0);
+    pool.retire(&mut m).ok().unwrap();
+    assert!(m.get(id).is_err());
+    let reused = KvPool::<8>::allocate(&mut m, Tier::Vram, 4096, 4096, 64, 16).unwrap();
+    assert_ne!(reused.object().generation, id.generation);
+    reused.retire(&mut m).ok().unwrap();
+}
+#[test]
+fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inputs() {
+    struct Kernel;
+    impl CpuKernels for Kernel {
+        fn run(&mut self, _: u64, _: u64, _: Rows) -> modelos_core::Result<()> {
+            Ok(())
+        }
+    }
+    let mut m = memory();
+    let mut pool = KvPool::<4>::allocate(&mut m, Tier::Vram, 4096, 4096, 32, 1).unwrap();
+    let r = pool.reserve(&mut m, handle(0), 7, 4, 3).unwrap();
+    assert_eq!(r.version().valid, 0);
+    assert!(r.begin_write(1, 0, 3).is_err());
+    // EMULATED initial data/MMU fence. This is no physical initialization proof.
+    unsafe { r.initialize_after_fence() }.unwrap();
+    let initial = r.version();
+    r.begin_write(81, 0, 3).unwrap();
+    assert_eq!(r.version(), initial);
+    assert_eq!(r.begin_write(82, 0, 3), Err(Error::Busy));
+    let (error, r) = pool.release(&mut m, r).err().unwrap();
+    assert_eq!(error, Error::Busy);
+    assert_eq!(r.writer(), Some(81));
+    let nodes = [Node {
+        device: 0,
+        op: Op::Cpu {
+            kernel: 1,
+            args: 0,
+            rows: Rows { first: 0, count: 1 },
+            producer: Producer::NONE,
+            release: Release::NONE,
+        },
+        after: &[],
+    }];
+    let mut step = Step::<1>::new(81, &nodes, &[]).unwrap();
+    let mut queue = CpuQueue::<1>::new();
+    let (mut device, mut worker) = queue.split().unwrap();
+    assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
+    assert_eq!(step.status(), Status::Running);
+    assert_eq!(r.version(), initial);
+    assert!(worker.run_one(&mut Kernel));
+    step.complete(0, device.poll().unwrap().unwrap()).unwrap();
+    assert_eq!(step.status(), Status::Complete);
+    assert_eq!(
+        unsafe { r.commit_after_fence(999, &[10, 11, 12], 3) },
+        Err(Error::Stale)
+    );
+    assert_eq!(r.version(), initial);
+    assert_eq!(
+        unsafe { r.commit_after_fence(81, &[10, -1, 12], 3) },
+        Err(Error::Invalid)
+    );
+    assert_eq!(r.version(), initial);
+    assert_eq!(r.writer(), Some(81));
+    unsafe { r.commit_after_fence(81, &[10, 11, 12], 2) }.unwrap();
+    assert_eq!((r.version().position, r.version().history), (2, [10, 11]));
+    assert_eq!(r.begin_write(82, 3, 1), Err(Error::Stale));
+    r.begin_write(82, 2, 1).unwrap();
+    let before = r.version();
+    unsafe { r.commit_after_fence(82, &[12], 0) }.unwrap();
+    assert_eq!(
+        (r.version().position, r.version().history),
+        (before.position, before.history)
+    );
+    assert!(r.version().epoch > before.epoch);
+    r.begin_write(83, 2, 2).unwrap();
+    let before = r.version();
+    unsafe { r.abort_after_fence(83) }.unwrap();
+    assert_eq!(r.version(), before);
+    assert_eq!(unsafe { r.abort_after_fence(83) }, Err(Error::Stale));
+    pool.release(&mut m, r).ok().unwrap();
+    pool.retire(&mut m).ok().unwrap();
+}
+#[test]
+fn foreign_release_and_capacity_failure_retain_exact_object_owners() {
+    let mut m = memory();
+    let mut a = KvPool::<1>::allocate(&mut m, Tier::Vram, 4096, 4096, 16, 16).unwrap();
+    let mut b = KvPool::<1>::allocate(&mut m, Tier::Vram, 4096, 4096, 16, 16).unwrap();
+    let r = a.reserve(&mut m, handle(0), 1, 5, 1).unwrap();
+    let (error, r) = b.release(&mut m, r).err().unwrap();
+    assert_eq!(error, Error::Stale);
+    assert!(a.reserve(&mut m, handle(1), 2, 1, 1).is_err());
+    assert_eq!(a.token_stats().allocations, 1);
+    let (error, a) = a.retire(&mut m).err().unwrap();
+    assert_eq!(error, Error::Busy);
+    let mut a = a;
+    a.release(&mut m, r).ok().unwrap();
+    a.retire(&mut m).ok().unwrap();
+    b.retire(&mut m).ok().unwrap();
+    let mut a = KvPool::<1>::allocate(&mut m, Tier::Vram, 4096, 4096, 16, 16).unwrap();
+    let id = a.object();
+    m.free(id).unwrap();
+    assert_eq!(
+        a.reserve(&mut m, handle(0), 1, 1, 1).err(),
+        Some(Error::Stale)
+    );
+    assert_eq!(a.token_stats().allocations, 0);
+}
+#[test]
+fn dynamic_257_real_request_pins_use_the_existing_broker_capacity() {
+    let mut m = memory();
+    let mut pool = KvPool::<257>::allocate(&mut m, Tier::Vram, 4096, 4096, 1024, 1).unwrap();
+    let requests: Vec<_> = (0..257)
+        .map(|i| pool.reserve(&mut m, handle(i), i + 1, 1, 1).unwrap())
+        .collect();
+    assert_eq!(pool.token_stats().allocations, 257);
+    assert_eq!(pool.token_stats().allocated_bytes, 514);
+    assert_eq!(requests[256].slot(0), Ok(513));
+    assert!(pool.reserve(&mut m, handle(257), 258, 1, 1).is_err());
+    for r in requests {
+        pool.release(&mut m, r).ok().unwrap();
+    }
+    pool.retire(&mut m).ok().unwrap();
+}

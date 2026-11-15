@@ -122,3 +122,7 @@ path = "../tests/image_sources.rs"
 [[test]]
 name = "qwen_metadata"
 path = "../tests/qwen_metadata.rs"
+
+[[test]]
+name = "kv_reservations"
+path = "../tests/kv_reservations.rs"

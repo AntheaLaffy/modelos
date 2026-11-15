@@ -13,11 +13,17 @@ use core::{
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+/// One exclusive Version publication after all actual producers have fenced.
 pub struct Commit {
+    /// Original destination Version, never a sampled-output record.
     pub version: *mut Version,
+    /// Immutable CONSUMED input tokens for this Step.
     pub tokens: *const i32,
+    /// Number of inputs computed by the Step.
     pub rows: u32,
+    /// Accepted prefix of those inputs; zero preserves prior consumed history.
     pub keep: u32,
+    /// Consumed position at which this append started.
     pub position: u64,
 }
 impl Version {
