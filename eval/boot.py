@@ -39,7 +39,7 @@ MODES = {
         boundary='Actual no-GPU ring-0 production Expert callback parity plus control-plane HTTP; no full model request or performance',
         gpu=False, deadline=90, requires=(), manifest=True),
     'gpu-bootstrap': dict(
-        boundary='Actual original GPU bootstrap/private MMU/channel and selected Native Image payload reads and fenced tensor/module/template/local initialization plus control-plane HTTP; no model arithmetic, parity or performance',
+        boundary='Actual original GPU bootstrap/private MMU/channel and selected Native Image payload reads and fenced tensor/module/template/local/KV/input initialization plus control-plane HTTP; no model arithmetic, parity or performance',
         gpu=True, deadline=600, requires=(
             'ROLE_GPU_BOOTSTRAP fenced_complete',
             'ROLE_NATIVE_RESOURCES private_space_ready',
@@ -49,7 +49,8 @@ MODES = {
             'ROLE_NATIVE_UPLOAD tensors_fenced',
             'ROLE_NATIVE_CODE modules_fenced',
             'ROLE_NATIVE_INSTANCE registered id=',
-            'ROLE_NATIVE_RESOURCES entries_local_fenced')),
+            'ROLE_NATIVE_RESOURCES entries_local_fenced',
+            'ROLE_NATIVE_INPUTS pool_inputs_fenced')),
 }
 # A mode's own failure markers: reaching one ends its wait at once rather than
 # at the deadline, so the failing phase is what the receipt records.
@@ -145,6 +146,7 @@ def worker(job):
                 if result['native_image_admitted']:
                     result['native_image_line']=[row for row in log.splitlines()if 'ROLE_NATIVE_IMAGE admitted key=' in row][-1]
                     result['model_disk_features']=[row for row in log.splitlines()if 'ROLE_MODEL_DISK_FEATURES' in row]
+                result['native_kv_inputs_initialized']='ROLE_NATIVE_INPUTS pool_inputs_fenced' in log
                 result['native_instance_registered']='ROLE_NATIVE_INSTANCE registered id=' in log
                 result['native_entries_local_initialized']='ROLE_NATIVE_RESOURCES entries_local_fenced' in log
                 if result['native_entries_local_initialized']:

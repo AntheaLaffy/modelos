@@ -725,7 +725,14 @@ mod kernel_entry {
                                 envelope::role_hex(windows.local);
                                 puts(c" shared_window=");
                                 envelope::role_hex(windows.shared);
-                                puts(c"; context_kv_inputs_binding_pending\n");
+                                puts(c" kv_bytes=");
+                                envelope::role_hex(resources.kv_bytes());
+                                puts(c" kv_slots=");
+                                envelope::role_hex(u64::from(resources.kv_slots()));
+                                puts(c"; context_binding_pending\n");
+                                puts(c"ROLE_NATIVE_INPUTS pool_inputs_fenced instance=");
+                                envelope::role_hex(resources.instance());
+                                puts(c"; binding_pending\n");
                             }
                             Ok(false) => {}
                             Err(error) => {

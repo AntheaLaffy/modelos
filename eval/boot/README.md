@@ -60,3 +60,10 @@ local backing is initialized through the original CE and exact full Step.
 Serial reports entry/function counts, actual local bytes and leased special VA
 windows. The first model Program still has to bind those context windows;
 KV, inputs, final Instance Binding and model execution remain unqualified.
+
+The same GPU mode now requires `native_kv_inputs_initialized`. The retained
+resource Step initializes both local and private KV storage through the
+original CE, then constructs the canonical PoolSource/Inputs, native metadata
+publisher and coherent readback. Serial reports exact pool bytes and slots.
+No Request has been reserved or executed by that activation. Final Binding,
+context-window setup and the first model Program still follow.
