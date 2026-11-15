@@ -141,6 +141,10 @@ pub(crate) struct Gpu {
     /// Set when this Instance drives a native device. `context` is then only
     /// what the C identity calls still read.
     pub(crate) native: Option<Native<'static>>,
+    /// The Image's format, recorded at load. `prefix_restore_serializes_steps`
+    /// asks it on every Step, and a Graph Image is the one that has to
+    /// serialize its restores.
+    pub(crate) format: u32,
     task: Option<Step<'static, 1>>,
     ticket: Option<Ticket>,
     serial: u64,
@@ -161,6 +165,7 @@ impl Gpu {
             capacity:0,
             placement: false,
             native: None,
+            format: 0,
         }
     }
     /// An Instance that drives a native device from its first Step: no C

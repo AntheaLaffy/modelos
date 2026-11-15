@@ -44,6 +44,10 @@ impl Engine for Gpu {
     unsafe fn bind_batch_storage(&mut self,storage:*mut Work,capacity:usize) {Gpu::bind_batch_storage(self,storage,capacity);}
     fn load(&mut self, image: &Image) -> Result<()> {
         self.materialize()?;
+        // Record the format now, so a later Step asks the Image it was loaded
+        // from rather than the C context, which may be gone by then.
+        extern "C" {fn mos_engine_instance_format(context:*mut core::ffi::c_void)->u32;}
+        self.format = unsafe { mos_engine_instance_format(self.context) };
         // A retired private Image may not be silently replaced by the default
         // source on reload. Its caller must preserve/reselect that source.
         let key=unsafe {mos_engine_instance_image(self.context)};
@@ -69,8 +73,10 @@ impl Engine for Gpu {
         if n<=0 {Err(Error::Invalid)} else {Ok(n as u32)}
     }
     fn submit_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<bool> {
-        extern "C" {fn mos_engine_async()->i32;}
-        if unsafe {mos_engine_async()}==0 {self.run_batch(phase,work,output)?;return Ok(true);}
+        // A Step is asynchronous exactly when a device will take it: the
+        // native Channel when this Instance has one, and otherwise the C
+        // context's own queue. There is no separate mode flag to ask for.
+        if self.native.is_none() {self.run_batch(phase,work,output)?;return Ok(true);}
         self.post_gpu(phase,work)
     }
     fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {self.poll_gpu(output)}
@@ -102,8 +108,7 @@ impl Engine for Gpu {
         unsafe {mos_engine_instance_prefix_publications(self.context)}
     }
     fn prefix_restore_serializes_steps(&self)->bool {
-        extern "C" {fn mos_engine_instance_format(context:*mut core::ffi::c_void)->u32;}
-        !self.context.is_null() && unsafe {mos_engine_instance_format(self.context)}==image::ImageFormat::Graph as u32
+        self.format == image::ImageFormat::Graph as u32
     }
     fn cancel_prefix_restore(&mut self,ticket:u64)->Result<()> {
         extern "C" {fn mos_engine_instance_prefix_restore_cancel(context:*mut core::ffi::c_void,ticket:u64)->i32;}
