@@ -137,7 +137,7 @@ fn a_ranked_post_takes_the_high_priority_channel_first() {
     // Channel 0 is runlist 0 (low), channel 1 is runlist 1 (high).
     let rank = |c: &Candidate| Some(c.channel as usize);
     let priority = |list: usize| if list == 1 { 0u8 } else { 1 };
-    let posted = post_ranked(&mut all, &mut cursor, rank, priority, |id| {
+    let posted = post_ranked(&mut all, &mut cursor, rank, priority, |_, _| false, |id| {
         order.push(id);
         Ok(1)
     })
@@ -155,7 +155,7 @@ fn a_ranked_post_keeps_the_rotation_within_one_priority() {
     let priority = |_: usize| 0u8;
     let mut order: std::vec::Vec<u64> = std::vec::Vec::new();
     let mut cursor = 1;
-    post_ranked(&mut all, &mut cursor, rank, priority, |id| {
+    post_ranked(&mut all, &mut cursor, rank, priority, |_, _| false, |id| {
         order.push(id);
         Ok(1)
     })
@@ -164,4 +164,47 @@ fn a_ranked_post_keeps_the_rotation_within_one_priority() {
     // first and id 1 second; the point is that both posted in one pass, which
     // a fixed order would not do.
     assert_eq!(order, [2, 1], "starts after the Instance that posted last");
+}
+
+#[test]
+fn a_higher_runlist_posts_into_a_channel_a_lower_one_holds() {
+    // Instance 1 holds channel 0 with a Step in flight; instance 2 wants the
+    // same channel and is on a runlist that preempts it. Without preemption
+    // the channel rule would keep 2 waiting for the whole Step.
+    let mut all = [instance(1, 0, 1), instance(2, 0, 0)];
+    let rank = |c: &Candidate| Some(usize::from(c.id == 2));
+    let priority = |list: usize| if list == 1 { 0u8 } else { 1 };
+    let mut order: std::vec::Vec<u64> = std::vec::Vec::new();
+    let mut cursor = 1;
+    let posted = post_ranked(
+        &mut all,
+        &mut cursor,
+        rank,
+        priority,
+        // Runlist 1 preempts runlist 0; nothing preempts runlist 1.
+        |mine, theirs| mine == 1 && theirs == 0,
+        |id| {
+            order.push(id);
+            Ok(1)
+        },
+    )
+    .unwrap();
+    assert_eq!(posted, 1, "only the preempting Step posts");
+    assert_eq!(order, [2], "the preempting Instance posted into the held channel");
+}
+
+#[test]
+fn without_preemption_a_held_channel_keeps_the_second_step_waiting() {
+    let mut all = [instance(1, 0, 1), instance(2, 0, 0)];
+    let rank = |c: &Candidate| Some(usize::from(c.id == 2));
+    let priority = |list: usize| if list == 1 { 0u8 } else { 1 };
+    let mut order: std::vec::Vec<u64> = std::vec::Vec::new();
+    let mut cursor = 1;
+    let posted = post_ranked(&mut all, &mut cursor, rank, priority, |_, _| false, |id| {
+        order.push(id);
+        Ok(1)
+    })
+    .unwrap();
+    assert_eq!(posted, 1, "the holder posts again; its own engine refuses or not");
+    assert_eq!(order, [1], "the second Step waited for the held channel");
 }

@@ -129,6 +129,10 @@ pub fn pass<S>(
                 .map(|held| held.priority as u8)
                 .unwrap_or(u8::MAX)
         },
+        |mine, theirs| match (runlists.get(mine), runlists.get(theirs)) {
+            (Some(mine), Some(theirs)) => mine.preempts(&theirs),
+            _ => false,
+        },
         |_| Ok(1),
     )?;
     Ok(pass)
