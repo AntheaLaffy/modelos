@@ -1,5 +1,5 @@
 {
-  "source_commit": "bafcf2e2c62c5694c08ddb97a57f0732216b3fe0",
+  "source_commit": "125530210085f0d2a2b69264b33e52019a74bfac",
   "directories": [
     {
       "path": ".cargo",
@@ -62,7 +62,7 @@
         "tools/dry_run_bench.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 568,
+      "document_consumer_count": 570,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -70,7 +70,7 @@
       "status": "active",
       "owner": "docs",
       "frozen": false,
-      "tracked_files": 1336,
+      "tracked_files": 1337,
       "code_consumers": [
         "bench/agreement.py",
         "bench/bench.py",
@@ -108,11 +108,11 @@
         "eval/workers/residentbench.py",
         "eval/workers/trt-entry.py",
         "kernels/capture/attention.py",
+        "kernels/capture/image/entry_library.py",
         "kernels/capture/image/metadata.py",
         "kernels/capture/image/native_compile.py",
         "kernels/capture/image/native_gemv.py",
         "kernels/capture/image/native_programs.py",
-        "kernels/capture/image/native_vllm.py",
         "kernels/capture/image/tokenizer_import.py",
         "kernels/capture/linears.py",
         "kernels/capture/offload/batch_window.py",
@@ -141,7 +141,6 @@
         "os/gpu/runlist.rs",
         "os/image/bank_binding.rs",
         "os/pci.rs",
-        "tests/cpu_expert.py",
         "tests/gpu_native/lora_base.py",
         "tests/gpu_native/lora_forward.py",
         "tests/gpu_native/optimizer.py",
@@ -208,12 +207,11 @@
         "kernels/capture/recording/sglang-reference.py",
         "kernels/capture/recording/stock-fixture.py",
         "os/engine/policy.rs",
-        "tests/cpu_expert.py",
         "tools/export_release.py",
         "tools/index_results.py",
         "tools/repo_inventory.py"
       ],
-      "document_consumer_count": 2220,
+      "document_consumer_count": 2221,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -266,7 +264,7 @@
         "tools/dry_run_bench.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 993,
+      "document_consumer_count": 994,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -330,7 +328,7 @@
         "tools/build.py",
         "tools/training/optimizer.py"
       ],
-      "document_consumer_count": 1675,
+      "document_consumer_count": 1677,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -338,12 +336,11 @@
       "status": "active",
       "owner": "kernels",
       "frozen": false,
-      "tracked_files": 118,
+      "tracked_files": 117,
       "code_consumers": [
         "bench/bench.py",
         "bench/scripts/strata-flash-capture.sh",
         "bench/scripts/vllm-8b-capture.sh",
-        "eval/boot.py",
         "eval/cold.py",
         "eval/guest.py",
         "eval/job.py",
@@ -358,7 +355,6 @@
         "os/build.rs",
         "os/gpu/rm.rs",
         "os/gpu/runlist.rs",
-        "tests/cpu_expert.py",
         "tests/gpu_native/fixtures.py",
         "tests/test_capture_cache.py",
         "tests/test_capture_layout.py",
@@ -373,7 +369,7 @@
         "tools/training/reference.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 520,
+      "document_consumer_count": 521,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -423,11 +419,10 @@
       "status": "active",
       "owner": "os",
       "frozen": false,
-      "tracked_files": 199,
+      "tracked_files": 202,
       "code_consumers": [
         "eval/workers/prepare-resident.py",
         "kernels/capture/environment/environment.py",
-        "kernels/capture/image/text.py",
         "kernels/capture/mmq.py",
         "tests/owner.py",
         "tests/qwen3.rs",
@@ -442,7 +437,7 @@
         "tools/test_runtime.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 395,
+      "document_consumer_count": 396,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -450,11 +445,10 @@
       "status": "active",
       "owner": "os/server/text",
       "frozen": true,
-      "tracked_files": 5,
+      "tracked_files": 6,
       "code_consumers": [
         "eval/workers/prepare-resident.py",
         "kernels/capture/environment/environment.py",
-        "kernels/capture/image/text.py",
         "os/gpu/rm.rs",
         "os/gpu/runlist.rs",
         "tests/owner.py",
@@ -466,7 +460,7 @@
         "tools/test_runtime.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 390,
+      "document_consumer_count": 392,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -481,7 +475,7 @@
         "os/gpu/runlist.rs"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 270,
+      "document_consumer_count": 271,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -597,7 +591,6 @@
         "os/server/http.rs",
         "os/server/http_tests.rs",
         "tests/cpu.py",
-        "tests/cpu_expert.py",
         "tests/gpu_bootstrap.rs",
         "tests/gpu_gsp.rs",
         "tests/gpu_native_handoff.rs",
@@ -673,7 +666,7 @@
         "tools/training/reference.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 579,
+      "document_consumer_count": 583,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -681,7 +674,7 @@
       "status": "active",
       "owner": "tests",
       "frozen": false,
-      "tracked_files": 119,
+      "tracked_files": 118,
       "code_consumers": [
         "eval/job.py",
         "eval/training.py",
@@ -699,7 +692,7 @@
         "os/engine/objects.rs",
         "os/memory/state/mod.rs"
       ],
-      "document_consumer_count": 765,
+      "document_consumer_count": 764,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -724,7 +717,7 @@
         "tests/vllm_prefill128.rs"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 368,
+      "document_consumer_count": 369,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     }
   ]
