@@ -63,6 +63,7 @@ impl<'a> FaultBuffer<'a> {
     /// Publish an entry to the owner only after its actual GET acknowledgement.
     /// This acknowledgement alone is not mapping completion or a replay grant.
     pub fn poll(&mut self,io:&mut impl Registers)->Result<Option<Fault>> {
+        if self.uncertain(){return Err(Error::Uncertain);}
         if self.stage!=Stage::Live{return Err(Error::Busy);}
         let result=(|| {
             let put=io.read32(PUT)?;let Some(words)=self.ring.peek(put,INDEX,0xc0000000)? else{return Ok(None);};

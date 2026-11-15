@@ -118,3 +118,14 @@ pure packet classification and explicit channel-instance/aperture matching;
 its unused C exports are removed. These CPU mechanisms still need platform
 MMIO/drain wiring and the placement/MMU/replay service; no physical fault or
 replay is established by the unit tests.
+
+`access` consumes actual C365 notifications through the same `DmaRing` and
+retained RM register geometry. KV attribution borrows the existing live Mapping
+leases, checks exact Object generation/version, and rejects granules spanning
+Objects. Counts go to Memory's `placement::KvUsage`, not a second residency
+index. Hardware tags/banks/subregion masks remain intact. Original privileged
+host MEM_OP clear words are encoded here; submission still needs a qualified
+privileged channel and its terminal SYS fence. Rebinding an Object requires
+old notifications drained and counter clear fenced because GVA packets contain
+no Object epoch. Producer capability/buffer handoff and serving policy wiring
+remain unfinished; no actual access-counter observation is claimed yet.

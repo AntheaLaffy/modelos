@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Owner-serialized residency and fenced batched placement. Physical storage is
 //! reserved by ObjectMemory; this module neither allocates nor submits I/O.
+mod access;
+pub use access::{AccessCounts,KvUsage};
 use core::{
     ffi::c_char,
     mem::{align_of, size_of},
