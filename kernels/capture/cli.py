@@ -1,0 +1,109 @@
+"""Build Images from original checkpoint, kernel and capture inputs.
+
+This command owns offline production. The canonical build consumes its
+published Images and the runtime performs activation and inference.
+"""
+import argparse
+import json
+from pathlib import Path
+from tools.paths import build_locks, paths
+
+
+def parser():
+    root = argparse.ArgumentParser(description=__doc__)
+    commands = root.add_subparsers(dest='command', required=True)
+    selected = commands.add_parser('inputs', help='Describe the selected build inputs and their producers')
+    selected.add_argument('manifest', type=Path)
+    boot = commands.add_parser('boot', help='Emit the paired named bootstrap from its retained inputs')
+    boot.add_argument('manifest', type=Path)
+    boot.add_argument('--output', type=Path, required=True)
+    weights = commands.add_parser('weights', help='Pack semantic tensors from original checkpoint shards')
+    weights.add_argument('checkpoint', type=Path)
+    weights.add_argument('configuration', type=Path)
+    weights.add_argument('--output', type=Path, required=True)
+    native = commands.add_parser('image', help='Assemble the model Image from tensor and ELF inputs')
+    native.add_argument('--weights', type=Path, required=True)
+    native.add_argument('--programs', type=Path, required=True)
+    native.add_argument('--rotary', type=Path)
+    native.add_argument('--numerical', type=Path, required=True)
+    native.add_argument('--catalog', type=Path, required=True)
+    native.add_argument('--output', type=Path, required=True)
+    publish = commands.add_parser('publish', help='Publish a self-describing directory from original banks')
+    publish.add_argument('source', type=Path)
+    publish.add_argument('--catalog', type=Path, required=True)
+    publish.add_argument('--output', type=Path, required=True)
+    code = commands.add_parser('programs', help='Pack unchanged production ELF entries from a manifest')
+    code.add_argument('manifest', type=Path)
+    code.add_argument('--output', type=Path, required=True)
+    parts = commands.add_parser('parts', help='Assemble cold programs and initializers beside one original pack')
+    parts.add_argument('--weights', type=Path, required=True)
+    parts.add_argument('--programs', type=Path, required=True)
+    parts.add_argument('--initializer', type=Path, required=True)
+    parts.add_argument('--output', type=Path, required=True)
+    environment = commands.add_parser('environment', help='Prepare the pinned host capture/build environment')
+    environment.add_argument('arguments', nargs=argparse.REMAINDER)
+    return root
+
+
+def selected_inputs(manifest):
+    """Use the build's own admission functions; this never rebuilds an Image."""
+    from tools.build import native_images, graph_images
+    from serve.image.model_disk import reference_input
+    value = json.loads(Path(manifest).read_text())
+    native, tokenizer, _ = native_images(value)
+    graphs = graph_images(value, native)
+    boot = value['native_boot']
+    original = json.loads((Path(boot['directory'])/'bootstrap.json').read_text())
+    return dict(
+        bootstrap=dict(inputs=boot, producer='boot', recordings=original['captures']),
+        models=[dict(disk=row['disk'], producers=['weights', 'programs', 'image', 'publish'],
+                     source=row['manifest'].get('checkpoint'),
+                     original_inputs=row['manifest'].get('inputs')) for row in native],
+        graphs=[dict(inputs=row, producer='parts') for row in graphs],
+        tokenizer=str(tokenizer), reference=str(reference_input(value)),
+        boundary='Selected original inputs and offline producers; no capture or guest execution')
+
+
+def main(argv=None):
+    arguments = parser().parse_args(argv)
+    if arguments.command == 'environment':
+        from bootstrap.environment import main as prepare_environment
+        import sys
+        previous = sys.argv
+        try:
+            sys.argv = [previous[0], *arguments.arguments]
+            return prepare_environment()
+        finally:
+            sys.argv = previous
+    if arguments.command == 'inputs':
+        with build_locks(paths['build']):
+            result = selected_inputs(arguments.manifest)
+    else:
+        # Offline publication uses the same writer leases as the sole builder.
+        # A live guest keeps its shared leases until teardown.
+        with build_locks(paths['build'], exclusive=True):
+            if arguments.command == 'boot':
+                from kernels.capture.native import prepare_program
+                value = json.loads(arguments.manifest.read_text())
+                plan, _, receipt = prepare_program(value['native_boot'], arguments.output)
+                result = dict(path=str(plan), receipt=receipt)
+            elif arguments.command == 'weights':
+                from models.qwen3.producer import prepare
+                result = prepare(arguments.checkpoint, arguments.configuration, arguments.output)
+            elif arguments.command == 'image':
+                from serve.image.native_image import prepare
+                result = prepare(arguments.weights, arguments.programs, arguments.output,
+                    rotary=arguments.rotary, numerical=arguments.numerical,
+                    runtime_metadata=True, catalog=arguments.catalog)
+            elif arguments.command == 'publish':
+                from serve.image.native_descriptor import publish_v3
+                result = publish_v3(arguments.source, arguments.output, arguments.catalog)
+            elif arguments.command == 'programs':
+                from serve.image.native_programs import pack
+                value = json.loads(arguments.manifest.read_text())
+                result = pack(value['entries'], arguments.output, family=value.get('family'))
+            elif arguments.command == 'parts':
+                from serve.image.flash_parts import prepare
+                result = prepare(arguments.weights, arguments.programs, arguments.initializer, arguments.output)
+    print(json.dumps(result, indent=2))
+    return 0
