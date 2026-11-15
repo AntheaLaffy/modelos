@@ -14,7 +14,7 @@ pub struct KvAssignment<'a> {
     request: u32,
     slots: &'a [u32],
     pool: &'a Mapping,
-    reservation: Option<&'a crate::memory::state::kv::KvReservation>,
+    reservation: &'a crate::memory::state::kv::KvReservation,
 }
 impl<'a> KvAssignment<'a> {
     /// Bind the SAME Memory reservation and actual mapped Object generation.
@@ -46,37 +46,13 @@ impl<'a> KvAssignment<'a> {
             request: reservation.request(),
             slots,
             pool,
-            reservation: Some(reservation),
+            reservation,
         })
     }
 
-    /// Bind existing reservation data; this never allocates slots or initializes KV.
-    /// # Safety
-    /// Memory owns these logical tokens for this Request generation in pool.
-    /// Prefix KV is initialized through its prior Commit/fence; every new write
-    /// is private/COW. Hold this reservation, table and exact Object generation
-    /// through all accepted users, cancellation and uncertain device recovery.
-    pub unsafe fn after_reservation(
-        handle: Handle,
-        request: u32,
-        slots: &'a [u32],
-        pool: &'a Mapping,
-    ) -> Result<Self> {
-        if handle.generation == 0 || request == 0 || slots.is_empty() || slots.contains(&0) {
-            return Err(Error::Invalid);
-        }
-        for (i, &slot) in slots.iter().enumerate() {
-            if slots[..i].contains(&slot) {
-                return Err(Error::Invalid);
-            }
-        }
-        Ok(Self {
-            handle,
-            request,
-            slots,
-            pool,
-            reservation: None,
-        })
+    /// The exact non-Copy Memory owner, retained through writer retirement.
+    pub(crate) fn reservation(&self) -> &'a crate::memory::state::kv::KvReservation {
+        self.reservation
     }
     /// Existing logical reservation, not a generated slot or physical address.
     pub(crate) fn slots(&self) -> &'a [u32] {
@@ -84,14 +60,13 @@ impl<'a> KvAssignment<'a> {
     }
     /// Verify identity and full consumed token extent before either serializer.
     pub(crate) fn validate(&self, work: Work, capacity: u64) -> Result<()> {
-        if let Some(reservation) = self.reservation {
-            let version = reservation
-                .version()
-                .checkpoint()
-                .map_err(|_| Error::Invalid)?;
-            if reservation.writer().is_some() || version.position != u64::from(work.position) {
-                return Err(Error::Invalid);
-            }
+        let reservation = self.reservation;
+        let version = reservation
+            .version()
+            .checkpoint()
+            .map_err(|_| Error::Invalid)?;
+        if reservation.writer().is_some() || version.position != u64::from(work.position) {
+            return Err(Error::Invalid);
         }
         let end = work.position.checked_add(work.count).ok_or(Error::Bounds)?;
         if work.count == 0

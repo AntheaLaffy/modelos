@@ -26,6 +26,16 @@ pub struct Commit {
     /// Consumed position at which this append started.
     pub position: u64,
 }
+impl Commit {
+    /// Unpublished scratch record; never passed to commit_batch until filled.
+    pub const EMPTY: Self = Self {
+        version: ptr::null_mut(),
+        tokens: ptr::null(),
+        rows: 0,
+        keep: 0,
+        position: 0,
+    };
+}
 impl Version {
     /// An immutable checkpoint may only name a fenced initialized/committed
     /// bank, with its consumed-input history and a real owner epoch.
@@ -108,7 +118,7 @@ pub unsafe fn copy_version(destination: *mut Version, source: *const Version) ->
     fence(Ordering::Release);
     0
 }
-unsafe fn validate(items: *const Commit, count: u32) -> Result<(), i32> {
+pub(super) unsafe fn validate(items: *const Commit, count: u32) -> Result<(), i32> {
     storage(items, count as u64)?;
     for i in 0..count {
         let item = ptr::read(items.add(i as usize));

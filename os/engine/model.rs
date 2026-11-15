@@ -18,7 +18,7 @@ use crate::{
 };
 use core::cell::UnsafeCell;
 mod inputs;
-pub use inputs::{InputSlot, Inputs};
+pub use inputs::{Inputs, InputsLayout};
 mod native_inputs;
 pub use native_inputs::NativeInputs;
 mod vllm_inputs;
@@ -83,6 +83,27 @@ impl<'a> Readback<'a> {
             return Err(Error::Invalid);
         }
         Ok(Self { range, cpu })
+    }
+    fn cells(&self, address: u64, count: usize) -> Result<&[UnsafeCell<i64>]> {
+        let offset = address
+            .checked_sub(self.range.address())
+            .ok_or(Error::Invalid)?;
+        if offset & 7 != 0 {
+            return Err(Error::Invalid);
+        }
+        let first = usize::try_from(offset / 8).map_err(|_| Error::Invalid)?;
+        self.cpu
+            .get(first..first.checked_add(count).ok_or(Error::Capacity)?)
+            .ok_or(Error::Invalid)
+    }
+    fn validate(&self, address: u64, count: usize, vocab: u32) -> Result<()> {
+        for cell in self.cells(address, count)? {
+            let value = unsafe { core::ptr::read_volatile(cell.get()) };
+            if value < 0 || value >= i64::from(vocab) {
+                return Err(Error::Engine);
+            }
+        }
+        Ok(())
     }
     fn read(&self, address: u64, out: &mut [u32], vocab: u32) -> Result<()> {
         let offset = address
@@ -172,7 +193,7 @@ impl<'a> Binding<'a> {
         inputs: Inputs<'a>,
     ) -> core::result::Result<Self, (Error, Channel)> {
         let admitted = (|| {
-            if queue_id > i32::MAX as u32 {
+            if queue_id > i32::MAX as u32 || model.facts().vocab > i32::MAX as u32 {
                 return Err(Error::Invalid);
             }
             if activation.activation_id() == 0
@@ -431,6 +452,22 @@ impl<'a> Native<'a> {
         batch: &'a [Work],
         serial: u64,
     ) -> Result<crate::step::Node<'static>> {
+        let result = self.prepare_inner(phase, batch, serial);
+        if result.is_err()
+            && self.current.is_none()
+            && self.device.in_flight() == 0
+            && !self.device.channel().in_flight()
+        {
+            unsafe { self.compiler.inputs.clear_assignments() };
+        }
+        result
+    }
+    fn prepare_inner(
+        &mut self,
+        phase: Phase,
+        batch: &'a [Work],
+        serial: u64,
+    ) -> Result<crate::step::Node<'static>> {
         if self.current.is_some() || self.device.in_flight() != 0 {
             return Err(Error::State);
         }
@@ -470,16 +507,21 @@ impl<'a> Native<'a> {
             segment: phase as u32,
             bindings: serial,
         };
+        let pool = match round.plan {
+            Plan::Native { inputs, .. } => inputs.pool(),
+            Plan::Vllm { inputs, .. } => inputs.pool(),
+        };
+        let assignments = unsafe { self.compiler.inputs.prepare_assignments(batch, pool) }?;
         let bound_native = match round.plan {
             Plan::Native {
                 forward, inputs, ..
-            } => Some(inputs.prepare(&self.compiler, forward, batch)?),
+            } => Some(inputs.prepare(&self.compiler, forward, batch, assignments)?),
             _ => None,
         };
         let bound_vllm = match round.plan {
             Plan::Vllm {
                 forward, inputs, ..
-            } => Some(inputs.prepare(&self.compiler, forward, batch)?),
+            } => Some(inputs.prepare(&self.compiler, forward, batch, assignments)?),
             _ => None,
         };
         let storage = self.compiler.storage.take().ok_or(Error::State)?;
@@ -574,8 +616,25 @@ impl<'a> Native<'a> {
         // Both views refer only to stable external Objects. Keep Compiled in
         // current until Device/Step completion, then clear its view before reuse.
         let submission = unsafe { compiled.owner_submission(c.mappings) }?;
+        for (w, a) in batch.iter().zip(assignments) {
+            a.reservation()
+                .check_begin(serial, w.position, w.count)
+                .map_err(kv_error)?;
+        }
+        for (w, a) in batch.iter().zip(assignments) {
+            a.reservation()
+                .begin_write(serial, w.position, w.count)
+                .expect("exclusive prevalidated writer");
+        }
         self.current = Some(compiled);
-        self.device.prepare(submission)?;
+        if let Err(error) = self.device.prepare(submission) {
+            for a in assignments {
+                unsafe { a.reservation().abort_after_fence(serial) }.expect("no Op was posted");
+            }
+            let compiled = self.current.take().unwrap();
+            self.compiler.storage = Some(unsafe { compiled.into_storage() });
+            return Err(error);
+        }
         Ok(crate::step::Node {
             device: 0,
             op: crate::step::Op::Gpu {
@@ -586,31 +645,80 @@ impl<'a> Native<'a> {
             after: &[],
         })
     }
-    pub(crate) fn retire(&mut self, out: &mut [u32]) -> Result<()> {
-        if self.device.in_flight() != 0 || self.device.channel().in_flight() {
+    pub(crate) fn retire(
+        &mut self,
+        step: &crate::step::Step<'_, 1>,
+        out: &mut [u32],
+        publish: bool,
+    ) -> Result<()> {
+        if !step.is_drained() || self.device.in_flight() != 0 || self.device.channel().in_flight() {
             return Err(Error::State);
         }
         let current = self.current.as_ref().ok_or(Error::State)?;
-        let result = match current.product() {
-            Product::Hidden(_) => {
-                // Every row is a nonfinal prefill continuation, checked BEFORE
-                // post. Core ignores these cells, but still validates its full
-                // output buffer. No generated token or event is published.
-                out.fill(0);
-                Ok(())
+        if current.key().bindings != step.id() || current.work() != step.batch() {
+            return Err(Error::Stale);
+        }
+        let validation = if publish {
+            match current.product() {
+                Product::Hidden(_) => Ok(()),
+                Product::Tokens(address) => self.compiler.readback.validate(
+                    address,
+                    out.len(),
+                    self.compiler.model.facts().vocab,
+                ),
             }
-            Product::Tokens(address) => {
-                self.compiler
-                    .readback
-                    .read(address, out, self.compiler.model.facts().vocab)
-            }
+        } else {
+            Err(Error::State)
+        };
+        let state = if validation.is_ok() {
+            unsafe { self.compiler.inputs.commit(step) }
+        } else {
+            self.compiler
+                .inputs
+                .assignments()
+                .iter()
+                .try_for_each(|a| unsafe { abort_kv_for_step(step, a.reservation()) })
+        };
+        let result = match (validation, state) {
+            (Ok(()), Ok(())) => match current.product() {
+                Product::Hidden(_) => {
+                    out.fill(0);
+                    Ok(())
+                }
+                Product::Tokens(address) => {
+                    self.compiler
+                        .readback
+                        .read(address, out, self.compiler.model.facts().vocab)
+                }
+            },
+            (Err(error), _) | (_, Err(error)) => Err(error),
         };
         self.device.clear_prepared()?;
         let current = self.current.take().unwrap();
         let mut storage = unsafe { current.into_storage() };
         storage.initialize_context = false;
         self.compiler.storage = Some(storage);
+        unsafe { self.compiler.inputs.clear_assignments() };
         result
+    }
+    pub(crate) unsafe fn restore(
+        &self,
+        work: Work,
+        version: &crate::memory::state::Version,
+        step: &dyn ActivationStep,
+    ) -> Result<()> {
+        if !self.is_idle()
+            || self.compiler.queued.is_some()
+            || step.activation_id() == 0
+            || !step.activation_batch_empty()
+            || step.activation_state() != ActivationState::Complete
+        {
+            return Err(Error::State);
+        }
+        self.compiler.inputs.restore(work, version)
+    }
+    pub(crate) fn version(&self, work: Work) -> Result<crate::memory::state::Version> {
+        Ok(self.compiler.inputs.reservation(work)?.version())
     }
     pub(crate) fn info(&self) -> Option<ProgramInfo> {
         self.current.as_ref().map(|p| ProgramInfo {

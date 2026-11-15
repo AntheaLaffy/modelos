@@ -97,6 +97,32 @@ impl<'a> Gpu<'a> {
         }
         self.native.as_mut().ok_or(Error::State)?.queue(round)
     }
+    /// A private metadata observation, not a checkpoint or copied KV lease.
+    pub fn request_version(&self, work: Work) -> Result<crate::memory::state::Version> {
+        self.native.as_ref().ok_or(Error::State)?.version(work)
+    }
+    /// # Safety
+    /// The exact known-input KV prefix was restored into this private span and
+    /// all data/MMU/visibility users drained in step. No new state copy occurs.
+    pub unsafe fn restore_request_prefix(
+        &mut self,
+        work: Work,
+        version: &crate::memory::state::Version,
+        step: &dyn crate::ActivationStep,
+    ) -> Result<()> {
+        if self.task.is_some() {
+            return Err(Error::State);
+        }
+        self.native
+            .as_ref()
+            .ok_or(Error::State)?
+            .restore(work, version, step)
+    }
+    /// Cancel the WHOLE current Step logically; accepted device work still drains.
+    pub fn cancel_step(&mut self) -> Result<()> {
+        self.task.as_mut().ok_or(Error::State)?.cancel();
+        Ok(())
+    }
     pub fn current_program(&self) -> Option<ProgramInfo> {
         self.native.as_ref().and_then(|n| n.info())
     }
@@ -141,18 +167,21 @@ impl<'a> Gpu<'a> {
         let native = self.native.as_mut().ok_or(Error::State)?;
         let task = self.task.as_mut().ok_or(Error::State)?;
         task.post_ready(&mut [&mut native.device])?;
-        match native.device.poll() {
-            Ok(Some(completion)) => task.complete(0, completion)?,
-            Ok(None) => return Ok(false),
-            Err(_) => {
-                task.quarantine();
-                return Err(Error::Quarantined);
+        if !task.is_drained() {
+            match native.device.poll() {
+                Ok(Some(completion)) => task.complete(0, completion)?,
+                Ok(None) => return Ok(false),
+                Err(_) => {
+                    task.quarantine();
+                    return Err(Error::Quarantined);
+                }
             }
         }
-        if task.status() != Status::Complete {
+        if !task.is_drained() {
             return Ok(false);
         }
-        let result = native.retire(output);
+        let publish = task.status() == Status::Complete;
+        let result = native.retire(task, output, publish);
         self.task = None;
         result?;
         Ok(true)

@@ -71,7 +71,7 @@ pub struct VllmInputs<'a> {
     cpu: *mut u8,
     layout: VllmInputLayout,
     shape: Shape,
-    assignments: &'a [KvAssignment<'a>],
+    pool: &'a Mapping,
     _exclusive: PhantomData<&'a mut [u64]>,
 }
 impl<'a> VllmInputs<'a> {
@@ -86,7 +86,7 @@ impl<'a> VllmInputs<'a> {
         words: &'a mut [u64],
         shape: Shape,
         layers: usize,
-        assignments: &'a [KvAssignment<'a>],
+        pool: &'a Mapping,
     ) -> Result<Self> {
         let layout = VllmInputLayout::for_shape(shape, layers)?;
         if words.as_ptr() as usize
@@ -95,7 +95,7 @@ impl<'a> VllmInputs<'a> {
             || range.address() & 15 != 0
             || layout.bytes as u64 > range.bytes()
             || words.len().checked_mul(8).is_none_or(|n| n < layout.bytes)
-            || assignments.len() != layout.wire.sequences as usize
+            || pool.bytes() == 0
         {
             return Err(Error::Invalid);
         }
@@ -104,15 +104,19 @@ impl<'a> VllmInputs<'a> {
             cpu: words.as_mut_ptr().cast(),
             layout,
             shape,
-            assignments,
+            pool,
             _exclusive: PhantomData,
         })
+    }
+    pub(super) fn pool(&self) -> &'a Mapping {
+        self.pool
     }
     pub(super) fn prepare(
         &self,
         c: &Compiler<'a>,
         original: &forward::Forward<'_>,
         batch: &[Work],
+        assignments: &[KvAssignment<'a>],
     ) -> Result<forward::Forward<'a>> {
         c.validate_input_range(self.range)?;
         let layout = self.layout;
@@ -149,10 +153,10 @@ impl<'a> VllmInputs<'a> {
             .ok_or(Error::Capacity)?;
         let prefill = !matches!(self.shape, Shape::Decode { .. });
         let per = wire.rows / wire.sequences;
-        for (i, (w, a)) in batch.iter().zip(self.assignments).enumerate() {
+        for (i, (w, a)) in batch.iter().zip(assignments).enumerate() {
             a.validate(*w, capacity).map_err(|_| Error::Invalid)?;
             if a.pool().object() == self.range.mapping().object()
-                || !core::ptr::eq(a.pool(), self.assignments[0].pool())
+                || !core::ptr::eq(a.pool(), assignments[0].pool())
                 || !c.mappings.iter().any(|m| core::ptr::eq(*m, a.pool()))
             {
                 return Err(Error::Invalid);
@@ -185,7 +189,7 @@ impl<'a> VllmInputs<'a> {
                     return Err(Error::Invalid);
                 }
             }
-            for (j, old) in self.assignments[..i].iter().enumerate() {
+            for (j, old) in assignments[..i].iter().enumerate() {
                 if a.write_conflicts(*w, old, batch[j])
                     .map_err(|_| Error::Invalid)?
                 {
@@ -214,7 +218,7 @@ impl<'a> VllmInputs<'a> {
                 wire.rows as usize,
             )
         };
-        for (i, (w, a)) in batch.iter().zip(self.assignments).enumerate() {
+        for (i, (w, a)) in batch.iter().zip(assignments).enumerate() {
             let end = w.position + w.count;
             let count = end.div_ceil(paged::PAGE_TOKENS) as usize;
             let table = unsafe { pages.add(i * paged::PAGES_PER_SEQUENCE as usize) };

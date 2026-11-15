@@ -9,7 +9,7 @@ use qwen3::native::metadata::{KvAssignment, Metadata};
 pub struct NativeInputs<'a> {
     range: MappedRange<'a>,
     cpu: &'a [UnsafeCell<u8>],
-    assignments: &'a [KvAssignment<'a>],
+    pool: &'a Mapping,
 }
 impl<'a> NativeInputs<'a> {
     /// Bind the owner's charged coherent buffer and existing KV reservations.
@@ -21,26 +21,26 @@ impl<'a> NativeInputs<'a> {
     pub unsafe fn after_mapping(
         range: MappedRange<'a>,
         cpu: &'a [UnsafeCell<u8>],
-        assignments: &'a [KvAssignment<'a>],
+        pool: &'a Mapping,
     ) -> Result<Self> {
         if cpu.is_empty()
             || cpu.len() as u64 > range.bytes()
             || range.address() & 15 != 0
-            || assignments.is_empty()
+            || pool.bytes() == 0
         {
             return Err(Error::Invalid);
         }
-        Ok(Self {
-            range,
-            cpu,
-            assignments,
-        })
+        Ok(Self { range, cpu, pool })
+    }
+    pub(super) fn pool(&self) -> &'a Mapping {
+        self.pool
     }
     pub(super) fn prepare(
         &self,
         c: &Compiler<'a>,
         forward: &model::Forward<'_>,
         batch: &[Work],
+        assignments: &[KvAssignment<'a>],
     ) -> Result<model::ForwardConfig> {
         c.validate_input_range(self.range)?;
         let f = &forward.config;
@@ -50,11 +50,11 @@ impl<'a> NativeInputs<'a> {
             .and_then(|n| n.checked_mul(u64::from(f.head_dim)))
             .and_then(|n| n.checked_mul(2))
             .ok_or(Error::Capacity)?;
-        for a in self.assignments {
+        for a in assignments {
             if a.pool().object() == self.range.mapping().object() {
                 return Err(Error::Invalid);
             }
-            if !core::ptr::eq(a.pool(), self.assignments[0].pool()) {
+            if !core::ptr::eq(a.pool(), assignments[0].pool()) {
                 return Err(Error::Invalid);
             }
             if !c.mappings.iter().any(|m| core::ptr::eq(*m, a.pool())) {
@@ -77,7 +77,7 @@ impl<'a> NativeInputs<'a> {
             kv_slots: f.kv_slots,
             prompt_words: c.inputs.words(),
             prompt_stride: c.model.facts().sequence,
-            assignments: self.assignments,
+            assignments: assignments,
         };
         // NativeInputs' unsafe admission and Native.current exclude every other
         // writer; no shared reference to these bytes is live while this writes.

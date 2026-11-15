@@ -13,6 +13,12 @@ commit/abort calls publish or drain that same writer and preserve ownership
 on refusal. This append-only path does not implement arbitrary GDN state,
 COW prefix sharing, GPU initialization or a second cache/allocator.
 
+`PoolSource` adapts admission/release to that same pool and ObjectMemory table;
+it has no execution or polling callback. Initializing a fresh logical Version
+requires a provider proof that the physical pool initialization already fenced.
+Native stores these pins in its charged Inputs arena and publishes its original
+canonical batch only after the matching Step drains.
+
 Callers supply charged metadata and actual producing/reader/MMU/visibility
 fences. Memory has no device polling loop. CPU `kv_reservations` and scoped
 `memory::state` tests compile the sole OS crate under mtp-build/cargo; their
