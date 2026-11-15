@@ -10,6 +10,13 @@ This rule overrides every other instruction in this repository, every brief and 
 - One image and one base at any time: the image the build directory names, under `/workspaces/modelos/images`, and the boot base `native-capacity-boot-r3`. A new build replaces the image. Never keep a second image or a second base. Each model has exactly one Image disk, which is model data (`docs/design.md`: each model is its own Image on its own disk); a second copy of a model's Image or of the boot image is never kept (quote 290).
 - Raw data is never deleted: job directories under `/workspaces/modelos/jobs`, `results/`, `/workspaces/modelos/evidence`, captures (`events-*.bin`, `memory.bin`) and measurement outputs. Builds, images, caches and copies of sources may be removed. Code, documents and scripts may be deleted too; git history keeps them (quote 265: "旧的不合理的删掉").
 
+## Kept exactly as they are (operator quote 300, 2026-11-15)
+
+Operator: "你原话里要你同意的东西（benchmark 设置、论文、故事、设计）保持原样是吧? 确认一下." and "强调一下, 通知其他人".
+- The benchmark settings, the paper (its measured numbers included), the story and the design stay exactly as they are. Only the operator changes them, or says in his own words to change them.
+- No agent changes them, proposes a change to them, or asks the operator about them (quotes 297 and 298: "禁止问我", "所有都不能问我").
+- Every other choice is made by the lanes and the coordinator, and written down as made.
+
 - `docs/user-instruction.md` (the operator's own words) and the design
   documents (`docs/design.md`, `docs/design/`) are edited **only by Claude**,
   the operator's coordinating assistant. Claude edits them by **targeted modification only**: append a
