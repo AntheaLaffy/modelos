@@ -26,9 +26,7 @@ pub mod cubin;
 pub mod entry;
 pub mod program;
 
-pub use checkpoint as checkpoint_copy;
 pub use cubin::{Cubin, Kernel, Parameter, Section};
-pub use waits as wait_chain;
 
 pub use checkpoint::frame_layout;
 
