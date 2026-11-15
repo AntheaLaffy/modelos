@@ -129,7 +129,7 @@ where
             // Prepare/adopt the original text component's wire BEFORE Core
             // validates and owns the prompt. No second JSON/tokenizer codec.
             let binding = usize::try_from(instance.image().identity().layout).map_err(|_|Error::Invalid)?;
-            text_id = crate::platform::text::open(slice,scratch_words,binding)?;
+            text_id = crate::server::text_binding::open(slice,scratch_words,binding)?;
             let bytes = 16usize.checked_add(scratch_words[2] as usize).ok_or(Error::Capacity)?;
             if bytes%4!=0 || bytes/4>scratch_words.len() {return Err(Error::Invalid);}
             bytes/4
@@ -147,13 +147,13 @@ where
         Ok((admitted, refused.is_some(), decoded.requests.len()))
     })();
     #[cfg(feature = "kernel")]
-    if admission.is_err() && text_id!=0 {crate::platform::text::drop(text_id);}
+    if admission.is_err() && text_id!=0 {crate::server::text_binding::drop(text_id);}
     let (admitted,refused,count)=admission?;
     connection.count = count as u32;
     connection.live = admitted as u32;
     if admitted == 0 {
         #[cfg(feature = "kernel")]
-        if text_id!=0 {crate::platform::text::drop(text_id);}
+        if text_id!=0 {crate::server::text_binding::drop(text_id);}
         connection.restart();
         return Ok((0, usize::from(refused)));
     }
@@ -247,10 +247,10 @@ pub fn drain(
                 // The terminal successful Event includes its last token.
                 // Feed it once, then serialize the completed cumulative IDs.
                 if !event.cancelled {
-                    payload=crate::platform::text::event(held,16,event.token,piece_at)?;
+                    payload=crate::server::text_binding::event(held,16,event.token,piece_at)?;
                 }
                 if event.terminal {
-                    payload=crate::platform::text::event(held,17,u32::from(event.cancelled),piece_at)?;
+                    payload=crate::server::text_binding::event(held,17,u32::from(event.cancelled),piece_at)?;
                 }
                 if let Some(n)=payload {
                     bytes=http::chunk(&piece_at[..n],frame_at).ok_or(Error::Capacity)?;

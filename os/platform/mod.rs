@@ -23,11 +23,6 @@ pub mod host_stubs;
 /// defining them there would collide with it (`rust_eh_personality` first).
 #[cfg(all(feature = "kernel", not(test)))]
 pub mod support;
-/// The `mos_text_*` component the serving stage tokenizes and frames with.
-/// Only the kernel build links it; the lib build's text lives in the host
-/// process and is reached through `os/server/text`.
-#[cfg(feature = "kernel")]
-pub mod text;
 /// One polled virtio split-ring transport, shared by the NIC and the model
 /// disks: the capability walk, the common-configuration fields and the
 /// descriptor/available/used rings, with nothing about one device class.

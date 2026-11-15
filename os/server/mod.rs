@@ -8,6 +8,8 @@ pub mod http;
 pub mod serve;
 /// The owner loop's serving stage: accept, read, admit, drain.
 pub mod stage;
+/// The token producer `stage::drain` frames from: the `mos_text_*` binding.
+pub mod text_binding;
 
 #[cfg(test)]
 #[path = "http_tests.rs"]

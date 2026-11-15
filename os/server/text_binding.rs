@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
-//! The text component, as the serving stage's token producer.
+//! The text component, as the serving stage's token producer: the binding.
 //!
-//! `os/server/text` is the one part of the server built over `std`: it carries
-//! the tokenizer and the SSE encoders, built as a staticlib and merged into the
-//! role's runtime object. Its entries are `mos_text_*`, so this module is the
-//! whole of the binding - one call per method, and a result code turned into
-//! the crate's `Error`.
+//! `server/text` is the crate that carries the tokenizer and the SSE encoders,
+//! built over `std` as a staticlib and merged into the role's runtime object.
+//! Its entries are `mos_text_*`, so this module is the whole of the binding -
+//! one call per method, and a result code turned into the crate's `Error`.
+//!
+//! It is the server's own: `stage::drain` is the only code that frames from
+//! it, and the boot reserves its heap and binds the Image's tokenizer before
+//! the first pass.
 //!
 //! `http_event` is the stage `serve::drain` frames from: it takes a token and
 //! hands back the frame the peer receives, already `data: {...}\n\n`.
