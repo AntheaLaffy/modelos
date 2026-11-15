@@ -81,8 +81,7 @@ impl Engine for Gpu {
     }
     fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {self.poll_gpu(output)}
     fn mixed_steps(&self) -> bool {
-        extern "C" {fn mos_engine_instance_mixed(context:*mut core::ffi::c_void)->i32;}
-        !self.context.is_null() && unsafe {mos_engine_instance_mixed(self.context)} == 1
+        self.mixed
     }
     fn release(&mut self, w: Work) -> Result<()> {
         checked(unsafe { mos_engine_instance_release(self.context, &w) })
@@ -270,16 +269,14 @@ pub unsafe extern "C" fn mos_instance_storage(id:u64,out:*mut u64)->i32 {
 /// How long the owner may hold a lone ready prompt so prompts that arrive together are read together (0: post at once).
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_gather_ns(id:u64)->u64 {
-    extern "C" {fn mos_engine_instance_gather_ns(context:*mut core::ffi::c_void)->u64;}
-    match registry::get(id) {Ok(s)=>mos_engine_instance_gather_ns(s.engine.context),Err(_)=>0}
+    match registry::get(id) {Ok(s)=>s.engine.gather_ns,Err(_)=>0}
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_gather_ready(id:u64,ready:*const ReadyWork,now:u64)->i32 {
     if ready.is_null() {return -22;}
-    extern "C" {fn mos_engine_instance_gather_ns(context:*mut core::ffi::c_void)->u64;}
     match registry::get(id) {
         Ok(s)=>{
-            let window=mos_engine_instance_gather_ns(s.engine.context);
+            let window=s.engine.gather_ns;
             s.gather_ready(ready.read(),window,now) as i32
         },
         Err(e)=>errno::<()>(Err(e)),
@@ -287,8 +284,10 @@ pub unsafe extern "C" fn mos_instance_gather_ready(id:u64,ready:*const ReadyWork
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_channel(id:u64)->i32 {
-    extern "C" {fn mos_engine_instance_channel(context:*mut core::ffi::c_void)->i32;}
-    match registry::get(id) {Ok(s)=>mos_engine_instance_channel(s.engine.context),Err(_)=>-1}
+    match registry::get(id) {
+        Ok(s) => <Gpu as Engine>::channel(&s.engine),
+        Err(_) => -1,
+    }
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_layer_routes(id:u64,routed:*mut u64,cpu:*mut u64,n:u32,moves:*mut u64)->i32 {

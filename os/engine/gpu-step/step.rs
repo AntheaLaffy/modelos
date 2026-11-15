@@ -145,6 +145,13 @@ pub(crate) struct Gpu {
     /// asks it on every Step, and a Graph Image is the one that has to
     /// serialize its restores.
     pub(crate) format: u32,
+    /// Whether one Step may carry ready prompts and ready decode rows
+    /// together. A capability of the model's Step builder, recorded when the
+    /// engine is created, so a later Step does not ask the C context.
+    pub(crate) mixed: bool,
+    /// How long the owner waits for a prefill set to fill before it starts
+    /// one. Recorded at creation, so a gather does not ask the C context.
+    pub(crate) gather_ns: u64,
     task: Option<Step<'static, 1>>,
     ticket: Option<Ticket>,
     serial: u64,
@@ -166,6 +173,8 @@ impl Gpu {
             placement: false,
             native: None,
             format: 0,
+            mixed: false,
+            gather_ns: 0,
         }
     }
     /// An Instance that drives a native device from its first Step: no C
