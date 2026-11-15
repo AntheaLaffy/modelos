@@ -38,19 +38,12 @@ struct Wire {
     spans: u32,
     aliases: u32,
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Source {
-    pub banks: *const Bank,
-    pub spans: *const Span,
-    pub aliases: *const Alias,
-    pub raw_bytes: u64,
-    pub pack_bytes: u64,
-    pub initialized_bytes: u64,
-    pub count: u32,
-    pub parts: u32,
-    pub maps: u32,
-}
+/// Initialization reads a selected immutable Image payload or its source
+/// disk; zero fill is an Op, never borrowed captured live memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Initialization { Zero, Payload(u64), Source(u64) }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InitSpan { pub offset: u64, pub bytes: u64, pub source: Initialization }
 pub struct Tensors<'a> {
     wire: Wire,
     data: &'a [u8],
@@ -172,7 +165,7 @@ impl<'a> Tensors<'a> {
             self.wire.banks as usize + index as usize * size_of::<Bank>(),
         )
     }
-    fn span(&self, index: u32) -> Result<Span, i32> {
+    pub fn span(&self, index: u32) -> Result<Span, i32> {
         if index >= self.wire.parts {
             return Err(-22);
         }
@@ -204,85 +197,25 @@ impl<'a> Tensors<'a> {
         }
         Ok(())
     }
-    pub fn source(&self) -> Result<Source, i32> {
-        if self.data.as_ptr() as usize & 7 != 0 {
-            return Err(-22);
-        }
-        Ok(Source {
-            banks: self.data[self.wire.banks as usize..].as_ptr().cast(),
-            spans: self.data[self.wire.spans as usize..].as_ptr().cast(),
-            aliases: self.data[self.wire.aliases as usize..].as_ptr().cast(),
-            raw_bytes: self.wire.raw_bytes,
-            pack_bytes: self.wire.pack_bytes,
-            initialized_bytes: self.wire.initialized_bytes,
-            count: self.wire.count,
-            parts: self.wire.parts,
-            maps: self.wire.maps,
-        })
+    pub fn banks(&self) -> u32 { self.wire.count }
+    pub fn spans(&self) -> u32 { self.wire.parts }
+    pub fn initialized_bytes(&self) -> u64 { self.wire.initialized_bytes }
+    pub fn initialization(&self, index: u32) -> Result<InitSpan, i32> {
+        let s = self.span(index)?;
+        let source = match s.kind {
+            0 => Initialization::Zero, 1 => Initialization::Payload(s.source),
+            2 => Initialization::Source(s.source), _ => return Err(-22),
+        };
+        Ok(InitSpan { offset: s.offset, bytes: s.bytes, source })
     }
-}
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Binding {
-    pub source: Source,
-    pub bytes: u64,
-    pub banks_offset: u64,
-    pub maps_offset: u64,
-}
-pub fn workspace(
-    source: Source,
-    prefix: u64,
-    bank_stride: u32,
-    map_stride: u32,
-) -> Result<Binding, i32> {
-    if bank_stride == 0 || bank_stride & 7 != 0 || map_stride == 0 || map_stride & 7 != 0 {
-        return Err(-22);
-    }
-    let banks_offset = prefix.checked_add(7).ok_or(-22)? & !7;
-    let bank_bytes = u64::from(source.count)
-        .checked_mul(u64::from(bank_stride))
-        .ok_or(-22)?;
-    let maps_offset = banks_offset.checked_add(bank_bytes).ok_or(-22)?;
-    let map_bytes = u64::from(source.maps)
-        .checked_mul(u64::from(map_stride))
-        .ok_or(-22)?;
-    let bytes = maps_offset
-        .checked_add(map_bytes)
-        .and_then(|n| n.checked_add(4095))
-        .ok_or(-22)?
-        & !4095;
-    if bytes > isize::MAX as u64 {
-        return Err(-22);
-    }
-    Ok(Binding {
-        source,
-        bytes,
-        banks_offset,
-        maps_offset,
-    })
 }
 #[cfg(test)]
 mod tests {
     use super::*;
-    use core::ptr;
     #[test]
-    fn source_and_wire_abi_sizes_are_explicit() {
-        assert_eq!(size_of::<Wire>(), 48);
-        assert_eq!(size_of::<Bank>(), 32);
-        assert_eq!(size_of::<Span>(), 32);
-        assert_eq!(size_of::<Source>(), 64);
-        assert_eq!(size_of::<Binding>(), 88);
-        let source = Source {
-            banks: ptr::null(),
-            spans: ptr::null(),
-            aliases: ptr::null(),
-            raw_bytes: 0,
-            pack_bytes: 0,
-            initialized_bytes: 0,
-            count: 1,
-            parts: 1,
-            maps: 1,
-        };
-        assert!(workspace(source, u64::MAX, 24, 16).is_err());
+    fn immutable_wire_records_keep_their_source_format() {
+        assert_eq!(size_of::<Wire>(),48);
+        assert_eq!(size_of::<Bank>(),32);
+        assert_eq!(size_of::<Span>(),32);
     }
 }

@@ -430,29 +430,22 @@ impl<'a> NativeDirectory<'a> {
     }
 }
 
-mod layout;
-
 mod directory;
 
 mod activation;
 
 mod tensors;
 
-mod loader;
-
 mod graphs;
 
-// The module root is the Rust interface; implementations remain private.
-pub use directory::{Directory, Description, OwnerBinding,
-    mos_image_directory_describe, mos_image_owner_layout};
+// The module root is the Rust interface. Parsed views borrow the immutable
+// Image, while allocation, activation Steps and retirement belong to Engine.
+pub use directory::{Directory, Description, Part, ProgramBank, Alias};
 pub use activation::{ActivationPlan, Load, LoadKind};
-pub use layout::{Geometry, Limits, Layout, mos_native_layout_derive};
-pub use graphs::{Abi as GraphAbi, View as GraphView, Context as ProgramContext,
-    Workspace as GraphWorkspace, mos_image_graph_bind};
-pub use tensors::{Bank as TensorBank, Span as TensorSpan, Source as TensorSource};
-pub use loader::{Ports as LoaderPorts, Resident, Mapping, Extent,
-    mos_image_activation_post, mos_image_activation_poll, mos_image_activation_view,
-    mos_image_activation_memory, mos_image_activation_retire};
+pub use graphs::{Graphs, Template as GraphTemplate, Push as GraphPush,
+    Context as ProgramContext, Qmd as GraphQmd, Counter as GraphCounter,
+    Fence as GraphFence, Wait as GraphWait};
+pub use tensors::{Tensors, Bank as TensorBank, Span as TensorSpan, InitSpan, Initialization};
 
 mod payload;
 pub use payload::ProgramPayload;
@@ -460,7 +453,6 @@ pub use payload::ProgramPayload;
 mod binding;
 pub use binding::{NativeBinding, MappedPart, BoundTensor};
 
-pub use directory::{TextSource, mos_image_directory_text, mos_image_directory_state};
 
 /// Program representation, independent of the catalogue's model identity.
 #[repr(u32)]
@@ -476,4 +468,3 @@ impl TryFrom<u32> for ImageFormat {
 mod weights;
 pub use weights::{WeightPlan, mos_image_weight_plan};
 
-pub use directory::{mos_image_directory_prompt, mos_image_directory_catalog};

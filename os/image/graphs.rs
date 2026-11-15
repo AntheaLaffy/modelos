@@ -2,7 +2,7 @@
 //! Image-owned Program templates and patch points, independent of model shape.
 //! Opaque original QMD/PB bytes are borrowed, never synthesized here.
 use super::record;
-use core::{ffi::c_void, mem::size_of, ptr};
+use core::mem::size_of;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -29,42 +29,19 @@ pub struct Context {
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct Qmd { source: u64, words: [u32; 96] }
+pub struct Qmd { pub source: u64, pub words: [u32; 96] }
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct Counter { source: u64, target: u64, bytes: u32, reserved: u32 }
+pub struct Counter { pub source: u64, pub target: u64, pub bytes: u32, reserved: u32 }
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct Fence { cpu: u64, value: u64, width: u32, reserved: u32 }
+pub struct Fence { pub cpu: u64, pub value: u64, pub width: u32, reserved: u32 }
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct Wait { producer: u32, consumer: u32, publication: u32, mode: u32, flag: u64, value: u32, reserved: u32 }
-#[repr(C)]
-struct Push { bytes: *const u8, tail: u64, length: u32, value: u32 }
-#[repr(C)]
-struct Frame { qmds: *const Qmd, pushes: *const Push, qmd_count: u32, push_count: u32 }
-#[repr(C)]
-pub struct Template {
-    kind: u32, rows: u32, counters: u32, source: *const Frame,
-    counter: *const Counter, fence: *const Fence, fence_of: *const u32,
-    waits: *const Wait, wait_count: u32, ranks: *const u32,
-}
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct View {
-    context: *const Context, templates: *const Template,
-    count: u32, max_publications: u32, max_counters: u32, max_waits: u32,
-}
-/// Mutable provider records remain behind its ABI; only their strides matter.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Abi { pub submissions: u32, pub fences: u32, pub counters: u32, pub waits: u32 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Workspace {
-    pub tables: u64, pub submissions: u64, pub fences: u64, pub counters: u64,
-    pub waits: u64, pub selected: u64, pub end: u64,
-}
+pub struct Wait { pub producer: u32, pub consumer: u32, pub publication: u32, pub mode: u32, pub flag: u64, pub value: u32, reserved: u32 }
+/// A borrowed original pushbuffer; commands are not a private pointer table.
+pub struct Push<'a> { pub bytes: &'a [u8], pub tail: u64, pub value: u32 }
+pub struct Template<'a> { data: &'a [u8], wire: Wire }
 pub struct Graphs<'a> {
     data: &'a [u8], header: Header, end: u64, pushes: u64,
     publications: u32, counters: u32, waits: u32,
@@ -166,100 +143,64 @@ impl<'a> Graphs<'a> {
         Ok(g)
     }
     fn template(&self, i: u32) -> Result<Wire, i32> {
+        if i >= self.header.count { return Err(-22); }
         record(self.data, self.header.templates as usize + i as usize * size_of::<Wire>())
     }
     fn push(&self, w: Wire, i: u32) -> Result<WirePush, i32> {
         record(self.data, w.pushes as usize + i as usize * size_of::<WirePush>())
     }
     pub fn end(&self) -> u64 { self.end }
-    fn tables_bytes(&self) -> Result<u64, i32> {
-        u64::from(self.header.count).checked_mul((size_of::<Template>() + size_of::<Frame>()) as u64)
-            .and_then(|n| self.pushes.checked_mul(size_of::<Push>() as u64).and_then(|p| n.checked_add(p))).ok_or(-22)
-    }
-    pub fn workspace(&self, at: u64, abi: Abi) -> Result<Workspace, i32> {
-        if [abi.submissions, abi.fences, abi.counters, abi.waits].iter().any(|&n| n == 0 || n & 7 != 0)
-            || abi.fences as usize != size_of::<Fence>() || abi.counters as usize != size_of::<Counter>() { return Err(-22); }
-        let tables = align(at)?;
-        let mut end = tables.checked_add(self.tables_bytes()?).ok_or(-22)?;
-        let mut take = |count: u32, stride: u32| -> Result<u64, i32> {
-            let at = end;
-            end = align(at.checked_add(u64::from(count) * u64::from(stride)).ok_or(-22)?)?;
-            Ok(at)
-        };
-        let submissions = take(self.publications, abi.submissions)?;
-        let fences = take(self.counters, abi.fences)?;
-        let counters = take(self.counters, abi.counters)?;
-        let waits = take(self.waits, abi.waits)?;
-        let selected = take(self.waits, abi.waits)?;
-        end = end.checked_add(63).map(|n| n & !63).ok_or(-22)?;
-        if end > isize::MAX as u64 { return Err(-22); }
-        Ok(Workspace { tables, submissions, fences, counters, waits, selected, end })
-    }
-    /// Reify only pointer tables in private charged RAM; source bytes stay immutable.
-    unsafe fn bind(&self, storage: *mut u8, bytes: u64) -> Result<View, i32> {
-        let required = self.tables_bytes()?;
-        if storage.is_null() || storage as usize & 7 != 0 || self.data.as_ptr() as usize & 7 != 0
-            || bytes != required || required > isize::MAX as u64
-            || (storage as usize).checked_add(required as usize).is_none() { return Err(-22); }
-        let source_start = self.data.as_ptr() as usize;
-        let target = storage as usize;
-        if target < source_start + self.data.len() && source_start < target + required as usize { return Err(-22); }
-        let templates = storage.cast::<Template>();
-        let frames = templates.add(self.header.count as usize).cast::<Frame>();
-        let mut pushes = frames.add(self.header.count as usize).cast::<Push>();
-        for i in 0..self.header.count {
-            let w = self.template(i)?;
-            let first = pushes;
-            for k in 0..w.push_count {
-                let p = self.push(w, k)?;
-                ptr::write(pushes, Push { bytes: self.data.as_ptr().add(p.bytes as usize),
-                    tail: p.tail, length: p.length, value: p.value });
-                pushes = pushes.add(1);
-            }
-            let frame = frames.add(i as usize);
-            ptr::write(frame, Frame { qmds: self.data.as_ptr().add(w.qmds as usize).cast(),
-                pushes: first, qmd_count: w.qmd_count, push_count: w.push_count });
-            ptr::write(templates.add(i as usize), Template {
-                kind: w.kind, rows: w.rows, counters: w.counters, source: frame,
-                counter: self.data.as_ptr().add(w.counter as usize).cast(),
-                fence: self.data.as_ptr().add(w.fence as usize).cast(),
-                fence_of: self.data.as_ptr().add(w.fence_of as usize).cast(),
-                waits: self.data.as_ptr().add(w.waits as usize).cast(),
-                wait_count: w.wait_count, ranks: self.data.as_ptr().add(w.ranks as usize).cast(),
-            });
-        }
-        Ok(View { context: self.data.as_ptr().add(self.header.context as usize).cast(),
-            templates, count: self.header.count, max_publications: self.publications,
-            max_counters: self.counters, max_waits: self.waits })
+    pub fn count(&self) -> u32 { self.header.count }
+    pub fn context(&self) -> Result<Context, i32> { record(self.data, self.header.context as usize) }
+    pub fn get(&self, index: u32) -> Result<Template<'a>, i32> {
+        Ok(Template { data: self.data, wire: self.template(index)? })
     }
 }
-/// # Safety
-/// Stable immutable raw, private disjoint aligned storage, disjoint writable out.
-/// The owner keeps both backing Objects through the Program's last fence.
-#[no_mangle]
-pub unsafe extern "C" fn mos_image_graph_bind(raw: *const c_void, bytes: u64,
-    storage: *mut c_void, storage_bytes: u64, out: *mut View) -> i32 {
-    if raw.is_null() || out.is_null() || bytes > isize::MAX as u64 { return -22; }
-    let input = core::slice::from_raw_parts(raw.cast::<u8>(), bytes as usize);
-    let value = super::directory::Directory::parse(input)
-        .and_then(|image| image.graphs.bind(storage.cast(), storage_bytes));
-    match value { Ok(view) => { out.write(view); 0 }, Err(error) => error }
+impl<'a> Template<'a> {
+    pub fn kind(&self) -> u32 { self.wire.kind }
+    pub fn rows(&self) -> u32 { self.wire.rows }
+    pub fn qmds(&self) -> u32 { self.wire.qmd_count }
+    pub fn pushes(&self) -> u32 { self.wire.push_count }
+    pub fn counters(&self) -> u32 { self.wire.counters }
+    pub fn waits(&self) -> u32 { self.wire.wait_count }
+    pub fn qmd(&self,index:u32)->Result<Qmd,i32> {
+        if index>=self.qmds(){return Err(-22);}
+        record(self.data,self.wire.qmds as usize+index as usize*size_of::<Qmd>())
+    }
+    pub fn push(&self,index:u32)->Result<Push<'a>,i32> {
+        if index>=self.pushes(){return Err(-22);}
+        let p:WirePush=record(self.data,self.wire.pushes as usize+index as usize*size_of::<WirePush>())?;
+        let bytes=self.data.get(p.bytes as usize..p.bytes as usize+p.length as usize).ok_or(-22)?;
+        Ok(Push { bytes,tail:p.tail,value:p.value })
+    }
+    pub fn counter(&self,index:u32)->Result<Counter,i32> {
+        if index>=self.counters(){return Err(-22);}
+        record(self.data,self.wire.counter as usize+index as usize*size_of::<Counter>())
+    }
+    pub fn fence(&self,index:u32)->Result<Fence,i32> {
+        if index>=self.counters(){return Err(-22);}
+        record(self.data,self.wire.fence as usize+index as usize*size_of::<Fence>())
+    }
+    pub fn fence_of(&self,index:u32)->Result<u32,i32> {
+        if index>=self.pushes(){return Err(-22);}
+        record(self.data,self.wire.fence_of as usize+index as usize*4)
+    }
+    pub fn wait(&self,index:u32)->Result<Wait,i32> {
+        if index>=self.waits(){return Err(-22);}
+        record(self.data,self.wire.waits as usize+index as usize*size_of::<Wait>())
+    }
+    pub fn rank(&self,index:u32)->Result<u32,i32> {
+        if index>=self.qmds(){return Err(-22);}
+        record(self.data,self.wire.ranks as usize+index as usize*4)
+    }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn image_graph_wire_and_pointer_abi() {
-        assert_eq!(size_of::<Header>(), 16);
-        assert_eq!(size_of::<Wire>(), 64);
-        assert_eq!(size_of::<Context>(), 72);
-        assert_eq!(size_of::<Qmd>(), 392);
-        assert_eq!(size_of::<WirePush>(), 24);
-        assert_eq!(size_of::<Template>(), 72);
-        assert_eq!(size_of::<Frame>(), 24);
-        assert_eq!(size_of::<Push>(), 24);
-        assert_eq!(size_of::<View>(), 32);
-        assert_eq!(size_of::<Workspace>(), 56);
-        assert_eq!(size_of::<Abi>(), 16);
+    fn original_graph_wire_stays_unchanged() {
+        assert_eq!(size_of::<Header>(),16); assert_eq!(size_of::<Wire>(),64);
+        assert_eq!(size_of::<Context>(),72); assert_eq!(size_of::<Qmd>(),392);
+        assert_eq!(size_of::<WirePush>(),24); assert_eq!(size_of::<Wait>(),32);
     }
 }

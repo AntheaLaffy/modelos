@@ -3,13 +3,12 @@
 //! Every returned table/string borrows that immutable Image through retirement.
 use super::{
     record,
-    graphs::{Abi, Graphs, Workspace},
-    tensors::{self, Source, Tensors},
+    graphs::Graphs,
+    tensors::Tensors,
 };
 use core::{
-    ffi::{c_char, c_void},
     mem::size_of,
-    ptr, slice,
+    ptr,
 };
 const ROOT_BYTES: usize = 112;
 const LOCATOR_BYTES: usize = 32;
@@ -52,10 +51,10 @@ struct Locator {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct ProgramBank {
-    source: u64,
-    bytes: u64,
-    first: u32,
-    count: u32,
+    pub source: u64,
+    pub bytes: u64,
+    pub first: u32,
+    pub count: u32,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -64,35 +63,12 @@ pub struct Alias {
     pub reserved: u32,
     pub va: u64,
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct ProgramSource {
-    bytes: u64,
-    banks: *const ProgramBank,
-    aliases: *const Alias,
-    count: u32,
-    maps: u32,
+#[derive(Clone, Copy, Debug)]
+pub struct Description<'a> {
+    pub name: &'a [u8], pub context: u64, pub vocab: u32, pub key: u64,
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct OwnerBinding {
-    source: ProgramSource,
-    controls: Source,
-    owner_bytes: u64,
-    banks_offset: u64,
-    maps_offset: u64,
-    control_banks_offset: u64,
-    control_maps_offset: u64,
-    graphs: Workspace,
-}
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Description {
-    pub name: *const c_char,
-    pub context: u64,
-    pub vocab: u32,
-    pub key: u64,
-}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part { State, Tokenizer, Prompt, Catalogue, Live, Experts }
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct TextSource {
@@ -102,6 +78,7 @@ pub struct TextSource {
 /// Checked metadata is independent of transport, allocation and GPU visibility.
 /// Instance publication still requires its initialization and Program fences.
 pub struct Directory<'a> {
+    input: &'a [u8],
     root: Root,
     directory: &'a [u8],
     name: &'a [u8],
@@ -239,6 +216,7 @@ impl<'a> Directory<'a> {
             return Err(-22);
         }
         let image = Self {
+            input,
             root: r,
             directory,
             name: &strings[..end],
@@ -307,7 +285,7 @@ impl<'a> Directory<'a> {
         }
         Ok(image)
     }
-    fn bank(&self, index: u32) -> Result<ProgramBank, i32> {
+    pub fn bank(&self, index: u32) -> Result<ProgramBank, i32> {
         if index >= self.root.bank_count {
             return Err(-22);
         }
@@ -316,7 +294,7 @@ impl<'a> Directory<'a> {
             self.root.banks as usize + index as usize * size_of::<ProgramBank>(),
         )
     }
-    fn alias(&self, index: u32) -> Result<Alias, i32> {
+    pub fn alias(&self, index: u32) -> Result<Alias, i32> {
         if index >= self.root.map_count {
             return Err(-22);
         }
@@ -325,142 +303,23 @@ impl<'a> Directory<'a> {
             self.root.maps as usize + index as usize * size_of::<Alias>(),
         )
     }
-    fn description(&self) -> Description {
-        Description {
-            name: self.name.as_ptr().cast(),
-            context: self.root.context,
-            vocab: self.root.vocab,
-            key: self.root.key,
-        }
+    pub fn description(&self) -> Description<'a> {
+        Description { name: self.name, context: self.root.context, vocab: self.root.vocab, key: self.root.key }
     }
-    fn owner(&self, prefix: u64, bank_stride: u32, map_stride: u32, abi: Abi) -> Result<OwnerBinding, i32> {
-        if bank_stride == 0
-            || map_stride == 0
-            || bank_stride & 7 != 0
-            || map_stride & 7 != 0
-            || self.directory.as_ptr() as usize & 7 != 0
-        {
-            return Err(-22);
-        }
-        let banks_offset = align(prefix, 8)?;
-        let banks_bytes = u64::from(self.root.bank_count)
-            .checked_mul(u64::from(bank_stride))
-            .ok_or(-22)?;
-        let maps_offset = banks_offset.checked_add(banks_bytes).ok_or(-22)?;
-        let maps_bytes = u64::from(self.root.map_count)
-            .checked_mul(u64::from(map_stride))
-            .ok_or(-22)?;
-        let control = tensors::workspace(
-            self.controls.source()?,
-            maps_offset.checked_add(maps_bytes).ok_or(-22)?,
-            bank_stride,
-            map_stride,
-        )?;
-        let graphs = self.graphs.workspace(control.bytes, abi)?;
-        Ok(OwnerBinding {
-            source: ProgramSource {
-                bytes: self.root.program_bytes,
-                banks: self.directory[self.root.banks as usize..].as_ptr().cast(),
-                aliases: self.directory[self.root.maps as usize..].as_ptr().cast(),
-                count: self.root.bank_count,
-                maps: self.root.map_count,
-            },
-            controls: control.source,
-            owner_bytes: graphs.end,
-            banks_offset,
-            maps_offset,
-            control_banks_offset: control.banks_offset,
-            control_maps_offset: control.maps_offset,
-            graphs,
-        })
-    }
-}
-unsafe fn input<'a>(raw: *const c_void, bytes: u64) -> Result<Directory<'a>, i32> {
-    if raw.is_null() || bytes > isize::MAX as u64 {
-        return Err(-22);
-    }
-    Directory::parse(slice::from_raw_parts(raw.cast(), bytes as usize))
-}
-/// # Safety
-/// Input is readable immutable RAM, retained through every borrower. Output
-/// names a disjoint writable ABI record; failure leaves it unchanged.
-#[no_mangle]
-pub unsafe extern "C" fn mos_image_directory_describe(
-    raw: *const c_void,
-    bytes: u64,
-    context_capacity: u64,
-    vocab: u32,
-    out: *mut Description,
-) -> i32 {
-    if out.is_null() {
-        return -22;
-    }
-    match input(raw, bytes) {
-        Ok(image) => {
-            if image.root.context > context_capacity || image.root.vocab != vocab {
-                return -95;
-            }
-            ptr::write(out, image.description());
-            0
-        }
-        Err(e) => e,
-    }
-}
-/// # Safety
-/// The original immutable input remains readable through the text consumer.
-#[no_mangle]
-pub unsafe extern "C" fn mos_image_directory_text(
-    raw: *const c_void,
-    bytes: u64,
-    out: *mut TextSource,
-) -> i32 {
-    if out.is_null() {
-        return -22;
-    }
-    match input(raw, bytes) {
-        Ok(image) => {
-            out.write(image.text);
-            0
-        }
-        Err(e) => e,
-    }
-}
-/// # Safety
-/// Input remains immutable and readable through the Memory schema borrower.
-/// Image validates only this extent; the Memory module admits its contents.
-#[no_mangle]
-pub unsafe extern "C" fn mos_image_directory_state(
-    raw: *const c_void, bytes: u64, out: *mut TextSource,
-) -> i32 {
-    if out.is_null() { return -22; }
-    match input(raw, bytes) {
-        Ok(image) => { out.write(image.state); 0 }
-        Err(e) => e,
-    }
-}
-/// # Safety
-/// Same immutable borrowed input contract as describe. prefix and strides
-/// describe the caller's actual owner ABI, not model-selected object sizes.
-/// No allocation occurs here; output is published only after complete checks.
-#[no_mangle]
-pub unsafe extern "C" fn mos_image_owner_layout(
-    raw: *const c_void,
-    bytes: u64,
-    prefix: u64,
-    bank_stride: u32,
-    map_stride: u32,
-    abi: *const Abi,
-    out: *mut OwnerBinding,
-) -> i32 {
-    if out.is_null() || abi.is_null() {
-        return -22;
-    }
-    match input(raw, bytes).and_then(|image| image.owner(prefix, bank_stride, map_stride, *abi)) {
-        Ok(binding) => {
-            out.write(binding);
-            0
-        }
-        Err(e) => e,
+    pub fn program_banks(&self) -> u32 { self.root.bank_count }
+    pub fn program_aliases(&self) -> u32 { self.root.map_count }
+    pub fn program_bytes(&self) -> u64 { self.root.program_bytes }
+    pub fn controls(&self) -> &Tensors<'a> { &self.controls }
+    pub fn part(&self, part: Part) -> Result<Option<&'a [u8]>, i32> {
+        let span = match part {
+            Part::State => self.state, Part::Tokenizer => self.text,
+            Part::Prompt => self.prompt, Part::Catalogue => self.catalog,
+            Part::Live => self.live, Part::Experts => self.experts,
+        };
+        if span.bytes == 0 { return Ok(None); }
+        let start = usize::try_from(span.offset).map_err(|_| -22)?;
+        let end = usize::try_from(span.offset.checked_add(span.bytes).ok_or(-22)?).map_err(|_| -22)?;
+        self.input.get(start..end).map(Some).ok_or(-22)
     }
 }
 #[cfg(test)]
@@ -472,9 +331,6 @@ mod tests {
         assert_eq!(size_of::<Locator>(), LOCATOR_BYTES);
         assert_eq!(size_of::<ProgramBank>(), 24);
         assert_eq!(size_of::<Alias>(), 16);
-        assert_eq!(size_of::<ProgramSource>(), 32);
-        assert_eq!(size_of::<OwnerBinding>(), 192);
-        assert_eq!(size_of::<Description>(), 32);
         assert_eq!(size_of::<TextSource>(), 16);
     }
     #[test]
@@ -496,42 +352,3 @@ mod tests {
     }
 }
 
-/// # Safety
-/// The immutable Image input outlives its architecture catalogue borrower.
-#[no_mangle]
-pub unsafe extern "C" fn mos_image_directory_prompt(
-    raw:*const c_void, bytes:u64, out:*mut TextSource,
-)->i32 {
-    if out.is_null() {return -22;}
-    match input(raw,bytes) {Ok(image)=>{out.write(image.prompt);0},Err(e)=>e}
-}
-
-
-/// # Safety
-/// Input remains immutable and readable through its source-catalogue borrower.
-/// Image admits the opaque extent; the source catalogue reader owns its ABI.
-#[no_mangle]
-pub unsafe extern "C" fn mos_image_directory_catalog(
-    raw:*const c_void, bytes:u64, out:*mut TextSource,
-)->i32 {
-    if out.is_null() {return -22;}
-    match input(raw,bytes) {Ok(image)=>{out.write(image.catalog);0},Err(e)=>e}
-}
-
-/// # Safety
-/// The opaque live-role bytes borrow this immutable Image through retirement.
-#[no_mangle]
-pub unsafe extern "C" fn mos_image_directory_live(
-    raw:*const c_void, bytes:u64, out:*mut TextSource,
-)->i32 {
-    if out.is_null() {return -22;}
-    match input(raw,bytes) {Ok(image)=>{out.write(image.live);0},Err(e)=>e}
-}
-
-/// # Safety
-/// The model owns this opaque Expert schema through its final reader fence.
-#[no_mangle]
-pub unsafe extern "C" fn mos_image_directory_experts(raw:*const c_void,bytes:u64,out:*mut TextSource)->i32 {
-    if out.is_null() {return -22;}
-    match input(raw,bytes) {Ok(image)=>{out.write(image.experts);0},Err(e)=>e}
-}
