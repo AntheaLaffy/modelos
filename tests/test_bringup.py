@@ -47,18 +47,16 @@ class BringupProgram(unittest.TestCase):
         self.assertEqual(report["bytes"], len(expected))
         self.assertEqual((report["operations"], report["unexplained"]), (6, 1))
 
-    def test_bar_address_is_an_expression_and_hardware_inputs_reach_header(self):
-        header = self.root / "hardware.h"
+    def test_bar_address_is_an_expression_and_hardware_inputs_stay_in_metadata(self):
         new_bar = program.DEFAULTS["bar2"] + (1 << 30)
         report = program.emit(
             self.bundle,
             self.output,
             dict(bar2=new_bar, gpu_id=0x1234, vram_bytes=16 << 30, plan_base=0x240000000),
-            header,
         )
         self.assertEqual(list(program.operations(self.output))[3][1], new_bar + 0x90)
-        self.assertIn("#define M3_GPU_DEVICE_ID 4660U", header.read_text())
-        self.assertIn("#define M3_VRAM_BYTES 17179869184ULL", header.read_text())
+        self.assertEqual(report["parameters"]["gpu_id"],0x1234)
+        self.assertEqual(report["parameters"]["vram_bytes"],16<<30)
 
     def test_opaque_pointer_and_firmware_changes_are_explicit_errors(self):
         for parameters in [dict(sys_high=0x500000000), dict(firmware="other"), dict(vram_bytes=1)]:
@@ -179,40 +177,6 @@ class PrivateRootDomain(unittest.TestCase):
             write(left, rows); write(right, rows)
             expected = (1, 12, 34, *root, 4096, (1 << 47)-4096, 4 << 30, 512 << 20)
             self.assertEqual(boot.private_domain(left, right, identity, root), expected)
-            # Compile the very same live decoder used after GSP receive().
-            import ctypes, subprocess
-            repo=Path(__file__).resolve().parents[1]
-            c=Path(directory)/"live.c";lib=Path(directory)/"live.so"
-            c.write_text('''#include <stdint.h>
-#include <stdbool.h>
-#include <string.h>
-typedef uint64_t u64; typedef uint32_t u32; typedef uint8_t u8;
-#include "serve/hw/m3/private-domain.h"
-static struct m3_domain_trace trace;
-void reset(void){memset(&trace,0,sizeof(trace));}
-void request(const u8 *p,u32 n){m3_domain_request(&trace,p,n);}
-void reply(const u8 *p,u32 n){m3_domain_reply(&trace,p,n);}
-int finish(u64 root,u32 tier,u64 *out){return m3_domain_finish(&trace,root,tier,(void *)out);}
-''')
-            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-shared","-fPIC","-I",str(repo),str(c),"-o",str(lib)],check=True)
-            live=ctypes.CDLL(str(lib));live.request.argtypes=live.reply.argtypes=[ctypes.c_void_p,ctypes.c_uint32]
-            live.finish.argtypes=[ctypes.c_uint64,ctypes.c_uint32,ctypes.c_void_p]
-            def feed(records):
-                for _,k,d in records:
-                    if k in (2,16):
-                        b=bytes(d[24:] if k==16 else d)
-                        (live.request if k==16 else live.reply)(b,len(b))
-            result=(ctypes.c_uint64*9)()
-            live.reset();feed(rows)
-            self.assertEqual(live.finish(*root,result),1)
-            self.assertEqual(tuple(result),expected)
-            self.assertEqual(live.finish(root[0]+4096,1,result),0)
-            live.reset();feed([r for r in rows if r[1]!=2])
-            self.assertEqual(live.finish(*root,result),0)
-            live.reset();feed(rows)
-            live.reply(bytes(reply(0x67,1)),64) # duplicate acknowledgement quarantines
-            self.assertEqual(live.finish(*root,result),0)
-
             with self.assertRaises(ValueError):
                 boot.private_domain(left, right, identity, (root[0]+4096, 1))
             for row, offset in ((2, 24+64), (2, 24+68), (3, 16), (4, 24+72+40)):

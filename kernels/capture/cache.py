@@ -1,10 +1,9 @@
-"""Preserve original compiler-cache artifacts as raw, content-addressed evidence.
+"""Preserve original compiler-cache artifacts as raw, versioned evidence.
 
 This observer never imports, executes, builds or edits a compiler artifact.
 Objects are opaque blobs, not a source checkout or another model/kernel build.
 """
 import collections
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -71,23 +70,24 @@ class Collector:
                 data=source.read(self.max_file+1)
                 if len(data)!=before.st_size or self.version(os.fstat(opened))!=key:
                     self.record('unstable',source=str(path));return
-            digest=hashlib.sha256(data).hexdigest()
-            target=self.objects/(digest+'.blob')
-            if target.exists():
-                if hashlib.sha256(target.read_bytes()).hexdigest()!=digest:
-                    raise ValueError('Existing raw capture object changed: '+str(target))
-            else:
+            target=next((p for p in self.objects.glob('*.blob')
+                         if p.stat().st_size==len(data) and p.read_bytes()==data),None)
+            if target is None:
+                target=self.objects/('-'.join(map(str,key))+'.blob')
+                if target.exists():raise ValueError('Existing raw observation changed: '+str(target))
                 if self.used+len(data)>self.budget:
                     self.seen[path]=key
                     self.record('skipped_budget',source=str(path),bytes=len(data));return
-                # Rename publishes complete original bytes. Older versions
-                # remain under their hashes; no raw artifact is deleted.
+                # Publish with no replacement; another observation must never
+                # overwrite an older raw artifact, including after restart.
                 fd,tmp=tempfile.mkstemp(prefix='.capturing-',dir=self.objects)
-                with os.fdopen(fd,'wb') as out:out.write(data)
-                os.replace(tmp,target)
+                try:
+                    with os.fdopen(fd,'wb') as out:out.write(data)
+                    os.link(tmp,target)
+                finally:Path(tmp).unlink(missing_ok=True)
                 self.used+=len(data)
             self.seen[path]=key
-            self.record('artifact',source=str(path),sha256=digest,bytes=len(data),
+            self.record('artifact',source=str(path),bytes=len(data),
                         object=str(target.relative_to(self.output)),version=list(key))
         except OSError as exc:
             self.record('error',source=str(path),errno=exc.errno,error=str(exc))
