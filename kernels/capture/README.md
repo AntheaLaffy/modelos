@@ -27,7 +27,19 @@ This never creates a packed weight copy or a second Image. Kernel, rotary and
 Flash initializer reconstruction need their own original-source receipts.
 
 The publication commands are `boot`, `weights`, `programs`, `image`, `publish`
-and `parts`. Each uses the canonical serializers and both exclusive build
+and `parts`. `import-boot` imports an original compiled bring-up recording;
+`promote-boot` regenerates its paired handoff metadata from the retained
+producer receipt. `flash` rebuilds cold Program/initializer inputs from an
+explicit source recipe and can compare them with the sole selected parts disk.
+`native-source` checks full original ELF and rotary inputs and emits a source
+manifest for `programs`. `mmq` obtains the unchanged ggml launch configuration
+through a Rust bridge. No CUDA context is created by these offline commands.
+
+When an old packaging cache has gone, `record-programs` can explicitly retain
+selected ELF bytes from their existing Image as raw input evidence. Its
+receipt identifies the Image extent and makes no claim of fresh upstream
+compilation/capture provenance. Such records preserve original opaque code;
+they do not qualify it as a new production export. Each uses the canonical serializers and both exclusive build
 leases. Inspection holds the shared leases. Raw recordings are inputs, never
 disposable output. A new model Image replaces its previous publication; never
 retain a second model Image or build tree.

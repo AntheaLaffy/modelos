@@ -33,6 +33,13 @@ def parser():
     verify.add_argument('manifest', type=Path)
     verify.add_argument('--checkpoints', type=Path, help='Explicit disk-path to original checkpoint mapping; compare every tensor byte')
     verify.add_argument('--plan-only', action='store_true', help='Validate checkpoint ranges without reading tensor bodies')
+    import_boot = commands.add_parser('import-boot', help='Import original compiled bring-up operations into the named input format')
+    import_boot.add_argument('plan', type=Path)
+    import_boot.add_argument('--driver', type=Path, required=True)
+    import_boot.add_argument('--output', type=Path, required=True)
+    promote = commands.add_parser('promote-boot', help='Regenerate paired native bootstrap metadata from its original producer receipt')
+    promote.add_argument('producer', type=Path)
+    promote.add_argument('--output', type=Path, required=True)
     boot = commands.add_parser('boot', help='Emit the paired named bootstrap from its retained inputs')
     boot.add_argument('manifest', type=Path)
     boot.add_argument('--output', type=Path, required=True)
@@ -136,6 +143,12 @@ def main(argv=None):
             elif arguments.command == 'mmq':
                 from kernels.capture.mmq import table
                 result = table(paths['build']/'capture/mmq', arguments.device, arguments.types)
+            elif arguments.command == 'import-boot':
+                from kernels.capture.program import import_capture
+                result = import_capture(arguments.plan, arguments.output, arguments.driver)
+            elif arguments.command == 'promote-boot':
+                from kernels.capture.native import promote
+                result = dict(manifest=str(promote(arguments.producer, arguments.output)))
             elif arguments.command == 'boot':
                 from kernels.capture.native import prepare_program
                 value = json.loads(arguments.manifest.read_text())
