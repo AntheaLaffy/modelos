@@ -95,3 +95,27 @@ fn a_terminal_event_frames_as_the_stream_s_end() {
     let written = frame(&piece, b"hi", &mut out).expect("a data frame fits");
     assert_eq!(&out[..written], b"data: hi\n\n");
 }
+
+#[test]
+fn a_body_after_its_head_decodes_and_admits() {
+    use crate::engine::sched::{Connection, Phase};
+    use crate::server::body::{MAGIC, VERSION};
+    let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 2);
+    let words: [u32; 8] = [MAGIC, VERSION, 16, 1, 7, 1, 3, 42];
+    let head = b"POST /generate HTTP/1.1\r\n\r\n";
+    let mut input = [0u8; 256];
+    input[..head.len()].copy_from_slice(head);
+    for (at, w) in words.iter().enumerate() {
+        input[head.len() + at * 4..head.len() + at * 4 + 4].copy_from_slice(&w.to_le_bytes());
+    }
+    let mut conn = Connection::EMPTY;
+    conn.used = true;
+    conn.phase = Phase::Body;
+    conn.have = head.len() + words.len() * 4;
+    conn.body = words.len() * 4;
+    let mut requests: [Request<'static>; 2] = [Request { id: 0, tokens: 0, budget: 0, prompt: &[] }; 2];
+    let mut words = [0u32; crate::server::http::BODY_BYTES / 4];
+    let mut handles = [Handle { slot: 0, generation: 0 }; 2];
+    let got = admit_body(&mut instance, 5, 10, &mut conn, &input, &mut requests, &mut words, &mut handles);
+    assert_eq!(got, Ok((1, 0)));
+}

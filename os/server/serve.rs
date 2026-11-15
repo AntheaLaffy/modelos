@@ -87,13 +87,14 @@ pub fn read(
 /// Returns `(admitted, refused)` and leaves the connection in `Stream` when
 /// anything was admitted. A body that decodes to nothing and a body the
 /// Instance refuses both restart the connection rather than losing it.
-pub fn admit_body<'b, E>(
+pub fn admit_body<E>(
     instance: &mut Instance<E>,
     session: u64,
     now: u64,
     connection: &mut Connection,
-    input: &'b [u8],
-    requests: &'b mut [Request<'b>],
+    input: &[u8],
+    scratch: &mut [Request<'static>],
+    scratch_words: &mut [u32],
     handles: &mut [Handle],
 ) -> Result<(usize, usize)>
 where
@@ -102,13 +103,29 @@ where
     if connection.phase != Phase::Body {
         return Err(Error::State);
     }
-    // The head's own bytes precede the body in the input buffer.
+    // The head's own bytes precede the body in the input buffer. `body` is
+    // a whole number of words but its offset is not, and `body::words` reads
+    // the buffer as words, so the body is re-based into the aligned scratch
+    // the caller already has rather than copied into a new allocation.
     let body_at = connection.have.saturating_sub(connection.body);
     let slice = &input[body_at..body_at + connection.body];
-    let batch = requests.len();
-    let decoded = body::decode(slice, batch, requests)?;
-    let (admitted, refused) = super::admit::admit(instance, session, now, decoded.requests, handles)?;
-    connection.count = decoded.requests.len() as u32;
+    // The decoded Requests borrow the body for this call only, so the
+    // caller's storage keeps its own lifetime: only the batch bound and the
+    // handles leave here.
+    let (admitted, refused, count) = {
+        let mut storage: [Request<'_>; 128] =
+            [Request { id: 0, tokens: 0, budget: 0, prompt: &[] }; 128];
+        let batch = scratch.len().min(storage.len());
+        // The body starts after a variable-length head, so it is not
+        // word-aligned; `align` copies it into the caller's words.
+        let count_words = body::align(slice, scratch_words)?;
+        let decoded = body::decode_words(&scratch_words[..count_words], slice, batch,
+            &mut storage[..batch])?;
+        let (admitted, refused) =
+            super::admit::admit(instance, session, now, decoded.requests, handles)?;
+        (admitted, refused, decoded.requests.len())
+    };
+    connection.count = count as u32;
     connection.live = admitted as u32;
     if admitted == 0 {
         connection.restart();

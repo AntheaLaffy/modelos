@@ -1,48 +1,28 @@
 // SPDX-License-Identifier: MIT
 //! Admit a decoded `/generate` body into an Instance.
 //!
-//! `body::decode` turns the request body into Requests; `Instance::admit`
-//! takes them in. Nothing in between decides anything - this names the words a
-//! served Request needs that a body does not carry (its connection, its
-//! sharing scope, its deadlines) and admits in the body's own order.
+//! `body::decode` turns the request body into Requests and
+//! `engine::sched::admit` admits one of them through the policy's own plan.
+//! This is only the loop between them, so there is one admission path and the
+//! server adds no second idea of what a Request's deadline means.
 //!
-//! A body is admitted whole or reported per Request: one Request refused for
-//! capacity does not silently vanish, so the caller can answer it while the
-//! others run.
+//! A body is admitted in its own order, and a refusal is reported with the
+//! Request that hit it: the ones already admitted still run rather than being
+//! rolled back.
 
-use crate::engine::objects::{Admission, Handle, Instance};
+use crate::engine::objects::{Handle, Instance};
 use crate::server::body::Request;
 use crate::{Error, Result};
 
-/// How long a served Request may hold for a co-arriving prompt before the
-/// owner posts it alone, as the Image declares it. Zero posts at once.
-pub const fn gather(window_ns: u64) -> u64 {
-    window_ns
-}
-
-/// The words a body does not carry, supplied by the connection serving it.
-#[derive(Clone, Copy, Debug)]
-pub struct Served {
-    /// This connection's session. Two connections never share one.
-    pub session: u64,
-    /// The prefix-sharing scope the connection was admitted under; zero when
-    /// the connection shares nothing.
-    pub sharing_scope: u64,
-    /// When this Request's first token is due. A request with no deadline
-    /// runs in the order it arrived.
-    pub deadline_ns: u64,
-    /// Interval between output tokens after the first, in nanoseconds.
-    pub token_interval: u64,
-}
-
-/// Admit every Request in `requests`, in the body's order.
+/// Admit every Request in `requests`, in the body's order, for one connection.
 ///
-/// Returns the handles written, so the caller can name each Request when its
-/// tokens leave. The `admitted` count is the prefix of `handles` that
-/// succeeded; `failure` is set for the first Request the Instance refused.
+/// Returns `(admitted, failure)`: the number of Requests admitted, which is
+/// the prefix of `handles` that holds their handles, and the first Request
+/// the Instance refused with its index.
 pub fn admit<E>(
     instance: &mut Instance<E>,
-    served: Served,
+    session: u64,
+    now: u64,
     requests: &[Request<'_>],
     handles: &mut [Handle],
 ) -> Result<(usize, Option<(usize, Error)>)>
@@ -52,23 +32,24 @@ where
     if handles.len() < requests.len() {
         return Err(Error::Capacity);
     }
+    let queue = instance.queue();
     let mut admitted = 0;
     for (index, request) in requests.iter().enumerate() {
-        let admission = Admission {
-            session: served.session,
-            sharing_scope: served.sharing_scope,
-            request: request.id,
-            output: request.budget,
-            first_deadline: served.deadline_ns,
-            token_interval: served.token_interval,
-        };
-        match instance.admit(admission, request.prompt) {
+        match crate::engine::sched::admit(
+            instance,
+            session,
+            request.id,
+            request.prompt,
+            request.budget,
+            &queue,
+            now,
+        ) {
             Ok(handle) => {
                 handles[admitted] = handle;
                 admitted += 1;
             }
-            // The body was validated before this call, so a refusal here is
-            // the Instance's answer about its own capacity or state. Stay
+            // The body was validated before this call, so a refusal is the
+            // Instance's answer about its own capacity or state. Stay
             // fail-closed: the caller learns which Request, and the ones
             // already admitted still run.
             Err(error) => return Ok((admitted, Some((index, error)))),

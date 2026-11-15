@@ -80,7 +80,20 @@ pub fn decode<'a>(
     batch: usize,
     storage: &'a mut [Request<'a>],
 ) -> Result<Body<'a>> {
-    let raw = words(body)?;
+    decode_words(words(body)?, body, batch, storage)
+}
+
+/// The same validation over words the caller already has aligned.
+///
+/// `body` is the bytes those words came from, for the payload bound; the
+/// words may be a copy, which is what a body after an unaligned HTTP head
+/// needs. `decode` is this function plus `words`.
+pub fn decode_words<'a>(
+    raw: &'a [u32],
+    body: &[u8],
+    batch: usize,
+    storage: &'a mut [Request<'a>],
+) -> Result<Body<'a>> {
     if raw[0] != MAGIC || raw[1] != VERSION {
         return Err(Error::Invalid);
     }
@@ -135,6 +148,24 @@ pub fn decode<'a>(
         requests: &storage[..count],
         words: raw.len(),
     })
+}
+
+/// The body's bytes as words, copied into the caller's storage.
+///
+/// A body follows an HTTP head in the same buffer, so its start is not
+/// word-aligned and it cannot be read as a `u32` slice in place. This copies
+/// each word into storage the caller owns - no allocation, and the decoder's
+/// own `decode` then validates it unchanged. Returns the word count, which is
+/// also `decode`'s payload bound.
+pub fn align(body: &[u8], out: &mut [u32]) -> Result<usize> {
+    let count = body.len() / 4;
+    if body.len() % 4 != 0 || count > out.len() {
+        return Err(Error::Capacity);
+    }
+    for (at, chunk) in body.chunks_exact(4).enumerate() {
+        out[at] = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+    }
+    Ok(count)
 }
 
 /// The Requests one body may carry, matching the owner's per-session limit.

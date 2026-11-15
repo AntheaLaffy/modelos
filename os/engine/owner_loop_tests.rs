@@ -299,3 +299,40 @@ fn a_pass_with_no_registered_instance_moves_nothing() {
     let moved = unsafe { pass_once(1) };
     assert!(!moved);
 }
+
+#[test]
+fn a_whole_generate_body_reaches_the_instance_through_the_loop() {
+    // The live serving path, minus transport and registry: a buffered head and
+    // body admit their Requests, and the Instance has them.
+    use crate::engine::sched::{Connection, Phase};
+    use crate::server::body::{MAGIC, VERSION};
+    use crate::server::http::Route;
+    let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 2);
+    // A body with one Request: magic, version, payload, count, then
+    // id, tokens, budget, and the prompt word.
+    let body_words: [u32; 8] = [MAGIC, VERSION, 16, 1, 7, 1, 3, 42];
+    let mut input = [0u8; 512];
+    let head = b"POST /generate HTTP/1.1\r\n\r\n";
+    input[..head.len()].copy_from_slice(head);
+    for (at, word) in body_words.iter().enumerate() {
+        input[head.len() + at * 4..head.len() + at * 4 + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    let mut connections = [Connection::EMPTY; 1];
+    connections[0].used = true;
+    connections[0].phase = Phase::Body;
+    connections[0].route = Route::Generate(0);
+    connections[0].have = head.len() + body_words.len() * 4;
+    connections[0].body = body_words.len() * 4;
+    connections[0].session = 5;
+    let mut requests: [crate::server::body::Request<'static>; 2] =
+        [crate::server::body::Request { id: 0, tokens: 0, budget: 0, prompt: &[] }; 2];
+    let mut words = [0u32; crate::server::http::BODY_BYTES / 4];
+    let mut handles = [Handle { slot: 0, generation: 0 }; 2];
+    let (admitted, refused) = crate::server::serve::admit_body(
+        &mut instance, 5, 10, &mut connections[0], &input, &mut requests, &mut words, &mut handles,
+    )
+    .unwrap();
+    assert_eq!((admitted, refused), (1, 0), "the body's one Request was admitted");
+    assert_eq!(connections[0].phase, Phase::Stream);
+    assert_eq!(instance.request_counts().0, 1);
+}

@@ -225,6 +225,18 @@ struct Live {
     events: [Option<Event>; EVENTS],
     posted_at: [u64; MAX_INSTANCES],
     runlists: crate::gpu::runlist::Runlists,
+    /// The connections this loop serves, and the buffers one read admits
+    /// from. Sized once: the owner has no allocator.
+    connections: [crate::engine::sched::Connection; CONNECTIONS],
+    input: [u8; INPUT_BYTES],
+    requests: [crate::server::body::Request<'static>; crate::server::body::MAX_REQUESTS],
+    /// The body's words, aligned: a body follows a variable-length head, so
+    /// it cannot be read as words in place.
+    words: [u32; crate::server::http::BODY_BYTES / 4],
+    handles: [crate::Handle; crate::server::body::MAX_REQUESTS],
+    output: [u8; OUTPUT_BYTES],
+    /// The next session number, so two connections never share one.
+    session: u64,
 }
 
 /// One pass of the running owner loop over every registered Instance.
@@ -244,7 +256,19 @@ pub unsafe fn pass_once(now: u64) -> bool {
         events: [None; EVENTS],
         posted_at: [0; MAX_INSTANCES],
         runlists: crate::gpu::runlist::Runlists::provisioned(),
+        connections: [crate::engine::sched::Connection::EMPTY; CONNECTIONS],
+        input: [0; INPUT_BYTES],
+        requests: [crate::server::body::Request { id: 0, tokens: 0, budget: 0, prompt: &[] };
+            crate::server::body::MAX_REQUESTS],
+        words: [0; crate::server::http::BODY_BYTES / 4],
+        handles: [crate::Handle { slot: 0, generation: 0 }; crate::server::body::MAX_REQUESTS],
+        output: [0; OUTPUT_BYTES],
+        session: 1,
     });
+    // Serving comes before the pass, because a Request admitted here may post
+    // in it - the C cycle admitted before posting for the same reason.
+    let served = serve(&mut live.connections, &mut live.input, &mut live.requests,
+        &mut live.words, &mut live.handles, &mut live.output, &mut live.session, now);
     let mut candidates = [Candidate {
         id: 0,
         state: 0,
@@ -283,5 +307,112 @@ pub unsafe fn pass_once(now: u64) -> bool {
         &mut live.posted_at,
         now,
     );
-    matches!(pass, Ok(done) if done.active())
+    matches!(pass, Ok(done) if done.active()) || served
+}
+
+/// Connections one owner keeps, and the bytes one read may hold: a head plus
+/// the largest body it names.
+pub const CONNECTIONS: usize = crate::engine::sched::MIN_CONNECTIONS;
+pub const INPUT_BYTES: usize = crate::server::http::HEAD_BYTES + crate::server::http::BODY_BYTES;
+pub const OUTPUT_BYTES: usize = 8 << 10;
+
+/// The serving stage: accept, read, admit. Returns whether anything moved.
+///
+/// The transport is the NIC in the kernel build and absent in the lib, where
+/// the serving stage is tested through `server::serve`'s own transport. One
+/// implementation, so a boot and a test run the same code.
+#[cfg(feature = "kernel")]
+fn serve(
+    connections: &mut [crate::engine::sched::Connection],
+    input: &mut [u8],
+    requests: &mut [crate::server::body::Request<'static>],
+    words: &mut [u32],
+    handles: &mut [crate::Handle],
+    output: &mut [u8],
+    session: &mut u64,
+    now: u64,
+) -> bool {
+    let mut net = crate::platform::net::Net { now, _marker: core::marker::PhantomData };
+    if !matches!(net.poll(), Ok(true)) && connections.iter().all(|c| !c.used) {
+        return false;
+    }
+    let mut moved = 0;
+    if let Ok(accepted) = crate::server::serve::accept(&mut net, connections, now, *session) {
+        *session = session.wrapping_add(accepted as u64);
+        moved += accepted;
+    }
+    if let Ok(read) = crate::server::serve::read(&mut net, connections, input, now) {
+        moved += read;
+    }
+    moved += admit_ready(connections, input, requests, words, handles, now);
+    let _ = output;
+    moved != 0
+}
+
+/// Admit every `/generate` whose whole body has arrived.
+///
+/// Split from the transport so the lib build tests the same admission the
+/// kernel runs. A route other than `/generate` completes without a body being
+/// admitted; an Instance the registry does not have leaves the connection
+/// where it is rather than losing its body.
+fn admit_ready(
+    connections: &mut [crate::engine::sched::Connection],
+    input: &[u8],
+    requests: &mut [crate::server::body::Request<'static>],
+    words: &mut [u32],
+    handles: &mut [crate::Handle],
+    now: u64,
+) -> usize {
+    let mut moved = 0;
+    for index in 0..connections.len() {
+        if connections[index].phase != crate::engine::sched::Phase::Body
+            || connections[index].have != connections[index].body
+            || !connections[index].used
+        {
+            continue;
+        }
+        // The head's bytes are not in `have`: `read` records the body's
+        // length, and the body follows the head in the same buffer.
+        let id = match connections[index].route {
+            // `/generate` with no ordinal serves the first registered
+            // Instance, which is the Image the boot built.
+            crate::server::http::Route::Generate(ordinal) => {
+                let start = if ordinal == 0 { 0 } else { ordinal };
+                match unsafe { crate::engine::owner::registry::next(start) } {
+                    Ok(Some(info)) => info.id,
+                    _ => break,
+                }
+            }
+            // Not a serving route: no body to admit.
+            _ => continue,
+        };
+        // Safety: the registry is the same `'static` set `pass` borrows, and
+        // this borrow ends before `pass` runs.
+        let Ok(instance) = (unsafe { crate::engine::owner::registry::get(id) }) else {
+            continue;
+        };
+        let session = connections[index].session;
+        if let Ok((admitted, _)) = crate::server::serve::admit_body(
+            instance, session, now, &mut connections[index], input, requests, words, handles,
+        ) {
+            moved += admitted;
+        }
+    }
+    moved
+}
+
+#[cfg(not(feature = "kernel"))]
+fn serve(
+    _connections: &mut [crate::engine::sched::Connection],
+    _input: &mut [u8],
+    _requests: &mut [crate::server::body::Request<'static>],
+    _words: &mut [u32],
+    _handles: &mut [crate::Handle],
+    _output: &mut [u8],
+    _session: &mut u64,
+    _now: u64,
+) -> bool {
+    // The lib has no NIC; `server::serve` is exercised through its own
+    // transport in its tests.
+    false
 }

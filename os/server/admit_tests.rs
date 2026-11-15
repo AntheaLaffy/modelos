@@ -11,8 +11,8 @@ fn a_body_admits_whole_in_its_own_order() {
         Request { id: 9, tokens: 2, budget: 6, prompt: &prompt_b },
     ];
     let mut handles = [Handle { slot: 0, generation: 0 }; 2];
-    let served = Served { session: 1, sharing_scope: 0, deadline_ns: 0, token_interval: 0 };
-    let (admitted, failure) = admit(&mut c, served, &requests, &mut handles).unwrap();
+    
+    let (admitted, failure) = admit(&mut c, 1, 0, &requests, &mut handles).unwrap();
     assert_eq!((admitted, failure), (2, None));
     assert_eq!(c.request_counts().0, 2, "both Requests wait for a Step");
     assert_ne!(handles[0], handles[1], "each Request has its own handle");
@@ -32,8 +32,8 @@ fn a_refused_request_names_itself_and_the_admitted_ones_still_run() {
         Request { id: 3, tokens: 2, budget: u32::MAX, prompt: &prompt },
     ];
     let mut handles = [Handle { slot: 0, generation: 0 }; 3];
-    let served = Served { session: 4, sharing_scope: 0, deadline_ns: 0, token_interval: 0 };
-    let (admitted, failure) = admit(&mut c, served, &requests, &mut handles).unwrap();
+    
+    let (admitted, failure) = admit(&mut c, 1, 0, &requests, &mut handles).unwrap();
     assert_eq!(admitted, 2, "the two valid Requests were admitted");
     let (index, error) = failure.expect("the third was refused, not dropped");
     assert_eq!(index, 2, "the refusal names the Request that failed");
@@ -50,7 +50,7 @@ fn a_short_handle_slice_is_refused_before_anything_is_admitted() {
         Request { id: 2, tokens: 1, budget: 1, prompt: &prompt },
     ];
     let mut handles = [Handle { slot: 0, generation: 0 }; 1];
-    let served = Served { session: 1, sharing_scope: 0, deadline_ns: 0, token_interval: 0 };
-    assert_eq!(admit(&mut c, served, &requests, &mut handles), Err(Error::Capacity));
+    
+    assert_eq!(admit(&mut c, 1, 0, &requests, &mut handles), Err(Error::Capacity));
     assert_eq!(c.request_counts().0, 0, "a refusal admits nothing");
 }

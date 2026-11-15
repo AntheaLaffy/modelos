@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tomllib
 from tools.paths import paths
 from eval.result import source_identity
@@ -158,7 +159,28 @@ def main():
         out=build/"init/modelos_role/role-runtime.o";out.parent.mkdir(parents=True,exist_ok=True)
         tc=paths["toolchain"]/"usr"
         linker=tc/"lib/llvm-19/bin/ld.lld"
-        subprocess.run([str(linker),"-r","--whole-archive",str(archive),"--no-whole-archive","-o",str(out)],check=True)
+        # The NIC crate is the only other object the role links: its whole
+        # surface is `mos_net_*`, and `platform::net` calls those from Rust.
+        # Both crates compile `core`, so a whole-archive link takes it twice.
+        # `runtime.py --provided-by` keeps each side's own ABI roots, which is
+        # how `os/dev/nic/build.sh` already links the NIC, and a plain partial
+        # link then resolves the NIC's symbols against the role's.
+        net_target=build/"cargo"/"net"
+        subprocess.run(["cargo","build","--jobs=4","--release","--target="+TARGET,
+            "-Zbuild-std=core","--manifest-path",str(ROOT/"os/dev/nic/Cargo.toml")],
+            cwd=ROOT,env=dict(env,CARGO_TARGET_DIR=str(net_target)),check=True)
+        net=net_target/TARGET/"release/libmodelos_net.a"
+        net_object=build/"init/modelos_role/net-stack-rust.o"
+        subprocess.run([sys.executable,str(ROOT/"tools/runtime.py"),
+            "--nm",str(tc/"lib/llvm-19/bin/llvm-nm"),"--linker",str(linker),
+            "--provided-by",str(archive),"--output",str(net_object),str(net)],
+            cwd=ROOT,check=True)
+        # `core` is in both archives, and the role's own roots stay
+        # unreferenced inside a plain partial link, so the whole role archive
+        # is kept and the NIC object's copy of `core` is allowed to coincide
+        # with it: the two copies are the same compiled crate.
+        subprocess.run([str(linker),"-r","--allow-multiple-definition","--whole-archive",
+            str(archive),"--no-whole-archive",str(net_object),"-o",str(out)],check=True)
         record.update(pass_=True,archive=metadata(archive),object=metadata(out),
             models=[r["disk"] for r in rows],graphs=graphs,
             boundary="Rust archive only; no linked kernel, boot, device or serving qualification")

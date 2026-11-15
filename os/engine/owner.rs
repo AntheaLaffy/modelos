@@ -15,7 +15,7 @@ pub(crate) type RoleGpu=ModelGpu<'static>;
 type Gpu=RoleGpu;
 impl Engine for ModelGpu<'_> {
     fn prefix_uses_request_slot(&self) -> bool { false }
-    unsafe fn bind_batch_storage(&mut self,storage:*mut Work,capacity:usize) {Gpu::bind_batch_storage(self,storage,capacity);}
+    unsafe fn bind_batch_storage(&mut self,storage:*mut Work,capacity:usize) {self.bind_batch_storage(storage,capacity);}
     fn load(&mut self, image: &Image) -> Result<()> {
         // The Image is the record. It carries its own key and format, so a
         // reload of the same Image is the only reload admitted, and a
