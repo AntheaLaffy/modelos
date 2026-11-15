@@ -42,6 +42,7 @@ settings are the operator's; guides and indexes are edited freely.
 | [Todo](todo.md) | Current lane goals and order |
 | [Audit](audit/) | Dated control and reproduction records |
 | [History](history/) | Decisions with their dates |
+| [Reports](reports/README.md) | What a guest or a lane proved, with its evidence |
 | [Maintenance](maintenance/README.md) | Directory inventory and move receipts |
 
 ## Superseded

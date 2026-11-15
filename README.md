@@ -15,28 +15,24 @@ the target contracts are in [the design](docs/design.md).
 
 ## Status
 
-The runtime is Rust in `os/` and `models/`, and the C envelope is out of the
-tree. As of the 2026-11-15 review the entry links — `start_kernel`,
-`role_fault` and the boot envelope are Rust — but a boot does not yet reach a
-served Request:
+The runtime is Rust in `os/` and `models/`; the C envelope is out of the tree.
+A boot reaches a served Request, and a native Image's selected model answers
+one:
 
-- the boot allocator and object table work, so an **Instance can be created**;
-- `Gpu::load` records metadata; the real model binding and per-Work builders
-  are being wired, so **no model has run end to end in the current tree**;
-- a native Image's selected model is admitted, bound and served on the control
-  plane: its header, directory and body are read, its tokenizer is bound to
-  that Image, and `GET /modelos_stats` answers 200 — with no model arithmetic
-  in that path;
-- the NIC is a Rust device driver (`os/nic`, polled through
-  `os/net`); a real guest answers HTTP 200 on it;
-- the CPU worker path runs the production Expert objects through
-  `ProductionKernels`, and one Expert's ring-0 call has matched its host
-  reference; a full model request on the CPU has not run, and no model
-  request reaches a worker core yet;
+- the entry is Rust (`start_kernel`, `role_fault`, the boot envelope), and it
+  runs every boot stage as an owner pass — disk, payloads, GPU restore, the
+  Image's header/directory/body, its tokenizer, and acceptance;
+- a native Image's model is admitted, bound and served on the control plane,
+  with no model arithmetic in that path; a GPU request has answered with an
+  exact 128-token Qwen3-0.6B response, receipt and evidence in
+  [`docs/reports/native-request.md`](docs/reports/native-request.md);
+- the CPU Expert path is linked and one ring-0 call matches its host
+  reference, but no model request reaches a worker core yet, so an AP serves
+  preparation and then waits.
 
-Previously measured numbers belong to earlier trees and earlier setups; they are
-kept in [`results/`](results/README.md) with their boundaries. Nothing in this
-README re-states them. The current review list is [`docs/todo.md`](docs/todo.md).
+Numbers belong to the tree that measured them, with their boundaries, in
+[`results/`](results/README.md). The current work list is
+[`docs/todo.md`](docs/todo.md).
 
 ## Quick start
 
@@ -64,7 +60,6 @@ for GPU, the frozen VFIO devices under the one GPU lock; see
 | `tools/` | Build, paths, receipts and repository scripts |
 | `docs/` | Design, engineering, guides, research and project records |
 | `results/` | Retained measurements and their boundaries |
-| `serve/` | Older serving tree; empties into `os/` as it is rewritten |
 
 [Repository layout](docs/repo-layout.md) has the full form, with each
 directory's owner and its one public interface.

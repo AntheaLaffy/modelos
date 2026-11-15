@@ -10,7 +10,7 @@ and the one interface it presents to the rest of the tree.
 |---|---|---|
 | `os/lib.rs` | flash | The crate: `Image`, `Instance`, `Envelope`, `memory`, `gpu` |
 | `os/engine` | flash | `Step`, `Op`, `Device`, `Worker`, `owner_loop::pass_once` |
-| `os/engine/model` | codex | `Binding`, `Round`, `Plan`: the model-compiler seam |
+| `models/qwen3/execution` | codex | `Binding`, `Round`, `Plan`: the model-compiler seam |
 | `os/server` | flash | HTTP/SSE framing, body decode, admission |
 | `os/platform` | flash | `boot::Stage`, `entry::start_kernel`, `envelope`, `processor`, `wait`, `mmio` |
 | `os/image` | codex | `Image`, `Envelope`, `NativeHeader`, `BootCatalogue`, `ModelSource` |
@@ -42,10 +42,8 @@ and the one interface it presents to the rest of the tree.
 | `tools/` | flash | `build.py`, `paths.py`, receipts, `test_runtime.py` |
 | `results/` | — | Retained measurements; `index.jsonl` plus plan tables |
 | `docs/` | coordinator | Guides, design, paper, project records |
-| `serve/` | both | Older serving tree; emptied into `os/` as it is rewritten |
-
-`serve/` is not a current entry point: no document presents it as one, and each
-piece leaves as its `os/` replacement lands.
+| `references/` | — | Papers and upstream sources behind `docs/` |
+| `LICENSES/` | — | The full text of each licence the tree uses |
 
 ## Rules for a directory
 
