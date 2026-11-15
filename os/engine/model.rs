@@ -679,7 +679,10 @@ impl<'a> Native<'a> {
                 .iter()
                 .try_for_each(|a| unsafe { abort_kv_for_step(step, a.reservation()) })
         };
-        let result = match (validation, state) {
+        // An unknown publication/abort failure retains Compiled, its actual
+        // immutable Step and all pins for recovery; it cannot become idle.
+        state?;
+        let result = match (validation, Ok::<(), Error>(())) {
             (Ok(()), Ok(())) => match current.product() {
                 Product::Hidden(_) => {
                     out.fill(0);

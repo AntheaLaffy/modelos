@@ -182,6 +182,10 @@ impl<'a> Gpu<'a> {
         }
         let publish = task.status() == Status::Complete;
         let result = native.retire(task, output, publish);
+        if !native.is_idle() {
+            task.quarantine();
+            return Err(Error::Quarantined);
+        }
         self.task = None;
         result?;
         Ok(true)

@@ -48,7 +48,7 @@ pub struct InputsLayout {
 impl InputsLayout {
     /// Reserve no physical memory; size only the SAME owner's metadata arena.
     pub fn new(sequence: u32, count: usize) -> Result<Self> {
-        if sequence == 0 || count == 0 {
+        if sequence == 0 || count == 0 || count > u32::MAX as usize {
             return Err(Error::Invalid);
         }
         let total = count
@@ -385,6 +385,12 @@ impl<'a> Inputs<'a> {
         }
         let records = self.cpu.add(self.layout.commits).cast::<Commit>();
         for (i, (w, a)) in step.batch().iter().zip(self.assignments()).enumerate() {
+            if a.reservation().handle() != w.handle
+                || a.reservation().request() != w.request
+                || a.reservation().version().position != u64::from(w.position)
+            {
+                return Err(Error::Stale);
+            }
             let prompt = self.prompt(*w)?;
             let tokens = if (w.position as usize) < prompt.len() {
                 slice::from_raw_parts(

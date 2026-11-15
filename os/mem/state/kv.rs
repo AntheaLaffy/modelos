@@ -382,7 +382,12 @@ impl KvReservation {
 
 /// Admission/release use the SAME Memory pool; this is no execution callback,
 /// allocator implementation or separate Request owner loop.
-pub trait ReservationSource {
+/// # Safety
+/// Every returned reservation matches the requested Handle/request/demand and
+/// this Object generation, starts at a fenced initialized empty Version, and
+/// retains its exact original pin. Calls serialize access to the sole Memory
+/// table; release refusal returns the same owner without losing its pin.
+pub unsafe trait ReservationSource {
     /// Exact parent Object generation this source owns.
     fn object(&self) -> ObjectId;
     /// Reserve and initialize one private logical context after pool init.
@@ -422,7 +427,9 @@ impl<'a, const O: usize, const A: usize, const R: usize> PoolSource<'a, O, A, R>
         Ok(Self { memory, pool })
     }
 }
-impl<const O: usize, const A: usize, const R: usize> ReservationSource for PoolSource<'_, O, A, R> {
+unsafe impl<const O: usize, const A: usize, const R: usize> ReservationSource
+    for PoolSource<'_, O, A, R>
+{
     fn object(&self) -> ObjectId {
         self.pool.object()
     }
