@@ -1,10 +1,6 @@
 use super::record as read;
 // SPDX-License-Identifier: MIT
-use core::{
-    ffi::{c_char, c_void},
-    mem::size_of,
-    ptr, slice,
-};
+use core::mem::size_of;
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Header {
@@ -41,13 +37,8 @@ struct Entry {
     module: u32,
     name: u32,
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct PromptEntry {
-    pub module: u32,
-    pub reserved: u32,
-    pub name: *const c_char,
-}
+#[derive(Clone,Copy,Debug)]
+pub struct PromptEntry<'a> { pub module: u32, pub name: &'a str }
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct PromptMmq {
@@ -62,29 +53,10 @@ pub struct PromptMmq {
     pub kernel: u32,
     pub fixup: u32,
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct PromptSource {
-    pub raw: *const u8,
-    pub bytes: u64,
-    pub module: *const PromptModule,
-    entry: *const Entry,
-    pub mmq: *const PromptMmq,
-    pub quantize: *const [u32; 2],
-    pub modules: u32,
-    pub kernels: u32,
-    pub mmq_rows: u32,
-    pub quantize_rows: u32,
-    pub nv_module: u32,
-    pub nv_asm: u32,
-    pub chunk: u32,
-    pub flags: u32,
-    pub weights: super::weights::Weights,
-}
-fn parse(data: &[u8]) -> Result<PromptSource, i32> {
+pub struct Prompt<'a> { data: &'a [u8], header: Header, weights: super::weights::Weights<'a> }
+fn parse(data: &[u8]) -> Result<Prompt<'_>, i32> {
     let h: Header = read(data, 0)?;
-    if data.as_ptr() as usize & 7 != 0
-        || h.magic != *b"MOSPRM01"
+    if h.magic != *b"MOSPRM01"
         || h.version != 5
         || h.header as usize != size_of::<Header>()
         || h.bytes != data.len() as u64
@@ -192,208 +164,43 @@ fn parse(data: &[u8]) -> Result<PromptSource, i32> {
     if cursor != h.bytes {
         return Err(-22);
     }
-    Ok(PromptSource {
-        raw: data.as_ptr(),
-        bytes: h.bytes,
-        module: unsafe { data.as_ptr().add(h.module_at as usize).cast() },
-        entry: unsafe { data.as_ptr().add(h.entry_at as usize).cast() },
-        mmq: unsafe { data.as_ptr().add(h.mmq_at as usize).cast() },
-        quantize: unsafe { data.as_ptr().add(h.quantize_at as usize).cast() },
-        modules: h.modules,
-        kernels: h.kernels,
-        mmq_rows: h.mmq,
-        quantize_rows: h.quantize,
-        nv_module: h.nv_module,
-        nv_asm: h.nv_asm,
-        chunk: h.chunk,
-        flags: h.flags,
-        weights,
-    })
+    Ok(Prompt { data, header:h, weights })
 }
-/// Input is immutable readable RAM retained through the Instance borrower.
-/// Failure leaves the disjoint output record unchanged.
-#[no_mangle]
-pub unsafe extern "C" fn mos_model_flash_prompt_parse(
-    raw: *const c_void,
-    bytes: u64,
-    out: *mut PromptSource,
-) -> i32 {
-    if raw.is_null() || out.is_null() || bytes > isize::MAX as u64 {
-        return -22;
+impl<'a> Prompt<'a> {
+    pub fn parse(data:&'a [u8])->Result<Self,i32> {parse(data)}
+    pub fn modules(&self)->u32 {self.header.modules}
+    pub fn kernels(&self)->u32 {self.header.kernels}
+    pub fn mmq_rows(&self)->u32 {self.header.mmq}
+    pub fn quantize_rows(&self)->u32 {self.header.quantize}
+    pub fn chunk(&self)->u32 {self.header.chunk}
+    pub fn flags(&self)->u32 {self.header.flags}
+    pub fn symbol_modules(&self)->(u32,u32) {(self.header.nv_module,self.header.nv_asm)}
+    pub fn weights(&self)->&super::weights::Weights<'a> {&self.weights}
+    pub fn module_source(&self,index:u32)->Result<PromptModule,i32> {
+        if index>=self.modules(){return Err(-22);}
+        read(self.data,u64::from(self.header.module_at)+u64::from(index)*16)
     }
-    match parse(slice::from_raw_parts(raw.cast(), bytes as usize)) {
-        Ok(source) => {
-            out.write(source);
-            0
-        }
-        Err(e) => e,
+    pub fn module(&self,index:u32)->Result<&'a [u8],i32> {
+        let m=self.module_source(index)?;
+        let end=m.offset.checked_add(m.bytes).ok_or(-22)?;
+        self.data.get(usize::try_from(m.offset).map_err(|_|-22)?..usize::try_from(end).map_err(|_|-22)?).ok_or(-22)
     }
-}
-
-// The Engine supplies its actual native prepared-entry ABI. Model counts are
-// admitted from the Image; allocation and its physical lifetime remain ports.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PromptLayout {
-    pub bytes: u64,
-    pub module_va: u64,
-    pub module_offset: u64,
-    pub entries: u64,
-    pub kernels: u64,
-    pub template_offset: u64,
-    pub tokens: u64,
-    pub share_cpu_ns: u64,
-    pub share_gpu_ns: u64,
-    pub share_cpu_n: u64,
-    pub share_gpu_n: u64,
-    pub share_take: u64,
-}
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct PromptBound {
-    pub module_va: *mut u64,
-    pub module_offset: *mut u64,
-    pub entries: *mut PromptEntry,
-    pub kernels: *mut c_void,
-    pub template_offset: *mut u64,
-    pub tokens: *mut i32,
-    pub share_cpu_ns: *mut u64,
-    pub share_gpu_ns: *mut u64,
-    pub share_cpu_n: *mut u32,
-    pub share_gpu_n: *mut u32,
-    pub share_take: *mut u16,
-}
-fn layout(source: &PromptSource, stride: u32, alignment: u32) -> Result<PromptLayout, i32> {
-    let alignment = u64::from(alignment);
-    if source.modules < 2
-        || source.kernels == 0
-        || source.chunk == 0
-        || stride == 0
-        || !alignment.is_power_of_two()
-        || alignment > 4096
-        || u64::from(stride) % alignment != 0
-    {
-        return Err(-22);
+    pub fn kernel(&self,index:u32)->Result<Option<PromptEntry<'a>>,i32> {
+        if index>=self.kernels(){return Err(-22);}
+        let e:Entry=read(self.data,u64::from(self.header.entry_at)+u64::from(index)*8)?;
+        if e.module==u32::MAX {return Ok(None);}
+        let tail=self.data.get(e.name as usize..self.header.weights as usize).ok_or(-22)?;
+        let n=tail.iter().position(|&b|b==0).ok_or(-22)?;
+        let name=core::str::from_utf8(&tail[..n]).map_err(|_|-22)?;
+        Ok(Some(PromptEntry {module:e.module,name}))
     }
-    let mut end = 0u64;
-    let mut carve = |count: u32, width: u64, align: u64| -> Result<u64, i32> {
-        let at = end.checked_add(align - 1).ok_or(-22)? & !(align - 1);
-        end = at
-            .checked_add(u64::from(count).checked_mul(width).ok_or(-22)?)
-            .ok_or(-22)?;
-        Ok(at)
-    };
-    let module_va = carve(source.modules, 8, 8)?;
-    let module_offset = carve(source.modules, 8, 8)?;
-    let entries = carve(source.kernels, size_of::<PromptEntry>() as u64, 8)?;
-    let kernels = carve(source.kernels, u64::from(stride), alignment)?;
-    let template_offset = carve(source.kernels, 8, 8)?;
-    let tokens = carve(source.chunk, 4, 4)?;
-    let geometry = unsafe { source.weights.geometry.as_ref() }.ok_or(-22)?;
-    let share_cpu_ns = carve(geometry.layers, 8, 8)?;
-    let share_gpu_ns = carve(geometry.layers, 8, 8)?;
-    let share_cpu_n = carve(geometry.layers, 4, 4)?;
-    let share_gpu_n = carve(geometry.layers, 4, 4)?;
-    let share_take = carve(geometry.layers, 2, 2)?;
-    let bytes = end.checked_add(4095).ok_or(-22)? & !4095;
-    if bytes > isize::MAX as u64 {
-        return Err(-22);
+    pub fn mmq(&self,index:u32)->Result<PromptMmq,i32> {
+        if index>=self.mmq_rows(){return Err(-22);}
+        read(self.data,u64::from(self.header.mmq_at)+u64::from(index)*40)
     }
-    Ok(PromptLayout {
-        bytes,
-        module_va,
-        module_offset,
-        entries,
-        kernels,
-        template_offset,
-        tokens,
-        share_cpu_ns,
-        share_gpu_ns,
-        share_cpu_n,
-        share_gpu_n,
-        share_take,
-    })
-}
-/// source is an unchanged parse result. Output is disjoint writable storage.
-#[no_mangle]
-pub unsafe extern "C" fn mos_model_flash_prompt_layout(
-    source: *const PromptSource,
-    stride: u32,
-    alignment: u32,
-    out: *mut PromptLayout,
-) -> i32 {
-    let Some(source) = source.as_ref() else {
-        return -22;
-    };
-    if out.is_null() {
-        return -22;
+    pub fn quantize(&self,index:u32)->Result<[Option<u32>;2],i32> {
+        if index>=self.quantize_rows(){return Err(-22);}
+        let row:[u32;2]=read(self.data,u64::from(self.header.quantize_at)+u64::from(index)*8)?;
+        Ok(row.map(|k|if k==self.kernels(){None}else{Some(k)}))
     }
-    match layout(source, stride, alignment) {
-        Ok(v) => {
-            out.write(v);
-            0
-        }
-        Err(e) => e,
-    }
-}
-/// RAM is one disjoint writable charged Object. It and the immutable Image
-/// outlive all returned views and every Engine use of the prepared entries.
-#[no_mangle]
-pub unsafe extern "C" fn mos_model_flash_prompt_bind(
-    source: *const PromptSource,
-    stride: u32,
-    alignment: u32,
-    ram: *mut c_void,
-    bytes: u64,
-    out: *mut PromptBound,
-) -> i32 {
-    let Some(s) = source.as_ref() else {
-        return -22;
-    };
-    if ram.is_null() || ram as usize & 4095 != 0 || out.is_null() || bytes > isize::MAX as u64 {
-        return -22;
-    }
-    let l = match layout(s, stride, alignment) {
-        Ok(v) => v,
-        Err(e) => return e,
-    };
-    if bytes < l.bytes {
-        return -22;
-    }
-    let ram = ram.cast::<u8>();
-    let entries = ram.add(l.entries as usize).cast::<PromptEntry>();
-    for k in 0..s.kernels {
-        let e = s.entry.add(k as usize).read();
-        entries.add(k as usize).write(PromptEntry {
-            module: e.module,
-            reserved: 0,
-            name: if e.module == u32::MAX {
-                ptr::null()
-            } else {
-                s.raw.add(e.name as usize).cast()
-            },
-        });
-    }
-    // These statistics lived in the zeroed inline owner before becoming a
-    // charged variable tail. Initialize exactly their admitted layer spans.
-    let layers = (*s.weights.geometry).layers as usize;
-    ptr::write_bytes(ram.add(l.share_cpu_ns as usize), 0, layers * 8);
-    ptr::write_bytes(ram.add(l.share_gpu_ns as usize), 0, layers * 8);
-    ptr::write_bytes(ram.add(l.share_cpu_n as usize), 0, layers * 4);
-    ptr::write_bytes(ram.add(l.share_gpu_n as usize), 0, layers * 4);
-    ptr::write_bytes(ram.add(l.share_take as usize), 0, layers * 2);
-    out.write(PromptBound {
-        module_va: ram.add(l.module_va as usize).cast(),
-        module_offset: ram.add(l.module_offset as usize).cast(),
-        entries,
-        kernels: ram.add(l.kernels as usize).cast(),
-        template_offset: ram.add(l.template_offset as usize).cast(),
-        tokens: ram.add(l.tokens as usize).cast(),
-        share_cpu_ns: ram.add(l.share_cpu_ns as usize).cast(),
-        share_gpu_ns: ram.add(l.share_gpu_ns as usize).cast(),
-        share_cpu_n: ram.add(l.share_cpu_n as usize).cast(),
-        share_gpu_n: ram.add(l.share_gpu_n as usize).cast(),
-        share_take: ram.add(l.share_take as usize).cast(),
-    });
-    0
 }

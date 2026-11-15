@@ -8,7 +8,6 @@ use super::{
 };
 use core::{
     mem::size_of,
-    ptr,
 };
 const ROOT_BYTES: usize = 112;
 const LOCATOR_BYTES: usize = 32;
@@ -346,7 +345,7 @@ mod tests {
             reserved: 0,
         };
         unsafe {
-            ptr::write_unaligned(raw[480..].as_mut_ptr().cast(), locator);
+            core::ptr::write_unaligned(raw[480..].as_mut_ptr().cast(), locator);
         }
         assert!(Directory::parse(&raw).is_err());
     }

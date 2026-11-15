@@ -2,10 +2,7 @@
 //! Flash architecture metadata. Device modules are opaque original bytes.
 mod decision;
 mod prompt;
-pub use prompt::{
-    mos_model_flash_prompt_bind, mos_model_flash_prompt_layout, mos_model_flash_prompt_parse,
-    PromptBound, PromptEntry, PromptLayout, PromptMmq, PromptModule, PromptSource,
-};
+pub use prompt::{Prompt,PromptEntry,PromptMmq,PromptModule};
 
 mod weights;
 pub use weights::{
@@ -20,13 +17,36 @@ fn record<T: Copy>(data: &[u8], at: u64) -> Result<T, i32> {
 }
 
 mod live;
-pub use live::mos_model_flash_live_layout;
-
+pub use live::{Live,Role,Draft,Plan,Residency};
 mod slots;
-pub use slots::{mos_model_flash_slots_layout,mos_model_flash_slot_address};
-
-mod expert;
-pub use expert::mos_model_flash_expert_layout;
-
 mod tier;
-pub use tier::{mos_model_flash_expert_source,mos_model_flash_expert_cpu_bind};
+pub use tier::{Experts,Format,Initial};
+
+/// Checked immutable architecture input, retained through Instance retirement.
+/// Constructing it acquires no resources and publishes no initialized state.
+pub struct Model<'a> {
+    image:crate::image::Directory<'a>,
+    prompt:Prompt<'a>, live:Live, experts:Experts<'a>, slot_data:&'a [u8],
+}
+impl<'a> Model<'a> {
+    pub fn parse(data:&'a [u8])->Result<Self,i32> {
+        use crate::image::{Directory,Part};
+        let image=Directory::parse(data)?;
+        let prompt=Prompt::parse(image.part(Part::Prompt)?.ok_or(-22)?)?;
+        let slot_data=image.part(Part::Live)?.ok_or(-22)?;
+        let live=live::parse(slot_data)?;
+        let experts=Experts::parse(image.part(Part::Experts)?.ok_or(-22)?)?;
+        let g=prompt.weights().geometry()?;
+        if g.layers!=experts.layers() || g.layers!=live.residency.layers
+            || g.experts!=experts.experts() || g.experts!=live.residency.experts
+            || g.top_k!=live.top_k {return Err(-22);}
+        Ok(Self {image,prompt,live,experts,slot_data})
+    }
+    pub fn image(&self)->&crate::image::Directory<'a> {&self.image}
+    pub fn prompt(&self)->&Prompt<'a> {&self.prompt}
+    pub fn live(&self)->&Live {&self.live}
+    pub fn experts(&self)->&Experts<'a> {&self.experts}
+    pub fn slot_address(&self,slot:u32,address:u64)->Result<u64,i32> {
+        slots::address(self.slot_data,&self.live,slot,address)
+    }
+}

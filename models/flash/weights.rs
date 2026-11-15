@@ -96,22 +96,10 @@ pub struct StateOperands {
     pub gdn_conv_offset: u64,
     pub ple_conv: u64,
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Weights {
-    pub geometry: *const Geometry,
-    pub tensor: *const Weight,
-    pub global: *const Weight,
-    pub source: *const WeightSource,
-    pub blocks: *const Block,
-    pub state: *const StateOperands,
-    pub sources: u32,
-    pub block_count: u32,
-}
-pub(super) fn parse(data: &[u8]) -> Result<Weights, i32> {
+pub struct Weights<'a> { data: &'a [u8], header: Header }
+pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>, i32> {
     let h: Header = read(data, 0)?;
-    if data.as_ptr() as usize & 7 != 0
-        || h.magic != *b"MOSWGT01"
+    if h.magic != *b"MOSWGT01"
         || h.version != 3
         || h.header as usize != size_of::<Header>()
         || h.bytes != data.len() as u64
@@ -253,16 +241,30 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights, i32> {
             }
         }
     }
-    Ok(Weights {
-        geometry: unsafe { data.as_ptr().add(h.geometry as usize).cast() },
-        tensor: unsafe { data.as_ptr().add(h.tensor_at as usize).cast() },
-        global: unsafe { data.as_ptr().add(h.global_at as usize).cast() },
-        source: unsafe { data.as_ptr().add(h.source_at as usize).cast() },
-        blocks: unsafe { data.as_ptr().add(h.block_at as usize).cast() },
-        state: unsafe { data.as_ptr().add(h.state as usize).cast() },
-        sources: h.sources,
-        block_count: h.blocks,
-    })
+    Ok(Weights { data, header: h })
 }
+impl Weights<'_> {
+    pub fn geometry(&self) -> Result<Geometry,i32> { read(self.data,u64::from(self.header.geometry)) }
+    pub fn tensor(&self,layer:u32,role:u32)->Result<Weight,i32> {
+        if layer>=self.header.layers || role>=self.header.roles {return Err(-22);}
+        read(self.data,u64::from(self.header.tensor_at)+(u64::from(layer)*u64::from(self.header.roles)+u64::from(role))*size_of::<Weight>() as u64)
+    }
+    pub fn global(&self,role:u32)->Result<Weight,i32> {
+        if role>=self.header.globals {return Err(-22);}
+        read(self.data,u64::from(self.header.global_at)+u64::from(role)*size_of::<Weight>() as u64)
+    }
+    pub fn sources(&self)->u32 {self.header.sources}
+    pub fn source(&self,index:u32)->Result<WeightSource,i32> {
+        if index>=self.sources(){return Err(-22);}
+        read(self.data,u64::from(self.header.source_at)+u64::from(index)*size_of::<WeightSource>() as u64)
+    }
+    pub fn blocks(&self)->u32 {self.header.blocks}
+    pub fn block(&self,index:u32)->Result<Block,i32> {
+        if index>=self.blocks(){return Err(-22);}
+        read(self.data,u64::from(self.header.block_at)+u64::from(index)*size_of::<Block>() as u64)
+    }
+    pub fn state(&self)->Result<StateOperands,i32> {read(self.data,u64::from(self.header.state))}
+}
+
 const ROLE_COUNT: u32 = 37;
 const GLOBAL_COUNT: u32 = 4;

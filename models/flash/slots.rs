@@ -1,20 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! Slot views and charged host scratch derived from one immutable Image.
-use core::{ffi::c_void, mem::size_of, slice};
+use core::mem::size_of;
 use super::{live::Live, record};
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Slots {
     pub count:u32, pub ranges:u32, pub port_va:u64, pub port_bytes:u64,
     pub rows:u32, reserved:u32,
-}
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Abi {version:u32, commit:u32, sequence:u32, copy:u32}
-#[repr(C)]
-pub struct Workspace {
-    bytes:u64,banks:u64,versions:u64,commits:u64,copies:u64,counts:u64,
-    histories:u64,sequences:u64,ple_counts:u64,ple_histories:u64,
 }
 pub(super) fn validate(data:&[u8],l:&Live)->Result<(),i32> {
     let s=l.slots;let count=u64::from(s.count);let ranges=u64::from(s.ranges);
@@ -46,50 +38,19 @@ pub(super) fn validate(data:&[u8],l:&Live)->Result<(),i32> {
     }
     Ok(())
 }
-fn layout(l:&Live,base:u64,abi:Abi)->Result<Workspace,i32> {
-    for n in [abi.version,abi.commit,abi.sequence,abi.copy] {
-        if n==0 || n&3!=0 {return Err(-22);}
-    }
-    let count=u64::from(l.slots.count);let ranges=u64::from(l.slots.ranges);
-    let mut end=base;
-    let mut take=|n:u64,stride:u64|->Result<u64,i32>{
-        let at=end.checked_add(7).ok_or(-22)? & !7;
-        end=at.checked_add(n.checked_mul(stride).ok_or(-22)?).ok_or(-22)?;Ok(at)
-    };
-    let banks=take(ranges.checked_mul(count).ok_or(-22)?,4)?;
-    let versions=take(count,u64::from(abi.version))?;
-    let commits=take(count,u64::from(abi.commit))?;
-    let copies=take(ranges.checked_mul(count-1).ok_or(-22)?,u64::from(abi.copy))?;
-    let counts=take(count,4)?;let histories=take(count,8)?;
-    let sequences=take(count,u64::from(abi.sequence))?;
-    let ple_counts=take(count,4)?;let ple_histories=take(count,8)?;
-    Ok(Workspace{bytes:end,banks,versions,commits,copies,counts,histories,sequences,ple_counts,ple_histories})
-}
-/// # Safety
-/// raw is immutable through owner retirement; abi/out are disjoint ABI slots.
-#[no_mangle]
-pub unsafe extern "C" fn mos_model_flash_slots_layout(raw:*const c_void,bytes:u64,base:u64,abi:*const Abi,out:*mut Workspace)->i32 {
-    if raw.is_null() || abi.is_null() || out.is_null() || bytes>isize::MAX as u64 {return -22;}
-    let data=slice::from_raw_parts(raw.cast(),bytes as usize);
-    if data.len()<size_of::<Live>() || raw as usize&7!=0 {return -22;}
-    let live=match record::<Live>(data,0) {Ok(l)=>l,Err(e)=>return e};
-    if let Err(e)=super::live::layout(data,0) {return e;}
-    match layout(&live,base,abi.read()) {Ok(w)=>{out.write(w);0},Err(e)=>e}
-}
-
-/// # Safety
-/// source is the admitted immutable Live view retained by the same owner.
-/// out names a disjoint writable u64. A missing slot view publishes nothing.
-#[no_mangle]
-pub unsafe extern "C" fn mos_model_flash_slot_address(source:*const Live,bank:u32,address:u64,out:*mut u64)->i32 {
-    if source.is_null() || out.is_null() || address==0 {return -22;}
-    let l=&*source;if bank>=l.slots.count {return -22;}
-    if bank==0 {out.write(address);return 0;}
+/// Translate only the Image-declared slot schema. The Instance must separately
+/// borrow its actual Object-generation mapping before using the returned VA.
+pub fn address(data:&[u8],l:&Live,slot:u32,address:u64)->Result<u64,i32> {
+    if address==0 || slot>=l.slots.count {return Err(-22);}
+    if slot==0 {return Ok(address);}
     let words=u64::from(l.slots.count)+1;
-    let rows=source.cast::<u8>().add(l.slots.rows as usize).cast::<u64>();
     for r in 0..u64::from(l.slots.ranges) {
-        let row=rows.add((r*words) as usize);let n=*row;let base=*row.add(1);
-        if address>=base && address-base<n {out.write(*row.add(bank as usize+1)+address-base);return 0;}
+        let row=u64::from(l.slots.rows)+r*words*8;
+        let n:u64=record(data,row)?;let base:u64=record(data,row+8)?;
+        if address>=base && address-base<n {
+            let target:u64=record(data,row+(u64::from(slot)+1)*8)?;
+            return target.checked_add(address-base).ok_or(-22);
+        }
     }
-    -2
+    Err(-2)
 }

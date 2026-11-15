@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Checked immutable live ports. Workspace is charged to the same Model owner.
-use core::{ffi::c_void, mem::size_of, slice};
+use core::mem::size_of;
 use super::record;
 const ROLES: usize = 18;
 const PLAN_ROLE: usize = 16;
@@ -30,13 +30,11 @@ pub struct Live {
     pub max_tokens: u32, pub top_k: u32,
     pub shape: [u64;9], pub plan: Plan, pub roles: [Role;ROLES], pub residency: Residency, pub draft:Draft, pub slots:super::slots::Slots,
 }
-#[repr(C)]
-pub struct Workspace { pub source: *const Live, pub window: u64, pub positions: u64, pub bytes: u64, pub draft_tokens:u64, pub draft_out:u64 }
 fn interval(at:u64, bytes:u64)->Result<(),i32> {
     if at==0 || at&3!=0 || bytes==0 || at>=1<<47 || bytes>(1<<47)-at {Err(-22)} else {Ok(())}
 }
-pub(super) fn layout(data:&[u8],base:u64)->Result<Workspace,i32> {
-    if data.as_ptr() as usize & 7 != 0 || data.len()<size_of::<Live>() {return Err(-22);}
+pub fn parse(data:&[u8])->Result<Live,i32> {
+    if data.len()<size_of::<Live>() {return Err(-22);}
     let l:Live=record(data,0)?;
     if l.magic!=*b"MOSLIV01" || l.version!=4 || l.header!=32 || l.bytes!=data.len() as u64
         || l.max_tokens==0 || l.top_k==0 || l.shape.iter().any(|&n|n==0)
@@ -90,20 +88,5 @@ pub(super) fn layout(data:&[u8],base:u64)->Result<Workspace,i32> {
             .and_then(|n|n.checked_mul(4)).ok_or(-22)?;
         interval(d.window,rows)?;
     }
-    let window=base.checked_add(7).ok_or(-22)? & !7;
-    let positions=window.checked_add(t.checked_mul(4).ok_or(-22)?).and_then(|n|n.checked_add(7)).ok_or(-22)? & !7;
-    let bytes=positions.checked_add(t.checked_mul(8).ok_or(-22)?).ok_or(-22)?;
-    let draft_tokens=bytes;
-    let draft_out=draft_tokens.checked_add(draft_rows*4).ok_or(-22)?;
-    let bytes=draft_out.checked_add(draft_rows*4).ok_or(-22)?;
-    Ok(Workspace{source:data.as_ptr().cast(),window,positions,bytes,draft_tokens,draft_out})
-}
-/// # Safety
-/// The immutable source lives through owner retirement. out is disjoint writable storage.
-#[no_mangle]
-pub unsafe extern "C" fn mos_model_flash_live_layout(raw:*const c_void,bytes:u64,base:u64,out:*mut Workspace)->i32 {
-    if raw.is_null() || out.is_null() || bytes>isize::MAX as u64 {return -22;}
-    match layout(slice::from_raw_parts(raw.cast(),bytes as usize),base) {
-        Ok(v)=>{out.write(v);0},Err(e)=>e,
-    }
+    Ok(l)
 }

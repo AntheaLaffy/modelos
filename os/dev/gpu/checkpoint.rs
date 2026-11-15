@@ -7,7 +7,7 @@ use crate::gpu::{
     channel::Channel,
     dma::{self, DmaCopy},
 };
-use core::{ffi::c_void,mem::size_of, ptr};
+use core::{mem::size_of, ptr};
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Io {
