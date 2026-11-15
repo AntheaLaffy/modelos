@@ -31,6 +31,10 @@ arguments remain mandatory. The GPU Program recorder links compute runs and
 CAB5 copies into one pushbuffer: intermediate producers use distinct signals
 and device acquires, and the final QMD alone publishes the ticket's release.
 Copy operands retain their actual mappings and reject Object-offset aliases.
+`compile_native_forward` uses that same original walk without the gather,
+LM-head or sampler, returning `Product::Hidden` for an intermediate chunk.
+The native compiler also checks the complete extend extent against current
+Work, so a smaller grid cannot silently omit a Request's final query rows.
 
 The original entry shape contracts still apply (8B decode1/16 and bounded
 contiguous/packed queries; the native backend's dynamic rows). General batch
