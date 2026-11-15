@@ -594,3 +594,47 @@ pub unsafe extern "C" fn __tls_get_addr(index: *mut TlsIndex) -> *mut u8 {
     if (*index).module!=1 {return core::ptr::null_mut();}
     crate::platform::tls::address((*index).offset)
 }
+
+/// `gettid`: the role has one thread, so the identity is a constant.
+///
+/// `std`'s Linux thread name and TLS paths ask for this. It was weak and
+/// undefined in the link, so a call would have jumped to address zero.
+#[no_mangle]
+pub extern "C" fn gettid() -> c_int {
+    1
+}
+
+/// `statx`: nothing in the role has a filesystem, so this reports ENOENT.
+///
+/// # Safety
+/// `path` is terminated and `buffer` is writable for the size the caller's
+/// header states.
+#[no_mangle]
+pub unsafe extern "C" fn statx(
+    _fd: c_int,
+    _path: *const c_char,
+    _flags: c_int,
+    _mask: u32,
+    _buffer: *mut c_void,
+) -> c_int {
+    const ENOENT: c_int = 2;
+    *__errno_location() = ENOENT;
+    -1
+}
+
+/// `__cxa_thread_atexit_impl`: one thread that never exits, so nothing queues.
+///
+/// # Safety
+/// The destructor is never called, which is the contract this one core keeps.
+#[no_mangle]
+pub unsafe extern "C" fn __cxa_thread_atexit_impl(
+    _destructor: *mut c_void,
+    _object: *mut c_void,
+    _dso: *mut c_void,
+) -> c_int {
+    0
+}
+
+/// `__dso_handle`: the one statically linked module has no finalizer.
+#[no_mangle]
+pub static __dso_handle: c_void = unsafe { core::mem::zeroed() };
