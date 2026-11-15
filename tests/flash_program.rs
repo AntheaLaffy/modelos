@@ -71,7 +71,7 @@ fn actual() {
     // Original MOSPRM01/v5 kernel catalogue indices, not model geometry.
     let roles = CHOICE_ROLES;
     let indices = [
-        44, 45, 46, 47, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71,
+        1, 2, 3, 14, 44, 45, 46, 47, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71,
     ];
     let (a, b) = prompt.symbol_modules();
     let mut modules = vec![a, b];
@@ -505,6 +505,145 @@ fn actual() {
         for mapped in [weight, data_map, scratch] {
             owner.retire(mapped);
         }
+    }
+
+    use flash::hc::{Buffers as HcBuffers, Half, Read as HcRead};
+    for (half, m, normalized) in [
+        (Half::Attention, 8u32, false),
+        (Half::Ffn, 64, false),
+        (Half::Attention, 64, true),
+    ] {
+        let role = match half {
+            Half::Attention => 0,
+            Half::Ffn => 4,
+        };
+        let mut weights = Vec::new();
+        for i in 0..4 {
+            let w = prompt.weights().tensor(0, role + i).unwrap();
+            println!(
+                "actual HC role{} shape{}x{} kind{}",
+                role + i,
+                w.ne0,
+                w.ne1,
+                w.kind
+            );
+            let bytes = u64::from(w.ne0) * u64::from(w.ne1.max(1)) * if i == 0 { 4 } else { 2 };
+            let base = w.data & !4095;
+            weights.push(owner.map(base, w.data - base + bytes));
+        }
+        let arena = owner.map(0xd000000000, 64 << 20);
+        let mut at = 0u64;
+        let mut take = |bytes| {
+            let start = (at + 255) & !255;
+            at = start + bytes;
+            MappedRange::new(&arena, start, bytes).unwrap()
+        };
+        let row = u64::from(m);
+        let d = u64::from(g.n) * u64::from(g.hc);
+        let p = HcRead {
+            layer: 0,
+            half,
+            rows: m,
+            normalized,
+            buffers: HcBuffers {
+                residual: take(row * d * 4),
+                scales: take(row * u64::from(g.hc) * 4),
+                normalized: take(row * d * 2),
+                low_rank: take(row * u64::from(g.lr) * 4),
+                low_rank_bf16: take(row * u64::from(g.lr) * 2),
+                gated: if m < 33 {
+                    Some(take(row * d * 4))
+                } else {
+                    None
+                },
+                mixed: take(row * u64::from(g.n) * 4),
+                mixed_bf16: take(row * u64::from(g.n) * 2),
+                mixed_f16: take(row * u64::from(g.n) * 2),
+                mixed_low: take(row * u64::from(g.n) * 2),
+                injection: take(row * 8 * 4),
+            },
+        };
+        let work = [Work {
+            handle: Handle {
+                slot: 0,
+                generation: 1,
+            },
+            request: 1,
+            position: 0,
+            token: 7,
+            count: m,
+        }];
+        let mut operands = vec![&arena];
+        operands.extend(weights.iter());
+        let registry = Registry {
+            entries: &entries,
+            functions: &functions,
+        };
+        let key = Key {
+            program: 21,
+            segment: 0,
+            bindings: 7,
+        };
+        let compiled = model
+            .compile_hc_read(
+                &p,
+                registry,
+                staging(&frame, &mut stage, &mut push, &signal, local),
+                key,
+                &work,
+                &operands,
+            )
+            .unwrap();
+        let record = compiled.recording();
+        assert_eq!(
+            record.kernels,
+            if m < 33 { 6 } else { 5 } - u32::from(normalized)
+        );
+        assert_eq!((record.roots, record.copies, record.words), (1, 0, 21));
+        let mut retained = operands.clone();
+        retained.extend([&frame, &local_map]);
+        retained.extend(code.iter());
+        let submissions = [unsafe { compiled.submission(&retained) }.unwrap()];
+        let mut fifo = [0u64; 4];
+        let mut userd = [0u32; 36];
+        let mut bell = [0u32; 37];
+        let mut pending = [Pending::FREE; 3];
+        let mut flights = [Flight::FREE; 3];
+        let channel = unsafe {
+            Channel::inherit_fenced(
+                Aliases {
+                    fifo: fifo.as_mut_ptr(),
+                    entries: 4,
+                    userd: userd.as_mut_ptr(),
+                    userd_bytes: 144,
+                    doorbell: bell.as_mut_ptr(),
+                    doorbell_bytes: 148,
+                    token: 9,
+                },
+                memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
+            )
+        }
+        .unwrap();
+        let mut gpu = GpuDevice::new(channel, &submissions, &mut flights)
+            .ok()
+            .unwrap();
+        let mut step = compiled
+            .step(50 + u64::from(m) + u64::from(normalized), 0)
+            .unwrap();
+        assert_eq!(step.post_ready(&mut [&mut gpu]), Ok(1));
+        assert_eq!(userd[35], 1);
+        assert_eq!(gpu.poll(), Ok(None));
+        unsafe { std::ptr::write_volatile(signal.get(), 91) };
+        step.complete(0, gpu.poll().unwrap().unwrap()).unwrap();
+        assert_eq!(step.status(), Status::Complete);
+        assert!(gpu.into_channel().is_ok());
+        println!("actual Flash HC ingress rows{m}/normalized{normalized}: {} original kernels/one root/Step/post; CPU only",record.kernels);
+        drop(submissions);
+        drop(compiled);
+        for weight in weights {
+            owner.retire(weight);
+        }
+        owner.retire(arena);
     }
     drop(entries);
     drop(functions);
