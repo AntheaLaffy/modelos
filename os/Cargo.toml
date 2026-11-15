@@ -15,10 +15,6 @@ unit-features = ["role-block"]
 name = "training_job"
 path = "../tests/core/training_job.rs"
 
-[[test]]
-name = "gpu_step"
-path = "../tests/core/gpu_step.rs"
-
 [[example]]
 name = "flash-image-decoder"
 path = "../tests/flash_image.rs"

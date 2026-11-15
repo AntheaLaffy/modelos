@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: MIT
+//! Actual Engine load/compiler/Step/Channel path; flags/results are emulated.
+use modelos_core::{
+    engine::{
+        model::{Binding, Round},
+        CpuKernels, CpuQueue, ModelGpu,
+    },
+    step::{Device, Node, Op, Producer, Release, Rows, Step},
+    Engine, Error, Image, Work,
+};
+use std::cell::UnsafeCell;
+pub fn activation() -> Step<'static, 1> {
+    struct Init;
+    impl CpuKernels for Init {
+        fn run(&mut self, k: u64, a: u64, r: Rows) -> modelos_core::Result<()> {
+            assert_eq!((k, a, r.first, r.count), (91, 19, 0, 1));
+            Ok(())
+        }
+    }
+    let nodes = [Node {
+        device: 0,
+        op: Op::Cpu {
+            kernel: 91,
+            args: 19,
+            rows: Rows { first: 0, count: 1 },
+            producer: Producer::NONE,
+            release: Release::NONE,
+        },
+        after: &[],
+    }];
+    let mut step = Step::new(9001, &nodes, &[]).unwrap();
+    let mut queue = CpuQueue::<1>::new();
+    let (mut device, mut worker) = queue.split().unwrap();
+    assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
+    assert!(worker.run_one(&mut Init));
+    step.complete(0, device.poll().unwrap().unwrap()).unwrap();
+    step
+}
+// Activation's code/weights/initial values and CPU alias-to-Mapping relation
+// are emulated by the caller. A completed CPU fixture Step is NOT a device
+// initialization receipt. These cases qualify the Rust call path only.
+pub fn drive<'a>(
+    binding: Binding<'a>,
+    mut image: Image,
+    round: Round<'a>,
+    kernels: u32,
+    signal: &UnsafeCell<u32>,
+    tokens: &[UnsafeCell<i64>],
+) {
+    let mut arena: Vec<Work> = vec![round.work[0]; image.bounds().max_batch];
+    let key = image.identity();
+    image.validate(key).unwrap();
+    let mut gpu = ModelGpu::with_binding(binding);
+    assert!(!gpu.is_native());
+    Engine::load(&mut gpu, &image).unwrap();
+    assert!(gpu.is_native());
+    unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
+    let mut out = vec![u32::MAX; round.work.len()];
+    assert_eq!(
+        gpu.submit_batch(round.phase, round.work, &mut out),
+        Err(Error::State)
+    );
+    let mut previous = 0;
+    for pass in 0..2 {
+        unsafe { gpu.queue_round(round) }.unwrap();
+        assert_eq!(
+            gpu.submit_batch(round.phase, round.work, &mut out),
+            Ok(false)
+        );
+        let info = gpu.current_program().unwrap();
+        assert_eq!(info.kernels, kernels);
+        assert_eq!(info.key.program, key.layout);
+        assert!(info.key.bindings > previous);
+        previous = info.key.bindings;
+        assert!(gpu.descriptor_bytes().unwrap().len() > 384);
+        assert_eq!(gpu.poll_batch(&mut out), Ok(false));
+        assert!(out.iter().all(|&t| t == u32::MAX));
+        assert_eq!(Engine::unload(&mut gpu), Err(Error::State));
+        assert_eq!(unsafe { gpu.queue_round(round) }, Err(Error::State));
+        // Channel::post overwrites an old success word before the new post.
+        assert_ne!(unsafe { std::ptr::read_volatile(signal.get()) }, 91);
+        for (i, cell) in tokens.iter().enumerate() {
+            unsafe { std::ptr::write_volatile(cell.get(), (17 + i) as i64) }
+        }
+        unsafe { std::ptr::write_volatile(signal.get(), 91) };
+        assert_eq!(gpu.poll_batch(&mut out), Ok(true));
+        assert!(gpu.current_program().is_none());
+        let hidden = match round.plan {
+            modelos_core::engine::model::Plan::Native { sample, .. } => !sample,
+            modelos_core::engine::model::Plan::Vllm { greedy, .. } => greedy.is_none(),
+        };
+        if hidden {
+            assert!(out.iter().all(|&t| t == u32::MAX));
+        } else {
+            assert_eq!(
+                out,
+                (0..round.work.len())
+                    .map(|i| 17 + i as u32)
+                    .collect::<Vec<_>>()
+            );
+        }
+        out.fill(u32::MAX);
+        println!("actual Engine ModelGpu pass{pass}: Image-key{}/{} original kernels/roots{}/copies{}, exact Work, one Step/post; CPU-emulated output/fence",info.key.program,info.kernels,info.roots,info.copies);
+    }
+    Engine::unload(&mut gpu).unwrap();
+    assert!(!gpu.is_native());
+    drop(gpu);
+}

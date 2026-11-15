@@ -21,6 +21,7 @@ use core::cell::UnsafeCell;
 /// Original architecture data for ONE current round. Its producer must prepare
 /// actual input/KV metadata before queueing; the compiler rechecks the exact Work.
 /// These descriptors are not cached Steps, precompiled shapes or callbacks.
+#[derive(Clone, Copy)]
 pub enum Plan<'a> {
     Native {
         forward: &'a model::Forward<'a>,
@@ -33,6 +34,7 @@ pub enum Plan<'a> {
         packed: Option<u32>,
     },
 }
+#[derive(Clone, Copy)]
 pub struct Round<'a> {
     pub phase: Phase,
     pub work: &'a [Work],
@@ -209,6 +211,9 @@ impl<'a> Binding<'a> {
             let facts = self.compiler.model.envelope().map_err(|_| Error::Invalid)?;
             let expected = Image::native(&facts, image.bounds().weights_device)?
                 .named(self.compiler.model.name().map_err(|_| Error::Invalid)?)?;
+            if self.compiler.readback.cpu.len() < image.bounds().max_batch {
+                return Err(Error::Invalid);
+            }
             if expected.identity() != image.identity()
                 || image.format() != crate::image::ImageFormat::Native
                 || expected.name() != image.name()
@@ -258,6 +263,28 @@ impl<'a> Native<'a> {
         }
         let round = self.compiler.queued.take().ok_or(Error::State)?;
         if phase != round.phase || round.work != batch {
+            return Err(Error::Invalid);
+        }
+        let plan_phase = match &round.plan {
+            Plan::Native { forward, .. } => {
+                if forward.config.phase == 0 {
+                    Phase::Prefill
+                } else {
+                    Phase::Decode
+                }
+            }
+            Plan::Vllm { forward, .. } => {
+                if matches!(
+                    forward.layers[0].attention.shape,
+                    qwen3::native::vllm_attention::Shape::Decode { .. }
+                ) {
+                    Phase::Decode
+                } else {
+                    Phase::Prefill
+                }
+            }
+        };
+        if phase != plan_phase {
             return Err(Error::Invalid);
         }
         let key = Key {
@@ -327,6 +354,13 @@ impl<'a> Native<'a> {
             let first = address
                 .checked_sub(c.readback.range.address())
                 .ok_or(Error::Invalid)?;
+            if usize::try_from(first / 8)
+                .ok()
+                .and_then(|n| n.checked_add(batch.len()))
+                .is_none_or(|n| n > c.readback.cpu.len())
+            {
+                return Err(Error::Invalid);
+            }
             if first & 7 != 0
                 || first > c.readback.range.bytes()
                 || batch.len() as u64 * 8 > c.readback.range.bytes() - first
@@ -364,7 +398,9 @@ impl<'a> Native<'a> {
         };
         self.device.clear_prepared()?;
         let current = self.current.take().unwrap();
-        self.compiler.storage = Some(unsafe { current.into_storage() });
+        let mut storage = unsafe { current.into_storage() };
+        storage.initialize_context = false;
+        self.compiler.storage = Some(storage);
         result
     }
     pub(crate) fn info(&self) -> Option<ProgramInfo> {

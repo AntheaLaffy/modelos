@@ -22,6 +22,8 @@ use modelos_core::{
     Handle, Work,
 };
 use std::cell::UnsafeCell;
+#[path = "support/model_owner.rs"]
+mod model_owner;
 #[path = "support/gpu_program.rs"]
 mod support;
 use support::{current, Owner};
@@ -143,7 +145,7 @@ fn actual(counts: &[u32], sample: bool) {
         .filter(|(s, _)| s.function_only)
         .map(|(s, m)| unsafe { Function::after_module_upload(*s, payload, m) }.unwrap())
         .collect();
-    let frame = owner.map(0x4000000000, (4 << 20) + 65536);
+    let frame = owner.map_in(memory::Tier::Ram, 0x4000000000, (4 << 20) + 65536);
     let windows = DriverWindows {
         shared: 0x5000000000,
         local: 0x5800000000,
@@ -224,6 +226,8 @@ fn actual(counts: &[u32], sample: bool) {
             down_weight: w.down.address,
         });
     }
+    let token_map = owner.map_in(memory::Tier::Ram, 0xb000000000, u64::from(facts.batch) * 8);
+    let token_cells: Vec<_> = (0..facts.batch).map(|_| UnsafeCell::new(-1i64)).collect();
     let f = Forward {
         config: ForwardConfig {
             rows,
@@ -277,7 +281,7 @@ fn actual(counts: &[u32], sample: bool) {
             ),
             selected: scratch.take(u64::from(outputs) * hidden * 2),
             logits: scratch.take(u64::from(outputs) * u64::from(facts.vocab) * 2),
-            tokens: scratch.take(u64::from(outputs) * 8),
+            tokens: token_map.virtual_address(),
             embedding: model.embedding().unwrap().address,
             rope: model.rotary().unwrap().address,
             final_norm: model.final_norm().unwrap().address,
@@ -314,7 +318,7 @@ fn actual(counts: &[u32], sample: bool) {
         segment: 0,
         bindings: 7,
     };
-    let operands = [&work_map];
+    let operands = [&work_map, &token_map];
     let (mut kernels, mut copies) = (0, 0);
     let mut sink = |op: Op<'_>| {
         match op {
@@ -422,7 +426,7 @@ fn actual(counts: &[u32], sample: bool) {
             qwen3::program::Product::Hidden(f.hidden)
         );
     }
-    let mut retained = vec![&weights, &rotary, &frame, &local_map, &work_map];
+    let mut retained = vec![&weights, &rotary, &frame, &local_map, &work_map, &token_map];
     retained.extend(code.iter());
     let submissions = [unsafe { compiled.submission(&retained) }.unwrap()];
     let mut fifo = [0u64; 4];
@@ -489,6 +493,69 @@ fn actual(counts: &[u32], sample: bool) {
         .is_err());
         owner.unmap(alias);
     }
+    let mut fifo_for_owner = [0u64; 4];
+    let mut userd_for_owner = [0u32; 36];
+    let mut bell_for_owner = [0u32; 37];
+    let mut pending_for_owner = [Pending::FREE; 3];
+    let mut flights_for_owner = [Flight::FREE; 3];
+    let mut channel_for_owner = || {
+        unsafe {
+            Channel::inherit_fenced(
+                Aliases {
+                    fifo: fifo_for_owner.as_mut_ptr(),
+                    entries: 4,
+                    userd: userd_for_owner.as_mut_ptr(),
+                    userd_bytes: 144,
+                    doorbell: bell_for_owner.as_mut_ptr(),
+                    doorbell_bytes: 148,
+                    token: 9,
+                },
+                memory::table::Table::from_raw_parts(pending_for_owner.as_mut_ptr(), 3),
+            )
+        }
+        .unwrap()
+    };
+    let activation = model_owner::activation();
+    let readback = unsafe {
+        modelos_core::engine::model::Readback::after_mapping(
+            MappedRange::new(&token_map, 0, u64::from(facts.batch) * 8).unwrap(),
+            &token_cells,
+        )
+    }
+    .unwrap();
+    let binding = unsafe {
+        modelos_core::engine::model::Binding::after_activation(
+            &activation,
+            channel_for_owner(),
+            &mut flights_for_owner,
+            &model,
+            registry,
+            staging(&frame, &mut stage, &mut push, &signal, local),
+            &retained,
+            readback,
+        )
+    }
+    .ok()
+    .unwrap();
+    let image = modelos_core::Image::native(&model.envelope().unwrap(), h.weights().bytes)
+        .unwrap()
+        .named(model.name().unwrap())
+        .unwrap();
+    let round = modelos_core::engine::model::Round {
+        phase: if phase == 1 {
+            modelos_core::Phase::Decode
+        } else {
+            modelos_core::Phase::Prefill
+        },
+        work: &work,
+        plan: modelos_core::engine::model::Plan::Native {
+            forward: &f,
+            last_rows: &last,
+            sample,
+        },
+    };
+    model_owner::drive(binding, image, round, kernels, &signal, &token_cells);
+    owner.retire(token_map);
     drop(entries);
     drop(functions);
     drop(model);
