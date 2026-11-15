@@ -18,14 +18,19 @@ struct Owner{memory:ObjectMemory<64,64>,tables:PageTables<64>,hw:Mmu,q:Quiescent
 impl Owner {
     fn new()->Self {
         let mut memory=ObjectMemory::new(19);
-        memory.add_range(Tier::Ram,Range{address:0x100000,bytes:8<<20}).unwrap();
+        memory.add_range(Tier::Ram,Range{address:0x100000,bytes:40<<30}).unwrap();
         Self{memory,tables:PageTables::new_in(Location{tier:Tier::Ram,address:0x1000},
-            Range{address:0x10000,bytes:1<<30},Tier::Ram).unwrap(),hw:Mmu::default(),
+            Range{address:0x10000,bytes:1<<39},Tier::Ram).unwrap(),hw:Mmu::default(),
             q:unsafe{Quiescent::after_work_fence()}}
     }
-    fn map(&mut self)->Mapping {
-        let object=self.memory.allocate(Kind::Program,Tier::Ram,4096,4096).unwrap();
-        let pending=self.tables.map(&mut self.memory,&mut self.hw,object,0x10000,&self.q).unwrap();
+    fn map(&mut self)->Mapping {self.map_at(0x10000,4096)}
+    fn map_at(&mut self,va:u64,bytes:u64)->Mapping {
+        let object=self.memory.allocate(Kind::Program,Tier::Ram,bytes,if bytes>=2<<20{2<<20}else{4096}).unwrap();
+        self.alias(object,va)
+    }
+    fn alias(&mut self,object:memory::ObjectId,va:u64)->Mapping {
+        self.hw.fenced=false;
+        let pending=self.tables.map(&mut self.memory,&mut self.hw,object,va,&self.q).unwrap();
         let(error,pending)=pending.finish(&mut self.tables,&mut self.hw).err().unwrap();
         assert_eq!(error,memory::Error::Busy);self.hw.fenced=true;
         pending.finish(&mut self.tables,&mut self.hw).ok().unwrap()
@@ -114,4 +119,65 @@ fn admission_preserves_original_channel_and_never_guesses_a_program_mapping(){
     assert_eq!(device.post(Ticket{step:2,op:0},&op(0),&[]),Ok(Posted::Accepted));
     assert_eq!(device.poll(),Ok(None));unsafe{release(&word,1)};device.poll().unwrap().unwrap();
     assert!(device.into_channel().is_ok());drop(submissions);owner.retire(mapping);
+}
+
+use modelos_core::gpu::{checkpoint::{CopyPlan,Direction,MappedRange},dma::DmaCopy};
+fn region(address:u64,bytes:u64,mirror:u64)->memory::state::Region{
+    memory::state::Region{address,bytes,offset:0,mirror,role:7,layer:13}
+}
+#[test]
+fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_step(){
+    let mut owner=Owner::new();let main=owner.map();let mirror=owner.map_at(0x20000,4096);
+    let snapshot=owner.map_at(0x30000,4096);let signal=owner.map_at(0x40000,4096);let push=owner.map_at(0x50000,4096);
+    let live=[&main,&mirror];let regions=[region(0x10000,4096,0x20000)];
+    let plan=CopyPlan::new(&regions,&live,MappedRange::new(&snapshot,0,4096).unwrap(),Direction::Restore).unwrap();
+    assert_eq!((plan.copy_count(),plan.word_count(),plan.payload_bytes(),plan.transfer_bytes()),(2,28,4096,8192));
+    let mut copies:[DmaCopy;2]=std::array::from_fn(|_|DmaCopy{source:0,destination:0,bytes:0,release:0,value:0});
+    let mut commands=[0;28];let encoded=plan.encode(&mut copies,&mut commands,MappedRange::new(&signal,0,4).unwrap(),9).unwrap();
+    assert_eq!((copies[0].source,copies[0].destination,copies[1].source,copies[1].destination),(0x30000,0x10000,0x30000,0x20000));
+    assert_eq!(commands[10]&3,2);assert_eq!(commands[21]&3,1);assert_eq!(&commands[24..26],&[0x40000,9]);
+    let operands=[&main,&mirror,&snapshot,&signal,&push];let release_word=UnsafeCell::new(0);
+    // Host aliases are emulated here: this does not execute these CE words or
+    // copy payload. The actual GPU program end supplies this release in use.
+    let submissions=[unsafe{Submission::new(key(0),0x50000,encoded.words as u32,&release_word,9,&operands)}.unwrap()];
+    let mut registers=Registers::new();let channel=unsafe{registers.inherit()};let mut flights=[Flight::FREE;3];
+    let mut device=GpuDevice::new(channel,&submissions,&mut flights).ok().unwrap();
+    let mut step=Step::<1>::new(61,&[Node{device:0,op:op(0),after:&[]}],&[]).unwrap();
+    assert_eq!(step.post_ready(&mut[&mut device]),Ok(1));assert_eq!(registers.userd[35],1);
+    step.cancel();assert_eq!(step.status(),Status::Draining);assert_eq!(device.poll(),Ok(None));
+    for m in &operands{assert_eq!(owner.memory.free(m.object()),Err(memory::Error::Busy));}
+    unsafe{release(&release_word,9)};step.complete(0,device.poll().unwrap().unwrap()).unwrap();
+    assert_eq!(step.status(),Status::Cancelled);assert!(device.into_channel().is_ok());
+    drop(submissions);drop(plan);owner.retire(main);owner.retire(mirror);owner.retire(snapshot);owner.retire(signal);owner.retire(push);
+}
+#[test]
+fn checkpoint_refuses_physical_aliases_and_validates_before_writing_staging(){
+    let mut owner=Owner::new();let main=owner.map();let alias=owner.alias(main.object(),0x20000);
+    let snapshot=owner.map_at(0x30000,4096);let signal=owner.map_at(0x40000,4096);let live=[&main,&alias];
+    let regions=[region(0x10000,4096,0x20000)];
+    assert!(CopyPlan::new(&regions,&live,MappedRange::new(&snapshot,0,4096).unwrap(),Direction::Restore).is_err());
+    let regions=[region(0x10000,4096,0)];
+    assert!(CopyPlan::new(&regions,&[&main],MappedRange::new(&alias,0,4096).unwrap(),Direction::Save).is_err());
+    assert!(CopyPlan::new(&regions,&[&alias],MappedRange::new(&snapshot,0,4096).unwrap(),Direction::Save).is_err());
+    let live=[&main];let plan=CopyPlan::new(&regions,&live,MappedRange::new(&snapshot,0,4096).unwrap(),Direction::Save).unwrap();
+    let mut copies=[DmaCopy{source:99,destination:98,bytes:97,release:96,value:95}];let mut commands=[0xcccccccc;17];
+    assert!(plan.encode(&mut copies,&mut commands[..16],MappedRange::new(&signal,0,4).unwrap(),1).is_err());
+    assert!(plan.encode(&mut copies,&mut commands,MappedRange::new(&alias,0,4).unwrap(),1).is_err());
+    assert_eq!((copies[0].source,copies[0].destination,copies[0].bytes),(99,98,97));assert_eq!(commands,[0xcccccccc;17]);
+    plan.encode(&mut copies,&mut commands,MappedRange::new(&signal,0,4).unwrap(),1).unwrap();
+    assert_eq!((copies[0].source,copies[0].destination,copies[0].bytes),(0x10000,0x30000,4096));
+}
+#[test]
+fn checkpoint_plans_above_four_gibibytes_without_truncating_offsets(){
+    let mut owner=Owner::new();let bytes=(4u64<<30)+4096;
+    let main=owner.map_at(0x200000,bytes);let snapshot=owner.map_at(0x1000000000,bytes);let signal=owner.map_at(0x10000,4096);
+    let live=[&main];let regions=[region(main.virtual_address(),bytes,0)];
+    let plan=CopyPlan::new(&regions,&live,MappedRange::new(&snapshot,0,bytes).unwrap(),Direction::Save).unwrap();
+    assert_eq!((plan.copy_count(),plan.word_count()),(5,61));assert_eq!(plan.payload_bytes(),bytes);
+    let mut copies:Vec<_>=(0..5).map(|_|DmaCopy{source:0,destination:0,release:0,bytes:0,value:0}).collect();let mut commands=[0;61];
+    plan.encode(&mut copies,&mut commands,MappedRange::new(&signal,0,4).unwrap(),1).unwrap();
+    assert_eq!(copies[4].source,main.virtual_address()+(4u64<<30));assert_eq!(copies[4].destination,snapshot.virtual_address()+(4u64<<30));
+    assert_eq!(copies[4].bytes,4096);assert_eq!(copies.iter().map(|c|c.bytes as u64).sum::<u64>(),bytes);
+    // Only Object/PTE metadata and command buffers exist in this CPU test.
+    // It does not allocate/copy a host payload or qualify a physical >4GiB DMA.
 }
