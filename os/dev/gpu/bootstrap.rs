@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Consume the existing producer's NativeContext v2 (288-byte) ABI. Parsing
 //! is metadata only; actual bootstrap execution/idle/MMU fences remain an
-//! explicit unsafe provider boundary. No allocator, polling loop or replay.
+//! explicit unsafe provider boundary. `execution` advances the original boot
+//! operations through the existing Engine Step; it has no owner loop.
 use super::{
     channel::{Aliases, Channel, Pending},
     Error, Result,
@@ -463,3 +464,8 @@ impl<'a> Contexts<'a> {
         Err(Error::Bounds)
     }
 }
+
+/// Actual-request/live-reply private VAS evidence.
+pub mod domain;
+/// Bounded original bootstrap execution on the existing Engine Step.
+pub mod execution;

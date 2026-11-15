@@ -77,3 +77,15 @@ allocation, RM link or bootstrap owner loop. The actual bootstrap dispatcher,
 including live timer patches and full resource construction, remains unfinished.
 Run gpu_gsp and gpu_native_handoff via os/Cargo.toml in the sole mtp-build/cargo;
 CPU framing/ring checks do not qualify physical firmware or model execution.
+
+`bootstrap::execution::Executor` advances the existing original tape as one
+Engine Op; each poll performs one operation or at most 4 KiB of a store/copy.
+Full tape/range admission precedes hardware writes. Live timer samples patch
+only the existing wire fields; read-once ports are never retried as polls.
+`bootstrap::domain` accepts the private VAS only from actually sent constructor
+requests and successful live GSP replies, checked against the recorded domain.
+Unknown publication/fault/reply failure quarantines the same Step and retains
+resources until actual reset. There is no bootstrap owner loop or recorded RX
+injection. The unsafe Hardware port requires real owned RAM, BAR/PCI/coherence,
+wall clock and the one GSP Queue; concrete platform construction and entry
+invocation remain incomplete. Scoped CPU fixtures cannot qualify physical boot.
