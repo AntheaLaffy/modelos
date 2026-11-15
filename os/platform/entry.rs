@@ -332,13 +332,33 @@ mod kernel_entry {
                                         Ok(channels) => {
                                             puts(c"ROLE_NATIVE_RESOURCES channels_ready count=");
                                             envelope::role_hex(channels.len() as u64);
+                                            // The same selected reader opened
+                                            // before the GPU is the one the
+                                            // activation consumes; a second
+                                            // open would claim the function
+                                            // twice.
                                             puts(c"; model_image_pending\n");
-                                            let selected =
-                                                (&*system_ptr).catalogue().and_then(|c| c.model(0));
-                                            match (selected,gpu.next_activation_step_id()) {
-                                            (Ok(source),Ok(id))=>native_image=Some(crate::platform::native_image::NativeImage::open(source,id,envelope::role_now_ns())),
-                                            _=>{native_image_done=true;boot.fail(envelope::role_now_ns());puts(c"ROLE_NATIVE_IMAGE source_error; owners_retained\n");},
-                                        }
+                                            if native_image.is_none() {
+                                                let selected = (&*system_ptr)
+                                                    .catalogue()
+                                                    .and_then(|c| c.model(0));
+                                                match (selected, gpu.next_activation_step_id()) {
+                                                    (Ok(source), Ok(id)) => {
+                                                        native_image = Some(
+                                                            crate::platform::native_image::NativeImage::open(
+                                                                source,
+                                                                id,
+                                                                envelope::role_now_ns(),
+                                                            ),
+                                                        )
+                                                    }
+                                                    _ => {
+                                                        native_image_done = true;
+                                                        boot.fail(envelope::role_now_ns());
+                                                        puts(c"ROLE_NATIVE_IMAGE source_error; owners_retained\n");
+                                                    }
+                                                }
+                                            }
                                         }
                                         Err((code, _)) => {
                                             boot.fail(envelope::role_now_ns());
