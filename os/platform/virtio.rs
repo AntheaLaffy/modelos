@@ -99,6 +99,7 @@ pub struct Queue {
 }
 
 impl Queue {
+    /// A queue with no descriptors and no window: the state before `setup`.
     pub const fn empty() -> Self {
         Self {
             num: 0,
@@ -239,13 +240,21 @@ impl Queue {
 
 /// One virtio device's register windows, after its capabilities are mapped.
 pub struct Device {
+    /// The common-configuration window: feature bits, status, queue setup.
     pub common: *mut u8,
+    /// The notification window, which takes a queue index per write.
     pub notify: *mut u16,
+    /// Bytes of the notification window this device maps.
     pub notify_bytes: u32,
+    /// The stride between queue notifications in that window.
     pub notify_multiplier: u32,
+    /// The device-specific configuration window.
     pub config: *mut u8,
+    /// Bytes of that window the device maps.
     pub config_bytes: u32,
+    /// The device's bus/device/function address, as PCI reported it.
     pub bdf: u32,
+    /// True once the status handshake completed and features were negotiated.
     pub ready: bool,
 }
 

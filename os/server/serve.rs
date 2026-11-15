@@ -286,6 +286,7 @@ pub const TEXT_BYTES: usize = 256;
 
 /// A transport that can send what it buffered.
 pub trait Flush {
+    /// Send everything buffered; a short write is an Error, not a retry.
     fn flush(&mut self) -> Result<()>;
 }
 

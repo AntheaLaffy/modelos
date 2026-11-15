@@ -383,7 +383,13 @@ pub const FEATURE_FLUSH: u32 = 1 << 9;
 /// The device is claimed once and its request staging is an object, so the
 /// region the device writes the status into is the same bytes the CPU reads.
 #[cfg(feature = "kernel")]
+/// One model's Image disk: a virtio-blk function and its queue.
+///
+/// Each model has exactly one Image on its own disk, so this is that disk's
+/// device, its queue, and the two RAM buffers the queue reads and writes
+/// through.
 pub struct ModelDisk {
+    /// The mapped device windows, as `pci` found and mapped them.
     pub device: virtio::Device,
     queue: VirtioBlockQueue,
     ring: crate::platform::objects::RamBuffer,
@@ -537,7 +543,9 @@ pub mod heapless_functions {
     /// The functions found, in enumeration order.
     #[derive(Clone, Copy)]
     pub struct List {
+        /// The bus/device/function of each function found, in order.
         pub functions: [u32; MAX],
+        /// How many entries of `functions` are set.
         pub len: usize,
     }
 

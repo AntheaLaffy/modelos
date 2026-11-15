@@ -507,14 +507,23 @@ pub unsafe extern "C" fn role_ap_entry(slot: u32) -> ! {
 /// belongs to. Shared with the owner via ordinary atomics.
 #[repr(C, align(64))]
 pub struct Mailbox {
+    /// The owner writes a command here; a non-zero value is work to take.
     pub posted: AtomicU32,
+    /// The worker writes its result here; the owner polls it, never waits.
     pub done: AtomicU32,
+    /// The Step boundary both sides agree the work belongs to.
     pub boundary: u64,
+    /// Which Op the command names.
     pub operation: AtomicU32,
+    /// Which role the worker runs the Op as, so it picks the same kernels.
     pub role: AtomicU32,
+    /// The worker sets this before it parks, so the owner may idle it.
     pub sleeping: AtomicU32,
+    /// Guest-physical source of the bytes the Op reads.
     pub source: u64,
+    /// Guest-physical destination of the bytes the Op writes.
     pub destination: u64,
+    /// Length of the transfer, in bytes.
     pub bytes: u64,
 }
 

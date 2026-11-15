@@ -67,10 +67,16 @@ pub enum InstanceState {
 /// Completion view of an activation Step; no dependency on a particular device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActivationState {
+    /// Posted or not yet posted; its fences have not retired.
     Pending,
+    /// Every fence retired and the device copy is in service.
     Complete,
+    /// The Step ended without completing, and nothing owns its objects.
     Cancelled,
+    /// The device reported this Error; the Step's objects are quarantined.
     Failed(Error),
+    /// A fence never retired in time; the objects are out of service until a
+    /// later Step re-initialises them.
     Quarantined,
 }
 /// Implementations retain every accepted DMA until their completion fence.

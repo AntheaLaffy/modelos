@@ -209,7 +209,12 @@ pub unsafe fn create_image(
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BootError {
     /// A stage was entered after one at or past it.
-    OutOfOrder { from: Stage, to: Stage },
+    OutOfOrder {
+        /// The stage the boot had reached.
+        from: Stage,
+        /// The stage a caller tried to enter.
+        to: Stage,
+    },
     /// The boot already failed; later stages are not attempted.
     AlreadyFailed,
 }
@@ -270,7 +275,9 @@ impl Cores {
 /// Why a core set could not be formed: an empty set, or a range past `u32::MAX`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CoreError {
+    /// The set names no core, so no worker could run in it.
     None,
+    /// `first + count` passed `u32::MAX`.
     Overflow,
 }
 
@@ -278,8 +285,11 @@ pub enum CoreError {
 /// same Image without a device, so its core count is its own.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fixture {
+    /// The smallest set that boots the control plane and serves HTTP.
     Small,
+    /// The set an Expert offload run starts from.
     Offload,
+    /// The set a CPU-only run takes its workers from.
     CpuOnly,
 }
 
