@@ -80,10 +80,13 @@ impl Owner {
         }
     }
     pub fn map(&mut self, va: u64, bytes: u64) -> Mapping {
+        self.map_in(Tier::Vram, va, bytes)
+    }
+    pub fn map_in(&mut self, tier: Tier, va: u64, bytes: u64) -> Mapping {
         let bytes = (bytes + 4095) & !4095;
         let id = self
             .memory
-            .allocate(Kind::Program, Tier::Vram, bytes, 2 << 20)
+            .allocate(Kind::Program, tier, bytes, 2 << 20)
             .unwrap();
         self.hw.ready = false;
         let p = self

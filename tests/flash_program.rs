@@ -1,0 +1,334 @@
+// SPDX-License-Identifier: MIT
+//! Actual immutable Flash Image/original modules -> route/Rows Program/Step.
+//! Full CPU relocation/command construction. GPU uploads/releases are emulated.
+use modelos_core::{
+    gpu::{
+        self,
+        channel::{Aliases, Channel, Pending},
+        checkpoint::MappedRange,
+        entry::DriverWindows,
+        execution::{Flight, GpuDevice, Key},
+        launch::LocalStorage,
+        page_tables::Mapping,
+        program::Storage,
+    },
+    memory::{self, Tier},
+    models::flash::{
+        self,
+        decision::{self, ChoiceInput, RowsInput},
+        program::{Entry, Function, Registry},
+    },
+    step::{Device, Status},
+    Handle, Work,
+};
+use std::{
+    cell::UnsafeCell,
+    fs::File,
+    io::{Read, Seek, SeekFrom},
+};
+#[path = "support/gpu_program.rs"]
+mod support;
+use support::Owner;
+fn current() -> Vec<u8> {
+    let mut f = File::open("/workspaces/core/mtp-build/model-disks/flash-parts.raw").unwrap();
+    let mut h = [0; 512];
+    f.read_exact(&mut h).unwrap();
+    let u = |i| u64::from_le_bytes(h[i..i + 8].try_into().unwrap());
+    let mut data = vec![0; u(56) as usize];
+    f.seek(SeekFrom::Start(u(48))).unwrap();
+    f.read_exact(&mut data).unwrap();
+    data
+}
+fn staging<'a>(
+    m: &'a Mapping,
+    stage: &'a mut [u8],
+    push: &'a mut [u32],
+    signal: &'a UnsafeCell<u32>,
+    local: LocalStorage,
+) -> Storage<'a> {
+    Storage {
+        descriptors: MappedRange::new(m, 0, 1 << 20).unwrap(),
+        descriptor_bytes: stage,
+        push: MappedRange::new(m, 1 << 20, 4096).unwrap(),
+        push_words: push,
+        signal: MappedRange::new(m, (1 << 20) + 4096, 4).unwrap(),
+        signal_cpu: signal,
+        value: 91,
+        windows: DriverWindows {
+            shared: 0x5000000000,
+            local: 0x5800000000,
+        },
+        local,
+        initialize_context: true,
+    }
+}
+fn actual() {
+    let data = current();
+    let model = flash::Model::parse(&data).unwrap();
+    let prompt = model.prompt();
+    let g = prompt.weights().geometry().unwrap();
+    let mut owner = Owner::new();
+    // Original MOSPRM01/v5 kernel catalogue indices, not model geometry.
+    let roles = [64, 66, 67, 68, 69, 70, 71];
+    let indices = [64, 65, 66, 67, 68, 69, 70, 71];
+    let (a, b) = prompt.symbol_modules();
+    let mut modules = vec![a, b];
+    for i in indices {
+        modules.push(prompt.kernel(i).unwrap().unwrap().module);
+    }
+    modules.sort();
+    modules.dedup();
+    let mut code = Vec::new();
+    let mut va = 0x2000000000;
+    for &module in &modules {
+        let cubin = gpu::Cubin::parse(prompt.module(module).unwrap()).unwrap();
+        let m = owner.map(va, cubin.image_bytes().unwrap() as u64);
+        va += (m.bytes() + ((2 << 20) - 1)) & !((2 << 20) - 1);
+        code.push(m);
+    }
+    let map = |module| &code[modules.iter().position(|&n| n == module).unwrap()];
+    let mut targets = Vec::new();
+    for (module, name) in [(a, "__assertfail"), (b, "__cuda_syscall_asmFuncs")] {
+        let cubin = gpu::Cubin::parse(prompt.module(module).unwrap()).unwrap();
+        targets.push((
+            name,
+            map(module).virtual_address() + cubin.function_offset(name).unwrap() as u64,
+        ));
+    }
+    for (&module, m) in modules.iter().zip(&code) {
+        let cubin = gpu::Cubin::parse(prompt.module(module).unwrap()).unwrap();
+        let mut uploaded = vec![0; cubin.image_bytes().unwrap()];
+        cubin
+            .load_with(&mut uploaded, m.virtual_address(), |name| {
+                targets.iter().find(|(n, _)| *n == name).map(|(_, va)| *va)
+            })
+            .unwrap_or_else(|e| panic!("actual Flash module{module}: {e:?}"));
+    }
+    let functions: Vec<_> = [a, b]
+        .iter()
+        .map(|&module| {
+            unsafe { Function::after_module_upload(prompt, module, map(module)) }.unwrap()
+        })
+        .collect();
+    let mut templates = Vec::new();
+    let mut max_local = 16;
+    for i in indices {
+        let e = prompt.kernel(i).unwrap().unwrap();
+        let p = gpu::entry::requirements(
+            gpu::Cubin::parse(prompt.module(e.module).unwrap()).unwrap(),
+            e.name,
+        )
+        .unwrap();
+        max_local = max_local.max(p.local_bytes.div_ceil(16) * 16);
+        templates.push(vec![0; p.constant0_bytes]);
+    }
+    let frame = owner.map_in(Tier::Ram, 0x4000000000, (1 << 20) + 8192);
+    let windows = DriverWindows {
+        shared: 0x5000000000,
+        local: 0x5800000000,
+    };
+    let entries: Vec<_> = indices
+        .iter()
+        .zip(templates.iter_mut())
+        .map(|(&i, t)| {
+            let e = prompt.kernel(i).unwrap().unwrap();
+            unsafe {
+                Entry::after_module_upload(
+                    prompt,
+                    i,
+                    map(e.module),
+                    t,
+                    frame.virtual_address(),
+                    &windows,
+                )
+            }
+            .unwrap()
+        })
+        .collect();
+    let (_, local_bytes) = LocalStorage::requirements(max_local, 512).unwrap();
+    let local_map = owner.map(0x6000000000, local_bytes);
+    let local = LocalStorage {
+        address: local_map.virtual_address(),
+        bytes: local_map.bytes(),
+        bytes_per_thread: max_local,
+        tpc_slots: 512,
+    };
+    let n = 8u32;
+    let total = n * g.top_k;
+    let layout = decision::rows_layout(g.experts, total).unwrap();
+    let host = owner.map_in(Tier::Ram, 0x7000000000, layout.host_bytes);
+    let device = owner.map(0x8000000000, layout.device_bytes);
+    let io = owner.map(0x9000000000, 16384 + u64::from(total) * 12);
+    let mut seed = vec![0; layout.host_bytes as usize / 4];
+    decision::seed_choice(g.experts, total, n, &mut seed).unwrap();
+    decision::seed_rows(g.experts, total, &mut seed).unwrap();
+    let input = ChoiceInput {
+        experts: g.experts,
+        entries: total,
+        cpu_patches: 0,
+        gpu_patches: 0,
+        host: host.virtual_address(),
+        device: device.virtual_address(),
+        counts: io.virtual_address(),
+        roles,
+    };
+    let rows = RowsInput {
+        ids: io.virtual_address() + 4096,
+        slot: io.virtual_address() + 4096 + u64::from(total) * 4,
+        src: io.virtual_address() + 4096 + u64::from(total) * 8,
+        bounds: io.virtual_address() + 8192 + u64::from(total) * 12,
+        rows: n,
+        top_k: g.top_k,
+        place_role: 65,
+        choice: 1,
+    };
+    let work = [
+        Work {
+            handle: Handle {
+                slot: 0,
+                generation: 1,
+            },
+            request: 1,
+            position: 2,
+            token: 7,
+            count: 3,
+        },
+        Work {
+            handle: Handle {
+                slot: 1,
+                generation: 1,
+            },
+            request: 2,
+            position: 0,
+            token: 8,
+            count: 5,
+        },
+    ];
+    let operands = [&host, &device, &io];
+    let registry = Registry {
+        entries: &entries,
+        functions: &functions,
+    };
+    let key = Key {
+        program: 19,
+        segment: 0,
+        bindings: 7,
+    };
+    let mut stage = vec![0; 1 << 20];
+    let mut push = [0u32; 1024];
+    let signal = UnsafeCell::new(0);
+    assert!(model
+        .compile_route(
+            &input,
+            &rows,
+            Registry {
+                entries: &[],
+                functions: &functions
+            },
+            staging(&frame, &mut stage, &mut push, &signal, local),
+            key,
+            &work,
+            &operands
+        )
+        .is_err());
+    assert!(model
+        .compile_route(
+            &input,
+            &rows,
+            registry,
+            staging(&frame, &mut stage, &mut push, &signal, local),
+            key,
+            &work,
+            &[]
+        )
+        .is_err());
+    // Preflight prints the original entry on ABI mismatch, rather than hiding it
+    // behind the command compiler's generic error.
+    let mut count = 0;
+    let mut sink = |op: &decision::ChoiceOp| {
+        let e = entries.iter().find(|e| e.index() == op.role).unwrap();
+        assert_eq!(
+            op.used,
+            e.resources().parameter_bytes,
+            "actual Flash entry{} argument extent",
+            op.role
+        );
+        count += 1;
+        Ok(())
+    };
+    decision::compose_choice(&input, &mut sink).unwrap();
+    decision::compose_rows(&input, &rows, &mut sink).unwrap();
+    let route = model
+        .compile_route(
+            &input,
+            &rows,
+            registry,
+            staging(&frame, &mut stage, &mut push, &signal, local),
+            key,
+            &work,
+            &operands,
+        )
+        .unwrap();
+    let record = route.recording();
+    assert_eq!(record.kernels, count);
+    assert_eq!((record.roots, record.copies, record.words), (1, 0, 21));
+    let mut resources = vec![&frame, &local_map, &host, &device, &io];
+    resources.extend(code.iter());
+    assert!(unsafe { route.submission(&[&frame]) }.is_err());
+    let submissions = [unsafe { route.submission(&resources) }.unwrap()];
+    let mut fifo = [0u64; 4];
+    let mut userd = [0u32; 36];
+    let mut bell = [0u32; 37];
+    let mut pending = [Pending::FREE; 3];
+    let channel = unsafe {
+        Channel::inherit_fenced(
+            Aliases {
+                fifo: fifo.as_mut_ptr(),
+                entries: 4,
+                userd: userd.as_mut_ptr(),
+                userd_bytes: 144,
+                doorbell: bell.as_mut_ptr(),
+                doorbell_bytes: 148,
+                token: 9,
+            },
+            memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
+        )
+    }
+    .unwrap();
+    let mut flights = [Flight::FREE; 3];
+    let mut gpu = GpuDevice::new(channel, &submissions, &mut flights)
+        .ok()
+        .unwrap();
+    let mut step = route.step(25, 0).unwrap();
+    assert_eq!(step.post_ready(&mut [&mut gpu]), Ok(1));
+    assert_eq!(userd[35], 1);
+    assert_eq!(gpu.poll(), Ok(None));
+    step.cancel();
+    assert_eq!(step.status(), Status::Draining);
+    assert_eq!(owner.memory.free(host.object()), Err(memory::Error::Busy));
+    unsafe { std::ptr::write_volatile(signal.get(), 91) };
+    step.complete(0, gpu.poll().unwrap().unwrap()).unwrap();
+    assert_eq!(step.status(), Status::Cancelled);
+    assert!(gpu.into_channel().is_ok());
+    println!("actual Flash {}Experts/topk{}: {count} original kernels/{} modules/one root/Step/post; route only, CPU only",g.experts,g.top_k,modules.len());
+    drop(submissions);
+    drop(route);
+    drop(entries);
+    drop(functions);
+    drop(model);
+    for m in code {
+        owner.retire(m);
+    }
+    for m in [frame, local_map, host, device, io] {
+        owner.retire(m);
+    }
+}
+#[test]
+fn actual_flash_original_route_and_rows_form_one_retained_program() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(actual)
+        .unwrap()
+        .join()
+        .unwrap();
+}

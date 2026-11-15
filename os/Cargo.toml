@@ -106,3 +106,7 @@ path = "../tests/qwen_program.rs"
 [[test]]
 name = "qwen_native_program"
 path = "../tests/qwen_native_program.rs"
+
+[[test]]
+name = "flash_program"
+path = "../tests/flash_program.rs"
