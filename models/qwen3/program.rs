@@ -169,6 +169,7 @@ impl<'image> Model<'image>{
             rows=rows.checked_add(work.count).ok_or(gpu::Error::Bounds)?;
         }
         if rows!=f.embedding.rows||f.embedding.embedding_weight!=self.embedding().map_err(|_|gpu::Error::Invalid)?.address
+            ||f.cos_sin!=self.rotary().map_err(|_|gpu::Error::Invalid)?.address
             ||f.final_norm!=self.final_norm().map_err(|_|gpu::Error::Invalid)?.address
             ||output.head_weight!=self.head().map_err(|_|gpu::Error::Invalid)?.address{return Err(gpu::Error::Invalid);}
         use native::vllm_attention::Shape;
@@ -183,6 +184,12 @@ impl<'image> Model<'image>{
             if [w.input_norm,w.qkv,w.q_norm,w.k_norm,w.output,w.post_norm,w.gate_up,w.down]
                 !=[actual.input_norm.address,actual.qkv.address,actual.query_norm.address,actual.key_norm.address,actual.output.address,actual.output_norm.address,actual.gate_up.address,actual.down.address]{return Err(gpu::Error::Invalid);}
         }
+        // An uploaded kernel can call any callable-only module admitted by
+        // this Image. Retain the entire immutable function dependency set;
+        // omitting one must not shorten the lifetime of linked call targets.
+        for source in self.programs(){let source=source.map_err(|_|gpu::Error::Invalid)?;
+            if source.function_only&&registry.functions.iter().filter(|f|f.source==source).count()!=1{return Err(gpu::Error::Missing);}
+        }
         let entries=registry.entries;
         for function in registry.functions{
             if self.program(function.source.role).map_err(|_|gpu::Error::Missing)?!=function.source{return Err(gpu::Error::Invalid);}
@@ -195,7 +202,8 @@ impl<'image> Model<'image>{
         let tokens=plan.emit(&mut |call|{
             let mut candidates=entries.iter().filter(|entry|entry.matches(&call));
             let admitted=candidates.next().ok_or(gpu::Error::Missing)?;
-            if candidates.any(|e|!core::ptr::eq(e.code,admitted.code))||call.parameters.len()!=admitted.prepared.parameter_bytes as usize{return Err(gpu::Error::Arguments);}
+            if candidates.any(|e|!core::ptr::eq(e.code,admitted.code))||call.parameters.len()!=admitted.prepared.parameter_bytes as usize
+                ||call.dynamic_shared>admitted.source.dynamic_shared{return Err(gpu::Error::Arguments);}
             program::append(&mut list,storage.descriptor_bytes,storage.descriptors.address(),&admitted.prepared,admitted.template,call.parameters,
                 &Append{parameter_used:call.parameters.len() as u32,grid:call.grid,block:call.block,dynamic_shared:call.dynamic_shared,
                     windows:DriverWindows{shared:storage.windows.shared,local:storage.windows.local},local:storage.local,

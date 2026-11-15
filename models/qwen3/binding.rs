@@ -132,6 +132,11 @@ impl<'a> Model<'a> {
     pub fn head(&self) -> Result<BoundTensor<'a>> { self.binding.tensor_named(b"lm_head.weight") }
     pub fn final_norm(&self) -> Result<BoundTensor<'a>> { self.binding.tensor_named(b"model.norm.weight") }
     pub fn rotary(&self) -> Result<BoundTensor<'a>> { self.binding.tensor_named(b"rotary.cos_sin") }
+    /// Borrow the selected Image's complete Program directory, including
+    /// callable-only dependencies. No compiled-in module or model table.
+    pub fn programs(&self)->impl Iterator<Item=Result<crate::image::Program<'a>>>+'_ {
+        (0..self.facts().program_count).map(|i|self.binding.directory().program(i))
+    }
     pub fn program(&self, role: &[u8]) -> Result<crate::image::Program<'a>> {
         self.binding.directory().program_named(role)
     }

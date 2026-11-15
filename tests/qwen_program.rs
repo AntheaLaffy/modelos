@@ -53,7 +53,7 @@ fn actual(shape:Shape){
  let parts=[MappedPart{source:header.weights(),mapping:&weights},MappedPart{source:header.rotary(),mapping:&rotary}];
  let model=qwen3::Model::bind(NativeBinding::new(d,&parts).unwrap()).unwrap();let dimensions=native::dimensions(&model).unwrap();
  let payload=ProgramPayload::new(header.programs(),&data).unwrap();payload.validate(&d).unwrap();
- let sources:Vec<_>=(0..d.metadata().program_count).map(|i|d.program(i).unwrap()).collect();
+ let sources:Vec<_>=model.programs().map(Result::unwrap).collect();
  let mut code=Vec::new();let mut templates=Vec::new();let mut base=0x2000000000u64;let mut max_local=16;
  for source in &sources{let module=gpu::Cubin::parse(payload.module(*source).unwrap()).unwrap();let name=std::str::from_utf8(source.entry).unwrap();
   let constant=if source.function_only{module.function_offset(name).unwrap();0}else{
@@ -117,6 +117,12 @@ fn actual(shape:Shape){
  assert!(push.iter().all(|&v|v==0));
  let mut wrong=work.clone();wrong[0].count+=1;
  assert!(compile!(registry,storage(&frame,&mut stage,&mut push,&signal,local),&wrong).is_err());
+ assert!(compile!(Registry{entries:&entries,functions:&[]},storage(&frame,&mut stage,&mut push,&signal,local),&work).is_err());
+ assert!(push.iter().all(|&v|v==0)); // missing linked functions cannot publish
+ for (source,m) in sources.iter().zip(&code){
+  if source.function_only{assert!(unsafe{Entry::after_module_upload(*source,payload,m,&mut[],frame.virtual_address(),&windows)}.is_err());}
+  else{assert!(unsafe{Function::after_module_upload(*source,payload,m)}.is_err());}
+ }
  let compiled=compile!(registry,storage(&frame,&mut stage,&mut push,&signal,local),&work).unwrap();
  let mut expected=0;let mut sink=|_:native::vllm_stage::Call<'_>|{expected+=1;Ok(())};
  if packed{packed_plan.build(&mut sink).unwrap();}else{contiguous.build(&mut sink).unwrap();}
