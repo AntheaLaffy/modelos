@@ -170,32 +170,7 @@ impl<'image> Model<'image> {
             .ok_or(gpu::Error::Missing)?;
         let (canonical, state_bytes) =
             state::gdn_layer(raw, index).map_err(|_| gpu::Error::Invalid)?;
-        let bound = p
-            .bank
-            .range(canonical, state_bytes)
-            .map_err(|_| gpu::Error::Invalid)?;
-        // The exact selected slot of this Image must name the bound range.
-        let schema = self
-            .slot_schema(p.bank.selected())
-            .map_err(|_| gpu::Error::Invalid)?;
-        let mut same = false;
-        for i in 0..schema.ranges() {
-            let r = schema.range(i).map_err(|_| gpu::Error::Invalid)?;
-            if canonical >= r.canonical
-                && canonical - r.canonical < r.bytes
-                && state_bytes <= r.bytes - (canonical - r.canonical)
-            {
-                same = bound.address() == r.selected + (canonical - r.canonical);
-                break;
-            }
-        }
-        if !same {
-            return Err(gpu::Error::Invalid);
-        }
-        let state = view(
-            MappedRange::new(bound.mapping(), bound.offset(), bound.bytes())?,
-            state_bytes,
-        )?;
+        let state = self.bank_operand(p.bank, canonical, state_bytes)?;
         let conv_offset = weights
             .state()
             .map_err(|_| gpu::Error::Invalid)?

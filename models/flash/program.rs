@@ -145,6 +145,7 @@ pub struct Registry<'a> {
 pub struct Program<'a, 'image> {
     _model: &'a Model<'image>,
     _bank: Option<&'a crate::image::BankBinding<'a>>,
+    _metadata: Option<&'a [i32]>,
     registry: Registry<'a>,
     storage: Storage<'a>,
     recording: Recording,
@@ -153,6 +154,10 @@ pub struct Program<'a, 'image> {
     operands: &'a [&'a Mapping],
 }
 impl<'a, 'image> Program<'a, 'image> {
+    pub(super) fn with_metadata(mut self, rows: &'a [i32]) -> Self {
+        self._metadata = Some(rows);
+        self
+    }
     pub(super) fn with_bank(mut self, bank: &'a crate::image::BankBinding<'a>) -> Self {
         self._bank = Some(bank);
         self
@@ -248,13 +253,13 @@ pub(super) struct Call<'a> {
 /// Small scalar/pointer argument lists for original entry ABIs. All stages
 /// use the same natural CUDA argument alignment before sole Entry validation.
 pub(super) struct Arguments {
-    bytes: [u8; 96],
+    bytes: [u8; 256],
     used: usize,
 }
 impl Arguments {
     pub(super) fn new() -> Self {
         Self {
-            bytes: [0; 96],
+            bytes: [0; 256],
             used: 0,
         }
     }
@@ -308,6 +313,33 @@ pub(super) fn locate<'a>(
     found.ok_or(gpu::Error::Missing)
 }
 impl<'image> Model<'image> {
+    /// Exact selected Image bank range plus retained Object/generation proof.
+    pub(super) fn bank_operand<'a>(
+        &self,
+        bank: &'a crate::image::BankBinding<'a>,
+        canonical: u64,
+        bytes: u64,
+    ) -> Result<MappedRange<'a>> {
+        let bound = bank
+            .range(canonical, bytes)
+            .map_err(|_| gpu::Error::Invalid)?;
+        let schema = self
+            .slot_schema(bank.selected())
+            .map_err(|_| gpu::Error::Invalid)?;
+        for i in 0..schema.ranges() {
+            let r = schema.range(i).map_err(|_| gpu::Error::Invalid)?;
+            if canonical >= r.canonical
+                && canonical - r.canonical < r.bytes
+                && bytes <= r.bytes - (canonical - r.canonical)
+            {
+                if bound.address() != r.selected + (canonical - r.canonical) {
+                    return Err(gpu::Error::Invalid);
+                }
+                return MappedRange::new(bound.mapping(), bound.offset(), bytes);
+            }
+        }
+        Err(gpu::Error::Invalid)
+    }
     /// Complete original device choice (when enabled), then stable Rows/order,
     /// guarded placement and bounds, in ONE GPU Program with ONE tail release.
     /// Policy values remain owner-written input data; this compiler chooses none.
@@ -506,6 +538,7 @@ impl<'image> Model<'image> {
         Ok(Program {
             _model: self,
             _bank: None,
+            _metadata: None,
             registry,
             storage,
             recording,
