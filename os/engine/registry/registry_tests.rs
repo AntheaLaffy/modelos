@@ -4,6 +4,9 @@ use super::*;
 extern crate std;
 use self::std::{boxed::Box,collections::BTreeMap,vec,vec::Vec,sync::Mutex};
 struct Ram {objects:BTreeMap<u32,Box<[u64]>>,next:u32,alloc_fail:bool,address_fail:bool,free_fail:bool,refuse_slot:Option<u32>,frees:u32}
+/// The registry is one process-wide list and `NEXT`, so a test that publishes
+/// an Entry and a test that asserts the list is empty cannot interleave.
+static SERIAL:Mutex<()>=Mutex::new(());
 static RAM:Mutex<Ram>=Mutex::new(Ram{objects:BTreeMap::new(),next:0,alloc_fail:false,address_fail:false,free_fail:false,refuse_slot:None,frees:0});
 #[no_mangle]
 unsafe extern "C" fn mos_role_ram_alloc(kind:u32,n:u64,alignment:u64,out:*mut ObjectId)->i32 {
@@ -39,6 +42,7 @@ fn image()->Image {
 }
 #[test]
 fn workspace_charge_survives_failed_address_and_rejected_free() {unsafe {
+    let _serial=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
     // Never construct/use an uninitialized Instance/Gpu; only the registry's
     // two explicitly initialized allocation fields participate in these ports.
     let mut entry=Box::new(MaybeUninit::<Entry>::zeroed());let p=entry.as_mut_ptr();
@@ -68,3 +72,44 @@ fn workspace_charge_survives_failed_address_and_rejected_free() {unsafe {
     RAM.lock().unwrap().refuse_slot=None;destroy(id).unwrap();assert!(next(0).unwrap().is_none());
     assert!(RAM.lock().unwrap().objects.is_empty());
 }}
+
+#[test]
+fn a_typed_instance_is_created_with_no_context_at_all() {
+    // The engine has no C context. Everything the registry needs - format,
+    // envelope, name - must come from the Image itself.
+    unsafe {
+        let _serial=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
+        let img = image();
+        let identity = img.identity();
+        let img = img.named(b"typed-image").unwrap();
+        assert_eq!(img.format(), crate::image::ImageFormat::Native);
+        let id = prepare(0, Policy::Deadline, |engine| {
+            assert!(engine.context.is_null(), "the typed path has no context");
+            Ok((identity.layout, img))
+        })
+        .expect("a typed Instance must be creatable");
+        let instance = get(id).expect("it is ready, not quarantined");
+        assert!(instance.engine.context.is_null());
+        assert_eq!(instance.engine.format, crate::image::ImageFormat::Native as u32);
+        let entry = find(id).unwrap();
+        let name = core::slice::from_raw_parts(
+            core::ptr::addr_of!((*entry).name) as *const u8, 12);
+        assert_eq!(name, b"typed-image\0");
+        // The registry is process-wide, so leave it as this test found it:
+        // with no live Requests a typed Instance drains at once, then retires.
+        let instance = get(id).unwrap();
+        assert_eq!(instance.state(), InstanceState::Ready);
+        instance.quiesce().unwrap();
+        instance.retire().unwrap();
+        destroy(id).expect("a retired typed Instance is destroyable");
+    }
+}
+
+// The specific engine queries `prepare` reaches on a context path. The typed
+// path never calls them, but the reference is compiled either way.
+#[no_mangle]
+unsafe extern "C" fn mos_engine_instance_mixed(_context:*mut core::ffi::c_void)->i32 { 0 }
+#[no_mangle]
+unsafe extern "C" fn mos_engine_instance_gather_ns(_context:*mut core::ffi::c_void)->u64 { 0 }
+#[no_mangle]
+unsafe extern "C" fn mos_engine_instance_image(_context:*mut core::ffi::c_void)->u64 { 0 }

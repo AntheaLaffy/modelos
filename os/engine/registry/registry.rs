@@ -119,6 +119,7 @@ pub unsafe fn prepare(image_hint:u64, policy:Policy,
         } else {
             owned_name(engine.context)?
         };
+        engine.format = format;
         // A model's Step builder says whether one Step may carry prompts and
         // decode rows together; record it once, at creation.
         extern "C" {fn mos_engine_instance_mixed(context:*mut core::ffi::c_void)->i32;}

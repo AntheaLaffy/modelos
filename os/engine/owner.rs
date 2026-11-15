@@ -67,6 +67,11 @@ impl Engine for Gpu {
         Ok(())
     }
     fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
+        if self.context.is_null() {
+            // A typed engine has no C budget ledger. Admission still sizes
+            // through `plan`; this is the per-Request reservation the C kept.
+            return if budget == 0 { Err(Error::Engine) } else { Ok(()) };
+        }
         match unsafe { mos_engine_instance_reserve_budget(self.context, &w, prompt.as_ptr(), budget) } {
             -28 => Err(Error::Capacity),
             status => checked(status),
@@ -75,6 +80,12 @@ impl Engine for Gpu {
     fn run_batch(&mut self, p: Phase, w: &[Work], out: &mut [u32]) -> Result<()> {
         if w.is_empty() || w.len() > u32::MAX as usize {
             return Err(Error::Invalid);
+        }
+        if self.context.is_null() {
+            // Nothing here executes a Program yet: the models' forward fills
+            // this in, and until then a typed engine reports it rather than
+            // calling a context it does not have.
+            return Err(Error::Engine);
         }
         checked(unsafe { mos_engine_instance_batch(self.context, p as u32, w.len() as u32, w.as_ptr(), out.as_mut_ptr()) })
     }
@@ -95,6 +106,7 @@ impl Engine for Gpu {
         self.mixed
     }
     fn release(&mut self, w: Work) -> Result<()> {
+        if self.context.is_null() { return Ok(()); }
         checked(unsafe { mos_engine_instance_release(self.context, &w) })
     }
     fn channel(&self) -> i32 {

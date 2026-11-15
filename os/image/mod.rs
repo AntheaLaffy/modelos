@@ -501,7 +501,7 @@ pub use binding::{NativeBinding, MappedPart, BoundTensor};
 
 /// Program representation, independent of the catalogue's model identity.
 #[repr(u32)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageFormat { Native=1, Graph=2 }
 impl TryFrom<u32> for ImageFormat {
     type Error=i32;
