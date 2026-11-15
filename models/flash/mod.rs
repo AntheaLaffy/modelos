@@ -57,3 +57,5 @@ impl<'a> Model<'a> {
         slots::bank(self.slot_data,&self.live,slot)
     }
 }
+
+pub mod program;

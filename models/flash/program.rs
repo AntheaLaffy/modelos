@@ -1,0 +1,397 @@
+// SPDX-License-Identifier: MIT
+//! Original Flash route/choice/Rows -> same device Program and Engine Op.
+//! This is one routing segment, not the complete Flash forward. No owner loop,
+//! allocator, transport, GPU arithmetic, Commit or CPU/GPU placement decision.
+use super::{
+    decision::{self, ChoiceInput, ChoiceOp, RowsInput},
+    Model, Prompt,
+};
+use crate::{
+    engine::{Node, Op, Step},
+    gpu::{
+        self,
+        checkpoint::MappedRange,
+        entry::{self, DriverWindows, Prepared},
+        execution::{Key, Submission},
+        page_tables::Mapping,
+        program::{overlap, Recording, Sequence, Storage},
+    },
+    Work,
+};
+type Result<T> = gpu::Result<T>;
+
+/// Exact original entry from this model's admitted Prompt, with its actual
+/// full-module upload and constant template. The Prompt borrow prevents a
+/// different Image with equal symbol/index metadata replacing its source.
+pub struct Entry<'a> {
+    prompt: &'a Prompt<'a>,
+    index: u32,
+    code: &'a Mapping,
+    prepared: Prepared,
+    template: &'a [u8],
+}
+impl<'a> Entry<'a> {
+    /// # Safety
+    /// The owner loaded the exact full Prompt module with the sole Cubin loader,
+    /// completed its upload to `code`, and retains code/windows/template owners.
+    pub unsafe fn after_module_upload(
+        prompt: &'a Prompt<'a>,
+        index: u32,
+        code: &'a Mapping,
+        template: &'a mut [u8],
+        template_va: u64,
+        windows: &DriverWindows,
+    ) -> Result<Self> {
+        let source = prompt
+            .kernel(index)
+            .map_err(|_| gpu::Error::Invalid)?
+            .ok_or(gpu::Error::Missing)?;
+        let module = gpu::Cubin::parse(
+            prompt
+                .module(source.module)
+                .map_err(|_| gpu::Error::Invalid)?,
+        )?;
+        if module.image_bytes()? as u64 > code.bytes() {
+            return Err(gpu::Error::Bounds);
+        }
+        let prepared = entry::template(
+            module,
+            source.name,
+            code.virtual_address(),
+            template_va,
+            template,
+            windows,
+        )?;
+        let template = &template[..prepared.constant0_bytes];
+        Ok(Self {
+            prompt,
+            index,
+            code,
+            prepared,
+            template,
+        })
+    }
+    pub fn index(&self) -> u32 {
+        self.index
+    }
+    pub fn code(&self) -> &'a Mapping {
+        self.code
+    }
+    pub fn resources(&self) -> Prepared {
+        self.prepared
+    }
+}
+/// External device-call dependencies, never dispatched as kernels.
+pub struct Function<'a> {
+    prompt: &'a Prompt<'a>,
+    module: u32,
+    code: &'a Mapping,
+    address: u64,
+    name: &'static str,
+}
+impl<'a> Function<'a> {
+    /// # Safety
+    /// This exact full module is uploaded/fenced and remains retained through
+    /// all linked entries. Names are the original runtime's callable symbols.
+    pub unsafe fn after_module_upload(
+        prompt: &'a Prompt<'a>,
+        module: u32,
+        code: &'a Mapping,
+    ) -> Result<Self> {
+        let (a, b) = prompt.symbol_modules();
+        let name = if module == a {
+            "__assertfail"
+        } else if module == b {
+            "__cuda_syscall_asmFuncs"
+        } else {
+            return Err(gpu::Error::Invalid);
+        };
+        let cubin = gpu::Cubin::parse(prompt.module(module).map_err(|_| gpu::Error::Invalid)?)?;
+        if cubin.image_bytes()? as u64 > code.bytes() {
+            return Err(gpu::Error::Bounds);
+        }
+        let address = code
+            .virtual_address()
+            .checked_add(cubin.function_offset(name)? as u64)
+            .ok_or(gpu::Error::Bounds)?;
+        Ok(Self {
+            prompt,
+            module,
+            code,
+            address,
+            name,
+        })
+    }
+    pub fn address(&self) -> u64 {
+        self.address
+    }
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+    pub fn code(&self) -> &'a Mapping {
+        self.code
+    }
+}
+#[derive(Clone, Copy)]
+pub struct Registry<'a> {
+    pub entries: &'a [Entry<'a>],
+    pub functions: &'a [Function<'a>],
+}
+
+pub struct Route<'a, 'image> {
+    _model: &'a Model<'image>,
+    registry: Registry<'a>,
+    storage: Storage<'a>,
+    recording: Recording,
+    key: Key,
+    batch: &'a [Work],
+    operands: &'a [&'a Mapping],
+    /// Device addresses of the existing Rows results, not CPU-ready outputs.
+    pub order: u64,
+    pub flags: u64,
+    pub bounds: u64,
+    pub slot: u64,
+    pub source_rows: u64,
+}
+impl<'a, 'image> Route<'a, 'image> {
+    pub fn recording(&self) -> Recording {
+        self.recording
+    }
+    pub fn descriptor_bytes(&self) -> &[u8] {
+        &self.storage.descriptor_bytes[..self.recording.bytes]
+    }
+    pub fn push_words(&self) -> &[u32] {
+        &self.storage.push_words[..self.recording.words]
+    }
+    /// The enclosing model round may append this Op to its SAME open Step after
+    /// the actual counts/IDs producer. This does not create a host post/wait loop.
+    pub fn op(&self) -> Op<'static> {
+        Op::Gpu {
+            program: self.key.program,
+            segment: self.key.segment,
+            bindings: self.key.bindings,
+        }
+    }
+    /// A standalone route-segment Step, also useful for its device first use.
+    pub fn step(&self, id: u64, device: usize) -> crate::Result<Step<'a, 1>> {
+        Step::new(
+            id,
+            &[Node {
+                device,
+                op: self.op(),
+                after: &[],
+            }],
+            self.batch,
+        )
+    }
+    /// # Safety
+    /// Publish the complete staged bytes through real coherent aliases or a
+    /// completed upload. signal_cpu is the exact coherent signal alias. All
+    /// operands are initialized, mapped and excluded from writers until the same
+    /// Step drains, even after cancel, error, quarantine or timeout.
+    pub unsafe fn submission<'b>(
+        &'b self,
+        mappings: &'b [&'b Mapping],
+    ) -> crate::Result<Submission<'b>> {
+        for required in [
+            self.storage.descriptors.mapping(),
+            self.storage.push.mapping(),
+            self.storage.signal.mapping(),
+        ]
+        .into_iter()
+        .chain(self.registry.entries.iter().map(|e| e.code))
+        .chain(self.registry.functions.iter().map(|f| f.code))
+        .chain(self.operands.iter().copied())
+        {
+            if !mappings.iter().any(|m| core::ptr::eq(*m, required)) {
+                return Err(crate::Error::Invalid);
+            }
+        }
+        Submission::new(
+            self.key,
+            self.storage.push.address(),
+            self.recording.words as u32,
+            self.storage.signal_cpu,
+            self.storage.value,
+            mappings,
+        )
+    }
+}
+fn locate<'a>(maps: &[&'a Mapping], address: u64, bytes: u64) -> Result<MappedRange<'a>> {
+    let mut found = None;
+    for &m in maps {
+        if address >= m.virtual_address() {
+            let off = address - m.virtual_address();
+            if off < m.bytes() && bytes <= m.bytes() - off {
+                if found.is_some() {
+                    return Err(gpu::Error::Invalid);
+                }
+                found = Some(MappedRange::new(m, off, bytes)?);
+            }
+        }
+    }
+    found.ok_or(gpu::Error::Missing)
+}
+impl<'image> Model<'image> {
+    /// Complete original device choice (when enabled), then stable Rows/order,
+    /// guarded placement and bounds, in ONE GPU Program with ONE tail release.
+    /// Policy values remain owner-written input data; this compiler chooses none.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_route<'a>(
+        &'a self,
+        input: &ChoiceInput,
+        rows: &RowsInput,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> Result<Route<'a, 'image>> {
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| gpu::Error::Invalid)?;
+        let description = self.image().description();
+        let capacity = self
+            .prompt()
+            .chunk()
+            .checked_mul(g.top_k)
+            .ok_or(gpu::Error::Bounds)?;
+        if input.experts != g.experts
+            || rows.top_k != g.top_k
+            || rows.rows == 0
+            || rows.rows > self.prompt().chunk()
+            || input.entries > capacity
+            || batch.is_empty()
+        {
+            return Err(gpu::Error::Invalid);
+        }
+        let mut tokens = 0u32;
+        for (i, w) in batch.iter().enumerate() {
+            if w.count == 0
+                || w.token >= description.vocab
+                || u64::from(w.position) + u64::from(w.count) > description.context
+                || batch[..i]
+                    .iter()
+                    .any(|old| old.handle == w.handle || old.request == w.request)
+            {
+                return Err(gpu::Error::Invalid);
+            }
+            tokens = tokens.checked_add(w.count).ok_or(gpu::Error::Bounds)?;
+        }
+        if tokens != rows.rows {
+            return Err(gpu::Error::Invalid);
+        }
+        for entry in registry.entries {
+            if !core::ptr::eq(entry.prompt, self.prompt()) {
+                return Err(gpu::Error::Invalid);
+            }
+        }
+        let (a, b) = self.prompt().symbol_modules();
+        for module in [a, b] {
+            if registry
+                .functions
+                .iter()
+                .filter(|f| core::ptr::eq(f.prompt, self.prompt()) && f.module == module)
+                .count()
+                != 1
+            {
+                return Err(gpu::Error::Missing);
+            }
+        }
+        if registry
+            .functions
+            .iter()
+            .any(|f| !core::ptr::eq(f.prompt, self.prompt()))
+        {
+            return Err(gpu::Error::Invalid);
+        }
+        let layout =
+            decision::rows_layout(input.experts, input.entries).map_err(|_| gpu::Error::Invalid)?;
+        let choice = decision::choice_layout(input.experts, input.entries)
+            .map_err(|_| gpu::Error::Invalid)?;
+        let entries = u64::from(rows.rows)
+            .checked_mul(u64::from(rows.top_k))
+            .ok_or(gpu::Error::Bounds)?;
+        let ranges = [
+            locate(operands, input.host, layout.host_bytes)?,
+            locate(operands, input.device, layout.device_bytes)?,
+            locate(operands, input.counts, u64::from(input.experts) * 4)?,
+            locate(operands, rows.ids, entries * 4)?,
+            locate(operands, rows.slot, entries * 4)?,
+            locate(operands, rows.src, entries * 4)?,
+            locate(operands, rows.bounds, (u64::from(input.experts) + 1) * 4)?,
+        ];
+        storage.validate()?;
+        for (i, &range) in ranges.iter().enumerate() {
+            if ranges[..i].iter().any(|&old| overlap(old, range))
+                || [storage.descriptors, storage.push, storage.signal]
+                    .iter()
+                    .any(|&private| overlap(private, range))
+            {
+                return Err(gpu::Error::Invalid);
+            }
+        }
+        let mut sequence = Sequence::new(
+            storage.descriptor_bytes,
+            storage.descriptors.address(),
+            storage.push_words,
+            &storage.windows,
+            &storage.local,
+            storage.signal.address(),
+            storage.value,
+            storage.initialize_context,
+        )?;
+        let mut failure = None;
+        let mut sink = |call: &ChoiceOp| -> core::result::Result<(), i32> {
+            let result = (|| {
+                let mut found = registry.entries.iter().filter(|e| e.index == call.role);
+                let e = found.next().ok_or(gpu::Error::Missing)?;
+                if found.next().is_some()
+                    || call.used as usize > call.args.len()
+                    || call.used != e.prepared.parameter_bytes
+                {
+                    return Err(gpu::Error::Arguments);
+                }
+                sequence.kernel(
+                    &e.prepared,
+                    e.template,
+                    &call.args[..call.used as usize],
+                    [call.grid, 1, 1],
+                    [call.block, 1, 1],
+                    call.shared,
+                )
+            })();
+            result.map_err(|e| {
+                failure = Some(e);
+                -22
+            })
+        };
+        let result = (|| {
+            if rows.choice != 0 {
+                decision::compose_choice(input, &mut sink)?;
+            }
+            decision::compose_rows(input, rows, &mut sink)
+        })();
+        if let Some(error) = failure {
+            return Err(error);
+        }
+        result.map_err(|_| gpu::Error::Invalid)?;
+        let recording = sequence.finish()?;
+        Ok(Route {
+            _model: self,
+            registry,
+            storage,
+            recording,
+            key,
+            batch,
+            operands,
+            order: input.device + layout.order,
+            flags: input.device + choice.device_flags,
+            bounds: rows.bounds,
+            slot: rows.slot,
+            source_rows: rows.src,
+        })
+    }
+}
