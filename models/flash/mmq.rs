@@ -129,7 +129,7 @@ impl<'image> Model<'image> {
             .experts()
             .format(layer)
             .map_err(|_| gpu::Error::Invalid)?;
-        if f.n != g.n || f.ff != g.ff || f.tail != 0 {
+        if f.n != g.n || f.ff != g.ff || f.tail != 0 || f.hadamard != 0 {
             return Err(gpu::Error::Unsupported);
         }
         let (kind, rows, cols) = match phase {
@@ -295,6 +295,13 @@ impl<'image> Model<'image> {
         } else {
             None
         };
+        if [weights, xq, out]
+            .into_iter()
+            .chain(fixup)
+            .any(|r| r.address() & 15 != 0)
+        {
+            return Err(gpu::Error::Invalid);
+        }
         let reads = [weights, xq, bounds, ids];
         let writes = [Some(out), fixup];
         for r in writes.iter().filter_map(|&v| v) {
@@ -424,6 +431,9 @@ impl<'image> Model<'image> {
             product(&[u64::from(p.active_rows), u64::from(cols), 4])?,
         )?;
         let output = view(p.output, q8_bytes(total, cols)?)?;
+        if (input.address() | output.address()) & 15 != 0 {
+            return Err(gpu::Error::Invalid);
+        }
         let reads = [Some(input), slots];
         for r in reads.iter().filter_map(|&v| v) {
             aliases(&[r], &[output], private, operands)?;

@@ -8,13 +8,7 @@ use super::{
     Model,
 };
 use crate::{
-    gpu::{
-        self,
-        checkpoint::MappedRange,
-        execution::Key,
-        page_tables::Mapping,
-        program::{overlap, Storage},
-    },
+    gpu::{self, checkpoint::MappedRange, execution::Key, page_tables::Mapping, program::Storage},
     Work,
 };
 type Result<T> = gpu::Result<T>;

@@ -94,9 +94,19 @@ fn active_arguments<'a>(
         );
         result.push((entry.index(), &bytes[start..end]));
         if words[10] & (1 << 16) == 0 {
+            assert_eq!(words[9] & 1, 1);
+            assert_eq!(
+                words[17], 91,
+                "only the true tail releases the native ticket"
+            );
             address = 0;
             break;
         }
+        assert_eq!(
+            words[9] & 1,
+            0,
+            "an intermediate QMD must not release the ticket"
+        );
         address = u64::from(words[12]) << 8;
     }
     assert_eq!(address, 0);
@@ -1787,6 +1797,37 @@ fn actual() {
             drain_program(&compiled, &retained, &signal);
             println!("actual Flash MMQ {phase:?} rows{m}/group{n}/CPU-units{units}: J{} grid{:?} fixup{} original kernels{}/one root/Step/post; emulated payload only",plan.entry.j,plan.grid,plan.fixup,compiled.recording().kernels);
             drop(compiled);
+            let alias = Product {
+                layer: 0,
+                phase,
+                experts: n,
+                max_rows: most,
+                units,
+                buffers: ProductBuffers {
+                    weights: request.product.buffers.weights,
+                    quantized: request.product.buffers.quantized,
+                    bounds,
+                    identity,
+                    output: MappedRange::new(
+                        &arena,
+                        request.product.buffers.quantized.address() - arena.virtual_address(),
+                        request.product.buffers.output.bytes(),
+                    )
+                    .unwrap(),
+                    fixup: Some(fixup),
+                },
+            };
+            assert!(matches!(
+                model.compile_expert_product(
+                    &alias,
+                    registry,
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    key,
+                    &work,
+                    &operands
+                ),
+                Err(gpu::Error::Invalid)
+            ));
             if plan.fixup {
                 let missing = Product {
                     buffers: ProductBuffers {
@@ -1840,6 +1881,18 @@ fn actual() {
         }
     }
     assert!(fixed > 0 && direct > 0);
+    assert!(matches!(
+        model.select_mmq(0, Phase::GateUp, 1, 1, 0),
+        Err(gpu::Error::Invalid)
+    ));
+    assert!(matches!(
+        model.select_mmq(0, Phase::GateUp, 17, 1, 1),
+        Err(gpu::Error::Invalid)
+    ));
+    assert!(matches!(
+        model.select_mmq(0, Phase::GateUp, 1, prompt.chunk() + 1, 1),
+        Err(gpu::Error::Invalid)
+    ));
 
     // Shared Expert: same original native GEMMs + swiglu_pair + scalar MMVF.
     let mut spans = Vec::new();
