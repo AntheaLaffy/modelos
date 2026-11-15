@@ -6,7 +6,8 @@ full original modules, never regenerates device instructions or launch data.
 import json
 import os
 from pathlib import Path
-from kernels.capture.image.native_image import copy_input, rotary_rows
+from kernels.capture.image.native_image import copy_input, rotary_rows, align
+from kernels.capture.image.native_descriptor import read_published, encode as encode_directory
 from kernels.capture.source_weights import Compare
 
 
@@ -66,6 +67,7 @@ def prepare(directory, sources, output):
     disk = directory/model['payload']['file']
     entries, compared = [], 0
     with disk.open('rb') as stream:
+        read_published(model, stream)
         for row in model['layout']['programs']:
             stream.seek(row['offset'])
             original = stream.read(row['bytes'])
@@ -99,9 +101,12 @@ def prepare(directory, sources, output):
         if sink.bytes != image['rope_bytes']:
             raise ValueError('Rebuilt rotary length differs from selected Image')
         padding_bytes = 0
+        directory_at = align(image['programs_offset']+image['programs_bytes'])
+        directory_end = directory_at+len(encode_directory(model))
         gaps = [(image['weights_offset']+image['weights_bytes'],image['rope_offset']),
                 (image['rope_offset']+image['rope_bytes'],image['programs_offset']),
-                (image['programs_offset']+image['programs_bytes'],image['bytes'])]
+                (image['programs_offset']+image['programs_bytes'],directory_at),
+                (directory_end,image['bytes'])]
         for start, end in gaps:
             if end < start: raise ValueError('Overlapping original model banks')
             stream.seek(start)
