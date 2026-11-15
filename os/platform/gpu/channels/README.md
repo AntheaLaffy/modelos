@@ -1,0 +1,17 @@
+# Native channel ownership
+
+`Restore::take_channels` hands off the original context set once after its
+actual whole bootstrap Step. `Channels::take` transfers an owner-assigned queue
+ID and its exact compute/copy Channel once; `take_compute` checks actual engine
+role. Every pending table is sized from that FIFO's capacity and pinned in the
+same canonical ObjectMemory. Failed construction retains all partial owners.
+
+Depends on original Context::inherit, completed Restore, original RAM pins and
+strongly-uncached PCI doorbell mappings. Shared tokenized doorbells use interior
+mutable MMIO cells under the one serialized device owner, with no overlapping
+exclusive BAR slices or second transport. No Drop frees or resets resources.
+
+Run the touched gpu_native_handoff CPU cases and kernel-feature check using
+the canonical Cargo target; they do not establish physical handoff. The public
+GPU bootstrap diagnostic checks actual entry and channel readiness. Model
+weights/code/KV initialization and native Binding remain separate fences.

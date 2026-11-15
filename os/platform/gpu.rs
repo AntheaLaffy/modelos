@@ -169,6 +169,42 @@ impl Claim {
         };
         unsafe { Bar::after_mapping(range.address, cells) }
     }
+    /// Resolve an original channel doorbell through this SAME retained UC
+    /// mapping. No guessed direct-map pointer or independent BAR mapping.
+    /// # Safety
+    /// Actual bootstrap fenced, and the one channel owner serializes posts.
+    pub(super) unsafe fn doorbell(
+        &self,
+        wanted: Range,
+    ) -> Result<crate::gpu::bootstrap::Doorbell<'_>> {
+        if !self.enabled
+            || wanted.bytes == 0
+            || wanted.bytes > isize::MAX as u64
+            || wanted.bytes & 3 != 0
+        {
+            return Err(Error::Invalid);
+        }
+        for mapping in self.mappings.iter().flatten() {
+            let actual = mapping.physical();
+            if mapping.cache() == Cache::Uncached
+                && wanted.address >= actual.address
+                && wanted
+                    .address
+                    .checked_add(wanted.bytes)
+                    .is_some_and(|end| end <= actual.address + actual.bytes)
+            {
+                let cpu = mapping
+                    .pointer()
+                    .add((wanted.address - actual.address) as usize)
+                    .cast::<UnsafeCell<u32>>();
+                return crate::gpu::bootstrap::Doorbell::after_cells(
+                    wanted.address,
+                    core::slice::from_raw_parts(cpu, (wanted.bytes / 4) as usize),
+                );
+            }
+        }
+        Err(Error::Missing)
+    }
     /// Exact-width config adapter tied to this same claimed function lifetime.
     pub fn configuration(&self) -> Result<Configuration<'_>> {
         if !self.enabled {
@@ -212,3 +248,6 @@ pub use restore::Restore;
 
 /// Actual private domain and original Memory/PTE resource ownership.
 pub mod space;
+
+/// Charged one-time handoff of the actual original compute/copy channel set.
+pub mod channels;

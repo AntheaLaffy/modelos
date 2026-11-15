@@ -40,7 +40,7 @@ static mut NEXT_SLOT: u32 = 0;
 /// device callback or raw table access may run during the closure. The caller
 /// retains every actual DMA/mapping owner through its fences or reset; this
 /// borrow is neither hardware initialization nor a permission to free early.
-pub unsafe fn with_memory<T>(run:impl FnOnce(&mut ObjectMemory<OBJECTS,RANGES>)->T)->T {
+pub unsafe fn with_memory<T>(run: impl FnOnce(&mut ObjectMemory<OBJECTS, RANGES>) -> T) -> T {
     run(&mut *core::ptr::addr_of_mut!(MEMORY))
 }
 
@@ -50,7 +50,7 @@ pub unsafe fn with_memory<T>(run:impl FnOnce(&mut ObjectMemory<OBJECTS,RANGES>)-
 /// # Safety
 /// One owner core, and only while no object is live in that region.
 pub unsafe fn add_ram(range: Range) -> crate::resources::Result<()> {
-    with_memory(|memory|memory.add_range(Tier::Ram,range))
+    with_memory(|memory| memory.add_range(Tier::Ram, range))
 }
 
 /// Bytes still free in the RAM pool, for the boot log.
@@ -58,7 +58,7 @@ pub unsafe fn add_ram(range: Range) -> crate::resources::Result<()> {
 /// # Safety
 /// Same single-owner rule as the ports.
 pub unsafe fn free_bytes() -> u64 {
-    with_memory(|memory|memory.stats(Tier::Ram).free_bytes)
+    with_memory(|memory| memory.stats(Tier::Ram).free_bytes)
 }
 
 /// A RAM object of `bytes` at `alignment`.
@@ -89,7 +89,7 @@ pub unsafe fn ram_alloc(
     if !alignment.is_power_of_two() {
         return Err(crate::resources::Error::Invalid);
     }
-    let object=with_memory(|memory|memory.allocate(kind,Tier::Ram,bytes,alignment))?;
+    let object = with_memory(|memory| memory.allocate(kind, Tier::Ram, bytes, alignment))?;
     NEXT_SLOT = NEXT_SLOT.wrapping_add(1);
     Ok(object)
 }
@@ -104,7 +104,7 @@ pub unsafe fn ram_address(id: ObjectId, need: u64) -> *mut u8 {
     if need == 0 {
         return core::ptr::null_mut();
     }
-    match with_memory(|memory|memory.get(id)) {
+    match with_memory(|memory| memory.get(id)) {
         Ok(object) if object.location.tier == Tier::Ram && object.bytes >= need => {
             object.location.address as *mut u8
         }
@@ -117,7 +117,7 @@ pub unsafe fn ram_address(id: ObjectId, need: u64) -> *mut u8 {
 /// # Safety
 /// Same single-owner rule; nothing may still map or reference the object.
 pub unsafe fn object_free(id: ObjectId) -> crate::resources::Result<()> {
-    with_memory(|memory|memory.free(id))
+    with_memory(|memory| memory.free(id))
 }
 
 /// A retained original RAM Object pin and its actual direct-map CPU alias.
@@ -180,6 +180,12 @@ impl RamBuffer {
     /// Original current Object identity; copying it does not copy this pin.
     pub fn object(&self) -> ObjectId {
         self.id
+    }
+    /// Borrow the original current-generation pin; never create another
+    /// allocation or reconstruct a pin from an address. A stable backing owner
+    /// must outlive every resource that borrows it.
+    pub(crate) fn lease(&self) -> crate::resources::Result<&crate::memory::Lease> {
+        self.lease.as_ref().ok_or(crate::resources::Error::Stale)
     }
     /// Physical RAM extent for the original DMA address resolver.
     pub fn physical(&self) -> Range {
@@ -276,34 +282,34 @@ mod tests {
     use super::*;
     use crate::resources::Error;
 
-#[test]
-fn dma_buffer_keeps_original_pin_and_separates_physical_from_direct_alias() {
-    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    unsafe {
-        add_ram(Range {
-            address: 0x90000000,
-            bytes: 0x100000,
-        })
-        .unwrap();
-        let buffer = RamBuffer::allocate(4, 4096, 4096).unwrap();
-        let id = buffer.object();
-        assert_eq!(
-            buffer.pointer() as u64,
-            0xffff_8880_0000_0000 + buffer.physical().address
-        );
-        assert_eq!(object_free(id), Err(Error::Busy));
-        assert!(with_memory(|m| m.begin_move(id, Tier::Ram, 4096)).is_err());
-        let extra = with_memory(|m| m.pin(id)).unwrap();
-        let (e, buffer) = buffer.retire().err().unwrap();
-        assert_eq!(e, Error::Busy);
-        assert!(buffer.pointer().is_null());
-        assert_eq!(object_free(id), Err(Error::Busy));
-        with_memory(|m| m.unpin(extra)).unwrap();
-        buffer.retire().ok().unwrap();
-        assert!(ram_address(id, 1).is_null());
-        assert!(RamBuffer::from_object(id, 4096).is_err());
+    #[test]
+    fn dma_buffer_keeps_original_pin_and_separates_physical_from_direct_alias() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            add_ram(Range {
+                address: 0x90000000,
+                bytes: 0x100000,
+            })
+            .unwrap();
+            let buffer = RamBuffer::allocate(4, 4096, 4096).unwrap();
+            let id = buffer.object();
+            assert_eq!(
+                buffer.pointer() as u64,
+                0xffff_8880_0000_0000 + buffer.physical().address
+            );
+            assert_eq!(object_free(id), Err(Error::Busy));
+            assert!(with_memory(|m| m.begin_move(id, Tier::Ram, 4096)).is_err());
+            let extra = with_memory(|m| m.pin(id)).unwrap();
+            let (e, buffer) = buffer.retire().err().unwrap();
+            assert_eq!(e, Error::Busy);
+            assert!(buffer.pointer().is_null());
+            assert_eq!(object_free(id), Err(Error::Busy));
+            with_memory(|m| m.unpin(extra)).unwrap();
+            buffer.retire().ok().unwrap();
+            assert!(ram_address(id, 1).is_null());
+            assert!(RamBuffer::from_object(id, 4096).is_err());
+        }
     }
-}
 
     /// One pool, one process: a test that allocates while another is mid-way
     /// sees the other's objects, so only one runs at a time.
@@ -317,7 +323,11 @@ fn dma_buffer_keeps_original_pin_and_separates_physical_from_direct_alias() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
             // The one boot pool; a test adds its own non-overlapping range.
-            add_ram(Range { address: 0x4000_0000, bytes: 0x10_0000 }).unwrap();
+            add_ram(Range {
+                address: 0x4000_0000,
+                bytes: 0x10_0000,
+            })
+            .unwrap();
             let first = ram_alloc(4, 4096, 4096).expect("a program object fits");
             let second = ram_alloc(0, 256, 64).expect("a tensor fits");
             let at = ram_address(first, 4096);
@@ -347,7 +357,11 @@ fn dma_buffer_keeps_original_pin_and_separates_physical_from_direct_alias() {
     fn a_freed_extent_is_reused_by_the_next_object() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
-            add_ram(Range { address: 0x8000_0000, bytes: 0x2000 }).unwrap();
+            add_ram(Range {
+                address: 0x8000_0000,
+                bytes: 0x2000,
+            })
+            .unwrap();
             // Other tests share this pool, so the figure is the pool's, not
             // this range's: what matters is that the extent comes back.
             let before = free_bytes();

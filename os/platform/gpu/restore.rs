@@ -36,6 +36,7 @@ pub struct Restore<'a, S: BlockQueue> {
     initialized: Initialized<'a, S>,
     metadata: Option<RamBuffer>,
     claim_failure: Option<Failure>,
+    channels_taken: bool,
     executor: Option<Executor<'a, Mapped<'a>>>,
     step: Option<Step<'a, 1, 0>>,
     booted: Option<Booted<'a, Mapped<'a>>>,
@@ -57,6 +58,7 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
             initialized,
             metadata: None,
             claim_failure: None,
+            channels_taken: false,
             executor: None,
             step: None,
             booted: None,
@@ -240,6 +242,67 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
             .as_mut()
             .ok_or(crate::gpu::Error::Missing)?
             .take_mmu()
+    }
+    /// Hand the exact original context set to ONE native channel owner.
+    /// A second handoff refuses before allocating or inspecting a FIFO. Even
+    /// partial failure retains that claim and every original resource.
+    /// # Safety
+    /// The one serialized activation owner, with all original Restore resources
+    /// retained through every inherited channel/accepted work or actual reset.
+    pub unsafe fn take_channels(
+        &mut self,
+    ) -> core::result::Result<
+        super::channels::Channels<'a>,
+        (crate::gpu::Error, Option<super::channels::Channels<'a>>),
+    > {
+        if self.channels_taken {
+            return Err((crate::gpu::Error::Busy, None));
+        }
+        if self.booted.is_none() {
+            return Err((crate::gpu::Error::Missing, None));
+        }
+        self.channels_taken = true;
+        super::channels::Channels::new(self)
+    }
+    pub(super) fn context_count(&self) -> crate::gpu::Result<usize> {
+        Ok(self
+            .booted
+            .as_ref()
+            .ok_or(crate::gpu::Error::Missing)?
+            .contexts()
+            .len())
+    }
+    pub(super) fn context(
+        &self,
+        index: usize,
+    ) -> crate::gpu::Result<crate::gpu::bootstrap::Context> {
+        self.booted
+            .as_ref()
+            .ok_or(crate::gpu::Error::Missing)?
+            .contexts()
+            .get(index)
+    }
+    pub(super) unsafe fn inherit_channel(
+        &self,
+        index: usize,
+        pending: crate::gpu::bootstrap::PendingStorage<'a>,
+    ) -> crate::gpu::Result<crate::gpu::channel::Channel<'a>> {
+        if !self.channels_taken || self.booted.is_none() {
+            return Err(crate::gpu::Error::Missing);
+        }
+        let context = self.context(index)?;
+        let resources = self
+            .metadata
+            .as_ref()
+            .ok_or(crate::gpu::Error::Missing)?
+            .pointer()
+            .cast::<Resources<'a>>();
+        // The SAME pinned Resources frame was fully initialized before Booted.
+        let claim: &'a Claim = &*(*resources).claim.as_ptr();
+        let doorbell = claim.doorbell(context.doorbell())?;
+        context
+            .inherit(self.initialized.ram(), doorbell, pending)
+            .map_err(|(error, _, _)| error)
     }
     /// Exact completed bootstrap, for the SAME GSP/channel/model resource owner.
     /// Neither its presence nor domain metadata means model weights/KV ready.

@@ -170,6 +170,7 @@ mod kernel_entry {
         let mut restore = None;
         let mut restore_done = false;
         let mut gpu_space = None;
+        let mut native_channels = None;
         loop {
             if !disk_done {
                 let polled = match disk_startup.as_mut().unwrap() {
@@ -281,6 +282,20 @@ mod kernel_entry {
                             gpu_space = Some(crate::platform::gpu::space::Space::new(gpu));
                             if matches!(gpu_space, Some(Ok(_))) {
                                 puts(c"ROLE_NATIVE_RESOURCES private_space_ready; model_image_pending\n");
+                                native_channels = Some(gpu.take_channels());
+                                match native_channels.as_ref().unwrap() {
+                                    Ok(channels) => {
+                                        puts(c"ROLE_NATIVE_RESOURCES channels_ready count=");
+                                        envelope::role_hex(channels.len() as u64);
+                                        puts(c"; model_image_pending\n");
+                                    }
+                                    Err((code, _)) => {
+                                        boot.fail(envelope::role_now_ns());
+                                        puts(c"ROLE_NATIVE_RESOURCES channels_error code=");
+                                        envelope::role_hex(*code as u64);
+                                        puts(c"; owners_retained\n");
+                                    }
+                                }
                             } else {
                                 boot.fail(envelope::role_now_ns());
                                 puts(c"ROLE_NATIVE_RESOURCES private_space_error; owners_retained code=");
@@ -335,6 +350,7 @@ mod kernel_entry {
                 }
             }
             let _retained_gpu_space = &gpu_space;
+            let _retained_native_channels = &native_channels;
             if !crate::engine::owner_loop::pass_once(envelope::role_now_ns()) {
                 core::hint::spin_loop();
             }

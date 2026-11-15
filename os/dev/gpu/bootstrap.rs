@@ -101,6 +101,11 @@ impl Context {
             Role::Compute
         }
     }
+    /// Actual hardware FIFO capacity from this same validated context record.
+    /// This sizes CPU transport metadata, never model/request storage.
+    pub fn fifo_entries(&self) -> usize {
+        self.words[27] as usize
+    }
     /// Actual original doorbell resource range; not a CPU pointer or peer bus.
     pub fn doorbell(&self) -> Range {
         Range {
@@ -169,6 +174,7 @@ impl Context {
             let bell = doorbell
                 .cpu
                 .as_ptr()
+                .cast::<u32>()
                 .cast_mut()
                 .add(((self.words[32] - doorbell.physical.address) / 4) as usize);
             let pending_range = Range {
@@ -379,13 +385,22 @@ impl<'a> PendingStorage<'a> {
 /// It is neither an allocator nor a declaration that bootstrap completed.
 pub struct Doorbell<'a> {
     physical: Range,
-    cpu: &'a mut [u32],
+    cpu: &'a [UnsafeCell<u32>],
 }
 impl<'a> Doorbell<'a> {
     /// # Safety
     /// This is the actual retained device BAR mapping and resource PA, with
     /// correct MMIO attributes and exclusive ownership through drain/reset.
     pub unsafe fn after_mapping(physical: u64, cpu: &'a mut [u32]) -> Result<Self> {
+        let cells = core::slice::from_raw_parts(cpu.as_ptr().cast::<UnsafeCell<u32>>(), cpu.len());
+        Self::after_cells(physical, cells)
+    }
+    /// Same retained strongly-uncached MMIO cells. The single device owner
+    /// serializes all tokenized channel posts; overlapping BAR references are
+    /// shared UnsafeCell views, never overlapping mutable Rust slices.
+    /// # Safety
+    /// Same actual mapping/retention and serialized-writer contract as above.
+    pub(crate) unsafe fn after_cells(physical: u64, cpu: &'a [UnsafeCell<u32>]) -> Result<Self> {
         let bytes = cpu
             .len()
             .checked_mul(size_of::<u32>())
