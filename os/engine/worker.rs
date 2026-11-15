@@ -9,7 +9,7 @@ use crate::{
 };
 use core::cell::UnsafeCell;
 use core::mem::MaybeUninit;
-use core::sync::atomic::{AtomicU8, Ordering};
+use core::sync::atomic::{AtomicU32, Ordering};
 
 /// One-time role bootstrap for production AVX2/FMA/F16C CPU code.
 ///
@@ -40,9 +40,14 @@ pub unsafe fn enable_role_fpu() -> Result<()> {
     Ok(())
 }
 
-const FREE: u8 = 0;
-const POSTED: u8 = 1;
-const DONE: u8 = 2;
+/// How long one idle wait may sleep, in TSC ticks: about 50 microseconds at
+/// 3 GHz. Short enough that a completion the word does not cover - a queue
+/// emptied elsewhere - is still noticed promptly.
+const IDLE_CYCLES: u32 = 150_000;
+
+const FREE: u32 = 0;
+const POSTED: u32 = 1;
+const DONE: u32 = 2;
 
 #[derive(Clone, Copy)]
 struct Descriptor {
@@ -63,14 +68,14 @@ enum CpuWork {
 }
 #[repr(align(64))]
 struct Slot {
-    state: AtomicU8,
+    state: AtomicU32,
     descriptor: UnsafeCell<MaybeUninit<Descriptor>>,
     completion: UnsafeCell<MaybeUninit<Completion>>,
 }
 impl Slot {
     const fn new() -> Self {
         Self {
-            state: AtomicU8::new(FREE),
+            state: AtomicU32::new(FREE),
             descriptor: UnsafeCell::new(MaybeUninit::uninit()),
             completion: UnsafeCell::new(MaybeUninit::uninit()),
         }
@@ -258,12 +263,28 @@ impl<const N: usize> Worker<'_, N> {
     }
     /// Enter on a dedicated role core with the FPU enabled and left on.
     /// Platform exceptions/idle wake policy belong to the role bootstrap.
+    ///
+    /// An empty ring waits on the slot's own state word through the platform's
+    /// bounded `UMWAIT`, so a core with nothing to do sleeps instead of
+    /// spinning. The wait is bounded in TSC ticks and the word is rechecked
+    /// after arming, so a post between the load and the sleep is not missed.
     pub fn run(&mut self, kernels: &mut impl CpuKernels) -> ! {
         loop {
             if !self.run_one(kernels) {
-                core::hint::spin_loop();
+                self.idle();
             }
         }
+    }
+    /// Wait for the next slot's state word to become `POSTED`, bounded.
+    fn idle(&self) {
+        let word = self.queue.slots[self.next].state.as_ptr();
+        // Safety: the slot lives as long as this Worker's borrow of the queue,
+        // and every publisher stores atomically, so the word stays live and
+        // coherent through the call. A spurious wake only loops again.
+        if unsafe { crate::platform::wait::mos_role_wait_word(word, POSTED, IDLE_CYCLES) } == 1 {
+            return;
+        }
+        core::hint::spin_loop();
     }
 }
 
@@ -351,6 +372,24 @@ mod tests {
             CpuPool::<1>::new(&mut none).err(),
             Some(Error::Invalid)
         );
+    }
+
+    #[test]
+    fn an_idle_worker_waits_on_its_slot_word_and_still_takes_the_next_post() {
+        let mut queue = CpuQueue::<2>::new();
+        let (mut owner, mut worker) = queue.split().unwrap();
+        let mut kernels = Kernels { calls: 0 };
+        // Idle: the wait must return without consuming anything, and a second
+        // call must also return - the word is still not POSTED.
+        worker.idle();
+        worker.idle();
+        assert!(!worker.run_one(&mut kernels));
+        assert_eq!(kernels.calls, 0);
+        // A post after the waits is still taken: the wait published no state.
+        let op = Op::Cpu { kernel: 4, args: 8192, rows: Rows { first: 0, count: 1 } };
+        assert_eq!(owner.post(Ticket { step: 9, op: 0 }, &op, &[]), Ok(Posted::Accepted));
+        assert!(worker.run_one(&mut kernels));
+        assert_eq!(kernels.calls, 1);
     }
 
     #[test]
