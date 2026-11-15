@@ -58,6 +58,15 @@ fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
             let parts=[MappedPart{source:header.weights(),mapping:&weights},MappedPart{source:header.rotary(),mapping:&rotary}];
             let model=qwen3::Model::bind(NativeBinding::new(directory,&parts).unwrap()).unwrap();
             assert_eq!((model.facts().hidden,model.facts().layers),(hidden,layers));
+            // The actual selected Image, not an engine-name table, controls
+            // token/context admission in the original paged metadata builder.
+            use modelos_core::models::qwen3::native::{vllm_attention::Shape,vllm_metadata::{Layout,Sequence}};
+            let pages=[0];let sequences=[Sequence{token_id:model.facts().vocab-1,length:1,pages:&pages}];
+            let metadata=model.paged_metadata(Shape::Decode{sequences:1},1,&sequences,&[]);
+            assert_eq!((metadata.vocabulary,metadata.context),(model.facts().vocab,model.facts().sequence));
+            let layout=Layout::for_shape(metadata.shape).unwrap();let mut staging=vec![0;layout.bytes as usize];
+            metadata.write(&mut staging).unwrap();
+
             assert_eq!(model.layer(layers-1).unwrap().qkv.source.columns,hidden);
             assert_ne!(model.layer(0).unwrap().qkv.address,model.layer(layers-1).unwrap().qkv.address);
             assert!(model.layer(layers).is_err());

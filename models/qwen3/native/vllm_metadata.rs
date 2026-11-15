@@ -4,6 +4,8 @@
 //! a dummy shape operand. Zero that owned array instead of copying stack data.
 use crate::models::qwen3::native::{vllm_attention::Shape,Error,Result};
 pub const PAGE_TOKENS:u32=16;
+/// Block-table stride of the registered FA2 Program family, not an Image
+/// context default. Longer contexts need a compatible selected Program.
 pub const PAGES_PER_SEQUENCE:u32=512;
 pub struct Sequence<'a> {
     /// Decode input token. Fresh prefill tokens come from prefill_tokens.
@@ -13,6 +15,8 @@ pub struct Sequence<'a> {
     pub pages:&'a[u32],
 }
 pub struct Metadata<'a,'b> {
+    /// Facts of the selected Image; never inferred from the backend's name.
+    pub vocabulary:u32,pub context:u32,
     pub shape:Shape,pub cache_blocks:u32,pub sequences:&'a[Sequence<'b>],
     pub prefill_tokens:&'a[u32],
 }
@@ -51,6 +55,8 @@ impl Metadata<'_,'_> {
     /// Owner retains page leases, makes writable pages private/COW as needed,
     /// orders transfer before compute, and commits KV only after its fence.
     pub fn write(&self,out:&mut[u8])->Result<Layout>{
+        if self.vocabulary==0||self.context==0{return Err(Error::Invalid);}
+        if self.context>PAGES_PER_SEQUENCE*PAGE_TOKENS{return Err(Error::Unsupported);}
         let l=Layout::for_shape(self.shape)?;
         if out.len()<l.bytes as usize{return Err(Error::Bounds);}
         if self.cache_blocks==0 || self.cache_blocks>i32::MAX as u32
@@ -61,11 +67,11 @@ impl Metadata<'_,'_> {
         if prefill {
             if self.prefill_tokens.len()!=l.rows as usize || self.sequences.iter().any(|s|
                 if chunked{s.length<per_sequence}else{s.length!=per_sequence})
-                || self.prefill_tokens.iter().any(|&t|t>=151936){return Err(Error::Invalid);}
+                || self.prefill_tokens.iter().any(|&t|t>=self.vocabulary){return Err(Error::Invalid);}
         }else if !self.prefill_tokens.is_empty(){return Err(Error::Invalid);}
         for (i,sequence) in self.sequences.iter().enumerate() {
-            if sequence.length==0 || sequence.length>8192 || sequence.pages.len()>PAGES_PER_SEQUENCE as usize
-                || (!prefill && sequence.token_id>=151936){return Err(Error::Invalid);}
+            if sequence.length==0 || sequence.length>self.context || sequence.pages.len()>PAGES_PER_SEQUENCE as usize
+                || (!prefill && sequence.token_id>=self.vocabulary){return Err(Error::Invalid);}
             let used=sequence.length.div_ceil(PAGE_TOKENS)as usize;
             if sequence.pages.len()<used{return Err(Error::Bounds);}
             if sequence.pages[..used].iter().any(|&p|p>=self.cache_blocks){return Err(Error::Bounds);}

@@ -28,7 +28,7 @@ fn chunk_metadata_retains_history_but_writes_only_current_absolute_positions(){
   let seq=[Sequence{token_id:0,length,pages:&pages}];let tokens=(100..100+rows).collect::<Vec<_>>();
   let shape=Shape::ChunkedPrefill{tokens:rows};let l=Layout::for_shape(shape).unwrap();
   let mut out=vec![0xa5;l.bytes as usize+16];
-  Metadata{shape,cache_blocks:2048,sequences:&seq,prefill_tokens:&tokens}.write(&mut out).unwrap();
+  Metadata{vocabulary:151936,context:8192,shape,cache_blocks:2048,sequences:&seq,prefill_tokens:&tokens}.write(&mut out).unwrap();
   assert_eq!(word(&out,l.query_cu),0);assert_eq!(word(&out,l.query_cu+4),rows);
   assert_eq!(word(&out,l.used_key),length);assert_eq!(word(&out,l.key_cu),0);
   for i in 0..rows{
@@ -46,10 +46,10 @@ fn invalid_chunk_or_old_fresh_contract_cannot_publish_partial_metadata(){
  let pages=(0..512).collect::<Vec<_>>();let tokens=vec![1u32;2048];
  for(rows,length)in[(43,42),(43,8193),(0,128),(2049,4096)]{
   let seq=[Sequence{token_id:0,length,pages:&pages}];let mut out=vec![0xa5;65536];let old=out.clone();
-  assert!(Metadata{shape:Shape::ChunkedPrefill{tokens:rows},cache_blocks:2048,sequences:&seq,
+  assert!(Metadata{vocabulary:151936,context:8192,shape:Shape::ChunkedPrefill{tokens:rows},cache_blocks:2048,sequences:&seq,
    prefill_tokens:&tokens[..rows.min(2048)as usize]}.write(&mut out).is_err());assert_eq!(out,old);
  }
  let seq=[Sequence{token_id:0,length:171,pages:&pages}];let mut out=vec![0xa5;65536];let old=out.clone();
- assert!(Metadata{shape:Shape::Prefill{tokens:43},cache_blocks:2048,sequences:&seq,prefill_tokens:&tokens[..43]}.write(&mut out).is_err());
+ assert!(Metadata{vocabulary:151936,context:8192,shape:Shape::Prefill{tokens:43},cache_blocks:2048,sequences:&seq,prefill_tokens:&tokens[..43]}.write(&mut out).is_err());
  assert_eq!(out,old);
 }

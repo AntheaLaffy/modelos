@@ -8,7 +8,7 @@ fn fresh_prefill_maps_actual_tokens_positions_and_paged_slots(){
     for rows in [1u32,7,43,128,2048] {
         let pages=(0..rows.div_ceil(16)).map(|i|(i*3+7)%512).collect::<Vec<_>>();let tokens=(0..rows).map(|i|(i*17)%151936).collect::<Vec<_>>();
         let seq=[Sequence{token_id:0,length:rows,pages:&pages}];
-        let m=Metadata{shape:Shape::Prefill{tokens:rows},cache_blocks:512,sequences:&seq,prefill_tokens:&tokens};
+        let m=Metadata{vocabulary:151936,context:8192,shape:Shape::Prefill{tokens:rows},cache_blocks:512,sequences:&seq,prefill_tokens:&tokens};
         let expected=Layout::for_shape(m.shape).unwrap();let mut out=vec![0xa5;expected.bytes as usize+16];
         let start=std::time::Instant::now();let l=m.write(&mut out).unwrap();eprintln!("ONE CPUmetadata rows={} bytes={} ns={} (not GPU/request time)",rows,l.bytes,start.elapsed().as_nanos());
         assert_eq!(l,expected);assert_eq!(word(&out,l.query_cu),0);assert_eq!(word(&out,l.query_cu+4),rows);
@@ -24,7 +24,7 @@ fn decode_lengths_include_current_row_and_allow_shared_readonly_prefixes(){
     for rows in [1,16] {
         let tables=(0..rows).map(|i|vec![0,i+1]).collect::<Vec<_>>(); // shared old page, distinct writable page
         let seq=tables.iter().enumerate().map(|(i,p)|Sequence{token_id:i as u32,length:17,pages:p}).collect::<Vec<_>>();
-        let m=Metadata{shape:Shape::Decode{sequences:rows},cache_blocks:512,sequences:&seq,prefill_tokens:&[]};
+        let m=Metadata{vocabulary:151936,context:8192,shape:Shape::Decode{sequences:rows},cache_blocks:512,sequences:&seq,prefill_tokens:&[]};
         let l=Layout::for_shape(m.shape).unwrap();let mut out=vec![0xa5;l.bytes as usize];let start=std::time::Instant::now();m.write(&mut out).unwrap();
         eprintln!("ONE CPUmetadata rows={} bytes={} ns={} (not GPU/request time)",rows,l.bytes,start.elapsed().as_nanos());
         for row in 0..rows{assert_eq!(word(&out,l.ids+row*4),row);assert_eq!(wide(&out,l.positions+row*8),16);
@@ -39,18 +39,18 @@ fn invalid_data_and_aliasing_writes_leave_all_staging_unchanged(){
     for(token,length,pages,blocks)in[(151936,1,vec![0],512),(0,0,vec![0],512),
         (0,8193,vec![0;513],512),(0,17,vec![0],512),(0,1,vec![512],512),(0,1,vec![0],0)] {
         let seq=[Sequence{token_id:token,length,pages:&pages}];
-        assert!(Metadata{shape,cache_blocks:blocks,sequences:&seq,prefill_tokens:&[]}.write(&mut out).is_err());assert_eq!(out,original);
+        assert!(Metadata{vocabulary:151936,context:8192,shape,cache_blocks:blocks,sequences:&seq,prefill_tokens:&[]}.write(&mut out).is_err());assert_eq!(out,original);
     }
     let pages=(0..8).collect::<Vec<_>>();let seq=[Sequence{token_id:0,length:128,pages:&pages}];let tokens=vec![0;128];
-    let valid=Metadata{shape:Shape::Prefill{tokens:128},cache_blocks:512,sequences:&seq,prefill_tokens:&tokens};
+    let valid=Metadata{vocabulary:151936,context:8192,shape:Shape::Prefill{tokens:128},cache_blocks:512,sequences:&seq,prefill_tokens:&tokens};
     let mut small=vec![0xa5;Layout::for_shape(valid.shape).unwrap().bytes as usize-1];let before=small.clone();
     assert!(valid.write(&mut small).is_err());assert_eq!(small,before);
     let duplicate=vec![0;8];let badseq=[Sequence{token_id:0,length:128,pages:&duplicate}];
     assert!(Metadata{sequences:&badseq,..valid}.write(&mut out).is_err());assert_eq!(out,original);
     let pages=[0];let collision=(0..16).map(|_|Sequence{token_id:0,length:1,pages:&pages}).collect::<Vec<_>>();
-    assert!(Metadata{shape:Shape::Decode{sequences:16},cache_blocks:512,sequences:&collision,prefill_tokens:&[]}.write(&mut out).is_err());assert_eq!(out,original);
+    assert!(Metadata{vocabulary:151936,context:8192,shape:Shape::Decode{sequences:16},cache_blocks:512,sequences:&collision,prefill_tokens:&[]}.write(&mut out).is_err());assert_eq!(out,original);
     // One2048-token prefill never means sixteen independent128-token prompts.
-    assert!(Metadata{shape:Shape::Prefill{tokens:2048},cache_blocks:512,sequences:&collision,prefill_tokens:&tokens}.write(&mut out).is_err());assert_eq!(out,original);
+    assert!(Metadata{vocabulary:151936,context:8192,shape:Shape::Prefill{tokens:2048},cache_blocks:512,sequences:&collision,prefill_tokens:&tokens}.write(&mut out).is_err());assert_eq!(out,original);
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn packed_metadata_resets_positions_and_isolates_all_writable_pages() {
         let pages=(0..16).map(|i|(0..rows.div_ceil(16)).map(|j|i*16+j).collect::<Vec<_>>()).collect::<Vec<_>>();
         let seq=pages.iter().map(|p|Sequence{token_id:0,length:rows,pages:p}).collect::<Vec<_>>();
         let tokens=(0..16).flat_map(|i|vec![100+i;rows as usize]).collect::<Vec<_>>();
-        let m=Metadata{shape:Shape::PackedPrefill{tokens_per_sequence:rows},cache_blocks:512,sequences:&seq,prefill_tokens:&tokens};
+        let m=Metadata{vocabulary:151936,context:8192,shape:Shape::PackedPrefill{tokens_per_sequence:rows},cache_blocks:512,sequences:&seq,prefill_tokens:&tokens};
         let l=Layout::for_shape(m.shape).unwrap();let mut out=vec![0xa5;l.bytes as usize+16];m.write(&mut out).unwrap();
         assert!(l.bytes<=131072);assert_eq!(l.sequences,16);
         for i in 0..16u32 {
@@ -74,4 +74,21 @@ fn packed_metadata_resets_positions_and_isolates_all_writable_pages() {
         let shared=seq.iter().map(|_|Sequence{token_id:0,length:rows,pages:&pages[0]}).collect::<Vec<_>>();
         let old=out.clone();assert!(Metadata{sequences:&shared,..m}.write(&mut out).is_err());assert_eq!(out,old);
     }
+}
+
+#[test]
+fn image_vocabulary_and_context_control_admission_before_any_staging_write(){
+    let pages=[0u32];let sequences=[Sequence{token_id:32767,length:1,pages:&pages}];
+    let metadata=Metadata{vocabulary:32768,context:16,shape:Shape::Decode{sequences:1},cache_blocks:1,sequences:&sequences,prefill_tokens:&[]};
+    let l=Layout::for_shape(metadata.shape).unwrap();let mut staging=vec![0xa5;l.bytes as usize];
+    metadata.write(&mut staging).unwrap();let before=staging.clone();
+    assert!(Metadata{vocabulary:32767,..metadata}.write(&mut staging).is_err());assert_eq!(staging,before);
+    let long=[Sequence{token_id:1,length:17,pages:&pages}];
+    assert!(Metadata{sequences:&long,..metadata}.write(&mut staging).is_err());assert_eq!(staging,before);
+    assert!(Metadata{vocabulary:0,..metadata}.write(&mut staging).is_err());assert_eq!(staging,before);
+    assert!(Metadata{context:0,..metadata}.write(&mut staging).is_err());assert_eq!(staging,before);
+    // This compiler Program family has a finite page-table stride. A larger
+    // model is refused here until a matching Program/layout is selected.
+    assert_eq!(Metadata{context:8193,..metadata}.write(&mut staging),Err(native::Error::Unsupported));
+    assert_eq!(staging,before);
 }
