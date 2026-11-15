@@ -5,6 +5,13 @@ const TEST_ROWS:usize=128;
 struct TestInstance<E:Engine> {instance:Box<Instance<E>>,_workspace:Box<[u64]>}
 impl<E:Engine> core::ops::Deref for TestInstance<E> {type Target=Instance<E>;fn deref(&self)->&Self::Target{&self.instance}}
 impl<E:Engine> core::ops::DerefMut for TestInstance<E> {fn deref_mut(&mut self)->&mut Self::Target{&mut self.instance}}
+/// A completed activation Step: the proof `complete_activation` requires.
+struct Fenced;
+impl ActivationStep for Fenced {
+    fn activation_id(&self)->u64 {1}
+    fn activation_batch_empty(&self)->bool {true}
+    fn activation_state(&self)->ActivationState {ActivationState::Complete}
+}
 fn load_instance<E: Engine>(image: Image, engine: E, policy: Policy) -> Result<TestInstance<E>> {
     let layout=InstanceWorkspaceLayout::for_image(&image)?;
     let mut arena=self::std::vec![0u64;(layout.bytes+7)/8].into_boxed_slice();
@@ -12,7 +19,11 @@ fn load_instance<E: Engine>(image: Image, engine: E, policy: Policy) -> Result<T
     unsafe {
         let workspace=InstanceWorkspace::bind(&image,arena.as_mut_ptr().cast(),arena.len()*8)?;
         Instance::load_into(storage.as_mut_ptr(),image,engine,policy,workspace)?;
-        Ok(TestInstance{instance:storage.assume_init(),_workspace:arena})
+        let mut instance=storage.assume_init();
+        // Registration is not readiness: every test that admits a Request
+        // holds an activated Instance, as the owner does after its fence.
+        instance.complete_activation(&Fenced)?;
+        Ok(TestInstance{instance,_workspace:arena})
     }
 }
 #[derive(Default)]
@@ -864,6 +875,23 @@ fn instance_workspace_rejects_truncation_and_uses_actual_zero_byte_envelope() {
     assert_eq!(c.request_capacity(),0);assert_eq!(c.admission_capacity(),0);
     assert_eq!(c.admit(admission(1,1),&[1]),Err(Error::Capacity));assert_eq!(c.advance(&mut []),Ok(0));
     c.quiesce().unwrap();c.retire().unwrap();
+}
+
+#[test]
+fn a_registered_instance_is_not_ready_until_its_activation_step_fences() {
+    // The owner's own path from registration: post the engine's empty-batch
+    // placement Step, then publish Ready only when that Step fenced.
+    let mut c = instance(Policy::Deadline, 1);
+    c.quiesce().unwrap();
+    c.retain().unwrap();
+    // Back to the state registration leaves: no activation ticket, closed.
+    c.state = InstanceState::Activating;
+    assert_eq!(c.admit(admission(1, 0), &[1, 2]), Err(Error::State),
+        "a registered but unfenced Instance admits nothing");
+    c.activate().unwrap();
+    assert_eq!(c.state, InstanceState::Restoring, "the Step is in flight");
+    assert_eq!(c.poll_placement().unwrap(), true);
+    assert_eq!(c.state, InstanceState::Ready);
 }
 
 #[test]

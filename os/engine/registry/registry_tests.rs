@@ -89,7 +89,8 @@ fn a_typed_instance_is_created_with_no_context_at_all() {
         // The registry is process-wide, so leave it as this test found it:
         // with no live Requests a typed Instance drains at once, then retires.
         let instance = get(id).unwrap();
-        assert_eq!(instance.state(), InstanceState::Ready);
+        // Registered, not ready: no activation Step has fenced yet.
+        assert_eq!(instance.state(), InstanceState::Activating);
         instance.quiesce().unwrap();
         instance.retire().unwrap();
         destroy(id).expect("a retired typed Instance is destroyable");
@@ -98,9 +99,10 @@ fn a_typed_instance_is_created_with_no_context_at_all() {
 
 
 #[test]
-fn an_instance_created_from_an_image_alone_is_ready() {
-    // The boot's typed path: header, name and weight bytes in; a ready
-    // Instance out, with no context anywhere in between.
+fn an_instance_created_from_an_image_alone_awaits_its_activation() {
+    // The boot's typed path: header, name and weight bytes in; a registered
+    // Instance out, with no context anywhere in between - and no claim of
+    // readiness, which needs an activation fence this path does not run.
     let header = crate::image::Envelope {
         key:17,bytes: 1 << 20, layers: 8, hidden: 512, kv_heads: 2, vocab: 1000,
         family: 1, programs: 12, sequence: 32, output: 16, batch: 2, rows: 4,

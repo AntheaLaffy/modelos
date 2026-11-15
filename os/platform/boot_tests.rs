@@ -214,13 +214,43 @@ mod image_stage {
         unsafe {
             let (id, name) = super::super::create_image(page, directory, disk, crate::Policy::Deadline)
                 .expect("a page and its directory are all the boot has");
-            // The Instance it created is registered, ready, and named by the
-            // Image rather than by the caller.
+            // Registered and named by the Image rather than by the caller -
+            // and not yet ready: this stage parses and binds, while readiness
+            // follows the activation Step that copies the weights and opens
+            // the channel.
             let instance = crate::engine::owner::registry::get(id).expect("it is registered");
             assert_eq!(&name[..5], b"model");
             assert_eq!(instance.image().identity().layout, 77);
             assert_eq!(instance.image().bounds().max_batch, 2);
             assert_eq!(instance.policy(), crate::Policy::Deadline);
+            assert_eq!(
+                instance.state(),
+                crate::engine::objects::InstanceState::Activating
+            );
+            // The fence that publishes readiness must be a real completion;
+            // a pending or absent one keeps the Instance closed.
+            struct Step(crate::engine::objects::ActivationState);
+            impl crate::engine::objects::ActivationStep for Step {
+                fn activation_id(&self) -> u64 { 1 }
+                fn activation_batch_empty(&self) -> bool { true }
+                fn activation_state(&self) -> crate::engine::objects::ActivationState { self.0 }
+            }
+            use crate::engine::objects::ActivationState;
+            assert_eq!(
+                instance.complete_activation(&Step(ActivationState::Pending)),
+                Err(crate::Error::State),
+                "a pending fence must not publish readiness"
+            );
+            assert_eq!(
+                instance.state(),
+                crate::engine::objects::InstanceState::Activating
+            );
+            let instance = crate::engine::owner::registry::get(id).unwrap();
+            instance.complete_activation(&Step(ActivationState::Complete)).unwrap();
+            assert_eq!(
+                instance.state(),
+                crate::engine::objects::InstanceState::Ready
+            );
             instance.quiesce().unwrap();
             instance.retire().unwrap();
             crate::engine::owner::registry::destroy(id).unwrap();

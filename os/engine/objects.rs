@@ -23,6 +23,11 @@ pub enum ImageState {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InstanceState {
+    /// Built from an Image and registered, but no activation Step has fenced
+    /// yet: the weights, initial state and channel that Requests need are not
+    /// proven. Codex: `native=None` with a null context is not a fenced
+    /// activation, so an Instance in this state admits nothing.
+    Activating,
     Ready,
     Quiescing,
     Drained,
@@ -570,7 +575,11 @@ impl<E: Engine> Instance<E> {
         engine.bind_batch_storage(workspace.posted.as_mut_ptr(),workspace.slots);
         core::ptr::addr_of_mut!((*storage).image).write(image);
         core::ptr::addr_of_mut!((*storage).engine).write(engine);
-        core::ptr::addr_of_mut!((*storage).state).write(InstanceState::Ready);
+        // Registration is not readiness. The Instance admits nothing until an
+        // activation Step has fenced: the C's ready publish followed the
+        // weights, initial state and channel, and a typed Instance with no
+        // channel yet is exactly what `Activating` records.
+        core::ptr::addr_of_mut!((*storage).state).write(InstanceState::Activating);
         core::ptr::addr_of_mut!((*storage).policy).write(policy);
         core::ptr::addr_of_mut!((*storage).costs).write(crate::engine::policy::Costs::default());
         core::ptr::addr_of_mut!((*storage).requests).write(workspace.requests);
@@ -745,7 +754,12 @@ impl<E: Engine> Instance<E> {
         crate::engine::policy::route_cheapest(Some(&self.costs))
     }
     pub fn activate(&mut self) -> Result<()> {
-        if self.state != InstanceState::Retained || self.activation.is_some() {
+        // A just-registered Instance activates from `Activating`; one that was
+        // parked activates from `Retained`. Both post the engine's own
+        // empty-batch placement Step, which is the fence readiness waits on.
+        if !matches!(self.state, InstanceState::Retained | InstanceState::Activating)
+            || self.activation.is_some()
+        {
             return Err(Error::State);
         }
         if self.prefix.is_some() { self.engine.invalidate_prefix()?; }
@@ -764,11 +778,42 @@ impl<E: Engine> Instance<E> {
         self.state = InstanceState::Restoring;
         Ok(())
     }
+    /// Publish readiness after an activation Step has fenced.
+    ///
+    /// Registration writes `Activating`, not `Ready`. The C set ready after
+    /// the weights, initial state and channel were proven; for a typed
+    /// Instance those arrive through this call, which is made only when the
+    /// caller holds that proof - the device's own completion, not the fact
+    /// that an Image was parsed.
+    pub fn complete_activation(&mut self, step: &impl ActivationStep) -> Result<()> {
+        if self.state != InstanceState::Activating || self.activation.is_some() {
+            return Err(Error::State);
+        }
+        if !step.activation_batch_empty() || step.activation_id() == 0 {
+            return Err(Error::Invalid);
+        }
+        match step.activation_state() {
+            ActivationState::Pending => Err(Error::State),
+            ActivationState::Complete => {
+                self.state = InstanceState::Ready;
+                Ok(())
+            }
+            ActivationState::Cancelled => Err(Error::State),
+            ActivationState::Failed(error) => {
+                self.state = InstanceState::Failed;
+                Err(error)
+            }
+            ActivationState::Quarantined => {
+                self.state = InstanceState::Failed;
+                Err(Error::Quarantined)
+            }
+        }
+    }
     pub fn poll_placement(&mut self) -> Result<bool> {
         if !self.engine_activation
             || !matches!(
                 self.state,
-                InstanceState::Parking | InstanceState::Restoring
+                InstanceState::Parking | InstanceState::Restoring | InstanceState::Activating
             )
         {
             return Err(Error::State);
@@ -1562,6 +1607,12 @@ impl<E: Engine> Instance<E> {
         }
     }
     pub fn quiesce(&mut self) -> Result<()> {
+        // An Instance that never activated holds no Request: admission is
+        // closed until the fence, so it drains at once rather than leaking.
+        if self.state == InstanceState::Activating && self.accounting.live == 0 {
+            self.state = InstanceState::Drained;
+            return Ok(());
+        }
         if self.state != InstanceState::Ready {
             return Err(Error::State);
         }
