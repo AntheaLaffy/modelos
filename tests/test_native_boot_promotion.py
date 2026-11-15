@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from serve.image.native_boot import promote
+from kernels.capture.native import promote
 
 class NativeBootPromotion(unittest.TestCase):
     def test_existing_base_and_raw_survive_success_and_rejected_update(self):

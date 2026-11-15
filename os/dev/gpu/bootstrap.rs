@@ -508,3 +508,6 @@ pub mod execution;
 
 /// Retained actual RAM/BAR ports and the same live GSP ring.
 pub mod ports;
+
+/// Original hardware facts and actual PCI resource admission.
+pub mod hardware;

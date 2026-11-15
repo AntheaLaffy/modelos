@@ -135,6 +135,7 @@ pub struct Program<'a> {
     owner: Owner,
     domain: Domain,
     root: (u64, u64),
+    hardware: Option<super::hardware::Facts>,
 }
 impl<'a> Program<'a> {
     /// Reject malformed/unsupported operations BEFORE a device can mutate RAM
@@ -144,6 +145,7 @@ impl<'a> Program<'a> {
         let contexts = Contexts::parse(tape)?;
         let (mut at, mut tx, mut rx) = (0, 0, 0);
         let (mut owner, mut domain, mut root) = (None, None, None);
+        let mut hardware = None;
         let (mut ready, mut ended, mut timer, mut ring) = (false, false, false, false);
         while at < tape.len() {
             let (k, a, v, p, next) = record(tape, at)?;
@@ -151,6 +153,12 @@ impl<'a> Program<'a> {
                 return Err(Error::Invalid);
             }
             match k {
+                33 => {
+                    if at != 0 || hardware.is_some() || a != 0 || v != 0 {
+                        return Err(Error::Invalid);
+                    }
+                    hardware = Some(super::hardware::Facts::parse(p)?);
+                }
                 0 => {
                     if !ready || next != tape.len() || !p.is_empty() || a != 0 || v != 0 {
                         return Err(Error::Invalid);
@@ -322,6 +330,19 @@ impl<'a> Program<'a> {
         {
             return Err(Error::Invalid);
         }
+        if let Some(f) = hardware {
+            if owner.vram().address + owner.vram().bytes > f.vram_bytes() {
+                return Err(Error::Bounds);
+            }
+            let mut offset = 0;
+            while offset < tape.len() {
+                let (k, _, _, p, next) = record(tape, offset)?;
+                if k == 11 && w64(p, 0) != f.bdf() as u64 {
+                    return Err(Error::Stale);
+                }
+                offset = next;
+            }
+        }
         Ok(Self {
             tape,
             contexts,
@@ -330,6 +351,7 @@ impl<'a> Program<'a> {
             owner,
             domain,
             root: root.unwrap(),
+            hardware,
         })
     }
     /// Exact caller-charged TX and RX scratch capacities (bytes).
@@ -340,28 +362,38 @@ impl<'a> Program<'a> {
     pub fn contexts(&self) -> &Contexts<'a> {
         &self.contexts
     }
+    /// Original typed hardware identity, absent on legacy diagnostic tapes.
+    /// A real resource factory must refuse absence; it cannot guess a GPU.
+    pub fn hardware(&self) -> Option<super::hardware::Facts> {
+        self.hardware
+    }
     fn admit<H: Hardware>(&self, h: &H) -> Result<()> {
+        self.visit_accesses(|a| h.admit(a))
+    }
+    /// Visit the SAME exact address requirements used by execution admission.
+    /// Resource discovery can size its mappings without a fake Hardware port.
+    pub fn visit_accesses(&self, mut visit: impl FnMut(Access) -> Result<()>) -> Result<()> {
         let mut at = 0;
         while at < self.tape.len() {
             let (k, a, v, p, next) = record(self.tape, at)?;
-            let mem = |s, address, bytes| {
-                h.admit(Access::Memory {
+            let mut mem = |s, address, bytes| {
+                visit(Access::Memory {
                     space: s,
                     address,
                     bytes,
                 })
             };
             match k {
-                1 | 2 | 7 | 17 => h.admit(Access::Register(a))?,
+                1 | 2 | 7 | 17 => visit(Access::Register(a))?,
                 3 => mem(Space::Ram, a, p.len() as u64)?,
                 13 => mem(Space::PhysicalBarOrRam, a, p.len() as u64)?,
                 23 => mem(Space::Vram, a, p.len() as u64)?,
                 6 => {
                     for a in [0x118f58, 0x118f54, 0x118df8, 0x118df4] {
-                        h.admit(Access::Register(a))?;
+                        visit(Access::Register(a))?;
                     }
                 }
-                11 => h.admit(Access::Pci {
+                11 => visit(Access::Pci {
                     bdf: w64(p, 0),
                     offset: a,
                     width: v,
@@ -369,16 +401,16 @@ impl<'a> Program<'a> {
                 14 => {
                     mem(Space::PhysicalBarOrRam, a, 4)?;
                     for a in [0xbb0084, 0xbb0080] {
-                        h.admit(Access::Register(a))?;
+                        visit(Access::Register(a))?;
                     }
                 }
                 16 => {
                     mem(Space::Ram, a, v)?;
-                    h.admit(Access::Register(0))?;
+                    visit(Access::Register(0))?;
                 }
                 18 => mem(Space::Bar, a, p.len() as u64)?,
                 19 => mem(Space::Bar, a, v)?,
-                20 => h.admit(Access::Register(0xb8300c))?,
+                20 => visit(Access::Register(0xb8300c))?,
                 24 => {
                     mem(
                         if w64(p, 16) == 1 {
@@ -410,7 +442,7 @@ impl<'a> Program<'a> {
             at = next;
         }
         for a in [0x110c00, 0x110c04, 0x110c80, 0x110c84, 0xb830b0] {
-            h.admit(Access::Register(a))?;
+            visit(Access::Register(a))?;
         }
         Ok(())
     }
@@ -710,7 +742,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
                 self.part += n;
                 self.part as u64 == bytes
             }
-            27 | 29 | 30 | 31 => true,
+            27 | 29 | 30 | 31 | 33 => true,
             28 => {
                 let actual = self.domain.finish(self.program.root)?;
                 if actual != self.program.domain {

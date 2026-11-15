@@ -99,7 +99,7 @@ def graph_images(inputs,native):
 
 
 def image(build,inputs,rows,tokenizer,graphs):
-    from serve.image.native_boot import prepare_program
+    from kernels.capture.native import prepare_program
     from serve.image.disk import prepare,retire_superseded
     from serve.image.boot_memory import required_memory_mib
     plan,_,boot=prepare_program(inputs["native_boot"],build/"boot")

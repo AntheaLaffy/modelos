@@ -416,15 +416,22 @@ def emit(directory, output, parameters=None):
             )
     if not 0 < params["gpu_id"] <= 0xFFFF or not 0 < params["vram_bytes"] <= 1 << 40:
         raise ValueError("Invalid GPU identity/capacity")
+    if any(not isinstance(params[n], int) or not 0 < params[n] < 1 << 64 or params[n] & 4095
+           for n in ("bar0", "bar2")) or params["bar0"] == params["bar2"]:
+        raise ValueError("Invalid GPU BAR parameters")
     if params["plan_base"] & 4095 or not 0 < params["plan_base"] < 32 << 30:
         raise ValueError("Invalid reserved plan base")
     output.parent.mkdir(parents=True, exist_ok=True)
     counts = collections.Counter()
+    bdf = None
     with (
         (directory / "data.bin").open("rb") as blobs,
         gzip.open(directory / "instructions.jsonl.gz", "rt") as code,
         output.open("wb") as stream,
     ):
+        # Fixed typed metadata, not a captured response or a device operation.
+        # Fill it only after inspecting all original PCI records below.
+        stream.write(bytes(OP.size + 7 * 8))
         for line in code:
             key, address, value, content = json.loads(line)
             definition = manifest["catalog"][key]
@@ -460,6 +467,15 @@ def emit(directory, output, parameters=None):
 
             data = load(content)
             kind = definition["kind"]
+            if kind == 33:
+                raise ValueError("Hardware facts must have one canonical producer")
+            if kind == 11:
+                if len(data) != 16:
+                    raise ValueError("Invalid original PCI record")
+                actual, _ = struct.unpack("<QQ", data)
+                if actual > 0xFFFF or bdf is not None and actual != bdf:
+                    raise ValueError("Different PCI function in named program")
+                bdf = actual
             if kind == 29:
                 physical, size = struct.unpack_from("<QQ", data, 8)
                 if physical + size > params["vram_bytes"]:
@@ -467,13 +483,19 @@ def emit(directory, output, parameters=None):
             stream.write(OP.pack(kind, len(data), address, value))
             stream.write(data)
             counts[key] += 1
+        if bdf is None:
+            raise ValueError("Missing original PCI function")
+        stream.seek(0)
+        stream.write(OP.pack(33, 7 * 8, 0, 0))
+        stream.write(struct.pack("<7Q", 1, 0x10DE, params["gpu_id"], bdf,
+                                 params["bar0"], params["bar2"], params["vram_bytes"]))
     if counts != manifest["counts"]:
         raise ValueError("Named instruction count changed")
     report = dict(
-        operations=sum(counts.values()),
-        explained=sum(n for k, n in counts.items() if manifest["catalog"][k]["explained"]),
+        operations=1 + sum(counts.values()),
+        explained=1 + sum(n for k, n in counts.items() if manifest["catalog"][k]["explained"]),
         parameters=params,
-        phases={},
+        phases={"hardware-identity": dict(operations=1, unexplained=0)},
         bytes=output.stat().st_size,
         rm_commit=manifest["rm_commit"],
         producer_commit=manifest.get("producer_commit"),
