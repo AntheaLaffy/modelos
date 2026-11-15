@@ -8,8 +8,8 @@ import json
 from pathlib import Path
 
 from serve.image.native_programs import pack
-from serve.kernels import inventory
-from serve.kernels.entry_identity import fingerprint
+from kernels.capture.recording import inventory
+from kernels.capture.recording.entry_identity import fingerprint
 
 
 def collect(capture, report, *, infer_entries=False):

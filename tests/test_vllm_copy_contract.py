@@ -5,8 +5,8 @@ from pathlib import Path
 import re
 import subprocess
 import unittest
-from serve.kernels.entry_identity import attributes
-from serve.kernels.inventory import elf_sections
+from kernels.capture.recording.entry_identity import attributes
+from kernels.capture.recording.inventory import elf_sections
 
 HEADERS = {'ATen/cuda/detail/OffsetCalculator.cuh': '43c3bed0df5e04f4e7483ae6310ef1bc574cbf229e07f220eefae280edddbb1e', 'ATen/cuda/detail/IntegerDivider.cuh': 'a8e45106f2d3271239e3fafb4b5fd89fb1dfb72b22ccd5ad28a491cac107cd5b', 'ATen/native/cuda/CUDALoops.cuh': '105b8ef6c0e676af72ae40ed2e5bbb673bed8620228088b1633c381f8d5ffc17'}
 

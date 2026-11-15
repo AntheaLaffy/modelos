@@ -15,7 +15,7 @@ PARAMETER_BASE = 0x380
 def heads(config):
     if not config:
         return set()
-    from serve.kernels.inventory import elf_sections, parameter_layout
+    from kernels.capture.recording.inventory import elf_sections, parameter_layout
     source = config['wait_program']
     sections, _ = elf_sections(Path(source['module']))
     entry = source['entry']

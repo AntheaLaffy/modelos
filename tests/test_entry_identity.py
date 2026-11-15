@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from serve.kernels.entry_identity import fingerprint
+from kernels.capture.recording.entry_identity import fingerprint
 from serve.image import native_vllm
 
 

@@ -4,7 +4,7 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from tools.paths import paths
 
 
@@ -16,7 +16,7 @@ import shutil
 import urllib.request
 
 SITE=Path(paths['venvs']/'perf-sglang/lib/python3.12/site-packages')
-REPO=Path(__file__).resolve().parents[2]
+REPO=Path(__file__).resolve().parents[3]
 COMMIT='297e54fd105e974cdf401e5b4d20253a22c16f90'
 FILES=[
  'sglang/kernels/ops/activation/softcap.py',
@@ -46,7 +46,7 @@ FILES=[
 def main():
     records={row[0]:row[1] for distribution in ('sglang-0.5.23','flashinfer_python-0.7.2')
              for row in csv.reader((SITE/(distribution+'.dist-info/RECORD')).open())}
-    destination=REPO/'serve/kernels/upstream'
+    destination=REPO/'kernels/capture/recording/upstream'
     destination.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(SITE/'sglang-0.5.23.dist-info/licenses/LICENSE',destination/'LICENSE.sglang')
     shutil.copyfile(SITE/'flashinfer_python-0.7.2.dist-info/licenses/LICENSE',destination/'LICENSE.flashinfer')
@@ -89,14 +89,14 @@ def main():
         name=str(Path(row['installed_path']).relative_to(SITE))
         lines.append(f"| [{name}](../../{row['copied_path']}) | `{row['upstream_commit']}` | Apache-2.0; original notices retained; no patch |")
     lines += ['', 'Full upstream paths, fetch results and exact upstream comparisons are in [sources.json](sources.json).', '',
-        'Copied package licenses: [SGLang](../../serve/kernels/upstream/LICENSE.sglang), [FlashInfer](../../serve/kernels/upstream/LICENSE.flashinfer). Files without an individual header retain their original bytes and the package license.', '',
+        'Copied package licenses: [SGLang](../../kernels/capture/recording/upstream/LICENSE.sglang), [FlashInfer](../../kernels/capture/recording/upstream/LICENSE.flashinfer). Files without an individual header retain their original bytes and the package license.', '',
         'NVIDIA cuBLAS/cuBLASLt binaries are proprietary CUDA components, not Apache-2.0 SGLang source. PyTorch and FlashInfer-generated kernels retain their separate upstream license identities. Their executed modules must be matched by path and exact bytes before native use or redistribution.']
     if (out/'dependencies.json').exists():
         dependencies=json.loads((out/'dependencies.json').read_text())
         lines += ['', '| Dependency | Version | Reported commit | Preserved license |', '| --- | --- | --- | --- |']
         for row in dependencies['packages']:
             lines.append(f"| {row['package']} | {row['version']} | `{row['upstream_commit']}` | [{Path(row['license_copy']).name}](../../{row['license_copy']}) |")
-        lines += ['', 'PyTorch sampling uses `torch.argmax`; its installed `Reduce.cuh` and `SharedReduceOps.h` match their wheel RECORD entries. Relative to the commit in `torch/version.py`, the wheel adds header guards. The full diffs are retained in `serve/kernels/installed-*.patch`, with upstream and installed hashes in [dependencies.json](dependencies.json). No arithmetic edit was made to these files.']
+        lines += ['', 'PyTorch sampling uses `torch.argmax`; its installed `Reduce.cuh` and `SharedReduceOps.h` match their wheel RECORD entries. Relative to the commit in `torch/version.py`, the wheel adds header guards. The full diffs are retained in `kernels/capture/recording/installed-*.patch`, with upstream and installed hashes in [dependencies.json](dependencies.json). No arithmetic edit was made to these files.']
     (out/'PROVENANCE.md').write_text('\n'.join(lines)+'\n')
 
 if __name__=='__main__':

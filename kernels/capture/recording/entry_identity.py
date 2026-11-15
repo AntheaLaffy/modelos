@@ -8,7 +8,7 @@ import json
 import struct
 from pathlib import Path
 
-from serve.kernels.inventory import elf_sections, entry_payload
+from kernels.capture.recording.inventory import elf_sections, entry_payload
 
 
 def attributes(data):

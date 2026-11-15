@@ -175,7 +175,7 @@ def program_description(directory, name):
 
 
 def resolve_program_abi(directory, description):
-    from serve.kernels.abi import parameter_layout
+    from kernels.capture.recording.abi import parameter_layout
     directory = Path(directory)
     for call in description["observed_calls"]:
         abi = parameter_layout(directory / call["cubin"], call["entry"])

@@ -184,7 +184,7 @@ def extract(capture, anchor, grids, after_ns):
         key = row['pid'], row.get('graph'), row['correlation']
         if key in selected:
             selected[key].append(row)
-    inventory = importlib.import_module('serve.kernels.inventory')
+    inventory = importlib.import_module('kernels.capture.recording.inventory')
     names = {r['name'] for rows in selected.values() for r in rows}
     entries = collections.defaultdict(list)
     for (pid, module_id), meta in index.modules.items():

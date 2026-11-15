@@ -3,7 +3,7 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from tools.paths import paths
 
 
@@ -16,7 +16,7 @@ OVMF_CODE=FIRMWARE/'OVMF_CODE_4M.fd'
 OVMF_VARS=FIRMWARE/'OVMF_VARS_4M.fd'
 _kernel=_local/'boot/vmlinuz-6.12.113+deb13-amd64'
 REFERENCE_KERNEL=Path(os.environ.get('MODELOS_STOCK_KERNEL',str(_kernel if _kernel.is_file() else Path('/boot/vmlinuz-6.12.113+deb13-amd64'))))
-TMP=Path(os.environ.get('MODELOS_SERVE_TMP',paths['workspace']/'serve/tmp'))
+TMP=Path(os.environ.get('MODELOS_SERVE_TMP',paths['build']/'capture'))
 if not TMP.resolve().is_relative_to(paths['workspace']):
     raise ValueError('ModelOS image temporary data must be under /workspaces')
 TMP.mkdir(parents=True,exist_ok=True)

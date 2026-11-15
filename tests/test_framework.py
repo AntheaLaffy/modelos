@@ -636,7 +636,7 @@ finally:os.close(fd)
                 "serve/training/attention_backward.py",
                 "serve/training/optimizer.py",
                 "serve/training/loss_backward.py",
-                "serve/kernels/abi.py",
+                "kernels/capture/recording/abi.py",
                 "serve/training/job.py",
                 "serve/training/recipe.json",
                 "serve/training/text.txt",

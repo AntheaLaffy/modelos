@@ -123,7 +123,7 @@ def main():
         if len(row['module_paths'])>1 and same_payload:
             row['identity']='identical entry payload; distinct containers'
         launches.append(row)
-    output=Path(__file__).resolve().parents[2]/'docs/kernels'
+    output=Path(__file__).resolve().parents[3]/'docs/kernels'
     output.mkdir(parents=True,exist_ok=True)
     summary={'run':str(a.run),'cupti_events':len(cupti),'triton_launch_classes':len(triton),
              'cuda_launch_classes':len(launches),'module_count':len(modules),

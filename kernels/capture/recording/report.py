@@ -4,7 +4,7 @@
 import json
 from pathlib import Path
 
-repo=Path(__file__).resolve().parents[2];out=repo/'docs/kernels'
+repo=Path(__file__).resolve().parents[3];out=repo/'docs/kernels'
 d=json.loads((out/'inventory.json').read_text());sources=json.loads((out/'sources.json').read_text())
 source_by_name={Path(x['installed_path']).name:x for x in sources}
 

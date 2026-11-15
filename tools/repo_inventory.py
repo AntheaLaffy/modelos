@@ -12,7 +12,7 @@ RETIRED = ("serve/gpu-kexec", "serve/gpu-l2", "serve/megakernel", "tests/omp")
 FROZEN = (
     "serve/core",
     "serve/gpu-l1/generic",
-    "serve/kernels",
+    "kernels/capture/recording",
     "serve/engine",
     "serve/gpu",
     "serve/hw",

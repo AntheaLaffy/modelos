@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Upstream SGLang BF16 Qwen helper launches. No captured parameter images.
 //! Each argument layout is the vendored upstream struct or signature under
-//! serve/kernels/upstream/sglang/kernels/jit/csrc/elementwise/, unchanged.
+//! kernels/capture/recording/upstream/sglang/kernels/jit/csrc/elementwise/, unchanged.
 use crate::models::qwen3::native::{Error, Result};
 
 pub const RMS_NORM: u32 = 0;

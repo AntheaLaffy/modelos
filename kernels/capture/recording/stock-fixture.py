@@ -9,7 +9,7 @@ from pathlib import Path
 import struct
 import sys
 
-run=Path(sys.argv[1]);repo=Path(__file__).resolve().parents[2]
+run=Path(sys.argv[1]);repo=Path(__file__).resolve().parents[3]
 binding=json.loads((repo/'docs/kernels/native-prefill-binding.json').read_text())
 assert binding['entry']=='_fwd_kernel'
 driver=c.CDLL('libcuda.so.1');ptr=c.c_void_p;u64=c.c_uint64

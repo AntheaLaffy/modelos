@@ -5,8 +5,8 @@ from pathlib import Path
 import re
 import subprocess
 import unittest
-from serve.kernels.entry_identity import attributes
-from serve.kernels.inventory import elf_sections
+from kernels.capture.recording.entry_identity import attributes
+from kernels.capture.recording.inventory import elf_sections
 
 
 class OriginalAttentionPadding(unittest.TestCase):

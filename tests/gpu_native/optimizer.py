@@ -10,7 +10,7 @@ import struct
 TOLERANCE = dict(absolute=1e-8, relative=0.01)
 
 
-from serve.kernels.abi import parameter_layout,parameter_sizes
+from kernels.capture.recording.abi import parameter_layout,parameter_sizes
 
 
 def prepare(base, compiled, output):

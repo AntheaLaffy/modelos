@@ -113,7 +113,7 @@ def prepare(recording, output):
     recording, output = Path(recording), Path(output)
     output.mkdir(parents=True, exist_ok=True)
     spec = importlib.util.spec_from_file_location('capture_pages',
-        Path(__file__).resolve().parents[2] / 'serve/kernels/image-state.py')
+        Path(__file__).resolve().parents[2] / 'kernels/capture/recording/image-state.py')
     # The shared decoder imports its sibling instruction-framing module.
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'serve/gpu-l1'))
     compiler = importlib.util.module_from_spec(spec)
