@@ -26,6 +26,33 @@ pub struct Producer {
     pub address: u64,
     pub value: u32,
 }
+/// The other half of the rendezvous: what a CPU Op publishes when its output
+/// is visible. A GPU consumer in the same Program acquires this word with
+/// `launch::acquire_external_pushbuffer`, which is why the flag must stay
+/// below 2^31 through the fenced window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Release {
+    pub address: u64,
+    pub value: u32,
+}
+impl Release {
+    pub const NONE: Self = Self { address: 0, value: 0 };
+    pub fn is_none(&self) -> bool {
+        self.address == 0 && self.value == 0
+    }
+    /// Same shape the acquire packet requires: aligned, in SYS memory,
+    /// non-zero and below 2^31.
+    pub fn validate(&self) -> Result<()> {
+        if self.is_none() {
+            return Ok(());
+        }
+        if self.address & 3 != 0 || self.address >= 1 << 57 || self.value == 0 || self.value >= 1 << 31
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+}
 impl Producer {
     pub const NONE: Self = Self { address: 0, value: 0 };
     pub fn is_none(&self) -> bool {
@@ -70,6 +97,12 @@ pub enum Op<'a> {
         /// dependency. The worker waits on the word before running, so the
         /// owner polls nothing in between.
         producer: Producer,
+        /// The flag this Op publishes after its output is visible, so a GPU
+        /// consumer in the same Program can acquire it. Zero means this Op
+        /// publishes nothing. `release.value` is what the consumer waits for;
+        /// the worker stores exactly that, with release ordering, after
+        /// `kernels.run` returns.
+        release: Release,
     },
     /// A relocation reserves both placements with ObjectMemory::begin_move;
     /// initialization uses copy_range with both existing object leases held.
@@ -221,13 +254,14 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         if node.after.iter().any(|p| *p as usize >= self.count) {
             return Err(Error::Invalid);
         }
-        if let Op::Cpu { rows, producer, .. } = node.op {
+        if let Op::Cpu { rows, producer, release, .. } = node.op {
             if rows.first.checked_add(rows.count).is_none() {
                 return Err(Error::Invalid);
             }
-            // A producer gate is validated when the Step is built, so a bad
-            // flag can never reach the worker's wait.
+            // Both halves are validated when the Step is built, so a bad
+            // flag can never reach the worker's wait or its publish.
             producer.validate()?;
+            release.validate()?;
         }
         let at = self.count;
         self.nodes[at] = Some(node);

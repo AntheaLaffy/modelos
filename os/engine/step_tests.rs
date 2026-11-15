@@ -66,7 +66,7 @@ fn owner_polls_fanout_backpressure_and_join() {
                 rows: Rows {
                     first: 0,
                     count: 32,
-                }, producer: Producer::NONE,
+                }, producer: Producer::NONE, release: Release::NONE,
             },
             after: &[0],
         },
@@ -160,7 +160,7 @@ fn uncertain_post_never_releases_reservations() {
         op: Op::Cpu {
             kernel: 1,
             args: 0,
-            rows: Rows { first: 0, count: 1 }, producer: Producer::NONE,
+            rows: Rows { first: 0, count: 1 }, producer: Producer::NONE, release: Release::NONE,
         },
         after: &[],
     }];
@@ -254,7 +254,7 @@ fn routing_completion_can_extend_a_round_before_it_is_sealed() {
         op: Op::Cpu {
             kernel: 3,
             args: 44,
-            rows: current_routed_rows, producer: Producer::NONE,
+            rows: current_routed_rows, producer: Producer::NONE, release: Release::NONE,
         },
         after: &[0],
     })

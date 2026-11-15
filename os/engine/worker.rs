@@ -2,7 +2,7 @@
 //! Fixed-core CPU Ops. One owner and one worker per statically allocated ring.
 //! The role entry enables the FPU once; this loop never schedules, allocates,
 //! blocks or changes FPU ownership. Kernels resolve Image IDs to production code.
-use crate::step::{Completion, Device, Op, Posted, Producer, Rows, Ticket};
+use crate::step::{Completion, Device, Op, Posted, Producer, Release, Rows, Ticket};
 use crate::{
     memory::{Location, Object, Tier},
     Error, Result, Work,
@@ -66,6 +66,7 @@ enum CpuWork {
         args: u64,
         rows: Rows,
         producer: Producer,
+        release: Release,
     },
     Move {
         object: Object,
@@ -182,12 +183,13 @@ impl<const N: usize> Device for CpuPool<'_, '_, N> {
 impl<const N: usize> Device for CpuDevice<'_, N> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, _: &[Work]) -> Result<Posted> {
         let work = match *op {
-            Op::Cpu { kernel, args, rows, producer } => {
+            Op::Cpu { kernel, args, rows, producer, release } => {
                 producer.validate()?;
+                release.validate()?;
                 if rows.first.checked_add(rows.count).is_none() {
                     return Err(Error::Invalid);
                 }
-                CpuWork::Kernel { kernel, args, rows, producer }
+                CpuWork::Kernel { kernel, args, rows, producer, release }
             }
             Op::Move { plan } => {
                 let object = plan.object();
@@ -266,7 +268,15 @@ impl<const N: usize> Worker<'_, N> {
         let completion = Completion {
             ticket: d.ticket,
             result: match d.work {
-                CpuWork::Kernel { kernel, args, rows, .. } => kernels.run(kernel, args, rows),
+                CpuWork::Kernel { kernel, args, rows, release, .. } => {
+                    let result = kernels.run(kernel, args, rows);
+                    // Publish only a visible output: a failed kernel leaves
+                    // the flag where a GPU consumer must not acquire it.
+                    if result.is_ok() {
+                        self.publish(release);
+                    }
+                    result
+                }
                 CpuWork::Move {
                     object,
                     destination,
@@ -314,6 +324,19 @@ impl<const N: usize> Worker<'_, N> {
             ) == 1
         }
     }
+    /// Publish this Op's output flag once its result is visible. The store is
+    /// a release, matching the acquire a GPU consumer's packet performs.
+    fn publish(&self, release: Release) {
+        if release.is_none() {
+            return;
+        }
+        // Safety: `validate` checked alignment and range when the Op was
+        // posted, and the caller retains the flag's mapping until the Step's
+        // final fence.
+        unsafe {
+            (*(release.address as *const AtomicU32)).store(release.value, Ordering::Release);
+        }
+    }
     /// Wait for the next slot's state word to become `POSTED`, bounded.
     fn idle(&self) {
         let word = self.queue.slots[self.next].state.as_ptr();
@@ -355,7 +378,7 @@ mod tests {
         let op = |i| Op::Cpu {
             kernel: 4,
             args: 8192,
-            rows: Rows { first: i, count: 1 }, producer: Producer::NONE,
+            rows: Rows { first: i, count: 1 }, producer: Producer::NONE, release: Release::NONE,
         };
         let ticket = |i| Ticket { step: 9, op: i };
         assert_eq!(owner.post(ticket(0), &op(0), &[]), Ok(Posted::Accepted));
@@ -388,7 +411,7 @@ mod tests {
         let op = |i| Op::Cpu {
             kernel: 4,
             args: 8192,
-            rows: Rows { first: i, count: 1 }, producer: Producer::NONE,
+            rows: Rows { first: i, count: 1 }, producer: Producer::NONE, release: Release::NONE,
         };
         let ticket = |i| Ticket { step: 9, op: i };
         assert_eq!(pool.post(ticket(0), &op(0), &[]), Ok(Posted::Accepted));
@@ -420,6 +443,7 @@ mod tests {
                 address: core::ptr::addr_of!(flag) as u64,
                 value: 7,
             },
+            release: Release::NONE,
         };
         assert_eq!(owner.post(Ticket { step: 9, op: 0 }, &op, &[]), Ok(Posted::Accepted));
         assert!(!worker.run_one(&mut kernels) || kernels.calls == 0,
@@ -429,6 +453,40 @@ mod tests {
         flag.store(7, Ordering::Release);
         while !worker.run_one(&mut kernels) {}
         assert_eq!(kernels.calls, 1);
+    }
+
+    #[test]
+    fn a_cpu_op_publishes_its_flag_only_after_a_visible_output() {
+        use core::sync::atomic::AtomicU32;
+        let visible = AtomicU32::new(0);
+        let failed = AtomicU32::new(0);
+        let mut queue = CpuQueue::<2>::new();
+        let (mut owner, mut worker) = queue.split().unwrap();
+        let mut kernels = Kernels { calls: 0 };
+        let op = |rows: Rows, flag: &AtomicU32| Op::Cpu {
+            kernel: 4,
+            args: 8192,
+            rows,
+            producer: Producer::NONE,
+            release: Release { address: flag as *const AtomicU32 as u64, value: 11 },
+        };
+        // `Kernels` fails row 1, succeeds row 0.
+        assert_eq!(
+            owner.post(Ticket { step: 9, op: 0 }, &op(Rows { first: 0, count: 1 }, &visible), &[]),
+            Ok(Posted::Accepted)
+        );
+        assert!(worker.run_one(&mut kernels));
+        assert_eq!(visible.load(Ordering::Acquire), 11, "a visible output is published");
+        assert_eq!(
+            owner.post(Ticket { step: 9, op: 1 }, &op(Rows { first: 1, count: 1 }, &failed), &[]),
+            Ok(Posted::Accepted)
+        );
+        assert!(worker.run_one(&mut kernels));
+        assert_eq!(
+            failed.load(Ordering::Acquire),
+            0,
+            "a failed kernel must not publish an output a GPU consumer would acquire"
+        );
     }
 
     #[test]
@@ -468,7 +526,7 @@ mod tests {
         assert!(!worker.run_one(&mut kernels));
         assert_eq!(kernels.calls, 0);
         // A post after the waits is still taken: the wait published no state.
-        let op = Op::Cpu { kernel: 4, args: 8192, rows: Rows { first: 0, count: 1 }, producer: Producer::NONE };
+        let op = Op::Cpu { kernel: 4, args: 8192, rows: Rows { first: 0, count: 1 }, producer: Producer::NONE, release: Release::NONE };
         assert_eq!(owner.post(Ticket { step: 9, op: 0 }, &op, &[]), Ok(Posted::Accepted));
         assert!(worker.run_one(&mut kernels));
         assert_eq!(kernels.calls, 1);
@@ -481,7 +539,7 @@ mod tests {
         let op = Op::Cpu {
             kernel: 4,
             args: 8192,
-            rows: Rows { first: 0, count: 1 }, producer: Producer::NONE,
+            rows: Rows { first: 0, count: 1 }, producer: Producer::NONE, release: Release::NONE,
         };
         assert_eq!(owner.post(Ticket { step: 9, op: 0 }, &op, &[]), Ok(Posted::Accepted));
         // Splitting again with reset cursors would hand the same slot to a

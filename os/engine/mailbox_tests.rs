@@ -1,5 +1,5 @@
 use super::*;
-use crate::step::Producer;
+use crate::step::{Producer, Release};
 use crate::step::{Node, Status, Step};
 use core::cell::RefCell;
 type Pending = (unsafe extern "C" fn(*mut c_void), usize);
@@ -68,7 +68,7 @@ fn cpu(program: u64, output: &mut u32) -> Op<'static> {
     Op::Cpu {
         kernel: program,
         args: output as *mut u32 as u64,
-        rows: Rows { first: 2, count: 1 }, producer: Producer::NONE,
+        rows: Rows { first: 2, count: 1 }, producer: Producer::NONE, release: Release::NONE,
     }
 }
 #[test]
