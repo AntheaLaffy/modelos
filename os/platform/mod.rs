@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! Boot glue: the ordered stages of one role boot and the cores it owns.
 pub mod boot;
+/// The boot envelope in Rust: serial, clock, zero page and the RAM pool.
+pub mod envelope;
 /// The allocator ports the registry calls, over `os/mem`'s one object table.
 pub mod objects;
+/// GDT, IDT, local APIC and the AP startup sequence.
+pub mod processor;
 pub mod entry;
 /// The NIC ABI is only linked in the kernel build; the lib tests supply
 /// their own transport.

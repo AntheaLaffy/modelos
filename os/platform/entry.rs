@@ -74,15 +74,12 @@ pub use kernel_entry::*;
 mod kernel_entry {
     use super::{read_e820, usable_bytes, zero_page, Range};
 
-    extern "C" {
-        fn role_boot_params_store(physical: *mut core::ffi::c_void);
-        fn role_core_init(slot: u32);
-        fn role_start_aps();
-        fn role_memory_init();
-        fn role_now_ns() -> u64;
-        fn role_puts(text: *const core::ffi::c_char);
-        fn role_hex(value: u64);
-    }
+    use crate::platform::{envelope, processor};
+
+    // The whole envelope is Rust: `platform::envelope` has the serial line,
+    // the clock, the zero page and the RAM pool; `platform::processor` has the
+    // GDT, IDT, APIC and the AP startup sequence. The C that owned them is out
+    // of the tree (quotes 292/293) and is never restored.
 
     /// The first frame `role_fault_stubs` pushes: `vector/error`, then `rip`,
     /// then `cr2` is read from the register rather than the frame.
@@ -91,7 +88,7 @@ mod kernel_entry {
 
     fn puts(text: &core::ffi::CStr) {
         // Safety: `text` is a static, terminated string; the envelope reads it.
-        unsafe { role_puts(text.as_ptr()) }
+        unsafe { envelope::write_str(text.as_ptr().cast()) }
     }
 
     /// The owner loop's entry. `physical_boot_params` arrives in `%rdi` from
@@ -106,20 +103,20 @@ mod kernel_entry {
         // The zero page's C layout lives with the envelope, which also reads it
         // later (`role_rsdp_address`, `role_memory_init`), so one copy is kept
         // there and this side only sums what is in it.
-        role_boot_params_store(zero_page as *mut core::ffi::c_void);
+        envelope::role_boot_params_store(zero_page as *mut core::ffi::c_void);
         // Core 0 first: it installs the GDT, IDT and its own stack, so every
         // later call is safe to make.
-        role_core_init(0);
+        processor::role_core_init(0);
         puts(c"ROLE_BOOT rust entry; boot envelope; no rest_init\n");
 
         let mut map = [Range { start: 0, bytes: 0 }; zero_page::E820_MAX];
         let kept = read_e820(zero_page, &mut map);
         let ram = usable_bytes(&map[..kept]);
         puts(c"ROLE_RAM bytes=");
-        role_hex(ram);
+        envelope::role_hex(ram);
         puts(c"\n");
 
-        role_start_aps();
+        processor::role_start_aps();
         puts(c"ROLE_READY cores started\n");
         owner_loop()
     }
@@ -132,14 +129,14 @@ mod kernel_entry {
     /// run the owner's pass until it has nothing left to poll. Each stage is
     /// reported through `platform::boot`, under the names the C log used.
     unsafe fn owner_loop() -> ! {
-        role_memory_init();
+        envelope::role_memory_init();
         // The stages run in order, and the log names each one as the C boot
         // log did. Nothing is skipped: a stage that did not run must not look
         // like one that did.
-        let mut boot = crate::platform::boot::Boot::new(role_now_ns());
+        let mut boot = crate::platform::boot::Boot::new(envelope::role_now_ns());
         for stage in crate::platform::boot::Stage::ALL {
-            if boot.enter(stage, role_now_ns()).is_err() {
-                let failed = boot.fail(role_now_ns());
+            if boot.enter(stage, envelope::role_now_ns()).is_err() {
+                let failed = boot.fail(envelope::role_now_ns());
                 puts(c"ROLE_STARTUP failed=\n");
                 puts(unsafe { core::ffi::CStr::from_ptr(boot_names(failed)) });
                 puts(c"\n");
@@ -150,7 +147,7 @@ mod kernel_entry {
             puts(c"\n");
         }
         loop {
-            if !crate::engine::owner_loop::pass_once(role_now_ns()) {
+            if !crate::engine::owner_loop::pass_once(envelope::role_now_ns()) {
                 core::hint::spin_loop();
             }
         }
@@ -189,9 +186,9 @@ mod kernel_entry {
         let cr2: u64;
         core::arch::asm!("mov {}, cr2", out(reg) cr2, options(nomem, nostack, preserves_flags));
         puts(c"ROLE_EXCEPTION vector/error/rip/cr2=");
-        role_hex(vector);
-        role_hex(rip);
-        role_hex(cr2);
+        envelope::role_hex(vector);
+        envelope::role_hex(rip);
+        envelope::role_hex(cr2);
         puts(c" halted\n");
         HOLD.store(false, core::sync::atomic::Ordering::Release);
         loop {
