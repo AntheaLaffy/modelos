@@ -3,6 +3,7 @@
 #[path = "../os/mem/table.rs"] pub mod table;
 mod memory { pub use crate::table; }
 #[path = "../os/dev/gpu/error.rs"] mod error;
+pub use error::{Error,Result};
 #[path = "../os/dev/gpu/channel.rs"] pub mod channel;
 #[path = "../os/dev/gpu/launch.rs"] pub mod launch;
 #[path = "../os/dev/gpu/cubin.rs"] pub mod cubin;
