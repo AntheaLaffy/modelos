@@ -15,7 +15,14 @@ use crate::{Error, Result};
 extern "C" {
     /// Bind one Image's tokenizer part to `binding`, with `slots` decoder
     /// slots.
-    fn mos_text_init(json: *const u8, bytes: usize, slots: usize, binding: usize) -> i32;
+    fn mos_text_init(
+        json: *const u8,
+        bytes: usize,
+        slots: usize,
+        binding: usize,
+        name: *const u8,
+        name_bytes: usize,
+    ) -> i32;
     /// The encoder's wire for a whole body, written into `output`.
     fn mos_text_http_prepare(
         body: *const u8,
@@ -54,11 +61,14 @@ pub fn event(id: u32, op: u32, value: u32, out: &mut [u8]) -> Result<Option<usiz
     }
 }
 
-/// Bind one Image's tokenizer part. Called once, at `text_owner`.
-pub fn init(part: &[u8], slots: usize, binding: usize) -> Result<()> {
-    // Safety: `part` is the Image's live mapped bytes, which outlive the call
-    // because the component copies what it needs.
-    let status = unsafe { mos_text_init(part.as_ptr(), part.len(), slots, binding) };
+/// Bind one Image's tokenizer part, and the name a request may ask for.
+/// Called once, at `text_owner`.
+pub fn init(part: &[u8], slots: usize, binding: usize, name: &[u8]) -> Result<()> {
+    // Safety: `part` and `name` are the Image's live mapped bytes, which
+    // outlive the call because the component copies what it needs.
+    let status = unsafe {
+        mos_text_init(part.as_ptr(), part.len(), slots, binding, name.as_ptr(), name.len())
+    };
     if status == 0 {
         Ok(())
     } else {

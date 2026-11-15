@@ -189,8 +189,13 @@ pub unsafe fn create_image(
             // heap, and the heap takes its share of RAM before the first
             // allocation happens.
             crate::platform::text::reserve_heap().map_err(|_| -12)?;
-            crate::platform::text::init(text, crate::engine::owner_loop::MIN_CONNECTIONS, 1)
-                .map_err(|_| -22)?;
+            crate::platform::text::init(
+                text,
+                crate::engine::owner_loop::MIN_CONNECTIONS,
+                1,
+                name,
+            )
+            .map_err(|_| -22)?;
         }
     }
     let id = crate::engine::owner::create_from_image(&envelope, name, disk_bytes, policy)

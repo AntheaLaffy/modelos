@@ -20,29 +20,33 @@ if hasattr(lib,'mos_text_set_entropy'):
  @Fill
  def entropy(destination,size):ctypes.memmove(destination,os.urandom(size),size);return 0
  lib.mos_text_set_entropy.argtypes=[Fill];lib.mos_text_set_entropy(entropy)
-lib.mos_text_init.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_size_t,ctypes.c_size_t]
-asset=a.tokenizer.read_bytes();assert lib.mos_text_init(asset,len(asset),1,1)==0
+lib.mos_text_init.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_size_t,ctypes.c_size_t,ctypes.c_void_p,ctypes.c_size_t]
+lib.mos_text_init.restype=ctypes.c_int
+def bind(asset,binding,name,slots=1):
+ return lib.mos_text_init(asset,len(asset),slots,binding,name.encode(),len(name))
+asset=a.tokenizer.read_bytes();assert bind(asset,1,'Qwen3-0.6B')==0
 lib.mos_text_http_prepare.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_void_p,ctypes.c_size_t,ctypes.c_size_t]
 lib.mos_text_http_adopt.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_size_t]
 lib.mos_text_http_available.restype=ctypes.c_size_t
 lib.mos_text_http_event.argtypes=[ctypes.c_uint,ctypes.c_uint,ctypes.c_uint,ctypes.c_void_p,ctypes.c_size_t]
-lib.mos_text_http_image.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_void_p,ctypes.c_size_t,ctypes.c_uint]
-# The Image carries the binding; the model's name only has to agree with it.
-def select_model(value,native,binding=1):
+lib.mos_text_http_image.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_uint]
+lib.mos_text_http_image.restype=ctypes.c_int
+# Each binding's name came from the Image that bound it, so the names this
+# component answers are the Images it was given, not a list it carries.
+def select_model(value,binding=1):
  raw=json.dumps(value).encode()
- return lib.mos_text_http_image(raw,len(raw),native.encode(),len(native),binding)
-for native in ('Qwen3-0.6B','Qwen3-8B','catalog-native'):
- assert select_model(dict(model=native),native)==1
- assert select_model(dict(model_id=native.lower()),native)==1
- assert select_model({},native)==1
-# The second binding is what serves the second asset; naming it on a binding
-# the Image does not carry is refused rather than guessed.
-assert select_model(dict(model='Qwen3.8-Flash-Next'),'Qwen3-0.6B',2)==2
-assert select_model(dict(model='Qwen3.8-Flash-Next'),'Qwen3-0.6B',1)<0
-assert select_model({},'Qwen3-0.6B',2)==2
-assert select_model({},'Qwen3-0.6B',3)<0
-assert select_model(dict(model='Qwen3-8B'),'Qwen3-0.6B')<0
-print('HTTP_NATIVE_CATALOG_SELECTION_PASS image_name_and_default_binding_no_fixed_native_model')
+ return lib.mos_text_http_image(raw,len(raw),binding)
+assert select_model(dict(model='Qwen3-0.6B'))==1
+assert select_model(dict(model_id='qwen3-0.6b'))==1
+assert select_model({})==1
+assert select_model(dict(model=None))==1
+# A name no binding carries is refused rather than guessed.
+assert select_model(dict(model='Qwen3-8B'))<0
+assert select_model(dict(model='checked-CPU-fixture'))<0
+# A binding the Image does not carry is an Image error.
+assert select_model({},0)<0
+assert select_model({},2)<0
+print('HTTP_NATIVE_CATALOG_SELECTION_PASS image_supplied_name_no_fixed_native_model')
 wire=ctypes.create_string_buffer(1<<20);event=ctypes.create_string_buffer(1<<16)
 body=json.dumps(dict(text='A short request',stream=True,sampling_params=dict(max_new_tokens=1))).encode()
 # Opening is the fenced pair: prepare reserves the owner, adopt publishes it
@@ -78,11 +82,13 @@ if a.second_tokenizer:
  from tokenizers import Tokenizer
  # Each binding is one caller's tokenizer, so three owners with two different
  # vocabularies are three bindings; no caller state is shared between them.
- lib.mos_text_init.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_size_t,ctypes.c_size_t]
+ lib.mos_text_init.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_size_t,ctypes.c_size_t,ctypes.c_void_p,ctypes.c_size_t]
  lib.mos_text_encode.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.POINTER(ctypes.c_uint),ctypes.c_size_t,ctypes.c_size_t]
  t1=Tokenizer.from_file(str(a.tokenizer));t2=Tokenizer.from_file(str(a.second_tokenizer))
- assert lib.mos_text_init(a.tokenizer.read_bytes(),a.tokenizer.stat().st_size,4,1)==0
- assert lib.mos_text_init(a.second_tokenizer.read_bytes(),a.second_tokenizer.stat().st_size,4,2)==0
+ def bind(asset,binding,name):
+  return lib.mos_text_init(asset,len(asset),4,binding,name.encode(),len(name))
+ assert bind(a.tokenizer.read_bytes(),1,'Qwen3-0.6B')==0
+ assert bind(a.second_tokenizer.read_bytes(),2,'Qwen3.8-Flash-Next')==0
  cases=['hello world','你好，世界','Cafe\u0301 café مرحبا','1234567\r\n  x','<think>reason</think>']
  differences=0
  out=(ctypes.c_uint*32768)()

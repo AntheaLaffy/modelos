@@ -27,6 +27,11 @@ struct Request {
     /// differ, so the decode has to use the one the request was encoded with.
     binding: usize,
 }
+/// The Image's own name, per binding, written at `mos_text_init`. A request
+/// that names a model is answered from this table, so the names a build can
+/// serve come from the Images it binds rather than from this component.
+static NAMES: Mutex<Vec<Option<String>>> = Mutex::new(Vec::new());
+
 /// The tokenizers this component carries, one per Image binding. A Graph Image
 /// brings its own part, so a request must decode with the binding it was
 /// opened under rather than with whichever Image loaded last.
@@ -77,13 +82,16 @@ pub unsafe extern "C" fn mos_text_free(pointer: *mut u8, bytes: usize) {
     drop(Vec::from_raw_parts(pointer, 0, bytes));
 }
 /// # Safety
-/// `json` must remain readable for `bytes` bytes for this serialized call.
+/// `json` must remain readable for `bytes` bytes and `name` for `name_bytes`
+/// for this serialized call.
 #[no_mangle]
 pub unsafe extern "C" fn mos_text_init(
     json: *const u8,
     bytes: usize,
     slots: usize,
     binding: usize,
+    name: *const u8,
+    name_bytes: usize,
 ) -> i32 {
     if slots == 0 || binding == 0 || u32::try_from(slots).is_err() {
         return -7;
@@ -102,6 +110,21 @@ pub unsafe extern "C" fn mos_text_init(
     }
     table[binding - 1] = Box::leak(Box::new(tokenizer));
     drop(table);
+    // The name is what a request may ask for; an Image that states none is
+    // reachable only by naming nothing or by its binding.
+    let named = if name_bytes == 0 {
+        None
+    } else {
+        std::str::from_utf8(std::slice::from_raw_parts(name, name_bytes))
+            .ok()
+            .map(str::to_owned)
+    };
+    let mut names = NAMES.lock().unwrap();
+    if names.len() < binding {
+        names.resize_with(binding, || None);
+    }
+    names[binding - 1] = named;
+    drop(names);
     REQUESTS.lock().unwrap().resize_with(slots, || None);
     0
 }
@@ -579,42 +602,33 @@ pub extern "C" fn mos_text_http_drop(id: u32) {
 
 /// Which of the text component's tokenizer bindings serves a request.
 ///
-/// The Image decides, not the model's name. `binding` is the binding the
-/// Image itself carries (1: the native catalogue tokenizer, 2: a second asset
-/// the Image ships), and `native_name` is the Image's own name. A request
-/// naming this Image, or naming nothing, gets the Image's binding; any other
-/// name is served by whichever binding it asks for so two Images can differ,
-/// and a name that matches neither is refused rather than guessed.
+/// The Image decides, not this component. Each binding's name was written at
+/// `mos_text_init`, so a request naming a bound Image gets that Image's
+/// binding, and a request naming nothing gets `binding`, the Image the
+/// connection belongs to. A name no binding carries is refused rather than
+/// guessed.
 ///
 /// # Safety
-/// Body/name are readable for their lengths; the serialized encoder owns them.
+/// Body is readable for `bytes`; the serialized encoder owns it.
 #[no_mangle]
-pub unsafe extern "C" fn mos_text_http_image(body:*const u8,bytes:usize,
-    native_name:*const u8,native_name_bytes:usize,binding:u32)->i32 {
+pub unsafe extern "C" fn mos_text_http_image(body:*const u8,bytes:usize,binding:u32)->i32 {
     let body:serde_json::Value=match serde_json::from_slice(std::slice::from_raw_parts(body,bytes)) {
         Ok(value)=>value,Err(_)=>return -1,
     };
-    let native=match std::str::from_utf8(std::slice::from_raw_parts(native_name,native_name_bytes)) {
-        Ok(value)=>value,Err(_)=>return -1,
-    };
+    let names=NAMES.lock().unwrap();
     // A binding the Image does not carry is an Image error, not a request one.
-    if binding != 1 && binding != 2 { return -1; }
-    let name=body.get("model").or_else(||body.get("model_id"));
-    match name {
+    if binding == 0 || names.len() < binding as usize { return -1; }
+    let wanted=match body.get("model").or_else(||body.get("model_id")) {
         // An unstated model is this Image's own, which is the common case in
         // the loopback: the request arrives on the connection the Image owns.
-        None|Some(serde_json::Value::Null)=>binding as i32,
-        Some(serde_json::Value::String(s)) if s.eq_ignore_ascii_case(native)=>binding as i32,
-        // The CPU fixture is the Image's own tokenizer under a fixed name.
-        Some(serde_json::Value::String(s)) if s=="checked-CPU-fixture" => binding as i32,
-        // A second Image's model, served by the second binding this Image
-        // carries. The name is only what the client asked for; the binding is
-        // what the Image says it can serve.
-        Some(serde_json::Value::String(s)) if s.eq_ignore_ascii_case("Qwen3.8-Flash-Next")
-            || s.eq_ignore_ascii_case("qwen3.8-flash-next-iq3_s") => {
-            if binding == 2 { 2 } else { -1 }
+        None|Some(serde_json::Value::Null)=>return binding as i32,
+        Some(serde_json::Value::String(name))=>name,
+        _=>return -1,
+    };
+    for (index,name) in names.iter().enumerate() {
+        if name.as_deref().is_some_and(|bound| bound.eq_ignore_ascii_case(wanted)) {
+            return (index+1) as i32;
         }
-        Some(serde_json::Value::String(_))=>-1,
-        _=>-1,
     }
+    -1
 }
