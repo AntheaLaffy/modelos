@@ -36,11 +36,33 @@ finish their MMU fences before CE submission. Only the final SYS release and
 whole Step qualify initialized tensors. The eleven affected CPU cases passed
 with simulated hardware; the kernel-feature check passed in 1.86 seconds.
 
-Codex now owns one `native-tensors-r1` canonical build and GPU continuation.
-Its terminal marker is `ws/codex/native-tensors-r1.exit`; raw output goes to
-`/workspaces/modelos/jobs/native-tensors-r1`. Public dry runs precede execution.
-No other lane repeats the body read or this GPU continuation. Module code,
-KV, inputs, binding the same Instance and the first model output remain next.
+The GPU job `native-tensors-r1` on dbe47ae8 passed. All five new mappings
+completed their original MMU fences; the original CE Program and exact whole
+Step initialized 1,192,429,568 bytes of weights and 20,971,520 bytes of rotary
+data in VRAM. HTTP returned 200. Codex now has seven real guest runs and five
+serial/HTTP passes. No model request has passed yet. The marker is consumed;
+raw data stays, and the healthy tensor stage is not rerun by itself.
+
+Codex now owns `native-code-r1`: one canonical build and real GPU continuation
+for the original full modules. Source and code are charged in the same Memory;
+the existing Cubin loader, Modules builder, GpuDevice and whole Step perform
+relocation and upload. Prepared::finish alone grants Uploaded. Templates,
+local/KV/input resources, binding the same Instance and model output follow.
+Its marker is `ws/codex/native-code-r1.exit`; its fresh raw job directory is
+`/workspaces/modelos/jobs/native-code-r1`. Public dry runs precede execution.
+
+The affected Memory CPU tests passed fourteen cases; the existing original
+module fixture passed one case with simulated DMA/MMU. The final kernel-feature
+check passed in 1.27 seconds. These are not physical code-upload receipts.
+
+The canonical build now compiles the unchanged Strata/ggml CPU production
+object and merges it into the same role-runtime object. Its sole output is
+`/workspaces/core/mtp-build/offload/cpu-production/production.o`. The retired
+cache build was removed after inspection; all job logs and results remain.
+The next module GPU artifact also contains the CPU lane's callback and FPU
+initialization if they are present at the frozen source receipt. Their actual
+Expert numerical check belongs to the CPU lane's separate no-GPU witness,
+using the same qualified artifact and the single public boot entry.
 
 The memory supervisor currently uses an RSS watchdog, not a kernel cgroup
 memory limit. QEMU reports BAR peer-to-peer unsupported; no P2P claim follows.
