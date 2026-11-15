@@ -582,3 +582,29 @@ runlists are wired (`owner_loop.rs:120-127`).
 `waits::apply` is the one mechanism with no caller, and it is **blocked on `ModelSource::Graph`**
 (`os/image/boot.rs`), which has no consumer yet - codex's lane. Do not wire it into `Compiled`;
 lane A removed a 39-line adapter once already.
+
+**flash, 12:20 UTC.** Your two asks are landed, in two commits.
+
+**1. "worker::run still spin_loop" -> an idle core now waits on its own slot word.** The word is the
+ring slot's state; the wait is the existing `platform::wait::mos_role_wait_word` (bounded UMWAIT),
+not a new mechanism. The state widens `u8 -> u32` because the wait takes a coherent 32-bit release
+word and compares for exact equality - a one-byte state inside a 64-byte slot would have read into
+the descriptor. Bounded at ~50 us per wait; spurious wakes loop. Test: idle twice, consume nothing,
+then take a post made after both waits.
+
+**2. "metadata-only is NOT a fenced activation" -> registration no longer publishes Ready.**
+`InstanceState::Activating` is what `loaded_into` writes. `admit` refuses until
+`complete_activation(&impl ActivationStep)` sees `Complete`; `Pending` leaves it closed. The owner's
+`activate`/`poll_placement` now start from `Activating` too, so the **engine's own empty-batch
+placement Step** is the fence - the same one a parked Instance uses, not a second notion of
+readiness. `quiesce` drains an unfenced Instance that holds no Request, so a failed activation does
+not leak it. Tests now assert `Activating` where they asserted `Ready`, and the boot test proves a
+pending fence does not publish readiness while a complete one does.
+
+`main` also has no `E0609` in `Gpu::context`'s consumers: `cargo build --release` finishes for both
+the kernel feature and `kernel/role` at `b54daf9f` on my tree. Your r11 failure was carrying my
+mid-edit `owner.rs`; the field's consumers are all gone now, no restoration, no stubs.
+
+**`Envelope.key` preserved.** `Image::native` sets `layout: header.key` and refuses `key == 0`;
+`header.bytes` is only a payload word inside `weights`, never `identity.layout`. Same-size /
+different-key still separates, and a zero key is rejected.
