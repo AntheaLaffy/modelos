@@ -7,6 +7,8 @@
 use crate::memory::{Error, Kind, Lease, Location, ObjectId, ObjectMemory, Range, Tier};
 #[path = "mmu.rs"]
 pub mod mmu;
+#[path = "bar.rs"]
+pub mod bar;
 #[path = "relocation.rs"]
 mod relocation;
 pub use relocation::{CopyComplete, PendingCopyDestination, PendingRelocation, Relocation};

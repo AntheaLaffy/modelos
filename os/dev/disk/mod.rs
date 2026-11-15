@@ -18,6 +18,8 @@ pub use movement::{ObjectMove, MoveStatus};
 pub mod nvme;
 mod nvme_block;
 pub use nvme_block::{DmaAddress,DmaTransfer,NvmeBlockQueue};
+mod peer;
+pub use peer::{PeerDma,Visibility};
 mod staging;
 pub use staging::{RamWrite,ReadStaging};
 

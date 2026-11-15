@@ -42,3 +42,9 @@ Step and ObjectMove. Failed visibility quarantines and retains every owner.
 Flush waits for all data and visibility records, and remains on this queue.
 The GPU peer mapper and its actual cache-maintenance ports still need wiring;
 these mechanisms do not establish physical BAR/NVMe first use.
+
+`PeerDma` now borrows `gpu::page_tables::bar::Window` directly. The Window uses
+the one PageTables implementation, fences and reads back all full-VRAM leaves,
+and binds a distinct BAR virtual offset plus NVMe DMA bus domain. GPU physical
+offsets never become bus addresses without that live Window. Platform route
+handoff and an actual GPU Visibility implementation remain required.

@@ -129,3 +129,14 @@ privileged channel and its terminal SYS fence. Rebinding an Object requires
 old notifications drained and counter clear fenced because GVA packets contain
 no Object epoch. Producer capability/buffer handoff and serving policy wiring
 remain unfinished; no actual access-counter observation is claimed yet.
+
+`page_tables::bar` maps a full VRAM aperture through the SAME PageTables/MMU,
+with the actual BAR1 PDB and peer-domain resource handed off explicitly. It
+reserves only existing driver table Objects, not a payload allocation spanning
+all VRAM. A Window is returned only after the MMU fence and bounded readback
+of every leaf, including a small-page tail. Peer address calculation uses its
+verified BAR virtual offset and selected NVMe route; wrong device, overflow or
+VRAM bounds fail. `disk::PeerDma` borrows this Window and requires explicit GPU
+visibility before/after peer DMA. Actual BAR1 PDB/format handoff, topology/IOMMU
+route qualification and GPU cache maintenance are platform integration still
+to be completed. CPU fixtures above 4 GiB do not qualify physical peer I/O.
