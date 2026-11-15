@@ -103,7 +103,7 @@ impl Plan {
         if bars[0].is_none_or(|r| r.address != facts.bar0())
             || !bars.iter().flatten().any(|r| r.address == facts.bar2())
         {
-            return Err(Error::Stale);
+            return Err(Error::Invalid);
         }
         let mut p = Self {
             facts,

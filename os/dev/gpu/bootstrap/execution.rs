@@ -338,7 +338,7 @@ impl<'a> Program<'a> {
             while offset < tape.len() {
                 let (k, _, _, p, next) = record(tape, offset)?;
                 if k == 11 && w64(p, 0) != f.bdf() as u64 {
-                    return Err(Error::Stale);
+                    return Err(Error::Invalid);
                 }
                 offset = next;
             }

@@ -831,7 +831,7 @@ fn original_hardware_identity_is_required_by_physical_plan_and_checked_without_w
     wrong[0].as_mut().unwrap().address += 4096;
     assert!(matches!(
         Plan::for_program(&program, wrong),
-        Err(Error::Stale)
+        Err(Error::Invalid)
     ));
     let mut small = bars;
     small[4].as_mut().unwrap().bytes = 4096;
@@ -858,7 +858,7 @@ fn hardware_descriptor_is_unique_first_and_does_not_override_original_pci_functi
     assert!(Program::parse(&hardware_tape(&t, 24)).is_ok());
     assert!(matches!(
         Program::parse(&hardware_tape(&t, 25)),
-        Err(Error::Stale)
+        Err(Error::Invalid)
     ));
     let mut capacity = good.clone();
     p64(&mut capacity, 24 + 6 * 8, 4096);
