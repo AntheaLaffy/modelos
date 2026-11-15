@@ -69,7 +69,7 @@ impl Storage<'_>{
 /// It describes a complete Program, not a chain of per-layer host submissions.
 pub struct Compiled<'a,'image>{
     _model:&'a Model<'image>,entries:&'a[Entry<'a>],storage:Storage<'a>,key:Key,
-    root:u64,used:usize,words:usize,kernels:u32,tokens:u64,
+    root:u64,used:usize,words:usize,kernels:u32,tokens:u64,batch:&'a[Work],
 }
 impl<'a,'image> Compiled<'a,'image>{
     pub fn root(&self)->u64{self.root}
@@ -80,8 +80,8 @@ impl<'a,'image> Compiled<'a,'image>{
     pub fn key(&self)->Key{self.key}
     /// Program construction has completed. Engine still owns transfer-before-
     /// compute dependencies, cancellation, output readback and KV Commit.
-    pub fn step<'b>(&self,id:u64,device:usize,batch:&'b[Work])->crate::Result<Step<'b,1>>{
-        Step::new(id,&[Node{device,op:Op::Gpu{program:self.key.program,segment:self.key.segment,bindings:self.key.bindings},after:&[]}],batch)
+    pub fn step(&self,id:u64,device:usize)->crate::Result<Step<'a,1>>{
+        Step::new(id,&[Node{device,op:Op::Gpu{program:self.key.program,segment:self.key.segment,bindings:self.key.bindings},after:&[]}],self.batch)
     }
     /// # Safety
     /// The owner has published descriptor/push bytes to these exact mappings,
@@ -99,13 +99,38 @@ impl<'a,'image> Compiled<'a,'image>{
             self.storage.signal_cpu,self.storage.value,mappings)
     }
 }
+mod sealed {
+    pub trait Plan {}
+    impl Plan for super::vllm_output::Step<'_,'_>{}
+    impl Plan for super::vllm_output::PackedStep<'_,'_>{}
+}
+/// Only the existing complete original-operator builders implement this
+/// contract. A custom emitter cannot substitute an incomplete forward/tail.
+pub trait GreedyPlan:sealed::Plan {
+    fn forward(&self)->&native::vllm_forward::Forward<'_>;
+    fn output(&self)->&vllm_output::Greedy;
+    fn packed(&self)->bool;
+    fn emit(&self,sink:&mut dyn FnMut(Call<'_>)->Result<()>)->Result<u64>;
+}
+impl GreedyPlan for vllm_output::Step<'_,'_>{
+    fn forward(&self)->&native::vllm_forward::Forward<'_>{self.forward}
+    fn output(&self)->&vllm_output::Greedy{self.output}
+    fn packed(&self)->bool{false}
+    fn emit(&self,sink:&mut dyn FnMut(Call<'_>)->Result<()>)->Result<u64>{self.build(sink)}
+}
+impl GreedyPlan for vllm_output::PackedStep<'_,'_>{
+    fn forward(&self)->&native::vllm_forward::Forward<'_>{self.forward}
+    fn output(&self)->&vllm_output::Greedy{self.output}
+    fn packed(&self)->bool{true}
+    fn emit(&self,sink:&mut dyn FnMut(Call<'_>)->Result<()>)->Result<u64>{self.build(sink)}
+}
 impl<'image> Model<'image>{
     /// Whole semantic plan and actual Image bindings are validated before
     /// filling the private chain. Any error leaves no ready Step/Program; the
     /// owner discards partial unpublished staging and submits nothing.
-    pub fn compile_greedy<'a>(&'a self,plan:&vllm_output::Step<'_,'_>,entries:&'a[Entry<'a>],
-        mut storage:Storage<'a>,key:Key,batch:&[Work])->Result<Compiled<'a,'image>>{
-        let facts=self.facts();let f=plan.forward;
+    pub fn compile_greedy<'a>(&'a self,plan:&impl GreedyPlan,entries:&'a[Entry<'a>],
+        storage:Storage<'a>,key:Key,batch:&'a[Work])->Result<Compiled<'a,'image>>{
+        let facts=self.facts();let f=plan.forward();let output=plan.output();
         if facts.family!=1{return Err(gpu::Error::Unsupported);}
         if f.dimensions!=native::dimensions(self)?||f.layer_count!=facts.layers||f.layers.len()!=facts.layers as usize
             ||batch.is_empty()||batch.len()>facts.batch as usize{return Err(gpu::Error::Invalid);}
@@ -116,7 +141,15 @@ impl<'image> Model<'image>{
         }
         if rows!=f.embedding.rows||f.embedding.embedding_weight!=self.embedding().map_err(|_|gpu::Error::Invalid)?.address
             ||f.final_norm!=self.final_norm().map_err(|_|gpu::Error::Invalid)?.address
-            ||plan.output.head_weight!=self.head().map_err(|_|gpu::Error::Invalid)?.address{return Err(gpu::Error::Invalid);}
+            ||output.head_weight!=self.head().map_err(|_|gpu::Error::Invalid)?.address{return Err(gpu::Error::Invalid);}
+        use native::vllm_attention::Shape;
+        let shape=f.layers[0].attention.shape;
+        let shape_matches=match shape{
+            Shape::Decode{sequences}=>!plan.packed()&&batch.len()==sequences as usize&&batch.iter().all(|w|w.count==1),
+            Shape::Prefill{tokens}|Shape::ChunkedPrefill{tokens}=>!plan.packed()&&batch.len()==1&&batch[0].count==tokens,
+            Shape::PackedPrefill{tokens_per_sequence}=>plan.packed()&&batch.len()==16&&batch.iter().all(|w|w.count==tokens_per_sequence),
+        };
+        if !shape_matches||f.layers.iter().any(|l|l.attention.shape!=shape){return Err(gpu::Error::Invalid);}
         for(i,layer)in f.layers.iter().enumerate(){let actual=self.layer(i as u32).map_err(|_|gpu::Error::Invalid)?;let w=&layer.weights;
             if [w.input_norm,w.qkv,w.q_norm,w.k_norm,w.output,w.post_norm,w.gate_up,w.down]
                 !=[actual.input_norm.address,actual.qkv.address,actual.query_norm.address,actual.key_norm.address,actual.output.address,actual.output_norm.address,actual.gate_up.address,actual.down.address]{return Err(gpu::Error::Invalid);}
@@ -125,7 +158,7 @@ impl<'image> Model<'image>{
             if self.program(entry.source.role).map_err(|_|gpu::Error::Missing)?!=entry.source{return Err(gpu::Error::Invalid);}
         }
         let words=storage.validate()?;let mut list=List::default();
-        let tokens=plan.build(|call|{
+        let tokens=plan.emit(&mut |call|{
             let mut candidates=entries.iter().filter(|entry|entry.matches(&call));
             let admitted=candidates.next().ok_or(gpu::Error::Missing)?;
             if candidates.any(|e|!core::ptr::eq(e.code,admitted.code))||call.parameters.len()!=admitted.prepared.parameter_bytes as usize{return Err(gpu::Error::Arguments);}
@@ -141,6 +174,6 @@ impl<'image> Model<'image>{
             storage.push_words[..7].copy_from_slice(&launch::local_pushbuffer(&storage.local)?);
             storage.push_words[7..21].copy_from_slice(&launch::pushbuffer_with_windows(list.root,storage.windows.local,storage.windows.shared)?);
         }else{storage.push_words[..8].copy_from_slice(&program::root(list.root,true)?);}
-        Ok(Compiled{_model:self,entries,storage,key,root:list.root,used:list.used as usize,words,kernels:list.count,tokens})
+        Ok(Compiled{_model:self,entries,storage,key,root:list.root,used:list.used as usize,words,kernels:list.count,tokens,batch})
     }
 }

@@ -91,7 +91,7 @@ fn actual(){
  let mut fifo=[0u64;4];let mut userd=[0u32;36];let mut doorbell=[0u32;37];let mut pending=[Pending::FREE;3];
  let channel=unsafe{Channel::inherit_fenced(Aliases{fifo:fifo.as_mut_ptr(),entries:4,userd:userd.as_mut_ptr(),userd_bytes:144,doorbell:doorbell.as_mut_ptr(),doorbell_bytes:148,token:9},memory::table::Table::from_raw_parts(pending.as_mut_ptr(),3))}.unwrap();
  let mut flights=[Flight::FREE;3];let mut device=GpuDevice::new(channel,&submissions,&mut flights).ok().unwrap();
- let mut step=compiled.step(18,0,&work).unwrap();assert_eq!(step.post_ready(&mut[&mut device]),Ok(1));assert_eq!(userd[35],1);assert_eq!(doorbell[36],9);assert_eq!(device.poll(),Ok(None));
+ let mut step=compiled.step(18,0).unwrap();assert_eq!(step.post_ready(&mut[&mut device]),Ok(1));assert_eq!(userd[35],1);assert_eq!(doorbell[36],9);assert_eq!(device.poll(),Ok(None));
  assert_eq!(owner.memory.free(frame.object()),Err(memory::Error::Busy));
  unsafe{std::ptr::write_volatile(signal.get(),91)};step.complete(0,device.poll().unwrap().unwrap()).unwrap();assert_eq!(step.status(),Status::Complete);assert!(device.into_channel().is_ok());
  println!("actual8B Image {} layers/{} original entries -> {} QMDs, one root/Step/doorbell; CPU metadata and emulated fences only",model.facts().layers,entries.len(),expected);
