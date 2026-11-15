@@ -93,16 +93,21 @@ impl Storage<'_>{
         Ok(words)
     }
 }
+/// A continuation chunk produces hidden state, while the final greedy plan
+/// produces token addresses. Neither represents CPU readback or KV Commit.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum Product{Hidden(u64),Tokens(u64)}
 /// Retains the admitted Image, all code/template entries and staging borrows.
 /// It describes a complete Program, not a chain of per-layer host submissions.
 pub struct Compiled<'a,'image>{
     _model:&'a Model<'image>,registry:Registry<'a>,storage:Storage<'a>,key:Key,
-    root:u64,used:usize,words:usize,kernels:u32,tokens:u64,batch:&'a[Work],
+    root:u64,used:usize,words:usize,kernels:u32,product:Product,batch:&'a[Work],
 }
 impl<'a,'image> Compiled<'a,'image>{
     pub fn root(&self)->u64{self.root}
     pub fn kernel_count(&self)->u32{self.kernels}
-    pub fn tokens_address(&self)->u64{self.tokens}
+    pub fn product(&self)->Product{self.product}
+    pub fn tokens_address(&self)->Option<u64>{if let Product::Tokens(address)=self.product{Some(address)}else{None}}
     pub fn descriptor_bytes(&self)->&[u8]{&self.storage.descriptor_bytes[..self.used]}
     pub fn push_words(&self)->&[u32]{&self.storage.push_words[..self.words]}
     pub fn key(&self)->Key{self.key}
@@ -131,33 +136,56 @@ impl<'a,'image> Compiled<'a,'image>{
 mod sealed {
     pub trait Plan {}
     impl Plan for super::vllm_output::Step<'_,'_>{}
+    impl Plan for super::native::vllm_forward::Forward<'_>{}
     impl Plan for super::vllm_output::PackedStep<'_,'_>{}
 }
 /// Only the existing complete original-operator builders implement this
 /// contract. A custom emitter cannot substitute an incomplete forward/tail.
-pub trait GreedyPlan:sealed::Plan {
+pub trait Plan:sealed::Plan {
     fn forward(&self)->&native::vllm_forward::Forward<'_>;
-    fn output(&self)->&vllm_output::Greedy;
+    fn output(&self)->Option<&vllm_output::Greedy>;
     fn packed(&self)->bool;
-    fn emit(&self,sink:&mut dyn FnMut(Call<'_>)->Result<()>)->Result<u64>;
+    fn emit(&self,sink:&mut dyn FnMut(Call<'_>)->Result<()>)->Result<Product>;
 }
-impl GreedyPlan for vllm_output::Step<'_,'_>{
+impl Plan for vllm_output::Step<'_,'_>{
     fn forward(&self)->&native::vllm_forward::Forward<'_>{self.forward}
-    fn output(&self)->&vllm_output::Greedy{self.output}
+    fn output(&self)->Option<&vllm_output::Greedy>{Some(self.output)}
     fn packed(&self)->bool{false}
-    fn emit(&self,sink:&mut dyn FnMut(Call<'_>)->Result<()>)->Result<u64>{self.build(sink)}
+    fn emit(&self,sink:&mut dyn FnMut(Call<'_>)->Result<()>)->Result<Product>{self.build(sink).map(Product::Tokens)}
 }
-impl GreedyPlan for vllm_output::PackedStep<'_,'_>{
+impl Plan for vllm_output::PackedStep<'_,'_>{
     fn forward(&self)->&native::vllm_forward::Forward<'_>{self.forward}
-    fn output(&self)->&vllm_output::Greedy{self.output}
+    fn output(&self)->Option<&vllm_output::Greedy>{Some(self.output)}
     fn packed(&self)->bool{true}
-    fn emit(&self,sink:&mut dyn FnMut(Call<'_>)->Result<()>)->Result<u64>{self.build(sink)}
+    fn emit(&self,sink:&mut dyn FnMut(Call<'_>)->Result<()>)->Result<Product>{self.build(sink).map(Product::Tokens)}
 }
+impl Plan for native::vllm_forward::Forward<'_>{
+    fn forward(&self)->&native::vllm_forward::Forward<'_>{self}
+    fn output(&self)->Option<&vllm_output::Greedy>{None}
+    fn packed(&self)->bool{self.layers.first().is_some_and(|l|matches!(l.attention.shape,native::vllm_attention::Shape::PackedPrefill{..}))}
+    fn emit(&self,sink:&mut dyn FnMut(Call<'_>)->Result<()>)->Result<Product>{self.build(sink).map(Product::Hidden)}
+}
+/// Complete forward plus final selection, implemented only by the original
+/// contiguous/packed greedy builders. Continuation chunks use compile_forward.
+pub trait GreedyPlan:Plan{}
+impl GreedyPlan for vllm_output::Step<'_,'_>{}
+impl GreedyPlan for vllm_output::PackedStep<'_,'_>{}
 impl<'image> Model<'image>{
     /// Whole semantic plan and actual Image bindings are validated before
     /// filling the private chain. Any error leaves no ready Step/Program; the
     /// owner discards partial unpublished staging and submits nothing.
     pub fn compile_greedy<'a>(&'a self,plan:&impl GreedyPlan,registry:Registry<'a>,
+        storage:Storage<'a>,key:Key,batch:&'a[Work])->Result<Compiled<'a,'image>>{
+        self.compile(plan,registry,storage,key,batch)
+    }
+    /// An intermediate prompt chunk executes the full forward without an
+    /// unnecessary LM-head or generated token. Engine retains the prefix and
+    /// supplies next chunk metadata after the same Step's real dependencies.
+    pub fn compile_forward<'a>(&'a self,plan:&native::vllm_forward::Forward<'_>,registry:Registry<'a>,
+        storage:Storage<'a>,key:Key,batch:&'a[Work])->Result<Compiled<'a,'image>>{
+        self.compile(plan,registry,storage,key,batch)
+    }
+    fn compile<'a>(&'a self,plan:&impl Plan,registry:Registry<'a>,
         storage:Storage<'a>,key:Key,batch:&'a[Work])->Result<Compiled<'a,'image>>{
         let facts=self.facts();let f=plan.forward();let output=plan.output();
         if facts.family!=1{return Err(gpu::Error::Unsupported);}
@@ -171,7 +199,7 @@ impl<'image> Model<'image>{
         if rows!=f.embedding.rows||f.embedding.embedding_weight!=self.embedding().map_err(|_|gpu::Error::Invalid)?.address
             ||f.cos_sin!=self.rotary().map_err(|_|gpu::Error::Invalid)?.address
             ||f.final_norm!=self.final_norm().map_err(|_|gpu::Error::Invalid)?.address
-            ||output.head_weight!=self.head().map_err(|_|gpu::Error::Invalid)?.address{return Err(gpu::Error::Invalid);}
+            ||output.is_some_and(|output|self.head().map_or(true,|head|output.head_weight!=head.address)){return Err(gpu::Error::Invalid);}
         use native::vllm_attention::Shape;
         let shape=f.layers[0].attention.shape;
         let shape_matches=match shape{
@@ -199,7 +227,7 @@ impl<'image> Model<'image>{
             if self.program(entry.source.role).map_err(|_|gpu::Error::Missing)?!=entry.source{return Err(gpu::Error::Invalid);}
         }
         let words=storage.validate()?;let mut list=List::default();
-        let tokens=plan.emit(&mut |call|{
+        let product=plan.emit(&mut |call|{
             let mut candidates=entries.iter().filter(|entry|entry.matches(&call));
             let admitted=candidates.next().ok_or(gpu::Error::Missing)?;
             if candidates.any(|e|!core::ptr::eq(e.code,admitted.code))||call.parameters.len()!=admitted.prepared.parameter_bytes as usize
@@ -216,6 +244,6 @@ impl<'image> Model<'image>{
             storage.push_words[..7].copy_from_slice(&launch::local_pushbuffer(&storage.local)?);
             storage.push_words[7..21].copy_from_slice(&launch::pushbuffer_with_windows(list.root,storage.windows.local,storage.windows.shared)?);
         }else{storage.push_words[..8].copy_from_slice(&program::root(list.root,true)?);}
-        Ok(Compiled{_model:self,registry,storage,key,root:list.root,used:list.used as usize,words,kernels:list.count,tokens,batch})
+        Ok(Compiled{_model:self,registry,storage,key,root:list.root,used:list.used as usize,words,kernels:list.count,product,batch})
     }
 }

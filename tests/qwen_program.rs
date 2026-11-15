@@ -3,7 +3,7 @@
 //! All GPU data/upload/MMU/releases are CPU-emulated; no GPU arithmetic claim.
 use modelos_core::{image::{NativeHeader,NativeBinding,MappedPart,ProgramPayload},models::qwen3::{self,
     native::{self,vllm_forward as forward,vllm_output as output,vllm_embedding::EmbeddingRms,
-        vllm_attention::{Attention,Buffers,Shape,StorageLayout}},program::{Entry,Function,Registry,Storage}},gpu::{self,
+        vllm_attention::{Attention,Buffers,Shape,StorageLayout}},program::{Entry,Function,Registry,Storage,Product}},gpu::{self,
     page_tables::{Hardware,Mapping,PageTables,Quiescent},channel::{Channel,Aliases,Pending},
     execution::{Key,GpuDevice,Flight},checkpoint::MappedRange,launch::{LocalStorage},entry::DriverWindows},
     memory::{self,ObjectMemory,Range,Tier,Location,Kind},Work,Handle,step::{Device,Status}};
@@ -44,7 +44,7 @@ fn storage<'a>(frame:&'a Mapping,stage:&'a mut[u8],push:&'a mut[u32],signal:&'a 
 // Object and reserves its full shape-derived bytes, including all KV layers.
 struct Scratch {base:u64,used:u64,bytes:u64}
 impl Scratch {fn take(&mut self,bytes:u64)->u64{if bytes==0{return 0;}let at=(self.used+255)&!255;self.used=at.checked_add(bytes).unwrap();assert!(self.used<=self.bytes);self.base+at}}
-fn actual(shape:Shape){
+fn actual(shape:Shape,sample:bool){
  let (rows,sequences,count)=match shape{Shape::Decode{sequences}=>(sequences,sequences,1),Shape::Prefill{tokens}|Shape::ChunkedPrefill{tokens}=>(tokens,1,tokens),Shape::PackedPrefill{tokens_per_sequence}=>(tokens_per_sequence*16,16,tokens_per_sequence)};
  let packed=matches!(shape,Shape::PackedPrefill{..});
 
@@ -110,9 +110,9 @@ fn actual(shape:Shape){
   reduction_workspace:scratch.take(16<<20),counters:scratch.take(u64::from(outputs)*8),counter_zero:scratch.take(u64::from(outputs)*8)};
  let contiguous=output::Step{forward:&forward,output:&output};
  let packed_plan=output::PackedStep{forward:&forward,output:&output,tokens_per_sequence:count};
- let work:Vec<_>=(0..sequences).map(|n|Work{handle:Handle{slot:n,generation:1},request:n+1,position:0,token:7,count}).collect();let key=Key{program:19,segment:0,bindings:7};
+ let work:Vec<_>=(0..sequences).map(|n|Work{handle:Handle{slot:n,generation:1},request:n+1,position:if matches!(shape,Shape::ChunkedPrefill{..}){10}else{0},token:7,count}).collect();let key=Key{program:19,segment:0,bindings:7};
  let mut stage=vec![0u8;4<<20];let mut push=[0u32;1024];let signal=UnsafeCell::new(0);
- macro_rules! compile {($registry:expr,$storage:expr,$batch:expr)=>{if packed{model.compile_greedy(&packed_plan,$registry,$storage,key,$batch)}else{model.compile_greedy(&contiguous,$registry,$storage,key,$batch)}};}
+ macro_rules! compile {($registry:expr,$storage:expr,$batch:expr)=>{if !sample{model.compile_forward(&forward,$registry,$storage,key,$batch)}else if packed{model.compile_greedy(&packed_plan,$registry,$storage,key,$batch)}else{model.compile_greedy(&contiguous,$registry,$storage,key,$batch)}};}
  assert!(compile!(Registry{entries:&[],functions:&functions},storage(&frame,&mut stage,&mut push,&signal,local),&work).is_err());
  assert!(push.iter().all(|&v|v==0));
  let mut wrong=work.clone();wrong[0].count+=1;
@@ -125,9 +125,10 @@ fn actual(shape:Shape){
  }
  let compiled=compile!(registry,storage(&frame,&mut stage,&mut push,&signal,local),&work).unwrap();
  let mut expected=0;let mut sink=|_:native::vllm_stage::Call<'_>|{expected+=1;Ok(())};
- if packed{packed_plan.build(&mut sink).unwrap();}else{contiguous.build(&mut sink).unwrap();}
+ if !sample{forward.build(&mut sink).unwrap();}else if packed{packed_plan.build(&mut sink).unwrap();}else{contiguous.build(&mut sink).unwrap();}
  assert_eq!(compiled.kernel_count(),expected);assert!(expected>model.facts().layers*8);
- assert_eq!(compiled.tokens_address(),output.tokens_i64);assert_eq!(compiled.push_words().len(),21);
+ assert_eq!(compiled.tokens_address(),if sample{Some(output.tokens_i64)}else{None});
+ assert_eq!(compiled.product(),if sample{Product::Tokens(output.tokens_i64)}else{Product::Hidden(layers.last().unwrap().workspace.down)});assert_eq!(compiled.push_words().len(),21);
  let mut at=compiled.root();let mut traversed=0;
  loop{let offset=(at-frame.virtual_address()) as usize;let bytes=&compiled.descriptor_bytes()[offset..offset+384];let word=|n:usize|u32::from_le_bytes(bytes[n*4..n*4+4].try_into().unwrap());traversed+=1;
   if traversed==expected{assert_eq!(word(9)&1,1);assert_eq!(word(17),91);break;}
@@ -147,9 +148,10 @@ fn actual(shape:Shape){
  drop(submissions);drop(compiled);drop(entries);drop(functions);drop(model);
  for m in code{owner.retire(m);}owner.retire(frame);owner.retire(local_map);owner.retire(work_map);owner.retire(weights);owner.retire(rotary);
 }
-fn run(shape:Shape){std::thread::Builder::new().stack_size(16<<20).spawn(move||actual(shape)).unwrap().join().unwrap();}
-#[test]fn actual_image_decode1(){run(Shape::Decode{sequences:1});}
-#[test]fn actual_image_decode16(){run(Shape::Decode{sequences:16});}
-#[test]fn actual_image_prefill128(){run(Shape::Prefill{tokens:128});}
-#[test]fn actual_image_packed16x128(){run(Shape::PackedPrefill{tokens_per_sequence:128});}
+fn run(shape:Shape,sample:bool){std::thread::Builder::new().stack_size(16<<20).spawn(move||actual(shape,sample)).unwrap().join().unwrap();}
+#[test]fn actual_image_decode1(){run(Shape::Decode{sequences:1},true);}
+#[test]fn actual_image_decode16(){run(Shape::Decode{sequences:16},true);}
+#[test]fn actual_image_prefill128(){run(Shape::Prefill{tokens:128},true);}
+#[test]fn actual_image_packed16x128(){run(Shape::PackedPrefill{tokens_per_sequence:128},true);}
 
+#[test]fn actual_image_continuation257_forward_only(){run(Shape::ChunkedPrefill{tokens:257},false);}
