@@ -6,7 +6,14 @@ pub mod resources;
 #[path = "mem/mod.rs"]
 pub mod memory;
 pub mod engine;
-pub use engine::{objects::*, policy, step, training, worker};
+/// The names a module writes as `crate::…` rather than by its own path: the
+/// Instance and Step contract, its failure class, and the placement policy.
+pub use engine::objects::{
+    Accounting, ActivationState, ActivationStep, Admission, Engine, Envelope, Error, Event,
+    Handle, Identity, Image, ImageState, Instance, InstanceState, InstanceWorkspace,
+    InstanceWorkspaceLayout, Phase, Policy, ReadyWork, RequestState, Result, StepBudget, Work,
+};
+pub use engine::{policy, step, training, worker};
 #[path = "dev/disk/mod.rs"]
 pub mod disk;
 pub mod server;

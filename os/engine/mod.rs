@@ -2,8 +2,6 @@
 //! Request execution, post/poll Steps and fixed-core CPU work.
 //! This root exports the engine contract; mechanisms live in memory/devices.
 pub(crate) mod inputs;
-#[path = "rows.rs"]
-pub(crate) mod request_rows;
 pub mod owner_loop;
 pub mod objects;
 pub mod step;
