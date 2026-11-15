@@ -145,6 +145,9 @@ def main():
             RUSTFLAGS="-Crelocation-model=static -Ccode-model=kernel -Cno-redzone=yes -Cforce-unwind-tables=no -Cpanic=abort")
         record=dict(pass_=False,scope="runtime-archive",source_identity=identity,inputs=str(a.inputs.resolve()),
             source_status=subprocess.check_output(["git","status","--porcelain"],cwd=ROOT,text=True),
+            # Both EX leases are held: retain the exact tracked WIP that the
+            # compiler consumes, not just a list of dirty filenames.
+            source_diff=subprocess.check_output(["git","diff","--no-ext-diff","HEAD","--"],cwd=ROOT,text=True),
             compiler=subprocess.check_output(["rustc","-Vv"],text=True),command=commands(build))
         publish(receipt,record)
         # These are retired Cargo outputs, never jobs, recordings or results.
