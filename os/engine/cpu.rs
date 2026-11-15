@@ -6,6 +6,7 @@
 //! Row phases permit several workers to partition projections without changing
 //! their arithmetic. A full Expert Op interprets Rows as a range of tokens.
 mod ffi;
+mod support;
 #[allow(dead_code)]
 mod abi { include!(concat!(env!("OUT_DIR"), "/cpu_abi.rs")); }
 use crate::{engine::worker::CpuKernels, step::Rows, Error, Result};
@@ -107,6 +108,7 @@ impl<'a> Expert<'a> {
         if tokens == 0 || blob.len() != layout.blob_bytes || !fits(output.len(), format.input)
             || !fits(hidden.len(), format.hidden) || !fits(activation.len(), layout.activation_bytes)
             || !fits(hidden_quantized.len(), layout.hidden_bytes)
+            || blob.as_ptr() as usize % 2 != 0
             || activation.as_ptr() as usize % layout.activation_alignment != 0
             || hidden_quantized.as_ptr() as usize % layout.hidden_alignment != 0 {
             return Err(Error::Invalid);
@@ -159,7 +161,7 @@ impl<'a> Expert<'a> {
                 let blob = self.blob.as_ptr();
                 if self.format.gate_up == 40 {
                     let tail = self.layout.blob_bytes - 4 * size_of::<f32>();
-                    let scale = |i| ptr::read_unaligned(blob.add(tail + i * 4).cast::<f32>());
+                    let scale = |i: usize| ptr::read_unaligned(blob.add(tail + i * 4).cast::<f32>());
                     if down { ffi::nvfp4_down(blob.add(2 * up), self.layout.down_row_bytes, self.format.hidden as i32,
                         input.as_ptr(), count as i32, output.as_ptr(), r0, r1, scale(2)); }
                     else { ffi::nvfp4_gate(blob, self.layout.gate_up_row_bytes, up, self.format.input as i32,
