@@ -363,6 +363,38 @@ fn actual() {
         let object = model.sources().object(i).unwrap();
         assert_eq!(model.sources().find(&object.key).unwrap(), Some(object));
     }
+    let mut expert_cases = 0;
+    for layer in 0..model.experts().layers() {
+        let f = model.experts().format(layer).unwrap();
+        for expert in [0, model.experts().experts() - 1] {
+            let parts = model.expert_parts(layer, expert).unwrap();
+            assert_eq!(parts.iter().map(|p| p.bytes).sum::<u64>(), f.bytes);
+            assert_eq!(
+                [
+                    parts[0].destination,
+                    parts[1].destination,
+                    parts[2].destination
+                ],
+                [0, f.up, f.down]
+            );
+            for (part, key) in parts.iter().zip(model.experts().keys(layer).unwrap()) {
+                let object = model.sources().find(&key).unwrap().unwrap();
+                assert_eq!(
+                    part.logical,
+                    object.logical + u64::from(expert) * part.bytes
+                );
+                assert!(part.logical + part.bytes <= object.logical + object.bytes);
+            }
+            expert_cases += 1;
+        }
+        assert!(model
+            .expert_parts(layer, model.experts().experts())
+            .is_err());
+    }
+    assert!(model.expert_parts(model.experts().layers(), 0).is_err());
+    let ple = model.ple_object().unwrap();
+    assert_eq!(ple.key, model.experts().ple_key());
+    println!("actual Flash typed source recipes: {expert_cases} first/last Expert cases, PLE object{}B; metadata only, no reads/blob-ready claim",ple.bytes);
     let mut kinds = [0u32; 3];
     let mut disk = [0u64; 2];
     let mut zero = 0u64;

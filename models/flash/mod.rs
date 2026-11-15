@@ -21,7 +21,7 @@ mod live;
 pub use live::{Draft, Live, Plan, Residency, Role};
 mod slots;
 mod tier;
-pub use tier::{Experts, Format, Initial};
+pub use tier::{ExpertPart,Experts, Format, Initial};
 
 /// Checked immutable architecture input, retained through Instance retirement.
 /// Constructing it acquires no resources and publishes no initialized state.
