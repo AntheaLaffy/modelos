@@ -613,3 +613,115 @@ fn mapped_actual_memory_and_same_gsp_queue_drive_the_executor_step() {
     memory.unpin(lease).unwrap();
     memory.free(id).unwrap(); // Simulated firmware quiescence at test end.
 }
+
+// Original corpus is a protocol/control-flow oracle ONLY. Recorded replies
+// below are deliberately fed by a CPU simulator; the live production port
+// never receives the expected tape payload as a reply source.
+struct Corpus {
+    mock: Mock,
+    reads: VecDeque<(u64, u32)>,
+}
+unsafe impl Hardware for Corpus {
+    fn admit(&self, a: Access) -> Result<()> {
+        self.mock.admit(a)
+    }
+    fn read32(&mut self, a: u64) -> Result<u32> {
+        let (expected, value) = self.reads.pop_front().expect("unexpected read");
+        assert_eq!(a, expected, "read-once/poll order changed");
+        Ok(value)
+    }
+    fn write32(&mut self, a: u64, v: u32) -> Result<()> {
+        self.mock.write32(a, v)
+    }
+    fn read(&mut self, s: Space, a: u64, out: &mut [u8]) -> Result<()> {
+        self.mock.read(s, a, out)
+    }
+    fn write(&mut self, s: Space, a: u64, b: &[u8]) -> Result<()> {
+        self.mock.write(s, a, b)
+    }
+    fn flush(&mut self, a: u64, n: u64) -> Result<()> {
+        self.mock.flush(a, n)
+    }
+    fn pci_write(&mut self, b: u64, a: u64, w: u64, v: u64) -> Result<()> {
+        self.mock.pci_write(b, a, w, v)
+    }
+    fn realtime_ns(&mut self) -> Result<u64> {
+        self.mock.realtime_ns()
+    }
+    fn gsp_post(&mut self, r: u64, f: Frame<'_>) -> Result<()> {
+        self.mock.gsp_post(r, f)
+    }
+    fn gsp_receive(&mut self, r: u64, out: &mut [u8]) -> Result<Option<Received>> {
+        self.mock.gsp_receive(r, out)
+    }
+}
+#[test]
+fn original_full_control_flow_and_domain_transcript_execute_only_with_simulated_device() {
+    let t = std::fs::read("/workspaces/modelos/assets/native-capacity-boot-r3/compiled/plan.bin")
+        .unwrap();
+    let p = Program::parse(&t).unwrap();
+    let mut reads = VecDeque::new();
+    let mock = Mock::default();
+    let (mut at, mut pair, mut sends, mut receives) = (0, None, 0, 0);
+    while at < t.len() {
+        let (k, n, a, v) = (
+            word(&t, at),
+            word(&t, at + 4) as usize,
+            u64at(&t, at + 8),
+            u64at(&t, at + 16),
+        );
+        let payload = &t[at + 24..at + 24 + n];
+        match k {
+            1 if a == 0xb830b0 && v & 0x80000000 != 0 => reads.push_back((a, 0)),
+            2 | 7 | 17 => reads.push_back((a, v as u32)),
+            5 => {
+                mock.0.borrow_mut().reply.push_back(payload.to_vec());
+                receives += 1;
+            }
+            6 => reads.extend([(0x118f58, 0), (0x118f54, 0), (0x118f58, 0)]),
+            10 => sends += 1,
+            14 if pair != Some(a & !7) => {
+                pair = Some(a & !7);
+                reads.extend([(0xbb0084, 0), (0xbb0080, 0), (0xbb0084, 0)]);
+            }
+            16 => reads.push_back((0, 0)),
+            20 => reads.push_back((0xb8300c, word(payload, 20))),
+            _ => {}
+        }
+        at += 24 + n;
+    }
+    let read_count = reads.len();
+    let (mut tx, mut rx, mut copy) = (
+        vec![0; p.scratch().0],
+        vec![0; p.scratch().1],
+        vec![0; 4096],
+    );
+    let h = Corpus {
+        mock: mock.clone(),
+        reads,
+    };
+    let mut ex = Executor::new(p, key(), h, &mut tx, &mut rx, &mut copy)
+        .ok()
+        .unwrap();
+    let mut s = step();
+    s.post_ready(&mut [&mut ex]).unwrap();
+    let mut polls = 0;
+    while s.status() != Status::Complete && polls < 1_000_000 {
+        polls += 1;
+        if let Some(c) = ex
+            .poll()
+            .unwrap_or_else(|e| panic!("simulated corpus failed at offset {}: {e:?}", ex.offset()))
+        {
+            s.complete(0, c).unwrap();
+        }
+    }
+    assert_eq!(s.status(), Status::Complete);
+    let boot = ex.finish(&s, 0, 0).ok().unwrap();
+    assert_eq!(boot.contexts().len(), 4);
+    let (h, _, _, _) = boot.into_parts();
+    assert!(h.reads.is_empty());
+    assert!(mock.0.borrow().reply.is_empty());
+    assert_eq!(mock.0.borrow().posts.len(), sends);
+    assert_eq!((sends, receives), (219, 235));
+    println!("original control flow simulated: {polls} bounded polls, {read_count} ordered register reads, {sends} TX/{receives} RX; NOT physical firmware/bootstrap");
+}
