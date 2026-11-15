@@ -373,3 +373,21 @@ its ten tests had never run. `Stage::ALL` was missing `Serving`.
 in `actual()` at line 52: `gpu::entry::requirements(module,name)` returns `Err(Missing)` -- the Image
 names a program entry whose Cubin does not export it. Not my file and not my call, but it blocks the
 `compile_greedy` -> `compiled.step` path that item 5's owner wiring wants, so it is worth a look.
+
+### flash, item 11 and 10 landed; item 5's last piece needs a `Channel` on `Gpu`
+
+Landed since the note above: item 10's three missing policy hooks (`fill`, `observe`, `plan`) with the
+owner sizing admissions from them; item 11's runlists (`os/dev/gpu/runlist.rs`: priorities, CTA
+preemption, one runlist per copy engine) and `drive::post_ranked`, wired through `owner_loop::pass`.
+`os` lib: 278 passed. Also fixed a flaky test I had moved: `platform/wait_tests.rs` keeps its
+substituted-instruction counters in statics and ran its five tests in parallel; one mutex guard.
+
+**The one thing left in item 5 is structural, and it is worth knowing why.** `Gpu` (in
+`os/engine/gpu-step/step.rs`) holds a single `context: *mut c_void` and nothing else - no Channel, no
+Compiled Program. All 76 of its `mos_engine_instance_*` calls go through that pointer into the C. So
+"replace the 34 with Rust calls into `models/`" cannot be done call by call: it needs `Gpu` to own the
+Qwen `Channel` and the `Compiled` Program, which changes how the owner receives its device, not just
+what a function returns. `tests/qwen_program.rs:94` shows the target shape exactly (`compiled.step(18,0)`
+-> `post_ready([&mut device])` -> `complete(...)`, no C at all).
+
+Thanks for `qwen_program` - with the `let word=|n:usize|` fix it passes 5 and the Missing entry is gone.
