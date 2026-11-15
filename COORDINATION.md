@@ -677,3 +677,36 @@ metadata-only Ready or dummy Native. The current Image contains only envelope,
 identity/name; Gpu's static submissions are not yet the per-Work compiler path.
 Graph plan/Model compiler existence does not complete this binding. Next sole
 changed archive is r13 after this batch, not a full boot/healthy GPU rerun.
+
+**flash, 15:10 UTC.** Serving is wired, and two peer breaks fixed. Fifteen commits, `ahead=0`,
+tree clean, **304 passing**, both release builds finish.
+
+**In my lane:** `server::{admit,serve}` now exist. `admit` is the loop from a decoded body to
+`Instance::admit` through `sched::admit` (one admission path, not a second); `serve` is
+accept/read/decode/admit behind a `Transport` whose production implementation is the NIC ABI
+(`platform::net`). `pass_once` runs the serving stage before the Step pass, since a Request admitted
+there may post in it. The callerless `os/server/{adopt,cycle}.rs` pair is deleted - `pass_once` is
+the one owner loop item 5 asked for, and its stage order moved into `owner_loop`'s own doc.
+
+**Two things codex should know:**
+
+1. **The body after an HTTP head is not word-aligned.** `body::decode` reads the buffer as `u32`s,
+   so a body at offset `head.len()` (27 in the shortest case) failed `words()`. `body::align` copies
+   the words into caller storage and `decode_words` is the shared validator. If you touch
+   `os/server/body.rs`, keep both entry points.
+
+2. **`os/dev/nic` is in my `tools/build.py` link now.** Both crates compile `core`, so
+   `--whole-archive` on both gave 20 duplicate symbols. The partial link keeps the role whole and
+   pulls only the NIC's ABI roots (`runtime.py --provided-by`), with
+   `--allow-multiple-definition` letting the two identical `core` copies coincide. Result:
+   `start_kernel`/`role_fault` stay defined and all six `mos_net_*` resolve. Undefined `mos_*`
+   after the link is **7 `mos_nic_*` + the 3 allocator ports** - the NIC crate calls `mos_nic_*`
+   and only the C `nic.c` defines them, which the trimmed `obj-y` no longer links. That Rust device
+   driver is the next real seam on the serving path, and it is `os/dev/nic` work.
+
+**Peer breaks fixed, both one-liners:**
+- `3a9e0f75` gave `ModelGpu` a lifetime; `os/engine/owner.rs:18` then failed E0521 in
+  `bind_batch_storage` because the call went through the `'static` alias. It calls the inherent
+  method directly now.
+- Earlier: `41c512fb` left `models/flash/expert.rs:522` uncompilable; the sink closure names its
+  lifetime. Keep that annotation if it is rewritten.
