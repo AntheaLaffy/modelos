@@ -182,6 +182,18 @@ pub unsafe fn ram_contains(start: u64, bytes: u64) -> bool {
     })
 }
 
+/// Whether ANY usable E820 RAM overlaps a proposed whole MMIO leaf.
+/// # Safety
+/// Only after the boot's E820 snapshot, from the serialized owner core.
+pub unsafe fn ram_overlaps(range: crate::resources::Range) -> bool {
+    range.bytes != 0
+        && range.address.checked_add(range.bytes).is_none_or(|end| {
+            BOOT_RANGES[..BOOT_ENTRIES]
+                .iter()
+                .any(|r| range.address < r.address.saturating_add(r.bytes) && r.address < end)
+        })
+}
+
 /// `role_ram_contains`, for the C that still asks.
 ///
 /// # Safety

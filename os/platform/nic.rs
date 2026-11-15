@@ -35,8 +35,6 @@ const RING_BYTES: usize = 12288;
 const DIRECT: u64 = 0xffff_8880_0000_0000;
 
 const PAGE: u64 = 4096;
-/// One 2 MiB leaf: present, writable, large.
-const PMD_PS: u64 = 0x83;
 
 /// The device's status bits.
 const ACKNOWLEDGE: u8 = 1;
@@ -130,103 +128,6 @@ static mut DEVICE: Device = Device::empty();
 /// whole of the synchronization: every call is made from the one owner loop.
 unsafe fn device() -> &'static mut Device {
     &mut *core::ptr::addr_of_mut!(DEVICE)
-}
-
-/// The virtual-address mapping of one physical MMIO interval.
-///
-/// The direct map is 1 GiB pages, and a register window may need a cache
-/// attribute the rest of its gigabyte must not have. Splitting the gigabyte
-/// into 2 MiB leaves keeps that decision local, which is the same fixed table
-/// pool the C used: no allocator, and a conflicting existing leaf is reported
-/// rather than silently changed.
-static mut PMD_POOL: [[u64; 512]; 32] = [[0; 512]; 32];
-static mut PMD_USED: usize = 0;
-
-extern "C" {
-    static mut role_puds: [u64; 65536];
-    static role_pml4: [u64; 512];
-    static role_phys_delta: u64;
-}
-
-/// A kernel virtual address's physical one. The kernel image is linked at a
-/// fixed high base and loaded wherever EFI chose; everything else in the
-/// direct map is at a known offset.
-unsafe fn physical(at: *const u8) -> u64 {
-    let address = at as u64;
-    if address >= 0xffff_ffff_8000_0000 {
-        address - 0xffff_ffff_8000_0000 + role_phys_delta
-    } else {
-        address - DIRECT
-    }
-}
-
-/// Make `[start, start+bytes)` readable as MMIO, uncached, and return its
-/// kernel virtual address.
-///
-/// `uncached` selects strong uncached (the register window) rather than
-/// write-combining; both are PAT indices, so the leaf's PAT bit carries the
-/// choice and the rest of the gigabyte is untouched.
-unsafe fn mmio_map(start: u64, bytes: u64, uncached: bool) -> *mut u8 {
-    if bytes == 0 || start >= 64u64 << 40 || bytes > (64u64 << 40) - start {
-        return core::ptr::null_mut();
-    }
-    let last = start + bytes - 1;
-    // Index 3 in the PAT is strong uncached, index 4 is write-combining; the
-    // 2 MiB leaf encodes the index in PWT, PCD and the leaf's PAT bit.
-    let attributes: u64 = if uncached { 0x18 } else { 0x1000 };
-    let mut needed = 0usize;
-    for gigabyte in (start >> 30)..=(last >> 30) {
-        let entry = role_puds[gigabyte as usize];
-        if entry & 0x80 != 0 {
-            needed += 1;
-            continue;
-        }
-        let table = (DIRECT + (entry & !0xfff)) as *const u64;
-        let first = if gigabyte == start >> 30 { ((start >> 21) & 511) as usize } else { 0 };
-        let end = if gigabyte == last >> 30 { ((last >> 21) & 511) as usize } else { 511 };
-        for index in first..=end {
-            let old = table.add(index).read() & (0x18 | 0x1000);
-            // One 2 MiB leaf has one cache mode; a window that disagrees with
-            // a neighbour is the caller's error, not a silent remap.
-            if old != 0 && old != attributes {
-                return core::ptr::null_mut();
-            }
-        }
-    }
-    if needed > 32 - PMD_USED {
-        return core::ptr::null_mut();
-    }
-    for gigabyte in (start >> 30)..=(last >> 30) {
-        if role_puds[gigabyte as usize] & 0x80 != 0 {
-            if PMD_USED == 32 {
-                return core::ptr::null_mut();
-            }
-            let table = core::ptr::addr_of_mut!(PMD_POOL[PMD_USED]).cast::<u64>();
-            PMD_USED += 1;
-            let base = gigabyte << 30;
-            for index in 0..512u64 {
-                table.add(index as usize).write(base + (index << 21) | PMD_PS);
-            }
-            core::arch::asm!("mfence", options(nostack));
-            role_puds[gigabyte as usize] =
-                physical(table.cast()) | 3;
-        }
-        let entry = role_puds[gigabyte as usize];
-        let table = (DIRECT + (entry & !0xfff)) as *mut u64;
-        let first = if gigabyte == start >> 30 { ((start >> 21) & 511) as usize } else { 0 };
-        let end = if gigabyte == last >> 30 { ((last >> 21) & 511) as usize } else { 511 };
-        for index in first..=end {
-            let leaf = table.add(index).read();
-            table
-                .add(index)
-                .write((leaf & !(0x18 | 0x1000)) | attributes);
-        }
-    }
-    // The walk caches what it has already translated, so the table change is
-    // only visible after the reload.
-    core::arch::asm!("mov {}, cr3", in(reg) physical(role_pml4.as_ptr().cast()),
-        options(nostack, preserves_flags));
-    (DIRECT + start) as *mut u8
 }
 
 // ---------------------------------------------------------------------------
@@ -354,7 +255,8 @@ unsafe fn map_capabilities(bdf: u32, device: &mut Device) -> Result<(), i32> {
         {
             return Err(-22);
         }
-        mapped[index] = mmio_map(base + wanted.offset as u64, wanted.bytes as u64, true);
+        mapped[index] = crate::platform::mmio::map_resource(base+wanted.offset as u64,wanted.bytes as u64,crate::platform::mmio::Cache::Uncached)
+            .map(|mapping|mapping.pointer()).map_err(|_|-12)?;
         if mapped[index].is_null() {
             return Err(-12);
         }

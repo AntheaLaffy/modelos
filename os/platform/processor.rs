@@ -514,9 +514,87 @@ static MAILBOX: [Mailbox; MAX_CPUS] = [const { Mailbox {
     bytes: 0,
 } }; MAX_CPUS];
 
+// Actual all-core cache/TLB generation; no post result is an acknowledgement.
+static CACHE_TLB_REQUEST: AtomicU32 = AtomicU32::new(0);
+static CACHE_TLB_ACK: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
+/// Prior actual cache/TLB work drained on every currently online core.
+/// # Safety
+/// Serialized BSP after topology startup; this is only a fence observation.
+pub unsafe fn cache_tlb_ready() -> bool {
+    let request = CACHE_TLB_REQUEST.load(Ordering::Acquire);
+    let count = CPUS.load(Ordering::Acquire) as usize;
+    count <= MAX_CPUS && (0..count).all(|i| CACHE_TLB_ACK[i].load(Ordering::Acquire) == request)
+}
+unsafe fn local_cache_tlb() {
+    core::sync::atomic::fence(Ordering::SeqCst);
+    // Flush global as well as ordinary translations, as Linux __flush_tlb_all.
+    let cr4: u64;
+    core::arch::asm!("mov {}, cr4",out(reg)cr4,options(nostack,preserves_flags));
+    if cr4 & (1 << 7) != 0 {
+        core::arch::asm!("mov cr4, {}",in(reg)(cr4&!(1<<7)),options(nostack,preserves_flags));
+        core::arch::asm!("mov cr4, {}",in(reg)cr4,options(nostack,preserves_flags));
+    }
+    core::arch::asm!("mov cr3, {}",in(reg)physical(role_pml4.as_ptr().cast()),options(nostack,preserves_flags));
+    // Primary Linux cpa_flush_all orders all-TLB invalidation then WBINVD.
+    core::arch::asm!("wbinvd", options(nostack, preserves_flags));
+    core::sync::atomic::fence(Ordering::SeqCst);
+}
+unsafe fn service_cache_tlb(slot: u32) -> bool {
+    let request = CACHE_TLB_REQUEST.load(Ordering::Acquire);
+    if CACHE_TLB_ACK[slot as usize].load(Ordering::Relaxed) == request {
+        return false;
+    }
+    local_cache_tlb();
+    CACHE_TLB_ACK[slot as usize].store(request, Ordering::Release);
+    true
+}
+/// Actual synchronous privileged cache/TLB rendezvous after CPU PTE writes.
+/// No model/device completion is inferred. Timeout leaves ownership uncertain.
+/// # Safety
+/// BSP only, topology fixed, affected aliases/users quiescent and no concurrent
+/// mapper. Caller retains every published table even if an AP fails to reply.
+pub unsafe fn cache_tlb_fence() -> crate::resources::Result<()> {
+    use crate::resources::Error;
+    if !cache_tlb_ready() {
+        return Err(Error::Busy);
+    }
+    let count = CPUS.load(Ordering::Acquire) as usize;
+    let hz = envelope::ticks_per_second();
+    if count > 1 && hz == 0 {
+        return Err(Error::Invalid);
+    }
+    let request = CACHE_TLB_REQUEST
+        .load(Ordering::Relaxed)
+        .checked_add(1)
+        .ok_or(Error::Capacity)?;
+    CACHE_TLB_REQUEST.store(request, Ordering::Release);
+    core::sync::atomic::fence(Ordering::SeqCst);
+    local_cache_tlb();
+    CACHE_TLB_ACK[0].store(request, Ordering::Release);
+    let deadline = envelope::tsc().checked_add(hz).ok_or(Error::Uncertain)?;
+    for i in 1..count {
+        while apic_read(LAPIC_ICR_LOW) & (1 << 12) != 0 {
+            if envelope::tsc() >= deadline {
+                return Err(Error::Uncertain);
+            }
+            core::hint::spin_loop();
+        }
+        apic_write(LAPIC_ICR_HIGH, (APIC_IDS[i] as u32) << 24);
+        apic_write(LAPIC_ICR_LOW, 0xf1);
+    }
+    while !cache_tlb_ready() {
+        if envelope::tsc() >= deadline {
+            return Err(Error::Uncertain);
+        }
+        core::hint::spin_loop();
+    }
+    Ok(())
+}
+
 /// Service one posted command, then wait for the next. The commands are the
 /// C's three: change role, copy RAM, and run a function.
 unsafe fn mailbox(slot: u32) {
+    if service_cache_tlb(slot){return;}
     let m = &MAILBOX[slot as usize];
     let posted = m.posted.load(Ordering::Acquire);
     if posted != m.done.load(Ordering::Relaxed) {
@@ -544,7 +622,8 @@ unsafe fn mailbox(slot: u32) {
     // its own fence, so neither side can miss the other's store.
     m.sleeping.store(1, Ordering::Release);
     core::sync::atomic::fence(Ordering::SeqCst);
-    if m.posted.load(Ordering::Acquire) == m.done.load(Ordering::Relaxed) {
+    if m.posted.load(Ordering::Acquire) == m.done.load(Ordering::Relaxed)
+        && CACHE_TLB_REQUEST.load(Ordering::Acquire)==CACHE_TLB_ACK[slot as usize].load(Ordering::Relaxed) {
         core::arch::asm!("sti", "hlt", "cli", options(nomem, nostack, preserves_flags));
     }
     m.sleeping.store(0, Ordering::Release);

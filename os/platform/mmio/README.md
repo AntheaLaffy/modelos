@@ -1,0 +1,19 @@
+# CPU MMIO mappings
+
+The one CPU direct-map mapper shared by NIC, NVMe and GPU resource factories.
+The public interface is `mmio::map_resource` in the kernel, backed by `map`.
+
+Before mutation it admits actual physical identity, PAT compatibility and
+whole 2 MiB leaves without usable RAM. It demotes affected 1 GiB entries using
+aligned, charged/pinned Objects from the SAME Memory table. No static PMD pool
+or second physical allocator remains. The actual all-core cache/TLB rendezvous
+must finish before a Mapping is returned. Unknown publication/fence retains
+all page-table owners and refuses further mappings until recovery/reboot.
+
+Depends on the actual CPU root, canonical Memory, E820, per-core PAT and the
+existing processor mailbox/IPI wake path. It grants no PCI claim, peer route,
+GPU fence or model Ready. Callers must quiesce affected aliases/users first.
+
+Run `cpu_mmio` via os/Cargo.toml in `/workspaces/core/mtp-build/cargo`. CPU
+fixtures simulate PUD/PMD visibility, cache flush and remote acknowledgements;
+only actual device first use can qualify physical mapping and IPI behaviour.

@@ -27,3 +27,6 @@ pub mod nic;
 #[cfg(feature = "kernel")]
 pub mod text;
 pub mod wait;
+
+/// One actual CPU MMIO mapper shared by NIC, NVMe and GPU resource factories.
+pub mod mmio;

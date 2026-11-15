@@ -166,7 +166,8 @@ impl Disk {
         if length < 0x1008 {
             return Err(-22);
         }
-        let registers = (0xffff_8880_0000_0000u64 + base) as *mut u8;
+        let registers=crate::platform::mmio::map_resource(base,length,crate::platform::mmio::Cache::Uncached)
+            .map_err(|_|-22)?.pointer();
         let mmio = Mmio::bind(registers, length as usize).map_err(|_| -22)?;
         let mut bar = Bar { mmio, bdf };
 
