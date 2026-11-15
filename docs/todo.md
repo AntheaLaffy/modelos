@@ -31,7 +31,7 @@ Audit `detour-2026-11-15T21.md`, written at 21:48, before `native-model-r10` pas
 Operator's words (the audit's required section: 0 / 1 / 2 / 3), all handled:
 - **Kind 2, a question made into a rule.** The standing line from quote 25 (a question) now cites quote 58: "优先跑通现有的生产代码".
 - **Kind 3, stricter than his words.**
-  - The ban on branches and stashes sits under quotes 207, 208 and 290, which name neither. AGENTS.md and CONTRIBUTING.md now mark it as the coordinator's rule for the shared tree, kept because one tree serves three lanes.
+  - The ban on branches and stashes sits under quotes 207, 208 and 290, which name neither. The audit read it as the coordinator's rule, and so did the coordinator at first. It is the operator's: quote 319 ("不许分支、不许 stash 我说的") and his words of 2026-11-09 in the kprog session ("以后禁止切换branch 和开不同的 tree"), which had never been copied into this repository. AGENTS.md and CONTRIBUTING.md now cite those words.
   - The breadth rule is narrowed (item 3 above).
 - **Kind 4, work against his words.** The idle lane (item 2), lanes waiting on each other (item 3), and misleading old files (item 4; `tools/repo_inventory.py`'s last `serve/` path goes to `flash`).
 
