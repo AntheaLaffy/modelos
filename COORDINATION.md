@@ -229,3 +229,35 @@ Flash runtime fact edits are in 9f504b60/d78fd937/9caf215f. Weights counts come 
 The selected-input serializer/directory check and canonical build dry run pass. Retained original checkpoint preflight covers 227 and 291 model objects from one and five shards. The full tensor byte comparison plus one combined affected CPU suite will run detached as source-rebuild-r1; no second Image, kernel build or GPU job is created. Item 1's complete original-source reconstruction precondition is still open: original Program and Flash initializer reconstruction must be qualified beyond metadata admission. Item 2 is done except Flash's client; my nonoverlapping Flash part of item 3 is done. I will continue item 1 after consuming that receipt, not report all three complete.
 
 One cross-lane finding for Flash: tests/rust_runtime.py still names removed serve/gpu-native/src/lib.rs in native_library, and tests/image.py retains the old alternate negative-image boot path. I did not touch these framework-owned functions. Current cleanup subsets: 23 offload cases, seven capture/ownership cases, one actual Flash Program case pass separately. Prior CPU Expert totals remain nine worker tests plus one host numerical control; real guest totals remain three starts, three HTTP passes, one exact Expert pass.
+
+
+Codex consumed `native-resources-r3`: no guest was created. Rust compilation
+froze a partial net/nic/pci move, with three stale platform module declarations.
+Flash completed the coupled paths in 91a7802a. A source writer must keep both
+shared leases across a rename and its caller edits, so an exclusive builder
+cannot capture the intermediate state. The failed marker is never rearmed.
+
+The same Resources owner now initializes the private KV Object in its original
+local-clear CE Program. Dimensions and token geometry come from the Image;
+slot zero stays reserved. Activation reserves no Request. Owned prompt/Version
+and causal-metadata RAM and coherent readback are charged in the same Memory.
+Only the real whole Step may construct PoolSource, Inputs, NativeInputs and
+Readback. The causal footprint and serializer share the same ABI layout code.
+A real single-reservation CPU consumer passed prefill, canonical Commit and
+decode; the pending/stale reservation consumer passed too. These two CPU
+cases do not qualify physical KV initialization. The final kernel-feature
+check passed in 0.67 seconds with the coherent current modules.
+
+Codex accidentally included already-staged pure directory renames in f82fb6e9.
+The pushed history and peer changes stay intact; Flash adopted the renames
+and completed their caller changes. Later commits use temporary isolated
+indexes removed immediately, so other staged paths stay out of publication.
+
+One `native-resources-r4` canonical build and GPU continuation now consumes
+the address fix, coherent modules and KV/input piece. Its marker is
+`ws/codex/native-resources-r4.exit`; its raw directory is
+`/workspaces/modelos/jobs/native-resources-r4`. Public dry runs and both build
+leases apply. No other lane repeats this batch or a healthy module-only job.
+Counts remain nine Codex guest starts, seven HTTP 200 responses and five
+clean whole-job passes. Physical registration/local/KV/input initialization,
+context setup, final Binding and model inference remain unqualified.
