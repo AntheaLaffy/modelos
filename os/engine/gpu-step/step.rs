@@ -19,6 +19,7 @@ pub struct Gpu<'a> {
     task: Option<Step<'a, 1>>,
     serial: u64,
     count: usize,
+    pub(crate) quantum: u32,
     batch: *mut Work,
     capacity: usize,
 }
@@ -37,6 +38,7 @@ impl<'a> Gpu<'a> {
             task: None,
             serial: 0,
             count: 0,
+            quantum: 0,
             batch: core::ptr::null_mut(),
             capacity: 0,
         }
@@ -117,7 +119,9 @@ impl<'a> Gpu<'a> {
         unsafe {
             core::ptr::copy_nonoverlapping(work.as_ptr(), self.batch, work.len());
         }
-        let batch = unsafe { core::slice::from_raw_parts(self.batch, work.len()) };
+        let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, work.len()) };
+        native.normalize(rows, self.quantum)?;
+        let batch: &'a [Work] = rows;
         let node = native.prepare(phase, batch, self.serial)?;
         self.count = batch.len();
         self.task = Some(Step::new(self.serial, &[node], batch)?);

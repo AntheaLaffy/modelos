@@ -65,12 +65,23 @@ pub fn drive<'a>(
     assert!(gpu.is_native());
     assert_eq!(gpu.channel(), 37);
     unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
-    for w in round.work {
+    let hidden = match round.plan {
+        modelos_core::engine::model::Plan::Native { sample, .. } => !sample,
+        modelos_core::engine::model::Plan::Vllm { greedy, .. } => greedy.is_none(),
+    };
+    let mut scheduled = round.work.to_vec();
+    let quantum = round.work.iter().map(|w| w.count).max().unwrap();
+    assert_eq!(
+        gpu.prefill_quantum(quantum, image.bounds().prefill_quantum, &scheduled),
+        Ok(quantum)
+    );
+    for (w, scheduler) in round.work.iter().zip(scheduled.iter_mut()) {
         let len = if w.count == 1 && w.position > 0 {
             w.position
         } else {
-            w.position + w.count
+            w.position + w.count + u32::from(hidden)
         };
+        scheduler.count = len;
         let mut prompt: Vec<_> = (0..len).map(|i| (i + 7) % image.bounds().vocab).collect();
         let admission = Work {
             position: 0,
@@ -86,12 +97,12 @@ pub fn drive<'a>(
 
     let mut out = vec![u32::MAX; round.work.len()];
     assert_eq!(
-        gpu.submit_batch(round.phase, round.work, &mut out),
+        gpu.submit_batch(round.phase, &scheduled, &mut out),
         Err(Error::State)
     );
     unsafe { gpu.queue_round(round) }.unwrap();
-    let mut stale = round.work.to_vec();
-    stale[0].request += 1;
+    let mut stale = scheduled.clone();
+    stale[0].count += 1;
     assert_eq!(
         gpu.submit_batch(round.phase, &stale, &mut out),
         Err(Error::Invalid)
@@ -99,9 +110,11 @@ pub fn drive<'a>(
     assert!(gpu.current_program().is_none());
     let mut previous = 0;
     for pass in 0..2 {
-        unsafe { gpu.queue_round(round) }.unwrap();
+        if pass != 0 {
+            unsafe { gpu.queue_round(round) }.unwrap();
+        }
         assert_eq!(
-            gpu.submit_batch(round.phase, round.work, &mut out),
+            gpu.submit_batch(round.phase, &scheduled, &mut out),
             Ok(false)
         );
         let info = gpu.current_program().unwrap();
@@ -127,7 +140,7 @@ pub fn drive<'a>(
             modelos_core::engine::model::Plan::Vllm { greedy, .. } => greedy.is_none(),
         };
         if hidden {
-            assert!(out.iter().all(|&t| t == u32::MAX));
+            assert!(out.iter().all(|&t| t == 0)); // Core ignores nonfinal prompt cells.
         } else {
             assert_eq!(
                 out,
@@ -146,7 +159,7 @@ pub fn drive<'a>(
     if sampled {
         unsafe { gpu.queue_round(round) }.unwrap();
         assert_eq!(
-            gpu.submit_batch(round.phase, round.work, &mut out),
+            gpu.submit_batch(round.phase, &scheduled, &mut out),
             Ok(false)
         );
         unsafe {

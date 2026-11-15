@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Serialized Instance C ABI over the one runtime registry.
+//! Serialized Instance ports over the one runtime registry.
 use crate::{image, memory, objects::*};
 fn checked(status: i32) -> Result<()> {
     if status == 0 {
@@ -31,6 +31,7 @@ impl Engine for ModelGpu<'_> {
         self.image_key = image.identity().layout;
         self.format = image.format() as u32;
         self.bounds = Some(image.bounds());
+        self.quantum = image.bounds().prefill_quantum;
         self.identity = Some(image.identity());
         self.name = image.name();
         Ok(())
@@ -45,8 +46,8 @@ impl Engine for ModelGpu<'_> {
         if w.is_empty() || w.len() > u32::MAX as usize {
             return Err(Error::Invalid);
         }
-        // Execution is a Program's, which the models' forward supplies. Until
-        // it is wired, a synchronous batch says so rather than pretending.
+        // This Device accepts asynchronous Programs only; the same owner
+        // submits and polls its native Step rather than spinning here.
         Err(Error::Engine)
     }
     fn prefill_quantum(&mut self, requested: u32, _initial: u32, _work: &[Work]) -> Result<u32> {
@@ -56,12 +57,11 @@ impl Engine for ModelGpu<'_> {
         if requested == 0 || rows == 0 {
             return Err(Error::Invalid);
         }
-        Ok(requested.min(rows))
+        self.quantum = requested.min(rows);
+        Ok(self.quantum)
     }
     fn submit_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<bool> {
-        // A Step is asynchronous exactly when a device will take it: the
-        // native Channel when this Instance has one, and otherwise the
-        // synchronous path. There is no separate mode flag to ask for.
+        // Use the bound native compiler/Channel and the one asynchronous Step.
         if self.native.is_none() {
             self.run_batch(phase, work, output)?;
             return Ok(true);

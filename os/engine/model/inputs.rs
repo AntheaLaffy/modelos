@@ -136,6 +136,32 @@ impl<'a> Inputs<'a> {
         }
         Ok(&self.words[i * self.sequence..i * self.sequence + slot.prompt as usize])
     }
+    /// Scheduler count is the FULL owned prompt, not this Program's row count.
+    /// Conversion happens only in the existing immutable Task Work arena.
+    pub(super) fn round_rows(&self, w: Work, quantum: u32) -> Result<u32> {
+        let prompt = self.prompt(w)?;
+        let slot = &self.slots[w.handle.slot as usize];
+        if w.count as usize != prompt.len()
+            || quantum == 0
+            || w.position
+                >= slot
+                    .prompt
+                    .checked_add(slot.budget)
+                    .ok_or(Error::Capacity)?
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(if w.position < slot.prompt {
+            quantum.min(slot.prompt - w.position)
+        } else {
+            1
+        })
+    }
+    pub(super) fn needs_sample(&self, w: Work) -> Result<bool> {
+        let prompt = self.prompt(w)?;
+        let end = w.position.checked_add(w.count).ok_or(Error::Capacity)?;
+        Ok(end as usize >= prompt.len())
+    }
     pub(super) fn validate_work(&self, w: Work) -> Result<()> {
         let prompt = self.prompt(w)?;
         let slot = &self.slots[w.handle.slot as usize];

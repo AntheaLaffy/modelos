@@ -295,6 +295,16 @@ impl<'a> Native<'a> {
         self.compiler.inputs.release(w)
     }
 
+    pub(crate) fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
+        // Validate the whole scheduler batch before changing even private rows.
+        for w in batch.iter() {
+            self.compiler.inputs.round_rows(*w, quantum)?;
+        }
+        for w in batch {
+            w.count = self.compiler.inputs.round_rows(*w, quantum)?;
+        }
+        Ok(())
+    }
     pub(crate) fn mixed(&self) -> bool {
         self.compiler.model.facts().family == 0
     }
@@ -356,6 +366,17 @@ impl<'a> Native<'a> {
         };
         if phase != plan_phase {
             return Err(Error::Invalid);
+        }
+        let sampled = match round.plan {
+            Plan::Native { sample, .. } => sample,
+            Plan::Vllm { greedy, .. } => greedy.is_some(),
+        };
+        if !sampled {
+            for &w in batch {
+                if self.compiler.inputs.needs_sample(w)? {
+                    return Err(Error::Invalid);
+                }
+            }
         }
         let key = Key {
             program: self.compiler.model.facts().key,
@@ -459,7 +480,13 @@ impl<'a> Native<'a> {
         }
         let current = self.current.as_ref().ok_or(Error::State)?;
         let result = match current.product() {
-            Product::Hidden(_) => Ok(()),
+            Product::Hidden(_) => {
+                // Every row is a nonfinal prefill continuation, checked BEFORE
+                // post. Core ignores these cells, but still validates its full
+                // output buffer. No generated token or event is published.
+                out.fill(0);
+                Ok(())
+            }
             Product::Tokens(address) => {
                 self.compiler
                     .readback
