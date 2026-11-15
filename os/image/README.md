@@ -26,3 +26,9 @@ ObjectMemory/PTE transactions against mock completion, and the host decoders
 read the current sole model Images. These checks establish metadata, address
 and lifetime rules, not GPU execution. The new Rust archive has compiled;
 full platform binding, boot and serving are still pending.
+
+BankBinding borrows Memory's one bank projection plus the Engine's retained
+per-bank Object leases and actual Mapping owners. Every range must be complete
+and name the same Object generation, exact selected VA and extent. BoundRange
+keeps both borrows. Whole main/mirror projection is checked before mutation.
+No canonical-bank fallback or independent Image polling loop is provided.

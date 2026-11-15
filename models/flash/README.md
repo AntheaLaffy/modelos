@@ -12,9 +12,12 @@ exact rotary/state bit patterns. Experts exposes formats and initial placement
 as immutable records. CPU private scratch must come from its actual registered
 CPU implementation, rather than treating captured device row bytes as its ABI.
 
-slot_address translates only the declared schema. Execution must also retain
-the actual Object generation and fenced Mapping for that bank; translating a
-nominal bank0 address is insufficient after a slot rebind.
+slot_schema returns Memory's borrowed Bank view for resource reservation.
+bind_slot additionally requires one retained Object lease and actual fenced
+Mapping per declared range. A rebound alias must match the retained bank
+identity; the nominal VA alone cannot admit it. Complete spans, main state and
+draft mirrors are validated before any Region changes, including slot0.
+Binding initializes no data and publishes no Commit or activation completion.
 
 The original-operator routing/Rows composers emit argument data, never device
 code. Their remaining raw C-style argument adapters are being replaced by direct

@@ -37,7 +37,10 @@ a Window follows full PTE readback, not guessed physical offsets. Peer I/O also
 requires GPU visibility fences before and after DMA.
 
 `fault_buffer` and `access` consume C369/C365 notifications through the shared
-DMA-ring mechanism. Classification is not replay or request completion.
+DMA-ring mechanism. Access attribution returns a borrowed Mapping observation;
+Memory/Engine applies KV classification and versioned usage accounting. The
+device imports no placement policy. ObjectId, Range, Table and resource Error
+have one shared definition under os/resources, outside allocator/device owners. Classification is not replay or request completion.
 `page_tables::demand` batches admitted KV first-touch mappings, waits all MMU
 fences and issues one replay; uncertain operations retain owners. Counter epoch
 changes require old notifications drained and the actual clear fence.
