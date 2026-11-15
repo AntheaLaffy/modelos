@@ -27,6 +27,10 @@ def parser():
     sources.add_argument('image', type=Path)
     sources.add_argument('--sources', type=Path, required=True)
     sources.add_argument('--output', type=Path, required=True)
+    rebuild = commands.add_parser('rebuild', help='Reconstruct all selected inputs against explicit retained sources without publishing Images')
+    rebuild.add_argument('manifest', type=Path)
+    rebuild.add_argument('--sources', type=Path, required=True)
+    rebuild.add_argument('--output', type=Path, required=True)
     selected = commands.add_parser('inputs', help='Describe the selected build inputs and their producers')
     selected.add_argument('manifest', type=Path)
     verify = commands.add_parser('verify', help='Re-encode selected bootstrap and model directories without replacing Images')
@@ -131,7 +135,10 @@ def main(argv=None):
         # Offline publication uses the same writer leases as the sole builder.
         # A live guest keeps its shared leases until teardown.
         with build_locks(paths['build'], exclusive=True):
-            if arguments.command == 'flash':
+            if arguments.command == 'rebuild':
+                from kernels.capture.rebuild import prepare
+                result = prepare(arguments.manifest, arguments.sources, arguments.output)
+            elif arguments.command == 'flash':
                 from kernels.capture.flash import prepare
                 result = prepare(arguments.recipe, arguments.output, compare=arguments.compare_parts)
             elif arguments.command == 'record-programs':

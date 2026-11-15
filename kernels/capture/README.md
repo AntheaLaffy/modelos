@@ -26,6 +26,21 @@ existing checkpoint packer into a byte comparator against the selected Image.
 This never creates a packed weight copy or a second Image. Kernel, rotary and
 Flash initializer reconstruction need their own original-source receipts.
 
+`rebuild` reconstructs and compares every selected input against an explicit
+retained-source recipe. The current recipe is `image/rebuild.json`:
+
+```sh
+./modelos capture rebuild kernels/capture/image/inputs.json \
+  --sources kernels/capture/image/rebuild.json \
+  --output /workspaces/core/mtp-build/capture/reconstructed
+```
+
+The output contains partial input objects and a receipt. It never publishes
+a second model Image, boot Image or base. The source recipe explicitly records
+which original module bytes have only existing-Image provenance. Recompiling
+the current upstream source did not reproduce those old ELF bytes; no fresh
+compiler/capture origin or clean-machine qualification follows.
+
 The publication commands are `boot`, `weights`, `programs`, `image`, `publish`
 and `parts`. `import-boot` imports an original compiled bring-up recording;
 `promote-boot` regenerates its paired handoff metadata from the retained
