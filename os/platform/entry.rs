@@ -160,8 +160,7 @@ mod kernel_entry {
         loop {
             // Safety: one owner core, one boot; every stage in `poll` has the
             // same single-core contract the C boot had.
-            unsafe { owner.poll() };
-            if !owner.idle() {
+            if unsafe { owner.poll() } {
                 continue;
             }
             core::hint::spin_loop();
@@ -175,6 +174,16 @@ mod kernel_entry {
     /// is what the image stage reads, and the image's directory is what the
     /// model stage binds. Keeping them here is what makes `poll` one pass the
     /// driver can re-enter, instead of a body the driver has to stay inside.
+    /// Every stage's position, as one number: one bit per flag, in stage
+    /// order. A pass that leaves it unchanged moved nothing, so the driver
+    /// spins instead of re-polling devices that are idle.
+    fn positions(flags: [bool; 13]) -> u32 {
+        flags
+            .iter()
+            .enumerate()
+            .fold(0u32, |bits, (bit, moved)| bits | (u32::from(*moved) << bit))
+    }
+
     struct Owner {
         boot: crate::platform::boot::Boot,
         disk_startup: Option<core::result::Result<crate::platform::disk::Startup, i32>>,
@@ -282,7 +291,8 @@ mod kernel_entry {
         /// the System over that disk, the Image on it. A stage that has
         /// finished is not polled again; a stage that failed never advances,
         /// and serving continues regardless.
-        unsafe fn poll(&mut self) {
+        unsafe fn poll(&mut self) -> bool {
+            let before = self.progress();
             self.disk();
             self.payloads();
             self.gpu_restore();
@@ -297,6 +307,28 @@ mod kernel_entry {
             self.native_acceptance_start();
             self.native_acceptance();
             self.serve();
+            self.progress() != before
+        }
+
+        /// Every stage's position, as one number: which stages have started,
+        /// which have finished. A pass that leaves it unchanged moved nothing,
+        /// so the driver spins instead of re-polling devices that are idle.
+        fn progress(&self) -> u32 {
+            positions([
+                self.disk_done,
+                self.payloads_done,
+                self.restore_done,
+                self.native_image_done,
+                self.native_body_done,
+                self.native_upload_started,
+                self.native_upload_done,
+                self.native_code_started,
+                self.native_code_done,
+                self.native_resources_started,
+                self.native_resources_done,
+                self.native_acceptance_started,
+                self.native_acceptance_done,
+            ])
         }
 
         /// Poll the disk; open the System over it once it is ready.
@@ -1005,15 +1037,6 @@ mod kernel_entry {
             }
         }
 
-        /// True when no stage did anything this pass and only serving is left.
-        ///
-        /// Not "every stage is done": a stage that failed stays failed and
-        /// never advances again, and the control plane must keep serving
-        /// regardless. What the driver needs to know is whether this pass
-        /// moved anything, so it can spin instead of hammering the poll.
-        fn idle(&self) -> bool {
-            self.native_acceptance_done && self.native_code_done && self.payloads_done
-        }
     }
 
 
@@ -1069,7 +1092,28 @@ mod kernel_entry {
             core::arch::asm!("cli", "hlt", options(nomem, nostack, preserves_flags));
         }
     }
+
+    #[cfg(test)]
+    mod progress_tests {
+        use super::positions;
+
+        #[test]
+        fn each_stage_owns_its_own_bit() {
+            // The driver spins exactly when this number is unchanged, so each
+            // stage flag must reach its own bit. A stage added without one
+            // would spin a boot that is still moving.
+            assert_eq!(positions([false; 13]), 0);
+            let mut flags = [false; 13];
+            flags[0] = true;
+            assert_eq!(positions(flags), 1, "the disk stage's own bit");
+            flags[12] = true;
+            assert_eq!(positions(flags), 1 | (1 << 12), "and acceptance's");
+            assert_ne!(positions(flags), 1);
+        }
+    }
 }
+
+
 
 #[cfg(test)]
 mod tests {
