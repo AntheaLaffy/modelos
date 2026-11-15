@@ -450,8 +450,14 @@ impl Bar {
     /// The controller's capability register, read once before the queues are
     /// bound because the doorbell stride comes from it.
     fn mmio_capability(&mut self) -> core::result::Result<u64, i32> {
-        let low = nvme::Registers::read32(&mut self.mmio, 0).map_err(|_| -22)? as u64;
-        let high = nvme::Registers::read32(&mut self.mmio, 4).map_err(|_| -22)? as u64;
+        let low = nvme::Registers::read32(&mut self.mmio, 0).map_err(|_| {
+            unsafe { report("cap_low", -22) };
+            -22
+        })? as u64;
+        let high = nvme::Registers::read32(&mut self.mmio, 4).map_err(|_| {
+            unsafe { report("cap_high", -22) };
+            -22
+        })? as u64;
         Ok(low | (high << 32))
     }
 }
