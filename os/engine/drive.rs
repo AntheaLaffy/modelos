@@ -95,6 +95,77 @@ pub fn post(
     Ok(posted)
 }
 
+/// Post in priority order: every Instance whose channel is on a higher
+/// runlist goes before one on a lower list, and within a runlist the rotation
+/// still applies.
+///
+/// This is the owner's half of item 11. The device side - a runlist that
+/// actually preempts a running Step - is `os/dev/gpu/runlist.rs`; here the
+/// owner only decides who asks first, which is all a stepped, single-threaded
+/// owner can do about priority. `rank` answers the runlist index of a
+/// candidate's channel, or `None` when it has no runlist (the captured path,
+/// which reaches every channel and so waits for all of them).
+///
+/// A stable order is what makes this worth doing: an unstably sorted set would
+/// starve a low list whenever a high one is ready, and a fixed rotation within
+/// the list is what keeps one Instance of that list from taking every Step.
+pub fn post_ranked(
+    all: &mut [Candidate],
+    cursor: &mut u64,
+    rank: impl Fn(&Candidate) -> Option<usize>,
+    rank_priority: impl Fn(usize) -> u8,
+    mut post_one: impl FnMut(u64) -> Result<u64>,
+) -> Result<usize> {
+    if all.is_empty() {
+        return Ok(0);
+    }
+    let start = all
+        .iter()
+        .position(|candidate| candidate.id == *cursor)
+        .map(|index| (index + 1) % all.len())
+        .unwrap_or(0);
+    // Highest priority first, the rotation order within one priority. A
+    // candidate with no rank sorts last: it needs every channel clear.
+    let mut order: [usize; MAX_CANDIDATES] = [0; MAX_CANDIDATES];
+    let count = all.len().min(MAX_CANDIDATES);
+    for at in 0..count {
+        order[at] = (start + at) % all.len();
+    }
+    let priority = |index: usize| -> u8 {
+        rank(&all[index]).map(&rank_priority).unwrap_or(u8::MAX)
+    };
+    // Insertion sort over at most `MAX_CANDIDATES`: no allocation, stable, and
+    // the rotation order inside one priority is preserved.
+    for at in 1..count {
+        let held = order[at];
+        let mut cursor_at = at;
+        while cursor_at > 0 && priority(order[cursor_at - 1]) > priority(held) {
+            order[cursor_at] = order[cursor_at - 1];
+            cursor_at -= 1;
+        }
+        order[cursor_at] = held;
+    }
+    let mut posted = 0;
+    for step in 0..count {
+        let index = order[step];
+        if !all[index].may_post(all) {
+            continue;
+        }
+        let id = all[index].id;
+        let count = post_one(id)?;
+        if count > 0 {
+            let in_flight = all[index].in_flight.saturating_add(count.min(u32::MAX as u64) as u32);
+            all[index].in_flight = in_flight;
+            *cursor = id;
+            posted += count as usize;
+        }
+    }
+    Ok(posted)
+}
+
+/// The most Instances one ranked post visits.
+pub const MAX_CANDIDATES: usize = 64;
+
 /// The Instances whose Steps must be polled: every live one, and any with a
 /// Step still in flight even if it has gone quiet.
 pub fn poll_set<'a>(all: &'a [Candidate], live: &'a [u64]) -> impl Iterator<Item = u64> + 'a {

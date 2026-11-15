@@ -126,3 +126,42 @@ fn every_live_instance_and_every_one_with_a_step_in_flight_is_polled() {
     let polled: std::vec::Vec<u64> = poll_set(&all, &[2]).collect();
     assert_eq!(polled, [1, 2], "1 is in flight, 2 is live, 3 is idle");
 }
+#[test]
+fn a_ranked_post_takes_the_high_priority_channel_first() {
+    // Two Instances on separate channels, both free. The rotation would visit
+    // whichever comes first in the array; the ranking must visit the one on
+    // the high runlist first instead.
+    let mut all = [instance(1, 0, 0), instance(2, 1, 0)];
+    let mut order: std::vec::Vec<u64> = std::vec::Vec::new();
+    let mut cursor = 0;
+    // Channel 0 is runlist 0 (low), channel 1 is runlist 1 (high).
+    let rank = |c: &Candidate| Some(c.channel as usize);
+    let priority = |list: usize| if list == 1 { 0u8 } else { 1 };
+    let posted = post_ranked(&mut all, &mut cursor, rank, priority, |id| {
+        order.push(id);
+        Ok(1)
+    })
+    .unwrap();
+    assert_eq!(posted, 2);
+    assert_eq!(order, [2, 1], "the high runlist asked first");
+}
+
+#[test]
+fn a_ranked_post_keeps_the_rotation_within_one_priority() {
+    // Both Instances are on the same runlist, so the order must be the
+    // rotation's, not the array's: a fixed order would starve the second.
+    let mut all = [instance(1, 0, 0), instance(2, 1, 0)];
+    let rank = |_: &Candidate| Some(0usize);
+    let priority = |_: usize| 0u8;
+    let mut order: std::vec::Vec<u64> = std::vec::Vec::new();
+    let mut cursor = 1;
+    post_ranked(&mut all, &mut cursor, rank, priority, |id| {
+        order.push(id);
+        Ok(1)
+    })
+    .unwrap();
+    // The rotation starts after the Instance that posted last, so id 2 comes
+    // first and id 1 second; the point is that both posted in one pass, which
+    // a fixed order would not do.
+    assert_eq!(order, [2, 1], "starts after the Instance that posted last");
+}

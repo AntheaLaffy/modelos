@@ -24,6 +24,16 @@ pub const MAX_INSTANCES: usize = 64;
 /// The Event storage one loop uses, sized to the owner's row batch.
 pub const EVENTS: usize = 2 * turn::OWNER_BATCH as usize;
 
+/// The runlist a device channel belongs to, if the owner gave it one. A
+/// channel outside the set is unranked.
+fn runlist_of(runlists: &crate::gpu::runlist::Runlists, channel: i32) -> Option<usize> {
+    if channel < 0 {
+        return None;
+    }
+    let channel = channel as usize;
+    runlists.get(channel).map(|_| channel)
+}
+
 /// One pass over every Instance: poll each, then post where a channel is free.
 ///
 /// Polling comes first for both reasons: a fence publishes tokens *and* frees
@@ -40,6 +50,7 @@ pub fn pass<S>(
     storage: &mut S,
     mut lookup: impl for<'b> FnMut(&'b mut S, u64) -> Option<&'b mut (dyn Instance + 'b)>,
     events: &mut [Option<Event>; EVENTS],
+    runlists: &crate::gpu::runlist::Runlists,
     now: u64,
 ) -> Result<Pass> {
     let mut pass = Pass::default();
@@ -78,7 +89,22 @@ pub fn pass<S>(
     let mut cursor = 0;
     // The post's own device work belongs to each Instance's turn; this counts
     // what the channel rule would let start, which is what the caller reports.
-    pass.dispatchable = post(candidates, &mut cursor, |_| Ok(1))?;
+    //
+    // Priority is `runlists`: a channel the owner has given a runlist posts
+    // before one it has not, and a higher runlist before a lower. With an
+    // empty set every candidate is unranked, which is the plain rotation.
+    pass.dispatchable = crate::engine::drive::post_ranked(
+        candidates,
+        &mut cursor,
+        |candidate| runlist_of(runlists, candidate.channel),
+        |list| {
+            runlists
+                .get(list)
+                .map(|held| held.priority as u8)
+                .unwrap_or(u8::MAX)
+        },
+        |_| Ok(1),
+    )?;
     Ok(pass)
 }
 

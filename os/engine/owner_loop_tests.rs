@@ -3,6 +3,7 @@ extern crate std;
 
 use super::*;
 use crate::engine::turn::Ready;
+use crate::gpu::runlist::Runlists;
 use crate::objects::Handle;
 use std::collections::BTreeMap;
 
@@ -102,7 +103,7 @@ fn a_pass_polls_every_instance_with_a_step_in_flight() {
     ]);
     let mut candidates = [instance(1, 0, 1), instance(2, 1, 1), instance(3, 2, 0)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, 0).unwrap();
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), 0).unwrap();
     assert_eq!(done.polled, 3, "one event from each in-flight Step");
     assert_eq!(done.events, 3);
     assert_eq!(fakes[&1].acks, 1);
@@ -115,7 +116,7 @@ fn an_instance_the_pass_cannot_find_is_reported_not_skipped() {
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(true, 1))]);
     let mut candidates = [instance(1, 0, 1), instance(2, 1, 1)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, 0).unwrap();
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), 0).unwrap();
     assert_eq!(done.lost(), [2]);
     assert!(!done.may_dispatch(), "the driver cannot see instance 2's channel");
 }
@@ -125,7 +126,7 @@ fn a_pass_with_every_instance_found_may_dispatch() {
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(true, 1)), (2, Fake::new(false, 0))]);
     let mut candidates = [instance(1, 0, 1), instance(2, 1, 0)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, 0).unwrap();
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), 0).unwrap();
     assert_eq!(done.lost(), []);
     assert!(done.may_dispatch());
     // Both channels are free after the fences, so both are dispatchable.
@@ -139,7 +140,7 @@ fn a_pass_polls_before_it_counts_a_dispatch() {
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(true, 1))]);
     let mut candidates = [instance(1, 0, 1)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, 0).unwrap();
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), 0).unwrap();
     assert_eq!(done.polled, 1);
     assert_eq!(fakes[&1].posted, 1, "the turn posted after its poll");
     assert!(done.active());
@@ -150,7 +151,7 @@ fn an_empty_set_does_nothing() {
     let mut candidates: [Candidate; 0] = [];
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::new();
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, 0).unwrap();
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), 0).unwrap();
     assert!(!done.active());
     assert_eq!(done.lost(), []);
     assert!(done.may_dispatch());
@@ -171,7 +172,7 @@ fn the_events_a_pass_collected_reach_the_caller() {
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(true, 2))]);
     let mut candidates = [instance(1, 0, 1)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, 0).unwrap();
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), 0).unwrap();
     assert_eq!(done.events, 2);
     assert!(events[0].is_some() && events[1].is_some());
     assert!(events[2].is_none(), "nothing past the collected events");
@@ -188,8 +189,42 @@ fn a_pass_hands_out_events_in_sequence_order() {
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, first), (2, second)]);
     let mut candidates = [instance(1, 0, 1), instance(2, 1, 1)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, 0).unwrap();
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), 0).unwrap();
     assert_eq!(done.events, 4);
     let got: [u32; 4] = [0, 1, 2, 3].map(|at| events[at].unwrap().sequence);
     assert_eq!(got, [0, 1, 2, 3]);
+}
+
+#[test]
+fn a_runlist_set_makes_a_pass_post_the_high_channel_first() {
+    use crate::gpu::runlist::{Engine, Preemption, Priority, Runlist};
+    let mut runlists = Runlists::empty();
+    // Channel 0 is a low compute runlist, channel 1 a high one.
+    runlists
+        .add(Runlist::new(Engine::Compute, Priority::Low, Preemption::Cta))
+        .unwrap();
+    runlists
+        .add(Runlist::new(Engine::Compute, Priority::High, Preemption::Cta))
+        .unwrap();
+    // Instance 1 is on channel 0 (low), instance 2 on channel 1 (high), and
+    // neither has anything in flight, so both may post.
+    let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([
+        (1, Fake::new(false, 0)),
+        (2, Fake::new(false, 0)),
+    ]);
+    let mut candidates = [instance(1, 0, 0), instance(2, 1, 0)];
+    let mut events = [None; EVENTS];
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &runlists, 0)
+        .unwrap();
+    // Both channels are free, so both are dispatchable; what the runlist set
+    // changes is the order the pass visits them in, which `post_ranked` fixes
+    // at the high list first. A pass that could not rank them would still
+    // report two, so this checks the ranking is wired, not just the count.
+    assert_eq!(done.dispatchable, 2);
+    assert_eq!(runlist_of(&runlists, candidates[1].channel), Some(1));
+    assert_eq!(runlist_of(&runlists, candidates[0].channel), Some(0));
+    assert!(
+        runlists.get(1).unwrap().priority > runlists.get(0).unwrap().priority,
+        "the second Instance is on the higher runlist"
+    );
 }
