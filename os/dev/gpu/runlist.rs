@@ -219,6 +219,51 @@ impl Runlists {
                 .unwrap_or(false)
         })
     }
+
+    /// The RM controls that make this table the device's schedule rather than
+    /// the owner's opinion of it: the runlist interleaves once, then each
+    /// compute group takes its level and each compute channel its preemption
+    /// granularity.
+    ///
+    /// A copy context gets none. The producer's copy channels are their own
+    /// TSGs with no compute objects, and its interleave loop ran over the
+    /// compute pair only, so a copy list has no level to set.
+    ///
+    /// `channel` answers the RM channel handle of the channel at a list's
+    /// index, so a preemption control names the channel its list describes.
+    /// It answers `None` for a channel the owner has no handle for, and then
+    /// only that one control is missing: the runlist policy and the level do
+    /// not name a channel.
+    pub fn controls(
+        &self,
+        mut channel: impl FnMut(usize) -> Option<u32>,
+    ) -> ([super::rm::Control; Self::MAX], usize) {
+        let mut out = [super::rm::Control::RunlistPolicy; Self::MAX];
+        let mut count = 1;
+        for at in 0..Self::MAX {
+            let Some(list) = self.get(at) else { continue };
+            if list.engine != Engine::Compute || count == Self::MAX {
+                continue;
+            }
+            let level = match list.priority {
+                Priority::Low => super::rm::INTERLEAVE_LEVEL_LOW,
+                Priority::High => super::rm::INTERLEAVE_LEVEL_HIGH,
+            };
+            out[count] = super::rm::Control::Interleave { level };
+            count += 1;
+            let Some(handle) = channel(at) else { continue };
+            if count == Self::MAX {
+                continue;
+            }
+            let mode = match list.preemption {
+                Preemption::Cta => super::rm::COMPUTE_CTA,
+                Preemption::Fence => super::rm::COMPUTE_WFI,
+            };
+            out[count] = super::rm::Control::Preemption { channel: handle, mode };
+            count += 1;
+        }
+        (out, count)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -355,5 +400,58 @@ mod tests {
         assert_eq!(picked.map(|at| lists.get(at).unwrap().engine), Some(Engine::Copy(1)));
         // Both busy: nothing, rather than a wait.
         assert_eq!(lists.free_copy(|_| true), None);
+    }
+
+    #[test]
+    fn the_controls_name_each_compute_group_and_channel() {
+        let lists = set();
+        // The provisioned channels' RM handles, not their indices.
+        let handles = [0x11u32, 0x22, 0x33, 0x44];
+        let (controls, count) = lists.controls(|at| handles.get(at).copied());
+        assert_eq!(
+            &controls[..count],
+            &[
+                crate::gpu::rm::Control::RunlistPolicy,
+                crate::gpu::rm::Control::Interleave { level: crate::gpu::rm::INTERLEAVE_LEVEL_LOW },
+                crate::gpu::rm::Control::Preemption { channel: 0x11, mode: crate::gpu::rm::COMPUTE_CTA },
+                crate::gpu::rm::Control::Interleave { level: crate::gpu::rm::INTERLEAVE_LEVEL_HIGH },
+                crate::gpu::rm::Control::Preemption { channel: 0x22, mode: crate::gpu::rm::COMPUTE_CTA },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_copy_context_takes_no_control_of_its_own() {
+        let lists = Runlists::of(
+            [crate::gpu::channel::Engine::Copy, crate::gpu::channel::Engine::Copy].into_iter(),
+        );
+        let (controls, count) = lists.controls(|_| Some(1));
+        assert_eq!(&controls[..count], &[crate::gpu::rm::Control::RunlistPolicy]);
+    }
+
+    #[test]
+    fn a_fence_granularity_list_asks_for_wfi_and_a_cta_one_for_cta() {
+        let mut lists = Runlists::empty();
+        lists.add(Runlist::new(Engine::Compute, Priority::Low, Preemption::Fence)).unwrap();
+        lists.add(Runlist::new(Engine::Compute, Priority::High, Preemption::Cta)).unwrap();
+        let (controls, count) = lists.controls(|at| Some(at as u32 + 1));
+        assert!(controls[..count]
+            .contains(&crate::gpu::rm::Control::Preemption { channel: 1, mode: crate::gpu::rm::COMPUTE_WFI }));
+        assert!(controls[..count]
+            .contains(&crate::gpu::rm::Control::Preemption { channel: 2, mode: crate::gpu::rm::COMPUTE_CTA }));
+    }
+
+    #[test]
+    fn a_list_with_no_channel_still_states_its_interleave() {
+        let lists = set();
+        let (controls, count) = lists.controls(|_| None);
+        assert_eq!(
+            &controls[..count],
+            &[
+                crate::gpu::rm::Control::RunlistPolicy,
+                crate::gpu::rm::Control::Interleave { level: crate::gpu::rm::INTERLEAVE_LEVEL_LOW },
+                crate::gpu::rm::Control::Interleave { level: crate::gpu::rm::INTERLEAVE_LEVEL_HIGH },
+            ]
+        );
     }
 }
