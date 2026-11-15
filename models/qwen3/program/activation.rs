@@ -409,7 +409,7 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
     /// Original GpuDevice submission. Its borrow holds this owner while posted.
     pub fn submission(&self) -> crate::Result<Submission<'_>> {
         unsafe {
-            Submission::new(
+            Submission::copy(
                 self.key,
                 self.storage.push.address(),
                 self.modules.layout.push_words as u32,

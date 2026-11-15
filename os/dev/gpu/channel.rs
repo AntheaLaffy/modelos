@@ -7,6 +7,14 @@ use core::{
     sync::atomic::{fence, Ordering},
 };
 
+/// Actual inherited engine capability; it is not a scheduling priority.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Engine {
+    /// Compute context with its original attached copy object.
+    Compute,
+    /// Independent copy context, which cannot accept compute Programs.
+    Copy,
+}
 /// CPU aliases of owner-held FIFO, USERD and doorbell objects, inherited from
 /// bring-up. These are mappings, not physical addresses or allocator hints.
 #[repr(C)]
@@ -46,6 +54,7 @@ impl Pending {
 #[repr(C)]
 pub struct Channel<'a> {
     aliases: Aliases,
+    engine: Engine,
     put: u32,
     next: u64,
     pending: Table<Pending>,
@@ -63,7 +72,15 @@ impl<'a> Channel<'a> {
     /// and retained until the empty Channel is handed back after its last fence.
     /// It is the second argument alone: the table carries its own address and
     /// length, so `Aliases` does not repeat them.
-    pub unsafe fn inherit_fenced(a: Aliases, mut pending: Table<Pending>) -> Result<Self> {
+    pub unsafe fn inherit_fenced(a: Aliases, pending: Table<Pending>) -> Result<Self> {
+        Self::inherit_engine(a, pending, Engine::Compute)
+    }
+    /// The typed bootstrap is the other caller; it has decoded the actual role.
+    pub(crate) unsafe fn inherit_engine(
+        a: Aliases,
+        mut pending: Table<Pending>,
+        engine: Engine,
+    ) -> Result<Self> {
         if a.fifo.is_null()
             || a.userd.is_null()
             || a.doorbell.is_null()
@@ -86,11 +103,16 @@ impl<'a> Channel<'a> {
         pending.fill(Pending::FREE);
         Ok(Self {
             aliases: a,
+            engine,
             put,
             next: 1,
             pending,
             _resources: core::marker::PhantomData,
         })
+    }
+    /// Actual engine capability supplied at the retained bootstrap handoff.
+    pub fn engine(&self) -> Engine {
+        self.engine
     }
     /// The producer must adopt this index if the channel is handed back after
     /// its last release. Its old pre-handoff cached producer index is stale.

@@ -182,6 +182,9 @@ impl<'a> Binding<'a> {
             if queue_id > i32::MAX as u32 || model.facts().vocab > i32::MAX as u32 {
                 return Err(Error::Invalid);
             }
+            if channel.engine() != crate::gpu::channel::Engine::Compute {
+                return Err(Error::Invalid);
+            }
             if activation.activation_id() == 0
                 || !activation.activation_batch_empty()
                 || activation.activation_state() != ActivationState::Complete

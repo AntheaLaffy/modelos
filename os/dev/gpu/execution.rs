@@ -2,7 +2,7 @@
 //! One Engine GPU Op posts one already linked Program on an exclusive Channel.
 //! This adapter routes exact Step tickets. It does not build model graphs,
 //! publish Versions, wait, allocate, or turn several host posts into one post.
-use super::{channel::Channel, page_tables::Mapping};
+use super::{channel::{Channel,Engine}, page_tables::Mapping};
 use crate::engine::{Completion, Device, Op, Posted, Ticket};
 use crate::{Error, Result, Work};
 use core::cell::UnsafeCell;
@@ -18,6 +18,7 @@ pub struct Key {
 /// mappings, not nominal VA ranges or cached layout constants, stay borrowed.
 pub struct Submission<'a> {
     key: Key,
+    needs_compute:bool,
     push: u64,
     words: u32,
     release: &'a UnsafeCell<u32>,
@@ -48,7 +49,13 @@ impl<'a> Submission<'a> {
                 && end<=m.virtual_address().saturating_add(m.bytes())) {
             return Err(Error::Invalid);
         }
-        Ok(Self {key,push,words,release,value,_mappings:mappings})
+        Ok(Self {key,needs_compute:true,push,words,release,value,_mappings:mappings})
+    }
+    /// A pure original CE Program may run on either inherited engine role.
+    /// # Safety
+    /// All new() contracts hold, and commands contain no compute methods/QMDs.
+    pub unsafe fn copy(key:Key,push:u64,words:u32,release:&'a UnsafeCell<u32>,value:u32,mappings:&'a[&'a Mapping])->Result<Self>{
+        let mut s=Self::new(key,push,words,release,value,mappings)?;s.needs_compute=false;Ok(s)
     }
     pub fn key(&self)->Key {self.key}
 }
@@ -73,6 +80,7 @@ impl<'a,'c> GpuDevice<'a,'c> {
         flights:&'a mut [Flight]) -> core::result::Result<Self,(Error,Channel<'c>)>
     {
         if channel.in_flight() || flights.len()!=channel.depth()
+            || submissions.iter().any(|s|s.needs_compute&&channel.engine()!=Engine::Compute)
             || submissions.iter().enumerate().any(|(i,s)|
                 submissions[..i].iter().any(|old| old.key==s.key)) {
             return Err((Error::Invalid,channel));
@@ -87,6 +95,7 @@ impl<'a,'c> GpuDevice<'a,'c> {
     pub fn prepare(&mut self,submission:Submission<'a>)->Result<()> {
         if self.quarantined {return Err(Error::Quarantined);}
         if self.in_flight()!=0 || self.channel.in_flight() {return Err(Error::State);}
+        if submission.needs_compute&&self.channel.engine()!=Engine::Compute{return Err(Error::Invalid);}
         if self.submissions.iter().any(|old|old.key==submission.key) {return Err(Error::Invalid);}
         self.prepared=Some(submission);Ok(())
     }

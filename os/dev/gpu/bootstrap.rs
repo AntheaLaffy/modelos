@@ -14,12 +14,8 @@ use core::{cell::UnsafeCell, mem::size_of, ptr};
 const PAGE: u64 = 4096;
 /// Original wire geometry, not a model or Request capacity.
 pub const CONTEXT_BYTES: usize = 36 * 8;
-/// The queue's actual original engine role, independent of its ordinal/model.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Role {
-    Compute,
-    Copy,
-}
+/// The actual inherited engine role, independent of ordinal/model.
+pub use super::channel::Engine as Role;
 /// Checked immutable producer metadata. Copying it retains no RAM/BAR owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Context {
@@ -221,12 +217,13 @@ impl Context {
             Ok(a) => a,
             Err(e) => return Err((e, doorbell, pending)),
         };
-        match Channel::inherit_fenced(
+        match Channel::inherit_engine(
             aliases,
             crate::resources::table::Table::from_raw_parts(
                 pending.cpu.as_mut_ptr(),
                 pending.cpu.len(),
             ),
+            self.role(),
         ) {
             Ok(c) => Ok(c),
             Err(e) => Err((e, doorbell, pending)),
