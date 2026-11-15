@@ -35,7 +35,9 @@
 //! loop can be driven over any set of Instances - the registry in the image, a
 //! plain array in a test - and a caller keeps its Instances wherever it does.
 
-use crate::engine::objects::{Admission, Event, Handle};
+use crate::engine::objects::{Admission, Handle};
+/// The event a pass publishes; public because the serving stage frames it.
+pub use crate::engine::objects::Event;
 use crate::engine::policy::Observation;
 use crate::server::http::Route;
 use crate::{Error, Result};
@@ -583,6 +585,9 @@ pub fn poll_set<'a>(all: &'a [Candidate], live: &'a [u64]) -> impl Iterator<Item
 pub const BATCH: usize = 64;
 /// Connections the owner keeps open; sized from the Image's batch at start.
 pub const MIN_CONNECTIONS: usize = 32;
+/// The stage's own buffer sizes, re-exported so the owner's buffers and the
+/// tests that size them keep one name for each.
+pub use crate::server::stage::{CONNECTIONS, INPUT_BYTES, OUTPUT_BYTES};
 /// An idle connection is closed after this long.
 pub const DEADLINE_NS: u64 = 30_000_000_000;
 
@@ -938,7 +943,7 @@ pub unsafe fn pass_once(now: u64) -> bool {
     });
     // Serving comes before the pass, because a Request admitted here may post
     // in it - the C cycle admitted before posting for the same reason.
-    let served = serve(
+    let served = crate::server::stage::serve(
         &mut live.connections,
         &mut live.input,
         &mut live.requests,
@@ -996,170 +1001,7 @@ pub unsafe fn pass_once(now: u64) -> bool {
     // separate stage the tokenizer owns; until it is linked, a token frames as
     // an empty data event rather than not leaving at all.
     let events = &live.events[..pass.as_ref().map(|p| p.events).unwrap_or(0)];
-    let drained = drain(&mut live.connections, events, &mut live.output, now);
+    let drained = crate::server::stage::drain(&mut live.connections, events, &mut live.output, now);
     matches!(pass, Ok(done) if done.active()) || served || drained
 }
 
-/// Write what the pass produced, on the one transport.
-#[cfg(feature = "kernel")]
-fn drain(
-    connections: &mut [Connection],
-    events: &[Option<Event>],
-    output: &mut [u8],
-    now: u64,
-) -> bool {
-    let mut net = crate::platform::net::Net {
-        now,
-        _marker: core::marker::PhantomData,
-    };
-    let drained =
-        crate::server::serve::drain(&mut net, connections, events, output, |_, _| Some(0));
-    drained.map(|written| written > 0).unwrap_or(false)
-}
-
-/// The lib build has no device, so nothing drains.
-#[cfg(not(feature = "kernel"))]
-fn drain(
-    _connections: &mut [Connection],
-    _events: &[Option<Event>],
-    _output: &mut [u8],
-    _now: u64,
-) -> bool {
-    false
-}
-
-/// Connections one owner keeps, and the bytes one read may hold: a head plus
-/// the largest body it names.
-pub const CONNECTIONS: usize = MIN_CONNECTIONS;
-pub const INPUT_BYTES: usize = crate::server::http::HEAD_BYTES + crate::server::http::BODY_BYTES;
-pub const OUTPUT_BYTES: usize = 8 << 10;
-
-/// The serving stage: accept, read, admit. Returns whether anything moved.
-///
-/// The transport is the NIC in the kernel build and absent in the lib, where
-/// the serving stage is tested through `server::serve`'s own transport. One
-/// implementation, so a boot and a test run the same code.
-#[cfg(feature = "kernel")]
-fn serve(
-    connections: &mut [Connection],
-    input: &mut [u8],
-    requests: &mut [crate::server::body::Request<'static>],
-    words: &mut [u32],
-    handles: &mut [crate::Handle],
-    output: &mut [u8],
-    session: &mut u64,
-    now: u64,
-) -> bool {
-    // The device and the stack come up on the first pass, because only then
-    // is the object pool ready and the clock known.
-    static mut UP: bool = false;
-    // Safety: one owner core, which is the rule for every static here.
-    unsafe {
-        if !*core::ptr::addr_of!(UP) {
-            let status = crate::platform::net::bring_up(connections.len() as u32, now);
-            if status != 0 {
-                crate::platform::envelope::write_str(
-                    c"ROLE_NET_INIT_ERROR code=\n".as_ptr().cast(),
-                );
-                crate::platform::envelope::role_hex((-status) as u64);
-                crate::platform::envelope::write_str(c"\n".as_ptr().cast());
-            }
-            *core::ptr::addr_of_mut!(UP) = true;
-        }
-    }
-    let mut net = crate::platform::net::Net {
-        now,
-        _marker: core::marker::PhantomData,
-    };
-    // Poll is a status-only operation. A successful zero must reach accept
-    // even when no connection has ever been admitted.
-    if net.poll().is_err() {
-        return false;
-    }
-    let mut moved = 0;
-    if let Ok(accepted) = crate::server::serve::accept(&mut net, connections, now, *session) {
-        *session = session.wrapping_add(accepted as u64);
-        moved += accepted;
-    }
-    if let Ok(read) = crate::server::serve::read(&mut net, connections, input, now) {
-        moved += read;
-    }
-    moved += crate::server::serve::control_reply(&mut net, connections, output).unwrap_or(0);
-    moved += admit_ready(connections, input, requests, words, handles, now);
-    moved != 0
-}
-
-/// Admit every `/generate` whose whole body has arrived.
-///
-/// Split from the transport so the lib build tests the same admission the
-/// kernel runs. A route other than `/generate` completes without a body being
-/// admitted; an Instance the registry does not have leaves the connection
-/// where it is rather than losing its body.
-fn admit_ready(
-    connections: &mut [Connection],
-    input: &[u8],
-    requests: &mut [crate::server::body::Request<'static>],
-    words: &mut [u32],
-    handles: &mut [crate::Handle],
-    now: u64,
-) -> usize {
-    let mut moved = 0;
-    for index in 0..connections.len() {
-        if connections[index].phase != Phase::Body
-            || connections[index].have != connections[index].body
-            || !connections[index].used
-        {
-            continue;
-        }
-        // The head's bytes are not in `have`: `read` records the body's
-        // length, and the body follows the head in the same buffer.
-        let id = match connections[index].route {
-            // `/generate` with no ordinal serves the first registered
-            // Instance, which is the Image the boot built.
-            crate::server::http::Route::Generate(ordinal) => {
-                let start = if ordinal == 0 { 0 } else { ordinal };
-                match unsafe { crate::engine::owner::registry::next(start) } {
-                    Ok(Some(info)) => info.id,
-                    _ => break,
-                }
-            }
-            // Not a serving route: no body to admit.
-            _ => continue,
-        };
-        // Safety: the registry is the same `'static` set `pass` borrows, and
-        // this borrow ends before `pass` runs.
-        let Ok(instance) = (unsafe { crate::engine::owner::registry::get(id) }) else {
-            continue;
-        };
-        let session = connections[index].session;
-        if let Ok((admitted, _)) = crate::server::serve::admit_body(
-            instance,
-            session,
-            now,
-            &mut connections[index],
-            input,
-            requests,
-            words,
-            handles,
-        ) {
-            moved += admitted;
-        }
-    }
-    moved
-}
-
-#[cfg(not(feature = "kernel"))]
-fn serve(
-    _connections: &mut [Connection],
-    _input: &mut [u8],
-    _requests: &mut [crate::server::body::Request<'static>],
-    _words: &mut [u32],
-    _handles: &mut [crate::Handle],
-    _output: &mut [u8],
-    _session: &mut u64,
-    _now: u64,
-) -> bool {
-    // The lib has no NIC; `server::serve` is exercised through its own
-    // transport in its tests.
-    false
-}

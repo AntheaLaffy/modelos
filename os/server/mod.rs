@@ -6,6 +6,8 @@ pub mod body;
 pub mod event;
 pub mod http;
 pub mod serve;
+/// The owner loop's serving stage: accept, read, admit, drain.
+pub mod stage;
 
 #[cfg(test)]
 #[path = "http_tests.rs"]
