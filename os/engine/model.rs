@@ -321,8 +321,24 @@ impl<'a> Native<'a> {
         if round.work.is_empty() {
             return Err(Error::Invalid);
         }
+        let sampled = match round.plan {
+            Plan::Native { sample, .. } => sample,
+            Plan::Vllm { greedy, .. } => greedy.is_some(),
+        };
+        let mut prefill = false;
         for work in round.work {
             self.compiler.inputs.validate_work(*work)?;
+            let prompt = self.compiler.inputs.prompt(*work)?;
+            let is_prefill = (work.position as usize) < prompt.len();
+            prefill |= is_prefill;
+            if (!is_prefill && work.token >= self.compiler.model.facts().vocab)
+                || (!sampled && self.compiler.inputs.needs_sample(*work)?)
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        if (round.phase == Phase::Prefill) != prefill {
+            return Err(Error::Invalid);
         }
         self.compiler.queued = Some(round);
         Ok(())
@@ -366,17 +382,6 @@ impl<'a> Native<'a> {
         };
         if phase != plan_phase {
             return Err(Error::Invalid);
-        }
-        let sampled = match round.plan {
-            Plan::Native { sample, .. } => sample,
-            Plan::Vllm { greedy, .. } => greedy.is_some(),
-        };
-        if !sampled {
-            for &w in batch {
-                if self.compiler.inputs.needs_sample(w)? {
-                    return Err(Error::Invalid);
-                }
-            }
         }
         let key = Key {
             program: self.compiler.model.facts().key,

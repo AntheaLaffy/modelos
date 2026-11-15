@@ -106,6 +106,33 @@ pub fn drive<'a>(
         assert_eq!(gpu.reserve(admission, &prompt, 1), Err(Error::State));
     }
 
+    let mut wrong_phase = round;
+    wrong_phase.phase = if round.phase == modelos_core::Phase::Prefill {
+        modelos_core::Phase::Decode
+    } else {
+        modelos_core::Phase::Prefill
+    };
+    assert_eq!(unsafe { gpu.queue_round(wrong_phase) }, Err(Error::Invalid));
+    if !hidden {
+        let mut no_sample = round;
+        no_sample.plan = match round.plan {
+            modelos_core::engine::model::Plan::Native {
+                forward, last_rows, ..
+            } => modelos_core::engine::model::Plan::Native {
+                forward,
+                last_rows,
+                sample: false,
+            },
+            modelos_core::engine::model::Plan::Vllm {
+                forward, packed, ..
+            } => modelos_core::engine::model::Plan::Vllm {
+                forward,
+                greedy: None,
+                packed,
+            },
+        };
+        assert_eq!(unsafe { gpu.queue_round(no_sample) }, Err(Error::Invalid));
+    }
     let mut out = vec![u32::MAX; round.work.len()];
     assert_eq!(
         gpu.submit_batch(round.phase, &scheduled, &mut out),

@@ -361,6 +361,8 @@ fn actual(shape: Shape, sample: bool) {
             request: n + 1,
             position: if matches!(shape, Shape::ChunkedPrefill { .. }) {
                 10
+            } else if matches!(shape, Shape::Decode { .. }) {
+                7
             } else {
                 0
             },
