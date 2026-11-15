@@ -25,7 +25,7 @@ class CacheObservation(unittest.TestCase):
         import importlib
         sdk=Path('/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13')
         if not (sdk/'include/cupti.h').is_file():self.skipTest('original CUDA13 host SDK needed')
-        builder=importlib.import_module('serve.gpu-native.matmul_inventory')
+        builder=importlib.import_module('kernels.capture.linears')
         with tempfile.TemporaryDirectory() as folder:
             output=Path(folder)/'observer'
             result=builder.prepare(output,sdk)

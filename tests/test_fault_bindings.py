@@ -2,7 +2,7 @@
 """Original RM header/producer -> paired handoff admission. CPU only."""
 from pathlib import Path
 import struct,subprocess,tempfile,unittest
-from serve.hw.m3 import compile_boot
+from kernels.capture import replay as compile_boot
 ROOT=Path(__file__).resolve().parents[1]
 
 class FaultBindings(unittest.TestCase):

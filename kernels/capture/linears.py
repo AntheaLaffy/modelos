@@ -6,7 +6,6 @@ learning evidence and never enter the semantic ModelImage or serving factory.
 """
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -19,29 +18,6 @@ LINEARS = (("qkv", 4096, 1024), ("output", 1024, 2048),
            ("gate_up", 6144, 1024), ("down", 1024, 3072), ("head", 151936, 1024))
 
 
-
-
-def prepare(output, cuda, cc="cc"):
-    """Build only the committed CUPTI hook; no CUDA context or GPU claim."""
-    output, cuda = Path(output), Path(cuda)
-    output.mkdir(parents=True, exist_ok=False)
-    source = ROOT / "serve/kernels/capture.c"
-    sources = {str(p.relative_to(ROOT)): str(p) for p in (source, source.with_name('capture-elf.h'), source.with_name('capture-links.h'), source.with_name('capture-moves.h'), source.with_name('capture_cache.py'))}
-    digests = {name: hashlib.sha256(Path(path).read_bytes()).hexdigest() for name,path in sources.items()}
-    command = [cc, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-Werror",
-               "-I" + str(cuda / "include"), str(source), "-L" + str(cuda / "lib"),
-               "-Wl,-rpath," + str(cuda / "lib"), "-l:libcupti.so.13", "-lpthread",
-               "-o", str(output / "capture.so")]
-    subprocess.run(command, check=True)
-    if any(hashlib.sha256(Path(path).read_bytes()).hexdigest()!=digests[name] for name,path in sources.items()):
-        raise ValueError('Observer inputs changed during compilation')
-    (output/'capture_cache.py').write_bytes(source.with_name('capture_cache.py').read_bytes())
-    result = dict(format='modelos-matmul-capture-tool-v1', pass_=True, sources=sources, source_sha256=digests,
-                  library=dict(file='capture.so',sha256=hashlib.sha256((output/'capture.so').read_bytes()).hexdigest()),
-                  collector=dict(file='capture_cache.py',sha256=digests['serve/kernels/capture_cache.py']),
-                  command=command, boundary='offline HOST observer compilation and raw-cache collector packaging; no CUDA context or launch')
-    (output / "capture.json").write_text(json.dumps(result, indent=2) + "\n")
-    return result
 
 
 def admit(config):

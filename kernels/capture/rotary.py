@@ -44,7 +44,7 @@ def plan(config, root):
         TORCHINDUCTOR_CACHE_DIR=str(cache/'inductor'), PYTHONDONTWRITEBYTECODE='1',
         HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1', VLLM_NO_USAGE_STATS='1',
         TOKENIZERS_PARALLELISM='false', LD_LIBRARY_PATH='/usr/lib', PYTHONPATH=str(source))
-    argv = [str(python), str(source/'serve/gpu-native/model_oracle.py'),
+    argv = [str(python), str(source/'kernels/capture/oracle.py'),
         '--rotary-engine','vllm8b','--model-configuration',str(config['configuration']),
         '--rotary-output',str(root/'data/rotary')]
     return dict(argv=argv, environment=environment, cache=str(cache),

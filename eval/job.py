@@ -272,7 +272,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 # A training export consumes the fenced native tape. HTTP,
                 # placement cycling and component regressions are separate jobs.
                 import importlib
-                native = importlib.import_module("serve.gpu-native.gpu")
+                native = importlib.import_module("eval.native")
                 r["training_forward"] = native.collect_training_forward(vm, training)
                 r.update(pass_=True, boundary="Focused native LoRA forward/tape/Gradient collection; stock export runs only when explicitly configured; no HTTP or CPU suite")
                 return r
@@ -447,7 +447,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 if not cpu and role and boot["build"].get("gpu_relocation"):
                     import importlib
 
-                    native = importlib.import_module("serve.gpu-native.gpu")
+                    native = importlib.import_module("eval.native")
                     if boot["build"].get("gpu_placement_steps") and not cold:
                         r["placement"] = native.placement_cycle(vm, cases[0], root, request, autonomous=bool(boot["build"].get("gpu_placement_progress")))
                     r["relocation"] = native.relocation_summary(
@@ -456,13 +456,13 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 if not cpu and role and boot.get("native_kernel"):
                     import importlib
 
-                    native = importlib.import_module("serve.gpu-native.gpu")
+                    native = importlib.import_module("eval.native")
                     r["native_output"] = native.collect(vm, boot["native_kernel"])
                 training = boot["build"].get("training_state")
                 if not cpu and role and training and training.get("forward"):
                     import importlib
 
-                    native = importlib.import_module("serve.gpu-native.gpu")
+                    native = importlib.import_module("eval.native")
                     r["training_forward"] = native.collect_training_forward(vm, training)
             r["pass_"] = True
     except BaseException as error:
@@ -569,7 +569,7 @@ def run(job):
                         if side == "modelos" and inputs.get("native_kernel"):
                             import importlib
 
-                            native = importlib.import_module("serve.gpu-native.gpu")
+                            native = importlib.import_module("eval.native")
                             r["native_kernel"] = dict(
                                 oracle=native.oracle(job, inputs["native_kernel"]),
                                 modelos=dict(status="pending", boundary="native fixture gate")
@@ -740,7 +740,7 @@ def enqueue(job, inputs, wait, commit):
         for flag in ("source_native", "gpu_relocation")
     ):
         names += [
-            "serve/gpu-native/gpu.py",
+            "eval/native.py",
             "tests/gpu_native/fixtures.py",
             "serve/training/backward.py",
             "serve/training/optimizer.py",
@@ -755,30 +755,24 @@ def enqueue(job, inputs, wait, commit):
             "tests/gpu_native/lora_pointwise.py",
             "tests/gpu_native/lora_base.py",
             "tests/gpu_native/lora_strided.py",
-            "serve/gpu-native/model_oracle.py",
-            "serve/gpu-native/matmul_inventory.py",
+            "kernels/capture/oracle.py",
+            "kernels/capture/linears.py",
             "serve/image/native_numerics.py",
-            "serve/kernels/capture.c",
-            "serve/kernels/capture-elf.h",
             "eval/baselines.py",
         ]
         if native_inputs.get("context", {}).get("http_scene"):
             names += ["tests/model_lifecycle.py"]
         if native_inputs.get("attention_inventory"):
-            names += ["serve/gpu-native/attention_inventory.py"]
-        if native_inputs.get("linear_check"):
-            # The component's compiled binding records every actual Rust
-            # builder source, and checks those identities in the stock guest.
-            names += list(importlib.import_module("serve.gpu-native.linear_check").sources())
+            names += ["kernels/capture/attention.py"]
     if inputs.get("strata_baseline"):
         names += ["eval/strata_baseline.py", "serve/offload/oracle.py", "eval/strata/bench.py",
                   "eval/strata/observe.py", "eval/strata/http_client.py"]
     if inputs.get("offload_oracle"):
         names += ["serve/offload/oracle.py", "eval/strata/bench.py"]
     if inputs.get("native_producer"):
-        names += ["eval/producer.py", "serve/hw/m3/compile_boot.py"]
+        names += ["eval/producer.py", "kernels/capture/replay.py"]
         if inputs['native_producer'].get('format') == 'modelos-vllm8b-rotary-producer-v1':
-            names += ['serve/gpu-native/rotary_producer.py','serve/gpu-native/model_oracle.py',
+            names += ['kernels/capture/rotary.py','kernels/capture/oracle.py',
                 'serve/image/vllm_image.py','serve/image/vllm_programs.py','serve/image/vllm8b-programs.json',
                 'serve/image/metadata.py','models/qwen3/producer.py','serve/image/native_programs.py','serve/image/native_rotary.py']
     for name in names:
@@ -1141,7 +1135,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             if native_config is not None:
                 import importlib
 
-                native = importlib.import_module("serve.gpu-native.gpu")
+                native = importlib.import_module("eval.native")
                 inputs["native_kernel"] = native.freeze(native_config, owned_storage)
             if capabilities or (
                 native_config is None and offload_config is None and training_config is None and lifecycle_config is None and strata_config is None and training_samples is None

@@ -302,7 +302,7 @@ finally:os.close(fd)
 
     def test_native_completed_bytes_report_quality_without_veto(self):
         import importlib
-        native=importlib.import_module("serve.gpu-native.gpu")
+        native=importlib.import_module("eval.native")
         manifest=dict(buffers=dict(output=dict(bytes=4)),grid=[1,1,1],
             output_payload=dict(offset=1,bytes=2,guard_byte=165))
         log="M6_NATIVE_STAGE2_BEGIN bytes=4 cubin=test\nM6_NATIVE_BYTES offset=0 hex=00aabb00\nM6_NATIVE_STAGE2_END release=73 expected=73\n"
@@ -1182,7 +1182,7 @@ except BlockingIOError:sys.exit(7)
     def test_live_relocation_gate_requires_both_objects_directions_and_fences(self):
         import importlib
 
-        check = importlib.import_module("serve.gpu-native.gpu").relocation_summary
+        check = importlib.import_module("eval.native").relocation_summary
         header = "M6_NATIVE_MODEL_CAPACITY rows=8192 kv_owned=16384 local_owned=4096\nM6_NATIVE_MODEL_UPLOAD bytes=8192 source=1 destination=2\n"
         rows = []
         for index, (name, tier) in enumerate(
@@ -1269,7 +1269,7 @@ except BlockingIOError:sys.exit(7)
     def test_hot_weight_residency_requires_real_fenced_promotion_without_demotion(self):
         import importlib
 
-        check = importlib.import_module("serve.gpu-native.gpu").relocation_summary
+        check = importlib.import_module("eval.native").relocation_summary
         header = (
             "M6_NATIVE_MODEL_CAPACITY rows=8192 kv_owned=0 local_owned=4096\n"
             "M6_NATIVE_MODEL_UPLOAD bytes=2097152 source=1 destination=2 owned_bytes=2097152\n"
@@ -1299,7 +1299,7 @@ except BlockingIOError:sys.exit(7)
     def test_native_image_lifecycle_requires_move_cpu_fences_and_real_ram_release(self):
         import importlib
 
-        check = importlib.import_module("serve.gpu-native.gpu").native_image_summary
+        check = importlib.import_module("eval.native").native_image_summary
         log = (
             "ROLE_NATIVE_IMAGE_PARKED slot=5 bytes=8192 tier=disk\n"
             "ROLE_NATIVE_IMAGE_RESTORE_PASS slot=5 source_bytes=8192 move_ops=1 crc_cpu_ops=1 fenced=1\n"
@@ -1329,8 +1329,8 @@ except BlockingIOError:sys.exit(7)
     def test_native_worker_script_uses_the_actual_baseline_command_return_contract(self):
         import importlib
 
-        module = importlib.import_module("serve.gpu-native.gpu")
-        adapter = importlib.import_module("serve.gpu-native.model_oracle")
+        module = importlib.import_module("eval.native")
+        adapter = importlib.import_module("kernels.capture.oracle")
         from eval.baselines import command
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -1356,7 +1356,7 @@ except BlockingIOError:sys.exit(7)
     def test_rotary_only_guest_has_owned_writable_torch_and_home_caches(self):
         import importlib
 
-        module = importlib.import_module("serve.gpu-native.gpu")
+        module = importlib.import_module("eval.native")
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             config, command = module.oracle_script(root, root / "data", dict(rotary_oracle=True))
@@ -1382,13 +1382,13 @@ except BlockingIOError:sys.exit(7)
             with patch.object(job.subprocess, "call", return_value=0):
                 self.assertEqual(job.enqueue(root, inputs, True, "fixture"), 0)
             frozen = json.loads((root / "inputs.json").read_text())
-            self.assertIn("serve/gpu-native/gpu.py", frozen["source_files"])
+            self.assertIn("eval/native.py", frozen["source_files"])
             subprocess.run(
                 [
                     sys.executable,
                     "-I",
                     "-c",
-                    "import sys,importlib;sys.path.insert(0,sys.argv[1]);importlib.import_module('serve.gpu-native.gpu')",
+                    "import sys,importlib;sys.path.insert(0,sys.argv[1]);importlib.import_module('eval.native')",
                     str(root / "source"),
                 ],
                 check=True,
@@ -1405,8 +1405,8 @@ except BlockingIOError:sys.exit(7)
                     self.assertEqual(job.enqueue(root, inputs, True, "fixture"), 0)
                 frozen = json.loads((root / "inputs.json").read_text())
                 for name in [
-                    "serve/gpu-native/gpu.py",
-                    "serve/gpu-native/model_oracle.py",
+                    "eval/native.py",
+                    "kernels/capture/oracle.py",
                     "eval/baselines.py",
                 ]:
                     self.assertIn(name, frozen["source_files"])
@@ -1417,7 +1417,7 @@ except BlockingIOError:sys.exit(7)
                     [
                         sys.executable,
                         "-c",
-                        "import importlib; importlib.import_module('serve.gpu-native.gpu')",
+                        "import importlib; importlib.import_module('eval.native')",
                     ],
                     cwd=root / "source",
                     check=True,
@@ -1486,7 +1486,7 @@ except BlockingIOError:sys.exit(7)
         import importlib
         import copy
 
-        module = importlib.import_module("serve.gpu-native.model_oracle")
+        module = importlib.import_module("kernels.capture.oracle")
         case = dict(batch=1, input_length=65, outputs=2, text=["hello"], input_ids=[[1] * 65])
         response = [
             dict(
@@ -1841,7 +1841,7 @@ except BlockingIOError:sys.exit(7)
         )
         with tempfile.TemporaryDirectory() as temporary:
             subprocess.run([sys.executable, "-I", "-c", code], cwd=temporary, check=True)
-            other = root / "serve/gpu-native/attention_inventory.py"
+            other = root / "kernels/capture/attention.py"
             subprocess.run(
                 [sys.executable, "-I", str(other), "--help"],
                 cwd=temporary,
@@ -1852,7 +1852,7 @@ except BlockingIOError:sys.exit(7)
     def test_attention_inventory_requires_every_case_and_complete_argument_metadata(self):
         import importlib
 
-        module = importlib.import_module("serve.gpu-native.attention_inventory")
+        module = importlib.import_module("kernels.capture.attention")
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             records = [
@@ -1882,7 +1882,7 @@ except BlockingIOError:sys.exit(7)
     def test_failed_native_oracle_retains_results_but_removes_reproducible_stock_inputs(self):
         import importlib
 
-        module = importlib.import_module("serve.gpu-native.gpu")
+        module = importlib.import_module("eval.native")
         guest = importlib.import_module("eval.guest")
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
@@ -1997,7 +1997,7 @@ except BlockingIOError:sys.exit(7)
             inputs = json.loads((output / "inputs.json").read_text())
             self.assertNotIn("build", inputs)
             self.assertIn("eval/producer.py", inputs["source_files"])
-            self.assertIn("serve/hw/m3/compile_boot.py", inputs["source_files"])
+            self.assertIn("kernels/capture/replay.py", inputs["source_files"])
             frozen = Path(inputs["native_producer"]["kernel"])
             self.assertEqual(frozen.resolve(),kernel.resolve())
             self.assertFalse((Path(inputs["owned_storage"])/"producer-bzImage").exists())
@@ -2114,7 +2114,7 @@ except BlockingIOError:sys.exit(7)
                 op = lambda kind, payload=b"": struct.pack("<IIQQ", kind, len(payload), 0, 0) + payload
                 plan.write_bytes(op(27) + op(29, struct.pack("<8Q", *data["owner"])) + op(0))
                 return dict(compiler="fixture")
-            with patch("serve.hw.m3.program.emit", side_effect=compile_owner):
+            with patch("kernels.capture.program.emit", side_effect=compile_owner):
                 _, _, report = prepare(config, target)
             self.assertEqual(report["owner"]["vram_bytes"], 64 << 20)
             data["owner"][2] = 0
@@ -2692,7 +2692,7 @@ except BlockingIOError:sys.exit(7)
 
     def test_native_context_needs_paired_real_allocation_and_channel_records(self):
         import struct
-        from serve.hw.m3 import compile_boot
+        from kernels.capture import replay as compile_boot
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -3051,7 +3051,7 @@ except BlockingIOError:sys.exit(7)
 
     def test_bringup_observations_do_not_become_historical_pending_waits(self):
         import struct
-        from serve.hw.m3 import compile_boot
+        from kernels.capture import replay as compile_boot
 
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -3718,7 +3718,7 @@ except BlockingIOError:sys.exit(7)
         from types import SimpleNamespace
         from unittest.mock import Mock
 
-        native = importlib.import_module("serve.gpu-native.gpu")
+        native = importlib.import_module("eval.native")
         ready = dict(
             models=[dict(state="ready",default_instance=1)], admission_open=True, drained=False,
             live=0, queued=0, running=0, bytes=dict(ram=[0, 128], vram=[12288, 256]),
@@ -3766,7 +3766,7 @@ except BlockingIOError:sys.exit(7)
         import importlib
         from types import SimpleNamespace
         from unittest.mock import Mock
-        native = importlib.import_module("serve.gpu-native.gpu")
+        native = importlib.import_module("eval.native")
         ready = dict(models=[dict(state="ready",default_instance=1)], admission_open=True, drained=False,
                      live=0, queued=0, running=0, bytes=dict(ram=[0, 128], vram=[12288, 256]))
         retained = dict(ready, models=[dict(state="retained",default_instance=1)], admission_open=False,
@@ -3811,7 +3811,7 @@ except BlockingIOError:sys.exit(7)
 
     def test_placement_steps_cannot_hide_serving_demotions_or_unfenced_work(self):
         import importlib
-        native = importlib.import_module('serve.gpu-native.gpu')
+        native = importlib.import_module('eval.native')
         lines = [
             'M5_NATIVE_PLACEMENT_POST step=11 resident=0 empty_batch=1 owners=0 weights_tier=1',
             'M2_NATIVE_RELOCATE_PASS object=weights tier=0 bytes=8192 ticket=33 sampled_bytes=8192 guard_bytes=4096 copy_fenced=1 mmu_fenced=1 stable_va=4200000000 elapsed_ns=10',
@@ -3836,7 +3836,7 @@ except BlockingIOError:sys.exit(7)
 
     def test_private_placement_requires_every_owned_object_fence(self):
         import importlib
-        check = importlib.import_module('serve.gpu-native.gpu').placement_summary
+        check = importlib.import_module('eval.native').placement_summary
         post = 'M5_NATIVE_PLACEMENT_POST step=11 resident=0 empty_batch=1 owners=0 weights_tier=1'
         weight = 'M5_NATIVE_PLACEMENT_OBJECT step=11 object=weights bytes=8192 initial=1 stable_va=4200000000'
         program = 'M5_NATIVE_PLACEMENT_OBJECT step=11 object=embedding bytes=4096 initial=1 stable_va=4300000000'

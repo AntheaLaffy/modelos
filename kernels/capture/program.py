@@ -282,7 +282,7 @@ def import_capture(capture, directory, driver):
                 "model-page-directory",
                 "handoff",
                 "Publish model PDB address/aperture to OS page-table writer",
-                "serve/hw/m3/compile_boot.py",
+                "kernels/capture/replay.py",
                 True,
             ),
             28: (
@@ -310,7 +310,7 @@ def import_capture(capture, directory, driver):
                 "private-root-image-domain",
                 "handoff",
                 "Paired successful private VAS constructor and matching PDB; protect server PDE range",
-                "serve/hw/m3/compile_boot.py",
+                "kernels/capture/replay.py",
                 True,
             ),
         }
@@ -490,11 +490,3 @@ def emit(directory, output, parameters=None, header=None):
     return report
 
 
-def hardware_header(parameters, output):
-    """One hardware input set for the emitted stream and runtime guards."""
-    Path(output).write_text(
-        "/* Named bring-up hardware inputs. */\n"
-        f"#define M3_GPU_DEVICE_ID {parameters['gpu_id']}U\n"
-        f"#define M3_VRAM_BYTES {parameters['vram_bytes']}ULL\n"
-        f'#define M3_FIRMWARE_VERSION "{parameters["firmware"]}"\n'
-    )

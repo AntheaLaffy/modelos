@@ -7,7 +7,7 @@ does not create a second kernel, engine, VM setup, or model correctness claim.
 import json
 from pathlib import Path
 
-from serve.hw.m3.compile_boot import compile
+from kernels.capture.replay import compile
 from serve.image.disk import prepare as prepare_disk
 
 

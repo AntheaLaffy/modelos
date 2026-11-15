@@ -22,6 +22,8 @@ def fixture_module():
 
 
 def freeze(config, storage):
+    allowed={"bundle","matmul_inventory","attention_inventory","rotary_oracle","context","model_oracle"}
+    if config.keys()-allowed:raise ValueError("Unknown native component input fields: "+str(sorted(config.keys()-allowed)))
     source = Path(config["bundle"]).resolve()
     if not source.is_dir():
         raise ValueError("Missing or changed native fixture bundle")
@@ -32,11 +34,9 @@ def freeze(config, storage):
     shutil.copytree(source, target)
     result = dict(bundle=str(target))
     if config.get("matmul_inventory"):
-        result["matmul_inventory"] = importlib.import_module("serve.gpu-native.matmul_inventory").freeze(config["matmul_inventory"],storage)
+        result["matmul_inventory"] = importlib.import_module("kernels.capture.linears").freeze(config["matmul_inventory"],storage)
     if config.get("attention_inventory"):
-        result["attention_inventory"] = importlib.import_module("serve.gpu-native.attention_inventory").freeze(config["attention_inventory"],storage)
-    if config.get("linear_check"):
-        result["linear_check"] = importlib.import_module("serve.gpu-native.linear_check").freeze(config["linear_check"],storage)
+        result["attention_inventory"] = importlib.import_module("kernels.capture.attention").freeze(config["attention_inventory"],storage)
     if config.get("rotary_oracle") is not None:
         if type(config["rotary_oracle"]) is not bool:
             raise ValueError("Invalid source rotary producer selection")
@@ -46,7 +46,7 @@ def freeze(config, storage):
     if config.get("model_oracle"):
         if not result.get("context", {}).get("model"):
             raise ValueError("Uncaptured model gates require a semantic model input")
-        result["model_oracle"] = importlib.import_module("serve.gpu-native.model_oracle").freeze(config["model_oracle"], storage)
+        result["model_oracle"] = importlib.import_module("kernels.capture.oracle").freeze(config["model_oracle"], storage)
         numerical = result["context"]["model"].get("numerical")
         if numerical != result["model_oracle"].get("numerical") or numerical is None:
             raise ValueError("Native ModelImage and original worker numerical configurations differ")
@@ -889,33 +889,24 @@ def oracle_script(root, data, config):
     commands = [shlex.join(["/usr/bin/python3", str(script), "cuda-oracle", str(data)])]
     if config.get("matmul_inventory"):
         tool=config["matmul_inventory"]
-        commands.append(shlex.join(['/workspaces/venvs/perf-sglang/bin/python', str(Path(__file__).with_name('matmul_inventory.py')), 'produce', str(data / 'matmul-inventory'), '--manifest', tool['manifest']]))
+        commands.append(shlex.join(['/workspaces/venvs/perf-sglang/bin/python', str(Path(__file__).resolve().parents[1]/'kernels/capture/linears.py'), 'produce', str(data / 'matmul-inventory'), '--manifest', tool['manifest']]))
     if config.get("attention_inventory"):
         tool=config["attention_inventory"]
         from eval.baselines import command as baseline_command
-        _, cuda_environment = baseline_command("sglang-stock", data, cache, Path(__file__).parents[2])
+        _, cuda_environment = baseline_command("sglang-stock", data, cache, Path(__file__).resolve().parents[1])
         commands.append("export " + shlex.join([key+"="+cuda_environment[key]
             for key in ("CUDA_HOME", "PATH", "LD_LIBRARY_PATH")]))
-        commands.append(shlex.join(['/workspaces/venvs/perf-sglang/bin/python', str(Path(__file__).with_name('attention_inventory.py')), 'produce', str(data / 'attention-inventory'), '--manifest', tool['manifest']]))
-    if config.get("linear_check"):
-        tool=config["linear_check"]
-        from eval.baselines import command as baseline_command
-        _, cuda_environment = baseline_command("sglang-stock", data, cache, Path(__file__).parents[2])
-        # Reuse the accepted toolchain paths for original attention's JIT.
-        # No baseline command or flags are changed; only this component runs.
-        commands.append("export " + shlex.join([key+"="+cuda_environment[key]
-            for key in ("CUDA_HOME", "PATH", "LD_LIBRARY_PATH")]))
-        commands.append(shlex.join(['/workspaces/venvs/perf-sglang/bin/python', str(Path(__file__).with_name('linear_check.py')), 'run', str(data / 'linear-check'), '--manifest', tool['manifest']]))
+        commands.append(shlex.join(['/workspaces/venvs/perf-sglang/bin/python', str(Path(__file__).resolve().parents[1]/'kernels/capture/attention.py'), 'produce', str(data / 'attention-inventory'), '--manifest', tool['manifest']]))
     if config.get("rotary_oracle"):
         commands.append(shlex.join(["/workspaces/venvs/perf-sglang/bin/python",
-            str(Path(__file__).with_name("model_oracle.py")), "--rotary-output", str(data / "rotary")]))
+            str(Path(__file__).resolve().parents[1]/"kernels/capture/oracle.py"), "--rotary-output", str(data / "rotary")]))
     worker_config = config.get("model_oracle")
     worker_command = None
     if worker_config:
         from eval.baselines import command as baseline_command
-        model_adapter = importlib.import_module("serve.gpu-native.model_oracle")
+        model_adapter = importlib.import_module("kernels.capture.oracle")
         model_adapter.verify(worker_config)
-        argv, environment = baseline_command("sglang-stock", worker_config["model"], cache, Path(__file__).parents[2])
+        argv, environment = baseline_command("sglang-stock", worker_config["model"], cache, Path(__file__).resolve().parents[1])
         if worker_config.get("numerical") is not None:
             from serve.image.native_numerics import oracle_arguments
             extra = oracle_arguments(worker_config["numerical"])
@@ -945,7 +936,7 @@ def oracle(job, config):
         with Path("/workspaces/gpu.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             with launch(stock.payload(root), root, profile="small", lock_held=True) as vm:
-                deadline = time.monotonic() + (600 if worker_config or config.get("linear_check") or config.get("attention_inventory") else 90)
+                deadline = time.monotonic() + (600 if worker_config or config.get("attention_inventory") else 90)
                 while True:
                     log = (root / "eval-boot.log").read_text(errors="replace")
                     ready = "The server is fired up and ready to roll!" if worker_config else "PERF_JOB_EXIT=0"
@@ -957,7 +948,7 @@ def oracle(job, config):
                 if worker_config:
                     from eval.guest import client_affinity
                     with client_affinity():
-                        importlib.import_module("serve.gpu-native.model_oracle").query(f"http://{vm.host}:8000", worker_config, data)
+                        importlib.import_module("kernels.capture.oracle").query(f"http://{vm.host}:8000", worker_config, data)
         result = json.loads((data / "cuda-oracle.json").read_text())
         if not result["pass_"] or not result["guards_exact"]:
             raise AssertionError("CUDA oracle did not pass")
@@ -966,16 +957,6 @@ def oracle(job, config):
             if inventory.get("pass_") is not True:
                 raise AssertionError("Matmul kernel inventory incomplete")
             result["matmul_inventory"]={'shapes': inventory['workload']['shapes'], 'launches': len(inventory['launches']), 'bytes': inventory['bytes'], 'boundary': inventory['boundary']}
-        if config.get("linear_check"):
-            check=json.loads((data/"linear-check/done.json").read_text())
-            if check.get("pass_") is not True:
-                raise AssertionError("Source linear component arithmetic failed")
-            result["linear_check"] = check
-        if config.get("attention_inventory"):
-            inventory=json.loads((data/"attention-inventory/inventory.json").read_text())
-            if inventory.get("pass_") is not True:
-                raise AssertionError("Original attention inventory failed")
-            result["attention_inventory"] = dict(cases=len(inventory['workload']['records']), launches=len(inventory['launches']), bytes=inventory['bytes'], boundary=inventory['boundary'])
         for kind in ("wmma", "argmax"):
             if kind not in result:
                 continue

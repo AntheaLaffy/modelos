@@ -14,7 +14,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-capture = importlib.import_module("serve.gpu-native.matmul_inventory")
+capture = importlib.import_module("kernels.capture.linears")
 CASES = [
     ("ragged", 1, 1, 0),
     ("ragged", 1, 16, 0),

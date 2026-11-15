@@ -67,7 +67,7 @@ def prepare(config, target):
             )
         ),
     )
-    from serve.hw.m3.program import emit, operations
+    from kernels.capture.program import emit, operations
 
     plan = target / "named-boot.bin"
     generated = emit(named["directory"], plan, named.get("parameters"))
@@ -95,8 +95,8 @@ def promote(producer, reference, output, driver):
     inferred from an address gap or from the size declared by an older input.
     """
     import os
-    from serve.hw.m3.compile_boot import records
-    from serve.hw.m3.program import import_capture
+    from kernels.capture.replay import records
+    from kernels.capture.program import import_capture
 
     producer, reference, output, driver = map(Path, (producer, reference, output, driver))
     receipt = json.loads((producer / "done.json").read_text())

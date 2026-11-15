@@ -11,7 +11,7 @@ from serve.image.vllm_programs import CONFIGURATION, FAMILY
 from serve.image.vllm_image import ROTARY_SOURCE_CLASS
 from tools.paths import paths
 
-producer=importlib.import_module('serve.gpu-native.rotary_producer')
+producer=importlib.import_module('kernels.capture.rotary')
 
 
 class RotaryProducer(unittest.TestCase):

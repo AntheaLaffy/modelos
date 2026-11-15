@@ -3,7 +3,7 @@ from pathlib import Path
 import json,struct,tempfile,unittest,zlib
 from unittest.mock import patch
 from serve.image.flash_parts import prepare,HEADER
-from serve.image.test_flash_descriptor import encode,source_catalog,programs,tensors
+from tests.support.flash_image import encode,source_catalog,programs,tensors
 from serve.image.disk import prepare as boot_disk
 from serve.image.model_disk import source_input,attach_all
 

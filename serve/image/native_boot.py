@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import struct
 
-from serve.hw.m3.compile_boot import compile, records
+from kernels.capture.replay import compile, records
 
 
 def promote(producer, output):
@@ -128,7 +128,7 @@ def prepare_program(config, output):
     The captured backend remains compiled, while this boot grants its device
     memory to the native owner and restores no captured model snapshot.
     """
-    from serve.hw.m3.program import emit, operations
+    from kernels.capture.program import emit, operations
 
     metadata = json.loads((Path(config['directory']) / 'bootstrap.json').read_text())
     output = Path(output); output.mkdir(parents=True, exist_ok=True)
