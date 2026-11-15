@@ -2,9 +2,9 @@
 //! Record ordered compute runs and CE transfers in ONE channel pushbuffer.
 //! Reuses the sole QMD/List, root, acquire and CAB5 encoders. No allocation,
 //! upload, polling, device submission, model policy or alternate owner loop.
-use super::{append, read_qmd, write_qmd, Append, List};
+use super::{append, read_qmd, write_qmd, Append, CoherentFlag, List};
 use crate::gpu::{
-    dma::DmaCopy,
+    dma::{self, DmaCopy},
     entry::{DriverWindows, Prepared},
     launch::{self, LocalStorage},
     Error, Result,
@@ -222,6 +222,73 @@ impl<'a> Sequence<'a> {
         self.words(&launch::acquire_pushbuffer(self.signal, value)?)?;
         self.copies = count;
         Ok(())
+    }
+    fn flag(&self, flag: &CoherentFlag<'_>) -> Result<()> {
+        let address=flag.range().address();
+        // As with copy(), the owner also excludes physical aliases, private
+        // pushbuffer/local storage and code. This recorder knows staging VA.
+        if address==self.signal || address<self.base+self.stage.len() as u64
+            && self.base<address+4 {
+            return Err(Error::Invalid);
+        }
+        launch::acquire_external_pushbuffer(address,flag.value())?;
+        Ok(())
+    }
+    /// Publish a CPU-visible H flag from the current compute run's real SYS
+    /// completion. The run is closed so later kernels cannot move this release
+    /// past its intended producer. Only finish() can release the Step ticket.
+    /// Retain this flag and all data writers/readers through actual drainage.
+    pub fn publish(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
+        if self.failed {return Err(Error::Invalid);}
+        let result=(|| {
+            self.flag(flag)?;
+            let at=usize::try_from(self.list.last.ok_or(Error::Invalid)?)
+                .map_err(|_|Error::Bounds)?;
+            let tail=self.stage.get_mut(at..at+384).ok_or(Error::Bounds)?;
+            let mut q=read_qmd(tail);
+            dma::secondary_release(&mut q,flag.range().address(),flag.value(),false)?;
+            write_qmd(tail,&q);
+            self.flush(true)
+        })();
+        if result.is_err() {self.failed=true;}
+        result
+    }
+    /// Wait for a cooperating external CPU/CE producer's X flag in this SAME
+    /// pushbuffer. A new compute root after the wait retains the QMD SYS input
+    /// barrier and data invalidations; a semaphore packet alone is insufficient.
+    /// Producer success remains the enclosing Step's separate result.
+    pub fn wait_external(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
+        if self.failed {return Err(Error::Invalid);}
+        let result=(|| {
+            self.flag(flag)?;
+            let wait=launch::acquire_external_pushbuffer(flag.range().address(),flag.value())?;
+            self.flush(true)?;
+            self.words(&wait)
+        })();
+        if result.is_err() {self.failed=true;}
+        result
+    }
+    /// Copy data and publish its real SYS-flushing CE completion as H. The
+    /// existing CAB5 encoder serves RAM inputs and streaming weights alike;
+    /// there is no second transport. Consumer data/flag aliases and lifetime
+    /// remain the owner's responsibility, exactly as for copy()/publish().
+    pub fn copy_publish(&mut self, source:u64, destination:u64, bytes:u32,
+                        flag:&CoherentFlag<'_>) -> Result<()> {
+        if self.failed {return Err(Error::Invalid);}
+        let result=(|| {
+            self.flag(flag)?;
+            let count=self.copies.checked_add(1).ok_or(Error::Bounds)?;
+            let copy=DmaCopy {source,destination,bytes,
+                release:flag.range().address(),value:flag.value()}.build()?;
+            let wait=launch::acquire_external_pushbuffer(flag.range().address(),flag.value())?;
+            self.flush(true)?;
+            self.words(&copy)?;
+            self.words(&wait)?;
+            self.copies=count;
+            Ok(())
+        })();
+        if result.is_err() {self.failed=true;}
+        result
     }
     /// The source plan must end in compute. On any prior failure, no Recording
     /// is returned even if a caller ignored the earlier error. Unused private

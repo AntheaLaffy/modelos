@@ -4,6 +4,8 @@
 mod storage;
 pub use storage::Storage;
 pub(crate) use storage::overlap;
+mod flag;
+pub use flag::CoherentFlag;
 mod sequence;
 pub use sequence::{Sequence,Recording};
 
