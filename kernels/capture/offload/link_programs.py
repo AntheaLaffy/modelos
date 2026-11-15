@@ -2,34 +2,92 @@
 
 QMD addresses in this artifact are Program-local relocation keys. Each source
 publication receives its own keys even when the recording reused GPU storage.
-Only typed QMD links and command references change; the canonical C relocator
+Only typed QMD links and command references change; the offline typed linker
 preserves code, data operands, counter addresses and native completion tails.
 """
 import argparse
-import ctypes as c
 import json
 from pathlib import Path
 import struct
-import subprocess
 
 
-class Descriptor(c.Structure):
-    _fields_ = [('address', c.c_uint64), ('words', c.c_uint32 * 96)]
+DESCRIPTOR = struct.Struct('<Q96I')
 
 
-def relocator(output):
-    root = Path(__file__).resolve().parents[3]
-    library = output / 'relocator.so'
-    subprocess.run(['cc', '-shared', '-fPIC', '-std=gnu11', '-O2', '-I', str(root),
-        str(root / 'serve/offload/graph-relocate.c'), '-o', str(library)], check=True)
-    native = c.CDLL(str(library.resolve()))
-    native.mos_strata_graph_qmds.argtypes = [c.POINTER(Descriptor), c.c_uint32,
-        c.c_uint64, c.c_void_p, c.c_uint64]
-    native.mos_strata_graph_qmds.restype = c.c_int
-    native.mos_strata_graph_push.argtypes = [c.POINTER(Descriptor), c.c_uint32,
-        c.c_uint64, c.c_void_p, c.c_uint32, c.c_void_p, c.c_uint64]
-    native.mos_strata_graph_push.restype = c.c_int
-    return native
+def relocate(raw, base):
+    """Rebind QMDv5 control links; all kernel/data/counter operands stay opaque."""
+    if not raw or len(raw) % DESCRIPTOR.size or not 0 < base < 1 << 40 or base & 255:
+        raise ValueError('Invalid QMD source extent or target alignment')
+    rows = [DESCRIPTOR.unpack_from(raw, at) for at in range(0, len(raw), DESCRIPTOR.size)]
+    addresses = [row[0] for row in rows]
+    if any(not a or a & 255 for a in addresses) or addresses != sorted(set(addresses)):
+        raise ValueError('Original QMD addresses must be aligned, ordered and unique')
+    if len(rows) > ((1 << 40)-base)//512:
+        raise ValueError('Linked QMD bank exceeds the hardware address field')
+    targets = {a: base+i*512 for i,a in enumerate(addresses)}
+    images = []
+    for row in rows:
+        words = list(row[1:])
+        if (words[14] >> 20) & 15 != 5:
+            raise ValueError('Unsupported original QMD version')
+        for k in range(2):
+            if words[10] & (1 << (16+k*8)):
+                address = words[12+k] << 8
+                if address not in targets:
+                    raise ValueError('QMD control link is outside its publication')
+                words[12+k] = targets[address] >> 8
+        images.append(struct.pack('<96I', *words))
+    return rows, targets, images
+
+
+def commands(original, rows, targets, images):
+    """Patch only typed PCAS and complete inline-QMD packets."""
+    if not original or len(original) % 4:
+        raise ValueError('Invalid original command extent')
+    data = bytearray(original)
+    originals = {row[0]: struct.pack('<96I', *row[1:]) for row in rows}
+    rebound = {row[0]: image for row,image in zip(rows,images)}
+    def read(at): return struct.unpack_from('<I', original, at)[0]
+    def put(at, value): struct.pack_into('<I', data, at, value)
+    at = 0
+    while at < len(original):
+        header = read(at)
+        opcode,sub,method,count = header >> 29, (header >> 13)&7, (header&0x1fff)*4, (header>>16)&0x1fff
+        if not header:
+            at += 4
+            continue
+        if opcode == 4:
+            if sub == 1 and method == 0x2b4:
+                address = count << 8
+                if address not in targets or targets[address] >> 8 > 0x1fff:
+                    raise ValueError('Immediate PCAS reference cannot be represented')
+                put(at, (header & ~(0x1fff << 16)) | ((targets[address] >> 8) << 16))
+            if sub == 1 and 0x318 <= method <= 0x49c:
+                raise ValueError('Partial inline QMD update is not a complete descriptor')
+            at += 4
+            continue
+        if opcode not in (1,3,5) or not count or count > (len(original)-at-4)//4:
+            raise ValueError('Truncated or unsupported original command packet')
+        if header == 0x206220c6:
+            address = (((read(at+4)&0x1ff) << 32) | read(at+8)) << 8
+            if address not in targets or original[at+12:at+396] != originals[address]:
+                raise ValueError('Inline QMD differs from its original publication')
+            target = targets[address]
+            put(at+4, (read(at+4)&~0x1ff) | (target >> 40))
+            put(at+8, target >> 8)
+            data[at+12:at+396] = rebound[address]
+        else:
+            for i in range(count):
+                actual = method+4*(i if opcode == 1 else int(i != 0) if opcode == 5 else 0)
+                if sub == 1 and 0x318 <= actual <= 0x49c:
+                    raise ValueError('Partial inline QMD update is not a complete descriptor')
+                if sub == 1 and actual == 0x2b4:
+                    address = read(at+4+i*4) << 8
+                    if address not in targets:
+                        raise ValueError('PCAS reference is outside its original publication')
+                    put(at+4+i*4, targets[address] >> 8)
+        at += 4+count*4
+    return bytes(data)
 
 
 def publications(transaction):
@@ -55,9 +113,10 @@ def prepare(frames, output):
     if source['format'] != 'modelos-source-program-frames-v1':
         raise ValueError('Unsupported source Program frames')
     output.mkdir(parents=True, exist_ok=True)
-    native = relocator(output)
     programs = []
     payload = frames.parent / source['payload']
+    if payload.resolve() == (output/'programs.bin').resolve():
+        raise ValueError('Linked output cannot replace its original recording')
     with payload.open('rb') as recorded, (output / 'programs.bin').open('wb') as linked:
         def read(offset, size):
             if offset < 0 or size < 0 or offset > source['payload_bytes'] - size:
@@ -74,29 +133,18 @@ def prepare(frames, output):
             next_key = 512
             for publication in compute:
                 count = publication['qmds']
-                raw = read(publication['qmd_offset'], count * c.sizeof(Descriptor))
-                descriptors = (Descriptor * count).from_buffer_copy(raw)
-                targets = c.create_string_buffer(count * 512)
-                rc = native.mos_strata_graph_qmds(descriptors, count, next_key,
-                    targets, len(targets))
-                if rc:
-                    raise ValueError('QMD relocation seq=%d status=%d' % (publication['seq'], rc))
+                raw = read(publication['qmd_offset'], count * DESCRIPTOR.size)
+                descriptors, targets, images = relocate(raw, next_key)
                 first = len(qmds)
-                for index in range(count):
-                    qmds.append(struct.pack('<Q', next_key + index * 512)
-                        + targets.raw[index * 512:index * 512 + 384])
-                commands = b''.join(read(span['source_offset'], span['bytes'])
+                for index, image in enumerate(images):
+                    qmds.append(struct.pack('<Q', next_key + index * 512)+image)
+                original = b''.join(read(span['source_offset'], span['bytes'])
                     for span in publication['push'])
-                original = c.create_string_buffer(commands)
-                rebound = c.create_string_buffer(len(commands))
-                rc = native.mos_strata_graph_push(descriptors, count, next_key,
-                    original, len(commands), rebound, len(rebound))
-                if rc:
-                    raise ValueError('Command relocation seq=%d status=%d' % (publication['seq'], rc))
+                rebound = commands(original, descriptors, targets, images)
                 next_key += count * 512
                 row = {k: v for k, v in publication.items()
                     if k not in ('qmd_offset', 'qmd_stride', 'qmds', 'push')}
-                row.update(qmd_first=first, qmds=count, commands=rebound.raw)
+                row.update(qmd_first=first, qmds=count, commands=rebound)
                 linked_publications.append(row)
             linked.write(bytes((-linked.tell()) % 8))
             at = linked.tell()
@@ -106,7 +154,7 @@ def prepare(frames, output):
                 row['push'] = [dict(source_offset=linked.tell(), bytes=len(commands))]
                 linked.write(commands)
             program = {k: v for k, v in transaction.items() if k != 'publications'}
-            program.update(qmd_offset=at, qmd_stride=c.sizeof(Descriptor), qmds=len(qmds),
+            program.update(qmd_offset=at, qmd_stride=DESCRIPTOR.size, qmds=len(qmds),
                 publications=linked_publications, external_publications=external)
             programs.append(program)
     result = dict(format='modelos-gpu-programs-v1', source_frames=str(frames.resolve()),
@@ -114,8 +162,7 @@ def prepare(frames, output):
         external_payload=str(payload.resolve()),
         payload='programs.bin', payload_bytes=(output / 'programs.bin').stat().st_size,
         reference_namespace='Program-local QMD keys, rebound at Instance preparation',
-        programs=programs, boundary='Original publication versions linked by the canonical C '
-            'relocator; code/data operands and native tails preserved. No model-bank restore, '
+        programs=programs, boundary='Original publication versions linked offline by typed control fields;  code/data operands and native tails preserved. No model-bank restore, '
             'GPU execution, draft acceptance or serving result. Independent transport submissions '
             'remain source references, not static copies baked into the compute Program.')
     (output / 'image.json').write_text(json.dumps(result, indent=2) + '\n')
