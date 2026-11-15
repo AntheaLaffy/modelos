@@ -70,9 +70,19 @@ fn active_arguments<'a>(
     entries: &[Entry<'_>],
 ) -> Vec<(u32, &'a [u8])> {
     let bytes = compiled.descriptor_bytes();
-    let mut address = compiled.recording().first_root;
+    let mut roots=Vec::new();let mut cursor=0;
+    while cursor<compiled.push_words().len() {
+        let header=compiled.push_words()[cursor];let count=(header>>16&0x1fff) as usize;
+        assert_eq!(header>>29,1);assert_ne!(count,0);
+        if header==0x200120ad {roots.push(u64::from(compiled.push_words()[cursor+1])<<8);}
+        cursor+=count+1;
+    }
+    assert_eq!(cursor,compiled.push_words().len());
+    assert_eq!(roots.len(),compiled.recording().roots as usize);
+    assert_eq!(roots[0],compiled.recording().first_root);
     let mut result = Vec::new();
-    for _ in 0..compiled.recording().kernels {
+    for (index,mut address) in roots.iter().copied().enumerate() {
+      loop {
         let off = (address - frame.virtual_address()) as usize;
         let words: Vec<u32> = bytes[off..off + 384]
             .chunks_exact(4)
@@ -95,11 +105,8 @@ fn active_arguments<'a>(
         result.push((entry.index(), &bytes[start..end]));
         if words[10] & (1 << 16) == 0 {
             assert_eq!(words[9] & 1, 1);
-            assert_eq!(
-                words[17], 91,
-                "only the true tail releases the native ticket"
-            );
-            address = 0;
+            if index+1==roots.len() {assert_eq!(words[17],91,"only the true tail releases the native ticket");}
+            else {assert_ne!(words[17],91,"an earlier root tail is not the Step release");}
             break;
         }
         assert_eq!(
@@ -108,8 +115,9 @@ fn active_arguments<'a>(
             "an intermediate QMD must not release the ticket"
         );
         address = u64::from(words[12]) << 8;
+        assert!(result.len()<compiled.recording().kernels as usize);
+      }
     }
-    assert_eq!(address, 0);
     assert_eq!(result.len(), compiled.recording().kernels as usize);
     result
 }
@@ -152,6 +160,49 @@ fn drain_program(
     step.complete(0, gpu.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.status(), Status::Cancelled);
     assert!(gpu.into_channel().is_ok());
+}
+// Actual CpuQueue + GpuDevice and ONE two-Op Step. CPU math, H production
+// and GPU release are emulated. Invoking run_one after H is not evidence of a
+// production worker readiness gate/idle loop or original CPU Expert execution.
+fn drain_exchange(compiled:&flash::program::Program<'_,'_>,mappings:&[&Mapping],
+    signal:&UnsafeCell<u32>,h:&gpu::program::CoherentFlag<'_>,h_cpu:&std::sync::atomic::AtomicU32,
+    x:&gpu::program::CoherentFlag<'_>,work:&[Work],fail:bool,cancel:bool) {
+    use modelos_core::engine::{CpuQueue,CpuKernels,Node,Op,Rows,Step};
+    struct Producer<'a,'b> {h:&'a gpu::program::CoherentFlag<'b>,x:&'a gpu::program::CoherentFlag<'b>,fail:bool,rows:u32}
+    impl CpuKernels for Producer<'_,'_> {
+        fn run(&mut self,kernel:u64,args:u64,rows:Rows)->modelos_core::Result<()> {
+            assert_eq!((kernel,args,rows.first,rows.count),(71,19,0,self.rows));
+            assert_eq!(self.h.ready(),Ok(true));
+            unsafe{self.x.complete()}.unwrap();
+            if self.fail {Err(modelos_core::Error::Engine)}else {Ok(())}
+        }
+    }
+    let submissions=[unsafe{compiled.submission(mappings)}.unwrap()];
+    let mut fifo=[0u64;4];let mut userd=[0u32;36];let mut bell=[0u32;37];
+    let mut pending=[Pending::FREE;3];let mut flights=[Flight::FREE;3];
+    let channel=unsafe{Channel::inherit_fenced(Aliases {fifo:fifo.as_mut_ptr(),entries:4,
+        userd:userd.as_mut_ptr(),userd_bytes:144,doorbell:bell.as_mut_ptr(),doorbell_bytes:148,token:9},
+        memory::table::Table::from_raw_parts(pending.as_mut_ptr(),3))}.unwrap();
+    let mut gpu=GpuDevice::new(channel,&submissions,&mut flights).ok().unwrap();
+    let mut queue=CpuQueue::<2>::new();let(mut cpu,mut worker)=queue.split().unwrap();
+    let nodes=[Node {device:1,op:Op::Cpu {kernel:71,args:19,rows:Rows {first:0,count:work[0].count}},after:&[]},
+        Node {device:0,op:compiled.op(),after:&[]}];
+    let mut step=Step::<2>::new(2049,&nodes,work).unwrap();
+    assert_eq!(step.post_ready(&mut[&mut gpu,&mut cpu]),Ok(2));
+    assert_eq!(gpu.poll(),Ok(None));assert_eq!(cpu.poll(),Ok(None));
+    assert_eq!(h.ready(),Ok(false));assert_eq!(x.ready(),Ok(false));
+    if cancel {step.cancel();assert_eq!(step.status(),Status::Draining);}
+    h_cpu.store(h.value(),std::sync::atomic::Ordering::Release);
+    let mut producer=Producer {h,x,fail,rows:work[0].count};
+    assert!(worker.run_one(&mut producer));assert_eq!(x.ready(),Ok(true));
+    step.complete(1,cpu.poll().unwrap().unwrap()).unwrap();
+    assert_eq!(gpu.poll(),Ok(None)); // X does not retire the GPU ticket.
+    assert_eq!(step.status(),if fail||cancel {Status::Draining}else {Status::Running});
+    unsafe{std::ptr::write_volatile(signal.get(),91)};
+    step.complete(0,gpu.poll().unwrap().unwrap()).unwrap();
+    assert_eq!(step.status(),if fail {Status::Failed(modelos_core::Error::Engine)}
+        else if cancel {Status::Cancelled}else {Status::Complete});
+    assert_eq!(userd[35],1);assert!(gpu.into_channel().is_ok());
 }
 fn actual() {
     let data = current();
@@ -2060,7 +2111,7 @@ fn actual() {
         .map(|&(base, end)| owner.map(base, end - base))
         .collect();
     for m in [1u32, 9, 65, prompt.chunk()] {
-        let arena = owner.map(0xe000000000, 64 << 20);
+        let arena = owner.map(0xe000000000, 128 << 20);
         let scratch = owner.map(0xf000000000, 8 << 20);
         let mut at = 0u64;
         let mut take = |bytes| {
@@ -2137,6 +2188,43 @@ fn actual() {
             compiled.recording().kernels
         );
         drop(compiled);
+        let input_bytes=row*u64::from(g.n)*4;
+        let routed_bytes=input_bytes*u64::from(g.top_k);
+        let cpu_map=owner.map_in(Tier::Ram,0xd000000000,input_bytes+routed_bytes+4096);
+        let cpu_input=MappedRange::new(&cpu_map,0,input_bytes).unwrap();
+        let routed=MappedRange::new(&cpu_map,input_bytes,routed_bytes).unwrap();
+        let h_cpu=std::sync::atomic::AtomicU32::new(0);
+        let x_cpu=std::sync::atomic::AtomicU32::new(0);
+        let h=unsafe{gpu::program::CoherentFlag::after_prepare(
+            MappedRange::new(&cpu_map,input_bytes+routed_bytes,4).unwrap(),&h_cpu,7)}.unwrap();
+        let x=unsafe{gpu::program::CoherentFlag::after_prepare(
+            MappedRange::new(&cpu_map,input_bytes+routed_bytes+4,4).unwrap(),&x_cpu,9)}.unwrap();
+        let combine=flash::expert::Combine {layer:0,rows:m,routed,
+            slots:take(row*u64::from(g.top_k)*4),weights:take(row*u64::from(g.top_k)*4),
+            shared:p.output,scalar:p.scalar,residual:take(row*u64::from(g.n)*u64::from(g.hc)*4),
+            injection:take(row*8*4),intermediate:Some(take(input_bytes)),next:None};
+        let exchange=flash::expert::Exchange {shared:&p,combine:&combine,cpu_input,h:&h,x:&x};
+        operands.push(&cpu_map);retained.push(&cpu_map);
+        let compiled=model.compile_expert_exchange(&exchange,registry,
+            staging(&frame,&mut stage,&mut push,&signal,local),key,&work,&operands).unwrap();
+        assert_eq!((compiled.recording().kernels,compiled.recording().roots,
+            compiled.recording().copies,compiled.recording().words),(9+m.div_ceil(8),2,1,64));
+        let args=active_arguments(&compiled,&frame,&entries);
+        assert_eq!((args[args.len()-2].0,args.last().unwrap().0),(23,14));
+        let packet=gpu::dma::DmaCopy {source:p.input.address(),destination:cpu_input.address(),
+            bytes:input_bytes.try_into().unwrap(),release:h.range().address(),value:h.value()}.build().unwrap();
+        assert_eq!(&compiled.push_words()[..17],&packet);
+        assert_eq!(&compiled.push_words()[50..56],
+            &gpu::launch::acquire_external_pushbuffer(x.range().address(),x.value()).unwrap());
+        assert!(unsafe{compiled.submission(&retained[..retained.len()-1])}.is_err());
+        drain_exchange(&compiled,&retained,&signal,&h,&h_cpu,&x,&work,m==9,m==65);
+        println!("actual Flash H/shared/X/combine rows{m}: {} original kernels/2 roots/one GPU post plus actual CpuQueue Op; CPU math/data/signals emulated",compiled.recording().kernels);
+        drop(compiled);
+        // The public recipe cannot join a different shared output or alias H/X.
+        let bad=flash::expert::Exchange {x:&h,..exchange};
+        assert!(model.compile_expert_exchange(&bad,registry,
+            staging(&frame,&mut stage,&mut push,&signal,local),key,&work,&operands).is_err());
+        drop((h,x));owner.retire(cpu_map);
         owner.retire(arena);
         owner.retire(scratch);
     }
