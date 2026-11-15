@@ -175,6 +175,11 @@ def main():
             old_receipt.unlink()
         receipt=build/"runtime-build.json"
         identity=source_identity(ROOT)
+        # What reuse is decided on: the source and input state as it stood
+        # before this build touched anything. A build that changes its own
+        # inputs (a generated file it then tracks) is not reusable, so the
+        # state is compared again after the image is written.
+        initial=state(ROOT,a.inputs,linux_source=paths["sources"]/"linux")
         # The kernel's `make LLVM=1` resolves `clang`, `ld.lld` and the
         # `llvm-*` tools by bare name; the toolchain ships them unversioned
         # only under its llvm-19 bin directory, so that directory is on PATH
@@ -279,9 +284,14 @@ def main():
         subprocess.run(["make","-C",str(linux),"O="+str(build),"LLVM=1","olddefconfig"],env=env,check=True)
         subprocess.run(["make","-C",str(linux),"O="+str(build),"LLVM=1","-j4","bzImage"],env=env,check=True)
         product=image(build,spec,rows,tokenizer,graphs)
+        after=state(ROOT,a.inputs,linux_source=paths["sources"]/"linux")
         final=dict(pass_=True,repo=identity["commit"],source_identity=identity,
             kernel=str(build/"arch/x86/boot/bzImage"),runtime=record,native_text_catalog=text,
-            image_inputs=str(a.inputs.resolve()),**product)
+            image_inputs=str(a.inputs.resolve()),
+            reuse_state=initial if after==initial else None,
+            reuse_outputs=[metadata(build/"arch/x86/boot/bzImage"),
+                metadata(product["disk"])],
+            **product)
         publish(build/"build-done.json",final)
         print(json.dumps(final,indent=2))
 
