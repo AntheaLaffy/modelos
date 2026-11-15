@@ -17,9 +17,10 @@ workers sleep on.
   page names, then calls `create_image(page, directory, disk_bytes, policy)`.
   `disk::Disk` is the producer: it brings the NVMe controller up behind BAR0
   and answers `ImageSource`, so a boot registers the Instance its Image
-  declares. `entry.rs` runs the stage.
+  declares. `engine::boot_stages` runs the stage.
 - `entry.rs` — `start_kernel` and `role_fault`, the two symbols `head.S`
-  calls. `start_kernel` runs `Cores`, the stages, then `owner_loop::pass_once`.
+  calls. `start_kernel` brings `Cores` up and then hands the machine to
+  `engine::boot_stages::Owner`, which owns the stages and the serving pass.
 - `envelope.rs` — `role_puts`, `role_hex`, `role_now_ns`,
   `role_boot_params_store`, `role_memory_init`, `role_ram_contains`,
   `mos_net_panic`, plus `boot_params()` and `write_str`.

@@ -9,7 +9,7 @@ and the one interface it presents to the rest of the tree.
 | Directory | Owner | Public interface |
 |---|---|---|
 | `os/lib.rs` | flash | The crate: `Image`, `Instance`, `Envelope`, `memory`, `gpu` |
-| `os/engine` | flash | `Step`, `Op`, `Device`, `Worker`, `owner_loop::pass_once` |
+| `os/engine` | flash | `Step`, `Op`, `Device`, `Worker`, `owner_loop::pass_once`, `boot_stages::Owner` |
 | `models/qwen3/execution` | codex | `Binding`, `Round`, `Plan`: the model-compiler seam |
 | `os/server` | flash | HTTP/SSE framing, body decode, admission |
 | `os/platform` | flash | `boot::Stage`, `entry::start_kernel`, `envelope`, `processor`, `wait`, `mmio` |

@@ -1,0 +1,946 @@
+// SPDX-License-Identifier: MIT
+//! The boot, as stages the owner loop polls.
+//!
+//! `entry` is the driver: it builds one `Owner` and calls `poll` until the
+//! machine stops moving. The stages live here because each has its own
+//! lifetime - the disk it opened, the System over it, the Image on it - and
+//! the one that finishes hands its result to the next.
+
+use crate::platform::envelope;
+
+/// Print one NUL-terminated static to the serial line.
+fn puts(text: &core::ffi::CStr) {
+    // Safety: `text` is a static, terminated string; the envelope reads it.
+    unsafe { envelope::write_str(text.as_ptr().cast()) }
+}
+
+/// One boot, as the owner polls it.
+///
+/// Every stage is a field rather than a local, because the stage that
+/// finishes hands its result to the next: the disk's registered Instance
+/// is what the image stage reads, and the image's directory is what the
+/// model stage binds. Keeping them here is what makes `poll` one pass the
+/// driver can re-enter, instead of a body the driver has to stay inside.
+
+/// The boot, as one ordered list: each entry is one stage's whole
+/// lifetime, and the order is the C boot log's. `poll` walks it, and a
+/// stage that has finished does nothing, so the list stays one pass.
+const STAGES: [unsafe fn(&mut Owner); 13] = [
+    Owner::disk,
+    Owner::payloads,
+    Owner::gpu_restore,
+    Owner::native_image,
+    Owner::native_body,
+    Owner::native_upload_start,
+    Owner::native_upload,
+    Owner::native_code_start,
+    Owner::native_code,
+    Owner::native_resources_start,
+    Owner::native_resources,
+    Owner::native_acceptance_start,
+    Owner::native_acceptance,
+];
+
+/// Whether a pass moved anything: a boot stage advanced, or the serving
+/// pass carried a connection. The driver spins on the answer.
+fn moved(serving: bool, before: u32, after: u32) -> bool {
+    serving || after != before
+}
+
+/// Every stage's position, as one number: one bit per flag, in stage
+/// order. A pass that leaves it unchanged moved nothing, so the driver
+/// spins instead of re-polling devices that are idle.
+fn positions(flags: [bool; 13]) -> u32 {
+    flags
+        .iter()
+        .enumerate()
+        .fold(0u32, |bits, (bit, moved)| bits | (u32::from(*moved) << bit))
+}
+
+pub struct Owner {
+    boot: crate::platform::boot::Boot,
+    /// Whether the last serving pass moved a connection. `progress`
+    /// covers the boot; serving is the one thing that moves after it.
+    serving: bool,
+    disk_startup: Option<core::result::Result<crate::platform::disk::Startup, i32>>,
+    disk_done: bool,
+    /// The catalogue/Scope must not move after `parts` borrows it, so the
+    /// system lives in the driver's pinned stack and this names it.
+    system_ptr: *mut crate::platform::system::System<crate::platform::disk::Disk>,
+    initialization: Option<core::result::Result<
+        crate::platform::system::Initialize<'static, crate::platform::disk::Disk>,
+        (crate::engine::objects::Error, crate::platform::system::Initialize<'static, crate::platform::disk::Disk>),
+    >>,
+    payloads_done: bool,
+    restore: Option<core::result::Result<
+        crate::platform::gpu::Restore<'static, crate::platform::disk::Disk>,
+        (crate::engine::objects::Error, crate::platform::gpu::Restore<'static, crate::platform::disk::Disk>),
+    >>,
+    restore_done: bool,
+    gpu_space: Option<core::result::Result<
+        crate::platform::gpu::space::Space<'static>,
+        (crate::resources::Error, Option<crate::platform::gpu::space::Space<'static>>),
+    >>,
+    native_channels: Option<core::result::Result<
+        crate::platform::gpu::channels::Channels<'static>,
+        (crate::gpu::Error, Option<crate::platform::gpu::channels::Channels<'static>>),
+    >>,
+    native_image: Option<core::result::Result<
+        crate::image::activation::Activation,
+        (crate::engine::objects::Error, Option<crate::image::activation::Activation>),
+    >>,
+    native_image_done: bool,
+    native_tokenizer: Option<&'static [u8]>,
+    native_body: Option<core::result::Result<
+        crate::image::activation::body::Body,
+        (crate::engine::objects::Error, crate::image::activation::body::Body),
+    >>,
+    native_body_done: bool,
+    native_upload: Option<core::result::Result<
+        crate::image::activation::upload::Upload<'static>,
+        (crate::engine::objects::Error, Option<crate::image::activation::upload::Upload<'static>>, Option<crate::platform::gpu::channels::Taken<'static>>),
+    >>,
+    native_upload_started: bool,
+    native_upload_done: bool,
+    native_code: Option<core::result::Result<
+        crate::image::activation::code::Code<'static>,
+        (crate::engine::objects::Error, Option<crate::image::activation::code::Code<'static>>),
+    >>,
+    native_code_started: bool,
+    native_code_done: bool,
+    native_resources: Option<core::result::Result<
+        crate::image::activation::resources::Resources<'static>,
+        (crate::engine::objects::Error, Option<crate::image::activation::resources::Resources<'static>>),
+    >>,
+    native_resources_started: bool,
+    native_resources_done: bool,
+    native_acceptance: Option<core::result::Result<
+        crate::image::activation::acceptance::Acceptance,
+        (crate::engine::objects::Error, Option<crate::image::activation::acceptance::Acceptance>),
+    >>,
+    native_acceptance_started: bool,
+    native_acceptance_done: bool,
+    /// The serving stage's buffers, made once. Every pass after the first
+    /// reuses them; the owner has no allocator.
+    stage: Option<crate::server::stage::Live>,
+}
+
+impl Owner {
+    /// The one boot: the disk, then each native stage in order.
+    pub unsafe fn new(system_ptr: *mut crate::platform::system::System<crate::platform::disk::Disk>) -> Self {
+        Self {
+            boot: crate::platform::boot::Boot::new(envelope::role_now_ns()),
+            serving: false,
+            disk_startup: Some(crate::platform::disk::Disk::begin(envelope::role_now_ns())),
+            disk_done: false,
+            system_ptr,
+            initialization: None,
+            payloads_done: false,
+            restore: None,
+            restore_done: false,
+            gpu_space: None,
+            native_channels: None,
+            native_image: None,
+            native_image_done: false,
+            native_tokenizer: None,
+            native_body: None,
+            native_body_done: false,
+            native_upload: None,
+            native_upload_started: false,
+            native_upload_done: false,
+            native_code: None,
+            native_code_started: false,
+            native_code_done: false,
+            native_resources: None,
+            native_resources_started: false,
+            native_resources_done: false,
+            native_acceptance: None,
+            native_acceptance_started: false,
+            native_acceptance_done: false,
+            stage: None,
+        }
+    }
+
+    /// One pass: every boot stage in order, then one serving turn.
+    ///
+    /// The order is the C boot log's, and each stage is its own method
+    /// because each owns one owner for its whole life: the disk it opened,
+    /// the System over that disk, the Image on it. A stage that has
+    /// finished is not polled again; a stage that failed never advances,
+    /// and serving continues regardless.
+    pub unsafe fn poll(&mut self) -> bool {
+        let before = self.progress();
+        for stage in STAGES {
+            // Safety: `poll` is the one core, and each stage has the
+            // single-core contract the C boot had.
+            unsafe { stage(self) };
+        }
+        self.serving = false;
+        self.serve();
+        moved(self.serving, before, self.progress())
+    }
+
+    /// Every stage's position, as one number: which stages have started,
+    /// which have finished. A pass that leaves it unchanged moved nothing,
+    /// so the driver spins instead of re-polling devices that are idle.
+    fn progress(&self) -> u32 {
+        positions([
+            self.disk_done,
+            self.payloads_done,
+            self.restore_done,
+            self.native_image_done,
+            self.native_body_done,
+            self.native_upload_started,
+            self.native_upload_done,
+            self.native_code_started,
+            self.native_code_done,
+            self.native_resources_started,
+            self.native_resources_done,
+            self.native_acceptance_started,
+            self.native_acceptance_done,
+        ])
+    }
+
+    /// Poll the disk; open the System over it once it is ready.
+    unsafe fn disk(&mut self) {
+        if !self.disk_done {
+            let polled = match self.disk_startup.as_mut().unwrap() {
+                Ok(startup) => startup.poll(envelope::role_now_ns()),
+                Err(code) => Err(*code),
+            };
+            match polled {
+                Ok(None) => {}
+                Err(code) => {
+                    self.disk_done = true;
+                    self.payloads_done = true;
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_DISK_ERROR code=");
+                    envelope::role_hex(code as u64);
+                    puts(c"\n");
+                }
+                Ok(Some(disk)) => {
+                    self.disk_done = true;
+                    let _ = self.boot.enter(
+                        crate::platform::boot::Stage::ImageMetadata,
+                        envelope::role_now_ns(),
+                    );
+                    puts(c"ROLE_STARTUP phase=image_metadata\n");
+                    let block_bytes = disk.block_bytes();
+                    match crate::platform::system::System::open(disk, block_bytes) {
+                        Ok(opened) => {
+                            let catalogue =
+                                opened.catalogue().expect("admitted system catalogue");
+                            puts(c"ROLE_SYSTEM_IMAGE segments=");
+                            envelope::role_hex(catalogue.segment_count() as u64);
+                            puts(c" arenas=");
+                            envelope::role_hex(catalogue.arena_count() as u64);
+                            puts(c" bytes=");
+                            envelope::role_hex(catalogue.capacity());
+                            puts(c"\n");
+                            // The model disk the header selects, before
+                            // any device is claimed: the ordinal is the
+                            // reader's, and the bytes are the capacity a
+                            // bring-up must agree with.
+                            match catalogue.model(0) {
+                                Ok(crate::image::ModelSource::Native { image }) => {
+                                    puts(c"ROLE_MODEL_SOURCE device=");
+                                    envelope::role_hex(image.device as u64);
+                                    puts(c" bytes=");
+                                    envelope::role_hex(image.bytes);
+                                    puts(c"\n");
+                                }
+                                Ok(_) => puts(c"ROLE_MODEL_SOURCE graph\n"),
+                                Err(code) => {
+                                    puts(c"ROLE_MODEL_SOURCE none code=");
+                                    envelope::role_hex(code as u64);
+                                    puts(c"\n");
+                                }
+                            }
+                            self.system_ptr.write(opened);
+                            match (&mut *self.system_ptr).take_parts(u32::MAX) {
+                                Ok(parts) => {
+                                    self.initialization =
+                                        Some(crate::platform::system::Initialize::new(parts, 1))
+                                }
+                                Err(code) => {
+                                    self.payloads_done = true;
+                                    self.boot.fail(envelope::role_now_ns());
+                                    puts(c"ROLE_BOOT_PAYLOADS handoff_error=");
+                                    envelope::role_hex(code as u64);
+                                    puts(c"\n");
+                                }
+                            }
+                        }
+                        Err((code, failed)) => {
+                            self.system_ptr.write(failed);
+                            self.payloads_done = true;
+                            self.boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_SYSTEM_IMAGE_ERROR code=");
+                            envelope::role_hex(code as u64);
+                            puts(c"\n");
+                        }
+                    }
+                }
+            }
+    }
+    }
+
+    /// Fence the System's own payloads and take its parts once.
+    unsafe fn payloads(&mut self) {
+        if !self.payloads_done {
+            if let Some(Ok(loads)) = self.initialization.as_mut() {
+                match loads.poll() {
+                    Ok(true) => {
+                        self.payloads_done = true;
+                        puts(c"ROLE_BOOT_PAYLOADS fenced_crc_complete\n");
+                        let initialized = self.initialization
+                            .take()
+                            .unwrap()
+                            .ok()
+                            .unwrap()
+                            .finish()
+                            .ok()
+                            .unwrap();
+                        let _ = self.boot.enter(
+                            crate::platform::boot::Stage::GpuBootRestore,
+                            envelope::role_now_ns(),
+                        );
+                        puts(c"ROLE_STARTUP phase=gpu_boot_restore\n");
+                        // The selected model disk's header and directory
+                        // are read here, before any GPU owner exists: its
+                        // reader needs the disk and the catalogue, not
+                        // the GPU. Its step id is the one the sealed
+                        // payload owner leaves free.
+                        let free_step = initialized.next_step_id();
+                        self.native_tokenizer = initialized.tokenizer().ok();
+                        self.restore = Some(crate::platform::gpu::Restore::new(initialized));
+                        match (&*self.system_ptr).catalogue().and_then(|c| c.model(0)) {
+                            Ok(source) => {
+                                self.native_image =
+                                    Some(crate::image::activation::Activation::open(
+                                        source,
+                                        free_step.checked_add(1).unwrap_or(0),
+                                        envelope::role_now_ns(),
+                                    ));
+                            }
+                            Err(code) => {
+                                self.native_image_done = true;
+                                puts(c"ROLE_NATIVE_IMAGE source_error code=");
+                                envelope::role_hex(code as u64);
+                                puts(c"; owners_retained\n");
+                            }
+                        }
+                    }
+                    Ok(false) => {}
+                    Err(code) => {
+                        self.payloads_done = true;
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_BOOT_PAYLOADS_ERROR code=");
+                        envelope::role_hex(code as u64);
+                        puts(c"\n");
+                    }
+                }
+            } else if self.initialization.is_some() {
+                self.payloads_done = true;
+                self.boot.fail(envelope::role_now_ns());
+                puts(c"ROLE_BOOT_PAYLOADS prepare_error; owners_retained\n");
+            }
+    }
+    }
+
+    /// Restore the GPU from the Image, or record that it is absent.
+    unsafe fn gpu_restore(&mut self) {
+        if !self.restore_done {
+            match self.restore.as_mut() {
+                Some(Ok(gpu)) => {
+                    match gpu.poll() {
+                        Ok(true) => {
+                            self.restore_done = true;
+                            puts(c"ROLE_GPU_BOOTSTRAP fenced_complete; model_activation_pending\n");
+                            let _ = self.boot.enter(
+                                crate::platform::boot::Stage::NativeAcceptance,
+                                envelope::role_now_ns(),
+                            );
+                            self.gpu_space = Some(crate::platform::gpu::space::Space::new(gpu));
+                            if matches!(self.gpu_space, Some(Ok(_))) {
+                                puts(c"ROLE_NATIVE_RESOURCES private_space_ready; model_image_pending\n");
+                                self.native_channels = Some(gpu.take_channels());
+                                match self.native_channels.as_ref().unwrap() {
+                                    Ok(channels) => {
+                                        puts(c"ROLE_NATIVE_RESOURCES channels_ready count=");
+                                        envelope::role_hex(channels.len() as u64);
+                                        // The same selected reader opened
+                                        // before the GPU is the one the
+                                        // activation consumes; a second
+                                        // open would claim the function
+                                        // twice.
+                                        puts(c"; model_image_pending\n");
+                                        if self.native_image.is_none() {
+                                            let selected = (&*self.system_ptr)
+                                                .catalogue()
+                                                .and_then(|c| c.model(0));
+                                            match (selected, gpu.next_activation_step_id()) {
+                                                (Ok(source), Ok(id)) => {
+                                                    self.native_image = Some(
+                                                        crate::image::activation::Activation::open(
+                                                            source,
+                                                            id,
+                                                            envelope::role_now_ns(),
+                                                        ),
+                                                    )
+                                                }
+                                                _ => {
+                                                    self.native_image_done = true;
+                                                    self.boot.fail(envelope::role_now_ns());
+                                                    puts(c"ROLE_NATIVE_IMAGE source_error; owners_retained\n");
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Err((code, _)) => {
+                                        self.boot.fail(envelope::role_now_ns());
+                                        puts(c"ROLE_NATIVE_RESOURCES channels_error code=");
+                                        envelope::role_hex(*code as u64);
+                                        puts(c"; owners_retained\n");
+                                    }
+                                }
+                            } else {
+                                self.boot.fail(envelope::role_now_ns());
+                                puts(c"ROLE_NATIVE_RESOURCES private_space_error; owners_retained code=");
+                                if let Some(Err((code, _))) = self.gpu_space.as_ref() {
+                                    envelope::role_hex(*code as u64);
+                                }
+                                puts(c"\n");
+                            }
+                        }
+                        Ok(false) => {}
+                        Err(code) => {
+                            self.restore_done = true;
+                            self.boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_GPU_BOOTSTRAP_ERROR code=");
+                            envelope::role_hex(code as u64);
+                            puts(c"\n");
+                        }
+                    }
+                }
+                Some(Err((code, owner))) => {
+                    self.restore_done = true;
+                    puts(c"ROLE_GPU_PREPARE_ERROR core_code=");
+                    envelope::role_hex(*code as u64);
+                    if let Some(failure) = owner.claim_failure() {
+                        puts(c" claim_code=");
+                        envelope::role_hex(failure.error as u64);
+                        if let Some(error) = failure.mapping_error {
+                            puts(c" mapping_code=");
+                            envelope::role_hex(error as u64);
+                        }
+                        if let Some(claim) = failure.claim.as_ref() {
+                            for at in 0..6 {
+                                if let Some(range) = claim.resource(at) {
+                                    puts(c" bar=");
+                                    envelope::role_hex(at as u64);
+                                    puts(c" base=");
+                                    envelope::role_hex(range.address);
+                                    puts(c" bytes=");
+                                    envelope::role_hex(range.bytes);
+                                }
+                            }
+                        }
+                    }
+                    puts(c"\n");
+                    self.boot.fail(envelope::role_now_ns());
+                    if owner.gpu_absent() {
+                        puts(c"ROLE_GPU_BOOTSTRAP not_present; control_plane_only\n");
+                    } else {
+                        puts(c"ROLE_GPU_BOOTSTRAP prepare_error; owners_retained\n");
+                    }
+                }
+                None => {}
+            }
+    }
+    }
+
+    /// Read the selected Native Image and bind its tokenizer.
+    unsafe fn native_image(&mut self) {
+        if !self.native_image_done {
+            match self.native_image.as_mut() {
+                Some(Ok(image)) => match image.poll(envelope::role_now_ns()) {
+                    Ok(true) => {
+                        self.native_image_done = true;
+                        let directory = image.directory().unwrap();
+                        puts(c"ROLE_NATIVE_IMAGE admitted key=");
+                        envelope::role_hex(directory.metadata().key);
+                        puts(c" directory_bytes=");
+                        envelope::role_hex(image.header().unwrap().directory().bytes);
+                        puts(c"; activation_pending\n");
+                        match self.native_tokenizer.ok_or(crate::Error::State)
+                            .and_then(|text| image.take_parts(text)) {
+                            Ok(parts) => {
+                                puts(c"ROLE_NATIVE_INSTANCE registered id=");
+                                envelope::role_hex(parts.instance);
+                                puts(c"; activating\n");
+                                self.native_body =
+                                    Some(crate::image::activation::body::Body::new(
+                                        parts,
+                                        envelope::role_now_ns(),
+                                    ))
+                            }
+                            Err(code) => {
+                                self.native_body_done = true;
+                                self.boot.fail(envelope::role_now_ns());
+                                puts(c"ROLE_NATIVE_BODY_ERROR handoff_code=");
+                                envelope::role_hex(code as u64);
+                                puts(c"; owners_retained\n");
+                            }
+                        }
+                    }
+                    Ok(false) => {}
+                    Err(code) => {
+                        self.native_image_done = true;
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_NATIVE_IMAGE_ERROR phase=");
+                        for byte in image.phase().bytes() {
+                            envelope::write_byte(byte);
+                        }
+                        puts(c" code=");
+                        envelope::role_hex(code as u64);
+                        puts(c"; owners_retained\n");
+                    }
+                },
+                Some(Err((code, _))) => {
+                    self.native_image_done = true;
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_NATIVE_IMAGE_ERROR prepare_code=");
+                    envelope::role_hex(*code as u64);
+                    puts(c"; owners_retained\n");
+                }
+                None => {}
+            }
+    }
+    }
+
+    /// Adopt the body's wire and report what it holds.
+    unsafe fn native_body(&mut self) {
+        if !self.native_body_done {
+            match self.native_body.as_mut() {
+                Some(Ok(body)) => match body.poll(envelope::role_now_ns()) {
+                    Ok(true) => {
+                        self.native_body_done = true;
+                        puts(c"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=");
+                        envelope::role_hex(
+                            body.part(crate::image::NativePart::Weights)
+                                .unwrap()
+                                .source
+                                .bytes,
+                        );
+                        puts(c" rotary_bytes=");
+                        envelope::role_hex(
+                            body.part(crate::image::NativePart::Rotary)
+                                .unwrap()
+                                .source
+                                .bytes,
+                        );
+                        puts(c" programs_bytes=");
+                        envelope::role_hex(
+                            body.part(crate::image::NativePart::Programs)
+                                .unwrap()
+                                .source
+                                .bytes,
+                        );
+                        puts(c"; gpu_upload_pending\n");
+                    }
+                    Ok(false) => {}
+                    Err(code) => {
+                        self.native_body_done = true;
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_NATIVE_BODY_ERROR phase=");
+                        for byte in body.phase().bytes() {
+                            envelope::write_byte(byte);
+                        }
+                        puts(c" code=");
+                        envelope::role_hex(code as u64);
+                        puts(c"; owners_retained\n");
+                    }
+                },
+                Some(Err((code, _))) => {
+                    self.native_body_done = true;
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_NATIVE_BODY_ERROR prepare_code=");
+                    envelope::role_hex(*code as u64);
+                    puts(c"; owners_retained\n");
+                }
+                None => {}
+            }
+    }
+    }
+
+    /// Start the upload once the body is adopted.
+    unsafe fn native_upload_start(&mut self) {
+        if self.native_body_done && !self.native_upload_started {
+            if let (Some(Ok(body)), Some(Ok(space)), Some(Ok(channels))) = (
+                self.native_body.as_ref(),
+                self.gpu_space.as_mut(),
+                self.native_channels.as_mut(),
+            ) {
+                self.native_upload_started = true;
+                match channels.take_compute() {
+                    Ok(channel) => {
+                        self.native_upload =
+                            Some(crate::image::activation::upload::Upload::new(
+                                body,
+                                channel,
+                                space,
+                                envelope::role_now_ns(),
+                            ))
+                    }
+                    Err(code) => {
+                        self.native_upload_done = true;
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_NATIVE_UPLOAD_ERROR channel_code=");
+                        envelope::role_hex(code as u64);
+                        puts(c"; owners_retained\n");
+                    }
+                }
+            }
+    }
+    }
+
+    /// Poll the upload to its fence, or its error.
+    unsafe fn native_upload(&mut self) {
+        if !self.native_upload_done {
+            if let (Some(upload), Some(Ok(space))) =
+                (self.native_upload.as_mut(), self.gpu_space.as_mut())
+            {
+                match upload {
+                    Ok(upload) => match upload.poll(space, envelope::role_now_ns()) {
+                        Ok(true) => {
+                            self.native_upload_done = true;
+                            puts(c"ROLE_NATIVE_UPLOAD tensors_fenced queue=");
+                            envelope::role_hex(upload.queue_id() as u64);
+                            let parts = upload.tensor_parts().unwrap();
+                            puts(c" weights_bytes=");
+                            envelope::role_hex(parts[0].source.bytes);
+                            puts(c" rotary_bytes=");
+                            envelope::role_hex(parts[1].source.bytes);
+                            puts(c"; code_kv_binding_pending\n");
+                        }
+                        Ok(false) => {}
+                        Err(code) => {
+                            self.native_upload_done = true;
+                            self.boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_NATIVE_UPLOAD_ERROR code=");
+                            envelope::role_hex(code as u64);
+                            puts(c" map_index=");
+                            envelope::role_hex(upload.map_index() as u64);
+                            if let Some(e) = upload.mmu_error() {
+                                puts(c" mmu_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                            puts(c"; owners_retained\n");
+                        }
+                    },
+                    Err((code, upload, _channel)) => {
+                        self.native_upload_done = true;
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_NATIVE_UPLOAD_ERROR prepare_code=");
+                        envelope::role_hex(*code as u64);
+                        if let Some(u) = upload {
+                            if let Some(e) = u.mmu_error() {
+                                puts(c" mmu_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                        }
+                        puts(c"; owners_retained\n");
+                    }
+                }
+            }
+    }
+    }
+
+    /// Start code once the upload fenced.
+    unsafe fn native_code_start(&mut self) {
+        if self.native_upload_done && !self.native_code_started {
+            if let (Some(Ok(body)), Some(Ok(tensors)), Some(Ok(space))) = (
+                self.native_body.as_ref(),
+                self.native_upload.as_mut(),
+                self.gpu_space.as_mut(),
+            ) {
+                self.native_code_started = true;
+                self.native_code = Some(crate::image::activation::code::Code::new(
+                    body,
+                    tensors,
+                    space,
+                    envelope::role_now_ns(),
+                ));
+            }
+    }
+    }
+
+    /// Poll code to its fence, or its error.
+    unsafe fn native_code(&mut self) {
+        if !self.native_code_done {
+            if let (Some(code), Some(Ok(space))) = (self.native_code.as_mut(), self.gpu_space.as_mut()) {
+                match code {
+                    Ok(code) => match code.poll(space, envelope::role_now_ns()) {
+                        Ok(true) => {
+                            self.native_code_done = true;
+                            let layout = code.layout();
+                            puts(c"ROLE_NATIVE_CODE modules_fenced count=");
+                            envelope::role_hex(layout.modules as u64);
+                            puts(c" entries=");
+                            envelope::role_hex(layout.entries as u64);
+                            puts(c" functions=");
+                            envelope::role_hex(layout.functions as u64);
+                            puts(c" staging_bytes=");
+                            envelope::role_hex(layout.staging_bytes as u64);
+                            puts(c"; kv_inputs_binding_pending\n");
+                        }
+                        Ok(false) => {}
+                        Err(error) => {
+                            self.native_code_done = true;
+                            self.boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_NATIVE_CODE_ERROR code=");
+                            envelope::role_hex(error as u64);
+                            puts(c" map_index=");
+                            envelope::role_hex(code.map_index() as u64);
+                            let (mmu, module) = code.errors();
+                            if let Some(e) = mmu {
+                                puts(c" mmu_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                            if let Some(e) = module {
+                                puts(c" module_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                            puts(c"; owners_retained\n");
+                        }
+                    },
+                    Err((error, code)) => {
+                        self.native_code_done = true;
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_NATIVE_CODE_ERROR prepare_code=");
+                        envelope::role_hex(*error as u64);
+                        if let Some(code) = code {
+                            let (mmu, module) = code.errors();
+                            if let Some(e) = mmu {
+                                puts(c" mmu_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                            if let Some(e) = module {
+                                puts(c" module_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                        }
+                        puts(c"; owners_retained\n");
+                    }
+                }
+            }
+    }
+    }
+
+    /// Start resources once code fenced.
+    unsafe fn native_resources_start(&mut self) {
+        if self.native_code_done && !self.native_resources_started {
+            if let (Some(Ok(code)), Some(Ok(space))) =
+                (self.native_code.as_mut(), self.gpu_space.as_mut())
+            {
+                self.native_resources_started = true;
+                self.native_resources =
+                    Some(crate::image::activation::resources::Resources::new(
+                        code,
+                        space,
+                        envelope::role_now_ns(),
+                    ));
+            }
+    }
+    }
+
+    /// Poll resources to their fence, or their error.
+    unsafe fn native_resources(&mut self) {
+        if !self.native_resources_done {
+            if let (Some(resources), Some(Ok(space))) =
+                (self.native_resources.as_mut(), self.gpu_space.as_mut())
+            {
+                match resources {
+                    Ok(resources) => match resources.poll(space, envelope::role_now_ns()) {
+                        Ok(true) => {
+                            self.native_resources_done = true;
+                            let registry = resources.registry().unwrap();
+                            let windows = resources.windows().unwrap();
+                            puts(c"ROLE_NATIVE_RESOURCES entries_local_fenced instance=");
+                            envelope::role_hex(resources.instance());
+                            puts(c" entries=");
+                            envelope::role_hex(registry.entries.len() as u64);
+                            puts(c" functions=");
+                            envelope::role_hex(registry.functions.len() as u64);
+                            puts(c" local_bytes=");
+                            envelope::role_hex(resources.local_bytes());
+                            puts(c" local_window=");
+                            envelope::role_hex(windows.local);
+                            puts(c" shared_window=");
+                            envelope::role_hex(windows.shared);
+                            puts(c" kv_bytes=");
+                            envelope::role_hex(resources.kv_bytes());
+                            puts(c" kv_slots=");
+                            envelope::role_hex(u64::from(resources.kv_slots()));
+                            puts(c"; context_binding_pending\n");
+                            puts(c"ROLE_NATIVE_INPUTS pool_inputs_fenced instance=");
+                            envelope::role_hex(resources.instance());
+                            puts(c"; binding_pending\n");
+                        }
+                        Ok(false) => {}
+                        Err(error) => {
+                            self.native_resources_done = true;
+                            self.boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_NATIVE_RESOURCES init_error code=");
+                            envelope::role_hex(error as u64);
+                            let (index, mmu, entry) = resources.errors();
+                            puts(c" map_index=");
+                            envelope::role_hex(index as u64);
+                            if let Some(e) = mmu {
+                                puts(c" mmu_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                            if let Some(e) = entry {
+                                puts(c" entry_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                            puts(c"; owners_retained\n");
+                        }
+                    },
+                    Err((error, resources)) => {
+                        self.native_resources_done = true;
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_NATIVE_RESOURCES init_error prepare_code=");
+                        envelope::role_hex(*error as u64);
+                        if let Some(resources) = resources {
+                            let (_, mmu, entry) = resources.errors();
+                            if let Some(e) = mmu {
+                                puts(c" mmu_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                            if let Some(e) = entry {
+                                puts(c" entry_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                        }
+                        puts(c"; owners_retained\n");
+                    }
+                }
+            }
+    }
+    }
+
+    /// Start acceptance once resources fenced.
+    unsafe fn native_acceptance_start(&mut self) {
+        if self.native_resources_done && !self.native_acceptance_started {
+            if let (Some(Ok(resources)), Some(Ok(space))) = (self.native_resources.as_ref(), self.gpu_space.as_mut()) {
+                if resources.completed_step().is_ok() {
+                    self.native_acceptance_started = true;
+                    self.native_acceptance = Some(crate::image::activation::acceptance::Acceptance::new(
+                        resources, space, envelope::role_now_ns()));
+                }
+            }
+    }
+    }
+
+    /// Poll acceptance to its fence, or its error.
+    unsafe fn native_acceptance(&mut self) {
+        if !self.native_acceptance_done {
+            if let (Some(acceptance), Some(Ok(resources)), Some(Ok(space))) =
+                (self.native_acceptance.as_mut(), self.native_resources.as_mut(), self.gpu_space.as_mut()) {
+                match acceptance {
+                    Ok(a) => match a.poll(resources, space, envelope::role_now_ns()) {
+                        Ok(true) => {
+                            self.native_acceptance_done = true;
+                            puts(c"ROLE_NATIVE_ACCEPTANCE bound instance=");
+                            envelope::role_hex(a.instance());
+                            puts(c" descriptor_bytes=");
+                            envelope::role_hex(a.layout().descriptors as u64);
+                            puts(c" push_words=");
+                            envelope::role_hex(a.layout().push_words as u64);
+                            puts(c"; context_and_model_execution_pending\n");
+                            puts(c"ROLE_NATIVE_ROUNDS work_data_ready instance=");
+                            envelope::role_hex(a.instance());
+                            puts(c" workspace_bytes=");
+                            envelope::role_hex(a.workspace_bytes());
+                            puts(c" scheduling_budget=0000000000000001; model_execution_pending\n");
+                        }
+                        Ok(false) => {}
+                        Err(e) => {
+                            self.native_acceptance_done = true;
+                            self.boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_NATIVE_ACCEPTANCE bind_error code=");
+                            envelope::role_hex(e as u64);
+                            let (index, mmu) = a.errors();
+                            puts(c" map_index="); envelope::role_hex(index as u64);
+                            if let Some(e) = mmu {puts(c" mmu_code=");envelope::role_hex(e as u64);}
+                            puts(c"; owners_retained\n");
+                        }
+                    },
+                    Err((e, _retained)) => {
+                        self.native_acceptance_done = true;
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_NATIVE_ACCEPTANCE prepare_error code=");
+                        envelope::role_hex(*e as u64);
+                        puts(c"; owners_retained\n");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Serve one control-plane pass.
+    ///
+    /// The GPU owners stay pinned across the pass: the server's frames
+    /// name them, and a release here would unpin an object a served
+    /// request is still reading.
+    unsafe fn serve(&mut self) {
+        let _retained_gpu_space = &self.gpu_space;
+        let _retained_native_channels = &self.native_channels;
+        let stage = match self.stage.as_mut() {
+            Some(stage) => stage,
+            None => self.stage.insert(crate::server::stage::Live::new()),
+        };
+        // The driver spins on `progress`; a pass that only served still
+        // has to say so, or a request waiting on the control plane would
+        // wait for a spin instead of the next pass.
+        if crate::server::stage::pass_once(stage, envelope::role_now_ns()) {
+            self.serving = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::{moved, positions, STAGES};
+
+    #[test]
+    fn each_stage_owns_its_own_bit() {
+        // The driver spins exactly when this number is unchanged, so each
+        // stage flag must reach its own bit. A stage added without one
+        // would spin a boot that is still moving.
+        assert_eq!(positions([false; 13]), 0);
+        let mut flags = [false; 13];
+        flags[0] = true;
+        assert_eq!(positions(flags), 1, "the disk stage's own bit");
+        flags[12] = true;
+        assert_eq!(positions(flags), 1 | (1 << 12), "and acceptance's");
+        assert_ne!(positions(flags), 1);
+        // One bit per stage and one stage per bit: a stage added to the
+        // list without a flag (or the reverse) would make the driver's
+        // "nothing moved" answer lie.
+        assert_eq!(STAGES.len(), flags.len());
+    }
+
+    #[test]
+    fn a_pass_that_only_served_is_not_idle() {
+        // `progress` covers the boot. Once every stage is finished the
+        // serving pass is the only thing that can move, so a served
+        // connection must not read as "nothing happened": the driver
+        // would stop polling and no boot stage would ever advance again.
+        let settled = positions([true; 13]);
+        assert!(moved(true, settled, settled), "serving is movement");
+        assert!(!moved(false, settled, settled), "nothing at all is not");
+    }
+}

@@ -10,6 +10,11 @@ Missing or overflowed owners forbid dispatch. Counters report accepted
 submissions; a refusal returns its error without a guessed-shape retry.
 Fenced publications remain available even if a later post refuses.
 
+`boot_stages::Owner` is the boot, as the same kind of pass: one ordered list
+of stages (`STAGES`), each owning one owner for its whole life, then one
+serving turn. `poll` returns whether the pass moved anything, and
+`entry::owner_loop` spins on that answer and nothing else.
+
 ## Public interface
 
 `Step`, `Op`, `Device`, `Worker`, `owner_loop::pass_once`, and the CPU role
