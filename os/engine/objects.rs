@@ -221,6 +221,11 @@ pub trait Engine {
     fn mixed_steps(&self) -> bool {
         false
     }
+    /// The device channel this engine's Steps run on, or -1 when its Step may
+    /// take the captured path. The owner ranks posts by it.
+    fn channel(&self) -> i32 {
+        -1
+    }
     fn poll_batch(&mut self, _output: &mut [u32]) -> Result<bool> {
         Err(Error::State)
     }
@@ -1502,6 +1507,56 @@ impl<E: Engine> Instance<E> {
         self.accounting.host = 0;
         self.accounting.device = 0;
         Ok(())
+    }
+}
+
+/// The owner loop's view of a served Instance.
+///
+/// The loop asks for one Step's worth of work; every method here is the
+/// Instance's own, under the names the loop uses. `gather` passes a zero
+/// window, because a Step whose whole prefill fits starts at once.
+impl<E: Engine> crate::engine::turn::Instance for Instance<E> {
+    fn in_flight(&self) -> bool {
+        self.step_in_flight()
+    }
+    fn ready(&self) -> Result<crate::engine::turn::Ready> {
+        let ready = self.ready_work();
+        Ok(crate::engine::turn::Ready {
+            prefill: ready.prefill,
+            decode: ready.decode,
+        })
+    }
+    fn gather(&mut self, ready: crate::engine::turn::Ready, now: u64) -> bool {
+        self.gather_ready(
+            ReadyWork {
+                prefill: ready.prefill,
+                decode: ready.decode,
+            },
+            0,
+            now,
+        )
+    }
+    fn budget(&mut self, tokens: u32, prefill: u32, decode: u32) -> Result<()> {
+        self.configure_step_budget(StepBudget {
+            prefill_tokens: tokens,
+            prefill_batch: prefill as usize,
+            decode_batch: decode as usize,
+        })
+    }
+    fn submit(&mut self) -> Result<bool> {
+        self.submit_step()
+    }
+    fn poll(&mut self, events: &mut [Option<Event>]) -> Result<Option<usize>> {
+        self.poll_step(events)
+    }
+    fn ack(&mut self, event: &Event, now: u64) -> Result<()> {
+        self.acknowledge(event.session, event.handle, now)
+    }
+    fn observe(&mut self, seen: &crate::engine::policy::Observation) {
+        crate::engine::objects::Instance::observe(self, seen)
+    }
+    fn route(&self) -> Option<usize> {
+        crate::engine::objects::Instance::route(self)
     }
 }
 

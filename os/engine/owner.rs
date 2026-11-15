@@ -81,6 +81,14 @@ impl Engine for Gpu {
     fn release(&mut self, w: Work) -> Result<()> {
         checked(unsafe { mos_engine_instance_release(self.context, &w) })
     }
+    fn channel(&self) -> i32 {
+        extern "C" {fn mos_engine_instance_channel(context:*mut core::ffi::c_void)->i32;}
+        if self.context.is_null() {
+            return -1;
+        }
+        let channel = unsafe { mos_engine_instance_channel(self.context) };
+        if channel < 0 { -1 } else { channel }
+    }
     fn start_prefix_publish(&mut self,w:Work,scope:u64)->Result<PrefixPublish> {
         extern "C" {fn mos_engine_instance_prefix_publish(context:*mut core::ffi::c_void,w:*const Work,scope:u64)->i32;}
         match unsafe {mos_engine_instance_prefix_publish(self.context,&w,scope)} {0=>Ok(PrefixPublish::Published),1=>Ok(PrefixPublish::Skipped),_=>Err(Error::Engine)}

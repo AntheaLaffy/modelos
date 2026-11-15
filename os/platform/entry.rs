@@ -78,7 +78,8 @@ mod kernel_entry {
         fn role_boot_params_store(physical: *mut core::ffi::c_void);
         fn role_core_init(slot: u32);
         fn role_start_aps();
-        fn role_service() -> !;
+        fn role_memory_init();
+        fn role_now_ns() -> u64;
         fn role_puts(text: *const core::ffi::c_char);
         fn role_hex(value: u64);
     }
@@ -120,7 +121,42 @@ mod kernel_entry {
 
         role_start_aps();
         puts(c"ROLE_READY cores started\n");
-        role_service()
+        owner_loop()
+    }
+
+    /// The owner loop `head.S` boots into. It replaces the C `role_service`.
+    ///
+    /// The envelope C that used to own this function is gone from the kernel
+    /// tree (`gpu-service.c` includes a `gpu/service.c` that does not exist),
+    /// so the loop starts from what Rust can do alone: bring memory up, then
+    /// run the owner's pass until it has nothing left to poll. Each stage is
+    /// reported through `platform::boot`, under the names the C log used.
+    unsafe fn owner_loop() -> ! {
+        role_memory_init();
+        let mut boot = crate::platform::boot::Boot::new(role_now_ns());
+        let _ = boot.enter(crate::platform::boot::Stage::Serving, role_now_ns());
+        puts(c"ROLE_STARTUP phase=\n");
+        puts(unsafe { core::ffi::CStr::from_ptr(boot_names(boot.stage)) });
+        puts(c"\n");
+        loop {
+            if !crate::engine::owner_loop::pass_once(role_now_ns()) {
+                core::hint::spin_loop();
+            }
+        }
+    }
+
+    /// `Stage::name` is a `&str`; the envelope prints NUL-terminated bytes, so
+    /// each name is a static it can read.
+    fn boot_names(stage: crate::platform::boot::Stage) -> *const core::ffi::c_char {
+        use crate::platform::boot::Stage;
+        let text: &core::ffi::CStr = match stage {
+            Stage::ImageMetadata => c"image_metadata",
+            Stage::GpuBootRestore => c"gpu_boot_restore",
+            Stage::NativeAcceptance => c"native_acceptance",
+            Stage::TextOwner => c"text_owner",
+            Stage::Serving => c"serving",
+        };
+        text.as_ptr()
     }
 
     /// The fault path. A hold on a static keeps two cores from interleaving

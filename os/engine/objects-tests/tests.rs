@@ -907,3 +907,27 @@ fn a_queue_snapshot_sizes_from_waiting_requests_and_the_image_capacity() {
     // starts decoding, so one request is two rows.
     assert_eq!(one.rows, 2);
 }
+
+#[test]
+fn a_served_instance_is_the_owner_loops_view_of_one_step() {
+    use crate::engine::turn::Instance as Loop;
+    let mut c = instance(Policy::Deadline, 1);
+    c.admit(admission(1, 1), &[1, 2, 3]).unwrap();
+    let c: &mut Instance<Cpu> = &mut c;
+    assert!(!Loop::in_flight(c));
+    let ready = Loop::ready(c).unwrap();
+    assert_eq!(ready.prefill, 1, "the prompt is not decoded yet");
+    assert_eq!(ready.decode, 0);
+    assert!(Loop::gather(c, ready, 0), "a fitting prefill starts at once");
+    Loop::budget(c, u32::MAX, 4, 4).unwrap();
+    assert!(Loop::submit(c).unwrap(), "the Step is accepted");
+    assert!(Loop::in_flight(c), "and now fences the next one");
+    // The loop measures what it posted; the Instance keeps the figure.
+    Loop::observe(c, &crate::engine::policy::Observation {
+        tokens: 1,
+        elapsed_ns: 400,
+        busy_ns: 0,
+    });
+    assert_eq!(c.costs.latency_ns[crate::engine::policy::SELECT_GPU], 400);
+    assert_eq!(Loop::route(c), Some(crate::engine::policy::SELECT_GPU));
+}

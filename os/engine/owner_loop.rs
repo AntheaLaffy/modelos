@@ -204,3 +204,72 @@ pub const fn counts(turn: Turn) -> (usize, usize) {
 #[cfg(test)]
 #[path = "owner_loop_tests.rs"]
 mod tests;
+/// The buffers one running loop keeps between passes.
+///
+/// This profile has no allocator, so the owner's one loop owns one set. The
+/// events are drained every pass; a pass that leaves them behind would hand
+/// the next Step an old slot.
+struct Live {
+    events: [Option<Event>; EVENTS],
+    posted_at: [u64; MAX_INSTANCES],
+    runlists: crate::gpu::runlist::Runlists,
+}
+
+/// One pass of the running owner loop over every registered Instance.
+///
+/// Returns whether anything moved, so a caller that has nothing to do can
+/// yield. This is the body `role_service` runs; it replaces the C loop that
+/// used to enumerate the registry.
+///
+/// # Safety
+/// Called from the booting core only, after the registry is populated. Every
+/// Instance it visits is the same `'static` registry entry the C entry points
+/// hand out, so no borrow outlives the pass.
+pub unsafe fn pass_once(now: u64) -> bool {
+    static mut LIVE: Option<Live> = None;
+    let live = &mut *core::ptr::addr_of_mut!(LIVE);
+    let live = live.get_or_insert_with(|| Live {
+        events: [None; EVENTS],
+        posted_at: [0; MAX_INSTANCES],
+        runlists: crate::gpu::runlist::Runlists::provisioned(),
+    });
+    let mut candidates = [Candidate {
+        id: 0,
+        state: 0,
+        channel: -1,
+        in_flight: 0,
+    }; MAX_INSTANCES];
+    let mut count = 0;
+    let mut after = 0;
+    while let Ok(Some(info)) = crate::engine::owner::registry::next(after) {
+        if count == MAX_INSTANCES {
+            break;
+        }
+        let Ok(instance) = crate::engine::owner::registry::get(info.id) else {
+            break;
+        };
+        candidates[count] = Candidate {
+            id: info.id,
+            state: info.state as u8,
+            channel: <crate::engine::owner::gpu_step::Gpu as crate::engine::objects::Engine>::channel(&instance.engine),
+            in_flight: u32::from(instance.step_in_flight()),
+        };
+        count += 1;
+        after = info.id;
+    }
+    if count == 0 {
+        return false;
+    }
+    let pass = pass(
+        &mut candidates[..count],
+        &mut (),
+        |_, id| crate::engine::owner::registry::get(id)
+            .ok()
+            .map(|instance| instance as &mut dyn Instance),
+        &mut live.events,
+        &live.runlists,
+        &mut live.posted_at,
+        now,
+    );
+    matches!(pass, Ok(done) if done.active())
+}
