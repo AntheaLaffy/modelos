@@ -17,3 +17,9 @@ sector padding; external model disks do not turn into RAM reservations.
 Run `cargo test --manifest-path os/Cargo.toml --test boot_memory` with the sole
 `CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo` and Workspace build leases.
 CPU tests cover actual allocator ownership, not physical DMA/bootstrap fences.
+
+`Scope::payload` binds the original whole read-only system namespace and target
+pins into `copy_range`; `Load::node` feeds the existing DiskDevice/Step. Both
+pins remain borrowed until the exact whole Step drains. `Load::fenced` rejects
+empty/early/wrong/cancelled Steps and returns only a disk fence observation;
+actual CPU alias visibility, logical payload CRC and GPU boot still follow.

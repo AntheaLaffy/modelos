@@ -3,7 +3,7 @@
 //! The catalogue supplies extents; the existing allocator reserves them and
 //! original non-Copy pins retain them. No payload bytes or Ready are produced.
 use super::{Error, Kind, Lease, Object, ObjectId, ObjectMemory, Result, Tier};
-use crate::image::{BootCatalogue,BootRamDescriptor as RamDescriptor};
+use crate::image::{BootCatalogue, BootRamDescriptor as RamDescriptor};
 /// Caller-charged dynamic bookkeeping for one original RAM descriptor.
 /// A slot never owns a second allocator, mapping or copied source payload.
 pub struct Slot {
@@ -179,3 +179,7 @@ impl<'image, 'storage> Scope<'image, 'storage> {
         Ok(self.slots)
     }
 }
+
+mod loads;
+/// Retained initialization Move and its exact whole-Step fence observation.
+pub use loads::{FencedLoad, Load};

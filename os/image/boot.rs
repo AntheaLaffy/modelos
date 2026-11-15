@@ -33,6 +33,7 @@ pub struct BootCatalogue<'a> {
     segments: u32,
     arenas: u32,
     arena_start: usize,
+    disk_bytes: u64,
 }
 fn u32at(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
@@ -77,6 +78,7 @@ impl<'a> BootCatalogue<'a> {
             segments,
             arenas,
             arena_start: arena_start as usize,
+            disk_bytes,
         };
         for i in 0..segments {
             let s = view.segment(i)?;
@@ -170,6 +172,10 @@ impl<'a> BootCatalogue<'a> {
             }
         }
         Ok(view)
+    }
+    /// Actual selected system namespace capacity used during full admission.
+    pub fn capacity(&self) -> u64 {
+        self.disk_bytes
     }
     pub fn segment_count(&self) -> u32 {
         self.segments
