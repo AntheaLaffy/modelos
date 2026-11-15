@@ -55,6 +55,25 @@ pub fn drive<'a>(
     Engine::load(&mut gpu, &image).unwrap();
     assert!(gpu.is_native());
     unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
+    for w in round.work {
+        let len = if w.count == 1 && w.position > 0 {
+            w.position
+        } else {
+            w.position + w.count
+        };
+        let mut prompt: Vec<_> = (0..len).map(|i| (i + 7) % image.bounds().vocab).collect();
+        let admission = Work {
+            position: 0,
+            count: len,
+            ..*w
+        };
+        gpu.reserve(admission, &prompt, 1).unwrap();
+        let owned = prompt.clone();
+        prompt.fill(0);
+        assert_eq!(gpu.owned_prompt(*w).unwrap(), &owned);
+        assert_eq!(gpu.reserve(admission, &prompt, 1), Err(Error::State));
+    }
+
     let mut out = vec![u32::MAX; round.work.len()];
     assert_eq!(
         gpu.submit_batch(round.phase, round.work, &mut out),
@@ -101,6 +120,10 @@ pub fn drive<'a>(
         }
         out.fill(u32::MAX);
         println!("actual Engine ModelGpu pass{pass}: Image-key{}/{} original kernels/roots{}/copies{}, exact Work, one Step/post; CPU-emulated output/fence",info.key.program,info.kernels,info.roots,info.copies);
+    }
+    for w in round.work {
+        gpu.release(*w).unwrap();
+        assert!(gpu.owned_prompt(*w).is_err());
     }
     Engine::unload(&mut gpu).unwrap();
     assert!(!gpu.is_native());

@@ -17,6 +17,8 @@ use crate::{
     ActivationState, ActivationStep, Error, Image, Phase, Result, Work,
 };
 use core::cell::UnsafeCell;
+mod inputs;
+pub use inputs::{InputSlot, Inputs};
 
 /// Original architecture data for ONE current round. Its producer must prepare
 /// actual input/KV metadata before queueing; the compiler rechecks the exact Work.
@@ -106,6 +108,7 @@ struct Compiler<'a> {
     mappings: &'a [&'a Mapping],
     readback: Readback<'a>,
     queued: Option<Round<'a>>,
+    inputs: Inputs<'a>,
 }
 pub(crate) struct Native<'a> {
     pub(crate) device: GpuDevice<'a>,
@@ -138,6 +141,7 @@ impl<'a> Binding<'a> {
         storage: Storage<'a>,
         mappings: &'a [&'a Mapping],
         readback: Readback<'a>,
+        inputs: Inputs<'a>,
     ) -> core::result::Result<Self, (Error, Channel)> {
         let admitted = (|| {
             if activation.activation_id() == 0
@@ -158,6 +162,7 @@ impl<'a> Binding<'a> {
                 storage.push.mapping(),
                 storage.signal.mapping(),
                 readback.range.mapping(),
+                inputs.mapping(),
             ]
             .into_iter()
             .chain(model.mappings())
@@ -167,6 +172,24 @@ impl<'a> Binding<'a> {
                 if !mappings.iter().any(|m| core::ptr::eq(*m, required)) {
                     return Err(Error::Invalid);
                 }
+            }
+            if inputs.sequence() != model.facts().sequence as usize {
+                return Err(Error::Invalid);
+            }
+            if [
+                storage.descriptors,
+                storage.push,
+                storage.signal,
+                readback.range,
+            ]
+            .iter()
+            .any(|&r| overlap(r, inputs.range()))
+                || model
+                    .mappings()
+                    .chain(registry.entries.iter().map(|e| e.code()))
+                    .any(|m| overlap(inputs.range(), MappedRange::new(m, 0, m.bytes()).unwrap()))
+            {
+                return Err(Error::Invalid);
             }
             if [storage.descriptors, storage.push, storage.signal]
                 .iter()
@@ -203,25 +226,12 @@ impl<'a> Binding<'a> {
                 mappings,
                 readback,
                 queued: None,
+                inputs,
             },
         })
     }
     pub(crate) fn load(self, image: &Image) -> core::result::Result<Native<'a>, (Error, Self)> {
-        let valid = (|| {
-            let facts = self.compiler.model.envelope().map_err(|_| Error::Invalid)?;
-            let expected = Image::native(&facts, image.bounds().weights_device)?
-                .named(self.compiler.model.name().map_err(|_| Error::Invalid)?)?;
-            if self.compiler.readback.cpu.len() < image.bounds().max_batch {
-                return Err(Error::Invalid);
-            }
-            if expected.identity() != image.identity()
-                || image.format() != crate::image::ImageFormat::Native
-                || expected.name() != image.name()
-            {
-                return Err(Error::Invalid);
-            }
-            Ok(())
-        })();
+        let valid = self.compiler.validate_image(image);
         if let Err(error) = valid {
             return Err((error, self));
         }
@@ -232,7 +242,55 @@ impl<'a> Binding<'a> {
         })
     }
 }
+impl Compiler<'_> {
+    fn validate_image(&self, image: &Image) -> Result<()> {
+        (|| {
+            let facts = self.model.envelope().map_err(|_| Error::Invalid)?;
+            let expected = Image::native(&facts, image.bounds().weights_device)?
+                .named(self.model.name().map_err(|_| Error::Invalid)?)?;
+            if self.inputs.capacity() < image.bounds().max_batch
+                || self.readback.cpu.len() < image.bounds().max_batch
+            {
+                return Err(Error::Invalid);
+            }
+            if expected.identity() != image.identity()
+                || image.format() != crate::image::ImageFormat::Native
+                || expected.name() != image.name()
+            {
+                return Err(Error::Invalid);
+            }
+            Ok(())
+        })()
+    }
+}
 impl<'a> Native<'a> {
+    pub(crate) fn validate_image(&self, image: &Image) -> Result<()> {
+        self.compiler.validate_image(image)
+    }
+    pub(crate) fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
+        self.compiler
+            .inputs
+            .reserve(w, prompt, budget, self.compiler.model.facts().vocab)
+    }
+    pub(crate) fn prompt(&self, w: Work) -> Result<&[u32]> {
+        self.compiler.inputs.prompt(w)
+    }
+    pub(crate) fn release(&mut self, w: Work) -> Result<()> {
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|p| p.work().iter().any(|old| old.handle == w.handle))
+            || self
+                .compiler
+                .queued
+                .as_ref()
+                .is_some_and(|p| p.work.iter().any(|old| old.handle == w.handle))
+        {
+            return Err(Error::State);
+        }
+        self.compiler.inputs.release(w)
+    }
+
     pub(crate) fn mixed(&self) -> bool {
         self.compiler.model.facts().family == 0
     }
@@ -248,6 +306,9 @@ impl<'a> Native<'a> {
         }
         if round.work.is_empty() {
             return Err(Error::Invalid);
+        }
+        for work in round.work {
+            self.compiler.inputs.prompt(*work)?;
         }
         self.compiler.queued = Some(round);
         Ok(())
@@ -275,7 +336,12 @@ impl<'a> Native<'a> {
             }
             Plan::Vllm { forward, .. } => {
                 if matches!(
-                    forward.layers.first().ok_or(Error::Invalid)?.attention.shape,
+                    forward
+                        .layers
+                        .first()
+                        .ok_or(Error::Invalid)?
+                        .attention
+                        .shape,
                     qwen3::native::vllm_attention::Shape::Decode { .. }
                 ) {
                     Phase::Decode

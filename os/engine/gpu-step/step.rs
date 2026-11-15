@@ -69,7 +69,13 @@ impl<'a> Gpu<'a> {
                 }
             }
         }
+        if let Some(native) = self.native.as_ref() {
+            native.validate_image(image)?;
+        }
         Ok(())
+    }
+    pub fn owned_prompt(&self, work: Work) -> Result<&[u32]> {
+        self.native.as_ref().ok_or(Error::State)?.prompt(work)
     }
     pub fn is_native(&self) -> bool {
         self.native.is_some()

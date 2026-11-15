@@ -35,15 +35,11 @@ impl Engine for ModelGpu<'_> {
         self.name = image.name();
         Ok(())
     }
-    fn reserve(&mut self, _w: Work, _prompt: &[u32], budget: u32) -> Result<()> {
-        // Reservation is admission's, through `plan`; a per-Request ledger is
-        // the Instance's accounting, not the device's. A zero budget is the
-        // one value no Request can run with.
-        if budget == 0 {
-            Err(Error::Engine)
-        } else {
-            Ok(())
-        }
+    fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
+        self.native
+            .as_mut()
+            .ok_or(Error::State)?
+            .reserve(w, prompt, budget)
     }
     fn run_batch(&mut self, _p: Phase, w: &[Work], _out: &mut [u32]) -> Result<()> {
         if w.is_empty() || w.len() > u32::MAX as usize {
@@ -78,10 +74,8 @@ impl Engine for ModelGpu<'_> {
     fn mixed_steps(&self) -> bool {
         self.mixed
     }
-    fn release(&mut self, _w: Work) -> Result<()> {
-        // The flight table is the device's; a native post clears its own
-        // entry on completion, and there is no C allocation to give back.
-        Ok(())
+    fn release(&mut self, w: Work) -> Result<()> {
+        self.native.as_mut().ok_or(Error::State)?.release(w)
     }
     fn channel(&self) -> i32 {
         // A native device runs on its own Channel. Without one a Step takes

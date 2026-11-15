@@ -130,13 +130,6 @@ impl<'image> Model<'image> {
             return Err(gpu::Error::Invalid);
         }
         mmq::aliases(&[table], &[emb, residual], private, operands)?;
-        let mut first = 0usize;
-        for w in batch {
-            if p.tokens[first] != w.token {
-                return Err(gpu::Error::Invalid);
-            }
-            first += w.count as usize;
-        }
         for (row, &token) in p.tokens.iter().enumerate() {
             let mut a = Args::new();
             for n in [

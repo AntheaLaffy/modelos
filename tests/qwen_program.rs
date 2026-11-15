@@ -100,7 +100,7 @@ fn actual(shape: Shape, sample: bool) {
         },
     ];
     let model = qwen3::Model::bind(NativeBinding::new(d, &parts).unwrap()).unwrap();
-    let facts=model.facts();
+    let facts = model.facts();
     let dimensions = native::dimensions(&model).unwrap();
     let payload = ProgramPayload::new(header.programs(), &data).unwrap();
     payload.validate(&d).unwrap();
@@ -590,6 +590,23 @@ fn actual(shape: Shape, sample: bool) {
         }
         .unwrap()
     };
+    let prompt_words = usize::try_from(u64::from(facts.sequence) * u64::from(facts.batch)).unwrap();
+    let prompt_bytes = prompt_words * 4
+        + facts.batch as usize * std::mem::size_of::<modelos_core::engine::model::InputSlot>();
+    let prompt_map = owner.map_in(memory::Tier::Ram, 0xc000000000, prompt_bytes as u64);
+    let mut prompt_cells = vec![0u32; prompt_words];
+    let mut prompt_slots =
+        vec![modelos_core::engine::model::InputSlot::EMPTY; facts.batch as usize];
+    retained.push(&prompt_map);
+    let inputs = unsafe {
+        modelos_core::engine::model::Inputs::after_mapping(
+            MappedRange::new(&prompt_map, 0, prompt_bytes as u64).unwrap(),
+            &mut prompt_cells,
+            &mut prompt_slots,
+            facts.sequence,
+        )
+    }
+    .unwrap();
     let activation = model_owner::activation();
     let readback = unsafe {
         modelos_core::engine::model::Readback::after_mapping(
@@ -608,6 +625,7 @@ fn actual(shape: Shape, sample: bool) {
             storage(&frame, &mut stage, &mut push, &signal, local),
             &retained,
             readback,
+            inputs,
         )
     }
     .ok()
@@ -631,6 +649,7 @@ fn actual(shape: Shape, sample: bool) {
     };
     model_owner::drive(binding, image, round, expected, &signal, &token_cells);
     owner.retire(token_map);
+    owner.retire(prompt_map);
     drop(entries);
     drop(functions);
     drop(model);

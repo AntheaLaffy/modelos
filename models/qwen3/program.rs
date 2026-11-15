@@ -175,7 +175,9 @@ impl<'a, 'image> Compiled<'a, 'image> {
     /// # Safety
     /// Every accepted reader is fenced, the owning Step drained and the
     /// Device's prepared Submission cleared. Only then may staging be reused.
-    pub(crate) unsafe fn into_storage(self)->Storage<'a> {self.storage}
+    pub(crate) unsafe fn into_storage(self) -> Storage<'a> {
+        self.storage
+    }
     pub fn root(&self) -> u64 {
         self.root
     }
@@ -203,6 +205,9 @@ impl<'a, 'image> Compiled<'a, 'image> {
     }
     pub fn push_words(&self) -> &[u32] {
         &self.storage.push_words[..self.words]
+    }
+    pub(crate) fn work(&self) -> &[Work] {
+        self.batch
     }
     pub fn key(&self) -> Key {
         self.key
@@ -241,10 +246,19 @@ impl<'a, 'image> Compiled<'a, 'image> {
     /// the real GPU fence, and clears the Device's prepared view BEFORE reuse.
     /// External mappings/aliases are stable, so moving Compiled itself does
     /// not require a self-referential Submission or a second registry.
-    pub(crate) unsafe fn owner_submission(&self,mappings:&'a [&'a Mapping])->crate::Result<Submission<'a>> {
+    pub(crate) unsafe fn owner_submission(
+        &self,
+        mappings: &'a [&'a Mapping],
+    ) -> crate::Result<Submission<'a>> {
         self.submission_view(mappings)
     }
-    unsafe fn submission_view<'b>(&self,mappings:&'b [&'b Mapping])->crate::Result<Submission<'b>> where 'a:'b {
+    unsafe fn submission_view<'b>(
+        &self,
+        mappings: &'b [&'b Mapping],
+    ) -> crate::Result<Submission<'b>>
+    where
+        'a: 'b,
+    {
         for required in [
             self.storage.descriptors.mapping(),
             self.storage.push.mapping(),
