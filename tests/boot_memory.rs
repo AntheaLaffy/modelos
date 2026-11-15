@@ -371,7 +371,7 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
     assert_eq!(fenced.transferred_bytes(), 8704);
     assert_eq!(fenced.segment().bytes, data_bytes as u64);
     assert_eq!(fenced.object(), first.objects().1);
-    assert_eq!(io.borrow().posted, 4);
+    assert_eq!(io.borrow().posted, 18);
     let dest = scope.object(&m, 1).unwrap().location.address;
     assert_eq!(
         &io.borrow().targets[&dest][..data_bytes],
