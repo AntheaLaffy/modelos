@@ -106,3 +106,7 @@ path = "../tests/gpu_mmu.rs"
 [[example]]
 name = "boot-catalogue-decoder"
 path = "../tests/boot_catalogue.rs"
+
+[[test]]
+name = "qwen_program"
+path = "../tests/qwen_program.rs"
