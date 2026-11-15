@@ -349,16 +349,9 @@ pub unsafe extern "C" fn mos_admit_for(instance:u64,session: u64,
     h: *mut Handle,)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
     if n==0||prompt.is_null()||h.is_null() {return -22;}
-    match s.admit(
-        Admission {
-            session,
-            sharing_scope: 1, // one explicitly trusted service-wide sharing domain
-            request: id,
-            output: budget,
-            first_deadline: now.saturating_add(1_000_000_000),
-            token_interval: 50_000_000,
-        },
-        core::slice::from_raw_parts(prompt, n as usize),
+    let queue = s.queue();
+    match crate::engine::sched::admit(
+        s, session, id, core::slice::from_raw_parts(prompt, n as usize), budget, &queue, now,
     ) {
         Ok(handle) => {
             h.write(handle);

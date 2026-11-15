@@ -892,3 +892,18 @@ fn activation_places_the_weights_as_a_copy_when_the_cpu_measures_cheaper() {
     c.activate().unwrap();
     assert_eq!(c.engine.placement, [1, 0], "copied, not resident");
 }
+
+#[test]
+fn a_queue_snapshot_sizes_from_waiting_requests_and_the_image_capacity() {
+    let mut c = instance(Policy::Deadline, 1);
+    let empty = c.queue();
+    assert_eq!(empty.waiting, 0, "nothing admitted yet");
+    assert_eq!(empty.rows, 0);
+    assert!(empty.capacity > 0, "the Image declares its own row capacity");
+    c.admit(admission(1, 4), &[1, 2, 3, 4]).unwrap();
+    let one = c.queue();
+    assert_eq!(one.waiting, 1);
+    // The admission's own output budget is the request's work until it
+    // starts decoding, so one request is two rows.
+    assert_eq!(one.rows, 2);
+}

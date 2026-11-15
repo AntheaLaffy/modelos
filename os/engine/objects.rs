@@ -739,6 +739,25 @@ impl<E: Engine> Instance<E> {
             }
         }
     }
+    /// The queue as `policy::fill` reads it: what is waiting, the rows it
+    /// would take, and this Image's own row capacity. A request's rows are
+    /// its prompt plus its output, so the figure is a bound rather than a
+    /// measurement - the policy only needs it to decide how many to take.
+    pub fn queue(&self) -> crate::engine::policy::Queue {
+        let (waiting, _) = self.request_counts();
+        let rows: u64 = self
+            .requests
+            .iter()
+            .flatten()
+            .filter(|r| !matches!(r.state, RequestState::Quarantined | RequestState::Cancelled))
+            .map(|r| u64::from(r.admission.output).saturating_add(u64::from(r.position)))
+            .sum();
+        crate::engine::policy::Queue {
+            waiting: u32::try_from(waiting).unwrap_or(u32::MAX),
+            rows,
+            capacity: self.image.bounds.max_batch as u64,
+        }
+    }
     /// Owner snapshot: queued versus device/output work, without clocks.
     pub fn request_counts(&self) -> (u64, u64) {
         let mut running = 0;

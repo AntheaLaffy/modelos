@@ -114,17 +114,6 @@ impl Connection {
     }
 }
 
-/// A polled device Step, as the owner sees it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Poll {
-    /// Nothing was in flight; the owner may post.
-    Idle,
-    /// A Step is still on the device.
-    Pending,
-    /// A Step completed and its events are the slice the caller passed.
-    Done { events: usize },
-}
-
 /// The ordering the owner enforces on one round's admission.
 ///
 /// A Model admits its oldest ready waiter first, and a waiter that does not
@@ -251,22 +240,6 @@ pub fn order_events(slots: &mut [Option<Event>]) -> usize {
 
 /// The events one pass may collect, for `order_events`' plain buffer.
 pub const MAX_EVENTS: usize = 2 * crate::engine::turn::OWNER_BATCH as usize;
-
-/// Map the engine's completion onto the owner's poll result.
-pub fn advance<E: crate::Engine>(
-    instance: &mut Instance<E>,
-    events: &mut [Option<Event>],
-) -> crate::Result<Poll> {
-    if let Some(count) = instance.poll_step(events)? {
-        let written = events.iter().take(count).flatten().count();
-        return Ok(Poll::Done { events: written });
-    }
-    if instance.submit_step()? {
-        Ok(Poll::Pending)
-    } else {
-        Ok(Poll::Idle)
-    }
-}
 
 /// Admit one decoded request body. Returns the handle the Step reports events
 /// for. A body is `id, count, budget, prompt...` per request, repeated.
