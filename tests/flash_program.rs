@@ -62,6 +62,46 @@ fn staging<'a>(
         initialize_context: true,
     }
 }
+fn drain_program(
+    compiled: &flash::program::Program<'_, '_>,
+    mappings: &[&Mapping],
+    signal: &UnsafeCell<u32>,
+) {
+    let submissions = [unsafe { compiled.submission(mappings) }.unwrap()];
+    let mut fifo = [0u64; 4];
+    let mut userd = [0u32; 36];
+    let mut bell = [0u32; 37];
+    let mut pending = [Pending::FREE; 3];
+    let mut flights = [Flight::FREE; 3];
+    let channel = unsafe {
+        Channel::inherit_fenced(
+            Aliases {
+                fifo: fifo.as_mut_ptr(),
+                entries: 4,
+                userd: userd.as_mut_ptr(),
+                userd_bytes: 144,
+                doorbell: bell.as_mut_ptr(),
+                doorbell_bytes: 148,
+                token: 9,
+            },
+            memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
+        )
+    }
+    .unwrap();
+    let mut gpu = GpuDevice::new(channel, &submissions, &mut flights)
+        .ok()
+        .unwrap();
+    let mut step = compiled.step(1024, 0).unwrap();
+    assert_eq!(step.post_ready(&mut [&mut gpu]), Ok(1));
+    assert_eq!(userd[35], 1);
+    step.cancel();
+    assert_eq!(step.status(), Status::Draining);
+    assert_eq!(gpu.poll(), Ok(None));
+    unsafe { std::ptr::write_volatile(signal.get(), 91) };
+    step.complete(0, gpu.poll().unwrap().unwrap()).unwrap();
+    assert_eq!(step.status(), Status::Cancelled);
+    assert!(gpu.into_channel().is_ok());
+}
 fn actual() {
     let data = current();
     let model = flash::Model::parse(&data).unwrap();
@@ -791,7 +831,7 @@ fn actual() {
             .collect();
         let binding = model.bind_slot(slot, &objects).unwrap();
         let mut views = Vec::new();
-        for role in 8..=16 {
+        for role in [0, 1, 2, 3, 4, 8, 9, 10, 11, 12, 13, 14, 15, 16] {
             let w = prompt.weights().tensor(0, role).unwrap();
             let n = u64::from(w.ne1.max(1));
             let k = u64::from(w.ne0);
@@ -984,6 +1024,90 @@ fn actual() {
             println!("actual Flash GDN slot{slot} rows{m}: {} original kernels/one root/21PBwords/Step/post; selected state/drain CPU only",record.kernels);
             drop(submissions);
             drop(compiled);
+            // Complete original GDN attention half, no intermediate Program,
+            // separate ticket or host post. Views must match actual producers.
+            let d = u64::from(g.n) * u64::from(g.hc);
+            let residual = take(row * d * 4);
+            let scales = take(row * u64::from(g.hc) * 4);
+            let normalized = take(row * d * 2);
+            let injection = take(row * 8 * 4);
+            let read = HcRead {
+                layer: 0,
+                half: Half::Attention,
+                rows: m,
+                normalized: false,
+                buffers: HcBuffers {
+                    residual,
+                    scales,
+                    normalized,
+                    low_rank: take(row * u64::from(g.lr) * 4),
+                    low_rank_bf16: take(row * u64::from(g.lr) * 2),
+                    gated: if m < 33 {
+                        Some(take(row * d * 4))
+                    } else {
+                        None
+                    },
+                    mixed: take(row * u64::from(g.n) * 4),
+                    mixed_bf16: p.buffers.mixed_bf16,
+                    mixed_f16: p.buffers.mixed_f16,
+                    mixed_low: p.buffers.mixed_low.unwrap(),
+                    injection,
+                },
+            };
+            let write = flash::hc::Write {
+                layer: 0,
+                half: Half::Attention,
+                rows: m,
+                residual,
+                value: p.buffers.output,
+                injection,
+                next: Some(flash::hc::Next {
+                    layer: 0,
+                    half: Half::Ffn,
+                    scales,
+                    normalized,
+                }),
+            };
+            let mut half = flash::gdn::GdnHalf {
+                read,
+                gdn: p,
+                write,
+            };
+            let compiled = model
+                .compile_gdn_half(
+                    &half,
+                    registry,
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    key,
+                    &work,
+                    &operands,
+                )
+                .unwrap_or_else(|e| panic!("actual GDN half slot{slot} rows{m}: {e:?}"));
+            let total = count + if m < 33 { 6 } else { 5 } + 1;
+            assert_eq!(
+                (
+                    compiled.recording().kernels,
+                    compiled.recording().roots,
+                    compiled.recording().words
+                ),
+                (total, 1, 21)
+            );
+            drain_program(&compiled, &retained, &signal);
+            println!("actual Flash complete GDN half slot{slot} rows{m}: {total} original kernels/one root/Step/post; CPU only");
+            drop(compiled);
+            half.write.value = half.gdn.buffers.value;
+            assert!(matches!(
+                model.compile_gdn_half(
+                    &half,
+                    registry,
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    key,
+                    &work,
+                    &operands
+                ),
+                Err(gpu::Error::Invalid)
+            ));
+            let p = half.gdn;
             // QSA layers, oversized batches, missing chunk workspace and
             // aliased output must never produce a submit-ready object.
             let too_many = prompt.chunk().checked_add(1).unwrap();
