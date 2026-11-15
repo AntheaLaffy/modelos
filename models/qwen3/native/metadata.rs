@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: MIT
+//! Original native Qwen token/causal metadata from known prompts and reserved
+//! KV token assignments. No allocator, slot policy, transfer or owner loop.
+use super::{Error, Result};
+use crate::{
+    gpu::{checkpoint::MappedRange, page_tables::Mapping},
+    Handle, Work,
+};
+
+/// Memory's already-reserved logical tokens in one actual mapped KV pool.
+/// The borrowed table and Mapping remain held through every reader's fence.
+pub struct KvAssignment<'a> {
+    handle: Handle,
+    request: u32,
+    slots: &'a [u32],
+    pool: &'a Mapping,
+}
+impl<'a> KvAssignment<'a> {
+    /// Bind existing reservation data; this never allocates slots or initializes KV.
+    /// # Safety
+    /// Memory owns these logical tokens for this Request generation in pool.
+    /// Prefix KV is initialized through its prior Commit/fence; every new write
+    /// is private/COW. Hold this reservation, table and exact Object generation
+    /// through all accepted users, cancellation and uncertain device recovery.
+    pub unsafe fn after_reservation(
+        handle: Handle,
+        request: u32,
+        slots: &'a [u32],
+        pool: &'a Mapping,
+    ) -> Result<Self> {
+        if handle.generation == 0 || request == 0 || slots.is_empty() || slots.contains(&0) {
+            return Err(Error::Invalid);
+        }
+        for (i, &slot) in slots.iter().enumerate() {
+            if slots[..i].contains(&slot) {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(Self {
+            handle,
+            request,
+            slots,
+            pool,
+        })
+    }
+    /// Actual non-Copy MMU-fenced pool owner, including Object generation.
+    pub fn pool(&self) -> &'a Mapping {
+        self.pool
+    }
+    /// Verify each layer's K/V full logical pool belongs to this SAME mapping.
+    pub fn contains(&self, address: u64, bytes: u64) -> Result<MappedRange<'a>> {
+        let offset = address
+            .checked_sub(self.pool.virtual_address())
+            .ok_or(Error::Invalid)?;
+        MappedRange::new(self.pool, offset, bytes)
+    }
+}
+
+/// Exact dynamic offsets within ONE owner-charged coherent input buffer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layout {
+    /// Exact initialized bytes; no Image or context-sized fixed array.
+    pub bytes: u64,
+    /// Packed query rows and decode-prefix rows.
+    pub rows: u32,
+    pub decode_rows: u32,
+    /// Number of prior-context indices and indptr entries consumed by kernels.
+    pub index_count: u32,
+    pub indptr_count: u32,
+    /// Native 64-bit token IDs, positions, slot IDs and context index array.
+    pub ids: u64,
+    pub positions: u64,
+    pub slots: u64,
+    pub indices: u64,
+    /// Native u32 causal lengths/indptr and u64 extend query prefix sums.
+    pub lengths: u64,
+    pub indptr: u64,
+    pub qo: u64,
+    /// Original sampler's reused multi-CTA counter reset source.
+    pub counter_zero: u64,
+}
+impl Layout {
+    /// Size the original ABI from CURRENT normalized Work in compute order.
+    /// Decode Requests precede prefill Requests; a decode row has count one.
+    pub fn for_work(work: &[Work], decode_rows: u32) -> Result<Self> {
+        if work.is_empty() || decode_rows as usize > work.len() {
+            return Err(Error::Invalid);
+        }
+        let mut rows = 0u32;
+        let mut indices = 0u32;
+        for (i, w) in work.iter().enumerate() {
+            if w.count == 0
+                || w.handle.generation == 0
+                || w.request == 0
+                || i < (decode_rows as usize) && w.count != 1
+                || work[..i]
+                    .iter()
+                    .any(|old| old.handle.slot == w.handle.slot || old.request == w.request)
+            {
+                return Err(Error::Invalid);
+            }
+            rows = rows.checked_add(w.count).ok_or(Error::Bounds)?;
+            indices = indices
+                .checked_add(if i < (decode_rows as usize) {
+                    w.position.checked_add(1).ok_or(Error::Bounds)?
+                } else {
+                    w.position
+                })
+                .ok_or(Error::Bounds)?;
+        }
+        let requests = u32::try_from(work.len()).map_err(|_| Error::Bounds)?;
+        let extend = requests - decode_rows;
+        let indptr_count = requests
+            .checked_add(1 + u32::from(decode_rows != 0 && extend != 0))
+            .ok_or(Error::Bounds)?;
+        let mut bytes = 0u64;
+        let mut place = |count: u64, width: u64| -> Result<u64> {
+            let at = bytes.checked_add(15).ok_or(Error::Bounds)? & !15;
+            bytes = at
+                .checked_add(count.checked_mul(width).ok_or(Error::Bounds)?)
+                .ok_or(Error::Bounds)?;
+            Ok(at)
+        };
+        let ids = place(rows as u64, 8)?;
+        let positions = place(rows as u64, 8)?;
+        let slots = place(rows as u64, 8)?;
+        let lengths = place(rows as u64, 4)?;
+        let indptr = place(indptr_count as u64, 4)?;
+        let indices_offset = place(indices as u64, 8)?;
+        let qo = place(extend as u64 + 1, 8)?;
+        let counter_zero = place(4096, 1)?;
+        Ok(Self {
+            bytes,
+            rows,
+            decode_rows,
+            index_count: indices,
+            indptr_count,
+            ids,
+            positions,
+            slots,
+            indices: indices_offset,
+            lengths,
+            indptr,
+            qo,
+            counter_zero,
+        })
+    }
+}
+/// Read-only known-input data. Prompt words are the reserve-owned flat bank,
+/// not generated outputs or admission's reusable slice. Engine verifies the
+/// full prompt bounds/generation before normalizing Work into these rows.
+pub struct Metadata<'a> {
+    /// Current rows in original native compute order.
+    pub work: &'a [Work],
+    /// First rows are decode; phase Decode uses the complete Work length.
+    pub decode_rows: u32,
+    /// Actual selected Image vocabulary and context.
+    pub vocabulary: u32,
+    pub context: u32,
+    /// Logical capacity of the selected original K/V pool, with zero reserved.
+    pub kv_slots: u64,
+    /// Reserved prompt storage indexed by handle.slot * prompt_stride.
+    pub prompt_words: &'a [u32],
+    pub prompt_stride: u32,
+    /// Exactly one actual generation-matched KV reservation per Work row group.
+    pub assignments: &'a [KvAssignment<'a>],
+}
+fn word(out: &mut [u8], at: u64, value: u32) {
+    let at = at as usize;
+    out[at..at + 4].copy_from_slice(&value.to_le_bytes());
+}
+fn wide(out: &mut [u8], at: u64, value: u64) {
+    let at = at as usize;
+    out[at..at + 8].copy_from_slice(&value.to_le_bytes());
+}
+impl Metadata<'_> {
+    /// Validate the WHOLE batch before changing private output. No transfer or
+    /// readiness publication occurs here. GPU split/uneven metadata stays the
+    /// original kernel's output, never a CPU heuristic or replacement kernel.
+    pub fn write(&self, out: &mut [u8]) -> Result<Layout> {
+        let l = Layout::for_work(self.work, self.decode_rows)?;
+        if usize::try_from(l.bytes).map_or(true, |n| n > out.len())
+            || self.vocabulary == 0
+            || self.context == 0
+            || self.prompt_stride < self.context
+            || self.kv_slots < 2
+            || self.assignments.len() != self.work.len()
+        {
+            return Err(Error::Invalid);
+        }
+        for (i, (w, a)) in self.work.iter().zip(self.assignments).enumerate() {
+            let end = w.position.checked_add(w.count).ok_or(Error::Bounds)?;
+            if end > self.context
+                || end as usize > a.slots.len()
+                || w.handle != a.handle
+                || w.request != a.request
+                || a.slots[..end as usize]
+                    .iter()
+                    .any(|&s| s == 0 || u64::from(s) >= self.kv_slots)
+            {
+                return Err(Error::Invalid);
+            }
+            let base = (w.handle.slot as usize)
+                .checked_mul(self.prompt_stride as usize)
+                .ok_or(Error::Bounds)?;
+            if i < (self.decode_rows as usize) {
+                if w.token >= self.vocabulary {
+                    return Err(Error::Invalid);
+                }
+            } else {
+                let begin = base.checked_add(w.position as usize).ok_or(Error::Bounds)?;
+                let stop = base.checked_add(end as usize).ok_or(Error::Bounds)?;
+                if self
+                    .prompt_words
+                    .get(begin..stop)
+                    .is_none_or(|tokens| tokens.iter().any(|&t| t >= self.vocabulary))
+                {
+                    return Err(Error::Invalid);
+                }
+            }
+            // No current writable token may alias ANY prior context or new
+            // token of another Request, including different-VA Object aliases.
+            for (j, b) in self.assignments[..i].iter().enumerate() {
+                if a.pool.object() != b.pool.object() {
+                    continue;
+                }
+                let old = &self.work[j];
+                let old_end = old.position + old.count;
+                if a.slots[w.position as usize..end as usize]
+                    .iter()
+                    .any(|s| b.slots[..old_end as usize].contains(s))
+                    || b.slots[old.position as usize..old_end as usize]
+                        .iter()
+                        .any(|s| a.slots[..end as usize].contains(s))
+                {
+                    return Err(Error::Invalid);
+                }
+            }
+        }
+        let out = &mut out[..l.bytes as usize];
+        out.fill(0);
+        let mut row = 0u64;
+        let mut index = 0u32;
+        let mut extend = 0u32;
+        let mut query = 0u64;
+        let extend_base = if self.decode_rows != 0 && self.decode_rows as usize != self.work.len() {
+            self.decode_rows + 1
+        } else {
+            0
+        };
+        for (i, (w, a)) in self.work.iter().zip(self.assignments).enumerate() {
+            let decode = i < (self.decode_rows as usize);
+            let context = if decode { w.position + 1 } else { w.position };
+            let ptr = if decode {
+                i as u32
+            } else {
+                extend_base + extend
+            };
+            word(out, l.indptr + u64::from(ptr) * 4, index);
+            for &slot in &a.slots[..context as usize] {
+                wide(out, l.indices + u64::from(index) * 8, u64::from(slot));
+                index += 1;
+            }
+            word(out, l.indptr + u64::from(ptr + 1) * 4, index);
+            for p in w.position..w.position + w.count {
+                let token = if decode {
+                    w.token
+                } else {
+                    self.prompt_words
+                        [w.handle.slot as usize * self.prompt_stride as usize + p as usize]
+                };
+                wide(out, l.ids + row * 8, u64::from(token));
+                wide(out, l.positions + row * 8, u64::from(p));
+                wide(out, l.slots + row * 8, u64::from(a.slots[p as usize]));
+                word(out, l.lengths + row * 4, p + 1);
+                row += 1;
+            }
+            if !decode {
+                query += u64::from(w.count);
+                extend += 1;
+                wide(out, l.qo + u64::from(extend) * 8, query);
+            }
+        }
+        Ok(l)
+    }
+}
