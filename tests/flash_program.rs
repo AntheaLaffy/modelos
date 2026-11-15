@@ -310,6 +310,34 @@ fn drain_exchange(
 fn actual() {
     let data = current();
     let model = flash::Model::parse(&data).unwrap();
+    // Packaging may reorder catalogue rows. Resolve the operator from the
+    // Image's original symbol, retaining rejection of a wrong-role call below.
+    let directory = modelos_core::image::Directory::parse(&data).unwrap();
+    let raw = directory.part(modelos_core::image::Part::Prompt).unwrap().unwrap();
+    let prompt = flash::Prompt::parse(raw).unwrap();
+    let (original, place) = prompt.routing_roles().unwrap();
+    let mut reordered = raw.to_vec();
+    let word = |at| u32::from_le_bytes(raw[at..at+4].try_into().unwrap()) as usize;
+    let table = word(44);
+    let mut name_at = word(56);
+    for index in 0..prompt.kernels() {
+        let source = if index == original[0] { place }
+            else if index == place { original[0] } else { index };
+        if let Some(entry) = prompt.kernel(source).unwrap() {
+            let at = table + index as usize * 8;
+            reordered[at..at+4].copy_from_slice(&entry.module.to_le_bytes());
+            reordered[at+4..at+8].copy_from_slice(&(name_at as u32).to_le_bytes());
+            let name = entry.name.as_bytes();
+            reordered[name_at..name_at+name.len()].copy_from_slice(name);
+            reordered[name_at+name.len()] = 0;
+            name_at += name.len()+1;
+        }
+    }
+    let changed = flash::Prompt::parse(&reordered).unwrap().routing_roles().unwrap();
+    assert_eq!(changed.0[0], place);
+    assert_eq!(changed.1, original[0]);
+    assert_eq!(&changed.0[1..], &original[1..]);
+    drop(reordered);
     // Actual cold-parts descriptors with synthetic CPU fixture device IDs.
     // The common Image planner consumes Graph, not a family-specific build.
     use modelos_core::image::{BootSegment, GraphBank, GraphSource, ModelSource};

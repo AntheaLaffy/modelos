@@ -16,6 +16,8 @@ def parser():
     selected.add_argument('manifest', type=Path)
     verify = commands.add_parser('verify', help='Re-encode selected bootstrap and model directories without replacing Images')
     verify.add_argument('manifest', type=Path)
+    verify.add_argument('--checkpoints', type=Path, help='Explicit disk-path to original checkpoint mapping; compare every tensor byte')
+    verify.add_argument('--plan-only', action='store_true', help='Validate checkpoint ranges without reading tensor bodies')
     boot = commands.add_parser('boot', help='Emit the paired named bootstrap from its retained inputs')
     boot.add_argument('manifest', type=Path)
     boot.add_argument('--output', type=Path, required=True)
@@ -94,6 +96,13 @@ def main(argv=None):
             if arguments.command == 'verify':
                 from kernels.capture.verify import selected
                 result = selected(arguments.manifest)
+                if arguments.checkpoints:
+                    from kernels.capture.source_weights import check
+                    from tools.build import native_images
+                    sources = json.loads(arguments.checkpoints.read_text())
+                    rows, _, _ = native_images(json.loads(arguments.manifest.read_text()))
+                    result['source_weights'] = [check(row['manifest'], row['disk']['path'],
+                        sources[row['disk']['path']], compare=not arguments.plan_only) for row in rows]
             else:
                 result = selected_inputs(arguments.manifest)
     else:

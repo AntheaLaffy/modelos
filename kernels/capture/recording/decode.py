@@ -55,3 +55,16 @@ def find_qmd(data,any_geometry=False):
         address=(((u32(data,at+4)&0x1ff)<<32)|u32(data,at+8))<<8
         yield at,qmd,address
 
+
+def records(path):
+    with path.open('rb') as stream:
+        while data := stream.read(56):
+            assert len(data) == 56
+            magic, kind, seq, a, b, c, result, error, size = struct.unpack('<IIQQQQqII', data)
+            assert magic == 0x31544c4d
+            position = stream.tell()
+            payload = stream.read(size)
+            assert len(payload) == size
+            yield dict(kind=kind, seq=seq, a=a, b=b, c=c, result=result, error=error,
+                       data=payload, payload=position)
+

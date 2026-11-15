@@ -19,6 +19,13 @@ bootstrap and native directories, checks declared bank padding and admits
 Flash parts, tokenizer and original reference. Its receipt explicitly excludes
 fresh capture, body reconstruction, GPU execution and numerical qualification.
 
+For an explicitly relocated checkpoint mapping (Image disk path to checkpoint
+path), add `--checkpoints SOURCES.json` to `verify`. `--plan-only` validates
+source shard ranges and every semantic tensor extent; omitting it streams the
+existing checkpoint packer into a byte comparator against the selected Image.
+This never creates a packed weight copy or a second Image. Kernel, rotary and
+Flash initializer reconstruction need their own original-source receipts.
+
 The publication commands are `boot`, `weights`, `programs`, `image`, `publish`
 and `parts`. Each uses the canonical serializers and both exclusive build
 leases. Inspection holds the shared leases. Raw recordings are inputs, never

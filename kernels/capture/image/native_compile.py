@@ -21,7 +21,7 @@ def cuda(sources, output, defines=()):
     """Compile vendored upstream sources with nvcc, as the upstream JIT does."""
     toolkit = paths['cuda']
     site = paths['venvs'] / 'perf-sglang/lib/python3.12/site-packages'
-    includes = [Path(__file__).resolve().parents[1] / 'kernels/upstream',
+    includes = [site,
                 site / 'sglang/kernels/jit/include', site / 'tvm_ffi/include',
                 site / 'torch/include']
     command = [str(toolkit / 'bin/nvcc'), '-std=c++20', '-O3', '-arch=sm_120',

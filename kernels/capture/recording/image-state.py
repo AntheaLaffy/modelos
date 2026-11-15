@@ -4,6 +4,7 @@ from collections import Counter
 import json
 from pathlib import Path
 import struct
+from kernels.capture.recording.decode import records
 
 MISSING = (1 << 64) - 1
 
@@ -38,17 +39,6 @@ def gpu_bytes(image, state, address, count, host_entry=False):
     return bytes(result)
 
 
-def records(path):
-    with path.open('rb') as stream:
-        while data := stream.read(56):
-            assert len(data) == 56
-            magic, kind, seq, a, b, c, result, error, size = struct.unpack('<IIQQQQqII', data)
-            assert magic == 0x31544c4d
-            position = stream.tell()
-            payload = stream.read(size)
-            assert len(payload) == size
-            yield dict(kind=kind, seq=seq, a=a, b=b, c=c, result=result, error=error,
-                       data=payload, payload=position)
 
 
 def restore_observer_tags(image):

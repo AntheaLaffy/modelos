@@ -45,9 +45,8 @@ call('cuCtxSynchronize',[])
 checkpoint(b'after_production_prefill')
 # Observe the actual driver ABI bank after completion, including the Blackwell
 # generic global-memory descriptor referenced by cbuf0[0x358].
-sys.path.insert(0,str(repo/'serve/gpu-l1'))
-from decode import records
-from normalize import find_qmd,bits
+sys.path.insert(0,str(repo))
+from kernels.capture.recording.decode import records,find_qmd,bits
 qmds=[]
 for event in records(run/'events.bin'):
     if event['kind']==8:
