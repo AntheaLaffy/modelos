@@ -135,7 +135,7 @@ class BuildReuseReview(unittest.TestCase):
             config=root/'config.json';config.write_text(json.dumps(dict(engine='sglang-stock',corpus='prepared')))
             captured={}
             def client(target):
-                for name in ('loadgen','libmodelos_gate.so'):(target/name).write_bytes(b'client')
+                (target/'loadgen').write_bytes(b'client')
             def queued(target,inputs,*args):captured.update(inputs);return 0
             with patch.object(job,'BASE',jobs),patch.object(job,'DISK_BASE',snapshots),patch.object(job,'require_disk_headroom'),patch.object(job,'STOP',root/'no-stop'),patch.dict(job.paths,references=references),patch('tools.host_client.build',side_effect=client),patch.object(job,'freeze_perf',side_effect=lambda c,*args:c),patch.object(job,'enqueue',side_effect=queued):
                 self.assertEqual(job.prepare_submission(jobs/'baseline','perf',config=config,build_dir=root/'nonexistent-modelos-build'),0)

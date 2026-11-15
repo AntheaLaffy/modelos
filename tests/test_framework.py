@@ -1471,65 +1471,6 @@ except BlockingIOError:sys.exit(7)
             with self.assertRaises(ValueError):
                 module.validate(invalid)
 
-    def _native_owner_contract(self, registry):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            (root / "linux").mkdir()
-            (root / "linux/types.h").write_text(
-                "#include <stdint.h>\ntypedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;\n"
-            )
-            (root / "platform.h").write_text("/* Host-only platform declarations are supplied by native-owner.c. */\n")
-            (root / "training-state-data.h").write_text("#define MOS_TRAINING_PARAMETERS 0U\n")
-            repo = Path(__file__).resolve().parents[1]
-            link = []
-            # Both paths use the same OS library. The macro below selects
-            # direct C-provider versus registry admission; it no longer selects
-            # a second compilation of Memory/Image types.
-            os_library(root / "core.a", kernel=True)
-            link = [str(root / "core.a"), "-ldl", "-lpthread", "-lm"]
-            # The actual Rust CE owner replaced the former inline C helper.
-            # Use its production types, retaining this fixture's hardware ports.
-            native_library(str(root / "libnative.rlib"), crate_name='native')
-            subprocess.run(["rustc", "--edition=2021", "--crate-type=lib",
-                            "--emit=obj", "-Cpanic=abort", "-Copt-level=2",
-                            "--extern", f"native={root / 'libnative.rlib'}",
-                            str(repo / "serve/engine/tests/native_host.rs"),
-                            "-o", str(root / "transfer.o"), '-Ldependency='+str(Path(str(root / "libnative.rlib")).parent)], check=True)
-            # Core may already own engine components. Retain the actual
-            # host adapter exports only when the primary archive lacks them.
-            from tools.runtime import exports, partial_link
-            provided = root / "core.a"
-            if exports([root / "transfer.o"], "nm") - exports([provided], "nm"):
-                partial_link([root / "transfer.o"], root / "native-owner.o",
-                             provided_by=[provided], nm="nm", linker="ld")
-                link.append(str(root / "native-owner.o"))
-            compiler=["cc", *(["-DKERNEL_REGISTRY_TEST"] if registry else []),
-                      "-std=gnu11","-O1","-g","-ffunction-sections","-fdata-sections",
-                      "-Wl,--gc-sections","-fsanitize=address,undefined",
-                      "-I",str(root),"-I",str(repo)]
-            caller=root/"caller.o"
-            subprocess.run([*compiler,"-c",str(repo/"serve/engine/tests/native_owner.c"),
-                            "-o",str(caller)],check=True)
-            # This host fixture supplies its hardware/compute ports explicitly.
-            # Bind those strong C definitions over the library's port exports,
-            # while retaining the one real OS implementation for every other API.
-            ports=exports([caller],"nm")
-            bound=[]
-            for entry in link:
-                if entry.endswith(".a"):
-                    overlap=ports & exports([entry],"nm")
-                    if overlap:
-                        target=root/(Path(entry).stem+"-fixture-ports.a")
-                        subprocess.run(["objcopy",*["--weaken-symbol="+n for n in sorted(overlap)],
-                                        entry,str(target)],check=True)
-                        entry=str(target)
-                bound.append(entry)
-            subprocess.run([*compiler,str(caller),*bound,"-o",str(root/"check")],check=True)
-            subprocess.run([str(root / "check")], check=True)
-
-
-
-
     def test_attention_inventory_requires_every_case_and_complete_argument_metadata(self):
         import importlib
 
@@ -2471,7 +2412,7 @@ except BlockingIOError:sys.exit(7)
             self.assertEqual(json.loads(config.read_text()), dict(offload_oracle=manifest))
             build = root / "build"
             (build / "client").mkdir(parents=True)
-            for name in ["kernel", "oracle", "disk", "client/loadgen", "client/libmodelos_gate.so"]:
+            for name in ["kernel", "oracle", "disk", "client/loadgen"]:
                 (build / name).write_bytes(b"fixture")
             (build / "build-done.json").write_text(
                 json.dumps(
@@ -2625,7 +2566,7 @@ except BlockingIOError:sys.exit(7)
                 base = Path(temp)
                 root = base / "job"
                 root.mkdir()
-                for name in ("disk", "oracle.json", "libmodelos_gate.so", "loadgen", "bzImage"):
+                for name in ("disk", "oracle.json", "loadgen", "bzImage"):
                     (root / name).write_bytes(b"input")
                 (root / "inputs.json").write_text(json.dumps(dict(
                     suite="gpu", boundary="host controller failure classification",
@@ -2875,7 +2816,7 @@ except BlockingIOError:sys.exit(7)
                 out.truncate(11 * (1 << 30))
             build = root / "build"
             (build / "client").mkdir(parents=True)
-            for name in ["kernel", "oracle", "disk", "client/loadgen", "client/libmodelos_gate.so"]:
+            for name in ["kernel", "oracle", "disk", "client/loadgen"]:
                 (build / name).write_text("fixture")
             (build / "build-done.json").write_text(
                 json.dumps(

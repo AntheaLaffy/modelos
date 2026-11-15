@@ -215,7 +215,7 @@ class SceneCopyRoutes(unittest.TestCase):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as directory:
             job = Path(directory)
-            (job / 'libmodelos_gate.so').write_bytes(b'')
+            
             client = job / 'fake-client.py'
             client.write_text(
                 "import json,sys,time\n"
@@ -259,7 +259,7 @@ class SceneCopyRoutes(unittest.TestCase):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as directory:
             job = Path(directory)
-            (job / 'libmodelos_gate.so').write_bytes(b'')
+            
             # The old attempt's success, which must not decide this one.
             (job / 'client-done.json').write_text(json.dumps({'pass_': True}))
             client = job / 'failing-client.py'
