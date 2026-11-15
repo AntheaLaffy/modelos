@@ -12,7 +12,6 @@
 //! That is why they are here rather than in the C policy object, and why the
 //! C that held them was deleted (quote 268: the runtime core in Rust).
 
-use core::ffi::c_void;
 
 /// One tier's measured cost. `latency_ns` is indexed by
 /// `mos_select_variant`, one slot per variant, so a reader never has to learn
@@ -39,9 +38,6 @@ pub struct Request {
 /// `mos_select_variant`: WAIT is not a tier a member can be routed to.
 pub const SELECT_GPU: usize = 1;
 pub const SELECT_CPU: usize = 3;
-
-/// Returned for a null or inconsistent argument, matching the C contract.
-pub const INVALID: i32 = -22;
 /// Returned when the caller's capacity is too small.
 pub const CAPACITY: i32 = -28;
 
@@ -94,44 +90,15 @@ pub fn batch_work(request: &Request, budget: u64, chunk_capacity: u64) -> (u32, 
     (fit as u32, fit)
 }
 
-/// # Safety
-/// `costs` and `variant` must be null or valid for the duration of the call.
-pub unsafe extern "C" fn mos_policy_route_cheapest(
-    _state: *mut c_void,
-    costs: *const Costs,
-    variant: *mut i32,
-) -> i32 {
-    if costs.is_null() || variant.is_null() {
-        return INVALID;
-    }
-    match route_cheapest(Some(unsafe { &*costs })) {
-        Some(v) => {
-            unsafe { variant.write(v as i32) };
-            1
-        }
-        None => 0,
-    }
+/// The cheapest variant with a measured latency, if one has one.
+pub fn route_cheapest_of(costs: &Costs) -> Option<i32> {
+    route_cheapest(Some(costs)).map(|variant| variant as i32)
 }
 
-/// # Safety
-/// `request`, `rows` and `chunk` must be null or valid for the call.
-pub unsafe extern "C" fn mos_policy_batch_work(
-    _state: *mut c_void,
-    request: *const Request,
-    budget: u64,
-    rows: *mut u32,
-    chunk_capacity: u64,
-    chunk: *mut u64,
-) -> i32 {
-    if request.is_null() || rows.is_null() || chunk.is_null() {
-        return INVALID;
-    }
-    let (count, size) = batch_work(unsafe { &*request }, budget, chunk_capacity);
-    unsafe {
-        rows.write(count);
-        chunk.write(size);
-    }
-    1
+/// The rows and their byte length when `request` is batched into `budget`
+/// with `chunk_capacity` to grow the chunk to.
+pub fn batch_work_of(request: &Request, budget: u64, chunk_capacity: u64) -> (u32, u64) {
+    batch_work(request, budget, chunk_capacity)
 }
 
 /// What the queue holds, as `fill` sees it. A model's queue is the Requests
@@ -241,56 +208,20 @@ pub fn plan(queue: &Queue, request: &Request, budget: u64, chunk_capacity: u64) 
     }
 }
 
-/// # Safety
-/// `queue` and `rows`/`row_bytes` must be null or valid for the call.
-pub unsafe extern "C" fn mos_policy_fill(
-    _state: *mut c_void,
-    queue: *const Queue,
-    requests: *mut u32,
-    rows: *mut u64,
-) -> i32 {
-    if queue.is_null() || rows.is_null() {
-        return INVALID;
-    }
-    let (count, bytes) = fill(unsafe { &*queue });
-    unsafe {
-        if !requests.is_null() {
-            requests.write(count);
-        }
-        rows.write(bytes);
-    }
-    1
+/// The Requests and rows a queue holds.
+pub fn fill_of(queue: &Queue) -> (u32, u64) {
+    fill(queue)
 }
 
-/// # Safety
-/// `seen` must be null or valid; `costs` must be valid and writable.
-pub unsafe extern "C" fn mos_policy_observe(
-    costs: *mut Costs,
-    seen: *const Observation,
-    slot: u32,
-) -> i32 {
-    if costs.is_null() || seen.is_null() {
-        return INVALID;
-    }
-    unsafe { (*costs).observe(&*seen, slot as usize) };
-    1
+/// Record one observation of `slot` in `costs`.
+pub fn observe_into(costs: &mut Costs, seen: &Observation, slot: u32) {
+    costs.observe(seen, slot as usize);
 }
 
-/// # Safety
-/// `queue`, `request` and `out` must be null or valid for the call.
-pub unsafe extern "C" fn mos_policy_plan(
-    _state: *mut c_void,
-    queue: *const Queue,
-    request: *const Request,
-    budget: u64,
-    chunk_capacity: u64,
-    out: *mut Plan,
-) -> i32 {
-    if queue.is_null() || request.is_null() || out.is_null() {
-        return INVALID;
-    }
-    unsafe { out.write(plan(&*queue, &*request, budget, chunk_capacity)) };
-    1
+/// The plan for this queue and request at `budget`, with `chunk_capacity` to
+/// grow the chunk to.
+pub fn plan_of(queue: &Queue, request: &Request, budget: u64, chunk_capacity: u64) -> Plan {
+    plan(queue, request, budget, chunk_capacity)
 }
 
 #[cfg(test)]
@@ -376,6 +307,29 @@ mod hook_tests {
         Queue { waiting, rows, capacity }
     }
 
+    fn costs(latencies: [u64; 4]) -> Costs {
+        Costs { latency_ns: latencies, ..Costs::default() }
+    }
+    #[test]
+    fn each_policy_hook_answers_the_function_it_names() {
+        // The five hooks are the policy's public surface; each must return
+        // what the function under it returns, since that function is the one
+        // the owner and the tests reason about.
+        let held = queue(3, 6, 8);
+        assert_eq!(fill_of(&held), fill(&held));
+        let request = Request { work: 2, ..Request::default() };
+        assert_eq!(batch_work_of(&request, 8, 8), batch_work(&request, 8, 8));
+        assert_eq!(
+            plan_of(&held, &request, 8, 8),
+            plan(&held, &request, 8, 8)
+        );
+        let mut table = costs([5, 4, 0, 0]);
+        let seen = Observation { elapsed_ns: 40, busy_ns: 0, tokens: 4 };
+        observe_into(&mut table, &seen, 0);
+        assert_eq!(table.latency_ns[0], 10, "40 ns over 4 tokens");
+        assert_eq!(route_cheapest_of(&costs([5, 4, 0, 0])), Some(1));
+    }
+
     #[test]
     fn fill_takes_what_fits_and_leaves_the_rest() {
         // Four Requests wanting three rows each, room for six rows: two fit.
@@ -448,14 +402,5 @@ mod hook_tests {
         assert_eq!(plan, Plan::default());
     }
 
-    #[test]
-    fn the_c_entries_report_a_null_argument() {
-        let mut rows = 0u64;
-        let mut counts = 0u32;
-        unsafe {
-            assert_eq!(mos_policy_fill(core::ptr::null_mut(), core::ptr::null(), &mut counts, &mut rows), INVALID);
-            assert_eq!(mos_policy_observe(core::ptr::null_mut(), core::ptr::null(), 0), INVALID);
-            assert_eq!(mos_policy_plan(core::ptr::null_mut(), core::ptr::null(), core::ptr::null(), 0, 0, core::ptr::null_mut()), INVALID);
-        }
-    }
+
 }
