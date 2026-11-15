@@ -46,7 +46,14 @@ impl<'a> Model<'a> {
     pub fn prompt(&self)->&Prompt<'a> {&self.prompt}
     pub fn live(&self)->&Live {&self.live}
     pub fn experts(&self)->&Experts<'a> {&self.experts}
-    pub fn slot_address(&self,slot:u32,address:u64)->Result<u64,i32> {
-        slots::address(self.slot_data,&self.live,slot,address)
+    /// Bind the selected state slot to the Engine's retained Object leases.
+    /// Slot0 obeys the same complete-span/actual-generation checks as others.
+    pub fn bind_slot<'b>(&'b self,slot:u32,objects:&'b[crate::image::BankObject<'b>])
+        ->Result<crate::image::BankBinding<'b>,i32> {
+        crate::image::BankBinding::new(slots::bank(self.slot_data,&self.live,slot)?,objects)
+    }
+    /// Metadata only, for the Engine to reserve/initialize the declared banks.
+    pub fn slot_schema(&self,slot:u32)->Result<crate::memory::state::Bank<'_>,i32>{
+        slots::bank(self.slot_data,&self.live,slot)
     }
 }
