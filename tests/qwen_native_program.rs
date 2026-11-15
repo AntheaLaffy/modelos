@@ -210,10 +210,27 @@ fn actual(counts: &[u32], sample: bool) {
             count,
         })
         .collect();
-    let kv_slots = 1 + work
+    let prompt_lengths: Vec<u32> = work
         .iter()
-        .map(|w| u64::from(w.position + w.count))
-        .sum::<u64>();
+        .map(|w| model_owner::prompt_length(*w, !sample))
+        .collect();
+    let kv_slots = 1 + prompt_lengths.iter().map(|n| u64::from(n + 1)).sum::<u64>();
+    let tensor_bytes = (kv_slots * kv * 2 + 255) & !255;
+    let mut kv_pool = memory::state::kv::KvPool::<1024>::allocate(
+        &mut owner.memory,
+        memory::Tier::Vram,
+        (tensor_bytes * 2 * u64::from(facts.layers) + 4095) & !4095,
+        2 << 20,
+        (kv_slots - 1) as u32,
+        1,
+    )
+    .unwrap();
+    let kv_map = owner.map_object(kv_pool.object(), 0x9800000000);
+    let mut kv_scratch = Scratch {
+        base: kv_map.virtual_address(),
+        bytes: kv_map.bytes(),
+        used: 0,
+    };
     let mut layers = Vec::new();
     for i in 0..facts.layers {
         let w = model.layer(i).unwrap();
@@ -222,8 +239,8 @@ fn actual(counts: &[u32], sample: bool) {
             qkv_weight: w.qkv.address,
             q_norm: w.query_norm.address,
             k_norm: w.key_norm.address,
-            k: scratch.take(kv_slots * kv * 2),
-            v: scratch.take(kv_slots * kv * 2),
+            k: kv_scratch.take(kv_slots * kv * 2),
+            v: kv_scratch.take(kv_slots * kv * 2),
             output_weight: w.output.address,
             post_norm: w.output_norm.address,
             gate_up_weight: w.gate_up.address,
@@ -322,7 +339,7 @@ fn actual(counts: &[u32], sample: bool) {
         segment: 0,
         bindings: 7,
     };
-    let operands = [&work_map, &token_map];
+    let operands = [&work_map, &token_map, &kv_map];
     let (mut kernels, mut copies) = (0, 0);
     let mut sink = |op: Op<'_>| {
         match op {
@@ -430,7 +447,9 @@ fn actual(counts: &[u32], sample: bool) {
             qwen3::program::Product::Hidden(f.hidden)
         );
     }
-    let mut retained = vec![&weights, &rotary, &frame, &local_map, &work_map, &token_map];
+    let mut retained = vec![
+        &weights, &rotary, &frame, &local_map, &work_map, &token_map, &kv_map,
+    ];
     retained.extend(code.iter());
     let submissions = [unsafe { compiled.submission(&retained) }.unwrap()];
     let mut fifo = [0u64; 4];
@@ -519,20 +538,25 @@ fn actual(counts: &[u32], sample: bool) {
         }
         .unwrap()
     };
-    let prompt_words = usize::try_from(u64::from(facts.sequence) * u64::from(facts.batch)).unwrap();
-    let prompt_bytes = prompt_words * 4
-        + facts.batch as usize * std::mem::size_of::<modelos_core::engine::model::InputSlot>();
+    let input_arena_layout =
+        modelos_core::engine::model::InputsLayout::new(facts.sequence, facts.batch as usize)
+            .unwrap();
+    let prompt_bytes = input_arena_layout.bytes;
     let prompt_map = owner.map_in(memory::Tier::Ram, 0xc000000000, prompt_bytes as u64);
-    let mut prompt_cells = vec![0u32; prompt_words];
-    let mut prompt_slots =
-        vec![modelos_core::engine::model::InputSlot::EMPTY; facts.batch as usize];
+    let mut prompt_cells = vec![0u64; prompt_bytes.div_ceil(8)];
     retained.push(&prompt_map);
+    // Actual ObjectMemory allocation/pins and PTE mapping, but physical pool
+    // initialization, its CPU alias and device/MMU visibility are EMULATED.
+    let mut kv_source =
+        unsafe { memory::state::kv::PoolSource::after_pool_init(&mut owner.memory, &mut kv_pool) }
+            .unwrap();
     let inputs = unsafe {
         modelos_core::engine::model::Inputs::after_mapping(
             MappedRange::new(&prompt_map, 0, prompt_bytes as u64).unwrap(),
             &mut prompt_cells,
-            &mut prompt_slots,
             facts.sequence,
+            facts.batch as usize,
+            &mut kv_source,
         )
     }
     .unwrap();
@@ -546,32 +570,23 @@ fn actual(counts: &[u32], sample: bool) {
     let input_cells: Vec<_> = (0..input_layout.bytes)
         .map(|_| UnsafeCell::new(0xa5u8))
         .collect();
+    // Expected logical IDs follow the SAME broker's admission order, including
+    // its page granularity; these tables are observations, never reservations.
     let mut next_slot = 1u32;
     let slot_tables: Vec<Vec<u32>> = work
         .iter()
         .map(|w| {
-            let slots: Vec<_> = (next_slot..next_slot + w.position + w.count).collect();
-            next_slot += w.position + w.count;
-            slots
-        })
-        .collect();
-    let assignments: Vec<_> = work
-        .iter()
-        .zip(&slot_tables)
-        .map(|(w, slots)| {
-            unsafe {
-                qwen3::native::metadata::KvAssignment::after_reservation(
-                    w.handle, w.request, slots, &work_map,
-                )
-            }
-            .unwrap()
+            let demand = model_owner::prompt_length(*w, !sample) + 1;
+            let start = next_slot;
+            next_slot += demand.div_ceil(1) * 1;
+            (start..start + demand).collect()
         })
         .collect();
     let native_inputs = unsafe {
         modelos_core::engine::model::NativeInputs::after_mapping(
             MappedRange::new(&input_map, 0, input_layout.bytes).unwrap(),
             &input_cells,
-            &assignments,
+            &kv_map,
         )
     }
     .unwrap();
@@ -663,7 +678,10 @@ fn actual(counts: &[u32], sample: bool) {
         .iter()
         .all(|&b| b == 0));
     drop(native_inputs);
-    drop(assignments);
+    drop(kv_source);
+    assert_eq!(kv_pool.token_stats().allocated, 0);
+    owner.unmap(kv_map);
+    kv_pool.retire(&mut owner.memory).ok().unwrap();
     owner.retire(input_map);
     owner.retire(token_map);
     owner.retire(prompt_map);

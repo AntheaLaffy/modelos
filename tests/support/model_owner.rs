@@ -42,6 +42,13 @@ fn activation_with_id(id: u64) -> Step<'static, 1> {
 // Activation's code/weights/initial values and CPU alias-to-Mapping relation
 // are emulated by the caller. A completed CPU fixture Step is NOT a device
 // initialization receipt. These cases qualify the Rust call path only.
+pub fn prompt_length(w: Work, hidden: bool) -> u32 {
+    if w.count == 1 && w.position > 0 {
+        w.position
+    } else {
+        w.position + w.count + u32::from(hidden)
+    }
+}
 pub fn drive<'a>(
     binding: Binding<'a>,
     image: Image,
@@ -102,11 +109,7 @@ pub fn drive_with_rejected<'a>(
         Ok(quantum)
     );
     for (w, scheduler) in round.work.iter().zip(scheduled.iter_mut()) {
-        let len = if w.count == 1 && w.position > 0 {
-            w.position
-        } else {
-            w.position + w.count + u32::from(hidden)
-        };
+        let len = prompt_length(*w, hidden);
         scheduler.count = len;
         let mut prompt: Vec<_> = (0..len).map(|i| (i + 7) % image.bounds().vocab).collect();
         let admission = Work {
@@ -119,6 +122,22 @@ pub fn drive_with_rejected<'a>(
         prompt.fill(0);
         assert_eq!(gpu.owned_prompt(*w).unwrap(), &owned);
         assert_eq!(gpu.reserve(admission, &prompt, 1), Err(Error::State));
+        if w.position > 0 {
+            let n = w.position as usize;
+            let version = modelos_core::memory::state::Version {
+                epoch: 1,
+                position: n as u64,
+                history: [
+                    if n < 2 { -1 } else { owned[n - 2] as i32 },
+                    owned[n - 1] as i32,
+                ],
+                valid: 1,
+                reserved: 0,
+            };
+            // Explicit simulated restore of prior KV rows; metadata never stands
+            // in for a physical copy or the actual copy/MMU visibility fence.
+            unsafe { gpu.restore_request_prefix(*w, &version, &activation()) }.unwrap();
+        }
     }
 
     let mut wrong_phase = round;
@@ -179,8 +198,15 @@ pub fn drive_with_rejected<'a>(
         Err(Error::Invalid)
     );
     assert!(gpu.current_program().is_none());
+    let initial: Vec<_> = round
+        .work
+        .iter()
+        .map(|w| gpu.request_version(*w).unwrap())
+        .collect();
     let mut previous = 0;
-    for pass in 0..2 {
+    // Cancelled whole Step, malformed final result, then a successful retry.
+    // Every rejected attempt retains the same consumed prefix until drain.
+    for pass in 0..if sampled { 3 } else { 2 } {
         if pass != 0 {
             unsafe { gpu.queue_round(round) }.unwrap();
         }
@@ -194,56 +220,75 @@ pub fn drive_with_rejected<'a>(
         assert!(info.key.bindings > previous);
         previous = info.key.bindings;
         assert!(gpu.descriptor_bytes().unwrap().len() > 384);
+        if pass == 0 {
+            gpu.cancel_step().unwrap();
+        }
         assert_eq!(gpu.poll_batch(&mut out), Ok(false));
         assert!(out.iter().all(|&t| t == u32::MAX));
+        for (w, v) in round.work.iter().zip(&initial) {
+            assert_eq!(gpu.request_version(*w).unwrap(), *v);
+        }
         assert_eq!(Engine::unload(&mut gpu), Err(Error::State));
         assert_eq!(unsafe { gpu.queue_round(round) }, Err(Error::State));
-        // Channel::post overwrites an old success word before the new post.
         assert_ne!(unsafe { std::ptr::read_volatile(signal.get()) }, 91);
         for (i, cell) in tokens.iter().enumerate() {
             unsafe { std::ptr::write_volatile(cell.get(), (17 + i) as i64) }
         }
-        unsafe { std::ptr::write_volatile(signal.get(), 91) };
-        assert_eq!(gpu.poll_batch(&mut out), Ok(true));
-        assert!(gpu.current_program().is_none());
-        let hidden = match round.plan {
-            modelos_core::engine::model::Plan::Native { sample, .. } => !sample,
-            modelos_core::engine::model::Plan::Vllm { greedy, .. } => greedy.is_none(),
-        };
-        if hidden {
-            assert!(out.iter().all(|&t| t == 0)); // Core ignores nonfinal prompt cells.
-        } else {
-            assert_eq!(
-                out,
-                (0..round.work.len())
-                    .map(|i| 17 + i as u32)
-                    .collect::<Vec<_>>()
-            );
+        if pass == 1 && sampled {
+            unsafe {
+                std::ptr::write_volatile(
+                    tokens[round.work.len() - 1].get(),
+                    i64::from(image.bounds().vocab),
+                )
+            };
         }
-        out.fill(u32::MAX);
-        println!("actual Engine ModelGpu pass{pass}: Image-key{}/{} original kernels/roots{}/copies{}, exact Work, one Step/post; CPU-emulated output/fence",info.key.program,info.kernels,info.roots,info.copies);
-    }
-    let sampled = match round.plan {
-        modelos_core::engine::model::Plan::Native { sample, .. } => sample,
-        modelos_core::engine::model::Plan::Vllm { greedy, .. } => greedy.is_some(),
-    };
-    if sampled {
-        unsafe { gpu.queue_round(round) }.unwrap();
-        assert_eq!(
-            gpu.submit_batch(round.phase, &scheduled, &mut out),
-            Ok(false)
-        );
-        unsafe {
-            std::ptr::write_volatile(
-                tokens[round.work.len() - 1].get(),
-                i64::from(image.bounds().vocab),
+        unsafe { std::ptr::write_volatile(signal.get(), 91) };
+        if pass == 0 || pass == 1 && sampled {
+            assert_eq!(
+                gpu.poll_batch(&mut out),
+                Err(if pass == 0 {
+                    Error::State
+                } else {
+                    Error::Engine
+                })
             );
-            std::ptr::write_volatile(signal.get(), 91)
-        };
-        assert_eq!(gpu.poll_batch(&mut out), Err(Error::Engine));
-        assert!(out.iter().all(|&v| v == u32::MAX));
+            assert!(out.iter().all(|&t| t == u32::MAX));
+            for (w, v) in round.work.iter().zip(&initial) {
+                assert_eq!(gpu.request_version(*w).unwrap(), *v);
+            }
+        } else {
+            assert_eq!(gpu.poll_batch(&mut out), Ok(true));
+            if hidden {
+                assert!(out.iter().all(|&t| t == 0));
+            } else {
+                assert_eq!(
+                    out,
+                    (0..round.work.len())
+                        .map(|i| 17 + i as u32)
+                        .collect::<Vec<_>>()
+                );
+            }
+            for (w, v) in round.work.iter().zip(&initial) {
+                let committed = gpu.request_version(*w).unwrap();
+                assert_eq!(committed.position, u64::from(w.position + w.count));
+                assert_eq!(committed.epoch, v.epoch + 1);
+                let prompt = gpu.owned_prompt(*w).unwrap();
+                let n = (w.position + w.count) as usize;
+                let expected = if w.position as usize >= prompt.len() {
+                    [v.history[1], w.token as i32]
+                } else {
+                    [
+                        if n < 2 { -1 } else { prompt[n - 2] as i32 },
+                        prompt[n - 1] as i32,
+                    ]
+                };
+                assert_eq!(committed.history, expected); // NOT sampled 17+i.
+            }
+        }
         assert!(gpu.current_program().is_none());
+        println!("actual Native Memory begin/drain/abort-or-batchCommit pass{pass}: Image-key{} batch{}; simulated device fence/output",key.layout,round.work.len());
     }
+    assert_eq!(unsafe { gpu.queue_round(round) }, Err(Error::Stale));
     for w in round.work {
         gpu.release(*w).unwrap();
         assert!(gpu.owned_prompt(*w).is_err());

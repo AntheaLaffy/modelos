@@ -211,6 +211,22 @@ fn actual(shape: Shape, sample: bool) {
         used: 0,
         bytes: work_map.bytes(),
     };
+    let cache_bytes = 512u64 * 16 * 8 * 128 * 2 * 2;
+    let mut kv_pool = memory::state::kv::KvPool::<1024>::allocate(
+        &mut owner.memory,
+        memory::Tier::Vram,
+        cache_bytes * u64::from(model.facts().layers),
+        2 << 20,
+        512 * 16,
+        16,
+    )
+    .unwrap();
+    let kv_map = owner.map_object(kv_pool.object(), 0x9800000000);
+    let mut kv_scratch = Scratch {
+        base: kv_map.virtual_address(),
+        bytes: kv_map.bytes(),
+        used: 0,
+    };
     let hidden_bytes = u64::from(rows) * u64::from(dimensions.hidden) * 2;
     let ids = scratch.take(u64::from(rows) * 4);
     let positions = scratch.take(u64::from(rows) * 8);
@@ -250,7 +266,7 @@ fn actual(shape: Shape, sample: bool) {
             } else {
                 workspace.query
             },
-            cache: scratch.take(512 * 16 * 8 * 128 * 2 * 2),
+            cache: kv_scratch.take(cache_bytes),
             cache_blocks: 512,
             output: if grouped {
                 scratch.take(attention_plan.query_output_bytes)
@@ -512,7 +528,9 @@ fn actual(shape: Shape, sample: bool) {
         at = (word(12) as u64) << 8;
     }
     assert_eq!(traversed, expected);
-    let mut retained = vec![&weights, &rotary, &frame, &local_map, &work_map, &token_map];
+    let mut retained = vec![
+        &weights, &rotary, &frame, &local_map, &work_map, &token_map, &kv_map,
+    ];
     retained.extend(code.iter());
     assert!(unsafe { compiled.submission(&[&frame]) }.is_err());
     let submissions = [unsafe { compiled.submission(&retained) }.unwrap()];
@@ -596,20 +614,25 @@ fn actual(shape: Shape, sample: bool) {
         }
         .unwrap()
     };
-    let prompt_words = usize::try_from(u64::from(facts.sequence) * u64::from(facts.batch)).unwrap();
-    let prompt_bytes = prompt_words * 4
-        + facts.batch as usize * std::mem::size_of::<modelos_core::engine::model::InputSlot>();
+    let input_arena_layout =
+        modelos_core::engine::model::InputsLayout::new(facts.sequence, facts.batch as usize)
+            .unwrap();
+    let prompt_bytes = input_arena_layout.bytes;
     let prompt_map = owner.map_in(memory::Tier::Ram, 0xc000000000, prompt_bytes as u64);
-    let mut prompt_cells = vec![0u32; prompt_words];
-    let mut prompt_slots =
-        vec![modelos_core::engine::model::InputSlot::EMPTY; facts.batch as usize];
+    let mut prompt_cells = vec![0u64; prompt_bytes.div_ceil(8)];
     retained.push(&prompt_map);
+    // Actual ObjectMemory allocation/pins and PTE mapping, but physical pool
+    // initialization, its CPU alias and device/MMU visibility are EMULATED.
+    let mut kv_source =
+        unsafe { memory::state::kv::PoolSource::after_pool_init(&mut owner.memory, &mut kv_pool) }
+            .unwrap();
     let inputs = unsafe {
         modelos_core::engine::model::Inputs::after_mapping(
             MappedRange::new(&prompt_map, 0, prompt_bytes as u64).unwrap(),
             &mut prompt_cells,
-            &mut prompt_slots,
             facts.sequence,
+            facts.batch as usize,
+            &mut kv_source,
         )
     }
     .unwrap();
@@ -618,27 +641,16 @@ fn actual(shape: Shape, sample: bool) {
             .unwrap();
     let paged_map = owner.map_in(memory::Tier::Ram, 0xd000000000, paged_layout.bytes as u64);
     let mut paged_words = vec![0u64; paged_layout.bytes.div_ceil(8)];
-    let mut next_page = 0u32;
+    // Expected logical IDs follow the SAME broker's admission order, including
+    // its page granularity; these tables are observations, never reservations.
+    let mut next_slot = 1u32;
     let slot_tables: Vec<Vec<u32>> = work
         .iter()
         .map(|w| {
-            let end = w.position + w.count;
-            let pages = end.div_ceil(16);
-            let start = next_page * 16 + 1;
-            next_page += pages;
-            (start..start + end).collect()
-        })
-        .collect();
-    let assignments: Vec<_> = work
-        .iter()
-        .zip(&slot_tables)
-        .map(|(w, slots)| {
-            unsafe {
-                qwen3::native::metadata::KvAssignment::after_reservation(
-                    w.handle, w.request, slots, &work_map,
-                )
-            }
-            .unwrap()
+            let demand = model_owner::prompt_length(*w, !sample) + 1;
+            let start = next_slot;
+            next_slot += demand.div_ceil(16) * 16;
+            (start..start + demand).collect()
         })
         .collect();
     let paged_inputs = unsafe {
@@ -647,70 +659,39 @@ fn actual(shape: Shape, sample: bool) {
             &mut paged_words,
             shape,
             facts.layers as usize,
-            &assignments,
+            &kv_map,
         )
     }
     .unwrap();
     retained.push(&paged_map);
     let reject = matches!(shape, Shape::Decode { .. } | Shape::ChunkedPrefill { .. });
-    let stale_map = owner.map_in(memory::Tier::Ram, 0xe000000000, paged_layout.bytes as u64);
-    let permuted_map = owner.map_in(memory::Tier::Ram, 0xf000000000, paged_layout.bytes as u64);
-    let mut stale_words = vec![0xa5a5a5a5a5a5a5a5u64; paged_layout.bytes.div_ceil(8)];
-    let mut permuted_words = stale_words.clone();
-    let stale_assignments: Vec<_> = work
-        .iter()
-        .zip(&slot_tables)
-        .enumerate()
-        .map(|(i, (w, slots))| {
-            unsafe {
-                qwen3::native::metadata::KvAssignment::after_reservation(
-                    Handle {
-                        generation: w.handle.generation + u32::from(i == 0),
-                        ..w.handle
-                    },
-                    w.request,
-                    slots,
-                    &work_map,
-                )
-            }
-            .unwrap()
-        })
-        .collect();
-    let mut permuted_tables = slot_tables.clone();
-    permuted_tables[0].swap(0, 1);
-    let permuted_assignments: Vec<_> = work
-        .iter()
-        .zip(&permuted_tables)
-        .map(|(w, slots)| {
-            unsafe {
-                qwen3::native::metadata::KvAssignment::after_reservation(
-                    w.handle, w.request, slots, &work_map,
-                )
-            }
-            .unwrap()
-        })
-        .collect();
-    let stale_inputs = unsafe {
+    let layer_map = owner.map_in(memory::Tier::Ram, 0xe000000000, paged_layout.bytes as u64);
+    let missing_map = owner.map_in(memory::Tier::Ram, 0xf000000000, paged_layout.bytes as u64);
+    let mut layer_words = vec![0xa5a5a5a5a5a5a5a5u64; paged_layout.bytes.div_ceil(8)];
+    let mut missing_words = layer_words.clone();
+    let layer_inputs = unsafe {
         modelos_core::engine::model::VllmInputs::after_mapping(
-            MappedRange::new(&stale_map, 0, paged_layout.bytes as u64).unwrap(),
-            &mut stale_words,
+            MappedRange::new(&layer_map, 0, paged_layout.bytes as u64).unwrap(),
+            &mut layer_words,
             shape,
-            facts.layers as usize,
-            &stale_assignments,
+            1,
+            &kv_map,
         )
     }
     .unwrap();
-    let permuted_inputs = unsafe {
+    let missing_inputs = unsafe {
         modelos_core::engine::model::VllmInputs::after_mapping(
-            MappedRange::new(&permuted_map, 0, paged_layout.bytes as u64).unwrap(),
-            &mut permuted_words,
+            MappedRange::new(&missing_map, 0, paged_layout.bytes as u64).unwrap(),
+            &mut missing_words,
             shape,
             facts.layers as usize,
-            &permuted_assignments,
+            &kv_map,
         )
     }
     .unwrap();
-    retained.extend([&stale_map, &permuted_map]);
+    // First frame has insufficient layer-view capacity; second mapping is not
+    // retained by the Binding. Both must refuse BEFORE writing the input frame.
+    retained.push(&layer_map);
     let activation = model_owner::activation();
     let readback = unsafe {
         modelos_core::engine::model::Readback::after_mapping(
@@ -754,7 +735,7 @@ fn actual(shape: Shape, sample: bool) {
         },
     };
     let rejected: Vec<_> = if reject {
-        [&stale_inputs, &permuted_inputs]
+        [&layer_inputs, &missing_inputs]
             .into_iter()
             .map(|inputs| modelos_core::engine::model::Round {
                 plan: modelos_core::engine::model::Plan::Vllm {
@@ -779,19 +760,20 @@ fn actual(shape: Shape, sample: bool) {
         &rejected,
     );
     drop(rejected);
-    drop(stale_inputs);
-    drop(permuted_inputs);
-    drop(stale_assignments);
-    drop(permuted_assignments);
-    assert!(stale_words.iter().all(|&value| value == 0xa5a5a5a5a5a5a5a5));
-    assert!(permuted_words
+    drop(layer_inputs);
+    drop(missing_inputs);
+    assert!(layer_words.iter().all(|&value| value == 0xa5a5a5a5a5a5a5a5));
+    assert!(missing_words
         .iter()
         .all(|&value| value == 0xa5a5a5a5a5a5a5a5));
-    owner.retire(stale_map);
-    owner.retire(permuted_map);
+    owner.retire(layer_map);
+    owner.retire(missing_map);
     println!("actual8B owner input {shape:?}: wire{}B/fullframe{}B, original paged serializer + charged CPU layers, rejected{}; CPU only",paged_layout.wire.bytes,paged_layout.bytes,if reject{2}else{0});
     drop(paged_inputs);
-    drop(assignments);
+    drop(kv_source);
+    assert_eq!(kv_pool.token_stats().allocated, 0);
+    owner.unmap(kv_map);
+    kv_pool.retire(&mut owner.memory).ok().unwrap();
     let bytes = unsafe {
         std::slice::from_raw_parts(paged_words.as_ptr().cast::<u8>(), paged_layout.bytes)
     };
