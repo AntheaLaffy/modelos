@@ -303,6 +303,162 @@ fn drain_exchange(
 fn actual() {
     let data = current();
     let model = flash::Model::parse(&data).unwrap();
+    // Actual cold-parts descriptors with synthetic CPU fixture device IDs.
+    // The common Image planner consumes Graph, not a family-specific build.
+    use modelos_core::image::{BootSegment, GraphBank, GraphSource, ModelSource};
+    let mut parts = File::open("/workspaces/core/mtp-build/model-disks/flash-parts.raw").unwrap();
+    let mut head = [0u8; 512];
+    parts.read_exact(&mut head).unwrap();
+    let u = |at| u64::from_le_bytes(head[at..at + 8].try_into().unwrap());
+    let total = u(16);
+    let source_bytes = u(24);
+    assert_eq!(total, parts.metadata().unwrap().len());
+    let programs = BootSegment {
+        kind: 7,
+        device: 17,
+        physical: 0,
+        bytes: u(40),
+        sector: u(32) / 512,
+        crc: u32::from_le_bytes(head[64..68].try_into().unwrap()),
+        source_device: 0,
+    };
+    let initializer = BootSegment {
+        kind: 8,
+        device: 17,
+        physical: 0,
+        bytes: u(56),
+        sector: u(48) / 512,
+        crc: u32::from_le_bytes(head[68..72].try_into().unwrap()),
+        source_device: 11,
+    };
+    let source = ModelSource::Graph {
+        programs,
+        initializer,
+        source_device: 11,
+    };
+    let plan = model.activation(source, total, source_bytes).unwrap();
+    assert_eq!(plan.source(), source);
+    assert!(std::ptr::eq(plan.directory(), model.image()));
+    assert_eq!(
+        plan.load_count(),
+        model.image().program_banks()
+            + model.image().tensors.spans()
+            + model.image().controls().spans()
+    );
+    let mut kinds = [0u32; 3];
+    let mut disk = [0u64; 2];
+    let mut zero = 0u64;
+    for index in 0..plan.load_count() {
+        let load = plan.load(index).unwrap();
+        let bytes = match load.bank {
+            GraphBank::Program(i) => {
+                kinds[0] += 1;
+                let b = model.image().bank(i).unwrap();
+                assert_eq!(load.destination_offset, 0);
+                assert_eq!(
+                    load.source,
+                    GraphSource::Disk {
+                        device: 17,
+                        range: modelos_core::image::FileRange {
+                            offset: programs.sector * 512 + b.source,
+                            bytes: b.bytes
+                        }
+                    }
+                );
+                b.bytes
+            }
+            GraphBank::Tensor(i) => {
+                kinds[1] += 1;
+                model.image().tensors.bank(i).unwrap().bytes
+            }
+            GraphBank::Control(i) => {
+                kinds[2] += 1;
+                model.image().controls().bank(i).unwrap().bytes
+            }
+        };
+        assert!(load.destination_offset <= bytes && load.bytes <= bytes - load.destination_offset);
+        match load.source {
+            GraphSource::Zero => zero += load.bytes,
+            GraphSource::Disk { device, range } => {
+                assert_eq!(load.bytes, range.bytes);
+                let (slot, capacity) = if device == 17 {
+                    (0, total)
+                } else {
+                    assert_eq!(device, 11);
+                    (1, source_bytes)
+                };
+                assert!(range.offset <= capacity && range.bytes <= capacity - range.offset);
+                disk[slot] += range.bytes;
+            }
+        }
+    }
+    assert!(plan.load(plan.load_count()).is_err());
+    assert!(kinds.iter().all(|&n| n > 0));
+    assert!(zero > 0 && disk[0] > 0 && disk[1] > 0);
+    println!("actual Flash Graph activation metadata: loads{:?}/zero{zero}B/parts{}B/source{}B; one source/initializer plan, NO allocation/transfer/Ready",kinds,disk[0],disk[1]);
+    let graph = |programs, initializer, source_device| ModelSource::Graph {
+        programs,
+        initializer,
+        source_device,
+    };
+    for bad in [
+        ModelSource::Native { image: initializer },
+        graph(
+            BootSegment {
+                bytes: programs.bytes + 512,
+                ..programs
+            },
+            initializer,
+            11,
+        ),
+        graph(
+            programs,
+            BootSegment {
+                bytes: initializer.bytes - 512,
+                ..initializer
+            },
+            11,
+        ),
+        graph(
+            BootSegment {
+                physical: 4096,
+                ..programs
+            },
+            initializer,
+            11,
+        ),
+        graph(
+            programs,
+            BootSegment {
+                device: 18,
+                ..initializer
+            },
+            11,
+        ),
+        graph(programs, initializer, 17),
+        graph(programs, initializer, 0),
+        graph(
+            programs,
+            BootSegment {
+                sector: programs.sector,
+                ..initializer
+            },
+            11,
+        ),
+        graph(
+            BootSegment {
+                sector: u64::MAX,
+                ..programs
+            },
+            initializer,
+            11,
+        ),
+    ] {
+        assert!(model.activation(bad, total, source_bytes).is_err());
+    }
+    assert!(model.activation(source, total - 512, source_bytes).is_err());
+    assert!(model.activation(source, total, source_bytes - 512).is_err());
+    drop(plan);
     let prompt = model.prompt();
     let g = prompt.weights().geometry().unwrap();
     let mut owner = Owner::new();
