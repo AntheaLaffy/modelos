@@ -17,7 +17,13 @@ extern "C" {
     /// slots.
     fn mos_text_init(json: *const u8, bytes: usize, slots: usize, binding: usize) -> i32;
     /// The encoder's wire for a whole body, written into `output`.
-    fn mos_text_http_prepare(body: *const u8, bytes: usize, output: *mut u8, capacity: usize, binding: usize) -> i32;
+    fn mos_text_http_prepare(
+        body: *const u8,
+        bytes: usize,
+        output: *mut u8,
+        capacity: usize,
+        binding: usize,
+    ) -> i32;
     /// Adopt a prepared wire, giving each row its decoder slot; the slot is
     /// written back into the row's first word, one based.
     fn mos_text_http_adopt(wire: *mut u8, bytes: usize, binding: usize) -> i32;
@@ -72,7 +78,13 @@ pub fn open(body: &[u8], wire: &mut [u32], binding: usize) -> Result<u32> {
     // Safety: `body` is readable for its length and `wire` is writable for
     // `bytes`, which is what both entries state.
     let prepared = unsafe {
-        mos_text_http_prepare(body.as_ptr(), body.len(), wire.as_mut_ptr().cast(), bytes, binding)
+        mos_text_http_prepare(
+            body.as_ptr(),
+            body.len(),
+            wire.as_mut_ptr().cast(),
+            bytes,
+            binding,
+        )
     };
     if prepared < 0 {
         return Err(status_of(prepared));
@@ -150,8 +162,8 @@ mod heap {
     static BYTES: AtomicUsize = AtomicUsize::new(0);
     /// Offset of the first free block, or 0 when the heap is empty.
     static FIRST: AtomicUsize = AtomicUsize::new(0);
-    /// The object the heap lives in, so nothing hands it back.
-    static OBJECT: AtomicUsize = AtomicUsize::new(0);
+    /// Original backing and pin, retained while any heap allocation exists.
+    static mut STORAGE: Option<crate::platform::objects::RamBuffer> = None;
 
     /// Take the heap's backing from the role's pool, once.
     ///
@@ -162,25 +174,27 @@ mod heap {
         if BYTES.load(Ordering::Acquire) != 0 {
             return Ok(());
         }
-        // Safety: one owner core, and this runs before any allocation.
-        let id = unsafe { crate::platform::objects::ram_alloc(0, bytes, 4096) }
-            .map_err(|_| crate::Error::Capacity)?;
-        // Safety: the object is live and `bytes` long.
-        let base = unsafe { crate::platform::objects::ram_address(id, bytes) };
-        if base.is_null() {
+        let length = usize::try_from(bytes).map_err(|_| crate::Error::Capacity)?;
+        if length <= HEAD || length > isize::MAX as usize {
             return Err(crate::Error::Capacity);
         }
-        let length = bytes as usize;
-        if length <= HEAD {
-            return Err(crate::Error::Capacity);
+        // One owner, before allocation. CPU accesses use this original pin's
+        // direct-map pointer; a physical DMA address is never a CPU pointer.
+        let held = unsafe { crate::platform::objects::RamBuffer::allocate(0, bytes, 4096) }
+            .map_err(|_| crate::Error::Capacity)?;
+        let base = held.pointer();
+        unsafe {
+            *core::ptr::addr_of_mut!(STORAGE) = Some(held);
         }
         // The whole object is one free block.
         // Safety: `base` is this object's own bytes and nothing else reads it
         // between here and the first allocation.
         unsafe {
-            base.cast::<Head>().write(Head { bytes: length - HEAD, next_free: 0 });
+            base.cast::<Head>().write(Head {
+                bytes: length - HEAD,
+                next_free: 0,
+            });
         }
-        OBJECT.store(id.slot as usize, Ordering::Release);
         BASE.store(base as usize, Ordering::Release);
         BYTES.store(length, Ordering::Release);
         FIRST.store(HEAD, Ordering::Release);
@@ -227,7 +241,10 @@ mod heap {
                     let tail = at + want;
                     // Safety: the tail lies inside this free block.
                     unsafe {
-                        ((base + tail) as *mut Head).write(Head { bytes: rest - head, next_free });
+                        ((base + tail) as *mut Head).write(Head {
+                            bytes: rest - head,
+                            next_free,
+                        });
                     }
                     free.bytes = needed;
                     free.next_free = 0;
@@ -305,7 +322,10 @@ mod heap {
         if before_free == 0 {
             // Safety: `start` is inside the heap and holds this block.
             unsafe {
-                ((base + start) as *mut Head).write(Head { bytes: size, next_free: next });
+                ((base + start) as *mut Head).write(Head {
+                    bytes: size,
+                    next_free: next,
+                });
             }
             if previous == 0 {
                 FIRST.store(start, Ordering::Release);
@@ -365,7 +385,10 @@ static HEAP: heap::Heap = heap::Heap;
 /// out of memory.
 #[no_mangle]
 pub unsafe extern "C" fn malloc(bytes: usize) -> *mut u8 {
-    heap::allocate(core::alloc::Layout::from_size_align_unchecked(bytes.max(1), 16))
+    heap::allocate(core::alloc::Layout::from_size_align_unchecked(
+        bytes.max(1),
+        16,
+    ))
 }
 
 /// `calloc`: `count` objects of `bytes`, zeroed.

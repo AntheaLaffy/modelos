@@ -210,8 +210,8 @@ fn canonical_current_system_image_reserves_ram_but_not_external_model_disks() {
     }
     let n = BootCatalogue::header_bytes(&prefix, capacity).unwrap();
     let mut bytes = vec![0; n];
-    bytes[..512].copy_from_slice(&prefix);
-    f.read_exact(&mut bytes[512..]).unwrap();
+    f.seek(SeekFrom::Start(base)).unwrap();
+    f.read_exact(&mut bytes).unwrap();
     let c = BootCatalogue::parse(&bytes, capacity).unwrap();
     let count = c.ram_count().unwrap();
     let models = c.model_count();

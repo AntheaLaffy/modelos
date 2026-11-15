@@ -34,6 +34,9 @@ const GATEWAY: [u8; 4] = [10, 0, 2, 2];
 const PREFIX: u8 = 24;
 const PORT: u16 = 8000;
 
+// Same original Object and pin stay owned while the stack retains its bytes.
+static mut STORAGE: Option<crate::platform::objects::RamBuffer> = None;
+
 /// Bring the device and the stack up, once, over storage from the one pool.
 ///
 /// Returns the status the boot log reports; a NIC that is absent or a stack
@@ -49,13 +52,15 @@ pub unsafe fn bring_up(slots: u32, now: u64) -> i32 {
     if bytes == 0 {
         return -22;
     }
-    let Ok(id) = crate::platform::objects::ram_alloc(4, bytes, 4096) else {
+    if (*core::ptr::addr_of!(STORAGE)).is_some() {
+        return -16;
+    }
+    let Ok(held) = crate::platform::objects::RamBuffer::allocate(4, bytes, 4096) else {
         return -12;
     };
-    let storage = crate::platform::objects::ram_address(id, bytes);
-    if storage.is_null() {
-        return -12;
-    }
+    let storage = held.pointer();
+    // Retain before handing bytes to the stack, including a partial init error.
+    *core::ptr::addr_of_mut!(STORAGE) = Some(held);
     let config = NetConfig {
         mac,
         ipv4: ADDRESS,
