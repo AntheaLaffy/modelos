@@ -51,10 +51,52 @@ impl<'a> NativeInputs<'a> {
         }
         for &m in c.mappings {
             if !core::ptr::eq(m, self.range.mapping())
-                && overlap(self.range, MappedRange::new(m, 0, m.bytes()).map_err(|_|Error::Invalid)?)
+                && overlap(
+                    self.range,
+                    MappedRange::new(m, 0, m.bytes()).map_err(|_| Error::Invalid)?,
+                )
             {
                 return Err(Error::Invalid);
             }
+        }
+        let storage = c.storage.as_ref().ok_or(Error::State)?;
+        for range in [
+            storage.descriptors,
+            storage.push,
+            storage.signal,
+            c.readback.range,
+            c.inputs.range(),
+        ] {
+            if overlap(self.range, range) {
+                return Err(Error::Invalid);
+            }
+        }
+        for m in c
+            .model
+            .mappings()
+            .chain(c.registry.entries.iter().map(|entry| entry.code()))
+            .chain(c.registry.functions.iter().map(|function| function.code()))
+        {
+            if overlap(
+                self.range,
+                MappedRange::new(m, 0, m.bytes()).map_err(|_| Error::Invalid)?,
+            ) {
+                return Err(Error::Invalid);
+            }
+        }
+        let first = self.range.address();
+        let stop = first
+            .checked_add(self.range.bytes())
+            .ok_or(Error::Capacity)?;
+        if first
+            < storage
+                .local
+                .address
+                .checked_add(storage.local.bytes)
+                .ok_or(Error::Capacity)?
+            && storage.local.address < stop
+        {
+            return Err(Error::Invalid);
         }
         let f = &forward.config;
         let kv_bytes = f
@@ -64,6 +106,12 @@ impl<'a> NativeInputs<'a> {
             .and_then(|n| n.checked_mul(2))
             .ok_or(Error::Capacity)?;
         for a in self.assignments {
+            if a.pool().object() == self.range.mapping().object() {
+                return Err(Error::Invalid);
+            }
+            if !core::ptr::eq(a.pool(), self.assignments[0].pool()) {
+                return Err(Error::Invalid);
+            }
             if !c.mappings.iter().any(|m| core::ptr::eq(*m, a.pool())) {
                 return Err(Error::Invalid);
             }
