@@ -80,7 +80,7 @@ fn actual(){
  let mut expected=0;plan.build(|_|{expected+=1;Ok(())}).unwrap();assert_eq!(compiled.kernel_count(),expected);assert!(expected>model.facts().layers*8);
  assert_eq!(compiled.tokens_address(),output.tokens_i64);assert_eq!(compiled.push_words().len(),21);
  let mut at=compiled.root();let mut traversed=0;
- loop{let offset=(at-frame.virtual_address()) as usize;let bytes=&compiled.descriptor_bytes()[offset..offset+384];let word=|n|u32::from_le_bytes(bytes[n*4..n*4+4].try_into().unwrap());traversed+=1;
+ loop{let offset=(at-frame.virtual_address()) as usize;let bytes=&compiled.descriptor_bytes()[offset..offset+384];let word=|n:usize|u32::from_le_bytes(bytes[n*4..n*4+4].try_into().unwrap());traversed+=1;
   if traversed==expected{assert_eq!(word(9)&1,1);assert_eq!(word(17),91);break;}
   assert_eq!(word(9)&1,0);assert_ne!(word(10)&(1<<16),0);at=(word(12) as u64)<<8;
  }
