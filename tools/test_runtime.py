@@ -58,13 +58,17 @@ def main(argv):
     parser.add_argument("--wait", action="store_true")
     parser.add_argument("--loss", type=float, default=0)
     parser.add_argument("--dry-run",action="store_true",help="Describe a focused boot diagnostic without submitting it")
-    parser.add_argument("--mode",default="control",choices=["control","native-image","gpu-bootstrap"],
+    # The modes are the boot entry's own table, imported rather than repeated:
+    # a mode a lane adds there is a mode this entry offers, and no second list
+    # can disagree with it.
+    from eval.boot import MODES
+    parser.add_argument("--mode",default="control",choices=sorted(MODES),
                         help="For boot only: what the run waits for and what it claims")
     parser.add_argument("--gpu-bootstrap",dest="mode",action="store_const",const="gpu-bootstrap",
                         help="For boot only: alias of --mode gpu-bootstrap")
     parser.add_argument("--native-image",dest="mode",action="store_const",const="native-image",
                         help="For boot only: alias of --mode native-image")
-    parser.add_argument("--cpu-expert",type=Path,help="For boot only: real CPU Expert parity from the supplied fixture manifest")
+    parser.add_argument("--cpu-expert",type=Path,help="For --mode cpu-expert: real CPU Expert parity from the supplied fixture manifest")
     args = parser.parse_args(argv)
     if args.suite=="boot":
         if args.config is not None or args.build.resolve()!=paths["build"].resolve():parser.error("boot uses the one canonical build, with no benchmark config")
@@ -72,9 +76,10 @@ def main(argv):
         options=["--output",str(args.output)]if args.output else[]
         if args.dry_run:options.append("--dry-run")
         options.append("--mode");options.append(args.mode)
-        if args.cpu_expert:options += ["--cpu-expert",str(args.cpu_expert)]
+        if args.cpu_expert:
+            options += ["--cpu-expert",str(args.cpu_expert)]
         return boot(options)
-    if args.cpu_expert:parser.error("--cpu-expert is a functional boot diagnostic only")
+
     if args.mode!="control":parser.error("--mode selects a functional boot diagnostic; other suites have their own")
     if args.dry_run:parser.error("--dry-run here describes the focused boot diagnostic; bench run has its own dry-run")
     if args.suite == "unit":

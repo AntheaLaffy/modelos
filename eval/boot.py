@@ -35,6 +35,9 @@ MODES = {
         boundary='Actual no-GPU selected Native Image header, directory and body (weights/module bytes) reads plus control-plane HTTP; no model arithmetic, parity or performance',
         gpu=False, deadline=90, requires=(
             'ROLE_NATIVE_IMAGE admitted key=', 'ROLE_NATIVE_BODY disk_steps_complete')),
+    'cpu-expert': dict(
+        boundary='Actual no-GPU ring-0 production Expert callback parity plus control-plane HTTP; no full model request or performance',
+        gpu=False, deadline=90, requires=(), manifest=True),
     'gpu-bootstrap': dict(
         boundary='Actual original GPU bootstrap/private MMU/channel and selected Native Image payload reads and fenced tensor/module/template/local initialization plus control-plane HTTP; no model arithmetic, parity or performance',
         gpu=True, deadline=600, requires=(
@@ -74,6 +77,8 @@ def inputs(mode='control',cpu_expert=None):
     if cpu_expert:
         from tests.cpu_expert import inputs as expert_inputs
         cpu_expert=expert_inputs(cpu_expert)
+    elif mode.get('manifest'):
+        raise ValueError('the cpu-expert mode needs --cpu-expert MANIFEST')
     result=dict(suite='boot',mode=mode['name'],boundary=mode['boundary'],
         gpu=mode['gpu'],gpu_passthrough=mode['gpu'],deadline=mode['deadline'],
         requires=list(mode['requires']),failures=list(FAILURES.get(mode['name'],())),
@@ -184,7 +189,8 @@ def main(argv=None):
         help='the native-image mode (alias)')
     p.add_argument('--cpu-expert',type=Path)
     args=p.parse_args(argv)
-    if args.cpu_expert and args.mode!='control':p.error('--cpu-expert uses the no-GPU control boot')
+    if args.cpu_expert and not MODES[args.mode].get('manifest'):
+        p.error('--cpu-expert is the cpu-expert mode, which is no-GPU and reads its own manifest')
     if args.worker:return worker(args.output.resolve())
     with locks():
         config=inputs(args.mode,args.cpu_expert)
