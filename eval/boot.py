@@ -82,7 +82,7 @@ def worker(job):
                     # A no-GPU run stops at the first answered request unless
                     # the selected model disk's own read is what is under
                     # test, which needs the payloads and the read to finish.
-                    if config.get('native_image')and 'ROLE_NATIVE_BODY disk_steps_complete' in log:break
+                    if observed is not None and config.get('native_image')and 'ROLE_NATIVE_BODY disk_steps_complete' in log:break
                     if config.get('native_image')and ('ROLE_NATIVE_BODY_ERROR' in log or 'ROLE_NATIVE_IMAGE_ERROR' in log):break
                     if config.get('native_image')and ('ROLE_NATIVE_IMAGE_ERROR' in log or 'ROLE_NATIVE_IMAGE source_error' in log):break
                     if observed is not None and not config.get('native_image')and (not config['gpu']or
@@ -99,7 +99,6 @@ def worker(job):
                 result['private_space_ready']='ROLE_NATIVE_RESOURCES private_space_ready' in log
                 result['native_channels_ready']='ROLE_NATIVE_RESOURCES channels_ready' in log
                 result['native_image_admitted']='ROLE_NATIVE_IMAGE admitted key=' in log
-                result['native_body_loaded']='ROLE_NATIVE_BODY disk_steps_complete' in log
                 if config.get('native_image')and result['native_image_admitted']:
                     # The read's own receipt: the header's directory bytes and
                     # the admitted key, straight from the serial line.
@@ -110,7 +109,7 @@ def worker(job):
                 if config.get('native_image')and result['native_body_complete']:
                     result['native_body_line']=[row for row in log.splitlines()if 'ROLE_NATIVE_BODY' in row][-1]
                 result['pass_']=bool(observed and observed['status']==200 and json.loads(observed['body']).get('control_plane')is True
-                    and (not config['gpu']or result['gpu_bootstrap_complete']and result['private_space_ready']and result['native_channels_ready']and result['native_image_admitted']and result['native_body_loaded'])
+                    and (not config['gpu']or result['gpu_bootstrap_complete']and result['private_space_ready']and result['native_channels_ready']and result['native_image_admitted']and result['native_body_complete'])
                     and (not config.get('native_image')or result['native_image_admitted']
                          and result['native_body_complete']))
                 if not result['pass_']:

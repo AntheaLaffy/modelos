@@ -13,5 +13,5 @@ owned through actual DMA or reset. No Drop frees, source copies or second loop.
 
 Use the canonical kernel-feature build and the actual GPU boot continuation.
 Existing DiskDevice/extent CPU fixtures cover the reused mechanism; physical
-model-header/directory first use is pending until the real guest records it.
+model-header/directory first use passed in the real `native-image-r1` guest.
 Weights, original module upload, KV and actual Binding remain later fences.
