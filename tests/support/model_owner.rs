@@ -10,6 +10,9 @@ use modelos_core::{
 };
 use std::cell::UnsafeCell;
 pub fn activation() -> Step<'static, 1> {
+    activation_with_id(9001)
+}
+fn activation_with_id(id: u64) -> Step<'static, 1> {
     struct Init;
     impl CpuKernels for Init {
         fn run(&mut self, k: u64, a: u64, r: Rows) -> modelos_core::Result<()> {
@@ -28,7 +31,7 @@ pub fn activation() -> Step<'static, 1> {
         },
         after: &[],
     }];
-    let mut step = Step::new(9001, &nodes, &[]).unwrap();
+    let mut step = Step::new(id, &nodes, &[]).unwrap();
     let mut queue = CpuQueue::<1>::new();
     let (mut device, mut worker) = queue.split().unwrap();
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
@@ -277,14 +280,27 @@ fn drive_instance<'a>(
     let workspace =
         unsafe { InstanceWorkspace::bind(&image, backing.as_mut_ptr().cast(), layout.bytes) }
             .unwrap();
-    let gpu = ModelGpu::with_binding(binding);
+    let gpu = ModelGpu::new();
     let mut cell = Box::<Instance<ModelGpu<'a>>>::new_uninit();
     unsafe { Instance::load_into(cell.as_mut_ptr(), image, gpu, Policy::Deadline, workspace) }
         .unwrap();
     let mut instance = unsafe { cell.assume_init() };
     assert_eq!(instance.state(), InstanceState::Activating);
-    // This fixture's initial Step stands for emulated activation only.
-    instance.complete_activation(&activation()).unwrap();
+    // Metadata registration has no native resources. Wrong activation identity
+    // must return the SAME Binding and leave this Instance non-ready.
+    let (error, binding) = instance
+        .bind_model_activation(binding, &activation_with_id(9002))
+        .err()
+        .unwrap();
+    assert_eq!(error, Error::State);
+    assert_eq!(instance.state(), InstanceState::Activating);
+    assert_eq!(instance.available_admissions(), 0);
+    // This fixture's completed CPU Step stands for EMULATED activation only.
+    instance
+        .bind_model_activation(binding, &activation())
+        .ok()
+        .unwrap();
+    assert_eq!(instance.state(), InstanceState::Ready);
     let quantum = round.work.iter().map(|w| w.count).max().unwrap();
     instance
         .configure_step_budget(StepBudget {

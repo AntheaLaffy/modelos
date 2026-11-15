@@ -22,5 +22,7 @@ Run `CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo cargo test
 The tests use current model Images and complete original modules, including
 relocations. CPU aliases, uploads, MMU fences, arithmetic and native releases
 are emulated. They qualify the Rust mechanism and ABI, not physical activation,
-new serving outputs or parity. Automatic round-input/KV preparation and the
-boot caller supplying the real fenced Binding remain unfinished.
+new serving outputs or parity. Per-round known inputs now come from owned
+prompts and Memory KV reservations through the existing native/paged serializers.
+Actual KV reservation/initialization and the boot caller delivering the real
+fenced Binding to its registered Instance remain unfinished.

@@ -113,6 +113,7 @@ impl<'a> Readback<'a> {
 /// envelope or a non-null context. Flash's incomplete whole-forward builder
 /// does not enter this native Qwen binding as if a stage were a whole model.
 pub struct Binding<'a> {
+    activation_id: u64,
     queue_id: u32,
     device: GpuDevice<'a>,
     compiler: Compiler<'a>,
@@ -159,7 +160,7 @@ impl<'a> Binding<'a> {
     /// resource through accepted work/recovery, including dropping the adapter.
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn after_activation(
-        activation: &impl ActivationStep,
+        activation: &(impl ActivationStep + ?Sized),
         channel: Channel,
         queue_id: u32,
         flights: &'a mut [Flight],
@@ -240,6 +241,7 @@ impl<'a> Binding<'a> {
         }
         let device = GpuDevice::new(channel, &[], flights)?;
         Ok(Self {
+            activation_id: activation.activation_id(),
             queue_id,
             device,
             compiler: Compiler {
@@ -390,7 +392,7 @@ impl<'a> Native<'a> {
     /// # Safety
     /// All model operands, KV reservations and existing KV state are real,
     /// initialized and fenced. NativeInputs prepares native token/causal bytes
-    /// on submit; Vllm currently requires those metadata targets preinitialized.
+    /// on submit; VllmInputs uses the existing paged serializer for its payload.
     /// No writer/move may invalidate any target through accepted round drainage.
     /// This queues data only; original builders remain the Program emitters.
     pub(crate) unsafe fn queue(&mut self, round: Round<'a>) -> Result<()> {
@@ -628,6 +630,54 @@ impl<'a> Native<'a> {
 
 /// Serialized owner data port over the existing Instance and native compiler.
 impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
+    /// Deliver actual fenced model resources to THIS registered Image Instance.
+    /// Readiness follows the exact same activation Step used to admit Binding;
+    /// parsing/registering metadata alone cannot reach this boundary. Failure
+    /// returns the original resource owner so its recovery remains reachable.
+    pub fn bind_model_activation(
+        &mut self,
+        binding: Binding<'a>,
+        step: &dyn ActivationStep,
+    ) -> core::result::Result<(), (Error, Binding<'a>)> {
+        if self.state() != crate::InstanceState::Activating
+            || self.step_in_flight()
+            || !self.engine.can_bind_model()
+            || step.activation_id() != binding.activation_id
+            || !step.activation_batch_empty()
+            || step.activation_state() != ActivationState::Complete
+        {
+            return Err((Error::State, binding));
+        }
+        let activation_id = binding.activation_id;
+        let native = match binding.load(self.image()) {
+            Ok(native) => native,
+            Err(pair) => return Err(pair),
+        };
+        if let Err(error) = self.complete_activation(step) {
+            // Binding::load creates a fresh Device and no current Program;
+            // it has submitted no Op and is safe to return without a fence.
+            let Native {
+                queue_id,
+                device,
+                compiler,
+                current,
+            } = native;
+            debug_assert!(current.is_none());
+            return Err((
+                error,
+                Binding {
+                    activation_id,
+                    queue_id,
+                    device,
+                    compiler,
+                },
+            ));
+        }
+        self.engine.mixed = native.mixed();
+        self.engine.native = Some(native);
+        Ok(())
+    }
+
     /// Queue original model arguments for the next scheduler-selected Step.
     /// The adapter compares exact normalized Work before publishing a Program.
     /// # Safety

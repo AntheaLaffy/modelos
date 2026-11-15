@@ -142,5 +142,9 @@ reservations. It binds the actual coherent input Mapping and original sampler
 counter-reset source before invoking the same Program compiler. This neither
 allocates/initializes KV nor publishes Commit. CPU inspection of the original
 embedding's actual CB0 confirms consumption of this buffer; physical aliases,
-initialization, math and releases still need device receipts. The 8B variant's
-existing paged serializer still needs automatic owner adoption.
+initialization, math and releases still need device receipts. The 8B variant now
+uses its EXISTING paged serializer on the same submit path. Temporary page,
+sequence and layer views are exact charged CPU records beside that wire payload;
+there is no second serializer, allocation loop or fixed layer/Request table.
+The boot delivers its completed Binding into the same registered Image Instance
+through owner::bind_image_activation; physical preparation remains unfinished.

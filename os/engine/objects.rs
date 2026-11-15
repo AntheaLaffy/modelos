@@ -785,7 +785,7 @@ impl<E: Engine> Instance<E> {
     /// Instance those arrive through this call, which is made only when the
     /// caller holds that proof - the device's own completion, not the fact
     /// that an Image was parsed.
-    pub fn complete_activation(&mut self, step: &impl ActivationStep) -> Result<()> {
+    pub fn complete_activation(&mut self, step: &(impl ActivationStep+?Sized)) -> Result<()> {
         if self.state != InstanceState::Activating || self.activation.is_some() {
             return Err(Error::State);
         }

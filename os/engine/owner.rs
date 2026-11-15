@@ -192,23 +192,21 @@ pub unsafe fn create_from_image(
         Ok((identity.layout, image))
     })
 }
-/// Register the real fenced model binding before an Instance may become Ready.
-/// The boot activation owns its backing resources, not this registry wrapper.
+/// Deliver fenced model resources to the SAME Image Instance registered by boot.
+/// No second Instance or metadata-only readiness is created. Failure returns
+/// Binding unchanged so the caller retains its actual channel/mapping owners.
 /// # Safety
-/// Binding's complete-resource and accepted-Step retention contracts hold until
-/// actual retirement/recovery. This does not initialize a model from metadata.
-pub unsafe fn create_from_binding(
-    mut image: Image,
+/// This is called only by the serialized boot/model owner. Binding's retained
+/// resources and the exact Step proof remain valid through retirement/recovery.
+pub unsafe fn bind_image_activation(
+    id: u64,
     binding: crate::engine::model::Binding<'static>,
-    policy: Policy,
-) -> Result<u64> {
-    let identity = image.identity();
-    image.validate(identity)?;
-    registry::prepare(identity.layout, policy, move |engine| {
-        engine.stage_binding(binding)?;
-        engine.load(&image)?;
-        Ok((identity.layout, image))
-    })
+    step: &dyn ActivationStep,
+) -> core::result::Result<(), (Error, crate::engine::model::Binding<'static>)> {
+    match registry::get(id) {
+        Ok(instance) => instance.bind_model_activation(binding, step),
+        Err(error) => Err((error, binding)),
+    }
 }
 /// Queue a checked architecture-data plan for the current owner-selected Work.
 /// # Safety

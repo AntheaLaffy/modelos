@@ -5,7 +5,10 @@ actual mappings, charged staging, coherent token readback, owned prompt RAM and
 Channel. Its unsafe contract requires actual initialization/MMU/device fences
 and exact CPU aliases; a completed metadata-only Step is no such proof.
 
-`owner::create_from_binding` registers that binding in the existing registry.
+`owner::bind_image_activation` delivers the fenced Binding to the SAME Instance
+that boot registered from its Image. It requires the exact completed activation
+Step ID; failure returns Binding for recovery without publishing readiness.
+The unused second-Instance creation wrapper is removed.
 `Instance::queue_model_round` supplies typed current-round arguments between
 Steps. `ModelGpu` compiles them with the original Models builders at submit,
 then posts and polls the same Step/GpuDevice. No callback, precompiled shape,

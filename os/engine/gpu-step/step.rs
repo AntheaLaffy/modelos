@@ -82,6 +82,9 @@ impl<'a> Gpu<'a> {
     pub fn owned_prompt(&self, work: Work) -> Result<&[u32]> {
         self.native.as_ref().ok_or(Error::State)?.prompt(work)
     }
+    pub(crate) fn can_bind_model(&self) -> bool {
+        self.native.is_none() && self.pending.is_none() && self.task.is_none()
+    }
     pub fn is_native(&self) -> bool {
         self.native.is_some()
     }
