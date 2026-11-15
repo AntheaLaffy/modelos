@@ -408,6 +408,13 @@ impl<const N: usize> Worker<'_, N> {
     }
     /// Wait for the next slot's state word to become `POSTED`, bounded.
     fn idle(&self) {
+        // This core's cache/TLB rendezvous comes first: a fence lands as an
+        // interrupt, and a worker in this wait would otherwise hold the whole
+        // boot's fence until its bound expires. An AP that runs a ring keeps
+        // the service it had while it parked.
+        if self.fence() {
+            return;
+        }
         let word = self.queue.slots[self.next].state.as_ptr();
         // Safety: the slot lives as long as this Worker's borrow of the queue,
         // and every publisher stores atomically, so the word stays live and
@@ -416,6 +423,21 @@ impl<const N: usize> Worker<'_, N> {
             return;
         }
         core::hint::spin_loop();
+    }
+    /// Serve this core's pending cache/TLB request, if it has one.
+    ///
+    /// A core in a ring is the same core that answered fences while it
+    /// parked, so it must keep answering them, or the boot's fence waits out
+    /// its whole bound. The slot is this core's own; a ring is only entered
+    /// by the core that owns it.
+    fn fence(&self) -> bool {
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        {
+            let slot = crate::platform::processor::core_slot();
+            return unsafe { crate::platform::processor::serve_cache_tlb(slot) };
+        }
+        #[cfg(not(all(feature = "kernel", target_os = "none", not(test))))]
+        false
     }
 }
 

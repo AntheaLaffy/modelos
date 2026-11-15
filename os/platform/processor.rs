@@ -496,6 +496,36 @@ unsafe fn local_cache_tlb() {
     core::arch::asm!("wbinvd", options(nostack, preserves_flags));
     core::sync::atomic::fence(Ordering::SeqCst);
 }
+/// This core's slot in every per-core table.
+///
+/// A core learns its slot from its own LAPIC id, which the boot stored in
+/// `APIC_IDS` when it woke that core; the boot core's id is not in the table
+/// and is slot 0.
+pub fn core_slot() -> u32 {
+    if CPUS.load(Ordering::Acquire) == 0 {
+        return 0;
+    }
+    let id = (unsafe { apic_read(LAPIC_ID) } >> 24) as u8;
+    let count = CPUS.load(Ordering::Acquire) as usize;
+    for slot in 0..count.min(MAX_CPUS) {
+        // Safety: the boot wrote every entry below `CPUS`, once, before
+        // releasing the cores, and nothing writes them again.
+        let stored = unsafe { core::ptr::addr_of!(APIC_IDS).cast::<u8>().add(slot).read() };
+        if stored == id {
+            return slot as u32;
+        }
+    }
+    0
+}
+
+/// Serve this core's cache/TLB request, if one is pending; true when it did.
+///
+/// # Safety
+/// Called on `slot` itself, with the rendezvous generation intact.
+pub unsafe fn serve_cache_tlb(slot: u32) -> bool {
+    service_cache_tlb(slot)
+}
+
 unsafe fn service_cache_tlb(slot: u32) -> bool {
     let Some(request) = CACHE_TLB.pending(slot as usize).expect("online CPU slot") else {
         return false;
