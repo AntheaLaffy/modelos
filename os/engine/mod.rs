@@ -8,7 +8,9 @@ pub mod drive;
 pub mod turn;
 pub mod owner_loop;
 pub mod sched;
+pub mod objects;
 pub mod step;
+pub mod training;
 pub mod prompt;
 pub mod worker;
 

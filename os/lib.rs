@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: MIT
 //! One runtime crate owns Image, memory, execution, model adapters and GPU state.
 #![no_std]
-mod objects;
-pub use objects::*;
 pub mod image;
 pub mod resources;
 #[path = "mem/mod.rs"]
 pub mod memory;
 pub mod engine;
-pub use engine::{policy,step,worker};
+pub use engine::{objects::*, policy, step, training, worker};
+/// The owner's objects now live with the engine, which is what uses them.
+/// Kept as `crate::objects` so every existing path reads the same.
+pub use engine::objects;
 #[path = "dev/disk/mod.rs"]
 pub mod disk;
 #[path = "engine/mailbox.rs"]
 pub mod mailbox;
-pub mod training;
 pub mod server;
 pub mod platform;
 #[path = "../models/mod.rs"]
