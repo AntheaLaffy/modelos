@@ -332,6 +332,21 @@ fn serve(
     session: &mut u64,
     now: u64,
 ) -> bool {
+    // The device and the stack come up on the first pass, because only then
+    // is the object pool ready and the clock known.
+    static mut UP: bool = false;
+    // Safety: one owner core, which is the rule for every static here.
+    unsafe {
+        if !*core::ptr::addr_of!(UP) {
+            let status = crate::platform::net::bring_up(connections.len() as u32, now);
+            if status != 0 {
+                crate::platform::envelope::write_str(c"ROLE_NET_INIT_ERROR code=\n".as_ptr().cast());
+                crate::platform::envelope::role_hex((-status) as u64);
+                crate::platform::envelope::write_str(c"\n".as_ptr().cast());
+            }
+            *core::ptr::addr_of_mut!(UP) = true;
+        }
+    }
     let mut net = crate::platform::net::Net { now, _marker: core::marker::PhantomData };
     if !matches!(net.poll(), Ok(true)) && connections.iter().all(|c| !c.used) {
         return false;

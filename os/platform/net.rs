@@ -12,12 +12,74 @@
 use crate::server::serve::Transport;
 use crate::{Error, Result};
 
+/// The stack's configuration, in the crate's own `#[repr(C)]` order.
+#[repr(C)]
+struct NetConfig {
+    mac: [u8; 6],
+    ipv4: [u8; 4],
+    gateway: [u8; 4],
+    prefix_len: u8,
+    reserved: u8,
+    port: u16,
+    slots: u32,
+    random_seed: u64,
+}
+
+/// The address the guest is given, its gateway and its port: the same three
+/// the harness configures, so a Request reaches the server it dials.
+const ADDRESS: [u8; 4] = [10, 0, 2, 15];
+const GATEWAY: [u8; 4] = [10, 0, 2, 2];
+const PREFIX: u8 = 24;
+const PORT: u16 = 8000;
+
+/// Bring the device and the stack up, once, over storage from the one pool.
+///
+/// Returns the status the boot log reports; a NIC that is absent or a stack
+/// that cannot allocate leaves the loop serving nothing rather than faulting,
+/// because the CPU-only fixture test has no device.
+pub unsafe fn bring_up(slots: u32, now: u64) -> i32 {
+    let mut mac = [0u8; 6];
+    let status = mos_nic_init(mac.as_mut_ptr());
+    if status != 0 {
+        return status;
+    }
+    let bytes = mos_net_storage_bytes(slots);
+    if bytes == 0 {
+        return -22;
+    }
+    let Ok(id) = crate::platform::objects::ram_alloc(4, bytes, 4096) else {
+        return -12;
+    };
+    let storage = crate::platform::objects::ram_address(id, bytes);
+    if storage.is_null() {
+        return -12;
+    }
+    let config = NetConfig {
+        mac,
+        ipv4: ADDRESS,
+        gateway: GATEWAY,
+        prefix_len: PREFIX,
+        reserved: 0,
+        port: PORT,
+        slots,
+        // A seed only has to differ from another boot's; the clock is one.
+        random_seed: now,
+    };
+    mos_net_init(&config, storage, bytes, now)
+}
+
 /// The NIC crate's "nothing yet" code.
 const AGAIN: i32 = -11;
 /// The peer reset the connection.
 const RESET: i32 = -104;
 
 extern "C" {
+    /// The device's own init; returns 0 and fills the MAC.
+    fn mos_nic_init(mac: *mut u8) -> i32;
+    /// The stack's init over caller storage; returns 0 once it listens.
+    fn mos_net_init(config: *const NetConfig, storage: *mut u8, bytes: u64, now: u64) -> i32;
+    /// Bytes of storage the stack needs for `slots` connections.
+    fn mos_net_storage_bytes(slots: u32) -> u64;
     fn mos_net_poll(now: u64) -> i32;
     fn mos_net_accept() -> i32;
     fn mos_net_read(index: u32, out: *mut u8, len: usize) -> i32;
