@@ -505,6 +505,33 @@ def run(job):
                 from eval.producer import execute
 
                 r["native_producer"] = execute(job, inputs["native_producer"])
+            elif suite == "boot":
+                # The boot entry is this controller's own suite now, so its
+                # guest is launched the one way and its verdict comes from
+                # `eval.boot.run`, the mode's single wait/claim list.
+                from eval.boot import run as boot_run
+                from eval.guest import launch
+
+                r.update(mode=inputs["mode"], boundary=inputs["boundary"], real_guest_started=False,
+                         http_attempts=0, http_errors={})
+                root = job / "guest"
+                # Retain addresses and names as raw diagnostic evidence, not a
+                # copied kernel. A later build may replace this ELF, so its
+                # future symbol table must never be used for this guest's RIP.
+                build = inputs["build"]
+                elf = Path(build["kernel"]).parents[3] / "vmlinux"
+                with (job / "kernel-symbols.txt").open("w") as symbols:
+                    subprocess.run(["nm", "-nC", str(elf)], stdout=symbols, check=True)
+                r["kernel_symbols"] = dict(path=str(job / "kernel-symbols.txt"),
+                                           actual_build_commit=build.get("repo"))
+                build = inputs["build"]
+                disks = [row["path"] for row in build.get("model_disks", [])]
+                root.mkdir(exist_ok=True)
+                with launch([], root, profile="small" if inputs["gpu"] else "cpu-only",
+                            timing_disk=build["disk"], firmware_disk=build["disk"], nvme=True,
+                            gpu=inputs["gpu"], role_memory_mib=inputs["role_memory_mib"],
+                            data_disks=disks) as vm:
+                    boot_run(job, inputs, r, vm)
             else:
                 required = [job/"oracle.json", job/"loadgen"]
                 if inputs["build"]:required += [inputs["build"]["disk"], job/"bzImage"]
@@ -679,6 +706,7 @@ def enqueue(job, inputs, wait, commit):
         "eval/" + name
         for name in [
             "job.py",
+            "boot.py",
             "build.py",
             "guest.py",
             "memory.py",
@@ -808,7 +836,7 @@ def enqueue(job, inputs, wait, commit):
     return 0
 
 
-def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, idle=False):
+def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, idle=False, mode="control"):
     """Supervise preparation as well as execution, before staging declared inputs."""
     BASE.mkdir(parents=True, exist_ok=True)
     job = BASE / (suite + "-" + str(time.time_ns())) if str(job) == "auto" else job.resolve()
@@ -823,6 +851,7 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, idle
             config=str(config.resolve()) if config else None,
             loss=loss,
             idle=idle,
+            mode=mode,
         ),
     )
     command = [sys.executable, str(Path(__file__).resolve()), "supervise", str(job)]
@@ -937,7 +966,7 @@ def prepare(job):
     return prepare_submission(job, wait=True, **request)
 
 
-def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, idle=False):
+def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, idle=False, mode="control"):
     # A requested measurement uses the existing perf queue directly. Suites
     # report independently and cannot precede a scene or replay as implicit gates.
     if suite == "gpu" and config is not None:
@@ -980,6 +1009,16 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             require_disk_headroom()
             if STOP.exists():
                 raise ValueError("existing GPU recovery marker blocks new submission snapshots")
+        if suite == "boot":
+            # The boot entry's own inputs: the mode's wait/claim table, the
+            # Image's byte identity and the build's commit. It needs no
+            # snapshot, because the receipt proves which Image ran rather
+            # than booting a private copy of it.
+            from eval.boot import inputs as boot_inputs
+
+            found = boot_inputs(mode)
+            found.update(suite="boot", framework_commit=r["repo_commit"], owned_storage=None)
+            return enqueue(job, found, wait, r["repo_commit"])
         if suite == "producer":
             if config is None:
                 raise ValueError("Native producer requires a pinned input manifest")

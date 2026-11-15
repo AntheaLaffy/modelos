@@ -70,12 +70,17 @@ def main(argv):
                         help="For boot only: alias of --mode native-image")
     args = parser.parse_args(argv)
     if args.suite=="boot":
+        # `test boot` and `test cpu` are the same entry and the same
+        # controller: a boot is a suite, its mode comes from `eval.boot`'s one
+        # table, and both go through `eval.job.submit`.
         if args.config is not None or args.build.resolve()!=paths["build"].resolve():parser.error("boot uses the one canonical build, with no benchmark config")
-        from eval.boot import main as boot
-        options=["--output",str(args.output)]if args.output else[]
-        if args.dry_run:options.append("--dry-run")
-        options.append("--mode");options.append(args.mode)
-        return boot(options)
+        if args.dry_run:
+            from eval.boot import inputs as boot_inputs
+            import json
+            print(json.dumps(boot_inputs(args.mode),indent=2));return 0
+        from eval.job import submit
+        return submit(args.output or Path("auto"), "boot", args.wait,
+                      build_dir=args.build, mode=args.mode)
 
     if args.mode!="control":parser.error("--mode selects a functional boot diagnostic; other suites have their own")
     if args.dry_run:parser.error("--dry-run here describes the focused boot diagnostic; bench run has its own dry-run")
