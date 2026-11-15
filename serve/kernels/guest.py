@@ -53,7 +53,7 @@ def main():
     run=BASE/(time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())+'-'+a.mode)
     run.mkdir(parents=True,exist_ok=False)
     for name in (() if a.mode in ('compose','compose-prefill','compose-batch','reference','measure-graph','image') else ('bench.py','metrics.py')):
-        shutil.copyfile(REPO/'serve/perf'/name,run/name)
+        shutil.copyfile(REPO/'eval/workers'/name,run/name)
     venv=paths['venvs']/'perf-sglang'
     cuda=venv/'lib/python3.12/site-packages/nvidia/cu13'
     toolkit=paths['cuda']

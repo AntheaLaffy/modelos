@@ -11,7 +11,7 @@ import sys
 import time
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, os.environ.get('MODELOS_BENCH_SOURCE', str(REPO/'serve/perf')))
+sys.path.insert(0, os.environ.get('MODELOS_BENCH_SOURCE', str(REPO/'eval/workers')))
 from bench import request, prompts, summarize, cpu_tree, Meter
 
 async def main():

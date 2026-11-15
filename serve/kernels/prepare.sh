@@ -9,7 +9,7 @@ sources=$(mos_path sources)
 mkdir -p "$base/init-root"
 # Private init tree/job avoids modifying the perf and megakernel lanes.
 cp -a "$build/perf/init-root/." "$base/init-root/"
-sed "s@$build/perf/job.sh@$base/job.sh@" serve/perf/init.sh > "$base/init-root/init"
+sed "s@$build/perf/job.sh@$base/job.sh@" eval/workers/init.sh > "$base/init-root/init"
 chmod +x "$base/init-root/init"
 (cd "$base/init-root"; find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -n -1 > "$base/init.cpio.gz")
 cuda="$venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13"
