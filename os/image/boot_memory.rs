@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
-//! Import original system-disk RAM placements in the SAME ObjectMemory table.
+//! Image activation owns original system-disk RAM placements in the SAME
+//! ObjectMemory table. This binding layer is outside the allocator.
 //! The catalogue supplies extents; the existing allocator reserves them and
 //! original non-Copy pins retain them. No payload bytes or Ready are produced.
-use super::{Error, Kind, Lease, Object, ObjectId, ObjectMemory, Result, Tier};
 use crate::image::{BootCatalogue, BootRamDescriptor as RamDescriptor};
+use crate::memory::{Error, Kind, Lease, Object, ObjectId, ObjectMemory, Result, Tier};
 /// Caller-charged dynamic bookkeeping for one original RAM descriptor.
 /// A slot never owns a second allocator, mapping or copied source payload.
 pub struct Slot {

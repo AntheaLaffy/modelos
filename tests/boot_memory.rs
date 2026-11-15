@@ -3,12 +3,11 @@
 //! No payload reads, CPU mappings, device DMA/bootstrap or Ready are simulated
 //! as successful here: this scope proves reservations and rollback only.
 use modelos_core::{
-    image::{BootCatalogue, BootRamSource},
-    memory::{
-        self,
-        boot::{Scope, Slot},
-        Kind, ObjectMemory, Range, Tier,
+    image::{
+        boot_memory::{Scope, Slot},
+        BootCatalogue, BootRamSource,
     },
+    memory::{self, Kind, ObjectMemory, Range, Tier},
 };
 use std::{fs::File, io::Read};
 fn p32(b: &mut [u8], n: usize, x: u32) {

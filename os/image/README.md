@@ -55,6 +55,6 @@ allocations/mapping/transfer fences and its overall model Binding producer.
 
 The system `BootCatalogue` sizes its exact header from the original32-byte
 prefix, exposes original RAM arena/internal-payload descriptors and identifies
-the unique bootstrap Program without a fixed PA. Memory's boot Scope imports
+the unique bootstrap Program without a fixed PA. Image activation’s boot_memory::Scope imports
 those extents in the same allocator before payload writes; neither catalogue
 parse nor original pins prove initialized bytes, boot or model Ready.

@@ -1368,5 +1368,3 @@ pub mod prefix;
 pub mod state;
 pub use state::abi as state_abi;
 
-/// Original boot RAM placements retained by this same allocator and pins.
-pub mod boot;

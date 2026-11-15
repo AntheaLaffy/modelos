@@ -1,9 +1,9 @@
 # Boot RAM scope
 
-Imports the system Image's original RAM placements into the existing
+The Image activation binding imports its original RAM placements into the existing
 `ObjectMemory`; it does not initialize bytes or add another allocator.
 
-The public interface is `memory::boot::Scope`. Its dynamic caller-charged
+The public interface is `image::boot_memory::Scope`. Its dynamic caller-charged
 `Slot` storage follows `BootCatalogue::ram_count`. Import validates complete
 geometry/kinds before reservations. Each original Object gets its same-table
 pin. Admission failure returns the partial owner for explicit rollback.
@@ -23,3 +23,6 @@ pins into `copy_range`; `Load::node` feeds the existing DiskDevice/Step. Both
 pins remain borrowed until the exact whole Step drains. `Load::fenced` rejects
 empty/early/wrong/cancelled Steps and returns only a disk fence observation;
 actual CPU alias visibility, logical payload CRC and GPU boot still follow.
+
+This module belongs to Image activation: it consumes Memory mechanisms and
+Engine fences. The Memory allocator does not depend on the Engine Step.

@@ -525,3 +525,6 @@ pub use boot::{BootCatalogue,ModelSource,Segment as BootSegment,Arena as BootAre
 
 mod sources;
 pub use sources::{Sources,SourceObject};
+
+/// Original system boot placements and payload Ops bound to canonical Memory/Step.
+pub mod boot_memory;
