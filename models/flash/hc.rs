@@ -82,6 +82,19 @@ impl<'image> Model<'image> {
         batch: &'a [Work],
         operands: &'a [&'a Mapping],
     ) -> Result<Program<'a, 'image>> {
+        let private = [storage.descriptors, storage.push, storage.signal];
+        self.record(registry, storage, key, batch, operands, |sink| {
+            self.hc_read_calls(p, &private, batch, operands, sink)
+        })
+    }
+    pub(super) fn hc_read_calls(
+        &self,
+        p: &Read<'_>,
+        private: &[MappedRange<'_>],
+        batch: &[Work],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
         let g = self
             .prompt()
             .weights()
@@ -150,7 +163,6 @@ impl<'image> Model<'image> {
         } else {
             None
         };
-        let private = [storage.descriptors, storage.push, storage.signal];
         let mut writes = [
             Some(low_rank),
             Some(low_bf),
@@ -292,7 +304,7 @@ impl<'image> Model<'image> {
                 mix.wide(v);
             }
         }
-        self.record(registry, storage, key, batch, operands, |sink| {
+        {
             if !p.normalized {
                 sink(norm.call(
                     1,
@@ -328,7 +340,7 @@ impl<'image> Model<'image> {
                 sink(mix.call(14, [g.n / 32, p.rows.div_ceil(128), 1]))?;
             }
             sink(inject_gemm.call())
-        })
+        }
     }
     /// Original write or write+next-normalization. The same Step must order
     /// the half's actual value/injection producers before this segment.
@@ -342,6 +354,19 @@ impl<'image> Model<'image> {
         batch: &'a [Work],
         operands: &'a [&'a Mapping],
     ) -> Result<Program<'a, 'image>> {
+        let private = [storage.descriptors, storage.push, storage.signal];
+        self.record(registry, storage, key, batch, operands, |sink| {
+            self.hc_write_calls(p, &private, batch, operands, sink)
+        })
+    }
+    pub(super) fn hc_write_calls(
+        &self,
+        p: &Write<'_>,
+        private: &[MappedRange<'_>],
+        batch: &[Work],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
         let g = self
             .prompt()
             .weights()
@@ -365,7 +390,6 @@ impl<'image> Model<'image> {
         let residual = view(p.residual, extent(d, 4)?)?;
         let value = view(p.value, extent(g.n, 4)?)?;
         let inject = view(p.injection, extent(8, 4)?)?;
-        let private = [storage.descriptors, storage.push, storage.signal];
         let mut args = Args::new();
         for v in [residual.address(), value.address(), inject.address(), 8] {
             args.wide(v);
@@ -444,8 +468,6 @@ impl<'image> Model<'image> {
                 return Err(gpu::Error::Invalid);
             }
         }
-        self.record(registry, storage, key, batch, operands, |sink| {
-            sink(args.call(index, [grid, 1, 1]))
-        })
+        sink(args.call(index, [grid, 1, 1]))
     }
 }

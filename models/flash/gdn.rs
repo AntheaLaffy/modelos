@@ -69,6 +69,20 @@ impl<'image> Model<'image> {
         batch: &'a [Work],
         operands: &'a [&'a Mapping],
     ) -> Result<Program<'a, 'image>> {
+        let private = [storage.descriptors, storage.push, storage.signal];
+        self.record(registry, storage, key, batch, operands, |sink| {
+            self.gdn_calls(p, &private, batch, operands, sink)
+        })
+        .map(|program| program.with_bank(p.bank))
+    }
+    pub(super) fn gdn_calls(
+        &self,
+        p: &Gdn<'_>,
+        private: &[MappedRange<'_>],
+        batch: &[Work],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
         let weights = self.prompt().weights();
         let g = weights.geometry().map_err(|_| gpu::Error::Invalid)?;
         if p.layer >= g.layers
@@ -245,7 +259,6 @@ impl<'image> Model<'image> {
         if tensor(11)?.kind != 30 || tensor(12)?.kind != 30 {
             return Err(gpu::Error::Unsupported);
         }
-        let private = [storage.descriptors, storage.push, storage.signal];
         let reads = [
             Some(mixed_bf),
             low,
@@ -319,7 +332,7 @@ impl<'image> Model<'image> {
             ab.address() - ab.mapping().virtual_address() + u64::from(g.hv) * 4,
             ab.bytes() - u64::from(g.hv) * 4,
         )?;
-        self.record(registry, storage, key, batch, operands, |sink| {
+        {
             for p in [
                 projection(8, g.n, channels, native(mixed_f16), qkv),
                 projection(9, g.n, g.zv, native(mixed_f16), z),
@@ -444,10 +457,9 @@ impl<'image> Model<'image> {
             self.projection_calls(
                 &projection(10, g.zv, g.n, native(yh), out),
                 operands,
-                &private,
+                private,
                 sink,
             )
-        })
-        .map(|program| program.with_bank(p.bank))
+        }
     }
 }
