@@ -59,15 +59,25 @@ pub enum Access {
 /// `realtime_ns` is an actual wall-clock sample, not elapsed uptime or tape time.
 /// All operations are bounded; Busy accepts nothing, with no hidden wait loop.
 pub unsafe trait Hardware {
+    /// Check retained ranges/identity without issuing hardware operations.
     fn admit(&self, access: Access) -> Result<()>;
+    /// One actual BAR0 register read; never a hidden retry.
     fn read32(&mut self, offset: u64) -> Result<u32>;
+    /// One ordered actual BAR0 write; failure may leave ownership unknown.
     fn write32(&mut self, offset: u64, value: u32) -> Result<()>;
+    /// Bounded physical read from the admitted original owner.
     fn read(&mut self, space: Space, address: u64, out: &mut [u8]) -> Result<()>;
+    /// Bounded physical write to the admitted original owner.
     fn write(&mut self, space: Space, address: u64, bytes: &[u8]) -> Result<()>;
+    /// Actual RAM cache publication and device visibility ordering.
     fn flush(&mut self, address: u64, bytes: u64) -> Result<()>;
+    /// Exact-width config cycle on the admitted actual function.
     fn pci_write(&mut self, bdf: u64, offset: u64, width: u64, value: u64) -> Result<()>;
+    /// Live wall-clock sample used by the original secure-clock offset.
     fn realtime_ns(&mut self) -> Result<u64>;
+    /// Publish through the sole live GSP Queue; Busy must accept nothing.
     fn gsp_post(&mut self, ring: u64, frame: Frame<'_>) -> Result<()>;
+    /// Receive actual DMA bytes through that same Queue, without expected data.
     fn gsp_receive(&mut self, ring: u64, out: &mut [u8]) -> Result<Option<Received>>;
 }
 /// Original physical/VA owner placement, validated against ACTUAL GPU capacity.

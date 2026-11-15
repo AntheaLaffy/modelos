@@ -735,3 +735,48 @@ fn original_full_control_flow_and_domain_transcript_execute_only_with_simulated_
     assert_eq!((sends, receives), (219, 235));
     println!("original control flow simulated: {polls} bounded polls, {read_count} ordered register reads, {sends} TX/{receives} RX; NOT physical firmware/bootstrap");
 }
+
+#[test]
+fn implicit_allocation_parameters_require_their_declared_typed_extent() {
+    for (size, flags, success) in [(56, 0, true), (0, 0, false), (56, 1, false)] {
+        let (mut t, replies) = tape(&[], 0, false);
+        let mut at = 0;
+        while at < t.len() {
+            let (k, n) = (word(&t, at), word(&t, at + 4) as usize);
+            if k == 10 && word(&t, at + 24 + 24 + 12) == 0x67 {
+                // SAME original RM_ALLOC layout: only fixed64 logical bytes, with params
+                // copied in the whole published page and separately declared paramsSize.
+                p32(&mut t, at + 24 + 4, 88);
+                p32(&mut t, at + 24 + 16, 64);
+                p32(&mut t, at + 24 + 24 + 8, 64);
+                p32(&mut t, at + 24 + 24 + 52, size);
+                p32(&mut t, at + 24 + 24 + 56, flags);
+                break;
+            }
+            at += 24 + n;
+        }
+        let p = Program::parse(&t).unwrap();
+        let mock = Mock::default();
+        mock.0.borrow_mut().reply = replies;
+        let (mut tx, mut rx, mut copy) = (
+            vec![0; p.scratch().0],
+            vec![0; p.scratch().1],
+            vec![0; 4096],
+        );
+        let mut ex = Executor::new(p, key(), mock, &mut tx, &mut rx, &mut copy)
+            .ok()
+            .unwrap();
+        let mut s = step();
+        s.post_ready(&mut [&mut ex]).unwrap();
+        assert_eq!(run(&mut ex, &mut s), success);
+        if success {
+            assert_eq!(s.status(), Status::Complete);
+            let boot = ex.finish(&s, 0, 0).ok().unwrap();
+            drop(boot.into_parts());
+        } else {
+            assert!(ex.uncertain());
+            assert_ne!(s.status(), Status::Complete);
+            unsafe { ex.after_reset() };
+        }
+    }
+}

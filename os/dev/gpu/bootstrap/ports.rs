@@ -297,7 +297,7 @@ impl<'a> Mapped<'a> {
         }
         Ok(q)
     }
-    /// Original hardware owner is uncertain until an actual external reset.
+    /// GSP publication uncertainty persists until an actual external reset.
     pub fn uncertain(&self) -> bool {
         self.uncertain || self.queue.as_ref().is_some_and(|q| q.uncertain())
     }
