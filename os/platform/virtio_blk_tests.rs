@@ -226,3 +226,25 @@ fn the_function_list_reports_only_the_entries_its_walk_found() {
     list.len = heapless_functions::MAX;
     assert_eq!(list.get(heapless_functions::MAX), None);
 }
+
+#[test]
+fn a_ring_that_wraps_still_names_each_completion() {
+    // A real body read posts far more requests than a ring holds, so the
+    // used index wraps many times. The queue must keep the request it is
+    // consuming apart from the one it just finished.
+    let mut wire = Wire::new();
+    let mut queue = disk(&mut wire, 8, 512, false);
+    let staging = wire.staging();
+    let ring = wire.queue(8);
+    for round in 0..40u32 {
+        let source = (round as u64 % 8) * 512;
+        assert_eq!(queue.post(source, 0x40, 512), Ok(Posted::Accepted));
+        // Safety: the test is the device for this ring.
+        unsafe { complete(&ring, 0, STATUS_OK, staging) };
+        assert_eq!(queue.poll().unwrap(), Some(Ok(())), "round {round}");
+        assert!(!queue.busy());
+    }
+    // Nothing is left in flight and no completion is invented once the
+    // device has published none.
+    assert_eq!(queue.poll().unwrap(), None);
+}
