@@ -9,11 +9,11 @@ use crate::{
     engine::{Node, Op, Step},
     gpu::{
         self,
-        entry::{self, DriverWindows, Prepared},
+        entry::{DriverWindows, Prepared},
         execution::{Key, Submission},
         launch::{self},
         page_tables::Mapping,
-        program::{self, Append, List},
+        program::{self, Append, KernelBinding, List},
     },
     image::{Program, ProgramPayload},
     Work,
@@ -30,9 +30,7 @@ type Result<T> = gpu::Result<T>;
 /// lookup can silently choose a different module with the same name.
 pub struct Entry<'a> {
     source: Program<'a>,
-    code: &'a Mapping,
-    prepared: Prepared,
-    template: &'a [u8],
+    kernel: KernelBinding<'a>,
 }
 impl<'a> Entry<'a> {
     /// # Safety
@@ -55,35 +53,18 @@ impl<'a> Entry<'a> {
             return Err(gpu::Error::Missing);
         }
         let bytes = payload.module(source).map_err(|_| gpu::Error::Invalid)?;
-        let module = gpu::Cubin::parse(bytes)?;
         let name = str::from_utf8(source.entry).map_err(|_| gpu::Error::Invalid)?;
-        if module.image_bytes()? as u64 > code.bytes() {
-            return Err(gpu::Error::Bounds);
-        }
-        let prepared = entry::template(
-            module,
-            name,
-            code.virtual_address(),
-            template_va,
-            template,
-            windows,
-        )?;
-        let template = &template[..prepared.constant0_bytes];
-        Ok(Self {
-            source,
-            code,
-            prepared,
-            template,
-        })
+        let kernel = KernelBinding::after_module_upload(bytes, name, code, template, template_va, windows)?;
+        Ok(Self { source, kernel })
     }
     pub fn source(&self) -> Program<'a> {
         self.source
     }
     pub fn code(&self) -> &'a Mapping {
-        self.code
+        self.kernel.code()
     }
     pub fn resources(&self) -> Prepared {
-        self.prepared
+        self.kernel.resources()
     }
     fn matches(&self, call: &Call<'_>) -> bool {
         self.source.origin == Some(call.module_origin.as_bytes())
@@ -268,8 +249,8 @@ impl<'a, 'image> Compiled<'a, 'image> {
             self.storage.signal.mapping(),
         ]
         .into_iter()
-        .chain(self.registry.entries.iter().map(|entry| entry.code))
-        .chain(self.registry.functions.iter().map(|function| function.code))
+        .chain(self.registry.entries.iter().map(|entry| entry.code()))
+        .chain(self.registry.functions.iter().map(|function| function.code()))
         .chain(self.operands.iter().copied())
         {
             if !mappings.iter().any(|m| core::ptr::eq(*m, required)) {
@@ -536,8 +517,8 @@ impl<'image> Model<'image> {
         let product = plan.emit(&mut |call| {
             let mut candidates = entries.iter().filter(|entry| entry.matches(&call));
             let admitted = candidates.next().ok_or(gpu::Error::Missing)?;
-            if candidates.any(|e| !core::ptr::eq(e.code, admitted.code))
-                || call.parameters.len() != admitted.prepared.parameter_bytes as usize
+            if candidates.any(|e| !core::ptr::eq(e.code(), admitted.code()))
+                || call.parameters.len() != admitted.resources().parameter_bytes as usize
                 || call.dynamic_shared > admitted.source.dynamic_shared
             {
                 return Err(gpu::Error::Arguments);
@@ -546,8 +527,8 @@ impl<'image> Model<'image> {
                 &mut list,
                 storage.descriptor_bytes,
                 storage.descriptors.address(),
-                &admitted.prepared,
-                admitted.template,
+                &admitted.resources(),
+                admitted.kernel.template(),
                 call.parameters,
                 &Append {
                     parameter_used: call.parameters.len() as u32,

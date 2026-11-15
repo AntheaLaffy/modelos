@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Owner-built Programs from original entry templates and live argument data.
 //! Staging is unpublished until LIST upload and the final native channel fence.
+mod kernel;
+pub use kernel::KernelBinding;
 mod storage;
 pub use storage::Storage;
 pub(crate) use storage::overlap;

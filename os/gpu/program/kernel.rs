@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: MIT
+//! One original kernel binding shared by model-specific source registries.
+//! The owner supplies upload-fenced code and private charged template storage;
+//! this module neither uploads nor submits work or establishes a new fence.
+use crate::gpu::{
+    entry::{self, DriverWindows, Prepared},
+    page_tables::Mapping,
+    Cubin, Error, Result,
+};
+
+/// An original full module, entry resources and its retained constant template.
+/// Models retain their own source identity around this common device binding.
+pub struct KernelBinding<'a> {
+    _module: &'a [u8],
+    _name: &'a str,
+    code: &'a Mapping,
+    resources: Prepared,
+    template: &'a [u8],
+}
+impl<'a> KernelBinding<'a> {
+    /// Bind the exact original entry and construct its initial constant template.
+    /// This performs the same loader/entry admission for every model adapter.
+    ///
+    /// # Safety
+    /// The owner uploaded this exact complete module, with all its relocations,
+    /// to `code` and observed the real upload and MMU fences. The owner retains
+    /// code, the original bytes, constant windows and the charged template's
+    /// actual CPU/VA aliases through every accepted reader, including recovery.
+    /// Template storage is private and no device reader can race this write.
+    pub unsafe fn after_module_upload(
+        module: &'a [u8],
+        name: &'a str,
+        code: &'a Mapping,
+        template: &'a mut [u8],
+        template_va: u64,
+        windows: &DriverWindows,
+    ) -> Result<Self> {
+        let cubin = Cubin::parse(module)?;
+        if cubin.image_bytes()? as u64 > code.bytes() {
+            return Err(Error::Bounds);
+        }
+        let resources = entry::template(
+            cubin,
+            name,
+            code.virtual_address(),
+            template_va,
+            template,
+            windows,
+        )?;
+        let template = &template[..resources.constant0_bytes];
+        Ok(Self {
+            _module: module,
+            _name: name,
+            code,
+            resources,
+            template,
+        })
+    }
+    /// Exact uploaded code owner, including its Object generation and MMU pin.
+    pub fn code(&self) -> &'a Mapping {
+        self.code
+    }
+    /// The original entry's admitted launch and parameter requirements.
+    pub fn resources(&self) -> Prepared {
+        self.resources
+    }
+    /// The retained initial constant bytes for this original entry.
+    pub fn template(&self) -> &'a [u8] {
+        self.template
+    }
+}

@@ -9,7 +9,9 @@ before returning `Uploaded` and reusable upload storage. No empty/CPU-only Step
 can publish entries, and cancellation/failure retains the original owner.
 
 `Entry`, `Function` and `Registry` borrow those original loaded modules and
-charged templates. The ordinary Model builders emit the whole current forward
+charged templates. Qwen and Flash both use the one
+`gpu::program::KernelBinding` for original module/entry/template admission;
+each keeps its selected Image identity and source checks. The Model builders emit the whole current forward
 Program into existing private Storage. Neither loading nor forward compilation
 owns allocation, polling, placement or a second channel/transport/owner loop.
 Dependencies are Image/Model, the one Cubin loader, CAB5 encoder, Mapping and

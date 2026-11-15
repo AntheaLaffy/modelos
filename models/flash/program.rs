@@ -11,10 +11,10 @@ use crate::{
     gpu::{
         self,
         checkpoint::MappedRange,
-        entry::{self, DriverWindows, Prepared},
+        entry::{DriverWindows, Prepared},
         execution::{Key, Submission},
         page_tables::Mapping,
-        program::{overlap, CoherentFlag, Recording, Sequence, Storage},
+        program::{overlap, CoherentFlag, KernelBinding, Recording, Sequence, Storage},
     },
     Work,
 };
@@ -25,9 +25,7 @@ type Result<T> = gpu::Result<T>;
 pub struct Entry<'a> {
     prompt: &'a Prompt<'a>,
     index: u32,
-    code: &'a Mapping,
-    prepared: Prepared,
-    template: &'a [u8],
+    kernel: KernelBinding<'a>,
 }
 impl<'a> Entry<'a> {
     /// # Safety
@@ -45,39 +43,18 @@ impl<'a> Entry<'a> {
             .kernel(index)
             .map_err(|_| gpu::Error::Invalid)?
             .ok_or(gpu::Error::Missing)?;
-        let module = gpu::Cubin::parse(
-            prompt
-                .module(source.module)
-                .map_err(|_| gpu::Error::Invalid)?,
-        )?;
-        if module.image_bytes()? as u64 > code.bytes() {
-            return Err(gpu::Error::Bounds);
-        }
-        let prepared = entry::template(
-            module,
-            source.name,
-            code.virtual_address(),
-            template_va,
-            template,
-            windows,
-        )?;
-        let template = &template[..prepared.constant0_bytes];
-        Ok(Self {
-            prompt,
-            index,
-            code,
-            prepared,
-            template,
-        })
+        let bytes = prompt.module(source.module).map_err(|_| gpu::Error::Invalid)?;
+        let kernel = KernelBinding::after_module_upload(bytes, source.name, code, template, template_va, windows)?;
+        Ok(Self { prompt, index, kernel })
     }
     pub fn index(&self) -> u32 {
         self.index
     }
     pub fn code(&self) -> &'a Mapping {
-        self.code
+        self.kernel.code()
     }
     pub fn resources(&self) -> Prepared {
-        self.prepared
+        self.kernel.resources()
     }
 }
 /// External device-call dependencies, never dispatched as kernels.
@@ -219,8 +196,8 @@ impl<'a, 'image> Program<'a, 'image> {
             self.storage.signal.mapping(),
         ]
         .into_iter()
-        .chain(self.registry.entries.iter().map(|e| e.code))
-        .chain(self.registry.functions.iter().map(|f| f.code))
+        .chain(self.registry.entries.iter().map(|e| e.code()))
+        .chain(self.registry.functions.iter().map(|f| f.code()))
         .chain(self.operands.iter().copied())
         {
             if !mappings.iter().any(|m| core::ptr::eq(*m, required)) {
@@ -512,12 +489,12 @@ impl<'image> Model<'image> {
     ) -> Result<()> {
         let mut found = registry.entries.iter().filter(|e| e.index == call.index);
         let e = found.next().ok_or(gpu::Error::Missing)?;
-        if found.next().is_some() || call.parameters.len() != e.prepared.parameter_bytes as usize {
+        if found.next().is_some() || call.parameters.len() != e.resources().parameter_bytes as usize {
             return Err(gpu::Error::Arguments);
         }
         sequence.kernel(
-            &e.prepared,
-            e.template,
+            &e.resources(),
+            e.kernel.template(),
             call.parameters,
             call.grid,
             call.block,

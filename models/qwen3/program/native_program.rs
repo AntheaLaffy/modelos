@@ -197,15 +197,15 @@ impl<'image> Model<'image> {
                 // The original factory and actual ELF/hardware resource checks
                 // still admit shared storage; no new Image bytes are invented.
                 if found.next().is_some()
-                    || entry.prepared.parameter_bytes as usize != call.parameters.len()
+                    || entry.resources().parameter_bytes as usize != call.parameters.len()
                     || (entry.source.dynamic_shared != 0
                         && call.shared > entry.source.dynamic_shared)
                 {
                     return Err(gpu::Error::Arguments);
                 }
                 sequence.kernel(
-                    &entry.prepared,
-                    entry.template,
+                    &entry.resources(),
+                    entry.kernel.template(),
                     call.parameters,
                     call.grid,
                     call.block,
