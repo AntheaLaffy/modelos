@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: MIT
+//! The serving stage around the owner loop: accept, read, admit, stream.
+//!
+//! `sched::Connection` is the state one connection passes through and
+//! `http`/`body`/`event` are the pure parsers and framers. This is the step
+//! that advances a connection from one to the next, using whatever transport
+//! the caller supplies. It keeps no storage of its own, so the owner's one
+//! set of connections and buffers is the only one there is.
+
+use crate::engine::objects::{Engine, Event, Handle, Instance};
+use crate::server::body::{self, Request};
+use crate::server::event;
+use crate::server::http::{self, Progress, Route};
+use crate::engine::sched::{Connection, Phase};
+use crate::{Error, Result};
+
+/// The transport a serving pass reads and writes. The production
+/// implementation is the NIC crate's `mos_net_*` ABI; a test supplies bytes.
+pub trait Transport {
+    /// Next connection whose socket is accepted, if any.
+    fn accept(&mut self) -> Option<u32>;
+    /// Bytes readable on a connection, into `out`. `Ok(0)` is the peer's EOF,
+    /// `Err(Again)` is nothing yet.
+    fn read(&mut self, index: u32, out: &mut [u8]) -> Result<usize>;
+    /// Write `bytes` to a connection.
+    fn write(&mut self, index: u32, bytes: &[u8]) -> Result<usize>;
+    /// Whether nothing more will arrive on this connection.
+    fn eof(&mut self, index: u32) -> bool;
+}
+
+/// Read what arrived, and parse a head when it is complete.
+///
+/// Returns how many connections changed phase. `Ok(0)` means nothing was
+/// ready; the caller may idle.
+pub fn read(
+    t: &mut impl Transport,
+    connections: &mut [Connection],
+    input: &mut [u8],
+    now: u64,
+) -> Result<usize> {
+    let mut moved = 0;
+    for index in 0..connections.len() {
+        if !connections[index].used {
+            continue;
+        }
+        match connections[index].phase {
+            Phase::Head | Phase::Body => {}
+            _ => continue,
+        }
+        // Read into the input buffer after what is already held.
+        let have = connections[index].have;
+        match t.read(index as u32, &mut input[have..]) {
+            Ok(0) => {
+                connections[index].read_eof = true;
+                continue;
+            }
+            Ok(n) => {
+                connections[index].have += n;
+                connections[index].arrival = now;
+            }
+            // Nothing yet: the socket has no bytes, which is not an error.
+            Err(Error::State) => continue,
+            Err(error) => return Err(error),
+        }
+        if connections[index].phase == Phase::Head {
+            let have = connections[index].have;
+            match http::head(&input[..have], have, input.len()) {
+                Progress::Complete { route, body, .. } => {
+                    connections[index].route = route;
+                    connections[index].body = body;
+                    connections[index].phase = Phase::Body;
+                    moved += 1;
+                }
+                Progress::Invalid => {
+                    connections[index].phase = Phase::Lost;
+                    moved += 1;
+                }
+                Progress::Pending => {}
+            }
+        }
+    }
+    Ok(moved)
+}
+
+/// Decode and admit a connection whose whole body has arrived.
+///
+/// Returns `(admitted, refused)` and leaves the connection in `Stream` when
+/// anything was admitted. A body that decodes to nothing and a body the
+/// Instance refuses both restart the connection rather than losing it.
+pub fn admit_body<'b, E>(
+    instance: &mut Instance<E>,
+    session: u64,
+    now: u64,
+    connection: &mut Connection,
+    input: &'b [u8],
+    requests: &'b mut [Request<'b>],
+    handles: &mut [Handle],
+) -> Result<(usize, usize)>
+where
+    E: Engine,
+{
+    if connection.phase != Phase::Body {
+        return Err(Error::State);
+    }
+    // The head's own bytes precede the body in the input buffer.
+    let body_at = connection.have.saturating_sub(connection.body);
+    let slice = &input[body_at..body_at + connection.body];
+    let batch = requests.len();
+    let decoded = body::decode(slice, batch, requests)?;
+    let (admitted, refused) = super::admit::admit(instance, session, now, decoded.requests, handles)?;
+    connection.count = decoded.requests.len() as u32;
+    connection.live = admitted as u32;
+    if admitted == 0 {
+        connection.restart();
+        return Ok((0, refused.is_some() as usize));
+    }
+    connection.phase = Phase::Stream;
+    Ok((admitted, refused.is_some() as usize))
+}
+
+/// Accept every connection the transport has, each with a fresh session.
+pub fn accept(
+    t: &mut impl Transport,
+    connections: &mut [Connection],
+    now: u64,
+    session: u64,
+) -> Result<usize> {
+    let mut accepted = 0;
+    while let Some(_index) = t.accept() {
+        let Some(slot) = connections.iter().position(|c| !c.used) else {
+            // No storage: the caller's connection table is full, so the
+            // socket waits rather than displacing a served connection.
+            break;
+        };
+        let conn = &mut connections[slot];
+        *conn = Connection::EMPTY;
+        conn.used = true;
+        conn.phase = Phase::Head;
+        conn.session = session.wrapping_add(accepted as u64);
+        conn.arrival = now;
+        accepted += 1;
+    }
+    Ok(accepted)
+}
+
+/// Frame one event for its peer. `text` is the event's token detokenized by
+/// the text component, and empty when it produced no visible piece.
+///
+/// Returns the bytes written, or `None` when the output buffer cannot hold
+/// the frame. A terminal event closes the stream.
+pub fn frame(event: &Event, text: &[u8], out: &mut [u8]) -> Option<usize> {
+    if event.terminal {
+        return event::terminal(out);
+    }
+    event::event(text, out)
+}
+
+#[cfg(test)]
+#[path = "serve_tests.rs"]
+mod tests;

@@ -5,6 +5,7 @@ pub mod admit;
 pub mod body;
 pub mod event;
 pub mod http;
+pub mod serve;
 
 #[cfg(test)]
 #[path = "http_tests.rs"]
