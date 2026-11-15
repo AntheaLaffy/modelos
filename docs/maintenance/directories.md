@@ -8,198 +8,24 @@ jobs cannot be enumerated from Git, so compatibility paths remain.
 
 | Directory | State | Owner / use | Code users (literal examples; full candidates in JSON) | Freeze |
 |---|---|---|---:|---|
+| `.cargo` | active | `.cargo` | no external literal path found; 0 candidates | — |
 | `.github` | active | `.github` | no external literal path found; 0 candidates | — |
 | `LICENSES` | active | `LICENSES` | no external literal path found; 1 candidates | — |
-| `bench` | active | `bench` | no external literal path found; 19 candidates | — |
-| `bootstrap` | active | `bootstrap` | no external literal path found; 5 candidates | — |
-| `docs` | active | `docs` | `bench/scripts/sglang-06b.sh`, `bench/scripts/sglang-8b.sh`, `eval/guest.py`; 222 candidates | — |
-| `eval` | active | `eval` | no external literal path found; 45 candidates | — |
-| `experiments` | retired | `experiments` | no external literal path found; 73 candidates | — |
-| `kernel` | active | `kernel` | `bootstrap/capture.py`, `bootstrap/environment.py`, `eval/lifecycle.py`; 201 candidates | — |
-| `models` | active | `models` | no external literal path found; 26 candidates | — |
-| `os` | active | `os` | no external literal path found; 104 candidates | — |
-| `references` | active | `references` | no external literal path found; 2 candidates | — |
-| `results` | active | `results` | no external literal path found; 298 candidates | — |
-| `serve` | active | `serve` | `bootstrap/capture.py`, `bootstrap/captured.h`, `bootstrap/environment.py`; 243 candidates | — |
-| `serve/core` | active | `serve/core` | `bootstrap/environment.py`, `models/flash/expert_cpu_test_support.py`, `os/dev/disk/test_role_queue.py`; 57 candidates | hold |
-| `serve/core/freestanding` | active | `serve/core` | no external literal path found; 6 candidates | hold |
-| `serve/core/role-step` | active | `serve/core` | no external literal path found; 6 candidates | hold |
-| `serve/core/src` | active | `serve/core` | `os/engine/policy/policy.c`, `os/lib.rs`, `os/mem/placement/tests/contract.c`; 3 candidates | hold |
-| `serve/core/tests` | active | `serve/core` | no external literal path found; 0 candidates | hold |
-| `serve/engine` | active | `serve/engine` | `serve/gpu-native/tests/vllm_ffi.c`, `serve/gpu-native/tests/vllm_owner.c`, `serve/hw/native-ce-relocation-test.py`; 17 candidates | hold |
-| `serve/engine/tests` | active | `serve/engine` | `tests/test_framework.py`; 1 candidates | hold |
-| `serve/gpu` | active | `serve/gpu` | `experiments/gpu-l2/build.sh`, `experiments/gpu-l2/capture.sh`, `tools/repo_inventory.py`; 5 candidates | hold |
-| `serve/gpu-kexec` | retired | `serve/gpu-kexec` | `experiments/gpu-kexec/buddy/build-source.sh`, `experiments/gpu-kexec/buddy/build.sh`, `experiments/gpu-kexec/build-gpu.sh`; 151 candidates | — |
-| `serve/gpu-kexec/buddy` | retired | `serve/gpu-kexec` | `experiments/gpu-kexec/buddy/build-source.sh`, `experiments/gpu-kexec/buddy/build.sh`, `experiments/gpu-kexec/continuation/build.sh`; 21 candidates | — |
-| `serve/gpu-kexec/configs` | retired | `serve/gpu-kexec` | `experiments/gpu-kexec/build-gpu.sh`, `experiments/gpu-kexec/build.sh`; 4 candidates | — |
-| `serve/gpu-kexec/continuation` | retired | `serve/gpu-kexec` | `experiments/gpu-kexec/continuation/build.sh`; 22 candidates | — |
-| `serve/gpu-kexec/dps` | retired | `serve/gpu-kexec` | `experiments/gpu-kexec/buddy/build.sh`, `experiments/gpu-kexec/continuation/build.sh`, `experiments/gpu-kexec/dps/build.sh`; 25 candidates | — |
-| `serve/gpu-kexec/experiments` | retired | `serve/gpu-kexec` | `experiments/gpu-kexec/queue-poll/build.py`, `experiments/gpu-kexec/queue-poll/export.py`, `experiments/gpu-kexec/state-cost/build.sh`; 116 candidates | — |
-| `serve/gpu-kexec/experiments/buddy` | retired | `serve/gpu-kexec` | no external literal path found; 74 candidates | — |
-| `serve/gpu-kexec/experiments/buddy/corrupt-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/buddy/preparation` | retired | `serve/gpu-kexec` | no external literal path found; 0 candidates | — |
-| `serve/gpu-kexec/experiments/buddy/reclaim-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/buddy/reclaim-2` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/buddy/reclaim-3` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/buddy/retain-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/continuation` | retired | `serve/gpu-kexec` | no external literal path found; 82 candidates | — |
-| `serve/gpu-kexec/experiments/continuation/cursor-corrupt` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/continuation/preparation` | retired | `serve/gpu-kexec` | no external literal path found; 15 candidates | — |
-| `serve/gpu-kexec/experiments/continuation/split32-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/continuation/split32-2` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/continuation/split32-3` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/continuation/split8-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/continuation/split8-2` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/continuation/split8-3` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/dps` | retired | `serve/gpu-kexec` | no external literal path found; 113 candidates | — |
-| `serve/gpu-kexec/experiments/dps/build-emulated` | retired | `serve/gpu-kexec` | no external literal path found; 9 candidates | — |
-| `serve/gpu-kexec/experiments/dps/build-tma` | retired | `serve/gpu-kexec` | no external literal path found; 9 candidates | — |
-| `serve/gpu-kexec/experiments/dps/emulated-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/dps/emulated-2` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/dps/emulated-3` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/dps/tma-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/dps/tma-2` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/dps/tma-3` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/linux-handoff` | retired | `serve/gpu-kexec` | no external literal path found; 11 candidates | — |
-| `serve/gpu-kexec/experiments/linux-handoff/results` | retired | `serve/gpu-kexec` | no external literal path found; 5 candidates | — |
-| `serve/gpu-kexec/experiments/pat-transfer` | retired | `serve/gpu-kexec` | no external literal path found; 58 candidates | — |
-| `serve/gpu-kexec/experiments/pat-transfer/results` | retired | `serve/gpu-kexec` | no external literal path found; 52 candidates | — |
-| `serve/gpu-kexec/experiments/pat-transfer/results/default-acceptance` | retired | `serve/gpu-kexec` | no external literal path found; 49 candidates | — |
-| `serve/gpu-kexec/experiments/pat-transfer/results/preflight` | retired | `serve/gpu-kexec` | no external literal path found; 0 candidates | — |
-| `serve/gpu-kexec/experiments/pat-transfer/results/runs` | retired | `serve/gpu-kexec` | no external literal path found; 49 candidates | — |
-| `serve/gpu-kexec/experiments/pat-transfer/results/runs/20261101T212530Z-original-cold` | retired | `serve/gpu-kexec` | no external literal path found; 49 candidates | — |
-| `serve/gpu-kexec/experiments/pat-transfer/results/runs/20261101T212731Z-fixed-cold` | retired | `serve/gpu-kexec` | no external literal path found; 49 candidates | — |
-| `serve/gpu-kexec/experiments/pat-transfer/results/runs/20261101T212807Z-original-k1` | retired | `serve/gpu-kexec` | no external literal path found; 49 candidates | — |
-| `serve/gpu-kexec/experiments/pat-transfer/results/runs/20261101T212858Z-fixed-k1` | retired | `serve/gpu-kexec` | no external literal path found; 49 candidates | — |
-| `serve/gpu-kexec/experiments/pat-transfer/results/runs/20261101T212941Z-fixed-k1` | retired | `serve/gpu-kexec` | no external literal path found; 49 candidates | — |
-| `serve/gpu-kexec/experiments/pat-transfer/results/runs/20261101T213025Z-original-k1` | retired | `serve/gpu-kexec` | no external literal path found; 49 candidates | — |
-| `serve/gpu-kexec/experiments/pat-transfer/results/runs/20261101T213108Z-fixed-cold` | retired | `serve/gpu-kexec` | no external literal path found; 49 candidates | — |
-| `serve/gpu-kexec/experiments/pat-transfer/results/runs/20261101T213145Z-original-cold` | retired | `serve/gpu-kexec` | no external literal path found; 49 candidates | — |
-| `serve/gpu-kexec/experiments/pat-transfer/results/runs/20261101T213313Z-original-k1` | retired | `serve/gpu-kexec` | no external literal path found; 49 candidates | — |
-| `serve/gpu-kexec/experiments/pat-transfer/results/runs/20261101T213356Z-fixed-cold` | retired | `serve/gpu-kexec` | no external literal path found; 49 candidates | — |
-| `serve/gpu-kexec/experiments/pat-transfer/results/runs/20261101T213433Z-fixed-k1` | retired | `serve/gpu-kexec` | no external literal path found; 49 candidates | — |
-| `serve/gpu-kexec/experiments/pat-transfer/results/runs/20261101T213517Z-original-cold` | retired | `serve/gpu-kexec` | no external literal path found; 49 candidates | — |
-| `serve/gpu-kexec/experiments/queue-poll` | retired | `serve/gpu-kexec` | `experiments/gpu-kexec/queue-poll/export.py`; 75 candidates | — |
-| `serve/gpu-kexec/experiments/queue-poll/artifacts` | retired | `serve/gpu-kexec` | no external literal path found; 4 candidates | — |
-| `serve/gpu-kexec/experiments/queue-poll/matrix` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/queue-poll/matrix/linux-leader-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/queue-poll/matrix/linux-leader-2` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/queue-poll/matrix/linux-leader-3` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/queue-poll/matrix/linux-original-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/queue-poll/matrix/linux-original-2` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/queue-poll/matrix/linux-original-3` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/queue-poll/matrix/modelos-leader-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/queue-poll/matrix/modelos-leader-2` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/queue-poll/matrix/modelos-leader-3` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/queue-poll/matrix/modelos-original-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/queue-poll/matrix/modelos-original-2` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/queue-poll/matrix/modelos-original-3` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/queue-poll/pre-repair-matrix` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/queue-poll/pre-repair-matrix/linux-original-3` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/queue-poll/pre-repair-matrix/modelos-leader-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/queue-poll/pre-repair-matrix/modelos-leader-3` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/request-state` | retired | `serve/gpu-kexec` | no external literal path found; 14 candidates | — |
-| `serve/gpu-kexec/experiments/request-state/results` | retired | `serve/gpu-kexec` | no external literal path found; 8 candidates | — |
-| `serve/gpu-kexec/experiments/resident` | retired | `serve/gpu-kexec` | no external literal path found; 96 candidates | — |
-| `serve/gpu-kexec/experiments/resident/continuous-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/resident/continuous-2` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/resident/continuous-3` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/resident/cpu-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/resident/cpu-corrupt` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/resident/cpu-corrupt-final` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/resident/cpu-final` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/resident/cpu-v2` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/resident/cpu-v3` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/resident/gap-control` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/resident/keep-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/resident/probe-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/resident/teardown-control` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/state-cost` | retired | `serve/gpu-kexec` | `experiments/gpu-kexec/queue-poll/build.py`, `experiments/gpu-kexec/state-cost/build.sh`; 75 candidates | — |
-| `serve/gpu-kexec/experiments/state-cost/matrix` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/state-cost/matrix/linux-normal-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/state-cost/matrix/linux-normal-2` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/state-cost/matrix/linux-normal-3` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/state-cost/matrix/modelos-busy-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/state-cost/matrix/modelos-busy-2` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/state-cost/matrix/modelos-busy-3` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/state-cost/matrix/modelos-parked-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/state-cost/matrix/modelos-parked-2` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/state-cost/matrix/modelos-parked-3` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/state-cost/preflight-rejected-hypothesis` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/state-cost/preparation` | retired | `serve/gpu-kexec` | no external literal path found; 7 candidates | — |
-| `serve/gpu-kexec/experiments/tcp` | retired | `serve/gpu-kexec` | no external literal path found; 74 candidates | — |
-| `serve/gpu-kexec/experiments/tcp/matrix` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/tcp/matrix/linux-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/tcp/matrix/linux-2` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/tcp/matrix/linux-3` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/tcp/matrix/modelos-1` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/tcp/matrix/modelos-2` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/tcp/matrix/modelos-3` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/tcp/preflight-slow-hello` | retired | `serve/gpu-kexec` | no external literal path found; 57 candidates | — |
-| `serve/gpu-kexec/experiments/tcp/preparation` | retired | `serve/gpu-kexec` | no external literal path found; 7 candidates | — |
-| `serve/gpu-kexec/queue-poll` | retired | `serve/gpu-kexec` | no external literal path found; 10 candidates | — |
-| `serve/gpu-kexec/results` | retired | `serve/gpu-kexec` | no external literal path found; 65 candidates | — |
-| `serve/gpu-kexec/results/gpu-k1-20261101` | retired | `serve/gpu-kexec` | no external literal path found; 0 candidates | — |
-| `serve/gpu-kexec/results/gpu-k2-20261101` | retired | `serve/gpu-kexec` | no external literal path found; 49 candidates | — |
-| `serve/gpu-kexec/results/named-ram-gpu-20261101` | retired | `serve/gpu-kexec` | no external literal path found; 17 candidates | — |
-| `serve/gpu-kexec/results/public-receiver-20261101` | retired | `serve/gpu-kexec` | no external literal path found; 49 candidates | — |
-| `serve/gpu-kexec/results/receiver-20261101` | retired | `serve/gpu-kexec` | no external literal path found; 49 candidates | — |
-| `serve/gpu-kexec/state-cost` | retired | `serve/gpu-kexec` | no external literal path found; 9 candidates | — |
-| `serve/gpu-kexec/tcp` | retired | `serve/gpu-kexec` | `experiments/gpu-kexec/tcp/build.sh`; 22 candidates | — |
-| `serve/gpu-l1` | active | `serve/gpu-l1` | `experiments/gpu-kexec/build-gpu.sh`, `experiments/gpu-l2/build-native.sh`, `experiments/gpu-l2/dps/prepare.py`; 50 candidates | — |
-| `serve/gpu-l1/generic` | active | `serve/gpu-l1/generic` | `os/engine/owner.rs`, `os/platform/restore.c`, `serve/build.py`; 18 candidates | hold |
-| `serve/gpu-l1/production` | active | `serve/gpu-l1/production` | `serve/image/programs.py`, `tools/repo_inventory.py`; 4 candidates | hold |
-| `serve/gpu-l2` | retired | `serve/gpu-l2` | `experiments/gpu-l2/build-native.sh`, `experiments/gpu-l2/build.sh`, `experiments/gpu-l2/capture.sh`; 27 candidates | — |
-| `serve/gpu-l2/dps` | retired | `serve/gpu-l2` | no external literal path found; 11 candidates | — |
-| `serve/gpu-l2/results` | retired | `serve/gpu-l2` | no external literal path found; 3 candidates | — |
-| `serve/gpu-native` | active | `serve/gpu-native` | `eval/job.py`, `experiments/kernel-fusion/compare.py`, `os/dev/gpu/checkpoint.h`; 41 candidates | — |
-| `serve/gpu-native/examples` | active | `serve/gpu-native/examples` | `tests/test_native_vllm_owner.py`, `tests/test_vllm_owner_abi.py`; 3 candidates | — |
-| `serve/gpu-native/src` | active | `serve/gpu-native/src` | `os/dev/gpu/tests/test_checkpoint.py`, `os/lib.rs`, `tests/rust_runtime.py`; 11 candidates | — |
-| `serve/gpu-native/tests` | active | `serve/gpu-native/tests` | `serve/image/test_strata_waits.py`, `serve/offload/prefill-program-test.py`, `serve/offload/prefill-ring-release-test.py`; 9 candidates | — |
-| `serve/gpu-native/tests/support` | active | `serve/gpu-native/tests/support` | `serve/image/test_strata_waits.py`, `serve/offload/prefill-program-test.py`, `serve/offload/prefill-ring-release-test.py`; 4 candidates | — |
-| `serve/hw` | active | `serve/hw` | `bootstrap/captured.h`, `bootstrap/environment.py`, `bootstrap/test_copy_channels.py`; 46 candidates | hold |
-| `serve/hw/fixtures` | active | `serve/hw` | `serve/hw/prefill-cutlass-test.py`, `serve/hw/prefill-parallel-test.py`; 2 candidates | hold |
-| `serve/hw/m3` | active | `serve/hw` | `bootstrap/captured.h`, `bootstrap/test_copy_channels.py`, `eval/job.py`; 37 candidates | hold |
-| `serve/hw/runtime` | active | `serve/hw` | `bootstrap/environment.py`; 12 candidates | hold |
-| `serve/hw/runtime/fixture` | active | `serve/hw` | no external literal path found; 10 candidates | hold |
-| `serve/hw/runtime/fixture/src` | active | `serve/hw` | no external literal path found; 6 candidates | hold |
-| `serve/hw/runtime/src` | active | `serve/hw` | no external literal path found; 7 candidates | hold |
-| `serve/hw/runtime/tests` | active | `serve/hw` | no external literal path found; 0 candidates | hold |
-| `serve/image` | active | `serve/image` | `eval/guest.py`, `eval/job.py`, `models/flash/test_decision.py`; 39 candidates | — |
-| `serve/kernels` | active | `serve/kernels` | `bootstrap/captured.h`, `eval/job.py`, `serve/gpu-l1/generic/compile.py`; 38 candidates | hold |
-| `serve/kernels/upstream` | active | `serve/kernels` | `serve/gpu-native/src/helpers.rs`, `serve/kernels/dependencies.py`, `serve/kernels/provenance.py`; 9 candidates | hold |
-| `serve/kernels/upstream/flashinfer` | active | `serve/kernels` | no external literal path found; 2 candidates | hold |
-| `serve/kernels/upstream/flashinfer/norm` | active | `serve/kernels` | no external literal path found; 2 candidates | hold |
-| `serve/kernels/upstream/flashinfer/norm/kernels` | active | `serve/kernels` | no external literal path found; 2 candidates | hold |
-| `serve/kernels/upstream/sglang` | active | `serve/kernels` | `serve/gpu-native/src/helpers.rs`; 7 candidates | hold |
-| `serve/kernels/upstream/sglang/kernels` | active | `serve/kernels` | `serve/gpu-native/src/helpers.rs`; 7 candidates | hold |
-| `serve/kernels/upstream/sglang/kernels/jit` | active | `serve/kernels` | `serve/gpu-native/src/helpers.rs`; 4 candidates | hold |
-| `serve/kernels/upstream/sglang/kernels/jit/csrc` | active | `serve/kernels` | `serve/gpu-native/src/helpers.rs`; 4 candidates | hold |
-| `serve/kernels/upstream/sglang/kernels/jit/csrc/elementwise` | active | `serve/kernels` | `serve/gpu-native/src/helpers.rs`; 4 candidates | hold |
-| `serve/kernels/upstream/sglang/kernels/jit/include` | active | `serve/kernels` | no external literal path found; 6 candidates | hold |
-| `serve/kernels/upstream/sglang/kernels/jit/include/sgl_kernel` | active | `serve/kernels` | no external literal path found; 6 candidates | hold |
-| `serve/kernels/upstream/sglang/kernels/jit/include/sgl_kernel/impl` | active | `serve/kernels` | no external literal path found; 3 candidates | hold |
-| `serve/kernels/upstream/sglang/kernels/ops` | active | `serve/kernels` | no external literal path found; 5 candidates | hold |
-| `serve/kernels/upstream/sglang/kernels/ops/activation` | active | `serve/kernels` | no external literal path found; 1 candidates | hold |
-| `serve/kernels/upstream/sglang/kernels/ops/attention` | active | `serve/kernels` | no external literal path found; 5 candidates | hold |
-| `serve/kernels/upstream/sglang/kernels/ops/memory` | active | `serve/kernels` | no external literal path found; 1 candidates | hold |
-| `serve/kernels/upstream/sglang/srt` | active | `serve/kernels` | no external literal path found; 2 candidates | hold |
-| `serve/kernels/upstream/sglang/srt/layers` | active | `serve/kernels` | no external literal path found; 2 candidates | hold |
-| `serve/kernels/upstream/sglang/srt/layers/quantization` | active | `serve/kernels` | no external literal path found; 2 candidates | hold |
-| `serve/kernels/upstream/torch` | active | `serve/kernels` | no external literal path found; 4 candidates | hold |
-| `serve/kernels/upstream/torch/include` | active | `serve/kernels` | no external literal path found; 4 candidates | hold |
-| `serve/kernels/upstream/torch/include/ATen` | active | `serve/kernels` | no external literal path found; 4 candidates | hold |
-| `serve/kernels/upstream/torch/include/ATen/native` | active | `serve/kernels` | no external literal path found; 4 candidates | hold |
-| `serve/kernels/upstream/torch/include/ATen/native/cuda` | active | `serve/kernels` | no external literal path found; 4 candidates | hold |
-| `serve/megakernel` | retired | `serve/megakernel` | `experiments/gpu-kexec/dps/prepare.py`, `experiments/megakernel/build-batch-native.sh`, `experiments/megakernel/build-native.sh`; 19 candidates | — |
-| `serve/net` | active | `serve/net` | `bootstrap/environment.py`, `serve/build.py`, `tests/rtl8126-ring.c`; 19 candidates | — |
-| `serve/net/src` | active | `serve/net/src` | no external literal path found; 6 candidates | — |
-| `serve/offload` | active | `serve/offload` | `eval/job.py`, `kernel/role/runtime.rs`, `models/flash/expert_cpu_test_support.py`; 57 candidates | — |
-| `serve/training` | active | `serve/training` | `eval/job.py`, `tests/test_framework.py`; 8 candidates | — |
-| `tests` | active | `tests` | `eval/job.py`, `experiments/omp/verify.py`, `os/dev/disk/test_role_queue.py`; 41 candidates | — |
-| `tools` | active | `tools` | no external literal path found; 23 candidates | — |
+| `bench` | active | `bench` | no external literal path found; 17 candidates | — |
+| `docs` | active | `docs` | `bench/scripts/sglang-06b.sh`, `bench/scripts/sglang-8b.sh`, `eval/guest.py`; 114 candidates | — |
+| `eval` | active | `eval` | no external literal path found; 20 candidates | — |
+| `eval/workers` | active | `eval/workers` | no external literal path found; 9 candidates | hold |
+| `kernel` | active | `kernel` | `eval/lifecycle.py`, `eval/native.py`, `eval/strata/capture.py`; 29 candidates | — |
+| `kernels` | active | `kernels` | no external literal path found; 31 candidates | — |
+| `kernels/capture/recording` | active | `kernels/capture/recording` | no external literal path found; 7 candidates | hold |
+| `models` | active | `models` | no external literal path found; 11 candidates | — |
+| `os` | active | `os` | no external literal path found; 15 candidates | — |
+| `os/server/text` | active | `os/server/text` | no external literal path found; 12 candidates | hold |
+| `references` | active | `references` | no external literal path found; 3 candidates | — |
+| `results` | active | `results` | no external literal path found; 180 candidates | — |
+| `tests` | active | `tests` | `eval/job.py`, `os/engine/objects.rs`, `os/memory/state/mod.rs`; 10 candidates | — |
+| `tools` | active | `tools` | no external literal path found; 13 candidates | — |
 
-`serve/gpu-l1/production` contains both the active generic-image
-runner and retired composed controls; it remains a frozen
-dependency. Evidence directories inherit their lane's state; they are
-not executable service components.
+Freeze marks a directory another lane may still call through a path it
+has not moved yet. Evidence directories inherit their lane's state;
+they are not executable service components.

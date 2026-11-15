@@ -8,16 +8,13 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-RETIRED = ("serve/gpu-kexec", "serve/gpu-l2", "serve/megakernel", "tests/omp")
+# A directory whose code another lane may still be calling through a path it
+# has not moved yet. Only paths that exist are listed: a name for a directory
+# that is gone makes the owner column point at nothing.
+RETIRED: tuple[str, ...] = ()
 FROZEN = (
-    "serve/core",
-    "serve/gpu-l1/generic",
     "kernels/capture/recording",
-    "serve/engine",
-    "serve/gpu",
-    "serve/hw",
     "os/server/text",
-    "serve/gpu-l1/production",
     "eval/workers",
 )
 
@@ -39,21 +36,9 @@ def is_code(name):
 
 def main():
     actual_files = tracked()
-    original_files = subprocess.check_output(
-        ["git", "ls-tree", "-r", "--name-only", "ef8171b"], cwd=ROOT, text=True
-    ).splitlines()
-    # Include every directory visible through preserved serve aliases, not only
-    # the symlink entries Git stores after archival.
-    files = sorted(
-        set(
-            actual_files
-            + [
-                name
-                for name in original_files
-                if name.startswith("serve/") and (ROOT / name).is_file()
-            ]
-        )
-    )
+    # The tracked tree, and only it: `serve/` holds no tracked file any more,
+    # so nothing can be reachable there that Git does not list.
+    files = sorted(actual_files)
     directories = set()
     basenames = collections.defaultdict(list)
     for name in files:
@@ -88,7 +73,8 @@ def main():
                     direct[directory].add(name)
     result = []
     for directory in sorted(directories):
-        if "/" in directory and not directory.startswith("serve/"):
+        # Top level, plus the frozen dependencies a reader looks up by name.
+        if "/" in directory and directory not in FROZEN:
             continue
         descendants = [n for n in files if n.startswith(directory + "/")]
         consumers = set(direct[directory])
@@ -101,8 +87,6 @@ def main():
             if any(directory == p or directory.startswith(p + "/") for p in RETIRED)
             else "active"
         )
-        if directory == "experiments":
-            state = "retired"
         owner = next(
             (p for p in FROZEN + RETIRED if directory == p or directory.startswith(p + "/")),
             directory,
@@ -158,10 +142,9 @@ def main():
         )
     lines += [
         "",
-        "`serve/gpu-l1/production` contains both the active generic-image",
-        "runner and retired composed controls; it remains a frozen",
-        "dependency. Evidence directories inherit their lane's state; they are",
-        "not executable service components.",
+        "Freeze marks a directory another lane may still call through a path it",
+        "has not moved yet. Evidence directories inherit their lane's state;",
+        "they are not executable service components.",
     ]
     (output.parent / "directories.md").write_text("\n".join(lines) + "\n")
     print(

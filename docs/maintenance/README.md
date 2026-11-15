@@ -2,9 +2,10 @@
 
 This is the repo lane's 2026-11-05 source/evidence audit, not a new design.
 
-- [Implementation status](../STATUS.md): design §§4–8 and plan §5, bounded evidence.
-- [Every top-level and serve directory](directories.md), with full conservative
-  code consumers in [JSON](directory-inventory.json).
+- [Implementation status](../tmp/STATUS.md): design §§4–8 and plan §5, bounded
+  evidence, as of 2026-11-05.
+- [Every top-level directory, plus the frozen ones](directories.md), with full
+  conservative code consumers in [JSON](directory-inventory.json).
 - [Code moves](code-moves.json), [evidence moves](evidence-moves.json) and
   [relative-link repairs](link-moves.json).
 - [Tracked-byte credential/binary/license scan](security-license-scan.json).
@@ -12,7 +13,8 @@ This is the repo lane's 2026-11-05 source/evidence audit, not a new design.
   all 2,013 moved paths originally present in the shared checkout remain readable.
 - [Old documentation index](legacy-index.md): historical navigation snapshot,
   with local links adjusted; its claims are not current status.
-- [Deferred freeze commands](../../tools/freeze_moves.py) and [static check](freeze-check-20261105.json).
+- [Static freeze check](freeze-check-20261105.json); the freeze window closed
+  and its command script is gone with it.
 - [Clean bootstrap validation](bootstrap-validation-20261105.json), [local export review](export-validation-20261105.json), and [coordinator handoff](../proposals/repo-bootstrap-export-20261105.md).
 
 No GPU job, host mutation, new test suite, governing-document edit or history
