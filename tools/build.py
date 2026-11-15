@@ -28,6 +28,26 @@ def commands(build):
         "--manifest-path", str(ROOT/"kernel/role/Cargo.toml")]
 
 
+def untracked_diff(root):
+    """Retain untracked WIP as evidence, without creating a source copy.
+
+    The caller holds both build leases exclusively. Git supplies the same
+    non-ignored file set reported by status; binary patches preserve bytes too.
+    This records inputs, and never admits, rejects or classifies source files.
+    """
+    names=subprocess.check_output(["git","ls-files","--others","--exclude-standard","-z"],cwd=root)
+    patches={}
+    for raw in names.split(b"\0"):
+        if not raw:continue
+        name=os.fsdecode(raw)
+        result=subprocess.run(["git","diff","--no-ext-diff","--no-index","--binary","--","/dev/null",name],cwd=root,
+            stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        if result.returncode not in (0,1):
+            raise RuntimeError("Cannot retain untracked build input: "+name+": "+os.fsdecode(result.stderr))
+        patches[name]=result.stdout.decode("utf-8",errors="surrogateescape")
+    return patches
+
+
 def publish(path, data):
     candidate=path.with_suffix(path.suffix+".next")
     candidate.write_text(json.dumps(data,indent=2)+"\n")
@@ -148,7 +168,8 @@ def main():
             source_status=subprocess.check_output(["git","status","--porcelain"],cwd=ROOT,text=True),
             # Both EX leases are held: retain the exact tracked WIP that the
             # compiler consumes, not just a list of dirty filenames.
-            source_diff=subprocess.check_output(["git","diff","--no-ext-diff","HEAD","--"],cwd=ROOT,text=True),
+            source_diff=subprocess.check_output(["git","diff","--no-ext-diff","--binary","HEAD","--"],cwd=ROOT,text=True),
+            source_untracked_diff=untracked_diff(ROOT),
             compiler=subprocess.check_output(["rustc","-Vv"],text=True),command=commands(build))
         publish(receipt,record)
         # These are retired Cargo outputs, never jobs, recordings or results.

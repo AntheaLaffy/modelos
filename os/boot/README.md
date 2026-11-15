@@ -11,8 +11,10 @@ whole into that same build's `init/modelos_role/role-runtime.o`.
 
 `--runtime-only` confirms that archive stage and writes `runtime-build.json`.
 It does not qualify a kernel or device. The receipt records the source commit,
-status and exact tracked work-in-progress diff under both EX leases, so a dirty
-build is reviewable without calling it a committed-source result.
+status, exact tracked work-in-progress diff and untracked non-ignored file
+patches under both EX leases. Binary patches retain bytes without another source
+tree. A newly added Rust module is therefore reviewable too; a dirty build is
+never called a committed-source result.
 Replacing runtime objects retires an
 old boot receipt to the evidence area. A new `build-done.json` is published
 only after the full canonical kernel and Image finish.
