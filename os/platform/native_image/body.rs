@@ -4,10 +4,7 @@
 use super::Parts;
 use crate::{
     engine::{Device, Node, Op, Status, Step},
-    image::{
-        activation::{ActivationPlan, LoadKind},
-        FileRange, ProgramPayload,
-    },
+    image::{ActivationPlan, FileRange, LoadKind, ProgramPayload},
     memory::{Move, ObjectId, Tier},
     platform::objects::{self, RamBuffer},
     Error, Result,
@@ -134,12 +131,16 @@ impl Body {
                 .ok_or(Error::Capacity)?;
             // Page-aligned full backing is also usable by the SAME MMU later.
             // Only transfer bytes are initialized, and only logical bytes read.
+            // Align whole staging extents to the original hardware's large
+            // leaf so subsequent model maps do not need hundreds of 4K tables.
+            let alignment = 2u64 << 20;
             let backing = read
                 .transfer
-                .checked_add(4095)
-                .map(|n| n & !4095)
+                .checked_add(alignment - 1)
+                .map(|n| n & !(alignment - 1))
                 .ok_or(Error::Capacity)?;
-            read.buffer = Some(RamBuffer::allocate(4, backing, 4096).map_err(|_| Error::Capacity)?);
+            read.buffer =
+                Some(RamBuffer::allocate(4, backing, alignment).map_err(|_| Error::Capacity)?);
             let target = read.buffer.as_ref().unwrap();
             let plan = objects::with_memory(|m| {
                 m.copy_range(self.parts.source, target.lease()?, first, 0, read.transfer)
