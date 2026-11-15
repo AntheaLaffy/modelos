@@ -1,0 +1,71 @@
+"""Flash encoder -> the direct Rust catalogue reader, CPU only."""
+from pathlib import Path
+import json,struct,subprocess,tempfile,unittest
+from models.flash.prompt import encode,HEADER
+from models.flash.weights import encode as encode_weights,GEOMETRY,ROLES,GLOBALS,BINDING_HEADER
+def rotary_data(width):
+    return dict(theta_scale=0x3f1a1b1c,freq_scale=0x3f800000,corr_low=0,corr_high=0,
+                ext_factor=0,attn_factor=0x3f800000,max_pos=width*256,
+                mrope=0,cos=0x400000+width*4096,sin=0x500000+width*4096)
+
+def state_data(width):
+    return dict(rotary=rotary_data(width),gdn_conv_offset=1024+width*16,ple_conv=0x600000+width*4096)
+
+def weight_data(layers,width):
+    geometry=dict.fromkeys((name for name,_ in GEOMETRY),1)
+    geometry.update(layers=layers,n=width,head_dim=32,rope_dims=16,experts=4,top_k=2)
+    tensors=[[None]*len(ROLES) for _ in range(layers)]
+    tensors[0][0]=(0x2000,0,width,1,0)
+    return encode_weights(tensors,[(0x1000,0,width,512,0)]*len(GLOBALS),
+        [(0,1,bytes(range(16)))],geometry,eps=1e-6,rope_base=1e6,
+        ple_scale=0x3d000000,attn_scale=0x3d3504f3,blocks=[(0,1,4),(12,256,144)],execution=state_data(width))
+
+class Prompt(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp=tempfile.TemporaryDirectory();cls.root=Path(cls.temp.name)
+        subprocess.run(['cargo','build','--manifest-path','os/Cargo.toml','--example','flash-image-decoder'],check=True)
+        cls.decoder=Path('/workspaces/core/mtp-build/cargo/debug/examples/flash-image-decoder')
+    @classmethod
+    def tearDownClass(cls):cls.temp.cleanup()
+    def data(self,chunk=128,extra=False):
+        modules=[b'original-module-one',b'original-module-two']
+        entries=[(0,'base'),(0xffffffff,None),(1,'mmq'),(1,'fixup'),(0,'quantize')]
+        if extra:modules.append(b'original-module-three');entries.append((2,'other'))
+        return encode(modules,entries,[(42,0,64,128,256,1,16384,0,2,3)],[(4,4)],
+            nv_module=0,nv_asm=1,chunk=chunk,parallel=False,weights=weight_data(3 if extra else 2,64 if extra else 32))
+    def decode(self,data,expected=0):
+        path=self.root/'prompt.bin';path.write_bytes(data)
+        p=subprocess.run([str(self.decoder),'--prompt',str(path)],capture_output=True,text=True)
+        self.assertEqual(p.returncode,expected,p.stderr)
+        return json.loads(p.stdout) if expected==0 else None
+    def test_two_catalogues_keep_original_modules_names_counts_and_state_bits(self):
+        for chunk,extra in ((128,False),(2048,True)):
+            out=self.decode(self.data(chunk,extra));width=64 if extra else 32
+            self.assertEqual((out['chunk'],out['modules'],out['kernels']),(chunk,3 if extra else 2,6 if extra else 5))
+            self.assertEqual(out['names'][:3],['base',None,'mmq'])
+            self.assertEqual((out['layers'],out['hidden']),(3 if extra else 2,width))
+            self.assertEqual(out['first_tensor'],0x2000);self.assertEqual(out['global_columns'],512)
+            self.assertEqual(out['source'],bytes(range(16)).hex())
+            self.assertEqual(out['state'],state_data(width))
+            modules=[b'original-module-one',b'original-module-two']+([b'original-module-three'] if extra else [])
+            self.assertEqual(out['module_bytes'],list(map(len,modules)))
+            self.assertEqual(out['module_prefix'],[m[:8].hex() for m in modules])
+    def test_bad_extents_roles_and_rows_are_refused(self):
+        data=self.data();header=HEADER.unpack_from(data)
+        for at,value in ((8,1),(12,79),(24,0xffffffff),(28,0xffffffff),(40,0),
+            (60,len(data)+8),(64,2),(76,2),(HEADER.size,0xffffffff),(header[9]+4,0xffffffff),(header[10]+32,1)):
+            with self.subTest(at=at):
+                broken=bytearray(data);struct.pack_into('<I',broken,at,value);self.decode(broken,2)
+        self.decode(data[1:],2)
+    def test_weight_geometry_and_schema_mismatch_are_refused(self):
+        data=self.data();head=HEADER.unpack_from(data);weight_at=head[-2];weights=BINDING_HEADER.unpack_from(data,weight_at)
+        for at,value in [(8,1),(weight_at+8,2),(weight_at+24,0xffffffff),(weight_at+28,len(ROLES)+1),
+            (weight_at+32,0),(weight_at+40,0),(weight_at+44,1),(weight_at+68,weights[-1]+8),
+            (weight_at+weights[-1]+24,0),(weight_at+weights[-1]+28,1),(weight_at+weights[-1]+56,0),
+            (weight_at+weights[-1]+64,1),(weight_at+weights[10],3),
+            (weight_at+weights[10]+len(GEOMETRY)*4,0x7f800001),(weight_at+weights[11]+28,1)]:
+            with self.subTest(at=at):
+                broken=bytearray(data);struct.pack_into('<I',broken,at,value);self.decode(broken,2)
+        for version in (1,2,3,4):
+            broken=bytearray(data);struct.pack_into('<I',broken,8,version);self.decode(broken,2)

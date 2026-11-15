@@ -8,13 +8,13 @@ struct Header {magic:[u8;8],version:u32,header:u32,bytes:u64,layers:u32,experts:
     formats:u32,pcie:u32,initial:u32,keys:u32,ple:[u8;16]}
 #[repr(C)]
 #[derive(Clone,Copy)]
-pub struct Format {pub n:u32,pub ff:u32,pub gu_type:u32,pub down_type:u32,pub gu_row:u64,pub down_row:u64,pub 
-    up:u64,pub down:u64,pub tail:u64,pub bytes:u64,pub act:u64,pub hidden:u64,pub hadamard:u32,reserved:u32}
+pub struct Format {pub n:u32,pub ff:u32,pub gu_type:u32,pub down_type:u32,pub gu_row:u64,pub down_row:u64,
+    pub     up:u64,pub down:u64,pub tail:u64,pub bytes:u64,pub act:u64,pub hidden:u64,pub hadamard:u32,reserved:u32}
 #[repr(C)]
 #[derive(Clone,Copy)]
-pub struct Initial {pub flags:u32,pub ram_allocation:u32,pub gpu_allocation:u32,pub slot:i32,pub 
-    ram_offset:u64,pub gpu_offset:u64,pub gpu_va:u64,pub ram_gpu_va:u64,pub last_used:u64,pub bytes:u64,pub cpu:u64,pub epoch:u64,pub 
-    readers:u32,pub moving:u32,pub preferred:u32,pub observed:u32}
+pub struct Initial {pub flags:u32,pub ram_allocation:u32,pub gpu_allocation:u32,pub slot:i32,
+    pub     ram_offset:u64,pub gpu_offset:u64,pub gpu_va:u64,pub ram_gpu_va:u64,pub last_used:u64,pub bytes:u64,pub cpu:u64,pub epoch:u64,
+    pub     readers:u32,pub moving:u32,pub preferred:u32,pub observed:u32}
 pub struct Experts<'a> { data:&'a [u8], header:Header }
 fn parse(data:&[u8])->Result<Experts<'_>,i32> {
     let h:Header=record(data,0)?;
