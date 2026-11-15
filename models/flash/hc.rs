@@ -112,6 +112,11 @@ impl<'image> Model<'image> {
         }
         let d = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
         let row = u64::from(p.rows);
+        let extent = |a: u64, b: u64, bytes: u64| {
+            a.checked_mul(b)
+                .and_then(|v| v.checked_mul(bytes))
+                .ok_or(gpu::Error::Bounds)
+        };
         let role = match p.half {
             Half::Attention => 0,
             Half::Ffn => 4,
@@ -129,7 +134,7 @@ impl<'image> Model<'image> {
         let wi = weights
             .tensor(p.layer, role + 3)
             .map_err(|_| gpu::Error::Invalid)?;
-        if (wn.ne0, wn.ne1.max(1)) != (g.n, 1)
+        if (wn.ne0, wn.ne1.max(1)) != (d, 1)
             || (wd.ne0, wd.ne1) != (d, g.lr)
             || (wu.ne0, wu.ne1) != (g.lr, d)
             || (wi.ne0, wi.ne1) != (d, g.hc)
@@ -137,24 +142,25 @@ impl<'image> Model<'image> {
             return Err(gpu::Error::Invalid);
         }
         let b = &p.buffers;
-        let residual = view(b.residual, row * u64::from(d) * 4)?;
-        let scales = view(b.scales, row * u64::from(g.hc) * 4)?;
-        let normalized = view(b.normalized, row * u64::from(d) * 2)?;
-        let low_rank = view(b.low_rank, row * u64::from(g.lr) * 4)?;
-        let low_bf = view(b.low_rank_bf16, row * u64::from(g.lr) * 2)?;
-        let mixed = view(b.mixed, row * u64::from(g.n) * 4)?;
-        let bf = view(b.mixed_bf16, row * u64::from(g.n) * 2)?;
-        let f16 = view(b.mixed_f16, row * u64::from(g.n) * 2)?;
-        let low = view(b.mixed_low, row * u64::from(g.n) * 2)?;
-        let inject = view(b.injection, row * 8 * 4)?;
-        let norm = program::locate(operands, wn.data, u64::from(g.n) * 4)?;
-        let down = program::locate(operands, wd.data, u64::from(d) * u64::from(g.lr) * 2)?;
-        let up = program::locate(operands, wu.data, u64::from(g.lr) * u64::from(d) * 2)?;
-        let injection = program::locate(operands, wi.data, u64::from(d) * u64::from(g.hc) * 2)?;
+        let residual = view(b.residual, extent(row, u64::from(d), 4)?)?;
+        let scales = view(b.scales, extent(row, u64::from(g.hc), 4)?)?;
+        let normalized = view(b.normalized, extent(row, u64::from(d), 2)?)?;
+        let low_rank = view(b.low_rank, extent(row, u64::from(g.lr), 4)?)?;
+        let low_bf = view(b.low_rank_bf16, extent(row, u64::from(g.lr), 2)?)?;
+        let mixed = view(b.mixed, extent(row, u64::from(g.n), 4)?)?;
+        let bf = view(b.mixed_bf16, extent(row, u64::from(g.n), 2)?)?;
+        let f16 = view(b.mixed_f16, extent(row, u64::from(g.n), 2)?)?;
+        let low = view(b.mixed_low, extent(row, u64::from(g.n), 2)?)?;
+        let inject = view(b.injection, extent(row, 8, 4)?)?;
+        let norm = program::locate(operands, wn.data, extent(1, u64::from(d), 4)?)?;
+        let down = program::locate(operands, wd.data, extent(u64::from(d), u64::from(g.lr), 2)?)?;
+        let up = program::locate(operands, wu.data, extent(u64::from(g.lr), u64::from(d), 2)?)?;
+        let injection =
+            program::locate(operands, wi.data, extent(u64::from(d), u64::from(g.hc), 2)?)?;
         let gated = if p.rows < 33 {
             Some(view(
                 b.gated.ok_or(gpu::Error::Missing)?,
-                row * u64::from(d) * 4,
+                extent(row, u64::from(d), 4)?,
             )?)
         } else {
             None

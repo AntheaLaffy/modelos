@@ -528,8 +528,28 @@ fn actual() {
                 w.kind
             );
             let bytes = u64::from(w.ne0) * u64::from(w.ne1.max(1)) * if i == 0 { 4 } else { 2 };
-            let base = w.data & !4095;
-            weights.push(owner.map(base, w.data - base + bytes));
+            let tensors = &model.image().tensors;
+            let mut source = None;
+            for j in 0..tensors.maps() {
+                let alias = tensors.alias(j).unwrap();
+                let bank = tensors.bank(alias.bank).unwrap();
+                if w.data >= alias.va
+                    && w.data - alias.va < bank.bytes
+                    && bytes <= bank.bytes - (w.data - alias.va)
+                {
+                    source = Some((alias.va, bank.bytes));
+                    break;
+                }
+            }
+            let (base, bytes) = source.unwrap_or_else(|| {
+                panic!("actual HC role{} view {:x} not backed", role + i, w.data)
+            });
+            if !weights
+                .iter()
+                .any(|m: &Mapping| m.virtual_address() == base)
+            {
+                weights.push(owner.map(base, bytes));
+            }
         }
         let arena = owner.map(0xd000000000, 64 << 20);
         let mut at = 0u64;
