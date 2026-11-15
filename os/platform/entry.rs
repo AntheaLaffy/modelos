@@ -194,6 +194,7 @@ mod kernel_entry {
                             envelope::role_now_ns(),
                         );
                         puts(c"ROLE_STARTUP phase=image_metadata\n");
+                        report_model_disks();
                         let block_bytes = disk.block_bytes();
                         match crate::platform::system::System::open(disk, block_bytes) {
                             Ok(opened) => {
@@ -353,6 +354,41 @@ mod kernel_entry {
             let _retained_native_channels = &native_channels;
             if !crate::engine::owner_loop::pass_once(envelope::role_now_ns()) {
                 core::hint::spin_loop();
+            }
+        }
+    }
+
+    /// The model disks, as the guest attached them: their count and each
+    /// namespace's bytes. A disk that does not come up reports its own code
+    /// and the boot keeps the ones that did, so the log names the device
+    /// rather than only a later segment failure.
+    ///
+    /// # Safety
+    /// Once, on the boot core, after the RAM pool is live and before any
+    /// segment off a model disk is read.
+    unsafe fn report_model_disks() {
+        let found = crate::platform::virtio_blk::virtio_block_functions();
+        puts(c"ROLE_MODEL_DISKS count=");
+        envelope::role_hex(found.len as u64);
+        puts(c"\n");
+        for index in 0..found.len {
+            // Four requests in flight per disk is what a segment read needs:
+            // one per buffer the owner keeps, and the owner's depth is four.
+            match crate::platform::virtio_blk::ModelDisk::bring_up(index as u16, 4) {
+                Ok(disk) => {
+                    puts(c"ROLE_MODEL_DISK index=");
+                    envelope::role_hex(index as u64);
+                    puts(c" bytes=");
+                    envelope::role_hex(disk.bytes());
+                    puts(c"\n");
+                }
+                Err(code) => {
+                    puts(c"ROLE_MODEL_DISK_ERROR index=");
+                    envelope::role_hex(index as u64);
+                    puts(c" code=");
+                    envelope::role_hex(code as u64);
+                    puts(c"\n");
+                }
             }
         }
     }
