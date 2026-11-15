@@ -19,7 +19,8 @@ and the one interface it presents to the rest of the tree.
 | `os/gpu` | codex | `Device` ops over channels, faults, BAR, page tables |
 | `os/disk` | codex | `DiskDevice`, NVMe queues, `BlockQueue` |
 | `os/nic`, `os/net` | flash | The polled virtio-net device and the stack over it (`server::serve::Transport`) |
-| `os/pci` | flash | Config space and BARs, shared by the devices |
+| `os/pci.rs` | flash | Config space and BARs, shared by the devices |
+| `os/boot` | flash | The kernel-side link: the `obj-y` list and `head.S` the Image enters |
 
 ## Models and kernel
 
@@ -28,7 +29,7 @@ and the one interface it presents to the rest of the tree.
 | `models/` | codex | `Model` per family: `activation`, `parse`, `bind_slot`, builders |
 | `models/catalog` | codex | One TOML per model: its Image key and geometry |
 | `kernel/role` | flash | The `staticlib` the kernel image links (`start_kernel`) |
-| `kernel/configs`, `kernel/capture` | codex | Configs and capture helpers |
+| `kernel/configs` | codex | The one generated Linux configuration |
 | `kernels/capture` | codex | The capture root: the one offline input producer |
 
 ## Harness, evidence and tools
