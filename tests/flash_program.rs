@@ -829,7 +829,10 @@ fn actual() {
             .iter()
             .map(|&(base, end)| owner.map(base, end - base))
             .collect();
-        for m in [1u32, 65, 128, 2049] {
+        let mut counts = vec![1u32, 64, 65, 127, 128, prompt.chunk()];
+        counts.sort();
+        counts.dedup();
+        for m in counts {
             assert!(m <= prompt.chunk());
             let arena = owner.map(0xe000000000, u64::from(m) * 200000 + (64 << 20));
             let scratch = owner.map(0xf000000000, 64 << 20);
@@ -983,6 +986,11 @@ fn actual() {
             drop(compiled);
             // Missing chunk workspace, a different recurrence/conv bank extent,
             // QSA layer and aliased output must never produce a submit-ready object.
+            let too_many = prompt.chunk().checked_add(1).unwrap();
+            let invalid_work = [Work {
+                count: too_many,
+                ..work[0]
+            }];
             let original_output = p.buffers.output;
             let bad = Gdn {
                 layer: g.attention_interval - 1,
@@ -998,7 +1006,23 @@ fn actual() {
                     &operands
                 )
                 .is_err());
-            let mut bad = Gdn { layer: 0, ..bad };
+            let mut bad = Gdn {
+                layer: 0,
+                rows: too_many,
+                ..bad
+            };
+            assert!(matches!(
+                model.compile_gdn(
+                    &bad,
+                    registry,
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    key,
+                    &invalid_work,
+                    &operands
+                ),
+                Err(gpu::Error::Invalid)
+            ));
+            bad.rows = m;
             bad.buffers.output = MappedRange::new(
                 &arena,
                 bad.buffers.mixed_f16.address() - arena.virtual_address(),
