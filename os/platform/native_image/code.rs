@@ -1,0 +1,518 @@
+// SPDX-License-Identifier: MIT
+//! Bind the actual tensor mappings, relocate the Image's original full modules
+//! with the one loader, then upload through the SAME GpuDevice and whole Step.
+use super::{body::Body, upload::Upload};
+use crate::{
+    engine::{Device, Status, Step},
+    gpu::{
+        self,
+        checkpoint::MappedRange,
+        execution::{Flight, GpuDevice, Key},
+    },
+    image::{MappedPart, NativeBinding, ProgramPayload},
+    memory::{self, Kind, ObjectId, Tier},
+    models::qwen3::{
+        program::activation::{Layout, Modules, Prepared, UploadStorage, Uploaded},
+        Model,
+    },
+    platform::{
+        gpu::{
+            channels::Taken,
+            space::{Mapped, Pending, Reservation, Space},
+        },
+        objects::RamBuffer,
+    },
+    Error, Result,
+};
+use core::{
+    cell::UnsafeCell,
+    mem::{align_of, size_of},
+    ptr,
+};
+struct Slot {
+    id: Option<ObjectId>,
+    reservation: Option<Reservation>,
+    pending: Option<Pending>,
+    mapped: Option<Mapped>,
+}
+fn region(at: usize, count: usize, bytes: usize, alignment: usize) -> Result<(usize, usize)> {
+    let start = at
+        .checked_add(alignment - 1)
+        .map(|n| n & !(alignment - 1))
+        .ok_or(Error::Capacity)?;
+    let end = count
+        .checked_mul(bytes)
+        .and_then(|n| start.checked_add(n))
+        .filter(|n| *n <= isize::MAX as usize)
+        .ok_or(Error::Capacity)?;
+    Ok((start, end))
+}
+fn large(bytes: u64) -> Result<u64> {
+    bytes
+        .checked_add((2 << 20) - 1)
+        .map(|n| n & !((2 << 20) - 1))
+        .ok_or(Error::Capacity)
+}
+/// Retains charged model/module metadata, original relocated source, code
+/// Objects, MMU tickets, channel and accepted work. No Drop frees or resets.
+#[must_use = "Keep original code and every accepted reader through actual drainage or reset"]
+pub struct Code<'c> {
+    metadata: Option<RamBuffer>,
+    source: Option<RamBuffer>,
+    command: Option<RamBuffer>,
+    model: *mut Model<'static>,
+    slots: *mut Slot,
+    refs: *mut &'static gpu::page_tables::Mapping,
+    prepared: *mut Option<Prepared<'static, 'static, 'static>>,
+    uploaded: *mut Option<Uploaded<'static, 'static>>,
+    flights: *mut Flight,
+    payload: ProgramPayload<'static>,
+    parts: [MappedPart<'static>; 2],
+    layout: Layout,
+    mapped: usize,
+    depth: usize,
+    id: u64,
+    queue: u32,
+    rm_handle: u32,
+    taken: Option<Taken<'c>>,
+    device: Option<GpuDevice<'static, 'c>>,
+    step: Option<Step<'static, 1, 0>>,
+    storage: Option<UploadStorage<'static>>,
+    failed: Option<Error>,
+    mmu_error: Option<memory::Error>,
+    module_error: Option<gpu::Error>,
+    started: u64,
+    done: bool,
+}
+impl<'c> Code<'c> {
+    /// Consume the exact tensor-initialized owner's channel only after its whole
+    /// Step, using the same retained Image bytes and tensor Mapping identities.
+    /// # Safety
+    /// First activation in this private Space; no model work or concurrent CPU
+    /// writer. Retain Body, tensor owner, Space and this owner through all users.
+    pub unsafe fn new(
+        body: &Body,
+        tensors: &mut Upload<'c>,
+        space: &mut Space<'_>,
+        now: u64,
+    ) -> core::result::Result<Self, (Error, Option<Self>)> {
+        let parts = tensors.tensor_parts().map_err(|e| (e, None))?;
+        let directory = body.directory().map_err(|e| (e, None))?;
+        let payload = body.program_payload().map_err(|e| (e, None))?;
+        let temporary =
+            Model::bind(NativeBinding::new(directory, &parts).map_err(|_| (Error::Invalid, None))?)
+                .map_err(|_| (Error::Invalid, None))?;
+        let layout = Layout::for_model(&temporary, payload).map_err(|_| (Error::Invalid, None))?;
+        let id = tensors
+            .completed_step()
+            .map_err(|e| (e, None))?
+            .id()
+            .checked_add(1)
+            .filter(|n| *n < u64::MAX)
+            .ok_or((Error::Capacity, None))?;
+        let taken = tensors.take_channel().map_err(|e| (e, None))?;
+        let depth = taken.channel.depth();
+        let queue = taken.id;
+        let rm_handle = taken.rm_handle;
+        let mut code = Self {
+            metadata: None,
+            source: None,
+            command: None,
+            model: ptr::null_mut(),
+            slots: ptr::null_mut(),
+            refs: ptr::null_mut(),
+            prepared: ptr::null_mut(),
+            uploaded: ptr::null_mut(),
+            flights: ptr::null_mut(),
+            payload,
+            parts,
+            layout,
+            mapped: 0,
+            depth,
+            id,
+            queue,
+            rm_handle,
+            taken: Some(taken),
+            device: None,
+            step: None,
+            storage: None,
+            failed: None,
+            mmu_error: None,
+            module_error: None,
+            started: now,
+            done: false,
+        };
+        match code.prepare(directory, space) {
+            Ok(()) => Ok(code),
+            Err(e) => {
+                code.failed = Some(e);
+                Err((e, Some(code)))
+            }
+        }
+    }
+    unsafe fn prepare(
+        &mut self,
+        directory: crate::image::NativeDirectory<'static>,
+        space: &mut Space<'_>,
+    ) -> Result<()> {
+        let count = self.layout.modules.checked_add(2).ok_or(Error::Capacity)?;
+        let (model, end) = region(0, 1, size_of::<Model>(), align_of::<Model>())?;
+        let (parts, end) = region(end, 2, size_of::<MappedPart>(), align_of::<MappedPart>())?;
+        let (slots, end) = region(end, count, size_of::<Slot>(), align_of::<Slot>())?;
+        let (refs, end) = region(
+            end,
+            count,
+            size_of::<&gpu::page_tables::Mapping>(),
+            align_of::<&gpu::page_tables::Mapping>(),
+        )?;
+        let (prepared, end) = region(
+            end,
+            1,
+            size_of::<Option<Prepared>>(),
+            align_of::<Option<Prepared>>(),
+        )?;
+        let (uploaded, end) = region(
+            end,
+            1,
+            size_of::<Option<Uploaded>>(),
+            align_of::<Option<Uploaded>>(),
+        )?;
+        let (flights, end) = region(end, self.depth, size_of::<Flight>(), align_of::<Flight>())?;
+        let align = align_of::<Slot>()
+            .max(align_of::<Model>())
+            .max(align_of::<Prepared>())
+            .max(align_of::<Uploaded>())
+            .max(align_of::<Flight>());
+        self.metadata =
+            Some(RamBuffer::allocate(4, end as u64, align as u64).map_err(|_| Error::Capacity)?);
+        let base = self.metadata.as_ref().unwrap().pointer();
+        self.model = base.add(model).cast();
+        self.slots = base.add(slots).cast();
+        self.refs = base.add(refs).cast();
+        self.prepared = base.add(prepared).cast();
+        self.uploaded = base.add(uploaded).cast();
+        self.flights = base.add(flights).cast();
+        // Immutable model and Mapping-reference arrays are disjoint from mutable
+        // tickets/Flights/Prepared slots. Borrow no enclosing mutable frame.
+        let bound_parts = base.add(parts).cast::<MappedPart>();
+        for (i, p) in self.parts.iter().enumerate() {
+            bound_parts.add(i).write(MappedPart {
+                source: p.source,
+                mapping: p.mapping,
+            });
+        }
+        let parts = core::slice::from_raw_parts(bound_parts, 2);
+        self.model.write(
+            Model::bind(NativeBinding::new(directory, parts).map_err(|_| Error::Invalid)?)
+                .map_err(|_| Error::Invalid)?,
+        );
+        self.prepared.write(None);
+        self.uploaded.write(None);
+        for i in 0..count {
+            self.slots.add(i).write(Slot {
+                id: None,
+                reservation: None,
+                pending: None,
+                mapped: None,
+            });
+        }
+        for i in 0..self.depth {
+            self.flights.add(i).write(Flight::FREE);
+        }
+        let actual = Layout::for_model(&*self.model, self.payload).map_err(|e| {
+            self.module_error = Some(e);
+            Error::Invalid
+        })?;
+        if actual != self.layout {
+            return Err(Error::Stale);
+        }
+        self.source = Some(
+            RamBuffer::allocate(4, large(self.layout.staging_bytes as u64)?, 2 << 20)
+                .map_err(|_| Error::Capacity)?,
+        );
+        let command_bytes = self
+            .layout
+            .push_words
+            .checked_mul(4)
+            .and_then(|n| n.checked_add(4 + 4095))
+            .map(|n| n & !4095)
+            .ok_or(Error::Capacity)?;
+        self.command =
+            Some(RamBuffer::allocate(4, command_bytes as u64, 4096).map_err(|_| Error::Capacity)?);
+        for i in 0..count {
+            let (id, bytes, alignment) = if i < self.layout.modules {
+                let source = (*self.model)
+                    .programs()
+                    .nth(i)
+                    .ok_or(Error::State)?
+                    .map_err(|_| Error::Invalid)?;
+                let cubin =
+                    gpu::Cubin::parse(self.payload.module(source).map_err(|_| Error::Invalid)?)
+                        .map_err(|e| {
+                            self.module_error = Some(e);
+                            Error::Invalid
+                        })?;
+                let bytes = large(cubin.image_bytes().map_err(|e| {
+                    self.module_error = Some(e);
+                    Error::Invalid
+                })? as u64)?;
+                let id = space
+                    .allocate(Kind::Program, Tier::Vram, bytes, 2 << 20)
+                    .map_err(|e| {
+                        self.mmu_error = Some(e);
+                        Error::Capacity
+                    })?;
+                (id, bytes, 2 << 20)
+            } else {
+                let ram = if i == self.layout.modules {
+                    self.source.as_ref().unwrap()
+                } else {
+                    self.command.as_ref().unwrap()
+                };
+                (
+                    ram.object(),
+                    ram.physical().bytes,
+                    if i == self.layout.modules {
+                        2 << 20
+                    } else {
+                        4096
+                    },
+                )
+            };
+            let slot = &mut *self.slots.add(i);
+            slot.id = Some(id);
+            slot.reservation = Some(space.reserve(bytes, alignment).map_err(|e| {
+                self.mmu_error = Some(e);
+                Error::Capacity
+            })?);
+        }
+        Ok(())
+    }
+    /// One original map/fence or GPU Step action on the existing owner pass.
+    /// A timer only quarantines; it cannot complete or retire code/DMA ownership.
+    pub fn poll(&mut self, space: &mut Space<'_>, now: u64) -> Result<bool> {
+        if let Some(e) = self.failed {
+            return Err(e);
+        }
+        if self.done {
+            return Ok(true);
+        }
+        if now.saturating_sub(self.started) > 120_000_000_000 {
+            self.failed = Some(Error::Quarantined);
+            if let Some(step) = self.step.as_mut() {
+                step.quarantine();
+            }
+            return Err(Error::Quarantined);
+        }
+        let result = unsafe { self.advance(space) };
+        if let Err(e) = result {
+            self.failed = Some(e);
+            if let Some(s) = self.step.as_mut() {
+                if !s.is_drained() {
+                    s.quarantine();
+                }
+            }
+        }
+        result
+    }
+    unsafe fn advance(&mut self, space: &mut Space<'_>) -> Result<bool> {
+        let count = self.layout.modules + 2;
+        if self.mapped < count {
+            let slot = &mut *self.slots.add(self.mapped);
+            if let Some(p) = slot.pending.take() {
+                match p.finish(space) {
+                    Ok(m) => {
+                        slot.mapped = Some(m);
+                        self.mapped += 1;
+                    }
+                    Err((memory::Error::Busy, p)) => slot.pending = Some(p),
+                    Err((e, p)) => {
+                        slot.pending = Some(p);
+                        self.mmu_error = Some(e);
+                        return Err(Error::Engine);
+                    }
+                }
+            } else {
+                let r = slot.reservation.take().ok_or(Error::State)?;
+                match space.map(slot.id.ok_or(Error::State)?, r) {
+                    Ok(p) => slot.pending = Some(p),
+                    Err((e, r)) => {
+                        slot.reservation = Some(r);
+                        self.mmu_error = Some(e);
+                        return Err(Error::Engine);
+                    }
+                }
+            }
+            return Ok(false);
+        }
+        if self.step.is_none() {
+            self.prepare_step()?;
+        }
+        let device = self.device.as_mut().ok_or(Error::State)?;
+        let step = self.step.as_mut().unwrap();
+        if let Some(c) = device.poll()? {
+            step.complete(0, c)?;
+        }
+        if step.status() != Status::Complete {
+            step.post_ready(&mut [device])?;
+            return Ok(false);
+        }
+        // Remove the actual submission borrow before moving Prepared or reclaiming
+        // its CPU storage. Only this exact whole Step can produce Uploaded.
+        device.clear_prepared()?;
+        let prepared = (&mut *self.prepared).take().ok_or(Error::State)?;
+        match prepared.finish(step, 0, 0) {
+            Ok((uploaded, storage)) => {
+                self.uploaded.write(Some(uploaded));
+                self.storage = Some(storage);
+                self.done = true;
+                Ok(true)
+            }
+            Err((e, p)) => {
+                self.prepared.write(Some(p));
+                Err(e)
+            }
+        }
+    }
+    unsafe fn prepare_step(&mut self) -> Result<()> {
+        let count = self.layout.modules + 2;
+        for i in 0..count {
+            let m: &'static gpu::page_tables::Mapping = (*self.slots.add(i))
+                .mapped
+                .as_ref()
+                .ok_or(Error::State)?
+                .mapping();
+            self.refs.add(i).write(m);
+        }
+        let model: &'static Model = &*self.model;
+        let maps: &'static [&'static gpu::page_tables::Mapping] =
+            core::slice::from_raw_parts(self.refs, count);
+        let code = core::slice::from_raw_parts(self.refs, self.layout.modules);
+        let modules = Modules::new(model, self.payload, code).map_err(|e| {
+            self.module_error = Some(e);
+            Error::Invalid
+        })?;
+        let source = self.source.as_ref().unwrap();
+        let command = self.command.as_ref().unwrap();
+        let signal_offset = command.physical().bytes - 4;
+        let signal = &*command
+            .pointer()
+            .add(signal_offset as usize)
+            .cast::<UnsafeCell<u32>>();
+        ptr::write_volatile(signal.get(), 0);
+        let storage = UploadStorage {
+            source: MappedRange::new(
+                maps[self.layout.modules],
+                0,
+                self.layout.staging_bytes as u64,
+            )
+            .map_err(|_| Error::Invalid)?,
+            source_bytes: core::slice::from_raw_parts_mut(
+                source.pointer(),
+                self.layout.staging_bytes,
+            ),
+            push: MappedRange::new(
+                maps[self.layout.modules + 1],
+                0,
+                self.layout.push_words as u64 * 4,
+            )
+            .map_err(|_| Error::Invalid)?,
+            push_words: core::slice::from_raw_parts_mut(
+                command.pointer().cast::<u32>(),
+                self.layout.push_words,
+            ),
+            signal: MappedRange::new(maps[self.layout.modules + 1], signal_offset, 4)
+                .map_err(|_| Error::Invalid)?,
+            signal_cpu: signal,
+            value: 1,
+        };
+        let key = Key {
+            program: model.facts().key,
+            segment: 0,
+            bindings: self.id,
+        };
+        let prepared = modules.prepare(storage, maps, key).map_err(|e| {
+            self.module_error = Some(e);
+            Error::Invalid
+        })?;
+        self.prepared.write(Some(prepared));
+        let prepared: &'static Prepared = (&*self.prepared).as_ref().unwrap();
+        let submission = prepared.submission()?;
+        let Taken {
+            id,
+            rm_handle,
+            channel,
+        } = self.taken.take().ok_or(Error::State)?;
+        let device = match GpuDevice::new(
+            channel,
+            &[],
+            core::slice::from_raw_parts_mut(self.flights, self.depth),
+        ) {
+            Ok(d) => d,
+            Err((e, channel)) => {
+                self.taken = Some(Taken {
+                    id,
+                    rm_handle,
+                    channel,
+                });
+                return Err(e);
+            }
+        };
+        self.device = Some(device);
+        self.device.as_mut().unwrap().prepare(submission)?;
+        self.step = Some(Step::new(self.id, &[prepared.node(0, &[])], &[])?);
+        Ok(())
+    }
+    /// Exact source model over tensor mappings qualified by their prior CE Step.
+    /// The immutable Model lives in the original retained charged metadata frame.
+    pub fn model(&self) -> Result<&'static Model<'static>> {
+        if !self.done || self.failed.is_some() {
+            return Err(Error::State);
+        }
+        unsafe { Ok(&*self.model) }
+    }
+    /// Only the original Prepared::finish can issue this upload capability.
+    pub fn uploaded(&self) -> Result<&'static Uploaded<'static, 'static>> {
+        if !self.done || self.failed.is_some() {
+            return Err(Error::State);
+        }
+        unsafe { (&*self.uploaded).as_ref().ok_or(Error::State) }
+    }
+    /// Metadata requirements, never a completion receipt.
+    pub fn layout(&self) -> Layout {
+        self.layout
+    }
+    /// Original exact upload Step, required to compose final activation binding.
+    pub fn completed_step(&self) -> Result<&Step<'static, 1, 0>> {
+        if !self.done {
+            return Err(Error::State);
+        }
+        self.step.as_ref().ok_or(Error::State)
+    }
+    /// Source of a retained map or module-admission refusal.
+    pub fn errors(&self) -> (Option<memory::Error>, Option<gpu::Error>) {
+        (self.mmu_error, self.module_error)
+    }
+    /// Current exact map index for serial failure diagnostics.
+    pub fn map_index(&self) -> usize {
+        self.mapped
+    }
+    /// Same inherited queue, returned only after all upload work has drained.
+    pub fn take_channel(&mut self) -> Result<Taken<'c>> {
+        if !self.done || self.failed.is_some() {
+            return Err(Error::State);
+        }
+        let device = self.device.take().ok_or(Error::State)?;
+        match device.into_channel() {
+            Ok(channel) => Ok(Taken {
+                id: self.queue,
+                rm_handle: self.rm_handle,
+                channel,
+            }),
+            Err(d) => {
+                self.device = Some(d);
+                Err(Error::State)
+            }
+        }
+    }
+}
