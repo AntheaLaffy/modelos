@@ -267,6 +267,31 @@ impl<'a> Ram<'a> {
             object: object.id,
         })
     }
+    pub(super) fn physical(&self) -> Range {
+        self.physical
+    }
+    pub(super) fn read_bytes(&self, offset: usize, out: &mut [u8]) -> Result<()> {
+        let source = self
+            .cpu
+            .get(offset..offset.checked_add(out.len()).ok_or(Error::Bounds)?)
+            .ok_or(Error::Bounds)?;
+        for (dst, src) in out.iter_mut().zip(source) {
+            *dst = unsafe { ptr::read_volatile(src.get()) };
+        }
+        Ok(())
+    }
+    pub(super) fn write_bytes(&self, offset: usize, bytes: &[u8]) -> Result<()> {
+        let target = self
+            .cpu
+            .get(offset..offset.checked_add(bytes.len()).ok_or(Error::Bounds)?)
+            .ok_or(Error::Bounds)?;
+        for (dst, src) in target.iter().zip(bytes) {
+            unsafe {
+                ptr::write_volatile(dst.get(), *src);
+            }
+        }
+        Ok(())
+    }
     /// The exact same parent Object generation, not an address-derived ID.
     pub fn object(&self) -> ObjectId {
         self.object

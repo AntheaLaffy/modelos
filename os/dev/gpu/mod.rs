@@ -33,3 +33,6 @@ pub use checkpoint::frame_layout;
 
 /// Paired-producer native queue metadata and exact retained RAM/BAR handoff.
 pub mod bootstrap;
+
+/// The retained GSP MCTP ring used by bootstrap and live firmware RPCs.
+pub mod gsp;

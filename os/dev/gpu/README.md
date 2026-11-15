@@ -67,3 +67,13 @@ returns the original Channel on refusal/hand-back. Actual context engine role
 is preserved: copy-only channels accept explicit `Submission::copy`, ordinary
 compute Programs are refused before any post, and model Binding needs Compute.
 This is runtime resource admission, not a packet classifier or new scheduler.
+
+`gsp::Queue` is the one retained firmware MCTP ring transport. It posts original
+framed bytes, bounds TX credit, reads fresh coherent RX memory and returns every
+reply/event without filtering. `gsp::Mmio` accesses the actual retained BAR0;
+all ring bytes use the same Memory pin. Full/incomplete/corrupt/short-buffer
+cases preserve ownership; unknown publication requires actual reset. No sleep,
+allocation, RM link or bootstrap owner loop. The actual bootstrap dispatcher,
+including live timer patches and full resource construction, remains unfinished.
+Run gpu_gsp and gpu_native_handoff via os/Cargo.toml in the sole mtp-build/cargo;
+CPU framing/ring checks do not qualify physical firmware or model execution.
