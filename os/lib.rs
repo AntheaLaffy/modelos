@@ -20,11 +20,44 @@ pub mod platform;
 pub mod models;
 #[path = "dev/gpu/mod.rs"]
 pub mod gpu;
+/// A panic in the runtime prints and halts on the booting core. The kernel
+/// envelope supplies both halves: `role_puts` writes to the serial line and
+/// `role_halt` stops with interrupts off. Nothing unwinds, because there is no
+/// unwinder in the archive and no thread to unwind to.
 #[cfg(feature = "kernel")]
 #[panic_handler]
-fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
-    extern "C" { fn mos_panic() -> !; }
-    unsafe { mos_panic() }
+fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
+    extern "C" {
+        fn role_puts(text: *const core::ffi::c_char);
+    }
+    // `role_halt` is a static inline in the kernel envelope, so it has no
+    // symbol to call; interrupts off, then hlt until something fires.
+    fn halt() -> ! {
+        loop {
+            // Safety: `hlt` is unprivileged-safe only in ring 0, which is the
+            // only place this archive runs.
+            unsafe {
+                core::arch::asm!("cli", "hlt", options(nomem, nostack, preserves_flags));
+            }
+        }
+    }
+    const PREFIX: &core::ffi::CStr = c"ROLE_PANIC ";
+    const TAIL: &core::ffi::CStr = c"\n";
+    // Safety: both strings are static and terminated; the kernel side only
+    // reads them. Printing is best effort, and the halt is what must happen.
+    unsafe {
+        role_puts(PREFIX.as_ptr());
+        if let Some(message) = info.message().as_str() {
+            let mut buffer = [0u8; 192];
+            let bytes = message.as_bytes();
+            let taken = bytes.len().min(buffer.len() - 1);
+            buffer[..taken].copy_from_slice(&bytes[..taken]);
+            buffer[taken] = 0;
+            role_puts(buffer.as_ptr() as *const core::ffi::c_char);
+        }
+        role_puts(TAIL.as_ptr());
+    }
+    halt()
 }
 
 #[cfg(test)]mod ownership_tests {

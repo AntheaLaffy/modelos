@@ -72,6 +72,15 @@ pub enum Policy {
     RoundRobin,
     Deadline,
 }
+impl Policy {
+    /// The policy's name, as the control port and the logs report it.
+    pub const fn name(self) -> &'static core::ffi::CStr {
+        match self {
+            Self::RoundRobin => c"round-robin",
+            Self::Deadline => c"deadline",
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Identity {
     pub weights: [u8; 32],
@@ -584,6 +593,12 @@ impl<E: Engine> Instance<E> {
 
     pub fn state(&self) -> InstanceState {
         self.state
+    }
+    /// The admission policy this Instance runs under. The name is what the
+    /// owner reports and what a configuration change names, so it lives with
+    /// the policy rather than in a C string table.
+    pub fn policy(&self) -> Policy {
+        self.policy
     }
     /// Park a drained Instance while retaining its existing memory/channels.
     /// This first lifecycle keeps allocation reservations, not true eviction.

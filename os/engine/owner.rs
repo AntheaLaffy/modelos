@@ -294,8 +294,9 @@ pub unsafe extern "C" fn mos_instance_policy_get(id:u64,out:*mut u64,count:u32)-
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_policy_name(id:u64)->*const core::ffi::c_char {
-    extern "C" {fn mos_engine_instance_policy_name(context:*mut core::ffi::c_void)->*const core::ffi::c_char;}
-    match registry::get(id) {Ok(s)=>mos_engine_instance_policy_name(s.engine.context),Err(_)=>core::ptr::null()}
+    // The policy is a Rust enum, so its name is a Rust answer; the C string
+    // table it used to come from is gone with the C.
+    match registry::get(id) {Ok(s)=>s.policy().name().as_ptr(),Err(_)=>core::ptr::null()}
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_policy_knob(id:u64,knob:u32,value:u64)->i32 {
