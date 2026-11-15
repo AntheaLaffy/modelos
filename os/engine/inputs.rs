@@ -22,7 +22,7 @@ fn overlaps(a:(usize,usize),b:(usize,usize))->bool {a.0<a.1&&b.0<b.1&&a.0<b.1&&b
 /// # Safety
 /// Serialized stable Memory Group and keys; charged records and state are
 /// exclusive/disjoint. No device may use these new inputs until success.
-pub unsafe extern "C" fn mos_inputs_begin(s:*mut Inputs,g:*mut Group,keys:*const u32,
+pub unsafe fn mos_inputs_begin(s:*mut Inputs,g:*mut Group,keys:*const u32,
  count:u32,base:u64,records:*mut Lease,capacity:u32)->i32 {
  let Some(state)=span(s,1) else{return -22};
  if (*s).count!=0||!(*s).group.is_null(){return -16;}
@@ -53,7 +53,7 @@ pub unsafe extern "C" fn mos_inputs_begin(s:*mut Inputs,g:*mut Group,keys:*const
 /// The same serialized state/records and Memory Group stay live. `fenced=1`
 /// asserts that ALL CPU, compute and transfer users have retired or were never
 /// published. A timeout, partial disk flush or queue-tail observation is not it.
-pub unsafe extern "C" fn mos_inputs_end(s:*mut Inputs,fenced:u32)->i32 {
+pub unsafe fn mos_inputs_end(s:*mut Inputs,fenced:u32)->i32 {
  if span(s,1).is_none()||fenced>1{return -22;}
  if (*s).group.is_null(){return if (*s).count==0 {0}else{-22};}
  if (*s).count>(*s).capacity||span((*s).leases,(*s).capacity as usize).is_none(){return -22;}

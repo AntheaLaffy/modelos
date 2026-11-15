@@ -63,7 +63,7 @@ impl Table {
 }
 /// `mos_request_rows_find`: index of the row matching slot, generation and
 /// request, or -1.
-pub unsafe extern "C" fn mos_request_rows_find(
+pub unsafe fn mos_request_rows_find(
     base: *const u8,
     stride: usize,
     count: u32,
@@ -78,7 +78,7 @@ pub unsafe extern "C" fn mos_request_rows_find(
     t.find(|r| r.used != 0 && r.slot == slot && r.generation == generation && r.request == request)
 }
 /// `mos_request_rows_empty`: index of the first unused row, or -1.
-pub unsafe extern "C" fn mos_request_rows_empty(base: *const u8, stride: usize, count: u32) -> i32 {
+pub unsafe fn mos_request_rows_empty(base: *const u8, stride: usize, count: u32) -> i32 {
     let t = match Table::new(base, stride, count) {
         Ok(t) => t,
         Err(rc) => return rc,
@@ -86,7 +86,7 @@ pub unsafe extern "C" fn mos_request_rows_empty(base: *const u8, stride: usize, 
     t.find(|r| r.used == 0)
 }
 /// `mos_request_rows_any`: 1 when any row is used, 0 when none is.
-pub unsafe extern "C" fn mos_request_rows_any(base: *const u8, stride: usize, count: u32) -> i32 {
+pub unsafe fn mos_request_rows_any(base: *const u8, stride: usize, count: u32) -> i32 {
     let t = match Table::new(base, stride, count) {
         Ok(t) => t,
         Err(rc) => return rc,
@@ -98,7 +98,7 @@ pub unsafe extern "C" fn mos_request_rows_any(base: *const u8, stride: usize, co
     }
 }
 /// `mos_request_rows_live`: 1 when any used row is live and slotted, else 0.
-pub unsafe extern "C" fn mos_request_rows_live(base: *const u8, stride: usize, count: u32) -> i32 {
+pub unsafe fn mos_request_rows_live(base: *const u8, stride: usize, count: u32) -> i32 {
     let t = match Table::new(base, stride, count) {
         Ok(t) => t,
         Err(rc) => return rc,
@@ -110,7 +110,7 @@ pub unsafe extern "C" fn mos_request_rows_live(base: *const u8, stride: usize, c
     }
 }
 /// `mos_request_rows_bank`: the lowest bank no slotted row claims, or -1.
-pub unsafe extern "C" fn mos_request_rows_bank(
+pub unsafe fn mos_request_rows_bank(
     base: *const u8,
     stride: usize,
     count: u32,
@@ -120,7 +120,7 @@ pub unsafe extern "C" fn mos_request_rows_bank(
         Ok(t) => t,
         Err(rc) => return rc,
     };
-    // A bank returned to C must be representable in this signed result ABI.
+    // A bank crossing this signed result must be representable in it.
     if capacity > i32::MAX as u32 {
         return -22;
     }
