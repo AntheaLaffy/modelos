@@ -19,6 +19,11 @@ use crate::{
     Work,
 };
 type Result<T> = gpu::Result<T>;
+/// Original MOSPRM01/v5 registered operator ABI: count, scan, map, patch,
+/// gather<uint4>, strided copy, mapped i32 copy, and guarded placement.
+/// These are source interface identifiers, not model dimensions or policy.
+pub const CHOICE_ROLES: [u32; 7] = [64, 66, 67, 68, 69, 70, 71];
+pub const PLACE_ROLE: u32 = 65;
 
 /// Exact original entry from this model's admitted Prompt, with its actual
 /// full-module upload and constant template. The Prompt borrow prevents a
@@ -257,6 +262,13 @@ impl<'image> Model<'image> {
             .chunk()
             .checked_mul(g.top_k)
             .ok_or(gpu::Error::Bounds)?;
+        if input.roles != CHOICE_ROLES
+            || rows.place_role != PLACE_ROLE
+            || input.cpu_patches > g.experts
+            || input.gpu_patches > g.experts
+        {
+            return Err(gpu::Error::Invalid);
+        }
         if input.experts != g.experts
             || rows.top_k != g.top_k
             || rows.rows == 0

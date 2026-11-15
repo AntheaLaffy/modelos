@@ -16,7 +16,7 @@ use modelos_core::{
     models::flash::{
         self,
         decision::{self, ChoiceInput, RowsInput},
-        program::{Entry, Function, Registry},
+        program::{Entry, Function, Registry, CHOICE_ROLES, PLACE_ROLE},
     },
     step::{Device, Status},
     Handle, Work,
@@ -69,7 +69,7 @@ fn actual() {
     let g = prompt.weights().geometry().unwrap();
     let mut owner = Owner::new();
     // Original MOSPRM01/v5 kernel catalogue indices, not model geometry.
-    let roles = [64, 66, 67, 68, 69, 70, 71];
+    let roles = CHOICE_ROLES;
     let indices = [64, 65, 66, 67, 68, 69, 70, 71];
     let (a, b) = prompt.symbol_modules();
     let mut modules = vec![a, b];
@@ -180,14 +180,14 @@ fn actual() {
         counts: io.virtual_address(),
         roles,
     };
-    let rows = RowsInput {
+    let mut rows = RowsInput {
         ids: io.virtual_address() + 4096,
         slot: io.virtual_address() + 4096 + u64::from(total) * 4,
         src: io.virtual_address() + 4096 + u64::from(total) * 8,
         bounds: io.virtual_address() + 8192 + u64::from(total) * 12,
         rows: n,
         top_k: g.top_k,
-        place_role: 65,
+        place_role: PLACE_ROLE,
         choice: 1,
     };
     let work = [
@@ -212,115 +212,169 @@ fn actual() {
             count: 5,
         },
     ];
-    let operands = [&host, &device, &io];
-    let registry = Registry {
-        entries: &entries,
-        functions: &functions,
-    };
-    let key = Key {
-        program: 19,
-        segment: 0,
-        bindings: 7,
-    };
-    let mut stage = vec![0; 1 << 20];
-    let mut push = [0u32; 1024];
-    let signal = UnsafeCell::new(0);
-    assert!(model
-        .compile_route(
-            &input,
-            &rows,
-            Registry {
-                entries: &[],
-                functions: &functions
-            },
-            staging(&frame, &mut stage, &mut push, &signal, local),
-            key,
-            &work,
-            &operands
-        )
-        .is_err());
-    assert!(model
-        .compile_route(
-            &input,
-            &rows,
-            registry,
-            staging(&frame, &mut stage, &mut push, &signal, local),
-            key,
-            &work,
-            &[]
-        )
-        .is_err());
-    // Preflight prints the original entry on ABI mismatch, rather than hiding it
-    // behind the command compiler's generic error.
-    let mut count = 0;
-    let mut sink = |op: &decision::ChoiceOp| {
-        let e = entries.iter().find(|e| e.index() == op.role).unwrap();
-        assert_eq!(
-            op.used,
-            e.resources().parameter_bytes,
-            "actual Flash entry{} argument extent",
-            op.role
-        );
-        count += 1;
-        Ok(())
-    };
-    decision::compose_choice(&input, &mut sink).unwrap();
-    decision::compose_rows(&input, &rows, &mut sink).unwrap();
-    let route = model
-        .compile_route(
-            &input,
-            &rows,
-            registry,
-            staging(&frame, &mut stage, &mut push, &signal, local),
-            key,
-            &work,
-            &operands,
-        )
+    for sharing in [false, true] {
+        rows.choice = u32::from(sharing);
+        let operands = [&host, &device, &io];
+        let registry = Registry {
+            entries: &entries,
+            functions: &functions,
+        };
+        let key = Key {
+            program: 19,
+            segment: 0,
+            bindings: 7,
+        };
+        let mut stage = vec![0; 1 << 20];
+        let mut push = [0u32; 1024];
+        let signal = UnsafeCell::new(0);
+        assert!(model
+            .compile_route(
+                &input,
+                &rows,
+                Registry {
+                    entries: &[],
+                    functions: &functions
+                },
+                staging(&frame, &mut stage, &mut push, &signal, local),
+                key,
+                &work,
+                &operands
+            )
+            .is_err());
+        assert!(model
+            .compile_route(
+                &input,
+                &rows,
+                registry,
+                staging(&frame, &mut stage, &mut push, &signal, local),
+                key,
+                &work,
+                &[]
+            )
+            .is_err());
+        // Preflight prints the original entry on ABI mismatch, rather than hiding it
+        // behind the command compiler's generic error.
+        let mut count = 0;
+        let mut sink = |op: &decision::ChoiceOp| {
+            let e = entries.iter().find(|e| e.index() == op.role).unwrap();
+            assert_eq!(
+                op.used,
+                e.resources().parameter_bytes,
+                "actual Flash entry{} argument extent",
+                op.role
+            );
+            count += 1;
+            Ok(())
+        };
+        if sharing {
+            decision::compose_choice(&input, &mut sink).unwrap();
+        }
+        decision::compose_rows(&input, &rows, &mut sink).unwrap();
+        let mut wrong_roles = input.roles;
+        wrong_roles.swap(2, 3);
+        let wrong = ChoiceInput {
+            roles: wrong_roles,
+            ..input
+        };
+        assert!(model
+            .compile_route(
+                &wrong,
+                &rows,
+                registry,
+                staging(&frame, &mut stage, &mut push, &signal, local),
+                key,
+                &work,
+                &operands
+            )
+            .is_err());
+        assert!(model
+            .compile_route(
+                &input,
+                &rows,
+                Registry {
+                    entries: &entries,
+                    functions: &functions[..2]
+                },
+                staging(&frame, &mut stage, &mut push, &signal, local),
+                key,
+                &work,
+                &operands
+            )
+            .is_err());
+        let route = model
+            .compile_route(
+                &input,
+                &rows,
+                registry,
+                staging(&frame, &mut stage, &mut push, &signal, local),
+                key,
+                &work,
+                &operands,
+            )
+            .unwrap();
+        let record = route.recording();
+        assert_eq!(record.kernels, count);
+        assert_eq!((record.roots, record.copies, record.words), (1, 0, 21));
+        let mut resources = vec![&frame, &local_map, &host, &device, &io];
+        resources.extend(code.iter());
+        assert!(unsafe { route.submission(&[&frame]) }.is_err());
+        let submissions = [unsafe { route.submission(&resources) }.unwrap()];
+        let mut fifo = [0u64; 4];
+        let mut userd = [0u32; 36];
+        let mut bell = [0u32; 37];
+        let mut pending = [Pending::FREE; 3];
+        let channel = unsafe {
+            Channel::inherit_fenced(
+                Aliases {
+                    fifo: fifo.as_mut_ptr(),
+                    entries: 4,
+                    userd: userd.as_mut_ptr(),
+                    userd_bytes: 144,
+                    doorbell: bell.as_mut_ptr(),
+                    doorbell_bytes: 148,
+                    token: 9,
+                },
+                memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
+            )
+        }
         .unwrap();
-    let record = route.recording();
-    assert_eq!(record.kernels, count);
-    assert_eq!((record.roots, record.copies, record.words), (1, 0, 21));
-    let mut resources = vec![&frame, &local_map, &host, &device, &io];
-    resources.extend(code.iter());
-    assert!(unsafe { route.submission(&[&frame]) }.is_err());
-    let submissions = [unsafe { route.submission(&resources) }.unwrap()];
-    let mut fifo = [0u64; 4];
-    let mut userd = [0u32; 36];
-    let mut bell = [0u32; 37];
-    let mut pending = [Pending::FREE; 3];
-    let channel = unsafe {
-        Channel::inherit_fenced(
-            Aliases {
-                fifo: fifo.as_mut_ptr(),
-                entries: 4,
-                userd: userd.as_mut_ptr(),
-                userd_bytes: 144,
-                doorbell: bell.as_mut_ptr(),
-                doorbell_bytes: 148,
-                token: 9,
-            },
-            memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
-        )
+        let mut flights = [Flight::FREE; 3];
+        let mut gpu = GpuDevice::new(channel, &submissions, &mut flights)
+            .ok()
+            .unwrap();
+        let mut step = route.step(if sharing { 25 } else { 26 }, 0).unwrap();
+        assert_eq!(step.post_ready(&mut [&mut gpu]), Ok(1));
+        assert_eq!(userd[35], 1);
+        assert_eq!(gpu.poll(), Ok(None));
+        step.cancel();
+        assert_eq!(step.status(), Status::Draining);
+        assert_eq!(owner.memory.free(host.object()), Err(memory::Error::Busy));
+        unsafe { std::ptr::write_volatile(signal.get(), 91) };
+        step.complete(0, gpu.poll().unwrap().unwrap()).unwrap();
+        assert_eq!(step.status(), Status::Cancelled);
+        assert!(gpu.into_channel().is_ok());
+        println!("actual Flash sharing={sharing} {}Experts/topk{}: {count} original kernels/{} modules/one root/Step/post; route only, CPU only",g.experts,g.top_k,modules.len());
+        drop(submissions);
+        drop(route);
+        let alias = owner.alias(&io, 0xa000000000);
+        let bad_rows = RowsInput {
+            bounds: alias.virtual_address() + (rows.ids - io.virtual_address()),
+            ..rows
+        };
+        let aliased = [&host, &device, &io, &alias];
+        assert!(model
+            .compile_route(
+                &input,
+                &bad_rows,
+                registry,
+                staging(&frame, &mut stage, &mut push, &signal, local),
+                key,
+                &work,
+                &aliased
+            )
+            .is_err());
+        owner.unmap(alias);
     }
-    .unwrap();
-    let mut flights = [Flight::FREE; 3];
-    let mut gpu = GpuDevice::new(channel, &submissions, &mut flights)
-        .ok()
-        .unwrap();
-    let mut step = route.step(25, 0).unwrap();
-    assert_eq!(step.post_ready(&mut [&mut gpu]), Ok(1));
-    assert_eq!(userd[35], 1);
-    assert_eq!(gpu.poll(), Ok(None));
-    step.cancel();
-    assert_eq!(step.status(), Status::Draining);
-    assert_eq!(owner.memory.free(host.object()), Err(memory::Error::Busy));
-    unsafe { std::ptr::write_volatile(signal.get(), 91) };
-    step.complete(0, gpu.poll().unwrap().unwrap()).unwrap();
-    assert_eq!(step.status(), Status::Cancelled);
-    assert!(gpu.into_channel().is_ok());
-    println!("actual Flash {}Experts/topk{}: {count} original kernels/{} modules/one root/Step/post; route only, CPU only",g.experts,g.top_k,modules.len());
-    drop(submissions);
-    drop(route);
     drop(entries);
     drop(functions);
     drop(model);
