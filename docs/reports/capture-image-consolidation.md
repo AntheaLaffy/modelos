@@ -50,7 +50,7 @@ CPU 检查为 125 项合并子集通过；最后路径修复的 12 项现有用�
 原始成功回执在
 `/workspaces/.agent-state/lanes/ws/cpu/selected-rebuild-r4/{done,profile,result}.json`；
 完整输入配方和命令见 [capture README](../../kernels/capture/README.md)。
-18 UTC 新清单的功能改名与训练归位另行继续，未改设计、论文、故事或 benchmark。
+18 UTC 新清单的功能改名与训练归位已经完成；未改设计、论文、故事或 benchmark。
 
 18 UTC 后续归位：`be018766` 把 capture 的 `strata_*`／`vllm_*` 模块及其
 调用者改为功能名；原 family/origin 标识与 catalogue JSON 内容保持原样。
@@ -59,3 +59,8 @@ CPU 检查为 125 项合并子集通过；最后路径修复的 12 项现有用�
 训练导入与冻结检查 98 项、offload 检查 23 项各自通过；输入 re-encode 与
 构建 dry-run 通过，没有重跑已通过的完整字节比较或 GPU 检查。
 联合 CPU 队列工作由 Flash 驱动，CPU 数值侧使用原 `CpuKernels` 表接口。
+
+CPU 负责的完整输入重建、capture 功能命名（新 item 7）、训练工具归位
+（新 item 9）均已完成。联合 item 4 尚未完成：host 数值侧已通过同一队列的
+完整 Expert 与六个分块 Op；Flash 的 BSP 同步入口仍保留 C 导出和独立 Mailbox，
+不能报告 AP 队列合并已完成。没有为此重复 canonical build 或 GPU。

@@ -59,3 +59,23 @@ full Flash owner graph, an AP's queue integration, GPU arithmetic, a model
 request or performance. No benchmark settings, model Images, design or paper
 were changed. The supervisor reported RSS-watchdog enforcement and
 `kernel_memory_limit=false`; its memory report is retained with the job.
+
+## Queue preparation, 20:20 UTC
+
+`cpu-expert-queue-host-r3` passed with the original production object: one
+full Expert and all six partition Ops used one CpuQueue, with exact Tickets
+and no extra completion. All 640 hidden and 2,560 output floats matched.
+The first two raw attempts remain: a Ticket width compile error and a host
+allocation failure before arithmetic. The latter exposed freestanding text
+allocator exports in a normal host dependency; `8e47383a` restricts those
+six cfg sites to actual freestanding kernel builds. The actual
+`x86_64-unknown-none` role target check then passed in 11.07 seconds. The
+filtered text command ran zero tests and is not counted as passing cases.
+
+These are host arithmetic and target compilation results, with zero new
+guests. Flash's `332dc7fd` moves the raw debugger entry to cpu.rs and calls
+CpuQueue::run_once, but still retains the exported C entry and the separate
+platform Mailbox. It does not complete review item 4's AP queue merger or
+removal of diagnostic runtime code. Flash owns that cutover and the pending
+canonical r25 build/guest; this lane has not started a duplicate. Historical
+guest counts remain three starts, three HTTP passes and one exact Expert.
