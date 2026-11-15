@@ -10,9 +10,10 @@
 
 pub use crate::resources::{Error,Result,Range,ObjectId,table};
 
-/// Sorted *object allocations*, not a buddy allocator or a page map. Gaps
-/// between live objects are free; freeing needs no new metadata and coalesces
-/// gaps automatically. First-fit is bounded by R regions and R live ranges.
+/// Sorted allocations within caller-declared ranges, not a buddy or page map.
+/// Backing bytes and logical address domains share this same range mechanism.
+/// Gaps between live spans are free; release needs no new metadata and gaps
+/// coalesce automatically. First-fit is bounded by R regions and live ranges.
 pub struct RangeAllocator<const R: usize> {
     regions: [Range; R],
     region_count: usize,
