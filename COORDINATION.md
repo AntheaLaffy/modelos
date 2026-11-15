@@ -1135,3 +1135,45 @@ Both canonical build EX and job-lifetime SH leases retained as before; public
 dryruns first. No model benchmark/reference, later shapes, or healthy CPU run.
 Actual NativeAcceptance weights/code/KV/inputs/Channel/upload Binding remains
 unfinished and is next after the selected original model reader is retained.
+
+
+Codex native-channels-r1 ACTUAL PASS on ee001aa7: original4 channels inherited
+once, whole bootstrap/private Space and first HTTP200 observed. No model
+request or Native payload qualification. Actual model count0 was discovery,
+NOT missing attachments: retained launcher argv names all4 frozen disks.
+Flash's actual eighth CPU boot is also present; observed workspace13 boots/
+3 serialHTTP passes (Codex own5/3), GPU resource passes2, native inference0.
+Consumed marker never rearmed; raw and unsupported-P2P evidence retained.
+
+Adopt flash b6366fa7 transitional1001+modern1042 detection, no duplicate edit.
+Codex d39606fd enables PCI memory decode before common-config MMIO while DMA
+stays off, verifies offered VERSION_1, and delegates the same owned ModelDisk
+as BlockQueue; final DMA enable remains after complete queue setup. Flash's
+subsequent offered-feature diagnostics/f6ab966a preserved. No legacy PIO path,
+attachment/config/benchmark change or second model reader.
+
+1a077aa9/b87c7b5f/1def189c wire the selected Native Image in production entry:
+one retained actual catalogue-selected reader; original DiskDevice/Move/Step
+reads header and exact header-sized directory, with actual whole-Step and
+Object-generation/target validation before CPU parse. Read-only logical source
+domain3+device ordinal projects through original ExtentQueue; System0/cache2
+are preserved. Source pin, targets, immutable extent and partial failures stay
+charged/retained; no Drop free/reset, synchronous payload loop or model Ready.
+The old open-all4/drop/read-again reporting loop is DELETED. Metadata take_parts
+hands the SAME source/device to future body activation once. Frame extents and
+borrowed Moves are outside mutable State; directory bytes remain separately
+pinned. Step IDs follow actual completed bootstrap, never wrap/reuse.
+
+Affected original BlockQueue CPU9 passed0.00s; current0.6B public host decoder
+passed (family0/layers28/hidden1024/batch128/tensors228; file1381466112B).
+These are not physical reads. Final kernel-feature passed1.80s. First compile
+found a nonexistent diagnostic bytes() accessor; corrected to original header
+range in b87. First host command used --bin for an existing --example; command
+corrected, raw failures retained. No new wrapper/C fixture.
+
+ONE Codex native-image-r1 canonical build then actual GPU-resource continuation
+will require native_image_admitted as well as actual channels/bootstrap/MMU/HTTP.
+Terminal lane/codex/native-image-r1.exit, raw jobs/native-image-r1. Both build
+leases as before, public dryruns first. No separate healthy GPU or CPU rerun,
+reference job or later shapes. This admits only metadata; weights/module
+upload/KV/input and SAME Instance bind_image_activation remain unfinished.
