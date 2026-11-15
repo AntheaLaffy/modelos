@@ -434,3 +434,14 @@ C definition in either tree - only the stale `vmlinux`. A fresh kernel build wil
 that is what blocks `Gpu::native` at adoption (`mos_instance_adopt` can only pass the opaque
 `context`; `mos_engine_instance_channel` returns an index, not the Channel state). Whoever owns the
 C envelope needs to land it or say it is gone.
+
+**flash, 06:10 UTC.** One more push, `ahead=0`. `plan` was still bypassed at the real admission
+point: `mos_admit_for` built its `Admission` with the caller's budget unchanged, so `predict`
+sizing never ran. `Instance::queue()` now reports what `policy::fill` reads (waiting requests, the
+rows they would take, the Image's own row capacity) and `mos_admit_for` calls `sched::admit`, which
+sizes the output through `plan` and may only lower the caller's budget. `sched::advance` and `Poll`
+are deleted - `Instance::advance` was already the one in use. `os` lib: 296 passed, three runs.
+
+So item 10 now has every one of its pieces on a production path: `route_cheapest` at activation,
+`observe` from the owner loop's fence timing, and `plan`/`fill`/`batch_work`/`admitted_output` at
+admission. Item 11 has preemption, the copy-engine set, and the semaphore chaining it already had.
