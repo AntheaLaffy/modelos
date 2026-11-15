@@ -9,10 +9,10 @@ pub struct List {
     pub used: u64,
     pub root: u64,
     pub count: u32,
-    pub last: *mut u32,
+    last: Option<u64>,
 }
 impl Default for List {
-    fn default() -> Self { Self { used:0,root:0,count:0,last:core::ptr::null_mut() } }
+    fn default() -> Self { Self { used:0,root:0,count:0,last:None } }
 }
 
 /// Grid, block and
@@ -69,10 +69,10 @@ pub fn append(list: &mut List, stage: &mut [u8], device_va: u64,
         return Err(Error::Bounds);
     }
     let previous=if list.count==0 {
-        if !list.last.is_null() || list.root!=0 { return Err(Error::Invalid); }
+        if list.last.is_some() || list.root!=0 { return Err(Error::Invalid); }
         None
     } else {
-        let offset=(list.last as usize).checked_sub(stage.as_ptr() as usize).ok_or(Error::Invalid)?;
+        let offset=usize::try_from(list.last.ok_or(Error::Invalid)?).map_err(|_|Error::Invalid)?;
         let root_offset=list.root.checked_sub(device_va).ok_or(Error::Invalid)?;
         if offset&255!=0 || offset.checked_add(384).is_none_or(|n|n>used)
             || root_offset&255!=0 || root_offset>=used as u64 {
@@ -103,7 +103,7 @@ pub fn append(list: &mut List, stage: &mut [u8], device_va: u64,
     list.used=end as u64;
     if previous.is_none() { list.root=qmd_va; }
     list.count=count;
-    list.last=stage[qmd..].as_mut_ptr().cast();
+    list.last=Some(qmd as u64);
     Ok(())
 }
 
@@ -154,7 +154,7 @@ mod tests {
         assert_eq!(&parent[24..28],&first[24..28]);
         assert_eq!(parent[12],((base+4608)>>8) as u32);
         assert_eq!(child[14]&(63<<24),15<<24);assert_eq!(child[19]>>16&3,3);
-        list.count=0;list.root=0;list.last=core::ptr::null_mut();
+        list.count=0;list.root=0;list.last=None;
         op.first_root=0;op.release_value=92;
         append(&mut list,&mut stage.0,base,&prototype,&template,&parameters,&op).unwrap();
         let later=read_qmd(&stage.0[7168..7552]);

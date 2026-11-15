@@ -111,7 +111,7 @@ pub struct Tensor<'a> {
     pub dtype: u32,
 }
 /// Original module and entry point, with an explicit source identity.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Program<'a> {
     pub role: &'a [u8],
     pub entry: &'a [u8],
