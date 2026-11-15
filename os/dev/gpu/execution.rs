@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: MIT
+//! One Engine GPU Op posts one already linked Program on an exclusive Channel.
+//! This adapter routes exact Step tickets. It does not build model graphs,
+//! publish Versions, wait, allocate, or turn several host posts into one post.
+use super::{channel::Channel, page_tables::Mapping};
+use crate::engine::{Completion, Device, Op, Posted, Ticket};
+use crate::{Error, Result, Work};
+use core::cell::UnsafeCell;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Key {
+    pub program: u64,
+    pub segment: u32,
+    pub bindings: u64,
+}
+/// A completely prepared Program and its retained operand mappings.
+/// Construction is the platform/Program publisher's unsafe boundary. Actual
+/// mappings, not nominal VA ranges or cached layout constants, stay borrowed.
+pub struct Submission<'a> {
+    key: Key,
+    push: u64,
+    words: u32,
+    release: &'a UnsafeCell<u32>,
+    value: u32,
+    _mappings: &'a [&'a Mapping],
+}
+impl<'a> Submission<'a> {
+    /// # Safety
+    /// All Program, QMD, constant, input and output operands are initialized
+    /// and represented by these live mappings in this Channel's address space.
+    /// The linked Program's final SYS-membar release writes `value` to the GPU
+    /// alias of `release`, a coherent/uncached CPU alias of a retained Object.
+    /// The owner must not mutate operands while posted, and must retain every
+    /// allocation, alias and mapping until release, including on cancellation,
+    /// quarantine or dropping the adapter. A timeout is not a release fence.
+    pub unsafe fn new(key: Key, push: u64, words: u32,
+        release: &'a UnsafeCell<u32>, value: u32,
+        mappings: &'a [&'a Mapping]) -> Result<Self>
+    {
+        let end=push.checked_add(words as u64*4).ok_or(Error::Invalid)?;
+        if push&3!=0 || words==0 || words>=1<<21 || end>1<<40
+            || !mappings.iter().any(|m| push>=m.virtual_address()
+                && end<=m.virtual_address().saturating_add(m.bytes())) {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {key,push,words,release,value,_mappings:mappings})
+    }
+    pub fn key(&self)->Key {self.key}
+}
+/// Caller-charged ticket metadata; capacity is the actual Channel's FIFO depth.
+#[derive(Clone, Copy)]
+pub struct Flight {step:Option<Ticket>, native:u64}
+impl Flight {pub const FREE:Self=Self{step:None,native:0};}
+
+pub struct GpuDevice<'a> {
+    channel: Channel,
+    submissions: &'a [Submission<'a>],
+    flights: &'a mut [Flight],
+    quarantined: bool,
+}
+impl<'a> GpuDevice<'a> {
+    /// `flights` is exclusive metadata storage from the owner's charged RAM
+    /// Object. Admission errors return the original Channel without mutation.
+    pub fn new(channel:Channel, submissions:&'a [Submission<'a>],
+        flights:&'a mut [Flight]) -> core::result::Result<Self,(Error,Channel)>
+    {
+        if channel.in_flight() || flights.len()!=channel.depth()
+            || submissions.iter().enumerate().any(|(i,s)|
+                submissions[..i].iter().any(|old| old.key==s.key)) {
+            return Err((Error::Invalid,channel));
+        }
+        flights.fill(Flight::FREE);
+        Ok(Self{channel,submissions,flights,quarantined:false})
+    }
+    pub fn depth(&self)->usize {self.flights.len()}
+    pub fn in_flight(&self)->usize {self.flights.iter().filter(|f|f.step.is_some()).count()}
+    pub fn release_word(&self)->(*mut u32,u32) {self.channel.release_word()}
+    /// Only actual completion permits returning the Channel to another owner.
+    /// An uncertain device still owns every operand; recovery is outside Step.
+    pub fn into_channel(self)->core::result::Result<Channel,Self> {
+        if self.quarantined || self.in_flight()!=0 || self.channel.in_flight() {Err(self)}
+        else {Ok(self.channel)}
+    }
+}
+impl Device for GpuDevice<'_> {
+    fn post(&mut self,ticket:Ticket,op:&Op<'_>,_batch:&[Work])->Result<Posted> {
+        if self.quarantined {return Err(Error::Quarantined);}
+        let key=match *op {Op::Gpu{program,segment,bindings}=>Key{program,segment,bindings},
+            _=>return Err(Error::Invalid)};
+        if ticket.step==0 || self.flights.iter().any(|f|f.step==Some(ticket)) {
+            return Err(Error::Stale);
+        }
+        let submission=self.submissions.iter().find(|s|s.key==key).ok_or(Error::Invalid)?;
+        let slot=match self.flights.iter().position(|f|f.step.is_none()) {
+            Some(slot)=>slot,None=>return Ok(Posted::Busy),
+        };
+        // Every error in Channel::post precedes its first device-visible store.
+        // Once posted, the native ticket and Step ticket retire together only
+        // at the final Program release, never at GPPut/GPGet or a timer.
+        let native=match unsafe{self.channel.post(submission.push,submission.words,
+            submission.release.get(),submission.value)} {
+            Ok(ticket)=>ticket,Err(super::Error::Busy)=>return Ok(Posted::Busy),
+            Err(_)=>return Err(Error::Engine),
+        };
+        self.flights[slot]=Flight{step:Some(ticket),native};
+        Ok(Posted::Accepted)
+    }
+    fn poll(&mut self)->Result<Option<Completion>> {
+        if self.quarantined {return Err(Error::Quarantined);}
+        for flight in self.flights.iter_mut() {
+            let Some(ticket)=flight.step else {continue};
+            match self.channel.poll(flight.native) {
+                Ok(false)=>{},
+                Ok(true)=>{*flight=Flight::FREE;return Ok(Some(Completion{ticket,result:Ok(())}));},
+                Err(_)=>{self.quarantined=true;return Err(Error::Quarantined);},
+            }
+        }
+        Ok(None)
+    }
+}
