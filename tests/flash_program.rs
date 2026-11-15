@@ -71,7 +71,7 @@ fn actual() {
     // Original MOSPRM01/v5 kernel catalogue indices, not model geometry.
     let roles = CHOICE_ROLES;
     let indices = [
-        1, 2, 3, 14, 44, 45, 46, 47, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71,
+        1, 2, 3, 4, 5, 14, 44, 45, 46, 47, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71,
     ];
     let (a, b) = prompt.symbol_modules();
     let mut modules = vec![a, b];
@@ -529,6 +529,16 @@ fn actual() {
             }));
             views.push((w.data & !4095, (w.data + bytes + 4095) & !4095));
         }
+        let (next_layer, next_half, next_role) = match half {
+            Half::Attention => (0, Half::Ffn, 4),
+            Half::Ffn => (1, Half::Attention, 0),
+        };
+        let next_norm = prompt.weights().tensor(next_layer, next_role).unwrap();
+        let next_bytes = u64::from(next_norm.ne0) * u64::from(next_norm.ne1.max(1)) * 4;
+        views.push((
+            next_norm.data & !4095,
+            (next_norm.data + next_bytes + 4095) & !4095,
+        ));
         // Exact retained tensor-view union, not a mapping of the potentially
         // enormous surrounding captured bank. Adjacent tensor views can share
         // a PTE page and cannot be installed as independent overlapping maps.
@@ -661,6 +671,92 @@ fn actual() {
         println!("actual Flash HC ingress rows{m}/normalized{normalized}: {} original kernels/one root/Step/post; CPU only",record.kernels);
         drop(submissions);
         drop(compiled);
+        for fused in [false, true] {
+            let next = if fused {
+                Some(flash::hc::Next {
+                    layer: next_layer,
+                    half: next_half,
+                    scales: p.buffers.scales,
+                    normalized: p.buffers.normalized,
+                })
+            } else {
+                None
+            };
+            let write = flash::hc::Write {
+                layer: 0,
+                half,
+                rows: m,
+                residual: p.buffers.residual,
+                value: p.buffers.mixed,
+                injection: p.buffers.injection,
+                next,
+            };
+            let compiled = model
+                .compile_hc_write(
+                    &write,
+                    registry,
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    key,
+                    &work,
+                    &operands,
+                )
+                .unwrap();
+            let record = compiled.recording();
+            assert_eq!(
+                (record.kernels, record.roots, record.copies, record.words),
+                (1, 1, 0, 21)
+            );
+            let submissions = [unsafe { compiled.submission(&retained) }.unwrap()];
+            let mut fifo = [0u64; 4];
+            let mut userd = [0u32; 36];
+            let mut bell = [0u32; 37];
+            let mut pending = [Pending::FREE; 3];
+            let mut flights = [Flight::FREE; 3];
+            let channel = unsafe {
+                Channel::inherit_fenced(
+                    Aliases {
+                        fifo: fifo.as_mut_ptr(),
+                        entries: 4,
+                        userd: userd.as_mut_ptr(),
+                        userd_bytes: 144,
+                        doorbell: bell.as_mut_ptr(),
+                        doorbell_bytes: 148,
+                        token: 9,
+                    },
+                    memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
+                )
+            }
+            .unwrap();
+            let mut gpu = GpuDevice::new(channel, &submissions, &mut flights)
+                .ok()
+                .unwrap();
+            let mut step = compiled.step(200 + u64::from(fused), 0).unwrap();
+            assert_eq!(step.post_ready(&mut [&mut gpu]), Ok(1));
+            assert_eq!(userd[35], 1);
+            assert_eq!(gpu.poll(), Ok(None));
+            unsafe { std::ptr::write_volatile(signal.get(), 91) };
+            step.complete(0, gpu.poll().unwrap().unwrap()).unwrap();
+            assert_eq!(step.status(), Status::Complete);
+            assert!(gpu.into_channel().is_ok());
+            println!("actual Flash HC write rows{m}/fused{fused}: original kernel/one root/Step/post; CPU only");
+            drop(submissions);
+            drop(compiled);
+            let aliased = flash::hc::Write {
+                value: write.residual,
+                ..write
+            };
+            assert!(model
+                .compile_hc_write(
+                    &aliased,
+                    registry,
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    key,
+                    &work,
+                    &operands
+                )
+                .is_err());
+        }
+
         for weight in weights {
             owner.retire(weight);
         }
