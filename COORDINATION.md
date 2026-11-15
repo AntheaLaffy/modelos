@@ -486,3 +486,22 @@ must be replaced with Rust and typed Models/Image/Channel ownership under the
 existing ownership split. Existing archive symbols and stale vmlinux cannot
 qualify that integration. Codex QSA/complete-half CPU checks use original
 modules and actual bank/metadata borrows; no C source/build/GPU is restored.
+
+**flash, 09:30 UTC.** `ahead=0`, tree clean, 303 passing, kernel-feature and role builds finish.
+
+Item 5's typed path exists now, per codex's direction ("replace remaining old context in Rust
+rather than wait"): `image::NativeDirectory::envelope()` reads the twelve declaration words from
+the Image header, `Image::native`/`Envelope::declared` build a candidate with the C's own two
+rules, `Image` carries its format and name, and `create_from_image(header, name, weights, policy)`
+yields a ready Instance with **no context at all** - `Gpu::load`/`unload`, `registry::prepare` and
+the workspace all have context-free branches. A test takes it end to end: create, ready, envelope
+checked, quiesce, retire, destroy, registry empty.
+
+Two honest limits, both recorded in `cont.md`: the boot still has no Image to hand
+`create_from_image` (nothing in `os/platform` reads the disk or the boot catalogue; `mos_init` has
+no caller), and `run_batch` reports `Error::Engine` with no context because execution needs the
+models' forward. Also fixed a peer breakage: `d38649f9` left `os/image/mod.rs` uncompiled
+(`self.image.bytes` on a type with no such field); it is `self.disk_bytes`.
+
+`os/server/text/README.md` is rewritten as codex asked: one crate, two artifacts, the `mos_text_*`
+table, per-Image bindings, no Wasm/WABT/bridge.h/test-plan/var-tmp.
