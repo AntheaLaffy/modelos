@@ -3,13 +3,17 @@
 //! object addresses may span several physical extents; no filesystem, heap,
 //! allocation or second Move implementation lives in this transport adapter.
 use super::BlockQueue;
-use crate::{step::Posted,memory::{Location,Tier},Error,Result};
+use crate::{
+    memory::{Location, Tier},
+    step::Posted,
+    Error, Result,
+};
 
 pub use crate::resources::SourceExtent as Extent;
 struct Read {
     source: u64,
     destination: u64,
-    tier:Tier,
+    tier: Tier,
     remaining: u32,
     flight: u32,
     error: Option<Error>,
@@ -26,25 +30,40 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
     /// size. Physical overlap is valid for immutable shared source bytes;
     /// logical intervals must be ordered and disjoint. Gaps remain invalid.
     pub fn new(queue: Q, extents: &'a [Extent], capacity: u64) -> Result<Self> {
-        if extents.is_empty() || capacity == 0 {
-            return Err(Error::Invalid);
-        }
-        let mut end = 0;
-        for extent in extents {
-            if extent.bytes == 0 || extent.logical < end {
+        Self::try_new(queue, extents, capacity).map_err(|(error, _)| error)
+    }
+    /// Preserve the original actual transport on failed metadata admission.
+    /// No I/O or ownership transfer is accepted before this succeeds.
+    pub fn try_new(
+        queue: Q,
+        extents: &'a [Extent],
+        capacity: u64,
+    ) -> core::result::Result<Self, (Error, Q)> {
+        let admit = (|| {
+            if extents.is_empty() || capacity == 0 {
                 return Err(Error::Invalid);
             }
-            end = extent
-                .logical
-                .checked_add(extent.bytes)
-                .ok_or(Error::Invalid)?;
-            if extent
-                .physical
-                .checked_add(extent.bytes)
-                .is_none_or(|end| end > capacity)
-            {
-                return Err(Error::Invalid);
+            let mut end = 0;
+            for extent in extents {
+                if extent.bytes == 0 || extent.logical < end {
+                    return Err(Error::Invalid);
+                }
+                end = extent
+                    .logical
+                    .checked_add(extent.bytes)
+                    .ok_or(Error::Invalid)?;
+                if extent
+                    .physical
+                    .checked_add(extent.bytes)
+                    .is_none_or(|end| end > capacity)
+                {
+                    return Err(Error::Invalid);
+                }
             }
+            Ok(())
+        })();
+        if let Err(error) = admit {
+            return Err((error, queue));
         }
         Ok(Self {
             queue,
@@ -71,9 +90,25 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
     fn post_slice(&mut self) -> Result<Posted> {
         let read = self.active.as_ref().ok_or(Error::Invalid)?;
         let (source, bytes) = self.slice(read.source, read.remaining)?;
-        let bytes = bytes.min(self.queue.max_bytes_to(source,Location{tier:read.tier,address:read.destination},bytes));
-        if bytes == 0 { return Err(Error::Invalid); }
-        match self.queue.post_to(source,Location{tier:read.tier,address:read.destination},bytes) {
+        let bytes = bytes.min(self.queue.max_bytes_to(
+            source,
+            Location {
+                tier: read.tier,
+                address: read.destination,
+            },
+            bytes,
+        ));
+        if bytes == 0 {
+            return Err(Error::Invalid);
+        }
+        match self.queue.post_to(
+            source,
+            Location {
+                tier: read.tier,
+                address: read.destination,
+            },
+            bytes,
+        ) {
             Ok(Posted::Accepted) => {
                 let read = self.active.as_mut().unwrap();
                 read.source += bytes as u64;
@@ -109,14 +144,33 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
         }
         Ok(())
     }
-    fn validate_memory(&self,location:Location,bytes:u64,device_writes:bool)->Result<()> {
-        if !device_writes{return Err(Error::Invalid);}self.queue.validate_memory(location,bytes,true)
+    fn validate_memory(&self, location: Location, bytes: u64, device_writes: bool) -> Result<()> {
+        if !device_writes {
+            return Err(Error::Invalid);
+        }
+        self.queue.validate_memory(location, bytes, true)
     }
-    fn max_bytes_to(&self,_source:u64,destination:Location,bytes:u32)->u32 {
-        if self.quarantined||self.queue.validate_memory(destination,bytes as u64,true).is_err(){0}else{bytes}
+    fn max_bytes_to(&self, _source: u64, destination: Location, bytes: u32) -> u32 {
+        if self.quarantined
+            || self
+                .queue
+                .validate_memory(destination, bytes as u64, true)
+                .is_err()
+        {
+            0
+        } else {
+            bytes
+        }
     }
-    fn post(&mut self,source:u64,destination:u64,bytes:u32)->Result<Posted> {
-        self.post_to(source,Location{tier:Tier::Ram,address:destination},bytes)
+    fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
+        self.post_to(
+            source,
+            Location {
+                tier: Tier::Ram,
+                address: destination,
+            },
+            bytes,
+        )
     }
     fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
         if self.quarantined {
@@ -131,11 +185,11 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
         // Validate the entire logical interval before the first DMA. A gap
         // cannot turn into a partially executed successful object read.
         self.validate(source, bytes as u64)?;
-        self.validate_memory(destination,bytes as u64,true)?;
+        self.validate_memory(destination, bytes as u64, true)?;
         self.active = Some(Read {
             source,
-            destination:destination.address,
-            tier:destination.tier,
+            destination: destination.address,
+            tier: destination.tier,
             remaining: bytes,
             flight: 0,
             error: None,
@@ -162,8 +216,12 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
                     Ok(Some(result)) => {
                         let read = self.active.as_mut().unwrap();
                         read.flight -= 1;
-                        if let Err(error) = result { read.error = Some(error); }
-                        if read.flight == 0 { break; }
+                        if let Err(error) = result {
+                            read.error = Some(error);
+                        }
+                        if read.flight == 0 {
+                            break;
+                        }
                     }
                     Err(_) => {
                         self.quarantined = true;
@@ -174,8 +232,14 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
         }
         // Keep the entire Move reserved on error until every accepted DMA
         // has fenced, including completions that arrive out of order.
-        while self.active.as_ref().is_some_and(|r| r.remaining != 0 && r.error.is_none()) {
-            if self.post_slice()? == Posted::Busy { break; }
+        while self
+            .active
+            .as_ref()
+            .is_some_and(|r| r.remaining != 0 && r.error.is_none())
+        {
+            if self.post_slice()? == Posted::Busy {
+                break;
+            }
         }
         let read = self.active.as_ref().unwrap();
         if read.flight == 0 && (read.remaining == 0 || read.error.is_some()) {
@@ -222,7 +286,9 @@ mod tests {
     }
     impl BlockQueue for Queue {
         fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-            if self.pending { return Ok(Posted::Busy); }
+            if self.pending {
+                return Ok(Posted::Busy);
+            }
             if self.post_error {
                 return Err(Error::Engine);
             }
@@ -252,24 +318,39 @@ mod tests {
         }
     }
     struct Pipelined {
-        posts: std::vec::Vec<(u64,u64,u32)>,
+        posts: std::vec::Vec<(u64, u64, u32)>,
         inflight: usize,
         ready: usize,
         fail: bool,
     }
     impl Pipelined {
-        fn new() -> Self { Self { posts: std::vec::Vec::new(), inflight: 0, ready: 0, fail: false } }
+        fn new() -> Self {
+            Self {
+                posts: std::vec::Vec::new(),
+                inflight: 0,
+                ready: 0,
+                fail: false,
+            }
+        }
     }
     impl BlockQueue for Pipelined {
-        fn max_bytes(&self, _: u64, _: u64, _: u32) -> u32 { 256 }
+        fn max_bytes(&self, _: u64, _: u64, _: u32) -> u32 {
+            256
+        }
         fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-            if self.inflight == 3 { return Ok(Posted::Busy); }
-            self.posts.push((source,destination,bytes)); self.inflight += 1;
+            if self.inflight == 3 {
+                return Ok(Posted::Busy);
+            }
+            self.posts.push((source, destination, bytes));
+            self.inflight += 1;
             Ok(Posted::Accepted)
         }
         fn poll(&mut self) -> Result<Option<Result<()>>> {
-            if self.ready == 0 { return Ok(None); }
-            self.ready -= 1; self.inflight -= 1;
+            if self.ready == 0 {
+                return Ok(None);
+            }
+            self.ready -= 1;
+            self.inflight -= 1;
             let fail = core::mem::take(&mut self.fail);
             Ok(Some(if fail { Err(Error::Engine) } else { Ok(()) }))
         }
@@ -277,30 +358,35 @@ mod tests {
     #[test]
     fn extent_pipeline_fills_queue_and_drains_every_dma_before_failure() {
         let mut q = ExtentQueue::new(Pipelined::new(), &EXTENTS, 16384).unwrap();
-        assert_eq!(q.post(BASE,4096,1536),Ok(Posted::Accepted));
-        assert_eq!(q.poll(),Ok(None));
-        assert_eq!(q.queue.posts,[(8192,4096,256),(8448,4352,256),(2048,4608,256)]);
-        assert_eq!(q.queue.inflight,3);
-        q.queue.ready=2;
-        assert_eq!(q.poll(),Ok(None));
-        assert_eq!(q.queue.posts.len(),5);
-        assert_eq!(q.queue.inflight,3);
-        q.queue.fail=true;q.queue.ready=1;
-        assert_eq!(q.poll(),Ok(None));
-        assert_eq!(q.queue.posts.len(),5);
+        assert_eq!(q.post(BASE, 4096, 1536), Ok(Posted::Accepted));
+        assert_eq!(q.poll(), Ok(None));
+        assert_eq!(
+            q.queue.posts,
+            [(8192, 4096, 256), (8448, 4352, 256), (2048, 4608, 256)]
+        );
+        assert_eq!(q.queue.inflight, 3);
+        q.queue.ready = 2;
+        assert_eq!(q.poll(), Ok(None));
+        assert_eq!(q.queue.posts.len(), 5);
+        assert_eq!(q.queue.inflight, 3);
+        q.queue.fail = true;
+        q.queue.ready = 1;
+        assert_eq!(q.poll(), Ok(None));
+        assert_eq!(q.queue.posts.len(), 5);
         assert!(q.active.is_some());
-        q.queue.ready=2;
-        assert_eq!(q.poll(),Ok(Some(Err(Error::Engine))));
-        assert!(q.active.is_none());assert_eq!(q.queue.inflight,0);
+        q.queue.ready = 2;
+        assert_eq!(q.poll(), Ok(Some(Err(Error::Engine))));
+        assert!(q.active.is_none());
+        assert_eq!(q.queue.inflight, 0);
         let mut q = ExtentQueue::new(Pipelined::new(), &EXTENTS, 16384).unwrap();
-        assert_eq!(q.post(BASE,4096,1536),Ok(Posted::Accepted));
-        assert_eq!(q.poll(),Ok(None));
-        q.queue.ready=3;
-        assert_eq!(q.poll(),Ok(None));
-        assert_eq!(q.queue.posts.len(),6);
-        q.queue.ready=3;
-        assert_eq!(q.poll(),Ok(Some(Ok(()))));
-        assert_eq!(q.queue.posts[5],(2816,5376,256));
+        assert_eq!(q.post(BASE, 4096, 1536), Ok(Posted::Accepted));
+        assert_eq!(q.poll(), Ok(None));
+        q.queue.ready = 3;
+        assert_eq!(q.poll(), Ok(None));
+        assert_eq!(q.queue.posts.len(), 6);
+        q.queue.ready = 3;
+        assert_eq!(q.poll(), Ok(Some(Ok(()))));
+        assert_eq!(q.queue.posts[5], (2816, 5376, 256));
     }
     const BASE: u64 = 1 << 48;
     const EXTENTS: [Extent; 2] = [

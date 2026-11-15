@@ -12,12 +12,14 @@
 //! are those objects' physical addresses and the CPU sees the same bytes
 //! through the direct map.
 
-use crate::disk::nvme::{self, Access, Controller, ControllerRegisters, DmaRegion, Mmio, PrpLists, Queue};
+use crate::disk::nvme::{
+    self, Access, Controller, ControllerRegisters, DmaRegion, Mmio, PrpLists, Queue,
+};
 use crate::disk::{BlockQueue, DmaTransfer, NvmeBlockQueue};
 use crate::platform::boot::{ImageSource, PAGE_BYTES};
 use crate::platform::objects;
 use crate::platform::pci;
-use crate::{memory::Location, memory::Tier, disk::DmaAddress, step::Posted, Error, Result};
+use crate::{disk::DmaAddress, memory::Location, memory::Tier, step::Posted, Error, Result};
 
 /// The NVMe class code: mass storage, non-volatile memory.
 const CLASS: u16 = 0x0108;
@@ -81,7 +83,7 @@ impl DmaAddress for Ram {
 
 /// One object from the pool, held as its physical address and CPU pointer.
 struct Buffer {
-    held:objects::RamBuffer,
+    held: objects::RamBuffer,
     bus: u64,
     cpu: *mut u8,
     bytes: u64,
@@ -90,14 +92,36 @@ struct Buffer {
 impl Buffer {
     /// A zeroed object of `bytes`, aligned to `alignment`.
     unsafe fn new(bytes: u64, alignment: u64) -> Option<Self> {
-        let held=objects::RamBuffer::allocate(4,bytes,alignment).ok()?;
-        let(cpu,bus)=(held.pointer(),held.physical().address);
-        for at in 0..bytes as usize {cpu.add(at).write_volatile(0);}
-        Some(Self{held,bus,cpu,bytes})
+        let held = objects::RamBuffer::allocate(4, bytes, alignment).ok()?;
+        let (cpu, bus) = (held.pointer(), held.physical().address);
+        for at in 0..bytes as usize {
+            cpu.add(at).write_volatile(0);
+        }
+        Some(Self {
+            held,
+            bus,
+            cpu,
+            bytes,
+        })
     }
-    unsafe fn retire(self)->core::result::Result<(),(crate::resources::Error,Self)>{
-        let Self{held,bus,cpu,bytes}=self;
-        held.retire().map_err(|(e,held)|(e,Self{held,bus,cpu,bytes}))
+    unsafe fn retire(self) -> core::result::Result<(), (crate::resources::Error, Self)> {
+        let Self {
+            held,
+            bus,
+            cpu,
+            bytes,
+        } = self;
+        held.retire().map_err(|(e, held)| {
+            (
+                e,
+                Self {
+                    held,
+                    bus,
+                    cpu,
+                    bytes,
+                },
+            )
+        })
     }
     fn region<T>(&self) -> DmaRegion<T> {
         DmaRegion {
@@ -107,7 +131,12 @@ impl Buffer {
         }
     }
     fn slot<T>(&self) -> &'static mut [T] {
-        unsafe { core::slice::from_raw_parts_mut(self.cpu.cast::<T>(), (self.bytes as usize) / core::mem::size_of::<T>()) }
+        unsafe {
+            core::slice::from_raw_parts_mut(
+                self.cpu.cast::<T>(),
+                (self.bytes as usize) / core::mem::size_of::<T>(),
+            )
+        }
     }
 }
 
@@ -118,8 +147,9 @@ pub struct Disk {
     /// the queue, which is why they are retained rather than dropped after
     /// bring-up.
     _held: [Buffer; 9],
-    staging:Option<Buffer>,
+    staging: Option<Buffer>,
     namespace_bytes: u64,
+    block_bytes: u32,
 }
 
 impl Disk {
@@ -149,8 +179,13 @@ impl Disk {
         if length < 0x1008 {
             return Err(-22);
         }
-        let registers=crate::platform::mmio::map_resource(base,length,crate::platform::mmio::Cache::Uncached)
-            .map_err(|_|-22)?.pointer();
+        let registers = crate::platform::mmio::map_resource(
+            base,
+            length,
+            crate::platform::mmio::Cache::Uncached,
+        )
+        .map_err(|_| -22)?
+        .pointer();
         let mmio = Mmio::bind(registers, length as usize).map_err(|_| -22)?;
         let mut bar = Bar { mmio, bdf };
 
@@ -158,26 +193,44 @@ impl Disk {
         // region: every one an object, and every one retained to the end.
         let admin_sq = Buffer::new(DEPTH as u64 * 64, 4096).ok_or(-12)?;
         let admin_cq = Buffer::new(DEPTH as u64 * 16, 4096).ok_or(-12)?;
-        let admin_slots = Buffer::new(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64).ok_or(-12)?;
+        let admin_slots =
+            Buffer::new(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64).ok_or(-12)?;
         let io_sq = Buffer::new(DEPTH as u64 * 64, 4096).ok_or(-12)?;
         let io_cq = Buffer::new(DEPTH as u64 * 16, 4096).ok_or(-12)?;
-        let io_slots = Buffer::new(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64).ok_or(-12)?;
+        let io_slots =
+            Buffer::new(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64).ok_or(-12)?;
         let identify = Buffer::new(4096, 4096).ok_or(-12)?;
         let prps = Buffer::new(4096, 4096).ok_or(-12)?;
 
         let stride = 4u32 << ((bar.mmio_capability()? >> 32) & 15);
         let admin = Queue::bind(
             0,
-            DmaRegion { cpu: admin_sq.cpu.cast(), bus: admin_sq.bus, entries: DEPTH },
-            DmaRegion { cpu: admin_cq.cpu.cast(), bus: admin_cq.bus, entries: DEPTH },
+            DmaRegion {
+                cpu: admin_sq.cpu.cast(),
+                bus: admin_sq.bus,
+                entries: DEPTH,
+            },
+            DmaRegion {
+                cpu: admin_cq.cpu.cast(),
+                bus: admin_cq.bus,
+                entries: DEPTH,
+            },
             admin_slots.slot(),
             stride,
         )
         .map_err(|_| -22)?;
         let io = Queue::bind(
             1,
-            DmaRegion { cpu: io_sq.cpu.cast(), bus: io_sq.bus, entries: DEPTH },
-            DmaRegion { cpu: io_cq.cpu.cast(), bus: io_cq.bus, entries: DEPTH },
+            DmaRegion {
+                cpu: io_sq.cpu.cast(),
+                bus: io_sq.bus,
+                entries: DEPTH,
+            },
+            DmaRegion {
+                cpu: io_cq.cpu.cast(),
+                bus: io_cq.bus,
+                entries: DEPTH,
+            },
             io_slots.slot(),
             stride,
         )
@@ -187,8 +240,9 @@ impl Disk {
             bus: identify.bus,
             entries: 4096,
         };
-        let mut controller = Controller::bind(bar, admin, io, identify_region, NAMESPACE, Access::ReadOnly)
-            .map_err(|_| -22)?;
+        let mut controller =
+            Controller::bind(bar, admin, io, identify_region, NAMESPACE, Access::ReadOnly)
+                .map_err(|_| -22)?;
         // The controller reaches Ready through its own bounded stages; each
         // poll is one step, so the bound is the stage count, not a wait.
         let mut ready = false;
@@ -205,19 +259,40 @@ impl Disk {
         if !ready {
             return Err(-5);
         }
-        let namespace_bytes = controller.namespace().map(|n| n.capacity()).ok_or(-5)?;
+        let namespace = controller.namespace().ok_or(-5)?;
+        let namespace_bytes = namespace.capacity();
+        let block_bytes = namespace.alignment() as u32;
         let prp_lists = PrpLists::bind(prps.region::<u64>(), controller.page_bytes(), DEPTH)
             .map_err(|_| -22)?;
-        let commands = Buffer::new(DEPTH as u64 * core::mem::size_of::<DmaTransfer>() as u64, 64).ok_or(-12)?;
+        let commands = Buffer::new(
+            DEPTH as u64 * core::mem::size_of::<DmaTransfer>() as u64,
+            64,
+        )
+        .ok_or(-12)?;
         let transfers: &'static mut [DmaTransfer] = commands.slot();
-        let queue = NvmeBlockQueue::new(controller, prp_lists, Ram, transfers)
-            .map_err(|_| -22)?;
+        let queue = NvmeBlockQueue::new(controller, prp_lists, Ram, transfers).map_err(|_| -22)?;
         Ok(Self {
             queue,
-            _held: [admin_sq, admin_cq, admin_slots, io_sq, io_cq, io_slots,identify,prps,commands],
-            staging:None,
+            _held: [
+                admin_sq,
+                admin_cq,
+                admin_slots,
+                io_sq,
+                io_cq,
+                io_slots,
+                identify,
+                prps,
+                commands,
+            ],
+            staging: None,
             namespace_bytes,
+            block_bytes,
         })
+    }
+
+    /// Actual Identify namespace geometry, not the Image's 512-byte sector unit.
+    pub fn block_bytes(&self) -> u32 {
+        self.block_bytes
     }
 
     /// One read of `out.len()` bytes at `offset`, completed before it returns.
@@ -230,13 +305,24 @@ impl Disk {
         if offset % 512 != 0 || bytes % 512 != 0 {
             return Err(-22);
         }
-        if self.staging.is_some(){return Err(-16);}
-        self.staging=Some(unsafe{Buffer::new(bytes,4096)}.ok_or(-12)?);
-        let location=Location{tier:Tier::Ram,address:self.staging.as_ref().unwrap().bus};
-        match self.queue.post_to(offset,location,bytes as u32){
-            Ok(Posted::Accepted)=>{},
-            Ok(Posted::Busy)=>{let buffer=self.staging.take().unwrap();if let Err((_,buffer))=unsafe{buffer.retire()}{self.staging=Some(buffer);}return Err(-11);},
-            Err(_)=>return Err(-5), // original staging owner retained after possible publication.
+        if self.staging.is_some() {
+            return Err(-16);
+        }
+        self.staging = Some(unsafe { Buffer::new(bytes, 4096) }.ok_or(-12)?);
+        let location = Location {
+            tier: Tier::Ram,
+            address: self.staging.as_ref().unwrap().bus,
+        };
+        match self.queue.post_to(offset, location, bytes as u32) {
+            Ok(Posted::Accepted) => {}
+            Ok(Posted::Busy) => {
+                let buffer = self.staging.take().unwrap();
+                if let Err((_, buffer)) = unsafe { buffer.retire() } {
+                    self.staging = Some(buffer);
+                }
+                return Err(-11);
+            }
+            Err(_) => return Err(-5), // original staging owner retained after possible publication.
         }
         let mut budget = 1 << 20;
         loop {
@@ -247,15 +333,24 @@ impl Disk {
             match self.queue.poll() {
                 Ok(Some(Ok(()))) => break,
                 Ok(Some(Err(_))) => {
-                    let buffer=self.staging.take().unwrap();if let Err((_,buffer))=unsafe{buffer.retire()}{self.staging=Some(buffer);}return Err(-5);
-                },
+                    let buffer = self.staging.take().unwrap();
+                    if let Err((_, buffer)) = unsafe { buffer.retire() } {
+                        self.staging = Some(buffer);
+                    }
+                    return Err(-5);
+                }
                 Ok(None) => {}
                 Err(_) => return Err(-5),
             }
         }
-        let staging=self.staging.take().unwrap();
-        unsafe{core::ptr::copy_nonoverlapping(staging.cpu,out.as_mut_ptr(),bytes as usize);}
-        if let Err((_,staging))=unsafe{staging.retire()}{self.staging=Some(staging);return Err(-5);}
+        let staging = self.staging.take().unwrap();
+        unsafe {
+            core::ptr::copy_nonoverlapping(staging.cpu, out.as_mut_ptr(), bytes as usize);
+        }
+        if let Err((_, staging)) = unsafe { staging.retire() } {
+            self.staging = Some(staging);
+            return Err(-5);
+        }
         Ok(())
     }
 }
@@ -282,3 +377,52 @@ impl ImageSource for Disk {
 /// The header page a boot reads first, so the stage can name the offset of the
 /// directory that follows it.
 pub const HEADER: usize = PAGE_BYTES;
+
+// Own the SAME controller, queue, original nine DMA holders and any uncertain
+// metadata staging through a Step. A failed metadata read prevents later DMA.
+impl BlockQueue for Disk {
+    fn validate(&self, source: u64, bytes: u64) -> Result<()> {
+        if self.staging.is_some() {
+            return Err(Error::Quarantined);
+        }
+        self.queue.validate(source, bytes)
+    }
+    fn max_bytes(&self, source: u64, destination: u64, bytes: u32) -> u32 {
+        if self.staging.is_some() {
+            0
+        } else {
+            self.queue.max_bytes(source, destination, bytes)
+        }
+    }
+    fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
+        if self.staging.is_some() {
+            return Err(Error::Quarantined);
+        }
+        self.queue.post(source, destination, bytes)
+    }
+    fn validate_memory(&self, location: Location, bytes: u64, writes: bool) -> Result<()> {
+        if self.staging.is_some() {
+            return Err(Error::Quarantined);
+        }
+        self.queue.validate_memory(location, bytes, writes)
+    }
+    fn max_bytes_to(&self, source: u64, destination: Location, bytes: u32) -> u32 {
+        if self.staging.is_some() {
+            0
+        } else {
+            self.queue.max_bytes_to(source, destination, bytes)
+        }
+    }
+    fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
+        if self.staging.is_some() {
+            return Err(Error::Quarantined);
+        }
+        self.queue.post_to(source, destination, bytes)
+    }
+    fn poll(&mut self) -> Result<Option<Result<()>>> {
+        if self.staging.is_some() {
+            return Err(Error::Quarantined);
+        }
+        self.queue.poll()
+    }
+}

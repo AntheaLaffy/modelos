@@ -1,0 +1,16 @@
+# System Image resources
+
+`System::open` reads GPT and the MOSGPU01 catalogue from the actual retained
+system namespace. All table/header/Slot storage is charged and pinned in the
+same global ObjectMemory. Original boot RAM gets original Scope leases.
+Failure returns the partial System, including its actual disk and DMA owners;
+no Drop frees potentially active bytes.
+
+`take_parts` transfers that same transport into the existing ExtentQueue and
+DiskDevice, borrowing the same Scope/source pin. Payloads use Scope::payload
+and the original Step fence; this factory does not bulk-read payloads, poll a
+second loop or grant Ready. Metadata reads precede any transfer to the Step.
+Depends on checked GPT, BootCatalogue, original RAM/direct-map setup and the
+one platform disk queue. Run image_partition/boot_memory CPU checks plus the
+kernel-feature check. Actual DMA, GPU restore and binding require guest first
+use; kernel type/symbol checks alone do not qualify those boundaries.

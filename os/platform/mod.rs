@@ -42,3 +42,7 @@ pub mod gpu;
 pub mod acpi;
 /// Actual firmware-described wall clock; no captured/uptime epoch.
 pub mod clock;
+
+/// Original firmware System Image resources and existing disk Step handoff.
+#[cfg(feature = "kernel")]
+pub mod system;
