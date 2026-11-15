@@ -51,7 +51,7 @@ impl<'a> NativeInputs<'a> {
         }
         for &m in c.mappings {
             if !core::ptr::eq(m, self.range.mapping())
-                && overlap(self.range, MappedRange::new(m, 0, m.bytes())?)
+                && overlap(self.range, MappedRange::new(m, 0, m.bytes()).map_err(|_|Error::Invalid)?)
             {
                 return Err(Error::Invalid);
             }
