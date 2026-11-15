@@ -180,7 +180,10 @@ def main():
             source_status=subprocess.check_output(["git","status","--porcelain"],cwd=ROOT,text=True),
             # Both EX leases are held: retain the exact tracked WIP that the
             # compiler consumes, not just a list of dirty filenames.
-            source_diff=subprocess.check_output(["git","diff","--no-ext-diff","--binary","HEAD","--"],cwd=ROOT,text=True),
+            # A peer may publish a commit without changing the frozen files.
+            # Anchor this patch to the recorded identity, never a later HEAD.
+            source_diff_base=identity["commit"],
+            source_diff=subprocess.check_output(["git","diff","--no-ext-diff","--binary",identity["commit"],"--"],cwd=ROOT,text=True),
             source_untracked_diff=untracked_diff(ROOT),
             compiler=subprocess.check_output(["rustc","-Vv"],text=True),command=commands(build))
         publish(receipt,record)

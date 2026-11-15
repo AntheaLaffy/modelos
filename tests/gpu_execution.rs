@@ -62,7 +62,7 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release(){
     let mut owner=Owner::new();let mapping=owner.map();let mappings=[&mapping];
     let words:[UnsafeCell<u32>;4]=std::array::from_fn(|_|UnsafeCell::new(7));
     let submissions:Vec<_>=(0..4).map(|i|unsafe{Submission::new(key(i),0x10000+i as u64*32,8,&words[i],7,&mappings)}.unwrap()).collect();
-    let mut registers=Registers::new();let channel=unsafe{registers.inherit()};let mut flights=[Flight::FREE;3];
+    let registers=Registers::new();let channel=unsafe{registers.inherit()};let mut flights=[Flight::FREE;3];
     let mut device=GpuDevice::new(channel,&submissions,&mut flights).ok().unwrap();
     let nodes:Vec<_>=(0..4).map(|i|Node{device:0,op:op(i),after:&[]}).collect();
     let mut step=Step::<4>::new(81,&nodes,&[]).unwrap();
@@ -91,7 +91,7 @@ fn cancellation_keeps_accepted_program_and_refuses_unposted_success(){
     let mut owner=Owner::new();let mapping=owner.map();let mappings=[&mapping];
     let words=[UnsafeCell::new(0),UnsafeCell::new(0)];
     let submissions:Vec<_>=(0..2).map(|i|unsafe{Submission::new(key(i),0x10000+i as u64*32,8,&words[i],11,&mappings)}.unwrap()).collect();
-    let mut registers=Registers::new();let channel=unsafe{registers.inherit()};let mut flights=[Flight::FREE;3];
+    let registers=Registers::new();let channel=unsafe{registers.inherit()};let mut flights=[Flight::FREE;3];
     let mut device=GpuDevice::new(channel,&submissions,&mut flights).ok().unwrap();
     let nodes=[Node{device:0,op:op(0),after:&[]},Node{device:0,op:op(1),after:&[0]}];
     let mut step=Step::<2>::new(8,&nodes,&[]).unwrap();assert_eq!(step.post_ready(&mut[&mut device]),Ok(1));
@@ -110,7 +110,7 @@ fn admission_preserves_original_channel_and_never_guesses_a_program_mapping(){
     assert!(unsafe{Submission::new(key(0),0x10000,0,&word,1,&mappings)}.is_err());
     let a=unsafe{Submission::new(key(0),0x10000,8,&word,1,&mappings)}.unwrap();
     let b=unsafe{Submission::new(key(0),0x10040,8,&word,1,&mappings)}.unwrap();
-    let mut registers=Registers::new();let mut flights=[Flight::FREE;3];let channel=unsafe{registers.inherit()};
+    let registers=Registers::new();let mut flights=[Flight::FREE;3];let channel=unsafe{registers.inherit()};
     let(error,channel)=GpuDevice::new(channel,&[],&mut flights[..2]).err().unwrap();assert_eq!(error,Error::Invalid);
     let(error,channel)=GpuDevice::new(channel,&[a,b],&mut flights).err().unwrap();assert_eq!(error,Error::Invalid);
     let submissions=[unsafe{Submission::new(key(0),0x10000,8,&word,1,&mappings)}.unwrap()];
@@ -146,7 +146,7 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
     // Host aliases are emulated here: this does not execute these CE words or
     // copy payload. The actual GPU program end supplies this release in use.
     let submissions=[unsafe{Submission::new(key(0),0x50000,encoded.words as u32,&release_word,9,&operands)}.unwrap()];
-    let mut registers=Registers::new();let channel=unsafe{registers.inherit()};let mut flights=[Flight::FREE;3];
+    let registers=Registers::new();let channel=unsafe{registers.inherit()};let mut flights=[Flight::FREE;3];
     let mut device=GpuDevice::new(channel,&submissions,&mut flights).ok().unwrap();
     let mut step=Step::<1>::new(61,&[Node{device:0,op:op(0),after:&[]}],&[]).unwrap();
     assert_eq!(step.post_ready(&mut[&mut device]),Ok(1));assert_eq!(registers.userd(35),1);

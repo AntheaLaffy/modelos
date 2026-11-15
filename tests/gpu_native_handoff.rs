@@ -5,7 +5,6 @@ use modelos_core::{
     gpu::{
         bootstrap::{Context, Contexts, Doorbell, PendingStorage, Ram, Role},
         channel::Pending,
-        checkpoint::MappedRange,
         execution::{Flight, GpuDevice, Key, Submission},
     },
     memory::{self, Kind, Tier},
@@ -83,7 +82,16 @@ unsafe fn bytes(words: &[UnsafeCell<u64>]) -> &[UnsafeCell<u8>] {
 #[test]
 fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() {
     let tape = std::fs::read(PLAN).unwrap();
-    let mut wire = first(&tape);
+    let mut at = 0;
+    let mut wire = loop {
+        let kind = u32::from_le_bytes(tape[at..at + 4].try_into().unwrap());
+        let n = u32::from_le_bytes(tape[at + 4..at + 8].try_into().unwrap()) as usize;
+        let payload = &tape[at + 24..at + 24 + n];
+        if kind == 30 && Context::parse(payload).unwrap().role() == Role::Copy {
+            break payload.to_vec();
+        }
+        at += 24 + n;
+    };
     let mut owner = support::Owner::new();
     let arena = owner
         .memory
@@ -162,6 +170,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         .ok()
         .unwrap();
     assert_eq!(channel.depth(), 1023);
+    assert_eq!(channel.engine(), Role::Copy);
     let release = unsafe {
         &*arena_bytes
             .as_ptr()
@@ -196,7 +205,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         segment: 19,
         bindings: 7,
     };
-    let submissions = [unsafe {
+    let ordinary = [unsafe {
         Submission::new(
             key,
             context.arena().address + 12288,
@@ -208,9 +217,42 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     }
     .unwrap()];
     let mut flights = vec![Flight::FREE; 1023];
+    let (error, channel) = GpuDevice::new(channel, &ordinary, &mut flights)
+        .err()
+        .unwrap();
+    assert_eq!(error, modelos_core::Error::Invalid);
+    assert_eq!(channel.engine(), Role::Copy);
+    assert_eq!(unsafe { std::ptr::read_volatile(userd.add(35)) }, 0);
+    let submissions = [unsafe {
+        Submission::copy(
+            key,
+            context.arena().address + 12288,
+            packet.len() as u32,
+            release,
+            17,
+            &mappings,
+        )
+    }
+    .unwrap()];
     let mut device = GpuDevice::new(channel, &submissions, &mut flights)
         .ok()
         .unwrap();
+    assert_eq!(
+        device.prepare(
+            unsafe {
+                Submission::new(
+                    key,
+                    context.arena().address + 12288,
+                    packet.len() as u32,
+                    release,
+                    17,
+                    &mappings,
+                )
+            }
+            .unwrap()
+        ),
+        Err(modelos_core::Error::Invalid)
+    );
     let mut step = Step::<1>::new(
         7,
         &[Node {

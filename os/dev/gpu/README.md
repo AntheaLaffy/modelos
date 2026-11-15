@@ -60,3 +60,10 @@ geometry is an ABI contract, never a model capacity. No RM calls, allocation,
 polling, replay execution or GPU Ready fallback is introduced. Scoped
 `gpu_native_handoff` tests use the existing original bootstrap and CPU aliases;
 physical GPU bootstrap still needs the real platform execution/owner path.
+
+`PendingStorage` retains the same Memory pin as the charged queue bookkeeping.
+GpuDevice keeps Channel resources separate from per-Op metadata lifetimes and
+returns the original Channel on refusal/hand-back. Actual context engine role
+is preserved: copy-only channels accept explicit `Submission::copy`, ordinary
+compute Programs are refused before any post, and model Binding needs Compute.
+This is runtime resource admission, not a packet classifier or new scheduler.
