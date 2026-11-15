@@ -4,6 +4,7 @@
 No compute source is generated or edited. The same relocatable object is also
 linked into the Linux CPU component control; this is not yet an LLM Engine.
 """
+import argparse
 import fcntl
 import os
 from pathlib import Path
@@ -25,7 +26,7 @@ flags = ['-O3', '-DNDEBUG', '-mavx2', '-mfma', '-mf16c', '-mbmi2',
          '-mno-red-zone', '-mcmodel=kernel', '-fno-pic', '-fno-pie',
          '-ffunction-sections', '-fdata-sections', '-fno-stack-protector',
          '-fno-asynchronous-unwind-tables', '-fno-unwind-tables', '-fno-omit-frame-pointer']
-includes = [source/'include', source/'third_party/ggml', ggml/'include', ggml/'src', ggml/'src/ggml-cpu', repo/'serve/core']
+includes = [source/'include', source/'third_party/ggml', ggml/'include', ggml/'src', ggml/'src/ggml-cpu']
 objects = []
 
 
@@ -39,28 +40,46 @@ def compile(path, name, cpp=False, extra=()):
     objects.append(target)
 
 
+def emit_abi(destination):
+    # Compile-only header introspection. Array symbol sizes encode the vendor
+    # ABI without executing target code or creating a runtime C adapter.
+    expressions = {
+        'Q2_BYTES': 'sizeof(strata::kernels::cpu::ActQ)',
+        'Q2_ALIGN': 'alignof(strata::kernels::cpu::ActQ)',
+        'Q2_CAPACITY': 'strata::kernels::cpu::H',
+        'Q2_BLOCK': 'strata::kernels::cpu::QK',
+        'Q2_BLOCK_BYTES': 'strata::kernels::cpu::BB',
+        'Q8_0_BLOCK': 'QK8_0', 'Q8_0_BYTES': 'sizeof(block_q8_0)',
+        'Q8_0_ALIGN': 'alignof(block_q8_0)',
+        'Q8_K_BLOCK': 'QK_K', 'Q8_K_BYTES': 'sizeof(block_q8_K)',
+        'Q8_K_ALIGN': 'alignof(block_q8_K)',
+        'NVFP4_BLOCK': 'QK_NVFP4', 'NVFP4_BYTES': 'sizeof(block_nvfp4)',
+        'IQ4_NL_BLOCK': 'QK4_NL', 'IQ4_NL_BYTES': 'sizeof(block_iq4_nl)',
+    }
+    for name in ('iq2_xxs', 'iq2_xs', 'iq3_xxs', 'iq3_s', 'iq2_s', 'iq4_xs'):
+        expressions[name.upper() + '_BYTES'] = 'sizeof(block_' + name + ')'
+    unit = '#include "strata/kernels/cpu/expert.hpp"\n#define GGML_COMMON_DECL_CPP\n#include "ggml-common.h"\n'
+    unit += 'extern "C" {\n' + ''.join('char abi_' + k + '[' + v + '];\n' for k, v in expressions.items()) + '}\n'
+    obj = destination.with_suffix('.o')
+    subprocess.run(['g++', '-std=c++20', *('-I'+str(x) for x in includes),
+                    '-x', 'c++', '-c', '-', '-o', str(obj)], input=unit, text=True, check=True, env=env)
+    sizes = {row.split()[-1]: int(row.split()[1], 16) for row in
+             subprocess.check_output(['nm', '-S', '--defined-only', str(obj)], text=True).splitlines()
+             if row.split()[-1].startswith('abi_')}
+    destination.write_text('// Generated from unchanged production headers.\n' + ''.join(
+        'pub const '+k+': usize = '+str(sizes['abi_'+k])+';\n' for k in expressions))
+    obj.unlink()  # Compile-only ABI metadata, never a kernel or raw result.
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--abi-only', type=Path)
+args = parser.parse_args()
+if args.abi_only:
+    emit_abi(args.abi_only)
+    sys.exit(0)
+
 with (state/'cpu-build.lock').open('a') as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
-    print('STRATA_SOURCE_COMMIT', subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip(), flush=True)
-    # Compile the production packed-head and epoch-CAS methods verbatim with
-    # an atomic_ref adapter; kernel threads replace std::thread/condition_variable.
-    pool_source=(source/'src/kernels/cpu/pool.cpp').read_text()
-    def function(signature):
-        start=pool_source.index(signature);begin=pool_source.index('{',start)
-        depth=1;end=begin+1
-        while depth:
-            depth+=(pool_source[end]=='{')-(pool_source[end]=='}');end+=1
-        return pool_source[start:end]
-    pool=out/'pool-claim.cpp'
-    pool.write_text('#include <atomic>\n#include <cstdint>\n'+
-        function('constexpr uint64_t pack_head(')+'\n'+
-        'class ExpertPool { public: std::atomic_ref<uint64_t> head_; '+
-        'explicit ExpertPool(uint64_t &head):head_(head){} int claim(uint32_t epoch); };\n'+
-        function('int ExpertPool::claim(')+'\n'+
-        'extern "C" int mos_strata_pool_claim(uint64_t *head,uint32_t epoch) { return ExpertPool(*head).claim(epoch); }\n'+
-        'extern "C" void mos_strata_pool_publish(uint64_t *head,uint32_t epoch,uint32_t count) { std::atomic_ref<uint64_t>(*head).store(pack_head(epoch,count,0),std::memory_order_release); }\n')
-    compile(pool,'strata-pool',True)
-    compile(repo/'serve/core/strata-cpu.cpp', 'bridge', True)
     compile(source/'src/kernels/cpu/nvfp4_avx2.cpp', 'strata-nvfp4', True)
     compile(source/'src/kernels/cpu/iq_avx2.cpp', 'strata-iq', True, ('-DSTRATA_AVXVNNI=0',))
     compile(source/'src/kernels/cpu/q2_avx2.cpp', 'strata-q2', True, ('-DSTRATA_AVXVNNI=0',))
@@ -79,7 +98,18 @@ with (state/'cpu-build.lock').open('a') as lock:
     objects.extend(math_out/name for name in targets)
     linked = out/'production.o'
     subprocess.run([str(paths['toolchain']/'usr/lib/llvm-19/bin/ld.lld'), '-r',
-        '--gc-sections', '-u', 'mos_strata_expert_nvfp4', '-u', 'mos_strata_expert_iq', '-u', 'mos_strata_expert_iq_quantized', '-u', 'mos_strata_iq_hidden_bytes', '-u', 'mos_strata_pool_claim', '-u', 'mos_strata_pool_publish', '-u', 'mos_strata_iq_gate_rows', '-u', 'mos_strata_iq_down_rows', '-u', 'mos_strata_iq_quant_hidden', '-u', 'mos_strata_q2_down_rows',
+        '--gc-sections',
+        *[part for symbol in (
+            '_ZN6strata7kernels3cpu14nvfp4_256_fitsEi',
+            '_ZN6strata7kernels3cpu14nvfp4_256_rowsEPKhmiPKPKviPKPfiif',
+            '_ZN6strata7kernels3cpu14q8k_quant_avx2EPKfPvl',
+            '_ZN6strata7kernels3cpu15iq256_gu_rows_vEiiPKhmmiPKPKviPKPfii',
+            '_ZN6strata7kernels3cpu17nvfp4_256_gu_rowsEPKhmmiPKPKviPKPfiiff',
+            '_ZN6strata7kernels3cpu19act_quant_q8_1_avx2EPKfiRNS1_4ActQE',
+            '_ZN6strata7kernels3cpu20iq4nl256_down_rows_vEiPKhmiPKPKviPKPfii',
+            '_ZN6strata7kernels3cpu23iq256_gu_rows_exact_oneEiPKhmmiPKvPfii',
+            '_ZN6strata7kernels3cpu27q2_0_gguf_rows_multi_avx2_vEbPKhmiPKPKNS1_4ActQEiPKPfii',
+            'quantize_row_q8_0') for part in ('-u', symbol)],
         *(str(x) for x in objects),
         '-o', str(linked)], check=True, env=env)
     names = ['getenv', 'atoi', 'strtol', '__cxa_guard_acquire', '__cxa_guard_release', '__cxa_guard_abort',
