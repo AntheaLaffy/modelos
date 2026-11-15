@@ -32,5 +32,6 @@ bootstrap Step and private MMU Space in a GPU guest, with a real HTTP200.
 It did not activate/serve a model. The launcher reported BAR P2P unsupported;
 no peer-DMA qualification follows. Native channel handoff is now wired through
 `Restore::take_channels` and its charged one-time registry; physical handoff
-still awaits the changed-source continuation. Its README describes the exact
+passed in the actual `native-channels-r1` GPU guest. Fresh model mappings and
+tensor copies are a separate changed-source first-use boundary. Its README describes the exact
 ownership seam and touched CPU checks.

@@ -38,3 +38,10 @@ same ProgramPayload bounds and original ELF parser. Exact logical byte counts
 are in serial. This grants no GPU tensor initialization, module upload, KV,
 Instance Binding, model output, parity or performance qualification. The
 CPU-only `--native-image` continuation uses the same reader without GPU setup.
+
+The next GPU-resource continuation requires `native_tensors_uploaded`: fresh
+source/destination/command mappings acknowledged by the original MMU, then
+weights and rotary copied by the original CE/GpuDevice and the exact whole
+activation Step's SYS release. Partial maps/unknown work remain owned. Module
+code upload, KV/inputs, Instance Binding and model arithmetic remain pending.
+The CPU-only selected-Image read requires no GPU or tensor-upload evidence.
