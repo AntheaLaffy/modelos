@@ -1,6 +1,6 @@
 """One offline reconstruction of every selected input from explicit sources.
 
-The caller holds both canonical writer leases. Generated files are partial
+The caller holds both canonical shared leases. Generated files are partial
 input objects in the sole build, never another Image, base or kernel build.
 """
 import io

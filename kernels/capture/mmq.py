@@ -3,9 +3,12 @@
 Compile the original header as a translation unit, expose only its existing
 host functions, and link the Rust table reader. No C/C++ wrapper, CUDA kernel
 source, configuration arithmetic or second build tree is generated.
-The caller holds both canonical writer leases while building/running this tool.
+The caller holds both canonical leases while building/running this tool.
+The private MMQ writer lock serializes its derived objects; a nonpublishing
+reconstruction can retain shared canonical leases and exclude Image rebuilds.
 """
 import json
+import fcntl
 import os
 from pathlib import Path
 import re
@@ -14,6 +17,14 @@ from tools.paths import paths
 
 
 def table(directory, device, types):
+    parent = paths['build']/'capture'
+    parent.mkdir(parents=True, exist_ok=True)
+    with (parent/'mmq.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _table(directory, device, types)
+
+
+def _table(directory, device, types):
     # All compiled objects share the sole canonical build, independently of
     # where the caller publishes its resulting metadata.
     output = paths['build']/'capture/mmq'

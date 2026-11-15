@@ -117,9 +117,12 @@ def main(argv=None):
         result = reference(arguments.url, arguments.manifest, arguments.output)
         print(json.dumps(result, indent=2))
         return 0
-    if arguments.command in ('inputs', 'verify'):
+    if arguments.command in ('inputs', 'verify', 'rebuild'):
         with build_locks(paths['build']):
-            if arguments.command == 'verify':
+            if arguments.command == 'rebuild':
+                from kernels.capture.rebuild import prepare
+                result = prepare(arguments.manifest, arguments.sources, arguments.output)
+            elif arguments.command == 'verify':
                 from kernels.capture.verify import selected
                 result = selected(arguments.manifest)
                 if arguments.checkpoints:
@@ -135,10 +138,7 @@ def main(argv=None):
         # Offline publication uses the same writer leases as the sole builder.
         # A live guest keeps its shared leases until teardown.
         with build_locks(paths['build'], exclusive=True):
-            if arguments.command == 'rebuild':
-                from kernels.capture.rebuild import prepare
-                result = prepare(arguments.manifest, arguments.sources, arguments.output)
-            elif arguments.command == 'flash':
+            if arguments.command == 'flash':
                 from kernels.capture.flash import prepare
                 result = prepare(arguments.recipe, arguments.output, compare=arguments.compare_parts)
             elif arguments.command == 'record-programs':
