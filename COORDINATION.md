@@ -1098,3 +1098,40 @@ GPU vendor currently10de/recovery marker absent. Flash virtio/model-reader
 WIP preserved; one original reader remains flash's. Codex NativeAcceptance
 actual code/weights/KV/channel/input/Program upload binding remains unfinished;
 first actual bootstrap/MMU outcome supplies the domain those resources need.
+
+
+Codex gpu-bootstrap-r1 ACTUAL PASS on5de4b628: real VFIO guest completed the
+whole original bootstrap/Step, private MMU Space and first HTTP200. Original
+System/NVMe/payload fences remain observed. Workspace11 boots/2 serialHTTP
+passes, including1 actual GPU bootstrap; native model requests/parity0. Actual
+memory RSS-watchdog, kernel limit FALSE, budget45097156608B/peak34467037184B.
+GPU vendor after teardown10de, tap removed; no stop/timeout or active process.
+QEMU explicitly reports BAR P2P unsupported (-22); no peer-DMA claim follows.
+Raw/marker consumed, never rearmed; no healthy bootstrap duplicate needed.
+
+c994f2ca adds ONE native channel registry from actual Booted, wired in entry.
+Restore handoff is once-only, including partial failure. Context count and
+FIFO capacity come from original records; each pending table and registry
+frame uses the same original pinned RAM Objects. Shared tokenized doorbells
+are UC UnsafeCell views under one serialized owner, never overlapping mutable
+BAR slices. Original Context::inherit remains the sole Channel constructor.
+Queue IDs are assigned registry slots; RM handles remain distinct. take/take_compute
+transfer an exclusive actual channel once and check its actual engine role.
+Failure retains all pins/partial channels, with no Drop free/reset. Original
+handoff CPU2 passed0.17s (device/DMA simulated); kernel-feature final1.83s.
+Physical new registry handoff is pending; original bootstrap PASS is narrower.
+
+f12fc1fe fixes two actual model transport configuration issues: negotiate
+VERSION_1 in feature word1, then enable/read back PCI memory+bus mastering
+only after complete queue setup. It preserves flash's one reader. b78c112d
+currently reports attached model capacities; that is not NativeHeader/payload
+qualification and does not yet retain a selected reader for model binding.
+Flash continues that seam; no duplicate reader or frozen attachment change.
+
+ONE Codex native-channels-r1 changed-source canonical build then GPU resource
+continuation will require channels_ready as well as actual bootstrap/MMU/HTTP.
+Terminal lane/codex/native-channels-r1.exit, raw jobs/native-channels-r1.
+Both canonical build EX and job-lifetime SH leases retained as before; public
+dryruns first. No model benchmark/reference, later shapes, or healthy CPU run.
+Actual NativeAcceptance weights/code/KV/inputs/Channel/upload Binding remains
+unfinished and is next after the selected original model reader is retained.
