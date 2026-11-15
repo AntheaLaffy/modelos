@@ -78,7 +78,15 @@ struct Gate {
     zero: u32,
 }
 
-const GATE_EMPTY: Gate = Gate { low: 0, selector: 0, ist: 0, kind: 0, middle: 0, high: 0, zero: 0 };
+const GATE_EMPTY: Gate = Gate {
+    low: 0,
+    selector: 0,
+    ist: 0,
+    kind: 0,
+    middle: 0,
+    high: 0,
+    zero: 0,
+};
 
 /// A descriptor-table register, as `lgdt`/`lidt` read it.
 #[repr(C, packed)]
@@ -89,15 +97,17 @@ struct TableRegister {
 
 /// One core's GDT: null, kernel code, kernel data, TSS low, TSS high.
 static mut GDT: [[u64; 5]; MAX_CPUS] = [[0; 5]; MAX_CPUS];
-static mut TSS: [Tss; MAX_CPUS] = [const { Tss {
-    reserved: 0,
-    rsp: [0; 3],
-    reserved2: 0,
-    ist: [0; 7],
-    reserved3: 0,
-    reserved4: 0,
-    iomap: 0,
-} }; MAX_CPUS];
+static mut TSS: [Tss; MAX_CPUS] = [const {
+    Tss {
+        reserved: 0,
+        rsp: [0; 3],
+        reserved2: 0,
+        ist: [0; 7],
+        reserved3: 0,
+        reserved4: 0,
+        iomap: 0,
+    }
+}; MAX_CPUS];
 static mut FAULT_STACKS: [[u8; FAULT_STACK]; MAX_CPUS] = [[0; FAULT_STACK]; MAX_CPUS];
 static mut AP_STACKS: [[u8; AP_STACK]; MAX_CPUS] = [[0; AP_STACK]; MAX_CPUS];
 /// One table for the machine: every core loads the same IDT.
@@ -239,7 +249,11 @@ pub unsafe extern "C" fn role_core_init(slot: u32) {
             gate(vector, role_fault_stubs as usize as u64 + 13 * 16, 1);
         }
         for vector in 0..32 {
-            gate(vector, role_fault_stubs as usize as u64 + vector as u64 * 16, 1);
+            gate(
+                vector,
+                role_fault_stubs as usize as u64 + vector as u64 * 16,
+                1,
+            );
         }
         gate(0xf1, role_wake_isr as usize as u64, 0);
         gate(0xff, role_spurious_isr as usize as u64, 0);
@@ -327,10 +341,19 @@ pub unsafe extern "C" fn role_start_aps() {
         let slot = CPUS.load(Ordering::Acquire);
         if kind == 0 && length >= 8 && flags & 1 != 0 && id != bsp && (slot as usize) < MAX_CPUS {
             APIC_IDS[slot as usize] = id;
-            core::ptr::write_volatile((DIRECT + HANDOFF_CR3) as *mut u64, physical(role_pml4.as_ptr().cast()));
+            core::ptr::write_volatile(
+                (DIRECT + HANDOFF_CR3) as *mut u64,
+                physical(role_pml4.as_ptr().cast()),
+            );
             let stack = &raw mut AP_STACKS[slot as usize] as *mut u8;
-            core::ptr::write_volatile((DIRECT + HANDOFF_STACK) as *mut u64, stack.add(AP_STACK) as u64);
-            core::ptr::write_volatile((DIRECT + HANDOFF_ENTRY) as *mut u64, role_ap_entry as usize as u64);
+            core::ptr::write_volatile(
+                (DIRECT + HANDOFF_STACK) as *mut u64,
+                stack.add(AP_STACK) as u64,
+            );
+            core::ptr::write_volatile(
+                (DIRECT + HANDOFF_ENTRY) as *mut u64,
+                role_ap_entry as usize as u64,
+            );
             core::ptr::write_volatile((DIRECT + HANDOFF_SLOT) as *mut u32, slot);
             core::arch::asm!("mfence", options(nostack, preserves_flags));
             // INIT, then two SIPIs: the sequence the CPU requires, and the
@@ -371,75 +394,16 @@ struct Madt {
     bytes: u64,
 }
 
-/// Find the MADT, through the RSDP. The boot's own table walk, as the C did
-/// it: the RSDP first from the zero page, then from the EBDA/BIOS area.
+/// The SAME checked ACPI finder supplies topology and the live RTC facts.
 unsafe fn acpi_madt() -> Option<Madt> {
-    let rsdp = rsdp()?;
-    let root = if core::ptr::read_volatile(rsdp.add(15)) >= 2 {
-        core::ptr::read_unaligned(rsdp.add(24) as *const u64)
-    } else {
-        core::ptr::read_unaligned(rsdp.add(16) as *const u32) as u64
-    };
-    if root == 0 {
+    let table = super::acpi::find(*b"APIC")?;
+    if table.bytes().len() < 44 {
         return None;
     }
-    let stride = if core::ptr::read_volatile(rsdp.add(15)) >= 2 { 8 } else { 4 };
-    let header = (DIRECT + root) as *const u8;
-    let length = core::ptr::read_unaligned(header.add(4) as *const u32) as u64;
-    if length < 36 || length > 1 << 20 {
-        return None;
-    }
-    let mut at = 36u64;
-    while at + stride <= length {
-        let entry = header.add(at as usize);
-        let address = if stride == 8 {
-            core::ptr::read_unaligned(entry as *const u64)
-        } else {
-            core::ptr::read_unaligned(entry as *const u32) as u64
-        };
-        if address != 0 {
-            let table = (DIRECT + address) as *const u8;
-            let length = core::ptr::read_unaligned(table.add(4) as *const u32) as u64;
-            if length >= 44 && length < 1 << 20 && &*(table as *const [u8; 4]) == b"APIC" {
-                return Some(Madt { address, bytes: length });
-            }
-        }
-        at += stride;
-    }
-    None
-}
-
-/// The RSDP: the loader's own pointer, then the BIOS area where it is
-/// traditionally searched. A checksummed one only.
-unsafe fn rsdp() -> Option<*const u8> {
-    let page = envelope::boot_params();
-    if !page.is_null() {
-        let address = core::ptr::read_unaligned(page.add(0x70) as *const u64);
-        if address != 0 && address < 64u64 << 40 {
-            let candidate = (DIRECT + address) as *const u8;
-            if &*(candidate as *const [u8; 8]) == b"RSD PTR " && checksum(candidate, 20) {
-                return Some(candidate);
-            }
-        }
-    }
-    let mut at = 0xe_0000u64;
-    while at < 0x10_0000 {
-        let candidate = (DIRECT + at) as *const u8;
-        if &*(candidate as *const [u8; 8]) == b"RSD PTR " && checksum(candidate, 20) {
-            return Some(candidate);
-        }
-        at += 16;
-    }
-    None
-}
-
-/// Sum of `bytes` at `at`, wrapping: zero for a valid ACPI table.
-unsafe fn checksum(at: *const u8, bytes: u64) -> bool {
-    let mut sum = 0u8;
-    for index in 0..bytes {
-        sum = sum.wrapping_add(core::ptr::read_volatile(at.add(index as usize)));
-    }
-    sum == 0
+    Some(Madt {
+        address: table.physical(),
+        bytes: table.bytes().len() as u64,
+    })
 }
 
 /// Send one ICR command to `id`, high half first.
@@ -532,24 +496,29 @@ pub struct Mailbox {
     pub bytes: u64,
 }
 
-static MAILBOX: [Mailbox; MAX_CPUS] = [const { Mailbox {
-    posted: AtomicU32::new(0),
-    done: AtomicU32::new(0),
-    boundary: 0,
-    operation: AtomicU32::new(0),
-    role: AtomicU32::new(0),
-    sleeping: AtomicU32::new(0),
-    source: 0,
-    destination: 0,
-    bytes: 0,
-} }; MAX_CPUS];
+static MAILBOX: [Mailbox; MAX_CPUS] = [const {
+    Mailbox {
+        posted: AtomicU32::new(0),
+        done: AtomicU32::new(0),
+        boundary: 0,
+        operation: AtomicU32::new(0),
+        role: AtomicU32::new(0),
+        sleeping: AtomicU32::new(0),
+        source: 0,
+        destination: 0,
+        bytes: 0,
+    }
+}; MAX_CPUS];
 
 // Same atomic generation mechanism used by the real mailbox and CPU tests.
-static CACHE_TLB:crate::platform::mmio::fence::Rendezvous<MAX_CPUS>=crate::platform::mmio::fence::Rendezvous::new();
+static CACHE_TLB: crate::platform::mmio::fence::Rendezvous<MAX_CPUS> =
+    crate::platform::mmio::fence::Rendezvous::new();
 /// Every online core acknowledged its actual cache/TLB work for this generation.
 /// # Safety
 /// BSP/owner only after topology startup; not a model/device completion.
-pub unsafe fn cache_tlb_ready()->bool{CACHE_TLB.ready(CPUS.load(Ordering::Acquire)as usize)}
+pub unsafe fn cache_tlb_ready() -> bool {
+    CACHE_TLB.ready(CPUS.load(Ordering::Acquire) as usize)
+}
 unsafe fn local_cache_tlb() {
     core::sync::atomic::fence(Ordering::SeqCst);
     // Flush global as well as ordinary translations, as Linux __flush_tlb_all.
@@ -564,9 +533,15 @@ unsafe fn local_cache_tlb() {
     core::arch::asm!("wbinvd", options(nostack, preserves_flags));
     core::sync::atomic::fence(Ordering::SeqCst);
 }
-unsafe fn service_cache_tlb(slot:u32)->bool{
-    let Some(request)=CACHE_TLB.pending(slot as usize).expect("online CPU slot")else{return false;};
-    local_cache_tlb();CACHE_TLB.acknowledge(slot as usize,request).expect("same current request");true
+unsafe fn service_cache_tlb(slot: u32) -> bool {
+    let Some(request) = CACHE_TLB.pending(slot as usize).expect("online CPU slot") else {
+        return false;
+    };
+    local_cache_tlb();
+    CACHE_TLB
+        .acknowledge(slot as usize, request)
+        .expect("same current request");
+    true
 }
 /// Actual synchronous privileged cache/TLB rendezvous after CPU PTE writes.
 /// No model/device completion is inferred. Timeout leaves ownership uncertain.
@@ -583,9 +558,10 @@ pub unsafe fn cache_tlb_fence() -> crate::resources::Result<()> {
     if count > 1 && hz == 0 {
         return Err(Error::Invalid);
     }
-    let request=CACHE_TLB.begin(count)?;
+    let request = CACHE_TLB.begin(count)?;
     core::sync::atomic::fence(Ordering::SeqCst);
-    local_cache_tlb();CACHE_TLB.acknowledge(0,request)?;
+    local_cache_tlb();
+    CACHE_TLB.acknowledge(0, request)?;
     let deadline = envelope::tsc().checked_add(hz).ok_or(Error::Uncertain)?;
     for i in 1..count {
         while apic_read(LAPIC_ICR_LOW) & (1 << 12) != 0 {
@@ -609,7 +585,9 @@ pub unsafe fn cache_tlb_fence() -> crate::resources::Result<()> {
 /// Service one posted command, then wait for the next. The commands are the
 /// C's three: change role, copy RAM, and run a function.
 unsafe fn mailbox(slot: u32) {
-    if service_cache_tlb(slot){return;}
+    if service_cache_tlb(slot) {
+        return;
+    }
     let m = &MAILBOX[slot as usize];
     let posted = m.posted.load(Ordering::Acquire);
     if posted != m.done.load(Ordering::Relaxed) {
@@ -638,8 +616,17 @@ unsafe fn mailbox(slot: u32) {
     m.sleeping.store(1, Ordering::Release);
     core::sync::atomic::fence(Ordering::SeqCst);
     if m.posted.load(Ordering::Acquire) == m.done.load(Ordering::Relaxed)
-        && CACHE_TLB.pending(slot as usize).expect("online CPU slot").is_none() {
-        core::arch::asm!("sti", "hlt", "cli", options(nomem, nostack, preserves_flags));
+        && CACHE_TLB
+            .pending(slot as usize)
+            .expect("online CPU slot")
+            .is_none()
+    {
+        core::arch::asm!(
+            "sti",
+            "hlt",
+            "cli",
+            options(nomem, nostack, preserves_flags)
+        );
     }
     m.sleeping.store(0, Ordering::Release);
 }

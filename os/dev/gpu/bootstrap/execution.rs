@@ -229,6 +229,7 @@ impl<'a> Program<'a> {
                         || a.checked_add(v).is_none_or(|x| x > 4096)
                         || a & (v - 1) != 0
                         || w64(p, 8) > u32::MAX as u64
+                        || v < 4 && w64(p, 8) >= 1u64 << (v * 8)
                     {
                         return Err(Error::Invalid);
                     }
@@ -648,7 +649,11 @@ impl<'a, H: Hardware> Executor<'a, H> {
                 let Some(gpu) = self.stable_clock(0x118f58, 0x118f54)? else {
                     return Ok(false);
                 };
-                let offset = self.hardware.realtime_ns()?.wrapping_sub(gpu);
+                let realtime = match self.hardware.realtime_ns() {
+                    Err(Error::Busy) => return Ok(false),
+                    other => other?,
+                };
+                let offset = realtime.wrapping_sub(gpu);
                 self.hardware.write32(0x118df8, (offset >> 32) as u32)?;
                 self.hardware.write32(0x118df4, offset as u32 | 1)?;
                 self.timer = Some(offset);

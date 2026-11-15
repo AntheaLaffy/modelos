@@ -37,3 +37,8 @@ pub mod mmio;
 /// Actual exclusive GPU PCI claim and UC resource mappings.
 #[cfg(feature = "kernel")]
 pub mod gpu;
+
+/// One checked firmware-table walk used by processor topology and RTC.
+pub mod acpi;
+/// Actual firmware-described wall clock; no captured/uptime epoch.
+pub mod clock;
