@@ -190,9 +190,17 @@ impl<'a, 'image> Modules<'a, 'image> {
         }
         Ok(modules)
     }
+    /// Program identity from this SAME selected Image.
+    pub fn image_key(&self) -> u64 {
+        self.model.facts().key
+    }
     /// The same exact requirements used before allocation.
     pub fn layout(&self) -> Layout {
         self.layout
+    }
+    /// Exact retained code owner, not a copied Mapping or nominal VA.
+    pub fn code(&self, index: usize) -> Result<&'a Mapping> {
+        self.code.get(index).copied().ok_or(gpu::Error::Bounds)
     }
     /// Inspect one original module and its checked address/extent.
     pub fn module(&self, index: usize) -> Result<ModuleInfo<'image>> {

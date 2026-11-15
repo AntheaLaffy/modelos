@@ -16,12 +16,14 @@ use modelos_core::{
     models::qwen3::{
         self,
         native::model::{Forward, ForwardConfig, Layer, Op},
-        program::{Entry, Function, Registry, Storage},
+        program::{Registry, Storage},
     },
     step::{Device, Status},
     Handle, Work,
 };
 use std::cell::UnsafeCell;
+#[path = "support/model_modules.rs"]
+mod model_modules;
 #[path = "support/model_owner.rs"]
 mod model_owner;
 #[path = "support/gpu_program.rs"]
@@ -112,38 +114,14 @@ fn actual(counts: &[u32], sample: bool) {
         code.push(mapping);
         templates.push(vec![0; bytes]);
     }
-    let targets: Vec<_> = sources
-        .iter()
-        .zip(&code)
-        .filter(|(s, _)| s.function_only)
-        .map(|(s, m)| {
-            let module = gpu::Cubin::parse(payload.module(*s).unwrap()).unwrap();
-            let name = std::str::from_utf8(s.entry).unwrap();
-            (
-                name,
-                m.virtual_address() + module.function_offset(name).unwrap() as u64,
-            )
-        })
-        .collect();
-    for (s, m) in sources.iter().zip(&code) {
-        let module = gpu::Cubin::parse(payload.module(*s).unwrap()).unwrap();
-        let mut uploaded = vec![0; module.image_bytes().unwrap()];
-        module
-            .load_with(&mut uploaded, m.virtual_address(), |name| {
-                targets.iter().find(|(n, _)| *n == name).map(|(_, a)| *a)
-            })
-            .unwrap_or_else(|e| {
-                panic!(
-                    "actual0.6 module {}: {e:?}",
-                    String::from_utf8_lossy(s.role)
-                )
-            });
-    }
+    let code_refs: Vec<_> = code.iter().collect();
+    let modules = qwen3::program::activation::Modules::new(&model, payload, &code_refs).unwrap();
+    let uploaded = model_modules::upload(&mut owner, modules);
     let functions: Vec<_> = sources
         .iter()
-        .zip(&code)
-        .filter(|(s, _)| s.function_only)
-        .map(|(s, m)| unsafe { Function::after_module_upload(*s, payload, m) }.unwrap())
+        .enumerate()
+        .filter(|(_, s)| s.function_only)
+        .map(|(i, _)| uploaded.function(i).unwrap())
         .collect();
     let frame = owner.map_in(memory::Tier::Ram, 0x4000000000, (4 << 20) + 65536);
     let windows = DriverWindows {
@@ -152,14 +130,13 @@ fn actual(counts: &[u32], sample: bool) {
     };
     let entries: Vec<_> = sources
         .iter()
-        .zip(&code)
         .zip(&mut templates)
-        .filter(|((s, _), _)| !s.function_only)
-        .map(|((s, m), t)| {
-            unsafe {
-                Entry::after_module_upload(*s, payload, m, t, frame.virtual_address(), &windows)
-            }
-            .unwrap()
+        .enumerate()
+        .filter(|(_, (s, _))| !s.function_only)
+        .map(|(i, (_, template))| {
+            uploaded
+                .entry(i, template, frame.virtual_address(), &windows)
+                .unwrap()
         })
         .collect();
     let (_, local_bytes) = LocalStorage::requirements(max_local, 512).unwrap();
@@ -687,6 +664,8 @@ fn actual(counts: &[u32], sample: bool) {
     owner.retire(prompt_map);
     drop(entries);
     drop(functions);
+    drop(uploaded);
+    drop(code_refs);
     drop(model);
     for m in code {
         owner.retire(m);

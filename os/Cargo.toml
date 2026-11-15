@@ -126,3 +126,7 @@ path = "../tests/qwen_metadata.rs"
 [[test]]
 name = "kv_reservations"
 path = "../tests/kv_reservations.rs"
+
+[[test]]
+name = "qwen_module_activation"
+path = "../tests/qwen_module_activation.rs"
