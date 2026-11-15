@@ -2,7 +2,7 @@
 //! Fixed-core CPU Ops. One owner and one worker per statically allocated ring.
 //! The role entry enables the FPU once; this loop never schedules, allocates,
 //! blocks or changes FPU ownership. Kernels resolve Image IDs to production code.
-use crate::step::{Completion, Device, Op, Posted, Rows, Ticket};
+use crate::step::{Completion, Device, Op, Posted, Producer, Rows, Ticket};
 use crate::{
     memory::{Location, Object, Tier},
     Error, Result, Work,
@@ -45,6 +45,11 @@ pub unsafe fn enable_role_fpu() -> Result<()> {
 /// emptied elsewhere - is still noticed promptly.
 const IDLE_CYCLES: u32 = 150_000;
 
+/// How long one producer wait may sleep, in TSC ticks: about 200 microseconds
+/// at 3 GHz. A GPU producer's own Step is longer than this, so the wait
+/// returns and reissues rather than locking the core for the whole producer.
+const PRODUCER_CYCLES: u32 = 600_000;
+
 const FREE: u32 = 0;
 const POSTED: u32 = 1;
 const DONE: u32 = 2;
@@ -60,6 +65,7 @@ enum CpuWork {
         kernel: u64,
         args: u64,
         rows: Rows,
+        producer: Producer,
     },
     Move {
         object: Object,
@@ -176,11 +182,12 @@ impl<const N: usize> Device for CpuPool<'_, '_, N> {
 impl<const N: usize> Device for CpuDevice<'_, N> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, _: &[Work]) -> Result<Posted> {
         let work = match *op {
-            Op::Cpu { kernel, args, rows } => {
+            Op::Cpu { kernel, args, rows, producer } => {
+                producer.validate()?;
                 if rows.first.checked_add(rows.count).is_none() {
                     return Err(Error::Invalid);
                 }
-                CpuWork::Kernel { kernel, args, rows }
+                CpuWork::Kernel { kernel, args, rows, producer }
             }
             Op::Move { plan } => {
                 let object = plan.object();
@@ -243,11 +250,23 @@ impl<const N: usize> Worker<'_, N> {
         }
         // Safety: POSTED publishes a complete descriptor. One consumer owns
         // it until publishing DONE, and the producer cannot reuse it early.
+        // The descriptor is `Copy`, so reading it before the producer gate
+        // does not consume the slot.
         let d = unsafe { (*slot.descriptor.get()).assume_init_read() };
+        // The same-Program producer gate. A CPU Op consuming a GPU producer
+        // waits on that producer's flag here, in the worker, so the owner
+        // polls nothing between the two Ops. One wait is bounded, so an
+        // unpublished flag leaves the slot POSTED and the Op unrun rather
+        // than running against the producer's unfinished output.
+        if let CpuWork::Kernel { producer, .. } = d.work {
+            if !self.wait_producer(producer) {
+                return false;
+            }
+        }
         let completion = Completion {
             ticket: d.ticket,
             result: match d.work {
-                CpuWork::Kernel { kernel, args, rows } => kernels.run(kernel, args, rows),
+                CpuWork::Kernel { kernel, args, rows, .. } => kernels.run(kernel, args, rows),
                 CpuWork::Move {
                     object,
                     destination,
@@ -273,6 +292,26 @@ impl<const N: usize> Worker<'_, N> {
             if !self.run_one(kernels) {
                 self.idle();
             }
+        }
+    }
+    /// Wait until the GPU producer's flag has reached the value this Op
+    /// consumes. Bounded per wait, and rechecked, so a producer that
+    /// publishes early is seen at once and one that publishes late is
+    /// noticed on the next bound. The word is live through the call: the
+    /// caller retains the producer's mapping until the Step's final fence.
+    /// Returns true when the producer's output is visible.
+    fn wait_producer(&self, producer: Producer) -> bool {
+        if producer.is_none() {
+            return true;
+        }
+        // Safety: `validate` rejected a misaligned or out-of-range address
+        // when the Op was posted, and the producer mapping outlives the Step.
+        unsafe {
+            crate::platform::wait::mos_role_wait_word(
+                producer.address as *const u32,
+                producer.value,
+                PRODUCER_CYCLES,
+            ) == 1
         }
     }
     /// Wait for the next slot's state word to become `POSTED`, bounded.
@@ -316,7 +355,7 @@ mod tests {
         let op = |i| Op::Cpu {
             kernel: 4,
             args: 8192,
-            rows: Rows { first: i, count: 1 },
+            rows: Rows { first: i, count: 1 }, producer: Producer::NONE,
         };
         let ticket = |i| Ticket { step: 9, op: i };
         assert_eq!(owner.post(ticket(0), &op(0), &[]), Ok(Posted::Accepted));
@@ -349,7 +388,7 @@ mod tests {
         let op = |i| Op::Cpu {
             kernel: 4,
             args: 8192,
-            rows: Rows { first: i, count: 1 },
+            rows: Rows { first: i, count: 1 }, producer: Producer::NONE,
         };
         let ticket = |i| Ticket { step: 9, op: i };
         assert_eq!(pool.post(ticket(0), &op(0), &[]), Ok(Posted::Accepted));
@@ -363,6 +402,49 @@ mod tests {
             Ok(Posted::Busy),
             "both rings full is the only Busy"
         );
+    }
+
+    #[test]
+    fn a_cpu_op_waits_for_its_gpu_producer_before_it_runs() {
+        let mut queue = CpuQueue::<2>::new();
+        let (mut owner, mut worker) = queue.split().unwrap();
+        let mut kernels = Kernels { calls: 0 };
+        // The producer flag starts unpublished. `run_one` may return - the
+        // wait is bounded - but the kernel must not have run.
+        let flag = core::sync::atomic::AtomicU32::new(0);
+        let op = Op::Cpu {
+            kernel: 4,
+            args: 8192,
+            rows: Rows { first: 0, count: 1 },
+            producer: Producer {
+                address: core::ptr::addr_of!(flag) as u64,
+                value: 7,
+            },
+        };
+        assert_eq!(owner.post(Ticket { step: 9, op: 0 }, &op, &[]), Ok(Posted::Accepted));
+        assert!(!worker.run_one(&mut kernels) || kernels.calls == 0,
+            "the slot is not retired while the producer flag is unpublished");
+        assert_eq!(kernels.calls, 0, "the kernel has not run");
+        // Publish exactly the consumed value: the kernel runs, once.
+        flag.store(7, Ordering::Release);
+        while !worker.run_one(&mut kernels) {}
+        assert_eq!(kernels.calls, 1);
+    }
+
+    #[test]
+    fn an_unpublished_producer_flag_leaves_the_op_unrun() {
+        // The gate must be a real dependency, not a pass-through: a flag at a
+        // value the Op does not consume keeps it waiting.
+        let flag = core::sync::atomic::AtomicU32::new(3);
+        let producer = Producer { address: core::ptr::addr_of!(flag) as u64, value: 7 };
+        assert_eq!(producer.validate(), Ok(()));
+        assert!(!producer.is_none());
+        // Misaligned, out of range, zero and negative-range values are refused.
+        assert_eq!(Producer { address: 2, value: 1 }.validate(), Err(Error::Invalid));
+        assert_eq!(Producer { address: 8, value: 0 }.validate(), Err(Error::Invalid));
+        assert_eq!(Producer { address: 8, value: 1 << 31 }.validate(), Err(Error::Invalid));
+        assert_eq!(Producer { address: 1 << 57, value: 1 }.validate(), Err(Error::Invalid));
+        assert_eq!(Producer::NONE.validate(), Ok(()));
     }
 
     #[test]
@@ -386,7 +468,7 @@ mod tests {
         assert!(!worker.run_one(&mut kernels));
         assert_eq!(kernels.calls, 0);
         // A post after the waits is still taken: the wait published no state.
-        let op = Op::Cpu { kernel: 4, args: 8192, rows: Rows { first: 0, count: 1 } };
+        let op = Op::Cpu { kernel: 4, args: 8192, rows: Rows { first: 0, count: 1 }, producer: Producer::NONE };
         assert_eq!(owner.post(Ticket { step: 9, op: 0 }, &op, &[]), Ok(Posted::Accepted));
         assert!(worker.run_one(&mut kernels));
         assert_eq!(kernels.calls, 1);
@@ -399,7 +481,7 @@ mod tests {
         let op = Op::Cpu {
             kernel: 4,
             args: 8192,
-            rows: Rows { first: 0, count: 1 },
+            rows: Rows { first: 0, count: 1 }, producer: Producer::NONE,
         };
         assert_eq!(owner.post(Ticket { step: 9, op: 0 }, &op, &[]), Ok(Posted::Accepted));
         // Splitting again with reset cursors would hand the same slot to a

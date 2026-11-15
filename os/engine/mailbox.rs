@@ -130,7 +130,7 @@ impl<P: Roles, const N: usize> Device for MailboxDevice<'_, P, N> {
         if self.poisoned {
             return Err(Error::Quarantined);
         }
-        let Op::Cpu { kernel, args, rows } = *op else {
+        let Op::Cpu { kernel, args, rows, .. } = *op else {
             return Err(Error::Invalid);
         };
         if kernel == 0 || rows.count == 0 || rows.first.checked_add(rows.count).is_none() {

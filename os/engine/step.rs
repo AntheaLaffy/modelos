@@ -15,6 +15,36 @@ pub struct Rows {
     pub first: u32,
     pub count: u32,
 }
+/// One same-Program cross-device dependency, carried by the Op that waits.
+/// `address` is the producer's flag in SYS memory; the consumer runs only
+/// after that word reaches `value` with acquire ordering. The producer's side
+/// is the existing external acquire packet (`launch::acquire_external_pushbuffer`),
+/// so both directions of the rendezvous have one definition. `NONE` is the
+/// no-dependency case, and is the only valid one with a zero address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Producer {
+    pub address: u64,
+    pub value: u32,
+}
+impl Producer {
+    pub const NONE: Self = Self { address: 0, value: 0 };
+    pub fn is_none(&self) -> bool {
+        self.address == 0 && self.value == 0
+    }
+    /// A flag a waiting Op can actually observe: four-byte aligned, below the
+    /// SYS-memory limit, and non-zero - the acquire packet's circular GEQ
+    /// compares against a consumed value, so zero means "no publish".
+    pub fn validate(&self) -> Result<()> {
+        if self.is_none() {
+            return Ok(());
+        }
+        if self.address & 3 != 0 || self.address >= 1 << 57 || self.value == 0 || self.value >= 1 << 31
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+}
 #[derive(Clone, Copy, Debug)]
 pub struct Frame {
     pub address: u64,
@@ -34,6 +64,12 @@ pub enum Op<'a> {
         kernel: u64,
         args: u64,
         rows: Rows,
+        /// The GPU producer this CPU Op consumes, in the same recorded
+        /// Program: a flag address and the value that means "the producer's
+        /// output is visible". `Producer::NONE` means no cross-device
+        /// dependency. The worker waits on the word before running, so the
+        /// owner polls nothing in between.
+        producer: Producer,
     },
     /// A relocation reserves both placements with ObjectMemory::begin_move;
     /// initialization uses copy_range with both existing object leases held.
@@ -185,10 +221,13 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         if node.after.iter().any(|p| *p as usize >= self.count) {
             return Err(Error::Invalid);
         }
-        if let Op::Cpu { rows, .. } = node.op {
+        if let Op::Cpu { rows, producer, .. } = node.op {
             if rows.first.checked_add(rows.count).is_none() {
                 return Err(Error::Invalid);
             }
+            // A producer gate is validated when the Step is built, so a bad
+            // flag can never reach the worker's wait.
+            producer.validate()?;
         }
         let at = self.count;
         self.nodes[at] = Some(node);
