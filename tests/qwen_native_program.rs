@@ -1,0 +1,408 @@
+// SPDX-License-Identifier: MIT
+//! Actual 0.6B Image -> original SGLang calls/copies -> ONE Program/Step.
+//! Full original CUBIN relocation is real CPU work; upload/execution are mock.
+use modelos_core::{
+    gpu::{
+        self,
+        channel::{Aliases, Channel, Pending},
+        checkpoint::MappedRange,
+        entry::DriverWindows,
+        execution::{Flight, GpuDevice, Key},
+        launch::LocalStorage,
+    },
+    image::{MappedPart, NativeBinding, ProgramPayload},
+    memory,
+    models::qwen3::{
+        self,
+        native::model::{Forward, ForwardConfig, Layer, Op},
+        program::{Entry, Function, Registry, Storage},
+    },
+    step::{Device, Status},
+    Handle, Work,
+};
+use std::cell::UnsafeCell;
+#[path = "support/gpu_program.rs"]
+mod support;
+use support::{current, Owner};
+struct Scratch {
+    base: u64,
+    used: u64,
+    bytes: u64,
+}
+impl Scratch {
+    fn take(&mut self, bytes: u64) -> u64 {
+        let at = (self.used + 255) & !255;
+        self.used = at + bytes;
+        assert!(self.used <= self.bytes);
+        self.base + at
+    }
+}
+fn actual(counts: &[u32]) {
+    let (h, d, data) =
+        current("/workspaces/modelos/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin");
+    let directory = h.bind(&d).unwrap();
+    let mut owner = Owner::new();
+    let weights = owner.map(0x100000000, h.weights().bytes);
+    let rotary = owner.map(0x1000000000, h.rotary().bytes);
+    let parts = [
+        MappedPart {
+            source: h.weights(),
+            mapping: &weights,
+        },
+        MappedPart {
+            source: h.rotary(),
+            mapping: &rotary,
+        },
+    ];
+    let model = qwen3::Model::bind(NativeBinding::new(directory, &parts).unwrap()).unwrap();
+    let facts = model.facts();
+    let payload = ProgramPayload::new(h.programs(), &data).unwrap();
+    payload.validate(&directory).unwrap();
+    let sources: Vec<_> = model.programs().map(Result::unwrap).collect();
+    let mut code = Vec::new();
+    let mut templates = Vec::new();
+    let mut max_local = 16;
+    let mut va = 0x2000000000;
+    for s in &sources {
+        let module = gpu::Cubin::parse(payload.module(*s).unwrap()).unwrap();
+        let bytes = if s.function_only {
+            module
+                .function_offset(std::str::from_utf8(s.entry).unwrap())
+                .unwrap();
+            0
+        } else {
+            let p = gpu::entry::requirements(module, std::str::from_utf8(s.entry).unwrap())
+                .unwrap_or_else(|e| {
+                    panic!(
+                        "actual0.6 kernel {}: {e:?}",
+                        String::from_utf8_lossy(s.role)
+                    )
+                });
+            max_local = max_local.max(p.local_bytes.div_ceil(16) * 16);
+            p.constant0_bytes
+        };
+        let mapping = owner.map(va, module.image_bytes().unwrap() as u64);
+        va += (mapping.bytes() + ((2 << 20) - 1)) & !((2 << 20) - 1);
+        code.push(mapping);
+        templates.push(vec![0; bytes]);
+    }
+    let targets: Vec<_> = sources
+        .iter()
+        .zip(&code)
+        .filter(|(s, _)| s.function_only)
+        .map(|(s, m)| {
+            let module = gpu::Cubin::parse(payload.module(*s).unwrap()).unwrap();
+            let name = std::str::from_utf8(s.entry).unwrap();
+            (
+                name,
+                m.virtual_address() + module.function_offset(name).unwrap() as u64,
+            )
+        })
+        .collect();
+    for (s, m) in sources.iter().zip(&code) {
+        let module = gpu::Cubin::parse(payload.module(*s).unwrap()).unwrap();
+        let mut uploaded = vec![0; module.image_bytes().unwrap()];
+        module
+            .load_with(&mut uploaded, m.virtual_address(), |name| {
+                targets.iter().find(|(n, _)| *n == name).map(|(_, a)| *a)
+            })
+            .unwrap_or_else(|e| {
+                panic!(
+                    "actual0.6 module {}: {e:?}",
+                    String::from_utf8_lossy(s.role)
+                )
+            });
+    }
+    let functions: Vec<_> = sources
+        .iter()
+        .zip(&code)
+        .filter(|(s, _)| s.function_only)
+        .map(|(s, m)| unsafe { Function::after_module_upload(*s, payload, m) }.unwrap())
+        .collect();
+    let frame = owner.map(0x4000000000, (4 << 20) + 65536);
+    let windows = DriverWindows {
+        shared: 0x5000000000,
+        local: 0x5800000000,
+    };
+    let entries: Vec<_> = sources
+        .iter()
+        .zip(&code)
+        .zip(&mut templates)
+        .filter(|((s, _), _)| !s.function_only)
+        .map(|((s, m), t)| {
+            unsafe {
+                Entry::after_module_upload(*s, payload, m, t, frame.virtual_address(), &windows)
+            }
+            .unwrap()
+        })
+        .collect();
+    let (_, local_bytes) = LocalStorage::requirements(max_local, 512).unwrap();
+    let local_map = owner.map(0x6000000000, local_bytes);
+    let local = LocalStorage {
+        address: local_map.virtual_address(),
+        bytes: local_map.bytes(),
+        bytes_per_thread: max_local,
+        tpc_slots: 512,
+    };
+    let work_map = owner.map(0x9000000000, 4 << 30);
+    let mut scratch = Scratch {
+        base: work_map.virtual_address(),
+        used: 0,
+        bytes: work_map.bytes(),
+    };
+    let rows: u32 = counts.iter().sum();
+    let outputs = counts.len() as u32;
+    let hidden = u64::from(facts.hidden);
+    let kv = u64::from(facts.kv_heads) * u64::from(facts.head_dim);
+    let phase = u32::from(counts.iter().all(|&n| n == 1));
+    let leading = if phase == 1 {
+        0
+    } else {
+        counts.iter().take_while(|&&n| n == 1).count() as u32
+    };
+    let work: Vec<_> = counts
+        .iter()
+        .enumerate()
+        .map(|(i, &count)| Work {
+            handle: Handle {
+                slot: i as u32,
+                generation: 1,
+            },
+            request: i as u32 + 1,
+            position: if phase == 1 || i < (leading as usize) {
+                7
+            } else {
+                0
+            },
+            token: 7,
+            count,
+        })
+        .collect();
+    let kv_slots = 1 + work
+        .iter()
+        .map(|w| u64::from(w.position + w.count))
+        .sum::<u64>();
+    let mut layers = Vec::new();
+    for i in 0..facts.layers {
+        let w = model.layer(i).unwrap();
+        layers.push(Layer {
+            input_norm: w.input_norm.address,
+            qkv_weight: w.qkv.address,
+            q_norm: w.query_norm.address,
+            k_norm: w.key_norm.address,
+            k: scratch.take(kv_slots * kv * 2),
+            v: scratch.take(kv_slots * kv * 2),
+            output_weight: w.output.address,
+            post_norm: w.output_norm.address,
+            gate_up_weight: w.gate_up.address,
+            down_weight: w.down.address,
+        });
+    }
+    let f = Forward {
+        config: ForwardConfig {
+            rows,
+            outputs,
+            down_splits: 1,
+            device_cores: 170,
+            max_sequences: facts.rows,
+            metadata_shared: model.program(b"metadata").unwrap().dynamic_shared,
+            epsilon_bits: facts.epsilon_bits,
+            attention_maximum: facts.attention_maximum,
+            phase,
+            max_extend: *counts.iter().max().unwrap(),
+            kv_slots,
+            ids: scratch.take(u64::from(rows) * 8),
+            positions: scratch.take(u64::from(rows) * 8),
+            slots: scratch.take(u64::from(rows) * 8),
+            lengths: scratch.take(u64::from(outputs) * 4),
+            indptr: scratch.take(u64::from(outputs + 1) * 4),
+            indices: scratch.take(kv_slots * 8),
+            splits: scratch.take(u64::from(outputs) * 4),
+            uneven: scratch.take(u64::from(outputs) * 4),
+            residual: scratch.take(u64::from(rows) * hidden * 2),
+            hidden: scratch.take(u64::from(rows) * hidden * 2),
+            qkv: scratch.take(
+                u64::from(rows)
+                    * (u64::from(facts.query_heads) + 2 * u64::from(facts.kv_heads))
+                    * u64::from(facts.head_dim)
+                    * 2,
+            ),
+            attention: scratch.take(
+                u64::from(rows) * u64::from(facts.query_heads) * u64::from(facts.head_dim) * 2,
+            ),
+            gate_up: scratch.take(u64::from(rows) * u64::from(facts.intermediate) * 4),
+            activation: scratch.take(u64::from(rows) * u64::from(facts.intermediate) * 2),
+            mid: scratch.take(
+                u64::from(rows)
+                    * u64::from(facts.query_heads)
+                    * u64::from(facts.attention_maximum)
+                    * u64::from(facts.head_dim)
+                    * 4,
+            ),
+            lse: scratch.take(
+                u64::from(rows)
+                    * u64::from(facts.query_heads)
+                    * u64::from(facts.attention_maximum)
+                    * 4,
+            ),
+            partial: scratch.take(
+                (u64::from(rows) * u64::from(facts.intermediate) * 4)
+                    .max(u64::from(outputs) * u64::from(facts.vocab) * 4),
+            ),
+            selected: scratch.take(u64::from(outputs) * hidden * 2),
+            logits: scratch.take(u64::from(outputs) * u64::from(facts.vocab) * 2),
+            tokens: scratch.take(u64::from(outputs) * 8),
+            embedding: model.embedding().unwrap().address,
+            rope: model.rotary().unwrap().address,
+            final_norm: model.final_norm().unwrap().address,
+            head: model.head().unwrap().address,
+            logits_f32: scratch.take(u64::from(outputs) * u64::from(facts.vocab) * 4),
+            counters: scratch.take(u64::from(outputs) * 8),
+            counter_zero: scratch.take(u64::from(outputs) * 8),
+            qo: scratch.take(u64::from(outputs + 1) * 8),
+            layer_count: facts.layers,
+            hidden_size: facts.hidden,
+            intermediate_size: facts.intermediate,
+            query_heads: facts.query_heads,
+            kv_heads: facts.kv_heads,
+            head_dim: facts.head_dim,
+            vocab_size: facts.vocab,
+            decode_rows: leading,
+            norm_abi: 1,
+        },
+        layers: &layers,
+    };
+    let mut end = 0;
+    let last: Vec<_> = counts
+        .iter()
+        .map(|n| {
+            end += n;
+            end - 1
+        })
+        .collect();
+    let mut stage = vec![0; 4 << 20];
+    let mut push = vec![0; 8192];
+    let signal = UnsafeCell::new(0);
+    let key = Key {
+        program: 19,
+        segment: 0,
+        bindings: 7,
+    };
+    let storage = Storage {
+        descriptors: MappedRange::new(&frame, 0, 4 << 20).unwrap(),
+        descriptor_bytes: &mut stage,
+        push: MappedRange::new(&frame, 4 << 20, 32768).unwrap(),
+        push_words: &mut push,
+        signal: MappedRange::new(&frame, (4 << 20) + 32768, 4).unwrap(),
+        signal_cpu: &signal,
+        value: 91,
+        windows,
+        local,
+        initialize_context: true,
+    };
+    let operands = [&work_map];
+    let compiled = model
+        .compile_native(
+            &f,
+            &last,
+            Registry {
+                entries: &entries,
+                functions: &functions,
+            },
+            storage,
+            key,
+            &work,
+            &operands,
+        )
+        .unwrap();
+    let (mut kernels, mut copies) = (0, 0);
+    f.build(&last, |op| {
+        match op {
+            Op::Kernel(_) => kernels += 1,
+            Op::Copy { .. } => copies += 1,
+            Op::Write { .. } => panic!("unexpected write"),
+        };
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(compiled.kernel_count(), kernels);
+    assert_eq!(compiled.copy_count(), copies);
+    assert!(copies > 0);
+    assert_eq!(compiled.tokens_address(), Some(f.tokens));
+    assert_eq!(
+        compiled.push_words().len(),
+        21 + ((compiled.root_count() - 1) as usize) * 14 + copies as usize * 23
+    );
+    let mut retained = vec![&weights, &rotary, &frame, &local_map, &work_map];
+    retained.extend(code.iter());
+    let submissions = [unsafe { compiled.submission(&retained) }.unwrap()];
+    let mut fifo = [0u64; 4];
+    let mut userd = [0u32; 36];
+    let mut bell = [0u32; 37];
+    let mut pending = [Pending::FREE; 3];
+    let mut flights = [Flight::FREE; 3];
+    let channel = unsafe {
+        Channel::inherit_fenced(
+            Aliases {
+                fifo: fifo.as_mut_ptr(),
+                entries: 4,
+                userd: userd.as_mut_ptr(),
+                userd_bytes: 144,
+                doorbell: bell.as_mut_ptr(),
+                doorbell_bytes: 148,
+                token: 9,
+            },
+            memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
+        )
+    }
+    .unwrap();
+    let mut device = GpuDevice::new(channel, &submissions, &mut flights)
+        .ok()
+        .unwrap();
+    let mut step = compiled.step(21, 0).unwrap();
+    assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
+    assert_eq!(userd[35], 1);
+    assert_eq!(device.poll(), Ok(None));
+    unsafe { std::ptr::write_volatile(signal.get(), 91) };
+    step.complete(0, device.poll().unwrap().unwrap()).unwrap();
+    assert_eq!(step.status(), Status::Complete);
+    assert!(device.into_channel().is_ok());
+    println!("actual0.6B {counts:?}: {rows}rows/{outputs}Requests -> {} kernels/{} CE copies/{}roots/{}words, {}B workspace, one Step/post; CPU only",kernels,copies,compiled.root_count(),compiled.push_words().len(),scratch.used);
+    drop(submissions);
+    drop(compiled);
+    drop(entries);
+    drop(functions);
+    drop(model);
+    for m in code {
+        owner.retire(m);
+    }
+    owner.retire(weights);
+    owner.retire(rotary);
+    owner.retire(frame);
+    owner.retire(local_map);
+    owner.retire(work_map);
+}
+fn run(counts: Vec<u32>) {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(move || actual(&counts))
+        .unwrap()
+        .join()
+        .unwrap();
+}
+#[test]
+fn actual_native_decode5() {
+    run(vec![1; 5]);
+}
+#[test]
+fn actual_native_prefill257() {
+    run(vec![257]);
+}
+#[test]
+fn actual_native_mixed() {
+    run(vec![1, 1, 1, 17, 65]);
+}
+#[test]
+fn actual_native_batched_prefill() {
+    run(vec![64; 4]);
+}

@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: MIT
+//! Shared actual ObjectMemory/PageTables CPU fixture; no hardware evidence.
+use modelos_core::{
+    gpu::page_tables::{Hardware, Mapping, PageTables, Quiescent},
+    image::NativeHeader,
+    memory::{self, Kind, Location, ObjectMemory, Range, Tier},
+};
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::{Read, Seek, SeekFrom},
+};
+#[derive(Default)]
+struct Mmu {
+    words: BTreeMap<u64, u64>,
+    ready: bool,
+}
+impl Hardware for Mmu {
+    type Fence = u64;
+    fn read(&mut self, p: Location) -> memory::Result<u64> {
+        Ok(*self.words.get(&p.address).unwrap_or(&0))
+    }
+    fn write(&mut self, p: Location, v: u64) -> memory::Result<()> {
+        self.words.insert(p.address, v);
+        Ok(())
+    }
+    fn flush(&mut self) -> memory::Result<()> {
+        Ok(())
+    }
+    fn invalidate(&mut self, _: Location) -> memory::Result<u64> {
+        Ok(1)
+    }
+    fn completed(&mut self, _: &u64) -> memory::Result<bool> {
+        Ok(self.ready)
+    }
+}
+pub struct Owner {
+    pub memory: ObjectMemory<1024, 2048>,
+    tables: PageTables<768>,
+    hw: Mmu,
+    q: Quiescent,
+}
+impl Owner {
+    pub fn new() -> Self {
+        let mut memory = ObjectMemory::new(19);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 0x100000,
+                    bytes: 128 << 20,
+                },
+            )
+            .unwrap();
+        memory
+            .add_range(
+                Tier::Vram,
+                Range {
+                    address: 2 << 20,
+                    bytes: 40 << 30,
+                },
+            )
+            .unwrap();
+        Self {
+            memory,
+            tables: PageTables::new_in(
+                Location {
+                    tier: Tier::Ram,
+                    address: 0x1000,
+                },
+                Range {
+                    address: 0x10000,
+                    bytes: (1 << 47) - 0x10000,
+                },
+                Tier::Ram,
+            )
+            .unwrap(),
+            hw: Mmu::default(),
+            q: unsafe { Quiescent::after_work_fence() },
+        }
+    }
+    pub fn map(&mut self, va: u64, bytes: u64) -> Mapping {
+        let bytes = (bytes + 4095) & !4095;
+        let id = self
+            .memory
+            .allocate(Kind::Program, Tier::Vram, bytes, 2 << 20)
+            .unwrap();
+        self.hw.ready = false;
+        let p = self
+            .tables
+            .map(&mut self.memory, &mut self.hw, id, va, &self.q)
+            .unwrap();
+        let (e, p) = p.finish(&mut self.tables, &mut self.hw).err().unwrap();
+        assert_eq!(e, memory::Error::Busy);
+        self.hw.ready = true;
+        p.finish(&mut self.tables, &mut self.hw).ok().unwrap()
+    }
+    pub fn retire(&mut self, m: Mapping) {
+        let id = m.object();
+        let p = self
+            .tables
+            .unmap(&mut self.memory, &mut self.hw, m, &self.q)
+            .ok()
+            .unwrap();
+        p.finish(&mut self.memory, &mut self.tables, &mut self.hw)
+            .ok()
+            .unwrap();
+        self.memory.free(id).unwrap();
+    }
+}
+pub fn current(path: &str) -> (NativeHeader, Vec<u8>, Vec<u8>) {
+    let mut f = File::open(path).unwrap();
+    let size = f.metadata().unwrap().len();
+    let mut h = [0; 4096];
+    f.read_exact(&mut h).unwrap();
+    let h = NativeHeader::parse(&h, size).unwrap();
+    let mut read = |r: modelos_core::image::FileRange| {
+        let mut data = vec![0; r.bytes as usize];
+        f.seek(SeekFrom::Start(r.offset)).unwrap();
+        f.read_exact(&mut data).unwrap();
+        data
+    };
+    (h, read(h.directory()), read(h.programs()))
+}

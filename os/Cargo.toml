@@ -102,3 +102,7 @@ path = "../tests/boot_catalogue.rs"
 [[test]]
 name = "qwen_program"
 path = "../tests/qwen_program.rs"
+
+[[test]]
+name = "qwen_native_program"
+path = "../tests/qwen_native_program.rs"

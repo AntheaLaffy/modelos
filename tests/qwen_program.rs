@@ -9,10 +9,10 @@ use modelos_core::{
         entry::DriverWindows,
         execution::{Flight, GpuDevice, Key},
         launch::LocalStorage,
-        page_tables::{Hardware, Mapping, PageTables, Quiescent},
+        page_tables::Mapping,
     },
-    image::{MappedPart, NativeBinding, NativeHeader, ProgramPayload},
-    memory::{self, Kind, Location, ObjectMemory, Range, Tier},
+    image::{MappedPart, NativeBinding, ProgramPayload},
+    memory,
     models::qwen3::{
         self,
         native::{
@@ -26,126 +26,10 @@ use modelos_core::{
     step::{Device, Status},
     Handle, Work,
 };
-use std::{
-    cell::UnsafeCell,
-    collections::BTreeMap,
-    fs::File,
-    io::{Read, Seek, SeekFrom},
-};
-#[derive(Default)]
-struct Mmu {
-    words: BTreeMap<u64, u64>,
-    ready: bool,
-}
-impl Hardware for Mmu {
-    type Fence = u64;
-    fn read(&mut self, p: Location) -> memory::Result<u64> {
-        Ok(*self.words.get(&p.address).unwrap_or(&0))
-    }
-    fn write(&mut self, p: Location, v: u64) -> memory::Result<()> {
-        self.words.insert(p.address, v);
-        Ok(())
-    }
-    fn flush(&mut self) -> memory::Result<()> {
-        Ok(())
-    }
-    fn invalidate(&mut self, _: Location) -> memory::Result<u64> {
-        Ok(1)
-    }
-    fn completed(&mut self, _: &u64) -> memory::Result<bool> {
-        Ok(self.ready)
-    }
-}
-struct Owner {
-    memory: ObjectMemory<1024, 2048>,
-    tables: PageTables<768>,
-    hw: Mmu,
-    q: Quiescent,
-}
-impl Owner {
-    fn new() -> Self {
-        let mut memory = ObjectMemory::new(19);
-        memory
-            .add_range(
-                Tier::Ram,
-                Range {
-                    address: 0x100000,
-                    bytes: 128 << 20,
-                },
-            )
-            .unwrap();
-        memory
-            .add_range(
-                Tier::Vram,
-                Range {
-                    address: 2 << 20,
-                    bytes: 40 << 30,
-                },
-            )
-            .unwrap();
-        Self {
-            memory,
-            tables: PageTables::new_in(
-                Location {
-                    tier: Tier::Ram,
-                    address: 0x1000,
-                },
-                Range {
-                    address: 0x10000,
-                    bytes: (1 << 47) - 0x10000,
-                },
-                Tier::Ram,
-            )
-            .unwrap(),
-            hw: Mmu::default(),
-            q: unsafe { Quiescent::after_work_fence() },
-        }
-    }
-    fn map(&mut self, va: u64, bytes: u64) -> Mapping {
-        let bytes = (bytes + 4095) & !4095;
-        let id = self
-            .memory
-            .allocate(Kind::Program, Tier::Vram, bytes, 2 << 20)
-            .unwrap();
-        self.hw.ready = false;
-        let p = self
-            .tables
-            .map(&mut self.memory, &mut self.hw, id, va, &self.q)
-            .unwrap();
-        let (e, p) = p.finish(&mut self.tables, &mut self.hw).err().unwrap();
-        assert_eq!(e, memory::Error::Busy);
-        self.hw.ready = true;
-        p.finish(&mut self.tables, &mut self.hw).ok().unwrap()
-    }
-    fn retire(&mut self, m: Mapping) {
-        let id = m.object();
-        let p = self
-            .tables
-            .unmap(&mut self.memory, &mut self.hw, m, &self.q)
-            .ok()
-            .unwrap();
-        p.finish(&mut self.memory, &mut self.tables, &mut self.hw)
-            .ok()
-            .unwrap();
-        self.memory.free(id).unwrap();
-    }
-}
-fn current() -> (NativeHeader, Vec<u8>, Vec<u8>) {
-    let mut f =
-        File::open("/workspaces/modelos/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin")
-            .unwrap();
-    let size = f.metadata().unwrap().len();
-    let mut h = [0; 4096];
-    f.read_exact(&mut h).unwrap();
-    let h = NativeHeader::parse(&h, size).unwrap();
-    let mut read = |r: modelos_core::image::FileRange| {
-        let mut data = vec![0; r.bytes as usize];
-        f.seek(SeekFrom::Start(r.offset)).unwrap();
-        f.read_exact(&mut data).unwrap();
-        data
-    };
-    (h, read(h.directory()), read(h.programs()))
-}
+use std::cell::UnsafeCell;
+#[path = "support/gpu_program.rs"]
+mod support;
+use support::{current, Owner};
 fn storage<'a>(
     frame: &'a Mapping,
     stage: &'a mut [u8],
@@ -197,7 +81,8 @@ fn actual(shape: Shape, sample: bool) {
     };
     let packed = matches!(shape, Shape::PackedPrefill { .. });
 
-    let (header, directory, data) = current();
+    let (header, directory, data) =
+        current("/workspaces/modelos/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin");
     let d = header.bind(&directory).unwrap();
     let mut owner = Owner::new();
     let weights = owner.map(0x100000000, header.weights().bytes);
