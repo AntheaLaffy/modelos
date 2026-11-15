@@ -771,7 +771,7 @@ fn actual(shape: Shape, sample: bool) {
     println!("actual8B owner input {shape:?}: wire{}B/fullframe{}B, original paged serializer + charged CPU layers, rejected{}; CPU only",paged_layout.wire.bytes,paged_layout.bytes,if reject{2}else{0});
     drop(paged_inputs);
     drop(kv_source);
-    assert_eq!(kv_pool.token_stats().allocated, 0);
+    assert_eq!(kv_pool.token_stats().allocated_bytes, 0);
     owner.unmap(kv_map);
     kv_pool.retire(&mut owner.memory).ok().unwrap();
     let bytes = unsafe {

@@ -679,7 +679,7 @@ fn actual(counts: &[u32], sample: bool) {
         .all(|&b| b == 0));
     drop(native_inputs);
     drop(kv_source);
-    assert_eq!(kv_pool.token_stats().allocated, 0);
+    assert_eq!(kv_pool.token_stats().allocated_bytes, 0);
     owner.unmap(kv_map);
     kv_pool.retire(&mut owner.memory).ok().unwrap();
     owner.retire(input_map);

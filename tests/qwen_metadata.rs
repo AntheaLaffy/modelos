@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! Original native causal payload over actual Memory/Mapping owners. No GPU
-//! arithmetic, real reservation policy, payload initialization or MMU evidence.
+//! arithmetic, payload initialization or physical MMU evidence. KV reservations
+//! and parent Object pins are the actual sole Memory implementation.
 use modelos_core::{
+    memory::{
+        self,
+        state::kv::{KvPool, KvReservation},
+    },
     models::qwen3::native::metadata::{KvAssignment, Layout, Metadata},
     Handle, Work,
 };
@@ -25,19 +30,42 @@ fn wide(out: &[u8], at: u64) -> u64 {
 fn word(out: &[u8], at: u64) -> u32 {
     u32::from_le_bytes(out[at as usize..at as usize + 4].try_into().unwrap())
 }
+fn pool<const R: usize>(owner: &mut support::Owner) -> KvPool<R> {
+    KvPool::allocate(&mut owner.memory, memory::Tier::Vram, 4096, 4096, 1024, 1).unwrap()
+}
+fn advance(r: &KvReservation, n: u32) {
+    // Only simulated initialization/producer visibility. The real reservation
+    // and canonical publication are CPU work, not physical GPU state evidence.
+    unsafe { r.initialize_after_fence() }.unwrap();
+    if n != 0 {
+        r.begin_write(33, 0, n).unwrap();
+        unsafe { r.commit_after_fence(33, &vec![2; n as usize], n) }.unwrap();
+    }
+}
+fn ids(r: &KvReservation) -> Vec<u32> {
+    let mut s = vec![0; r.capacity() as usize];
+    r.write_slots(&mut s).unwrap();
+    s
+}
 #[test]
 fn mixed_decode_extend_payload_uses_known_prompt_and_original_indptr_gap() {
     let mut owner = support::Owner::new();
-    let pool = owner.map(0x100000000, 4096);
+    let mut broker = pool::<257>(&mut owner);
+    let pool = owner.map_object(broker.object(), 0x100000000);
     let w = [work(3, 19, 2, 1), work(1, 27, 1, 3)];
-    let slots = [vec![9, 3, 6], vec![4, 8, 1, 7]];
-    let assignments: Vec<_> = w
-        .iter()
-        .zip(&slots)
-        .map(|(w, s)| {
-            unsafe { KvAssignment::after_reservation(w.handle, w.request, s, &pool) }.unwrap()
-        })
-        .collect();
+    let a = broker
+        .reserve(&mut owner.memory, w[0].handle, w[0].request, 2, 1)
+        .unwrap();
+    let b = broker
+        .reserve(&mut owner.memory, w[1].handle, w[1].request, 4, 1)
+        .unwrap();
+    advance(&a, 2);
+    advance(&b, 1);
+    let slots = [ids(&a), ids(&b)];
+    let assignments = [
+        KvAssignment::from_memory(&a, &slots[0], &pool).unwrap(),
+        KvAssignment::from_memory(&b, &slots[1], &pool).unwrap(),
+    ];
     let mut prompts = vec![0; 32];
     prompts[8..16].copy_from_slice(&[10, 11, 12, 13, 14, 15, 16, 17]);
     let m = Metadata {
@@ -70,13 +98,13 @@ fn mixed_decode_extend_payload_uses_known_prompt_and_original_indptr_gap() {
         (0..4)
             .map(|i| wide(&out, l.slots + i * 8))
             .collect::<Vec<_>>(),
-        [6, 8, 1, 7]
+        [3, 5, 6, 7]
     );
     assert_eq!(
         (0..4)
             .map(|i| wide(&out, l.indices + i * 8))
             .collect::<Vec<_>>(),
-        [9, 3, 6, 4]
+        [1, 2, 3, 4]
     );
     assert_eq!(
         (0..4)
@@ -98,23 +126,40 @@ fn mixed_decode_extend_payload_uses_known_prompt_and_original_indptr_gap() {
         .is_err());
     drop(m);
     drop(assignments);
-    owner.retire(pool);
+    broker.release(&mut owner.memory, a).ok().unwrap();
+    broker.release(&mut owner.memory, b).ok().unwrap();
+    owner.unmap(pool);
+    broker.retire(&mut owner.memory).ok().unwrap();
 }
 #[test]
 fn late_stale_alias_token_and_extent_errors_never_change_private_payload() {
     let mut owner = support::Owner::new();
-    let pool = owner.map(0x100000000, 4096);
+    let mut broker = pool::<257>(&mut owner);
+    let pool = owner.map_object(broker.object(), 0x100000000);
     let alias = owner.alias(&pool, 0x200000000);
     let w = [work(0, 19, 2, 1), work(1, 27, 1, 3)];
-    let slots = [vec![9, 3, 6], vec![6, 8, 1, 7]];
+    let a = broker
+        .reserve(&mut owner.memory, w[0].handle, w[0].request, 2, 1)
+        .unwrap();
+    let b = broker
+        .reserve(&mut owner.memory, w[1].handle, w[1].request, 4, 1)
+        .unwrap();
+    let slots = [ids(&a), ids(&b)];
+    assert!(KvAssignment::from_memory(&a, &slots[0], &pool).is_err()); // uninitialized
+    advance(&a, 2);
+    advance(&b, 1);
+    let mut permuted = slots[0].clone();
+    permuted.swap(0, 1);
+    assert!(KvAssignment::from_memory(&a, &permuted, &pool).is_err());
+    assert!(KvAssignment::from_memory(&a, &[0, 2, 3], &pool).is_err());
+    let foreign = owner.map(0x300000000, 4096);
+    assert!(KvAssignment::from_memory(&a, &slots[0], &foreign).is_err());
     let mut prompts = vec![2; 16];
     let mut out = vec![0xa5; 8192];
-    let a = unsafe { KvAssignment::after_reservation(w[0].handle, w[0].request, &slots[0], &pool) }
-        .unwrap();
-    let b =
-        unsafe { KvAssignment::after_reservation(w[1].handle, w[1].request, &slots[1], &alias) }
-            .unwrap();
-    let assignments = [a, b];
+    let assignments = [
+        KvAssignment::from_memory(&a, &slots[0], &pool).unwrap(),
+        KvAssignment::from_memory(&b, &slots[1], &alias).unwrap(),
+    ];
     let metadata = Metadata {
         work: &w,
         decode_rows: 1,
@@ -125,20 +170,11 @@ fn late_stale_alias_token_and_extent_errors_never_change_private_payload() {
         prompt_stride: 8,
         assignments: &assignments,
     };
-    // New decode slot6 aliases the other Request's PRIOR context, through a
-    // different VA of the same exact Object generation.
+    a.begin_write(34, 2, 1).unwrap();
     assert!(metadata.write(&mut out).is_err());
     assert!(out.iter().all(|&b| b == 0xa5));
+    unsafe { a.abort_after_fence(34) }.unwrap();
     drop(metadata);
-    drop(assignments);
-    let valid = [vec![9, 3, 6], vec![4, 8, 1, 7]];
-    let assignments: Vec<_> = w
-        .iter()
-        .zip(&valid)
-        .map(|(w, s)| {
-            unsafe { KvAssignment::after_reservation(w.handle, w.request, s, &pool) }.unwrap()
-        })
-        .collect();
     prompts[11] = 50; // Last prefill token, after an otherwise valid decode.
     let metadata = Metadata {
         work: &w,
@@ -164,37 +200,48 @@ fn late_stale_alias_token_and_extent_errors_never_change_private_payload() {
     let metadata = Metadata {
         work: &w,
         prompt_words: &[2; 16],
-        kv_slots: 8,
+        kv_slots: 7,
         ..metadata
     };
     assert!(metadata.write(&mut out).is_err());
     assert!(out.iter().all(|&b| b == 0xa5));
-    assert!(unsafe { KvAssignment::after_reservation(w[0].handle, 19, &[1, 1], &pool) }.is_err());
-    assert!(unsafe { KvAssignment::after_reservation(w[0].handle, 19, &[0], &pool) }.is_err());
     drop(metadata);
     drop(assignments);
     owner.unmap(alias);
-    owner.retire(pool);
+    owner.retire(foreign);
+    broker.release(&mut owner.memory, a).ok().unwrap();
+    broker.release(&mut owner.memory, b).ok().unwrap();
+    owner.unmap(pool);
+    broker.retire(&mut owner.memory).ok().unwrap();
 }
 #[test]
 fn metadata_sizes_257_requests_without_a_fixed_table() {
     let mut owner = support::Owner::new();
-    let pool = owner.map(0x100000000, 4096);
+    let mut broker = pool::<257>(&mut owner);
+    let pool = owner.map_object(broker.object(), 0x100000000);
     let w: Vec<_> = (0..257).map(|i| work(i, i + 1, 0, 1)).collect();
-    let slots: Vec<_> = (1..=257).map(|i| vec![i]).collect();
-    let assignments: Vec<_> = w
+    let reservations: Vec<_> = w
+        .iter()
+        .map(|w| {
+            let r = broker
+                .reserve(&mut owner.memory, w.handle, w.request, 1, 1)
+                .unwrap();
+            advance(&r, 0);
+            r
+        })
+        .collect();
+    let slots: Vec<_> = reservations.iter().map(ids).collect();
+    let assignments: Vec<_> = reservations
         .iter()
         .zip(&slots)
-        .map(|(w, s)| {
-            unsafe { KvAssignment::after_reservation(w.handle, w.request, s, &pool) }.unwrap()
-        })
+        .map(|(r, s)| KvAssignment::from_memory(r, s, &pool).unwrap())
         .collect();
     let metadata = Metadata {
         work: &w,
         decode_rows: 257,
         vocabulary: 50,
         context: 8,
-        kv_slots: 300,
+        kv_slots: 1025,
         prompt_words: &[],
         prompt_stride: 8,
         assignments: &assignments,
@@ -204,12 +251,16 @@ fn metadata_sizes_257_requests_without_a_fixed_table() {
     assert_eq!(metadata.write(&mut out), Ok(l));
     assert_eq!((l.rows, l.indptr_count, l.index_count), (257, 258, 257));
     assert_eq!(word(&out, l.indptr + 257 * 4), 257);
-    assert_eq!(wide(&out, l.slots + 256 * 8), 257);
+    assert_eq!(wide(&out, l.slots + 256 * 8), 513);
     println!(
         "257-request CPU metadata exact bytes{}; not an arbitrary-shape GPU claim",
         l.bytes
     );
     drop(metadata);
     drop(assignments);
-    owner.retire(pool);
+    for r in reservations {
+        broker.release(&mut owner.memory, r).ok().unwrap();
+    }
+    owner.unmap(pool);
+    broker.retire(&mut owner.memory).ok().unwrap();
 }
