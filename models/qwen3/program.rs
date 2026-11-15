@@ -20,6 +20,7 @@ impl<'a> Entry<'a>{
     /// This CPU constructor neither initializes device bytes nor fences work.
     pub unsafe fn after_module_upload(source:Program<'a>,payload:ProgramPayload<'a>,
         code:&'a Mapping,template:&'a mut[u8],template_va:u64,windows:&DriverWindows)->Result<Self>{
+        if source.function_only{return Err(gpu::Error::Unsupported);}
         if source.origin.is_none_or(|s|s.is_empty()){return Err(gpu::Error::Missing);}
         let bytes=payload.module(source).map_err(|_|gpu::Error::Invalid)?;
         let module=gpu::Cubin::parse(bytes)?;let name=str::from_utf8(source.entry).map_err(|_|gpu::Error::Invalid)?;
@@ -35,6 +36,33 @@ impl<'a> Entry<'a>{
         self.source.origin==Some(call.module_origin.as_bytes())&&self.source.entry==call.entry.as_bytes()
     }
 }
+/// A callable device function is not a dispatchable kernel: it has no QMD
+/// entry resources/constant0 requirement. Its full module and exact target are
+/// retained alongside the kernels that the sole Cubin loader links to it.
+pub struct Function<'a>{source:Program<'a>,code:&'a Mapping,address:u64}
+impl<'a> Function<'a>{
+    /// # Safety
+    /// As for Entry::after_module_upload, the exact full module was loaded,
+    /// relocated and uploaded with a completed fence to this retained mapping.
+    pub unsafe fn after_module_upload(source:Program<'a>,payload:ProgramPayload<'a>,code:&'a Mapping)->Result<Self>{
+        if !source.function_only{return Err(gpu::Error::Unsupported);}
+        if source.origin.is_none_or(|s|s.is_empty()){return Err(gpu::Error::Missing);}
+        let module=gpu::Cubin::parse(payload.module(source).map_err(|_|gpu::Error::Invalid)?)?;
+        if module.image_bytes()? as u64>code.bytes(){return Err(gpu::Error::Bounds);}
+        let name=str::from_utf8(source.entry).map_err(|_|gpu::Error::Invalid)?;
+        let offset=module.function_offset(name)? as u64;
+        let address=code.virtual_address().checked_add(offset).ok_or(gpu::Error::Bounds)?;
+        Ok(Self{source,code,address})
+    }
+    pub fn source(&self)->Program<'a>{self.source}
+    pub fn code(&self)->&'a Mapping{self.code}
+    pub fn address(&self)->u64{self.address}
+}
+/// Owner-provided charged storage, borrowed without a second registry or
+/// allocator. Both kernel modules and their external device functions remain
+/// alive through every use of the compiled Program.
+#[derive(Clone,Copy)]
+pub struct Registry<'a>{pub entries:&'a[Entry<'a>],pub functions:&'a[Function<'a>]}
 /// All are slices of charged private storage supplied by the existing owner.
 /// CPU aliases are unpublished while compiling. Stage/commands/signal cannot
 /// alias even via a second VA of the same Object.
@@ -68,7 +96,7 @@ impl Storage<'_>{
 /// Retains the admitted Image, all code/template entries and staging borrows.
 /// It describes a complete Program, not a chain of per-layer host submissions.
 pub struct Compiled<'a,'image>{
-    _model:&'a Model<'image>,entries:&'a[Entry<'a>],storage:Storage<'a>,key:Key,
+    _model:&'a Model<'image>,registry:Registry<'a>,storage:Storage<'a>,key:Key,
     root:u64,used:usize,words:usize,kernels:u32,tokens:u64,batch:&'a[Work],
 }
 impl<'a,'image> Compiled<'a,'image>{
@@ -92,7 +120,8 @@ impl<'a,'image> Compiled<'a,'image>{
     /// reset recovery proves ownership ended; a timeout supplies no fence.
     pub unsafe fn submission<'b>(&'b self,mappings:&'b[&'b Mapping])->crate::Result<Submission<'b>>{
         for required in [self.storage.descriptors.mapping(),self.storage.push.mapping(),self.storage.signal.mapping()]
-            .into_iter().chain(self.entries.iter().map(|entry|entry.code)){
+            .into_iter().chain(self.registry.entries.iter().map(|entry|entry.code))
+            .chain(self.registry.functions.iter().map(|function|function.code)){
             if !mappings.iter().any(|m|core::ptr::eq(*m,required)){return Err(crate::Error::Invalid);}
         }
         Submission::new(self.key,self.storage.push.address(),self.words as u32,
@@ -128,7 +157,7 @@ impl<'image> Model<'image>{
     /// Whole semantic plan and actual Image bindings are validated before
     /// filling the private chain. Any error leaves no ready Step/Program; the
     /// owner discards partial unpublished staging and submits nothing.
-    pub fn compile_greedy<'a>(&'a self,plan:&impl GreedyPlan,entries:&'a[Entry<'a>],
+    pub fn compile_greedy<'a>(&'a self,plan:&impl GreedyPlan,registry:Registry<'a>,
         storage:Storage<'a>,key:Key,batch:&'a[Work])->Result<Compiled<'a,'image>>{
         let facts=self.facts();let f=plan.forward();let output=plan.output();
         if facts.family!=1{return Err(gpu::Error::Unsupported);}
@@ -154,6 +183,11 @@ impl<'image> Model<'image>{
             if [w.input_norm,w.qkv,w.q_norm,w.k_norm,w.output,w.post_norm,w.gate_up,w.down]
                 !=[actual.input_norm.address,actual.qkv.address,actual.query_norm.address,actual.key_norm.address,actual.output.address,actual.output_norm.address,actual.gate_up.address,actual.down.address]{return Err(gpu::Error::Invalid);}
         }
+        let entries=registry.entries;
+        for function in registry.functions{
+            if self.program(function.source.role).map_err(|_|gpu::Error::Missing)?!=function.source{return Err(gpu::Error::Invalid);}
+            if registry.functions.iter().any(|other|other.source.entry==function.source.entry&&other.address!=function.address){return Err(gpu::Error::Invalid);}
+        }
         for entry in entries{
             if self.program(entry.source.role).map_err(|_|gpu::Error::Missing)?!=entry.source{return Err(gpu::Error::Invalid);}
         }
@@ -174,6 +208,6 @@ impl<'image> Model<'image>{
             storage.push_words[..7].copy_from_slice(&launch::local_pushbuffer(&storage.local)?);
             storage.push_words[7..21].copy_from_slice(&launch::pushbuffer_with_windows(list.root,storage.windows.local,storage.windows.shared)?);
         }else{storage.push_words[..8].copy_from_slice(&program::root(list.root,true)?);}
-        Ok(Compiled{_model:self,entries,storage,key,root:list.root,used:list.used as usize,words,kernels:list.count,tokens,batch})
+        Ok(Compiled{_model:self,registry,storage,key,root:list.root,used:list.used as usize,words,kernels:list.count,tokens,batch})
     }
 }

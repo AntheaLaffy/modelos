@@ -3,7 +3,7 @@
 //! All GPU data/upload/MMU/releases are CPU-emulated; no GPU arithmetic claim.
 use modelos_core::{image::{NativeHeader,NativeBinding,MappedPart,ProgramPayload},models::qwen3::{self,
     native::{self,vllm_forward as forward,vllm_output as output,vllm_embedding::EmbeddingRms,
-        vllm_attention::{Attention,Buffers,Shape}},program::{Entry,Storage}},gpu::{self,
+        vllm_attention::{Attention,Buffers,Shape}},program::{Entry,Function,Registry,Storage}},gpu::{self,
     page_tables::{Hardware,Mapping,PageTables,Quiescent},channel::{Channel,Aliases,Pending},
     execution::{Key,GpuDevice,Flight},checkpoint::MappedRange,launch::{LocalStorage},entry::DriverWindows},
     memory::{self,ObjectMemory,Range,Tier,Location,Kind},Work,Handle,step::{Device,Status}};
@@ -49,15 +49,29 @@ fn actual(){
  let sources:Vec<_>=(0..d.metadata().program_count).map(|i|d.program(i).unwrap()).collect();
  let mut code=Vec::new();let mut templates=Vec::new();let mut base=0x2000000000u64;let mut max_local=16;
  for source in &sources{let module=gpu::Cubin::parse(payload.module(*source).unwrap()).unwrap();let name=std::str::from_utf8(source.entry).unwrap();
-  let p=gpu::entry::requirements(module,name).unwrap_or_else(|e|panic!("actual Image entry {} / {} / {:?}: {e:?}",String::from_utf8_lossy(source.role),name,source.origin.map(String::from_utf8_lossy)));max_local=max_local.max(p.local_bytes.div_ceil(16)*16);
-  let m=owner.map(base,p.image_bytes as u64);base+=(m.bytes()+((2<<20)-1))&!((2<<20)-1);
-  code.push(m);templates.push(vec![0;p.constant0_bytes]);
+  let constant=if source.function_only{module.function_offset(name).unwrap();0}else{
+   let p=gpu::entry::requirements(module,name).unwrap_or_else(|e|panic!("actual Image kernel {} / {}: {e:?}",String::from_utf8_lossy(source.role),name));
+   max_local=max_local.max(p.local_bytes.div_ceil(16)*16);p.constant0_bytes};
+  let m=owner.map(base,module.image_bytes().unwrap() as u64);base+=(m.bytes()+((2<<20)-1))&!((2<<20)-1);
+  code.push(m);templates.push(vec![0;constant]);
  }
+ // Execute the actual sole loader and all relocations on CPU storage. Only
+ // uploads and GPU execution are emulated; external calls use actual symbol
+ // offsets in the Image's original function modules, never guessed addresses.
+ let targets:Vec<_>=sources.iter().zip(&code).filter(|(s,_)|s.function_only).map(|(s,m)|{
+  let module=gpu::Cubin::parse(payload.module(*s).unwrap()).unwrap();
+  (std::str::from_utf8(s.entry).unwrap(),m.virtual_address()+module.function_offset(std::str::from_utf8(s.entry).unwrap()).unwrap() as u64)
+ }).collect();
+ for (source,m) in sources.iter().zip(&code){let module=gpu::Cubin::parse(payload.module(*source).unwrap()).unwrap();let mut uploaded=vec![0;module.image_bytes().unwrap()];
+  module.load_with(&mut uploaded,m.virtual_address(),|name|targets.iter().find(|(n,_)|*n==name).map(|(_,va)|*va)).unwrap_or_else(|e|panic!("actual full module {} relocation: {e:?}",String::from_utf8_lossy(source.role)));
+ }
+ let functions:Vec<_>=sources.iter().zip(&code).filter(|(s,_)|s.function_only).map(|(s,m)|unsafe{Function::after_module_upload(*s,payload,m)}.unwrap()).collect();
  let frame=owner.map(0x4000000000,(4<<20)+8192);
  let windows=DriverWindows{shared:0x5000000000,local:0x5800000000};
- let entries:Vec<_>=sources.iter().zip(code.iter()).zip(templates.iter_mut()).map(|((source,code),template)|unsafe{
+ let entries:Vec<_>=sources.iter().zip(code.iter()).zip(templates.iter_mut()).filter(|((s,_),_)|!s.function_only).map(|((source,code),template)|unsafe{
   Entry::after_module_upload(*source,payload,code,template,frame.virtual_address(),&windows)
  }.unwrap()).collect();
+ let registry=Registry{entries:&entries,functions:&functions};
  let (_,local_bytes)=LocalStorage::requirements(max_local,512).unwrap();let local_map=owner.map(0x6000000000,local_bytes);
  let local=LocalStorage{address:local_map.virtual_address(),bytes:local_map.bytes(),bytes_per_thread:max_local,tpc_slots:512};
  let work_map=owner.map(0x9000000000,10<<30);let unit=2<<20;let pointer=|slot:u64|work_map.virtual_address()+slot*unit;
@@ -72,11 +86,11 @@ fn actual(){
  let output=output::Greedy{dimensions,device_sms:170,selection:output::Selection{hidden:layers.last().unwrap().workspace.down,hidden_rows:1,first_row:0,outputs:1},head_weight:model.head().unwrap().address,logits_bf16:pointer(12),logits_f32:pointer(13),tokens_i64:pointer(14),reduction_workspace:pointer(15),counters:pointer(16),counter_zero:pointer(17)};
  let plan=output::Step{forward:&forward,output:&output};let work=[Work{handle:Handle{slot:0,generation:1},request:1,position:0,token:7,count:1}];let key=Key{program:19,segment:0,bindings:7};
  let mut stage=vec![0u8;4<<20];let mut push=[0u32;1024];let signal=UnsafeCell::new(0);
- assert!(model.compile_greedy(&plan,&[],storage(&frame,&mut stage,&mut push,&signal,local),key,&work).is_err());
+ assert!(model.compile_greedy(&plan,Registry{entries:&[],functions:&functions},storage(&frame,&mut stage,&mut push,&signal,local),key,&work).is_err());
  assert!(push.iter().all(|&v|v==0)); // no published root for an absent registry
  let mut wrong=work;wrong[0].count=2;
- assert!(model.compile_greedy(&plan,&entries,storage(&frame,&mut stage,&mut push,&signal,local),key,&wrong).is_err());
- let compiled=model.compile_greedy(&plan,&entries,storage(&frame,&mut stage,&mut push,&signal,local),key,&work).unwrap();
+ assert!(model.compile_greedy(&plan,registry,storage(&frame,&mut stage,&mut push,&signal,local),key,&wrong).is_err());
+ let compiled=model.compile_greedy(&plan,registry,storage(&frame,&mut stage,&mut push,&signal,local),key,&work).unwrap();
  let mut expected=0;plan.build(|_|{expected+=1;Ok(())}).unwrap();assert_eq!(compiled.kernel_count(),expected);assert!(expected>model.facts().layers*8);
  assert_eq!(compiled.tokens_address(),output.tokens_i64);assert_eq!(compiled.push_words().len(),21);
  let mut at=compiled.root();let mut traversed=0;
@@ -95,7 +109,7 @@ fn actual(){
  assert_eq!(owner.memory.free(frame.object()),Err(memory::Error::Busy));
  unsafe{std::ptr::write_volatile(signal.get(),91)};step.complete(0,device.poll().unwrap().unwrap()).unwrap();assert_eq!(step.status(),Status::Complete);assert!(device.into_channel().is_ok());
  println!("actual8B Image {} layers/{} original entries -> {} QMDs, one root/Step/doorbell; CPU metadata and emulated fences only",model.facts().layers,entries.len(),expected);
- drop(submissions);drop(compiled);drop(entries);drop(model);
+ drop(submissions);drop(compiled);drop(entries);drop(functions);drop(model);
  for m in code{owner.retire(m);}owner.retire(frame);owner.retire(local_map);owner.retire(work_map);owner.retire(weights);owner.retire(rotary);
 }
 #[test]fn actual_image_original_calls_form_one_retained_program(){std::thread::Builder::new().stack_size(16<<20).spawn(actual).unwrap().join().unwrap();}
