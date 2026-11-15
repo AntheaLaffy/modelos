@@ -96,6 +96,26 @@ admission contract. Multimodal position-table ownership remains unfinished;
 this text path refuses it. No kernel source, arithmetic or benchmark settings
 are changed, and these checks do not qualify physical attention or serving.
 
+
+The Expert lowerers now bind the Image's original MMQ/quantizer table, retain
+its first minimum-column-tiles selection and stream-k/fixup rule, and charge
+the declared Q8 pitch, tails and fixup extents. The device owner supplies its
+compute-unit count; CPU command tests use explicitly synthetic capacity data.
+ExpertBlob is bound to one Model, layer and Expert after the owner's faithful,
+fenced transfer. Original gather and MMQ/fixup enter one retained Program.
+Hidden activation/quantization, the original shared Expert and both combine
+forms use these same lowerers and recorder. Consumer parameters, actual QMD
+links and tail-only release are inspected through the real command bytes.
+These are stage compilers. Group ordering, streaming and the CPU-Expert
+producer/consumer rendezvous remain unfinished; a combine is not a CPU join.
+No CPU fixture transfers an actual Expert payload or qualifies GPU numerical
+output. Complete prompt assembly and physical activation are still required.
+
+Native Envelope metadata carries the admitted catalogue key and whole disk
+length separately from directory length. Equal-size Images retain distinct
+keys. This identity/bounds view initializes no GPU resources and cannot make
+an unbound device ready.
+
 Adapter layers are borrowed from the selected forward instead of a fixed
 28-entry array. Tape base extents use that same checked layer count. The
 original adapter binaries' row/channel specialization remains an explicit
