@@ -1,0 +1,4 @@
+name = "Qwen3.8-Flash-Next"
+key = 2
+architecture = "flash"
+image = "graph"

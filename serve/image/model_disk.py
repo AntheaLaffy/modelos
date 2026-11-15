@@ -3,10 +3,21 @@ from pathlib import Path
 import json
 
 
+def device_name(index):
+    if type(index) is not int or not 0<=index<0xffffffff:raise ValueError('Invalid model disk ordinal')
+    value=index+1;suffix=''
+    while value:
+        value,digit=divmod(value-1,26);suffix=chr(97+digit)+suffix
+    return 'vd'+suffix
+
 def device_index(device):
-    if not isinstance(device, str) or len(device) != 3 or device[:2] != 'vd' or not 'a' <= device[2] <= 'h':
-        raise ValueError('Native model disk device must be vda through vdh')
-    return ord(device[2]) - ord('a')
+    if not isinstance(device,str) or not device.startswith('vd') or not device[2:]:raise ValueError('Invalid model disk name')
+    index=0
+    for c in device[2:]:
+        if not 'a'<=c<='z':raise ValueError('Invalid model disk name')
+        index=index*26+ord(c)-96
+        if index>0xffffffff:raise ValueError('Model disk ordinal exceeds descriptor')
+    return index-1
 
 
 def describe(model, manifest):
@@ -33,7 +44,7 @@ def catalog_inputs(inputs, default_catalog=None):
     result, devices, names, keys, paths = [], set(), set(), set(), set()
     for ordinal, original in enumerate(rows):
         model = dict(original)
-        if not model.get('disk_device'):model['disk_device'] = 'vd'+chr(ord('a')+ordinal)
+        if not model.get('disk_device'):model['disk_device'] = device_name(ordinal)
         index = device_index(model['disk_device'])
         if index != ordinal or index in devices:
             raise ValueError('Native catalogue devices must be contiguous and unique')
@@ -77,7 +88,7 @@ def source_input(data_report, native_catalog, programs, initializer, output):
     device_index(disk['device'])
     if disk['path'] in {r['disk']['path'] for r in native_catalog}:
         raise ValueError('Flash and Native Images must name distinct model disks')
-    parts['device']='vd'+chr(ord('a')+len(native_catalog)+1);device_index(parts['device'])
+    parts['device']=device_name(len(native_catalog)+1);device_index(parts['device'])
     parts['source']=dict(disk)
     return dict(disk,parts_disk=parts)
 

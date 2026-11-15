@@ -13,7 +13,7 @@ import tempfile
 import zlib
 
 
-def prepare(output, directory, segments, arenas, reuse_only=False, *, external_native=None, external_natives=None, source_disks=None, external_parts=None):
+def prepare(output, directory, segments, arenas, reuse_only=False, *, external_native=None, external_natives=None, source_disks=None, external_parts=None, external_graphs=None):
     output, directory = Path(output), Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     metadata = output / "image.json"
@@ -72,12 +72,42 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
         if row['physical'] or part['bytes']!=row['bytes'] or not part['offset'] or part['offset']%512 or part['offset']+part['bytes']>disk['bytes']:
             raise ValueError('External Flash part differs from its model disk')
         row.update(device=device,component_sector=part['offset']//512,component_crc=part['crc32'])
+    if external_graphs is not None:
+        if external_parts or source_disks:raise ValueError('Use one graph descriptor interface')
+        from serve.image.model_disk import device_index
+        seen_paths=set();seen_devices={r['device'] for r in layout if r.get('device')}
+        for graph in external_graphs:
+            part=graph['parts_disk'];source={k:graph[k] for k in ('path','device','bytes')}
+            if any(part.get('source',{}).get(k)!=source[k] for k in source):raise ValueError('Graph source identity differs')
+            device=device_index(part['device'])+1;origin=device_index(source['device'])+1
+            if device==origin or device in seen_devices or origin in seen_devices or part['path'] in seen_paths:
+                raise ValueError('Graph disks must have distinct retained identities')
+            if Path(source['path']).stat().st_size!=source['bytes'] or Path(part['path']).stat().st_size!=part['bytes']:
+                raise ValueError('Graph disk capacity changed')
+            seen_paths.add(part['path']);seen_devices.update((device,origin))
+            intervals=[]
+            for kind in (7,8):
+                rows=[row for row in layout if row['kind']==kind and row['path']==str(Path(part['path']).resolve())]
+                if len(rows)!=1:raise ValueError('Each graph part must have its own descriptor')
+                row=rows[0];span=part['parts'][str(kind)];offset=span['offset'];size=span['bytes']
+                if row['physical'] or offset<512 or offset%512 or size<=0 or offset+size>part['bytes']:
+                    raise ValueError('Graph part exceeds its actual metadata disk')
+                if any(offset<end and start<offset+size for start,end in intervals):raise ValueError('Graph parts overlap')
+                intervals.append((offset,offset+size))
+                row.update(device=device,bytes=size,source_device=origin if kind==8 else 0,
+                           component_sector=offset//512,component_crc=span['crc32'])
+        if sum(row['kind'] in (7,8) for row in layout)!=2*len(external_graphs):raise ValueError('Unbound graph descriptor')
+    dynamic=external_graphs is not None
+    arena_start=32+len(layout)*40 if dynamic else 344
+    header_bytes=((arena_start+len(arenas)*24+511)//512)*512 if dynamic else 512
+    if header_bytes>0xffffffff or len(layout)>0xffffffff or len(arenas)>0xffffffff:raise ValueError('Boot descriptor is too large')
     arenas = [list(a) for a in arenas]
     cached = json.loads(metadata.read_text()) if metadata.exists() else None
     old_disk = Path(cached.get("disk", output / "image.raw")) if cached else None
     keys = ("kind", "physical", "bytes", "path", "device", "source_device", "component_sector", "component_crc")
     reusable = (
         cached
+        and cached.get("dynamic",False)==dynamic
         and cached.get("arenas") == arenas
         and old_disk.is_file()
         and [{k: r.get(k) for k in keys} for r in cached["segments"]]
@@ -116,12 +146,14 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
             raise ValueError(
                 "--code-only refused: missing or stale disk inputs; run ./modelos build"
             )
-        header = bytearray(512)
+        header = bytearray(header_bytes)
         struct.pack_into(
-            "<8sIIII", header, 0, b"MOSGPU01", 4 if external_parts else 3 if source_disks else 2 if native_disks else 1, 0, len(layout), len(arenas)
+            "<8sIIII", header, 0, b"MOSGPU01", 5 if dynamic else 4 if external_parts else 3 if source_disks else 2 if native_disks else 1, 0, len(layout), len(arenas)
         )
-        if len(layout) > 8 or len(arenas) > 6:
+        if not dynamic and (len(layout) > 8 or len(arenas) > 6):
             raise ValueError("MOSGPU01 descriptor capacity exceeded")
+        if dynamic:struct.pack_into('<II',header,24,header_bytes,40)
+        record_start=32 if dynamic else 24
         producer_commit = subprocess.check_output(
             [
                 "git",
@@ -138,10 +170,10 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
             temporary = Path(stream.name)
             try:
                 stream.write(header)
-                sector = 1
+                sector = header_bytes//512
                 for index, row in enumerate(layout):
                     if row.get('device'):
-                        struct.pack_into('<IIQQQII', header, 24+index*40,
+                        struct.pack_into('<IIQQQII', header, record_start+index*40,
                             row['kind'], row['device'], 0, row['bytes'], row.get('component_sector',0), row.get('component_crc',0), row.get('source_device',0))
                         row['sector'] = row.get('component_sector',0)
                         continue
@@ -160,7 +192,7 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
                     struct.pack_into(
                         "<IIQQQII",
                         header,
-                        24 + index * 40,
+                        record_start + index * 40,
                         row["kind"],
                         0,
                         row["physical"],
@@ -173,7 +205,7 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
                     sector += (row["bytes"] + 511) // 512
                 for index, (pa, size, kind) in enumerate(arenas):
                     struct.pack_into(
-                        "<QQII", header, 344 + index * 24, pa, size, kind, 0
+                        "<QQII", header, arena_start + index * 24, pa, size, kind, 0
                     )
                 struct.pack_into("<I", header, 12, zlib.crc32(header))
                 stream.seek(0)
@@ -191,6 +223,7 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
         superseded.append(str(old_disk))
     data = dict(
         segments=layout, arenas=arenas, disk=str(disk), producer_commit=producer_commit,
+        dynamic=dynamic, header_bytes=header_bytes,
         superseded=list(dict.fromkeys(superseded)),
     )
     next_metadata = output / "image.next.json"

@@ -1,35 +1,16 @@
-# models
+# Models
 
-Architecture adapters live in one directory each; mod.rs is their registry.
-They consume the public os/image interface. qwen3/ owns its tensor semantics,
-which are checked against the selected Image at activation.
+Architecture adapters consume the public Image interface. Qwen3 validates its
+named tensors against the selected Native Image. Flash borrows the original
+Graph directory, Program modules, weights, Live and Expert records. Dimensions,
+vocabulary, context, layers and state layouts come from those Images.
 
-One catalog TOML describes each model for its Image producer, giving the
-checkpoint identity and serving geometry. Those facts travel in the Image;
-the OS reads them at activation.
+The catalog records model identities and producer selections. Native checkpoint
+producers embed their declared serving envelope in each Image; the Flash
+catalog identifies the existing opaque graph Image without repeating its
+geometry. Weights stay outside this checkout and the system boot Image.
 
-```toml
-[catalog/qwen3-0.6b.toml]
-name = "Qwen3-0.6B"
-key = 1
-architecture = "qwen3"
-source = "Qwen/Qwen3-0.6B"
-
-[serving]
-batch = 128
-context = 8192
-```
-
-`key` is the number the image and the request route carry; `source` is the
-upstream identity the weights came from, not a path. Dimensions and tensor
-geometry are read from the checkpoint's own configuration, so a catalog entry
-records what serving needs to know and nothing the checkpoint already says.
-
-The **weights are not here**. They are large local inputs named by
-`paths.toml` (for example `{models}/strata-resident/iq3_s/...`), because a
-checkpoint is tens of gigabytes and several scenes share one copy. A catalog
-file says which model a path is, not where it is.
-
-`serve/build.py` takes the catalog (or `serve/image/inputs.json`'s `catalog`
-key) and bakes the descriptions into the image; the owned description is
-verified at bind time before Expert memory is admitted.
+The canonical tools/build.py attaches selected immutable model disks. It builds
+the sole Rust runtime without baking model facts, C tables or device programs.
+Activation/Step submission and retirement are owned by Engine. Binding and CPU
+command checks are not evidence of a new boot, GPU arithmetic or serving output.

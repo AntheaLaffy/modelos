@@ -42,6 +42,7 @@ def native_images(inputs):
 def graph_images(inputs,native):
     """Attach existing immutable Image disks; never regenerate a C data table."""
     from serve.image.flash_parts import source_identity
+    from serve.image.model_disk import device_name
     result=[]
     for row in inputs.get("graph_models",[]):
         parts=json.loads(Path(row["parts_manifest"]).read_text())
@@ -52,11 +53,9 @@ def graph_images(inputs,native):
         if path.stat().st_size!=parts["bytes"] or path.resolve()==Path(weight["path"]).resolve():
             raise ValueError("Graph cold parts must be their own bounded disk")
         ordinal=len(native)+len(result)*2
-        source=dict(path=weight["path"],bytes=weight["bytes"],device="vd"+chr(ord("a")+ordinal))
-        parts=dict(parts,device="vd"+chr(ord("a")+ordinal+1),source=source)
+        source=dict(path=weight["path"],bytes=weight["bytes"],device=device_name(ordinal))
+        parts=dict(parts,device=device_name(ordinal+1),source=source)
         result.append(dict(source,parts_disk=parts))
-    if len(result)>1:
-        raise ValueError("Boot descriptor currently admits one graph Image; runtime Instances are independent")
     # Former offload_* fields describe a producer, not a validated model disk.
     # A model producer publishes its Image first; the build only attaches it.
     if inputs.get("offload_data") and not result:
@@ -73,14 +72,10 @@ def image(build,inputs,rows,tokenizer,graphs):
     segments=[(1,0x300000000,tokenizer),(4,base,plan)]
     native=[r["disk"] for r in rows]
     segments.extend((6,0,Path(r["path"])) for r in native)
-    source_disks={};external_parts={};disks=list(native)
+    disks=list(native)
     for graph in graphs:
         parts=graph["parts_disk"]
-        source={k:graph[k] for k in ("path","bytes","device")}
-        source_disks[8]=source
-        for kind in (7,8):
-            segments.append((kind,0,Path(parts["path"])))
-            external_parts[kind]=dict(parts,part=parts["parts"][str(kind)])
+        for kind in (7,8):segments.append((kind,0,Path(parts["path"])))
         disks.extend([graph,parts])
     arenas=inputs["boot_arenas"]
     occupied=[pa+count for pa,count,_ in arenas]
@@ -88,7 +83,7 @@ def image(build,inputs,rows,tokenizer,graphs):
     high=max(occupied)
     required=required_memory_mib(high,inputs.get("role_memory_mib"))
     disk=prepare(build,paths["images"],segments,arenas,external_natives=native,
-        source_disks=source_disks,external_parts=external_parts)
+        external_graphs=graphs)
     cleanup=retire_superseded(build,output_locked=True)
     return dict(disk=str(disk),model_disks=disks,required_memory_mib=required,
         boot_physical_end=high,image_cleanup=cleanup,bringup_component=boot)
