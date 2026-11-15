@@ -27,12 +27,9 @@ const RESET: i32 = -104;
 /// outside this module, so under `test` the calls go through those names.
 #[cfg(not(test))]
 mod device {
-    pub unsafe fn poll()      {super::device::poll()}
-    pub unsafe fn flush()     {super::device::flush()}
-    pub unsafe fn tx_ready() -> i32 {super::device::tx_ready()}
-    pub unsafe fn tx_acquire(bytes: usize) -> *mut u8 {crate::nic::tx_acquire(bytes)}
-    pub unsafe fn tx_commit(bytes: usize) -> i32 {crate::nic::tx_commit(bytes)}
-    pub unsafe fn receive(out: &mut [u8]) -> i32 {crate::nic::receive(out)}
+    // Re-exports, not wrappers: a wrapper body is one more place to write the
+    // wrong path, and a self-call there is legal Rust with no warning.
+    pub use crate::nic::{flush, poll, receive, tx_acquire, tx_commit, tx_ready};
 }
 #[cfg(test)]
 mod device {
