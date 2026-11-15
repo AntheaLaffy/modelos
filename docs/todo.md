@@ -38,6 +38,31 @@ The operator: "你去直接停下来所有的. 把 c 直接删除到 tmp 里面.
   - no SHA;
   - no optimization or timing until the design is implemented and reviewed clean.
 
+**Architecture review, 00 UTC on 11-15** (`/workspaces/.agent-state/lanes/REVIEW/review-2026-11-15T00.md`). With the C gone, the Rust runtime is a set of libraries with no entry that runs:
+- `kernel/role/runtime.rs` only re-exports `modelos_core`;
+- `head.S` calls `start_kernel` and `role_fault`, and Rust defines neither;
+- 62 of the 76 `extern "C"` symbols Rust declares are defined nowhere;
+- none of A to E is done.
+
+The coordinator deleted the review's items 1 and 4, which need nothing first: 59 files of tests, fixtures and probes of the moved C, plus runtime Rust that nothing built (`os/engine/role/`, `kernel/role/{gpu,capacity,training}.rs`, `serve/hw/runtime/`, `serve/offload/image-moves.rs`). The rest, by owner:
+- **`flash`**:
+  - item 5, one owner loop with the entry `head.S` needs: fold `os/server/owner.rs`, `os/engine/drive.rs`, `os/engine/owner.rs` and `registry` into `os/engine`, define `start_kernel` and `role_fault`, and replace the 34 undefined `mos_engine_instance_*` with Rust calls into `models/`;
+  - item 6, one Step representation;
+  - item 9, rename the strata symbols;
+  - item 10, call `route` and `batch` from the Rust owner, and add `fill`, `observe` and `plan`;
+  - item 11, runlist priorities, compute preemption and a runlist per copy engine, and put the semaphores to use;
+  - move `kernel/role/wait.rs` into `os/platform`, so that UMWAIT is built into the runtime;
+  - move `serve/net` to `os/dev/nic`;
+  - item 12, move `os/objects.rs` and `os/training.rs` into `os/engine`.
+- **`codex`**:
+  - item 2, take apart the `serve/gpu-native` shell crate: tests of `models/qwen3/native` move to `tests/`, the rest goes;
+  - item 3, one capture tool;
+  - item 7, model facts from the Image, a Flash catalog entry, and no single-graph limit in `tools/build.py`;
+  - item 8, dependency direction: shared types sit where `os/dev` can depend on them;
+  - item 11, put the faults, access counters and BAR to use in the owner loop;
+  - the model side of item 5: Step builders in `models/flash` and `models/qwen3`.
+
+
 ## Before any optimization: correct architecture, clean code (21:10 UTC on 11-14, quotes 285 and 286)
 The operator asked: "代码和功能咋样了? 要不要清理? review 了设计混乱程度和 match 吗". Then: "我们是不是有定时跑的任务? 也要审查软件架构和代码质量? 开始优化之前必须确保架构正确, 代码干净, 清理掉不用的".
 
