@@ -185,6 +185,10 @@ pub unsafe fn create_image(
     #[cfg(feature = "kernel")]
     if let Ok(directory) = crate::image::Directory::parse(directory) {
         if let Ok(Some(text)) = directory.part(crate::image::Part::Tokenizer) {
+            // The component is `std`, so it allocates through the role's own
+            // heap, and the heap takes its share of RAM before the first
+            // allocation happens.
+            crate::platform::text::reserve_heap().map_err(|_| -12)?;
             crate::platform::text::init(text, crate::engine::sched::MIN_CONNECTIONS, 1)
                 .map_err(|_| -22)?;
         }

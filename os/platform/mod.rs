@@ -26,6 +26,9 @@ pub mod nic;
 /// process and is reached through `os/server/text`.
 #[cfg(feature = "kernel")]
 pub mod text;
+/// The C library surface a `std` staticlib names, at plain `extern "C"` names.
+#[cfg(feature = "kernel")]
+pub mod support;
 pub mod wait;
 
 /// One actual CPU MMIO mapper shared by NIC, NVMe and GPU resource factories.

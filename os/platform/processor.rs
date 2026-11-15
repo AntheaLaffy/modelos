@@ -262,6 +262,36 @@ pub unsafe extern "C" fn role_core_init(slot: u32) {
     apic_write(LAPIC_SPURIOUS, 0x1ff);
     apic_write(0x350, if slot != 0 { 0x1_0000 } else { 0x7_0000 });
     apic_write(0x360, 0x400);
+    // The text component is built over `std`, whose thread-locals the
+    // compiler reaches through `FS:`. One core runs one thread, so `FS` points
+    // at the initial values in `.tdata` for the life of the boot; there is no
+    // thread switch to move it.
+    set_thread_pointer();
+}
+
+/// Point `FS` at the Image's thread-local block.
+///
+/// `IA32_FS_BASE` is the whole of it: Rust's TLS model on x86-64 is one
+/// offset from `FS`, so the base is the block's own address. `.tdata` holds
+/// the initialized values and `.tbss` the zeroed tail the linker script
+/// places after it.
+///
+/// # Safety
+/// Once per core, after the GDT is loaded, before anything touches a
+/// thread-local.
+unsafe fn set_thread_pointer() {
+    extern "C" {
+        static __tdata_start: u8;
+    }
+    const FS_BASE: u32 = 0xc000_0100;
+    let base = core::ptr::addr_of!(__tdata_start) as u64;
+    core::arch::asm!(
+        "wrmsr",
+        in("ecx") FS_BASE,
+        in("eax") base as u32,
+        in("edx") (base >> 32) as u32,
+        options(nostack, preserves_flags),
+    );
 }
 
 /// `role_start_aps`: calibrate the TSC, then wake every other core and park it.

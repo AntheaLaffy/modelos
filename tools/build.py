@@ -219,17 +219,44 @@ def main():
         #
         # The text crate is `std`, so it carries its own copy of `core` and of
         # the compiler builtins - 221 symbols the core archive also defines.
-        # Both archives merge into the one runtime object the Kbuild names, so
-        # the kernel link sees one definition of each and `obj-y` stays one
-        # object; the first definition of a builtin wins, which is the same
-        # one the role already used.
-        # The text archive is pulled, not wholly kept: `mos_text_*` are roots
-        # the role references, and keeping the whole archive would drag in
+        # One object holds both archives, which is what keeps `obj-y` at one
+        # object and lets the first definition of a builtin win, the same one
+        # the role already used. The merge is also required: separate objects
+        # are refused by the `vmlinux.o` stage over the second copy of
+        # `__rust_probestack`, before the final link that would allow it.
+        #
+        # A script, because `ld.lld -r` without one drops `SHF_TLS` from the
+        # sections it merges while keeping the `STT_TLS` symbols, and the
+        # final link then refuses the object.
+        script = build/"init/modelos_role/tls.lds"
+        script.write_text(
+            "SECTIONS {\n"
+            " .tdata : { *(.tdata .tdata.*) }\n"
+            " .tbss : { *(.tbss .tbss.*) *(.tls_common) }\n"
+            "}\n")
+        # The text archive is pulled, not kept whole: its `mos_text_*` are the
+        # only members the runtime references, and keeping all of it drags in
         # compiler-builtin bodies (`fma`) that objtool cannot decode and
-        # nothing calls.
-        subprocess.run([str(linker),"-r","--whole-archive",str(archive),
-            "--no-whole-archive",str(text_archive),"--allow-multiple-definition",
-            "-o",str(out)],check=True)
+        # nothing calls. `-u` names the roots, because the reference from the
+        # runtime object is resolved in this same merge.
+        subprocess.run([str(linker),"-r","--script",str(script),
+            "--whole-archive",str(archive),"--no-whole-archive",
+            "-u","mos_text_init","-u","mos_text_http_event","-u","mos_text_http_prepare",
+            "-u","mos_text_http_adopt","-u","mos_text_http_available","-u","mos_text_http_drop",
+            str(text_archive),"--allow-multiple-definition","-o",str(out)],check=True)
+        # The text crate keeps its own copy of `core` and of the compiler
+        # builtins, so its object and the runtime's define the same symbols;
+        # they meet in the kernel link, which is told to keep the first.
+        # TLS needs a script here: `ld.lld -r` without one drops `SHF_TLS`
+        # from what it merges while keeping the `STT_TLS` symbols, and the
+        # final link then refuses the object.
+        script = build/"init/modelos_role/tls.lds"
+        script.write_text(
+            "SECTIONS {\n"
+            " .tdata : { *(.tdata .tdata.*) }\n"
+            " .tbss : { *(.tbss .tbss.*) *(.tls_common) }\n"
+            "}\n")
+
         record.update(pass_=True,archive=metadata(archive),object=metadata(out),
             models=[r["disk"] for r in rows],graphs=graphs,
             boundary="Rust archive only; no linked kernel, boot, device or serving qualification")
