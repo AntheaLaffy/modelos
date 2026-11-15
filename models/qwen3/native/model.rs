@@ -223,7 +223,7 @@ impl Lora<'_> {
                 return Err(Error::Invalid);
             }
         }
-        for l in &self.layers {
+        for l in self.layers {
             for (p, bytes) in [
                 (l.a_q, 262144),
                 (l.a_v, 262144),
