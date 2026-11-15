@@ -13,7 +13,9 @@ Fenced publications remain available even if a later post refuses.
 channel, immutable Work, readback and Commit. `CpuQueue`, `CpuDevice` and Worker
 provide the CPU role contract; production math remains in its upstream objects.
 `owner/` owns charged Instance lifetime metadata. Memory owns objects, version
-and reuse; devices own DMA/fences; model builders own operands and math.
+and reuse; devices own DMA/fences; model adapters in `models` own operands, compilation and math.
+The engine retains the generic Instance handoff; Qwen input/compiler storage
+is `models::qwen3::execution`, with no compatibility module in the engine.
 
 ```sh
 CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo cargo test --manifest-path os/Cargo.toml --lib engine::owner_loop::tests

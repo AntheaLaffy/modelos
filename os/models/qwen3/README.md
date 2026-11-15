@@ -2,7 +2,9 @@
 
 `Model` binds the admitted Native Image's tensors, dimensions and original
 Programs. Its program methods compose current live arguments into the shared
-GPU recorder. It contains no allocator, scheduler, transport or owner loop.
+GPU recorder. `execution::Binding` retains Qwen inputs, original compiler storage and
+readback for the common Step engine. The engine owns Instance activation
+and scheduling; no model-specific execution loop lives here.
 
 `native::workspace::WorkspaceLayout` sizes scratch from that Image and builds
 Forward data from actual normalized Work and original layer/KV addresses.
@@ -18,4 +20,5 @@ Run the `qwen_native_program` single-request128 case with Cargo via
 `os/Cargo.toml` and the canonical `/workspaces/core/mtp-build/cargo` target.
 It covers original modules and automatic prefill→decode through the actual
 Instance; arithmetic, MMU and device completion there are CPU-emulated.
-Physical model output still requires the real guest request/reference receipt.
+The retained `native-model-r10` receipt qualifies one original 128/128 GPU
+request; this source relocation adds no physical result.

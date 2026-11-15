@@ -117,7 +117,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     assert_eq!(step.status(), Status::Running);
     assert_eq!(r.version(), initial);
     assert_eq!(
-        unsafe { modelos_core::engine::model::commit_kv_for_step(&step, &r, &[10, 11, 12], 2) },
+        unsafe { modelos_core::models::qwen3::execution::commit_kv_for_step(&step, &r, &[10, 11, 12], 2) },
         Err(modelos_core::Error::State)
     );
     assert_eq!(r.version(), initial);
@@ -136,7 +136,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     );
     assert_eq!(r.version(), initial);
     assert_eq!(r.writer(), Some(81));
-    unsafe { modelos_core::engine::model::commit_kv_for_step(&step, &r, &[10, 11, 12], 2) }
+    unsafe { modelos_core::models::qwen3::execution::commit_kv_for_step(&step, &r, &[10, 11, 12], 2) }
         .unwrap();
     assert_eq!((r.version().position, r.version().history), (2, [10, 11]));
     assert_eq!(r.begin_write(82, 3, 1), Err(Error::Stale));
@@ -159,7 +159,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     assert_eq!(cancelled.post_ready(&mut [&mut device]), Ok(1));
     cancelled.cancel();
     assert_eq!(
-        unsafe { modelos_core::engine::model::abort_kv_for_step(&cancelled, &r) },
+        unsafe { modelos_core::models::qwen3::execution::abort_kv_for_step(&cancelled, &r) },
         Err(modelos_core::Error::State)
     );
     assert_eq!(r.version(), before);
@@ -170,10 +170,10 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
         .unwrap();
     assert_eq!(cancelled.status(), Status::Cancelled);
     assert_eq!(
-        unsafe { modelos_core::engine::model::commit_kv_for_step(&cancelled, &r, &[12, 13], 2) },
+        unsafe { modelos_core::models::qwen3::execution::commit_kv_for_step(&cancelled, &r, &[12, 13], 2) },
         Err(modelos_core::Error::State)
     );
-    unsafe { modelos_core::engine::model::abort_kv_for_step(&cancelled, &r) }.unwrap();
+    unsafe { modelos_core::models::qwen3::execution::abort_kv_for_step(&cancelled, &r) }.unwrap();
     assert_eq!(r.version(), before);
     assert_eq!(unsafe { r.abort_after_fence(83) }, Err(Error::Stale));
     pool.release(&mut m, r).ok().unwrap();

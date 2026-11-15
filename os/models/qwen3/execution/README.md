@@ -1,4 +1,4 @@
-# Retained model compiler
+# Qwen3 execution adapter
 
 `Binding::after_activation` admits original code/tensors, real mappings,
 charged command storage, coherent readback, private prompts/KV and Channel.
@@ -21,4 +21,5 @@ Run `qwen_native_program`'s single-request128 Cargo case via `os/Cargo.toml`
 with the canonical Cargo target. It exercises actual Instance admission,
 automatic prefill→decode, prompt ownership and metadata, with emulated device
 math/fences. Actual guest `native-acceptance-r1` qualifies resource binding;
-the automatic model round and arithmetic require their own physical receipt.
+the pre-move `native-model-r10` receipt qualifies one exact original 128/128
+GPU request. The CPU case is not a second physical qualification.

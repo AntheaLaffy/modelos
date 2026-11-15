@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Retained model compiler resources on the ONE Engine/Step/GpuDevice path.
+//! Qwen3 compiler resources on the one Engine/Step/GpuDevice path.
 //! No allocator, IO loop, fake activation or model-specific GPU implementation.
 use crate::{
     gpu::{
@@ -156,6 +156,11 @@ pub struct ProgramInfo {
     pub copies: u32,
 }
 impl<'a> Binding<'a> {
+    /// The exact completed activation Step retained with this binding.
+    pub(crate) fn activation_id(&self) -> u64 {
+        self.activation_id
+    }
+
     /// # Safety
     /// activation initialized THESE exact code/weights/state/local/input and
     /// channel resources, including actual device/MMU fences. queue_id is
@@ -363,6 +368,13 @@ impl Compiler<'_> {
     }
 }
 impl<'a> Native<'a> {
+    /// Recover the original binding if Instance admission refuses a fresh load.
+    /// This path has not prepared or submitted any model Program.
+    pub(crate) fn into_binding(self, activation_id: u64) -> Binding<'a> {
+        debug_assert!(self.current.is_none());
+        Binding { activation_id, queue_id: self.queue_id, device: self.device, compiler: self.compiler }
+    }
+
     pub(crate) fn validate_image(&self, image: &Image) -> Result<()> {
         self.compiler.validate_image(image)
     }
@@ -756,68 +768,6 @@ impl<'a> Native<'a> {
     }
 }
 
-/// Serialized owner data port over the existing Instance and native compiler.
-impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
-    /// Deliver actual fenced model resources to THIS registered Image Instance.
-    /// Readiness follows the exact same activation Step used to admit Binding;
-    /// parsing/registering metadata alone cannot reach this boundary. Failure
-    /// returns the original resource owner so its recovery remains reachable.
-    pub fn bind_model_activation(
-        &mut self,
-        binding: Binding<'a>,
-        step: &dyn ActivationStep,
-    ) -> core::result::Result<(), (Error, Binding<'a>)> {
-        if self.state() != crate::InstanceState::Activating
-            || self.step_in_flight()
-            || !self.engine.can_bind_model()
-            || step.activation_id() != binding.activation_id
-            || !step.activation_batch_empty()
-            || step.activation_state() != ActivationState::Complete
-        {
-            return Err((Error::State, binding));
-        }
-        let activation_id = binding.activation_id;
-        let native = match binding.load(self.image()) {
-            Ok(native) => native,
-            Err(pair) => return Err(pair),
-        };
-        if let Err(error) = self.complete_activation(step) {
-            // Binding::load creates a fresh Device and no current Program;
-            // it has submitted no Op and is safe to return without a fence.
-            let Native {
-                queue_id,
-                device,
-                compiler,
-                current,
-            } = native;
-            debug_assert!(current.is_none());
-            return Err((
-                error,
-                Binding {
-                    activation_id,
-                    queue_id,
-                    device,
-                    compiler,
-                },
-            ));
-        }
-        self.engine.mixed = native.mixed();
-        self.engine.native = Some(native);
-        Ok(())
-    }
-
-    /// Queue original model arguments for the next scheduler-selected Step.
-    /// The adapter compares exact normalized Work before publishing a Program.
-    /// # Safety
-    /// Same initialized operands and retain-through-drain contract as
-    /// ModelGpu::queue_round. This is called by the one owner between Steps.
-    pub unsafe fn queue_model_round(&mut self, round: Round<'a>) -> Result<()> {
-        if self.step_in_flight() {
-            return Err(Error::State);
-        }
-        self.engine.queue_round(round)
-    }
-}
 
 fn kv_error(error: crate::memory::Error) -> Error {
     match error {

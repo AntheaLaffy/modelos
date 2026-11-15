@@ -4,7 +4,7 @@
 //! their own real MMU fences. No new GPU packet, Step or owner loop is invented.
 use super::resources::Resources;
 use crate::{
-    engine::model::{Binding, NativeRounds},
+    models::qwen3::execution::{Binding, NativeRounds},
     gpu::{checkpoint::MappedRange, execution::Flight, page_tables::Mapping, program::Storage},
     memory::{Kind, ObjectId, Tier},
     models::qwen3::{

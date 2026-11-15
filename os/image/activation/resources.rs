@@ -4,7 +4,6 @@
 use super::code::Code;
 use crate::{
     engine::{
-        model::{Inputs, InputsLayout, NativeInputs, Readback},
         Device, Node, Op, Status, Step,
     },
     gpu::{
@@ -22,6 +21,7 @@ use crate::{
         Kind, ObjectId, Tier,
     },
     models::qwen3::{
+        execution::{Inputs, InputsLayout, NativeInputs, Readback},
         program::{activation::Uploaded, Entry, Function, Registry},
         Model,
     },

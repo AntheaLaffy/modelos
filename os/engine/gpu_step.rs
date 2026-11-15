@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Instance model binding and per-round compilation through ONE native Device.
-use crate::engine::model::{Binding, Native, ProgramInfo, Round};
+use crate::models::qwen3::execution::{Binding, Native, ProgramInfo, Round};
 use crate::{
     step::{Device, Status, Step},
-    Error, Phase, Result, Work,
+    ActivationState, ActivationStep, Error, Phase, Result, Work,
 };
 
 /// One Instance's model binding and the Step each round compiles through the
@@ -219,5 +219,53 @@ impl<'a> Gpu<'a> {
 impl Default for Gpu<'_> {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Serialized owner data port over the existing Instance and native compiler.
+impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
+    /// Deliver actual fenced model resources to THIS registered Image Instance.
+    /// Readiness follows the exact same activation Step used to admit Binding;
+    /// parsing/registering metadata alone cannot reach this boundary. Failure
+    /// returns the original resource owner so its recovery remains reachable.
+    pub fn bind_model_activation(
+        &mut self,
+        binding: Binding<'a>,
+        step: &dyn ActivationStep,
+    ) -> core::result::Result<(), (Error, Binding<'a>)> {
+        if self.state() != crate::InstanceState::Activating
+            || self.step_in_flight()
+            || !self.engine.can_bind_model()
+            || step.activation_id() != binding.activation_id()
+            || !step.activation_batch_empty()
+            || step.activation_state() != ActivationState::Complete
+        {
+            return Err((Error::State, binding));
+        }
+        let activation_id = binding.activation_id();
+        let native = match binding.load(self.image()) {
+            Ok(native) => native,
+            Err(pair) => return Err(pair),
+        };
+        if let Err(error) = self.complete_activation(step) {
+            // Binding::load creates a fresh Device and no current Program;
+            // it has submitted no Op and is safe to return without a fence.
+            return Err((error, native.into_binding(activation_id)));
+        }
+        self.engine.mixed = native.mixed();
+        self.engine.native = Some(native);
+        Ok(())
+    }
+
+    /// Queue original model arguments for the next scheduler-selected Step.
+    /// The adapter compares exact normalized Work before publishing a Program.
+    /// # Safety
+    /// Same initialized operands and retain-through-drain contract as
+    /// ModelGpu::queue_round. This is called by the one owner between Steps.
+    pub unsafe fn queue_model_round(&mut self, round: Round<'a>) -> Result<()> {
+        if self.step_in_flight() {
+            return Err(Error::State);
+        }
+        self.engine.queue_round(round)
     }
 }

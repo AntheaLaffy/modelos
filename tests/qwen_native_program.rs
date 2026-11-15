@@ -520,7 +520,7 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
         .unwrap()
     };
     let input_arena_layout =
-        modelos_core::engine::model::InputsLayout::new(facts.sequence, facts.batch as usize)
+        modelos_core::models::qwen3::execution::InputsLayout::new(facts.sequence, facts.batch as usize)
             .unwrap();
     let prompt_bytes = input_arena_layout.bytes;
     let prompt_map = owner.map_in(memory::Tier::Ram, 0xc000000000, prompt_bytes as u64);
@@ -532,7 +532,7 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
         unsafe { memory::state::kv::PoolSource::after_pool_init(&mut owner.memory, &mut kv_pool) }
             .unwrap();
     let inputs = unsafe {
-        modelos_core::engine::model::Inputs::after_mapping(
+        modelos_core::models::qwen3::execution::Inputs::after_mapping(
             MappedRange::new(&prompt_map, 0, prompt_bytes as u64).unwrap(),
             &mut prompt_cells,
             facts.sequence,
@@ -564,7 +564,7 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
         })
         .collect();
     let native_inputs = unsafe {
-        modelos_core::engine::model::NativeInputs::after_mapping(
+        modelos_core::models::qwen3::execution::NativeInputs::after_mapping(
             MappedRange::new(&input_map, 0, input_layout.bytes).unwrap(),
             &input_cells,
             &kv_map,
@@ -574,14 +574,14 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
     retained.push(&input_map);
     let activation = model_owner::activation();
     let readback = unsafe {
-        modelos_core::engine::model::Readback::after_mapping(
+        modelos_core::models::qwen3::execution::Readback::after_mapping(
             MappedRange::new(&token_map, 0, u64::from(facts.batch) * 8).unwrap(),
             &token_cells,
         )
     }
     .unwrap();
     let binding = unsafe {
-        modelos_core::engine::model::Binding::after_activation(
+        modelos_core::models::qwen3::execution::Binding::after_activation(
             &activation,
             channel_for_owner(),
             37, // Synthetic fixture ID; production supplies the OS/runlist ID.
@@ -603,19 +603,19 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
     let generated_forward = UnsafeCell::new(None);
     let mut generated_last = vec![0;facts.batch as usize];
     let binding = if automatic {
-        let rounds = unsafe { modelos_core::engine::model::NativeRounds::after_mapping(
+        let rounds = unsafe { modelos_core::models::qwen3::execution::NativeRounds::after_mapping(
             &model, registry, MappedRange::new(&work_map,0,work_map.bytes()).unwrap(),
             &layers, &native_inputs, &generated_forward, &mut generated_last, kv_slots as u32, 1) }.unwrap();
         binding.with_native_rounds(rounds).ok().unwrap()
     } else { binding };
-    let round = modelos_core::engine::model::Round {
+    let round = modelos_core::models::qwen3::execution::Round {
         phase: if phase == 1 {
             modelos_core::Phase::Decode
         } else {
             modelos_core::Phase::Prefill
         },
         work: &work,
-        plan: modelos_core::engine::model::Plan::Native {
+        plan: modelos_core::models::qwen3::execution::Plan::Native {
             forward: &f,
             last_rows: &last,
             sample,

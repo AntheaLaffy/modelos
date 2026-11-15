@@ -2,9 +2,9 @@
 //! Actual Engine load/compiler/Step/Channel path; flags/results are emulated.
 use modelos_core::{
     engine::{
-        model::{Binding, Round},
         CpuKernels, CpuQueue, ModelGpu,
     },
+    models::qwen3::execution::{Binding, Round},
     step::{Device, Node, Op, Producer, Release, Rows, Step},
     Engine, Error, Image, Work,
 };
@@ -69,8 +69,8 @@ pub fn drive_with_rejected<'a>(
     rejected: &[Round<'a>],
 ) {
     let sampled = match round.plan {
-        modelos_core::engine::model::Plan::Native { sample, .. } => sample,
-        modelos_core::engine::model::Plan::Vllm { greedy, .. } => greedy.is_some(),
+        modelos_core::models::qwen3::execution::Plan::Native { sample, .. } => sample,
+        modelos_core::models::qwen3::execution::Plan::Vllm { greedy, .. } => greedy.is_some(),
     };
     if sampled
         && round.phase == modelos_core::Phase::Prefill
@@ -99,8 +99,8 @@ pub fn drive_with_rejected<'a>(
     assert_eq!(gpu.channel(), 37);
     unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
     let hidden = match round.plan {
-        modelos_core::engine::model::Plan::Native { sample, .. } => !sample,
-        modelos_core::engine::model::Plan::Vllm { greedy, .. } => greedy.is_none(),
+        modelos_core::models::qwen3::execution::Plan::Native { sample, .. } => !sample,
+        modelos_core::models::qwen3::execution::Plan::Vllm { greedy, .. } => greedy.is_none(),
     };
     let mut scheduled = round.work.to_vec();
     let quantum = round.work.iter().map(|w| w.count).max().unwrap();
@@ -163,23 +163,23 @@ pub fn drive_with_rejected<'a>(
     if !hidden {
         let mut no_sample = round;
         no_sample.plan = match round.plan {
-            modelos_core::engine::model::Plan::Native {
+            modelos_core::models::qwen3::execution::Plan::Native {
                 forward,
                 last_rows,
                 inputs,
                 ..
-            } => modelos_core::engine::model::Plan::Native {
+            } => modelos_core::models::qwen3::execution::Plan::Native {
                 forward,
                 last_rows,
                 sample: false,
                 inputs,
             },
-            modelos_core::engine::model::Plan::Vllm {
+            modelos_core::models::qwen3::execution::Plan::Vllm {
                 forward,
                 packed,
                 inputs,
                 ..
-            } => modelos_core::engine::model::Plan::Vllm {
+            } => modelos_core::models::qwen3::execution::Plan::Vllm {
                 forward,
                 greedy: None,
                 packed,

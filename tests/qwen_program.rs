@@ -580,7 +580,7 @@ fn actual(shape: Shape, sample: bool) {
         .unwrap()
     };
     let input_arena_layout =
-        modelos_core::engine::model::InputsLayout::new(facts.sequence, facts.batch as usize)
+        modelos_core::models::qwen3::execution::InputsLayout::new(facts.sequence, facts.batch as usize)
             .unwrap();
     let prompt_bytes = input_arena_layout.bytes;
     let prompt_map = owner.map_in(memory::Tier::Ram, 0xc000000000, prompt_bytes as u64);
@@ -592,7 +592,7 @@ fn actual(shape: Shape, sample: bool) {
         unsafe { memory::state::kv::PoolSource::after_pool_init(&mut owner.memory, &mut kv_pool) }
             .unwrap();
     let inputs = unsafe {
-        modelos_core::engine::model::Inputs::after_mapping(
+        modelos_core::models::qwen3::execution::Inputs::after_mapping(
             MappedRange::new(&prompt_map, 0, prompt_bytes as u64).unwrap(),
             &mut prompt_cells,
             facts.sequence,
@@ -602,7 +602,7 @@ fn actual(shape: Shape, sample: bool) {
     }
     .unwrap();
     let paged_layout =
-        modelos_core::engine::model::VllmInputLayout::for_shape(shape, facts.layers as usize)
+        modelos_core::models::qwen3::execution::VllmInputLayout::for_shape(shape, facts.layers as usize)
             .unwrap();
     let paged_map = owner.map_in(memory::Tier::Ram, 0xd000000000, paged_layout.bytes as u64);
     let mut paged_words = vec![0u64; paged_layout.bytes.div_ceil(8)];
@@ -619,7 +619,7 @@ fn actual(shape: Shape, sample: bool) {
         })
         .collect();
     let paged_inputs = unsafe {
-        modelos_core::engine::model::VllmInputs::after_mapping(
+        modelos_core::models::qwen3::execution::VllmInputs::after_mapping(
             MappedRange::new(&paged_map, 0, paged_layout.bytes as u64).unwrap(),
             &mut paged_words,
             shape,
@@ -635,7 +635,7 @@ fn actual(shape: Shape, sample: bool) {
     let mut layer_words = vec![0xa5a5a5a5a5a5a5a5u64; paged_layout.bytes.div_ceil(8)];
     let mut missing_words = layer_words.clone();
     let layer_inputs = unsafe {
-        modelos_core::engine::model::VllmInputs::after_mapping(
+        modelos_core::models::qwen3::execution::VllmInputs::after_mapping(
             MappedRange::new(&layer_map, 0, paged_layout.bytes as u64).unwrap(),
             &mut layer_words,
             shape,
@@ -645,7 +645,7 @@ fn actual(shape: Shape, sample: bool) {
     }
     .unwrap();
     let missing_inputs = unsafe {
-        modelos_core::engine::model::VllmInputs::after_mapping(
+        modelos_core::models::qwen3::execution::VllmInputs::after_mapping(
             MappedRange::new(&missing_map, 0, paged_layout.bytes as u64).unwrap(),
             &mut missing_words,
             shape,
@@ -659,14 +659,14 @@ fn actual(shape: Shape, sample: bool) {
     retained.push(&layer_map);
     let activation = model_owner::activation();
     let readback = unsafe {
-        modelos_core::engine::model::Readback::after_mapping(
+        modelos_core::models::qwen3::execution::Readback::after_mapping(
             MappedRange::new(&token_map, 0, u64::from(facts.batch) * 8).unwrap(),
             &token_cells,
         )
     }
     .unwrap();
     let binding = unsafe {
-        modelos_core::engine::model::Binding::after_activation(
+        modelos_core::models::qwen3::execution::Binding::after_activation(
             &activation,
             channel_for_owner(),
             37, // Synthetic fixture ID; production supplies the OS/runlist ID.
@@ -685,14 +685,14 @@ fn actual(shape: Shape, sample: bool) {
         .unwrap()
         .named(model.name().unwrap())
         .unwrap();
-    let round = modelos_core::engine::model::Round {
+    let round = modelos_core::models::qwen3::execution::Round {
         phase: if matches!(shape, Shape::Decode { .. }) {
             modelos_core::Phase::Decode
         } else {
             modelos_core::Phase::Prefill
         },
         work: &work,
-        plan: modelos_core::engine::model::Plan::Vllm {
+        plan: modelos_core::models::qwen3::execution::Plan::Vllm {
             forward: &forward,
             greedy: sample.then_some(&output),
             packed: packed.then_some(count),
@@ -702,8 +702,8 @@ fn actual(shape: Shape, sample: bool) {
     let rejected: Vec<_> = if reject {
         [&layer_inputs, &missing_inputs]
             .into_iter()
-            .map(|inputs| modelos_core::engine::model::Round {
-                plan: modelos_core::engine::model::Plan::Vllm {
+            .map(|inputs| modelos_core::models::qwen3::execution::Round {
+                plan: modelos_core::models::qwen3::execution::Plan::Vllm {
                     forward: &forward,
                     greedy: sample.then_some(&output),
                     packed: packed.then_some(count),

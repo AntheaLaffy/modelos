@@ -20,5 +20,4 @@ pub use worker::enable_role_fpu;
 pub(crate) mod gpu_step;
 pub mod owner;
 
-pub mod model;
 pub use owner::ModelGpu;
