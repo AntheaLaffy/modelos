@@ -212,6 +212,7 @@ fn dynamic_257_real_request_pins_use_the_existing_broker_capacity() {
         .map(|i| pool.reserve(&mut m, handle(i), i + 1, 1, 1).unwrap())
         .collect();
     assert_eq!(pool.token_stats().allocations, 257);
+    assert_eq!(m.objects().count(), 1); // One physical KV Object, not 257 allocators/Objects.
     assert_eq!(pool.token_stats().allocated_bytes, 514);
     assert_eq!(requests[256].slot(0), Ok(513));
     assert!(pool.reserve(&mut m, handle(257), 258, 1, 1).is_err());
@@ -297,4 +298,46 @@ fn model_borrows_real_memory_reservation_and_rejects_pending_or_stale_position()
     assert_eq!(error, Error::Busy); // Mapping lease still owns Object.
     owner.unmap(mapping);
     pool.retire(&mut owner.memory).ok().unwrap();
+}
+
+#[test]
+fn failed_geometry_and_request_admission_allocate_no_hidden_backing() {
+    let mut m = memory();
+    let initial = m.stats(Tier::Vram);
+    for (tokens, granule, bytes) in [
+        (0, 1, 4096),
+        (33, 16, 4096),
+        (32, 0, 4096),
+        (32, 3, 4096),
+        (32, 1, 16),
+    ] {
+        assert!(KvPool::<4>::allocate(&mut m, Tier::Vram, bytes, 4096, tokens, granule).is_err());
+        assert_eq!(m.stats(Tier::Vram), initial);
+        assert_eq!(m.objects().count(), 0);
+    }
+    let mut pool = KvPool::<4>::allocate(&mut m, Tier::Vram, 4096, 4096, 32, 16).unwrap();
+    let before = pool.token_stats();
+    for (h, prompt, output) in [
+        (
+            Handle {
+                slot: 0,
+                generation: 0,
+            },
+            1,
+            1,
+        ),
+        (handle(0), u32::MAX, 1),
+        (handle(0), 32, 1),
+    ] {
+        assert!(pool.reserve(&mut m, h, 1, prompt, output).is_err());
+        assert_eq!(pool.token_stats(), before);
+    }
+    let r = pool.reserve(&mut m, handle(0), 1, 1, 1).unwrap();
+    let mut foreign = ObjectMemory::<16, 32>::new(72);
+    let (error, r) = pool.release(&mut foreign, r).err().unwrap();
+    assert_eq!(error, Error::Stale);
+    assert_eq!(pool.token_stats().allocations, 1);
+    pool.release(&mut m, r).ok().unwrap();
+    pool.retire(&mut m).ok().unwrap();
+    assert_eq!(m.stats(Tier::Vram), initial);
 }
