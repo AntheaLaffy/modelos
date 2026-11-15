@@ -147,7 +147,10 @@ impl<'a> Layer<'a> {
             let expert = experts.get_mut(usize::try_from(binding.argument).map_err(|_| Error::Invalid)?)
                 .ok_or(Error::Invalid)?;
             let count = self.routed_tokens(binding.expert)?;
-            if count != 0 { expert.set_routed_tokens(count)?; }
+            if count != 0 {
+                if expert.tokens() < self.rows as usize { return Err(Error::Invalid); }
+                expert.set_routed_tokens(count)?;
+            }
         }
         let mut queue = CpuQueue::<1>::new();
         let mut kernels = ProductionKernels::new(experts);

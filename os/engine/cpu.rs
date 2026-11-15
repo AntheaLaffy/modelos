@@ -128,6 +128,7 @@ impl<'a> Expert<'a> {
         self.routed_tokens = Some(tokens);
         Ok(())
     }
+    pub fn tokens(&self) -> usize { self.tokens }
     pub fn output(&self) -> &[f32] { &self.output[..self.tokens * self.format.input] }
     pub fn hidden(&self) -> &[f32] { &self.hidden[..self.tokens * self.format.hidden] }
 
