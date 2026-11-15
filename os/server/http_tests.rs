@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: MIT
+extern crate std;
+
+use super::*;
+
+fn head(text: &str) -> (std::vec::Vec<u8>, usize) {
+    let bytes = text.as_bytes().to_vec();
+    let have = bytes.len();
+    (bytes, have)
+}
+
+#[test]
+fn a_generate_head_completes_only_at_the_blank_line() {
+    let (full, have) = head("POST /generate HTTP/1.1\r\nContent-Length: 7\r\n\r\n");
+    assert_eq!(http::head(&full, have - 4, http::HEAD_BYTES), http::Progress::Pending);
+    match http::head(&full, have, http::HEAD_BYTES) {
+        http::Progress::Complete { route, used, body } => {
+            assert_eq!(route, http::Route::Generate(0));
+            assert_eq!(used, have);
+            assert_eq!(body, 7);
+        }
+        other => panic!("expected a complete head, got {:?}", other),
+    }
+}
+
+#[test]
+fn a_routed_generate_carries_the_instance_ordinal() {
+    let (bytes, have) = head("POST /generate/12 HTTP/1.1\r\nContent-Length: 3\r\n\r\n");
+    match http::head(&bytes, have, http::HEAD_BYTES) {
+        http::Progress::Complete { route, body, .. } => {
+            assert_eq!(route, http::Route::Generate(12));
+            assert_eq!(body, 3);
+        }
+        other => panic!("expected a complete head, got {:?}", other),
+    }
+}
+
+#[test]
+fn a_pipelined_request_survives_the_one_before_it() {
+    // `used` must end at the first head so the owner can keep the second.
+    let (bytes, have) =
+        head("GET /modelos_stats HTTP/1.1\r\n\r\nGET /modelos_stats HTTP/1.1\r\n\r\n");
+    match http::head(&bytes, have, http::HEAD_BYTES) {
+        http::Progress::Complete { used, body, .. } => {
+            assert_eq!(body, 0);
+            assert_eq!(used, 31);
+            assert_eq!(&bytes[used..], b"GET /modelos_stats HTTP/1.1\r\n\r\n");
+        }
+        other => panic!("expected a complete head, got {:?}", other),
+    }
+}
+
+#[test]
+fn a_head_that_fills_its_buffer_without_ending_is_invalid() {
+    let bytes = std::vec![b'A'; 8];
+    assert_eq!(http::head(&bytes, 8, 8), http::Progress::Invalid);
+    assert_eq!(http::head(&bytes, 4, 8), http::Progress::Pending);
+}
+
+#[test]
+fn a_control_route_needs_no_body_and_a_doubled_length_is_a_conflict() {
+    let (bytes, have) = head("POST /modelos/control/drain HTTP/1.1\r\nContent-Length: 0\r\n\r\n");
+    match http::head(&bytes, have, http::HEAD_BYTES) {
+        http::Progress::Complete { route, body, .. } => {
+            assert_eq!(route, http::Route::Control);
+            assert_eq!(body, 0);
+        }
+        other => panic!("expected a complete head, got {:?}", other),
+    }
+    let (bytes, have) = head(
+        "POST /generate HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n",
+    );
+    assert_eq!(http::head(&bytes, have, http::HEAD_BYTES), http::Progress::Invalid);
+}
+
+#[test]
+fn transfer_encoding_is_a_framing_conflict_for_the_owner() {
+    let (bytes, have) = head("POST /generate HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n");
+    assert_eq!(http::head(&bytes, have, http::HEAD_BYTES), http::Progress::Invalid);
+}
+
+#[test]
+fn the_profile_and_gpu_path_routes_parse() {
+    let (bytes, have) = head("POST /modelos_profile/kernels HTTP/1.1\r\n\r\n");
+    match http::head(&bytes, have, http::HEAD_BYTES) {
+        http::Progress::Complete { route, .. } => {
+            assert_eq!(route, http::Route::ProfileReset { kernels: true })
+        }
+        other => panic!("expected a complete head, got {:?}", other),
+    }
+    let (bytes, have) = head("POST /modelos_gpu_path/native HTTP/1.1\r\n\r\n");
+    match http::head(&bytes, have, http::HEAD_BYTES) {
+        http::Progress::Complete { route, .. } => assert_eq!(route, http::Route::GpuPath(2)),
+        other => panic!("expected a complete head, got {:?}", other),
+    }
+    let (bytes, have) = head("POST /modelos_gpu_path/elsewhere HTTP/1.1\r\n\r\n");
+    match http::head(&bytes, have, http::HEAD_BYTES) {
+        http::Progress::Complete { route, .. } => assert_eq!(route, http::Route::Unknown),
+        other => panic!("expected a complete head, got {:?}", other),
+    }
+}
+
+#[test]
+fn an_ordinal_rejects_overflow_and_non_digits() {
+    assert_eq!(http::ordinal(b"0"), Some(0));
+    assert_eq!(http::ordinal(b"18446744073709551615"), Some(u64::MAX));
+    assert_eq!(http::ordinal(b"18446744073709551616"), None);
+    assert_eq!(http::ordinal(b"1a"), None);
+    assert_eq!(http::ordinal(b""), None);
+}
+
+#[test]
+fn a_json_response_states_its_own_length() {
+    let mut out = [0u8; 128];
+    let n = http::content_length(5, &mut out).unwrap();
+    let text = std::str::from_utf8(&out[..n]).unwrap();
+    assert!(text.starts_with("HTTP/1.1 200 OK\r\n"));
+    assert!(text.contains("Content-Length: 5\r\n"));
+    assert!(text.ends_with("\r\n\r\n"));
+}
+
+#[test]
+fn an_sse_frame_is_one_chunk_with_its_size_in_hex() {
+    let mut out = [0u8; 128];
+    let n = http::chunk(b"data: x\n\n", &mut out).unwrap();
+    // 9 payload bytes is 9 in hex, so the size line is "9\r\n".
+    assert_eq!(&out[..n], b"9\r\ndata: x\n\n\r\n");
+    let mut small = [0u8; 4];
+    assert!(http::chunk(b"data: x\n\n", &mut small).is_none());
+}

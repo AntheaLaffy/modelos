@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Exclusive handoff of an initialized compute channel; post/poll never sleeps.
 use crate::gpu::{Error, Result};
-use crate::memory::table::Table;
+pub use crate::memory::table::Table;
 use core::{
     ptr::{read_volatile, write_volatile},
     sync::atomic::{fence, Ordering},
@@ -18,6 +18,10 @@ pub struct Aliases {
     pub doorbell: *mut u32,
     pub doorbell_bytes: usize,
     pub token: u32,
+    /// `entries-1` charged `Pending` records, initialized and retained by the
+    /// caller until the Channel is handed back after its last fence.
+    pub pending: *mut Pending,
+    pub pending_len: usize,
 }
 /// One posted Op that has not yet released. `ticket==0` marks a free slot.
 /// `push`/`words` are kept so a later post cannot be admitted over a region
@@ -61,6 +65,13 @@ impl Channel {
     /// The charged pending table is initialized, disjoint from every operand,
     /// and retained until the empty Channel is handed back after its last fence.
     pub unsafe fn inherit_fenced(a: Aliases, mut pending: Table<Pending>) -> Result<Self> {
+        if a.pending.is_null()
+            || a.pending_len != a.entries as usize - 1
+            || pending.as_ptr() != a.pending
+            || pending.len() != a.pending_len
+        {
+            return Err(Error::Invalid);
+        }
         if a.fifo.is_null()
             || a.userd.is_null()
             || a.doorbell.is_null()
@@ -217,6 +228,7 @@ impl Channel {
 }
 #[cfg(test)]
 mod overlap_tests {
+    extern crate std;
     use super::*;
     /// Minimal owner memory: a FIFO, a USERD and a doorbell the encoder writes.
     struct Device {
@@ -238,6 +250,8 @@ mod overlap_tests {
                 doorbell: self.doorbell.as_mut_ptr(),
                 doorbell_bytes: 0x94,
                 token: 7,
+                pending: self.pending.as_mut_ptr(),
+                pending_len: self.pending.len(),
             }, Table::from_raw_parts(self.pending.as_mut_ptr(), self.pending.len()))
             .unwrap()
         }

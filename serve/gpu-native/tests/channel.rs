@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: MIT
 use modelos_gpu_native::{
-    channel::{Aliases, Channel},
+    channel::{Aliases, Channel, Pending, Table},
     Error,
 };
-fn aliases(fifo: &mut [u64], userd: &mut [u32], doorbell: &mut [u32]) -> Aliases {
+fn aliases(
+    fifo: &mut [u64],
+    userd: &mut [u32],
+    doorbell: &mut [u32],
+    pending: &mut [Pending],
+) -> Aliases {
     Aliases {
         fifo: fifo.as_mut_ptr(),
         entries: fifo.len() as u32,
@@ -12,15 +17,31 @@ fn aliases(fifo: &mut [u64], userd: &mut [u32], doorbell: &mut [u32]) -> Aliases
         doorbell: doorbell.as_mut_ptr(),
         doorbell_bytes: doorbell.len() * 4,
         token: 0x40000005,
+        pending: pending.as_mut_ptr(),
+        pending_len: pending.len(),
+    }
+}
+fn channel(
+    fifo: &mut [u64],
+    userd: &mut [u32],
+    doorbell: &mut [u32],
+    pending: &mut [Pending],
+) -> Result<Channel, Error> {
+    unsafe {
+        Channel::inherit_fenced(
+            aliases(fifo, userd, doorbell, pending),
+            Table::from_raw_parts(pending.as_mut_ptr(), pending.len()),
+        )
     }
 }
 #[test]
 fn wrapped_fifo_and_gpu_release_define_completion() {
     let (mut fifo, mut userd, mut doorbell) = ([0u64; 8], [0u32; 64], [0u32; 64]);
+    let mut pending = [Pending::FREE; 7];
     userd[0x88 / 4] = u32::MAX; // absent GPGet writeback is never consulted
     userd[0x8c / 4] = 7;
     let mut channel =
-        unsafe { Channel::inherit_fenced(aliases(&mut fifo, &mut userd, &mut doorbell)) }.unwrap();
+        unsafe { channel(&mut fifo, &mut userd, &mut doorbell, &mut pending) }.unwrap();
     let mut release = 73;
     let first = unsafe { channel.post(0x4008000, 8, &mut release, 73) }.unwrap();
     assert_eq!(release, !73);
@@ -50,14 +71,15 @@ fn wrapped_fifo_and_gpu_release_define_completion() {
 #[test]
 fn busy_and_invalid_submissions_do_not_publish_or_clobber_release() {
     let (mut fifo, mut userd, mut doorbell) = ([0u64; 8], [0u32; 64], [0u32; 64]);
+    let mut pending = [Pending::FREE; 7];
     userd[0x8c / 4] = 8;
     assert!(matches!(
-        unsafe { Channel::inherit_fenced(aliases(&mut fifo, &mut userd, &mut doorbell)) },
+        unsafe { channel(&mut fifo, &mut userd, &mut doorbell, &mut pending) },
         Err(Error::Invalid)
     ));
     userd[0x8c / 4] = 0;
     let mut channel =
-        unsafe { Channel::inherit_fenced(aliases(&mut fifo, &mut userd, &mut doorbell)) }.unwrap();
+        unsafe { channel(&mut fifo, &mut userd, &mut doorbell, &mut pending) }.unwrap();
     let mut release = 99;
     for (push, words) in [(1 << 40, 8), (7, 8), (0x4008000, 0), (0x4008000, 1 << 21)] {
         assert_eq!(

@@ -13,6 +13,7 @@ pub mod disk;
 #[path = "engine/mailbox.rs"]
 pub mod mailbox;
 pub mod training;
+pub mod server;
 #[path = "../models/mod.rs"]
 pub mod models;
 #[path = "dev/gpu/mod.rs"]

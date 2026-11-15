@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: MIT
+//! HTTP framing for the owner loop: request head, body length, keep-alive.
+//!
+//! The owner reads bytes from the polled NIC and hands them here; this module
+//! decides when a head is complete, what route it names, and how many body
+//! bytes to expect. It allocates nothing and reads no clock: the owner owns
+//! storage and time, so a parse is a pure function of (bytes, capacity).
+
+/// A request head longer than this is rejected rather than grown.
+pub const HEAD_BYTES: usize = 16 << 10;
+/// The largest body `/generate` accepts. Context limits belong to the Image.
+pub const BODY_BYTES: usize = 128 << 10;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Route {
+    /// `POST /generate` and `POST /generate/<instance>`; carries the ordinal.
+    Generate(u64),
+    /// `GET|POST /modelos/control/<name>`: a control request, no body.
+    Control,
+    /// `GET /modelos_stats`.
+    Stats,
+    /// `POST /modelos_profile/reset`, `POST /modelos_profile/kernels`.
+    ProfileReset { kernels: bool },
+    /// `POST /modelos_gpu_path/<mode>`: auto, captured, native.
+    GpuPath(u32),
+    /// Anything else: the owner answers 404 and closes.
+    Unknown,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Progress {
+    /// More bytes are needed; the connection keeps reading.
+    Pending,
+    /// A complete head was parsed. `used` bytes belong to it, so the owner can
+    /// keep a pipelined request that followed it.
+    Complete { route: Route, used: usize, body: usize },
+    /// The head is malformed, or too long to complete.
+    Invalid,
+}
+
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return None;
+    }
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
+fn find_from(haystack: &[u8], needle: &[u8], at: usize) -> Option<usize> {
+    let at = at.min(haystack.len());
+    find(&haystack[at..], needle).map(|index| index + at)
+}
+
+/// A request-line path and the value that follows a prefix, if it matches.
+fn after<'a>(line: &'a [u8], prefix: &[u8]) -> Option<&'a [u8]> {
+    line.strip_prefix(prefix)
+}
+
+/// Parse one decimal ordinal, as `/generate/<instance>` carries it.
+pub fn ordinal(text: &[u8]) -> Option<u64> {
+    if text.is_empty() || text.len() > 20 {
+        return None;
+    }
+    let mut value = 0u64;
+    for &byte in text {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        value = value.checked_mul(10)?.checked_add(u64::from(byte - b'0'))?;
+    }
+    Some(value)
+}
+
+/// The `Content-Length` of a head whose `\r\n\r\n` ends at `head`. A request
+/// with no such header has no body, which is what every control route needs.
+/// A second length header, a non-numeric value, or `Transfer-Encoding` is a
+/// framing conflict the owner answers 400 to.
+pub fn body_length(head: &[u8]) -> Result<usize, ()> {
+    let mut seen = false;
+    let mut value = 0usize;
+    let mut at = match find(head, b"\r\n") {
+        Some(index) => index + 2,
+        None => return Ok(0),
+    };
+    while let Some(end) = find_from(head, b"\r\n", at) {
+        let line = &head[at..end];
+        if line.is_empty() {
+            break;
+        }
+        if line.len() >= 18 && line[..18].eq_ignore_ascii_case(b"Transfer-Encoding:") {
+            return Err(());
+        }
+        if line.len() >= 15 && line[..15].eq_ignore_ascii_case(b"Content-Length:") {
+            if seen {
+                return Err(());
+            }
+            seen = true;
+            let mut digits = &line[15..];
+            while let [b' ' | b'\t', rest @ ..] = digits {
+                digits = rest;
+            }
+            if digits.is_empty() || digits.len() > 19 {
+                return Err(());
+            }
+            value = 0;
+            for &byte in digits {
+                if !byte.is_ascii_digit() {
+                    return Err(());
+                }
+                value = value
+                    .checked_mul(10)
+                    .and_then(|held| held.checked_add(usize::from(byte - b'0')))
+                    .ok_or(())?;
+            }
+        }
+        at = end + 2;
+    }
+    Ok(value)
+}
+
+/// Classify a request line. `line` runs from the method to the last path byte.
+pub fn route(line: &[u8]) -> Route {
+    if after(line, b"POST /generate ").is_some() {
+        return Route::Generate(0);
+    }
+    if let Some(rest) = after(line, b"POST /generate/") {
+        // The ordinal runs to the space before the version.
+        let end = rest.iter().position(|&b| b == b' ').unwrap_or(rest.len());
+        return ordinal(&rest[..end]).map_or(Route::Unknown, Route::Generate);
+    }
+    if after(line, b"GET /modelos/control/").is_some()
+        || after(line, b"POST /modelos/control/").is_some()
+    {
+        return Route::Control;
+    }
+    if after(line, b"GET /modelos_stats ").is_some() {
+        return Route::Stats;
+    }
+    if after(line, b"POST /modelos_profile/reset ").is_some() {
+        return Route::ProfileReset { kernels: false };
+    }
+    if after(line, b"POST /modelos_profile/kernels ").is_some() {
+        return Route::ProfileReset { kernels: true };
+    }
+    if let Some(rest) = after(line, b"POST /modelos_gpu_path/") {
+        return Route::GpuPath(match rest {
+            [b'a', b'u', b't', b'o', b' ', ..] => 0,
+            [b'c', b'a', b'p', b't', b'u', b'r', b'e', b'd', b' ', ..] => 1,
+            [b'n', b'a', b't', b'i', b'v', b'e', b' ', ..] => 2,
+            _ => return Route::Unknown,
+        });
+    }
+    Route::Unknown
+}
+
+/// Progress one connection's buffered head. `have` is how many bytes are
+/// buffered; `capacity` is the head buffer's size.
+pub fn head(bytes: &[u8], have: usize, capacity: usize) -> Progress {
+    let have = have.min(bytes.len());
+    let buffered = &bytes[..have];
+    match find(buffered, b"\r\n\r\n") {
+        Some(end) => {
+            let used = end + 4;
+            let line_end = find(buffered, b"\r\n").unwrap_or(end);
+            let route = route(&buffered[..line_end]);
+            match body_length(&buffered[..used]) {
+                Ok(body) => Progress::Complete { route, used, body },
+                Err(()) => Progress::Invalid,
+            }
+        }
+        None if have >= capacity => Progress::Invalid,
+        None => Progress::Pending,
+    }
+}
+
+/// A complete JSON response with its `Content-Length`.
+pub fn content_length(value: usize, out: &mut [u8]) -> Option<usize> {
+    let mut text = [0u8; 20];
+    let mut at = text.len();
+    let mut value = value;
+    loop {
+        at -= 1;
+        text[at] = b'0' + (value % 10) as u8;
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    let digits = &text[at..];
+    let capacity = out.len();
+    let fixed = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ";
+    let tail = b"\r\nConnection: keep-alive\r\n\r\n";
+    if capacity < fixed.len() + digits.len() + tail.len() {
+        return None;
+    }
+    let mut cursor = 0;
+    for part in [&fixed[..], digits, &tail[..]] {
+        out[cursor..cursor + part.len()].copy_from_slice(part);
+        cursor += part.len();
+    }
+    Some(cursor)
+}
+
+/// The SSE response head `/generate` writes once its batch is admitted.
+pub const SSE_HEAD: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
+Transfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n";
+
+/// The chunk delimiter before a frame and the empty chunk after it.
+pub const CHUNK_TAIL: &[u8] = b"\r\n";
+
+/// A terminal chunk, which ends a chunked body without closing the connection.
+pub const CHUNK_END: &[u8] = b"0\r\n\r\n";
+
+/// Write one SSE event frame into `out` as a single chunk. Returns the bytes
+/// written: header, payload, then the chunk delimiter. The payload is the
+/// caller's already-serialized `data: ...\n\n`.
+pub fn chunk(payload: &[u8], out: &mut [u8]) -> Option<usize> {
+    let mut digits = [0u8; 8];
+    let mut at = digits.len();
+    let mut value = payload.len();
+    loop {
+        at -= 1;
+        digits[at] = b"0123456789abcdef"[(value & 0xf) as usize];
+        value >>= 4;
+        if value == 0 {
+            break;
+        }
+    }
+    let size = &digits[at..];
+    if out.len() < size.len() + 2 + payload.len() + 2 {
+        return None;
+    }
+    out[..size.len()].copy_from_slice(size);
+    out[size.len()..size.len() + 2].copy_from_slice(b"\r\n");
+    let start = size.len() + 2;
+    out[start..start + payload.len()].copy_from_slice(payload);
+    out[start + payload.len()..start + payload.len() + 2].copy_from_slice(b"\r\n");
+    Some(start + payload.len() + 2)
+}

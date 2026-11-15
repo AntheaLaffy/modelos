@@ -501,6 +501,7 @@ fn c_channel_exports_use_the_same_completion_state() {
         Cubin::parse(&blob).unwrap().image_bytes().unwrap()
     );
     let (mut fifo, mut userd, mut doorbell) = ([0u64; 8], [0u32; 64], [0u32; 64]);
+    let mut pending = [modelos_gpu_native::channel::Pending::FREE; 7];
     let aliases = Aliases {
         fifo: fifo.as_mut_ptr(),
         entries: 8,
@@ -509,6 +510,8 @@ fn c_channel_exports_use_the_same_completion_state() {
         doorbell: doorbell.as_mut_ptr(),
         doorbell_bytes: 256,
         token: 5,
+        pending: pending.as_mut_ptr(),
+        pending_len: pending.len(),
     };
     let mut state = MaybeUninit::<Channel>::uninit();
     assert_eq!(
