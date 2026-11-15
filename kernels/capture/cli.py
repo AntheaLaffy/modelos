@@ -73,16 +73,17 @@ def selected_inputs(manifest):
 
 
 def main(argv=None):
-    arguments = parser().parse_args(argv)
-    if arguments.command == 'environment':
-        from kernels.capture.environment.environment import main as prepare_environment
-        import sys
+    import sys
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == 'environment':
+        from kernels.capture.environment.environment import main as environment
         previous = sys.argv
         try:
-            sys.argv = [previous[0], *arguments.arguments]
-            return prepare_environment()
+            sys.argv = [previous[0], *argv[1:]]
+            return environment()
         finally:
             sys.argv = previous
+    arguments = parser().parse_args(argv)
     if arguments.command == 'reference':
         from kernels.capture.oracle import reference
         result = reference(arguments.url, arguments.manifest, arguments.output)

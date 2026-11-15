@@ -58,4 +58,4 @@ def selected(manifest):
     return dict(pass_=True,bootstrap=program,models=models,
         graph_inputs=[dict(path=r['parts_disk']['path'],bytes=r['parts_disk']['bytes']) for r in graphs],
         tokenizer=str(tokenizer),reference=str(reference),
-        boundary='Actual selected kernels/capture/environment/layout/directory serializers and original input admission; no model body rewrite, fresh GPU capture, guest or numerical pass')
+        boundary='Actual selected bootstrap/layout/directory serializers and original input admission; no model body rewrite, fresh GPU capture, guest or numerical pass')

@@ -173,7 +173,7 @@ pub const FUNCTION_RM_CONTROL: u32 = 76;
 /// and the flags — followed by the parameters.
 ///
 /// The tree's own trace of a real frame fixes the offsets
-/// (`kernels/capture/environment/domain.rs`): `cmd` at 40, `status` at 44, `paramsSize` at 48,
+/// (`bootstrap/domain.rs`): `cmd` at 40, `status` at 44, `paramsSize` at 48,
 /// `flags` at 52, parameters at 72. The gap is the message header's
 /// `rpc_result`/`sequence`/`spare` words, which are published as they are
 /// rather than being repacked.

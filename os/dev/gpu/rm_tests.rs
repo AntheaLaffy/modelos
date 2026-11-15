@@ -89,7 +89,7 @@ fn encode_dispatches_on_the_control() {
 #[test]
 fn the_control_rpc_names_its_function_client_and_object() {
     // Offsets from the tree's own trace of a real frame
-    // (`kernels/capture/environment/domain.rs`: cmd 40, paramsSize 48, flags 52, params 72).
+    // (`bootstrap/domain.rs`: cmd 40, paramsSize 48, flags 52, params 72).
     let mut out = [0u8; 80];
     let bytes = unsafe {
         control_params(0x1d, 0x2e, Control::Interleave { at: 1, level: INTERLEAVE_LEVEL_HIGH }, 7, 0, &mut out)

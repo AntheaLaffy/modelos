@@ -39,7 +39,7 @@ MODES = {
         boundary='Actual no-GPU ring-0 production Expert callback parity plus control-plane HTTP; no full model request or performance',
         gpu=False, deadline=90, requires=(), manifest=True),
     'gpu-bootstrap': dict(
-        boundary='Actual original GPU kernels/capture/environment/private MMU/channel and selected Native Image payload reads and fenced tensor/module/template/local initialization plus control-plane HTTP; no model arithmetic, parity or performance',
+        boundary='Actual original GPU bootstrap/private MMU/channel and selected Native Image payload reads and fenced tensor/module/template/local initialization plus control-plane HTTP; no model arithmetic, parity or performance',
         gpu=True, deadline=600, requires=(
             'ROLE_GPU_BOOTSTRAP fenced_complete',
             'ROLE_NATIVE_RESOURCES private_space_ready',

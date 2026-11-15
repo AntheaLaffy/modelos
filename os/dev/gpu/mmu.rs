@@ -38,7 +38,7 @@ impl<'a, R: Ram> Mmu<'a, R> {
     }
 }
 impl<'a, R: Ram, B: Registers> Mmu<'a, R, B> {
-    /// Use the same actual claimed BAR port as kernels/capture/environment/GSP without creating
+    /// Use the same actual claimed BAR port as bootstrap/GSP without creating
     /// an exclusive mutable slice over MMIO aliases. Refusal returns both ports.
     /// No device write, allocation, root change or new invalidation is posted.
     pub fn inherit_ports(

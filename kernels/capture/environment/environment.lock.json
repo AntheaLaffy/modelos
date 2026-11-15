@@ -977,17 +977,17 @@
           "archive": "/var/tmp/modelos-env/cold-final/overlay-archive/238ba6be46f457356894e332f158584276b8250f58ff3172b71ef47a781a4f98"
         },
         {
-          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/kernels/capture/environment/environment.py",
+          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/bootstrap/environment.py",
           "bytes": 14435,
           "archive": "/var/tmp/modelos-env/cold-final/overlay-archive/64ca9e778023589bb1ee9ff911c258e87add187415eea6ab469d75f626a21300"
         },
         {
-          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/kernels/capture/environment/environment.lock.json",
+          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/bootstrap/environment.lock.json",
           "bytes": 47904,
           "archive": "/var/tmp/modelos-env/cold-final/overlay-archive/b2b4c651dac5793b5326c7fc86e1b5cb3f2dcf20337d5f4a960b1c20fdc342e9"
         },
         {
-          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/kernels/capture/environment/ubuntu-unit.lock.json",
+          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/bootstrap/ubuntu-unit.lock.json",
           "bytes": 40741,
           "archive": "/var/tmp/modelos-env/cold-final/overlay-archive/4068cac248913803a78d019c43242eb249c2e7542b0f1bdd5fabf1f7e8325670"
         }
@@ -1039,15 +1039,15 @@
           "bytes": 676
         },
         {
-          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/kernels/capture/environment/environment.py",
+          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/bootstrap/environment.py",
           "bytes": 14758
         },
         {
-          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/kernels/capture/environment/environment.lock.json",
+          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/bootstrap/environment.lock.json",
           "bytes": 52487
         },
         {
-          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/kernels/capture/environment/ubuntu-unit.lock.json",
+          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/bootstrap/ubuntu-unit.lock.json",
           "bytes": 40741
         }
       ],

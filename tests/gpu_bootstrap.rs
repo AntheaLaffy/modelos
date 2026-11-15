@@ -540,7 +540,7 @@ fn mapped_actual_memory_and_same_gsp_queue_drive_the_executor_step() {
     let bars = [unsafe { Bar::after_mapping(0x80000000, byte_cells(&barwords)) }.unwrap()];
     let mmio = RefCell::new(bars[0].mmio().unwrap());
     let (mut clock, mut pci) = (ClockFixture, PciFixture);
-    // All physical BAR/DMA/kernels/capture/environment/clock proofs are explicitly EMULATED. RAM
+    // All physical BAR/DMA/bootstrap/clock proofs are explicitly EMULATED. RAM
     // allocation/pin/generation, volatile port, Queue and Step code are actual.
     let mut h =
         unsafe { Mapped::after_resources(&mmio, &bars, &rams, 64 << 30, &mut clock, &mut pci) }
