@@ -62,6 +62,8 @@ struct Queue {
     buffers: *mut u8,
     buffers_bus: u64,
     ring_bus: u64,
+    held_ring:Option<objects::RamBuffer>,
+    held_buffers:Option<objects::RamBuffer>,
     // Published and consumed available-ring indices, as free-running u16s.
     avail_at: u16,
     published: u16,
@@ -83,6 +85,8 @@ impl Queue {
             buffers: core::ptr::null_mut(),
             buffers_bus: 0,
             ring_bus: 0,
+            held_ring:None,
+            held_buffers:None,
             avail_at: 0,
             published: 0,
             seen: 0,
@@ -273,15 +277,6 @@ unsafe fn map_capabilities(bdf: u32, device: &mut Device) -> Result<(), i32> {
 
 /// The `mos_role_dma_alloc` the driver asks for: an object, and its physical
 /// address as the device sees it. The direct map gives the CPU the same bytes.
-unsafe fn dma_alloc(bytes: u64, alignment: u64) -> Option<(u64, *mut u8)> {
-    let id = objects::ram_alloc(0, bytes, alignment).ok()?;
-    let address = objects::ram_address(id, bytes);
-    if address.is_null() {
-        return None;
-    }
-    Some((physical(address), address))
-}
-
 /// Ring pointers for a fresh split virtqueue of `num` entries in the object
 /// whose device address is `ring_bus` and whose CPU address is `ring`.
 unsafe fn init_queue(queue: &mut Queue, num: u16, ring_bus: u64, ring: *mut u8) {
@@ -419,12 +414,15 @@ unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), i32> {
     }
     common_write16(common, common::QUEUE_SIZE, num);
     common_write16(common, common::QUEUE_MSIX_VECTOR, NO_VECTOR);
-    let (ring_bus, ring) = dma_alloc(RING_BYTES as u64, PAGE).ok_or(-12)?;
+    if queue.held_ring.is_some()||queue.held_buffers.is_some(){return Err(-16);}
+    let held=objects::RamBuffer::allocate(4,RING_BYTES as u64,PAGE).map_err(|_|-12)?;
+    let(ring_bus,ring)=(held.physical().address,held.pointer());queue.held_ring=Some(held);
     for at in 0..RING_BYTES {
         ring.add(at).write_volatile(0);
     }
     let buffers = (num as usize * BUFFER_BYTES) as u64;
-    let (buffers_bus, buffers) = dma_alloc(buffers, PAGE).ok_or(-12)?;
+    let held=objects::RamBuffer::allocate(4,buffers,PAGE).map_err(|_|-12)?;
+    let(buffers_bus,buffers)=(held.physical().address,held.pointer());queue.held_buffers=Some(held);
     for at in 0..buffers as usize {
         buffers.add(at).write_volatile(0);
     }

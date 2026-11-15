@@ -73,6 +73,8 @@ pub unsafe trait Backend {
     fn publish(&mut self) -> Result<()>;
     /// Retain all possibly visible pages after publication/failure.
     fn retain(&mut self);
+    /// Prevent future use after any potentially partial mutation/publication.
+    fn quarantine(&mut self);
     /// The actual all-core cache and translation fence.
     fn flush(&mut self) -> Result<()>;
 }
@@ -169,6 +171,7 @@ pub unsafe fn map<B: Backend>(
         Ok(())
     })();
     if change.is_err() {
+        backend.quarantine();
         backend.retain();
         let _ = backend.flush();
         return Err(Error::Uncertain);

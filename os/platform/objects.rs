@@ -120,6 +120,98 @@ pub unsafe fn object_free(id: ObjectId) -> crate::resources::Result<()> {
     with_memory(|memory|memory.free(id))
 }
 
+/// A retained original RAM Object pin and its actual direct-map CPU alias.
+/// No automatic Drop frees a possibly active DMA buffer. Physical addresses
+/// and CPU pointers are separate values; neither is a peer bus address.
+#[must_use = "Retain RAM through actual DMA drainage/reset and explicitly retire"]
+pub struct RamBuffer {
+    id: ObjectId,
+    lease: Option<crate::memory::Lease>,
+    range: Range,
+    cpu: *mut u8,
+}
+impl RamBuffer {
+    /// Allocate in the SAME canonical table and pin its current generation.
+    /// # Safety
+    /// Owner core only, after actual RAM/direct-map setup. Keep exclusive CPU/
+    /// device accesses and initialize bytes before readers. This is not a DMA
+    /// completion, cache publication, CPU/GPU alias equivalence or peer grant.
+    pub unsafe fn allocate(
+        kind: u32,
+        bytes: u64,
+        alignment: u64,
+    ) -> crate::resources::Result<Self> {
+        let id = ram_alloc(kind, bytes, alignment)?;
+        match Self::from_object(id, bytes) {
+            Ok(buffer) => Ok(buffer),
+            Err(e) => {
+                object_free(id)?;
+                Err(e)
+            }
+        }
+    }
+    /// Pin an existing actual RAM Object with a CPU-visible direct-map extent.
+    /// # Safety
+    /// Same mapping/owner/access contract as allocate. This creates only an
+    /// original-table pin, never a copied allocation or mutable Rust slice.
+    pub unsafe fn from_object(id: ObjectId, need: u64) -> crate::resources::Result<Self> {
+        with_memory(|m| {
+            let o = m.get(id)?;
+            if need == 0
+                || o.location.tier != Tier::Ram
+                || need > o.bytes
+                || o.location.address >= 64 << 40
+                || o.bytes > (64 << 40) - o.location.address
+            {
+                return Err(crate::resources::Error::Invalid);
+            }
+            let lease = m.pin(id)?;
+            Ok(Self {
+                id,
+                lease: Some(lease),
+                range: Range {
+                    address: o.location.address,
+                    bytes: o.bytes,
+                },
+                cpu: (0xffff_8880_0000_0000 + o.location.address) as *mut u8,
+            })
+        })
+    }
+    /// Original current Object identity; copying it does not copy this pin.
+    pub fn object(&self) -> ObjectId {
+        self.id
+    }
+    /// Physical RAM extent for the original DMA address resolver.
+    pub fn physical(&self) -> Range {
+        self.range
+    }
+    /// Actual direct-map pointer. Dereference only under the unsafe constructor
+    /// contract, and never reuse a buffer whose retirement failed.
+    pub fn pointer(&self) -> *mut u8 {
+        if self.lease.is_some() {
+            self.cpu
+        } else {
+            core::ptr::null_mut()
+        }
+    }
+    /// Retire only after actual DMA/mapping/user drainage, never a timeout.
+    /// # Safety
+    /// All this buffer's CPU/device users have ACTUALLY fenced or reset. Failure
+    /// returns the same remaining owner; another pin can still prevent free.
+    pub unsafe fn retire(mut self) -> core::result::Result<(), (crate::resources::Error, Self)> {
+        if let Some(lease) = self.lease.take() {
+            if let Err((e, lease)) = with_memory(|m| m.try_unpin(lease)) {
+                self.lease = Some(lease);
+                return Err((e, self));
+            }
+        }
+        if let Err(e) = object_free(self.id) {
+            return Err((e, self));
+        }
+        Ok(())
+    }
+}
+
 /// The three names the registry declares. The lib build's tests supply their
 /// own ports, so these are the kernel's.
 #[cfg(feature = "kernel")]

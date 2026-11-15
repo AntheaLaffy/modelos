@@ -81,7 +81,7 @@ impl DmaAddress for Ram {
 
 /// One object from the pool, held as its physical address and CPU pointer.
 struct Buffer {
-    id: crate::memory::ObjectId,
+    held:objects::RamBuffer,
     bus: u64,
     cpu: *mut u8,
     bytes: u64,
@@ -90,17 +90,14 @@ struct Buffer {
 impl Buffer {
     /// A zeroed object of `bytes`, aligned to `alignment`.
     unsafe fn new(bytes: u64, alignment: u64) -> Option<Self> {
-        // Kind 0 is the tensor class, which is what a buffer this generic is.
-        let id = objects::ram_alloc(0, bytes, alignment).ok()?;
-        let cpu = objects::ram_address(id, bytes);
-        if cpu.is_null() {
-            return None;
-        }
-        for at in 0..bytes as usize {
-            cpu.add(at).write_volatile(0);
-        }
-        let physical = physical(cpu)?;
-        Some(Self { id, bus: physical, cpu, bytes })
+        let held=objects::RamBuffer::allocate(4,bytes,alignment).ok()?;
+        let(cpu,bus)=(held.pointer(),held.physical().address);
+        for at in 0..bytes as usize {cpu.add(at).write_volatile(0);}
+        Some(Self{held,bus,cpu,bytes})
+    }
+    unsafe fn retire(self)->core::result::Result<(),(crate::resources::Error,Self)>{
+        let Self{held,bus,cpu,bytes}=self;
+        held.retire().map_err(|(e,held)|(e,Self{held,bus,cpu,bytes}))
     }
     fn region<T>(&self) -> DmaRegion<T> {
         DmaRegion {
@@ -114,28 +111,14 @@ impl Buffer {
     }
 }
 
-/// A kernel virtual address's physical one, as `head.S` lays the maps out.
-unsafe fn physical(at: *const u8) -> Option<u64> {
-    extern "C" {
-        static role_phys_delta: u64;
-    }
-    let address = at as u64;
-    if address >= 0xffff_ffff_8000_0000 {
-        Some(address - 0xffff_ffff_8000_0000 + role_phys_delta)
-    } else if address >= 0xffff_8880_0000_0000 {
-        Some(address - 0xffff_8880_0000_0000)
-    } else {
-        None
-    }
-}
-
 /// The disk the boot reads its Image from: one controller, one queue.
 pub struct Disk {
     queue: NvmeBlockQueue<'static, Bar, Ram>,
     /// The objects the controller's DMA regions are made of; they must outlive
     /// the queue, which is why they are retained rather than dropped after
     /// bring-up.
-    _held: [Buffer; 6],
+    _held: [Buffer; 9],
+    staging:Option<Buffer>,
     namespace_bytes: u64,
 }
 
@@ -231,7 +214,8 @@ impl Disk {
             .map_err(|_| -22)?;
         Ok(Self {
             queue,
-            _held: [admin_sq, admin_cq, admin_slots, io_sq, io_cq, io_slots],
+            _held: [admin_sq, admin_cq, admin_slots, io_sq, io_cq, io_slots,identify,prps,commands],
+            staging:None,
             namespace_bytes,
         })
     }
@@ -246,13 +230,13 @@ impl Disk {
         if offset % 512 != 0 || bytes % 512 != 0 {
             return Err(-22);
         }
-        // A sink object for the controller's DMA; the copy out is the caller's.
-        let staging = unsafe { Buffer::new(bytes, 4096) }.ok_or(-12)?;
-        let location = Location { tier: Tier::Ram, address: staging.bus };
-        match self.queue.post_to(offset, location, bytes as u32) {
-            Ok(Posted::Accepted) => {}
-            Ok(Posted::Busy) => return Err(-11),
-            Err(_) => return Err(-5),
+        if self.staging.is_some(){return Err(-16);}
+        self.staging=Some(unsafe{Buffer::new(bytes,4096)}.ok_or(-12)?);
+        let location=Location{tier:Tier::Ram,address:self.staging.as_ref().unwrap().bus};
+        match self.queue.post_to(offset,location,bytes as u32){
+            Ok(Posted::Accepted)=>{},
+            Ok(Posted::Busy)=>{let buffer=self.staging.take().unwrap();if let Err((_,buffer))=unsafe{buffer.retire()}{self.staging=Some(buffer);}return Err(-11);},
+            Err(_)=>return Err(-5), // original staging owner retained after possible publication.
         }
         let mut budget = 1 << 20;
         loop {
@@ -262,16 +246,16 @@ impl Disk {
             }
             match self.queue.poll() {
                 Ok(Some(Ok(()))) => break,
-                Ok(Some(Err(_))) => return Err(-5),
+                Ok(Some(Err(_))) => {
+                    let buffer=self.staging.take().unwrap();if let Err((_,buffer))=unsafe{buffer.retire()}{self.staging=Some(buffer);}return Err(-5);
+                },
                 Ok(None) => {}
                 Err(_) => return Err(-5),
             }
         }
-        unsafe { core::ptr::copy_nonoverlapping(staging.cpu, out.as_mut_ptr(), bytes as usize) };
-        // The staging object is released only after the completion above.
-        unsafe {
-            objects::object_free(staging.id).map_err(|_| -5)?;
-        }
+        let staging=self.staging.take().unwrap();
+        unsafe{core::ptr::copy_nonoverlapping(staging.cpu,out.as_mut_ptr(),bytes as usize);}
+        if let Err((_,staging))=unsafe{staging.retire()}{self.staging=Some(staging);return Err(-5);}
         Ok(())
     }
 }

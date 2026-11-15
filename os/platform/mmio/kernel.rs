@@ -171,7 +171,8 @@ unsafe impl Backend for Root {
                 let target = ptr::addr_of_mut!(role_puds)
                     .cast::<u64>()
                     .add(page.gigabyte as usize);
-                if ptr::read_volatile(target) != page.previous {
+                // Hardware may set Accessed/Dirty while preparing the split.
+                if ptr::read_volatile(target) & !0x60 != page.previous & !0x60 {
                     return Err(Error::Stale);
                 }
                 ptr::write_volatile(target, page.physical | 3);
@@ -189,6 +190,11 @@ unsafe impl Backend for Root {
                 (*page).next = LIVE;
                 LIVE = page;
             }
+        }
+    }
+    fn quarantine(&mut self) {
+        unsafe {
+            UNCERTAIN = true;
         }
     }
     fn flush(&mut self) -> Result<()> {
