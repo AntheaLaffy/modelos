@@ -128,7 +128,9 @@ def main():
         identity=source_identity(ROOT)
         env=dict(os.environ,CARGO_TARGET_DIR=str(build/"cargo"),RUSTC_BOOTSTRAP="1",
             RUSTFLAGS="-Crelocation-model=static -Ccode-model=kernel -Cno-redzone=yes -Cforce-unwind-tables=no -Cpanic=abort")
-        record=dict(pass_=False,scope="runtime-archive",source_identity=identity,inputs=str(a.inputs.resolve()))
+        record=dict(pass_=False,scope="runtime-archive",source_identity=identity,inputs=str(a.inputs.resolve()),
+            source_status=subprocess.check_output(["git","status","--porcelain"],cwd=ROOT,text=True),
+            compiler=subprocess.check_output(["rustc","-Vv"],text=True),command=commands(build))
         publish(receipt,record)
         # These are retired Cargo outputs, never jobs, recordings or results.
         shutil.rmtree(build/"role-runtime/target",ignore_errors=True)
