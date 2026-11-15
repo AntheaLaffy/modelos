@@ -99,6 +99,7 @@ fn emit_linear(sink:&mut impl FnMut(Call<'_>)->Result<()>,l:&crate::models::qwen
 /// Owner supplies layers in checkpoint order. No old helper kernel is selected.
 pub struct Forward<'a> {
     pub dimensions:Dimensions,
+    pub layer_count:u32,
     pub embedding:EmbeddingRms,pub layers:&'a[Layer],
     pub positions_i64:u64,pub cos_sin:u64,pub final_norm:u64,
 }
@@ -124,11 +125,11 @@ impl Forward<'_> {
     pub fn build(&self,mut sink:impl FnMut(Call<'_>)->Result<()>)->Result<u64> {
         self.dimensions.validate()?;
         if self.embedding.hidden!=self.dimensions.hidden || self.embedding.vocabulary!=self.dimensions.vocabulary
-            || self.layers.len()!=36 || self.embedding.norm_weight!=self.layers[0].weights.input_norm {
+            || self.layer_count==0 || self.layers.len()!=self.layer_count as usize || self.embedding.norm_weight!=self.layers[0].weights.input_norm {
             return Err(Error::Invalid);
         }
         for(i,layer)in self.layers.iter().enumerate(){
-            if layer.rows()!=self.embedding.rows || matches!(layer.destination,Destination::Final)!=(i==35) {
+            if layer.rows()!=self.embedding.rows || matches!(layer.destination,Destination::Final)!=(i+1==self.layers.len()) {
                 return Err(Error::Invalid);
             }
         }

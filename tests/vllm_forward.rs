@@ -21,7 +21,7 @@ fn layer(rows:u32,index:u64)->Layer {
         attention:Attention{shape,device_sms:170,buffers:b},slots:ptr(n+29),k_scale:ptr(n+30),v_scale:ptr(n+31)}
 }
 fn graph<'a>(rows:u32,layers:&'a[Layer])->Forward<'a> {
-    Forward{dimensions:dimensions::original(),embedding:EmbeddingRms{hidden:4096,vocabulary:151936,rows,token_ids_i32:ptr(2),embedding_weight:0x100000000000,
+    Forward{layer_count:36,dimensions:dimensions::original(),embedding:EmbeddingRms{hidden:4096,vocabulary:151936,rows,token_ids_i32:ptr(2),embedding_weight:0x100000000000,
         norm_weight:ptr(100),raw_embedding:ptr(0),normalized:ptr(1)},layers,
         positions_i64:ptr(3),cos_sin:ptr(4),final_norm:ptr(5)}
 }
@@ -149,4 +149,20 @@ fn packed_forward_gathers_only_each_last_row_then_one_original_head16() {
     let mut n=0;assert!(PackedStep{forward:&forward,output:&output,tokens_per_sequence:128}.build(|_|{n+=1;Ok(())}).is_err());assert_eq!(n,0);
     output.counter_zero=0x800000000000;output.selection.hidden=hidden;
     assert!(PackedStep{forward:&forward,output:&output,tokens_per_sequence:128}.build(|_|panic!("aliased gather exposed")).is_err());
+}
+
+#[test]
+fn complete_layer_count_comes_from_the_image_not_the_kernel_build() {
+    for count in [1,3,28,36] {
+        let mut layers=(0..count).map(|i|layer(1,i)).collect::<Vec<_>>();
+        for (i,l) in layers.iter_mut().enumerate() {
+            l.destination=if i+1==count as usize {Destination::Final}
+                else {Destination::Next(State{normalized:ptr(117+i as u64*40),residual:ptr(118+i as u64*40)})};
+        }
+        let mut g=graph(1,&layers);g.layer_count=count as u32;
+        let mut calls=0;let out=g.build(|_|{calls+=1;Ok(())}).unwrap();
+        assert_eq!(out,layers[count as usize-1].workspace.down);
+        assert_eq!(calls,1+11*count);
+        g.layer_count+=1;assert!(g.build(|_|panic!("truncated Image exposed work")).is_err());
+    }
 }

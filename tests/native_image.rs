@@ -5,7 +5,7 @@
 #[path = "../os/dev/gpu/mapping.rs"] pub mod mapping;
 mod gpu { pub use crate::mapping; }
 #[path = "../os/image/mod.rs"] mod image;
-#[path = "../models/qwen3/mod.rs"] mod qwen3;
+#[path = "../models/qwen3/binding.rs"] mod qwen3;
 use std::{fs::File, io::{Read, Seek, SeekFrom}};
 use image::{NativeHeader, NativeBinding, MappedPart, FileRange};
 use mapping::MappingView;

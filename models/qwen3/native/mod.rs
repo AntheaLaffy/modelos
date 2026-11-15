@@ -28,3 +28,14 @@ pub mod tensor;
 pub mod tensor_gemm;
 pub mod unsplit;
 pub mod loss;
+
+/// Actual selected Image dimensions, independent of the registered entry's
+/// supported shape/format contract (which each constructor checks separately).
+pub fn dimensions(image: &super::Model<'_>) -> Result<vllm_linear::Dimensions> {
+    let f=image.facts();
+    let d=vllm_linear::Dimensions {hidden:f.hidden,
+        query:f.query_heads.checked_mul(f.head_dim).ok_or(Error::Bounds)?,
+        kv:f.kv_heads.checked_mul(f.head_dim).ok_or(Error::Bounds)?,
+        intermediate:f.intermediate,vocabulary:f.vocab};
+    d.validate()?;Ok(d)
+}
