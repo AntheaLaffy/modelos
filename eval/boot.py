@@ -27,7 +27,7 @@ def locks():
         f=held.enter_context(p.open('a'));fcntl.flock(f,fcntl.LOCK_SH)
     return held
 
-def inputs(gpu_bootstrap=False):
+def inputs(gpu_bootstrap=False,native_image=False):
     build=json.loads((paths['build']/'build-done.json').read_text())
     if not build.get('pass_')or build.get('boot_format')!='uefi-gpt':
         raise ValueError('Run the canonical full build with its one EFI/GPT Image first')
@@ -37,8 +37,8 @@ def inputs(gpu_bootstrap=False):
         stream.seek(512)
         if stream.read(8)!=b'EFI PART':raise ValueError('Canonical boot Image has no GPT')
     memory=max(26624,build.get('required_memory_mib',0))
-    return dict(suite='boot',boundary=('Actual original GPU bootstrap/private MMU/channel and selected Native Image metadata plus control-plane HTTP; no model arithmetic, parity or performance' if gpu_bootstrap else 'No-GPU Rust serial/System metadata/control-plane HTTP only; no model arithmetic, parity or performance'),
-        build=build,gpu=gpu_bootstrap,gpu_passthrough=gpu_bootstrap,role_memory_mib=memory,
+    return dict(suite='boot',boundary=('Actual original GPU bootstrap/private MMU/channel and selected Native Image metadata plus control-plane HTTP; no model arithmetic, parity or performance' if gpu_bootstrap else 'Actual no-GPU selected Native Image header/directory read plus control-plane HTTP; no model arithmetic, parity or performance' if native_image else 'No-GPU Rust serial/System metadata/control-plane HTTP only; no model arithmetic, parity or performance'),
+        build=build,gpu=gpu_bootstrap,gpu_passthrough=gpu_bootstrap,native_image=native_image,role_memory_mib=memory,
         budget_mib=memory+QEMU_OVERHEAD_MIB+8192,host_budget_mib=8192,
         request=dict(method='GET',path='/modelos_stats'),
         source_identity=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip())
@@ -79,7 +79,12 @@ def worker(job):
                             result['http_errors'][kind]=result['http_errors'].get(kind,0)+1
                             result['last_http_error']=repr(error)
                         finally:connection.close()
-                    if observed is not None and (not config['gpu']or
+                    # A no-GPU run stops at the first answered request unless
+                    # the selected model disk's own read is what is under
+                    # test, which needs the payloads and the read to finish.
+                    if config.get('native_image')and 'ROLE_NATIVE_IMAGE admitted key=' in log:break
+                    if config.get('native_image')and ('ROLE_NATIVE_IMAGE_ERROR' in log or 'ROLE_NATIVE_IMAGE source_error' in log):break
+                    if observed is not None and not config.get('native_image')and (not config['gpu']or
                             'ROLE_GPU_BOOTSTRAP fenced_complete' in log and
                             'ROLE_NATIVE_RESOURCES private_space_ready' in log and
                             'ROLE_NATIVE_RESOURCES channels_ready' in log and
@@ -92,7 +97,15 @@ def worker(job):
                 result['private_space_ready']='ROLE_NATIVE_RESOURCES private_space_ready' in log
                 result['native_channels_ready']='ROLE_NATIVE_RESOURCES channels_ready' in log
                 result['native_image_admitted']='ROLE_NATIVE_IMAGE admitted key=' in log
-                result['pass_']=bool(observed and observed['status']==200 and json.loads(observed['body']).get('control_plane')is True and (not config['gpu']or result['gpu_bootstrap_complete']and result['private_space_ready']and result['native_channels_ready']and result['native_image_admitted']))
+                if config.get('native_image')and result['native_image_admitted']:
+                    # The read's own receipt: the header's directory bytes and
+                    # the admitted key, straight from the serial line.
+                    line=[row for row in log.splitlines()if 'ROLE_NATIVE_IMAGE admitted key=' in row][-1]
+                    result['native_image_line']=line
+                    result['model_disk_features']=[row for row in log.splitlines()if 'ROLE_MODEL_DISK_FEATURES' in row]
+                result['pass_']=bool(observed and observed['status']==200 and json.loads(observed['body']).get('control_plane')is True
+                    and (not config['gpu']or result['gpu_bootstrap_complete']and result['private_space_ready']and result['native_channels_ready']and result['native_image_admitted'])
+                    and (not config.get('native_image')or result['native_image_admitted']))
                 if not result['pass_']:
                     result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
                     raise RuntimeError('Required real boot/HTTP/GPU-resource evidence absent at the declared deadline')
@@ -101,10 +114,10 @@ def worker(job):
     return 0 if result['pass_']else 1
 
 def main(argv=None):
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);p.add_argument('--dry-run',action='store_true');p.add_argument('--worker',action='store_true');p.add_argument('--gpu-bootstrap',action='store_true');args=p.parse_args(argv)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);p.add_argument('--dry-run',action='store_true');p.add_argument('--worker',action='store_true');p.add_argument('--gpu-bootstrap',action='store_true');p.add_argument('--native-image',action='store_true');args=p.parse_args(argv)
     if args.worker:return worker(args.output.resolve())
     with locks():
-        config=inputs(args.gpu_bootstrap)
+        config=inputs(args.gpu_bootstrap,args.native_image)
         if args.dry_run:print(json.dumps(config,indent=2));return 0
         job=(args.output or paths['jobs']/('rust-boot-'+str(time.time_ns()))).resolve()
         if not job.is_relative_to(paths['jobs'].resolve())or job.exists():raise ValueError('Use a fresh job directory under the Workspace jobs root')
