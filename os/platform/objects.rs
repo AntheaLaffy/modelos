@@ -276,6 +276,35 @@ mod tests {
     use super::*;
     use crate::resources::Error;
 
+#[test]
+fn dma_buffer_keeps_original_pin_and_separates_physical_from_direct_alias() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    unsafe {
+        add_ram(Range {
+            address: 0x90000000,
+            bytes: 0x100000,
+        })
+        .unwrap();
+        let buffer = RamBuffer::allocate(4, 4096, 4096).unwrap();
+        let id = buffer.object();
+        assert_eq!(
+            buffer.pointer() as u64,
+            0xffff_8880_0000_0000 + buffer.physical().address
+        );
+        assert_eq!(object_free(id), Err(Error::Busy));
+        assert!(with_memory(|m| m.begin_move(id, Tier::Ram, 4096)).is_err());
+        let extra = with_memory(|m| m.pin(id)).unwrap();
+        let (e, buffer) = buffer.retire().err().unwrap();
+        assert_eq!(e, Error::Busy);
+        assert!(buffer.pointer().is_null());
+        assert_eq!(object_free(id), Err(Error::Busy));
+        with_memory(|m| m.unpin(extra)).unwrap();
+        buffer.retire().ok().unwrap();
+        assert!(ram_address(id, 1).is_null());
+        assert!(RamBuffer::from_object(id, 4096).is_err());
+    }
+}
+
     /// One pool, one process: a test that allocates while another is mid-way
     /// sees the other's objects, so only one runs at a time.
     static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
