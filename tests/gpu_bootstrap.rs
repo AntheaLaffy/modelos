@@ -610,8 +610,29 @@ fn mapped_actual_memory_and_same_gsp_queue_drive_the_executor_step() {
     assert!(replies.is_empty());
     assert_eq!(read_register(&barwords, 0x110c84), 2);
     assert_eq!(memory.free(id), Err(modelos_core::memory::Error::Busy));
-    let boot = ex.finish(&s, 0, 0).ok().unwrap();
+    let mut boot = ex.finish(&s, 0, 0).ok().unwrap();
     assert_eq!(boot.domain().root(), (0x40000, 1));
+    // Same original mapped MMIO/GSP/arena owners; only TRIGGER clearing below
+    // is explicitly simulated by this CPU fixture, not a physical MMU fence.
+    use modelos_core::gpu::page_tables::Hardware as MmuHardware;
+    let mut mmu = boot.take_mmu().unwrap();
+    assert!(matches!(boot.take_mmu(), Err(Error::Busy)));
+    let root = modelos_core::memory::Location {
+        tier: Tier::Vram,
+        address: 0x40000,
+    };
+    let ticket = mmu.invalidate(root).unwrap();
+    assert_eq!(mmu.completed(&ticket), Ok(false));
+    device_register(&barwords, 0xb830b0, 0);
+    assert_eq!(mmu.completed(&ticket), Ok(true));
+    assert_eq!(
+        mmu.read(modelos_core::memory::Location {
+            tier: Tier::Ram,
+            address: 0x300000000
+        }),
+        Err(modelos_core::memory::Error::Invalid)
+    );
+    drop(mmu);
     let (mut h, _, _, _) = boot.into_parts();
     // No raw store may overwrite a LIVE ring after its first publication.
     assert_eq!(h.write(Space::Ram, 0x400200000, &[0; 4]), Err(Error::Busy));

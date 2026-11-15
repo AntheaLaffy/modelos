@@ -234,7 +234,6 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
         self.booted
             .as_mut()
             .ok_or(crate::gpu::Error::Missing)?
-            .hardware_mut()
             .take_mmu()
     }
     /// Exact completed bootstrap, for the SAME GSP/channel/model resource owner.

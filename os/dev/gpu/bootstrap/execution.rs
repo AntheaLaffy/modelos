@@ -1139,3 +1139,17 @@ mod schedule_tests {
         );
     }
 }
+
+/// One persistent MMU owner can be issued only by completed bootstrap, never
+/// by Program/domain metadata or an uncompleted Executor.
+impl<'a> Booted<'a, super::ports::Mapped<'a>> {
+    /// Keep the same BAR/GSP/RAM ownership and single invalidation sequence.
+    /// Repeated/uncertain/busy handoff refuses without granting another owner.
+    pub fn take_mmu(
+        &mut self,
+    ) -> Result<
+        crate::gpu::page_tables::mmu::Mmu<'a, super::ports::ArenaRam<'a>, super::ports::Shared<'a>>,
+    > {
+        self.hardware_mut().take_mmu()
+    }
+}
