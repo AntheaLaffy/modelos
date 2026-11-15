@@ -58,13 +58,16 @@ def main(argv):
     parser.add_argument("--wait", action="store_true")
     parser.add_argument("--loss", type=float, default=0)
     parser.add_argument("--dry-run",action="store_true",help="Describe a focused boot diagnostic without submitting it")
+    parser.add_argument("--gpu-bootstrap",action="store_true",help="For boot only: require actual GPU bootstrap and private MMU resources")
     args = parser.parse_args(argv)
     if args.suite=="boot":
         if args.config is not None or args.build.resolve()!=paths["build"].resolve():parser.error("boot uses the one canonical build, with no benchmark config")
         from eval.boot import main as boot
         options=["--output",str(args.output)]if args.output else[]
         if args.dry_run:options.append("--dry-run")
+        if args.gpu_bootstrap:options.append("--gpu-bootstrap")
         return boot(options)
+    if args.gpu_bootstrap:parser.error("--gpu-bootstrap is a functional boot diagnostic only")
     if args.dry_run:parser.error("--dry-run here describes the focused boot diagnostic; bench run has its own dry-run")
     if args.suite == "unit":
         return unit(args)

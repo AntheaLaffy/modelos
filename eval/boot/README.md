@@ -11,3 +11,10 @@ remain under JOB. Success requires actual Rust entry, actual System header
 read and a real HTTP 200 control-plane response. No model arithmetic, Native
 binding, parity or performance is claimed. Frozen benchmark scenes and suites
 are unchanged. Canonical build and existing QEMU/KVM/tap permissions are required.
+
+`--gpu-bootstrap` selects the original launcher's GPU profile/lock/VFIO and
+requires both actual bootstrap completion and the same post-bootstrap private
+MMU Space, in addition to the original System/HTTP response. Its fixed
+functional deadline is 600 seconds. It does not serve a model or establish
+model parity. Use the public dry-run first. The mode retains the same resource,
+memory, original model disks and teardown rules; benchmark scenes stay fixed.

@@ -297,8 +297,31 @@ mod kernel_entry {
                             }
                         }
                     }
-                    Some(Err((_, owner))) => {
+                    Some(Err((code, owner))) => {
                         restore_done = true;
+                        puts(c"ROLE_GPU_PREPARE_ERROR core_code=");
+                        envelope::role_hex(*code as u64);
+                        if let Some(failure) = owner.claim_failure() {
+                            puts(c" claim_code=");
+                            envelope::role_hex(failure.error as u64);
+                            if let Some(error) = failure.mapping_error {
+                                puts(c" mapping_code=");
+                                envelope::role_hex(error as u64);
+                            }
+                            if let Some(claim) = failure.claim.as_ref() {
+                                for at in 0..6 {
+                                    if let Some(range) = claim.resource(at) {
+                                        puts(c" bar=");
+                                        envelope::role_hex(at as u64);
+                                        puts(c" base=");
+                                        envelope::role_hex(range.address);
+                                        puts(c" bytes=");
+                                        envelope::role_hex(range.bytes);
+                                    }
+                                }
+                            }
+                        }
+                        puts(c"\n");
                         boot.fail(envelope::role_now_ns());
                         if owner.gpu_absent() {
                             puts(c"ROLE_GPU_BOOTSTRAP not_present; control_plane_only\n");

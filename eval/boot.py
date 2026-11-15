@@ -1,4 +1,4 @@
-"""Focused no-GPU serial/HTTP boot diagnostic over the canonical framework.
+"""Focused serial/HTTP and original GPU-bootstrap diagnostic over the canonical framework.
 
 This is functional bring-up, not a changed benchmark scene or a model test.
 It reuses the guest launcher, queue and memory supervisor. No kernel, image,
@@ -27,7 +27,7 @@ def locks():
         f=held.enter_context(p.open('a'));fcntl.flock(f,fcntl.LOCK_SH)
     return held
 
-def inputs():
+def inputs(gpu_bootstrap=False):
     build=json.loads((paths['build']/'build-done.json').read_text())
     if not build.get('pass_')or build.get('boot_format')!='uefi-gpt':
         raise ValueError('Run the canonical full build with its one EFI/GPT Image first')
@@ -37,8 +37,8 @@ def inputs():
         stream.seek(512)
         if stream.read(8)!=b'EFI PART':raise ValueError('Canonical boot Image has no GPT')
     memory=max(26624,build.get('required_memory_mib',0))
-    return dict(suite='boot',boundary='No-GPU Rust serial/System metadata/control-plane HTTP only; no model arithmetic, parity or performance',
-        build=build,gpu=False,gpu_passthrough=False,role_memory_mib=memory,
+    return dict(suite='boot',boundary=('Actual original GPU bootstrap/private MMU resources and control-plane HTTP; no model arithmetic, parity or performance' if gpu_bootstrap else 'No-GPU Rust serial/System metadata/control-plane HTTP only; no model arithmetic, parity or performance'),
+        build=build,gpu=gpu_bootstrap,gpu_passthrough=gpu_bootstrap,role_memory_mib=memory,
         budget_mib=memory+QEMU_OVERHEAD_MIB+8192,host_budget_mib=8192,
         request=dict(method='GET',path='/modelos_stats'),
         source_identity=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip())
@@ -49,44 +49,54 @@ def worker(job):
         with locks(),(paths['jobs']/'queue.lock').open('a')as queue:
             fcntl.flock(queue,fcntl.LOCK_EX)
             build=config['build'];disks=[row['path']for row in build.get('model_disks',[])]
-            with launch([],job/'guest',profile='cpu-only',timing_disk=build['disk'],
-                    firmware_disk=build['disk'],nvme=True,gpu=False,
+            with launch([],job/'guest',profile='small'if config['gpu']else'cpu-only',timing_disk=build['disk'],
+                    firmware_disk=build['disk'],nvme=True,gpu=config['gpu'],
                     role_memory_mib=config['role_memory_mib'],data_disks=disks)as vm:
                 result['real_guest_started']=True;result['qemu_pid']=vm.pid
-                deadline=time.monotonic()+90;observed=None
+                deadline=time.monotonic()+(600 if config['gpu']else 90);observed=None
                 while time.monotonic()<deadline:
                     log=(job/'guest/eval-boot.log').read_text(errors='replace')
                     if 'ROLE_EXCEPTION' in log or 'ROLE_PANIC' in log:raise RuntimeError('Rust guest fault; see retained serial log')
                     if vm.poll()is not None:raise RuntimeError('Guest exited before first HTTP response')
-                    if 'ROLE_BOOT rust entry' in log and 'ROLE_SYSTEM_IMAGE segments=' in log:
+                    if config['gpu']and any(marker in log for marker in (
+                            'ROLE_GPU_BOOTSTRAP_ERROR','ROLE_GPU_BOOTSTRAP prepare_error',
+                            'ROLE_NATIVE_RESOURCES private_space_error')):
+                        raise RuntimeError('Actual GPU resource activation refused; see original serial diagnostic')
+                    if 'ROLE_BOOT rust entry' in log and 'ROLE_SYSTEM_IMAGE segments=' in log and observed is None:
                         connection=http.client.HTTPConnection(vm.host,8000,timeout=.5)
                         try:
                             result['http_attempts']+=1
                             connection.request('GET','/modelos_stats',headers={'Connection':'close'})
                             response=connection.getresponse();body=response.read(4096)
-                            observed=dict(status=response.status,body=body.decode('utf-8',errors='replace'));break
+                            observed=dict(status=response.status,body=body.decode('utf-8',errors='replace'))
+                            result['http']=observed
                         except(OSError,http.client.HTTPException)as error:
                             kind=type(error).__name__
                             result['http_errors'][kind]=result['http_errors'].get(kind,0)+1
                             result['last_http_error']=repr(error)
                         finally:connection.close()
+                    if observed is not None and (not config['gpu']or
+                            'ROLE_GPU_BOOTSTRAP fenced_complete' in log and
+                            'ROLE_NATIVE_RESOURCES private_space_ready' in log):break
                     time.sleep(.05)
                 result['http']=observed
                 result['rust_entry']='ROLE_BOOT rust entry' in log
                 result['system_header_read']='ROLE_SYSTEM_IMAGE segments=' in log
-                result['pass_']=bool(observed and observed['status']==200 and json.loads(observed['body']).get('control_plane')is True)
+                result['gpu_bootstrap_complete']='ROLE_GPU_BOOTSTRAP fenced_complete' in log
+                result['private_space_ready']='ROLE_NATIVE_RESOURCES private_space_ready' in log
+                result['pass_']=bool(observed and observed['status']==200 and json.loads(observed['body']).get('control_plane')is True and (not config['gpu']or result['gpu_bootstrap_complete']and result['private_space_ready']))
                 if not result['pass_']:
                     result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
-                    raise RuntimeError('No successful control-plane HTTP response in 90s')
+                    raise RuntimeError('Required real boot/HTTP/GPU-resource evidence absent at the declared deadline')
     except BaseException as error:result['error']=repr(error);traceback.print_exc()
     finally:save(job/'done.json',result)
     return 0 if result['pass_']else 1
 
 def main(argv=None):
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);p.add_argument('--dry-run',action='store_true');p.add_argument('--worker',action='store_true');args=p.parse_args(argv)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);p.add_argument('--dry-run',action='store_true');p.add_argument('--worker',action='store_true');p.add_argument('--gpu-bootstrap',action='store_true');args=p.parse_args(argv)
     if args.worker:return worker(args.output.resolve())
     with locks():
-        config=inputs()
+        config=inputs(args.gpu_bootstrap)
         if args.dry_run:print(json.dumps(config,indent=2));return 0
         job=(args.output or paths['jobs']/('rust-boot-'+str(time.time_ns()))).resolve()
         if not job.is_relative_to(paths['jobs'].resolve())or job.exists():raise ValueError('Use a fresh job directory under the Workspace jobs root')

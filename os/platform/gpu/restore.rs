@@ -213,6 +213,11 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
         step.post_ready(&mut [executor])?;
         Ok(false)
     }
+    /// Original retained PCI/mapping refusal, for a serial failure diagnostic.
+    /// Inspecting it neither releases resources nor completes activation.
+    pub fn claim_failure(&self) -> Option<&Failure> {
+        self.claim_failure.as_ref()
+    }
     /// Only actual PCI absence before any claim distinguishes a no-GPU boot.
     /// A bad identity, failed map or missing clock cannot be called absent.
     pub fn gpu_absent(&self) -> bool {
