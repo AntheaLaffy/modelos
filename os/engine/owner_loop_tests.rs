@@ -2,13 +2,16 @@
 extern crate std;
 
 use super::*;
-use crate::engine::policy::Costs;
+use crate::engine::policy::{Costs, Observation, SELECT_GPU};
 use crate::engine::turn::Ready;
 use crate::gpu::runlist::Runlists;
 use crate::objects::Handle;
 use std::collections::BTreeMap;
 
 struct Fake {
+    /// What the owner measured of this fake's Steps, as the real Instance
+    /// keeps its own.
+    costs: Costs,
     in_flight: bool,
     pending: usize,
     posted: usize,
@@ -21,6 +24,7 @@ struct Fake {
 impl Fake {
     fn new(in_flight: bool, pending: usize) -> Self {
         Self {
+            costs: Costs::default(),
             in_flight,
             pending,
             posted: 0,
@@ -78,6 +82,12 @@ impl Instance for Fake {
         self.in_flight = false;
         Ok(Some(count))
     }
+    fn observe(&mut self, seen: &Observation) {
+        self.costs.observe(seen, SELECT_GPU);
+    }
+    fn route(&self) -> Option<usize> {
+        crate::engine::policy::route_cheapest(Some(&self.costs))
+    }
     fn ack(&mut self, _: &Event, _: u64) -> Result<()> {
         self.acks += 1;
         Ok(())
@@ -106,7 +116,7 @@ fn a_pass_polls_every_instance_with_a_step_in_flight() {
     ]);
     let mut candidates = [instance(1, 0, 1), instance(2, 1, 1), instance(3, 2, 0)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut Costs::default(), &mut [0; MAX_INSTANCES], 0).unwrap();
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut [0; MAX_INSTANCES], 0).unwrap();
     assert_eq!(done.polled, 3, "one event from each in-flight Step");
     assert_eq!(done.events, 3);
     assert_eq!(fakes[&1].acks, 1);
@@ -119,7 +129,7 @@ fn an_instance_the_pass_cannot_find_is_reported_not_skipped() {
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(true, 1))]);
     let mut candidates = [instance(1, 0, 1), instance(2, 1, 1)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut Costs::default(), &mut [0; MAX_INSTANCES], 0).unwrap();
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut [0; MAX_INSTANCES], 0).unwrap();
     assert_eq!(done.lost(), [2]);
     assert!(!done.may_dispatch(), "the driver cannot see instance 2's channel");
 }
@@ -129,7 +139,7 @@ fn a_pass_with_every_instance_found_may_dispatch() {
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(true, 1)), (2, Fake::new(false, 0))]);
     let mut candidates = [instance(1, 0, 1), instance(2, 1, 0)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut Costs::default(), &mut [0; MAX_INSTANCES], 0).unwrap();
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut [0; MAX_INSTANCES], 0).unwrap();
     assert_eq!(done.lost(), []);
     assert!(done.may_dispatch());
     // Both channels are free after the fences, so both are dispatchable.
@@ -143,7 +153,7 @@ fn a_pass_polls_before_it_counts_a_dispatch() {
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(true, 1))]);
     let mut candidates = [instance(1, 0, 1)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut Costs::default(), &mut [0; MAX_INSTANCES], 0).unwrap();
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut [0; MAX_INSTANCES], 0).unwrap();
     assert_eq!(done.polled, 1);
     assert_eq!(fakes[&1].posted, 1, "the turn posted after its poll");
     assert!(done.active());
@@ -154,7 +164,7 @@ fn an_empty_set_does_nothing() {
     let mut candidates: [Candidate; 0] = [];
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::new();
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut Costs::default(), &mut [0; MAX_INSTANCES], 0).unwrap();
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut [0; MAX_INSTANCES], 0).unwrap();
     assert!(!done.active());
     assert_eq!(done.lost(), []);
     assert!(done.may_dispatch());
@@ -175,7 +185,7 @@ fn the_events_a_pass_collected_reach_the_caller() {
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(true, 2))]);
     let mut candidates = [instance(1, 0, 1)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut Costs::default(), &mut [0; MAX_INSTANCES], 0).unwrap();
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut [0; MAX_INSTANCES], 0).unwrap();
     assert_eq!(done.events, 2);
     assert!(events[0].is_some() && events[1].is_some());
     assert!(events[2].is_none(), "nothing past the collected events");
@@ -192,7 +202,7 @@ fn a_pass_hands_out_events_in_sequence_order() {
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, first), (2, second)]);
     let mut candidates = [instance(1, 0, 1), instance(2, 1, 1)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut Costs::default(), &mut [0; MAX_INSTANCES], 0).unwrap();
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut [0; MAX_INSTANCES], 0).unwrap();
     assert_eq!(done.events, 4);
     let got: [u32; 4] = [0, 1, 2, 3].map(|at| events[at].unwrap().sequence);
     assert_eq!(got, [0, 1, 2, 3]);
@@ -217,7 +227,7 @@ fn a_runlist_set_makes_a_pass_post_the_high_channel_first() {
     ]);
     let mut candidates = [instance(1, 0, 0), instance(2, 1, 0)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &runlists, &mut Costs::default(), &mut [0; MAX_INSTANCES], 0)
+    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &runlists, &mut [0; MAX_INSTANCES], 0)
         .unwrap();
     // Both channels are free, so both are dispatchable; what the runlist set
     // changes is the order the pass visits them in, which `post_ranked` fixes
@@ -239,17 +249,17 @@ fn a_completed_step_feeds_its_latency_into_the_cost_table() {
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(false, 1))]);
     let mut candidates = [instance(1, 0, 1)];
     let mut events = [None; EVENTS];
-    let mut costs = Costs::default();
     let mut posted_at = [0u64; MAX_INSTANCES];
     let first = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events,
-        &Runlists::empty(), &mut costs, &mut posted_at, 1_000).unwrap();
+        &Runlists::empty(), &mut posted_at, 1_000).unwrap();
     assert_eq!(first.posted, 1, "the first pass posts");
     assert_eq!(posted_at[0], 1_000, "the post time is recorded");
-    assert_eq!(costs.latency_ns[SELECT_GPU], 0, "nothing fenced yet");
+    assert_eq!(fakes[&1].costs.latency_ns[SELECT_GPU], 0, "nothing fenced yet");
     let second = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events,
-        &Runlists::empty(), &mut costs, &mut posted_at, 1_500).unwrap();
+        &Runlists::empty(), &mut posted_at, 1_500).unwrap();
     assert_eq!(second.polled, 1, "the second pass observes the fence");
-    // 500 ns for one token.
-    assert_eq!(costs.latency_ns[SELECT_GPU], 500);
+    // 500 ns for one token, recorded on the Instance that routes with it.
+    assert_eq!(fakes[&1].costs.latency_ns[SELECT_GPU], 500);
+    assert_eq!(fakes[&1].route(), Some(SELECT_GPU), "a measured Step routes");
     assert_eq!(posted_at[0], 0, "a completed Step clears its post time");
 }

@@ -12,7 +12,7 @@
 //! plain array in a test - and a caller keeps its Instances wherever it does.
 
 use crate::engine::drive::{poll_set, post, Candidate};
-use crate::engine::policy::{Costs, Observation, SELECT_GPU};
+use crate::engine::policy::Observation;
 use crate::engine::turn::{self, Instance, Turn};
 use crate::objects::Event;
 use crate::Result;
@@ -52,7 +52,6 @@ pub fn pass<S>(
     mut lookup: impl for<'b> FnMut(&'b mut S, u64) -> Option<&'b mut (dyn Instance + 'b)>,
     events: &mut [Option<Event>; EVENTS],
     runlists: &crate::gpu::runlist::Runlists,
-    costs: &mut Costs,
     posted_at: &mut [u64; MAX_INSTANCES],
     now: u64,
 ) -> Result<Pass> {
@@ -93,14 +92,13 @@ pub fn pass<S>(
             let slot = visited[..count].iter().position(|&x| x == id);
             let since = slot.map(|slot| posted_at[slot]).unwrap_or(0);
             if since != 0 {
-                costs.observe(
-                    &Observation {
-                        tokens: turn.polled as u32,
-                        elapsed_ns: now.saturating_sub(since),
-                        busy_ns: 0,
-                    },
-                    SELECT_GPU,
-                );
+                // The Instance keeps its own table, because it is the one
+                // that routes with it; the slot is the tier it posted on.
+                instance.observe(&Observation {
+                    tokens: turn.polled as u32,
+                    elapsed_ns: now.saturating_sub(since),
+                    busy_ns: 0,
+                });
             }
             if let Some(slot) = slot {
                 posted_at[slot] = 0;

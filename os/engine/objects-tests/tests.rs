@@ -18,6 +18,9 @@ fn load_instance<E: Engine>(image: Image, engine: E, policy: Policy) -> Result<T
 #[derive(Default)]
 struct Cpu {
     fail: bool,
+    /// Placement posts the owner asked for, counted by `resident`: 0 copied,
+    /// 1 resident. Empty means the trait default, which refuses.
+    placement: [u32; 2],
     copies: [u32; 4],
     defer_publish: bool,
     prompts: self::std::collections::BTreeMap<u32,self::std::vec::Vec<u32>>,
@@ -45,6 +48,13 @@ impl Engine for Cpu {
     }
     fn release(&mut self, work: Work) -> Result<()> {
         self.prompts.remove(&work.handle.slot);Ok(())
+    }
+    fn post_placement(&mut self, resident: bool) -> Result<u64> {
+        self.placement[usize::from(resident)] += 1;
+        Ok(1)
+    }
+    fn poll_placement(&mut self, _: u64) -> Result<bool> {
+        Ok(true)
     }
     fn prefix(&mut self, op: PrefixOp, work: Work) -> Result<()> {
         self.copies[op as usize] += 1;
@@ -854,4 +864,31 @@ fn instance_workspace_rejects_truncation_and_uses_actual_zero_byte_envelope() {
     assert_eq!(c.request_capacity(),0);assert_eq!(c.admission_capacity(),0);
     assert_eq!(c.admit(admission(1,1),&[1]),Err(Error::Capacity));assert_eq!(c.advance(&mut []),Ok(0));
     c.quiesce().unwrap();c.retire().unwrap();
+}
+
+#[test]
+fn activation_keeps_the_weights_resident_unless_the_cpu_is_cheaper() {
+    // Nothing measured: the GPU has no reason to move, so activation restores
+    // the resident program.
+    let mut c = instance(Policy::Deadline, 1);
+    c.quiesce().unwrap();
+    c.retain().unwrap();
+    assert_eq!(c.route(), None, "an empty table chooses no route");
+    c.activate().unwrap();
+    assert_eq!(c.engine.placement, [0, 1], "resident, not copied");
+}
+
+#[test]
+fn activation_places_the_weights_as_a_copy_when_the_cpu_measures_cheaper() {
+    use crate::engine::policy::{Observation, SELECT_CPU, SELECT_GPU};
+    let mut c = instance(Policy::Deadline, 1);
+    c.quiesce().unwrap();
+    c.retain().unwrap();
+    // A GPU Step at 300 ns/token, a CPU Step at 100 ns/token.
+    c.observe(&Observation { tokens: 1, elapsed_ns: 300, busy_ns: 0 });
+    c.costs.latency_ns[SELECT_CPU] = 100;
+    assert_eq!(c.route(), Some(SELECT_CPU), "the cheaper tier wins");
+    assert_ne!(c.route(), Some(SELECT_GPU));
+    c.activate().unwrap();
+    assert_eq!(c.engine.placement, [1, 0], "copied, not resident");
 }

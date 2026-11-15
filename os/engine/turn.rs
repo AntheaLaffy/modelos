@@ -47,6 +47,13 @@ pub trait Instance {
     /// Observe once; events appear only after the fence.
     fn poll(&mut self, events: &mut [Option<Event>]) -> Result<Option<usize>>;
     fn ack(&mut self, event: &Event, now: u64) -> Result<()>;
+    /// Record what the owner measured of this Instance's last Step, so its own
+    /// cost table can route with it.
+    ///
+    /// Default: nothing, for an Instance that does not route by cost.
+    fn observe(&mut self, _seen: &crate::engine::policy::Observation) {}
+    /// The tier this Instance would route to, if it routes by measured cost.
+    fn route(&self) -> Option<usize> { None }
 }
 
 /// The Step bounds the owner asks for: no token ceiling, the owner's row batch.

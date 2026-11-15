@@ -416,6 +416,9 @@ pub struct Instance<E: Engine> {
     pub(crate) engine: E,
     state: InstanceState,
     policy: Policy,
+    /// What the owner has measured of this Instance's Steps. Empty means
+    /// nothing is measured yet, so no route is chosen.
+    pub(crate) costs: crate::engine::policy::Costs,
     requests: Table<Option<Request>>,
     generations: Table<u32>,
     cursor: usize,
@@ -475,6 +478,7 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).engine).write(engine);
         core::ptr::addr_of_mut!((*storage).state).write(InstanceState::Ready);
         core::ptr::addr_of_mut!((*storage).policy).write(policy);
+        core::ptr::addr_of_mut!((*storage).costs).write(crate::engine::policy::Costs::default());
         core::ptr::addr_of_mut!((*storage).requests).write(workspace.requests);
         core::ptr::addr_of_mut!((*storage).generations).write(workspace.generations);
         core::ptr::addr_of_mut!((*storage).cursor).write(0);
@@ -632,12 +636,26 @@ impl<E: Engine> Instance<E> {
         self.state = InstanceState::Parking;
         Ok(())
     }
+    /// Record what the owner measured of this Instance's last Step, so
+    /// `activate` can route by it.
+    pub fn observe(&mut self, seen: &crate::engine::policy::Observation) {
+        self.costs.observe(seen, crate::engine::policy::SELECT_GPU);
+    }
+    /// The tier this Instance routes to, or `None` while nothing is measured.
+    pub fn route(&self) -> Option<usize> {
+        crate::engine::policy::route_cheapest(Some(&self.costs))
+    }
     pub fn activate(&mut self) -> Result<()> {
         if self.state != InstanceState::Retained || self.activation.is_some() {
             return Err(Error::State);
         }
         if self.prefix.is_some() { self.engine.invalidate_prefix()?; }
-        let ticket = self.engine.post_placement(true)?;
+        // Cost routing: a measured CPU tier cheaper than the GPU keeps the
+        // weights where the copy already put them, and `activate` restores the
+        // resident program instead. Nothing measured yet means the GPU, which
+        // is what the resident program is for.
+        let resident = !matches!(self.route(), Some(crate::engine::policy::SELECT_CPU));
+        let ticket = self.engine.post_placement(resident)?;
         if ticket == 0 {
             self.state = InstanceState::Failed;
             return Err(Error::Quarantined);
