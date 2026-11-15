@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: MIT
+//! Device Program staging borrowed from charged retained Mapping owners.
+//! No model facts, allocator, upload or submission loop.
+use crate::gpu::{
+    checkpoint::MappedRange, entry::DriverWindows, launch::LocalStorage, Error, Result,
+};
+use core::cell::UnsafeCell;
+/// All are slices of charged private storage supplied by the existing owner.
+/// CPU aliases are unpublished while compiling. Stage/commands/signal cannot
+/// alias even via a second VA of the same Object.
+pub struct Storage<'a> {
+    pub descriptors: MappedRange<'a>,
+    pub descriptor_bytes: &'a mut [u8],
+    pub push: MappedRange<'a>,
+    pub push_words: &'a mut [u32],
+    pub signal: MappedRange<'a>,
+    pub signal_cpu: &'a UnsafeCell<u32>,
+    pub value: u32,
+    pub windows: DriverWindows,
+    pub local: LocalStorage,
+    /// Only when activating a quiescent inherited context. Other Steps retain
+    /// that context's existing windows/local pool instead of rewriting it.
+    pub initialize_context: bool,
+}
+pub(crate) fn overlap(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
+    let va = a.address() < b.address() + b.bytes() && b.address() < a.address() + a.bytes();
+    let same = a.mapping().object() == b.mapping().object();
+    let ao = a.address() - a.mapping().virtual_address();
+    let bo = b.address() - b.mapping().virtual_address();
+    va || same && ao < bo + b.bytes() && bo < ao + a.bytes()
+}
+impl Storage<'_> {
+    pub fn validate(&self) -> Result<usize> {
+        if self.descriptor_bytes.len() as u64 > self.descriptors.bytes()
+            || self.descriptors.address() & 255 != 0
+            || self.descriptors.address() + self.descriptors.bytes() > 1 << 40
+            || self.push_words.len() as u64 * 4 > self.push.bytes()
+            || self.push.address() & 3 != 0
+            || self.push.address() + self.push.bytes() > 1 << 40
+            || self.signal.bytes() != 4
+            || self.signal.address() & 3 != 0
+            || self.value == 0
+            || overlap(self.descriptors, self.push)
+            || overlap(self.descriptors, self.signal)
+            || overlap(self.push, self.signal)
+        {
+            return Err(Error::Invalid);
+        }
+        let words = if self.initialize_context { 21 } else { 8 };
+        if self.push_words.len() < words {
+            return Err(Error::Bounds);
+        }
+        Ok(words)
+    }
+}
