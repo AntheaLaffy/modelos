@@ -52,3 +52,9 @@ one original CAB5 upload Program. Only the matching completed GPU node unlocks
 Entry/Function constructors. This proves no weight/state initialization or
 physical code visibility by itself: the boot still needs the actual GPU restore,
 allocations/mapping/transfer fences and its overall model Binding producer.
+
+The system `BootCatalogue` sizes its exact header from the original32-byte
+prefix, exposes original RAM arena/internal-payload descriptors and identifies
+the unique bootstrap Program without a fixed PA. Memory's boot Scope imports
+those extents in the same allocator before payload writes; neither catalogue
+parse nor original pins prove initialized bytes, boot or model Ready.

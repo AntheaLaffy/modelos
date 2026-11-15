@@ -8,7 +8,7 @@
 //! Alignment belongs to each object/engine; neither size nor alignment is tied
 //! to a page. Metadata capacity is a deployment bound, not a fixed placement.
 
-pub use crate::resources::{Error,Result,Range,ObjectId,table};
+pub use crate::resources::{table, Error, ObjectId, Range, Result};
 
 /// Sorted allocations within caller-declared ranges, not a buddy or page map.
 /// Backing bytes and logical address domains share this same range mechanism.
@@ -98,7 +98,9 @@ impl<const R: usize> RangeAllocator<R> {
         self.take_within(bytes, alignment, None)
     }
     fn take_within(&mut self, bytes: u64, alignment: u64, within: Option<Range>) -> Result<Range> {
-        let bounds = within.map(|r|r.end().map(|end|(r.address,end))).transpose()?;
+        let bounds = within
+            .map(|r| r.end().map(|end| (r.address, end)))
+            .transpose()?;
         if bytes == 0 || !alignment.is_power_of_two() {
             return Err(Error::Invalid);
         }
@@ -107,9 +109,11 @@ impl<const R: usize> RangeAllocator<R> {
         }
         for i in 0..self.region_count {
             let region = self.regions[i];
-            let end = region.end()?.min(bounds.map_or(u64::MAX,|(_,end)|end));
-            let mut cursor = region.address.max(bounds.map_or(0,|(start,_)|start));
-            if cursor >= end { continue; }
+            let end = region.end()?.min(bounds.map_or(u64::MAX, |(_, end)| end));
+            let mut cursor = region.address.max(bounds.map_or(0, |(start, _)| start));
+            if cursor >= end {
+                continue;
+            }
             for occupied in &self.live[..self.live_count] {
                 if occupied.address >= end {
                     break;
@@ -155,12 +159,18 @@ impl<const R: usize> RangeAllocator<R> {
         self.live[self.live_count] = Range::EMPTY;
         Ok(())
     }
-    pub fn stats(&self) -> Stats { self.stats_aligned(1).0 }
+    pub fn stats(&self) -> Stats {
+        self.stats_aligned(1).0
+    }
     /// Free extents usable by an allocation with this alignment. Other
     /// accounting remains physical bytes, including unusable prefix slack.
-    fn stats_aligned(&self, alignment: u64) -> (Stats,u64) {
-        let align = |address: u64| address.checked_add(alignment - 1)
-            .map(|n| n & !(alignment - 1)).unwrap_or(u64::MAX);
+    fn stats_aligned(&self, alignment: u64) -> (Stats, u64) {
+        let align = |address: u64| {
+            address
+                .checked_add(alignment - 1)
+                .map(|n| n & !(alignment - 1))
+                .unwrap_or(u64::MAX)
+        };
         let total_bytes = self.regions[..self.region_count]
             .iter()
             .map(|r| r.bytes)
@@ -180,20 +190,23 @@ impl<const R: usize> RangeAllocator<R> {
                 }
                 let gap = r.address.saturating_sub(align(cursor));
                 largest_free = largest_free.max(gap);
-                aligned_free += gap & !(alignment-1);
+                aligned_free += gap & !(alignment - 1);
                 cursor = cursor.max(r.address + r.bytes);
             }
             let gap = end.saturating_sub(align(cursor));
             largest_free = largest_free.max(gap);
-            aligned_free += gap & !(alignment-1);
+            aligned_free += gap & !(alignment - 1);
         }
-        (Stats {
-            total_bytes,
-            allocated_bytes,
-            free_bytes: total_bytes - allocated_bytes,
-            largest_free,
-            allocations: self.live_count,
-        },aligned_free)
+        (
+            Stats {
+                total_bytes,
+                allocated_bytes,
+                free_bytes: total_bytes - allocated_bytes,
+                largest_free,
+                allocations: self.live_count,
+            },
+            aligned_free,
+        )
     }
 }
 impl<const R: usize> Default for RangeAllocator<R> {
@@ -230,33 +243,62 @@ impl<const R: usize> AddressReservations<R> {
     /// to this broker's domain. No physical memory is inferred or reclaimed.
     pub fn exclude(&mut self, range: Range) -> Result<()> {
         let end = range.end()?;
-        if self.next != 0 { return Err(Error::Busy); }
+        if self.next != 0 {
+            return Err(Error::Busy);
+        }
         let count = self.ranges.region_count;
-        let removed = self.ranges.regions[..count].iter().filter(|r|
-            range.address <= r.address && r.address + r.bytes <= end).count();
-        let split = self.ranges.regions[..count].iter().filter(|r|
-            r.address < range.address && end < r.address + r.bytes).count();
-        if count - removed + split > R { return Err(Error::Capacity); }
+        let removed = self.ranges.regions[..count]
+            .iter()
+            .filter(|r| range.address <= r.address && r.address + r.bytes <= end)
+            .count();
+        let split = self.ranges.regions[..count]
+            .iter()
+            .filter(|r| r.address < range.address && end < r.address + r.bytes)
+            .count();
+        if count - removed + split > R {
+            return Err(Error::Capacity);
+        }
         let mut i = 0;
         while i < self.ranges.region_count {
             let old = self.ranges.regions[i];
             let old_end = old.address + old.bytes;
-            if end <= old.address || range.address >= old_end { i += 1; continue; }
+            if end <= old.address || range.address >= old_end {
+                i += 1;
+                continue;
+            }
             if range.address <= old.address && end >= old_end {
-                self.ranges.regions.copy_within(i+1..self.ranges.region_count,i);
+                self.ranges
+                    .regions
+                    .copy_within(i + 1..self.ranges.region_count, i);
                 self.ranges.region_count -= 1;
                 continue;
             }
             if old.address < range.address && end < old_end {
-                self.ranges.regions.copy_within(i+1..self.ranges.region_count,i+2);
-                self.ranges.regions[i] = Range { address:old.address,bytes:range.address-old.address };
-                self.ranges.regions[i+1] = Range { address:end,bytes:old_end-end };
+                self.ranges
+                    .regions
+                    .copy_within(i + 1..self.ranges.region_count, i + 2);
+                self.ranges.regions[i] = Range {
+                    address: old.address,
+                    bytes: range.address - old.address,
+                };
+                self.ranges.regions[i + 1] = Range {
+                    address: end,
+                    bytes: old_end - end,
+                };
                 self.ranges.region_count += 1;
                 i += 2;
             } else {
                 self.ranges.regions[i] = if range.address <= old.address {
-                    Range { address:end,bytes:old_end-end }
-                } else { Range { address:old.address,bytes:range.address-old.address } };
+                    Range {
+                        address: end,
+                        bytes: old_end - end,
+                    }
+                } else {
+                    Range {
+                        address: old.address,
+                        bytes: range.address - old.address,
+                    }
+                };
                 i += 1;
             }
         }
@@ -281,7 +323,11 @@ impl<const R: usize> AddressReservations<R> {
         if !alignment.is_power_of_two() || range.address & (alignment - 1) != 0 {
             return Err(Error::Invalid);
         }
-        let index = self.leases.iter().position(Option::is_none).ok_or(Error::Capacity)?;
+        let index = self
+            .leases
+            .iter()
+            .position(Option::is_none)
+            .ok_or(Error::Capacity)?;
         let ticket = self.next.checked_add(1).ok_or(Error::Capacity)?;
         self.ranges.reserve(range)?;
         let lease = AddressLease { ticket, range };
@@ -290,14 +336,21 @@ impl<const R: usize> AddressReservations<R> {
         Ok(lease)
     }
     /// Current allocation accounting in this domain's caller-defined units.
-    pub fn stats(&self)->Stats {self.ranges.stats()}
+    pub fn stats(&self) -> Stats {
+        self.ranges.stats()
+    }
     /// No logical lease remains live; physical mappings are a separate owner.
-    pub fn is_empty(&self)->bool {self.leases.iter().all(Option::is_none)}
+    pub fn is_empty(&self) -> bool {
+        self.leases.iter().all(Option::is_none)
+    }
     pub fn covering(&self, range: Range) -> Result<AddressLease> {
         let end = range.end()?;
-        self.leases.iter().flatten().find(|l|
-            l.range.address <= range.address && end <= l.range.address + l.range.bytes
-        ).copied().ok_or(Error::Invalid)
+        self.leases
+            .iter()
+            .flatten()
+            .find(|l| l.range.address <= range.address && end <= l.range.address + l.range.bytes)
+            .copied()
+            .ok_or(Error::Invalid)
     }
     pub fn get(&self, ticket: u64) -> Result<Range> {
         self.leases
@@ -434,13 +487,20 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         self.pools[tier as usize].stats()
     }
     pub fn largest_free_aligned(&self, tier: Tier, alignment: u64) -> Result<u64> {
-        if !alignment.is_power_of_two() {return Err(Error::Invalid);}
-        Ok(self.pools[tier as usize].stats_aligned(alignment).0.largest_free)
+        if !alignment.is_power_of_two() {
+            return Err(Error::Invalid);
+        }
+        Ok(self.pools[tier as usize]
+            .stats_aligned(alignment)
+            .0
+            .largest_free)
     }
     /// Sum of full aligned granules across every currently free extent.
     /// Unlike largest_free_aligned this admits a bank split across objects.
     pub fn free_aligned_bytes(&self, tier: Tier, alignment: u64) -> Result<u64> {
-        if !alignment.is_power_of_two() {return Err(Error::Invalid);}
+        if !alignment.is_power_of_two() {
+            return Err(Error::Invalid);
+        }
         Ok(self.pools[tier as usize].stats_aligned(alignment).1)
     }
     fn index(&self, id: ObjectId) -> Result<usize> {
@@ -537,13 +597,21 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     }
     /// Failure returns the exact still-owned lease; an uncertain operation
     /// cannot lose its pin by consuming an error-only result.
-    pub fn try_unpin(&mut self,lease:Lease)->core::result::Result<(),(Error,Lease)> {
-        let at=match self.index(lease.id){Ok(at)=>at,Err(e)=>return Err((e,lease))};
-        let e=&mut self.entries[at];
-        if e.object.unwrap().version!=lease.version || e.pins==0 {return Err((Error::Stale,lease));}
-        e.pins-=1;Ok(())
+    pub fn try_unpin(&mut self, lease: Lease) -> core::result::Result<(), (Error, Lease)> {
+        let at = match self.index(lease.id) {
+            Ok(at) => at,
+            Err(e) => return Err((e, lease)),
+        };
+        let e = &mut self.entries[at];
+        if e.object.unwrap().version != lease.version || e.pins == 0 {
+            return Err((Error::Stale, lease));
+        }
+        e.pins -= 1;
+        Ok(())
     }
-    pub fn unpin(&mut self,lease:Lease)->Result<()> {self.try_unpin(lease).map_err(|(e,_)|e)}
+    pub fn unpin(&mut self, lease: Lease) -> Result<()> {
+        self.try_unpin(lease).map_err(|(e, _)| e)
+    }
     pub fn free(&mut self, id: ObjectId) -> Result<()> {
         let at = self.index(id)?;
         let e = self.entries[at];
@@ -577,9 +645,15 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     }
     /// Place a relocation within an explicitly admitted namespace in the SAME
     /// allocator. Immutable Disk source gaps must never become cache targets.
-    pub fn begin_move_within(&mut self,id:ObjectId,tier:Tier,alignment:u64,within:Range)->Result<Move> {
-        let (at,object)=self.movable(id)?;
-        self.reserve_move(at,object,tier,alignment,Some(within))
+    pub fn begin_move_within(
+        &mut self,
+        id: ObjectId,
+        tier: Tier,
+        alignment: u64,
+        within: Range,
+    ) -> Result<Move> {
+        let (at, object) = self.movable(id)?;
+        self.reserve_move(at, object, tier, alignment, Some(within))
     }
     /// Bind an initialization/copy Op between pinned object subranges.
     /// This descriptor does not reserve new backing or change either object's
@@ -589,26 +663,43 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     /// # Safety
     /// The owner keeps both leases and excludes other writers/source changes
     /// and all readers of the destination range until the copy fences.
-    pub unsafe fn copy_range(&self, source: &Lease, target: &Lease,
-        source_offset: u64, target_offset: u64, bytes: u64) -> Result<Move> {
-        let mut object=self.get(source.id)?;
-        let destination=self.get(target.id)?;
-        if object.version!=source.version || destination.version!=target.version {
+    pub unsafe fn copy_range(
+        &self,
+        source: &Lease,
+        target: &Lease,
+        source_offset: u64,
+        target_offset: u64,
+        bytes: u64,
+    ) -> Result<Move> {
+        let mut object = self.get(source.id)?;
+        let destination = self.get(target.id)?;
+        if object.version != source.version || destination.version != target.version {
             return Err(Error::Stale);
         }
-        if bytes==0 || source_offset>object.bytes || bytes>object.bytes-source_offset ||
-            target_offset>destination.bytes || bytes>destination.bytes-target_offset {
+        if bytes == 0
+            || source_offset > object.bytes
+            || bytes > object.bytes - source_offset
+            || target_offset > destination.bytes
+            || bytes > destination.bytes - target_offset
+        {
             return Err(Error::Invalid);
         }
-        object.location.address+=source_offset;object.bytes=bytes;
-        let destination=Location {tier:destination.location.tier,
-            address:destination.location.address+target_offset};
-        if object.location.tier==destination.tier &&
-            object.location.address<destination.address+bytes &&
-            destination.address<object.location.address+bytes {
+        object.location.address += source_offset;
+        object.bytes = bytes;
+        let destination = Location {
+            tier: destination.location.tier,
+            address: destination.location.address + target_offset,
+        };
+        if object.location.tier == destination.tier
+            && object.location.address < destination.address + bytes
+            && destination.address < object.location.address + bytes
+        {
             return Err(Error::Invalid);
         }
-        Ok(Move {object,destination})
+        Ok(Move {
+            object,
+            destination,
+        })
     }
     fn reserve_move(
         &mut self,
@@ -807,59 +898,160 @@ mod tests {
     }
     #[test]
     fn exact_image_addresses_preserve_gaps_and_reject_overlap_or_stale_reuse() {
-        let mut va = AddressReservations::<4>::new(Range { address:4096, bytes:(1<<47)-4096 }).unwrap();
-        let r = Range { address:0x7fa527600000, bytes:2<<20 };
+        let mut va = AddressReservations::<4>::new(Range {
+            address: 4096,
+            bytes: (1 << 47) - 4096,
+        })
+        .unwrap();
+        let r = Range {
+            address: 0x7fa527600000,
+            bytes: 2 << 20,
+        };
         assert_eq!(va.reserve_at(r, 3), Err(Error::Invalid));
         let a = va.reserve_at(r, 4096).unwrap();
         assert_eq!(a.ticket, 1);
         assert_eq!(va.reserve_at(r, 4096), Err(Error::NoSpace));
-        assert_eq!(va.reserve_at(Range { address:u64::MAX-4095, bytes:8192 },4096),Err(Error::Invalid));
-        assert_eq!(va.covering(Range { address:r.address+4096,bytes:4096 }),Ok(a));
-        assert_eq!(va.covering(Range { address:r.address+r.bytes-4096,bytes:8192 }),Err(Error::Invalid));
-        assert_eq!(va.reserve(4096,4096).unwrap().range.address,4096);
+        assert_eq!(
+            va.reserve_at(
+                Range {
+                    address: u64::MAX - 4095,
+                    bytes: 8192
+                },
+                4096
+            ),
+            Err(Error::Invalid)
+        );
+        assert_eq!(
+            va.covering(Range {
+                address: r.address + 4096,
+                bytes: 4096
+            }),
+            Ok(a)
+        );
+        assert_eq!(
+            va.covering(Range {
+                address: r.address + r.bytes - 4096,
+                bytes: 8192
+            }),
+            Err(Error::Invalid)
+        );
+        assert_eq!(va.reserve(4096, 4096).unwrap().range.address, 4096);
         va.release(a.ticket).unwrap();
-        let b=va.reserve_at(r,4096).unwrap();
-        assert_ne!(a.ticket,b.ticket);
-        assert_eq!(va.release(a.ticket),Err(Error::Stale));
+        let b = va.reserve_at(r, 4096).unwrap();
+        assert_ne!(a.ticket, b.ticket);
+        assert_eq!(va.release(a.ticket), Err(Error::Stale));
     }
     #[test]
     fn copy_range_pins_existing_backing_without_placement_or_scratch_allocation() {
-        let mut m=ObjectMemory::<4,4>::new(91);
-        m.add_range(Tier::Disk,Range {address:8192,bytes:4096}).unwrap();
-        m.add_range(Tier::Ram,Range {address:32768,bytes:4096}).unwrap();
-        let source=m.allocate(Kind::Tensor,Tier::Disk,2048,1).unwrap();
-        let target=m.allocate(Kind::Tensor,Tier::Ram,2048,1).unwrap();
-        let a=m.pin(source).unwrap();let b=m.pin(target).unwrap();
-        let free=m.stats(Tier::Ram).free_bytes;
-        let plan=unsafe {m.copy_range(&a,&b,17,29,1024)}.unwrap();
-        assert_eq!((plan.object().location.address,plan.destination().address,plan.object().bytes),(8209,32797,1024));
-        assert_eq!(m.stats(Tier::Ram).free_bytes,free);
-        assert_eq!(m.free(target),Err(Error::Busy));
-        assert_eq!(m.begin_move(target,Tier::Ram,1).unwrap_err(),Error::Busy);
-        assert_eq!(unsafe {m.copy_range(&a,&b,1025,0,1024)}.unwrap_err(),Error::Invalid);
-        assert_eq!(m.commit_move(plan).unwrap_err().0,Error::Stale);
-        m.unpin(a).unwrap();m.unpin(b).unwrap();
-        assert_eq!(m.get(target).unwrap().location.address,32768);
-        m.free(source).unwrap();m.free(target).unwrap();
+        let mut m = ObjectMemory::<4, 4>::new(91);
+        m.add_range(
+            Tier::Disk,
+            Range {
+                address: 8192,
+                bytes: 4096,
+            },
+        )
+        .unwrap();
+        m.add_range(
+            Tier::Ram,
+            Range {
+                address: 32768,
+                bytes: 4096,
+            },
+        )
+        .unwrap();
+        let source = m.allocate(Kind::Tensor, Tier::Disk, 2048, 1).unwrap();
+        let target = m.allocate(Kind::Tensor, Tier::Ram, 2048, 1).unwrap();
+        let a = m.pin(source).unwrap();
+        let b = m.pin(target).unwrap();
+        let free = m.stats(Tier::Ram).free_bytes;
+        let plan = unsafe { m.copy_range(&a, &b, 17, 29, 1024) }.unwrap();
+        assert_eq!(
+            (
+                plan.object().location.address,
+                plan.destination().address,
+                plan.object().bytes
+            ),
+            (8209, 32797, 1024)
+        );
+        assert_eq!(m.stats(Tier::Ram).free_bytes, free);
+        assert_eq!(m.free(target), Err(Error::Busy));
+        assert_eq!(m.begin_move(target, Tier::Ram, 1).unwrap_err(), Error::Busy);
+        assert_eq!(
+            unsafe { m.copy_range(&a, &b, 1025, 0, 1024) }.unwrap_err(),
+            Error::Invalid
+        );
+        assert_eq!(m.commit_move(plan).unwrap_err().0, Error::Stale);
+        m.unpin(a).unwrap();
+        m.unpin(b).unwrap();
+        assert_eq!(m.get(target).unwrap().location.address, 32768);
+        m.free(source).unwrap();
+        m.free(target).unwrap();
     }
     #[test]
     fn inherited_address_exclusions_merge_and_never_become_leases() {
-        let mut a=AddressReservations::<8>::new(Range {address:4096,bytes:4096*16}).unwrap();
-        a.exclude(Range {address:0,bytes:8192}).unwrap();
-        a.exclude(Range {address:12288,bytes:8192}).unwrap();
-        a.exclude(Range {address:16384,bytes:8192}).unwrap();
-        a.exclude(Range {address:24576,bytes:4096}).unwrap();
-        assert_eq!(a.reserve_at(Range {address:16384,bytes:4096},4096),Err(Error::Invalid));
-        let x=a.reserve(4096,4096).unwrap();
-        assert_eq!((x.ticket,x.range.address),(1,8192));
-        let y=a.reserve(8192,4096).unwrap();
-        assert_eq!(y.range.address,28672);
-        assert_eq!(a.exclude(Range {address:28672,bytes:4096}),Err(Error::Busy));
-        a.release(x.ticket).unwrap();a.release(y.ticket).unwrap();
-        assert_eq!(a.reserve(8192,4096).unwrap().range.address,28672);
-        let mut tight=AddressReservations::<1>::new(Range {address:0,bytes:16384}).unwrap();
-        assert_eq!(tight.exclude(Range {address:4096,bytes:4096}),Err(Error::Capacity));
-        assert_eq!(tight.reserve(16384,1).unwrap().range.address,0);
+        let mut a = AddressReservations::<8>::new(Range {
+            address: 4096,
+            bytes: 4096 * 16,
+        })
+        .unwrap();
+        a.exclude(Range {
+            address: 0,
+            bytes: 8192,
+        })
+        .unwrap();
+        a.exclude(Range {
+            address: 12288,
+            bytes: 8192,
+        })
+        .unwrap();
+        a.exclude(Range {
+            address: 16384,
+            bytes: 8192,
+        })
+        .unwrap();
+        a.exclude(Range {
+            address: 24576,
+            bytes: 4096,
+        })
+        .unwrap();
+        assert_eq!(
+            a.reserve_at(
+                Range {
+                    address: 16384,
+                    bytes: 4096
+                },
+                4096
+            ),
+            Err(Error::Invalid)
+        );
+        let x = a.reserve(4096, 4096).unwrap();
+        assert_eq!((x.ticket, x.range.address), (1, 8192));
+        let y = a.reserve(8192, 4096).unwrap();
+        assert_eq!(y.range.address, 28672);
+        assert_eq!(
+            a.exclude(Range {
+                address: 28672,
+                bytes: 4096
+            }),
+            Err(Error::Busy)
+        );
+        a.release(x.ticket).unwrap();
+        a.release(y.ticket).unwrap();
+        assert_eq!(a.reserve(8192, 4096).unwrap().range.address, 28672);
+        let mut tight = AddressReservations::<1>::new(Range {
+            address: 0,
+            bytes: 16384,
+        })
+        .unwrap();
+        assert_eq!(
+            tight.exclude(Range {
+                address: 4096,
+                bytes: 4096
+            }),
+            Err(Error::Capacity)
+        );
+        assert_eq!(tight.reserve(16384, 1).unwrap().range.address, 0);
     }
     #[test]
     fn address_admission_rejects_overflow_without_consuming_metadata() {
@@ -1114,39 +1306,67 @@ mod tests {
     }
     #[test]
     fn aligned_capacity_matches_actual_placement() {
-        let mut memory=ObjectMemory::<8,8>::new(9);
-        memory.add_range(Tier::Ram,Range {address:3,bytes:10000}).unwrap();
-        let capacity=memory.largest_free_aligned(Tier::Ram,4096).unwrap();
-        assert_eq!(capacity,5907);
-        let object=memory.allocate(Kind::Expert,Tier::Ram,capacity,4096).unwrap();
-        assert_eq!(memory.stats(Tier::Ram).free_bytes,4093);
-        assert_eq!(memory.largest_free_aligned(Tier::Ram,4096).unwrap(),0);
+        let mut memory = ObjectMemory::<8, 8>::new(9);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 3,
+                    bytes: 10000,
+                },
+            )
+            .unwrap();
+        let capacity = memory.largest_free_aligned(Tier::Ram, 4096).unwrap();
+        assert_eq!(capacity, 5907);
+        let object = memory
+            .allocate(Kind::Expert, Tier::Ram, capacity, 4096)
+            .unwrap();
+        assert_eq!(memory.stats(Tier::Ram).free_bytes, 4093);
+        assert_eq!(memory.largest_free_aligned(Tier::Ram, 4096).unwrap(), 0);
         memory.free(object).unwrap();
-        assert_eq!(memory.largest_free_aligned(Tier::Ram,4096).unwrap(),capacity);
+        assert_eq!(
+            memory.largest_free_aligned(Tier::Ram, 4096).unwrap(),
+            capacity
+        );
     }
 
     #[test]
     fn bank_capacity_spans_disjoint_aligned_extents() {
-        let mut memory=ObjectMemory::<8,8>::new(9);
-        for address in [3,0x4003] {
-            memory.add_range(Tier::Ram,Range {address,bytes:10000}).unwrap();
+        let mut memory = ObjectMemory::<8, 8>::new(9);
+        for address in [3, 0x4003] {
+            memory
+                .add_range(
+                    Tier::Ram,
+                    Range {
+                        address,
+                        bytes: 10000,
+                    },
+                )
+                .unwrap();
         }
-        assert_eq!(memory.largest_free_aligned(Tier::Ram,4096).unwrap(),5907);
-        assert_eq!(memory.free_aligned_bytes(Tier::Ram,4096).unwrap(),8192);
-        assert!(memory.allocate(Kind::Expert,Tier::Ram,8192,4096).is_err());
-        let a=memory.allocate(Kind::Expert,Tier::Ram,4096,4096).unwrap();
-        let b=memory.allocate(Kind::Expert,Tier::Ram,4096,4096).unwrap();
-        assert_eq!(memory.free_aligned_bytes(Tier::Ram,4096).unwrap(),0);
-        memory.free(a).unwrap();memory.free(b).unwrap();
-        assert_eq!(memory.free_aligned_bytes(Tier::Ram,4096).unwrap(),8192);
+        assert_eq!(memory.largest_free_aligned(Tier::Ram, 4096).unwrap(), 5907);
+        assert_eq!(memory.free_aligned_bytes(Tier::Ram, 4096).unwrap(), 8192);
+        assert!(memory
+            .allocate(Kind::Expert, Tier::Ram, 8192, 4096)
+            .is_err());
+        let a = memory
+            .allocate(Kind::Expert, Tier::Ram, 4096, 4096)
+            .unwrap();
+        let b = memory
+            .allocate(Kind::Expert, Tier::Ram, 4096, 4096)
+            .unwrap();
+        assert_eq!(memory.free_aligned_bytes(Tier::Ram, 4096).unwrap(), 0);
+        memory.free(a).unwrap();
+        memory.free(b).unwrap();
+        assert_eq!(memory.free_aligned_bytes(Tier::Ram, 4096).unwrap(), 8192);
     }
-
 }
 
 pub mod placement;
 pub mod prefix;
 
-
 pub mod state;
 pub use state::abi as state_abi;
 
+/// Original boot RAM placements retained by this same allocator and pins.
+pub mod boot;
