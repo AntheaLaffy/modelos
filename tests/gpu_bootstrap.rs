@@ -145,6 +145,7 @@ struct State {
     fail_post: bool,
     wait: u32,
     hold_rx: bool,
+    clock_busy: bool,
 }
 #[derive(Clone, Default)]
 struct Mock(Rc<RefCell<State>>);
@@ -198,6 +199,11 @@ unsafe impl Hardware for Mock {
         Ok(())
     }
     fn realtime_ns(&mut self) -> Result<u64> {
+        let mut state = self.0.borrow_mut();
+        if state.clock_busy {
+            state.clock_busy = false;
+            return Err(Error::Busy);
+        }
         Ok(0x12345678)
     }
     fn gsp_post(&mut self, ring: u64, f: Frame<'_>) -> Result<()> {
@@ -874,4 +880,41 @@ fn hardware_descriptor_is_unique_first_and_does_not_override_original_pci_functi
     let mut capacity = good.clone();
     p64(&mut capacity, 24 + 6 * 8, 4096);
     assert!(matches!(Program::parse(&capacity), Err(Error::Bounds)));
+}
+
+#[test]
+fn live_clock_busy_yields_without_timer_publication_or_quarantine() {
+    let (t, replies) = tape(&[], 0, false);
+    let p = Program::parse(&t).unwrap();
+    let mock = Mock::default();
+    {
+        let mut state = mock.0.borrow_mut();
+        state.clock_busy = true;
+        state.reply = replies;
+    }
+    let (mut tx, mut rx, mut copy) = (
+        vec![0; p.scratch().0],
+        vec![0; p.scratch().1],
+        vec![0; 4096],
+    );
+    let mut executor = Executor::new(p, key(), mock.clone(), &mut tx, &mut rx, &mut copy)
+        .ok()
+        .unwrap();
+    let mut step = step();
+    step.post_ready(&mut [&mut executor]).unwrap();
+    for _ in 0..200 {
+        assert_eq!(executor.poll(), Ok(None));
+        if !mock.0.borrow().clock_busy {
+            break;
+        }
+    }
+    assert!(!mock.0.borrow().clock_busy);
+    assert!(mock.0.borrow().writes.is_empty());
+    assert!(!executor.uncertain());
+    assert_eq!(executor.poll(), Ok(None));
+    assert_eq!(mock.0.borrow().writes.len(), 2);
+    assert!(!executor.uncertain());
+    assert!(run(&mut executor, &mut step));
+    assert_eq!(step.status(), Status::Complete);
+    assert!(executor.finish(&step, 0, 0).is_ok());
 }

@@ -100,7 +100,7 @@ impl Rtc {
         {
             return Err(Error::Unsupported);
         }
-        if super::envelope::tsc_hz() == 0 {
+        if super::envelope::ticks_per_second() == 0 {
             return Err(Error::Missing);
         }
         Ok(Self { century: b[108] })
@@ -115,7 +115,7 @@ impl Rtc {
         // Same MC146818 ordering: sample seconds BEFORE testing UIP and again
         // around the fields. One call never spins or sleeps waiting for UIP.
         let start = super::envelope::tsc();
-        let hz = super::envelope::tsc_hz();
+        let hz = super::envelope::ticks_per_second();
         if hz == 0 {
             return Err(Error::Missing);
         }
