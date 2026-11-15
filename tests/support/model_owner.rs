@@ -128,11 +128,15 @@ pub fn drive<'a>(
                 inputs,
             },
             modelos_core::engine::model::Plan::Vllm {
-                forward, packed, ..
+                forward,
+                packed,
+                inputs,
+                ..
             } => modelos_core::engine::model::Plan::Vllm {
                 forward,
                 greedy: None,
                 packed,
+                inputs,
             },
         };
         assert_eq!(unsafe { gpu.queue_round(no_sample) }, Err(Error::Invalid));

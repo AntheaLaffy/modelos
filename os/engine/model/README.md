@@ -21,9 +21,11 @@ The final native fence precedes whole-batch token validation and publication.
 NativeInputs now writes original 0.6B token/position/causal metadata from the
 reserve-owned prompts and existing Memory KV reservations before compilation.
 It uses the same coherent mapped RAM and sampler counter-reset source; no
-upload loop or second allocator is introduced. The 8B queue port still needs
-automatic adoption of its existing paged metadata serializer. Real Memory KV
-reservation/initialization, boot inputs and physical fences remain necessary.
+upload loop or second allocator is introduced. VllmInputs now adapts the same
+Memory slot reservations and owned prompts to the existing 8B paged serializer,
+then binds every original layer's metadata views in this one charged frame.
+Real Memory KV reservation/initialization, boot inputs and physical fences
+remain necessary; these unsafe data ports do not supply those proofs.
 Flash's stage compilers are not a complete forward and cannot masquerade as a
 whole-model binding. Physical activation, boot adoption and serving are pending.
 

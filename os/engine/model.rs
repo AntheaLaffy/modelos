@@ -21,6 +21,8 @@ mod inputs;
 pub use inputs::{InputSlot, Inputs};
 mod native_inputs;
 pub use native_inputs::NativeInputs;
+mod vllm_inputs;
+pub use vllm_inputs::{VllmInputLayout, VllmInputs};
 
 /// Original architecture data for ONE current round. The owner prepares actual
 /// operands and KV reservations; native token/causal payload is written from
@@ -40,6 +42,8 @@ pub enum Plan<'a> {
         forward: &'a vllm_forward::Forward<'a>,
         greedy: Option<&'a vllm_output::Greedy>,
         packed: Option<u32>,
+        /// Charged frame for the existing paged serializer and frozen layer views.
+        inputs: &'a VllmInputs<'a>,
     },
 }
 #[derive(Clone, Copy)]
@@ -470,6 +474,12 @@ impl<'a> Native<'a> {
             } => Some(inputs.prepare(&self.compiler, forward, batch)?),
             _ => None,
         };
+        let bound_vllm = match round.plan {
+            Plan::Vllm {
+                forward, inputs, ..
+            } => Some(inputs.prepare(&self.compiler, forward, batch)?),
+            _ => None,
+        };
         let storage = self.compiler.storage.take().ok_or(Error::State)?;
         let c = &self.compiler;
         let compiled = match round.plan {
@@ -495,12 +505,13 @@ impl<'a> Native<'a> {
                 }
             }
             Plan::Vllm {
-                forward,
+                forward: _,
                 greedy: Some(greedy),
                 packed: None,
+                inputs: _,
             } => c.model.compile_greedy(
                 &vllm_output::Step {
-                    forward,
+                    forward: bound_vllm.as_ref().unwrap(),
                     output: greedy,
                 },
                 c.registry,
@@ -509,12 +520,13 @@ impl<'a> Native<'a> {
                 batch,
             ),
             Plan::Vllm {
-                forward,
+                forward: _,
                 greedy: Some(greedy),
                 packed: Some(tokens_per_sequence),
+                inputs: _,
             } => c.model.compile_greedy(
                 &vllm_output::PackedStep {
-                    forward,
+                    forward: bound_vllm.as_ref().unwrap(),
                     output: greedy,
                     tokens_per_sequence,
                 },
@@ -524,12 +536,17 @@ impl<'a> Native<'a> {
                 batch,
             ),
             Plan::Vllm {
-                forward,
+                forward: _,
                 greedy: None,
                 packed: None,
-            } => c
-                .model
-                .compile_forward(forward, c.registry, storage, key, batch),
+                inputs: _,
+            } => c.model.compile_forward(
+                bound_vllm.as_ref().unwrap(),
+                c.registry,
+                storage,
+                key,
+                batch,
+            ),
             _ => return Err(Error::Invalid),
         }
         .map_err(|_| Error::Invalid)?;

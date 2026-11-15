@@ -62,6 +62,29 @@ impl<'a> KvAssignment<'a> {
         }
         Ok(())
     }
+    /// Check writes against another reservation's complete consumed context.
+    pub(crate) fn write_conflicts(&self, w: Work, other: &Self, previous: Work) -> Result<bool> {
+        if self.pool.object() != other.pool.object() {
+            return Ok(false);
+        }
+        let end = w.position.checked_add(w.count).ok_or(Error::Bounds)? as usize;
+        let old_end = previous
+            .position
+            .checked_add(previous.count)
+            .ok_or(Error::Bounds)? as usize;
+        let mine = self.slots.get(..end).ok_or(Error::Bounds)?;
+        let theirs = other.slots.get(..old_end).ok_or(Error::Bounds)?;
+        Ok(mine
+            .get(w.position as usize..)
+            .ok_or(Error::Bounds)?
+            .iter()
+            .any(|slot| theirs.contains(slot))
+            || theirs
+                .get(previous.position as usize..)
+                .ok_or(Error::Bounds)?
+                .iter()
+                .any(|slot| mine.contains(slot)))
+    }
     /// Actual non-Copy MMU-fenced pool owner, including Object generation.
     pub fn pool(&self) -> &'a Mapping {
         self.pool
