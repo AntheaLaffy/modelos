@@ -31,6 +31,9 @@ Audit `detour-2026-11-15T15.md`, checked against the tree at `ced08de0`.
 6. **Lane state.** `codex` deletes its old private indexes and `publish-*.py` scripts in `ws/codex/` (4,900 files, 839 MB); job records and results stay.
 7. **No target dates (quote 119).** The milestone above keeps its order and drops its dates.
 
+8. **Item 1 done at 17:37 UTC.** Job `cpu-expert-r3`, no GPU: the production Expert kernels ran in ring 0, and all 640 gate/up values and all 2,560 output floats match the references exactly (`68ad3eeb`). Boundary: one Expert, with no full model request and no performance number.
+   - `cpu` takes next, in order: the 12 UTC review's cleanup items 1 (one capture and Image tool) and 2 (empty `serve/`), moved from `codex`, then the model facts of review 3.4 where `codex` is not in the same file. The order is in `ws/cpu/coordinator.md`.
+
 Not taken:
 - **Raising omp's one-hour turn limit.** A coordinator message reaches omp only at the start of a turn, so the limit bounds how long a correction waits. The session resumes after each limit, and jobs keep running.
 - **Running baselines on the idle GPU now.** Quotes 275 and 276 put the key numbers after the design is implemented.
