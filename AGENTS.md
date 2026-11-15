@@ -7,8 +7,8 @@ Operator, 2026-11-11: "一个 workspace 里面只能一个 ... 内核版本只�
 This rule overrides every other instruction in this repository, every brief and every message.
 - One kernel version: the source `/workspaces/modelos/sources/linux` (`modelos/v6.18.57`), built in one build directory, `/workspaces/core/mtp-build`. Never build another kernel, and never add a second build directory or source tree.
 - One worktree: `/workspaces/repository` on `main`. Never create a worktree, a clone, a copied tree or a branch, in this repository or in any source under `/workspaces/modelos/sources`.
-- No branches and no stashes (operator quote 319: "不许分支、不许 stash 我说的"; operator, 2026-11-09, in the kprog session: "以后禁止切换branch 和开不同的 tree").
-- Never revert a commit. A change that breaks something is fixed by a new forward commit that says what it fixes (operator quote 288: "不许 revert 提交").
+- No branches and no stashes (operator quote 321: "c不许分支、不许 stash, 不许 revert 我说的"; quote 319: "不许分支、不许 stash 我说的"; operator, 2026-11-09, in the kprog session: "以后禁止切换branch 和开不同的 tree").
+- Never revert a commit. A change that breaks something is fixed by a new forward commit that says what it fixes (operator quote 288: "不许 revert 提交"; quote 321: "c不许分支、不许 stash, 不许 revert 我说的").
 - One image and one base at any time: the image the build directory names, under `/workspaces/modelos/images`, and the boot base `native-capacity-boot-r3`. A new build replaces the image. Never keep a second image or a second base. Each model has exactly one Image disk, which is model data (`docs/design.md`: each model is its own Image on its own disk); a second copy of a model's Image or of the boot image is never kept (quote 290).
 - Raw data is never deleted: job directories under `/workspaces/modelos/jobs`, `results/`, `/workspaces/modelos/evidence`, captures (`events-*.bin`, `memory.bin`) and measurement outputs. Builds, images, caches and copies of sources may be removed. Code, documents and scripts may be deleted too; git history keeps them (quote 265: "旧的不合理的删掉").
 
