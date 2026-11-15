@@ -119,7 +119,7 @@ impl Claim {
         let plan = Plan::for_program(program, self.resources).map_err(|e| (e, None))?;
         for i in 0..6 {
             if let Some(r) = plan.window(i) {
-                let mapping = mmio::kernel::map_resource(r.address, r.bytes, Cache::Uncached)
+                let mapping = mmio::map_resource(r.address, r.bytes, Cache::Uncached)
                     .map_err(|e| (Error::Busy, Some(e)))?;
                 self.mappings[i] = Some(mapping);
             }
