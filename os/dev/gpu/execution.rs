@@ -60,6 +60,7 @@ impl Flight {pub const FREE:Self=Self{step:None,native:0};}
 pub struct GpuDevice<'a> {
     channel: Channel,
     submissions: &'a [Submission<'a>],
+    prepared:Option<Submission<'a>>,
     flights: &'a mut [Flight],
     quarantined: bool,
 }
@@ -75,7 +76,22 @@ impl<'a> GpuDevice<'a> {
             return Err((Error::Invalid,channel));
         }
         flights.fill(Flight::FREE);
-        Ok(Self{channel,submissions,flights,quarantined:false})
+        Ok(Self{channel,submissions,prepared:None,flights,quarantined:false})
+    }
+    /// Install the current owner-built Program on this SAME Device. A new
+    /// round cannot replace accepted work or an uncertain Channel's resources.
+    /// The unsafe Submission publisher retains its model/compiler/storage until
+    /// clear_prepared succeeds after the actual final fence.
+    pub fn prepare(&mut self,submission:Submission<'a>)->Result<()> {
+        if self.quarantined {return Err(Error::Quarantined);}
+        if self.in_flight()!=0 || self.channel.in_flight() {return Err(Error::State);}
+        if self.submissions.iter().any(|old|old.key==submission.key) {return Err(Error::Invalid);}
+        self.prepared=Some(submission);Ok(())
+    }
+    pub fn clear_prepared(&mut self)->Result<()> {
+        if self.quarantined {return Err(Error::Quarantined);}
+        if self.in_flight()!=0 || self.channel.in_flight() {return Err(Error::State);}
+        self.prepared=None;Ok(())
     }
     pub fn depth(&self)->usize {self.flights.len()}
     pub fn in_flight(&self)->usize {self.flights.iter().filter(|f|f.step.is_some()).count()}
@@ -100,7 +116,8 @@ impl Device for GpuDevice<'_> {
         if ticket.step==0 || self.flights.iter().any(|f|f.step==Some(ticket)) {
             return Err(Error::Stale);
         }
-        let submission=self.submissions.iter().find(|s|s.key==key).ok_or(Error::Invalid)?;
+        let submission=self.prepared.as_ref().filter(|s|s.key==key)
+            .or_else(||self.submissions.iter().find(|s|s.key==key)).ok_or(Error::Invalid)?;
         let slot=match self.flights.iter().position(|f|f.step.is_none()) {
             Some(slot)=>slot,None=>return Ok(Posted::Busy),
         };

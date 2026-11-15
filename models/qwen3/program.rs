@@ -172,6 +172,10 @@ pub struct Compiled<'a, 'image> {
     copies: u32,
 }
 impl<'a, 'image> Compiled<'a, 'image> {
+    /// # Safety
+    /// Every accepted reader is fenced, the owning Step drained and the
+    /// Device's prepared Submission cleared. Only then may staging be reused.
+    pub(crate) unsafe fn into_storage(self)->Storage<'a> {self.storage}
     pub fn root(&self) -> u64 {
         self.root
     }
@@ -231,6 +235,16 @@ impl<'a, 'image> Compiled<'a, 'image> {
         &'b self,
         mappings: &'b [&'b Mapping],
     ) -> crate::Result<Submission<'b>> {
+        self.submission_view(mappings)
+    }
+    /// The one Engine owner keeps this Compiled in its current round until
+    /// the real GPU fence, and clears the Device's prepared view BEFORE reuse.
+    /// External mappings/aliases are stable, so moving Compiled itself does
+    /// not require a self-referential Submission or a second registry.
+    pub(crate) unsafe fn owner_submission(&self,mappings:&'a [&'a Mapping])->crate::Result<Submission<'a>> {
+        self.submission_view(mappings)
+    }
+    unsafe fn submission_view<'b>(&self,mappings:&'b [&'b Mapping])->crate::Result<Submission<'b>> where 'a:'b {
         for required in [
             self.storage.descriptors.mapping(),
             self.storage.push.mapping(),
@@ -348,7 +362,7 @@ impl<'image> Model<'image> {
     ) -> Result<Compiled<'a, 'image>> {
         self.compile(plan, registry, storage, key, batch)
     }
-    fn validate_registry(&self, registry: Registry<'_>) -> Result<()> {
+    pub(crate) fn validate_registry(&self, registry: Registry<'_>) -> Result<()> {
         // An uploaded kernel can call any callable-only module admitted by
         // this Image. Retain the entire immutable function dependency set;
         // omitting one must not shorten the lifetime of linked call targets.
