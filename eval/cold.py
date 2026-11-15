@@ -72,8 +72,6 @@ def execute(job, inputs):
         cfg["cold_sample"] = cfg.pop("cold_start")
         child = dict(inputs, perf=cfg)
         save(sample / "inputs.json", child)
-        for name in ("libmodelos_gate.so",):
-            os.link(job / name, sample / name)
         measured = performance(sample, child)
         rows.append(dict(measured["cold_start"], sample=index, directory=str(sample)))
         save(job / "cold-start.json", dict(diagnostic=True, samples=rows))

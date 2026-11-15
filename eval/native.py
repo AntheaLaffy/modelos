@@ -709,7 +709,7 @@ def replay(job, config, oracle_result, cold=False):
                     from eval.gates import Oracle
                     from eval.guest import client_affinity
                     previous = controller.ORACLE
-                    controller.ORACLE = Oracle(job / "oracle.json", job / "libmodelos_gate.so")
+                    controller.ORACLE = Oracle(job / "oracle.json")
                     try:
                         cases = [case for case in controller.ORACLE.cases
                                  if (case.get("batch"), case.get("input_length"), case.get("outputs"))

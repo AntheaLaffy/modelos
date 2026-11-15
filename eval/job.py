@@ -67,7 +67,6 @@ def build_record(build_dir):
         boundary=archive.get("boundary"),
         kernel=str(build_dir / "arch/x86/boot/bzImage"),
         disk=json.loads(image.read_text())["disk"],
-        gate_library=str(build_dir / "client/libmodelos_gate.so"),
         loadgen=str(build_dir / "client/loadgen"),
     )
 
@@ -194,7 +193,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
     idle_control = (
         ["-fw_cfg", "name=opt/modelos/idle-test,string=" + ("2" if spin else "1")] if idle else []
     )
-    ORACLE = Oracle(job / "oracle.json", job / "libmodelos_gate.so")
+    ORACLE = Oracle(job / "oracle.json")
     r = record(
         suite,
         side=side,
@@ -339,7 +338,6 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 settings = dict(
                     capabilities,
                     text_reference=str(job / "oracle.json"),
-                    gate_library=str(job / "libmodelos_gate.so"),
                     loadgen=str(job / "loadgen"),
                 )
                 save(capability_dir / "config.json", settings)
@@ -508,7 +506,7 @@ def run(job):
 
                 r["native_producer"] = execute(job, inputs["native_producer"])
             else:
-                required = [job/"oracle.json", job/"libmodelos_gate.so", job/"loadgen"]
+                required = [job/"oracle.json", job/"loadgen"]
                 if inputs["build"]:required += [inputs["build"]["disk"], job/"bzImage"]
                 for path in required:
                     if not Path(path).is_file():
@@ -784,7 +782,6 @@ def enqueue(job, inputs, wait, commit):
     env = dict(
         os.environ,
         MODELOS_SOURCE_COMMIT=commit,
-        MODELOS_GATE_LIBRARY=str(job / "libmodelos_gate.so"),
     )
     command = [sys.executable, str(source / "eval/job.py"), "run", str(job)]
     if os.environ.get("MODELOS_SUPERVISED_JOB") == str(job):
@@ -1044,7 +1041,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
                     os.link(build["kernel"], kernel)
                 except OSError:
                     kernel.symlink_to(build["kernel"])
-                for name, key in [("libmodelos_gate.so", "gate_library"), ("loadgen", "loadgen")]:
+                for name, key in [("loadgen", "loadgen")]:
                     source = Path(build.get(key, build_dir / "client" / name))
                     shutil.copyfile(source, job / name)
                     (job / name).chmod(0o755)

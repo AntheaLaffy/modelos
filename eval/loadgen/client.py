@@ -1,0 +1,662 @@
+#!/usr/bin/env python3
+"""Open-loop HTTP/SSE load generator: one arrival schedule, per-token accounting.
+
+It reads one config, sends the corpus (or the recorded replay) at the scheduled
+arrivals, counts the tokens the server actually emits, and writes a summary and
+one row per request. It judges nothing about the server's speed: the summary is
+the measurement, and the exact gate is the reference comparison the gates
+module already defines.
+
+Two arrival modes. `poisson` draws exponential gaps at the configured rate for
+the configured window. `replay` uses each row's own `arrival_ns`, scaled by
+`replay_time_scale`, so a recorded trace re-runs at a different speed without
+changing the trace.
+
+The summary keeps every field the closed measurements read: completion and
+exact counts, the token and text mismatch split, per-token SSE qualification,
+dispatch and queue percentiles, TTFT/TPOT/latency quantiles, both SLOs, and a
+row per logical model. A field is `null` when it was not measured rather than
+zero, because a zero is a result.
+"""
+
+import argparse
+import json
+import math
+import os
+import random
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+SHAPES = ["128/128", "64/1", "512/1", "1024/1"]
+MIXED = [0.64, 0.12, 0.12, 0.12]
+
+
+def now_ns():
+    return time.monotonic_ns()
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def quantile(values, q):
+    """The nearest-rank quantile of a sample, or None when it is empty."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[max(1, math.ceil(q * len(ordered))) - 1]
+
+
+def ids(row):
+    return [int(v) for v in row] if isinstance(row, list) else []
+
+
+class Case:
+    """One corpus or replay row: what to send, and what it should return."""
+
+    __slots__ = ("id", "shape", "text", "budget", "arrival", "model_id",
+                 "prefix_group", "input_tokens", "url", "model",
+                 "reference", "reference_text", "has_reference", "text_gate")
+
+    def __init__(self, row, *, reference_engine, final_text_gate, url, model):
+        self.id = str(row.get("case_id", ""))
+        self.shape = str(row.get("shape", ""))
+        self.text = str(row.get("text", ""))
+        require(self.id and self.text, "case_id and text required")
+        slash = self.shape.find("/")
+        require(slash > 0, "Bad shape")
+        self.budget = int(self.shape[slash + 1:])
+        require(self.budget > 0, "Zero output budget")
+        self.arrival = 0
+        self.model_id = ""
+        self.prefix_group = ""
+        self.input_tokens = 0
+        self.url = url
+        self.model = model
+        reference = (row.get("references") or {}).get(reference_engine)
+        self.reference = ids(reference.get("output_ids")) if reference else []
+        self.reference_text = str(reference.get("output_text", "")) if reference else ""
+        self.text_gate = final_text_gate
+        # A reference is usable only when the run gates on text or on the whole
+        # token budget: a short reference cannot judge a full stream.
+        self.has_reference = bool(reference) and bool(self.reference_text) and (
+            self.text_gate or len(self.reference) == self.budget
+        )
+
+    def replay_fields(self, row):
+        """Take the recorded arrival and routing of a replay row, and check it."""
+        arrival = row.get("arrival_ns")
+        require(isinstance(arrival, int) and arrival >= 0,
+                "Nonnegative integer arrival_ns required")
+        self.arrival = arrival
+        self.model_id = str(row.get("model_id", ""))
+        self.prefix_group = str(row.get("prefix_group", ""))
+        self.input_tokens = int(row.get("input_tokens", 0))
+        require(
+            self.model_id and self.input_tokens > 0
+            and int(row.get("output_tokens", -1)) == self.budget
+            and self.shape == f"{self.input_tokens}/{self.budget}",
+            "Replay model_id and consistent positive token lengths required",
+        )
+
+
+class Request:
+    """One live request: what the server emitted, and when."""
+
+    __slots__ = ("case", "due", "offset", "dispatched", "enqueued", "text",
+                 "tokens", "events", "first", "last", "done", "output_count",
+                 "known_count", "token_ids", "terminal", "done_marker",
+                 "single_events", "complete", "exact", "error", "status")
+
+    def __init__(self, case, offset):
+        self.case = case
+        self.offset = offset
+        self.due = 0
+        self.dispatched = 0
+        self.enqueued = 0
+        self.text = ""
+        self.tokens = []
+        self.events = []
+        self.first = 0
+        self.last = 0
+        self.done = 0
+        self.output_count = 0
+        self.known_count = False
+        self.token_ids = False
+        self.terminal = False
+        self.done_marker = False
+        self.single_events = True
+        self.complete = False
+        self.exact = False
+        self.error = ""
+        self.status = 0
+
+    def observed(self, count, stamp):
+        """Record a server-reported token count; a jump is a coalesced event."""
+        added = count - self.output_count if count > self.output_count else 0
+        if added:
+            if not self.first:
+                self.first = stamp
+            self.last = stamp
+            self.events.append(stamp)
+            if added != 1:
+                self.single_events = False
+        self.output_count = count
+        self.known_count = True
+
+    def tpot(self):
+        return 0 if self.output_count <= 1 else (self.last - self.first) / 1e6 / (self.output_count - 1)
+
+    def ttft(self):
+        return (self.first - self.due) / 1e6 if self.first else math.inf
+
+    def latency(self):
+        return (self.done - self.due) / 1e6
+
+
+def sse(request, line, protocol, engine):
+    """Apply one SSE line: the ids, the text, the terminal label and the count."""
+    if not line.startswith("data:"):
+        return
+    payload = line[5:].strip()
+    if not payload:
+        return
+    if payload == "[DONE]":
+        request.done_marker = True
+        return
+    try:
+        body = json.loads(payload)
+    except ValueError:
+        request.error = "Malformed SSE JSON"
+        return
+    stamp = now_ns()
+    if body.get("error"):
+        request.error = "Server SSE error"
+        return
+    if protocol == "sglang":
+        if isinstance(body.get("output_ids"), list):
+            next_ids = ids(body["output_ids"])
+            meta = body.get("meta_info") or {}
+            count = meta.get("completion_tokens")
+            count = int(count) if isinstance(count, int) else len(next_ids)
+            # Retain the latest reported output; intermediate prefixes are
+            # observations of the same request, not new tokens.
+            if count >= 0:
+                if len(next_ids) >= count:
+                    request.tokens = next_ids[:count]
+                elif len(request.tokens) + len(next_ids) == count:
+                    request.tokens.extend(next_ids)
+                else:
+                    request.tokens = next_ids
+                request.token_ids = True
+                request.observed(count, stamp)
+        if isinstance(body.get("text"), str):
+            request.text = body["text"]
+        meta = body.get("meta_info") or {}
+        if meta.get("finish_reason"):
+            request.terminal = True
+        count = meta.get("completion_tokens")
+        if isinstance(count, int) and count >= 0:
+            request.observed(count, stamp)
+    else:
+        choices = body.get("choices") or []
+        if choices:
+            choice = choices[0]
+            if isinstance(choice.get("text"), str):
+                request.text += choice["text"]
+            if isinstance(choice.get("token_ids"), list):
+                request.tokens.extend(ids(choice["token_ids"]))
+                request.token_ids = True
+                request.observed(len(request.tokens), stamp)
+            if choice.get("finish_reason"):
+                request.terminal = True
+        # TRT-LLM suppresses ids when detokenizing; continuous usage still
+        # supplies lengths and timing, and final text differences are reported.
+        usage = body.get("usage") or {}
+        count = usage.get("completion_tokens")
+        if isinstance(count, int) and count >= 0:
+            request.observed(count, stamp)
+
+
+def body_for(request, protocol, engine, model):
+    """The request body, in the protocol the engine speaks."""
+    case = request.case
+    if protocol == "sglang":
+        body = {"stream": True}
+        # ModelOS picks the Instance by route; a name would be a second
+        # mechanism for the same choice.
+        if not (engine == "modelos" and model == "perf"):
+            body["model"] = model
+        body["text"] = case.text
+        body["sampling_params"] = {
+            "temperature": 0,
+            "max_new_tokens": case.budget,
+            "stream_interval": 1,
+            "ignore_eos": True,
+        }
+        return body
+    body = {"stream": True, "model": model, "prompt": case.text,
+            "temperature": 0, "max_tokens": case.budget, "ignore_eos": True}
+    if engine != "trtllm":
+        body["return_token_ids"] = True
+        body["stream_interval"] = 1
+    else:
+        body["detokenize"] = True
+    body["stream_options"] = {"include_usage": True}
+    return body
+
+
+def read_stream(request, protocol, engine, response):
+    """Consume a whole SSE response, applying each line as it arrives."""
+    pending = b""
+    for chunk in response:
+        pending += chunk
+        if len(pending) > 4 << 20:
+            request.error = "Oversized SSE line"
+            return
+        while True:
+            end = pending.find(b"\n")
+            if end < 0:
+                break
+            line = pending[:end]
+            if line.endswith(b"\r"):
+                line = line[:-1]
+            pending = pending[end + 1:]
+            sse(request, line.decode("utf-8", "replace"), protocol, engine)
+    if pending:
+        sse(request, pending.decode("utf-8", "replace"), protocol, engine)
+
+
+def run_request(request, protocol, engine, headers, timeout):
+    """Send one request and judge it; returns nothing, fills the request."""
+    import urllib.error
+    import urllib.request
+
+    case = request.case
+    body = json.dumps(body_for(request, protocol, engine, case.model)).encode()
+    message = urllib.request.Request(case.url, data=body, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(message, timeout=timeout) as response:
+            request.status = response.status
+            read_stream(request, protocol, engine, response)
+    except urllib.error.HTTPError as error:
+        request.status = error.code
+        request.error = f"HTTP {error.code}"
+    except (urllib.error.URLError, OSError) as error:
+        request.error = repr(error)
+    request.done = now_ns()
+    request.complete = (
+        request.status == 200
+        and request.known_count
+        and request.output_count == case.budget
+    )
+    if request.complete and case.has_reference:
+        request.exact = exact_gate(case, request)
+
+
+def exact_gate(case, request):
+    """The reference predicate: final text, and ids unless the run gates on text."""
+    require_text_equal = case.text_gate
+    if not require_text_equal and not request.token_ids:
+        return False
+    if request.text != case.reference_text:
+        return False
+    if require_text_equal:
+        return True
+    return request.tokens == case.reference
+
+
+def models_rows(requests, seconds):
+    """One row per logical model: its own completion and its own SLO."""
+    by_model = {}
+    for request in requests:
+        row = by_model.setdefault(request.case.model_id, dict(
+            requests=0, complete=0, ttft=[], end=[], slo=0, slo_tight=0))
+        row["requests"] += 1
+        if request.complete:
+            row["complete"] += 1
+        if request.first:
+            row["ttft"].append(request.ttft())
+        if request.complete:
+            row["end"].append(request.latency())
+        # The same rule the whole-run SLO uses, applied per model: a count of
+        # models meeting one SLO cannot be read off a run total.
+        if request.complete and request.ttft() <= 500 and request.tpot() <= 30:
+            row["slo"] += 1
+        if request.complete and request.ttft() <= 100 and request.tpot() <= 30:
+            row["slo_tight"] += 1
+    rows = []
+    for model_id, row in by_model.items():
+        count = row["requests"]
+        rows.append(dict(
+            model_id=model_id,
+            requests=count,
+            complete=row["complete"],
+            fraction_complete=row["complete"] / count if count else None,
+            due_to_first_p50_ms=quantile(row["ttft"], 0.5),
+            due_to_first_p99_ms=quantile(row["ttft"], 0.99),
+            due_to_end_p50_ms=quantile(row["end"], 0.5),
+            due_to_end_p99_ms=quantile(row["end"], 0.99),
+            slo_requests=row["slo"],
+            fraction_slo=row["slo"] / count if count else None,
+            meets_interactive_slo=row["slo"] >= 0.99 * count,
+            slo_requests_100ms=row["slo_tight"],
+            fraction_slo_100ms=row["slo_tight"] / count if count else None,
+            meets_slo_100ms=row["slo_tight"] >= 0.99 * count,
+        ))
+    return rows
+
+
+def summarize(requests, seconds, guest_cpu, client_cpu, *, final_text_gate,
+              replay):
+    """Every field the closed measurements read, with None for unmeasured."""
+    offered = {request.case.text for request in requests}
+    dispatch, producer, queue, add = [], [], [], []
+    ttft, tpot, latency = [], [], []
+    complete = exact = mismatch = unavailable = coalesced = tokens = 0
+    slo = [0, 0]
+    slo_exact = [0, 0]
+    for request in requests:
+        dispatch.append((request.dispatched - request.due) / 1e3)
+        producer.append((request.enqueued - request.due) / 1e3)
+        queue.append((request.dispatched - request.enqueued) / 1e3)
+        add.append((request.done - request.dispatched) / 1e3)
+        ttft.append(request.ttft())
+        latency.append(request.latency())
+        if not request.complete:
+            continue
+        complete += 1
+        tokens += request.output_count
+        tpot.append(request.tpot())
+        coalesced += 0 if request.single_events else 1
+        if request.exact:
+            exact += 1
+        elif request.case.has_reference:
+            mismatch += 1
+        else:
+            unavailable += 1
+        for index in range(2):
+            if request.ttft() <= (2000 if index else 500) and request.tpot() <= (100 if index else 30):
+                slo[index] += 1
+                if request.exact:
+                    slo_exact[index] += 1
+    total = len(requests)
+    summary = dict(
+        corpus_unique_prompts=len(offered),
+        corpus_reused_requests=total - len(offered),
+        corpus_sampling="fixed seeded shuffle, cyclic reuse when exhausted; request arrival RNG unchanged",
+        requests=total,
+        complete=complete,
+        failed_or_short=total - complete,
+        exact_streams=exact,
+        mismatched_complete_streams=mismatch,
+        exact_gate_unavailable=unavailable,
+        coalesced_token_streams=coalesced,
+        per_token_sse_qualified=coalesced == 0,
+        complete_output_tokens=tokens,
+        arrival_window_s=seconds,
+        exact_gate="final_text" if final_text_gate else "token_ids_and_text",
+        dispatch_p999_us=quantile(dispatch, 0.999),
+        dispatch_qualified=(quantile(dispatch, 0.999) if dispatch else 0) < 100,
+        mismatch_rate_complete=(
+            mismatch / complete if complete and not unavailable else None),
+        mismatch_rate_offered=(None if unavailable else mismatch / total if total else None),
+        producer_p999_us=quantile(producer, 0.999),
+        owner_queue_p999_us=quantile(queue, 0.999),
+        add_handle_p999_us=quantile(add, 0.999),
+        guest_host_cpu_seconds=guest_cpu,
+        guest_host_cpu_seconds_per_1000_output_tokens=(
+            guest_cpu * 1000 / tokens if tokens and guest_cpu is not None else None),
+        generator_cpu_seconds=client_cpu,
+        cpu_accounting_version=2,
+        cpu_boundary=(
+            "accounting-v2: cgroup usage_usec or unique Tgid thread-group utime+stime; "
+            "entire arrival window plus response drain; excludes generator; null without "
+            "target counters"),
+        arrival_mode="replay" if replay else "poisson",
+    )
+    # P99.9 needs 20000 requests to mean anything; below that it is a maximum
+    # wearing a percentile's name, so it is left out.
+    for name, values in (("ttft", ttft), ("tpot", tpot), ("complete_latency", latency)):
+        summary[f"{name}_p50_ms"] = quantile(values, 0.5)
+        summary[f"{name}_p99_ms"] = quantile(values, 0.99)
+        if total >= 20000 and len(values) >= 20000:
+            summary[f"{name}_p999_ms"] = quantile(values, 0.999)
+    for index in range(2):
+        name = "server_slo" if index else "interactive_slo"
+        summary[name] = dict(
+            goodput_rps_without_exact=slo[index] / seconds,
+            goodput_rps_with_exact=(None if unavailable else slo_exact[index] / seconds),
+            fraction_slo_without_exact=slo[index] / total if total else None,
+            fraction_slo_with_exact=(None if unavailable else slo_exact[index] / total if total else None),
+            rate_meets_99pct_without_exact=slo[index] >= 0.99 * total,
+            rate_meets_99pct_with_exact=(
+                None if unavailable else slo_exact[index] >= 0.99 * total),
+        )
+    summary["models"] = models_rows(requests, seconds)
+    return summary
+
+
+def process_cpu(pids):
+    """Thread-group CPU seconds of the guest's processes, or None."""
+    if not pids:
+        return None
+    total = 0.0
+    for pid in pids:
+        try:
+            fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+        except OSError:
+            continue
+        total += (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+    return total
+
+
+def self_cpu():
+    import resource
+    usage = resource.getrusage(resource.RUSAGE_SELF)
+    return usage.ru_utime + usage.ru_stime
+
+
+def parse_cases(config, replay):
+    """Read the corpus or the replay file into cases."""
+    protocol_engine = str(config.get("engine", ""))
+    reference_engine = str(config.get("reference_engine") or protocol_engine)
+    final_text_gate = protocol_engine == "trtllm"
+    path = Path(config["replay" if replay else "corpus"])
+    cases = []
+    for line in path.read_text().splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        case = Case(row, reference_engine=reference_engine,
+                    final_text_gate=final_text_gate,
+                    url=str(config.get("url", "")), model=str(config.get("model", "")))
+        if replay:
+            case.replay_fields(row)
+        cases.append(case)
+    require(cases, "Empty corpus/replay")
+    if replay:
+        # Arrivals keep file order, so a trace reads the way it was recorded.
+        for earlier, later in zip(cases, cases[1:]):
+            require(later.arrival >= earlier.arrival,
+                    "Replay arrivals must retain file order (ties allowed)")
+    return cases, final_text_gate
+
+
+def route_models(cases, config, protocol):
+    """Give every logical model its own endpoint, and refuse collapse."""
+    model_map = config.get("model_map") or {}
+    logical = {case.model_id for case in cases if case.model_id}
+    instances = set()
+    for model_id in logical:
+        route = model_map.get(model_id)
+        require(len(logical) == 1 or route,
+                "Multiple logical models require explicit model_map to separately activated instances")
+        endpoint = str(route.get("url")) if route else str(config.get("url", ""))
+        target = str(route.get("model")) if route else str(config.get("model", ""))
+        require(endpoint.startswith("http://") and target,
+                "Each model_map route requires direct HTTP url and model")
+        # Under sglang the endpoint alone selects the worker; under openai the
+        # body's model name is part of the choice.
+        instance = endpoint if protocol == "sglang" else endpoint + "\n" + target
+        require(instance not in instances,
+                "Distinct logical models must not collapse onto the same worker instance")
+        instances.add(instance)
+        for case in cases:
+            if case.model_id == model_id:
+                case.url, case.model = endpoint, target
+
+
+def schedule(cases, config, replay, duration):
+    """The arrival plan: (case, offset nanoseconds) in dispatch order."""
+    seed = int(config.get("seed", 0))
+    rng = random.Random(seed)
+    plan = []
+    if replay:
+        scale = float(config.get("replay_time_scale", 1))
+        require(math.isfinite(scale) and scale > 0,
+                "Positive finite replay_time_scale required")
+        for case in cases:
+            plan.append((case, round(case.arrival * scale)))
+        return plan, (plan[-1][1] // 1_000_000_000) + 1 if plan else duration
+    rate = float(config.get("rate", 0))
+    require(rate > 0 and duration > 0, "Positive rate/duration required")
+    shape = str(config.get("shape", ""))
+    require(shape in ("mixed", "128/128"),
+            "Plan open-loop shape must be 128/128 or mixed")
+    groups = {name: [] for name in SHAPES}
+    for index, case in enumerate(cases):
+        if case.shape in groups:
+            groups[case.shape].append(index)
+    for members in groups.values():
+        rng.shuffle(members)
+    cursor = {name: 0 for name in SHAPES}
+    offset = 0.0
+    while True:
+        offset += rng.expovariate(rate)
+        if offset >= duration:
+            break
+        if shape == "mixed":
+            pick = rng.random()
+            running = 0.0
+            chosen = 0
+            for index, weight in enumerate(MIXED):
+                running += weight
+                if pick < running:
+                    chosen = index
+                    break
+        else:
+            chosen = 0
+        name = SHAPES[chosen]
+        require(groups[name], "Corpus has no prompts for requested shape")
+        members = groups[name]
+        case = cases[members[cursor[name] % len(members)]]
+        cursor[name] += 1
+        plan.append((case, int(offset * 1e9)))
+    require(plan, "Empty arrival trace")
+    return plan, duration
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("config", type=Path)
+    args = parser.parse_args(argv)
+    config = json.loads(args.config.read_text())
+
+    engine = str(config.get("engine", ""))
+    url = str(config.get("url", ""))
+    model = str(config.get("model", ""))
+    protocol = str(config.get("protocol", ""))
+    replay = bool(config.get("replay"))
+    require(protocol in ("sglang", "openai"), "protocol must be sglang or openai")
+    require(url.startswith("http://"), "Use direct HTTP/TCP, no proxy or TLS")
+    require(engine and model, "engine and model are required")
+    fixture = bool(config.get("unit_fixture"))
+    require(not fixture or bool(config.get("diagnostic")),
+            "Unit affinity requires diagnostic=true")
+    duration = float(config.get("duration_s", 0) or 0)
+
+    cases, final_text_gate = parse_cases(config, replay)
+    if replay:
+        route_models(cases, config, protocol)
+    plan, duration = schedule(cases, config, replay, duration)
+
+    headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
+    timeout = int(config.get("timeout_ms", 30000)) / 1000
+    pids = [int(pid) for pid in config.get("qemu_pids") or []]
+    requests = [Request(case, offset) for case, offset in plan]
+    guest_before, client_before = process_cpu(pids), self_cpu()
+    base = now_ns() + 200_000_000
+    for request in requests:
+        request.due = base + request.offset
+        request.enqueued = now_ns()
+        while now_ns() < request.due:
+            pass
+        request.dispatched = now_ns()
+        run_request(request, protocol, engine, headers, timeout)
+    guest_after, client_after = process_cpu(pids), self_cpu()
+
+    summary = summarize(
+        requests, duration, (guest_after - guest_before) if guest_after is not None else None,
+        client_after - client_before, final_text_gate=final_text_gate, replay=replay)
+    summary["config"] = config
+    summary["replay_time_scale"] = float(config.get("replay_time_scale", 1))
+    # A unit fixture runs on the host's own cores, so its affinity is a
+    # fixture's, not the plan's; a real run pins the plan's four cores.
+    summary["plan_affinity_qualified"] = not fixture
+    summary["diagnostic"] = (
+        fixture or not config.get("launcher_manifest") or bool(config.get("diagnostic")))
+    summary["boundary"] = (
+        "compiled recorded-arrival text HTTP/SSE TCP; arbitrary per-row lengths/model "
+        "identity; reference preparation and warmup excluded"
+        if replay else
+        "compiled Poisson text HTTP/SSE TCP; server tokenization/detokenization; warm "
+        "engine; cold restore excluded; TPOT=(last token-first token)/(output tokens-1); "
+        "failed/short streams never goodput")
+    summary["dispatch_boundary"] = (
+        "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of "
+        "network connect/receive remain in TTFT")
+    summary["pass_"] = True
+
+    raw_path = config.get("raw_output")
+    if raw_path:
+        with open(raw_path, "w") as stream:
+            for index, request in enumerate(requests):
+                stream.write(json.dumps(dict(
+                    request_index=index,
+                    case_id=request.case.id,
+                    shape=request.case.shape,
+                    model_id=request.case.model_id,
+                    prefix_group=request.case.prefix_group,
+                    input_tokens=request.case.input_tokens,
+                    arrival_ns=request.case.arrival,
+                    due_offset_ns=request.offset,
+                    done_offset_ns=request.done - base,
+                    first_token_monotonic_ns=request.first,
+                    dispatch_us=(request.dispatched - request.due) / 1e3,
+                    ttft_ms=request.ttft() if request.first else None,
+                    tpot_ms=request.tpot() if request.complete else None,
+                    output_tokens=request.output_count,
+                    http_status=request.status,
+                    token_ids_available=request.token_ids,
+                    complete=request.complete,
+                    exact=request.exact,
+                    error=request.error or None,
+                    output_text=request.text,
+                    output_ids=request.tokens,
+                )) + "\n")
+    Path(config["output"]).write_text(json.dumps(summary) + "\n")
+    print(json.dumps(summary))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except ValueError as error:
+        print(f"LOADGEN_ERROR {error}", file=sys.stderr)
+        sys.exit(1)

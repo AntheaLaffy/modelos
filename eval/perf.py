@@ -333,7 +333,7 @@ def closed_loop(job, inputs, cfg, vm, instance_of, base, served_names=None, clie
     chosen = Path(client) if client else Path(__file__).with_name('perf_client.py')
     with log_path.open('w') as log, client_affinity():
         with client_group([cfg['python'], str(chosen), str(job)], stdout=log, stderr=subprocess.STDOUT,
-                          env=dict(os.environ, MODELOS_GATE_LIBRARY=str(job / 'libmodelos_gate.so'))) as child:
+                          env=dict(os.environ)) as child:
             deadline = time.monotonic() + 180
             while not (job / 'client-ready.json').exists():
                 if child.poll() is not None or time.monotonic() > deadline:
@@ -541,7 +541,7 @@ def scene(job, inputs, cfg):
         config = None if closed_batch else dict(engine='modelos', protocol='sglang', model=target,
             url=base+'/generate', replay=cfg['corpus'],
             # A recorded trace keeps its arrival SHAPE when every arrival and the duration are scaled by the
-            # same factor (loadgen/main.cc:200,206). A scene that wants a bounded diagnostic -- the qwen4 hour
+            # same factor (eval/loadgen/client.py, the replay scale). A scene that wants a bounded diagnostic -- the qwen4 hour
             # trace starts at 166 s and spans 3592 s, so a few minutes of it is almost entirely idle -- sets
             # `replay_time_scale` and states that the arrivals are compressed, not that the trace was shortened.
             replay_time_scale=float(cfg['scene'].get('replay_time_scale') or 1),
@@ -662,7 +662,7 @@ def guest(job):
                 [cfg["python"], str(client), str(job)],
                 stdout=log,
                 stderr=subprocess.STDOUT,
-                env=dict(os.environ, MODELOS_GATE_LIBRARY=str(job / "libmodelos_gate.so")),
+                env=dict(os.environ),
                 start_new_session=True,
             )
             deadline = time.monotonic() + 120

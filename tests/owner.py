@@ -289,7 +289,7 @@ def witness(job, cfg):
             # only right for the model it was captured from.
             reference = segment.get("reference_corpus") or cfg["text_reference"]
             result["reference"] = str(reference)
-            gate = Oracle(reference, cfg["gate_library"])
+            gate = Oracle(reference)
             # Activation: a segment may name the Image to serve from. The body
             # route is not a model alias -- a request lands on whichever
             # Instance the URL names -- so a model that is not the carrier's
@@ -543,7 +543,7 @@ try:
     from eval.boundary import measure
     from eval.gates import Oracle, require_owner_trace
 
-    gate = Oracle(cfg["text_reference"], cfg["gate_library"])
+    gate = Oracle(cfg["text_reference"])
     save(job / "ready.json", dict(torch=torch.__version__))
     while not (job / "start.json").exists():
         time.sleep(0.1)

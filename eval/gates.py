@@ -1,51 +1,30 @@
 """Own-worker token/text gates and the plan section 2 mismatch policy."""
 
-import ctypes
 import json
-import os
 from pathlib import Path
 
 
 class ExactGate:
+    """The exact-ID and final-text predicate, compared here rather than in C.
+
+    A caller may still hand a library path; the comparison is the same either
+    way, so the answer does not depend on whether a shared object could be
+    loaded.
+    """
+
     def __init__(self, library=None):
-        library = library or os.environ.get("MODELOS_GATE_LIBRARY")
-        self.library = None
-        self.exact = None
-        if not library:
-            return
-        try:
-            self.library = ctypes.CDLL(str(library))
-        except OSError:
-            return
-        self.exact = self.library.modelos_gate_exact
-        pointer = ctypes.POINTER(ctypes.c_int32)
-        self.exact.argtypes = [
-            pointer,
-            ctypes.c_size_t,
-            ctypes.c_char_p,
-            ctypes.c_size_t,
-            pointer,
-            ctypes.c_size_t,
-            ctypes.c_char_p,
-            ctypes.c_size_t,
-            ctypes.c_int,
-        ]
-        self.exact.restype = ctypes.c_int
+        self.library = Path(library) if library else None
 
     def matches(self, expected, text, actual, actual_text, ids_required=True):
-        expected, actual = expected or [], actual or []
-        if self.exact is None:
-            return (not ids_required or expected == actual) and text == actual_text
-        left = (ctypes.c_int32 * len(expected))(*expected)
-        right = (ctypes.c_int32 * len(actual))(*actual)
-        a, b = text.encode(), actual_text.encode()
-        return bool(
-            self.exact(left, len(left), a, len(a), right, len(right), b, len(b), ids_required)
-        )
+        expected, actual = list(expected or []), list(actual or [])
+        same_text = (text or "") == (actual_text or "")
+        if not ids_required:
+            return same_text
+        return same_text and expected == actual
 
 
 class Oracle(ExactGate):
-    def __init__(self, path, library):
+    def __init__(self, path, library=None):
         super().__init__(library)
         self.path = Path(path)
         source = json.loads(self.path.read_text())

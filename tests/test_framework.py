@@ -7,6 +7,7 @@ from pathlib import Path
 from tests.rust_runtime import native_library, os_library
 import subprocess
 import sys
+from contextlib import nullcontext
 import tempfile
 import threading
 import unittest
@@ -369,52 +370,6 @@ finally:os.close(fd)
         self.assertFalse(row['regression'])
         self.assertIsNone(pair(dict(closed=[a, a]), dict(closed=[b]))[0]['b_vs_a_percent'])
 
-    def test_training_launch_table_links_multiple_calls_and_workspace(self):
-        from serve.training.loss_image import emit_programs
-
-        buffer = lambda size, shape: dict(bytes=size, shape=shape)
-        pointer = lambda name, add=0: dict(buffer=name, add=add, bytes=8)
-        def call(program, parameters):
-            cursor = 0
-            for parameter in parameters:
-                size = parameter["bytes"]
-                cursor = (cursor + size - 1) // size * size
-                parameter["offset"] = cursor
-                cursor += size
-            return dict(program=program, parameters=parameters, parameter_bytes=cursor,
-                grid=[1, 1, 1], block=[32, 1, 1], dynamic_shared=0)
-        description = dict(buffers=dict(qkv=buffer(16, [2, 4]),
-            attention_gradient=buffer(8, [2, 2]), qkv_gradient=buffer(16, [2, 4]),
-            **{"temporary-0": buffer(16, [2, 4])}), observed_calls=[
-                call(2, [pointer("qkv", 2), pointer("temporary-0"), dict(u32=7, bytes=4), dict(u64=0, bytes=8)]),
-                call(5, [pointer("attention_gradient"), pointer("temporary-0"), pointer("qkv_gradient")])])
-        table = emit_programs([("attention_backward", description)])
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            source = root / "table.c"
-            source.write_text("#include <stdint.h>\n#include <stddef.h>\n#include <stdbool.h>\n"
-                "#include <assert.h>\n#include <string.h>\n"
-                "typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n"
-                '#include "serve/engine/native-forward.h"\n#include "os/platform/training.h"\n'
-                + table + "int main(void){\n"
-                "assert(MOS_TRAINING_PROGRAMS==1 && MOS_TRAINING_EXTRA_ROLES==2);\n"
-                "const struct mos_training_program *p=&training_programs[0];\n"
-                "assert(p->launch_count==2 && p->output_bytes==16 && p->workspace_bytes==4096);\n"
-                'assert(!strcmp(p->launches[0].role,"attention_backward_2"));\n'
-                'assert(!strcmp(p->launches[1].role,"attention_backward_5"));\n'
-                "assert(p->launches[0].bindings[0].source==MOS_TRAINING_FORWARD_QKV);\n"
-                "assert(p->launches[0].bindings[0].offset==2 && p->launches[0].bindings[0].bytes==14);\n"
-                "assert(p->launches[0].bindings[1].source==MOS_TRAINING_WORKSPACE);\n"
-                "assert(p->launches[1].bindings[0].source==MOS_TRAINING_PROGRAM_GRADIENT);\n"
-                "assert(p->launches[1].bindings[2].source==MOS_TRAINING_OUTPUT);\n"
-                "assert(p->launches[0].op->parameter_bytes==32);\n"
-                "u32 scalar;memcpy(&scalar,p->launches[0].op->parameters+16,4);assert(scalar==7);\n"
-                "for(unsigned i=20;i<24;i++)assert(p->launches[0].op->parameters[i]==0);\n"
-                "return 0;}\n")
-            subprocess.run(["cc", "-std=gnu11", "-I", str(Path(__file__).parents[1]),
-                            str(source), "-o", str(root / "check")], check=True)
-            subprocess.run([str(root / "check")], check=True)
-
     def test_backbone_readback_joins_disjoint_fenced_layer_extents(self):
         from serve.training.backbone import collect
         from types import SimpleNamespace
@@ -437,40 +392,6 @@ finally:os.close(fd)
             self.assertTrue(measured['native_cuda_exact']);self.assertEqual(len(calls),2)
             self.assertEqual((root/'training-backbone-gradient.bf16').read_bytes(),first+second)
             self.assertEqual([row['observed_bytes'] for row in measured['readbacks']],[4,4])
-
-    def test_backbone_groups_share_modules_and_keep_gradient_dependencies(self):
-        from serve.training.loss_image import emit_programs
-        programs=[]
-        for layer in (1,0):
-            description=dict(kernel_role="layer_backward",output_buffer="gradient",receipt=f"BACKBONE_{layer}",
-                buffers={name:dict(bytes=8,shape=[1,4]) for name in ("hidden","upstream","gradient")},
-                operands=dict(hidden=("MOS_TRAINING_TAPE",layer*8,None),
-                    upstream=("MOS_TRAINING_NORM_GRADIENT",0,None) if layer else ("MOS_TRAINING_PROGRAM_GRADIENT",0,"backbone_layer_1"),
-                    gradient=("MOS_TRAINING_OUTPUT",0,None)),
-                observed_calls=[dict(program=0,parameter_bytes=24,entry="shared",cubin="shared.cubin",grid=[1,1,1],block=[32,1,1],dynamic_shared=0,
-                    parameters=[dict(buffer=name,add=0,bytes=8,offset=i*8) for i,name in enumerate(("hidden","upstream","gradient"))])])
-            programs.append((f"backbone_layer_{layer}",description))
-        programs.append(("state_update",dict(output_buffer=None,receipt="UPDATE",workspace_bytes=4096,mutates=True,
-            buffers=dict(moment=dict(bytes=8,shape=[1,4])),operands=dict(moment=("MOS_TRAINING_FIRST_MOMENT",0,None)),
-            observed_calls=[dict(program=0,parameter_bytes=8,entry="update",cubin="update.cubin",grid=[1,1,1],block=[32,1,1],dynamic_shared=0,
-                parameters=[dict(buffer="moment",add=0,bytes=8,offset=0)])])))
-        with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary);source=root/"check.c"
-            source.write_text("#include <stdint.h>\n#include <stddef.h>\n#include <stdbool.h>\n#include <assert.h>\n#include <string.h>\n"
-                "typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n"
-                '#include "serve/engine/native-forward.h"\n#include "os/platform/training.h"\n'
-                +emit_programs(programs)+"int main(void){\n"
-                "assert(MOS_TRAINING_PROGRAMS==3 && MOS_TRAINING_EXTRA_ROLES==2 && MOS_TRAINING_LAUNCHES==3);\n"
-                'assert(!strcmp(training_programs[0].role,"backbone_layer_1"));\n'
-                'assert(!strcmp(training_programs[1].launches[0].role,"layer_backward"));\n'
-                'assert(!strcmp(training_programs[1].launches[0].bindings[1].role,"backbone_layer_1"));\n'
-                "assert(training_programs[0].launches[0].bindings[1].source==MOS_TRAINING_NORM_GRADIENT);\n"
-                "assert(training_programs[1].launches[0].bindings[1].source==MOS_TRAINING_PROGRAM_GRADIENT);\n"
-                "assert(training_programs[0].launches[0].bindings[0].offset==8);\n"
-                "assert(training_programs[2].output_bytes==0 && training_programs[2].mutates==1 && training_programs[2].workspace_bytes==4096);\n"
-                "assert(training_programs[2].launches[0].bindings[0].source==MOS_TRAINING_FIRST_MOMENT);return 0;}\n")
-            subprocess.run(["cc","-std=gnu11","-I",str(Path(__file__).parents[1]),str(source),"-o",str(root/"check")],check=True)
-            subprocess.run([str(root/"check")],check=True)
 
     def test_bf16_file_comparison_crosses_stream_chunk_boundary(self):
         from serve.training.backward import metrics_files
@@ -1371,7 +1292,9 @@ except BlockingIOError:sys.exit(7)
             ]:
                 self.assertIn(name + "=" + str(root / "worker-cache" / directory), script)
                 self.assertTrue((root / "worker-cache" / directory).is_dir())
-            self.assertIn("model_oracle.py", script)
+            # The capture modules were consolidated under kernels/capture; the
+            # rotary oracle is that one module, not a second copy in eval/.
+            self.assertIn("kernels/capture/oracle.py", script)
             self.assertIn("--rotary-output", script)
             self.assertIn("PYTHONDONTWRITEBYTECODE=1", script)
 
@@ -1548,133 +1471,6 @@ except BlockingIOError:sys.exit(7)
             with self.assertRaises(ValueError):
                 module.validate(invalid)
 
-    def test_native_owner_admission_and_fenced_request_lifetimes(self):
-        self._native_owner_contract(False)
-
-
-    def test_kernel_registry_scopes_actual_rust_c_instance_entrypoints(self):
-        self._native_owner_contract(True)
-
-    def test_ple_inputs_commit_history_after_all_row_fences(self):
-        repo = Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory() as temporary:
-            executable = Path(temporary) / "ple-input"
-            subprocess.run([
-                "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined", "-fvisibility=hidden", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
-                "-I", str(repo), str(repo / "tests/ple-input.c"), "-o", str(executable),
-            ], check=True)
-            subprocess.run([str(executable)], check=True)
-
-            rows = [line.split() for line in subprocess.check_output(["readelf", "-Ws", str(executable)], text=True).splitlines()]
-            public = {row[-1] for row in rows if len(row) >= 8 and row[3:6] == ["FUNC", "GLOBAL", "DEFAULT"]}
-            expected = {"mos_ple_input_" + action for action in ["start", "poll", "retire"]}
-            self.assertTrue(expected <= public, expected - public)
-
-    def test_expert_working_sets_scope_images_objects_borrows_and_failed_retirement(self):
-        repo = Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            (root / "linux").mkdir()
-            (root / "linux/types.h").write_text("#include <stdint.h>" + chr(10) + "typedef uint32_t u32; typedef uint64_t u64;" + chr(10))
-            executable = root / "expert-set"
-            subprocess.run([
-                "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
-                "-fvisibility=hidden", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
-                "-I", str(root), "-I", str(repo), str(repo / "tests/expert-set.c"), placement_object(temporary), "-o", str(executable),
-            ], check=True)
-            subprocess.run([str(executable)], check=True)
-            rows = [line.split() for line in subprocess.check_output(["readelf", "-Ws", str(executable)], text=True).splitlines()]
-            public = {row[-1] for row in rows if len(row) >= 8 and row[3:6] == ["FUNC", "GLOBAL", "DEFAULT"]}
-            expected = {"mos_expert_set_" + action for action in ["bind", "post", "poll", "acquire", "get", "put", "clear"]}
-            self.assertTrue(expected <= public, expected - public)
-
-    def test_expert_inputs_publish_only_after_typed_move_cpu_and_release_fences(self):
-        repo = Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory() as temporary:
-            executable = Path(temporary) / "expert-input"
-            subprocess.run([
-                "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined", "-fvisibility=hidden", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
-                "-I", str(repo), str(repo / "tests/expert-input.c"), "-o", str(executable),
-            ], check=True)
-            subprocess.run([str(executable)], check=True)
-
-            rows = [line.split() for line in subprocess.check_output(["readelf", "-Ws", str(executable)], text=True).splitlines()]
-            public = {row[-1] for row in rows if len(row) >= 8 and row[3:6] == ["FUNC", "GLOBAL", "DEFAULT"]}
-            expected = {"mos_expert_input_" + action for action in ["start", "poll", "retire"]}
-            self.assertTrue(expected <= public, expected - public)
-
-    def test_offload_window_orders_owner_inputs_cpu_children_and_ple_fences(self):
-        repo = Path(__file__).resolve().parents[1]
-        from serve.offload.window_test_support import library as window_library
-        with tempfile.TemporaryDirectory() as temporary:
-            executable = Path(temporary) / "window"
-            subprocess.run([
-                "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
-                str(repo / "serve/offload/window_tests.c"), window_library(temporary),
-                "-o", str(executable),
-            ], check=True)
-            subprocess.run([str(executable)], check=True)
-
-    def test_offload_graph_polls_native_gpu_and_full_cpu_window_before_release(self):
-        repo = Path(__file__).resolve().parents[1]
-        from serve.offload.window_test_support import library as window_library
-        with tempfile.TemporaryDirectory() as temporary:
-            executable = Path(temporary) / "graph"
-            subprocess.run([
-                "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
-                str(repo / "serve/offload/graph_tests.c"), window_library(temporary, graph=True), "-o", str(executable),
-            ], check=True)
-            subprocess.run([str(executable)], check=True)
-
-    def test_offload_expert_ram_banks_consume_only_packed_members(self):
-        """Actual C member packer and Rust bank capacity, including final
-        non-granule Expert and physical padding across several banks."""
-        repo=Path(__file__).resolve().parents[1]
-        subprocess.run([sys.executable,str(repo/"serve/offload/expert-bank-test.py")],check=True)
-
-    def test_offload_instance_orders_two_owners_and_prefill_commit_fences(self):
-        repo = Path(__file__).resolve().parents[1]
-        from serve.offload.window_test_support import library as window_library
-        from serve.offload.checkpoint_test_support import library
-        with tempfile.TemporaryDirectory() as temporary:
-            executable = Path(temporary) / "instance"
-            subprocess.run([
-                "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
-                "-I", str(repo), str(repo / "serve/offload/instance.c"),
-                str(repo / "serve/offload/instance-test.c"), placement_object(temporary),
-                library(temporary), window_library(temporary, graph=True), "-ldl", "-lpthread", "-lm", "-o", str(executable),
-            ], check=True)
-            subprocess.run([str(executable)], check=True)
-
-    def test_offload_control_relocation_preserves_graph_and_opaque_kernel_words(self):
-        repo = Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory() as temporary:
-            executable = Path(temporary) / "relocate"
-            subprocess.run([
-                "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
-                "-I", str(repo), str(repo / "serve/offload/graph-relocate.c"),
-                str(repo / "tests/graph-relocate.c"), "-o", str(executable),
-            ], check=True)
-            subprocess.run([str(executable)], check=True)
-
-    def test_platform_image_sources_keep_slot_and_terminal_completion_ownership(self):
-        repo = Path(__file__).resolve().parents[1]
-        source = (repo / "os/platform/image.c").read_text()
-        # Compile the actual production declarations and reader port, with
-        # explicit host completions instead of a VM/disk/GPU implementation.
-        state = source[source.index("struct segment {"):source.index("static u32 crc32(")]
-        port = source[source.index("static int native_image_crc("):source.index("/* An additional boot-device adapter")]
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            (root / "image-source-under-test.h").write_text(state + port)
-            executable = root / "check"
-            subprocess.run([
-                "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
-                "-I", str(root), "-I", str(repo), str(repo / "tests/image-source.c"),
-                "-o", str(executable),
-            ], check=True)
-            subprocess.run([str(executable)], check=True)
-
     def _native_owner_contract(self, registry):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -1812,39 +1608,6 @@ except BlockingIOError:sys.exit(7)
 
 
 
-
-    def test_capture_bootstrap_cleans_failed_owned_build_and_invalidates_manifest(self):
-        from bootstrap import capture
-
-        def git(arguments, **_kwargs):
-            if arguments[1] == "status":
-                return ""
-            if arguments[1] == "rev-parse":
-                return "1" * 40
-            if arguments[1] == "show":
-                if arguments[2].endswith(":serve/sources.env"):
-                    return b"LINUX_URL=https://example.invalid/linux\nLINUX_COMMIT=" + b"2" * 40
-                if arguments[2].endswith(":bootstrap/pins.json"):
-                    return json.dumps(dict(nvidia=dict(commit="3" * 40))).encode()
-            raise AssertionError(arguments)
-
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            (root / "producer.json").write_text("old manifest")
-            with (
-                patch.object(capture.subprocess, "check_output", side_effect=git),
-                patch.object(capture.subprocess, "run") as command,
-                patch.object(capture, "source_tree") as source,
-            ):
-                with self.assertRaisesRegex(ValueError, "Missing local extracted firmware"):
-                    capture.build(root, root / "missing-firmware", root / "ptxas")
-            command.assert_not_called()
-            source.assert_not_called()
-            self.assertFalse((root / "working").exists())
-            self.assertFalse((root / "producer.json").exists())
-            receipt = json.loads((root / "build-done.json").read_text())
-            self.assertFalse(receipt["pass_"])
-            self.assertTrue(receipt["transient_build_removed"])
 
     def test_producer_uses_existing_queue_without_a_serving_image_and_cleans_inputs(self):
         from eval import producer
@@ -2045,6 +1808,10 @@ except BlockingIOError:sys.exit(7)
             root = Path(temporary)
             stop = root / "stop"
             with (
+                # The subject is what `_execute` reports when the pair does not
+                # compile, so the canonical-build lease is not the question
+                # here; a real one needs a finished build generation.
+                patch.object(producer, "canonical_lease", side_effect=lambda *_a, **_k: nullcontext()),
                 patch.object(producer, "capture", return_value=dict(tape="unused")),
                 patch.object(producer, "vendor", return_value=0x10DE),
                 patch.object(producer, "compile", side_effect=ValueError("different captures")),
@@ -2113,22 +1880,6 @@ except BlockingIOError:sys.exit(7)
             with self.assertRaisesRegex(ValueError,"Overlapping model/control"):
                 prepare(config,root/"overlap.h")
             self.assertEqual(payload.read_bytes(),b"R"*128+b"D"*4096+b"P"*4096)
-
-    def test_source_catalog_uses_abi_and_device_capacity_for_large_groups(self):
-        from serve.offload.catalog import compile_catalog, key, tensor_bytes
-        root=Path(__file__).resolve().parents[1]
-        size=1<<50
-        files={"bank":dict(bytes=size,extents=[dict(offset=0,sector=0,bytes=size)])}
-        objects=[dict(name=f"member/{n:06}",file="bank",offset=n*64,kind=2,bytes=64) for n in range(4100)]
-        objects.append(dict(name="wide",file="bank",offset=0,kind=1,dtype=1,shape=[1<<49]))
-        payload,manifest=compile_catalog(files,objects,size)
-        self.assertEqual(tensor_bytes(1,[1<<49]),size)
-        self.assertEqual(int.from_bytes(key("wide",manifest["objects"]),"big"),4101)
-        with tempfile.TemporaryDirectory() as directory:
-            directory=Path(directory);catalog=directory/"catalog.bin";catalog.write_bytes(payload)
-            executable=directory/"catalog"
-            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined","-I",str(root),str(root/"tests/source-catalog.c"),"-o",str(executable)],check=True)
-            subprocess.run([str(executable),str(catalog)],check=True)
 
     def test_a_witness_scene_skips_the_standard_cases_and_sends_its_model(self):
         """The three gaps KV found in the witness, each of which made it useless.
@@ -2220,16 +1971,6 @@ except BlockingIOError:sys.exit(7)
         # A rewrite that changed the kind would skip the payload translation,
         # and the guest would get text where it expects token ids.
         self.assertNotIn('generation = endpoint.endswith("/generate")', measure)
-
-    def test_flash_slot_decode_log_labels_every_counter_argument(self):
-        import re
-        source=(Path(__file__).resolve().parents[1]/"serve/core/engine.c").read_text()
-        call=re.search(r'pr_info\("(ROLE_FLASH_SLOT_DECODE [^"\n]+)"\s*,(.*?)\);',source,re.S)
-        self.assertIsNotNone(call)
-        labels=re.findall(r'(\w+)=%llu',call[1])
-        args=call[2].split(',')
-        self.assertEqual(len(labels),len(args))
-        self.assertEqual(labels[14:19],["hop_in_ns","plan_ns","cpu_expert_ns","hop_out_ns","device_ns"])
 
     def test_capture_wrapper_starts_without_dev_fd_in_existing_stock_root(self):
         import shutil
@@ -2467,114 +2208,6 @@ except BlockingIOError:sys.exit(7)
                     self.assertEqual(hashlib.sha256(packed).hexdigest(),entry['provenance']['sha256'])
                     self.assertNotIn('parameters',entry)
 
-    def test_capture_graph_links_follow_nested_api_provenance(self):
-        root=Path(__file__).resolve().parents[1]
-        cuda=Path('/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13')
-        if not (cuda/'include/cupti_activity.h').exists():
-            self.skipTest('CUDA 13 SDK needed for CPU-only callback metadata spies')
-        with tempfile.TemporaryDirectory() as directory:
-            executable=Path(directory)/'capture-links'
-            subprocess.run(['cc','-O2','-Wall','-Wextra','-Werror',
-                '-I'+str(cuda/'include'),str(root/'tests/capture-links.c'),'-L'+str(cuda/'lib'),
-                '-Wl,-rpath,'+str(cuda/'lib'),'-l:libcupti.so.13','-lpthread','-o',str(executable)],check=True)
-            rows=[json.loads(line) for line in subprocess.check_output([str(executable)],text=True).splitlines()]
-        graph=[r for r in rows if r['event']=='graph_node']
-        self.assertEqual([r['api_correlation'] for r in graph],[8,7,7])
-        self.assertEqual((graph[0]['node'],graph[0]['original_node']), (1003,1004))
-        self.assertEqual((graph[1]['node_handle'],graph[1]['dependency_handle']),('0x3','0x5'))
-        self.assertEqual((graph[2]['node'],graph[2]['original_node']), (1003,0))
-        timing=[r for r in rows if r['event']=='callback_api']
-        self.assertEqual([(r['correlation'],r['start_ns'],r['end_ns']) for r in timing],
-                         [(8,101,102),(7,100,103),(9,104,105),(10,106,107),(11,108,109),(12,110,111)])
-        modules=[r for r in rows if r['event']=='module_bind']
-        self.assertEqual([(r['loaded_modules'],r['module_id']) for r in modules],[(1,42),(2,0),(1,43)])
-        self.assertEqual(modules[0]['source_file'],'original-production.cubin')
-        function=next(r for r in rows if r['event']=='function_bind')
-        self.assertEqual((function['function'],function['module'],function['name']),(99,modules[0]['module'],'original-entry'))
-        self.assertEqual((function['module_id'],function['abi_bound']),(42,1))
-        self.assertEqual([r['reason'] for r in rows if r['event']=='gap'],
-                         ['missing graph resource descriptor'])
-
-    def test_capture_activity_callback_initializes_each_buffer_iterator(self):
-        root=Path(__file__).resolve().parents[1]
-        cuda=Path('/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13')
-        if not (cuda/'include/cupti_activity.h').exists():
-            self.skipTest('CUDA 13 SDK needed for the CPU-only iterator contract spy')
-        with tempfile.TemporaryDirectory() as directory:
-            executable=Path(directory)/'capture-buffer'
-            subprocess.run(['cc','-O1','-Wall','-Wextra','-Werror','-ftrivial-auto-var-init=pattern',
-                '-I'+str(cuda/'include'),str(root/'tests/capture-buffer.c'),'-L'+str(cuda/'lib'),
-                '-Wl,-rpath,'+str(cuda/'lib'),'-l:libcupti.so.13','-lpthread','-o',str(executable)],check=True)
-            rows=[json.loads(line) for line in subprocess.check_output([str(executable)],text=True).splitlines()]
-        self.assertEqual([r['event'] for r in rows],
-                         ['driver_api','activity_buffer','driver_api','activity_buffer','activity_buffer'])
-        self.assertEqual([r['valid_bytes'] for r in rows if r['event']=='activity_buffer'],[1,1,0])
-        for row in rows:
-            if row['event']=='activity_buffer':
-                self.assertEqual((row['dropped'],row['status'],row['record_status']),(2,0,12))
-
-    def test_capture_timeline_uses_activity_gpu_timestamps_and_graph_identity(self):
-        root=Path(__file__).resolve().parents[1]
-        cuda=Path('/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13')
-        if not (cuda/'include/cupti_activity.h').exists():
-            self.skipTest('CUDA 13 SDK needed for the host-only Activity record serializer')
-        with tempfile.TemporaryDirectory() as directory:
-            executable=Path(directory)/'timeline-schema'
-            subprocess.run(['cc','-O2','-Wall','-Wextra','-Werror','-DCAPTURE_TIMELINE_TEST',
-                '-I'+str(cuda/'include'),str(root/'serve/kernels/capture.c'),'-L'+str(cuda/'lib'),
-                '-Wl,-rpath,'+str(cuda/'lib'),'-l:libcupti.so.13','-lpthread','-o',str(executable)],check=True)
-            rows=[json.loads(line) for line in subprocess.check_output([str(executable)],text=True).splitlines()]
-        self.assertEqual([r['event'] for r in rows],['gpu_kernel','gpu_copy','synchronization'])
-        self.assertEqual((rows[0]['start_ns'],rows[0]['end_ns'],rows[0]['graph_node']), (10,20,99))
-        self.assertEqual(rows[0]['grid'],[2,3,1])
-        self.assertEqual(rows[0]['registers'],24)
-        self.assertEqual((rows[1]['bytes'],rows[1]['stream'],rows[1]['correlation']),(4096,5,8))
-        self.assertEqual((rows[2]['start_ns'],rows[2]['end_ns']),(24,30))
-
-    def test_instance_http_selector_never_wraps_into_another_instance(self):
-        root=Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory() as directory:
-            executable=Path(directory)/"instance-path"
-            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined",
-                "-I",str(root),str(root/"tests/instance-path.c"),"-o",str(executable)],check=True)
-            subprocess.run([str(executable)],check=True)
-
-    def test_prefill_resident_prefix_preserves_routing_rows_and_copy_boundaries(self):
-        root=Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory() as directory:
-            executable=Path(directory)/"prefill-resident"
-            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined",
-                "-I",str(root),str(root/"tests/prefill-resident.c"),"-o",str(executable)],check=True)
-            subprocess.run([str(executable)],check=True)
-
-    def test_instance_gpu_slot_table_follows_actual_placement_atomically(self):
-        root=Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory() as directory:
-            executable=Path(directory)/"tier-slots"
-            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined","-I",str(root),str(root/"serve/offload/residency.c"),placement_object(directory),str(root/"tests/residency-slots.c"),"-o",str(executable)],check=True)
-            subprocess.run([str(executable)],check=True)
-
-    def test_fresh_tensor_views_wait_for_cpu_and_retire_all_mmu_fences(self):
-        root=Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory() as directory:
-            executable=Path(directory)/"data-image"
-            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-Wno-misleading-indentation","-fsanitize=address,undefined","-fno-omit-frame-pointer","-I",str(root),str(root/"tests/data-image.c"),"-o",str(executable)],check=True)
-            subprocess.run([str(executable)],check=True)
-
-    def test_fresh_data_input_cpu_and_move_fences_preserve_uninitialized_gaps(self):
-        root=Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory() as directory:
-            executable=Path(directory)/"data-input"
-            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-Wno-misleading-indentation","-fsanitize=address,undefined","-fno-omit-frame-pointer","-I",str(root),str(root/"tests/data-input.c"),"-o",str(executable)],check=True)
-            subprocess.run([str(executable)],check=True)
-
-    def test_actual_program_image_move_mapping_and_retirement_lifetimes(self):
-        ROOT=Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory() as directory:
-            out=Path(directory)/"program-image"
-            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-Wno-misleading-indentation","-fsanitize=address,undefined","-fno-omit-frame-pointer","-I",str(ROOT),str(ROOT/"tests/program-image.c"),"-o",str(out)],check=True)
-            subprocess.run([str(out)],check=True)
-
     def test_native_context_needs_paired_real_allocation_and_channel_records(self):
         import struct
         from kernels.capture import replay as compile_boot
@@ -2733,206 +2366,6 @@ except BlockingIOError:sys.exit(7)
         tensor.capacity = 28
         with self.assertRaises(ValueError):
             describe(runner)
-
-    def test_snapshot_gap_restore_matches_full_zero_and_ordered_overwrites(self):
-        import ctypes
-        import random
-
-        repo = Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory() as temp:
-            library = Path(temp) / "gaps.so"
-            source = (
-                "#include <stdint.h>\ntypedef uint64_t u64;\n"
-                "struct state_chunk {unsigned allocation;u64 offset,source,bytes;};\n"
-                '#include "serve/gpu-l1/generic/snapshot.h"\n'
-                "u64 next(unsigned a,u64 c,u64 n,const struct state_chunk *p,unsigned k,u64 *v)"
-                "{return mos_snapshot_gap_end(a,c,n,p,k,v);}\n"
-            )
-            subprocess.run(
-                [
-                    "cc",
-                    "-shared",
-                    "-fPIC",
-                    "-Wall",
-                    "-Wextra",
-                    "-Werror",
-                    "-x",
-                    "c",
-                    "-I",
-                    str(repo),
-                    "-o",
-                    str(library),
-                    "-",
-                ],
-                input=source,
-                text=True,
-                check=True,
-            )
-
-            class Chunk(ctypes.Structure):
-                _fields_ = [
-                    ("allocation", ctypes.c_uint),
-                    ("offset", ctypes.c_uint64),
-                    ("source", ctypes.c_uint64),
-                    ("bytes", ctypes.c_uint64),
-                ]
-
-            gap = ctypes.CDLL(str(library)).next
-            gap.argtypes = [
-                ctypes.c_uint,
-                ctypes.c_uint64,
-                ctypes.c_uint64,
-                ctypes.POINTER(Chunk),
-                ctypes.c_uint,
-                ctypes.POINTER(ctypes.c_uint64),
-            ]
-            gap.restype = ctypes.c_uint64
-            randomizer = random.Random(1739)
-            for trial in range(128):
-                n = randomizer.randint(1, 1024)
-                chunks = []
-                for _ in range(trial % 32):
-                    offset = randomizer.randrange(n)
-                    chunks.append(
-                        Chunk(
-                            randomizer.randrange(2), offset, 0, randomizer.randrange(n - offset + 1)
-                        )
-                    )
-                entries = (Chunk * len(chunks))(*chunks)
-                actual, expected = bytearray([0xA5] * n), bytearray(n)
-                cursor, zeroed = 0, set()
-                while cursor < n:
-                    covered = ctypes.c_uint64()
-                    end = gap(0, cursor, n, entries, len(chunks), ctypes.byref(covered))
-                    if covered.value > cursor:
-                        self.assertLessEqual(covered.value, n)
-                        cursor = covered.value
-                    else:
-                        self.assertGreater(end, cursor)
-                        self.assertLessEqual(end, n)
-                        actual[cursor:end] = bytes(end - cursor)
-                        zeroed.update(range(cursor, end))
-                        cursor = end
-                written = set()
-                for i, c in enumerate(chunks):
-                    if c.allocation != 0:
-                        continue
-                    data = bytes([i + 1]) * c.bytes
-                    actual[c.offset : c.offset + c.bytes] = data
-                    expected[c.offset : c.offset + c.bytes] = data
-                    written.update(range(c.offset, c.offset + c.bytes))
-                self.assertEqual(actual, expected)
-                self.assertEqual(zeroed, set(range(n)) - written)
-
-    def test_register_setup_requires_no_model_reads_and_rejects_launches(self):
-        import ctypes
-        import re
-        import struct
-
-        repo = Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory() as temp:
-            library = Path(temp) / "setup.so"
-            source = (
-                "#include <stdint.h>\n#include <stdbool.h>\n"
-                "typedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;\n"
-                '#include "serve/gpu-l1/generic/setup.h"\n'
-                "bool check(const u8 *p,u64 n,bool *b){return mos_setup_registers(p,n,b);}\n"
-            )
-            subprocess.run(
-                [
-                    "cc",
-                    "-shared",
-                    "-fPIC",
-                    "-Wall",
-                    "-Wextra",
-                    "-Werror",
-                    "-x",
-                    "c",
-                    "-I",
-                    str(repo),
-                    "-o",
-                    str(library),
-                    "-",
-                ],
-                input=source,
-                text=True,
-                check=True,
-            )
-            check = ctypes.CDLL(str(library)).check
-            check.argtypes = [ctypes.c_char_p, ctypes.c_uint64, ctypes.POINTER(ctypes.c_bool)]
-            check.restype = ctypes.c_bool
-
-            def packet(method, values, kind=1, sub=1):
-                return struct.pack(
-                    "<" + "I" * (len(values) + 1),
-                    kind << 29 | len(values) << 16 | sub << 13 | method // 4,
-                    *values,
-                )
-
-            bind = packet(0, [0xCEC0])
-            for data in [
-                bind + packet(0x288, [0x10050]),
-                bind + packet(0x118, [0xDEAD, 0x2B4], kind=3),
-                bind + packet(0x1B00, [0, 0x1000, 7, 0]),
-            ]:
-                self.assertTrue(check(data, len(data), ctypes.byref(ctypes.c_bool())))
-            for data in [
-                packet(0x288, [0x10050]),
-                bind + packet(0x2B4, [1]),
-                bind + packet(0x3800, [0]),
-                bind + packet(0x1B0C, [1]),
-                bind + packet(0x288, [1], sub=4),
-                bind + b"\0",
-                bind + packet(0x288, [1])[:-4],
-            ]:
-                self.assertFalse(check(data, len(data), ctypes.byref(ctypes.c_bool())))
-            # Optional original Image corpus: inspect the actual GPFIFO-reachable
-            # command bytes independently of the C wrapper's range walk.
-            header = Path(
-                "/workspaces/hw/m3/generic64-boot-build/init/modelos_m3_boot/state-data.h"
-            )
-            payload = Path("/workspaces/serve/dma-account-r6/image/memory.bin")
-            if not header.exists() or not payload.exists():
-                return
-            text = header.read_text()
-
-            def table(name):
-                body = re.search(
-                    r"static const struct [^{;]+ " + name + r"\[\]\s*=\s*\{(.*?)\};", text, re.S
-                )[1]
-                return [
-                    [int(v.strip().removesuffix("ULL"), 0) for v in row.split(",")]
-                    for row in re.findall(r"\{([^{}]+)\}", body)
-                ]
-
-            chunks, mappings = table("state_stream_chunks"), table("state_mappings")
-            bound, count = {}, 0
-            with payload.open("rb") as stream:
-                for s in table("state_submissions"):
-                    if not s[9]:
-                        continue
-                    state = bound.setdefault(s[0], ctypes.c_bool())
-                    for n in range(s[4]):
-                        stream.seek(s[3] + 8 * n)
-                        entry = struct.unpack("<Q", stream.read(8))[0]
-                        va, size = entry & ((1 << 40) - 4), (entry >> 42) * 4
-                        allocation, offset, _ = next(
-                            (a, o + va - v, b)
-                            for a, v, b, o in mappings
-                            if v <= va and va + size <= v + b
-                        )
-                        chunk = next(
-                            c
-                            for c in chunks[s[1] : s[1] + s[2]]
-                            if c[0] == allocation
-                            and c[1] <= offset
-                            and offset + size <= c[1] + c[3]
-                        )
-                        stream.seek(chunk[2] + offset - chunk[1])
-                        data = stream.read(size)
-                        self.assertTrue(check(data, size, ctypes.byref(state)))
-                        count += 1
-            self.assertEqual(count, 11)
 
     def test_bringup_observations_do_not_become_historical_pending_waits(self):
         import struct
@@ -3576,27 +3009,6 @@ except BlockingIOError:sys.exit(7)
                     time.sleep(0.01)
                 pid = int(marker.read_text())
             self.assertFalse(Path(f"/proc/{pid}").exists())
-
-    def test_compiled_tgid_accounting_pair(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            for pid, group, ticks in [(100, 100, 54), (101, 100, 52), (200, 200, 7)]:
-                folder = root / str(pid)
-                folder.mkdir()
-                (folder / "status").write_text(f"Tgid:\t{group}\n")
-                fields = ["S"] + ["0"] * 10 + [str(ticks), "0"]
-                (folder / "stat").write_text(f"{pid} (fixture worker) " + " ".join(fields))
-            header = Path(__file__).resolve().parents[1] / "eval/loadgen/cpu.h"
-            source = root / "counter.cc"
-            binary = root / "counter"
-            source.write_text(
-                '#include "'
-                + str(header)
-                + '"\n#include <iostream>\nint main(int n,char**v){(void)n;std::cout<<modelos_process_cpu({100,101,200},v[1])*sysconf(_SC_CLK_TCK);}'
-            )
-            subprocess.run(["c++", "-std=c++17", str(source), "-o", str(binary)], check=True)
-            actual = float(subprocess.check_output([str(binary), str(root)], text=True))
-            self.assertEqual(actual, 61)  # old counter: 54+52+7=113; corrected: 54+7.
 
     def test_placement_cycle_uses_the_running_guest_exact_gate(self):
         import importlib

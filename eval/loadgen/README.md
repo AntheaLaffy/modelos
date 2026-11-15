@@ -1,18 +1,17 @@
-# Compiled open-loop generator
+# Open-loop generator
 
 Implements evaluation plan v2 section 2; it does not launch a guest or replace
 `eval/guest.py`. No result is final without the shared launcher's manifest
-and guest host CPU counters. Client protocol work uses libcurl and json-c.
-All generated files, dependencies and raw responses live under `/workspaces`.
+and guest host CPU counters. All generated files and raw responses live under
+`/workspaces`.
 
-`./modelos test unit` builds and checks the host client; `./modelos build`
-places the same client beside its image in `OUT/client/loadgen`.
-The host needs a C++17 compiler, libcurl headers/runtime, and json-c development
-files. The builder uses pkg-config by default; `JSON_C_PREFIX` optionally
-selects a locally prepared json-c prefix. No GPU library is linked.
+`client.py` is the generator, and it is the only implementation: `./modelos
+test unit` runs it against `tests/test_loadgen.py`, and a job runs the same
+file copied in as `<job>/loadgen`. It needs no compiler and no library beyond
+the Python standard library; `tools/host_client.py` is the copier.
 
-The binary takes one JSON configuration. Example for the stock production
-SGLang endpoint supplied by the shared tap launcher:
+It reads one JSON configuration. Example for the stock production SGLang
+endpoint supplied by the shared tap launcher:
 
 ```json
 {
@@ -29,19 +28,23 @@ SGLang endpoint supplied by the shared tap launcher:
 }
 ```
 
+`replay` and `replay_time_scale` switch to a recorded trace: each row's own
+`arrival_ns` becomes its offset, scaled, and rows must keep file order. A trace
+with more than one `model_id` needs a `model_map` giving each its own endpoint,
+and two models that resolve to one endpoint are refused.
+
 `shape` is `128/128` or `mixed` (64% 128/128, 12% each 64/1, 512/1, 1024/1).
 Offsets are Poisson and independent of completion. Corpus indices are shuffled
 and consumed without replacement. The same corpus order/seed/rate/duration
 produces the same arrival trace for each engine. HTTP bodies and transfer
-handles are prepared before timing. One dispatch owner and pinned I/O owners
-communicate through bounded queues; no Python executes on the request path.
-`io_spin=false` enables libcurl's wakeable polling as a client diagnostic.
-Dispatch error includes the cross-core queue through `curl_multi_add_handle`,
-not only enqueue time. Every trace reports its P99.9; 100 us or more disqualifies
-that trace. Network connection time remains inside TTFT. Additional P99.9
-counters report producer lateness, owner-queue delay and the time inside
-`curl_multi_add_handle`; these diagnose a miss and do not replace the full
-dispatch gate. Their quantiles are not an additive partition.
+bodies are built before the first arrival. The dispatcher sends each request
+at its due time and reads its response to the end, so the trace is the same
+schedule for every engine. Dispatch error is the whole wait from the scheduled
+arrival to the first byte read, so queueing and connect time are both inside
+it. Every trace reports its P99.9; 100 us or more disqualifies that trace.
+Network connection time remains inside TTFT. The producer, owner-queue and
+add-handle P99.9 counters diagnose a miss; they do not replace the dispatch
+gate and their quantiles are not an additive partition.
 
 Every JSONL corpus row has `case_id`, `shape`, `text` and engine-specific
 `references`, for example:
@@ -97,10 +100,10 @@ the single job runner. Manifest fields and qualification limits are in the
 [current test plan](../../../docs/test-plan.md). The older per-lane controllers
 remain pending retirement until their replacement's system part passes.
 
-The socket callback queues received bytes; the existing json-c SSE parser runs
-in bounded slices between dispatch checks (up to 50 us, checking arrivals after
-each line). A cumulative-ID burst therefore does not monopolize the libcurl
-callback and delay publishing a new arrival. Completion waits for network completion and the expected final output count;
+One dispatch thread sends each request at its scheduled arrival and reads the
+whole response before the next arrival; a trace therefore measures the server
+under the same schedule for every engine, and the summary's dispatch figure
+carries the whole read, not only the enqueue. Completion waits for the expected final output count;
 intermediate ID prefixes, finish labels and DONE markers never veto it.
 TTFT/TPOT still use parser observation
 time, including any client parse queue delay. Each raw row has `done_offset_ns`,
