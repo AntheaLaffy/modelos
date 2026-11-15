@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: MIT
+//! Real Rust Mapping pins and encoders; CPU-emulated aliases/releases only.
+#[path = "support/gpu_program.rs"]
+mod support;
+use modelos_core::{
+    gpu::{checkpoint::MappedRange, entry::{DriverWindows,Prepared},
+        launch::{self,ConstantBank,LocalStorage},program::{CoherentFlag,Sequence},Error},
+    memory::{self,Tier},
+};
+use std::sync::atomic::{AtomicU32,Ordering};
+#[repr(align(256))]
+struct Stage([u8;8192]);
+fn qmd(stage:&Stage,at:usize)->[u32;96] {
+    std::array::from_fn(|i|u32::from_le_bytes(stage.0[at+4*i..at+4*i+4].try_into().unwrap()))
+}
+fn entry()->Prepared {
+    let mut constants=[ConstantBank::default();8];
+    constants[0]=ConstantBank {address:64,bytes:0x388};
+    Prepared {program:0x400008000,image_bytes:8192,constant0_bytes:0x388,
+        code_bytes:8192,registers:32,shared_section_bytes:16384,local_bytes:0,
+        parameter_base:0x380,parameter_bytes:8,constants}
+}
+fn windows()->DriverWindows {DriverWindows {shared:0x5000000000,local:0x6000000000}}
+fn local()->LocalStorage {LocalStorage {address:0x700000000,
+    bytes:LocalStorage::requirements(256,512).unwrap().1,bytes_per_thread:256,tpc_slots:512}}
+#[test]
+fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
+    let mut owner=support::Owner::new();
+    let flags=owner.map_in(Tier::Ram,0x1fff00001000,4096);
+    let h_cpu=AtomicU32::new(0);let x_cpu=AtomicU32::new(2);
+    // The exact CPU alias is emulated, not hardware-qualified by this fixture.
+    let h=unsafe{CoherentFlag::after_prepare(MappedRange::new(&flags,0,4).unwrap(),&h_cpu,7)}.unwrap();
+    let x=unsafe{CoherentFlag::after_prepare(MappedRange::new(&flags,4,4).unwrap(),&x_cpu,9)}.unwrap();
+    assert_eq!(owner.memory.free(flags.object()),Err(memory::Error::Busy));
+    let mut stage=Stage([0;8192]);let mut push=[0u32;128];
+    let w=windows();let local=local();let p=entry();let template=[0;0x388];
+    let mut seq=Sequence::new(&mut stage.0,0x500000000,&mut push,&w,&local,0x60000a000,91,true).unwrap();
+    seq.kernel(&p,&template,&[0;8],[1,1,1],[256,1,1],0).unwrap();
+    seq.publish(&h).unwrap();
+    // Independent GPU work remains before the CPU producer's X wait.
+    seq.kernel(&p,&template,&[0;8],[2,1,1],[256,1,1],0).unwrap();
+    seq.wait_external(&x).unwrap();
+    seq.kernel(&p,&template,&[0;8],[3,1,1],[256,1,1],0).unwrap();
+    let done=seq.finish().unwrap();
+    assert_eq!((done.kernels,done.roots,done.copies,done.words),(3,3,0,55));
+    let first=qmd(&stage,1024);let middle=qmd(&stage,2560);let tail=qmd(&stage,4096);
+    assert_eq!(first[9],11|(11<<16));
+    assert_eq!(&first[24..28],&[h.range().address() as u32,(h.range().address()>>32) as u32,7,0]);
+    assert_eq!((first[17],middle[17],tail[17]),(1,2,91));
+    assert_eq!(tail[9],11);assert_eq!(middle[9],11);
+    assert_eq!(&push[21..27],&launch::acquire_pushbuffer(0x60000a000,1).unwrap());
+    assert_eq!(&push[35..41],&launch::acquire_pushbuffer(0x60000a000,2).unwrap());
+    assert_eq!(&push[41..47],&launch::acquire_external_pushbuffer(x.range().address(),9).unwrap());
+    assert_eq!(&push[47..55],&modelos_core::gpu::program::root(0x500001000,true).unwrap());
+    // New roots retain SYS CWD barriers and data invalidations after waits.
+    for q in [first,middle,tail] {
+        assert_eq!(q[19]>>16&3,1);assert_eq!(q[14]>>24&63,63);
+        assert_eq!(q[10]&(1<<16),0);
+    }
+    assert_eq!(h.ready(),Ok(false));assert_eq!(x.ready(),Ok(false));
+    h_cpu.store(7,Ordering::Release); // Emulated GPU SYS release.
+    assert_eq!(h.ready(),Ok(true));assert_eq!(x.ready(),Ok(false));
+    unsafe{x.complete()}.unwrap();assert_eq!(x.ready(),Ok(true));
+    assert_eq!(unsafe{x.complete()},Err(Error::Invalid));
+    // H/X readiness supplies no native tail completion; the tail still alone
+    // owns the Channel's final release. No GPU execution is emulated here.
+    x_cpu.store(10,Ordering::Release);assert_eq!(x.ready(),Ok(true));
+    x_cpu.store(1<<31,Ordering::Release);assert_eq!(x.ready(),Err(Error::Invalid));
+    drop((h,x));owner.retire(flags);
+}
+#[test]
+fn copy_h_uses_actual_ce_sys_release_and_invalid_recipes_never_finish() {
+    let mut owner=support::Owner::new();let flags=owner.map_in(Tier::Ram,0x1fff00001000,4096);
+    let cpu=AtomicU32::new(0);let flag=unsafe{CoherentFlag::after_prepare(
+        MappedRange::new(&flags,0,4).unwrap(),&cpu,7)}.unwrap();
+    let mut stage=Stage([0;8192]);let mut push=[0;128];
+    let w=windows();let local=local();let p=entry();let template=[0;0x388];
+    let mut seq=Sequence::new(&mut stage.0,0x500000000,&mut push,&w,&local,0x60000a000,91,true).unwrap();
+    seq.kernel(&p,&template,&[0;8],[1,1,1],[256,1,1],0).unwrap();
+    seq.copy_publish(0x600020000,0x600030000,4096,&flag).unwrap();
+    seq.kernel(&p,&template,&[0;8],[1,1,1],[256,1,1],0).unwrap();
+    assert_eq!(seq.finish().unwrap().words,58);
+    let packet=modelos_core::gpu::dma::DmaCopy {source:0x600020000,
+        destination:0x600030000,bytes:4096,release:flag.range().address(),value:7}.build().unwrap();
+    assert_eq!(&push[27..44],&packet);
+    assert_eq!(&push[44..50],&launch::acquire_external_pushbuffer(flag.range().address(),7).unwrap());
+    assert_eq!(qmd(&stage,1024)[17],1);assert_eq!(qmd(&stage,2560)[17],91);
+    for case in 0..5 {
+        let mut seq=Sequence::new(&mut stage.0,0x500000000,&mut push,&w,&local,0x60000a000,91,false).unwrap();
+        seq.kernel(&p,&template,&[0;8],[1,1,1],[256,1,1],0).unwrap();
+        match case {
+            0=>{seq.publish(&flag).unwrap();}, // No compute tail after publish.
+            1=>{seq.wait_external(&flag).unwrap();}, // Same for final FE wait.
+            2=>{assert!(seq.copy_publish(flag.range().address(),0x600030000,4,&flag).is_err());},
+            3=>{seq.copy_publish(0x600020000,0x600030000,4096,&flag).unwrap();},
+            _=>{
+                let alias=unsafe{CoherentFlag::after_prepare(MappedRange::new(&flags,0,4).unwrap(),&cpu,7)}.unwrap();
+                // An external flag may never reuse the native final release.
+                drop(seq);
+                let mut seq2=Sequence::new(&mut stage.0,0x500000000,&mut push,&w,&local,flag.range().address(),91,false);
+                // Native acquire VA is deliberately restricted to 40 bits.
+                assert!(seq2.is_err());drop(alias);continue;
+            }
+        }
+        assert!(seq.finish().is_err());
+    }
+    for (bytes,value,initial) in [(8,7,0),(4,0,0),(4,1<<31,0),(4,7,7),(4,7,8),(4,7,1<<31)] {
+        let word=AtomicU32::new(initial);
+        assert!(unsafe{CoherentFlag::after_prepare(MappedRange::new(&flags,0,bytes).unwrap(),&word,value)}.is_err());
+    }
+    drop(flag);owner.retire(flags);
+}
