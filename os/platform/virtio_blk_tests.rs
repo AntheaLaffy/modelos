@@ -186,3 +186,18 @@ fn a_queue_too_short_for_its_requests_is_refused() {
     assert_eq!(queue.active(), 2);
     assert_eq!(size_of::<InFlight>(), 32);
 }
+#[test]
+fn the_function_list_reports_only_the_entries_its_walk_found() {
+    let mut list = heapless_functions::List {
+        functions: [0x100, 0x108, 0x200, 0, 0, 0, 0, 0],
+        len: 2,
+    };
+    assert_eq!(list.get(0), Some(&0x100));
+    assert_eq!(list.get(1), Some(&0x108));
+    // Every slot past the walk's count is a zero the caller must not use as a
+    // function, so the list answers nothing there.
+    assert_eq!(list.get(2), None);
+    assert_eq!(list.get(heapless_functions::MAX), None);
+    list.len = heapless_functions::MAX;
+    assert_eq!(list.get(heapless_functions::MAX), None);
+}

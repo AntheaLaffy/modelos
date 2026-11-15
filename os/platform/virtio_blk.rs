@@ -319,6 +319,192 @@ impl BlockQueue for VirtioBlockQueue {
     }
 }
 
+/// Virtio's PCI vendor, which every virtio function reports.
+pub const VENDOR: u16 = 0x1af4;
+/// The modern virtio-blk device id. The transitional id (0x1001) is the same
+/// device with the legacy layout, which this platform does not use.
+pub const DEVICE: u16 = 0x1042;
+/// The block device's PCI class: mass storage, SCSI/other.
+pub const CLASS: u16 = 0x0100;
+
+/// The features this driver accepts, one 64-bit word. `VIRTIO_BLK_F_FLUSH` is
+/// bit 9: without it a write is not durable, and the boot needs no durability
+/// it cannot already state.
+pub const FEATURE_WORD: u32 = 0;
+/// The flush feature's bit.
+pub const FEATURE_FLUSH: u32 = 1 << 9;
+
+/// One model disk, brought up: the transport, the queue, and the reader.
+///
+/// The device is claimed once and its request staging is an object, so the
+/// region the device writes the status into is the same bytes the CPU reads.
+#[cfg(feature = "kernel")]
+pub struct ModelDisk {
+    pub device: virtio::Device,
+    queue: VirtioBlockQueue,
+    ring: crate::platform::objects::RamBuffer,
+    staging: crate::platform::objects::RamBuffer,
+}
+
+#[cfg(feature = "kernel")]
+impl ModelDisk {
+    /// Find the virtio-blk function at `index` (in PCI enumeration order),
+    /// reset it, take its one queue, and read the capacity it declares.
+    ///
+    /// # Safety
+    /// Once, on the boot core, before any other device is claimed. The RAM
+    /// pool is live and the function's BARs stay mapped for its life.
+    pub unsafe fn bring_up(index: u16, slots: usize) -> core::result::Result<Self, i32> {
+        let bdf = virtio_block_functions().get(index as usize).copied().ok_or(-19)?;
+        // Memory and bus-master decode off while the BARs are sized and
+        // mapped, then on: the device must not touch its rings yet.
+        crate::platform::pci::command(bdf, 0, 7);
+        let mut device = virtio::Device::empty();
+        virtio::map_capabilities(bdf, &mut device)?;
+        virtio::reset(&mut device);
+        // No feature is required: a read-only model disk needs no flush and
+        // no negotiated geometry, and the device's own default is the
+        // legacy 512-byte sector this driver addresses.
+        virtio::set_driver_features(&device, FEATURE_WORD, 0);
+        virtio::features_ok(&device)?;
+        if virtio::queue_count(&device) < 1 {
+            return Err(-19);
+        }
+        // One queue's rings, and one slot per request's header and status.
+        let ring_bytes = virtio::Queue::ring_bytes(virtio::QUEUE_MAX as u16) as u64;
+        let ring = crate::platform::objects::RamBuffer::allocate(4, ring_bytes, 4096)
+            .map_err(|_| -12)?;
+        let staging_bytes = (slots * SLOT_BYTES) as u64;
+        let staging = crate::platform::objects::RamBuffer::allocate(4, staging_bytes, 4096)
+            .map_err(|_| -12)?;
+        let mut queue = virtio::Queue::empty();
+        virtio::bind_queue(&device, 0, &ring, &mut queue)?;
+        virtio::driver_ok(&mut device);
+        crate::platform::pci::command(bdf, 2, 0);
+        if crate::platform::pci::config_read(bdf, 4) & 7 != 2 {
+            return Err(-5);
+        }
+        // The capacity the device declares, in 512-byte sectors.
+        let mut capacity = [0u8; 8];
+        virtio::read_config(&device, 0, &mut capacity)?;
+        let sectors = u64::from_le_bytes(capacity);
+        let bytes = sectors.checked_mul(512).ok_or(-22)?;
+        if bytes == 0 {
+            return Err(-19);
+        }
+        let reader = VirtioBlockQueue::new(
+            queue,
+            Staging {
+                cpu: staging.pointer(),
+                bus: staging.physical().address,
+            },
+            slots,
+            bytes,
+            512,
+            false,
+        )
+        .map_err(|_| -22)?;
+        Ok(Self {
+            device,
+            queue: reader,
+            ring,
+            staging,
+        })
+    }
+    /// The reader, for a boot that moves a segment off this disk.
+    pub fn reader(&mut self) -> &mut VirtioBlockQueue {
+        &mut self.queue
+    }
+    /// The namespace's length in bytes, as the device declared it.
+    pub fn bytes(&self) -> u64 {
+        self.queue.bytes()
+    }
+    /// The blocks and staging this disk keeps live, so a boot can report that
+    /// its objects are held.
+    pub fn held(&self) -> (&crate::platform::objects::RamBuffer, &crate::platform::objects::RamBuffer) {
+        (&self.ring, &self.staging)
+    }
+}
+
+/// Every virtio-blk function, in PCI enumeration order, which is the order
+/// the guest attaches the model disks in.
+///
+/// # Safety
+/// The boot core owns PCI configuration space for this walk.
+pub unsafe fn virtio_block_functions() -> heapless_functions::List {
+    heapless_functions::List::walk()
+}
+
+/// A fixed list of at most `MAX` functions: a boot's model disks are a few,
+/// and a walk that had to allocate could not run before the pool is live.
+pub mod heapless_functions {
+    use super::{CLASS, DEVICE, VENDOR};
+    /// The most model disks one boot reads.
+    pub const MAX: usize = 8;
+
+    /// The functions found, in enumeration order.
+    #[derive(Clone, Copy)]
+    pub struct List {
+        pub functions: [u32; MAX],
+        pub len: usize,
+    }
+
+    impl List {
+        /// Walk the bus, keeping every function whose class and device id are
+        /// virtio-blk's.
+        ///
+        /// # Safety
+        /// PCI configuration space is the boot core's.
+        pub unsafe fn walk() -> Self {
+            let mut list = Self {
+                functions: [0; MAX],
+                len: 0,
+            };
+            let mut bus = 0u32;
+            while bus < 256 {
+                for slot in 0..32u32 {
+                    let base = (bus << 8) | (slot << 3);
+                    let first = crate::platform::pci::config_read(base, 0);
+                    if first as u16 == 0xffff {
+                        continue;
+                    }
+                    let functions = if crate::platform::pci::config_read(base, 12) & 0x0080_0000 != 0 {
+                        8
+                    } else {
+                        1
+                    };
+                    for function in 0..functions {
+                        let bdf = base | function;
+                        let found = if function == 0 {
+                            first
+                        } else {
+                            crate::platform::pci::config_read(bdf, 0)
+                        };
+                        if found as u16 == 0xffff || found as u16 != VENDOR {
+                            continue;
+                        }
+                        if (found >> 16) as u16 != DEVICE {
+                            continue;
+                        }
+                        let class = (crate::platform::pci::config_read(bdf, 0x08) >> 16) as u16;
+                        if class != CLASS || list.len == MAX {
+                            continue;
+                        }
+                        list.functions[list.len] = bdf;
+                        list.len += 1;
+                    }
+                }
+                bus += 1;
+            }
+            list
+        }
+        /// The function at `index`, if the walk found that many.
+        pub fn get(&self, index: usize) -> Option<&u32> {
+            self.functions.get(index).filter(|_| index < self.len)
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "virtio_blk_tests.rs"]
 mod tests;
