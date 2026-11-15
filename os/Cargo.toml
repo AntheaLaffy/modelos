@@ -130,3 +130,7 @@ path = "../tests/kv_reservations.rs"
 [[test]]
 name = "qwen_module_activation"
 path = "../tests/qwen_module_activation.rs"
+
+[[test]]
+name = "gpu_native_handoff"
+path = "../tests/gpu_native_handoff.rs"

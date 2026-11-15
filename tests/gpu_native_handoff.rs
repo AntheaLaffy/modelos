@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: MIT
+//! Original bootstrap metadata + actual ObjectMemory/PTE/Channel protocol.
+//! CPU aliases/MMU/bootstrap/device DMA/release are explicitly simulated.
+use modelos_core::{
+    gpu::{
+        bootstrap::{Context, Contexts, Doorbell, PendingStorage, Ram, Role},
+        channel::Pending,
+        checkpoint::MappedRange,
+        execution::{Flight, GpuDevice, Key, Submission},
+    },
+    memory::{self, Kind, Tier},
+    step::{Device, Node, Op, Step},
+};
+use std::cell::UnsafeCell;
+#[path = "support/gpu_program.rs"]
+mod support;
+const PLAN: &str = "/workspaces/modelos/assets/native-capacity-boot-r3/compiled/plan.bin";
+fn first(tape: &[u8]) -> Vec<u8> {
+    let mut at = 0;
+    while at < tape.len() {
+        let k = u32::from_le_bytes(tape[at..at + 4].try_into().unwrap());
+        let n = u32::from_le_bytes(tape[at + 4..at + 8].try_into().unwrap()) as usize;
+        if k == 30 {
+            return tape[at + 24..at + 24 + n].to_vec();
+        }
+        at += 24 + n;
+    }
+    panic!("original bootstrap has no native context")
+}
+fn set(w: &mut [u8], i: usize, n: u64) {
+    w[i * 8..i * 8 + 8].copy_from_slice(&n.to_le_bytes());
+}
+#[test]
+fn original_bootstrap_records_and_native_identity_rejections() {
+    let tape = std::fs::read(PLAN).unwrap();
+    let views = Contexts::parse(&tape).unwrap();
+    assert!(!views.is_empty());
+    assert_eq!(views.get(0).unwrap().role(), Role::Compute);
+    let mut channels = Vec::new();
+    for i in 0..views.len() {
+        let c = views.get(i).unwrap();
+        assert!(!channels.contains(&c.channel()));
+        channels.push(c.channel());
+        assert!(c.page(16).is_err());
+        assert!(c.page(usize::MAX).is_err());
+        assert_eq!(c.arena().bytes, 65536);
+    }
+    let wire = first(&tape);
+    for (i, n) in [
+        (0, 1),
+        (7, 0),
+        (8, u64::MAX - 4095),
+        (10, 0),
+        (31, u64::MAX - 4095),
+        (34, 0),
+        (35, 0),
+    ] {
+        let mut bad = wire.clone();
+        set(&mut bad, i, n);
+        assert!(Context::parse(&bad).is_err(), "wire field{i}");
+    }
+    let mut bad = wire.clone();
+    let p = u64::from_le_bytes(bad[80..88].try_into().unwrap());
+    set(&mut bad, 11, p);
+    assert!(Context::parse(&bad).is_err());
+    assert!(Context::parse(&wire[..287]).is_err());
+    let mut duplicated = tape.clone();
+    duplicated.extend_from_slice(&30u32.to_le_bytes());
+    duplicated.extend_from_slice(&288u32.to_le_bytes());
+    duplicated.extend_from_slice(&[0; 16]);
+    duplicated.extend_from_slice(&wire);
+    assert!(Contexts::parse(&duplicated).is_err());
+    assert!(Contexts::parse(&tape[..tape.len() - 1]).is_err());
+    println!(
+        "actual original bootstrap {} bytes/{} context records; metadata only",
+        tape.len(),
+        views.len()
+    );
+}
+unsafe fn bytes(words: &[UnsafeCell<u64>]) -> &[UnsafeCell<u8>] {
+    std::slice::from_raw_parts(words.as_ptr().cast(), words.len() * 8)
+}
+#[test]
+fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() {
+    let tape = std::fs::read(PLAN).unwrap();
+    let mut wire = first(&tape);
+    let mut owner = support::Owner::new();
+    let arena = owner
+        .memory
+        .allocate(Kind::Program, Tier::Ram, 65536, 4096)
+        .unwrap();
+    let error = owner
+        .memory
+        .allocate(Kind::Program, Tier::Ram, 4096, 4096)
+        .unwrap();
+    let physical = owner.memory.get(arena).unwrap().location.address;
+    let error_pa = owner.memory.get(error).unwrap().location.address;
+    for i in 0..16 {
+        set(&mut wire, 10 + i, physical + i as u64 * 4096);
+    }
+    set(&mut wire, 31, error_pa);
+    let context = Context::parse(&wire).unwrap();
+    let arena_map = owner.map_object(arena, context.arena().address);
+    let arena_lease = owner.memory.pin(arena).unwrap();
+    let error_lease = owner.memory.pin(error).unwrap();
+    let pending_object = owner
+        .memory
+        .allocate(
+            Kind::Program,
+            Tier::Ram,
+            (1023 * std::mem::size_of::<Pending>()) as u64,
+            64,
+        )
+        .unwrap();
+    let pending_lease = owner.memory.pin(pending_object).unwrap();
+    let arena_cpu: Vec<_> = (0..8192).map(|_| UnsafeCell::new(0u64)).collect();
+    let error_cpu: Vec<_> = (0..512).map(|_| UnsafeCell::new(0u64)).collect();
+    let arena_bytes = unsafe { bytes(&arena_cpu) };
+    let error_bytes = unsafe { bytes(&error_cpu) };
+    // Exact actual Memory leases; physical aliases and all initialization/MMU
+    // fences are SIMULATED, as for the existing native module/Image fixtures.
+    let arena_ram =
+        unsafe { Ram::after_mapping(&owner.memory, &arena_lease, arena_bytes) }.unwrap();
+    let error_ram =
+        unsafe { Ram::after_mapping(&owner.memory, &error_lease, error_bytes) }.unwrap();
+    assert_eq!(arena_ram.object(), arena);
+    let mut pending = vec![Pending::FREE; 1023];
+    pending[0].ticket = 55;
+    let mut bell = vec![0u32; 16384];
+    let doorbell =
+        unsafe { Doorbell::after_mapping(context.doorbell().address, &mut bell) }.unwrap();
+    let table =
+        unsafe { PendingStorage::after_mapping(&owner.memory, &pending_lease, &mut pending) }
+            .unwrap();
+    let missing = [arena_ram];
+    let (error_code, doorbell, table) = unsafe { context.inherit(&missing, doorbell, table) }
+        .err()
+        .unwrap();
+    assert_eq!(error_code, modelos_core::gpu::Error::Missing);
+    drop(table);
+    drop(missing);
+    assert_eq!(pending[0].ticket, 55);
+    let ram = [
+        unsafe { Ram::after_mapping(&owner.memory, &arena_lease, arena_bytes) }.unwrap(),
+        error_ram,
+    ];
+    let userd = unsafe {
+        arena_bytes
+            .as_ptr()
+            .cast::<u8>()
+            .add(8192)
+            .cast::<u32>()
+            .cast_mut()
+    };
+    unsafe { std::ptr::write_volatile(userd.add(35), 1) };
+    let table =
+        unsafe { PendingStorage::after_mapping(&owner.memory, &pending_lease, &mut pending) }
+            .unwrap();
+    let (error_code, doorbell, table) = unsafe { context.inherit(&ram, doorbell, table) }
+        .err()
+        .unwrap();
+    assert_eq!(error_code, modelos_core::gpu::Error::Busy);
+    drop(table);
+    assert_eq!(pending[0].ticket, 55);
+    unsafe { std::ptr::write_volatile(userd.add(35), 0) };
+    let table =
+        unsafe { PendingStorage::after_mapping(&owner.memory, &pending_lease, &mut pending) }
+            .unwrap();
+    let channel = unsafe { context.inherit(&ram, doorbell, table) }
+        .ok()
+        .unwrap();
+    assert_eq!(channel.depth(), 1023);
+    let release = unsafe {
+        &*arena_bytes
+            .as_ptr()
+            .cast::<u8>()
+            .add(16384)
+            .cast::<UnsafeCell<u32>>()
+    };
+    let packet = modelos_core::gpu::dma::DmaCopy {
+        source: context.arena().address + 20480,
+        destination: context.arena().address + 24576,
+        bytes: 4,
+        release: context.arena().address + 16384,
+        value: 17,
+    }
+    .build()
+    .unwrap();
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            packet.as_ptr(),
+            arena_bytes
+                .as_ptr()
+                .cast::<u8>()
+                .add(12288)
+                .cast::<u32>()
+                .cast_mut(),
+            packet.len(),
+        );
+    }
+    let mappings = [&arena_map];
+    let key = Key {
+        program: 91,
+        segment: 19,
+        bindings: 7,
+    };
+    let submissions = [unsafe {
+        Submission::new(
+            key,
+            context.arena().address + 12288,
+            packet.len() as u32,
+            release,
+            17,
+            &mappings,
+        )
+    }
+    .unwrap()];
+    let mut flights = vec![Flight::FREE; 1023];
+    let mut device = GpuDevice::new(channel, &submissions, &mut flights)
+        .ok()
+        .unwrap();
+    let mut step = Step::<1>::new(
+        7,
+        &[Node {
+            device: 0,
+            op: Op::Gpu {
+                program: 91,
+                segment: 19,
+                bindings: 7,
+            },
+            after: &[],
+        }],
+        &[],
+    )
+    .unwrap();
+    assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
+    assert_eq!(device.poll(), Ok(None));
+    assert_eq!(owner.memory.free(arena), Err(memory::Error::Busy));
+    assert_eq!(owner.memory.free(pending_object), Err(memory::Error::Busy));
+    unsafe { std::ptr::write_volatile(release.get(), 17) };
+    step.complete(0, device.poll().unwrap().unwrap()).unwrap();
+    assert_eq!(step.status(), modelos_core::step::Status::Complete);
+    let channel = device.into_channel().ok().unwrap();
+    assert_eq!(channel.put(), 1);
+    assert_eq!(channel.count(), 0);
+    drop(channel);
+    drop(submissions);
+    drop(ram);
+    owner.memory.unpin(arena_lease).unwrap();
+    owner.memory.unpin(error_lease).unwrap();
+    owner.memory.unpin(pending_lease).unwrap();
+    owner.unmap(arena_map);
+    owner.memory.free(arena).unwrap();
+    owner.memory.free(error).unwrap();
+    owner.memory.free(pending_object).unwrap();
+    println!("native handoff actual Object/pin/Channel/GpuDevice: original1024 FIFO/1023 charged pending/one CAB5 post; simulated bootstrap/MMU/DMA/final SYS release");
+}
