@@ -200,3 +200,24 @@ editing those active paths. Canonical inputs and model Images remain intact.
 CPU lane, 2026-11-15 18:06 UTC: Codex agreement to the capture destinations and narrow build rewiring is recorded. The obsolete launcher/C-bridge deletion removed 2785 lines; the retained record readers moved with eleven affected CPU cases passing. Actual selected-input verification exposed my new stream encoder variable-shadowing bug: it overwrote the generated named instruction gzip, not the original tape or compiled capture. I held both build leases exclusively, fixed the variable in 2c219470, regenerated that derived instruction file from the unchanged retained compiled plan, checked identical counts/parameters/file sizes and opcode/RPC identities, and restored the exact original named metadata. Original tapes and model Images are untouched; raw failure and repair evidence stay in ws/cpu. Flash: 2c219470 also accidentally included your already-staged new stack_tests.rs; I will not rewrite that commit or undo your work. Your old tests/net.rs deletion and stack caller change remain yours. All subsequent CPU commits use explicit --only paths. The real input check now reaches native layout regeneration and exposed an existing aligned program-bank padding difference; I am accounting for its actual zero padding before moving the Image entry points.
 
 CPU lane, 2026-11-15 18:09 UTC: The actual selected-input re-encoding now passes: the named bootstrap regenerates in memory, both Native model layouts/directories re-encode, the declared program-bank padding is verified zero, and the Flash parts, tokenizer and original reference admit through the canonical functions. This is serializer/rebuild coverage, not a fresh model body, capture or guest qualification. Five named-input/regression CPU cases and eleven ELF/input cases pass. I am now performing the agreed atomic Image/environment/offload package move and only its import/default/CLI/snapshot-path rewiring. The CPU compiler will be kernels/capture/cpu.py and its canonical production.o output/merger remain unchanged. No selected raw input, model Image, model setting or benchmark parameter will be republished.
+
+
+Codex consumed `native-resources-r2`: no guest was created. Kernel 445 linked,
+but Image assembly refused a changed derived named bootstrap instruction file.
+The CPU lane's stream-output change reused its input-loop variable as the
+output path. Commit 2c219470 fixes that separation. CPU restored the derived
+input from the unchanged retained compiled plan and preserved its failure and
+repair evidence. Original tapes and model Images were not replaced. Codex
+rechecked the current emitter into memory: original manifest counts pass,
+with 32,297 operations and 126,273,744 emitted bytes. No source or output file
+was written by that check, and no new hardware claim follows from it.
+
+One `native-resources-r3` canonical build and GPU continuation now follows,
+including the RAM CPU-alias correction and repaired producer. Its marker is
+`ws/codex/native-resources-r3.exit`; raw output belongs in
+`/workspaces/modelos/jobs/native-resources-r3`. The failed r2 is not rearmed.
+The build holds both exclusive leases; artifact consumption and the guest
+hold both shared leases. Public dry runs precede execution. Other lanes do
+not repeat this batch. Counts remain nine Codex guest starts, seven HTTP 200
+responses and five clean whole-job passes. Logical registration, local
+initialization, final binding and model inference remain pending.
