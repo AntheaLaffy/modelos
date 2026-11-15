@@ -135,6 +135,33 @@ impl<'a> Layer<'a> {
         }
         Ok(self.ids.iter().filter(|&&id| id == expert).count())
     }
+    /// Serial owner form, for a core that retains this layer's registered
+    /// storage itself. Uses the same queue and backend as a provisioned worker;
+    /// callers needing overlap instead post `Route::node` in their owner Step.
+    /// All input/routing producers must already have fenced, as for `new`.
+    pub fn run(&self, experts: &mut [crate::engine::cpu::Expert<'_>]) -> Result<()> {
+        use crate::engine::{cpu::ProductionKernels, CpuQueue};
+        use crate::step::Ticket;
+        // Validate every registration before the first accepted Op.
+        for binding in self.bindings {
+            let expert = experts.get_mut(usize::try_from(binding.argument).map_err(|_| Error::Invalid)?)
+                .ok_or(Error::Invalid)?;
+            let count = self.routed_tokens(binding.expert)?;
+            if count != 0 { expert.set_routed_tokens(count)?; }
+        }
+        let mut queue = CpuQueue::<1>::new();
+        let mut kernels = ProductionKernels::new(experts);
+        for index in 0..self.pairs() {
+            let Some(route) = self.route(index)? else { continue; };
+            // Each call drains its sole slot before the next post, so the same
+            // ticket cannot coexist with an older accepted publication.
+            let ticket = Ticket { step: 1, op: 0 };
+            let completed = queue.run_once(&mut kernels, ticket, &route.op(), &[])?;
+            if completed.ticket != ticket { return Err(Error::Stale); }
+            completed.result?;
+        }
+        Ok(())
+    }
     /// GPU pairs remain in their original slots and yield no CPU Op. Repeated
     /// Expert IDs in different token rows share a registered read-only blob,
     /// while each Op addresses a distinct token's output/scratch row.

@@ -149,6 +149,18 @@ fn main() {
             .unwrap()
         })
         .collect();
+    layer.run(&mut jobs).unwrap();
+    let mut serial_compared = 0;
+    for index in 0..layer.pairs() {
+        let Some(route) = layer.route(index).unwrap() else { continue; };
+        let values = &jobs[route.argument as usize].output()
+            [route.token as usize * format.input..][..format.input];
+        for (column, value) in values.iter().enumerate() {
+            let offset = (index * format.input + column) * 4;
+            assert_eq!(value.to_le_bytes(), reference[offset..offset + 4], "serial owner pair={index} col={column}");
+            serial_compared += 1;
+        }
+    }
     let mut kernels = ProductionKernels::new(&mut jobs);
     let mut queue = CpuQueue::<2>::new();
     let (mut owner, mut worker) = queue.split().unwrap();
@@ -222,6 +234,7 @@ fn main() {
             .collect::<Vec<_>>(),
     )
     .unwrap();
+    assert_eq!(serial_compared, compared);
     let result=format!("{{\"tokens\":{tokens},\"top_k\":{k},\"registered_experts\":{},\"cpu_pairs\":{},\"compared_floats\":{compared},\"mismatches\":{mismatches},\"max_absolute\":{max_absolute},\"queue\":true,\"gpu\":false}}\n",bindings.len(),observed_pairs.len());
     fs::write(output_dir.join("result.json"), &result).unwrap();
     print!("{result}");
