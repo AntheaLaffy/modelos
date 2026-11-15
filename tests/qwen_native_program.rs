@@ -301,6 +301,28 @@ fn actual(counts: &[u32]) {
         initialize_context: true,
     };
     let operands = [&work_map];
+    let (mut kernels, mut copies) = (0, 0);
+    f.build(&last, |op| {
+        match op {
+            Op::Kernel(call) => {
+                kernels += 1;
+                let entry = entries
+                    .iter()
+                    .find(|e| e.source().role == call.role.name().as_bytes())
+                    .unwrap();
+                assert_eq!(
+                    call.parameters.len(),
+                    entry.resources().parameter_bytes as usize,
+                    "actual {} argument ABI",
+                    call.role.name()
+                );
+            }
+            Op::Copy { .. } => copies += 1,
+            Op::Write { .. } => panic!("unexpected write"),
+        };
+        Ok(())
+    })
+    .unwrap();
     let compiled = model
         .compile_native(
             &f,
@@ -315,16 +337,6 @@ fn actual(counts: &[u32]) {
             &operands,
         )
         .unwrap();
-    let (mut kernels, mut copies) = (0, 0);
-    f.build(&last, |op| {
-        match op {
-            Op::Kernel(_) => kernels += 1,
-            Op::Copy { .. } => copies += 1,
-            Op::Write { .. } => panic!("unexpected write"),
-        };
-        Ok(())
-    })
-    .unwrap();
     assert_eq!(compiled.kernel_count(), kernels);
     assert_eq!(compiled.copy_count(), copies);
     assert!(copies > 0);

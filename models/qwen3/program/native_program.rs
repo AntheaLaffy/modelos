@@ -149,9 +149,13 @@ impl<'image> Model<'image> {
                     .iter()
                     .filter(|e| e.source.role == call.role.name().as_bytes());
                 let entry = found.next().ok_or(gpu::Error::Missing)?;
+                // Older native records omit this optional resource hint (0).
+                // The original factory and actual ELF/hardware resource checks
+                // still admit shared storage; no new Image bytes are invented.
                 if found.next().is_some()
                     || entry.prepared.parameter_bytes as usize != call.parameters.len()
-                    || call.shared > entry.source.dynamic_shared
+                    || (entry.source.dynamic_shared != 0
+                        && call.shared > entry.source.dynamic_shared)
                 {
                     return Err(gpu::Error::Arguments);
                 }
