@@ -100,7 +100,7 @@ Cleanup list from the 12 UTC review, by owner. It comes after item 2, except pur
   - the C ABI in rows (5) and inputs (2), and the five `_of` policy entries;
   - ~~the glob re-export and `#[path]` renames in `lib.rs`, `request_rows`, and the `#[path]` include of `tests/net.rs`~~ (`m111`, `m112`: names re-exported, `tests/net.rs` is `os/net/stack_tests.rs`, and no `#[path]` remains in `lib.rs`; `os/dev` is empty and deleted, `os/{nic,net,pci,disk,gpu,memory}` are plain modules);
   - ~~`platform/{nic,net,net/stack,pci}.rs` into `os/dev`~~ (`m113`: `os::nic`, `os::net`, `os::pci`; `jobs/dev-move-r1` answers HTTP 200 and reads the whole body);
-  - tokenizer chosen by the Image, not by name;
+  - ~~tokenizer chosen by the Image, not by name~~ (`mos_text_init` takes the Image's name; `mos_text_http_image` answers from bound names only; host two-vocabulary check and guest `jobs/image-tokenizer-r2`);
   - ~~`Layer` in `prompt.rs` into `models/flash`~~ (`m114`: `models::flash::{Layer, Stage}`);
   - ~~`serve/client.py`~~ (deleted: it spoke the removed C service's binary protocol and read `docs/minimal-serve/reference.json`, which no longer exists; no job ran it, and `eval/job.py` no longer freezes it).
 
