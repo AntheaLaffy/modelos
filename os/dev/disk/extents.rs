@@ -5,13 +5,7 @@
 use super::BlockQueue;
 use crate::{step::Posted,memory::{Location,Tier},Error,Result};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-pub struct Extent {
-    pub logical: u64,
-    pub physical: u64,
-    pub bytes: u64,
-}
+pub use crate::resources::SourceExtent as Extent;
 struct Read {
     source: u64,
     destination: u64,

@@ -42,3 +42,9 @@ pub struct ObjectId {
 }
 
 pub mod table;
+
+/// Immutable logical bytes on one read-only source device. Shared by Image
+/// admission and the existing disk extent queue, not a second transport.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+#[repr(C)]
+pub struct SourceExtent {pub logical:u64,pub physical:u64,pub bytes:u64}

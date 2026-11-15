@@ -521,3 +521,6 @@ pub use bank_binding::{BankBinding,BankObject,BoundRange};
 
 mod boot;
 pub use boot::{BootCatalogue,ModelSource,Segment as BootSegment,Arena as BootArena};
+
+mod sources;
+pub use sources::{Sources,SourceObject};

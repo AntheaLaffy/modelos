@@ -345,6 +345,22 @@ fn actual() {
             + model.image().tensors.spans()
             + model.image().controls().spans()
     );
+    assert_eq!(plan.sources().capacity(), source_bytes);
+    assert_ne!(source_bytes, plan.sources().logical_bytes());
+    let mut extents = vec![
+        modelos_core::resources::SourceExtent {
+            logical: 0,
+            physical: 0,
+            bytes: 0
+        };
+        plan.sources().extent_count() as usize
+    ];
+    plan.sources().copy_extents(&mut extents).unwrap();
+    assert!(extents.iter().any(|e| e.logical != e.physical));
+    for i in 0..model.sources().object_count() {
+        let object = model.sources().object(i).unwrap();
+        assert_eq!(model.sources().find(&object.key).unwrap(), Some(object));
+    }
     let mut kinds = [0u32; 3];
     let mut disk = [0u64; 2];
     let mut zero = 0u64;
@@ -379,14 +395,19 @@ fn actual() {
         assert!(load.destination_offset <= bytes && load.bytes <= bytes - load.destination_offset);
         match load.source {
             GraphSource::Zero => zero += load.bytes,
+            GraphSource::LogicalDisk { device, range } => {
+                assert_eq!(device, 11);
+                assert_eq!(load.bytes, range.bytes);
+                assert!(
+                    range.offset <= source_bytes
+                        && range.bytes <= plan.sources().logical_bytes() - range.offset
+                );
+                disk[1] += range.bytes;
+            }
             GraphSource::Disk { device, range } => {
                 assert_eq!(load.bytes, range.bytes);
-                let (slot, capacity) = if device == 17 {
-                    (0, total)
-                } else {
-                    assert_eq!(device, 11);
-                    (1, source_bytes)
-                };
+                assert_eq!(device, 17);
+                let (slot, capacity) = (0, total);
                 assert!(range.offset <= capacity && range.bytes <= capacity - range.offset);
                 disk[slot] += range.bytes;
             }

@@ -31,6 +31,7 @@ pub struct Model<'a> {
     live: Live,
     experts: Experts<'a>,
     slot_data: &'a [u8],
+    sources: crate::image::Sources<'a>,
 }
 impl<'a> Model<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self, i32> {
@@ -49,7 +50,18 @@ impl<'a> Model<'a> {
         {
             return Err(-22);
         }
+        let sources=crate::image::Sources::parse(image.part(Part::Catalogue)?.ok_or(-22)?)?;
+        if sources.logical_bytes()!=image.tensors.pack_bytes() {return Err(-22);}
+        for i in 0..sources.object_count() {
+            let object=sources.object(i)?;
+            if object.kind==1 {
+                let block=(0..prompt.weights().blocks()).map(|i|prompt.weights().block(i))
+                    .find(|b|b.as_ref().is_ok_and(|b|b.kind==object.dtype)).ok_or(-22)??;
+                object.validate_tensor(block.elements,block.bytes)?;
+            }
+        }
         Ok(Self {
+            sources,
             image,
             prompt,
             live,
@@ -72,6 +84,7 @@ impl<'a> Model<'a> {
     pub fn live(&self) -> &Live {
         &self.live
     }
+    pub fn sources(&self)->&crate::image::Sources<'a> {&self.sources}
     pub fn experts(&self) -> &Experts<'a> {
         &self.experts
     }

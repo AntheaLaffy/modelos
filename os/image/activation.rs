@@ -53,7 +53,15 @@ pub enum GraphBank {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GraphSource {
     Zero,
-    Disk { device: u32, range: FileRange },
+    Disk {
+        device: u32,
+        range: FileRange,
+    },
+    /// Through the SAME read-only ExtentQueue, never a raw namespace offset.
+    LogicalDisk {
+        device: u32,
+        range: FileRange,
+    },
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GraphLoad {
@@ -73,6 +81,7 @@ pub struct GraphActivation<'a, 'image> {
     initializer: super::BootSegment,
     source_device: u32,
     loads: u32,
+    sources: super::Sources<'image>,
 }
 impl<'a, 'image> GraphActivation<'a, 'image> {
     pub fn new(
@@ -95,6 +104,7 @@ impl<'a, 'image> GraphActivation<'a, 'image> {
                 .and_then(|base| base.checked_add(s.bytes))
                 .ok_or(-22)
         };
+        let sources = super::Sources::parse(directory.part(super::Part::Catalogue)?.ok_or(-22)?)?;
         let pe = end(programs)?;
         let ie = end(initializer)?;
         if programs.kind != 7
@@ -114,7 +124,8 @@ impl<'a, 'image> GraphActivation<'a, 'image> {
             || initializer.bytes & 511 != 0
             || programs.bytes != directory.program_bytes()
             || initializer.bytes != directory.initializer_bytes()
-            || source_capacity != directory.tensors.pack_bytes()
+            || source_capacity != sources.capacity()
+            || sources.logical_bytes() != directory.tensors.pack_bytes()
             || pe > metadata_capacity
             || ie > metadata_capacity
             || programs.sector * 512 < ie && initializer.sector * 512 < pe
@@ -132,7 +143,11 @@ impl<'a, 'image> GraphActivation<'a, 'image> {
             initializer,
             source_device,
             loads,
+            sources,
         })
+    }
+    pub fn sources(&self) -> &super::Sources<'image> {
+        &self.sources
     }
     pub fn source(&self) -> super::ModelSource {
         super::ModelSource::Graph {
@@ -182,9 +197,9 @@ impl<'a, 'image> GraphActivation<'a, 'image> {
                 Self::read(self.initializer, offset, span.bytes)?
             }
             super::Initialization::Source(offset) => {
-                // Source offsets are already checked by the SAME Tensors
-                // decoder against pack_bytes; no second codec or catalogue.
-                GraphSource::Disk {
+                // Source offsets are logical. The same admitted catalogue
+                // supplies the existing read-only ExtentQueue's physical map.
+                GraphSource::LogicalDisk {
                     device: self.source_device,
                     range: FileRange {
                         offset,
