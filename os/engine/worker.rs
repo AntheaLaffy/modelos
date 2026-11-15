@@ -311,18 +311,30 @@ impl<const N: usize> Worker<'_, N> {
     /// noticed on the next bound. The word is live through the call: the
     /// caller retains the producer's mapping until the Step's final fence.
     /// Returns true when the producer's output is visible.
+    ///
+    /// The test is `>=`, not equality: a producer flag is monotonic and may
+    /// pass the consumed value before this core looks, which is exactly the
+    /// GPU's rule - `acquire_external_pushbuffer` is a circular GEQ because
+    /// the producer may advance past the target. The platform wait is the
+    /// bounded monitor/sleep between reads; its equality result is not the
+    /// predicate here.
     fn wait_producer(&self, producer: Producer) -> bool {
         if producer.is_none() {
             return true;
         }
         // Safety: `validate` rejected a misaligned or out-of-range address
         // when the Op was posted, and the producer mapping outlives the Step.
+        let word = producer.address as *const AtomicU32;
         unsafe {
+            if (*word).load(Ordering::Acquire) >= producer.value {
+                return true;
+            }
             crate::platform::wait::mos_role_wait_word(
-                producer.address as *const u32,
-                producer.value,
+                word.cast::<u32>(),
+                (*word).load(Ordering::Acquire),
                 PRODUCER_CYCLES,
-            ) == 1
+            );
+            (*word).load(Ordering::Acquire) >= producer.value
         }
     }
     /// Publish this Op's completion flag once its writes are system-visible.
@@ -492,6 +504,26 @@ mod tests {
             "a failed kernel still publishes completion, so a GPU consumer drains \
              instead of hanging; the failure travels in the completion"
         );
+    }
+
+    #[test]
+    fn a_producer_that_advanced_past_the_consumed_value_still_releases_the_op() {
+        // A monotonic producer may pass the target before this core looks.
+        // The GPU's packet is a circular GEQ for exactly that reason.
+        let flag = core::sync::atomic::AtomicU32::new(9);
+        let mut queue = CpuQueue::<2>::new();
+        let (mut owner, mut worker) = queue.split().unwrap();
+        let mut kernels = Kernels { calls: 0 };
+        let op = Op::Cpu {
+            kernel: 4,
+            args: 8192,
+            rows: Rows { first: 0, count: 1 },
+            producer: Producer { address: core::ptr::addr_of!(flag) as u64, value: 7 },
+            release: Release::NONE,
+        };
+        assert_eq!(owner.post(Ticket { step: 9, op: 0 }, &op, &[]), Ok(Posted::Accepted));
+        assert!(worker.run_one(&mut kernels));
+        assert_eq!(kernels.calls, 1);
     }
 
     #[test]
