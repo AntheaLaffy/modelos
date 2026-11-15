@@ -8,7 +8,7 @@ pub mod resources;
 #[path = "mem/mod.rs"]
 pub mod memory;
 pub mod engine;
-pub use engine::{policy,step,window,worker};
+pub use engine::{policy,step,worker};
 #[path = "dev/disk/mod.rs"]
 pub mod disk;
 #[path = "engine/mailbox.rs"]
