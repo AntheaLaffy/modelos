@@ -35,6 +35,7 @@ struct Read {
 }
 struct State {
     disk: Option<Source>,
+    unbound: Option<ModelDisk>,
     source_id: Option<ObjectId>,
     source_pin: Option<Lease>,
     header_buffer: Option<RamBuffer>,
@@ -103,6 +104,7 @@ impl NativeImage {
         let state = base.cast::<State>();
         state.write(State {
             disk: None,
+            unbound: None,
             source_id: None,
             source_pin: None,
             header_buffer: None,
@@ -141,6 +143,7 @@ impl NativeImage {
         let index = u16::try_from(ordinal).map_err(|_| Error::Capacity)?;
         let disk = ModelDisk::bring_up(index, 4).map_err(|_| Error::Engine)?;
         let capacity = disk.bytes();
+        (*self.state).unbound = Some(disk);
         // Read-only domains start at3: System0 and writable cache2 are never
         // reused as model sources. ExtentQueue projects this original device.
         let domain = ordinal
@@ -171,8 +174,18 @@ impl NativeImage {
         // Immutable extent and current Move live OUTSIDE State, so advancing
         // State never creates a mutable alias over a borrowed Step/extent.
         let extents: &'static [SourceExtent] = core::slice::from_raw_parts(self.extent, 1);
-        let queue = ExtentQueue::try_new(disk, extents, capacity).map_err(|_| Error::Invalid)?;
-        (*self.state).disk = Some(DiskDevice::new(queue, u32::MAX)?);
+        let disk = (*self.state).unbound.take().unwrap();
+        let queue = match ExtentQueue::try_new(disk, extents, capacity) {
+            Ok(queue) => queue,
+            Err((error, disk)) => {
+                (*self.state).unbound = Some(disk);
+                return Err(error);
+            }
+        };
+        // Nonzero u32::MAX satisfies this constructor's sole precondition.
+        // No I/O was posted and no returned source may disappear on admission.
+        (*self.state).disk =
+            Some(DiskDevice::new(queue, u32::MAX).expect("nonzero transfer bound"));
         self.start_read(FileRange {
             offset: 0,
             bytes: 4096,
@@ -333,6 +346,11 @@ impl NativeImage {
         }
         state.directory.ok_or(Error::State)
     }
+    /// Same admitted header, retained for exact source ranges and footprints.
+    pub fn header(&self) -> Result<NativeHeader> {
+        self.directory()?;
+        unsafe { (*self.state).header.ok_or(Error::State) }
+    }
     /// Pass the original reader/namespace on to body activation exactly once.
     /// Its original pinned frame survives even on drop/refusal; no new open,
     /// namespace alias, source copy, decoder or queue is constructed.
@@ -344,15 +362,19 @@ impl NativeImage {
         }
         let disk = state.disk.take().ok_or(Error::State)?;
         state.phase = Phase::Taken;
+        let header = state.header.unwrap();
+        let directory = state.directory.unwrap();
+        let next_step = state.next;
         let source: &'static Lease = unsafe { (&*self.state).source_pin.as_ref().unwrap() };
         Ok(Parts {
             disk,
             source,
-            header: state.header.unwrap(),
-            directory: state.directory.unwrap(),
-            next_step: state.next,
+            header,
+            directory,
+            next_step,
         })
     }
+
     /// Canonical charged metadata identity, for accounting only.
     pub fn metadata_object(&self) -> ObjectId {
         self.metadata.object()

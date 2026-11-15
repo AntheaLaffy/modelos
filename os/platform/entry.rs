@@ -368,7 +368,7 @@ mod kernel_entry {
                             puts(c"ROLE_NATIVE_IMAGE admitted key=");
                             envelope::role_hex(directory.metadata().key);
                             puts(c" directory_bytes=");
-                            envelope::role_hex(directory.bytes().len() as u64);
+                            envelope::role_hex(image.header().unwrap().directory().bytes);
                             puts(c"; activation_pending\n");
                         }
                         Ok(false) => {}
