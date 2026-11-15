@@ -1,41 +1,19 @@
-# kernel
+# Kernel build boundary
 
-The kernel side: the role runtime the owner and CPU Ops execute in, the kernel
-config, and the capture patches that let a Linux boot produce the recordings a
-ModelOS image runs on.
+`role/runtime.rs` is a no_std static archive boundary re-exporting the sole
+`modelos-core` crate from `os/`. It contains no second object table, model
+adapter or owner loop. Rust entry definitions and boot glue live in
+`os/platform` and `os/boot`; the canonical role Kbuild is `os/boot/Kbuild`.
 
-## `role/`
+`./modelos build --runtime-only --dry-run` describes the archive build.
+`./modelos build --runtime-only` replaces its output in the sole build directory,
+`/workspaces/core/mtp-build`. `./modelos build` additionally attempts the Linux
+link and boot image. An archive receipt does not qualify a linked kernel, boot,
+physical device handoff or serving. These runtime integrations remain unfinished.
+No arbitrary output directory or second kernel/image/base is supported.
 
-A Rust `no_std` runtime, built as a staticlib and called from the model code as
-plain C functions. It owns what the kernel gives a live role: the object table,
-the allocator, the image and system objects, the GPU-native channels, and the
-smaller primitives (now, pause, fault).
-
-```sh
-./kernel/role/build-runtime.sh /tmp/role    # the runtime alone, about 7 s
-```
-
-`build-runtime.sh` lists the exported roots by name; a new
-`#[no_mangle] extern "C"` function is not callable from the model code until it
-appears in that list. The build is freestanding
-(`x86_64-unknown-none`), so there is no std and no test harness — a change
-there is proven by disassembling the built object, which is how the UMWAIT wait
-was checked.
-
-## `configs/` and `modelos.config`
-
-The kernel config the one build uses. One kernel, one build directory (see the
-workspace rule in `AGENTS.md`); this directory holds the configuration, not a
-second build.
-
-## `conformance.py`
-
-Checks that a built kernel matches the configuration it claims: the syscall
-surface, the role entry points and the boot contract.
-
-## `capture/`
-
-The patch and configuration for the offline side: an ordinary Linux/CUDA boot
-whose allocations, mappings and GPU programs are recorded, so the same work can
-later be replayed by an image with no driver and no tasks. The recordings are
-raw data; they live under `results/`, not here.
+`modelos.config` and `configs/` contain kernel configuration. `conformance.py`
+inspects the configured syscall/entry contract. `capture/` contains offline
+producer patches; the consolidated capture root is `kernels/capture/`. Raw
+recordings and historical measurements remain outside build outputs and are
+never removed as part of cleanup.

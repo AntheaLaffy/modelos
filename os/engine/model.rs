@@ -37,9 +37,14 @@ pub enum Plan<'a> {
     },
 }
 #[derive(Clone, Copy)]
+/// Immutable arguments for one normalized model round, not scheduler prompts.
 pub struct Round<'a> {
+    /// Model phase after separating prefill from decode-only work.
     pub phase: Phase,
+    /// Each count is this round's actual row count. Scheduler full prompt
+    /// counts are converted in its retained Task arena before exact matching.
     pub work: &'a [Work],
+    /// Original model operands prepared and fenced by the owner.
     pub plan: Plan<'a>,
 }
 
@@ -118,10 +123,15 @@ pub(crate) struct Native<'a> {
     current: Option<Compiled<'a, 'a>>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Construction diagnostics, never a physical execution receipt.
 pub struct ProgramInfo {
+    /// Model identity, phase and non-reused round serial.
     pub key: Key,
+    /// Number of original kernel calls.
     pub kernels: u32,
+    /// Number of dependent compute roots in the one pushbuffer.
     pub roots: u32,
+    /// Number of encoded copy packets.
     pub copies: u32,
 }
 impl<'a> Binding<'a> {

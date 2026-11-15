@@ -130,5 +130,8 @@ and actual bank Mapping, with no copy of its schema decoder. The Image's source
 catalogue distinguishes logical tensor bytes from physical pack extents; its
 exact block table validates source tensor sizes. Graph activation load plans
 retain that distinction and reuse the existing read-only disk extent queue.
-These are metadata and CPU command boundaries. Gpu::load still needs the real
-model binding and compiler, which precedes further tool consolidation.
+These remain metadata and CPU command boundaries. Engine's retained Qwen
+binding now invokes the original per-Work builders on submit, then uses the
+same native Step/Channel and coherent result retirement. Its real boot
+activation and automatic input/KV metadata producer are still required;
+Flash's complete prompt assembly remains unfinished.

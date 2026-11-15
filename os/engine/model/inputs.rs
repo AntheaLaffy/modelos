@@ -7,6 +7,7 @@ use crate::{
 };
 #[derive(Clone, Copy)]
 #[repr(C)]
+/// Retained Request identity and bounds beside its owned prompt words.
 pub struct InputSlot {
     generation: u32,
     request: u32,
@@ -15,6 +16,7 @@ pub struct InputSlot {
     active: bool,
 }
 impl InputSlot {
+    /// Initialized unused metadata; generation never wraps on reuse.
     pub const EMPTY: Self = Self {
         generation: 0,
         request: 0,
@@ -23,6 +25,7 @@ impl InputSlot {
         active: false,
     };
 }
+/// Exclusive caller-charged prompt storage, shared with no cache allocator.
 pub struct Inputs<'a> {
     range: MappedRange<'a>,
     words: &'a mut [u32],

@@ -1,19 +1,26 @@
 # Qwen3 architecture
 
-The public adapter in mod.rs checks the architecture's named tensors and
-rotary storage against the admitted Image geometry. Both retained numerical
-Program variants use this same adapter. It allocates no storage and performs
-no device work. Generic directory bounds and wire parsing belong to os/image.
+`Model::bind` validates named tensors, geometry and original Programs from the
+selected Native Image. Both 0.6B and 8B numerical variants use the same Image
+binding and GPU recorder. Dimensions and serving bounds come from the Image;
+original binaries still impose their admitted shape specializations.
 
-qwen3.h is the current Linux owner ABI. The existing native descriptor CPU
-contract in tests/test_native_descriptor.py checks actual retained 0.6B/8B
-manifests through the Rust adapter and C caller. Composition and the remaining
-native owner move here as they join the shared engine.
+`Model::compile_native`, `compile_greedy` and `compile_forward` are the public
+Program builders. They retain actual code/function/operand Mapping owners and
+private staging. A builder emits one linked compute/copy Program; it neither
+posts work nor owns another scheduler, allocator or Commit loop.
+`os/engine/model` binds these builders to the existing Instance and GpuDevice.
+Its submit path compiles current normalized Work, then the same Step posts and
+polls the Channel. An Image envelope alone initializes no GPU resources.
 
+`producer.py` packs checkpoint tensors and their declared envelope. It shares
+strict metadata IO with the current Image tool; consolidating the remaining
+`serve/image` tooling is unfinished. Weights stay outside this checkout.
 
-`producer.py` is the checkpoint-packing interface. It owns Qwen3's tensor
-groups, geometry checks, sharded Q/K/V and gate/up ordering, and literal BF16
-byte packing. Dimensions come from checkpoint configuration; placement stays
-with the runtime. The former `serve/image/native_model.py` is removed.
-Its three existing packing checks now live beside it in `test_producer.py`.
-Strict JSON and source labels are shared through `serve.image.metadata`.
+Run `CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo cargo test
+--manifest-path os/Cargo.toml --test qwen_native_program --test qwen_program`.
+The tests use current model Images and complete original modules, including
+relocations. CPU aliases, uploads, MMU fences, arithmetic and native releases
+are emulated. They qualify the Rust mechanism and ABI, not physical activation,
+new serving outputs or parity. Automatic round-input/KV preparation and the
+boot caller supplying the real fenced Binding remain unfinished.
