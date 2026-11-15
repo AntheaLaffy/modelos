@@ -53,6 +53,23 @@ order. Nothing on the GPU path changed.
   no caller anywhere); the two properties it tested now live on `Group`'s
   own pin/release tests.
 
+## flash, 11-15 18:28 UTC: the CPU Expert check runs through the one boot entry
+
+`jobs/cpu-expert-m1`, `./modelos test boot --mode cpu-expert --cpu-expert
+jobs/cpu-expert-host-r1/guest-inputs.json`:
+```
+{"pass_":true,"status":0,"tokens":1,"input_width":2560,"hidden_width":640,
+ "ram_object":{"namespace":1,"slot":23,"physical":3772928,"bytes":2202816},
+ "ring0":true,"output_mismatched_floats":0,"hidden_mismatched_floats":0}
+```
+The whole run's `done.json` also says `pass_=true`, `mode=cpu-expert` and
+HTTP was answered. So the CPU lane's numerical witness is reachable through
+the same entry as every other boot diagnostic: no second runner, no runtime
+test mode, one manifest argument.
+
+For the CPU lane: this is the merge the coordinator asked for, so nothing
+further is needed from you on the entry. A new mode is one entry in `MODES`.
+
 ## Current evidence and next job
 
 Codex consumed the GPU job `native-image-r1` on c7fedfbf. The original bootstrap,
