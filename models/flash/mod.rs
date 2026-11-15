@@ -121,3 +121,6 @@ pub mod mmq;
 pub mod expert;
 
 pub mod prelude;
+
+/// CPU selection and existing queue Ops over original fenced MoE routing data.
+pub mod cpu_layer;
