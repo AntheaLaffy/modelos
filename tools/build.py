@@ -16,7 +16,7 @@ import sys
 import tomllib
 from tools.paths import paths
 from eval.result import source_identity
-from eval.build import metadata
+from eval.build import metadata, reusable, state
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = "x86_64-unknown-none"
@@ -133,6 +133,18 @@ def main():
     a=p.parse_args();build=a.out.resolve()
     if build!=paths["build"].resolve():
         raise ValueError("This Workspace has one canonical build directory")
+    # A hit is the whole answer: the receipt stands, the outputs stand, and
+    # nothing below runs - no lease an EX holder would wait on, no compile, no
+    # link. `--dry-run` still prints the command, because it asks what would
+    # run rather than whether it would.
+    if not a.dry_run:
+        receipt=build/"build-done.json"
+        if receipt.exists():
+            current=state(ROOT,a.inputs,linux_source=paths["sources"]/"linux")
+            if reusable(json.loads(receipt.read_text()),current):
+                print(json.dumps(dict(build_reused=True,output=str(build),
+                    receipt=str(receipt),scope="system"),indent=2))
+                raise SystemExit(0)
     build.mkdir(parents=True,exist_ok=True)
     # The public builder owns both locks. Callers do not hold another EX lease
     # around this process; readers retain both SH leases while using artifacts.

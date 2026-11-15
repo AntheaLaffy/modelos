@@ -92,6 +92,7 @@ class BuildReuseReview(unittest.TestCase):
     def test_build_cli_cache_hit_never_acquires_memory_or_rewrites_receipt(self):
         import contextlib, io, runpy
         from eval.build import metadata
+        from tools.paths import paths
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);inputs=root/'inputs.json';inputs.write_text('{}')
@@ -101,9 +102,12 @@ class BuildReuseReview(unittest.TestCase):
                 reuse_outputs=[metadata(output)],source_identity={'commit':'fixture'})))
             before=receipt.stat().st_mtime_ns
             stdout=io.StringIO()
-            with patch.object(sys,'argv',['serve/build.py','--out',str(root),'--inputs',str(inputs)]),patch('os.sched_setaffinity'),patch('eval.build.state',return_value={'unchanged':True}),patch('eval.memory.Admission.acquire',side_effect=AssertionError('cache hit reserved memory')),contextlib.redirect_stdout(stdout):
+            # The builder insists on this Workspace's one canonical build
+            # directory, so the fixture's temporary directory is made to be
+            # it rather than the rule being relaxed for the test.
+            with patch.object(sys,'argv',['tools/build.py','--out',str(root),'--inputs',str(inputs)]),patch('tools.paths.paths',dict(paths, sources=root/'sources', build=root)),patch('os.sched_setaffinity'),patch('eval.build.state',return_value={'unchanged':True}),patch('eval.memory.Admission.acquire',side_effect=AssertionError('cache hit reserved memory')),contextlib.redirect_stdout(stdout):
                 with self.assertRaises(SystemExit) as exit:
-                    runpy.run_module('serve.build',run_name='__main__')
+                    runpy.run_module('tools.build',run_name='__main__')
             self.assertEqual(exit.exception.code,0)
             self.assertTrue(json.loads(stdout.getvalue())['build_reused'])
             self.assertEqual(receipt.stat().st_mtime_ns,before)
