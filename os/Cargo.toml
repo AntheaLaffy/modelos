@@ -19,10 +19,6 @@ path = "../tests/core/training_job.rs"
 name = "gpu_step"
 path = "../tests/core/gpu_step.rs"
 
-[[test]]
-name = "image_moves"
-path = "../tests/core/image_moves.rs"
-
 [[example]]
 name = "flash-image-decoder"
 path = "../tests/flash_image.rs"

@@ -32,3 +32,15 @@ per-bank Object leases and actual Mapping owners. Every range must be complete
 and name the same Object generation, exact selected VA and extent. BoundRange
 keeps both borrows. Whole main/mirror projection is checked before mutation.
 No canonical-bank fallback or independent Image polling loop is provided.
+
+GraphActivation consumes ModelSource::Graph and the actual admitted Directory.
+It enumerates Program, Tensor and control loads with Image-derived counts and
+separate zero, metadata-disk and logical-source reads. Sources is the one
+MOSCAT02 decoder. It admits exact physical source extents and sorted object keys;
+model code validates tensor bytes with the same Image's format block table.
+SourceExtent is shared in os/resources with Disk::ExtentQueue, which remains the
+only logical-to-physical read transport. Catalogue sizes, logical bytes and
+physical capacity are different quantities. copy_extents fills owner-charged
+metadata, without allocating or starting reads. Loads and gaps publish neither
+initialized data nor ImageReady; actual IO/CRC/mapping/Program fences and the
+runtime's model/Channel binding remain necessary.

@@ -106,8 +106,10 @@ fenced transfer. Original gather and MMQ/fixup enter one retained Program.
 Hidden activation/quantization, the original shared Expert and both combine
 forms use these same lowerers and recorder. Consumer parameters, actual QMD
 links and tail-only release are inspected through the real command bytes.
-These are stage compilers. Group ordering, streaming and the CPU-Expert
-producer/consumer rendezvous remain unfinished; a combine is not a CPU join.
+These remain stage compilers. Ordered source-to-ring phase copies and H/X
+producer/consumer commands now use the same retained Program. The original
+CPU Expert mathematics, group scheduling and complete prompt assembly remain
+unfinished; no stage or command fixture establishes physical execution.
 No CPU fixture transfers an actual Expert payload or qualifies GPU numerical
 output. Complete prompt assembly and physical activation are still required.
 
@@ -121,3 +123,12 @@ Adapter layers are borrowed from the selected forward instead of a fixed
 original adapter binaries' row/channel specialization remains an explicit
 admission bound; this does not make the original specialized training entries
 generic or qualify training on the GPU.
+
+Original embedding rows and the PLE key/value/postop/history recipe now use
+this same recorder. PLE history is selected through Memory's canonical schema
+and actual bank Mapping, with no copy of its schema decoder. The Image's source
+catalogue distinguishes logical tensor bytes from physical pack extents; its
+exact block table validates source tensor sizes. Graph activation load plans
+retain that distinction and reuse the existing read-only disk extent queue.
+These are metadata and CPU command boundaries. Gpu::load still needs the real
+model binding and compiler, which precedes further tool consolidation.

@@ -41,8 +41,22 @@ compute roots after external waits. An exchange refuses the GPU-only Step helper
 the existing owner must include its cooperating CPU producer Op and separately
 collect that Op's result in the same Step. X never means producer success.
 
-These ports do not execute original CPU Expert mathematics or supply the worker's
-readiness/idle loop. Actual-Image CPU fixtures check original entry arguments,
+These ports do not execute original CPU Expert mathematics. The existing worker
+now gates the Op on H and publishes completion X, including a failed Op's X;
+the Step still collects the failure separately. CPU aliases are constructed
+through an unsafe retention contract and are distinct from GPU flag VAs.
+Actual-Image CPU fixtures exercise that worker gate, original entry arguments,
 Mapping retention and command order, plus real CpuQueue/Step failure and cancel
-drainage with emulated flags and releases. Physical transfers, whole-model
+drainage with emulated flags, data and GPU releases. Physical transfers, whole-model
 composition, CPU/GPU arithmetic and serving remain unqualified.
+
+Embedding uses the original IQ4_XS row dequantizer and HC broadcast with each
+Work row's exact inline token ID. PLE uses the original 128-row sub-batches,
+key/value BF16 projections and seven postops/history launches on one selected
+bank. Its hash/lookup input must already have the same Step's producer ordering;
+this module supplies neither a new hash implementation nor an owner wait loop.
+Sources resolves the original Expert/PLE keys to logical objects; expert_parts
+checks each gate/up/down tensor's dtype, shape, count and destination interval
+before an existing Move can prepare a faithful ExpertBlob. Initial residency
+never supplies that proof. Complete forward/greedy assembly and actual native
+activation/serving are still unfinished.

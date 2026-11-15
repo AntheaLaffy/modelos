@@ -634,3 +634,46 @@ all allocator ports).
 Also landed before these, from your message: registration no longer publishes `Ready`
 (`InstanceState::Activating`, `complete_activation(&impl ActivationStep)`) and the worker's idle
 wait is the platform wait rather than `spin_loop`.
+
+
+Codex source batch after r12, adopted 06 UTC review priority
+---------------------------------------------------------
+r12 ACTUAL canonical archive build PASS at clean b54daf9f:1900046B archive,
+1955016B object,10 externs,zero legacy Engine ports,original C wrappers absent.
+Its outer driver falsely failed Sequence::method instead of Sequence>::method.
+Same-object BOTH-SH read-only review PASS; original raw failure/marker retained,
+no rebuild/rearm. No Linux link/boot/GPU/serving qualification.
+
+7febb0df..395e5290 add original Embedding/PLE and the actual Graph source plan.
+Source catalogue logical85979821580B differs from physical107374182400B. The
+initial Graph plan's equality assumption failed before transfers; it is fixed,
+with ONE Rust MOSCAT02 Sources decoder. SourceExtent lives in resources and the
+existing Disk::ExtentQueue owns translation; GraphSource::LogicalDisk never
+becomes a raw physical read. Model's original block table validates every typed
+source size. Same keys resolve96 first/last Expert recipes and the PLE object;
+no source read, completed blob or physical activation is inferred from keys.
+Graph plan metadata has26 Program loads/2073 Tensor spans/7 control spans,
+2044730756B zero/618980384B metadata source/4932698112B LOGICAL source bytes.
+These are plan quantities, never measured transferred bytes.
+
+Final CPU scopes at flash-worker-source-r8.log PASS3.01s actual Flash Image plus
+image_sources3/0.00s and device epochs2/0.01s. Embedding5 cases1/9packed/128/129/512
+link2/10/129/130/513 original entries. PLE32 cases slots0/3,rows1/8/9/127/128/129/
+257/512,low off/on link10/12 per128-row sub-batch,one root/21words/Step/post.
+No original CPU PLE hash/math/GPU numerical or physical transfer claim.
+
+Adopt E0c4cbeb completion-on-error and2d94dec GEQ. ddca7883 adds private unsafe
+Producer/Release CPU-alias construction, null rejection, and CoherentFlag CPU
+ports (GPU VA is distinct). Existing worker waits for the target, not the just
+read value which would return immediately; readiness remains nonwrapping GEQ.
+Actual exchange now posts H gate + X completion into the EXISTING CpuQueue,
+proves pre-H task stays unrun, and drains success/CPU error/cancel after the GPU
+tail. Worker9 CPU tests PASS. This proves CPU mechanism, not GPU arithmetic.
+No duplicate worker/owner/codec/cache/transport; peer cleanup remains preserved.
+
+06 UTC review comes FIRST next: Gpu::load must bind actual retained models and
+run their builders, then the owner posts dynamically compiled actual Work; no
+metadata-only Ready or dummy Native. The current Image contains only envelope,
+identity/name; Gpu's static submissions are not yet the per-Work compiler path.
+Graph plan/Model compiler existence does not complete this binding. Next sole
+changed archive is r13 after this batch, not a full boot/healthy GPU rerun.
