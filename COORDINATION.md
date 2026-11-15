@@ -1043,3 +1043,29 @@ is needed. Always terminal lane/codex/firstboot-prp-r1.exit. Canonical builder
 holds both EX; driver holds both SH after build through the actual job. Public
 build and boot dryruns precede each submission. No GPU/model/parity/speed or
 benchmark-setting change. NativeAcceptance resources/binding remain next.
+
+
+Codex firstboot-prp-r1 consumed terminal1 on actual650c3496: fullbuild and
+both public dryruns PASS; actual no-GPU guest reached NVMe Ready (274012160B
+namespace/512B blocks), System catalogue6segments/2arenas/137697280B, then
+all original payload Disk Steps and logical CRC fenced. This is real guest
+qualification of those boot pieces, not a CPU fixture; GPUbootstrap remains
+prepare_error and NativeAcceptance is pending. No PF. HTTP did not respond in
+90s, so complete milestone still0. Workspace9 actual boots/0 complete passes;
+Codex own2 boots/0 complete passes. Memory mode RSS-watchdog (not kernel limit),
+budget45097156608B/peak34461650944B. Raw retained; no active job to stop.
+
+c2485f43 fixes the first-accept path: original mos_net_poll returns status0
+on success, but the adapter converted0 tofalse and serve skipped accept while
+all connections were unused. Net::poll now has the actual Result<()> contract;
+success always reaches original accept/read/control_reply, error returns.
+No fake activity or model output. Kernel-feature passed0.54s; no new redundant
+CPU fixture. efa85ed1 records HTTP attempt/error evidence in the focused
+boot result without changing the request or benchmark. Physical HTTP fix is
+pending, even though storage/CRC now executed in a guest.
+
+ONE next Codex firstboot-http-r1 batch: canonical build then existing no-GPU
+GET diagnostic at jobs/firstboot-control-r8. Marker lane/codex/firstboot-http-r1.exit.
+Same EX builder/BOTH SH actual receipt and entire guest lifetime, public dryruns,
+no source/kernel/job Image copies. No peer duplicate CPU fixture/fullbuild;
+no GPU, reference, new benchmark scene, performance or later shape work.
