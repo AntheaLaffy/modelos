@@ -619,6 +619,19 @@ fn actual(counts: &[u32], sample: bool) {
         },
     };
     model_owner::drive(binding, image, round, kernels, &signal, &token_cells);
+    // The first active CB0 belongs to the original embedding (bank offset0).
+    // Decode its REAL Image parameter base, rather than searching stale padding
+    // for an address. Its TensorInfo input must name the newly prepared buffer.
+    let embedding = entries
+        .iter()
+        .find(|entry| entry.source().role == b"embedding")
+        .unwrap();
+    let parameter = embedding.resources().parameter_base as usize + 432;
+    assert_eq!(
+        u64::from_le_bytes(stage[parameter..parameter + 8].try_into().unwrap()),
+        input_map.virtual_address() + input_layout.ids
+    );
+    assert_ne!(input_map.virtual_address() + input_layout.ids, f.ids);
     // Inspect the input bytes the actual Engine prepared from reserve-owned
     // prompts, not the fixture's old scratch metadata or initial token=0.
     let bytes: Vec<_> = input_cells
