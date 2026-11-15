@@ -270,33 +270,35 @@ mod kernel_entry {
             }
             if !restore_done {
                 match restore.as_mut() {
-                    Some(Ok(gpu)) => {
-                        match gpu.poll() {
-                            Ok(true) => {
-                                restore_done = true;
-                                puts(c"ROLE_GPU_BOOTSTRAP fenced_complete; model_activation_pending\n");
-                                let _ = boot.enter(
-                                    crate::platform::boot::Stage::NativeAcceptance,
-                                    envelope::role_now_ns(),
-                                );
-                                gpu_space = Some(crate::platform::gpu::space::Space::new(gpu));
-                                if matches!(gpu_space, Some(Ok(_))) {
-                                    puts(c"ROLE_NATIVE_RESOURCES private_space_ready; model_image_pending\n");
-                                } else {
-                                    boot.fail(envelope::role_now_ns());
-                                    puts(c"ROLE_NATIVE_RESOURCES private_space_error; owners_retained\n");
-                                }
-                            }
-                            Ok(false) => {}
-                            Err(code) => {
-                                restore_done = true;
+                    Some(Ok(gpu)) => match gpu.poll() {
+                        Ok(true) => {
+                            restore_done = true;
+                            puts(c"ROLE_GPU_BOOTSTRAP fenced_complete; model_activation_pending\n");
+                            let _ = boot.enter(
+                                crate::platform::boot::Stage::NativeAcceptance,
+                                envelope::role_now_ns(),
+                            );
+                            gpu_space = Some(crate::platform::gpu::space::Space::new(gpu));
+                            if matches!(gpu_space, Some(Ok(_))) {
+                                puts(c"ROLE_NATIVE_RESOURCES private_space_ready; model_image_pending\n");
+                            } else {
                                 boot.fail(envelope::role_now_ns());
-                                puts(c"ROLE_GPU_BOOTSTRAP_ERROR code=");
-                                envelope::role_hex(code as u64);
+                                puts(c"ROLE_NATIVE_RESOURCES private_space_error; owners_retained code=");
+                                if let Some(Err((code, _))) = gpu_space.as_ref() {
+                                    envelope::role_hex(*code as u64);
+                                }
                                 puts(c"\n");
                             }
                         }
-                    }
+                        Ok(false) => {}
+                        Err(code) => {
+                            restore_done = true;
+                            boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_GPU_BOOTSTRAP_ERROR code=");
+                            envelope::role_hex(code as u64);
+                            puts(c"\n");
+                        }
+                    },
                     Some(Err((code, owner))) => {
                         restore_done = true;
                         puts(c"ROLE_GPU_PREPARE_ERROR core_code=");

@@ -61,6 +61,8 @@ def worker(job):
                     if config['gpu']and any(marker in log for marker in (
                             'ROLE_GPU_BOOTSTRAP_ERROR','ROLE_GPU_BOOTSTRAP prepare_error',
                             'ROLE_NATIVE_RESOURCES private_space_error')):
+                        result['pci']=vm.qmp('human-monitor-command',{'command-line':'info pci'})
+                        result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
                         raise RuntimeError('Actual GPU resource activation refused; see original serial diagnostic')
                     if 'ROLE_BOOT rust entry' in log and 'ROLE_SYSTEM_IMAGE segments=' in log and observed is None:
                         connection=http.client.HTTPConnection(vm.host,8000,timeout=.5)
