@@ -394,7 +394,16 @@ impl ModelDisk {
             report_stage(index, "capabilities", code);
             code
         })?;
+        // Mapping a BAR does not enable PCI memory decode. Common-config
+        // MMIO must be live before reset/features/queue setup, with DMA off.
+        crate::platform::pci::command(bdf, 2, 0);
+        if crate::platform::pci::config_read(bdf, 4) & 7 != 2 {
+            return Err(-5);
+        }
         virtio::reset(&mut device);
+        if virtio::device_features(&device, 1) & 1 == 0 {
+            return Err(-95);
+        }
         // No feature is required: a read-only model disk needs no flush and
         // no negotiated geometry, and the device's own default is the
         // legacy 512-byte sector this driver addresses.
@@ -411,10 +420,11 @@ impl ModelDisk {
         }
         // One queue's rings, and one slot per request's header and status.
         let ring_bytes = virtio::Queue::ring_bytes(virtio::QUEUE_MAX as u16) as u64;
-        let ring = crate::platform::objects::RamBuffer::allocate(4, ring_bytes, 4096).map_err(|_| {
-            report_stage(index, "ring_object", -12);
-            -12
-        })?;
+        let ring =
+            crate::platform::objects::RamBuffer::allocate(4, ring_bytes, 4096).map_err(|_| {
+                report_stage(index, "ring_object", -12);
+                -12
+            })?;
         let staging_bytes = (slots * SLOT_BYTES) as u64;
         let staging = crate::platform::objects::RamBuffer::allocate(4, staging_bytes, 4096)
             .map_err(|_| {
@@ -570,3 +580,30 @@ pub mod heapless_functions {
 #[cfg(test)]
 #[path = "virtio_blk_tests.rs"]
 mod tests;
+
+// One owned source port, preserving the very same transport, rings and pins.
+// Writes remain refused by the read-only BlockQueue defaults.
+#[cfg(feature = "kernel")]
+impl BlockQueue for ModelDisk {
+    fn validate(&self, source: u64, bytes: u64) -> Result<()> {
+        self.queue.validate(source, bytes)
+    }
+    fn max_bytes(&self, source: u64, destination: u64, bytes: u32) -> u32 {
+        self.queue.max_bytes(source, destination, bytes)
+    }
+    fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
+        self.queue.post(source, destination, bytes)
+    }
+    fn poll(&mut self) -> Result<Option<Result<()>>> {
+        self.queue.poll()
+    }
+    fn validate_memory(&self, location: Location, bytes: u64, device_writes: bool) -> Result<()> {
+        self.queue.validate_memory(location, bytes, device_writes)
+    }
+    fn max_bytes_to(&self, source: u64, destination: Location, bytes: u32) -> u32 {
+        self.queue.max_bytes_to(source, destination, bytes)
+    }
+    fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
+        self.queue.post_to(source, destination, bytes)
+    }
+}
