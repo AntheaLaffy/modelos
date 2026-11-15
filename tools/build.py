@@ -44,7 +44,7 @@ def graph_images(inputs,native):
     """Attach existing immutable Image disks; never regenerate a C data table."""
     from serve.image.flash_parts import source_identity,model_identity
     from serve.image.model_disk import device_name
-    result=[]
+    result=[];sources={};next_device=len(native)
     keys={r.get('manifest',{}).get('catalog',{}).get('key') for r in native}
     names={r.get('manifest',{}).get('catalog',{}).get('name') for r in native}
     for row in inputs.get("graph_models",[]):
@@ -62,9 +62,12 @@ def graph_images(inputs,native):
             if any(catalog[k]!=identity[k] for k in ('key','name')):raise ValueError('Graph catalogue differs from selected Image')
             identity['architecture']=catalog['architecture']
         keys.add(identity['key']);names.add(identity['name'])
-        ordinal=len(native)+len(result)*2
-        source=dict(path=weight["path"],bytes=weight["bytes"],device=device_name(ordinal))
-        parts=dict(parts,device=device_name(ordinal+1),source=source)
+        source=sources.get(weight['path'])
+        if source is None:
+            source=dict(path=weight["path"],bytes=weight["bytes"],device=device_name(next_device));next_device+=1
+            sources[weight['path']]=source
+        elif source['bytes']!=weight['bytes']:raise ValueError('Shared Graph source capacity changed')
+        parts=dict(parts,device=device_name(next_device),source=source);next_device+=1
         result.append(dict(source,parts_disk=parts,model=identity))
     # Former offload_* fields describe a producer, not a validated model disk.
     # A model producer publishes its Image first; the build only attaches it.

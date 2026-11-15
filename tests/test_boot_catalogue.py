@@ -15,14 +15,14 @@ class BootCatalogue(unittest.TestCase):
         subprocess.run(['cargo','build','--manifest-path',str(ROOT/'os/Cargo.toml'),'--example','boot-catalogue-decoder'],cwd=ROOT,check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         cls.decoder=paths['build']/'cargo/debug/examples/boot-catalogue-decoder'
     def decode(self,path):return subprocess.run([str(self.decoder),str(path)],capture_output=True,text=True)
-    def models(self,root,count):
+    def models(self,root,count,native=()):
         rows=[]
         for i in range(count):
             target=root/str(i);target.mkdir();pack=target/'pack';pack.write_bytes(bytes(1024));code=target/'code';code.write_bytes(bytes(4096));init=target/'init'
             catalogue=source_catalog(1024,512);prefix=b'original'+catalogue
             init.write_bytes(prefix+encode(payload_bytes=len(prefix),name='Graph'+str(i),key=2+i,context=8192,vocab=100,programs=programs(),data=tensors(0x100000),controls=tensors(0x200000),catalog=dict(offset=8,bytes=len(catalogue))))
             parts(pack,code,init,target/'parts');rows.append(dict(parts_manifest=str(target/'parts/flash-parts.json')))
-        return graph_images(dict(graph_models=rows),[])
+        return graph_images(dict(graph_models=rows),native)
     def test_many_graphs_and_arenas_have_no_fixed_descriptor_slots(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);graphs=self.models(root,8);segments=[]
@@ -46,3 +46,18 @@ class BootCatalogue(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);graphs=self.models(root,2);self.assertEqual([g['model']['key'] for g in graphs],[2,3]);self.assertEqual([g['model']['name'] for g in graphs],['Graph0','Graph1'])
             with self.assertRaises(ValueError):graph_images(dict(graph_models=[dict(parts_manifest=str(root/'0/parts/flash-parts.json'))]*2),[])
+
+    def test_native_and_graph_models_can_share_one_readonly_weight_source(self):
+        from serve.image.flash_parts import source_identity
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);native=root/'native';native.write_bytes(bytes(512))
+            disk=dict(path=str(native),bytes=512,device='vda');base=[dict(manifest=dict(catalog=dict(key=1,name='Native')),disk=disk)]
+            self.models(root,2,base)
+            first=root/'0/parts/flash-parts.json';second=root/'1/parts/flash-parts.json'
+            meta=json.loads(second.read_text());meta['weights']=source_identity(root/'0/pack');second.write_text(json.dumps(meta))
+            graphs=graph_images(dict(graph_models=[dict(parts_manifest=str(p)) for p in (first,second)]),base)
+            self.assertEqual([g['device'] for g in graphs],['vdb','vdb'])
+            segments=[(6,0,native)]+[(k,0,Path(g['parts_disk']['path'])) for g in graphs for k in (7,8)]
+            out=root/'out';out.mkdir();image=prepare(out,root/'images',segments,[],external_natives=[disk],external_graphs=graphs)
+            result=self.decode(image);self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual(json.loads(result.stdout)['models'],[[6,1,0],[8,3,2],[8,4,2]])

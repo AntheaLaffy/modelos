@@ -75,15 +75,18 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
     if external_graphs is not None:
         if external_parts or source_disks:raise ValueError('Use one graph descriptor interface')
         from serve.image.model_disk import device_index
-        seen_paths=set();seen_devices={r['device'] for r in layout if r.get('device')}
+        seen_paths=set();seen_devices={r['device'] for r in layout if r.get('device')};retained_sources={}
         for graph in external_graphs:
             part=graph['parts_disk'];source={k:graph[k] for k in ('path','device','bytes')}
             if any(part.get('source',{}).get(k)!=source[k] for k in source):raise ValueError('Graph source identity differs')
             device=device_index(part['device'])+1;origin=device_index(source['device'])+1
-            if device==origin or device in seen_devices or origin in seen_devices or part['path'] in seen_paths:
+            if device==origin or device in seen_devices or part['path'] in seen_paths or part['path']==source['path']:
                 raise ValueError('Graph disks must have distinct retained identities')
             if Path(source['path']).stat().st_size!=source['bytes'] or Path(part['path']).stat().st_size!=part['bytes']:
                 raise ValueError('Graph disk capacity changed')
+            source_identity=(str(Path(source['path']).resolve()),source['bytes'])
+            if origin in seen_devices and retained_sources.get(origin)!=source_identity:raise ValueError('Graph source device names a different retained disk')
+            retained_sources[origin]=source_identity
             seen_paths.add(part['path']);seen_devices.update((device,origin))
             intervals=[]
             for kind in (7,8):
