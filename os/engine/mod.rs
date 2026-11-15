@@ -23,3 +23,6 @@ pub use worker::{CpuDevice, CpuPool, CpuQueue, CpuKernels, Worker};
 pub use worker::enable_role_fpu;
 
 pub mod owner;
+
+pub mod model;
+pub use owner::ModelGpu;

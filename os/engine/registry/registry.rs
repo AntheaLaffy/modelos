@@ -98,7 +98,7 @@ pub unsafe fn prepare(image_hint:u64, policy:Policy,
         // One Step carries ready prompts and ready decode rows together on a
         // native device; the C answered exactly "not Graph and a GPU exists".
         // Without a device there is no joint Step to carry them.
-        engine.mixed = engine.native.is_some();
+        engine.mixed = engine.native.as_ref().is_some_and(|native|native.mixed());
         let storage=workspace(p,&image)?;Ok((key,image,name,format,storage))
     });
     let (image_key,image,name,format,storage)=match prepared {Ok(prepared)=>prepared,Err(error)=> {

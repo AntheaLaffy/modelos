@@ -118,6 +118,10 @@ impl<'a> Model<'a> {
         Ok(Self { binding })
     }
     pub fn facts(&self) -> crate::image::Header { self.binding.directory().metadata() }
+    pub fn envelope(&self)->Result<crate::image::Envelope> {self.binding.directory().envelope()}
+    pub fn name(&self)->Result<&'a [u8]> {self.binding.directory().name()}
+    pub(crate) fn mappings(&self)->impl Iterator<Item=&'a crate::gpu::page_tables::Mapping>+'_ {self.binding.mappings()}
+
     /// Construct the selected original paged-attention metadata from this
     /// Image's facts. Matching Program/layout admission still belongs to the
     /// owner; this borrows input metadata and submits no work.

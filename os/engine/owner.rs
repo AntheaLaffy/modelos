@@ -10,9 +10,10 @@ fn checked(status: i32) -> Result<()> {
 }
 #[path = "gpu-step/step.rs"]
 pub(crate) mod gpu_step;
-use gpu_step::Gpu;
-pub(crate) use gpu_step::Gpu as RoleGpu;
-impl Engine for Gpu {
+pub use gpu_step::Gpu as ModelGpu;
+pub(crate) type RoleGpu=ModelGpu<'static>;
+type Gpu=RoleGpu;
+impl Engine for ModelGpu<'_> {
     fn prefix_uses_request_slot(&self) -> bool { false }
     unsafe fn bind_batch_storage(&mut self,storage:*mut Work,capacity:usize) {Gpu::bind_batch_storage(self,storage,capacity);}
     fn load(&mut self, image: &Image) -> Result<()> {
@@ -22,6 +23,7 @@ impl Engine for Gpu {
         if self.image_key != 0 && self.image_key != image.identity().layout {
             return Err(Error::Invalid);
         }
+        self.load_model(image)?;
         self.image_key = image.identity().layout;
         self.format = image.format() as u32;
         self.bounds = Some(image.bounds());
@@ -97,9 +99,8 @@ impl Engine for Gpu {
     fn prefix(&mut self, _op: PrefixOp, _w: Work) -> Result<()> {
         Ok(())
     }
-    fn post_placement(&mut self, resident: bool) -> Result<u64> { self.post_placement_step(resident) }
-    fn poll_placement(&mut self, ticket: u64) -> Result<bool> { self.poll_placement_step(ticket) }
     fn unload(&mut self) -> Result<()> {
+        self.release_model()?;
         self.image_key = 0;
         self.bounds = None;
         self.identity = None;
@@ -152,6 +153,23 @@ pub unsafe fn create_from_image(
         engine.load(&image)?;
         Ok((identity.layout, image))
     })
+}
+/// Register the real fenced model binding before an Instance may become Ready.
+/// The boot activation owns its backing resources, not this registry wrapper.
+/// # Safety
+/// Binding's complete-resource and accepted-Step retention contracts hold until
+/// actual retirement/recovery. This does not initialize a model from metadata.
+pub unsafe fn create_from_binding(mut image:Image,binding:crate::engine::model::Binding<'static>,policy:Policy)->Result<u64> {
+    let identity=image.identity();image.validate(identity)?;
+    registry::prepare(identity.layout,policy,move|engine| {
+        engine.stage_binding(binding)?;engine.load(&image)?;Ok((identity.layout,image))
+    })
+}
+/// Queue a checked architecture-data plan for the current owner-selected Work.
+/// # Safety
+/// Same frozen-input and lifetime obligations as ModelGpu::queue_round.
+pub unsafe fn prepare_model_round(id:u64,round:crate::engine::model::Round<'static>)->Result<()> {
+    registry::get(id)?.engine.queue_round(round)
 }
 /// Owner-thread borrowed name, retained by the logical registry Instance even
 /// while its backend/context is unloaded. Destroy is the final boundary.

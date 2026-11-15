@@ -258,7 +258,7 @@ pub struct Admission {
     pub first_deadline: u64,
     pub token_interval: u64,
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub struct Work {
     pub handle: Handle,

@@ -42,6 +42,7 @@ impl<'a> NativeBinding<'a> {
         Ok(binding)
     }
     pub fn directory(&self) -> &NativeDirectory<'a> { &self.directory }
+    pub fn mappings(&self)->impl Iterator<Item=&'a Mapping>+'_ {self.parts.iter().map(|p|p.mapping)}
     pub fn tensor_named(&self, name: &[u8]) -> Result<BoundTensor<'a>, i32> {
         self.tensor(self.directory.tensor_named(name)?)
     }

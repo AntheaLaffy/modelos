@@ -1,0 +1,384 @@
+// SPDX-License-Identifier: MIT
+//! Retained model compiler resources on the ONE Engine/Step/GpuDevice path.
+//! No allocator, IO loop, fake activation or model-specific GPU implementation.
+use crate::{
+    gpu::{
+        channel::Channel,
+        checkpoint::MappedRange,
+        execution::{Flight, GpuDevice, Key},
+        page_tables::Mapping,
+        program::{overlap, Storage},
+    },
+    models::qwen3::{
+        self,
+        native::{model, vllm_forward, vllm_output},
+        program::{Compiled, Product, Registry},
+    },
+    ActivationState, ActivationStep, Error, Image, Phase, Result, Work,
+};
+use core::cell::UnsafeCell;
+
+/// Original architecture data for ONE current round. Its producer must prepare
+/// actual input/KV metadata before queueing; the compiler rechecks the exact Work.
+/// These descriptors are not cached Steps, precompiled shapes or callbacks.
+pub enum Plan<'a> {
+    Native {
+        forward: &'a model::Forward<'a>,
+        last_rows: &'a [u32],
+        sample: bool,
+    },
+    Vllm {
+        forward: &'a vllm_forward::Forward<'a>,
+        greedy: Option<&'a vllm_output::Greedy>,
+        packed: Option<u32>,
+    },
+}
+pub struct Round<'a> {
+    pub phase: Phase,
+    pub work: &'a [Work],
+    pub plan: Plan<'a>,
+}
+
+/// GPU writes token i64 cells directly into a retained coherent RAM Object.
+/// Reading after the native final release needs no unaccounted GPU download.
+pub struct Readback<'a> {
+    range: MappedRange<'a>,
+    cpu: &'a [UnsafeCell<i64>],
+}
+impl<'a> Readback<'a> {
+    /// # Safety
+    /// cpu aliases exactly range in SYS-coherent RAM after its MMU fence.
+    /// Retain the Object/assignment and exclude unrelated writers through every
+    /// accepted Step's drainage, even on cancellation/error/quarantine/drop.
+    pub unsafe fn after_mapping(
+        range: MappedRange<'a>,
+        cpu: &'a [UnsafeCell<i64>],
+    ) -> Result<Self> {
+        if cpu.is_empty()
+            || range.address() & 7 != 0
+            || cpu
+                .len()
+                .checked_mul(8)
+                .is_none_or(|n| n as u64 > range.bytes())
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(Self { range, cpu })
+    }
+    fn read(&self, address: u64, out: &mut [u32], vocab: u32) -> Result<()> {
+        let offset = address
+            .checked_sub(self.range.address())
+            .ok_or(Error::Invalid)?;
+        if offset & 7 != 0 {
+            return Err(Error::Invalid);
+        }
+        let first = usize::try_from(offset / 8).map_err(|_| Error::Invalid)?;
+        let cells = self
+            .cpu
+            .get(first..first.checked_add(out.len()).ok_or(Error::Capacity)?)
+            .ok_or(Error::Invalid)?;
+        // Validate the whole batch before publishing any sampled token.
+        for cell in cells {
+            let value = unsafe { core::ptr::read_volatile(cell.get()) };
+            if value < 0 || value >= i64::from(vocab) {
+                return Err(Error::Engine);
+            }
+        }
+        for (value, cell) in out.iter_mut().zip(cells) {
+            *value = unsafe { core::ptr::read_volatile(cell.get()) } as u32;
+        }
+        Ok(())
+    }
+}
+/// A real fenced model binding. Missing resources cannot be replaced by an
+/// envelope or a non-null context. Flash's incomplete whole-forward builder
+/// does not enter this native Qwen binding as if a stage were a whole model.
+pub struct Binding<'a> {
+    device: GpuDevice<'a>,
+    compiler: Compiler<'a>,
+}
+struct Compiler<'a> {
+    model: &'a qwen3::Model<'a>,
+    registry: Registry<'a>,
+    storage: Option<Storage<'a>>,
+    mappings: &'a [&'a Mapping],
+    readback: Readback<'a>,
+    queued: Option<Round<'a>>,
+}
+pub(crate) struct Native<'a> {
+    pub(crate) device: GpuDevice<'a>,
+    compiler: Compiler<'a>,
+    current: Option<Compiled<'a, 'a>>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProgramInfo {
+    pub key: Key,
+    pub kernels: u32,
+    pub roots: u32,
+    pub copies: u32,
+}
+impl<'a> Binding<'a> {
+    /// # Safety
+    /// activation initialized THESE exact code/weights/state/local/input and
+    /// channel resources, including actual device/MMU fences. Model, registry,
+    /// mappings and all backing allocations remain pinned through retirement.
+    /// descriptor_bytes/push_words/signal_cpu are the actual coherent RAM CPU
+    /// aliases of Storage's mappings. CPU publication precedes post; no upload
+    /// or data initialization is inferred from this constructor. Keep every
+    /// resource through accepted work/recovery, including dropping the adapter.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn after_activation(
+        activation: &impl ActivationStep,
+        channel: Channel,
+        flights: &'a mut [Flight],
+        model: &'a qwen3::Model<'a>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        mappings: &'a [&'a Mapping],
+        readback: Readback<'a>,
+    ) -> core::result::Result<Self, (Error, Channel)> {
+        let admitted = (|| {
+            if activation.activation_id() == 0
+                || !activation.activation_batch_empty()
+                || activation.activation_state() != ActivationState::Complete
+            {
+                return Err(Error::State);
+            }
+            storage.validate().map_err(|_| Error::Invalid)?;
+            model
+                .validate_registry(registry)
+                .map_err(|_| Error::Invalid)?;
+            if !matches!(model.facts().family, 0 | 1) {
+                return Err(Error::Invalid);
+            }
+            for required in [
+                storage.descriptors.mapping(),
+                storage.push.mapping(),
+                storage.signal.mapping(),
+                readback.range.mapping(),
+            ]
+            .into_iter()
+            .chain(model.mappings())
+            .chain(registry.entries.iter().map(|e| e.code()))
+            .chain(registry.functions.iter().map(|f| f.code()))
+            {
+                if !mappings.iter().any(|m| core::ptr::eq(*m, required)) {
+                    return Err(Error::Invalid);
+                }
+            }
+            if [storage.descriptors, storage.push, storage.signal]
+                .iter()
+                .any(|&r| overlap(r, readback.range))
+                || model
+                    .mappings()
+                    .chain(registry.entries.iter().map(|e| e.code()))
+                    .chain(registry.functions.iter().map(|f| f.code()))
+                    .any(|m| overlap(readback.range, MappedRange::new(m, 0, m.bytes()).unwrap()))
+            {
+                return Err(Error::Invalid);
+            }
+            // The local pool is a real retained mapping, not a launch constant.
+            if !mappings.iter().any(|m| {
+                storage.local.address >= m.virtual_address()
+                    && storage.local.address - m.virtual_address() < m.bytes()
+                    && storage.local.bytes
+                        <= m.bytes() - (storage.local.address - m.virtual_address())
+            }) {
+                return Err(Error::Invalid);
+            }
+            Ok(())
+        })();
+        if let Err(error) = admitted {
+            return Err((error, channel));
+        }
+        let device = GpuDevice::new(channel, &[], flights)?;
+        Ok(Self {
+            device,
+            compiler: Compiler {
+                model,
+                registry,
+                storage: Some(storage),
+                mappings,
+                readback,
+                queued: None,
+            },
+        })
+    }
+    pub(crate) fn load(self, image: &Image) -> core::result::Result<Native<'a>, (Error, Self)> {
+        let valid = (|| {
+            let facts = self.compiler.model.envelope().map_err(|_| Error::Invalid)?;
+            let expected = Image::native(&facts, image.bounds().weights_device)?
+                .named(self.compiler.model.name().map_err(|_| Error::Invalid)?)?;
+            if expected.identity() != image.identity()
+                || image.format() != crate::image::ImageFormat::Native
+                || expected.name() != image.name()
+            {
+                return Err(Error::Invalid);
+            }
+            Ok(())
+        })();
+        if let Err(error) = valid {
+            return Err((error, self));
+        }
+        Ok(Native {
+            device: self.device,
+            compiler: self.compiler,
+            current: None,
+        })
+    }
+}
+impl<'a> Native<'a> {
+    pub(crate) fn mixed(&self) -> bool {
+        self.compiler.model.facts().family == 0
+    }
+    /// # Safety
+    /// Exact tokens, causal positions/KV metadata and all argument targets are
+    /// initialized and visible at their actual mappings. No writer or move may
+    /// invalidate them through the next accepted round. This queues data only;
+    /// original sealed model builders remain the only Program emitters.
+    pub(crate) unsafe fn queue(&mut self, round: Round<'a>) -> Result<()> {
+        if self.current.is_some() || self.device.in_flight() != 0 || self.compiler.queued.is_some()
+        {
+            return Err(Error::State);
+        }
+        if round.work.is_empty() {
+            return Err(Error::Invalid);
+        }
+        self.compiler.queued = Some(round);
+        Ok(())
+    }
+    pub(crate) fn prepare(
+        &mut self,
+        phase: Phase,
+        batch: &'a [Work],
+        serial: u64,
+    ) -> Result<crate::step::Node<'static>> {
+        if self.current.is_some() || self.device.in_flight() != 0 {
+            return Err(Error::State);
+        }
+        let round = self.compiler.queued.take().ok_or(Error::State)?;
+        if phase != round.phase || round.work != batch {
+            return Err(Error::Invalid);
+        }
+        let key = Key {
+            program: self.compiler.model.facts().key,
+            segment: phase as u32,
+            bindings: serial,
+        };
+        let storage = self.compiler.storage.take().ok_or(Error::State)?;
+        let c = &self.compiler;
+        let compiled = match round.plan {
+            Plan::Native {
+                forward,
+                last_rows,
+                sample,
+            } => {
+                if sample {
+                    c.model.compile_native(
+                        forward, last_rows, c.registry, storage, key, batch, c.mappings,
+                    )
+                } else {
+                    c.model.compile_native_forward(
+                        forward, last_rows, c.registry, storage, key, batch, c.mappings,
+                    )
+                }
+            }
+            Plan::Vllm {
+                forward,
+                greedy: Some(greedy),
+                packed: None,
+            } => c.model.compile_greedy(
+                &vllm_output::Step {
+                    forward,
+                    output: greedy,
+                },
+                c.registry,
+                storage,
+                key,
+                batch,
+            ),
+            Plan::Vllm {
+                forward,
+                greedy: Some(greedy),
+                packed: Some(tokens_per_sequence),
+            } => c.model.compile_greedy(
+                &vllm_output::PackedStep {
+                    forward,
+                    output: greedy,
+                    tokens_per_sequence,
+                },
+                c.registry,
+                storage,
+                key,
+                batch,
+            ),
+            Plan::Vllm {
+                forward,
+                greedy: None,
+                packed: None,
+            } => c
+                .model
+                .compile_forward(forward, c.registry, storage, key, batch),
+            _ => return Err(Error::Invalid),
+        }
+        .map_err(|_| Error::Invalid)?;
+        if let Product::Tokens(address) = compiled.product() {
+            // Device result must be this retained coherent output, before post.
+            let first = address
+                .checked_sub(c.readback.range.address())
+                .ok_or(Error::Invalid)?;
+            if first & 7 != 0
+                || first > c.readback.range.bytes()
+                || batch.len() as u64 * 8 > c.readback.range.bytes() - first
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        // Both views refer only to stable external Objects. Keep Compiled in
+        // current until Device/Step completion, then clear its view before reuse.
+        let submission = unsafe { compiled.owner_submission(c.mappings) }?;
+        self.current = Some(compiled);
+        self.device.prepare(submission)?;
+        Ok(crate::step::Node {
+            device: 0,
+            op: crate::step::Op::Gpu {
+                program: key.program,
+                segment: key.segment,
+                bindings: key.bindings,
+            },
+            after: &[],
+        })
+    }
+    pub(crate) fn retire(&mut self, out: &mut [u32]) -> Result<()> {
+        if self.device.in_flight() != 0 || self.device.channel().in_flight() {
+            return Err(Error::State);
+        }
+        let current = self.current.as_ref().ok_or(Error::State)?;
+        let result = match current.product() {
+            Product::Hidden(_) => Ok(()),
+            Product::Tokens(address) => {
+                self.compiler
+                    .readback
+                    .read(address, out, self.compiler.model.facts().vocab)
+            }
+        };
+        self.device.clear_prepared()?;
+        let current = self.current.take().unwrap();
+        self.compiler.storage = Some(unsafe { current.into_storage() });
+        result
+    }
+    pub(crate) fn info(&self) -> Option<ProgramInfo> {
+        self.current.as_ref().map(|p| ProgramInfo {
+            key: p.key(),
+            kernels: p.kernel_count(),
+            roots: p.root_count(),
+            copies: p.copy_count(),
+        })
+    }
+    pub(crate) fn descriptors(&self) -> Option<&[u8]> {
+        self.current.as_ref().map(|p| p.descriptor_bytes())
+    }
+    pub(crate) fn is_idle(&self) -> bool {
+        self.current.is_none() && self.device.in_flight() == 0 && !self.device.channel().in_flight()
+    }
+}
