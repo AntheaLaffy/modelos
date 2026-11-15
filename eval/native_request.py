@@ -15,11 +15,14 @@ from eval.result import save
 REFERENCE = Path(__file__).resolve().parents[1] / 'bench/corpora/qwen3-0.6b-smoke-reference.json'
 
 
-def inputs():
+def inputs(case_id=None):
     oracle = Oracle(REFERENCE)
-    case = oracle.cases[0]
+    case = oracle.cases[0] if case_id is None else next(
+        (row for row in oracle.cases if row['case_id'] == case_id), None)
+    if case is None:
+        raise ValueError('Unknown original smoke case: ' + str(case_id))
     if len(case['input_ids']) != 128 or len(case['output_ids']) != 128:
-        raise ValueError('Original first smoke case changed; no witness was submitted')
+        raise ValueError('Original smoke case is not 128/128; no witness was submitted')
     return dict(reference=str(REFERENCE), provenance=oracle.provenance, case=case,
                 model='Qwen3-0.6B', endpoint='/generate/1',
                 boundary='ONE original128/128 request; exact IDs and final text, no performance or broader model claim')

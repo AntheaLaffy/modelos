@@ -836,7 +836,7 @@ def enqueue(job, inputs, wait, commit):
     return 0
 
 
-def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, idle=False, mode="control"):
+def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, idle=False, mode="control", case_id=None):
     """Supervise preparation as well as execution, before staging declared inputs."""
     BASE.mkdir(parents=True, exist_ok=True)
     job = BASE / (suite + "-" + str(time.time_ns())) if str(job) == "auto" else job.resolve()
@@ -852,6 +852,7 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, idle
             loss=loss,
             idle=idle,
             mode=mode,
+            case_id=case_id,
         ),
     )
     command = [sys.executable, str(Path(__file__).resolve()), "supervise", str(job)]
@@ -966,7 +967,7 @@ def prepare(job):
     return prepare_submission(job, wait=True, **request)
 
 
-def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, idle=False, mode="control"):
+def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, idle=False, mode="control", case_id=None):
     # A requested measurement uses the existing perf queue directly. Suites
     # report independently and cannot precede a scene or replay as implicit gates.
     if suite == "gpu" and config is not None:
@@ -1016,7 +1017,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             # than booting a private copy of it.
             from eval.boot import inputs as boot_inputs
 
-            found = boot_inputs(mode)
+            found = boot_inputs(mode, case_id=case_id)
             found.update(suite="boot", framework_commit=r["repo_commit"], owned_storage=None)
             return enqueue(job, found, wait, r["repo_commit"])
         if suite == "producer":

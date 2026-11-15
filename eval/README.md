@@ -20,6 +20,9 @@ device. It is the layer under `./modelos bench`, `./modelos perf` and
 A job writes its inputs, its source revision, its raw output and a `done.json`.
 Every guest suite goes through `job.py`, `./modelos test boot` included: a boot
 is a suite, and `boot.py` supplies its modes rather than a second controller.
+For `--mode native-request`, `--case` selects an exact existing `case_id` from
+the unchanged 0.6B smoke reference. The job records that original case; no
+reference generation or benchmark configuration override is involved.
 
 ## Depends on
 

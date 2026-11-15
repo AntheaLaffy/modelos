@@ -68,7 +68,9 @@ FAILURES = {
 
 FAILURES['native-request'] = FAILURES['gpu-bootstrap'] + ('ROLE_NATIVE_ROUND prepare_error',)
 
-def inputs(mode='control'):
+def inputs(mode='control', case_id=None):
+    if case_id is not None and mode != 'native-request':
+        raise ValueError('--case requires the native-request boot mode')
     mode=dict(MODES[mode],name=mode)
     build=json.loads((paths['build']/'build-done.json').read_text())
     if not build.get('pass_')or build.get('boot_format')!='uefi-gpt':
@@ -101,7 +103,7 @@ def inputs(mode='control'):
         source_identity=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip())
     if mode.get('native_request'):
         from eval.native_request import inputs as request_inputs
-        result['native_request']=request_inputs()
+        result['native_request']=request_inputs(case_id)
     return result
 
 

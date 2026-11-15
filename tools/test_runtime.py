@@ -68,7 +68,11 @@ def main(argv):
                         help="For boot only: alias of --mode gpu-bootstrap")
     parser.add_argument("--native-image",dest="mode",action="store_const",const="native-image",
                         help="For boot only: alias of --mode native-image")
+    parser.add_argument("--case", dest="case_id",
+                        help="For native-request only: exact case_id in the unchanged smoke reference")
     args = parser.parse_args(argv)
+    if args.case_id is not None and (args.suite != "boot" or args.mode != "native-request"):
+        parser.error("--case requires test boot --mode native-request")
     if args.suite=="boot":
         # `test boot` and `test cpu` are the same entry and the same
         # controller: a boot is a suite, its mode comes from `eval.boot`'s one
@@ -77,10 +81,10 @@ def main(argv):
         if args.dry_run:
             from eval.boot import inputs as boot_inputs
             import json
-            print(json.dumps(boot_inputs(args.mode),indent=2));return 0
+            print(json.dumps(boot_inputs(args.mode, case_id=args.case_id),indent=2));return 0
         from eval.job import submit
         return submit(args.output or Path("auto"), "boot", args.wait,
-                      build_dir=args.build, mode=args.mode)
+                      build_dir=args.build, mode=args.mode, case_id=args.case_id)
 
     if args.mode!="control":parser.error("--mode selects a functional boot diagnostic; other suites have their own")
     if args.dry_run:parser.error("--dry-run here describes the focused boot diagnostic; bench run has its own dry-run")
