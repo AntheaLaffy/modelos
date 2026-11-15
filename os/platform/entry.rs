@@ -208,6 +208,25 @@ mod kernel_entry {
                                 puts(c" bytes=");
                                 envelope::role_hex(catalogue.capacity());
                                 puts(c"\n");
+                                // The model disk the header selects, before
+                                // any device is claimed: the ordinal is the
+                                // reader's, and the bytes are the capacity a
+                                // bring-up must agree with.
+                                match catalogue.model(0) {
+                                    Ok(crate::image::ModelSource::Native { image }) => {
+                                        puts(c"ROLE_MODEL_SOURCE device=");
+                                        envelope::role_hex(image.device as u64);
+                                        puts(c" bytes=");
+                                        envelope::role_hex(image.bytes);
+                                        puts(c"\n");
+                                    }
+                                    Ok(_) => puts(c"ROLE_MODEL_SOURCE graph\n"),
+                                    Err(code) => {
+                                        puts(c"ROLE_MODEL_SOURCE none code=");
+                                        envelope::role_hex(code as u64);
+                                        puts(c"\n");
+                                    }
+                                }
                                 system_ptr.write(opened);
                                 match (&mut *system_ptr).take_parts(u32::MAX) {
                                     Ok(parts) => {
