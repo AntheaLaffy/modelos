@@ -159,6 +159,16 @@ Order:
 - `flash` writes the policy functions, and the on/off and Linux-approximation scenes, as the mechanisms arrive;
 - the capacity search reports the full set, then one policy removed at a time.
 
+## Scenes on large GPUs such as B300 (01:30 UTC on 11-15, quotes 307 and 308)
+The operator asked, "对于什么场景有用现在? 对于大的模型on b300 呢", and, after the coordinator's answer, "几个场景也得记录一下". Recorded here as scenes for work after the landing. They change neither the story nor the paper.
+
+On one B300 GPU (288 GB HBM; eight per host, linked by NVLink) a large model usually fits whole in device memory. So the offload gain measured on the 32 GB RTX 5090 shrinks, and the steady decode of one large model is expected to be level with the strongest engines, since the kernels are the same production kernels. Three scenes keep the OS's advantage, and it grows with the size of the GPU and the model:
+1. **Many models on one large GPU.** Many mid-size models share one 288 GB GPU through one VRAM budget, with fast parking and activation. This is the headline scene, models per GPU at the same SLO; a larger GPU holds more models.
+2. **Long context and agent load.** Here the KV cache is the bottleneck. It moves in tiers across device memory, host memory and NVMe, and the OS owns the placement and the copy engines.
+3. **Cold start and activation of hundreds of GB of weights.** Loading takes a larger share of the time. The OS lays the Image out directly in memory and streams from NVMe to the GPU peer to peer, so the gain grows with the model.
+
+Needed first: several GPUs (feature item 9: one owner per device and Steps across devices), and a fresh capture of the GPU bring-up and the kernels on B300, a data-centre Blackwell part (feature item 8). One ModelOS guest per GPU through passthrough works as it does now.
+
 ## After the landing: at most ten key numbers, from standard experiments (quote 276)
 The operator: "先把设计实现做好", then "做好之后, 我们只需要 10 个以内的 kill 数字, 但是誓言要规范" (voice input: "killer 数字", "实验要规范").
 
