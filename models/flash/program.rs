@@ -14,7 +14,7 @@ use crate::{
         entry::{self, DriverWindows, Prepared},
         execution::{Key, Submission},
         page_tables::Mapping,
-        program::{overlap, Recording, Sequence, Storage},
+        program::{overlap, CoherentFlag, Recording, Sequence, Storage},
     },
     Work,
 };
@@ -146,6 +146,7 @@ pub struct Program<'a, 'image> {
     _model: &'a Model<'image>,
     _bank: Option<&'a crate::image::BankBinding<'a>>,
     _metadata: Option<&'a [i32]>,
+    exchange: Option<(&'a CoherentFlag<'a>, &'a CoherentFlag<'a>)>,
     registry: Registry<'a>,
     storage: Storage<'a>,
     recording: Recording,
@@ -154,6 +155,9 @@ pub struct Program<'a, 'image> {
     operands: &'a [&'a Mapping],
 }
 impl<'a, 'image> Program<'a, 'image> {
+    pub(super) fn with_exchange(mut self,h:&'a CoherentFlag<'a>,x:&'a CoherentFlag<'a>)->Self {
+        self.exchange=Some((h,x));self
+    }
     pub(super) fn with_metadata(mut self, rows: &'a [i32]) -> Self {
         self._metadata = Some(rows);
         self
@@ -195,8 +199,12 @@ impl<'a, 'image> Program<'a, 'image> {
     /// # Safety
     /// Publish the complete staged bytes through real coherent aliases or a
     /// completed upload. signal_cpu is the exact coherent signal alias. All
-    /// operands are initialized, mapped and excluded from writers until the same
-    /// Step drains, even after cancel, error, quarantine or timeout.
+    /// inputs are initialized before their first reader. With an exchange,
+    /// the SAME Step contains the cooperating CPU producer Op, whose H-gated
+    /// writes are system-visible before X and whose success result is separately
+    /// collected. X supplies ordering only, never CPU success or Op completion.
+    /// Exclude unrelated writers; retain every producer/consumer and mapping
+    /// until that whole Step drains, even after cancel/error/quarantine/timeout.
     pub unsafe fn submission<'b>(
         &'b self,
         mappings: &'b [&'b Mapping],
@@ -213,6 +221,13 @@ impl<'a, 'image> Program<'a, 'image> {
         {
             if !mappings.iter().any(|m| core::ptr::eq(*m, required)) {
                 return Err(crate::Error::Invalid);
+            }
+        }
+        if let Some((h,x))=self.exchange {
+            for flag in [h,x] {
+                if !mappings.iter().any(|m|core::ptr::eq(*m,flag.range().mapping())) {
+                    return Err(crate::Error::Invalid);
+                }
             }
         }
         Submission::new(
@@ -547,6 +562,7 @@ impl<'image> Model<'image> {
             _model: self,
             _bank: None,
             _metadata: None,
+            exchange: None,
             registry,
             storage,
             recording,

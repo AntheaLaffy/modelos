@@ -26,12 +26,17 @@ pub struct Submission<'a> {
 }
 impl<'a> Submission<'a> {
     /// # Safety
-    /// All Program, QMD, constant, input and output operands are initialized
-    /// and represented by these live mappings in this Channel's address space.
+    /// Program/QMD/constants are initialized and represented by these live
+    /// mappings in this Channel's address space. Each data input is initialized
+    /// before its first reader. Cooperating CPU/CE writers may run only through
+    /// the Program's explicit SYS release/acquire dependencies. Their producer
+    /// Ops and success results belong to the SAME enclosing Step; an ordering
+    /// flag is neither a producer-success receipt nor an Op completion.
     /// The linked Program's final SYS-membar release writes `value` to the GPU
     /// alias of `release`, a coherent/uncached CPU alias of a retained Object.
-    /// The owner must not mutate operands while posted, and must retain every
-    /// allocation, alias and mapping until release, including on cancellation,
+    /// The owner excludes unrelated writers while posted, and retains every
+    /// producer, allocation, alias and mapping until all of that Step drains,
+    /// including on cancellation,
     /// quarantine or dropping the adapter. A timeout is not a release fence.
     pub unsafe fn new(key: Key, push: u64, words: u32,
         release: &'a UnsafeCell<u32>, value: u32,

@@ -8,7 +8,7 @@ use super::{
     Model,
 };
 use crate::{
-    gpu::{self, checkpoint::MappedRange, execution::Key, page_tables::Mapping, program::{overlap,Storage}},
+    gpu::{self, checkpoint::MappedRange, execution::Key, page_tables::Mapping, program::{overlap,CoherentFlag,Storage}},
     Work,
 };
 type Result<T> = gpu::Result<T>;
@@ -115,6 +115,17 @@ pub struct Combine<'a> {
     pub intermediate: Option<MappedRange<'a>>,
     pub next: Option<super::hc::Next<'a>>,
 }
+/// Device half of a cooperating CPU/GPU Expert exchange. It records input
+/// download/H, independent original shared Expert work, X wait, then combine.
+/// This does not create a CPU task, execute CPU Expert math or report its result.
+/// The existing owner must put that producer Op in the SAME Step before post.
+pub struct Exchange<'a> {
+    pub shared:&'a Shared<'a>,
+    pub combine:&'a Combine<'a>,
+    pub cpu_input:MappedRange<'a>,
+    pub h:&'a CoherentFlag<'a>,
+    pub x:&'a CoherentFlag<'a>,
+}
 fn view<'a>(r: MappedRange<'a>, bytes: u64) -> Result<MappedRange<'a>> {
     if r.bytes() < bytes {
         return Err(gpu::Error::Bounds);
@@ -134,6 +145,41 @@ fn same(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
     core::ptr::eq(a.mapping(), b.mapping()) && a.address() == b.address()
 }
 impl<'image> Model<'image> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_expert_exchange<'a>(
+        &'a self,p:&Exchange<'a>,registry:Registry<'a>,storage:Storage<'a>,key:Key,
+        batch:&'a [Work],operands:&'a [&'a Mapping],
+    )->Result<Program<'a,'image>> {
+        let s=p.shared;let c=p.combine;
+        if s.layer!=c.layer || s.rows!=c.rows || !same(s.output,c.shared)
+            || !same(s.scalar,c.scalar) {
+            return Err(gpu::Error::Invalid);
+        }
+        let g=self.prompt().weights().geometry().map_err(|_|gpu::Error::Invalid)?;
+        let bytes=size(u64::from(s.rows),u64::from(g.n),4)?;
+        let input=view(s.input,bytes)?;let mirror=view(p.cpu_input,bytes)?;
+        let private=[storage.descriptors,storage.push,storage.signal];
+        let control=[mirror,p.h.range(),p.x.range()];
+        mmq::aliases(&[input],&control,&private,operands)?;
+        for range in control {
+            if registry.entries.iter().map(|e|e.code())
+                .chain(registry.functions.iter().map(|f|f.code()))
+                .any(|code|overlap(range,MappedRange::new(code,0,code.bytes()).unwrap())) {
+                return Err(gpu::Error::Invalid);
+            }
+        }
+        let protected=[private[0],private[1],private[2],control[0],control[1],control[2]];
+        self.record_sequence(registry,storage,key,batch,operands,|sequence| {
+            sequence.copy_publish(input.address(),mirror.address(),
+                u32::try_from(bytes).map_err(|_|gpu::Error::Bounds)?,p.h)?;
+            self.shared_calls(s,&protected,batch,operands,
+                &mut |call:Call<'_>|Self::record_call(registry,sequence,call))?;
+            sequence.wait_external(p.x)?;
+            self.combine_calls(c,&protected,batch,operands,
+                &mut |call:Call<'_>|Self::record_call(registry,sequence,call))
+        }).map(|program|program.with_exchange(p.h,p.x))
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn compile_expert_combine<'a>(
         &'a self,
