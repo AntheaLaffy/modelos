@@ -346,6 +346,15 @@ impl NativeImage {
         }
         state.directory.ok_or(Error::State)
     }
+    /// Current metadata action for a failure diagnostic, not a readiness flag.
+    pub fn phase(&self) -> &'static str {
+        match unsafe { (*self.state).phase } {
+            Phase::Header => "header",
+            Phase::Directory => "directory",
+            Phase::Done => "admitted",
+            Phase::Taken => "body_handoff",
+        }
+    }
     /// Same admitted header, retained for exact source ranges and footprints.
     pub fn header(&self) -> Result<NativeHeader> {
         self.directory()?;

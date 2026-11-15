@@ -24,3 +24,10 @@ channel set to be inherited after that fence (`channels_ready`). Its dynamic
 pending tables and one-time owner transfer are runtime resources for model
 activation. Earlier bootstrap-only receipts qualify their recorded narrower
 boundary; none is evidence of a served model.
+
+The selected Native Image continuation now also waits for `native_image_admitted`:
+the same retained model reader's actual header and header-sized directory both
+complete original disk Steps and pass the public Image/Qwen validators. Only
+metadata is admitted; weights, module upload, Instance Binding and inference
+remain unqualified. Failures record the header/directory phase and retain raw
+guest/PCI evidence. Earlier receipts keep their original narrower boundary.

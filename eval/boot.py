@@ -37,7 +37,7 @@ def inputs(gpu_bootstrap=False):
         stream.seek(512)
         if stream.read(8)!=b'EFI PART':raise ValueError('Canonical boot Image has no GPT')
     memory=max(26624,build.get('required_memory_mib',0))
-    return dict(suite='boot',boundary=('Actual original GPU bootstrap/private MMU resources and control-plane HTTP; no model arithmetic, parity or performance' if gpu_bootstrap else 'No-GPU Rust serial/System metadata/control-plane HTTP only; no model arithmetic, parity or performance'),
+    return dict(suite='boot',boundary=('Actual original GPU bootstrap/private MMU/channel and selected Native Image metadata plus control-plane HTTP; no model arithmetic, parity or performance' if gpu_bootstrap else 'No-GPU Rust serial/System metadata/control-plane HTTP only; no model arithmetic, parity or performance'),
         build=build,gpu=gpu_bootstrap,gpu_passthrough=gpu_bootstrap,role_memory_mib=memory,
         budget_mib=memory+QEMU_OVERHEAD_MIB+8192,host_budget_mib=8192,
         request=dict(method='GET',path='/modelos_stats'),
@@ -61,7 +61,8 @@ def worker(job):
                     if config['gpu']and any(marker in log for marker in (
                             'ROLE_GPU_BOOTSTRAP_ERROR','ROLE_GPU_BOOTSTRAP prepare_error',
                             'ROLE_NATIVE_RESOURCES private_space_error',
-                            'ROLE_NATIVE_RESOURCES channels_error')):
+                            'ROLE_NATIVE_RESOURCES channels_error','ROLE_NATIVE_IMAGE_ERROR',
+                            'ROLE_NATIVE_IMAGE source_error')):
                         result['pci']=vm.qmp('human-monitor-command',{'command-line':'info pci'})
                         result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
                         raise RuntimeError('Actual GPU resource activation refused; see original serial diagnostic')
@@ -81,7 +82,8 @@ def worker(job):
                     if observed is not None and (not config['gpu']or
                             'ROLE_GPU_BOOTSTRAP fenced_complete' in log and
                             'ROLE_NATIVE_RESOURCES private_space_ready' in log and
-                            'ROLE_NATIVE_RESOURCES channels_ready' in log):break
+                            'ROLE_NATIVE_RESOURCES channels_ready' in log and
+                            'ROLE_NATIVE_IMAGE admitted key=' in log):break
                     time.sleep(.05)
                 result['http']=observed
                 result['rust_entry']='ROLE_BOOT rust entry' in log
@@ -89,7 +91,8 @@ def worker(job):
                 result['gpu_bootstrap_complete']='ROLE_GPU_BOOTSTRAP fenced_complete' in log
                 result['private_space_ready']='ROLE_NATIVE_RESOURCES private_space_ready' in log
                 result['native_channels_ready']='ROLE_NATIVE_RESOURCES channels_ready' in log
-                result['pass_']=bool(observed and observed['status']==200 and json.loads(observed['body']).get('control_plane')is True and (not config['gpu']or result['gpu_bootstrap_complete']and result['private_space_ready']and result['native_channels_ready']))
+                result['native_image_admitted']='ROLE_NATIVE_IMAGE admitted key=' in log
+                result['pass_']=bool(observed and observed['status']==200 and json.loads(observed['body']).get('control_plane')is True and (not config['gpu']or result['gpu_bootstrap_complete']and result['private_space_ready']and result['native_channels_ready']and result['native_image_admitted']))
                 if not result['pass_']:
                     result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
                     raise RuntimeError('Required real boot/HTTP/GPU-resource evidence absent at the declared deadline')

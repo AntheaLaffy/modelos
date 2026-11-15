@@ -375,7 +375,11 @@ mod kernel_entry {
                         Err(code) => {
                             native_image_done = true;
                             boot.fail(envelope::role_now_ns());
-                            puts(c"ROLE_NATIVE_IMAGE_ERROR code=");
+                            puts(c"ROLE_NATIVE_IMAGE_ERROR phase=");
+                            for byte in image.phase().bytes() {
+                                envelope::write_byte(byte);
+                            }
+                            puts(c" code=");
                             envelope::role_hex(code as u64);
                             puts(c"; owners_retained\n");
                         }
