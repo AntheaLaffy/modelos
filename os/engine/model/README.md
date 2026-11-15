@@ -28,3 +28,9 @@ Run `qwen_native_program`, `qwen_program` and `qwen_metadata` Cargo tests via
 They exercise existing Image/module ABI and Instance lifecycle. Data/CPU
 aliases/MMU/uploads/arithmetic/final device release are CPU-emulated; these
 checks do not qualify physical activation, parity or serving.
+
+`commit_kv_for_step`/`abort_kv_for_step` add the same immutable Work and actual
+Step status checks to Memory's existing writer/Commit boundary. The new Memory
+reservation provider and these functions are CPU-tested; Native begin/retire
+adoption and real boot resource production remain unfinished. No Step status
+alone proves a provider's physical initialization/visibility contract.

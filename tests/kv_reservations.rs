@@ -103,12 +103,25 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
         },
         after: &[],
     }];
-    let mut step = Step::<1>::new(81, &nodes, &[]).unwrap();
+    let work = [modelos_core::Work {
+        handle: r.handle(),
+        request: r.request(),
+        position: 0,
+        count: 3,
+        token: 0,
+    }];
+    let mut step = Step::<1>::new(81, &nodes, &work).unwrap();
     let mut queue = CpuQueue::<1>::new();
     let (mut device, mut worker) = queue.split().unwrap();
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
     assert_eq!(step.status(), Status::Running);
     assert_eq!(r.version(), initial);
+    assert_eq!(
+        unsafe { modelos_core::engine::model::commit_kv_for_step(&step, &r, &[10, 11, 12], 2) },
+        Err(modelos_core::Error::State)
+    );
+    assert_eq!(r.version(), initial);
+    assert_eq!(r.writer(), Some(81));
     assert!(worker.run_one(&mut Kernel));
     step.complete(0, device.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.status(), Status::Complete);
@@ -123,7 +136,8 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     );
     assert_eq!(r.version(), initial);
     assert_eq!(r.writer(), Some(81));
-    unsafe { r.commit_after_fence(81, &[10, 11, 12], 2) }.unwrap();
+    unsafe { modelos_core::engine::model::commit_kv_for_step(&step, &r, &[10, 11, 12], 2) }
+        .unwrap();
     assert_eq!((r.version().position, r.version().history), (2, [10, 11]));
     assert_eq!(r.begin_write(82, 3, 1), Err(Error::Stale));
     r.begin_write(82, 2, 1).unwrap();
@@ -136,7 +150,30 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     assert!(r.version().epoch > before.epoch);
     r.begin_write(83, 2, 2).unwrap();
     let before = r.version();
-    unsafe { r.abort_after_fence(83) }.unwrap();
+    let cancel_work = [modelos_core::Work {
+        position: 2,
+        count: 2,
+        ..work[0]
+    }];
+    let mut cancelled = Step::<1>::new(83, &nodes, &cancel_work).unwrap();
+    assert_eq!(cancelled.post_ready(&mut [&mut device]), Ok(1));
+    cancelled.cancel();
+    assert_eq!(
+        unsafe { modelos_core::engine::model::abort_kv_for_step(&cancelled, &r) },
+        Err(modelos_core::Error::State)
+    );
+    assert_eq!(r.version(), before);
+    assert_eq!(r.writer(), Some(83));
+    assert!(worker.run_one(&mut Kernel));
+    cancelled
+        .complete(0, device.poll().unwrap().unwrap())
+        .unwrap();
+    assert_eq!(cancelled.status(), Status::Cancelled);
+    assert_eq!(
+        unsafe { modelos_core::engine::model::commit_kv_for_step(&cancelled, &r, &[12, 13], 2) },
+        Err(modelos_core::Error::State)
+    );
+    unsafe { modelos_core::engine::model::abort_kv_for_step(&cancelled, &r) }.unwrap();
     assert_eq!(r.version(), before);
     assert_eq!(unsafe { r.abort_after_fence(83) }, Err(Error::Stale));
     pool.release(&mut m, r).ok().unwrap();

@@ -690,3 +690,75 @@ impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
         self.engine.queue_round(round)
     }
 }
+
+fn kv_error(error: crate::memory::Error) -> Error {
+    match error {
+        crate::memory::Error::Stale => Error::Stale,
+        crate::memory::Error::Invalid => Error::Invalid,
+        crate::memory::Error::Capacity | crate::memory::Error::NoSpace => Error::Capacity,
+        crate::memory::Error::Busy => Error::State,
+        crate::memory::Error::Uncertain => Error::Quarantined,
+    }
+}
+fn kv_work<const N: usize, const B: usize>(
+    step: &crate::Step<'_, N, B>,
+    reservation: &crate::memory::state::kv::KvReservation,
+) -> Result<Work> {
+    if reservation.writer() != Some(step.id()) {
+        return Err(Error::Stale);
+    }
+    let mut matches = step.batch().iter().filter(|work| {
+        work.handle == reservation.handle() && work.request == reservation.request()
+    });
+    let work = *matches.next().ok_or(Error::Stale)?;
+    if matches.next().is_some() {
+        return Err(Error::Invalid);
+    }
+    Ok(work)
+}
+/// Publish private KV only at the SAME completed Step and exact immutable Work.
+/// Pending/failed/cancelled/quarantined Steps cannot publish a Version.
+/// # Safety
+/// Every actual KV producer/reader/visibility dependency is represented by this
+/// Step and its Device tickets; tokens are its CONSUMED known inputs. Resource,
+/// initialization and actual device-completion contracts still hold. Passing a
+/// pending Step is permitted: this function refuses it before touching Memory.
+pub unsafe fn commit_kv_for_step<const N: usize, const B: usize>(
+    step: &crate::Step<'_, N, B>,
+    reservation: &crate::memory::state::kv::KvReservation,
+    tokens: &[i32],
+    keep: u32,
+) -> Result<()> {
+    match step.status() {
+        crate::Status::Complete => {}
+        crate::Status::Quarantined => return Err(Error::Quarantined),
+        _ => return Err(Error::State),
+    }
+    let work = kv_work(step, reservation)?;
+    if work.position as u64 != reservation.version().position || work.count as usize != tokens.len()
+    {
+        return Err(Error::Invalid);
+    }
+    reservation
+        .commit_after_fence(step.id(), tokens, keep)
+        .map_err(kv_error)
+}
+/// Drain an append without publication after a cancelled/failed/successful
+/// Step has actually retired every accepted Op. Unknown ownership stays pinned.
+/// # Safety
+/// Same actual producer/reader/visibility scope and initialized resource proof
+/// as commit_kv_for_step. A pending Step is refused, never treated as a fence.
+pub unsafe fn abort_kv_for_step<const N: usize, const B: usize>(
+    step: &crate::Step<'_, N, B>,
+    reservation: &crate::memory::state::kv::KvReservation,
+) -> Result<()> {
+    if !step.is_drained() {
+        return Err(if step.status() == crate::Status::Quarantined {
+            Error::Quarantined
+        } else {
+            Error::State
+        });
+    }
+    kv_work(step, reservation)?;
+    reservation.abort_after_fence(step.id()).map_err(kv_error)
+}
