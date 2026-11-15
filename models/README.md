@@ -56,8 +56,8 @@ compile_hc_read (norm, low-rank projections, activation, mix and injection)
 and compile_hc_write (write, optionally fused with the following half's
 normalization). Tensor extents and physical aliases are checked against their
 actual mappings. No stage allocates, posts, polls or selects placement.
-These segments still need the original attention and Expert stages for a
-complete Flash forward. CPU checks load the actual original modules and
+These segments still need complete prompt assembly and Expert/CPU-join
+stages for a complete Flash forward. CPU checks load the actual original modules and
 validate their entry arguments; uploads, payloads, fences and execution are
 emulated, so these checks do not establish GPU arithmetic or serving.
 
@@ -70,8 +70,8 @@ This Op handles one Request's bank; Engine may append independent bank-bound
 Ops to the same Step. The Image chunk limit remains mandatory. Actual-module
 CPU checks cover both bank0 and a relocated slot through convolution and
 recurrence row boundaries. They neither initialize/commit state nor execute
-GPU arithmetic. QSA attention and the complete Expert/CPU-join forward remain
-unfinished.
+GPU arithmetic. The complete Expert/CPU-join forward and full prompt
+assembly remain unfinished.
 
 Flash compile_gdn_half lowers HC read, the complete GDN and HC write/next
 normalization directly into one recorder, root and tail release. It validates
@@ -79,6 +79,22 @@ that stage consumers name the exact producer views, and retains the selected
 bank with the Program. The stage APIs reuse these same lowerers; this adds no
 temporary Programs, separate submissions or owner loops. Actual Image CPU
 checks cover the complete half at the same row and bank boundaries.
+
+
+Flash compile_qsa emits the original projections, rotary/normalization, INT8 KV
+append, indexer updates, query scoring, selection, attention and output.
+compile_qsa_half surrounds the same lowerer with HC read and write in one
+Program. Both retain the selected bank and uploaded four-integer query table.
+The borrowed schema view shares the existing positional decoder; its page
+maps are explicitly initializer data. Dispatch uses the selected bank's actual
+device page-table address and complete pool mappings. CPU command checks
+follow the actual QMD chain to the consumed CB parameters, excluding inactive
+padding left in reused staging. They cover first/open/completed index blocks,
+multiple query batches and both canonical and relocated slots.
+The original binaries' head/rotary/selection specialization is an explicit
+admission contract. Multimodal position-table ownership remains unfinished;
+this text path refuses it. No kernel source, arithmetic or benchmark settings
+are changed, and these checks do not qualify physical attention or serving.
 
 Adapter layers are borrowed from the selected forward instead of a fixed
 28-entry array. Tape base extents use that same checked layer count. The
