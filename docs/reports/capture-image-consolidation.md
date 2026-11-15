@@ -62,5 +62,6 @@ CPU 检查为 125 项合并子集通过；最后路径修复的 12 项现有用�
 
 CPU 负责的完整输入重建、capture 功能命名（新 item 7）、训练工具归位
 （新 item 9）均已完成。联合 item 4 尚未完成：host 数值侧已通过同一队列的
-完整 Expert 与六个分块 Op；Flash 的 BSP 同步入口仍保留 C 导出和独立 Mailbox，
+完整 Expert 与六个分块 Op；2f210c8d 已删除完成数值验证后
+的 debugger-only C 入口及其 CLI/helper；平台独立 Mailbox 仍由 Flash 合并，
 不能报告 AP 队列合并已完成。没有为此重复 canonical build 或 GPU。
