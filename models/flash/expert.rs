@@ -82,6 +82,22 @@ pub struct Hidden<'a> {
     pub hidden: MappedRange<'a>,
     pub quantized: MappedRange<'a>,
 }
+/// Original routed/shared sum plus HC write. CPU and GPU product writers
+/// must be ordered by the existing Step before consumption; this is NOT a
+/// CPU-Expert fence or a replacement for the Engine's worker rendezvous.
+pub struct Combine<'a> {
+    pub layer: u32,
+    pub rows: u32,
+    pub routed: MappedRange<'a>,
+    pub slots: MappedRange<'a>,
+    pub weights: MappedRange<'a>,
+    pub shared: MappedRange<'a>,
+    pub scalar: MappedRange<'a>,
+    pub residual: MappedRange<'a>,
+    pub injection: MappedRange<'a>,
+    pub intermediate: Option<MappedRange<'a>>,
+    pub next: Option<super::hc::Next<'a>>,
+}
 fn view<'a>(r: MappedRange<'a>, bytes: u64) -> Result<MappedRange<'a>> {
     if r.bytes() < bytes {
         return Err(gpu::Error::Bounds);
@@ -101,6 +117,147 @@ fn same(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
     core::ptr::eq(a.mapping(), b.mapping()) && a.address() == b.address()
 }
 impl<'image> Model<'image> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_expert_combine<'a>(
+        &'a self,
+        p: &Combine<'a>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> Result<Program<'a, 'image>> {
+        let private = [storage.descriptors, storage.push, storage.signal];
+        self.record(registry, storage, key, batch, operands, |sink| {
+            self.combine_calls(p, &private, batch, operands, sink)
+        })
+    }
+    pub(super) fn combine_calls(
+        &self,
+        p: &Combine<'_>,
+        private: &[MappedRange<'_>],
+        batch: &[Work],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| gpu::Error::Invalid)?;
+        let f = self
+            .experts()
+            .format(p.layer)
+            .map_err(|_| gpu::Error::Invalid)?;
+        if [g.n, g.hc, g.top_k] != [2560, 4, 10] || f.tail != 0 {
+            return Err(gpu::Error::Unsupported);
+        } // original combine binary contract
+        if p.rows == 0 || p.rows > self.prompt().chunk() || self.validate_work(batch)? != p.rows {
+            return Err(gpu::Error::Invalid);
+        }
+        let rows = u64::from(p.rows);
+        let entries = rows * u64::from(g.top_k);
+        let d = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
+        let routed = view(p.routed, size(entries, u64::from(g.n), 4)?)?;
+        let slots = view(p.slots, entries * 4)?;
+        let weights = view(p.weights, entries * 4)?;
+        let shared = view(p.shared, size(rows, u64::from(g.n), 4)?)?;
+        let scalar = view(p.scalar, rows * 4)?;
+        let residual = view(p.residual, size(rows, u64::from(d), 4)?)?;
+        let injection = view(p.injection, size(rows, 8, 4)?)?;
+        let reads = [routed, slots, weights, shared, scalar, injection];
+        if let Some(next) = &p.next {
+            if next.layer != p.layer.checked_add(1).ok_or(gpu::Error::Bounds)?
+                || next.layer >= g.layers
+                || !matches!(next.half, super::hc::Half::Attention)
+            {
+                return Err(gpu::Error::Invalid);
+            }
+            let w = self
+                .prompt()
+                .weights()
+                .tensor(next.layer, 0)
+                .map_err(|_| gpu::Error::Invalid)?;
+            if (w.ne0, w.ne1.max(1), w.kind) != (d, 1, 0) {
+                return Err(gpu::Error::Invalid);
+            }
+            let norm = super::program::locate(operands, w.data, u64::from(d) * 4)?;
+            let scales = view(next.scales, size(rows, u64::from(g.hc), 4)?)?;
+            let normalized = view(next.normalized, size(rows, u64::from(d), 2)?)?;
+            let writes = [residual, scales, normalized];
+            mmq::aliases(&reads, &writes, private, operands)?;
+            mmq::aliases(&[norm], &writes, private, operands)?;
+            let mut a = Args::new();
+            for n in [
+                routed.address(),
+                slots.address(),
+                weights.address(),
+                shared.address(),
+                scalar.address(),
+                0,
+                residual.address(),
+                injection.address(),
+                8,
+                norm.address(),
+            ] {
+                a.wide(n);
+            }
+            a.word(g.eps.to_bits());
+            for n in [scales.address(), normalized.address(), 0, u64::from(d)] {
+                a.wide(n);
+            }
+            a.word(0);
+            sink(a.call(22, [p.rows, 1, 1]))
+        } else {
+            let out = view(
+                p.intermediate.ok_or(gpu::Error::Missing)?,
+                size(rows, u64::from(g.n), 4)?,
+            )?;
+            mmq::aliases(&reads, &[out, residual], private, operands)?;
+            let mut a = Args::new();
+            for n in [
+                routed.address(),
+                slots.address(),
+                weights.address(),
+                shared.address(),
+                scalar.address(),
+                out.address(),
+                rows,
+                0,
+            ] {
+                a.wide(n);
+            }
+            sink(
+                a.call(
+                    23,
+                    [
+                        (rows * u64::from(g.n / 4))
+                            .div_ceil(256)
+                            .try_into()
+                            .map_err(|_| gpu::Error::Bounds)?,
+                        1,
+                        1,
+                    ],
+                ),
+            )?;
+            self.hc_write_calls(
+                &super::hc::Write {
+                    layer: p.layer,
+                    half: super::hc::Half::Ffn,
+                    rows: p.rows,
+                    residual,
+                    value: out,
+                    injection,
+                    next: None,
+                },
+                private,
+                batch,
+                operands,
+                sink,
+            )
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn compile_shared_expert<'a>(
         &'a self,
