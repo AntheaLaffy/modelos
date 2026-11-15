@@ -25,11 +25,13 @@ pub enum Stage {
 }
 
 impl Stage {
-    pub const ALL: [Self; 4] = [
+    /// Every stage, in the order a boot takes them.
+    pub const ALL: [Self; 5] = [
         Self::ImageMetadata,
         Self::GpuBootRestore,
         Self::NativeAcceptance,
         Self::TextOwner,
+        Self::Serving,
     ];
     /// The name this stage is reported under, unchanged from the C boot log so
     /// an existing log reader keeps working.
