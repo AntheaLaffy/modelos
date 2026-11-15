@@ -21,6 +21,8 @@ mod inputs;
 pub use inputs::{Inputs, InputsLayout};
 mod native_inputs;
 pub use native_inputs::NativeInputs;
+mod native_rounds;
+pub use native_rounds::NativeRounds;
 mod vllm_inputs;
 pub use vllm_inputs::{VllmInputLayout, VllmInputs};
 
@@ -132,6 +134,7 @@ struct Compiler<'a> {
     mappings: &'a [&'a Mapping],
     readback: Readback<'a>,
     queued: Option<Round<'a>>,
+    automatic: Option<NativeRounds<'a>>,
     inputs: Inputs<'a>,
 }
 pub(crate) struct Native<'a> {
@@ -261,6 +264,7 @@ impl<'a> Binding<'a> {
                 mappings,
                 readback,
                 queued: None,
+                automatic: None,
                 inputs,
             },
         })
@@ -442,6 +446,15 @@ impl<'a> Native<'a> {
         serial: u64,
     ) -> Result<crate::step::Node<'static>> {
         let result = self.prepare_inner(phase, batch, serial);
+        #[cfg(all(feature = "kernel", target_os = "none"))]
+        unsafe {
+            use crate::platform::envelope::{write_str,role_hex};
+            write_str(if result.is_ok(){c"ROLE_NATIVE_ROUND prepared serial=".as_ptr().cast()}else{c"ROLE_NATIVE_ROUND prepare_error serial=".as_ptr().cast()});
+            role_hex(serial);write_str(c" phase=".as_ptr().cast());role_hex(phase as u64);
+            if let Some(info)=self.info(){write_str(c" kernels=".as_ptr().cast());role_hex(info.kernels as u64);}
+            if let Err(e)=result {write_str(c" code=".as_ptr().cast());role_hex(e as u64);}
+            write_str(c"; completion_pending\n".as_ptr().cast());
+        }
         if result.is_err()
             && self.current.is_none()
             && self.device.in_flight() == 0
@@ -460,7 +473,13 @@ impl<'a> Native<'a> {
         if self.current.is_some() || self.device.in_flight() != 0 {
             return Err(Error::State);
         }
-        let round = self.compiler.queued.take().ok_or(Error::State)?;
+        let round = match self.compiler.queued.take() {
+            Some(round) => round,
+            None => {
+                let rounds = self.compiler.automatic.ok_or(Error::State)?;
+                unsafe { rounds.prepare(&self.compiler, phase, batch)? }
+            }
+        };
         if phase != round.phase || round.work != batch {
             return Err(Error::Invalid);
         }
@@ -693,6 +712,13 @@ impl<'a> Native<'a> {
         storage.initialize_context = false;
         self.compiler.storage = Some(storage);
         unsafe { self.compiler.inputs.clear_assignments() };
+        #[cfg(all(feature = "kernel", target_os = "none"))]
+        unsafe {
+            use crate::platform::envelope::{write_str,role_hex};
+            write_str(c"ROLE_NATIVE_ROUND fenced serial=".as_ptr().cast());role_hex(step.id());
+            write_str(c" published=".as_ptr().cast());role_hex(u64::from(result.is_ok() && publish));
+            write_str(c"; original_commit_and_readback\n".as_ptr().cast());
+        }
         result
     }
     pub(crate) unsafe fn restore(

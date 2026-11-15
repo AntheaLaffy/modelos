@@ -32,6 +32,7 @@ impl<'a> NativeInputs<'a> {
         }
         Ok(Self { range, cpu, pool })
     }
+    pub(super) fn range(&self) -> MappedRange<'a> { self.range }
     pub(super) fn pool(&self) -> &'a Mapping {
         self.pool
     }

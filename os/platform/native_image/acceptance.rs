@@ -4,9 +4,16 @@
 //! their own real MMU fences. No new GPU packet, Step or owner loop is invented.
 use super::resources::Resources;
 use crate::{
-    engine::model::Binding,
+    engine::model::{Binding, NativeRounds},
     gpu::{checkpoint::MappedRange, execution::Flight, page_tables::Mapping, program::Storage},
-    models::qwen3::program::StagingLayout,
+    memory::{Kind, ObjectId, Tier},
+    models::qwen3::{
+        native::{
+            model::{Forward, Layer},
+            workspace::WorkspaceLayout,
+        },
+        program::StagingLayout,
+    },
     platform::{
         gpu::{
             channels::Taken,
@@ -22,9 +29,12 @@ use core::{
     ptr,
 };
 
-// Format roles: descriptors and push/signal, not model/Request capacities.
-const MAPS: usize = 2;
+// Format roles: descriptors, push/signal and native model scratch.
+const MAPS: usize = 3;
+// An occupancy budget for initial functional execution, NOT a physical SM count.
+const SCHEDULING_BUDGET: u32 = 1;
 struct Slot {
+    object: Option<ObjectId>,
     reservation: Option<Reservation>,
     pending: Option<Pending>,
     mapped: Option<Mapped>,
@@ -60,6 +70,10 @@ pub struct Acceptance {
     mapped: usize,
     upstream: &'static [&'static Mapping],
     layout: StagingLayout,
+    workspace: WorkspaceLayout,
+    layers: *mut Layer,
+    last_rows: *mut u32,
+    forward: *mut Option<Forward<'static>>,
     binding: Option<Binding<'static>>,
     refused_channel: Option<Taken<'static>>,
     failed: Option<Error>,
@@ -84,10 +98,12 @@ impl Acceptance {
             .model()
             .native_staging_layout(registry)
             .map_err(|_| (Error::Invalid, None))?;
+        let workspace =
+            WorkspaceLayout::for_model(resources.model()).map_err(|_| (Error::Invalid, None))?;
         let depth = resources.channel_depth();
         let mut this = Self {
             metadata: None,
-            arenas: [None, None],
+            arenas: [None, None, None],
             slots: ptr::null_mut(),
             refs: ptr::null_mut(),
             flights: ptr::null_mut(),
@@ -95,6 +111,10 @@ impl Acceptance {
             mapped: 0,
             upstream,
             layout,
+            workspace,
+            layers: ptr::null_mut(),
+            last_rows: ptr::null_mut(),
+            forward: ptr::null_mut(),
             binding: None,
             refused_channel: None,
             failed: None,
@@ -103,7 +123,7 @@ impl Acceptance {
             done: false,
             started: now,
         };
-        match this.prepare(space) {
+        match this.prepare(resources, space) {
             Ok(()) => Ok(this),
             Err(e) => {
                 this.failed = Some(e);
@@ -111,7 +131,11 @@ impl Acceptance {
             }
         }
     }
-    unsafe fn prepare(&mut self, space: &mut Space<'_>) -> Result<()> {
+    unsafe fn prepare(
+        &mut self,
+        resources: &Resources<'static>,
+        space: &mut Space<'_>,
+    ) -> Result<()> {
         let (slots, end) = place(0, MAPS, size_of::<Slot>(), align_of::<Slot>())?;
         let (refs, end) = place(
             end,
@@ -123,6 +147,25 @@ impl Acceptance {
             align_of::<&Mapping>(),
         )?;
         let (flights, end) = place(end, self.depth, size_of::<Flight>(), align_of::<Flight>())?;
+        let facts = resources.model().facts();
+        let (layers, end) = place(
+            end,
+            facts.layers as usize,
+            size_of::<Layer>(),
+            align_of::<Layer>(),
+        )?;
+        let (last, end) = place(
+            end,
+            facts.batch as usize,
+            size_of::<u32>(),
+            align_of::<u32>(),
+        )?;
+        let (forward, end) = place(
+            end,
+            1,
+            size_of::<Option<Forward>>(),
+            align_of::<Option<Forward>>(),
+        )?;
         self.metadata = Some(
             RamBuffer::allocate(
                 4,
@@ -135,8 +178,30 @@ impl Acceptance {
         self.slots = cpu.add(slots).cast();
         self.refs = cpu.add(refs).cast();
         self.flights = cpu.add(flights).cast();
+        self.layers = cpu.add(layers).cast();
+        self.last_rows = cpu.add(last).cast();
+        self.forward = cpu.add(forward).cast();
+        self.forward.write(None);
+        for i in 0..facts.layers {
+            let l = resources.model().layer(i).map_err(|_| Error::Invalid)?;
+            let (k, v) = resources.kv_layer(i)?;
+            self.layers.add(i as usize).write(Layer {
+                input_norm: l.input_norm.address,
+                qkv_weight: l.qkv.address,
+                q_norm: l.query_norm.address,
+                k_norm: l.key_norm.address,
+                k,
+                v,
+                output_weight: l.output.address,
+                post_norm: l.output_norm.address,
+                gate_up_weight: l.gate_up.address,
+                down_weight: l.down.address,
+            });
+        }
+        ptr::write_bytes(self.last_rows, 0, facts.batch as usize);
         for i in 0..MAPS {
             self.slots.add(i).write(Slot {
+                object: None,
                 reservation: None,
                 pending: None,
                 mapped: None,
@@ -155,6 +220,7 @@ impl Acceptance {
             let bytes = pages(bytes)?;
             let ram = RamBuffer::allocate(4, bytes as u64, 4096).map_err(|_| Error::Capacity)?;
             self.arenas[i] = Some(ram);
+            (*self.slots.add(i)).object = Some(self.arenas[i].as_ref().unwrap().object());
             ptr::write_bytes(self.arenas[i].as_ref().unwrap().pointer(), 0, bytes);
             // Store the charged Object before any fallible VA/MMU operation.
             (*self.slots.add(i)).reservation =
@@ -163,6 +229,24 @@ impl Acceptance {
                     Error::Capacity
                 })?);
         }
+        let bytes = self
+            .workspace
+            .bytes
+            .checked_add((2 << 20) - 1)
+            .map(|n| n & !((2 << 20) - 1))
+            .ok_or(Error::Capacity)?;
+        (*self.slots.add(2)).object = Some(
+            space
+                .allocate(Kind::Tensor, Tier::Vram, bytes, 2 << 20)
+                .map_err(|e| {
+                    self.mmu_error = Some(e);
+                    Error::Capacity
+                })?,
+        );
+        (*self.slots.add(2)).reservation = Some(space.reserve(bytes, 2 << 20).map_err(|e| {
+            self.mmu_error = Some(e);
+            Error::Capacity
+        })?);
         Ok(())
     }
     unsafe fn mapping(&self, i: usize) -> Result<&'static Mapping> {
@@ -225,13 +309,7 @@ impl Acceptance {
                 }
             } else {
                 let r = slot.reservation.take().ok_or(Error::State)?;
-                match space.map(
-                    self.arenas[self.mapped]
-                        .as_ref()
-                        .ok_or(Error::State)?
-                        .object(),
-                    r,
-                ) {
+                match space.map(slot.object.ok_or(Error::State)?, r) {
                     Ok(p) => slot.pending = Some(p),
                     Err((e, r)) => {
                         slot.reservation = Some(r);
@@ -282,6 +360,21 @@ impl Acceptance {
         // CPU writes to these exact SYS-coherent aliases precede GPPut. No GPU
         // descriptor upload or completion is inferred from zero-filled memory.
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
+        let rounds = NativeRounds::after_mapping(
+            resources.model(),
+            resources.registry()?,
+            MappedRange::new(self.mapping(2)?, 0, self.workspace.bytes)
+                .map_err(|_| Error::Invalid)?,
+            core::slice::from_raw_parts(self.layers, resources.model().facts().layers as usize),
+            resources.native_inputs()?,
+            &*self.forward.cast::<UnsafeCell<Option<Forward>>>(),
+            core::slice::from_raw_parts_mut(
+                self.last_rows,
+                resources.model().facts().batch as usize,
+            ),
+            resources.kv_slots(),
+            SCHEDULING_BUDGET,
+        )?;
         let readback = resources.take_readback()?;
         let inputs = resources.take_inputs()?;
         let Taken {
@@ -311,6 +404,13 @@ impl Acceptance {
                 return Err(e);
             }
         };
+        let binding = match binding.with_native_rounds(rounds) {
+            Ok(b) => b,
+            Err((e, b)) => {
+                self.binding = Some(b);
+                return Err(e);
+            }
+        };
         match crate::engine::owner::bind_image_activation(
             self.instance,
             binding,
@@ -329,6 +429,10 @@ impl Acceptance {
     /// Exact charged command extent, not an executed model Program.
     pub fn layout(&self) -> StagingLayout {
         self.layout
+    }
+    /// Logical scratch extent covered by this activation's actual Mapping.
+    pub fn workspace_bytes(&self) -> u64 {
+        self.workspace.bytes
     }
     pub fn instance(&self) -> u64 {
         self.instance

@@ -65,7 +65,7 @@ fn staging<'a>(
         initialize_context: true,
     }
 }
-fn actual(counts: &[u32], sample: bool) {
+fn actual(counts: &[u32], sample: bool, automatic: bool) {
     let (h, d, data) =
         current("/workspaces/modelos/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin");
     let directory = h.bind(&d).unwrap();
@@ -600,6 +600,14 @@ fn actual(counts: &[u32], sample: bool) {
         .unwrap()
         .named(model.name().unwrap())
         .unwrap();
+    let generated_forward = UnsafeCell::new(None);
+    let mut generated_last = vec![0;facts.batch as usize];
+    let binding = if automatic {
+        let rounds = unsafe { modelos_core::engine::model::NativeRounds::after_mapping(
+            &model, registry, MappedRange::new(&work_map,0,work_map.bytes()).unwrap(),
+            &layers, &native_inputs, &generated_forward, &mut generated_last, kv_slots as u32, 1) }.unwrap();
+        binding.with_native_rounds(rounds).ok().unwrap()
+    } else { binding };
     let round = modelos_core::engine::model::Round {
         phase: if phase == 1 {
             modelos_core::Phase::Decode
@@ -614,7 +622,18 @@ fn actual(counts: &[u32], sample: bool) {
             inputs: &native_inputs,
         },
     };
-    model_owner::drive(binding, image, round, kernels, &signal, &token_cells);
+    if automatic {
+        model_owner::drive_automatic(binding,image,round,&signal,&token_cells);
+        let f=unsafe{(&*generated_forward.get()).as_ref().unwrap()};
+        assert_eq!((f.rows,f.outputs,f.phase,f.decode_rows,f.device_cores),(1,1,1,0,1));
+        assert_eq!(f.layers.len(),facts.layers as usize);
+        // The actual serializer consumed generated token17 at position128,
+        // while the prior canonical Commit had consumed only the known prompt.
+        let layout=qwen3::native::metadata::Layout::for_work(&[Work{position:128,count:1,token:17,..work[0]}],1).unwrap();
+        let wide=|offset:u64|u64::from_le_bytes((0..8).map(|i|unsafe{*input_cells[(offset+i) as usize].get()}).collect::<Vec<_>>().try_into().unwrap());
+        assert_eq!((wide(layout.ids),wide(layout.positions),wide(layout.slots)),(17,128,129));
+    } else {model_owner::drive(binding, image, round, kernels, &signal, &token_cells);}
+    if !automatic {
     // The first active CB0 belongs to the original embedding (bank offset0).
     // Decode its REAL Image parameter base, rather than searching stale padding
     // for an address. Its TensorInfo input must name the newly prepared buffer.
@@ -665,6 +684,7 @@ fn actual(counts: &[u32], sample: bool) {
     kv_pool.retire(&mut owner.memory).ok().unwrap();
     owner.retire(input_map);
     owner.retire(token_map);
+    }
     owner.retire(prompt_map);
     drop(entries);
     drop(functions);
@@ -683,7 +703,7 @@ fn actual(counts: &[u32], sample: bool) {
 fn run(counts: Vec<u32>, sample: bool) {
     std::thread::Builder::new()
         .stack_size(16 << 20)
-        .spawn(move || actual(&counts, sample))
+        .spawn(move || actual(&counts, sample, false))
         .unwrap()
         .join()
         .unwrap();
@@ -711,4 +731,7 @@ fn actual_native_continuation4097() {
 }
 
 #[test]
-fn actual_native_single_prefill128() { run(vec![128], true); }
+fn actual_native_single_prefill128() {
+    std::thread::Builder::new().stack_size(16 << 20)
+        .spawn(||actual(&[128],true,true)).unwrap().join().unwrap();
+}

@@ -801,6 +801,11 @@ mod kernel_entry {
                                 puts(c" push_words=");
                                 envelope::role_hex(a.layout().push_words as u64);
                                 puts(c"; context_and_model_execution_pending\n");
+                                puts(c"ROLE_NATIVE_ROUNDS work_data_ready instance=");
+                                envelope::role_hex(a.instance());
+                                puts(c" workspace_bytes=");
+                                envelope::role_hex(a.workspace_bytes());
+                                puts(c" scheduling_budget=0000000000000001; model_execution_pending\n");
                             }
                             Ok(false) => {}
                             Err(e) => {

@@ -46,3 +46,5 @@ pub fn dimensions(image: &super::Model<'_>) -> Result<vllm_linear::Dimensions> {
 
 /// Known-input and Memory-reserved KV token metadata for the native family.
 pub mod metadata;
+/// Owner-bound inference scratch and current-round argument construction.
+pub mod workspace;

@@ -77,7 +77,7 @@ pub fn drive_with_rejected<'a>(
         && round.work.iter().all(|w| w.position == 0)
     {
         assert!(rejected.is_empty());
-        drive_instance(binding, image, round, signal, tokens);
+        drive_instance(binding, image, round, signal, tokens, false);
         return;
     }
     let mut arena: Vec<Work> = vec![round.work[0]; image.bounds().max_batch];
@@ -332,6 +332,7 @@ fn drive_instance<'a>(
     round: Round<'a>,
     signal: &UnsafeCell<u32>,
     tokens: &[UnsafeCell<i64>],
+    automatic: bool,
 ) {
     use modelos_core::{
         Admission, Instance, InstanceState, InstanceWorkspace, InstanceWorkspaceLayout, Policy,
@@ -385,7 +386,7 @@ fn drive_instance<'a>(
                     session: 41,
                     sharing_scope: 0,
                     request: w.request,
-                    output: 1,
+                    output: if automatic {2} else {1},
                     first_deadline: 100,
                     token_interval: 1,
                 },
@@ -396,7 +397,7 @@ fn drive_instance<'a>(
         prompt.fill(0); // reserve owns the earlier known input.
         handles.push(handle);
     }
-    unsafe { instance.queue_model_round(round) }.unwrap();
+    if !automatic {unsafe { instance.queue_model_round(round) }.unwrap();}
     assert_eq!(instance.submit_step(), Ok(true));
     assert_eq!(
         unsafe { instance.queue_model_round(round) },
@@ -414,8 +415,22 @@ fn drive_instance<'a>(
         let event = event.unwrap();
         assert_eq!(event.handle, handles[i]);
         assert_eq!(event.token, 17 + i as u32);
-        assert!(event.terminal && !event.cancelled);
+        assert_eq!(event.terminal, !automatic);
+        assert!(!event.cancelled);
         assert_eq!(event.sequence, 1);
+    }
+    if automatic {
+        assert_eq!(round.work.len(),1);
+        instance.acknowledge(41,handles[0],100).unwrap();
+        // No queue_model_round call: the original owner builds the next data
+        // from normalized scheduler Work and the just committed private KV.
+        assert_eq!(instance.submit_step(),Ok(true));
+        assert_eq!(instance.poll_step(&mut events),Ok(None));
+        unsafe {std::ptr::write_volatile(tokens[0].get(),18);std::ptr::write_volatile(signal.get(),91);}
+        assert_eq!(instance.poll_step(&mut events),Ok(Some(1)));
+        let e=events[0].unwrap();assert_eq!((e.token,e.sequence,e.terminal,e.cancelled),(18,2,true,false));
+    }
+    for i in 0..handles.len() {
         instance.acknowledge(41, handles[i], 101).unwrap();
         assert_eq!(instance.accounting().live, (handles.len() - i) as u64);
         instance.acknowledge(41, handles[i], 102).unwrap();
@@ -427,4 +442,9 @@ fn drive_instance<'a>(
     println!("actual Instance admission/scheduler/native Step/events/two acknowledgements/retire: Image-key{} batch{} quantum{}; CPU-emulated device",identity.layout,round.work.len(),quantum);
     drop(instance);
     drop(backing);
+}
+
+/// The exact Instance path, with no queued captured shape/argument Round.
+pub fn drive_automatic<'a>(binding:Binding<'a>,image:Image,round:Round<'a>,signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>]) {
+    drive_instance(binding,image,round,signal,tokens,true);
 }
