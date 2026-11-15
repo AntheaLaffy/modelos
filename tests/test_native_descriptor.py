@@ -47,9 +47,8 @@ class NativeDescriptor(unittest.TestCase):
         build=Path('/workspaces/core/mtp-build/cpu-tests');build.mkdir(parents=True,exist_ok=True)
         cls.temporary = tempfile.TemporaryDirectory(dir=build)
         cls.root = Path(cls.temporary.name)
-        cls.decoder=build/'native-image-decode'
-        subprocess.run(['rustc','--edition=2021','-Awarnings',
-                        'tests/native_image.rs','-o',str(cls.decoder)],check=True)
+        cls.decoder=Path('/workspaces/core/mtp-build/cargo/debug/examples/native-image-decoder')
+        subprocess.run(['cargo','build','--manifest-path','os/Cargo.toml','--example','native-image-decoder'],check=True)
 
     @classmethod
     def tearDownClass(cls):

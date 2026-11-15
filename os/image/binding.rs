@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: MIT
-//! Per-Instance views borrow the actual fenced mapping records. Image offsets
+//! Per-Instance views borrow actual non-Copy, MMU-fenced Mapping owners. Image offsets
 //! never become GPU addresses by adding an unchecked canonical bank alias.
 use super::{FileRange, NativeDirectory, Tensor};
-use crate::memory::ObjectId;
-use crate::gpu::mapping::MappingView;
+use crate::gpu::page_tables::Mapping;
 /// The owner retains this exact Object generation and its mapping through the
 /// last Step using the binding. A Move/unmap requires ending that borrow first.
 pub struct MappedPart<'a> {
     pub source: FileRange,
-    pub mapping: &'a MappingView,
+    pub mapping: &'a Mapping,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct BoundTensor<'a> { pub source: Tensor<'a>, pub address: u64 }
@@ -21,20 +20,21 @@ impl<'a> NativeBinding<'a> {
         if parts.is_empty() { return Err(-22); }
         for (i, p) in parts.iter().enumerate() {
             let m = p.mapping;
-            let ObjectId { namespace, generation, .. } = m.object;
-            if namespace == 0 || generation == 0 || m.ticket == 0 || m.va == 0
-                || !m.granule.is_power_of_two() || m.va % m.granule != 0
-                || m.bytes == 0 || m.bytes % m.granule != 0
-                || p.source.bytes == 0 || p.source.bytes > m.bytes
+            let object = m.object();
+            let (namespace,generation) = (object.namespace,object.generation);
+            if namespace == 0 || generation == 0
+                || !m.granule_bytes().is_power_of_two() || m.virtual_address() % m.granule_bytes() != 0
+                || m.bytes() == 0 || m.bytes() % 4096 != 0
+                || p.source.bytes == 0 || p.source.bytes > m.bytes()
                 || p.source.offset.checked_add(p.source.bytes).is_none()
-                || m.va.checked_add(m.bytes).is_none() { return Err(-22); }
+                || m.virtual_address().checked_add(m.bytes()).is_none() { return Err(-22); }
             for previous in &parts[..i] {
                 let q = previous.source;
                 if p.source.offset < q.offset + q.bytes && q.offset < p.source.offset + p.source.bytes {
                     return Err(-22);
                 }
                 let n = previous.mapping;
-                if m.va < n.va + n.bytes && n.va < m.va + m.bytes { return Err(-22); }
+                if m.virtual_address() < n.virtual_address() + n.bytes() && n.virtual_address() < m.virtual_address() + m.bytes() { return Err(-22); }
             }
         }
         let binding = Self { directory, parts };
@@ -52,7 +52,7 @@ impl<'a> NativeBinding<'a> {
         while at < end {
             let part = self.parts.iter().find(|p| p.source.offset <= at
                 && at - p.source.offset < p.source.bytes).ok_or(-22)?;
-            let va = part.mapping.va.checked_add(at - part.source.offset).ok_or(-22)?;
+            let va = part.mapping.virtual_address().checked_add(at - part.source.offset).ok_or(-22)?;
             let first = *address.get_or_insert(va);
             if va.checked_sub(first) != Some(at - source.offset) { return Err(-22); }
             at = end.min(part.source.offset + part.source.bytes);

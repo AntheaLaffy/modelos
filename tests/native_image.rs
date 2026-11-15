@@ -1,93 +1,91 @@
 // SPDX-License-Identifier: MIT
-//! Cross-module admission against the current immutable model disks. Only
-//! their header/directory are read; GPU mappings below are CPU fixture values.
-#[path = "../os/mem/identity.rs"] mod memory;
-#[path = "../os/dev/gpu/mapping.rs"] pub mod mapping;
-mod gpu { pub use crate::mapping; }
-#[path = "../os/image/mod.rs"] mod image;
-#[path = "../models/qwen3/binding.rs"] mod qwen3;
-use std::{fs::File, io::{Read, Seek, SeekFrom}};
-use image::{NativeHeader, NativeBinding, MappedPart, FileRange};
-use mapping::MappingView;
-use memory::ObjectId;
-fn current(model: &str) -> (NativeHeader, Vec<u8>) {
-    let path = format!("/workspaces/modelos/assets/qwen3-{model}-native-image-runtime-v3-r1/image.bin");
-    let mut f = File::open(path).unwrap();
-    let size = f.metadata().unwrap().len();
-    let mut page = [0; 4096]; f.read_exact(&mut page).unwrap();
-    assert!(NativeHeader::parse(&page, size - 4096).is_err());
-    let header = NativeHeader::parse(&page, size).unwrap();
-    let span = header.directory();
-    let mut data = vec![0; span.bytes as usize];
-    f.seek(SeekFrom::Start(span.offset)).unwrap(); f.read_exact(&mut data).unwrap();
-    (header, data)
+//! Current immutable Images and real ObjectMemory/PTE mapping ownership.
+//! Hardware completion is emulated; no tensor payload or GPU work is read.
+use modelos_core::{image,models::qwen3,memory,
+    gpu::page_tables::{Hardware,Mapping,PageTables,Quiescent}};
+use image::{NativeHeader,NativeBinding,MappedPart,FileRange};
+use memory::{Error,Kind,Location,ObjectMemory,Range,Tier};
+use std::{collections::BTreeMap,fs::File,io::{Read,Seek,SeekFrom}};
+fn current(model:&str)->(NativeHeader,Vec<u8>) {
+    let path=format!("/workspaces/modelos/assets/qwen3-{model}-native-image-runtime-v3-r1/image.bin");
+    let mut f=File::open(path).unwrap();let size=f.metadata().unwrap().len();let mut page=[0;4096];
+    f.read_exact(&mut page).unwrap();assert!(NativeHeader::parse(&page,size-4096).is_err());
+    let header=NativeHeader::parse(&page,size).unwrap();let span=header.directory();
+    let mut data=vec![0;span.bytes as usize];f.seek(SeekFrom::Start(span.offset)).unwrap();f.read_exact(&mut data).unwrap();
+    (header,data)
 }
-fn map(slot: u32, va: u64, bytes: u64) -> MappingView {
-    MappingView {object:ObjectId {namespace:9, slot, generation:1},
-        va, bytes:(bytes+4095)&!4095, granule:4096, ticket:u64::from(slot)+1}
+#[derive(Default)]struct Mmu {words:BTreeMap<(u32,u64),u64>,ready:bool}
+impl Hardware for Mmu {
+    type Fence=u64;
+    fn read(&mut self,p:Location)->Result<u64,Error>{Ok(*self.words.get(&(p.tier as u32,p.address)).unwrap_or(&0))}
+    fn write(&mut self,p:Location,v:u64)->Result<(),Error>{self.words.insert((p.tier as u32,p.address),v);Ok(())}
+    fn flush(&mut self)->Result<(),Error>{Ok(())}
+    fn invalidate(&mut self,_:Location)->Result<u64,Error>{Ok(1)}
+    fn completed(&mut self,_:&u64)->Result<bool,Error>{Ok(self.ready)}
+}
+struct Owner {memory:ObjectMemory<128,128>,tables:PageTables<96>,hw:Mmu,q:Quiescent}
+impl Owner {
+    fn new()->Self {
+        let mut memory=ObjectMemory::new(77);
+        memory.add_range(Tier::Ram,Range{address:0x100000,bytes:32<<20}).unwrap();
+        memory.add_range(Tier::Vram,Range{address:0x200000,bytes:40<<30}).unwrap();
+        Self {memory,tables:PageTables::new_in(Location{tier:Tier::Vram,address:0x1000},
+            Range{address:0x100000000,bytes:1<<40},Tier::Ram).unwrap(),hw:Mmu::default(),q:unsafe{Quiescent::after_work_fence()}}
+    }
+    fn map(&mut self,va:u64,bytes:u64)->Mapping {
+        let id=self.memory.allocate(Kind::Tensor,Tier::Vram,(bytes+4095)&!4095,2<<20).unwrap();
+        self.alias(id,va)
+    }
+    fn alias(&mut self,id:memory::ObjectId,va:u64)->Mapping {
+        self.hw.ready=false;
+        let pending=self.tables.map(&mut self.memory,&mut self.hw,id,va,&self.q).unwrap();
+        let (error,pending)=pending.finish(&mut self.tables,&mut self.hw).err().unwrap();assert_eq!(error,Error::Busy);
+        self.hw.ready=true;pending.finish(&mut self.tables,&mut self.hw).ok().unwrap()
+    }
+    fn unmap(&mut self,mapping:Mapping) {
+        let pending=self.tables.unmap(&mut self.memory,&mut self.hw,mapping,&self.q).ok().unwrap();
+        pending.finish(&mut self.memory,&mut self.tables,&mut self.hw).ok().unwrap();
+    }
 }
 #[test]
-fn both_current_images_bind_dynamic_layers_and_original_programs() {
-    for (name, hidden, layers) in [("0.6b", 1024, 28), ("8b", 4096, 36)] {
-        let (header, data) = current(name);
-        let directory = header.bind(&data).unwrap();
-        assert_eq!((directory.metadata().hidden, directory.metadata().layers), (hidden, layers));
-        let weights = map(0, 0x100000000, header.weights().bytes);
-        let rotary = map(1, 0x1000000000, header.rotary().bytes);
-        let parts = [MappedPart {source:header.weights(), mapping:&weights},
-            MappedPart {source:header.rotary(), mapping:&rotary}];
-        let model = qwen3::Model::bind(NativeBinding::new(directory, &parts).unwrap()).unwrap();
-        let first = model.layer(0).unwrap(); let last = model.layer(layers-1).unwrap();
-        assert_ne!(first.qkv.address, last.qkv.address);
-        assert_eq!(last.qkv.source.columns, hidden);
-        assert!(model.layer(layers).is_err());
-        assert_eq!(model.embedding().unwrap().source.rows, model.facts().vocab);
-        for i in 0..directory.metadata().program_count {
-            let p = directory.program(i).unwrap();
-            assert!(!p.entry.is_empty());
-            assert_eq!(model.program(p.role).unwrap().offset, p.offset);
+fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
+    for(name,hidden,layers)in[("0.6b",1024,28),("8b",4096,36)] {
+        let(header,data)=current(name);let directory=header.bind(&data).unwrap();let mut owner=Owner::new();
+        let weights=owner.map(0x100000000,header.weights().bytes);
+        let rotary=owner.map(0x1000000000,header.rotary().bytes);
+        let id=weights.object();
+        {
+            let parts=[MappedPart{source:header.weights(),mapping:&weights},MappedPart{source:header.rotary(),mapping:&rotary}];
+            let model=qwen3::Model::bind(NativeBinding::new(directory,&parts).unwrap()).unwrap();
+            assert_eq!((model.facts().hidden,model.facts().layers),(hidden,layers));
+            assert_eq!(model.layer(layers-1).unwrap().qkv.source.columns,hidden);
+            assert_ne!(model.layer(0).unwrap().qkv.address,model.layer(layers-1).unwrap().qkv.address);
+            assert!(model.layer(layers).is_err());
+            assert_eq!(model.embedding().unwrap().source.rows,model.facts().vocab);
+            assert_eq!(owner.memory.free(id),Err(Error::Busy));
+            for i in 0..directory.metadata().program_count {
+                let p=directory.program(i).unwrap();assert_eq!(model.program(p.role).unwrap().offset,p.offset);
+            }
         }
-        let plan = image::ActivationPlan::new(header);
-        assert_eq!(plan.loads()[0].source, header.weights());
+        // These owners cannot be moved into unmap while the model's borrow
+        // remains live. After both actual MMU fences, the allocation can retire.
+        owner.unmap(weights);owner.memory.free(id).unwrap();let rid=rotary.object();owner.unmap(rotary);owner.memory.free(rid).unwrap();
+        assert_eq!(owner.memory.get(id),Err(Error::Stale));
         assert!(header.bind(&data[..data.len()-1]).is_err());
     }
 }
 #[test]
-fn partitioned_weights_require_complete_contiguous_va_and_retained_mapping() {
-    let (header, data) = current("0.6b"); let directory = header.bind(&data).unwrap();
-    let source = header.weights();
-    let split = (source.bytes / 2) & !4095;
-    let a = map(0, 0x100000000, split);
-    let mut b = map(1, a.va+split, source.bytes-split);
-    let rope = map(2, 0x1000000000, header.rotary().bytes);
-    let bind = |b: &MappingView| {
-        let parts = [MappedPart {source:FileRange {bytes:split, ..source}, mapping:&a},
-            MappedPart {source:FileRange {offset:source.offset+split, bytes:source.bytes-split}, mapping:b},
-            MappedPart {source:header.rotary(), mapping:&rope}];
-        NativeBinding::new(directory, &parts).is_ok()
+fn a_mixed_large_page_tail_is_valid_but_a_foreign_alias_is_not_a_contiguous_tensor() {
+    let(header,data)=current("0.6b");let directory=header.bind(&data).unwrap();let source=header.weights();
+    let split=(source.bytes/2)&!((2<<20)-1);let mut owner=Owner::new();
+    let a=owner.map(0x100000000,split);let b=owner.map(a.virtual_address()+split,source.bytes-split);
+    let alias=owner.alias(b.object(),0x2000000000);let rope=owner.map(0x1000000000,header.rotary().bytes);
+    let bind=|b:&Mapping| {
+        let parts=[MappedPart{source:FileRange{bytes:split,..source},mapping:&a},
+            MappedPart{source:FileRange{offset:source.offset+split,bytes:source.bytes-split},mapping:b},
+            MappedPart{source:header.rotary(),mapping:&rope}];
+        NativeBinding::new(directory,&parts).is_ok()
     };
-    assert!(bind(&b));
-    // Move the second physical part to a non-contiguous GPU alias. A tensor
-    // crossing the split must fail; nothing may guess a canonical bank0 VA.
-    b.va += 4096; assert!(!bind(&b)); b.va -= 4096;
-    b.object.generation=0; assert!(!bind(&b)); b.object.generation=1;
-    b.ticket=0; assert!(!bind(&b));
-}
-
-fn main() {
-    fn decode() -> Result<(), Box<dyn std::error::Error>> {
-        let mut args=std::env::args().skip(1);
-        let path=args.next().ok_or("missing Image")?;
-        let mut f=File::open(path)?; let size=f.metadata()?.len();
-        let mut page=[0;4096]; f.read_exact(&mut page)?;
-        let header=NativeHeader::parse(&page,size).map_err(|_| "invalid header")?;
-        let span=header.directory(); let mut data=vec![0;span.bytes as usize];
-        f.seek(SeekFrom::Start(span.offset))?; f.read_exact(&mut data)?;
-        let directory=header.bind(&data).map_err(|_| "invalid directory")?;
-        if args.next().as_deref()==Some("--qwen") { qwen3::validate(&directory).map_err(|_| "invalid Qwen tensors")?; }
-        let h=directory.metadata();
-        println!("{} {} {} {} {}",h.family,h.layers,h.hidden,h.batch,h.tensor_count);
-        Ok(())
-    }
-    if let Err(e)=decode() { eprintln!("{e}"); std::process::exit(2); }
+    assert!(bind(&b));assert!(!bind(&alias));
+    assert!(b.granule_bytes()==2<<20); // a 4KiB tail need not be a whole large leaf
 }

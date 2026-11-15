@@ -34,3 +34,11 @@ path = "../tests/core/image_moves.rs"
 [[example]]
 name = "flash-image-decoder"
 path = "../tests/flash_image.rs"
+
+[[test]]
+name = "native_image"
+path = "../tests/native_image.rs"
+
+[[example]]
+name = "native-image-decoder"
+path = "../tests/native_decode.rs"
