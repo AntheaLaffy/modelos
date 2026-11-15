@@ -131,6 +131,13 @@ def worker(job):
                 deadline=time.monotonic()+config['deadline'];observed=None
                 while time.monotonic()<deadline:
                     log=(job/'guest/eval-boot.log').read_text(errors='replace')
+                    # A stage-boundary observation, once, without a timeout
+                    # threshold or another boot. Keep CPU states if the owner
+                    # never gets as far as the NVMe/HTTP failure collector.
+                    if 'ROLE_READY cores started' in log and 'ROLE_NVME_READY' not in log and 'after_cores' not in result:
+                        result['after_cores'] = dict(
+                            registers=vm.qmp('human-monitor-command',{'command-line':'info registers'}),
+                            cpus=vm.qmp('human-monitor-command',{'command-line':'info cpus'}))
                     if 'ROLE_EXCEPTION' in log or 'ROLE_PANIC' in log:raise RuntimeError('Rust guest fault; see retained serial log')
                     if vm.poll()is not None:raise RuntimeError('Guest exited before first HTTP response')
                     if any(marker in log for marker in config['failures']):
@@ -157,6 +164,8 @@ def worker(job):
                     time.sleep(.05)
                 if config.get('native_request'):
                     if not all(marker in log for marker in config['requires']):
+                        result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
+                        result['cpus']=vm.qmp('human-monitor-command',{'command-line':'info cpus'})
                         raise RuntimeError('No model request before actual round-data readiness')
                     from eval.native_request import run as request_check
                     result['native_request']=request_check(vm,job,config['native_request'],deadline)
