@@ -193,15 +193,22 @@ mod kernel_entry {
         }
         // Bootstrap initialization shares the SAME owner passes with the
         // control plane. No second queue/worker loop blocks HTTP while loading.
-        let mut initialization = if boot.failed.is_none() {
-            system
-                .as_mut()
-                .and_then(|system| system.take_parts(u32::MAX).ok())
-                .map(|parts| crate::platform::system::Initialize::new(parts, 1))
-        } else {
-            None
-        };
-        let mut payloads_done = false;
+        let mut initialization = None;
+        let mut payloads_done = boot.failed.is_some();
+        if !payloads_done {
+            match system.as_mut().unwrap().take_parts(u32::MAX) {
+                Ok(parts) => {
+                    initialization = Some(crate::platform::system::Initialize::new(parts, 1))
+                }
+                Err(code) => {
+                    payloads_done = true;
+                    boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_BOOT_PAYLOADS handoff_error=");
+                    envelope::role_hex((-code) as u64);
+                    puts(c"\n");
+                }
+            }
+        }
         let mut restore = None;
         let mut restore_done = false;
         loop {
@@ -257,10 +264,14 @@ mod kernel_entry {
                             puts(c"\n");
                         }
                     },
-                    Some(Err(_)) => {
+                    Some(Err((_, owner))) => {
                         restore_done = true;
                         boot.fail(envelope::role_now_ns());
-                        puts(c"ROLE_GPU_BOOTSTRAP unavailable_or_prepare_error; owners_retained\n");
+                        if owner.gpu_absent() {
+                            puts(c"ROLE_GPU_BOOTSTRAP not_present; control_plane_only\n");
+                        } else {
+                            puts(c"ROLE_GPU_BOOTSTRAP prepare_error; owners_retained\n");
+                        }
                     }
                     None => {}
                 }

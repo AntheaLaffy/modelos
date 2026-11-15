@@ -61,9 +61,11 @@ impl Claim {
             claim: None,
         };
         let facts = program.hardware().ok_or_else(|| before(Error::Missing))?;
-        if pci::config_read(facts.bdf(), 0) != facts.identity()
-            || (pci::config_byte(facts.bdf(), 0x0e) & 0x7f) != 0
-        {
+        let actual = pci::config_read(facts.bdf(), 0);
+        if actual as u16 == 0xffff {
+            return Err(before(Error::Missing));
+        }
+        if actual != facts.identity() || (pci::config_byte(facts.bdf(), 0x0e) & 0x7f) != 0 {
             return Err(before(Error::Invalid));
         }
         CLAIMED

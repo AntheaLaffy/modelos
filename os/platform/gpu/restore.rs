@@ -213,6 +213,13 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
         step.post_ready(&mut [executor])?;
         Ok(false)
     }
+    /// Only actual PCI absence before any claim distinguishes a no-GPU boot.
+    /// A bad identity, failed map or missing clock cannot be called absent.
+    pub fn gpu_absent(&self) -> bool {
+        self.claim_failure
+            .as_ref()
+            .is_some_and(|f| f.claim.is_none() && f.error == crate::gpu::Error::Missing)
+    }
     /// Exact completed bootstrap, for the SAME GSP/channel/model resource owner.
     /// Neither its presence nor domain metadata means model weights/KV ready.
     pub fn booted(&self) -> Option<&Booted<'a, Mapped<'a>>> {
