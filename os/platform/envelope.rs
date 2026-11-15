@@ -56,6 +56,20 @@ pub fn tsc() -> u64 {
     unsafe { core::arch::x86_64::_rdtsc() }
 }
 
+/// Write one byte to the serial line, waiting for the transmitter.
+///
+/// The same line and the same wait `write_str` uses, for a caller that has
+/// bytes rather than a terminated string.
+///
+/// # Safety
+/// The serial port is the boot's own; one core writes it.
+pub unsafe fn write_byte(byte: u8) {
+    while inb(LINE_STATUS) & TRANSMIT_EMPTY == 0 {
+        core::arch::asm!("pause", options(nomem, nostack, preserves_flags));
+    }
+    outb(COM1, byte);
+}
+
 /// Write one NUL-terminated string to the serial line.
 ///
 /// # Safety
@@ -259,7 +273,7 @@ pub unsafe extern "C" fn role_memory_init() {
 ///
 /// # Safety
 /// `at` must be a kernel virtual address.
-unsafe fn physical(at: *const u8) -> u64 {
+pub(crate) unsafe fn physical(at: *const u8) -> u64 {
     extern "C" {
         static role_phys_delta: u64;
     }

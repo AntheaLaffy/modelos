@@ -157,7 +157,7 @@ pub unsafe fn map<B: Backend>(
             }
         }
     }
-    let change = (|| {
+    let change: Result<()> = (|| {
         for gb in first / GIGA..=last / GIGA {
             let (a, z) = indices(gb, first, last);
             for index in a..=z {

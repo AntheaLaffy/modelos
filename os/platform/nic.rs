@@ -15,7 +15,7 @@
 //! device's own address is that object's physical address, which is what the
 //! direct map makes reachable at `DIRECT + address`.
 
-use crate::platform::{objects, pci};
+use crate::platform::{envelope::physical, objects, pci};
 
 /// Ring entries per queue. The device may offer more; the C driver capped at
 /// this, and every extra entry is a 2 KiB buffer held forever.
