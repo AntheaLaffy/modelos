@@ -42,6 +42,9 @@ def local_timing_copy(source, writable=False):
         with source.open("rb") as image:
             if image.read(8) in (b"MOSNAT01", b"MOSFLC01", b"MOSGPU01"):
                 return source
+            image.seek(512)
+            if image.read(8)==b"EFI PART":
+                return source # the one canonical boot/model GPT, never a copy.
     if not source.is_relative_to(paths["workspace"]):
         return source
     base=paths["local_timing"]/("writable" if writable else "inputs")

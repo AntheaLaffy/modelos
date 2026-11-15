@@ -14,3 +14,9 @@ Run the touched metadata checks in `tests/`, including
 measurements remain under `results/` and the Workspace evidence directories;
 they do not qualify the new Rust runtime. Remaining packaging tools will move
 into the target layout as their actual callers are replaced.
+
+Canonical builds now publish one bootable GPT/ESP containing the existing
+EFI kernel and MOSGPU01 payload. Raw MOSGPU01 is only an unpublished transient
+writer input; it is removed before publication. Jobs reference this same
+bootable disk without another per-job ESP. Tests preserve the raw-writer API
+for metadata fixtures; it is not a second active canonical boot path.

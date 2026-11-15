@@ -15,7 +15,7 @@ ESP_START = 2048
 ESP_SECTORS = 262144  # Minimum 128 MiB; grow for the actual EFI application.
 
 
-def prepare(kernel, output, image=None):
+def prepare(kernel, output, image=None, *, metadata=None):
     kernel, output = Path(kernel), Path(output)
     if not kernel.is_file():
         raise ValueError('Expected the one EFI-stub bzImage')
@@ -78,6 +78,9 @@ def prepare(kernel, output, image=None):
                 stream.seek(image_start * 512)
                 with Path(image).open('rb') as source:
                     shutil.copyfileobj(source, stream)
+    if metadata is not None:
+        metadata.update(boot_format="uefi-gpt",payload_offset=image_start*512,
+                        payload_bytes=payload_sectors*512,firmware_disk_bytes=sectors*512)
     return output
 
 

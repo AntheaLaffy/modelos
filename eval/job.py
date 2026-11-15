@@ -1058,7 +1058,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             disk = Path(build["disk"]).resolve()
             frozen = Path(snapshot_file(disk, owned_storage / "image.raw", immutable=True))
             build = dict(build, disk=str(frozen), source_disk=str(disk), kernel=str(job / "bzImage"))
-            if uefi:
+            if uefi and build.get("boot_format")!="uefi-gpt":
                 from serve.image.esp import prepare
                 boot_disk = prepare(job / "bzImage", owned_storage / "uefi.raw", frozen)
                 build = dict(build, raw_disk=str(frozen), disk=str(boot_disk))

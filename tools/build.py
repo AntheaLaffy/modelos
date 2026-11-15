@@ -118,9 +118,13 @@ def image(build,inputs,rows,tokenizer,graphs):
     high=max(occupied)
     required=required_memory_mib(high,inputs.get("role_memory_mib"))
     disk=prepare(build,paths["images"],segments,arenas,external_natives=native,
-        external_graphs=graphs)
+        external_graphs=graphs,kernel=build/"arch/x86/boot/bzImage")
     cleanup=retire_superseded(build,output_locked=True)
-    return dict(disk=str(disk),model_disks=disks,required_memory_mib=required,
+    published=json.loads((build/"image.json").read_text())
+    return dict(disk=str(disk),boot_format=published["boot_format"],
+        system_payload_offset=published["payload_offset"],
+        system_payload_bytes=published["payload_bytes"],
+        model_disks=disks,required_memory_mib=required,
         boot_physical_end=high,image_cleanup=cleanup,bringup_component=boot)
 
 

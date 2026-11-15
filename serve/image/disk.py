@@ -13,7 +13,7 @@ import tempfile
 import zlib
 
 
-def prepare(output, directory, segments, arenas, reuse_only=False, *, external_native=None, external_natives=None, source_disks=None, external_parts=None, external_graphs=None):
+def prepare(output, directory, segments, arenas, reuse_only=False, *, external_native=None, external_natives=None, source_disks=None, external_parts=None, external_graphs=None, kernel=None):
     output, directory = Path(output), Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     metadata = output / "image.json"
@@ -105,11 +105,17 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
     header_bytes=((arena_start+len(arenas)*24+511)//512)*512 if dynamic else 512
     if header_bytes>0xffffffff or len(layout)>0xffffffff or len(arenas)>0xffffffff:raise ValueError('Boot descriptor is too large')
     arenas = [list(a) for a in arenas]
+    kernel_info=None
+    if kernel is not None:
+        kernel=Path(kernel).resolve();stat=kernel.stat()
+        kernel_info=dict(path=str(kernel),bytes=stat.st_size,modified_ns=stat.st_mtime_ns)
+    wrapped={}
     cached = json.loads(metadata.read_text()) if metadata.exists() else None
     old_disk = Path(cached.get("disk", output / "image.raw")) if cached else None
     keys = ("kind", "physical", "bytes", "path", "device", "source_device", "component_sector", "component_crc")
     reusable = (
         cached
+        and cached.get("boot_kernel")==kernel_info
         and cached.get("dynamic",False)==dynamic
         and cached.get("arenas") == arenas
         and old_disk.is_file()
@@ -126,7 +132,7 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
                     continue  # Payload is read from its own disk at activation.
                 if row["modified_ns"] == old.get("modified_ns"):
                     continue
-                stored.seek(old["sector"] * 512)
+                stored.seek(cached.get("payload_offset",0)+old["sector"]*512)
                 remaining = row["bytes"]
                 with Path(row["path"]).open("rb") as source:
                     while remaining:
@@ -144,6 +150,7 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
         for row, old in zip(layout, cached["segments"]):
             row["sector"] = old["sector"]
         producer_commit = cached.get("producer_commit")
+        wrapped={k:cached[k] for k in ("boot_format","payload_offset","payload_bytes","firmware_disk_bytes") if k in cached}
     else:
         if reuse_only:
             raise ValueError(
@@ -218,7 +225,18 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
                 disk = directory / (
                     "image-" + temporary.name.removeprefix(".building-") + ".raw"
                 )
-                temporary.rename(disk)
+                if kernel is None:
+                    temporary.rename(disk)
+                else:
+                    # Only the bootable GPT is published. Raw MOSGPU01 is an
+                    # unpublished transient build input and is retired below.
+                    from serve.image.esp import prepare as prepare_efi
+                    candidate=temporary.with_suffix(".efi-building")
+                    try:
+                        prepare_efi(kernel,candidate,temporary,metadata=wrapped)
+                        candidate.replace(disk)
+                    finally:
+                        candidate.unlink(missing_ok=True)
             finally:
                 temporary.unlink(missing_ok=True)
     superseded = list(cached.get("superseded", [])) if cached else []
@@ -226,7 +244,7 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
         superseded.append(str(old_disk))
     data = dict(
         segments=layout, arenas=arenas, disk=str(disk), producer_commit=producer_commit,
-        dynamic=dynamic, header_bytes=header_bytes,
+        dynamic=dynamic, header_bytes=header_bytes,boot_kernel=kernel_info,**wrapped,
         superseded=list(dict.fromkeys(superseded)),
     )
     next_metadata = output / "image.next.json"
