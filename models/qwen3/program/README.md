@@ -1,6 +1,6 @@
 # Original Qwen Programs
 
-`activation::Modules` is the module-loading interface. It sizes all original
+`image::modules::upload::Modules` is the one module-loading interface. It sizes all original
 Image modules, binds their actual code Mapping owners, resolves declared device
 functions, relocates in one charged private source frame and encodes one CAB5
 batch. `Prepared::node` joins the existing activation Step; `submission` uses
@@ -8,7 +8,7 @@ its existing GpuDevice. `finish` checks that exact GPU node and the whole Step
 before returning `Uploaded` and reusable upload storage. No empty/CPU-only Step
 can publish entries, and cancellation/failure retains the original owner.
 
-`Entry`, `Function` and `Registry` borrow those original loaded modules and
+Image owns `Entry`, `Function` and `Registry` over those loaded modules and
 charged templates. Qwen and Flash both use the one
 `gpu::program::KernelBinding` for original module/entry/template admission;
 each keeps its selected Image identity and source checks. The Model builders emit the whole current forward

@@ -9,12 +9,9 @@ use crate::{
         checkpoint::MappedRange,
         execution::{Flight, GpuDevice, Key},
     },
-    image::{MappedPart, NativeBinding, ProgramPayload},
+    image::{modules::upload::{Layout, Modules, Prepared, UploadStorage, Uploaded}, MappedPart, NativeBinding, NativeDirectory, ProgramPayload},
     memory::{self, Kind, ObjectId, Tier},
-    models::qwen3::{
-        program::activation::{Layout, Modules, Prepared, UploadStorage, Uploaded},
-        Model,
-    },
+    models::qwen3::Model,
     platform::{
         gpu::{
             channels::Taken,
@@ -61,6 +58,7 @@ pub struct Code<'c> {
     source: Option<RamBuffer>,
     command: Option<RamBuffer>,
     model: *mut Model<'static>,
+    directory: NativeDirectory<'static>,
     slots: *mut Slot,
     refs: *mut &'static gpu::page_tables::Mapping,
     prepared: *mut Option<Prepared<'static, 'static, 'static>>,
@@ -101,10 +99,7 @@ impl<'c> Code<'c> {
         let parts = tensors.tensor_parts().map_err(|e| (e, None))?;
         let directory = body.directory().map_err(|e| (e, None))?;
         let payload = body.program_payload().map_err(|e| (e, None))?;
-        let temporary =
-            Model::bind(NativeBinding::new(directory, &parts).map_err(|_| (Error::Invalid, None))?)
-                .map_err(|_| (Error::Invalid, None))?;
-        let layout = Layout::for_model(&temporary, payload).map_err(|_| (Error::Invalid, None))?;
+        let layout = Layout::for_image(&directory, payload).map_err(|_| (Error::Invalid, None))?;
         let id = tensors
             .completed_step()
             .map_err(|e| (e, None))?
@@ -122,6 +117,7 @@ impl<'c> Code<'c> {
             source: None,
             command: None,
             model: ptr::null_mut(),
+            directory,
             slots: ptr::null_mut(),
             refs: ptr::null_mut(),
             prepared: ptr::null_mut(),
@@ -224,7 +220,7 @@ impl<'c> Code<'c> {
         for i in 0..self.depth {
             self.flights.add(i).write(Flight::FREE);
         }
-        let actual = Layout::for_model(&*self.model, self.payload).map_err(|e| {
+        let actual = Layout::for_image(&self.directory, self.payload).map_err(|e| {
             self.module_error = Some(e);
             Error::Invalid
         })?;
@@ -246,7 +242,7 @@ impl<'c> Code<'c> {
             Some(RamBuffer::allocate(4, command_bytes as u64, 4096).map_err(|_| Error::Capacity)?);
         for i in 0..count {
             let (id, bytes, alignment) = if i < self.layout.modules {
-                let source = (*self.model)
+                let source = self.directory
                     .programs()
                     .nth(i)
                     .ok_or(Error::State)?
@@ -389,11 +385,10 @@ impl<'c> Code<'c> {
                 .mapping();
             self.refs.add(i).write(m);
         }
-        let model: &'static Model = &*self.model;
         let maps: &'static [&'static gpu::page_tables::Mapping] =
             core::slice::from_raw_parts(self.refs, count);
         let code = core::slice::from_raw_parts(self.refs, self.layout.modules);
-        let modules = Modules::new(model, self.payload, code).map_err(|e| {
+        let modules = Modules::new(self.directory, self.payload, code).map_err(|e| {
             self.module_error = Some(e);
             Error::Invalid
         })?;
@@ -432,7 +427,7 @@ impl<'c> Code<'c> {
             value: 1,
         };
         let key = Key {
-            program: model.facts().key,
+            program: self.directory.metadata().key,
             segment: 0,
             bindings: self.id,
         };

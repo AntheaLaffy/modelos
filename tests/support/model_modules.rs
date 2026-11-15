@@ -9,7 +9,7 @@ use modelos_core::{
         execution::{Flight, GpuDevice, Key},
     },
     memory,
-    models::qwen3::program::activation::{Modules, Prepared, UploadStorage, Uploaded},
+    image::modules::upload::{Modules, Prepared, UploadStorage, Uploaded},
     step::{Device, Node, Op, Producer, Release, Rows, Step},
     Error,
 };

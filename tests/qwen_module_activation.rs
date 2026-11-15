@@ -4,10 +4,8 @@
 use modelos_core::{
     image::{MappedPart, NativeBinding, ProgramPayload},
     memory,
-    models::qwen3::{
-        program::activation::{Layout, Modules},
-        Model,
-    },
+    image::modules::upload::{Layout, Modules},
+    models::qwen3::Model,
 };
 #[path = "support/model_modules.rs"]
 mod model_modules;
@@ -35,7 +33,7 @@ fn actual() {
         ];
         let model = Model::bind(NativeBinding::new(directory, &parts).unwrap()).unwrap();
         let payload = ProgramPayload::new(h.programs(), &payload_bytes).unwrap();
-        let layout = Layout::for_model(&model, payload).unwrap();
+        let layout = Layout::for_image(&directory, payload).unwrap();
         assert!(layout.entries > 0);
         assert_eq!(layout.modules, layout.entries + layout.functions);
         let mut code = Vec::new();
@@ -48,12 +46,12 @@ fn actual() {
             code.push(map);
         }
         let refs: Vec<_> = code.iter().collect();
-        assert!(Modules::new(&model, payload, &refs[..refs.len() - 1]).is_err());
+        assert!(Modules::new(directory, payload, &refs[..refs.len() - 1]).is_err());
         let mut duplicate = refs.clone();
         duplicate[1] = duplicate[0];
-        assert!(Modules::new(&model, payload, &duplicate).is_err());
+        assert!(Modules::new(directory, payload, &duplicate).is_err());
         drop(duplicate);
-        let modules = Modules::new(&model, payload, &refs).unwrap();
+        let modules = Modules::new(directory, payload, &refs).unwrap();
         assert_eq!(modules.layout(), layout);
         assert_eq!(modules.image_key(), model.facts().key);
         for i in 0..layout.modules {

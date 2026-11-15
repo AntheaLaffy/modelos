@@ -15,6 +15,7 @@ use crate::{
         launch::LocalStorage,
         page_tables::Mapping,
     },
+    image::modules::{upload::Uploaded, Entry, Function, Registry},
     memory::{
         self,
         state::kv::{KvPool, PoolSource},
@@ -22,7 +23,6 @@ use crate::{
     },
     models::qwen3::{
         execution::{Inputs, InputsLayout, NativeInputs, Readback},
-        program::{activation::Uploaded, Entry, Function, Registry},
         Model,
     },
     platform::{

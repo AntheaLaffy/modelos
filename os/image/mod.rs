@@ -192,7 +192,7 @@ fn locate(page: &[u8], disk_bytes: u64) -> Result<Locator> {
     Ok(d)
 }
 /// A checked, allocation-free borrowed view. Integer/string lookups remain
-/// bounds checked; raw pointers appear only at the existing Linux C ABI.
+/// bounds checked; this view grants no initialization or Mapping ownership.
 #[derive(Clone, Copy)]
 pub struct NativeDirectory<'a> {
     header: Header,
@@ -239,6 +239,10 @@ impl<'a> NativeDirectory<'a> {
             columns: t.columns,
             dtype: t.dtype,
         })
+    }
+    /// All original modules in admitted Image order, including callable functions.
+    pub fn programs(&self) -> impl Iterator<Item = Result<Program<'a>>> + '_ {
+        (0..self.header.program_count).map(|i| self.program(i))
     }
     pub fn program(&self, index: u32) -> Result<Program<'a>> {
         let p = self.program_record(index)?;
@@ -571,3 +575,6 @@ pub mod boot_memory;
 pub mod checksum;
 /// Checked original GPT partition geometry; no storage driver.
 pub mod gpt;
+
+/// Original uploaded module/source registry and its single upload capability.
+pub mod modules;

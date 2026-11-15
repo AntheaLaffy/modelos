@@ -12,6 +12,10 @@ Move/Program work uses the original DiskDevice/GpuDevice and Step; publication
 requires the matching whole fence. Failure retains source, mappings, pins,
 channels and partial frames until actual drainage or reset.
 
+`modules::upload` owns the common original module relocation/upload capability;
+its `Entry`, `Function` and `Registry` retain exact Image source/code identity.
+The module path no longer names a model.
+
 The metadata side depends on shared resources and immutable Image bytes. Runtime
 activation depends on original Memory, disk/GPU ports and model builders. Its
 remaining direct Qwen builder dependency is still being replaced by the admitted

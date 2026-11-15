@@ -23,3 +23,7 @@ GPU request is repeated for this module move.
 The same inherited Channel carries live static-GR compute geometry through
 all stage handoffs and refusals. Acceptance requires it for the original
 attention/linear recipes; a missing reply has no guessed hardware fallback.
+
+Code uses the Image-owned original module upload and registry, without a
+Qwen Program uploader. Its selected tensor binding and Resources/Forward ports
+still depend directly on Qwen; the model-interface cleanup remains open.

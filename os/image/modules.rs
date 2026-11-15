@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: MIT
+//! Uploaded original Image entries and source identity shared by model builders.
+//! This registry borrows the original code/template owners; it allocates,
+//! schedules and submits nothing. Readiness still requires the real upload fence.
+use crate::{
+    gpu::{
+        self,
+        entry::{DriverWindows, Prepared},
+        page_tables::Mapping,
+        program::KernelBinding,
+        Result,
+    },
+    image::{Program, ProgramPayload},
+};
+use core::str;
+/// The original module relocation/upload plan on the shared Step/GpuDevice path.
+pub mod upload;
+/// Actual Image symbol, original module template and retained uploaded code.
+/// Several source roles may use the same admitted symbol; no entry-name-only
+/// lookup can silently choose a different module with the same name.
+pub struct Entry<'a> {
+    source: Program<'a>,
+    kernel: KernelBinding<'a>,
+}
+impl<'a> Entry<'a> {
+    /// # Safety
+    /// The owner has loaded this exact full module with the one Cubin loader
+    /// and fenced its upload to `code`. The original module, template Object,
+    /// mapping and constant-window resources stay owned through all users.
+    /// This CPU constructor neither initializes device bytes nor fences work.
+    pub unsafe fn after_module_upload(
+        source: Program<'a>,
+        payload: ProgramPayload<'a>,
+        code: &'a Mapping,
+        template: &'a mut [u8],
+        template_va: u64,
+        windows: &DriverWindows,
+    ) -> Result<Self> {
+        if source.function_only {
+            return Err(gpu::Error::Unsupported);
+        }
+        if source.origin.is_some_and(|s| s.is_empty()) {
+            return Err(gpu::Error::Missing);
+        }
+        let bytes = payload.module(source).map_err(|_| gpu::Error::Invalid)?;
+        let name = str::from_utf8(source.entry).map_err(|_| gpu::Error::Invalid)?;
+        let kernel =
+            KernelBinding::after_module_upload(bytes, name, code, template, template_va, windows)?;
+        Ok(Self { source, kernel })
+    }
+    /// Exact source record from the selected Image.
+    pub fn source(&self) -> Program<'a> {
+        self.source
+    }
+    /// The exact retained uploaded Mapping, not a reconstructed virtual range.
+    pub fn code(&self) -> &'a Mapping {
+        self.kernel.code()
+    }
+    /// Original entry requirements checked against the unchanged CUBIN.
+    pub fn resources(&self) -> Prepared {
+        self.kernel.resources()
+    }
+    /// The same retained original constant template used by all model builders.
+    pub fn template(&self) -> &'a [u8] {
+        self.kernel.template()
+    }
+}
+/// A callable device function is not a dispatchable kernel: it has no QMD
+/// entry resources/constant0 requirement. Its full module and exact target are
+/// retained alongside the kernels that the sole Cubin loader links to it.
+pub struct Function<'a> {
+    source: Program<'a>,
+    code: &'a Mapping,
+    address: u64,
+}
+impl<'a> Function<'a> {
+    /// # Safety
+    /// As for Entry::after_module_upload, the exact full module was loaded,
+    /// relocated and uploaded with a completed fence to this retained mapping.
+    pub unsafe fn after_module_upload(
+        source: Program<'a>,
+        payload: ProgramPayload<'a>,
+        code: &'a Mapping,
+    ) -> Result<Self> {
+        if !source.function_only {
+            return Err(gpu::Error::Unsupported);
+        }
+        if source.origin.is_some_and(|s| s.is_empty()) {
+            return Err(gpu::Error::Missing);
+        }
+        let module = gpu::Cubin::parse(payload.module(source).map_err(|_| gpu::Error::Invalid)?)?;
+        if module.image_bytes()? as u64 > code.bytes() {
+            return Err(gpu::Error::Bounds);
+        }
+        let name = str::from_utf8(source.entry).map_err(|_| gpu::Error::Invalid)?;
+        let offset = module.function_offset(name)? as u64;
+        let address = code
+            .virtual_address()
+            .checked_add(offset)
+            .ok_or(gpu::Error::Bounds)?;
+        Ok(Self {
+            source,
+            code,
+            address,
+        })
+    }
+    /// Exact source record from the selected Image.
+    pub fn source(&self) -> Program<'a> {
+        self.source
+    }
+    /// The exact retained uploaded Mapping, not a reconstructed virtual range.
+    pub fn code(&self) -> &'a Mapping {
+        self.code
+    }
+    /// Checked callable target within that same uploaded original module.
+    pub fn address(&self) -> u64 {
+        self.address
+    }
+}
+/// Owner-provided charged storage, borrowed without a second registry or
+/// allocator. Both kernel modules and their external device functions remain
+/// alive through every use of the compiled Program.
+#[derive(Clone, Copy)]
+pub struct Registry<'a> {
+    /// Dispatchable source entries; the owner retains their code and templates.
+    pub entries: &'a [Entry<'a>],
+    /// Original callable dependencies retained through the same Program.
+    pub functions: &'a [Function<'a>],
+}

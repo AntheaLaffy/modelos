@@ -11,12 +11,12 @@ use modelos_core::{
         execution::{Flight, GpuDevice, Key},
         launch::LocalStorage,
     },
-    image::{MappedPart, NativeBinding, ProgramPayload},
+    image::{modules::Registry, MappedPart, NativeBinding, ProgramPayload},
     memory,
     models::qwen3::{
         self,
         native::model::{Forward, ForwardConfig, Layer, Op},
-        program::{Registry, Storage},
+        program::Storage,
     },
     step::{Device, Status},
     Handle, Work,
@@ -115,7 +115,7 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
         templates.push(vec![0; bytes]);
     }
     let code_refs: Vec<_> = code.iter().collect();
-    let modules = qwen3::program::activation::Modules::new(&model, payload, &code_refs).unwrap();
+    let modules = modelos_core::image::modules::upload::Modules::new(directory, payload, &code_refs).unwrap();
     let uploaded = model_modules::upload(&mut owner, modules);
     let functions: Vec<_> = sources
         .iter()

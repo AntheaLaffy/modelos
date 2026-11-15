@@ -9,125 +9,20 @@ use crate::{
     engine::{Node, Op, Step},
     gpu::{
         self,
-        entry::{DriverWindows, Prepared},
+        entry::DriverWindows,
         execution::{Key, Submission},
         launch::{self},
         page_tables::Mapping,
-        program::{self, Append, KernelBinding, List},
+        program::{self, Append, List},
     },
-    image::{Program, ProgramPayload},
+    image::modules::Registry,
     Work,
 };
-use core::str;
-pub mod activation;
 mod native_program;
 mod staging;
 pub use staging::StagingLayout;
 type Result<T> = gpu::Result<T>;
 
-/// Actual Image symbol, original module template and retained uploaded code.
-/// Several source roles may use the same admitted symbol; no entry-name-only
-/// lookup can silently choose a different module with the same name.
-pub struct Entry<'a> {
-    source: Program<'a>,
-    kernel: KernelBinding<'a>,
-}
-impl<'a> Entry<'a> {
-    /// # Safety
-    /// The owner has loaded this exact full module with the one Cubin loader
-    /// and fenced its upload to `code`. The original module, template Object,
-    /// mapping and constant-window resources stay owned through all users.
-    /// This CPU constructor neither initializes device bytes nor fences work.
-    pub unsafe fn after_module_upload(
-        source: Program<'a>,
-        payload: ProgramPayload<'a>,
-        code: &'a Mapping,
-        template: &'a mut [u8],
-        template_va: u64,
-        windows: &DriverWindows,
-    ) -> Result<Self> {
-        if source.function_only {
-            return Err(gpu::Error::Unsupported);
-        }
-        if source.origin.is_some_and(|s| s.is_empty()) {
-            return Err(gpu::Error::Missing);
-        }
-        let bytes = payload.module(source).map_err(|_| gpu::Error::Invalid)?;
-        let name = str::from_utf8(source.entry).map_err(|_| gpu::Error::Invalid)?;
-        let kernel = KernelBinding::after_module_upload(bytes, name, code, template, template_va, windows)?;
-        Ok(Self { source, kernel })
-    }
-    pub fn source(&self) -> Program<'a> {
-        self.source
-    }
-    pub fn code(&self) -> &'a Mapping {
-        self.kernel.code()
-    }
-    pub fn resources(&self) -> Prepared {
-        self.kernel.resources()
-    }
-    fn matches(&self, call: &Call<'_>) -> bool {
-        self.source.origin == Some(call.module_origin.as_bytes())
-            && self.source.entry == call.entry.as_bytes()
-    }
-}
-/// A callable device function is not a dispatchable kernel: it has no QMD
-/// entry resources/constant0 requirement. Its full module and exact target are
-/// retained alongside the kernels that the sole Cubin loader links to it.
-pub struct Function<'a> {
-    source: Program<'a>,
-    code: &'a Mapping,
-    address: u64,
-}
-impl<'a> Function<'a> {
-    /// # Safety
-    /// As for Entry::after_module_upload, the exact full module was loaded,
-    /// relocated and uploaded with a completed fence to this retained mapping.
-    pub unsafe fn after_module_upload(
-        source: Program<'a>,
-        payload: ProgramPayload<'a>,
-        code: &'a Mapping,
-    ) -> Result<Self> {
-        if !source.function_only {
-            return Err(gpu::Error::Unsupported);
-        }
-        if source.origin.is_some_and(|s| s.is_empty()) {
-            return Err(gpu::Error::Missing);
-        }
-        let module = gpu::Cubin::parse(payload.module(source).map_err(|_| gpu::Error::Invalid)?)?;
-        if module.image_bytes()? as u64 > code.bytes() {
-            return Err(gpu::Error::Bounds);
-        }
-        let name = str::from_utf8(source.entry).map_err(|_| gpu::Error::Invalid)?;
-        let offset = module.function_offset(name)? as u64;
-        let address = code
-            .virtual_address()
-            .checked_add(offset)
-            .ok_or(gpu::Error::Bounds)?;
-        Ok(Self {
-            source,
-            code,
-            address,
-        })
-    }
-    pub fn source(&self) -> Program<'a> {
-        self.source
-    }
-    pub fn code(&self) -> &'a Mapping {
-        self.code
-    }
-    pub fn address(&self) -> u64 {
-        self.address
-    }
-}
-/// Owner-provided charged storage, borrowed without a second registry or
-/// allocator. Both kernel modules and their external device functions remain
-/// alive through every use of the compiled Program.
-#[derive(Clone, Copy)]
-pub struct Registry<'a> {
-    pub entries: &'a [Entry<'a>],
-    pub functions: &'a [Function<'a>],
-}
 // Both native backends and Flash borrow the same device staging owner.
 pub(crate) use crate::gpu::program::overlap;
 pub use crate::gpu::program::Storage;
@@ -370,7 +265,7 @@ impl<'image> Model<'image> {
                 && registry
                     .functions
                     .iter()
-                    .filter(|f| f.source == source)
+                    .filter(|f| f.source() == source)
                     .count()
                     != 1
             {
@@ -379,23 +274,23 @@ impl<'image> Model<'image> {
         }
         for function in registry.functions {
             if self
-                .program(function.source.role)
+                .program(function.source().role)
                 .map_err(|_| gpu::Error::Missing)?
-                != function.source
+                != function.source()
             {
                 return Err(gpu::Error::Invalid);
             }
             if registry.functions.iter().any(|other| {
-                other.source.entry == function.source.entry && other.address != function.address
+                other.source().entry == function.source().entry && other.address() != function.address()
             }) {
                 return Err(gpu::Error::Invalid);
             }
         }
         for entry in registry.entries {
             if self
-                .program(entry.source.role)
+                .program(entry.source().role)
                 .map_err(|_| gpu::Error::Missing)?
-                != entry.source
+                != entry.source()
             {
                 return Err(gpu::Error::Invalid);
             }
@@ -515,11 +410,11 @@ impl<'image> Model<'image> {
         let words = storage.validate()?;
         let mut list = List::default();
         let product = plan.emit(&mut |call| {
-            let mut candidates = entries.iter().filter(|entry| entry.matches(&call));
+            let mut candidates = entries.iter().filter(|entry| entry.source().origin == Some(call.module_origin.as_bytes()) && entry.source().entry == call.entry.as_bytes());
             let admitted = candidates.next().ok_or(gpu::Error::Missing)?;
             if candidates.any(|e| !core::ptr::eq(e.code(), admitted.code()))
                 || call.parameters.len() != admitted.resources().parameter_bytes as usize
-                || call.dynamic_shared > admitted.source.dynamic_shared
+                || call.dynamic_shared > admitted.source().dynamic_shared
             {
                 return Err(gpu::Error::Arguments);
             }
@@ -528,7 +423,7 @@ impl<'image> Model<'image> {
                 storage.descriptor_bytes,
                 storage.descriptors.address(),
                 &admitted.resources(),
-                admitted.kernel.template(),
+                admitted.template(),
                 call.parameters,
                 &Append {
                     parameter_used: call.parameters.len() as u32,

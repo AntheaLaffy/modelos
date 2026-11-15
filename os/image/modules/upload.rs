@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original Image modules -> ONE relocated upload Program -> the SAME Engine
 //! Step. No allocator, device polling, CUDA compiler or second transport.
-use super::{Entry, Function, Model, Result};
+use super::{Entry, Function};
 use crate::{
     gpu::{
         self,
@@ -11,9 +11,9 @@ use crate::{
         execution::{Key, Submission},
         page_tables::Mapping,
         program::overlap,
-        Cubin,
+        Cubin, Result,
     },
-    image::{Program, ProgramPayload},
+    image::{NativeDirectory, Program, ProgramPayload},
     step::{Node, Op, Status, Step},
 };
 use core::{
@@ -88,7 +88,7 @@ fn describe<'a>(
 }
 impl Layout {
     /// Size only: reserve no Objects, invent no VA and publish no Ready state.
-    pub fn for_model(model: &Model<'_>, payload: ProgramPayload<'_>) -> Result<Self> {
+    pub fn for_image(directory: &NativeDirectory<'_>, payload: ProgramPayload<'_>) -> Result<Self> {
         let mut layout = Self {
             staging_bytes: 0,
             modules: 0,
@@ -99,7 +99,7 @@ impl Layout {
             local_bytes: 0,
             copy_offset: 0,
         };
-        for source in model.programs() {
+        for source in directory.programs() {
             let source = source.map_err(|_| gpu::Error::Invalid)?;
             let info = describe(source, payload, 0, 0)?;
             layout.modules = layout.modules.checked_add(1).ok_or(gpu::Error::Bounds)?;
@@ -150,7 +150,7 @@ impl Layout {
 /// Every code Mapping is an actual non-Copy MMU-fenced owner. The complete
 /// immutable source set and all external function targets stay borrowed.
 pub struct Modules<'a, 'image> {
-    model: &'a Model<'image>,
+    directory: NativeDirectory<'image>,
     payload: ProgramPayload<'image>,
     code: &'a [&'a Mapping],
     layout: Layout,
@@ -158,16 +158,16 @@ pub struct Modules<'a, 'image> {
 impl<'a, 'image> Modules<'a, 'image> {
     /// Bind exact code Objects in Image order, after their mapping fences.
     pub fn new(
-        model: &'a Model<'image>,
+        directory: NativeDirectory<'image>,
         payload: ProgramPayload<'image>,
         code: &'a [&'a Mapping],
     ) -> Result<Self> {
-        let layout = Layout::for_model(model, payload)?;
+        let layout = Layout::for_image(&directory, payload)?;
         if code.len() != layout.modules {
             return Err(gpu::Error::Invalid);
         }
         let modules = Self {
-            model,
+            directory,
             payload,
             code,
             layout,
@@ -187,7 +187,7 @@ impl<'a, 'image> Modules<'a, 'image> {
                 }
             }
             if info.source.function_only {
-                for (j, previous) in model.programs().take(i).enumerate() {
+                for (j, previous) in directory.programs().take(i).enumerate() {
                     let previous = previous.map_err(|_| gpu::Error::Invalid)?;
                     if previous.function_only && previous.entry == info.source.entry {
                         let target = describe(previous, payload, code[j].virtual_address(), 0)?
@@ -203,7 +203,7 @@ impl<'a, 'image> Modules<'a, 'image> {
     }
     /// Program identity from this SAME selected Image.
     pub fn image_key(&self) -> u64 {
-        self.model.facts().key
+        self.directory.metadata().key
     }
     /// The same exact requirements used before allocation.
     pub fn layout(&self) -> Layout {
@@ -216,7 +216,7 @@ impl<'a, 'image> Modules<'a, 'image> {
     /// Inspect one original module and its checked address/extent.
     pub fn module(&self, index: usize) -> Result<ModuleInfo<'image>> {
         let mut offset = 0;
-        for (i, source) in self.model.programs().enumerate() {
+        for (i, source) in self.directory.programs().enumerate() {
             let source = source.map_err(|_| gpu::Error::Invalid)?;
             offset = aligned(offset, 256)?;
             if i == index {
@@ -244,7 +244,7 @@ impl<'a, 'image> Modules<'a, 'image> {
         Err(gpu::Error::Bounds)
     }
     fn resolve(&self, name: &str) -> Option<u64> {
-        for (i, source) in self.model.programs().enumerate() {
+        for (i, source) in self.directory.programs().enumerate() {
             let source = source.ok()?;
             if source.function_only && source.entry == name.as_bytes() {
                 // Resolve only this admitted callable module. Its exact target
@@ -273,7 +273,7 @@ impl<'a, 'image> Modules<'a, 'image> {
         key: Key,
     ) -> Result<Prepared<'a, 'image, 's>> {
         let l = self.layout;
-        if key.program != self.model.facts().key
+        if key.program != self.directory.metadata().key
             || key.bindings == 0
             || storage.value == 0
             || storage.source_bytes.len() < l.staging_bytes

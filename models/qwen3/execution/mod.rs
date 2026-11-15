@@ -12,8 +12,9 @@ use crate::{
     models::qwen3::{
         self,
         native::{model, vllm_forward, vllm_output},
-        program::{Compiled, Product, Registry},
+        program::{Compiled, Product},
     },
+    image::modules::Registry,
     ActivationState, ActivationStep, Error, Image, Phase, Result, Work,
 };
 use core::cell::UnsafeCell;

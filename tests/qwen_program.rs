@@ -11,7 +11,7 @@ use modelos_core::{
         launch::LocalStorage,
         page_tables::Mapping,
     },
-    image::{MappedPart, NativeBinding, ProgramPayload},
+    image::{modules::{Entry, Function, Registry}, MappedPart, NativeBinding, ProgramPayload},
     memory,
     models::qwen3::{
         self,
@@ -21,7 +21,7 @@ use modelos_core::{
             vllm_embedding::EmbeddingRms,
             vllm_forward as forward, vllm_output as output,
         },
-        program::{Entry, Function, Product, Registry, Storage},
+        program::{Product, Storage},
     },
     step::{Device, Status},
     Handle, Work,
@@ -134,7 +134,7 @@ fn actual(shape: Shape, sample: bool) {
         templates.push(vec![0; constant]);
     }
     let code_refs: Vec<_> = code.iter().collect();
-    let modules = qwen3::program::activation::Modules::new(&model, payload, &code_refs).unwrap();
+    let modules = modelos_core::image::modules::upload::Modules::new(d, payload, &code_refs).unwrap();
     let uploaded = model_modules::upload(&mut owner, modules);
     let functions: Vec<_> = sources
         .iter()

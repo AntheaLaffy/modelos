@@ -10,7 +10,8 @@ use super::{
 /// This is the retained library recipe bound, not the Image attention split cap.
 pub const DOWN_SPLITS: u32 = 8;
 use crate::{
-    models::qwen3::{program::Registry, Model},
+    image::modules::Registry,
+    models::qwen3::Model,
     Work,
 };
 
