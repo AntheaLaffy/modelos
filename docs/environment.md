@@ -5,27 +5,27 @@
 Templates remain generic capability profiles (`vfio-dev`); repository bootstrap owns project dependencies. Full clean-machine build/CPU qualification is **blocked**. Existing Workspace build, unit and CPU gates pass; that is a separate result from a fresh environment.
 
 ```sh
-./modelos bootstrap --unit       # public unit prerequisites, Ubuntu 24.04 + Python 3, root container
+./modelos capture environment --unit       # public unit prerequisites, Ubuntu 24.04 + Python 3, root container
 export PATH="$HOME/.cargo/bin:$PATH"
 ./modelos test unit
-./modelos bootstrap              # acquire pinned public sources/tokenizer; verify or restore canonical inputs
+./modelos capture environment              # acquire pinned public sources/tokenizer; verify or restore canonical inputs
 ./modelos build
 ./modelos test cpu --wait
 ```
 
-`--unit` installs exact Debian package versions from [ubuntu-unit.lock.json](../bootstrap/ubuntu-unit.lock.json), with apt source/index access disabled during installation. Rust 1.98.1, its standard library, rustfmt and Clippy use the pinned toolchain version. The load generator is `eval/loadgen/client.py`, copied into a job as `loadgen`; it compiles nothing and an old compiled executable is not an input.
+`--unit` installs exact Debian package versions from [ubuntu-unit.lock.json](../kernels/capture/environment/ubuntu-unit.lock.json), with apt source/index access disabled during installation. Rust 1.98.1, its standard library, rustfmt and Clippy use the pinned toolchain version. The load generator is `eval/loadgen/client.py`, copied into a job as `loadgen`; it compiles nothing and an old compiled executable is not an input.
 
-Canonical inputs are named in [environment.lock.json](../bootstrap/environment.lock.json) by fixed paths, package versions, upstream revisions and sizes. `MODELOS_DOWNLOAD_CACHE` defaults to `/workspaces/modelos/cache`; downloads use their versioned URL paths. Existing destinations are preserved and checked for the declared size. Public source/model inputs use fixed Git revisions. Downloads are bounded to 10 GB in the Workspace cache, including streamed downloads with no supplied size. Licensed NVIDIA bytes remain operator-supplied.
+Canonical inputs are named in [environment.lock.json](../kernels/capture/environment/environment.lock.json) by fixed paths, package versions, upstream revisions and sizes. `MODELOS_DOWNLOAD_CACHE` defaults to `/workspaces/modelos/cache`; downloads use their versioned URL paths. Existing destinations are preserved and checked for the declared size. Public source/model inputs use fixed Git revisions. Downloads are bounded to 10 GB in the Workspace cache, including streamed downloads with no supplied size. Licensed NVIDIA bytes remain operator-supplied.
 
 ## Actual reads and inventory
 
-Inventory source: `543a609` (full revision is in the build receipt). `strace -f -qq -e trace=%file` captured successful `openat(..., O_RDONLY...)` calls during canonical build, unit and CPU execution. The lock records trace paths and sizes and every observed absolute Workspace read. Failed opens and path-name searches are not treated as data dependencies. Generated compiler temporaries, Strata objects and job snapshots in the trace are outputs/intermediates, not pre-existing inputs. Linux sources are fetched by `serve/image/source.py` from `serve/sources.env` at commit `6636bb5077ca2b252a60ce62a24ed4c8064e8af6`; the source checkout must be clean and match that pin.
+Inventory source: `543a609` (full revision is in the build receipt). `strace -f -qq -e trace=%file` captured successful `openat(..., O_RDONLY...)` calls during canonical build, unit and CPU execution. The lock records trace paths and sizes and every observed absolute Workspace read. Failed opens and path-name searches are not treated as data dependencies. Generated compiler temporaries, Strata objects and job snapshots in the trace are outputs/intermediates, not pre-existing inputs. Linux sources are fetched by `kernels/capture/image/source.py` from `kernels/capture/environment/sources.env` at commit `6636bb5077ca2b252a60ce62a24ed4c8064e8af6`; the source checkout must be clean and match that pin.
 
 Tree sizes are logical byte totals over the declared files, excluding `.git`, `__pycache__` and unread `.update` metadata. Linked/shared libraries can count more than their disk allocation. The lock contains paths, versions and sizes; it carries no vendor file contents or digest fields.
 
 | Path | Bytes | Provenance / acquisition |
 |---|---:|---|
-| `/var/tmp/modelos-sources/linux` | 1,539,497,952 | Canonical clean Linux-derived source, serve/sources.env @ 6636bb5077ca2b252a60ce62a24ed4c8064e8af6 |
+| `/var/tmp/modelos-sources/linux` | 1,539,497,952 | Canonical clean Linux-derived source, kernels/capture/environment/sources.env @ 6636bb5077ca2b252a60ce62a24ed4c8064e8af6 |
 | `/workspaces/serve/toolchain` | 720,454,445 | Extracted Debian packages; package versions were not retained with the prefix. WABT 1.0.36 and LLVM 19. |
 | `/workspaces/trim/toolchain` | 5,095,428 | Extracted flex/bison toolchain; package versions not retained. |
 | `/workspaces/hw/m3/generic64-boot-build/init/modelos_m3_boot/state-data.h` | 269,465 | Retained M3 B64 initialization/capture pair. See serve/hw/m3 and the build manifest. No published byte-identical asset URL. |
@@ -60,7 +60,7 @@ Tree sizes are logical byte totals over the declared files, excluding `.git`, `_
 | `/workspaces/build/core-step/role-ple/image.raw` | 11,437,056 | Retained cold PLE routing/packed-row/decoded oracle, required by offload:3e60bb98. Exact producer unavailable in canonical bootstrap. |
 | `/workspaces/build/core-step/role-ple/ple-input.bin` | 12 | Retained cold PLE routing/packed-row/decoded oracle, required by offload:3e60bb98. Exact producer unavailable in canonical bootstrap. |
 
-Build directly reads the M3 headers, identity, two tape files, typed plan, manifest, model/program payload, tokenizer, retained text oracle, Strata fixture/header files, Strata/ggml/musl sources, CUDA headers and toolchain files. `serve/image/text.py` compiles tokenizer AOT from Git; it does **not** read the old frozen AOT object listed in the historical M3 receipt. The Qwen safetensors, NVIDIA installer/firmware and cuBLAS are capture/stock-control producer inputs rather than direct canonical-build inputs. LLVM/WABT/OVMF are covered by the toolchain tree. `JSON_C_PREFIX=/workspaces/serve/loadgen-tools/root/usr` was required on this host for json-c; a fresh unit bootstrap installs the pinned public json-c development package instead.
+Build directly reads the M3 headers, identity, two tape files, typed plan, manifest, model/program payload, tokenizer, retained text oracle, Strata fixture/header files, Strata/ggml/musl sources, CUDA headers and toolchain files. `kernels/capture/image/text.py` compiles tokenizer AOT from Git; it does **not** read the old frozen AOT object listed in the historical M3 receipt. The Qwen safetensors, NVIDIA installer/firmware and cuBLAS are capture/stock-control producer inputs rather than direct canonical-build inputs. LLVM/WABT/OVMF are covered by the toolchain tree. `JSON_C_PREFIX=/workspaces/serve/loadgen-tools/root/usr` was required on this host for json-c; a fresh unit bootstrap installs the pinned public json-c development package instead.
 
 Unit reads host Rust/compiler/libcurl/json-c inputs. CPU additionally reads the built kernel, content-addressed disk, frozen oracle/loadgen/gate library, QEMU and OVMF. Build artifacts are named outputs in `build-done.json` and job inputs, not a second environment source.
 
@@ -85,13 +85,13 @@ Observed host executables (Debian 13.6 Workspace; their shared libraries, header
 ## GPU preparation
 
 ```sh
-./modelos bootstrap --gpu \
+./modelos capture environment --gpu \
   --nvidia-installer /path/to/NVIDIA-Linux-x86_64-615.78.08.run \
   --cublas-dir /path/to/locally-licensed/cu13/lib \
   --cuda-headers-dir /path/to/locally-licensed/cu13/include
 ```
 
-For a CPU-only build, `./modelos bootstrap --cuda-headers-dir /path/to/locally-licensed/cu13/include` can prepare the dispatcher's CUDA headers without probing a GPU.
+For a CPU-only build, `./modelos capture environment --cuda-headers-dir /path/to/locally-licensed/cu13/include` can prepare the dispatcher's CUDA headers without probing a GPU.
 
 This checks the supplied installer size, extracts it to temporary Workspace storage without installing a driver, and checks the declared licensed input paths and sizes. Preparation finishes before the shared `/workspaces/gpu.lock` reservation. Under that reservation it reads the PCI vendor ID once and releases the lock. This is a preparation/device check; GPU/VM execution continues through the single `./modelos test gpu` queue.
 

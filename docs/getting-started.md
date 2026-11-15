@@ -4,8 +4,8 @@ The only product build is `./modelos build`. The current integration needs the
 prepared inputs below; it is not yet a clean-machine GPU bootstrap. The old
 bootstrap and image CLIs are historical and do not qualify this image.
 
-Public unit dependencies can be prepared with `./modelos bootstrap --unit` in a
-fresh Ubuntu 24.04 root container with Python 3. Full `./modelos bootstrap`
+Public unit dependencies can be prepared with `./modelos capture environment --unit` in a
+fresh Ubuntu 24.04 root container with Python 3. Full `./modelos capture environment`
 acquires public source inputs and verifies/restores the canonical hash cache;
 missing capture products remain explicit blockers. See the
 [environment inventory and qualification](environment.md).
@@ -22,11 +22,11 @@ Do not change the [evaluation setup](osdi/plan.md) or baseline tuning.
 The current prepared integration uses:
 
 - The one Linux-derived source tree at `/workspaces/modelos/sources/linux`, fetched
-  from `serve/sources.env` when absent. Override it with `--linux-source` or
+  from `kernels/capture/environment/sources.env` when absent. Override it with `--linux-source` or
   `MODELOS_LINUX_SOURCE`; an explicit checkout must be clean and match the pin.
 - Toolchain roots `/workspaces/serve/toolchain/usr` and
   `/workspaces/trim/toolchain/usr`; these are integration inputs, not portable defaults.
-- `serve/image/inputs.json` pins the paired captured bootstrap, state/family
+- `kernels/capture/image/inputs.json` pins the paired captured bootstrap, state/family
   headers and original program payload under
   `/workspaces/modelos/assets/qwen3-0.6b-dual-path-r1`, beside the semantic native
   model input. The producer reserves actual 4 GiB VRAM and 32 GiB VA resources;
@@ -68,7 +68,7 @@ A successful build writes `build-done.json` in the output directory with kernel 
 not another copy. Submission stages the same EFI-stub bzImage and Image on a
 GPT disk with an ESP. OVMF boots it from emulated NVMe; the polled NVMe reader
 loads the Image, without `-kernel` or QEMU loader injection. See
-[firmware boot and acceptance](../serve/image/README.md). `--code-only` currently
+[firmware boot and acceptance](../kernels/capture/image/README.md). `--code-only` currently
 reuses the existing disk only after segment, placement, arena and CRC checks
 match. A stale or corrupt disk is rejected; there is no independent image/profile.
 
@@ -103,7 +103,7 @@ unchanged. Rebuilding the pinned old GPU comparator requires its recorded
 original revision and prepared inputs; the archive preserves that source.
 
 The canonical build takes the semantic model/kernel manifest and the paired
-bootstrap manifest named in `serve/image/inputs.json`. It validates ELF entries,
+bootstrap manifest named in `kernels/capture/image/inputs.json`. It validates ELF entries,
 object extents, tensor shapes, numerical configuration and the reserved handoff
 arenas. Captured and native programs coexist in this Image and are selected per
 Step. The fixed input paths and producing Git commits identify each generation.

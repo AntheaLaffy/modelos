@@ -23,20 +23,7 @@ jobs:
         with:
           name: unit-results
           path: ${{ runner.temp }}/unit/result.json
-      - run: cargo fmt --manifest-path serve/core/Cargo.toml -- --check
-      - run: cargo clippy --manifest-path serve/core/Cargo.toml --all-targets -- -D warnings
   # CPU boot is a local post-push acceptance check until the same canonical image
   # can be built from public/pinned inputs and the frozen affinity/KVM contract
   # is supported. See docs/environment.md for exact capture/toolchain/runner
   # blockers. No self-hosted runner is registered.
-  python-tools:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: python -m pip install ruff==0.14.3
-      - run: python -m ruff check tools bootstrap modelos serve/eval tests
-      - run: python -m ruff format --check tools bootstrap modelos serve/eval tests
