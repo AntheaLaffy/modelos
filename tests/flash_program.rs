@@ -874,7 +874,7 @@ fn actual() {
                     slot,
                     generation: 1,
                 },
-                request: u64::from(slot) + 1,
+                request: slot + 1,
                 position: 7,
                 token: 7,
                 count: m,
@@ -889,7 +889,7 @@ fn actual() {
             let key = Key {
                 program: 30,
                 segment: 0,
-                bindings: slot + 1,
+                bindings: u64::from(slot) + 1,
             };
             let compiled = model
                 .compile_gdn(
@@ -919,7 +919,13 @@ fn actual() {
                 .unwrap()
                 .unwrap();
             let (canonical, bytes) = modelos_core::memory::state::gdn_layer(raw, 0).unwrap();
-            assert_eq!(modelos_core::memory::state::gdn_layer(raw, 36), Err(-22));
+            assert_eq!(
+                modelos_core::memory::state::gdn_layer(
+                    raw,
+                    g.layers - g.layers / g.attention_interval
+                ),
+                Err(-22)
+            );
             let state = binding.range(canonical, bytes).unwrap();
             assert!(compiled
                 .descriptor_bytes()
@@ -977,6 +983,7 @@ fn actual() {
             drop(compiled);
             // Missing chunk workspace, a different recurrence/conv bank extent,
             // QSA layer and aliased output must never produce a submit-ready object.
+            let original_output = p.buffers.output;
             let bad = Gdn {
                 layer: g.attention_interval - 1,
                 ..p
@@ -992,7 +999,12 @@ fn actual() {
                 )
                 .is_err());
             let mut bad = Gdn { layer: 0, ..bad };
-            bad.buffers.output = bad.buffers.mixed_f16;
+            bad.buffers.output = MappedRange::new(
+                &arena,
+                bad.buffers.mixed_f16.address() - arena.virtual_address(),
+                original_output.bytes(),
+            )
+            .unwrap();
             assert!(model
                 .compile_gdn(
                     &bad,
@@ -1004,18 +1016,19 @@ fn actual() {
                 )
                 .is_err());
             if m >= 128 {
-                bad.buffers.output = MappedRange::new(&arena, at - 256, 256).unwrap();
+                bad.buffers.output = original_output;
                 bad.buffers.chunks = None;
-                assert!(model
-                    .compile_gdn(
+                assert!(matches!(
+                    model.compile_gdn(
                         &bad,
                         registry,
                         staging(&frame, &mut stage, &mut push, &signal, local),
                         key,
                         &work,
                         &operands
-                    )
-                    .is_err());
+                    ),
+                    Err(gpu::Error::Missing)
+                ));
             }
             owner.retire(arena);
             owner.retire(scratch);
