@@ -767,3 +767,38 @@ Primary pinned NVIDIA mctp_format.h/message_queue_cpu.c checked: version bits, v
 Final gsp-final-r3 CPU: GSP3 PASS0.05s and native-handoff2 PASS0.17s. All219 actual original126273664B bootstrap TXframes parsed. Actual Rust ObjectMemory pin/ring byte and Queue code tests cross physical slot62->0, backpressure unchanged memory, partial RX, output-too-small sentinel, fresh unsolicitedtype31 with different MCTPendpoint/sequence, SEEN stale refusal, u32 counter overflow, and MMIO failed AFTER simulated publication. Actual original Memory refuses free while pinned; same owner returns only at simulated explicit reset, then unpins/frees. These are CPU protocol/ownership checks; BAR operations, DMA, cache/MMU/init and reset are SIMULATED. NO actual firmware reply/bootstrap/native output/fault/P2P/NVMe/serving claim. Live GSP control remains no replacement for full bootstrap execution and actual entry resource production.
 Source README/public docs landed with the mechanism; actual source is Rust, no retired C copied back or new GPU math/codec fork/transport fork/allocator/owner loop. Existing original C reference only READ, plus local pinned NVIDIA headers; raw evidence never deleted. All own source private-index pushed; E owner.rs WIP preserved. Benchmark/paper/story/design unchanged.
 Next ONE changed archive r21 only: public runtime-only dryrun/build both EX, actual symbols/receipt under both SH. New GSP source is independent of model forward path; the changed3+parent2 scopes already passed, so no repeated native5/8B5 or fullLinux/GPU/healthy serving run. Observe Frame/Mmio symbols and absent/present generic Queue factory instantiation; compiled source is not an entry caller. NEXT firstentry is full bootstrap operation dispatcher (register/PCI/physical stores/live clock/GSP/root ownership validation), then actual Memory import/VRAM/MMU/channel/code/weight/KV producer and SAME Instance Binding. FullFlash/capture/Image/remaining C scope still open.
+
+
+Codex bootstrap execution (2026-11-15, e37692a3 through 4743aa8e): original
+bootstrap operations now advance as one existing Engine Device/Step, bounded
+one operation/4KiB per poll. Full tape and exact physical-range admission
+precede writes. Live timer patches, read-once vs poll registers, exact GSP
+reply comparisons, overlapping RAM/VRAM copies, invalidation completion and
+actual-request/live-ack private domain are implemented in Rust. Unknown
+publication/fault/mismatch quarantines instead of returning a drained error.
+Concrete ports::Mapped retains original Memory pins and actual volatile BAR
+aliases, uses ONE existing gsp::Queue, refuses later raw overwrites of a live
+ring, and shares ONE PRAMIN mechanism with the existing postboot Mmu (old
+window bodies deleted in the same piece). No new owner loop/allocator/RM,
+transport fork or GPU math. Clock and exact-width PCI remain explicit unsafe
+platform providers; original RAM import/claim/factory and entry caller are
+NOT complete. Booted is not code/weights/KV/model Ready or Version authority.
+Primary NVIDIA rpcRmApiAlloc_GSP + message_queue_cpu.c confirm fixed64 logical
+RM_ALLOC header with separately declared56-byte parameters in whole actually
+published pages. Domain reads only that declared typed extent in sent Frame
+bytes and actual successful replies; no arbitrary padding grant/wire change.
+Scoped CPU final: bootstrap7 PASS0.24s; GSP3 PASS0.05s; MMU1 PASS0.00s. Original
+126273664B tape parse, scratch65536/65512, and full SIMULATED control transcript
+62535 polls/797 ordered register reads/219TX/235RX pass. Actual mapped Object/
+pin/volatile/Queue/Step code is used in a separate simulated DMA fixture.
+These are NOT physical firmware/bootstrap/model serving or P2P/fault evidence.
+R21 consumed archive PASS actuald6cb168d +415B owner diff, archive2465892B/
+object2692584B/undefined10 linker names; Gsp Frame parse/encode symbols present,
+standalone Mmio constructor absent, Queue production mono absent. Nothing
+in r21 qualified actual entry. R22 is the ONE changed archive confirmation;
+no unchanged native/whole-serving/GPU rerun. All raw failure logs retained.
+Entry blockers sent to flash: frozen NVMe disk is system MOSGPU01 whereas
+model MOSNAT01 disks remain virtio-blk-pci; current NativeHeader-first NVMe
+entry is mismatched. Native directories are23194/27909B, exceed8192 buffer.
+Do not change benchmark attachments; proper catalogue/driver/charged metadata
+consumption is required. Source entry ownership stays with flash.
