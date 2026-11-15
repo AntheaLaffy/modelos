@@ -7,6 +7,7 @@ pub(crate) mod graph;
 #[path = "rows.rs"]
 pub(crate) mod request_rows;
 pub mod drive;
+pub mod r#loop;
 pub mod step;
 pub mod window;
 pub mod prompt;
