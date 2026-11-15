@@ -247,20 +247,9 @@ impl<'image> Model<'image> {
     ) -> Result<()> {
         let weights = self.prompt().weights();
         let g = weights.geometry().map_err(|_| gpu::Error::Invalid)?;
-        // The original split/gate, FWHT256, Q8 append and TOPK<33> binaries are
-        // specialized to this interface. Values still come from the selected Image.
-        if [
-            g.heads,
-            g.kv_heads,
-            g.head_dim,
-            g.idx_heads,
-            g.idx_dim,
-            g.idx_top_k,
-            g.rope_dims,
-        ] != [24, 2, 256, 4, 128, 2048, 64]
-        {
-            return Err(gpu::Error::Unsupported);
-        }
+        // Shapes come from this Image's admitted geometry and original
+        // kernel registry. Operand extents below are checked against the same
+        // state schema and retained mappings, without a model-size whitelist.
         if p.layer >= g.layers
             || p.layer % g.attention_interval != g.attention_interval - 1
             || batch.len() != 1

@@ -993,7 +993,7 @@ except BlockingIOError:sys.exit(7)
             self.assertGreaterEqual(report["peak_tree_rss_bytes"], prior)
 
     def test_offload_runtime_mountpoint_and_reuse_preserve_immutable_source(self):
-        from serve.offload import oracle
+        from eval.strata import oracle
 
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -2358,7 +2358,7 @@ except BlockingIOError:sys.exit(7)
             self.assertEqual((job_dir / "done.json").read_text(), '{"pass_":true}')
 
     def test_offload_source_reference_and_snapshot(self):
-        from serve.offload import oracle
+        from eval.strata import oracle
 
         good = dict(
             text="prompt",
@@ -2396,7 +2396,7 @@ except BlockingIOError:sys.exit(7)
             self.assertFalse(disk.exists())
 
     def test_source_oracle_producer_config_enters_canonical_submission(self):
-        from serve.offload import oracle
+        from eval.strata import oracle
 
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -2473,7 +2473,7 @@ except BlockingIOError:sys.exit(7)
             self.assertEqual(marker.read_text(), "prior observed health failure")
 
     def test_offload_source_prevented_health_is_not_observed_failure(self):
-        from serve.offload import oracle
+        from eval.strata import oracle
         from eval.guest import SetupError
 
         with tempfile.TemporaryDirectory() as temp:

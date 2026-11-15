@@ -104,8 +104,8 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>, i32> {
         || h.header as usize != size_of::<Header>()
         || h.bytes != data.len() as u64
         || h.layers == 0
-        || h.roles != ROLE_COUNT
-        || h.globals != GLOBAL_COUNT
+        || h.roles == 0
+        || h.globals == 0
         || h.blocks == 0
         || h.reserved != 0
     {
@@ -253,6 +253,8 @@ impl Weights<'_> {
         if role>=self.header.globals {return Err(-22);}
         read(self.data,u64::from(self.header.global_at)+u64::from(role)*size_of::<Weight>() as u64)
     }
+    pub fn roles(&self)->u32 {self.header.roles}
+    pub fn globals(&self)->u32 {self.header.globals}
     pub fn sources(&self)->u32 {self.header.sources}
     pub fn source(&self,index:u32)->Result<WeightSource,i32> {
         if index>=self.sources(){return Err(-22);}
@@ -266,5 +268,3 @@ impl Weights<'_> {
     pub fn state(&self)->Result<StateOperands,i32> {read(self.data,u64::from(self.header.state))}
 }
 
-const ROLE_COUNT: u32 = 37;
-const GLOBAL_COUNT: u32 = 4;

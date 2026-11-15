@@ -2,11 +2,39 @@
 //! Checked immutable live ports. Workspace is charged to the same Model owner.
 use core::mem::size_of;
 use super::record;
-const ROLES: usize = 18;
-const PLAN_ROLE: usize = 16;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Role { pub va: u64, pub bytes: u64 }
+/// Named MOSLIV01/v4 wire ports. Their addresses and extents are Image data;
+/// the fixed schema has one field per operation, not a model-size array count.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Ports {
+    pub tok: Role,
+    pub step: Role,
+    pub pos: Role,
+    pub commit: Role,
+    pub ple: Role,
+    pub out: Role,
+    pub nf: Role,
+    pub x: Role,
+    pub ids: Role,
+    pub w: Role,
+    pub seq: Role,
+    pub flag: Role,
+    pub flag_a: Role,
+    pub flag_b: Role,
+    pub plan_err: Role,
+    pub ymiss: Role,
+    pub plan: Role,
+    pub commit_b: Role,
+}
+impl Ports {
+    pub fn iter(&self) -> impl Iterator<Item = &Role> {
+        [&self.tok, &self.step, &self.pos, &self.commit, &self.ple, &self.out, &self.nf, &self.x, &self.ids, &self.w, &self.seq, &self.flag, &self.flag_a, &self.flag_b, &self.plan_err, &self.ymiss, &self.plan, &self.commit_b].into_iter()
+    }
+    pub fn get(&self, index: usize) -> Option<&Role> { self.iter().nth(index) }
+}
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Plan {
@@ -28,7 +56,7 @@ pub struct Draft {
 pub struct Live {
     magic: [u8;8], version: u32, header: u32, bytes: u64,
     pub max_tokens: u32, pub top_k: u32,
-    pub shape: [u64;9], pub plan: Plan, pub roles: [Role;ROLES], pub residency: Residency, pub draft:Draft, pub slots:super::slots::Slots,
+    pub shape: [u64;9], pub plan: Plan, pub roles: Ports, pub residency: Residency, pub draft:Draft, pub slots:super::slots::Slots,
 }
 fn interval(at:u64, bytes:u64)->Result<(),i32> {
     if at==0 || at&3!=0 || bytes==0 || at>=1<<47 || bytes>(1<<47)-at {Err(-22)} else {Ok(())}
@@ -43,7 +71,7 @@ pub fn parse(data:&[u8])->Result<Live,i32> {
     super::slots::validate(data,&l)?;
     for (i,r) in l.roles.iter().enumerate() {
         interval(r.va,r.bytes)?;
-        for p in &l.roles[..i] {
+        for p in l.roles.iter().take(i) {
             if r.va<p.va+p.bytes && p.va<r.va+r.bytes {return Err(-22);}
         }
     }
@@ -56,12 +84,12 @@ pub fn parse(data:&[u8])->Result<Live,i32> {
     for (index,bytes) in [(0,t.checked_mul(4)),(1,t.checked_mul(16)),
         (2,t.checked_mul(pos).and_then(|n|n.checked_mul(4))),
         (8,t.checked_mul(u64::from(l.top_k)).and_then(|n|n.checked_mul(4)))] {
-        if Some(l.roles[index].bytes)!=bytes {return Err(-22);}
+        if Some(l.roles.get(index).ok_or(-22)?.bytes)!=bytes {return Err(-22);}
     }
-    if l.roles[3].bytes<t.checked_add(2).and_then(|n|n.checked_mul(4)).ok_or(-22)? {return Err(-22);}
+    if l.roles.commit.bytes<t.checked_add(2).and_then(|n|n.checked_mul(4)).ok_or(-22)? {return Err(-22);}
     let cap=u64::from(l.plan.cap);let staging=u64::from(l.plan.staging_cap);
     let sizes=[16,(cap+1)*4,cap*4,cap*4,cap*8,cap*8,(cap+1)*4,staging*8];
-    let r=l.roles[PLAN_ROLE];
+    let r=l.roles.plan;
     for n in 0..8 {
         let at=l.plan.arrays[n];let bytes=l.plan.sizes[n];interval(at,bytes)?;
         if bytes!=sizes[n] || at<r.va || at>r.va+r.bytes || bytes>r.va+r.bytes-at {return Err(-22);}
