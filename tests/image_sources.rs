@@ -68,7 +68,7 @@ fn normal() -> Vec<u8> {
     )
 }
 struct Queue {
-    reads: Vec<(u64, u64, u32)>,
+    reads: std::rc::Rc<std::cell::RefCell<Vec<(u64, u64, u32)>>>,
     flight: bool,
 }
 impl BlockQueue for Queue {
@@ -76,7 +76,7 @@ impl BlockQueue for Queue {
         if self.flight {
             return Ok(Posted::Busy);
         }
-        self.reads.push((source, destination, bytes));
+        self.reads.borrow_mut().push((source, destination, bytes));
         self.flight = true;
         Ok(Posted::Accepted)
     }
@@ -122,8 +122,9 @@ fn catalogue_find_and_existing_queue_translate_fragmented_logical_read() {
     }; 1];
     assert!(sources.copy_extents(&mut untouched).is_err());
     assert_eq!(untouched[0].logical, 71);
+    let reads = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let queue = Queue {
-        reads: Vec::new(),
+        reads: reads.clone(),
         flight: false,
     };
     let mut queue = ExtentQueue::new(queue, &extents, sources.capacity()).unwrap();
@@ -134,9 +135,9 @@ fn catalogue_find_and_existing_queue_translate_fragmented_logical_read() {
     );
     assert_eq!(queue.poll(), Ok(None));
     assert_eq!(queue.poll(), Ok(Some(Ok(()))));
-    let queue = queue.into_inner().ok().unwrap();
+    drop(queue);
     assert_eq!(
-        queue.reads,
+        reads.borrow().as_slice(),
         [(0x9800, 0x20000, 2048), (0x1000, 0x20800, 2048)]
     );
 }

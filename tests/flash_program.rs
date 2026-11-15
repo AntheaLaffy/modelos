@@ -242,6 +242,7 @@ fn drain_exchange(
             device: 1,
             op: Op::Cpu {
                 producer: modelos_core::engine::step::Producer::NONE,
+                release: modelos_core::engine::step::Release::NONE,
                 kernel: 71,
                 args: 19,
                 rows: Rows {
