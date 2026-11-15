@@ -214,6 +214,9 @@ fn actual() {
             count: 5,
         },
     ];
+    let mut stage = vec![0; 1 << 20];
+    let mut push = [0u32; 1024];
+    let signal = UnsafeCell::new(0);
     for sharing in [false, true] {
         rows.choice = u32::from(sharing);
         let operands = [&host, &device, &io];
@@ -226,9 +229,6 @@ fn actual() {
             segment: 0,
             bindings: 7,
         };
-        let mut stage = vec![0; 1 << 20];
-        let mut push = [0u32; 1024];
-        let signal = UnsafeCell::new(0);
         assert!(model
             .compile_route(
                 &input,
