@@ -725,7 +725,22 @@ impl<'a, H: Hardware> Executor<'a, H> {
         index: usize,
         device: usize,
     ) -> core::result::Result<Booted<'a, H>, Self> {
-        let valid=self.complete&&!self.uncertain&&step.status()==Status::Complete&&step.batch().is_empty()&&self.ticket==Some(Ticket{step:step.id(),op:index as u16})&&index<=u16::MAX as usize&&step.drained_node(index as u16).is_ok_and(|n|n.device==device&&matches!(n.op,Op::Gpu{program,segment,bindings}if self.key==Key{program,segment,bindings}));
+        let same_node=u16::try_from(index).ok().and_then(|index|step.drained_node(index).ok()).is_some_and(|node|{
+            node.device==device && matches!(node.op,Op::Gpu{program,segment,bindings} if self.key==Key{program,segment,bindings})
+        });
+        let same_ticket = u16::try_from(index).ok().is_some_and(|op| {
+            self.ticket
+                == Some(Ticket {
+                    step: step.id(),
+                    op,
+                })
+        });
+        let valid = self.complete
+            && !self.uncertain
+            && step.status() == Status::Complete
+            && step.batch().is_empty()
+            && same_ticket
+            && same_node;
         if !valid {
             return Err(self);
         }

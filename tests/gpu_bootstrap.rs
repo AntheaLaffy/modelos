@@ -434,7 +434,7 @@ fn failed_or_duplicate_live_ack_read_once_and_unknown_post_never_complete() {
 fn full_preflight_refuses_unknown_tail_and_range_before_any_mutation() {
     let (mut t, _) = tape(&[], 0, false);
     let n = t.len();
-    p32(&mut t, n - 24, 21);
+    p32(&mut t, n - 48, 21);
     assert!(matches!(Program::parse(&t), Err(Error::Unsupported)));
     let (t, _) = tape(&[], 0, false);
     let p = Program::parse(&t).unwrap();
@@ -456,4 +456,160 @@ fn full_preflight_refuses_unknown_tail_and_range_before_any_mutation() {
         .all(|v| *v == 0xa5));
     assert!(m.0.borrow().writes.is_empty());
     assert!(m.0.borrow().posts.is_empty());
+}
+
+use modelos_core::{
+    gpu::bootstrap::{
+        ports::{Bar, Clock, Mapped, Pci},
+        Ram,
+    },
+    memory::{Kind, ObjectMemory, Range, Tier},
+};
+use std::cell::UnsafeCell;
+struct ClockFixture;
+unsafe impl Clock for ClockFixture {
+    fn realtime_ns(&mut self) -> Result<u64> {
+        Ok(0x12345678)
+    }
+}
+struct PciFixture;
+unsafe impl Pci for PciFixture {
+    fn admit(&self, bdf: u64, offset: u64, width: u64) -> Result<()> {
+        if bdf == 0x18 && offset < 256 && matches!(width, 1 | 2 | 4) {
+            Ok(())
+        } else {
+            Err(Error::Invalid)
+        }
+    }
+    fn write(&mut self, bdf: u64, offset: u64, width: u64, _: u64) -> Result<()> {
+        self.admit(bdf, offset, width)
+    }
+}
+unsafe fn byte_cells(words: &[UnsafeCell<u64>]) -> &[UnsafeCell<u8>] {
+    std::slice::from_raw_parts(words.as_ptr().cast(), words.len() * 8)
+}
+fn read_register(words: &[UnsafeCell<u64>], at: usize) -> u32 {
+    unsafe { std::ptr::read_volatile(words.as_ptr().cast::<u32>().add(at / 4)) }
+}
+fn device_register(words: &[UnsafeCell<u64>], at: usize, value: u32) {
+    unsafe { std::ptr::write_volatile(words.as_ptr().cast::<u32>().cast_mut().add(at / 4), value) }
+}
+fn device_reply(words: &[UnsafeCell<u64>], index: u32, p: &[u8]) {
+    let f = frame(p);
+    assert_eq!(f.len(), 4096);
+    let at = 0x42000 + (index % 63) as usize * 4096;
+    let dst = unsafe { byte_cells(words) };
+    for (c, b) in dst[at..at + 4096].iter().zip(f) {
+        unsafe { std::ptr::write_volatile(c.get(), b) }
+    }
+}
+#[test]
+fn mapped_actual_memory_and_same_gsp_queue_drive_the_executor_step() {
+    let (mut memory, ringwords) = (
+        ObjectMemory::<8, 16>::new(83),
+        (0..0x81000 / 8)
+            .map(|_| UnsafeCell::new(0u64))
+            .collect::<Vec<_>>(),
+    );
+    memory
+        .add_range(
+            Tier::Ram,
+            Range {
+                address: 0x400200000,
+                bytes: 0x100000,
+            },
+        )
+        .unwrap();
+    let id = memory
+        .allocate(Kind::Program, Tier::Ram, 0x81000, 4096)
+        .unwrap();
+    let lease = memory.pin(id).unwrap();
+    let ram = unsafe { Ram::after_mapping(&memory, &lease, byte_cells(&ringwords)) }.unwrap();
+    let rams = [ram];
+    let barwords = (0..(0xb830b8 / 8))
+        .map(|_| UnsafeCell::new(0u64))
+        .collect::<Vec<_>>();
+    let bars = [unsafe { Bar::after_mapping(0x80000000, byte_cells(&barwords)) }.unwrap()];
+    let mmio = RefCell::new(bars[0].mmio().unwrap());
+    let (mut clock, mut pci) = (ClockFixture, PciFixture);
+    // All physical BAR/DMA/bootstrap/clock proofs are explicitly EMULATED. RAM
+    // allocation/pin/generation, volatile port, Queue and Step code are actual.
+    let mut h =
+        unsafe { Mapped::after_resources(&mmio, &bars, &rams, 64 << 30, &mut clock, &mut pci) }
+            .unwrap();
+    assert_eq!(
+        h.admit(Access::Memory {
+            space: Space::Ram,
+            address: 0x400200000,
+            bytes: 0x81000
+        }),
+        Ok(())
+    );
+    assert_eq!(
+        h.admit(Access::Memory {
+            space: Space::Ram,
+            address: 0x400200000 - 1,
+            bytes: 1
+        }),
+        Err(Error::Missing)
+    );
+    assert!(h
+        .admit(Access::Pci {
+            bdf: 0x19,
+            offset: 0,
+            width: 4
+        })
+        .is_err());
+    // Bootstrap byte access and the MMU share the same PRAMIN helper. Partial
+    // writes retain untouched lanes, restore the actual selector, drain PRAMIN.
+    device_register(&barwords, 0x10fd40, 9);
+    device_register(&barwords, 0x700000, 0x11223344);
+    h.write(Space::Vram, 1, &[0xa5, 0xb6]).unwrap();
+    assert_eq!(read_register(&barwords, 0x700000), 0x11b6a544);
+    assert_eq!(read_register(&barwords, 0x10fd40), 9);
+    let mut out = [0; 2];
+    h.read(Space::Vram, 1, &mut out).unwrap();
+    assert_eq!(out, [0xa5, 0xb6]);
+    let (t, mut replies) = tape(&[], 0, false);
+    let p = Program::parse(&t).unwrap();
+    let (mut tx, mut rx, mut copy) = (
+        vec![0; p.scratch().0],
+        vec![0; p.scratch().1],
+        vec![0; 4096],
+    );
+    let mut ex = Executor::new(p, key(), h, &mut tx, &mut rx, &mut copy)
+        .ok()
+        .unwrap();
+    let mut s = step();
+    s.post_ready(&mut [&mut ex]).unwrap();
+    let mut injected = 0;
+    for _ in 0..2000 {
+        let posted = read_register(&barwords, 0x110c00);
+        if posted > injected {
+            let p = replies.pop_front().unwrap();
+            device_reply(&ringwords, injected, &p);
+            injected += 1;
+            device_register(&barwords, 0x110c04, posted);
+            device_register(&barwords, 0x110c80, injected);
+        }
+        if let Some(c) = ex.poll().unwrap() {
+            s.complete(0, c).unwrap();
+            break;
+        }
+    }
+    assert_eq!(s.status(), Status::Complete);
+    assert_eq!(injected, 2);
+    assert!(replies.is_empty());
+    assert_eq!(read_register(&barwords, 0x110c84), 2);
+    assert_eq!(memory.free(id), Err(modelos_core::memory::Error::Busy));
+    let boot = ex.finish(&s, 0, 0).ok().unwrap();
+    assert_eq!(boot.domain().root(), (0x40000, 1));
+    let (mut h, _, _, _) = boot.into_parts();
+    // No raw store may overwrite a LIVE ring after its first publication.
+    assert_eq!(h.write(Space::Ram, 0x400200000, &[0; 4]), Err(Error::Busy));
+    assert!(!h.uncertain());
+    drop(h);
+    drop(rams);
+    memory.unpin(lease).unwrap();
+    memory.free(id).unwrap(); // Simulated firmware quiescence at test end.
 }
