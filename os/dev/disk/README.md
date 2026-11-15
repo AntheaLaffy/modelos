@@ -31,3 +31,14 @@ permission to free DMA Objects. Failed block-adapter admission returns the
 controller and its other owners so recovery remains reachable.
 
 Platform PCI takeover/drain wiring and actual NVMe/BAR first use remain unfinished. CPU queue fixtures cannot establish physical DMA or serving output.
+
+Memory-side addresses carry `Location` through DiskDevice, ExtentQueue,
+CacheQueue and NvmeBlockQueue. A RAM-only transport rejects VRAM at complete
+Move admission. An enabled peer transport must resolve an actual peer bus
+mapping, not reinterpret a device-local VRAM offset. NVMe command metadata is
+caller-charged and remains live after CQ completion while GPU data/cache
+visibility is pending. Only that second fence permits completion to the same
+Step and ObjectMove. Failed visibility quarantines and retains every owner.
+Flush waits for all data and visibility records, and remains on this queue.
+The GPU peer mapper and its actual cache-maintenance ports still need wiring;
+these mechanisms do not establish physical BAR/NVMe first use.
