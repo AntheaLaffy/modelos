@@ -319,6 +319,8 @@ pub unsafe extern "C" fn role_start_aps() {
     let trampoline = (DIRECT + TRAMPOLINE) as *mut u8;
     core::ptr::copy_nonoverlapping(begin, trampoline, bytes);
     let bsp = (apic_read(LAPIC_ID) >> 24) as u8;
+    // Slot zero belongs to the actual boot core, whose APIC ID need not be zero.
+    APIC_IDS[0] = bsp;
     let mut at = MADT_ENTRIES as u64;
     while at + 2 <= madt.bytes {
         let entry = (DIRECT + madt.address + at) as *const u8;
@@ -496,26 +498,24 @@ unsafe fn local_cache_tlb() {
     core::arch::asm!("wbinvd", options(nostack, preserves_flags));
     core::sync::atomic::fence(Ordering::SeqCst);
 }
-/// This core's slot in every per-core table.
-///
-/// A core learns its slot from its own LAPIC id, which the boot stored in
-/// `APIC_IDS` when it woke that core; the boot core's id is not in the table
-/// and is slot 0.
-pub fn core_slot() -> u32 {
-    if CPUS.load(Ordering::Acquire) == 0 {
-        return 0;
+/// This core's slot in the published topology, if it belongs to that topology.
+/// Slot zero records the real BSP APIC ID; an unknown ID names no slot.
+pub fn core_slot() -> Option<u32> {
+    let count = CPUS.load(Ordering::Acquire) as usize;
+    if count == 0 || count > MAX_CPUS {
+        return None;
     }
     let id = (unsafe { apic_read(LAPIC_ID) } >> 24) as u8;
-    let count = CPUS.load(Ordering::Acquire) as usize;
-    for slot in 0..count.min(MAX_CPUS) {
-        // Safety: the boot wrote every entry below `CPUS`, once, before
-        // releasing the cores, and nothing writes them again.
-        let stored = unsafe { core::ptr::addr_of!(APIC_IDS).cast::<u8>().add(slot).read() };
-        if stored == id {
-            return slot as u32;
-        }
-    }
-    0
+    // Startup writes each AP entry before publishing CPUS and releases APs
+    // after initializing the BSP entry. No published entry changes afterward.
+    let ids = unsafe {
+        core::slice::from_raw_parts(core::ptr::addr_of!(APIC_IDS).cast::<u8>(), count)
+    };
+    core_slot_in(ids, id)
+}
+
+fn core_slot_in(ids: &[u8], id: u8) -> Option<u32> {
+    ids.iter().position(|stored| *stored == id).map(|slot| slot as u32)
 }
 
 /// Serve this core's cache/TLB request, if one is pending; true when it did.
@@ -607,5 +607,24 @@ pub fn halt() -> ! {
         unsafe {
             core::arch::asm!("cli", "hlt", options(nomem, nostack, preserves_flags));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::core_slot_in;
+
+    #[test]
+    fn nonzero_boot_id_and_zero_ap_id_keep_their_distinct_slots() {
+        let topology = [7, 0, 44];
+        assert_eq!(core_slot_in(&topology, 7), Some(0));
+        assert_eq!(core_slot_in(&topology, 0), Some(1));
+        assert_eq!(core_slot_in(&topology, 44), Some(2));
+    }
+
+    #[test]
+    fn unknown_core_never_names_the_boot_cores_acknowledgement() {
+        assert_eq!(core_slot_in(&[7, 0, 44], 99), None);
+        assert_eq!(core_slot_in(&[], 0), None);
     }
 }

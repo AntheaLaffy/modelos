@@ -290,6 +290,9 @@ pub struct Worker<'a, const N: usize> {
 impl<const N: usize> Worker<'_, N> {
     /// Run the next posted slot, if any; false when the ring has no work.
     pub fn run_one(&mut self, kernels: &mut impl CpuKernels) -> bool {
+        // A busy ring must answer rendezvous too. This is an Op boundary:
+        // the previous kernel has finished and the next descriptor is unread.
+        self.fence();
         let slot = &self.queue.slots[self.next];
         if slot.state.load(Ordering::Acquire) != POSTED {
             return false;
@@ -433,7 +436,10 @@ impl<const N: usize> Worker<'_, N> {
     fn fence(&self) -> bool {
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         {
-            let slot = crate::platform::processor::core_slot();
+            let Some(slot) = crate::platform::processor::core_slot() else {
+                // Never acknowledge another core on an unknown identity.
+                return false;
+            };
             return unsafe { crate::platform::processor::serve_cache_tlb(slot) };
         }
         #[cfg(not(all(feature = "kernel", target_os = "none", not(test))))]
