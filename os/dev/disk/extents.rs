@@ -469,6 +469,34 @@ mod tests {
         assert_eq!(memory.get(id).unwrap().location.tier, Tier::Ram);
     }
     #[test]
+    fn rejected_metadata_returns_original_transport_with_accepted_state_untouched() {
+        let mut original = Queue::new();
+        original.posts[0] = (8192, 4096, 512);
+        original.count = 1;
+        original.pending = true;
+        original.ready = false;
+        let (error, mut original) = match ExtentQueue::try_new(original, &EXTENTS, 8500) {
+            Err(failure) => failure,
+            Ok(_) => panic!("invalid physical extent admitted"),
+        };
+        assert_eq!(error, Error::Invalid);
+        assert_eq!(original.count, 1);
+        assert_eq!(original.posts[0], (8192, 4096, 512));
+        assert!(original.pending);
+        assert!(!original.ready);
+        // Metadata refusal neither polls nor resets an accepted command. The
+        // original provider must supply its actual completion before retry.
+        assert_eq!(original.poll(), Ok(None));
+        original.ready = true;
+        assert_eq!(original.poll(), Ok(Some(Ok(()))));
+        let queue = ExtentQueue::try_new(original, &EXTENTS, 16384)
+            .ok()
+            .unwrap();
+        assert_eq!(queue.queue.count, 1);
+        assert!(!queue.queue.pending);
+        assert!(queue.active.is_none());
+    }
+    #[test]
     fn bounds_and_missing_extent_reject_before_any_dma() {
         let overlap = [
             EXTENTS[0],
