@@ -520,7 +520,8 @@ mod bank_binding;
 pub use bank_binding::{BankBinding,BankObject,BoundRange};
 
 mod boot;
-pub use boot::{BootCatalogue,ModelSource,Segment as BootSegment,Arena as BootArena};
+pub use boot::{BootCatalogue,ModelSource,Segment as BootSegment,Arena as BootArena,
+    RamDescriptor as BootRamDescriptor,RamSource as BootRamSource};
 
 mod sources;
 pub use sources::{Sources,SourceObject};
