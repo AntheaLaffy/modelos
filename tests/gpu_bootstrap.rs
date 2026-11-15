@@ -780,3 +780,87 @@ fn implicit_allocation_parameters_require_their_declared_typed_extent() {
         }
     }
 }
+
+// These are metadata/CPU checks. Actual PCI BAR reads and mappings are NOT run.
+fn hardware_tape(t: &[u8], bdf: u64) -> Vec<u8> {
+    let mut result = Vec::new();
+    let words = [1, 0x10de, 0x2b85, bdf, 0x80000000, 0x380000000000, 32 << 30];
+    let bytes: Vec<u8> = words.into_iter().flat_map(u64::to_le_bytes).collect();
+    record(&mut result, 33, 0, 0, &bytes);
+    result.extend(t);
+    result
+}
+#[test]
+fn original_hardware_identity_is_required_by_physical_plan_and_checked_without_writes() {
+    use modelos_core::{gpu::bootstrap::hardware::Plan, resources::Range};
+    let (t, _) = tape(&[], 0, false);
+    let legacy = Program::parse(&t).unwrap();
+    assert_eq!(legacy.hardware(), None);
+    assert!(matches!(
+        Plan::for_program(&legacy, [None; 6]),
+        Err(Error::Missing)
+    ));
+    let t = hardware_tape(&t, 24);
+    let program = Program::parse(&t).unwrap();
+    let facts = program.hardware().unwrap();
+    assert_eq!(
+        (facts.identity(), facts.bdf(), facts.vram_bytes()),
+        (0x2b8510de, 24, 32 << 30)
+    );
+    let mut bars = [None; 6];
+    bars[0] = Some(Range {
+        address: facts.bar0(),
+        bytes: 16 << 20,
+    });
+    bars[4] = Some(Range {
+        address: facts.bar2(),
+        bytes: 64 << 30,
+    });
+    let p = Plan::for_program(&program, bars).unwrap();
+    let bell = program.contexts().get(0).unwrap().doorbell();
+    assert_eq!(
+        p.window(0),
+        Some(Range {
+            address: facts.bar0(),
+            bytes: 0xb84000
+        })
+    );
+    assert_eq!(p.window(4), Some(bell));
+    assert_eq!(p.window(2), None);
+    let mut wrong = bars;
+    wrong[0].as_mut().unwrap().address += 4096;
+    assert!(matches!(
+        Plan::for_program(&program, wrong),
+        Err(Error::Stale)
+    ));
+    let mut small = bars;
+    small[4].as_mut().unwrap().bytes = 4096;
+    assert!(Plan::for_program(&program, small).is_err());
+    let mut overlap = bars;
+    overlap[1] = bars[0];
+    assert!(matches!(
+        Plan::for_program(&program, overlap),
+        Err(Error::Invalid)
+    ));
+}
+#[test]
+fn hardware_descriptor_is_unique_first_and_does_not_override_original_pci_function() {
+    let (t, _) = tape(&[], 0, false);
+    let good = hardware_tape(&t, 24);
+    assert!(Program::parse(&good).is_ok());
+    assert!(Program::parse(&hardware_tape(&good, 24)).is_err());
+    let mut middle = good.clone();
+    middle.drain(..80);
+    middle.splice(24 + 0x81000..24 + 0x81000, good[..80].iter().copied());
+    assert!(Program::parse(&middle).is_err());
+    let payload = [24u64.to_le_bytes(), 7u64.to_le_bytes()].concat();
+    let (t, _) = tape(&[(11, 0xac, 4, payload)], 0, false);
+    assert!(Program::parse(&hardware_tape(&t, 24)).is_ok());
+    assert!(matches!(
+        Program::parse(&hardware_tape(&t, 25)),
+        Err(Error::Stale)
+    ));
+    let mut capacity = good.clone();
+    p64(&mut capacity, 24 + 6 * 8, 4096);
+    assert!(matches!(Program::parse(&capacity), Err(Error::Bounds)));
+}
