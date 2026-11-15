@@ -7,7 +7,11 @@ use super::*;
 #[test]
 fn the_stages_run_forward_and_only_forward() {
     let mut boot = Boot::new(1000);
-    assert_eq!(boot.stage, Stage::ImageMetadata);
+    // A boot has run no stage yet, so the first one of `Stage::ALL` is the
+    // one it takes; starting "in" it would make that stage impossible.
+    assert_eq!(boot.stage, None);
+    boot.enter(Stage::ImageMetadata, 1100).unwrap();
+    assert_eq!(boot.stage, Some(Stage::ImageMetadata));
     boot.enter(Stage::GpuBootRestore, 1200).unwrap();
     boot.enter(Stage::NativeAcceptance, 1500).unwrap();
     boot.enter(Stage::TextOwner, 1900).unwrap();
@@ -30,6 +34,19 @@ fn the_stages_run_forward_and_only_forward() {
 }
 
 #[test]
+fn every_stage_of_a_boot_can_be_taken_in_the_order_they_are_listed() {
+    // The entry walks `Stage::ALL` and enters each one. If construction sat
+    // "in" the first stage, that first stage could never be entered and the
+    // Image would never be read.
+    let mut boot = Boot::new(0);
+    for (at, stage) in Stage::ALL.into_iter().enumerate() {
+        boot.enter(stage, at as u64 + 1)
+            .unwrap_or_else(|_| panic!("{stage:?} refused after {at} stages"));
+        assert_eq!(boot.stage, Some(stage));
+    }
+}
+
+#[test]
 fn an_elapsed_figure_is_measured_from_its_own_stage_and_from_the_boot() {
     let mut boot = Boot::new(1000);
     boot.enter(Stage::GpuBootRestore, 1500).unwrap();
@@ -40,6 +57,7 @@ fn an_elapsed_figure_is_measured_from_its_own_stage_and_from_the_boot() {
 #[test]
 fn a_failure_names_the_stage_and_stops_later_ones() {
     let mut boot = Boot::new(0);
+    boot.enter(Stage::ImageMetadata, 5).unwrap();
     boot.enter(Stage::GpuBootRestore, 10).unwrap();
     boot.enter(Stage::NativeAcceptance, 20).unwrap();
     assert_eq!(boot.fail(30), Stage::NativeAcceptance);

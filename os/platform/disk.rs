@@ -152,9 +152,9 @@ impl Disk {
             if pci::config_read(candidate, 0) as u16 == 0xffff {
                 continue;
             }
-            // Class code: byte 0x0b's high half is the base class and its low
-            // half the subclass; 0x01/0x08 is non-volatile memory.
-            let class = (pci::config_read(candidate, 0x0c) >> 16) as u16;
+            // Class code: register 0x08's high half is the base class and its
+            // low half the subclass; 0x01/0x08 is non-volatile memory.
+            let class = (pci::config_read(candidate, 0x08) >> 16) as u16;
             if class == CLASS {
                 bdf = Some(candidate);
                 break;

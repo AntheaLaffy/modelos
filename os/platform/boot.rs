@@ -52,8 +52,9 @@ impl Stage {
 pub struct Boot {
     /// The boot's first timestamp; every elapsed figure counts from it.
     pub started: u64,
-    /// The stage now running.
-    pub stage: Stage,
+    /// The stage now running. `None` until the first `enter`, so that the
+    /// first stage of `Stage::ALL` is the one a boot actually starts.
+    pub stage: Option<Stage>,
     /// The timestamp of the last stage entry or failure.
     pub stage_at: u64,
     /// The stage that failed, if any.
@@ -61,11 +62,11 @@ pub struct Boot {
 }
 
 impl Boot {
-    /// A boot that starts in `ImageMetadata` at `now`.
+    /// A boot that has started nothing yet at `now`.
     pub const fn new(now: u64) -> Self {
         Self {
             started: now,
-            stage: Stage::ImageMetadata,
+            stage: None,
             stage_at: now,
             failed: None,
         }
@@ -84,21 +85,25 @@ impl Boot {
         if self.failed.is_some() {
             return Err(BootError::AlreadyFailed);
         }
-        if stage <= self.stage {
-            return Err(BootError::OutOfOrder {
-                from: self.stage,
-                to: stage,
-            });
+        if let Some(current) = self.stage {
+            if stage <= current {
+                return Err(BootError::OutOfOrder {
+                    from: current,
+                    to: stage,
+                });
+            }
         }
-        self.stage = stage;
+        self.stage = Some(stage);
         self.stage_at = now;
         Ok(())
     }
     /// Record a failure in the stage now running and keep it.
     pub fn fail(&mut self, now: u64) -> Stage {
-        self.failed = Some(self.stage);
+        // A failure before any stage ran names the stage that was about to.
+        let stage = self.stage.unwrap_or(Stage::ImageMetadata);
+        self.failed = Some(stage);
         self.stage_at = now;
-        self.stage
+        stage
     }
     /// The stage a boot stopped in, for the error line a log reader looks for.
     pub fn stopped(&self) -> Option<Stage> {
