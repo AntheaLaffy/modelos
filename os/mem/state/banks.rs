@@ -34,6 +34,9 @@ impl<'a> Bank<'a>{
     pub fn ranges(&self)->u32{self.ranges}
     pub fn slots(&self)->u32{self.slots}
     pub fn selected(&self)->u32{self.selected}
+    pub fn select(&self,slot:u32)->Result<Self,i32>{
+        if slot>=self.slots{return Err(-22);}Ok(Self{selected:slot,..*self})
+    }
     pub fn range(&self,index:u32)->Result<BankRange,i32>{
         if index>=self.ranges{return Err(-22);}
         Ok(BankRange{canonical:self.word(index,1),selected:self.word(index,self.selected+1),bytes:self.word(index,0)})

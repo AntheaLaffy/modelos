@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Slot views and charged host scratch derived from one immutable Image.
 use core::mem::size_of;
-use super::{live::Live, record};
+use super::live::Live;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Slots {
@@ -20,10 +20,11 @@ pub(super) fn validate(data:&[u8],l:&Live)->Result<(),i32> {
     {return Err(-22);}
     if s.port_bytes!=0 && (s.port_va==0 || s.port_va&3!=0 || s.port_va>=1<<47 || s.port_bytes>(1<<47)-s.port_va) {return Err(-22);}
     let bank=bank(data,l,0)?;
-    for r in 0..bank.ranges(){let range=bank.range(r)?;
-        if range.bytes&4095!=0||range.canonical&4095!=0{return Err(-22);}
-        // Every slot uses the same canonical decoder and page alignment.
-        for slot in 1..s.count{if bank_for(data,l,slot)?.range(r)?.selected&4095!=0{return Err(-22);}}
+    for slot in 0..s.count{let selected=bank.select(slot)?;
+        for row in 0..selected.ranges(){let range=selected.range(row)?;
+            if range.bytes&4095!=0||range.selected&4095!=0||range.selected>=1<<47
+                ||range.bytes>(1<<47)-range.selected{return Err(-22);}
+        }
     }
     Ok(())
 }
