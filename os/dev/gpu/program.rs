@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Owner-built Programs from original entry templates and live argument data.
 //! Staging is unpublished until LIST upload and the final native channel fence.
+mod sequence;
+pub use sequence::{Sequence,Recording};
+
 use super::{cubin::align, entry::{self, DriverWindows, Prepared}, launch, Error, Result};
 
 #[repr(C)]
@@ -164,6 +167,26 @@ mod tests {
         let before=stage.0;let state=list;
         assert!(append(&mut list,&mut stage.0,base,&prototype,&template,&parameters,&op).is_err());
         assert_eq!(list,state);assert_eq!(stage.0,before);
+    }
+    #[test]
+    fn compute_copy_compute_is_one_recording_with_no_early_final_release() {
+        let mut stage=Stage([0;8192]);let mut push=[0u32;128];let p=prototype();let op=op();
+        let template=[0;0x380+1144];let parameters=[0;1144];let base=0x500000000;
+        let mut sequence=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,91,true).unwrap();
+        sequence.kernel(&p,&template,&parameters,op.grid,op.block,op.dynamic_shared).unwrap();
+        sequence.copy(0x600020000,0x600030000,4096).unwrap();
+        sequence.kernel(&p,&template,&parameters,op.grid,op.block,op.dynamic_shared).unwrap();
+        let done=sequence.finish().unwrap();
+        assert_eq!((done.kernels,done.roots,done.copies,done.words),(2,2,1,58));
+        assert_eq!(read_qmd(&stage.0[2048..2432])[17],1);
+        assert_eq!(read_qmd(&stage.0[4608..4992])[17],91);
+        assert_eq!(&push[21..27],&launch::acquire_pushbuffer(op.release_address,1).unwrap());
+        assert_eq!(&push[44..50],&launch::acquire_pushbuffer(op.release_address,2).unwrap());
+        assert_eq!(&push[50..58],&root(base+4608,true).unwrap());
+        // An ignored invalid transfer must not publish an incomplete plan.
+        let mut seq=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,91,false).unwrap();
+        seq.kernel(&p,&template,&parameters,op.grid,op.block,op.dynamic_shared).unwrap();
+        assert!(seq.copy(0x600020000,0x600020000,4096).is_err());assert!(seq.finish().is_err());
     }
     #[test]
     fn invalid_abi_or_chain_never_advances_or_rewrites_existing_entries() {

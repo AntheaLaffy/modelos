@@ -363,14 +363,8 @@ pub struct ForwardConfig {
     /// vendored upstream SGLang rmsnorm/fused_add_rmsnorm sources.
     pub norm_abi: u32,
 }
-/// The C owner holds the layer table through synchronous composition.
-#[repr(C)]
-pub struct ForwardImage {
-    pub config: ForwardConfig,
-    pub layers: *const Layer,
-}
 /// Borrowed layer storage makes the Rust composition API independent of the
-/// C pointer representation. There is one descriptor and one composer.
+/// retired pointer representation. There is one descriptor and one composer.
 pub struct Forward<'a> {
     pub config: ForwardConfig,
     pub layers: &'a [Layer],
@@ -381,26 +375,6 @@ impl core::ops::Deref for Forward<'_> {
 }
 impl core::ops::DerefMut for Forward<'_> {
     fn deref_mut(&mut self)->&mut ForwardConfig {&mut self.config}
-}
-impl ForwardImage {
-    /// # Safety
-    /// layers points to layer_count readable initialized Layers. The owner
-    /// keeps that table alive and unchanged for the returned borrow.
-    pub unsafe fn view(&self)->Result<Forward<'_>> {
-        if self.layers.is_null() || self.layers as usize % core::mem::align_of::<Layer>()!=0 ||
-           self.config.layer_count==0 ||
-           self.config.layer_count as usize > isize::MAX as usize/core::mem::size_of::<Layer>() {
-            return Err(Error::Invalid);
-        }
-        Ok(Forward{config:self.config,layers:unsafe {
-            core::slice::from_raw_parts(self.layers,self.config.layer_count as usize)
-        }})
-    }
-}
-impl Forward<'_> {
-    pub fn image(&self)->ForwardImage {
-        ForwardImage{config:self.config,layers:self.layers.as_ptr()}
-    }
 }
 /// CUDA launch payload has by-value ABI padding initialized by the source
 /// factories. The consumer checks its length against the admitted ELF entry.
