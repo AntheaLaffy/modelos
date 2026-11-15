@@ -38,8 +38,9 @@ Work, so a smaller grid cannot silently omit a Request's final query rows.
 
 The original entry shape contracts still apply (8B decode1/16 and bounded
 contiguous/packed queries; the native backend's dynamic rows). General batch
-partitioning and long-prompt continuation belong to the shared Engine. The complete Flash
-forward and real platform upload/readback integration remain unfinished. CPU-emulated command/fence checks do not qualify serving.
+partitioning and long-prompt continuation belong to the shared Engine. The
+complete Flash forward and real platform upload/readback integration remain
+unfinished. CPU-emulated command/fence checks do not qualify serving.
 
 Flash `compile_route` now composes the original device choice and Rows recipe
 through the same Program recorder and Engine Device. Policy tables remain
@@ -47,3 +48,9 @@ owner-written data; optional sharing only selects the existing recipe. Code,
 original runtime functions, private staging, input/output mappings and Work
 stay borrowed through drainage. This is one routing segment that the owner
 can append to the same open model Step, not a complete Flash forward.
+
+Adapter layers are borrowed from the selected forward instead of a fixed
+28-entry array. Tape base extents use that same checked layer count. The
+original adapter binaries' row/channel specialization remains an explicit
+admission bound; this does not make the original specialized training entries
+generic or qualify training on the GPU.
