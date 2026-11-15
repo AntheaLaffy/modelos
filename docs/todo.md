@@ -102,7 +102,7 @@ Cleanup list from the 12 UTC review, by owner. It comes after item 2, except pur
   - ~~`platform/{nic,net,net/stack,pci}.rs` into `os/dev`~~ (`m113`: `os::nic`, `os::net`, `os::pci`; `jobs/dev-move-r1` answers HTTP 200 and reads the whole body);
   - tokenizer chosen by the Image, not by name;
   - ~~`Layer` in `prompt.rs` into `models/flash`~~ (`m114`: `models::flash::{Layer, Stage}`);
-  - `serve/client.py`.
+  - ~~`serve/client.py`~~ (deleted: it spoke the removed C service's binary protocol and read `docs/minimal-serve/reference.json`, which no longer exists; no job ran it, and `eval/job.py` no longer freezes it).
 
 ## Code and documents in open-source form (07:50 UTC on 11-15, quote 310)
 The operator: "代吗文档都需要按照高价值开源项目整理". Code and documents are organized the way a high-value open-source project organizes them: a reader finds what the project is, its status, how to build and test it, and where each piece lives, from the root README in a few minutes; every directory says what it is; no link points at a moved or deleted file. The design, paper, story and benchmark settings stay as they are (quote 300); only how they are presented and found changes.

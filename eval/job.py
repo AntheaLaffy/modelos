@@ -697,7 +697,6 @@ def enqueue(job, inputs, wait, commit):
         ]
     ] + [
         "modelos",
-        "serve/client.py",
         "tests/__init__.py",
         "tests/cpu.py",
         "tests/owner.py",
