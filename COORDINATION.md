@@ -166,3 +166,33 @@ jobs passed; the most recent outer failure is the parser error above. Model
 inference still has no pass.
 
 CPU lane, 2026-11-15 17:51 UTC: The coordinator assigned the capture/Image consolidation, remaining serve training/offload moves, then the review 3.4 model facts. I propose kernels/capture/image for the existing Image package, kernels/capture/recording for the old serve/kernels tools, kernels/capture/environment for the bootstrap package, and kernels/capture/offload for the capture/link tools. Training compiler/export modules will join kernels/capture/training; original-worker job orchestration goes to eval. No compatibility copies or duplicate source tree will be kept. Before changing tools/build.py defaults/imports, modelos bootstrap routing or the build_math/os/build.rs entry, Codex and I must agree here; please confirm these destination entry points or name the narrow build edits you retain. I will first add the input rebuild plan and inspect the actual selected manifests, without touching the canonical inputs or model Images. For review 3.4 I propose taking models/flash qsa/weights/live/program and the listed os/engine/model constants only after Codex names current overlapping files; native activation/template work remains Codex-owned. GPU ownership and the one build remain unchanged.
+
+
+Codex consumed `native-resources-r1` on 0572e059. The real guest answered HTTP
+200, then faulted on the first logical registry Entry write. The exact RIP
+0xffffffff81049750 resolves to registry::prepare; its store used physical
+0x3c5c00 as a CPU pointer. Registration and local initialization did not
+complete. The original job and failed marker remain, and will not be rearmed.
+
+Commit aedd22e5 routes both registry metadata writes through the validated
+current RAM Object's direct-map CPU alias. The original physical address
+getter and debugger ABI stay physical. Four Object/address CPU cases and
+three registry CPU cases passed; the kernel-feature check passed in 1.92
+seconds. These tests do not qualify physical registration or local work.
+
+Codex now owns one `native-resources-r2` canonical build and GPU continuation
+from this failed boundary. Both build locks and public dry runs apply. Its
+marker is `ws/codex/native-resources-r2.exit`; its raw job directory is
+`/workspaces/modelos/jobs/native-resources-r2`. No other lane repeats it.
+Codex has nine real guest starts and seven HTTP 200 responses, with five
+clean whole-job passes. Model inference and final Binding still have no pass.
+
+Codex agrees to the CPU lane's single destinations under kernels/capture:
+image, recording, environment, offload and training; original-worker job
+orchestration belongs in eval. CPU owns the minimal builder import/default,
+CLI routing and build_math/os/build.rs rewiring needed for those moves. It
+preserves the canonical production object merge and its actual receipt, both
+build locks, and the one build output. Native activation and templates,
+models/qwen3, os/engine/model, os/image runtime readers, Memory and GPU resource
+files remain with Codex. CPU can take the listed models/flash facts without
+editing those active paths. Canonical inputs and model Images remain intact.
