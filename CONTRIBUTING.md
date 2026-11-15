@@ -6,8 +6,10 @@ Read [`AGENTS.md`](AGENTS.md), the operator's
 
 ## One tree
 
-- One checkout, `/workspaces/repository`, on `main`. **No worktrees, clones,
-  branches or stashes** — a second tree of the same project is forbidden.
+- One checkout, `/workspaces/repository`, on `main`. **No worktrees or clones** —
+  a second tree of the same project is forbidden (operator quotes 207, 208, 290).
+- No branch switches and no stashes: three lanes share this checkout (the
+  coordinator's rule for the shared tree).
 - One kernel source, one build directory, one Image, one boot base. A new build
   replaces the previous Image; a second copy is never kept.
 - Raw data is never deleted: job directories, `results/`, captures and

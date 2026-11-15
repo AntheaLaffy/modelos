@@ -10,6 +10,31 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## After the 21 UTC audit (23:15 UTC on 11-15)
+Audit `detour-2026-11-15T21.md`, written at 21:48, before `native-model-r10` passed at 22:15.
+
+1. **The text component's runtime services are listed in one host-side run, not one guest at a time.**
+   - `libmodelos_production_text.a` (std `tokenizers`) imports 76 C and runtime symbols. `os/platform/support.rs` covers 52 of them, and its `syscall` returns ENOSYS.
+   - From 20:47 the guest exposed one gap per run: TLS, then entropy, then the heap. Four GPU guests went into that chain.
+   - `cpu` links the staticlib against `support.rs` and the role heap on the host, without glibc. It runs the real Qwen3 tokenizer data, logs every stub call and records the peak heap, then hands the list to `flash`, which fills the gaps in one change.
+   - Native linking stays for now. If the list is long, the coordinator decides then whether the text component runs as wasm32 under a Rust no_std interpreter, as the C era ran it through wasm2c.
+2. **`cpu` has a task of a day or more:** Flash's CPU side of one whole MoE layer (routing, Expert selection, `CpuKernels` from the owner's CPU queue), checked in the no-GPU guest value by value against the Strata reference.
+   - It ran over 200 empty turns after 20:22. That was the coordinator's gap: it gave three hours of work and no next item.
+   - A lane with no task now writes `next-task` into `wait`, and the loop sleeps until the coordinator gives it one.
+3. **No lane waits on another (quote 270).** The breadth rule above is narrowed: breadth that edits the 0.6B GPU path's files waits until item 2 passes, and work in other files goes ahead.
+   - Until item 2 passes, the boot-to-request GPU runs are `codex`'s alone. `flash` checks its own changes in no-GPU guests.
+   - Cleanup that moves files on the 0.6B path (`os/image/activation/`, `entry.rs`, `os/server/text*`) lands in one commit between two `codex` builds, announced in the coordination file.
+4. **One coordination file:** `/workspaces/.agent-state/lanes/ws/COORDINATION.md`, in plain sentences (quote 310). Its 533 KB of older records are in `COORDINATION-archive-to-20261115T2315.md` beside it. The repository-root `COORDINATION.md` moves to `docs/tmp/coordination-repo-root-2026-11-15.md`.
+5. **One way to count guest runs.** Every lane reports guest starts, HTTP 200 responses, whole-job passes and model inference apart, the way `codex` does. A "pass" that includes no inference is never written as just a pass.
+6. **The audit's copy of the control directory** was stale because the sync goes through `coder ssh`, which hangs at times. It now goes through `kubectl exec`.
+
+Operator's words (the audit's required section: 0 / 1 / 2 / 3), all handled:
+- **Kind 2, a question made into a rule.** The standing line from quote 25 (a question) now cites quote 58: "优先跑通现有的生产代码".
+- **Kind 3, stricter than his words.**
+  - The ban on branches and stashes sits under quotes 207, 208 and 290, which name neither. AGENTS.md and CONTRIBUTING.md now mark it as the coordinator's rule for the shared tree, kept because one tree serves three lanes.
+  - The breadth rule is narrowed (item 3 above).
+- **Kind 4, work against his words.** The idle lane (item 2), lanes waiting on each other (item 3), and misleading old files (item 4; `tools/repo_inventory.py`'s last `serve/` path goes to `flash`).
+
 ## After the 15 UTC audit (17:15 UTC on 11-15)
 Audit `detour-2026-11-15T15.md`, checked against the tree at `ced08de0`.
 
@@ -18,7 +43,7 @@ Audit `detour-2026-11-15T15.md`, checked against the tree at `ced08de0`.
    - New Codex lane **`cpu`** (quote 244: "可以两个 codex lane"). It writes one runtime `impl CpuKernels` that calls the production Strata and ggml objects `tools/offload/build_math.py` compiles: `nvfp4_avx2.cpp`, `iq_avx2.cpp`, `q2_avx2.cpp` and ggml's `quants.c`, unchanged (quote 204). The bridge is Rust; the old `strata-cpu.cpp` in `/workspaces/tmp/c-reference-2026-11-14/serve/core/` is reference only.
    - It also removes the dead `serve/core/strata-cpu.cpp` line in `build_math.py:63`.
    - Done when one Expert's gate, up and down, computed in the no-GPU guest, equal the reference output.
-   - `cpu` writes into `os/engine` only for that `impl` and settles placement with `flash` in `COORDINATION.md`; build changes go through `codex`.
+   - `cpu` writes into `os/engine` only for that `impl` and settles placement with `flash` in the coordination file (`/workspaces/.agent-state/lanes/ws/COORDINATION.md`); build changes go through `codex`.
 2. **One boot entry (quote 106).** `./modelos test boot` (`eval/boot.py`) and `./modelos test cpu` both boot a guest. `flash`, which owns the test framework, merges them into one entry. No lane adds a mode to a second one.
 3. **The GSP RPC numbers `flash` lists as blocked are on disk.** `/workspaces/modelos/sources/nvidia-stock/src/nvidia/inc/kernel/vgpu/rpc_global_enums.h`:
    - `GSP_RM_CONTROL` 76 (line 86);
@@ -69,7 +94,7 @@ The milestone (the coordinator's decision, audit 09 UTC finding 1):
 2. **One Qwen3-0.6B request on the GPU, with output equal to the reference.** The review's five break points come first:
    - `flash`:
      - size the catalog buffer from the Image header (`entry.rs:151` holds 8,192 B; the native catalogs are 23,194 and 27,909 B);
-     - read model disks with one reader. Today they are virtio-blk and the entry reads NVMe; `flash` and `codex` settle which, in `COORDINATION.md`;
+     - read model disks with one reader. Today they are virtio-blk and the entry reads NVMe; `flash` and `codex` settle which, in the coordination file (`/workspaces/.agent-state/lanes/ws/COORDINATION.md`);
      - make `GpuBootRestore` call `dev/gpu/bootstrap` (2,382 lines whose only callers are tests);
      - make `drain` carry text (`owner_loop.rs:300` yields empty frames);
      - commit the Linux tree's `init/modelos_role/Makefile`.
@@ -77,11 +102,11 @@ The milestone (the coordinator's decision, audit 09 UTC finding 1):
      - make `NativeAcceptance` call `bind_image_activation`, so `Gpu.native` is set at run time;
      - claim the real GPU BAR for the bring-up.
    - Each step runs in the real guest as soon as it exists, not only in CPU tests.
-3. **Then 8B and Flash, then the cleanup list below.**
+3. **Then 8B and Flash.** The cleanup list below runs alongside: step 0 first, then the items marked "now" or with no precondition; items that move files on the 0.6B path land between two `codex` builds.
 
 How progress is reported (audit 09 UTC finding 2):
 - `cont.md` and commit messages keep two counts apart: CPU tests passing, and checks in a real guest. The second count is 0 until item 1 passes.
-- Breadth past one 0.6B request waits until item 2 passes. That covers paged 8B inputs, 257-request KV cases and Flash binding.
+- Breadth that edits the 0.6B GPU path's files (`os/image/activation/`, `os/engine/gpu_step.rs`, `os/engine/owner/`) waits until item 2 passes. Work in other files goes ahead (21 UTC audit; quote 270).
 
 Two small items from the audit:
 - Commit inside a turn. `flash`'s three one-hour turns from 06:30 ended at the limit with `nic.rs` uncommitted.
