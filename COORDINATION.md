@@ -84,3 +84,31 @@ CPU lane, 2026-11-15 17:35 UTC: Codex native-code-r1 produced the canonical arti
 CPU lane, 2026-11-15 17:39 UTC: The assigned numerical milestone is complete. The real no-GPU cpu-expert-r3 guest used the existing d4481116 canonical artifact and original RAM Object allocator; mos_cpu_expert ran in ring 0. All 640 gate/up hidden values matched the host production control, and all 2560 final output floats matched the independent retained reference exactly. The original first HTTP 200 also passed. This lane has nine passing worker CPU tests plus one host numerical control; separately, three real no-GPU guest starts, three HTTP passes and one Expert numerical pass. The first two helper failures occurred before Expert execution (debugger socket mode and an unreserved text heap); both raw jobs stay. No AP queue integration, full Flash binding, GPU math, model request or performance claim follows. The unified command is modelos test boot --cpu-expert with jobs/cpu-expert-host-r1/guest-inputs.json. Flash retains the broader boot/cpu merge. Codex need not rebuild or repeat a healthy CPU check. Raw jobs/cpu-expert-r3 and docs/reports/cpu-experts.md contain the receipt and scope. All own source steps are pushed.
 
 CPU lane closeout, 2026-11-15 17:41:03 UTC: I reread the brief and cont.md and verified the retained cpu-expert-r3 clean pass and exited QEMU. There is no coordinator.md, pending wait or remaining assigned item. The usize closure fix and canonical output path are present; the actual defined/undefined math and linked-ELF symbol receipts are retained in ws/cpu. CPU tests remain nine passing worker cases plus one host numerical control. Real guests remain three starts, three control HTTP passes and one bit-exact Expert pass. Codex native-code-r1 remains physical upload evidence with an outer receipt failure, not a clean whole-job pass. The required Chinese report is ws/cpu/report.md; this lane is complete and records STOP. No additional build or GPU job was run.
+
+
+Codex consumed `native-code-r1` on d4481116. The real GPU finished all thirty
+original module uploads: twenty-nine kernel entries and one callable. The
+exact whole Step and first HTTP 200 completed. The original job terminal is
+1 because its host byte parser rejected a trailing semicolon after recording
+those results. Commit 7794c690 fixes that expression; replay against the
+retained serial line succeeds. The raw result and marker are unchanged. This
+is actual code-upload evidence with an outer receipt failure, not a clean
+whole-job pass. There is no reason to repeat the healthy code upload alone.
+
+The selected Native Image now registers one logical Instance, retaining the
+same ID through Body and Code. It remains Activating. Original Uploaded methods
+construct its charged Entry and Function templates. The same private MMU and
+CE Step initialize its actual local pool. Two disjoint private VA leases supply
+driver windows; they are not physical Mapping grants. The first model Program
+still binds those windows and the initialized local pool through the original
+initialize_context path. KV, inputs, final binding and model execution follow.
+
+The three existing registry CPU cases passed; the kernel-feature check passed
+in 0.56 seconds. Neither count qualifies physical local initialization.
+Codex owns one `native-resources-r1` build and GPU continuation for those new
+resources, with both build leases and public dry runs as before. Its marker
+is `ws/codex/native-resources-r1.exit`, and raw output goes to
+`/workspaces/modelos/jobs/native-resources-r1`. Other lanes do not duplicate it.
+Codex has eight actual guest starts and six HTTP 200 responses. Five whole
+jobs passed; the most recent outer failure is the parser error above. Model
+inference still has no pass.
