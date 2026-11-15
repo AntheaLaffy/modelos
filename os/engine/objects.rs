@@ -1707,4 +1707,4 @@ impl<E: Engine> crate::engine::turn::Instance for Instance<E> {
 
 #[cfg(test)]
 #[path = "objects-tests/tests.rs"]
-mod tests;
+pub(crate) mod tests;

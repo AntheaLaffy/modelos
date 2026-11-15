@@ -2,7 +2,7 @@ use super::*;
 extern crate std;
 use self::std::boxed::Box;
 const TEST_ROWS:usize=128;
-struct TestInstance<E:Engine> {instance:Box<Instance<E>>,_workspace:Box<[u64]>}
+pub(crate) struct TestInstance<E:Engine> {instance:Box<Instance<E>>,_workspace:Box<[u64]>}
 impl<E:Engine> core::ops::Deref for TestInstance<E> {type Target=Instance<E>;fn deref(&self)->&Self::Target{&self.instance}}
 impl<E:Engine> core::ops::DerefMut for TestInstance<E> {fn deref_mut(&mut self)->&mut Self::Target{&mut self.instance}}
 /// A completed activation Step: the proof `complete_activation` requires.
@@ -27,7 +27,7 @@ fn load_instance<E: Engine>(image: Image, engine: E, policy: Policy) -> Result<T
     }
 }
 #[derive(Default)]
-struct Cpu {
+pub(crate) struct Cpu {
     fail: bool,
     /// Placement posts the owner asked for, counted by `resident`: 0 copied,
     /// 1 resident. Empty means the trait default, which refuses.
@@ -97,7 +97,7 @@ impl Engine for Cpu {
         Ok(())
     }
 }
-fn instance(policy: Policy, batch: usize) -> TestInstance<Cpu> {
+pub(crate) fn instance(policy: Policy, batch: usize) -> TestInstance<Cpu> {
     let id = Identity {
         weights: [1; 32],
         code: [2; 32],
