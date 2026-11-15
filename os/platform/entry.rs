@@ -116,18 +116,21 @@ mod kernel_entry {
         envelope::role_hex(ram);
         puts(c"\n");
 
-        // The ACPI root the loader handed over, before anything walks to it.
-        // Zero means the decompressor found no RSDP, which is what a UEFI
-        // handoff leaves behind; the firmware scan below is then the only
-        // route, and it is only meaningful if it can see the EBDA.
+        // What the loader actually handed over, before anything walks to it.
+        // A zero RSDP with a zero system table is a boot that published no
+        // ACPI anywhere; a zero RSDP with a signature is a UEFI handoff whose
+        // root is in the configuration table.
+        let loader = crate::platform::acpi::loader();
         puts(c"ROLE_ACPI rsdp=");
-        envelope::role_hex(unsafe {
-            core::ptr::read_unaligned(
-                zero_page
-                    .add(crate::platform::entry::zero_page::RSDP)
-                    .cast::<u64>(),
-            )
-        });
+        envelope::role_hex(loader.rsdp);
+        puts(c" sig=");
+        envelope::role_hex(loader.signature as u64);
+        puts(c" systab=");
+        envelope::role_hex(loader.system_table);
+        puts(c" entries=");
+        envelope::role_hex(loader.entries);
+        puts(c" config=");
+        envelope::role_hex(loader.config);
         puts(c"\n");
         processor::role_start_aps();
         puts(c"ROLE_READY cores started\n");

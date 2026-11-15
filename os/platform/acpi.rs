@@ -148,6 +148,43 @@ unsafe fn efi_rsdp() -> Option<u64> {
     let bytes = usize::try_from(entries).ok()?.checked_mul(CONFIG_ENTRY)?;
     config_rsdp(physical(table + SYSTAB_CONFIG as u64, bytes)?)
 }
+/// What the loader actually handed over, for the boot log. Each field is a
+/// fact the walk below reads; together they say which route can work.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Loader {
+    /// `boot_params.acpi_rsdp_addr`.
+    pub rsdp: u64,
+    /// `efi_info.efi_loader_signature`, `'EL64'` on a 64-bit EFI boot.
+    pub signature: u32,
+    /// The system table address, low and high halves joined.
+    pub system_table: u64,
+    /// `NumberOfTableEntries` from that table, or zero when unreadable.
+    pub entries: u64,
+    /// The ACPI root the configuration table names, if any.
+    pub config: u64,
+}
+/// Read the loader's handoff without choosing anything.
+///
+/// # Safety
+/// Same as `root`: after the direct map exists and firmware memory is readable.
+pub unsafe fn loader() -> Loader {
+    let mut facts = Loader::default();
+    let page = envelope::boot_params();
+    if page.is_null() {
+        return facts;
+    }
+    facts.rsdp = ptr::read_unaligned(page.add(0x70).cast::<u64>());
+    facts.signature = ptr::read_unaligned(page.add(EFI_INFO).cast::<u32>());
+    facts.system_table = efi_system_table().unwrap_or(0);
+    if facts.system_table != 0 {
+        if let Some(head) = physical(facts.system_table, SYSTAB_CONFIG) {
+            facts.entries =
+                u64::from_le_bytes(head[SYSTAB_ENTRIES..SYSTAB_ENTRIES + 8].try_into().unwrap());
+        }
+    }
+    facts.config = efi_rsdp().unwrap_or(0);
+    facts
+}
 unsafe fn root() -> Option<(u64, usize)> {
     let page = envelope::boot_params();
     if !page.is_null() {
