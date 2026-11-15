@@ -207,19 +207,35 @@ impl<'a> Sequence<'a> {
         result
     }
     fn copy_inner(&mut self, source: u64, destination: u64, bytes: u32) -> Result<()> {
-        let count = self.copies.checked_add(1).ok_or(Error::Bounds)?;
         let value = self.value()?;
+        self.copy_released(source, destination, bytes, self.signal, value, false)
+    }
+    fn copy_released(
+        &mut self,
+        source: u64,
+        destination: u64,
+        bytes: u32,
+        release: u64,
+        value: u32,
+        external: bool,
+    ) -> Result<()> {
+        let count = self.copies.checked_add(1).ok_or(Error::Bounds)?;
         let copy = DmaCopy {
             source,
             destination,
             bytes,
-            release: self.signal,
+            release,
             value,
         }
         .build()?;
+        let wait = if external {
+            launch::acquire_external_pushbuffer(release, value)?
+        } else {
+            launch::acquire_pushbuffer(release, value)?
+        };
         self.flush(true)?;
         self.words(&copy)?;
-        self.words(&launch::acquire_pushbuffer(self.signal, value)?)?;
+        self.words(&wait)?;
         self.copies = count;
         Ok(())
     }
@@ -293,21 +309,14 @@ impl<'a> Sequence<'a> {
         }
         let result = (|| {
             self.flag(flag)?;
-            let count = self.copies.checked_add(1).ok_or(Error::Bounds)?;
-            let copy = DmaCopy {
+            self.copy_released(
                 source,
                 destination,
                 bytes,
-                release: flag.range().address(),
-                value: flag.value(),
-            }
-            .build()?;
-            let wait = launch::acquire_external_pushbuffer(flag.range().address(), flag.value())?;
-            self.flush(true)?;
-            self.words(&copy)?;
-            self.words(&wait)?;
-            self.copies = count;
-            Ok(())
+                flag.range().address(),
+                flag.value(),
+                true,
+            )
         })();
         if result.is_err() {
             self.failed = true;

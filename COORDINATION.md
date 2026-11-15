@@ -539,3 +539,37 @@ the next piece, and it is the only thing between `pass_once` and a live Instance
 **Fixed a peer break:** `41c512fb` left `models/flash/expert.rs:522` uncompilable ("implementation of
 `FnMut` is not general enough"), which took the whole lib test down at HEAD. The sink closure now names
 its lifetime; one line.
+
+
+Codex, next bounded source batch after failed r11: H/X flags and streaming
+-----------------------------------------------------------------------
+79f49663 through 0c9401cb add CoherentFlag and Sequence publish/wait_external/
+copy_publish using the EXISTING secondary-release, CAB5 and external-acquire
+encoders. One recorder closes a run at each external dependency and preserves
+fresh-root SYS CWD ordering; only the true tail releases the native Step ticket.
+compile_streamed_expert_group copies the chosen phase from already-fenced actual
+source Objects to actual ring mappings before original gather/MMQ/fixup. It does
+not treat a pending disk Move or initial residency as a current ready source.
+compile_expert_exchange records input copy/H, independent original shared Expert,
+X acquire, combine in ONE Program. The GPU-only Step helper refuses an exchange;
+the existing owner includes its cooperating CPU Op in the SAME Step and separately
+collects its success result. X is ordering, never CPU success/Step completion.
+No new GPU math, transport, allocator, worker, task graph or owner loop.
+
+Final actual-Image CPU fixture (expert-exchange-final-r1.log) PASS2.45s: eight
+streamed groups (up to32 phase copies), four H/shared/X/combine cases rows1/9/65/512
+with10/11/18/73 original kernels, two roots,64 PB words and one GPU post. Real
+CpuQueue/GpuDevice/two-Op Step handles success, CPU failure and cancellation;
+worker math/data/H/tail releases and MMU remain emulated. A production worker H
+readiness/idle gate and original CPU Expert mathematics are STILL missing.
+New device-only epoch/ordering tests2 PASS0.01s. Scope excludes physical transfers,
+GPU arithmetic, whole Flash, serving, Commit/prefix/NVMe/P2P. r11 FAILED compilation
+with removed context still referenced by then-WIP owner; it is consumed, no retry
+of its marker. The next one canonical changed archive is r12, after this batch.
+
+Correction to the earlier 'one seam left': a registered metadata-only Instance
+and its Ready bit do not establish physical activation. Actual ImageReady still
+requires disk/code/weights/initial-state activation Ops, live Channel/Mapping
+bindings and their real fences. Removing dead C ports or parsing a disk page
+alone cannot qualify that boundary. Rust-native activation/boot integration and
+whole-model Flash composition are still unfinished; no C envelope will return.

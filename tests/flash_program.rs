@@ -2455,6 +2455,33 @@ fn actual() {
                 &operands
             )
             .is_err());
+        let alias_map = owner.alias(&cpu_map, 0xd100000000);
+        let alias_x = unsafe {
+            gpu::program::CoherentFlag::after_prepare(
+                MappedRange::new(&alias_map, input_bytes + routed_bytes, 4).unwrap(),
+                &h_cpu,
+                8,
+            )
+        }
+        .unwrap();
+        let aliased = flash::expert::Exchange {
+            x: &alias_x,
+            ..exchange
+        };
+        let mut alias_operands = operands.clone();
+        alias_operands.push(&alias_map);
+        assert!(model
+            .compile_expert_exchange(
+                &aliased,
+                registry,
+                staging(&frame, &mut stage, &mut push, &signal, local),
+                key,
+                &work,
+                &alias_operands
+            )
+            .is_err());
+        drop(alias_x);
+        owner.unmap(alias_map);
         drop((h, x));
         owner.retire(cpu_map);
         owner.retire(arena);
