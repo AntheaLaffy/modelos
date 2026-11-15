@@ -264,17 +264,28 @@ impl Disk {
             report("decode_off", -5);
             return Err(-5);
         }
-        let (base, length) = pci::bar(bdf, 0).ok_or(-19)?;
+        let (base, length) = match pci::bar(bdf, 0) {
+            Some(bar) => bar,
+            None => {
+                report("bar", -19);
+                return Err(-19);
+            }
+        };
         if length < 0x1008 {
+            report("bar_length", -22);
             return Err(-22);
         }
-        let registers = crate::platform::mmio::map_resource(
+        let registers = match crate::platform::mmio::map_resource(
             base,
             length,
             crate::platform::mmio::Cache::Uncached,
-        )
-        .map_err(|_| -22)?
-        .pointer();
+        ) {
+            Ok(mapped) => mapped.pointer(),
+            Err(_) => {
+                report("bar_map", -22);
+                return Err(-22);
+            }
+        };
         // Actual shared UC mapping/cache-TLB fence completed before decode.
         pci::command(bdf, 2, 0);
         if pci::config_read(bdf, 4) & 7 != 2 {
@@ -313,7 +324,10 @@ impl Disk {
             admin_slots.slot(),
             stride,
         )
-        .map_err(|_| -22)?;
+        .map_err(|_| {
+            report("admin_queue", -22);
+            -22
+        })?;
         let io = Queue::bind(
             1,
             DmaRegion {
@@ -329,7 +343,10 @@ impl Disk {
             io_slots.slot(),
             stride,
         )
-        .map_err(|_| -22)?;
+        .map_err(|_| {
+            report("io_queue", -22);
+            -22
+        })?;
         let identify_region = DmaRegion {
             cpu: identify.cpu,
             bus: identify.bus,
@@ -337,7 +354,10 @@ impl Disk {
         };
         let controller =
             Controller::bind(bar, admin, io, identify_region, NAMESPACE, Access::ReadOnly)
-                .map_err(|_| -22)?;
+                .map_err(|_| {
+                    report("controller_bind", -22);
+                    -22
+                })?;
         let commands = Buffer::new(
             DEPTH as u64 * core::mem::size_of::<DmaTransfer>() as u64,
             64,
