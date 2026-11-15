@@ -14,6 +14,10 @@ pub mod objects;
 
 /// GDT, IDT, local APIC and the AP startup sequence.
 pub mod processor;
+/// A host test build's definitions of the image's assembly and text symbols,
+/// so `cargo test --features kernel` links. Never compiled into the image.
+#[cfg(all(feature = "kernel", test))]
+pub mod host_stubs;
 /// The C library surface a `std` staticlib names, at plain `extern "C"` names.
 /// A host test build links the real library, so these are the kernel's alone:
 /// defining them there would collide with it (`rust_eh_personality` first).

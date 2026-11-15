@@ -128,6 +128,7 @@ static RELEASED: AtomicU32 = AtomicU32::new(0);
 /// Each AP's local APIC id, for the ICR writes that wake it.
 static mut APIC_IDS: [u8; MAX_CPUS] = [0; MAX_CPUS];
 
+#[cfg(not(all(feature = "kernel", test)))]
 extern "C" {
     /// The CPU's own pointer to the top-level page table, from `head.S`.
     static role_pml4: [u64; 512];
@@ -141,6 +142,21 @@ extern "C" {
     fn role_spurious_isr();
     fn role_fault_stubs();
 }
+/// A host test build owns the same names (`platform::host_stubs`), which
+/// exists only where the kernel's own `extern` blocks were skipped.
+#[cfg(all(feature = "kernel", test))]
+use super::host_stubs::{
+    ROLE_AP_BEGIN as role_ap_begin, ROLE_AP_END as role_ap_end,
+    ROLE_PHYS_DELTA as role_phys_delta,
+};
+/// `head.S` declares `role_pml4` as the table itself, so it is reached as a
+/// `[u64; 512]`; the stub is the same array inside a page-aligned cell.
+#[cfg(all(feature = "kernel", test))]
+static mut PML4: [u64; 512] = [0; 512];
+#[cfg(all(feature = "kernel", test))]
+static role_pml4: &[u64; 512] = unsafe { &*core::ptr::addr_of!(PML4) };
+#[cfg(all(feature = "kernel", test))]
+use super::host_stubs::{role_fault_stubs, role_spurious_isr, role_wake_isr};
 
 #[inline]
 unsafe fn apic(offset: u64) -> *mut u32 {

@@ -13,9 +13,12 @@ use core::{
 };
 const DIRECT: u64 = 0xffff_8880_0000_0000;
 const ADDRESS: u64 = 0x000f_ffff_ffff_f000;
+#[cfg(not(all(feature = "kernel", test)))]
 extern "C" {
     static mut role_puds: [u64; 65536];
 }
+#[cfg(all(feature = "kernel", test))]
+use crate::platform::host_stubs::ROLE_PUDS as role_puds;
 #[repr(C)]
 struct Page {
     next: *mut Page,
