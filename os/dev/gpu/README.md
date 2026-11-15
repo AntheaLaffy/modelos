@@ -140,3 +140,15 @@ VRAM bounds fail. `disk::PeerDma` borrows this Window and requires explicit GPU
 visibility before/after peer DMA. Actual BAR1 PDB/format handoff, topology/IOMMU
 route qualification and GPU cache maintenance are platform integration still
 to be completed. CPU fixtures above 4 GiB do not qualify physical peer I/O.
+
+`page_tables::demand` supplies first-touch installation for Image-declared KV
+and N-gram extents. It matches the real channel instance/aperture and PDB,
+consumes a non-Copy current Object/data-ready receipt, and reuses the SAME
+map_backing. Only completely absent translations are installed; no
+Quiescent/work-completion is invented for the faulted work. A caller-charged
+batch waits for every mapping MMU fence, posts one root replay through the
+existing Mmu, then waits for its replay acknowledgement. Unknown publication
+or replay holds all mappings/Objects. Original GPU work still needs its own
+terminal fence. Data initialization/Move receipts, actual channel handoff and
+engine fault-service polling remain runtime integration work; CPU ownership
+fixtures do not establish hardware first touch or replay.
