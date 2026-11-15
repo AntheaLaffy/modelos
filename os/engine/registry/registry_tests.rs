@@ -25,14 +25,6 @@ unsafe extern "C" fn mos_role_object_free(id:ObjectId)->i32 {
     let mut ram=RAM.lock().unwrap();if ram.free_fail||ram.refuse_slot==Some(id.slot){return -16;}
     assert_eq!(id.generation,1);assert!(ram.objects.remove(&id.slot).is_some());ram.frees+=1;0
 }
-#[no_mangle]
-unsafe extern "C" fn mos_engine_instance_name(_context:*mut core::ffi::c_void)->*const u8 {b"registry-test\0".as_ptr()}
-#[no_mangle]
-unsafe extern "C" fn mos_engine_instance_format(_context:*mut core::ffi::c_void)->u32 {crate::image::ImageFormat::Native as u32}
-#[no_mangle]
-unsafe extern "C" fn mos_engine_instance_unload(_context:*mut core::ffi::c_void)->i32 {0}
-#[no_mangle]
-unsafe extern "C" fn mos_engine_instance_prefix(_context:*mut core::ffi::c_void,_op:u32,_work:*const crate::Work)->i32 {-95}
 fn image()->Image {
     use crate::{Envelope,Identity};
     let id=Identity{weights:[1;32],code:[2;32],layout:1,platform:1,adapter:0};
@@ -104,14 +96,6 @@ fn a_typed_instance_is_created_with_no_context_at_all() {
     }
 }
 
-// The specific engine queries `prepare` reaches on a context path. The typed
-// path never calls them, but the reference is compiled either way.
-#[no_mangle]
-unsafe extern "C" fn mos_engine_instance_mixed(_context:*mut core::ffi::c_void)->i32 { 0 }
-#[no_mangle]
-unsafe extern "C" fn mos_engine_instance_gather_ns(_context:*mut core::ffi::c_void)->u64 { 0 }
-#[no_mangle]
-unsafe extern "C" fn mos_engine_instance_image(_context:*mut core::ffi::c_void)->u64 { 0 }
 
 #[test]
 fn an_instance_created_from_an_image_alone_is_ready() {
@@ -136,16 +120,3 @@ fn an_instance_created_from_an_image_alone_is_ready() {
         assert!(next(0).unwrap().is_none(), "the typed Instance left nothing behind");
     }
 }
-
-// The context path of the owner's factory. A typed Instance never takes it,
-// but the reference is compiled into this binary either way.
-#[no_mangle]
-unsafe extern "C" fn mos_engine_instance_bounds(_c:*mut core::ffi::c_void,_out:*mut u64)->i32 { -19 }
-#[no_mangle]
-unsafe extern "C" fn mos_engine_instance_identity(_c:*mut core::ffi::c_void,_out:*mut u64)->i32 { -19 }
-#[no_mangle]
-unsafe extern "C" fn mos_engine_instance_create(_c:*mut *mut core::ffi::c_void)->i32 { -19 }
-#[no_mangle]
-unsafe extern "C" fn mos_engine_instance_load(_c:*mut core::ffi::c_void)->i32 { 0 }
-#[no_mangle]
-unsafe extern "C" fn mos_engine_instance_ready(_c:*mut core::ffi::c_void)->bool { false }

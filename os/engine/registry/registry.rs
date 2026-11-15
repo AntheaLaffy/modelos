@@ -61,12 +61,6 @@ pub unsafe fn image_format(id:u64)->Result<crate::image::ImageFormat> {
     let p=find(id)?;if !(*p).ready{return Err(Error::Quarantined);}
     crate::image::ImageFormat::try_from((*p).format).map_err(|_|Error::Invalid)
 }
-unsafe fn owned_format(context:*mut core::ffi::c_void)->Result<u32> {
-    extern "C" {fn mos_engine_instance_format(context:*mut core::ffi::c_void)->u32;}
-    let format=mos_engine_instance_format(context);
-    crate::image::ImageFormat::try_from(format).map_err(|_|Error::Invalid)?;
-    Ok(format)
-}
 unsafe fn workspace(entry:*mut Entry,image:&Image)->Result<InstanceWorkspace> {
     let layout=InstanceWorkspaceLayout::for_image(image)?;
     let mut id=ObjectId{namespace:0,slot:0,generation:0};
