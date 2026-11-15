@@ -620,6 +620,7 @@ fn mapped_actual_memory_and_same_gsp_queue_drive_the_executor_step() {
 struct Corpus {
     mock: Mock,
     reads: VecDeque<(u64, u32)>,
+    kinds: VecDeque<u8>,
 }
 unsafe impl Hardware for Corpus {
     fn admit(&self, a: Access) -> Result<()> {
@@ -652,7 +653,11 @@ unsafe impl Hardware for Corpus {
         self.mock.gsp_post(r, f)
     }
     fn gsp_receive(&mut self, r: u64, out: &mut [u8]) -> Result<Option<Received>> {
-        self.mock.gsp_receive(r, out)
+        let result = self.mock.gsp_receive(r, out)?;
+        Ok(result.map(|mut received| {
+            received.kind = self.kinds.pop_front().unwrap();
+            received
+        }))
     }
 }
 #[test]
@@ -661,6 +666,7 @@ fn original_full_control_flow_and_domain_transcript_execute_only_with_simulated_
         .unwrap();
     let p = Program::parse(&t).unwrap();
     let mut reads = VecDeque::new();
+    let mut kinds = VecDeque::new();
     let mock = Mock::default();
     let (mut at, mut pair, mut sends, mut receives) = (0, None, 0, 0);
     while at < t.len() {
@@ -676,6 +682,7 @@ fn original_full_control_flow_and_domain_transcript_execute_only_with_simulated_
             2 | 7 | 17 => reads.push_back((a, v as u32)),
             5 => {
                 mock.0.borrow_mut().reply.push_back(payload.to_vec());
+                kinds.push_back(a as u8);
                 receives += 1;
             }
             6 => reads.extend([(0x118f58, 0), (0x118f54, 0), (0x118f58, 0)]),
@@ -699,6 +706,7 @@ fn original_full_control_flow_and_domain_transcript_execute_only_with_simulated_
     let h = Corpus {
         mock: mock.clone(),
         reads,
+        kinds,
     };
     let mut ex = Executor::new(p, key(), h, &mut tx, &mut rx, &mut copy)
         .ok()
