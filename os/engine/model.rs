@@ -263,6 +263,65 @@ impl<'a> Binding<'a> {
     }
 }
 impl Compiler<'_> {
+    fn validate_input_range(&self, range: MappedRange<'_>) -> Result<()> {
+        let c = self;
+        if !c
+            .mappings
+            .iter()
+            .any(|m| core::ptr::eq(*m, range.mapping()))
+        {
+            return Err(Error::Invalid);
+        }
+        for &m in c.mappings {
+            if !core::ptr::eq(m, range.mapping())
+                && overlap(
+                    range,
+                    MappedRange::new(m, 0, m.bytes()).map_err(|_| Error::Invalid)?,
+                )
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        let storage = c.storage.as_ref().ok_or(Error::State)?;
+        for range in [
+            storage.descriptors,
+            storage.push,
+            storage.signal,
+            c.readback.range,
+            c.inputs.range(),
+        ] {
+            if overlap(range, range) {
+                return Err(Error::Invalid);
+            }
+        }
+        for m in c
+            .model
+            .mappings()
+            .chain(c.registry.entries.iter().map(|entry| entry.code()))
+            .chain(c.registry.functions.iter().map(|function| function.code()))
+        {
+            if overlap(
+                range,
+                MappedRange::new(m, 0, m.bytes()).map_err(|_| Error::Invalid)?,
+            ) {
+                return Err(Error::Invalid);
+            }
+        }
+        let first = range.address();
+        let stop = first.checked_add(range.bytes()).ok_or(Error::Capacity)?;
+        if first
+            < storage
+                .local
+                .address
+                .checked_add(storage.local.bytes)
+                .ok_or(Error::Capacity)?
+            && storage.local.address < stop
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+
     fn validate_image(&self, image: &Image) -> Result<()> {
         (|| {
             let facts = self.model.envelope().map_err(|_| Error::Invalid)?;

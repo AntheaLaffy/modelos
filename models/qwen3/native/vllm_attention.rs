@@ -153,6 +153,7 @@ pub struct Buffers {
     /// [sequences, 512] i32 page indices, not SGLang's indptr/indices.
     pub block_table: u64,
 }
+#[derive(Clone,Copy)]
 pub struct Attention {
     pub shape: Shape,
     pub device_sms: u32,

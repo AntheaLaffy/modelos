@@ -14,6 +14,7 @@ use crate::models::qwen3::native::{
 /// Normalized input and UNNORMALIZED residual are distinct state versions.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct State {pub normalized:u64,pub residual:u64}
+#[derive(Clone,Copy)]
 pub struct Weights {
     pub input_norm:u64,pub qkv:u64,pub q_norm:u64,pub k_norm:u64,
     pub output:u64,pub post_norm:u64,pub gate_up:u64,pub down:u64,
@@ -21,6 +22,7 @@ pub struct Weights {
 /// Owner supplies complete fresh, correctly aliased objects, and retains their
 /// leases/versions through the final Program fence. Names express live uses;
 /// arbitrary overlapping arenas are not qualified by raw pointer arithmetic.
+#[derive(Clone,Copy)]
 pub struct Workspace {
     pub qkv:u64,pub query:u64,pub key:u64,pub attention:u64,
     pub projected:u64,pub mlp_normalized:u64,pub gate_up:u64,
@@ -30,6 +32,7 @@ pub struct Workspace {
 pub enum Destination {Next(State),Final}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Product {Next(State),Final{normalized:u64}}
+#[derive(Clone,Copy)]
 pub struct Layer {
     pub weights:Weights,pub workspace:Workspace,pub destination:Destination,
     pub attention:Attention,pub slots:u64,pub k_scale:u64,pub v_scale:u64,

@@ -43,6 +43,25 @@ impl<'a> KvAssignment<'a> {
             pool,
         })
     }
+    /// Existing logical reservation, not a generated slot or physical address.
+    pub(crate) fn slots(&self) -> &'a [u32] {
+        self.slots
+    }
+    /// Verify identity and full consumed token extent before either serializer.
+    pub(crate) fn validate(&self, work: Work, capacity: u64) -> Result<()> {
+        let end = work.position.checked_add(work.count).ok_or(Error::Bounds)?;
+        if work.count == 0
+            || work.handle != self.handle
+            || work.request != self.request
+            || end as usize > self.slots.len()
+            || self.slots[..end as usize]
+                .iter()
+                .any(|&slot| slot == 0 || u64::from(slot) >= capacity)
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
     /// Actual non-Copy MMU-fenced pool owner, including Object generation.
     pub fn pool(&self) -> &'a Mapping {
         self.pool
