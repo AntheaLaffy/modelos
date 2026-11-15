@@ -391,7 +391,7 @@ def import_capture(capture, directory, driver):
     return manifest
 
 
-def emit(directory, output, parameters=None, header=None):
+def emit(directory, output, parameters=None):
     """Generate image input solely from named instructions and declared blobs."""
     directory, output = Path(directory), Path(output)
     manifest = json.loads((directory / "program.json").read_text())
@@ -485,8 +485,6 @@ def emit(directory, output, parameters=None, header=None):
         phase["operations"] += count
         phase["unexplained"] += 0 if definition["explained"] else count
     output.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n")
-    if header:
-        hardware_header(params, header)
     return report
 
 

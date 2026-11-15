@@ -147,7 +147,7 @@ class BringupProgram(unittest.TestCase):
 
 class PrivateRootDomain(unittest.TestCase):
     def test_scope_uses_successful_paired_private_constructor_and_selected_pdb(self):
-        from kernels.capture import replay as compile_boot as boot
+        from kernels.capture import replay as boot
         with tempfile.TemporaryDirectory() as directory:
             left, right = (Path(directory) / name for name in ("left", "right"))
             identity, root = (12, 34), (0x40000, 1)
