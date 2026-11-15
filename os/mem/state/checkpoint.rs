@@ -725,6 +725,90 @@ unsafe fn schema(raw: *const u8, bytes: u64) -> Result<(Schema, Shape)> {
     }
     Ok((h, shape))
 }
+/// One canonical wire-to-positional decoder, shared by the owner scratch
+/// binding and safe borrowed architecture view. Page maps here are INITIAL.
+unsafe fn positional_record(raw: *const u8, h: &Schema, i: u32) -> Result<Q8> {
+    if i >= h.positional_count {
+        return Err(INVALID);
+    }
+    let w = ptr::read(
+        raw.add(h.positional_offset as usize + i as usize * size_of::<WireQ8>())
+            .cast::<WireQ8>(),
+    );
+    let map_bytes = mul(w.logical_pages as u64, 4)?;
+    let map_end = add(h.page_map_offset as u64, h.page_map_bytes as u64)?;
+    if w.page_map_offset % 4 != 0
+        || w.page_map_offset < h.page_map_offset
+        || w.page_map_offset as u64 > map_end
+        || map_bytes > map_end - w.page_map_offset as u64
+        || h.context > mul(w.logical_pages as u64, w.page_size as u64)?
+    {
+        return Err(INVALID);
+    }
+    extent(w.page_table_va, map_bytes, 1 << 57)?;
+    let q = Q8 {
+        key: w.key,
+        value: w.value,
+        key_scale: w.key_scale,
+        value_scale: w.value_scale,
+        pooled: w.pooled,
+        page_table: raw.add(w.page_map_offset as usize).cast::<i32>(),
+        logical_pages: w.logical_pages,
+        physical_slots: w.physical_slots,
+        page_size: w.page_size,
+        kv_heads: w.kv_heads,
+        head_dim: w.head_dim,
+        index_width: w.index_width,
+        index_block: w.index_block,
+        pooled_rows: w.pooled_rows,
+        layer: w.layer,
+        page_table_va: w.page_table_va,
+    };
+    for p in 0..q.logical_pages {
+        let value = ptr::read(q.page_table.add(p as usize));
+        if value < 0 || value as u32 >= q.physical_slots {
+            return Err(INVALID);
+        }
+    }
+    Ok(q)
+}
+/// Borrowed immutable Image operands, not a live-map/checkpoint receipt.
+pub struct QsaSchema<'a> {
+    pub running: Qsa,
+    pub pool: Q8,
+    pub context: u64,
+    pub index_width: u32,
+    pub index_block: u32,
+    initial: &'a [i32],
+}
+impl QsaSchema<'_> {
+    /// Initializer bytes only. A serving or snapshot operation must use its
+    /// selected bank's actual GPU page table (and readback at the proper fence).
+    pub fn initial_page_map(&self) -> &[i32] {
+        self.initial
+    }
+}
+pub fn qsa_layer(raw: &[u8], layer: u32) -> Result<QsaSchema<'_>> {
+    let (h, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
+    if layer >= shape.qsa_layers {
+        return Err(INVALID);
+    }
+    let pool = unsafe { positional_record(raw.as_ptr(), &h, layer) }?;
+    unsafe { positional_meta(&pool, 1) }?;
+    if pool.layer != layer {
+        return Err(INVALID);
+    }
+    Ok(QsaSchema {
+        running: unsafe { qsa(&shape, layer) },
+        pool,
+        context: h.context,
+        index_width: shape.index_width,
+        index_block: shape.index_block,
+        initial: unsafe {
+            core::slice::from_raw_parts(pool.page_table, pool.logical_pages as usize)
+        },
+    })
+}
 /// Exact canonical GDN layer extent from the SAME immutable schema decoder.
 /// This returns metadata only; a selected bank must still bind actual owners.
 pub fn gdn_layer(raw: &[u8], layer: u32) -> Result<(u64, u64)> {
@@ -810,45 +894,7 @@ pub unsafe extern "C" fn mos_checkpoint_schema_bind(
             return Err(INVALID);
         }
         for i in 0..h.positional_count {
-            let w = ptr::read(
-                raw.add(h.positional_offset as usize + i as usize * size_of::<WireQ8>())
-                    .cast::<WireQ8>(),
-            );
-            let map_bytes = mul(w.logical_pages as u64, 4)?;
-            let map_end = add(h.page_map_offset as u64, h.page_map_bytes as u64)?;
-            if w.page_map_offset % 4 != 0
-                || w.page_map_offset < h.page_map_offset
-                || w.page_map_offset as u64 > map_end
-                || map_bytes > map_end - w.page_map_offset as u64
-                || h.context > mul(w.logical_pages as u64, w.page_size as u64)?
-            {
-                return Err(INVALID);
-            }
-            extent(w.page_table_va, map_bytes, 1 << 57)?;
-            let q = Q8 {
-                key: w.key,
-                value: w.value,
-                key_scale: w.key_scale,
-                value_scale: w.value_scale,
-                pooled: w.pooled,
-                page_table: raw.add(w.page_map_offset as usize).cast::<i32>(),
-                logical_pages: w.logical_pages,
-                physical_slots: w.physical_slots,
-                page_size: w.page_size,
-                kv_heads: w.kv_heads,
-                head_dim: w.head_dim,
-                index_width: w.index_width,
-                index_block: w.index_block,
-                pooled_rows: w.pooled_rows,
-                layer: w.layer,
-                page_table_va: w.page_table_va,
-            };
-            for p in 0..q.logical_pages {
-                let value = ptr::read(q.page_table.add(p as usize));
-                if value < 0 || value as u32 >= q.physical_slots {
-                    return Err(INVALID);
-                }
-            }
+            let q = positional_record(raw, &h, i)?;
             ptr::write(scratch.add(i as usize), q);
         }
         let layout = Layout {
