@@ -89,7 +89,10 @@ impl<'a> VllmInputs<'a> {
         assignments: &'a [KvAssignment<'a>],
     ) -> Result<Self> {
         let layout = VllmInputLayout::for_shape(shape, layers)?;
-        if range.address() & 15 != 0
+        if words.as_ptr() as usize
+            % align_of::<forward::Layer>().max(align_of::<paged::Sequence<'_>>())
+            != 0
+            || range.address() & 15 != 0
             || layout.bytes as u64 > range.bytes()
             || words.len().checked_mul(8).is_none_or(|n| n < layout.bytes)
             || assignments.len() != layout.wire.sequences as usize
@@ -175,9 +178,10 @@ impl<'a> VllmInputs<'a> {
             let slots = a.slots();
             for p in 0..end {
                 let first = slots[(p / paged::PAGE_TOKENS * paged::PAGE_TOKENS) as usize];
-                if (first - 1) % paged::PAGE_TOKENS != 0
-                    || slots[p as usize] != first + p % paged::PAGE_TOKENS
-                {
+                let expected = first
+                    .checked_add(p % paged::PAGE_TOKENS)
+                    .ok_or(Error::Capacity)?;
+                if (first - 1) % paged::PAGE_TOKENS != 0 || slots[p as usize] != expected {
                     return Err(Error::Invalid);
                 }
             }

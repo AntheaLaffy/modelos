@@ -9,7 +9,10 @@ bounds remain explicit. No device code or replacement mathematics is defined.
 known prompts and generation-matched Memory reservations. Its KvAssignment
 borrows the real pool Mapping and existing logical slots: it does not allocate,
 initialize or Commit KV. Validation precedes all private output mutation.
-`vllm_metadata::Metadata` is the existing paged FA2 metadata serializer.
+`vllm_metadata::Metadata` is the one paged FA2 metadata serializer. Engine's
+VllmInputs adapts these same reservations and owned prompts to that existing
+interface; its charged page/sequence/layer records are CPU preparation data,
+not a second codec, allocation loop or compiled Request/layer limit.
 
 Dependencies are the public Image/Model binding, shared Work/identity values
 and the one GPU recorder. Engine owns resource preparation, posting, drainage

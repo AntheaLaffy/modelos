@@ -20,6 +20,8 @@ Work.count is the full prompt length; the immutable posted Work arena converts
 it to min(quantum, remaining prompt), or one decode row. Hidden-only products
 are admitted only for nonfinal prompt chunks, so no output event is invented.
 The final native fence precedes whole-batch token validation and publication.
+Both input adapters require a dedicated, disjoint coherent frame; the unsafe
+provider must exclude every other writer, not merely another metadata producer.
 
 NativeInputs now writes original 0.6B token/position/causal metadata from the
 reserve-owned prompts and existing Memory KV reservations before compilation.
