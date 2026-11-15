@@ -176,31 +176,23 @@ impl<'a> Binding<'a> {
             if inputs.sequence() != model.facts().sequence as usize {
                 return Err(Error::Invalid);
             }
-            if [
+            let private = [
                 storage.descriptors,
                 storage.push,
                 storage.signal,
                 readback.range,
-            ]
-            .iter()
-            .any(|&r| overlap(r, inputs.range()))
-                || model
-                    .mappings()
-                    .chain(registry.entries.iter().map(|e| e.code()))
-                    .any(|m| overlap(inputs.range(), MappedRange::new(m, 0, m.bytes()).unwrap()))
-            {
-                return Err(Error::Invalid);
-            }
-            if [storage.descriptors, storage.push, storage.signal]
-                .iter()
-                .any(|&r| overlap(r, readback.range))
-                || model
-                    .mappings()
-                    .chain(registry.entries.iter().map(|e| e.code()))
-                    .chain(registry.functions.iter().map(|f| f.code()))
-                    .any(|m| overlap(readback.range, MappedRange::new(m, 0, m.bytes()).unwrap()))
-            {
-                return Err(Error::Invalid);
+                inputs.range(),
+            ];
+            for (i, &writer) in private.iter().enumerate() {
+                if private[..i].iter().any(|&old| overlap(old, writer))
+                    || model
+                        .mappings()
+                        .chain(registry.entries.iter().map(|e| e.code()))
+                        .chain(registry.functions.iter().map(|f| f.code()))
+                        .any(|m| overlap(writer, MappedRange::new(m, 0, m.bytes()).unwrap()))
+                {
+                    return Err(Error::Invalid);
+                }
             }
             // The local pool is a real retained mapping, not a launch constant.
             if !mappings.iter().any(|m| {
@@ -308,7 +300,7 @@ impl<'a> Native<'a> {
             return Err(Error::Invalid);
         }
         for work in round.work {
-            self.compiler.inputs.prompt(*work)?;
+            self.compiler.inputs.validate_work(*work)?;
         }
         self.compiler.queued = Some(round);
         Ok(())

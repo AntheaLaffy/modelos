@@ -52,6 +52,15 @@ pub fn drive<'a>(
     image.validate(key).unwrap();
     let mut gpu = ModelGpu::with_binding(binding);
     assert!(!gpu.is_native());
+    let invalid = modelos_core::Image::candidate(
+        modelos_core::Identity {
+            layout: key.layout + 100,
+            ..key
+        },
+        image.bounds(),
+    );
+    assert_eq!(Engine::load(&mut gpu, &invalid), Err(Error::Invalid));
+    assert!(!gpu.is_native());
     Engine::load(&mut gpu, &image).unwrap();
     assert!(gpu.is_native());
     unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
@@ -79,6 +88,14 @@ pub fn drive<'a>(
         gpu.submit_batch(round.phase, round.work, &mut out),
         Err(Error::State)
     );
+    unsafe { gpu.queue_round(round) }.unwrap();
+    let mut stale = round.work.to_vec();
+    stale[0].request += 1;
+    assert_eq!(
+        gpu.submit_batch(round.phase, &stale, &mut out),
+        Err(Error::Invalid)
+    );
+    assert!(gpu.current_program().is_none());
     let mut previous = 0;
     for pass in 0..2 {
         unsafe { gpu.queue_round(round) }.unwrap();
@@ -121,9 +138,36 @@ pub fn drive<'a>(
         out.fill(u32::MAX);
         println!("actual Engine ModelGpu pass{pass}: Image-key{}/{} original kernels/roots{}/copies{}, exact Work, one Step/post; CPU-emulated output/fence",info.key.program,info.kernels,info.roots,info.copies);
     }
+    let sampled = match round.plan {
+        modelos_core::engine::model::Plan::Native { sample, .. } => sample,
+        modelos_core::engine::model::Plan::Vllm { greedy, .. } => greedy.is_some(),
+    };
+    if sampled {
+        unsafe { gpu.queue_round(round) }.unwrap();
+        assert_eq!(
+            gpu.submit_batch(round.phase, round.work, &mut out),
+            Ok(false)
+        );
+        unsafe {
+            std::ptr::write_volatile(
+                tokens[round.work.len() - 1].get(),
+                i64::from(image.bounds().vocab),
+            );
+            std::ptr::write_volatile(signal.get(), 91)
+        };
+        assert_eq!(gpu.poll_batch(&mut out), Err(Error::Engine));
+        assert!(out.iter().all(|&v| v == u32::MAX));
+        assert!(gpu.current_program().is_none());
+    }
     for w in round.work {
         gpu.release(*w).unwrap();
         assert!(gpu.owned_prompt(*w).is_err());
+        let admission = Work {
+            position: 0,
+            count: 1,
+            ..*w
+        };
+        assert_eq!(gpu.reserve(admission, &[7], 1), Err(Error::Stale));
     }
     Engine::unload(&mut gpu).unwrap();
     assert!(!gpu.is_native());

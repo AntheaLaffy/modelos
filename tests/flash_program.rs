@@ -2857,7 +2857,6 @@ fn actual() {
         } else {
             vec![rows]
         };
-        let mut first = 0;
         let work: Vec<_> = counts
             .iter()
             .enumerate()
@@ -2869,10 +2868,9 @@ fn actual() {
                     },
                     request: i as u32 + 1,
                     position: 37,
-                    token: tokens[first],
+                    token: 0, // Prompt IDs come from the owned input, not Work.token.
                     count,
                 };
-                first += count as usize;
                 w
             })
             .collect();

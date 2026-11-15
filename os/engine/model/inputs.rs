@@ -136,6 +136,23 @@ impl<'a> Inputs<'a> {
         }
         Ok(&self.words[i * self.sequence..i * self.sequence + slot.prompt as usize])
     }
+    pub(super) fn validate_work(&self, w: Work) -> Result<()> {
+        let prompt = self.prompt(w)?;
+        let slot = &self.slots[w.handle.slot as usize];
+        let end = w.position.checked_add(w.count).ok_or(Error::Capacity)?;
+        if w.count == 0
+            || end
+                > slot
+                    .prompt
+                    .checked_add(slot.budget)
+                    .ok_or(Error::Capacity)?
+            || ((w.position as usize) < prompt.len() && (end as usize) > prompt.len())
+            || (w.position >= slot.prompt && w.count != 1)
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
     pub(super) fn release(&mut self, w: Work) -> Result<()> {
         self.prompt(w)?;
         self.slots[w.handle.slot as usize].active = false;
