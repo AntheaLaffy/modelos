@@ -48,3 +48,10 @@ the one PageTables implementation, fences and reads back all full-VRAM leaves,
 and binds a distinct BAR virtual offset plus NVMe DMA bus domain. GPU physical
 offsets never become bus addresses without that live Window. Platform route
 handoff and an actual GPU Visibility implementation remain required.
+
+`PrpLists::storage_bytes(page, slots)` is the allocation/admission geometry:
+one controller page per live slot, not one page per queue. The platform reads
+CAP.MPSMIN for both queue alignment and this exact allocation. The last-slot
+PRP CPU fixture checks that a one-page/four-slot region is refused and that
+writing its full list preserves all other slots. Device DMA still needs the
+actual boot's NVMe completion; CPU list construction is not that completion.

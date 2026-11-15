@@ -203,7 +203,11 @@ impl Startup {
         let block_bytes = namespace.alignment() as u32;
         let held = self.held.as_ref().ok_or(-22)?;
         let prps =
-            PrpLists::bind(held[7].region::<u64>(), c.page_bytes(), DEPTH).map_err(|_| -22)?;
+            PrpLists::bind(held[7].region::<u64>(), c.page_bytes(), DEPTH).map_err(|_| {
+                self.failed = true;
+                report("prp_storage", -22);
+                -22
+            })?;
         let transfers = held[8].slot::<DmaTransfer>();
         let controller = self.controller.take().ok_or(-22)?;
         let queue = match NvmeBlockQueue::new(controller, prps, Ram, transfers) {
@@ -211,9 +215,16 @@ impl Startup {
             Err((_, controller, _, _, _)) => {
                 self.controller = Some(controller);
                 self.failed = true;
+                report("block_queue", -22);
                 return Err(-22);
             }
         };
+        use crate::platform::envelope::{role_hex, write_str};
+        write_str(c"ROLE_NVME_READY namespace_bytes=".as_ptr().cast());
+        role_hex(namespace_bytes);
+        write_str(c" block_bytes=".as_ptr().cast());
+        role_hex(block_bytes as u64);
+        write_str(c"\n".as_ptr().cast());
         Ok(Some(Disk {
             queue,
             _held: self.held.take().unwrap(),
@@ -294,21 +305,29 @@ impl Disk {
         }
         let mmio = Mmio::bind(registers, length as usize).map_err(|_| -22)?;
         let mut bar = Bar { mmio, bdf };
+        let cap = bar.mmio_capability().map_err(|code| {
+            report("capability", code);
+            code
+        })?;
+        // CAP.MPSMIN is the same geometry Configure will admit. Queue/data
+        // DMA must already obey it before any enable or command publication.
+        let page_bytes = 1u64 << (12 + ((cap >> 48) & 15));
 
         // Admin and I/O queue pairs, one Identify region and one PRP list
         // region: every one an object, and every one retained to the end.
-        let admin_sq = Buffer::new(DEPTH as u64 * 64, 4096).ok_or(-12)?;
-        let admin_cq = Buffer::new(DEPTH as u64 * 16, 4096).ok_or(-12)?;
+        let admin_sq = Buffer::new(DEPTH as u64 * 64, page_bytes).ok_or(-12)?;
+        let admin_cq = Buffer::new(DEPTH as u64 * 16, page_bytes).ok_or(-12)?;
         let admin_slots =
             Buffer::new(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64).ok_or(-12)?;
-        let io_sq = Buffer::new(DEPTH as u64 * 64, 4096).ok_or(-12)?;
-        let io_cq = Buffer::new(DEPTH as u64 * 16, 4096).ok_or(-12)?;
+        let io_sq = Buffer::new(DEPTH as u64 * 64, page_bytes).ok_or(-12)?;
+        let io_cq = Buffer::new(DEPTH as u64 * 16, page_bytes).ok_or(-12)?;
         let io_slots =
             Buffer::new(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64).ok_or(-12)?;
-        let identify = Buffer::new(4096, 4096).ok_or(-12)?;
-        let prps = Buffer::new(4096, 4096).ok_or(-12)?;
+        let identify = Buffer::new(4096, page_bytes).ok_or(-12)?;
+        let prp_bytes = PrpLists::storage_bytes(page_bytes, DEPTH).map_err(|_| -22)?;
+        let prps = Buffer::new(prp_bytes, page_bytes).ok_or(-12)?;
 
-        let stride = 4u32 << ((bar.mmio_capability()? >> 32) & 15);
+        let stride = 4u32 << ((cap >> 32) & 15);
         let admin = Queue::bind(
             0,
             DmaRegion {
@@ -363,6 +382,15 @@ impl Disk {
             64,
         )
         .ok_or(-12)?;
+        // Rust command metadata is initialized as its actual type, not by
+        // assuming all-zero bytes are the Option/Result representation.
+        for at in 0..DEPTH {
+            commands
+                .cpu
+                .cast::<DmaTransfer>()
+                .add(at)
+                .write(DmaTransfer::empty());
+        }
         Ok(Startup {
             controller: Some(controller),
             held: Some([
