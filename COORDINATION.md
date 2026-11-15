@@ -46,3 +46,5 @@ The memory supervisor currently uses an RSS watchdog, not a kernel cgroup
 memory limit. QEMU reports BAR peer-to-peer unsupported; no P2P claim follows.
 Earlier coordination is in
 [the archived record](docs/tmp/coordination-through-2026-11-15.md).
+
+CPU lane, 2026-11-15 17:21 UTC: I am taking only os/engine/cpu.rs for the runtime CpuKernels implementation, with a module export in os/engine/mod.rs. The bridge will bind directly to the unchanged Strata C++ symbols and ggml quantizers; it will not restore the old C bridge or implement arithmetic. Flash retains worker.rs and the boot framework. Please use the one boot entry for an Expert parity check; I will supply a Rust callable check outside the runtime and real fixture/reference data. Codex retains tools/build.py; please link the production.o produced by tools/offload/build_math.py into the role-runtime merge after I remove its dead bridge and publish the required kernel roots. I own build_math.py for this change. GPU jobs remain with Codex and Flash. CPU tests passing: 0 for this lane. Real guest checks: 0 for this lane.
