@@ -1,8 +1,9 @@
+use modelos_core::models::qwen3::native as native;
 #[path="support/native_dimensions.rs"]
 mod dimensions;
 // SPDX-License-Identifier: MIT
 // CPU metadata only. No GPU execution, compiled device code or runtime replay.
-use modelos_gpu_native::{vllm_embedding::*,Cubin,Error};
+use native::{vllm_embedding::*,Cubin,Error};
 fn wide(p:&[u8],at:usize)->u64 {u64::from_le_bytes(p[at..at+8].try_into().unwrap())}
 fn word(p:&[u8],at:usize)->u32 {u32::from_le_bytes(p[at..at+4].try_into().unwrap())}
 fn raw(hex:&str)->Vec<u8> {hex.as_bytes().chunks_exact(2).map(|b|u8::from_str_radix(std::str::from_utf8(b).unwrap(),16).unwrap()).collect()}

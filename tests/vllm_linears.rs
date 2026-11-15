@@ -1,9 +1,10 @@
+use modelos_core::models::qwen3::native as native;
 #[path="support/native_dimensions.rs"]
 mod dimensions;
 // SPDX-License-Identifier: MIT
 // Compare standard captured vLLM linear calls to existing native constructors.
 // CPU-only, using witness bindings in tests; no CUDA or model execution.
-use modelos_gpu_native::{
+use native::{
     gemm::WmmaGemm,
     gemv::Gemv,
     tensor_gemm::{TensorMatrix, Variant},

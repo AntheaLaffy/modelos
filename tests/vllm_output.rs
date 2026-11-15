@@ -1,7 +1,8 @@
+use modelos_core::models::qwen3::native as native;
 #[path="support/native_dimensions.rs"]
 mod dimensions;
 // SPDX-License-Identifier: MIT
-use modelos_gpu_native::{copy::CounterCopy,tensor::{TensorKernel,CAST_LOGITS,ARGMAX},
+use native::{copy::CounterCopy,tensor::{TensorKernel,CAST_LOGITS,ARGMAX},
     vllm_output::*,vllm_linear::{Linear,Stage},Cubin};
 fn config(outputs:u32)->Greedy {
     Greedy{dimensions:dimensions::original(),device_sms:170,selection:Selection{hidden:0x100000000,hidden_rows:if outputs==1{2048}else{16},

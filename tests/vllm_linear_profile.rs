@@ -1,7 +1,8 @@
+use modelos_core::models::qwen3::native as native;
 #[path="support/native_dimensions.rs"]
 mod dimensions;
 // SPDX-License-Identifier: MIT
-use modelos_gpu_native::{
+use native::{
     vllm_linear::{Entry, Linear, Stage},
     Error,
 };
@@ -95,7 +96,7 @@ fn unsupported_shapes_and_invalid_full_spans_fail_before_emission() {
 #[test]
 fn image_dimensions_drive_the_original_argument_fields_and_overflow_rejects() {
     let mut input=linear(Stage::Qkv,1);
-    input.dimensions=modelos_gpu_native::vllm_linear::Dimensions{
+    input.dimensions=native::vllm_linear::Dimensions{
         hidden:1024,query:2048,kv:1024,intermediate:3072,vocabulary:151936};
     let launch=input.build().unwrap();
     assert_eq!((launch.grid,launch.block),([1024,1,1],[32,4,1]));
