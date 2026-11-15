@@ -8,7 +8,7 @@ import unittest
 from types import SimpleNamespace
 from kernels.capture.offload.program_family import prepare as family
 from kernels.capture.image.catalog import compile_catalog
-from kernels.capture.image.strata_data import prepare as image_data
+from kernels.capture.image.initializers import prepare as image_data
 from kernels.capture.image.metadata import source_arguments
 from kernels.capture.offload.initial_sources import prepare,EVENT,FILE,MISSING
 

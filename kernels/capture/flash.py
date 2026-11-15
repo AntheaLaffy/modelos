@@ -5,7 +5,7 @@ model Image. Publication into the sole parts disk remains the `parts` command.
 """
 import json
 from pathlib import Path
-from kernels.capture.image import strata_programs, strata_graphs, strata_data
+from kernels.capture.image import code_banks, program_templates, initializers
 from kernels.capture.image.native_image import copy_input
 from kernels.capture.source_weights import Compare
 
@@ -14,10 +14,10 @@ def prepare(recipe, output, *, compare=None):
     recipe, output = Path(recipe), Path(output)
     config = json.loads(recipe.read_text())
     output.mkdir(parents=True, exist_ok=False)
-    programs, program = strata_programs.prepare(config['offload_programs'])
-    graph = strata_graphs.prepare(config['offload_graphs'], output/'graphs.h',
+    programs, program = code_banks.prepare(config['offload_programs'])
+    graph = program_templates.prepare(config['offload_graphs'], output/'graphs.h',
                                  programs=config['offload_programs'])
-    initializer, data = strata_data.prepare(config['offload_data'], output/'data.h',
+    initializer, data = initializers.prepare(config['offload_data'], output/'data.h',
         programs=program['source'], graphs=graph['source'])
     report = dict(recipe=str(recipe), programs=str(programs), initializer=str(initializer),
         program=program, graph=graph, data=data,

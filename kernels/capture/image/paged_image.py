@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 from kernels.capture.image.native_rotary import admit
-from kernels.capture.image.vllm_programs import FAMILY, validate_configuration
+from kernels.capture.image.paged_programs import FAMILY, validate_configuration
 
 ROTARY_SOURCE_CLASS = 'vllm.model_executor.layers.rotary_embedding.base.RotaryEmbedding'
 NUMERICAL = dict(format='modelos-vllm8b-numerics-v1', family=FAMILY,

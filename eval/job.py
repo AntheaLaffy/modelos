@@ -770,7 +770,7 @@ def enqueue(job, inputs, wait, commit):
         names += ["eval/producer.py", "kernels/capture/replay.py"]
         if inputs['native_producer'].get('format') == 'modelos-vllm8b-rotary-producer-v1':
             names += ['kernels/capture/rotary.py','kernels/capture/oracle.py',
-                'kernels/capture/image/vllm_image.py','kernels/capture/image/vllm_programs.py','kernels/capture/image/vllm8b-programs.json',
+                'kernels/capture/image/paged_image.py','kernels/capture/image/paged_programs.py','kernels/capture/image/paged_programs.json',
                 'kernels/capture/image/metadata.py','models/qwen3/producer.py','kernels/capture/image/native_programs.py','kernels/capture/image/native_rotary.py']
     for name in names:
         dest = source / name

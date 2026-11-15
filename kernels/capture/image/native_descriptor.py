@@ -38,7 +38,7 @@ def encode(manifest):
     capacity = serving_capacity(manifest)
     family = layout.get('family')
     if family is not None:
-        from kernels.capture.image.vllm_programs import FAMILY
+        from kernels.capture.image.paged_programs import FAMILY
         if family != FAMILY:
             raise ValueError('Unsupported native descriptor family')
     tensors, programs = layout['tensors'], layout['programs']

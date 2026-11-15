@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[3]))
 from kernels.capture.image.metadata import producer_commit,read_json
-from kernels.capture.image.strata_data import live_roles
+from kernels.capture.image.initializers import live_roles
 from kernels.capture.offload.prefill_state import OriginalPrograms
 
 KERNEL="_ZN6strata7kernels27doorbell_publish_res_kernelEPKfPKiS4_iiiPfPiPj"

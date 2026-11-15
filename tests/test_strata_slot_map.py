@@ -4,7 +4,7 @@ import struct
 import tempfile
 import unittest
 
-from kernels.capture.image.strata_data import SLOTS, slot_map
+from kernels.capture.image.initializers import SLOTS, slot_map
 
 
 class StrataSlotMap(unittest.TestCase):

@@ -25,7 +25,7 @@ def prepare(config, header, programs=None):
         raise ValueError('Changed Program template size')
     live = json.loads(Path(config['live_bindings']).read_text()) if config.get('live_bindings') else None
     temporary = header.with_suffix('.next')
-    from kernels.capture.image.strata_waits import heads, classify, topology
+    from kernels.capture.image.semaphores import heads, classify, topology
     plain_heads = heads(programs)
     rows, graph_sources = [], []
     templates = sorted(m['templates'], key=lambda t: (KINDS.index(t['kind']), t['rows']))

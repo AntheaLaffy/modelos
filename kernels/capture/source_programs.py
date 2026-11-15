@@ -91,7 +91,7 @@ def prepare(directory, sources, output):
         stream.seek(image['rope_offset'])
         sink = Compare(stream)
         if model.get('rotary_producer'):
-            from kernels.capture.image.vllm_image import admit_rotary
+            from kernels.capture.image.paged_image import admit_rotary
             manifest = Path(model['rotary_producer']['manifest'])
             path, _, _ = admit_rotary(manifest.parent, model['configuration'])
             copy_input(path, sink)

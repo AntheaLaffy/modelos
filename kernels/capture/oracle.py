@@ -157,8 +157,8 @@ def rotary_vllm8b(output, configuration_path):
     """
     import inspect
     import importlib.metadata
-    from kernels.capture.image.vllm_image import ROTARY_SOURCE_CLASS, NUMERICAL
-    from kernels.capture.image.vllm_programs import FAMILY, validate_configuration
+    from kernels.capture.image.paged_image import ROTARY_SOURCE_CLASS, NUMERICAL
+    from kernels.capture.image.paged_programs import FAMILY, validate_configuration
     configuration = json.loads(Path(configuration_path).read_text())
     validate_configuration(configuration)
     if importlib.metadata.version('vllm') != '0.32.0':

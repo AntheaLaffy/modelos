@@ -8,7 +8,7 @@ from pathlib import Path
 from kernels.capture.image.metadata import read_json
 from kernels.capture.image.native_programs import pack
 
-CONTRACT = read_json(Path(__file__).with_name('vllm8b-programs.json').read_bytes())
+CONTRACT = read_json(Path(__file__).with_name('paged_programs.json').read_bytes())
 FAMILY = CONTRACT['family']
 SPECS = tuple(CONTRACT['programs'])
 CONFIGURATION = dict(model_type='qwen3', num_hidden_layers=36, hidden_size=4096,

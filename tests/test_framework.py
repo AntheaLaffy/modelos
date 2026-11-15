@@ -1768,7 +1768,7 @@ except BlockingIOError:sys.exit(7)
             self.assertFalse(result["pass_"])
 
     def test_driver_templates_share_one_source_without_model_alias_overlap(self):
-        from kernels.capture.image.strata_data import prepare, live_roles
+        from kernels.capture.image.initializers import prepare, live_roles
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);(root/"raw.bin").write_bytes(b"R"*128)
             (root/"pack.bin").write_bytes(b"P"*100);(root/"catalog.bin").write_bytes(b"catalog")

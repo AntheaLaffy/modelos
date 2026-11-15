@@ -49,10 +49,10 @@ def layout(weights, programs):
     config = weights["configuration"]
     family = programs.get("family")
     if family is not None:
-        from kernels.capture.image.vllm_programs import FAMILY, validate_programs
+        from kernels.capture.image.paged_programs import FAMILY, validate_programs
         if family != FAMILY:
             raise ValueError("Unsupported native program family")
-        expected_vllm_programs = validate_programs(programs, config)
+        expected_paged_programs = validate_programs(programs, config)
     expected = groups(config)
     weight_bytes, program_bytes = (
         weights["payload"]["bytes"],
@@ -101,7 +101,7 @@ def layout(weights, programs):
         tensors.append(dict(tensors[0],name="lm_head.weight"))
     names = [r["role"] for r in programs["programs"]]
     if family is not None:
-        expected_programs = expected_vllm_programs
+        expected_programs = expected_paged_programs
     else:
         expected_programs = {role: entry for role, _, entry in PRODUCTION}
         expected_programs.update(
@@ -308,9 +308,9 @@ def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None, *, r
     image = layout(weights, programs)
     family = image.get("family")
     if family is not None:
-        from kernels.capture.image.vllm_image import read_numerical, admit_rotary as admit_vllm_rotary
+        from kernels.capture.image.paged_image import read_numerical, admit_rotary as admit_paged_rotary
         numerical = read_numerical(numerical)
-        rotary_input = admit_vllm_rotary(rotary, weights["configuration"])
+        rotary_input = admit_paged_rotary(rotary, weights["configuration"])
     else:
         numerical = read_numerics(numerical)
         rotary_input = admit_rotary(rotary) if rotary is not None else None
