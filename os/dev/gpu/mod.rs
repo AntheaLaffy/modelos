@@ -9,6 +9,8 @@ pub mod transfer;
 pub mod waits;
 
 pub mod fault;
+pub mod notification;
+pub mod fault_buffer;
 
 pub mod mapping;
 

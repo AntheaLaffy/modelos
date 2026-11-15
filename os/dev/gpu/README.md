@@ -107,3 +107,14 @@ aperture, producer allocation and both replay-root readbacks agree. Legacy
 inputs lacking this record still load, but cannot admit first-touch faults.
 `tests/test_fault_bindings.py` compiles actual producer functions against the
 pinned original RM headers and tests the paired admission; it is CPU-only.
+
+`notification::DmaRing` owns the C369/C365 coherent VALID/acquire and GET
+acknowledgement protocol. `fault_buffer::FaultBuffer` owns Blackwell VF MMU
+ring1 disable/drain/configure and consumption. It borrows the GPU's one MMIO
+owner per action. It does not publish a fault before GET acknowledgement;
+failed acknowledgement preserves the original event and backing for recovery.
+Only actual producer stop plus DMA drain permits buffer release. `fault` is
+pure packet classification and explicit channel-instance/aperture matching;
+its unused C exports are removed. These CPU mechanisms still need platform
+MMIO/drain wiring and the placement/MMU/replay service; no physical fault or
+replay is established by the unit tests.
