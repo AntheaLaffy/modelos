@@ -103,6 +103,52 @@ impl Boot {
 }
 
 
+/// The disk the boot reads the Image from, as the `image_metadata` stage
+/// needs it: the header page, the directory it names, and the disk's own
+/// length.
+///
+/// A trait rather than a concrete device because the stage runs before any
+/// controller is owned: the platform brings the disk up, then hands the boot
+/// this view. The read fills caller storage, so the stage allocates nothing.
+pub trait ImageSource {
+    /// The disk's length in bytes.
+    fn capacity(&self) -> u64;
+    /// Fill `out` with the bytes at `offset`, from the disk the Image is on.
+    fn read(&mut self, offset: u64, out: &mut [u8]) -> core::result::Result<(), i32>;
+}
+
+/// The `image_metadata` stage over a disk: read the header page, then the
+/// directory it names, then create the Instance.
+///
+/// The header page is the first 4 KiB of the disk, and the directory is
+/// wherever the header says it is; both are read into caller storage, which
+/// is why this takes the two buffers. The Image's own words are then the
+/// only input: no context, no measurement.
+///
+/// # Safety
+/// `page` is at least 4096 bytes and both buffers stay live through the
+/// call; `create_image` keeps nothing past it.
+pub unsafe fn create_image_from<S: ImageSource>(
+    source: &mut S,
+    page: &mut [u8; PAGE_BYTES],
+    directory: &mut [u8],
+) -> core::result::Result<(u64, [u8; 256]), i32> {
+    let disk_bytes = source.capacity();
+    source.read(0, page)?;
+    // The header names the directory's offset and length; those are the only
+    // words needed to read it.
+    let header = crate::image::NativeHeader::parse(page, disk_bytes)?;
+    let range = header.directory();
+    if range.bytes as usize > directory.len() {
+        return Err(-28);
+    }
+    source.read(range.offset, &mut directory[..range.bytes as usize])?;
+    create_image(page, &directory[..range.bytes as usize], disk_bytes, crate::Policy::Deadline)
+}
+
+/// One Image header page.
+pub const PAGE_BYTES: usize = 4096;
+
 /// The `image_metadata` stage: what one Image says about itself, and the
 /// Instance the boot creates from it.
 ///

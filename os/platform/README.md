@@ -9,8 +9,12 @@ workers sleep on.
 
 - `boot.rs` — `Stage` (`ImageMetadata`, `GpuBootRestore`, `NativeAcceptance`,
   `TextOwner`, `Serving`), `Boot` (enter/fail, elapsed figures), `Cores`
-  (owner plus workers), `Fixture`; `create_image(page, directory, disk_bytes,
-  policy)` is the `image_metadata` stage.
+  (owner plus workers), `Fixture`; `ImageSource` (capacity plus a read that
+  fills caller bytes) and `create_image_from(source, page, directory)`, the
+  `image_metadata` stage, which reads the header page, then the directory the
+  page names, then calls `create_image(page, directory, disk_bytes, policy)`.
+  No producer implements `ImageSource` yet: the disk has no Rust controller
+  bind path, so the stage runs over a test source only.
 - `entry.rs` — `start_kernel` and `role_fault`, the two symbols `head.S`
   calls. `start_kernel` runs `Cores`, the stages, then `owner_loop::pass_once`.
 - `envelope.rs` — `role_puts`, `role_hex`, `role_now_ns`,

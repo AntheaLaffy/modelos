@@ -122,6 +122,11 @@ mod image_stage {
     use std::vec;
     use std::vec::Vec;
 
+    // The Instance registry is one process-wide list and the allocator port
+    // behind it is shared, so two stages that create an Instance cannot run
+    // at once: whoever finishes last would find the other's Entry.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn put_u32(at: usize, v: u32, out: &mut [u8]) { out[at..at + 4].copy_from_slice(&v.to_le_bytes()); }
     fn put_u64(at: usize, v: u64, out: &mut [u8]) { out[at..at + 8].copy_from_slice(&v.to_le_bytes()); }
 
@@ -208,8 +213,58 @@ mod image_stage {
         (std::boxed::Box::leak(std::boxed::Box::new(page)), directory, DISK)
     }
 
+    /// A disk that is exactly one Image: the page at 0 and the directory at
+    /// its declared offset. It records each read, so the test can prove the
+    /// stage asks for the page first and then for what the page names.
+    struct OneImage {
+        page: &'static [u8; 4096],
+        directory: &'static [u8],
+        offset: u64,
+        disk: u64,
+        reads: Vec<(u64, usize)>,
+    }
+    impl super::super::ImageSource for OneImage {
+        fn capacity(&self) -> u64 { self.disk }
+        fn read(&mut self, offset: u64, out: &mut [u8]) -> core::result::Result<(), i32> {
+            self.reads.push((offset, out.len()));
+            // Anything past the two regions is the Image's own zero tail.
+            let (start, bytes) = if offset < 4096 {
+                (self.page.as_ptr(), 4096usize)
+            } else if offset >= self.offset {
+                (self.directory.as_ptr(), self.directory.len())
+            } else {
+                return Err(-5);
+            };
+            let skip = (offset as usize) - if offset < 4096 { 0 } else { self.offset as usize };
+            if skip + out.len() > bytes { return Err(-5); }
+            unsafe { core::ptr::copy_nonoverlapping(start.add(skip), out.as_mut_ptr(), out.len()) };
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_stage_reads_the_page_then_the_directory_it_names() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let (page, directory, disk) = image_page();
+        let mut source = OneImage { page, directory, offset: 16384, disk, reads: Vec::new() };
+        let mut header = [0u8; super::super::PAGE_BYTES];
+        let mut body = vec![0u8; 8192];
+        unsafe {
+            let (id, name) = super::super::create_image_from(&mut source, &mut header, &mut body)
+                .expect("a disk holding one Image is enough");
+            assert_eq!(&name[..5], b"model");
+            assert_eq!(source.reads, vec![(0, 4096), (16384, 8192)]);
+            let instance = crate::engine::owner::registry::get(id).expect("it is registered");
+            assert_eq!(instance.image().identity().layout, 77);
+            instance.quiesce().unwrap();
+            instance.retire().unwrap();
+            crate::engine::owner::registry::destroy(id).unwrap();
+        }
+    }
+
     #[test]
     fn the_boot_creates_an_instance_from_a_page_and_a_directory() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let (page, directory, disk) = image_page();
         unsafe {
             let (id, name) = super::super::create_image(page, directory, disk, crate::Policy::Deadline)
