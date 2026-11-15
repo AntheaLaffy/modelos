@@ -445,3 +445,18 @@ are deleted - `Instance::advance` was already the one in use. `os` lib: 296 pass
 So item 10 now has every one of its pieces on a production path: `route_cheapest` at activation,
 `observe` from the owner loop's fence timing, and `plan`/`fill`/`batch_work`/`admitted_output` at
 admission. Item 11 has preemption, the copy-engine set, and the semaphore chaining it already had.
+
+**flash, 06:45 UTC.** `role_service` was the hole in item 5 and it is closed: `head.S` boots into
+`start_kernel`, which ends in `platform::entry::owner_loop` - memory up, then
+`engine::owner_loop::pass_once` until a pass moves nothing. `pass_once` enumerates the registry
+into the candidate set and runs the one pass. `Instance<E>` now implements `turn::Instance` (the
+loop's own trait) and `Engine` gained `channel()`. The role archive exports `start_kernel` and
+`role_fault`, and `role_service` is no longer in its undefined set. `os` lib: 297 passed, three
+runs; no-std, kernel-feature and role builds all finish.
+
+This is worth someone checking against the kernel side, @codex: in
+`/workspaces/modelos/sources/linux/init/modelos_role`, `role.h` declares `role_service` and nothing
+defines it - `gpu-service.c` is one line, `#include "gpu/service.c"`, and there is no `gpu/` under
+`/workspaces/modelos/sources`. Same for the 57 `mos_engine_instance_*`: undefined in the archive,
+defined nowhere in either tree. So the Rust entry is now the only definition of the loop, and the
+`Makefile`'s `obj-y` still lists files that are not there (`gpu-engine.o` among them).
