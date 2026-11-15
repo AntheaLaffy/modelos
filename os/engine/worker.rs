@@ -105,6 +105,32 @@ impl<const N: usize> CpuQueue<N> {
             slots: [const { Slot::new() }; N],
         }
     }
+    /// Post one Op, run it here, and return what it completed with.
+    ///
+    /// The ring's two-core form is `split`: an owner posts, a role core
+    /// drains. This is the single-core form, for a caller that holds the Op's
+    /// buffers itself and wants the arithmetic without a second core of its
+    /// own - a diagnostic, or a kernel that has to finish inside one call.
+    /// Both forms use the same slot, the same state words and the same
+    /// `CpuKernels`, so a result here is the result a worker core would give.
+    pub fn run_once(
+        &mut self,
+        kernels: &mut impl CpuKernels,
+        ticket: Ticket,
+        op: &Op<'_>,
+        batch: &[Work],
+    ) -> Result<Completion> {
+        let (mut device, mut worker) = self.split()?;
+        device.post(ticket, op, batch)?;
+        // A ring of at least one slot accepted the post, so the next slot this
+        // worker looks at is the one just written.
+        while !worker.run_one(kernels) {
+            core::hint::spin_loop();
+        }
+        // The worker advanced past the slot it ran, so the device's poll reads
+        // it on its first look.
+        device.poll()?.ok_or(Error::Engine)
+    }
     /// Borrowing the queue prevents a second pair or moving its storage.
     /// An occupied ring cannot be split again with reset cursors.
     pub fn split(&mut self) -> Result<(CpuDevice<'_, N>, Worker<'_, N>)> {
@@ -413,6 +439,27 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn one_call_runs_one_op_and_gives_its_completion() {
+        let mut queue = CpuQueue::<2>::new();
+        let mut kernels = Kernels { calls: 0 };
+        let op = Op::Cpu {
+            kernel: 4,
+            args: 8192,
+            rows: Rows { first: 0, count: 1 },
+            producer: Producer::NONE,
+            release: Release::NONE,
+        };
+        let completion = queue
+            .run_once(&mut kernels, Ticket { step: 3, op: 1 }, &op, &[])
+            .expect("a one-slot post completes in this call");
+        assert_eq!((completion.ticket.step, completion.ticket.op), (3, 1));
+        assert_eq!(completion.result, Ok(()));
+        assert_eq!(kernels.calls, 1);
+        // The ring is empty again, so the next call posts into it as well.
+        assert!(queue.split().is_ok());
+    }
+
     #[test]
     fn ring_wrap_retains_slots_through_completion_and_publishes_errors() {
         let mut queue = CpuQueue::<2>::new();

@@ -13,10 +13,14 @@ on token rows; `GateUp` and `Down` operate on projection row ranges, with
 Strata or ggml production function. Results are unweighted Expert outputs;
 the routing combine belongs to the caller.
 
-`Command` and `mos_cpu_expert` expose that backend to the platform's existing
-function mailbox. The owner retains the descriptor, mappings and exclusive
-buffers until the mailbox completes. Role-core initialization enables vector
-state once. The callback performs no allocation or task/FPU transition.
+`ExpertCommand` and `mos_cpu_expert` expose that backend to a debugger, which
+has no ring to post into: the entry builds one `Expert` and runs it through
+the same `CpuQueue` with `run_once`, so the arithmetic and the result code are
+a worker core's. It is the only `extern "C"` here, and it is a diagnostic
+seam, not the runtime's path: the runtime posts `Op::Cpu` and a role core
+drains the ring. The owner retains the descriptor, mappings and exclusive
+buffers until the call returns. Role-core initialization enables vector state
+once. The entry performs no allocation or task/FPU transition.
 
 `tools/offload/build_math.py` compiles the unchanged NVFP4, IQ, Q2 and ggml
 translation units, with musl's production `expf`. The canonical builder merges
