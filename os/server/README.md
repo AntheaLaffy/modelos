@@ -17,6 +17,9 @@ publishes).
 - The kernel prepares/adopts JSON through the original text component before
   Core decodes that exact wire and owns its prompts. An explicit generate
   ordinal selects that Instance, not the next registry entry.
+- `serve::body_range` gates admission using the parsed header extent and
+  declared Content-Length. It selects that exact slice even when a TCP read
+  also carries bytes of the next request. Partial bodies stay unadmitted.
 - `body::decode` reads a body as words; a body follows a variable-length head,
   so it is **not** word-aligned and `body::align` copies it into caller words
   first. Both entry points stay.

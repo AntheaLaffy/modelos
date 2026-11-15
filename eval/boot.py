@@ -115,6 +115,14 @@ def worker(job):
         with locks(),(paths['jobs']/'queue.lock').open('a')as queue:
             fcntl.flock(queue,fcntl.LOCK_EX)
             build=config['build'];disks=[row['path']for row in build.get('model_disks',[])]
+            # Retain addresses/names as raw diagnostic evidence, not a copied
+            # kernel. A later canonical build may replace this ELF, so its
+            # future symbol table must never be used for this guest's RIP.
+            elf=Path(build['kernel']).parents[3]/'vmlinux'
+            with (job/'kernel-symbols.txt').open('w') as symbols:
+                subprocess.run(['nm','-nC',str(elf)],stdout=symbols,check=True)
+            result['kernel_symbols']=dict(path=str(job/'kernel-symbols.txt'),
+                actual_build_commit=build['repo'])
             with launch([],job/'guest',profile='small'if config['gpu']else'cpu-only',timing_disk=build['disk'],
                     firmware_disk=build['disk'],nvme=True,gpu=config['gpu'],
                     role_memory_mib=config['role_memory_mib'],data_disks=disks)as vm:
