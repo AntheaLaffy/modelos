@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: MIT
+//! The model disks: one virtio-blk `BlockQueue` over the shared split-ring
+//! transport in `platform::virtio`.
+//!
+//! The system Image is an NVMe disk; the model disks are virtio-blk, because
+//! that is what the guest attaches and what the frozen benchmark attachments
+//! name. Both reach RAM through the same `BlockQueue` trait, so the move logic
+//! has one implementation and each transport supplies only its own queue.
+//!
+//! One request is a three-descriptor chain: a read/write header the driver
+//! writes, the data buffer, and a one-byte status the device writes. The
+//! status byte is what a completion means: zero is success, and the spec makes
+//! every other value a device-side failure for that request alone.
+
+use crate::platform::virtio;
+use crate::{
+    disk::BlockQueue,
+    step::Posted,
+    memory::{Location, Tier},
+    Error, Result,
+};
+
+/// The request header: type, reserved, and the 64-bit 512-byte sector.
+pub const HEADER_BYTES: usize = 16;
+/// One request's whole staging: its header, then its status byte.
+pub const SLOT_BYTES: usize = 32;
+/// Where in a slot the device writes the status byte.
+pub const STATUS_AT: usize = HEADER_BYTES;
+/// Descriptors one request's chain takes: header, data, status.
+pub const CHAIN: usize = 3;
+
+/// A read: the device writes the data buffer.
+pub const TYPE_IN: u32 = 0;
+/// A write: the device reads the data buffer.
+pub const TYPE_OUT: u32 = 1;
+/// A flush: no data, and what makes a preceding write durable.
+pub const TYPE_FLUSH: u32 = 4;
+
+/// The device's success status. Every other value is that request failing.
+pub const STATUS_OK: u8 = 0;
+
+/// The region a request's header and status live in, as both the CPU and the
+/// device address them. Both are needed because the header is written by the
+/// driver through the pointer and read by the device through the address.
+#[derive(Clone, Copy)]
+pub struct Staging {
+    pub cpu: *mut u8,
+    pub bus: u64,
+}
+
+#[derive(Clone, Copy)]
+struct InFlight {
+    source: u64,
+    destination: Location,
+    bytes: u32,
+    device_writes: bool,
+}
+
+/// One virtio-blk disk: its transport queue, its request staging, and the
+/// requests the device holds.
+pub struct VirtioBlockQueue {
+    queue: virtio::Queue,
+    staging: Staging,
+    /// The namespace's length in bytes.
+    bytes: u64,
+    /// The logical block a request must be a whole multiple of.
+    block: u32,
+    /// Whether this disk's namespace may be written. A model disk is read
+    /// only, and says so before any DMA.
+    writable: bool,
+    /// The request each chain head carries, indexed by descriptor head.
+    live: [Option<InFlight>; virtio::QUEUE_MAX],
+    /// The used-ring index this queue has consumed to, free running.
+    seen: u16,
+    /// Set when a device failure left an owner uncertain, so nothing later
+    /// starts on top of it.
+    held: bool,
+}
+
+impl VirtioBlockQueue {
+    /// Bind a live transport queue and the request staging it writes into.
+    ///
+    /// # Safety
+    /// `staging.cpu` is `slots * SLOT_BYTES` writable bytes that outlive the
+    /// queue, `staging.bus` is that same region as the device sees it, and the
+    /// queue's rings are the device's.
+    pub unsafe fn new(
+        queue: virtio::Queue,
+        staging: Staging,
+        slots: usize,
+        bytes: u64,
+        block: u32,
+        writable: bool,
+    ) -> Result<Self> {
+        if staging.cpu.is_null() || slots == 0 || slots > virtio::QUEUE_MAX / CHAIN {
+            return Err(Error::Invalid);
+        }
+        if block == 0 || !block.is_power_of_two() || block > 4096 {
+            return Err(Error::Invalid);
+        }
+        // A chain needs CHAIN descriptors, so the queue must hold at least one
+        // whole chain, and each request needs its own slot.
+        if !queue.live() || queue.num as usize / CHAIN < slots {
+            return Err(Error::Capacity);
+        }
+        Ok(Self {
+            queue,
+            staging,
+            bytes,
+            block,
+            writable,
+            live: [None; virtio::QUEUE_MAX],
+            seen: 0,
+            held: false,
+        })
+    }
+    /// The namespace's length in bytes.
+    pub fn bytes(&self) -> u64 {
+        self.bytes
+    }
+    /// The logical block size a request must be a multiple of.
+    pub fn block(&self) -> u32 {
+        self.block
+    }
+    /// Whether the device holds a request.
+    pub fn busy(&self) -> bool {
+        self.live.iter().any(|held| held.is_some())
+    }
+    /// Whether a device failure left an owner uncertain.
+    pub fn uncertain(&self) -> bool {
+        self.held
+    }
+    /// How many requests the device holds, for a boot's own count.
+    pub fn active(&self) -> usize {
+        self.live.iter().filter(|held| held.is_some()).count()
+    }
+    fn hold(&mut self) -> Error {
+        self.held = true;
+        Error::Quarantined
+    }
+    /// Whether `source..source + bytes` is this namespace's, whole blocks
+    /// only.
+    fn admit(&self, source: u64, bytes: u64) -> Result<()> {
+        if self.held {
+            return Err(Error::Quarantined);
+        }
+        let block = self.block as u64;
+        if bytes == 0 || source % block != 0 || bytes % block != 0 {
+            return Err(Error::Invalid);
+        }
+        match source.checked_add(bytes) {
+            Some(end) if end <= self.bytes => Ok(()),
+            _ => Err(Error::Capacity),
+        }
+    }
+    /// The descriptor head of a free chain and the slot its header uses.
+    fn free_chain(&self) -> Option<(u16, usize)> {
+        let chains = self.queue.num as usize / CHAIN;
+        (0..chains)
+            .map(|chain| ((chain * CHAIN) as u16, chain))
+            .find(|(head, _)| self.live.get(*head as usize).is_none_or(|h| h.is_none()))
+    }
+    /// Post one chain. Every write the device will read is complete before
+    /// the transport publishes the descriptor.
+    ///
+    /// # Safety
+    /// The staging region and the destination both stay live until the device
+    /// returns this chain, and the destination is `bytes` writable bytes at
+    /// its device address.
+    unsafe fn post_chain(
+        &mut self,
+        head: u16,
+        slot: usize,
+        kind: u32,
+        source: u64,
+        destination: u64,
+        bytes: u32,
+        device_writes: bool,
+    ) -> Result<Posted> {
+        let at = self.staging.cpu.add(slot * SLOT_BYTES);
+        core::ptr::write_unaligned(at.cast::<u32>(), kind);
+        core::ptr::write_unaligned(at.add(4).cast::<u32>(), 0);
+        // The device's sector is a 512-byte unit whatever logical block it
+        // reports, which is the fixed geometry virtio-blk addresses.
+        core::ptr::write_unaligned(at.add(8).cast::<u64>(), source / 512);
+        let status = at.add(STATUS_AT);
+        // A status the driver pre-set to anything but success cannot be
+        // mistaken for the device's answer if the chain is never returned.
+        core::ptr::write_volatile(status, 0xff);
+        let header_bus = self.staging.bus + (slot * SLOT_BYTES) as u64;
+        let status_bus = header_bus + STATUS_AT as u64;
+        let data_flags = if device_writes { virtio::DESC_WRITE } else { 0 };
+        let chain = [
+            (header_bus, HEADER_BYTES as u32, 0u16),
+            (destination, bytes, data_flags),
+            (status_bus, 1u32, virtio::DESC_WRITE),
+        ];
+        self.queue.submit(head, &chain).map_err(|_| Error::Invalid)?;
+        Ok(Posted::Accepted)
+    }
+    /// The status byte of the request whose chain head is `head`.
+    ///
+    /// # Safety
+    /// The device has returned that chain, so its status is written.
+    unsafe fn status_of(&self, head: u16) -> u8 {
+        let slot = (head as usize / CHAIN).min(virtio::QUEUE_MAX - 1);
+        core::ptr::read_volatile(self.staging.cpu.add(slot * SLOT_BYTES + STATUS_AT))
+    }
+}
+
+impl BlockQueue for VirtioBlockQueue {
+    fn validate(&self, source: u64, bytes: u64) -> Result<()> {
+        self.admit(source, bytes)
+    }
+    fn max_bytes(&self, source: u64, destination: u64, bytes: u32) -> u32 {
+        self.max_bytes_to(
+            source,
+            Location {
+                tier: Tier::Ram,
+                address: destination,
+            },
+            bytes,
+        )
+    }
+    fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
+        self.post_to(
+            source,
+            Location {
+                tier: Tier::Ram,
+                address: destination,
+            },
+            bytes,
+        )
+    }
+    fn validate_write(&self, destination: u64, bytes: u64) -> Result<()> {
+        if !self.writable {
+            return Err(Error::Invalid);
+        }
+        self.admit(destination, bytes)
+    }
+    fn max_bytes_to(&self, source: u64, destination: Location, bytes: u32) -> u32 {
+        if destination.tier != Tier::Ram || destination.address == 0 {
+            return 0;
+        }
+        if self.admit(source, bytes as u64).is_err() || destination.address.checked_add(bytes as u64).is_none() {
+            return 0;
+        }
+        bytes
+    }
+    fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
+        self.admit(source, bytes as u64)?;
+        if destination.tier != Tier::Ram || destination.address == 0 {
+            return Err(Error::Invalid);
+        }
+        let Some((head, slot)) = self.free_chain() else {
+            return Ok(Posted::Busy);
+        };
+        // Safety: the staging region is the queue's, the destination is live
+        // and `bytes` long, and the device writes only that data and this
+        // slot's status byte.
+        unsafe {
+            self.post_chain(
+                head,
+                slot,
+                TYPE_IN,
+                source,
+                destination.address,
+                bytes,
+                true,
+            )?;
+        }
+        self.live[head as usize] = Some(InFlight {
+            source,
+            destination,
+            bytes,
+            device_writes: true,
+        });
+        Ok(Posted::Accepted)
+    }
+    /// One completion, if the device published one. `Ok(None)` means the
+    /// device is still working; `Err(_)` means this call's ownership is
+    /// uncertain and nothing else may start.
+    fn poll(&mut self) -> Result<Option<Result<()>>> {
+        if self.held {
+            return Err(Error::Quarantined);
+        }
+        if !self.queue.live() {
+            return Err(Error::State);
+        }
+        // Safety: the queue is live and the device owns only its used ring.
+        unsafe {
+            let published = self.queue.used();
+            if published == self.seen {
+                return Ok(None);
+            }
+            // The entry for the completion being consumed is at the index
+            // `seen`; publishing `seen + 1` is what tells the owner it exists.
+            let (head, _written) = self.queue.completion(self.seen);
+            self.seen = self.seen.wrapping_add(1);
+            if head as usize >= self.live.len() || head as usize % CHAIN != 0 {
+                return Ok(Some(Err(self.hold())));
+            }
+            // The device returns the chain's head, not the status descriptor.
+            let Some(entry) = self.live[head as usize].take() else {
+                // A completion for a chain this queue does not own: the ring
+                // and the request table disagree, which is uncertain state.
+                return Ok(Some(Err(self.hold())));
+            };
+            let status = self.status_of(head as u16);
+            let _ = entry;
+            if status == STATUS_OK {
+                Ok(Some(Ok(())))
+            } else {
+                // The device failed this one request and fenced its DMA, so
+                // later requests may still run; the error is the request's.
+                Ok(Some(Err(Error::Engine)))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "virtio_blk_tests.rs"]
+mod tests;

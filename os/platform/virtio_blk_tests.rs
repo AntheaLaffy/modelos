@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: MIT
+//! The model disk's reader, against a ring the test drives in place of a
+//! device: the chain the driver posts and the status the device writes are
+//! both observable in the buffers, so a passing test is the wire layout a real
+//! device would see.
+extern crate std;
+use super::*;
+use core::mem::size_of;
+
+/// One queue's rings plus a staging region and a destination buffer, in one
+/// allocation so the addresses are stable.
+struct Wire {
+    storage: std::boxed::Box<[u8; 64 * 1024]>,
+}
+
+impl Wire {
+    fn new() -> Self {
+        Self {
+            storage: std::boxed::Box::new([0u8; 64 * 1024]),
+        }
+    }
+    fn base(&mut self) -> *mut u8 {
+        self.storage.as_mut_ptr()
+    }
+    /// A ring object at the start, and the staging region past any possible
+    /// ring size.
+    fn queue(&mut self, num: u16) -> virtio::Queue {
+        let mut queue = virtio::Queue::empty();
+        let base = self.base();
+        // Safety: the allocation is far larger than one queue's rings.
+        unsafe {
+            queue.bind(num, base, base as u64);
+        }
+        queue
+    }
+    fn staging(&mut self) -> Staging {
+        let base = self.base();
+        // Past the largest ring a queue of QUEUE_MAX entries needs.
+        let at = 8192;
+        Staging {
+            // Safety: the allocation is 64 KiB and the staging starts at 8 KiB.
+            cpu: unsafe { base.add(at) },
+            bus: 0x4000_1000 + at as u64,
+        }
+    }
+}
+
+fn disk(wire: &mut Wire, num: u16, block: u32, writable: bool) -> VirtioBlockQueue {
+    let queue = wire.queue(num);
+    let staging = wire.staging();
+    // Safety: the wire keeps both regions live for the queue's life.
+    unsafe { VirtioBlockQueue::new(queue, staging, 1, 1 << 20, block, writable).unwrap() }
+}
+
+/// The device's half: publish a used entry for `head` with `status`.
+unsafe fn complete(queue: &virtio::Queue, head: u32, status: u8, staging: Staging) {
+    let used = queue.used_ring();
+    let index = core::ptr::read_volatile(used.add(2).cast::<u16>());
+    let at = index as usize % queue.num as usize;
+    core::ptr::write_unaligned(used.add(4 + at * 8).cast::<u32>(), head);
+    core::ptr::write_unaligned(used.add(4 + at * 8 + 4).cast::<u32>(), 512);
+    core::ptr::write_volatile(used.add(2).cast::<u16>(), index.wrapping_add(1));
+    let slot = head as usize / CHAIN;
+    core::ptr::write_volatile(staging.cpu.add(slot * SLOT_BYTES + STATUS_AT), status);
+}
+
+#[test]
+fn a_whole_block_read_posts_one_chain_with_the_sector_in_the_header() {
+    let mut wire = Wire::new();
+    let mut queue = disk(&mut wire, 8, 512, false);
+    let destination = 0x40;
+    assert_eq!(queue.post(0x1000, destination, 512), Ok(Posted::Accepted));
+    let staging = wire.staging();
+    // The header names a read and the sector, not the byte offset.
+    // Safety: the staging region is live and the driver just wrote it.
+    unsafe {
+        let header = staging.cpu.add(0);
+        assert_eq!(core::ptr::read_unaligned(header.cast::<u32>()), TYPE_IN);
+        assert_eq!(core::ptr::read_unaligned(header.add(8).cast::<u64>()), 8);
+        // The chain is header, data, status: a device writes the data and
+        // the status, and only the status carries the write flag last.
+        let desc = wire.base().add(0);
+        assert_eq!(core::ptr::read_unaligned(desc.cast::<u64>()), staging.bus);
+        assert_eq!(core::ptr::read_unaligned(desc.add(12).cast::<u16>()) & 1, 1);
+        let data = desc.add(16);
+        assert_eq!(core::ptr::read_unaligned(data.cast::<u64>()), destination);
+        // The middle descriptor continues the chain and lets the device write.
+        assert_eq!(
+            core::ptr::read_unaligned(data.add(12).cast::<u16>()),
+            virtio::DESC_WRITE | 1
+        );
+        assert_eq!(core::ptr::read_unaligned(data.add(14).cast::<u16>()), 2);
+        let status = desc.add(32);
+        assert_eq!(core::ptr::read_unaligned(status.add(8).cast::<u32>()), 1);
+        assert_eq!(
+            core::ptr::read_unaligned(status.add(12).cast::<u16>()),
+            virtio::DESC_WRITE
+        );
+    }
+    assert!(queue.busy());
+}
+
+#[test]
+fn a_request_that_is_not_whole_blocks_never_reaches_the_device() {
+    let mut wire = Wire::new();
+    let mut queue = disk(&mut wire, 8, 512, false);
+    // Half a block, and a length that is not a block multiple.
+    assert_eq!(queue.post(0x100, 0x40, 512), Err(Error::Invalid));
+    assert_eq!(queue.post(0x400, 0x40, 100), Err(Error::Invalid));
+    assert_eq!(queue.post(0, 0x40, 0), Err(Error::Invalid));
+    // Past the namespace, which this disk declares as one MiB.
+    assert_eq!(queue.post(1 << 20, 0x40, 512), Err(Error::Capacity));
+    assert!(!queue.busy());
+    assert_eq!(queue.max_bytes(0, 0x40, 512), 512);
+    assert_eq!(queue.max_bytes(0x100, 0x40, 512), 0);
+}
+
+#[test]
+fn the_device_status_decides_the_one_request() {
+    let mut wire = Wire::new();
+    let mut queue = disk(&mut wire, 8, 512, false);
+    let staging = wire.staging();
+    let ring = wire.queue(8);
+    assert_eq!(queue.post(0, 0x40, 512), Ok(Posted::Accepted));
+    // Safety: the test is the device for this ring.
+    unsafe { complete(&ring, 0, STATUS_OK, staging) };
+    assert_eq!(queue.poll().unwrap(), Some(Ok(())));
+    assert!(!queue.busy());
+
+    assert_eq!(queue.post(0, 0x40, 512), Ok(Posted::Accepted));
+    // Safety: as above.
+    unsafe { complete(&ring, 0, 1, staging) };
+    // The device failed this request and fenced its DMA, so the request fails
+    // and the queue still takes the next one.
+    assert!(matches!(queue.poll().unwrap(), Some(Err(Error::Engine))));
+    assert!(!queue.uncertain());
+    assert_eq!(queue.post(0x200, 0x40, 512), Ok(Posted::Accepted));
+}
+
+#[test]
+fn a_completion_for_a_chain_nobody_posted_is_uncertain_state() {
+    let mut wire = Wire::new();
+    let mut queue = disk(&mut wire, 8, 512, false);
+    let staging = wire.staging();
+    let ring = wire.queue(8);
+    assert_eq!(queue.post(0, 0x40, 512), Ok(Posted::Accepted));
+    // Safety: the test is the device, and it returns a head at no chain start.
+    unsafe { complete(&ring, 1, STATUS_OK, staging) };
+    assert!(matches!(queue.poll().unwrap(), Some(Err(Error::Quarantined))));
+    assert!(queue.uncertain());
+    // Nothing starts on top of an owner nobody can name.
+    assert_eq!(queue.post(0, 0x40, 512), Err(Error::Quarantined));
+    assert!(matches!(queue.poll(), Err(Error::Quarantined)));
+}
+
+#[test]
+fn a_read_only_disk_refuses_a_write_before_any_dma() {
+    let mut wire = Wire::new();
+    let mut read_only = disk(&mut wire, 8, 512, false);
+    assert_eq!(read_only.validate_write(0, 512), Err(Error::Invalid));
+    assert!(!read_only.busy());
+
+    let mut wire = Wire::new();
+    let mut writable = disk(&mut wire, 8, 512, true);
+    assert_eq!(writable.validate_write(0, 512), Ok(()));
+    // A write of a whole block is admitted; a partial one is not.
+    assert_eq!(writable.validate_write(0x100, 512), Err(Error::Invalid));
+}
+
+#[test]
+fn a_queue_too_short_for_its_requests_is_refused() {
+    let mut wire = Wire::new();
+    let queue = wire.queue(4);
+    let staging = wire.staging();
+    // Two requests need two chain heads, so four entries hold one.
+    // Safety: the wire keeps both regions live.
+    let refused = unsafe { VirtioBlockQueue::new(queue, staging, 2, 1 << 20, 512, false) };
+    assert_eq!(refused.err(), Some(Error::Capacity));
+    let queue = wire.queue(8);
+    // Safety: as above.
+    let mut queue = unsafe { VirtioBlockQueue::new(queue, staging, 2, 1 << 20, 512, false) }.unwrap();
+    assert_eq!(queue.post(0, 0x40, 512), Ok(Posted::Accepted));
+    assert_eq!(queue.post(0x200, 0x50, 512), Ok(Posted::Accepted));
+    // Two chains are in flight and the queue is full.
+    assert_eq!(queue.post(0x400, 0x60, 512), Ok(Posted::Busy));
+    assert_eq!(queue.active(), 2);
+    assert_eq!(size_of::<InFlight>(), 32);
+}

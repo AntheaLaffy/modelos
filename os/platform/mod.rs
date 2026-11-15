@@ -11,6 +11,12 @@ pub mod envelope;
 /// their own transport.
 #[cfg(feature = "kernel")]
 pub mod net;
+/// One polled virtio split-ring transport, shared by the NIC and the model
+/// disks: the capability walk, the common-configuration fields and the
+/// descriptor/available/used rings, with nothing about one device class.
+pub mod virtio;
+/// The model disks' one reader: virtio-blk over that transport.
+pub mod virtio_blk;
 /// The `mos_nic_*` device the net crate polls, over the one object pool.
 #[cfg(feature = "kernel")]
 pub mod nic;
