@@ -64,6 +64,7 @@ impl Context {
             || w[30] != 4096
             || w[31] == 0
             || w[31] & 4095 != 0
+            || w[31].checked_add(PAGE).is_none()
             || w[32] == 0
             || w[32] & 4095 != 0
             || w[33] != 65536
@@ -119,11 +120,10 @@ impl Context {
     }
     /// An actual producer-owned RAM page, not a free-space allocation hint.
     pub fn page(&self, index: usize) -> Result<u64> {
-        self.words
-            .get(10 + index)
-            .copied()
-            .filter(|_| index < 16)
-            .ok_or(Error::Bounds)
+        if index >= 16 {
+            return Err(Error::Bounds);
+        }
+        Ok(self.words[10 + index])
     }
     /// Actual notifier page that must remain owned even without model work.
     pub fn error_page(&self) -> u64 {
@@ -143,10 +143,10 @@ impl Context {
         &self,
         ram: &'a [Ram<'a>],
         doorbell: Doorbell<'a>,
-        pending: &'a mut [Pending],
-    ) -> core::result::Result<Channel<'a>, (Error, Doorbell<'a>)> {
+        pending: PendingStorage<'a>,
+    ) -> core::result::Result<Channel<'a>, (Error, Doorbell<'a>, PendingStorage<'a>)> {
         let valid = (|| {
-            if pending.len() != self.words[27] as usize - 1
+            if pending.cpu.len() != self.words[27] as usize - 1
                 || !contains(doorbell.physical, self.words[32], self.words[33])
             {
                 return Err(Error::Invalid);
@@ -175,20 +175,23 @@ impl Context {
                 .cast_mut()
                 .add(((self.words[32] - doorbell.physical.address) / 4) as usize);
             let pending_range = Range {
-                address: pending.as_ptr() as u64,
-                bytes: core::mem::size_of_val(pending) as u64,
+                address: pending.cpu.as_ptr() as u64,
+                bytes: core::mem::size_of_val(pending.cpu) as u64,
             };
             let overlap = |a: Range, b: Range| {
                 a.address < b.address + b.bytes && b.address < a.address + a.bytes
             };
             for r in ram {
-                if overlap(
-                    pending_range,
-                    Range {
-                        address: r.cpu.as_ptr() as u64,
-                        bytes: r.cpu.len() as u64,
-                    },
-                ) {
+                if (pending.physical.address < r.physical.address + r.physical.bytes
+                    && r.physical.address < pending.physical.address + pending.physical.bytes)
+                    || overlap(
+                        pending_range,
+                        Range {
+                            address: r.cpu.as_ptr() as u64,
+                            bytes: r.cpu.len() as u64,
+                        },
+                    )
+                {
                     return Err(Error::Invalid);
                 }
             }
@@ -216,14 +219,17 @@ impl Context {
         })();
         let aliases = match valid {
             Ok(a) => a,
-            Err(e) => return Err((e, doorbell)),
+            Err(e) => return Err((e, doorbell, pending)),
         };
         match Channel::inherit_fenced(
             aliases,
-            crate::resources::Table::from_raw_parts(pending.as_mut_ptr(), pending.len()),
+            crate::resources::table::Table::from_raw_parts(
+                pending.cpu.as_mut_ptr(),
+                pending.cpu.len(),
+            ),
         ) {
             Ok(c) => Ok(c),
-            Err(e) => Err((e, doorbell)),
+            Err(e) => Err((e, doorbell, pending)),
         }
     }
 }
@@ -267,6 +273,41 @@ impl<'a> Ram<'a> {
     /// The exact same parent Object generation, not an address-derived ID.
     pub fn object(&self) -> ObjectId {
         self.object
+    }
+}
+/// Exact caller-charged pending table and its original Memory pin. This is
+/// CPU-only queue metadata, not a second allocator or transport.
+pub struct PendingStorage<'a> {
+    _lease: &'a Lease,
+    physical: Range,
+    cpu: &'a mut [Pending],
+}
+impl<'a> PendingStorage<'a> {
+    /// # Safety
+    /// Same table and exact exclusive CPU alias/visibility/retention contract
+    /// as Ram::after_mapping, with no previous live Pending records or users.
+    pub unsafe fn after_mapping<const O: usize, const R: usize>(
+        memory: &ObjectMemory<O, R>,
+        lease: &'a Lease,
+        cpu: &'a mut [Pending],
+    ) -> Result<Self> {
+        let object = memory.get(lease.object()).map_err(|_| Error::Invalid)?;
+        let bytes = core::mem::size_of_val(cpu) as u64;
+        if cpu.is_empty()
+            || object.location.tier != Tier::Ram
+            || bytes > object.bytes
+            || object.location.address.checked_add(object.bytes).is_none()
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            _lease: lease,
+            physical: Range {
+                address: object.location.address,
+                bytes,
+            },
+            cpu,
+        })
     }
 }
 /// Actual PCI doorbell resource and retained strong-uncached CPU mapping.
