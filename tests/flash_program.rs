@@ -1599,7 +1599,7 @@ fn actual() {
     }
 
     use flash::{
-        expert::{ExpertBlob, Gather, Group, Hidden, Shared},
+        expert::{ExpertBlob, Gather, Group, Hidden, Shared, StreamGroup, StreamInput},
         mmq::{self, Phase, Product, ProductBuffers, Quantize},
     };
     let mut fixed = 0;
@@ -1613,8 +1613,10 @@ fn actual() {
         let f = model.experts().format(0).unwrap();
         let total = m * g.top_k;
         let blobs_map: Vec<_> = (0..n)
-            .map(|i| owner.map(0xb000000000 + u64::from(i) * (4 << 20), f.bytes))
+            .map(|i| owner.map_in(Tier::Ram,0xb000000000 + u64::from(i) * (4 << 20), f.bytes))
             .collect();
+        let rings:Vec<_>=(0..n)
+            .map(|i|owner.map(0xc000000000+u64::from(i)*(4<<20),f.bytes)).collect();
         let blobs: Vec<_> = blobs_map
             .iter()
             .enumerate()
@@ -1630,6 +1632,9 @@ fn actual() {
                 .unwrap()
             })
             .collect();
+        let streams:Vec<_>=blobs.iter().zip(&rings).map(|(source,map)|StreamInput {
+            source,destination:MappedRange::new(map,0,f.bytes).unwrap(),
+        }).collect();
         let arena = owner.map(0xe000000000, 256 << 20);
         let mut at = 0u64;
         let mut take = |bytes| {
@@ -1663,6 +1668,7 @@ fn actual() {
         }];
         let mut operands = vec![&arena];
         operands.extend(blobs_map.iter());
+        operands.extend(rings.iter());
         let mut retained = operands.clone();
         retained.extend(code.iter());
         retained.extend([&frame, &local_map]);
@@ -1797,6 +1803,53 @@ fn actual() {
             drain_program(&compiled, &retained, &signal);
             println!("actual Flash MMQ {phase:?} rows{m}/group{n}/CPU-units{units}: J{} grid{:?} fixup{} original kernels{}/one root/Step/post; emulated payload only",plan.entry.j,plan.grid,plan.fixup,compiled.recording().kernels);
             drop(compiled);
+            let stream=StreamGroup {layer:0,phase,inputs:&streams,gate_up:packed_gu,
+                down:packed_down,product:request.product};
+            let compiled=model.compile_streamed_expert_group(&stream,registry,
+                staging(&frame,&mut stage,&mut push,&signal,local),key,&work,&operands).unwrap();
+            let copies=n*if phase==Phase::GateUp {2}else{1};
+            assert_eq!((compiled.recording().kernels,compiled.recording().roots,
+                compiled.recording().copies,compiled.recording().words),
+                (2+u32::from(plan.fixup),1,copies,21+23*copies as usize));
+            let args=active_arguments(&compiled,&frame,&entries);
+            for i in 0..n as usize {
+                assert_eq!(u64::from_le_bytes(args[0].1[i*8..i*8+8].try_into().unwrap()),
+                    streams[i].destination.address());
+                assert_ne!(streams[i].destination.address(),blobs[i].data().address());
+            }
+            let mut transfer=0usize;
+            for input in &streams {
+                let gu_bytes=gu.expert_bytes/2;
+                let segments=if phase==Phase::GateUp {vec![(0,gu_bytes),(f.up,gu_bytes)]}
+                    else {vec![(f.down,down.expert_bytes)]};
+                for (offset,bytes) in segments {
+                    let release=frame.virtual_address()+(1<<20)+4096;
+                    let packet=gpu::dma::DmaCopy {source:input.source.data().address()+offset,
+                        destination:input.destination.address()+offset,bytes:bytes.try_into().unwrap(),
+                        release,value:transfer as u32+1}.build().unwrap();
+                    let start=transfer*23;
+                    assert_eq!(&compiled.push_words()[start..start+17],&packet);
+                    assert_eq!(&compiled.push_words()[start+17..start+23],
+                        &gpu::launch::acquire_pushbuffer(release,transfer as u32+1).unwrap());
+                    transfer+=1;
+                }
+            }
+            assert_eq!(transfer,copies as usize);
+            drain_program(&compiled,&retained,&signal);
+            println!("actual Flash streamed {phase:?} rows{m}/group{n}: {copies} original CE copies + {} original kernels/one Step/post; CPU-emulated data only",compiled.recording().kernels);
+            drop(compiled);
+            // No ring may overwrite its still-live source, even through a
+            // different VA of the same actual Object/generation.
+            let alias_map=owner.alias(blobs[0].data().mapping(),0xd000000000);
+            let mut bad_inputs:Vec<_>=streams.iter().map(|p|StreamInput {
+                source:p.source,destination:p.destination}).collect();
+            bad_inputs[0].destination=MappedRange::new(&alias_map,0,f.bytes).unwrap();
+            let bad=StreamGroup {inputs:&bad_inputs,product:request.product,
+                layer:0,phase,gate_up:packed_gu,down:packed_down};
+            let mut alias_operands=operands.clone();alias_operands.push(&alias_map);
+            assert!(model.compile_streamed_expert_group(&bad,registry,
+                staging(&frame,&mut stage,&mut push,&signal,local),key,&work,&alias_operands).is_err());
+            owner.unmap(alias_map);
             let alias = Product {
                 layer: 0,
                 phase,
@@ -1956,7 +2009,7 @@ fn actual() {
         drain_program(&compiled, &retained, &signal);
         drop(compiled);
         owner.retire(arena);
-        for m in blobs_map {
+        for m in blobs_map.into_iter().chain(rings) {
             owner.retire(m);
         }
     }

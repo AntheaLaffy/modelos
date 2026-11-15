@@ -518,7 +518,7 @@ impl<'image> Model<'image> {
             });
             let gather=Gather {layer:p.layer,phase:p.phase,blobs:&planned[..count],
                 gate_up:p.gate_up,down:p.down};
-            let mut sink=|call|Self::record_call(registry,sequence,call);
+            let mut sink=|call:Call<'_>|Self::record_call(registry,sequence,call);
             self.gather_calls(&gather,&private,operands,&mut sink)?;
             self.mmq_calls(&p.product,&private,batch,operands,&mut sink)
         })
