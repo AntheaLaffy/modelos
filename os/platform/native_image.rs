@@ -392,3 +392,6 @@ impl NativeImage {
 
 /// Original logical parts loaded through this SAME retained reader and Step.
 pub mod body;
+
+/// Real mapped tensor upload on the original GPU transport.
+pub mod upload;

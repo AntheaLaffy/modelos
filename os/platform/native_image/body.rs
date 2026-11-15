@@ -36,6 +36,10 @@ impl LoadedPart {
     pub fn object(&self) -> ObjectId {
         self.owner.object()
     }
+    /// Logical payload's byte offset inside its SAME full RAM backing.
+    pub fn offset(&self) -> u64 {
+        self.leading as u64
+    }
     /// Logical immutable payload from the actual coherent pinned CPU alias.
     pub fn bytes(&self) -> &'static [u8] {
         unsafe { core::slice::from_raw_parts(self.owner.pointer().add(self.leading), self.logical) }
