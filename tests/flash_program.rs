@@ -313,7 +313,7 @@ fn actual() {
         41, 42, 43, 44, 45, 46, 47, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71,
     ];
     indices.extend([20, 22, 23, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57]);
-    indices.extend([0, 25, 26, 27, 28, 29, 30]);
+    indices.extend([0, 18, 25, 26, 27, 28, 29, 30]);
     let format = model.experts().format(0).unwrap();
     for i in 0..prompt.mmq_rows() {
         let m = prompt.mmq(i).unwrap();
@@ -2921,7 +2921,7 @@ fn actual() {
                 drain_program(&compiled, &retained, &signal);
                 println!("actual Flash PLE slot{slot}/rows{rows}/low{extra_low}: {} original kernels/one root/Step/post; uploaded input and arithmetic emulated",compiled.recording().kernels);
                 drop(compiled);
-                let mut bad = Ple {
+                let bad = Ple {
                     buffers: PleBuffers {
                         bf16,
                         low: extra_low.then_some(low),
@@ -2944,7 +2944,10 @@ fn actual() {
                     )
                     .is_err());
                 // An input buffer is not an initializer/current history substitute.
-                bad.input = MappedRange::new(&input, 0, u64::from(rows) * n * 4 - 4).unwrap();
+                let bad = Ple {
+                    input: MappedRange::new(&input, 0, u64::from(rows) * n * 4 - 4).unwrap(),
+                    ..p
+                };
                 assert!(model
                     .compile_ple(
                         &bad,
