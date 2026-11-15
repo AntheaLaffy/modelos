@@ -889,3 +889,54 @@ emitted126273744B/32297operations including one op33 hardware identity prelude.
 Codex does NOT repeat that build. Read-only cohort r25 confirms the new actual
 input/receipt/source correspondence for flash to consume at first serial boot.
 No duplicate GPU, healthy serving run or physical replay is launched here.
+
+
+Codex actual system Image entry, 2026-11-15 UTC
+--------------------------------------------
+r25 consumedPASS: new actual namedProgram126273744B/32297ops parses with op33;
+10 owned source files match actual20a2a445 compiled receipt exactly. Linked
+vmlinux7649720B has only4 weak std probes; partialobject9981976B has16 undefined
+including linker/head names. Executor kernel mono was ABSENT, not a boot call.
+Previous20 scoped CPU tests plus canonical metadata1 now21; realguest remains0.
+
+221eb48c adds checked original GPT and ONE incremental IEEE CRC32 shared by
+System metadata and payload verification. Firmware NVMe is GPT/ESP +MOSGPU01,
+not a MOSNAT01 model header at byte0. Header/table CRC, actual namespace/LBA,
+all live partition bounds/overlaps/unique GUID and unique ModelOS partition
+are admitted before payload reads. Table length/stride are actual metadata.
+No benchmark attachment, model Image, boot base, defaults or producer changes.
+
+96ef3015/a1dd1d87 now call platform::system::System::open from actual entry
+ImageMetadata. GPT array/catalogue/Slot+extent metadata is charged/pinned by
+SAME original ObjectMemory; original boot RAM imports use existing Scope and
+original pins. The SAME actual Disk/9 DMA holders are retained on failures.
+NVMe probes BARs with decode/master off, enables memory only after sharedUC
+mapping/cache-TLB fence. Serial logs ROLE_SYSTEM_IMAGE segments/arenas/bytes;
+no model Instance/Native readiness is inferred from catalogue metadata.
+
+System::take_parts(max_bytes) transfers the SAME queue into existing
+ExtentQueue -> DiskDevice. Scope::payload builds original Move/Step against
+its original source pin. No second driver, bulk payload read loop, transport,
+allocator or placement commit. Existing ExtentQueue::try_new now returns
+original actual transport unchanged on admission failure. All partial System
+owners remain held on failure; no Drop reset/free/fence shortcut.
+
+New touched CPU subset: GPT/checksum4 PASS0.01s + original Scope6 PASS0.02s;
+original ExtentQueue including new failed-owner case5 PASS0.00s; final
+kernel-feature entry check PASS1.70s. These are15 CPU checks, not actual NVMe/
+MMIO/GPU/guest. Source System factory/entry now exists, but original async
+payload load +logical CRC/coherent CPU view, GpuBootRestore Executor call and
+actual model code/weights/KV/MMU/Binding producer remain unfinished.
+
+Reader agreement: leave frozen attachments exactly as they are. NVMe reads
+the original firmware/System namespace through the above partition extent;
+flash owns ONE reader for the existing virtio model disks. Header sizes come
+from each Image, not names or8192. Codex owns NativeAcceptance binding of real
+initialized resources to the SAME registered Instance; no None placeholder.
+No 8B paged/257-request KV/Flash breadth before first0.6B GPU request passes.
+
+ONE full canonical changed-source build r26 now follows publicdryrun and both
+EX leases, then observes actual fullreceipt/entry System/Scope monomorphs and
+ELF undefined names. It is shared by flash's first serialboot/HTTP, not another
+GPU or healthy serving measurement. Source presence/ELF symbols cannot give
+physical first-use: actual guest count remains0 until serial/HTTP evidence.
