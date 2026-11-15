@@ -27,10 +27,10 @@ struct State {
 #[derive(Clone, Default)]
 struct Bar(Rc<RefCell<State>>);
 impl Registers for Bar {
-    fn read32(&mut self, at: u64) -> gsp_result<u32> {
+    fn read32(&mut self, at: u64) -> GspResult<u32> {
         Ok(*self.0.borrow().registers.get(&at).unwrap_or(&0))
     }
-    fn write32(&mut self, at: u64, value: u32) -> gsp_result<()> {
+    fn write32(&mut self, at: u64, value: u32) -> GspResult<()> {
         let mut s = self.0.borrow_mut();
         s.writes.push((at, value));
         s.registers.insert(at, value);
@@ -41,7 +41,7 @@ impl Registers for Bar {
         }
     }
 }
-type gsp_result<T> = Result<T, Error>;
+type GspResult<T> = Result<T, Error>;
 fn memory() -> (
     ObjectMemory<8, 16>,
     modelos_core::resources::ObjectId,
@@ -171,6 +171,7 @@ fn tx_credit_wrap_rx_partial_capacity_events_and_seen_use_real_ring_memory() {
     assert_eq!(q.receive(&mut out), Err(Error::Invalid));
     assert!(out.iter().all(|v| *v == 0xa5));
     assert_eq!(q.cursors(), (64, 64));
+    assert!(q.uncertain());
     assert_eq!(memory.free(id), Err(modelos_core::memory::Error::Busy));
     let (ram, _) = unsafe { q.after_reset() };
     drop(ram);

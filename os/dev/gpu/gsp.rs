@@ -2,6 +2,8 @@
 //! The existing NVIDIA GSP MCTP ring: original framing, one retained Memory
 //! pin and bounded post/receive. No RM, timer, allocator, replay or owner loop.
 //! Bootstrap patches live clocks/output-only fields BEFORE using this transport.
+//! ABI sources: NVIDIA message_queue_cpu.c and mctp_format.h in the pinned
+//! nvidia-capture source, plus the admitted original native-capacity boot tape.
 use super::{bootstrap::Ram, Error, Result};
 use core::{
     cell::UnsafeCell,
@@ -230,6 +232,7 @@ impl<'a, R: Registers> Queue<'a, R> {
         let consumed = self.registers.read32(TX_TAIL)?;
         let live = self.tx.wrapping_sub(consumed);
         if live > SLOTS {
+            self.uncertain = true;
             return Err(Error::Invalid);
         }
         if frame.slots as u32 > SLOTS - live {
@@ -264,13 +267,20 @@ impl<'a, R: Registers> Queue<'a, R> {
             return Ok(None);
         }
         if ready > SLOTS {
+            self.uncertain = true;
             return Err(Error::Invalid);
         }
         fence(Ordering::Acquire);
         let first = self.offset + RX_BASE + (self.rx % SLOTS) as usize * PAGE;
         let mut header = [0; HEAD];
         self.ram.read_bytes(first, &mut header)?;
-        let (kind, bytes, slots) = wire_header(&header)?;
+        let (kind, bytes, slots) = match wire_header(&header) {
+            Ok(v) => v,
+            Err(error) => {
+                self.uncertain = true;
+                return Err(error);
+            }
+        };
         if slots as u32 > ready {
             return Ok(None);
         }
