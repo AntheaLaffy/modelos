@@ -6,7 +6,6 @@ No model tensors, dimensions or Programs are compiled into this runtime.
 """
 import argparse
 from contextlib import ExitStack
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -14,7 +13,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
-from tools.paths import paths
+from tools.paths import build_locks, paths
 from eval.result import source_identity
 from eval.build import metadata, reusable, state
 
@@ -152,9 +151,7 @@ def main():
     build.mkdir(parents=True,exist_ok=True)
     # The public builder owns both locks. Callers do not hold another EX lease
     # around this process; readers retain both SH leases while using artifacts.
-    with ExitStack() as held:
-        for path in [build.with_name(build.name+".lock"),build/".build.lock"]:
-            f=held.enter_context(path.open("a"));fcntl.flock(f,fcntl.LOCK_SH if a.dry_run else fcntl.LOCK_EX)
+    with build_locks(build, exclusive=not a.dry_run) as held:
         spec=json.loads(a.inputs.read_text())
         rows,tokenizer,text=native_images(spec)
         graphs=graph_images(spec,rows)

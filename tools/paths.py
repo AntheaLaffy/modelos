@@ -1,4 +1,6 @@
 """Host roots from the one configuration retained with every queued worker."""
+from contextlib import contextmanager, ExitStack
+import fcntl
 from pathlib import Path
 import tomllib
 
@@ -15,3 +17,21 @@ class _Paths(dict):
 
 
 paths = _Paths()
+
+
+@contextmanager
+def build_locks(build, exclusive=False):
+    """Hold the one build's two leases: `<build>.lock` and `<build>/.build.lock`.
+
+    Both exist because two writers chose them at different times, and either
+    alone would let a rebuild land under a reader. A builder takes both
+    exclusively; a reader (a job, a diagnostic, a translation-unit check)
+    takes both shared, so any number read at once and only a rebuild waits.
+    """
+    with ExitStack() as held:
+        for path in [build.with_name(build.name + ".lock"), build / ".build.lock"]:
+            stream = held.enter_context(path.open("a"))
+            fcntl.flock(stream, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        # The stack itself, so a caller with more to hold can add it here and
+        # release everything in one order.
+        yield held

@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: MIT
 """Compile a requested source's canonical translation unit without writing objects."""
 from contextlib import ExitStack
-import fcntl
 import os
 from pathlib import Path
 import shlex
 import subprocess
-from tools.paths import paths
+from tools.paths import build_locks, paths
 
 
 def translation_unit(source, build):
@@ -70,10 +69,7 @@ def check_file(source, build, *, overlay=None):
     tree. It is the same compiler port used by the full Image integration test.
     """
     build=Path(build).resolve(strict=True)
-    with ExitStack() as resources:
-        for name in (build.with_name(build.name+'.lock'),build/'.build.lock'):
-            lease=resources.enter_context(name.open('a'))
-            fcntl.flock(lease,fcntl.LOCK_SH)
+    with build_locks(build), ExitStack() as resources:
         command=translation_unit(source,build)
         argv=list(command['argv'])
         if overlay is not None:

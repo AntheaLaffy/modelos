@@ -13,7 +13,7 @@ import time
 
 from eval.guest import STOP, launch, vendor
 from eval.result import save
-from tools.paths import paths
+from tools.paths import build_locks, paths
 from kernels.capture.replay import compile, records
 
 
@@ -29,8 +29,7 @@ def canonical_lease(config,required=False):
         if config.get('canonical_build'):
             canonical=Path(config['canonical_build']).resolve()
             if canonical!=paths['build'].resolve():raise ValueError('Producer must use the canonical kernel build')
-            for name in [canonical.parent/(canonical.name+'.lock'),canonical/'.build.lock']:
-                stream=held.enter_context(name.open('a'));fcntl.flock(stream,fcntl.LOCK_SH)
+            held.enter_context(build_locks(canonical))
             receipt=json.loads((canonical/'build-done.json').read_text())
             if (not receipt.get('pass_') or receipt.get('mode')!='native-producer'
                 or receipt.get('generation')!=config['build_generation']

@@ -1024,9 +1024,8 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             # Image disk. A build from before that change still has the old
             # receipt, so read it when present and compose the same record from
             # the two files that replaced it when not.
-            import fcntl
-            with (build_dir / ".build.lock").open("a") as build_lock:
-                fcntl.flock(build_lock, fcntl.LOCK_SH)
+            from tools.paths import build_locks
+            with build_locks(build_dir):
                 build = build_record(build_dir)
                 from serve.image.disk import retain_images
                 image_guard = retain_images(Path(build["disk"]).parent)

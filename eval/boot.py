@@ -5,7 +5,6 @@ It reuses the guest launcher, queue and memory supervisor. No kernel, image,
 base, checkout or framework source tree is copied into the job.
 """
 import argparse
-from contextlib import ExitStack
 import fcntl
 import http.client
 import json
@@ -15,17 +14,15 @@ import subprocess
 import sys
 import time
 import traceback
-from tools.paths import paths
+from tools.paths import build_locks, paths
 from eval.guest import launch
 from eval.memory import QEMU_OVERHEAD_MIB, supervise
 from eval.result import save
 ROOT=Path(__file__).resolve().parents[1]
 
 def locks():
-    held=ExitStack()
-    for p in [paths['build'].with_name(paths['build'].name+'.lock'),paths['build']/'.build.lock']:
-        f=held.enter_context(p.open('a'));fcntl.flock(f,fcntl.LOCK_SH)
-    return held
+    """The one build's two leases, shared: a rebuild waits for this read."""
+    return build_locks(paths['build'])
 
 def inputs(gpu_bootstrap=False,native_image=False,cpu_expert=None):
     build=json.loads((paths['build']/'build-done.json').read_text())

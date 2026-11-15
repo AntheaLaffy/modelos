@@ -149,29 +149,25 @@ class BenchSubmission(unittest.TestCase):
         # prepare copies build-done.json's kernel, gate library and loadgen out of that directory,
         # so without the same lock a rebuild landing mid-copy leaves a newer receipt with older
         # binaries. Shared: many jobs read at once, only a rebuild waits.
-        import fcntl, inspect, subprocess, sys, tempfile
+        import fcntl, inspect, tempfile
         from eval import job as job_module
-        source = inspect.getsource(job_module.prepare_submission)
-        self.assertIn('fcntl.LOCK_SH', source)
-        self.assertIn('.build.lock', source)
+        from tools.paths import build_locks
+        # The job holds the shared leases through `prepare_submission`, and
+        # that is the helper which takes both of the build's locks.
+        self.assertIn('build_locks', inspect.getsource(job_module.prepare_submission))
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / '.build.lock'
-            with path.open('a') as shared:
-                fcntl.flock(shared, fcntl.LOCK_SH)
-                probe = subprocess.run([sys.executable, '-c',
-                    'import fcntl,sys\n'
-                    'f=open(sys.argv[1],"a")\n'
-                    'try: fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB); print("exclusive")\n'
-                    'except BlockingIOError: print("deferred")\n', str(path)],
-                    capture_output=True, text=True)
-                self.assertEqual(probe.stdout.strip(), 'deferred',
-                                 'a build must wait while a job reads the build')
-            # Released: the same build now proceeds, so the lock defers rather than deadlocks.
-            self.assertIn('exclusive', subprocess.run([sys.executable, '-c',
-                'import fcntl,sys\n'
-                'f=open(sys.argv[1],"a")\n'
-                'fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB); print("exclusive")\n', str(path)],
-                capture_output=True, text=True).stdout)
+            build = Path(directory) / 'build'
+            build.mkdir()
+            with build_locks(build):
+                for path in [build.with_name('build.lock'), build / '.build.lock']:
+                    with path.open('a') as rival:
+                        with self.assertRaises(BlockingIOError,
+                                msg='a build must wait while a job reads every lock it holds'):
+                            fcntl.flock(rival, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # Released: a build takes them, so the lease defers rather than
+            # deadlocks, and it covers both names rather than one.
+            with build_locks(build, exclusive=True):
+                pass
 
     def test_parking_report_reads_completed_requests_not_a_state_field(self):
         # A parked model that reports `ready` and serves nothing is the failure this table exists to
