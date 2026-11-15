@@ -405,11 +405,22 @@ pub unsafe extern "C" fn posix_memalign(out: *mut *mut u8, alignment: usize, byt
     0
 }
 
+/// What one tokenizer load needs of the heap before any request arrives.
+///
+/// Measured, not guessed: `cpu` ran the real Qwen3 tokenizer on the host
+/// against this same heap (`jobs/text-runtime-services-r1/`) and the
+/// encode/decode pass peaked at 118,634,768 payload bytes over 1,560,618
+/// allocations, with 27,700,912 still live at the end. A first extent of
+/// `input_bytes` (the tokenizer's 11,422,654) therefore grows about ten
+/// times before the tokenizer has loaded. This is the extent to admit
+/// first; later pressure still grows the SAME heap, so it is not a ceiling.
+const TOKENIZER_PEAK_BYTES: usize = 128 << 20;
+
 /// Admit the first original RAM extent from the selected tokenizer's logical
 /// input bytes. Later pressure grows the SAME heap through ObjectMemory;
 /// there is no independent fixed text-memory ceiling.
 pub fn reserve_heap(input_bytes: usize) -> crate::Result<()> {
-    heap::reserve(input_bytes)
+    heap::reserve(input_bytes.max(TOKENIZER_PEAK_BYTES))
 }
 
 /// Actual retained original RAM Object bytes and currently reusable heap
