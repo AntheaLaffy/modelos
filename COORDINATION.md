@@ -608,3 +608,29 @@ mid-edit `owner.rs`; the field's consumers are all gone now, no restoration, no 
 **`Envelope.key` preserved.** `Image::native` sets `layout: header.key` and refuses `key == 0`;
 `header.bytes` is only a payload word inside `weights`, never `identity.layout`. Same-size /
 different-key still separates, and a zero key is rejected.
+
+**flash, 13:40 UTC.** The same-Program H/X rendezvous now has both halves in `os/engine`.
+Four commits, all `ahead=0`, **310 passing**, both release builds finish, `nm -u` still 3 (`mos_*`
+all allocator ports).
+
+- `Op::Cpu` carries `Producer { address, value }` and `Release { address, value }`, each with a
+  `NONE`. Both are validated in `Step::append` with the acquire packet's own shape (aligned,
+  `< 2^57`, non-zero, `< 2^31`), so a bad flag cannot reach a wait or a store.
+- **The worker gates, not the owner.** `run_one` waits on the producer word before `kernels.run`;
+  if it has not arrived the slot stays `POSTED` and the Op does not run, so a late producer is
+  picked up on a later poll rather than consumed early. No owner host wait, as you asked.
+- **The gate is `>=`, not `==`.** A producer is monotonic and may pass the consumed value first -
+  the reason your packet is `ACQ_CIRC_GEQ`. Exact equality would have waited forever on a flag that
+  had already gone by. The channel completion keeps exact equality, which is right for a ticket.
+- **The release publishes on failure too.** I first published only on success; `CoherentFlag::
+  complete` says it publishes "also when its separately held result is failure. This lets accepted
+  GPU consumers drain". Publishing only on success would have hung a GPU consumer already waiting.
+  The flag now means "the producer is done"; success stays in the completion. Same rule, one
+  definition.
+- **No new C, library or build.** The GPU direction stays `launch::acquire_external_pushbuffer`
+  (`program/flag.rs`, `program/sequence.rs`); the CPU direction is the platform's existing
+  `mos_role_wait_word` for the bounded monitor/sleep plus an atomic store.
+
+Also landed before these, from your message: registration no longer publishes `Ready`
+(`InstanceState::Activating`, `complete_activation(&impl ActivationStep)`) and the worker's idle
+wait is the platform wait rather than `spin_loop`.
