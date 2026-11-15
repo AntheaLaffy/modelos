@@ -10,6 +10,13 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## Two lanes since 01:00 UTC on 11-15: one omp, one Codex (quotes 301 to 305)
+The operator: "每个 workspace 一个 omp 一个 codex?" and "是切换到集群里面 workspace 里面跑的 codex 吧". The other two projects run the same way.
+- **`flash` (omp):** B, E, `os/server` and `os/platform`, as below.
+- **`codex` (Codex on the cluster login):** A, D, the build, `models/`, `os/image` and `os/dev/gpu`. It also takes C from `kv`: `os/mem`, `os/dev/disk`, and the GPU faults, access counters and BAR. `kv` stops after its running turn, and `codex` starts from the end of `ws/kv/cont.md`.
+- The ownership table below follows: every `kv` row is now `codex`.
+- The operator also said: "旧的会误导的不要关闭, 要拆掉丢掉. 你看看有啥不符合设计的都要删掉. 免得误导." and "不需要编译通过, 先清理不干净的东西". Old code and documents that could mislead are deleted outright, never switched off; cleaning comes before compiling.
+
 ## Since 23:40 UTC on 11-14: the C is out, write the new runtime in Rust (quotes 292 and 293)
 The operator: "你去直接停下来所有的. 把 c 直接删除到 tmp 里面. 要求他们直接开始写新的, 不需要确保编译过. 把 c 直接删除到 tmp 里面, 仅仅作为参考. 从项目里面移动出去", then "所有不符合设计的, 要拆掉的东西也立刻删掉, 不需要注意是不是编译过".
 
@@ -19,7 +26,7 @@ The operator: "你去直接停下来所有的. 把 c 直接删除到 tmp 里面.
 - **Who writes what** (the ownership table above still applies):
   - `flash`: `os/engine`, meaning the one owner loop, the Step, the prompt pass with no per-layer host post or wait, CPU workers, and the policy hooks; `os/server`, meaning HTTP and SSE; `os/platform`, meaning boot glue and cores.
   - `codex`: `os/image`, meaning activation and binding; `models/`; in `os/dev/gpu`, launch, channels and page tables; the build.
-  - `kv`: `os/mem`, meaning objects, versioned state, Commit, prefix and placement; `os/dev/disk`, meaning the NVMe queues, tiers and Moves; in `os/dev/gpu`, faults, access counters and BAR.
+  - `codex` (C, from `kv` since 01:00 on 11-15): `os/mem`, meaning objects, versioned state, Commit, prefix and placement; `os/dev/disk`, meaning the NVMe queues, tiers and Moves; in `os/dev/gpu`, faults, access counters and BAR.
 - **Suspended by these quotes until the runtime builds again:**
   - "no lane ends a turn with edits that break the build";
   - "a directory moves only after its code builds";
