@@ -90,8 +90,8 @@ fn actual(shape:Shape){
  let raw=scratch.take(hidden_bytes);let normalized=scratch.take(hidden_bytes);let attention_plan=shape.plan(170).unwrap();
  let mut layers=Vec::new();for i in 0..model.facts().layers{let w=model.layer(i).unwrap();
   let workspace=forward::Workspace{
-   qkv:scratch.take(u64::from(rows)*u64::from(dimensions.query_heads+2*dimensions.kv_heads)*u64::from(dimensions.head_dim)*2),
-   query:scratch.take(attention_plan.query_output_bytes),key:scratch.take(u64::from(rows)*u64::from(dimensions.kv_heads)*u64::from(dimensions.head_dim)*2),
+   qkv:scratch.take(u64::from(rows)*u64::from(dimensions.query+2*dimensions.kv)*2),
+   query:scratch.take(attention_plan.query_output_bytes),key:scratch.take(u64::from(rows)*u64::from(dimensions.kv)*2),
    attention:scratch.take(attention_plan.query_output_bytes),projected:scratch.take(hidden_bytes),mlp_normalized:scratch.take(hidden_bytes),
    gate_up:scratch.take(u64::from(rows)*u64::from(dimensions.intermediate)*4),activated:scratch.take(u64::from(rows)*u64::from(dimensions.intermediate)*2),down:scratch.take(hidden_bytes)};
   let grouped=attention_plan.layout==StorageLayout::GroupMajor;
@@ -110,7 +110,7 @@ fn actual(shape:Shape){
   reduction_workspace:scratch.take(16<<20),counters:scratch.take(u64::from(outputs)*8),counter_zero:scratch.take(u64::from(outputs)*8)};
  let contiguous=output::Step{forward:&forward,output:&output};
  let packed_plan=output::PackedStep{forward:&forward,output:&output,tokens_per_sequence:count};
- let work:Vec<_>=(0..sequences).map(|n|Work{handle:Handle{slot:n,generation:1},request:u64::from(n)+1,position:0,token:7,count}).collect();let key=Key{program:19,segment:0,bindings:7};
+ let work:Vec<_>=(0..sequences).map(|n|Work{handle:Handle{slot:n,generation:1},request:n+1,position:0,token:7,count}).collect();let key=Key{program:19,segment:0,bindings:7};
  let mut stage=vec![0u8;4<<20];let mut push=[0u32;1024];let signal=UnsafeCell::new(0);
  let compile=|registry,storage,batch:&_|if packed{model.compile_greedy(&packed_plan,registry,storage,key,batch)}else{model.compile_greedy(&contiguous,registry,storage,key,batch)};
  assert!(compile(Registry{entries:&[],functions:&functions},storage(&frame,&mut stage,&mut push,&signal,local),&work).is_err());
