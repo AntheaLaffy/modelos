@@ -33,6 +33,44 @@ BUILD = paths["build"]
 DISK_BASE = paths["snapshots"]
 ORACLE = None
 
+def build_record(build_dir):
+    """What a job records about the build it runs, and the paths it needs.
+
+    The boot receipt `build-done.json` named the kernel, disk and clients in
+    one place. It was retired with the C: a build now writes
+    `runtime-build.json` (the Rust archive, its commit and its boundary) and
+    `image.json` (the Image disk). A build from before that change still has
+    the old receipt, so read it when present and otherwise name the same
+    artifacts at the paths the builder writes them to. Either way the job's
+    `inputs.json` carries the commit and the scope, so a job says which build
+    it ran without holding a copy of it.
+    """
+    build_dir = Path(build_dir)
+    legacy = build_dir / "build-done.json"
+    if legacy.is_file():
+        record = json.loads(legacy.read_text())
+        if not record.get("pass_"):
+            raise ValueError("Run ./modelos build --out DIR first")
+        return record
+    runtime = build_dir / "runtime-build.json"
+    image = build_dir / "image.json"
+    for path in (runtime, image):
+        if not path.is_file():
+            raise ValueError("Run ./modelos build --out DIR first: " + str(path))
+    archive = json.loads(runtime.read_text())
+    if not archive.get("pass_"):
+        raise ValueError("The build did not finish: " + str(runtime))
+    return dict(
+        pass_=True,
+        scope=archive.get("scope"),
+        commit=(archive.get("source_identity") or {}).get("commit"),
+        boundary=archive.get("boundary"),
+        kernel=str(build_dir / "arch/x86/boot/bzImage"),
+        disk=json.loads(image.read_text())["disk"],
+        gate_library=str(build_dir / "client/libmodelos_gate.so"),
+        loadgen=str(build_dir / "client/loadgen"),
+    )
+
 
 def request(host, case, outputs=None, observed_path=None):
     batch = case["batch"]
@@ -982,20 +1020,25 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
         build = {}
         if system_image:
             build_dir = build_dir.resolve()
-            # A rebuild replaces this directory's files in place (serve/build.py takes
-            # `DIR/.build.lock` exclusively). A job reads build-done.json and copies the kernel,
-            # gate library and loadgen out of it, so without the same lock a rebuild that starts
-            # mid-copy leaves a job with a newer receipt and older binaries, or a truncated one.
-            # Shared, so any number of jobs read concurrently and only a rebuild waits.
+            # A rebuild replaces this directory's files in place (tools/build.py
+            # takes `DIR/.build.lock` exclusively). A job links the built kernel
+            # and copies the gate library and loadgen, so without the same lock a
+            # rebuild that starts mid-copy leaves a job with a newer receipt and
+            # older binaries, or a truncated one. Shared, so any number of jobs
+            # read concurrently and only a rebuild waits.
+            #
+            # The boot receipt (`build-done.json`) was retired with the C: a
+            # build now writes `runtime-build.json`, which qualifies the Rust
+            # archive and names the commit, and `image.json`, which names the
+            # Image disk. A build from before that change still has the old
+            # receipt, so read it when present and compose the same record from
+            # the two files that replaced it when not.
             import fcntl
             with (build_dir / ".build.lock").open("a") as build_lock:
                 fcntl.flock(build_lock, fcntl.LOCK_SH)
-                build = json.loads((build_dir / "build-done.json").read_text())
+                build = build_record(build_dir)
                 from serve.image.disk import retain_images
                 image_guard = retain_images(Path(build["disk"]).parent)
-                build = json.loads((build_dir / "build-done.json").read_text())
-                if not build["pass_"]:
-                    raise ValueError("Run ./modelos build --out DIR first")
                 # One kernel build, one copy of it: link the build's image in
                 # rather than writing a second one per job. The build directory
                 # names the build and commit in `build-done.json`, and the job's
