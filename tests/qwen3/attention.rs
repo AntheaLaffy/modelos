@@ -1,5 +1,5 @@
-use modelos_core::models::qwen3::native as native;
 // SPDX-License-Identifier: MIT
+use modelos_core::models::qwen3::native as native;
 use native::{attention::*, Error};
 fn config(rows: u32) -> DecodeAttention {
     DecodeAttention {

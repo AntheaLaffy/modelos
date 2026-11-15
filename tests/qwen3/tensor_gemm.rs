@@ -1,5 +1,5 @@
-use modelos_core::models::qwen3::native as native;
 // SPDX-License-Identifier: MIT
+use modelos_core::models::qwen3::native as native;
 use native::tensor_gemm::{Kind, TensorGemm};
 fn at(p: &[u8], i: usize) -> u32 {
     u32::from_le_bytes(p[i..i + 4].try_into().unwrap())
@@ -117,7 +117,7 @@ fn admit(blob:&[u8],name:&str,kind:Kind){
     cubin.load_with(&mut image,0x4200000000,|name|panic!("unexpected external {name}")).unwrap();
     let l=TensorGemm{kind,rows:65,input:0x4400000000,weight:0x4500000000,output:0x4600000000}.build().unwrap();
     let mut bank=vec![0;2048];let windows=entry::DriverWindows{local:0x4000000000,shared:0x4100000000};
-    let prototype=entry::template(blob,name,0x4200000000,0x4300000000,&mut bank,&windows).unwrap();
+    let prototype=entry::template(cubin,name,0x4200000000,0x4300000000,&mut bank,&windows).unwrap();
     let p=entry::rebind(&prototype,0x4300000000,&mut bank,&l.parameters,&windows).unwrap();
     let config=launch::Launch{program:p.program,code_bytes:p.code_bytes,registers:p.registers,
         shared_bytes:p.shared_section_bytes.max(1024)+l.dynamic_shared,local_bytes:0,grid:l.grid,

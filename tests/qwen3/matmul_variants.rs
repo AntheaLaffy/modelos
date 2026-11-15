@@ -1,6 +1,6 @@
-use modelos_core::models::qwen3::native as native;
 // SPDX-License-Identifier: MIT
 //! Independent original driver calls, never a run-time parameter template.
+use modelos_core::models::qwen3::native as native;
 use native::{
     gemm::{WmmaGemm, WmmaVariant},
     gemv::Gemv,

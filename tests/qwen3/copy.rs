@@ -1,5 +1,5 @@
-use modelos_core::models::qwen3::native as native;
 // SPDX-License-Identifier: MIT
+use modelos_core::models::qwen3::native as native;
 use native::{copy::*, Cubin, Error};
 fn config(rows: u32) -> CounterCopy {
     CounterCopy {
@@ -41,7 +41,7 @@ fn counter_reset_covers_int64_slots_and_uncaptured_rows() {
 #[test]
 fn invalid_extents_do_not_publish_arguments() {
     let mut c = config(5);
-    let mut out = c.build().unwrap();
+    let out = c.build().unwrap();
     for rows in [0, 8193, u32::MAX] {
         c.rows = rows;
         assert!(c.build().is_err());

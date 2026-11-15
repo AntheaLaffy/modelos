@@ -1,7 +1,7 @@
-use modelos_core::models::qwen3::native as native;
 // SPDX-License-Identifier: MIT
 //! Original attention ABI and compiler-image checks. These are host fixtures,
 //! never evidence of an OS kernel launch or full-model numerical acceptance.
+use modelos_core::models::qwen3::native as native;
 use native::{flashinfer::*, flashinfer_plan::*, Cubin, Error};
 use std::{fs, path::Path, process::Command};
 fn u32at(b: &[u8], at: usize) -> u32 {

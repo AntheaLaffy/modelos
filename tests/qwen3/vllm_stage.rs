@@ -1,5 +1,5 @@
-use modelos_core::models::qwen3::native as native;
 // SPDX-License-Identifier: MIT
+use modelos_core::models::qwen3::native as native;
 use native::{
     vllm::FlashKvCache,
     vllm_attention::{Attention, Buffers, Shape},

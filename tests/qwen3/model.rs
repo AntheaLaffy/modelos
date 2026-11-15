@@ -1,5 +1,5 @@
-use modelos_core::models::qwen3::native as native;
 // SPDX-License-Identifier: MIT
+use modelos_core::models::qwen3::native as native;
 use native::{model::*, Cubin, Error};
 fn forward(rows: u32, outputs: u32, splits: u32) -> Forward<'static> {
     let mut p = 0x4200000000;
@@ -332,7 +332,7 @@ fn every_forward_parameter_extent_matches_the_real_admitted_entry() {
                 ];
                 use modelos_core::gpu::{entry,launch};
                 let windows=entry::DriverWindows {local:0x4000000000,shared:0x4100000000};
-                let prototype=entry::template(&data[*off..*off+*n],name,0x4300000000,0x4400000000,&mut bank,&windows).unwrap();
+                let prototype=entry::template(elf,name,0x4300000000,0x4400000000,&mut bank,&windows).unwrap();
                 let p=entry::rebind(&prototype,0x4400000000,&mut bank,&k.parameters,&windows).unwrap();
                 let config=launch::Launch {program:p.program,code_bytes:p.code_bytes,registers:p.registers,
                     shared_bytes:p.shared_section_bytes.max(1024)+k.shared,local_bytes:p.local_bytes,
