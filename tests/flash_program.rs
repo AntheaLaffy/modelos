@@ -62,6 +62,47 @@ fn staging<'a>(
         initialize_context: true,
     }
 }
+// Inspect what the actual QMD chain consumes, not stale alignment holes
+// in a private staging object reused after a previous Program drained.
+fn active_arguments<'a>(
+    compiled: &'a flash::program::Program<'_, '_>,
+    frame: &Mapping,
+    entries: &[Entry<'_>],
+) -> Vec<(u32, &'a [u8])> {
+    let bytes = compiled.descriptor_bytes();
+    let mut address = compiled.recording().first_root;
+    let mut result = Vec::new();
+    for _ in 0..compiled.recording().kernels {
+        let off = (address - frame.virtual_address()) as usize;
+        let words: Vec<u32> = bytes[off..off + 384]
+            .chunks_exact(4)
+            .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+            .collect();
+        let program = (u64::from(words[32]) << 4) | (u64::from(words[33] & 0x1fffff) << 36);
+        let entry = entries
+            .iter()
+            .find(|e| e.resources().program == program)
+            .unwrap();
+        let bank = (u64::from(words[42]) << 6) | (u64::from(words[43] & 0x7ffff) << 38);
+        let start =
+            (bank - frame.virtual_address()) as usize + entry.resources().parameter_base as usize;
+        let end = start + entry.resources().parameter_bytes as usize;
+        let header = (bank - frame.virtual_address()) as usize;
+        assert_eq!(
+            u64::from_le_bytes(bytes[header + 0x348..header + 0x350].try_into().unwrap()),
+            frame.virtual_address() + start as u64
+        );
+        result.push((entry.index(), &bytes[start..end]));
+        if words[10] & (1 << 16) == 0 {
+            address = 0;
+            break;
+        }
+        address = u64::from(words[12]) << 8;
+    }
+    assert_eq!(address, 0);
+    assert_eq!(result.len(), compiled.recording().kernels as usize);
+    result
+}
 fn drain_program(
     compiled: &flash::program::Program<'_, '_>,
     mappings: &[&Mapping],
@@ -1382,16 +1423,26 @@ fn actual() {
                     u64::from(qsa.pool.logical_pages) * 4,
                 )
                 .unwrap();
-            assert!(compiled
-                .descriptor_bytes()
-                .windows(8)
-                .any(|v| v == pages.address().to_le_bytes()));
+            let args = active_arguments(&compiled, &frame, &entries);
+            for (index, offset) in [(36, 24), (43, 72)] {
+                let matching: Vec<_> = args.iter().filter(|(i, _)| *i == index).collect();
+                assert_eq!(matching.len(), 1);
+                assert_eq!(
+                    u64::from_le_bytes(matching[0].1[offset..offset + 8].try_into().unwrap()),
+                    pages.address()
+                );
+            }
             if slot != 0 {
                 assert_ne!(pages.address(), qsa.pool.page_table_va);
-                assert!(!compiled
+                assert!(!args.iter().any(|(_, bytes)| bytes
+                    .windows(8)
+                    .any(|v| v == qsa.pool.page_table_va.to_le_bytes())));
+                let stale = compiled
                     .descriptor_bytes()
                     .windows(8)
-                    .any(|v| v == qsa.pool.page_table_va.to_le_bytes()));
+                    .filter(|v| *v == qsa.pool.page_table_va.to_le_bytes())
+                    .count();
+                println!("QSA slot{slot}: {stale} inactive staging occurrences excluded by actual QMD/CB parameter proof");
             }
             let mut retained = operands.clone();
             retained.extend(code.iter());
