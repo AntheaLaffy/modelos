@@ -193,6 +193,12 @@ mod kernel_entry {
         Owner::native_acceptance,
     ];
 
+    /// Whether a pass moved anything: a boot stage advanced, or the serving
+    /// pass carried a connection. The driver spins on the answer.
+    fn moved(serving: bool, before: u32, after: u32) -> bool {
+        serving || after != before
+    }
+
     /// Every stage's position, as one number: one bit per flag, in stage
     /// order. A pass that leaves it unchanged moved nothing, so the driver
     /// spins instead of re-polling devices that are idle.
@@ -205,6 +211,9 @@ mod kernel_entry {
 
     struct Owner {
         boot: crate::platform::boot::Boot,
+        /// Whether the last serving pass moved a connection. `progress`
+        /// covers the boot; serving is the one thing that moves after it.
+        serving: bool,
         disk_startup: Option<core::result::Result<crate::platform::disk::Startup, i32>>,
         disk_done: bool,
         /// The catalogue/Scope must not move after `parts` borrows it, so the
@@ -273,6 +282,7 @@ mod kernel_entry {
         unsafe fn new(system_ptr: *mut crate::platform::system::System<crate::platform::disk::Disk>) -> Self {
             Self {
                 boot: crate::platform::boot::Boot::new(envelope::role_now_ns()),
+                serving: false,
                 disk_startup: Some(crate::platform::disk::Disk::begin(envelope::role_now_ns())),
                 disk_done: false,
                 system_ptr,
@@ -317,8 +327,9 @@ mod kernel_entry {
                 // single-core contract the C boot had.
                 unsafe { stage(self) };
             }
+            self.serving = false;
             self.serve();
-            self.progress() != before
+            moved(self.serving, before, self.progress())
         }
 
         /// Every stage's position, as one number: which stages have started,
@@ -1043,31 +1054,13 @@ mod kernel_entry {
                 Some(stage) => stage,
                 None => self.stage.insert(crate::server::stage::Live::new()),
             };
-            if !crate::server::stage::pass_once(stage, envelope::role_now_ns()) {
-                core::hint::spin_loop();
+            // The driver spins on `progress`; a pass that only served still
+            // has to say so, or a request waiting on the control plane would
+            // wait for a spin instead of the next pass.
+            if crate::server::stage::pass_once(stage, envelope::role_now_ns()) {
+                self.serving = true;
             }
         }
-
-    }
-
-
-
-    /// The model disks, as the guest attached them: their count and each
-    /// namespace's bytes. A disk that does not come up reports its own code
-    /// and the boot keeps the ones that did, so the log names the device
-    /// rather than only a later segment failure.
-    /// `Stage::name` is a `&str`; the envelope prints NUL-terminated bytes, so
-    /// each name is a static it can read.
-    fn boot_names(stage: crate::platform::boot::Stage) -> *const core::ffi::c_char {
-        use crate::platform::boot::Stage;
-        let text: &core::ffi::CStr = match stage {
-            Stage::ImageMetadata => c"image_metadata",
-            Stage::GpuBootRestore => c"gpu_boot_restore",
-            Stage::NativeAcceptance => c"native_acceptance",
-            Stage::TextOwner => c"text_owner",
-            Stage::Serving => c"serving",
-        };
-        text.as_ptr()
     }
 
     /// The fault path. A hold on a static keeps two cores from interleaving
@@ -1106,7 +1099,7 @@ mod kernel_entry {
 
     #[cfg(test)]
     mod progress_tests {
-        use super::{positions, STAGES};
+        use super::{moved, positions, STAGES};
 
         #[test]
         fn each_stage_owns_its_own_bit() {
@@ -1124,6 +1117,17 @@ mod kernel_entry {
             // list without a flag (or the reverse) would make the driver's
             // "nothing moved" answer lie.
             assert_eq!(STAGES.len(), flags.len());
+        }
+
+        #[test]
+        fn a_pass_that_only_served_is_not_idle() {
+            // `progress` covers the boot. Once every stage is finished the
+            // serving pass is the only thing that can move, so a served
+            // connection must not read as "nothing happened": the driver
+            // would stop polling and no boot stage would ever advance again.
+            let settled = positions([true; 13]);
+            assert!(moved(true, settled, settled), "serving is movement");
+            assert!(!moved(false, settled, settled), "nothing at all is not");
         }
     }
 }
