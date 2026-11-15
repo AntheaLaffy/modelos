@@ -21,6 +21,8 @@ use crate::{
 use core::str;
 pub mod activation;
 mod native_program;
+mod staging;
+pub use staging::StagingLayout;
 type Result<T> = gpu::Result<T>;
 
 /// Actual Image symbol, original module template and retained uploaded code.

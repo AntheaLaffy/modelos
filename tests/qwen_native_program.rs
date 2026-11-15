@@ -408,6 +408,10 @@ fn actual(counts: &[u32], sample: bool) {
     )
     .unwrap();
     assert_eq!(compiled.kernel_count(), kernels);
+    let capacity = model.native_staging_layout(registry).unwrap();
+    assert!(compiled.kernel_count() as usize <= capacity.kernels);
+    assert!(compiled.descriptor_bytes().len() <= capacity.descriptors);
+    assert!(compiled.push_words().len() <= capacity.push_words);
     assert_eq!(compiled.copy_count(), copies);
     assert_eq!(copies > 0, sample);
     assert_eq!(
@@ -705,3 +709,6 @@ fn actual_native_batched_prefill() {
 fn actual_native_continuation4097() {
     run(vec![4097], false);
 }
+
+#[test]
+fn actual_native_single_prefill128() { run(vec![128], true); }
