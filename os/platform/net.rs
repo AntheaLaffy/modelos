@@ -102,15 +102,15 @@ pub struct Net<'a> {
 }
 
 impl Net<'_> {
-    /// Poll the device once. Returns whether anything arrived.
-    pub fn poll(&mut self) -> Result<bool> {
-        // Safety: the NIC crate initializes its own storage before any poll;
-        // `mos_net_poll` reports an uninitialized stack as its own error.
-        let moved = unsafe { mos_net_poll(self.now) };
-        if moved < 0 {
-            return Err(status(moved));
+    /// Advance the device and stack once. The stack returns a status, not an
+    /// activity count: zero means success and must still permit first accept.
+    pub fn poll(&mut self) -> Result<()> {
+        // Safety: original stack storage stays retained through all callbacks.
+        let code = unsafe { mos_net_poll(self.now) };
+        if code < 0 {
+            return Err(status(code));
         }
-        Ok(moved > 0)
+        Ok(())
     }
     /// Write what the stage buffered and let the device send it.
     pub fn flush(&mut self) -> Result<()> {

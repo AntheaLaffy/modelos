@@ -61,3 +61,9 @@ RamBuffer pins and use their CPU aliases, never a physical DMA address.
 CPU controller tests simulate the device. Real firstboot r5 reached all eight
 cores but failed NVMe and faulted on the old network PA; neither is qualified
 as fixed in a guest until the next coherent boot.
+
+`Net::poll` returns a status (`Result<()>`), matching the original stack's
+zero-on-success convention. A successful poll always reaches the existing
+server accept/read/control-reply pass, including when the connection table is
+empty. It does not claim that a frame or model token was produced. Physical
+HTTP first use is checked by the focused `./modelos test boot` diagnostic.

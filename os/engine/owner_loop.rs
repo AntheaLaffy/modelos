@@ -1071,7 +1071,9 @@ fn serve(
         now,
         _marker: core::marker::PhantomData,
     };
-    if !matches!(net.poll(), Ok(true)) && connections.iter().all(|c| !c.used) {
+    // Poll is a status-only operation. A successful zero must reach accept
+    // even when no connection has ever been admitted.
+    if net.poll().is_err() {
         return false;
     }
     let mut moved = 0;
