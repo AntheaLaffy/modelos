@@ -44,3 +44,11 @@ physical capacity are different quantities. copy_extents fills owner-charged
 metadata, without allocating or starting reads. Loads and gaps publish neither
 initialized data nor ImageReady; actual IO/CRC/mapping/Program fences and the
 runtime's model/Channel binding remain necessary.
+
+Native module activation now uses models/qwen3/program/activation. Its complete
+Image-derived module set resolves original callable dependencies at retained
+code mappings, relocates in charged RAM and joins the SAME activation Step as
+one original CAB5 upload Program. Only the matching completed GPU node unlocks
+Entry/Function constructors. This proves no weight/state initialization or
+physical code visibility by itself: the boot still needs the actual GPU restore,
+allocations/mapping/transfer fences and its overall model Binding producer.

@@ -32,12 +32,15 @@ fn aligned(n: usize, a: usize) -> Result<usize> {
 pub struct Layout {
     /// Relocated code plus CPU-only DMA metadata, in one private RAM Object.
     pub staging_bytes: usize,
-    /// Number of original full modules, kernels and callable-only functions.
+    /// Number of original full modules, including callable dependencies.
     pub modules: usize,
+    /// Number of dispatchable original kernel entries.
     pub entries: usize,
+    /// Number of callable-only original device functions.
     pub functions: usize,
-    /// DMA fragments and words for one hardware-bounded GPFIFO post.
+    /// DMA fragments in the one existing CAB5 batch.
     pub copies: usize,
+    /// Words for one hardware-bounded GPFIFO post, including the final release.
     pub push_words: usize,
     /// Actual maximum local bytes per thread, aligned for the original ABI.
     pub local_bytes: u32,
@@ -50,6 +53,7 @@ pub struct ModuleInfo<'a> {
     pub source: Program<'a>,
     /// Aligned private upload-source offset and complete relocated image bytes.
     pub staging_offset: usize,
+    /// Complete relocated image, including the original prefetch guard.
     pub image_bytes: usize,
     /// Kernel CB0 requirement; zero for a callable-only device function.
     pub template_bytes: usize,
@@ -368,13 +372,17 @@ impl<'a, 'image> Modules<'a, 'image> {
 pub struct UploadStorage<'a> {
     /// Private relocated source bytes plus CPU-only copy records.
     pub source: MappedRange<'a>,
+    /// Exclusive initialized CPU alias of source; no device address cast.
     pub source_bytes: &'a mut [u8],
     /// One original CE command list in coherent RAM.
     pub push: MappedRange<'a>,
+    /// Exclusive coherent CPU alias of the mapped command words.
     pub push_words: &'a mut [u32],
     /// Exact final SYS release, with an actual coherent CPU alias.
     pub signal: MappedRange<'a>,
+    /// Actual coherent CPU alias used by the original Channel poll.
     pub signal_cpu: &'a UnsafeCell<u32>,
+    /// Nonzero exact final release value; a timer/cursor cannot replace it.
     pub value: u32,
 }
 /// Retain this non-Copy owner through the exact original native upload fence.
