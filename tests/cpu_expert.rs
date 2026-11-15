@@ -59,7 +59,7 @@ fn main() {
     output.fill(f32::NAN); hidden.fill(f32::NAN);
     let mut jobs = [Expert::new(format,blob.bytes(),&input,&mut output,activation.bytes(),hidden_q.bytes(),&mut hidden).unwrap()];
     let mut kernels=ProductionKernels::new(&mut jobs);
-    let mut partitions = 0u32;
+    let mut partitions = 0u16;
     let mut submit = |kernel: Kernel, rows: Rows| {
         let ticket = Ticket { step: 2, op: partitions };
         let op = Op::Cpu { kernel: kernel as u64, args: 0, rows,
