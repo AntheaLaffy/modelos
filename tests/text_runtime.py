@@ -100,8 +100,12 @@ def main():
             with log.open() as f:
                 for line in f:
                     key,_,value=line.strip().partition('=')
-                    if key=='call':counts[value.split()[0]]+=1
-                    elif key not in ('token',):fields[key]=value
+                    # std may write a partial stderr line between trace calls.
+                    # Recover every raw event, including the OOM write calls.
+                    for event in line.split('call=')[1:]:
+                        counts[event.split()[0]]+=1
+                    if key not in ('call','token') and 'call=' not in line:
+                        fields[key]=value
             outputs.append(dict(heap_mib=mib,returncode=r.returncode,seconds=time.monotonic()-begin,services=dict(counts),fields=fields,log=str(log)))
         commands['runs']=outputs
         commands['boundary']='Host x86-64 freestanding ELF, actual role support and coalescing allocator; raw Linux loader I/O/TLS only, no libc or guest. 64 MiB capacity fixed. Larger run diagnostic only. Peak live usable payload excludes allocator headers, input mapping and TLS, all reported separately.'
