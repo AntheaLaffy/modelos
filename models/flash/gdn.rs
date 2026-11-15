@@ -41,6 +41,16 @@ pub struct Gdn<'a> {
     pub bank: &'a BankBinding<'a>,
     pub buffers: Buffers<'a>,
 }
+/// The original attention half around one GDN state update, with exact
+/// producer/consumer views. This is not an arbitrary request graph.
+pub struct GdnHalf<'a> {
+    pub read: super::hc::Read<'a>,
+    pub gdn: Gdn<'a>,
+    pub write: super::hc::Write<'a>,
+}
+fn same(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
+    core::ptr::eq(a.mapping(), b.mapping()) && a.address() == b.address()
+}
 fn view<'a>(r: MappedRange<'a>, bytes: u64) -> Result<MappedRange<'a>> {
     if bytes > r.bytes() {
         return Err(gpu::Error::Bounds);
@@ -57,6 +67,46 @@ fn checked_product(parts: &[u64]) -> Result<u64> {
         .try_fold(1u64, |n, &p| n.checked_mul(p).ok_or(gpu::Error::Bounds))
 }
 impl<'image> Model<'image> {
+    /// Norm/read -> complete GDN -> write/next norm, one recorder, tail
+    /// release, native ticket and bank borrow. No temporary stage Program.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_gdn_half<'a>(
+        &'a self,
+        p: &GdnHalf<'a>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> Result<Program<'a, 'image>> {
+        use super::hc::Half;
+        let (read, gdn, write) = (&p.read, &p.gdn, &p.write);
+        if !matches!(read.half, Half::Attention)
+            || !matches!(write.half, Half::Attention)
+            || read.layer != gdn.layer
+            || write.layer != gdn.layer
+            || read.rows != gdn.rows
+            || write.rows != gdn.rows
+            || !same(read.buffers.residual, write.residual)
+            || !same(read.buffers.injection, write.injection)
+            || !same(read.buffers.mixed_bf16, gdn.buffers.mixed_bf16)
+            || !same(read.buffers.mixed_f16, gdn.buffers.mixed_f16)
+            || gdn
+                .buffers
+                .mixed_low
+                .is_some_and(|low| !same(read.buffers.mixed_low, low))
+            || !same(gdn.buffers.output, write.value)
+        {
+            return Err(gpu::Error::Invalid);
+        }
+        let private = [storage.descriptors, storage.push, storage.signal];
+        self.record(registry, storage, key, batch, operands, |sink| {
+            self.hc_read_calls(read, &private, batch, operands, sink)?;
+            self.gdn_calls(gdn, &private, batch, operands, sink)?;
+            self.hc_write_calls(write, &private, batch, operands, sink)
+        })
+        .map(|program| program.with_bank(gdn.bank))
+    }
     /// One Request's selected bank. A multi-Request Step appends independent
     /// bank-bound Ops without host waits. Work position/Commit remain Engine's.
     #[allow(clippy::too_many_arguments)]
