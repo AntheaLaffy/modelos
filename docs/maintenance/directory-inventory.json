@@ -1,5 +1,5 @@
 {
-  "source_commit": "6629299760a96d4401aa34703104dd6a22598729",
+  "source_commit": "e802135d41f25cf43c7b89a913b0f5bb890243b1",
   "directories": [
     {
       "path": ".cargo",
@@ -669,7 +669,7 @@
         "tools/training/reference.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 584,
+      "document_consumer_count": 585,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
