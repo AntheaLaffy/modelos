@@ -49,6 +49,7 @@ fn main() {
     drop(kernels); drop(jobs);
     let observed = raw(&output);
     let out = PathBuf::from(&args[7]); fs::create_dir_all(&out).unwrap();
+    fs::write(out.join("layout.json"),format!("{{\"activation_bytes\":{},\"hidden_bytes\":{}}}\n",l.activation_bytes,l.hidden_bytes)).unwrap();
     fs::write(out.join("output.bin"),&observed).unwrap();
     fs::write(out.join("hidden.bin"),raw(&hidden)).unwrap();
     let mismatches = observed.chunks_exact(4).zip(expected.chunks_exact(4)).filter(|(a,b)|a!=b).count();
