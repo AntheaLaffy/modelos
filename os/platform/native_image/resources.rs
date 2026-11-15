@@ -187,6 +187,11 @@ impl<'c> Resources<'c> {
             .checked_add(1)
             .filter(|n| *n < u64::MAX)
             .ok_or((Error::Capacity, None))?;
+        let copy_count = local_bytes
+            .div_ceil(ZERO_BYTES)
+            .checked_add(kv_bytes.div_ceil(ZERO_BYTES))
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or((Error::Capacity, None))?;
         let tensors = code.tensors();
         let instance = code.instance();
         let taken = code.take_channel().map_err(|e| (e, None))?;
@@ -227,11 +232,7 @@ impl<'c> Resources<'c> {
             templates_bytes,
             local_thread,
             local_bytes,
-            copy_count: local_bytes
-                .div_ceil(ZERO_BYTES)
-                .checked_add(kv_bytes.div_ceil(ZERO_BYTES))
-                .and_then(|n| usize::try_from(n).ok())
-                .ok_or((Error::Capacity, None))?,
+            copy_count,
             depth,
             id,
             instance,
