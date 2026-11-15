@@ -18,9 +18,9 @@ and the one interface it presents to the rest of the tree.
 | `os/resources` | codex | `Error`, `Range`, `ObjectId`, `SourceExtent` (shared leaf) |
 | `os/gpu` | codex | `Device` ops over channels, faults, BAR, page tables |
 | `os/disk` | codex | `DiskDevice`, NVMe queues, `BlockQueue` |
-| `os/nic`, `os/net` | flash | The polled virtio-net device and the stack over it (`server::serve::Transport`) |
+| `os/nic`, `os/net` | flash | The polled virtio-net device and the stack over it; `net::Transport` is the trait `server::serve` takes |
 | `os/pci.rs` | flash | Config space and BARs, shared by the devices |
-| `os/boot` | flash | The kernel-side link: the `obj-y` list and `head.S` the Image enters |
+| `os/boot` | flash | The kernel-side link: the `obj-y` list and `head.S` the Image enters (its Rust half is `engine::boot_stages`) |
 
 ## Models and kernel
 
