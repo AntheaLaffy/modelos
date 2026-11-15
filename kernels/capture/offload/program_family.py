@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from capture_frames import Checkpoint  # noqa: E402
+from kernels.capture.offload.capture_frames import Checkpoint  # noqa: E402
 sys.path.insert(0,str(Path(__file__).resolve().parents[3]))
 from kernels.capture.image.metadata import source_arguments
 

@@ -5,9 +5,30 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
-from kernels.capture.offload.link_programs import prepare, publications
+from kernels.capture.offload.link_programs import prepare, publications, relocate, relocate_commands
 
 class LinkPrograms(unittest.TestCase):
+    def test_typed_links_preserve_kernel_data_and_counter_words(self):
+        words=[0]*96;words[14]=5<<20;words[10]=1<<16;words[12]=0x20
+        words[15]=0xabcdef00;words[16]=0x1234;words[24]=0x12345678
+        peer=[0]*96;peer[14]=5<<20
+        original=struct.pack('<Q96IQ96I',0x1000,*words,0x2000,*peer)
+        rows,targets,images=relocate(original,512)
+        rebuilt=struct.unpack('<96I',images[0])
+        self.assertEqual(rebuilt[12],4)
+        self.assertEqual(rebuilt[:12],tuple(words[:12]));self.assertEqual(rebuilt[13:],tuple(words[13:]))
+        push=struct.pack('<II',0x200120ad,0x10)+struct.pack('<I',0x800020ad|(0x20<<16))
+        linked=relocate_commands(push,rows,targets,images)
+        self.assertEqual(linked,struct.pack('<III',0x200120ad,2,0x800020ad|(4<<16)))
+        inline=struct.pack('<III96I',0x206220c6,0,0x10,*words)
+        linked=relocate_commands(inline,rows,targets,images)
+        self.assertEqual(struct.unpack_from('<III',linked),(0x206220c6,0,2))
+        self.assertEqual(linked[12:],images[0])
+        changed=bytearray(inline);changed[-1]^=1
+        with self.assertRaisesRegex(ValueError,'Inline QMD'):
+            relocate_commands(changed,rows,targets,images)
+        with self.assertRaisesRegex(ValueError,'outside'):
+            relocate_commands(struct.pack('<II',0x200120ad,0x30),rows,targets,images)
     def test_actual_relocator_and_independent_copy_submission(self):
         words = [0] * 96
         words[14] = 5 << 20

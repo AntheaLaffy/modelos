@@ -40,7 +40,7 @@ def relocate(raw, base):
     return rows, targets, images
 
 
-def commands(original, rows, targets, images):
+def relocate_commands(original, rows, targets, images):
     """Patch only typed PCAS and complete inline-QMD packets."""
     if not original or len(original) % 4:
         raise ValueError('Invalid original command extent')
@@ -140,7 +140,7 @@ def prepare(frames, output):
                     qmds.append(struct.pack('<Q', next_key + index * 512)+image)
                 original = b''.join(read(span['source_offset'], span['bytes'])
                     for span in publication['push'])
-                rebound = commands(original, descriptors, targets, images)
+                rebound = relocate_commands(original, descriptors, targets, images)
                 next_key += count * 512
                 row = {k: v for k, v in publication.items()
                     if k not in ('qmd_offset', 'qmd_stride', 'qmds', 'push')}

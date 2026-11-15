@@ -11,7 +11,7 @@ import argparse
 import json
 from pathlib import Path
 
-from capture_activity import summarise_many
+from kernels.capture.offload.capture_activity import summarise_many
 
 
 def read_clocks(path, pid):
