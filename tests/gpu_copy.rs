@@ -15,7 +15,7 @@ fn main() {
     let mut pending=[Pending::FREE;7];
     let p=pending.as_mut_ptr();
     let aliases=Aliases {fifo:fifo.as_mut_ptr(),entries:8,userd:userd.as_mut_ptr(),userd_bytes:256,
-        doorbell:doorbell.as_mut_ptr(),doorbell_bytes:256,token:7,pending:p,pending_len:7};
+        doorbell:doorbell.as_mut_ptr(),doorbell_bytes:256,token:7};
     let mut channel=unsafe {Channel::inherit_fenced(aliases,table::Table::from_raw_parts(p,7))}.unwrap();
     let regions=[state::Region {address:0x100000,bytes:4096,offset:0,mirror:0x200000,role:0,layer:0}];
     let mut commands=[0;64];let mut copies: [dma::DmaCopy;4]=unsafe {core::mem::zeroed()};let mut release=0;

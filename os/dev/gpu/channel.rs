@@ -18,10 +18,6 @@ pub struct Aliases {
     pub doorbell: *mut u32,
     pub doorbell_bytes: usize,
     pub token: u32,
-    /// `entries-1` charged `Pending` records, initialized and retained by the
-    /// caller until the Channel is handed back after its last fence.
-    pub pending: *mut Pending,
-    pub pending_len: usize,
 }
 /// One posted Op that has not yet released. `ticket==0` marks a free slot.
 /// `push`/`words` are kept so a later post cannot be admitted over a region
@@ -64,14 +60,9 @@ impl Channel {
     /// elsewhere until this channel's last release completes and it is returned.
     /// The charged pending table is initialized, disjoint from every operand,
     /// and retained until the empty Channel is handed back after its last fence.
+    /// It is the second argument alone: the table carries its own address and
+    /// length, so `Aliases` does not repeat them.
     pub unsafe fn inherit_fenced(a: Aliases, mut pending: Table<Pending>) -> Result<Self> {
-        if a.pending.is_null()
-            || a.pending_len != a.entries as usize - 1
-            || pending.as_ptr() != a.pending
-            || pending.len() != a.pending_len
-        {
-            return Err(Error::Invalid);
-        }
         if a.fifo.is_null()
             || a.userd.is_null()
             || a.doorbell.is_null()
@@ -250,8 +241,6 @@ mod overlap_tests {
                 doorbell: self.doorbell.as_mut_ptr(),
                 doorbell_bytes: 0x94,
                 token: 7,
-                pending: self.pending.as_mut_ptr(),
-                pending_len: self.pending.len(),
             }, Table::from_raw_parts(self.pending.as_mut_ptr(), self.pending.len()))
             .unwrap()
         }

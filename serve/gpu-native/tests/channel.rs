@@ -17,8 +17,6 @@ fn aliases(
         doorbell: doorbell.as_mut_ptr(),
         doorbell_bytes: doorbell.len() * 4,
         token: 0x40000005,
-        pending: pending.as_mut_ptr(),
-        pending_len: pending.len(),
     }
 }
 fn channel(

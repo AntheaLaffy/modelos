@@ -510,8 +510,6 @@ fn c_channel_exports_use_the_same_completion_state() {
         doorbell: doorbell.as_mut_ptr(),
         doorbell_bytes: 256,
         token: 5,
-        pending: pending.as_mut_ptr(),
-        pending_len: pending.len(),
     };
     let mut state = MaybeUninit::<Channel>::uninit();
     assert_eq!(
