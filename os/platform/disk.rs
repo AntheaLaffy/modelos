@@ -174,7 +174,12 @@ impl Disk {
             }
         }
         let bdf = bdf.ok_or(-19)?;
-        pci::command(bdf, 3, 0);
+        // The existing firmware owner has drained before bring-up. Keep
+        // memory/I/O decode and bus mastering OFF while sizing actual BARs.
+        pci::command(bdf, 0, 7);
+        if pci::config_read(bdf, 4) & 7 != 0 {
+            return Err(-5);
+        }
         let (base, length) = pci::bar(bdf, 0).ok_or(-19)?;
         if length < 0x1008 {
             return Err(-22);
@@ -186,6 +191,11 @@ impl Disk {
         )
         .map_err(|_| -22)?
         .pointer();
+        // Actual shared UC mapping/cache-TLB fence completed before decode.
+        pci::command(bdf, 2, 0);
+        if pci::config_read(bdf, 4) & 7 != 2 {
+            return Err(-5);
+        }
         let mmio = Mmio::bind(registers, length as usize).map_err(|_| -22)?;
         let mut bar = Bar { mmio, bdf };
 

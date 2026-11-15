@@ -14,3 +14,8 @@ Depends on checked GPT, BootCatalogue, original RAM/direct-map setup and the
 one platform disk queue. Run image_partition/boot_memory CPU checks plus the
 kernel-feature check. Actual DMA, GPU restore and binding require guest first
 use; kernel type/symbol checks alone do not qualify those boundaries.
+
+`entry::ImageMetadata` now calls this actual loader and prints the original
+System catalogue after its small metadata reads. It does not reinterpret the
+NVMe MBR as MOSNAT01 or publish a model binding from a name. The original
+System remains held for subsequent bootstrap and model activation.

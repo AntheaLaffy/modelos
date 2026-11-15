@@ -9,7 +9,7 @@
 //!
 //! Everything this module writes is a sequence of calls into the kernel
 //! envelope (`role_core_init`, `role_start_aps`, `role_puts`, `role_hex`).
-//! The envelope is C in the kernel source tree; the order is Rust's.
+//! The envelope, machine resource owners and order are Rust's.
 
 /// The zero page, at the offsets Linux fixes for it. Only the E820 map and the
 /// ACPI pointer are read here.
@@ -147,8 +147,9 @@ mod kernel_entry {
                 None
             }
         };
-        let mut image = [0u8; crate::platform::disk::HEADER];
-        let mut directory = [0u8; 8192];
+        // This is the firmware System Image's original owner, not a Native
+        // model Image. Preserve even partial failed resources through reboot.
+        let mut system = None;
         for stage in crate::platform::boot::Stage::ALL {
             if boot.enter(stage, envelope::role_now_ns()).is_err() {
                 let failed = boot.fail(envelope::role_now_ns());
@@ -161,24 +162,38 @@ mod kernel_entry {
             puts(unsafe { core::ffi::CStr::from_ptr(boot_names(stage)) });
             puts(c"\n");
             if stage == crate::platform::boot::Stage::ImageMetadata {
-                if let Some(disk) = source.as_mut() {
-                    match crate::platform::boot::create_image_from(disk, &mut image, &mut directory) {
-                        Ok((id, name)) => {
-                            puts(c"ROLE_IMAGE instance=\n");
-                            envelope::role_hex(id);
-                            puts(c" name=\n");
-                            envelope::write_str(name.as_ptr().cast());
+                if let Some(disk) = source.take() {
+                    let block_bytes = disk.block_bytes();
+                    match crate::platform::system::System::open(disk, block_bytes) {
+                        Ok(opened) => {
+                            let catalogue = opened.catalogue().expect("admitted system catalogue");
+                            puts(c"ROLE_SYSTEM_IMAGE segments=");
+                            envelope::role_hex(catalogue.segment_count() as u64);
+                            puts(c" arenas=");
+                            envelope::role_hex(catalogue.arena_count() as u64);
+                            puts(c" bytes=");
+                            envelope::role_hex(catalogue.capacity());
                             puts(c"\n");
+                            system = Some(opened);
                         }
-                        Err(code) => {
-                            puts(c"ROLE_IMAGE_ERROR code=\n");
+                        Err((code, failed)) => {
+                            system = Some(failed); // possible DMA/partial imports stay owned.
+                            puts(c"ROLE_SYSTEM_IMAGE_ERROR code=");
                             envelope::role_hex((-code) as u64);
                             puts(c"\n");
+                            boot.fail(envelope::role_now_ns());
+                            break;
                         }
                     }
+                } else {
+                    boot.fail(envelope::role_now_ns());
+                    break;
                 }
             }
         }
+        // Borrowed payloads/queues will use this same original System during
+        // GpuBootRestore. No model is published ready merely from its header.
+        let _system = system;
         loop {
             if !crate::engine::owner_loop::pass_once(envelope::role_now_ns()) {
                 core::hint::spin_loop();
@@ -209,7 +224,12 @@ mod kernel_entry {
     pub unsafe extern "C" fn role_fault(frame: *const u64) -> ! {
         static HOLD: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
         while HOLD
-            .compare_exchange(false, true, core::sync::atomic::Ordering::Acquire, core::sync::atomic::Ordering::Relaxed)
+            .compare_exchange(
+                false,
+                true,
+                core::sync::atomic::Ordering::Acquire,
+                core::sync::atomic::Ordering::Relaxed,
+            )
             .is_err()
         {
             core::hint::spin_loop();
@@ -237,8 +257,14 @@ mod tests {
     #[test]
     fn usable_bytes_sums_only_what_it_is_given() {
         let map = [
-            Range { start: 0x100000, bytes: 0x1000 },
-            Range { start: 0x200000, bytes: 0x2000 },
+            Range {
+                start: 0x100000,
+                bytes: 0x1000,
+            },
+            Range {
+                start: 0x200000,
+                bytes: 0x2000,
+            },
         ];
         assert_eq!(usable_bytes(&map), 0x3000);
         assert_eq!(usable_bytes(&[]), 0);
@@ -246,7 +272,16 @@ mod tests {
 
     #[test]
     fn usable_bytes_saturates_rather_than_wraps() {
-        let map = [Range { start: 0, bytes: u64::MAX }, Range { start: 0, bytes: 0x1000 }];
+        let map = [
+            Range {
+                start: 0,
+                bytes: u64::MAX,
+            },
+            Range {
+                start: 0,
+                bytes: 0x1000,
+            },
+        ];
         assert_eq!(usable_bytes(&map), u64::MAX);
     }
 
