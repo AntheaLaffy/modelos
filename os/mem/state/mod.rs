@@ -8,7 +8,7 @@ mod commit;
 pub use banks::{Bank, BankRange};
 pub(crate) use checkpoint::{add, mul};
 pub use checkpoint::{
-    gdn_layer, mos_checkpoint_initial_maps_bind, mos_checkpoint_map_plan, mos_checkpoint_maps_bind,
+    gdn_layer, ple_history, mos_checkpoint_initial_maps_bind, mos_checkpoint_map_plan, mos_checkpoint_maps_bind,
     mos_checkpoint_q8_plan, mos_checkpoint_running_plan, mos_checkpoint_schema_bind,
     mos_checkpoint_schema_info, mos_checkpoint_schema_plan, mos_checkpoint_schema_workspace,
     mos_checkpoint_state_plan, qsa_layer, Layout, LiveMap, Qsa, QsaSchema, Region, SchemaInfo,
