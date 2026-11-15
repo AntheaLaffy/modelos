@@ -15,6 +15,9 @@
 use crate::platform::envelope;
 use core::sync::atomic::{AtomicU32, Ordering};
 
+/// How long one idle mailbox wait may sleep, in TSC ticks: the same bound a
+/// row worker uses, about 50 microseconds at 3 GHz.
+const IDLE_CYCLES: u32 = 150_000;
 /// Cores this runtime will start. A bound, not a layout: `role_cpus` grows as
 /// each AP answers.
 pub const MAX_CPUS: usize = 32;
@@ -621,12 +624,20 @@ unsafe fn mailbox(slot: u32) {
             .expect("online CPU slot")
             .is_none()
     {
-        core::arch::asm!(
-            "sti",
-            "hlt",
-            "cli",
-            options(nomem, nostack, preserves_flags)
+        // The same bounded wait a row worker uses, not `hlt`: one idle
+        // algorithm for both cores. It returns on the next command's own
+        // store, so a post needs no IPI to be seen, and it returns when the
+        // bound expires, so a completion the word does not cover is still
+        // noticed. Interrupts stay enabled across it, because the cache/TLB
+        // rendezvous arrives as one; a wake inside the wait restarts the
+        // wait, which is bounded, and the loop rechecks after it.
+        core::arch::asm!("sti", options(nomem, nostack, preserves_flags));
+        crate::platform::wait::mos_role_wait_word(
+            m.posted.as_ptr().cast_const(),
+            m.done.load(Ordering::Relaxed).wrapping_add(1),
+            IDLE_CYCLES,
         );
+        core::arch::asm!("cli", options(nomem, nostack, preserves_flags));
     }
     m.sleeping.store(0, Ordering::Release);
 }
