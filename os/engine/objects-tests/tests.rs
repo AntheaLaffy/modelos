@@ -931,3 +931,42 @@ fn a_served_instance_is_the_owner_loops_view_of_one_step() {
     assert_eq!(c.costs.latency_ns[crate::engine::policy::SELECT_GPU], 400);
     assert_eq!(Loop::route(c), Some(crate::engine::policy::SELECT_GPU));
 }
+
+#[test]
+fn an_image_builds_its_envelope_from_its_own_header() {
+    // The C engine read these twelve words from the loaded source. They are
+    // in the Image header, so an Image must be able to name and bound itself
+    // with no context at all.
+    let header = crate::image::Envelope {
+        bytes: 1 << 20, layers: 16, hidden: 1024, kv_heads: 4, vocab: 32000,
+        family: 1, programs: 24, sequence: 64, output: 32, batch: 4, rows: 8,
+    };
+    let weights = 1 << 19;
+    let image = crate::objects::Image::native(&header, weights).unwrap();
+    let b = image.bounds();
+    assert_eq!(b.vocab, 32000);
+    assert_eq!(b.max_sequence, 64);
+    assert_eq!(b.max_prompt, 63, "a prompt may span fenced Steps");
+    assert_eq!(b.max_output, 32);
+    assert_eq!(b.max_batch, 4);
+    assert_eq!(b.prefill_quantum, 8);
+    assert_eq!(b.weights_host, weights);
+    assert_eq!(b.request_host, 4096, "one sequence's prompt and KV index, paged");
+    assert_eq!(b.host, weights + 4 * 4096);
+    // The envelope is admitted by the same check every other Image meets.
+    let identity = image.identity();
+    let mut image = image;
+    image.validate(identity).unwrap();
+}
+
+#[test]
+fn an_unusable_header_is_rejected_not_rounded_to_zero() {
+    // Rows bound each Step; a header that declares none cannot bound one.
+    let header = crate::image::Envelope {
+        bytes: 1 << 20, layers: 16, hidden: 1024, kv_heads: 4, vocab: 32000,
+        family: 1, programs: 24, sequence: 64, output: 32, batch: 4, rows: 0,
+    };
+    let mut image = crate::objects::Image::native(&header, 1 << 19).unwrap();
+    let identity = image.identity();
+    assert_eq!(image.validate(identity), Err(crate::Error::Invalid));
+}

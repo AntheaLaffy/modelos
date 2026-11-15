@@ -89,6 +89,9 @@ pub struct Identity {
     pub platform: u64,
     pub adapter: u64,
 }
+/// One Request's reservation, as the C engine rounded it: a u32 prompt token
+/// and a u32 KV-cell index per sequence token, to the actual RAM page.
+pub const REQUEST_BYTES: u64 = 4096;
 #[derive(Clone, Copy, Debug)]
 pub struct Envelope {
     pub host: u64,
@@ -104,6 +107,39 @@ pub struct Envelope {
     pub max_batch: usize,
     pub prefill_quantum: u32,
 }
+impl Envelope {
+    /// The Instance envelope an Image declares, for a model whose bytes the
+    /// runtime holds. `weights` is what the model's own weights occupy in
+    /// each tier; a Request reserves `REQUEST_BYTES` per declared batch slot.
+    /// The C engine read exactly these words from the loaded source; here they
+    /// come from the Image header, so no context has to be asked.
+    pub fn declared(image: &crate::image::Envelope, weights: u64) -> Result<Self> {
+        let request = align(u64::from(image.sequence).checked_mul(8).ok_or(Error::Capacity)?, REQUEST_BYTES)?;
+        let host = weights
+            .checked_add(request.checked_mul(u64::from(image.batch)).ok_or(Error::Capacity)?)
+            .ok_or(Error::Capacity)?;
+        Ok(Self {
+            host,
+            device: weights,
+            weights_host: weights,
+            weights_device: weights,
+            request_host: request,
+            request_device: 0,
+            // A prompt may span fenced Steps; rows bound each Step, not
+            // admission, so the declared prompt is one short of the sequence.
+            max_prompt: image.sequence.saturating_sub(1),
+            max_output: if image.output != 0 { image.output } else { image.sequence.saturating_sub(1) },
+            max_sequence: image.sequence,
+            vocab: image.vocab,
+            max_batch: image.batch as usize,
+            prefill_quantum: image.rows,
+        })
+    }
+}
+/// Round up to a power-of-two alignment.
+fn align(value: u64, to: u64) -> Result<u64> {
+    value.checked_add(to - 1).map(|n| n & !(to - 1)).ok_or(Error::Capacity)
+}
 pub struct Image {
     identity: Identity,
     bounds: Envelope,
@@ -116,6 +152,34 @@ impl Image {
             bounds,
             state: ImageState::Candidate,
         }
+    }
+    /// An Image whose envelope and identity come from its own header, never
+    /// from a live context. `weights` is what the model's weights occupy in
+    /// each tier; the caller knows it from the parsed model.
+    pub fn native(header:&crate::image::Envelope, weights:u64)->Result<Self> {
+        let bounds=Envelope::declared(header,weights)?;
+        // The identity is the Image's own: its on-disk size names the model,
+        // and the header's declared geometry is the rest. Nothing here is a
+        // cryptographic digest, matching the C engine's semantic identity.
+        let mut layout=[0u8;32];
+        for (i,word) in [header.bytes, u64::from(header.layers), u64::from(header.vocab), 0u64]
+            .iter().enumerate()
+        {
+            layout[i*8..i*8+8].copy_from_slice(&word.to_le_bytes());
+        }
+        let mut code=[0u8;32];
+        for (i,word) in [u64::from(header.family), u64::from(header.programs),
+            u64::from(header.sequence), u64::from(header.rows)].iter().enumerate()
+        {
+            code[i*8..i*8+8].copy_from_slice(&word.to_le_bytes());
+        }
+        Ok(Self::candidate(Identity {
+            weights:layout,
+            code,
+            layout:header.bytes,
+            platform:120,
+            adapter:3,
+        },bounds))
     }
     pub fn validate(&mut self, expected: Identity) -> Result<()> {
         if self.state != ImageState::Candidate {

@@ -397,6 +397,24 @@ pub struct NativeHeader {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FileRange { pub offset: u64, pub bytes: u64 }
+/// The Image's declared capacity and identity, read from its own header.
+/// `bytes` is the model's on-disk size, which the C engine used as the
+/// Instance's image key; the rest are the declared envelope the C took from
+/// the loaded source rather than from a live device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Envelope {
+    pub bytes: u64,
+    pub layers: u32,
+    pub hidden: u32,
+    pub kv_heads: u32,
+    pub vocab: u32,
+    pub family: u32,
+    pub programs: u32,
+    pub sequence: u32,
+    pub output: u32,
+    pub batch: u32,
+    pub rows: u32,
+}
 impl NativeHeader {
     pub fn parse(page: &[u8], disk_bytes: u64) -> Result<Self> {
         if page.len() != 4096 { return Err(INVALID); }
@@ -414,12 +432,39 @@ impl NativeHeader {
     pub fn programs(&self) -> FileRange {
         FileRange { offset: self.raw.programs_offset, bytes: self.raw.programs_bytes }
     }
+    /// The declared capacity envelope, read from the Image's own header.
+    /// These are the words the C engine took from the loaded source, and they
+    /// come from the Image, so no context has to be asked.
+    pub fn envelope(&self, directory: &[u8]) -> Result<Envelope> {
+        self.bind(directory)?.envelope()
+    }
     pub fn bind<'a>(&self, directory: &'a [u8]) -> Result<NativeDirectory<'a>> {
         if directory.len() as u64 != self.directory.bytes { return Err(INVALID); }
         NativeDirectory::parse(directory, &self.raw)
     }
 }
 impl<'a> NativeDirectory<'a> {
+    /// The declared envelope, straight from the checked header. Nothing here
+    /// is measured: it is what the Image says it holds.
+    pub fn envelope(&self) -> Result<Envelope> {
+        let h = self.header;
+        if h.sequence == 0 || h.batch == 0 || h.rows == 0 || h.vocab == 0 {
+            return Err(INVALID);
+        }
+        Ok(Envelope {
+            bytes: h.bytes,
+            layers: h.layers,
+            hidden: h.hidden,
+            kv_heads: h.kv_heads,
+            vocab: h.vocab,
+            family: h.family,
+            programs: h.program_count,
+            sequence: h.sequence,
+            output: h.output,
+            batch: h.batch,
+            rows: h.rows,
+        })
+    }
     pub fn name(&self) -> Result<&'a [u8]> { self.string(self.header.name) }
     pub fn program_named(&self, role: &[u8]) -> Result<Program<'a>> {
         for i in 0..self.header.program_count {
