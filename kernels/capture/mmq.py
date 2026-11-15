@@ -64,7 +64,10 @@ def table(directory, device, types):
     source = Path(__file__).with_suffix('.rs')
     link = ['rustc', '--edition=2021', '-O', str(source), '-o', str(tool),
         '-C', 'link-arg='+str(binary), '-C', 'link-arg=-Wl,--gc-sections',
-        '-C', 'link-arg=-lstdc++']
+        '-C', 'link-arg=-lstdc++',
+        '-C', 'link-arg=-L'+str(paths['cuda']/'lib64'),
+        '-C', 'link-arg=-Wl,-rpath,'+str(paths['cuda']/'lib64'),
+        '-C', 'link-arg=-lcudart']
     subprocess.run(link, env=env, check=True)
     rows = subprocess.check_output([str(tool), str(device*10), *map(str, types)], text=True)
     receipt = dict(header=str(header), compile=command, link=link, symbols=bindings,
