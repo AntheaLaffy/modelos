@@ -183,13 +183,25 @@ impl<const N: usize> Device for CpuPool<'_, '_, N> {
 impl<const N: usize> Device for CpuDevice<'_, N> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, _: &[Work]) -> Result<Posted> {
         let work = match *op {
-            Op::Cpu { kernel, args, rows, producer, release } => {
+            Op::Cpu {
+                kernel,
+                args,
+                rows,
+                producer,
+                release,
+            } => {
                 producer.validate()?;
                 release.validate()?;
                 if rows.first.checked_add(rows.count).is_none() {
                     return Err(Error::Invalid);
                 }
-                CpuWork::Kernel { kernel, args, rows, producer, release }
+                CpuWork::Kernel {
+                    kernel,
+                    args,
+                    rows,
+                    producer,
+                    release,
+                }
             }
             Op::Move { plan } => {
                 let object = plan.object();
@@ -268,7 +280,13 @@ impl<const N: usize> Worker<'_, N> {
         let completion = Completion {
             ticket: d.ticket,
             result: match d.work {
-                CpuWork::Kernel { kernel, args, rows, release, .. } => {
+                CpuWork::Kernel {
+                    kernel,
+                    args,
+                    rows,
+                    release,
+                    ..
+                } => {
                     let result = kernels.run(kernel, args, rows);
                     // Publish the completion even when the kernel failed, so a
                     // GPU consumer already waiting on this flag can drain
@@ -322,19 +340,23 @@ impl<const N: usize> Worker<'_, N> {
         if producer.is_none() {
             return true;
         }
-        // Safety: `validate` rejected a misaligned or out-of-range address
-        // when the Op was posted, and the producer mapping outlives the Step.
+        // Safety: the unsafe constructor, not shape validation, establishes
+        // a real CPU alias and requires retention through the accepted Step.
         let word = producer.address as *const AtomicU32;
         unsafe {
-            if (*word).load(Ordering::Acquire) >= producer.value {
+            let ready = |value: u32| value < 1 << 31 && value >= producer.value;
+            if ready((*word).load(Ordering::Acquire)) {
                 return true;
             }
+            // The helper waits for equality for a bounded interval. Ignore its
+            // return and re-read the monotonic predicate, including overshoot.
+            // Waiting for the value just read would return immediately.
             crate::platform::wait::mos_role_wait_word(
                 word.cast::<u32>(),
-                (*word).load(Ordering::Acquire),
+                producer.value,
                 PRODUCER_CYCLES,
             );
-            (*word).load(Ordering::Acquire) >= producer.value
+            ready((*word).load(Ordering::Acquire))
         }
     }
     /// Publish this Op's completion flag once its writes are system-visible.
@@ -346,9 +368,8 @@ impl<const N: usize> Worker<'_, N> {
         if release.is_none() {
             return;
         }
-        // Safety: `validate` checked alignment and range when the Op was
-        // posted, and the caller retains the flag's mapping until the Step's
-        // final fence.
+        // Safety: Release::after_prepare establishes the real atomic CPU
+        // alias and requires its retention through all accepted Step readers.
         unsafe {
             (*(release.address as *const AtomicU32)).store(release.value, Ordering::Release);
         }
@@ -394,7 +415,9 @@ mod tests {
         let op = |i| Op::Cpu {
             kernel: 4,
             args: 8192,
-            rows: Rows { first: i, count: 1 }, producer: Producer::NONE, release: Release::NONE,
+            rows: Rows { first: i, count: 1 },
+            producer: Producer::NONE,
+            release: Release::NONE,
         };
         let ticket = |i| Ticket { step: 9, op: i };
         assert_eq!(owner.post(ticket(0), &op(0), &[]), Ok(Posted::Accepted));
@@ -427,7 +450,9 @@ mod tests {
         let op = |i| Op::Cpu {
             kernel: 4,
             args: 8192,
-            rows: Rows { first: i, count: 1 }, producer: Producer::NONE, release: Release::NONE,
+            rows: Rows { first: i, count: 1 },
+            producer: Producer::NONE,
+            release: Release::NONE,
         };
         let ticket = |i| Ticket { step: 9, op: i };
         assert_eq!(pool.post(ticket(0), &op(0), &[]), Ok(Posted::Accepted));
@@ -461,9 +486,14 @@ mod tests {
             },
             release: Release::NONE,
         };
-        assert_eq!(owner.post(Ticket { step: 9, op: 0 }, &op, &[]), Ok(Posted::Accepted));
-        assert!(!worker.run_one(&mut kernels) || kernels.calls == 0,
-            "the slot is not retired while the producer flag is unpublished");
+        assert_eq!(
+            owner.post(Ticket { step: 9, op: 0 }, &op, &[]),
+            Ok(Posted::Accepted)
+        );
+        assert!(
+            !worker.run_one(&mut kernels) || kernels.calls == 0,
+            "the slot is not retired while the producer flag is unpublished"
+        );
         assert_eq!(kernels.calls, 0, "the kernel has not run");
         // Publish exactly the consumed value: the kernel runs, once.
         flag.store(7, Ordering::Release);
@@ -484,17 +514,32 @@ mod tests {
             args: 8192,
             rows,
             producer: Producer::NONE,
-            release: Release { address: flag as *const AtomicU32 as u64, value: 11 },
+            release: Release {
+                address: flag as *const AtomicU32 as u64,
+                value: 11,
+            },
         };
         // `Kernels` fails row 1, succeeds row 0.
         assert_eq!(
-            owner.post(Ticket { step: 9, op: 0 }, &op(Rows { first: 0, count: 1 }, &visible), &[]),
+            owner.post(
+                Ticket { step: 9, op: 0 },
+                &op(Rows { first: 0, count: 1 }, &visible),
+                &[]
+            ),
             Ok(Posted::Accepted)
         );
         assert!(worker.run_one(&mut kernels));
-        assert_eq!(visible.load(Ordering::Acquire), 11, "a visible output is published");
         assert_eq!(
-            owner.post(Ticket { step: 9, op: 1 }, &op(Rows { first: 1, count: 1 }, &failed), &[]),
+            visible.load(Ordering::Acquire),
+            11,
+            "a visible output is published"
+        );
+        assert_eq!(
+            owner.post(
+                Ticket { step: 9, op: 1 },
+                &op(Rows { first: 1, count: 1 }, &failed),
+                &[]
+            ),
             Ok(Posted::Accepted)
         );
         assert!(worker.run_one(&mut kernels));
@@ -518,10 +563,16 @@ mod tests {
             kernel: 4,
             args: 8192,
             rows: Rows { first: 0, count: 1 },
-            producer: Producer { address: core::ptr::addr_of!(flag) as u64, value: 7 },
+            producer: Producer {
+                address: core::ptr::addr_of!(flag) as u64,
+                value: 7,
+            },
             release: Release::NONE,
         };
-        assert_eq!(owner.post(Ticket { step: 9, op: 0 }, &op, &[]), Ok(Posted::Accepted));
+        assert_eq!(
+            owner.post(Ticket { step: 9, op: 0 }, &op, &[]),
+            Ok(Posted::Accepted)
+        );
         assert!(worker.run_one(&mut kernels));
         assert_eq!(kernels.calls, 1);
     }
@@ -531,24 +582,68 @@ mod tests {
         // The gate must be a real dependency, not a pass-through: a flag at a
         // value the Op does not consume keeps it waiting.
         let flag = core::sync::atomic::AtomicU32::new(3);
-        let producer = Producer { address: core::ptr::addr_of!(flag) as u64, value: 7 };
+        let producer = Producer {
+            address: core::ptr::addr_of!(flag) as u64,
+            value: 7,
+        };
         assert_eq!(producer.validate(), Ok(()));
         assert!(!producer.is_none());
         // Misaligned, out of range, zero and negative-range values are refused.
-        assert_eq!(Producer { address: 2, value: 1 }.validate(), Err(Error::Invalid));
-        assert_eq!(Producer { address: 8, value: 0 }.validate(), Err(Error::Invalid));
-        assert_eq!(Producer { address: 8, value: 1 << 31 }.validate(), Err(Error::Invalid));
-        assert_eq!(Producer { address: 1 << 57, value: 1 }.validate(), Err(Error::Invalid));
+        assert_eq!(
+            Producer {
+                address: 2,
+                value: 1
+            }
+            .validate(),
+            Err(Error::Invalid)
+        );
+        assert_eq!(
+            Producer {
+                address: 8,
+                value: 0
+            }
+            .validate(),
+            Err(Error::Invalid)
+        );
+        assert_eq!(
+            Producer {
+                address: 8,
+                value: 1 << 31
+            }
+            .validate(),
+            Err(Error::Invalid)
+        );
+        assert_eq!(
+            Producer {
+                address: 1 << 57,
+                value: 1
+            }
+            .validate(),
+            Err(Error::Invalid)
+        );
+        assert_eq!(
+            Producer {
+                address: 0,
+                value: 1
+            }
+            .validate(),
+            Err(Error::Invalid)
+        );
+        assert_eq!(
+            Release {
+                address: 0,
+                value: 1
+            }
+            .validate(),
+            Err(Error::Invalid)
+        );
         assert_eq!(Producer::NONE.validate(), Ok(()));
     }
 
     #[test]
     fn an_empty_pool_is_refused() {
         let mut none: [CpuDevice<'_, 1>; 0] = [];
-        assert_eq!(
-            CpuPool::<1>::new(&mut none).err(),
-            Some(Error::Invalid)
-        );
+        assert_eq!(CpuPool::<1>::new(&mut none).err(), Some(Error::Invalid));
     }
 
     #[test]
@@ -563,8 +658,17 @@ mod tests {
         assert!(!worker.run_one(&mut kernels));
         assert_eq!(kernels.calls, 0);
         // A post after the waits is still taken: the wait published no state.
-        let op = Op::Cpu { kernel: 4, args: 8192, rows: Rows { first: 0, count: 1 }, producer: Producer::NONE, release: Release::NONE };
-        assert_eq!(owner.post(Ticket { step: 9, op: 0 }, &op, &[]), Ok(Posted::Accepted));
+        let op = Op::Cpu {
+            kernel: 4,
+            args: 8192,
+            rows: Rows { first: 0, count: 1 },
+            producer: Producer::NONE,
+            release: Release::NONE,
+        };
+        assert_eq!(
+            owner.post(Ticket { step: 9, op: 0 }, &op, &[]),
+            Ok(Posted::Accepted)
+        );
         assert!(worker.run_one(&mut kernels));
         assert_eq!(kernels.calls, 1);
     }
@@ -576,9 +680,14 @@ mod tests {
         let op = Op::Cpu {
             kernel: 4,
             args: 8192,
-            rows: Rows { first: 0, count: 1 }, producer: Producer::NONE, release: Release::NONE,
+            rows: Rows { first: 0, count: 1 },
+            producer: Producer::NONE,
+            release: Release::NONE,
         };
-        assert_eq!(owner.post(Ticket { step: 9, op: 0 }, &op, &[]), Ok(Posted::Accepted));
+        assert_eq!(
+            owner.post(Ticket { step: 9, op: 0 }, &op, &[]),
+            Ok(Posted::Accepted)
+        );
         // Splitting again with reset cursors would hand the same slot to a
         // second producer.
         drop(owner);

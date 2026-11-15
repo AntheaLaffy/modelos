@@ -16,15 +16,15 @@ pub struct Rows {
     pub count: u32,
 }
 /// One same-Program cross-device dependency, carried by the Op that waits.
-/// `address` is the producer's flag in SYS memory; the consumer runs only
+/// The private address is the producer flag's actual CPU alias in SYS memory; the consumer runs only
 /// after that word reaches `value` with acquire ordering. The producer's side
 /// is the existing external acquire packet (`launch::acquire_external_pushbuffer`),
 /// so both directions of the rendezvous have one definition. `NONE` is the
 /// no-dependency case, and is the only valid one with a zero address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Producer {
-    pub address: u64,
-    pub value: u32,
+    pub(crate) address: u64,
+    pub(crate) value: u32,
 }
 /// The other half of the rendezvous: what a CPU Op publishes when its output
 /// is visible. A GPU consumer in the same Program acquires this word with
@@ -32,11 +32,34 @@ pub struct Producer {
 /// below 2^31 through the fenced window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Release {
-    pub address: u64,
-    pub value: u32,
+    pub(crate) address: u64,
+    pub(crate) value: u32,
 }
 impl Release {
-    pub const NONE: Self = Self { address: 0, value: 0 };
+    /// # Safety
+    /// word is the ACTUAL CPU atomic alias of retained coherent storage, not
+    /// its GPU VA. Retain it, its mapping and every cooperating data producer
+    /// through drainage of all accepted Ops/Steps, including cancel/failure.
+    /// Values stay in 0..2^31 with no reset/reuse through that fenced window.
+    /// A Release has exactly one producer; its store publishes completion and
+    /// cannot replace the Op's separately collected success/failure result.
+    pub unsafe fn after_prepare(word: &core::sync::atomic::AtomicU32, value: u32) -> Result<Self> {
+        let flag = Self {
+            address: word.as_ptr() as u64,
+            value,
+        };
+        flag.validate()?;
+        let current = word.load(core::sync::atomic::Ordering::Acquire);
+        if current >= value {
+            return Err(Error::Invalid);
+        }
+        Ok(flag)
+    }
+
+    pub const NONE: Self = Self {
+        address: 0,
+        value: 0,
+    };
     pub fn is_none(&self) -> bool {
         self.address == 0 && self.value == 0
     }
@@ -46,7 +69,11 @@ impl Release {
         if self.is_none() {
             return Ok(());
         }
-        if self.address & 3 != 0 || self.address >= 1 << 57 || self.value == 0 || self.value >= 1 << 31
+        if self.address == 0
+            || self.address & 3 != 0
+            || self.address >= 1 << 57
+            || self.value == 0
+            || self.value >= 1 << 31
         {
             return Err(Error::Invalid);
         }
@@ -54,7 +81,30 @@ impl Release {
     }
 }
 impl Producer {
-    pub const NONE: Self = Self { address: 0, value: 0 };
+    /// # Safety
+    /// word is the ACTUAL CPU atomic alias of retained coherent storage, not
+    /// its GPU VA. Retain it, its mapping and every cooperating data producer
+    /// through drainage of all accepted Ops/Steps, including cancel/failure.
+    /// Values stay in 0..2^31 with no reset/reuse through that fenced window.
+    /// A Release has exactly one producer; its store publishes completion and
+    /// cannot replace the Op's separately collected success/failure result.
+    pub unsafe fn after_prepare(word: &core::sync::atomic::AtomicU32, value: u32) -> Result<Self> {
+        let flag = Self {
+            address: word.as_ptr() as u64,
+            value,
+        };
+        flag.validate()?;
+        let current = word.load(core::sync::atomic::Ordering::Acquire);
+        if current >= 1 << 31 {
+            return Err(Error::Invalid);
+        }
+        Ok(flag)
+    }
+
+    pub const NONE: Self = Self {
+        address: 0,
+        value: 0,
+    };
     pub fn is_none(&self) -> bool {
         self.address == 0 && self.value == 0
     }
@@ -65,7 +115,11 @@ impl Producer {
         if self.is_none() {
             return Ok(());
         }
-        if self.address & 3 != 0 || self.address >= 1 << 57 || self.value == 0 || self.value >= 1 << 31
+        if self.address == 0
+            || self.address & 3 != 0
+            || self.address >= 1 << 57
+            || self.value == 0
+            || self.value >= 1 << 31
         {
             return Err(Error::Invalid);
         }
@@ -254,7 +308,13 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         if node.after.iter().any(|p| *p as usize >= self.count) {
             return Err(Error::Invalid);
         }
-        if let Op::Cpu { rows, producer, release, .. } = node.op {
+        if let Op::Cpu {
+            rows,
+            producer,
+            release,
+            ..
+        } = node.op
+        {
             if rows.first.checked_add(rows.count).is_none() {
                 return Err(Error::Invalid);
             }

@@ -30,6 +30,19 @@ impl<'a> CoherentFlag<'a> {
         }
         Ok(Self { range, cpu, value })
     }
+    /// # Safety
+    /// Retain this flag/CPU alias and every producer through all accepted CPU
+    /// and GPU Ops of the SAME Step. This descriptor uses the CPU alias, while
+    /// the GPU acquire/release packets use range().address().
+    pub unsafe fn cpu_producer(&self) -> crate::Result<crate::engine::step::Producer> {
+        crate::engine::step::Producer::after_prepare(self.cpu, self.value)
+    }
+    /// # Safety
+    /// As cpu_producer, with exactly one CPU producer Op for this epoch. Its
+    /// result is separately collected even though completion releases X on Err.
+    pub unsafe fn cpu_release(&self) -> crate::Result<crate::engine::step::Release> {
+        crate::engine::step::Release::after_prepare(self.cpu, self.value)
+    }
     pub fn range(&self) -> MappedRange<'a> {
         self.range
     }

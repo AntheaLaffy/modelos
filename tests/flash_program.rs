@@ -176,8 +176,8 @@ fn drain_program(
     assert!(gpu.into_channel().is_ok());
 }
 // Actual CpuQueue + GpuDevice and ONE two-Op Step. CPU math, H production
-// and GPU release are emulated. Invoking run_one after H is not evidence of a
-// production worker readiness gate/idle loop or original CPU Expert execution.
+// and GPU release are emulated. The actual worker gate and release ports run;
+// this is not original CPU Expert mathematics or physical GPU execution.
 fn drain_exchange(
     compiled: &flash::program::Program<'_, '_>,
     mappings: &[&Mapping],
@@ -192,9 +192,9 @@ fn drain_exchange(
     use modelos_core::engine::{CpuKernels, CpuQueue, Node, Op, Rows, Step};
     struct Producer<'a, 'b> {
         h: &'a gpu::program::CoherentFlag<'b>,
-        x: &'a gpu::program::CoherentFlag<'b>,
         fail: bool,
         rows: u32,
+        calls: u32,
     }
     impl CpuKernels for Producer<'_, '_> {
         fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> modelos_core::Result<()> {
@@ -203,7 +203,7 @@ fn drain_exchange(
                 (71, 19, 0, self.rows)
             );
             assert_eq!(self.h.ready(), Ok(true));
-            unsafe { self.x.complete() }.unwrap();
+            self.calls += 1;
             if self.fail {
                 Err(modelos_core::Error::Engine)
             } else {
@@ -241,8 +241,8 @@ fn drain_exchange(
         Node {
             device: 1,
             op: Op::Cpu {
-                producer: modelos_core::engine::step::Producer::NONE,
-                release: modelos_core::engine::step::Release::NONE,
+                producer: unsafe { h.cpu_producer() }.unwrap(),
+                release: unsafe { x.cpu_release() }.unwrap(),
                 kernel: 71,
                 args: 19,
                 rows: Rows {
@@ -268,14 +268,19 @@ fn drain_exchange(
         step.cancel();
         assert_eq!(step.status(), Status::Draining);
     }
-    h_cpu.store(h.value(), std::sync::atomic::Ordering::Release);
     let mut producer = Producer {
         h,
-        x,
         fail,
         rows: work[0].count,
+        calls: 0,
     };
+    assert!(!worker.run_one(&mut producer));
+    assert_eq!(producer.calls, 0);
+    assert_eq!(cpu.poll(), Ok(None));
+    assert_eq!(x.ready(), Ok(false));
+    h_cpu.store(h.value(), std::sync::atomic::Ordering::Release);
     assert!(worker.run_one(&mut producer));
+    assert_eq!(producer.calls, 1);
     assert_eq!(x.ready(), Ok(true));
     step.complete(1, cpu.poll().unwrap().unwrap()).unwrap();
     assert_eq!(gpu.poll(), Ok(None)); // X does not retire the GPU ticket.
