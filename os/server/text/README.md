@@ -66,6 +66,19 @@ decomposition of one pipeline.
 `getrandom` is routed to the envelope's `mos_random_fill`, so the component
 carries no OS entropy dependency on either target.
 
+## Why this is its own package, not a module of `modelos-core`
+
+`os/Cargo.toml` is `#![no_std]` and has no allocator: every buffer in the
+runtime is an object the caller charged. This component is the opposite - it
+holds `String`, `Vec`, a `Mutex` and a `OnceLock`, on `std`, with
+`tokenizers` 0.23.2 (78 crates) behind it. Making it a module would either put
+`std` and its allocator in every kernel link or need a feature that no kernel
+build sets, and the second is a package boundary spelled as `cfg`.
+
+It is also built twice over a different profile: `cdylib` for the host's
+`dlopen`, `staticlib` for the Image. Its `mos_text_*` entries are that
+package's whole API and nothing in `os/` calls them.
+
 ## What is historical
 
 The old Linux-task and socket bindings, the standalone linker, and the frozen
