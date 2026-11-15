@@ -117,11 +117,15 @@ pub fn drive<'a>(
         let mut no_sample = round;
         no_sample.plan = match round.plan {
             modelos_core::engine::model::Plan::Native {
-                forward, last_rows, ..
+                forward,
+                last_rows,
+                inputs,
+                ..
             } => modelos_core::engine::model::Plan::Native {
                 forward,
                 last_rows,
                 sample: false,
+                inputs,
             },
             modelos_core::engine::model::Plan::Vllm {
                 forward, packed, ..

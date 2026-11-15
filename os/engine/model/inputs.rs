@@ -78,6 +78,9 @@ impl<'a> Inputs<'a> {
             sequence,
         })
     }
+    pub(super) fn words(&self) -> &[u32] {
+        self.words
+    }
     pub(super) fn mapping(&self) -> &'a Mapping {
         self.range.mapping()
     }

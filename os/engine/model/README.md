@@ -18,8 +18,12 @@ it to min(quantum, remaining prompt), or one decode row. Hidden-only products
 are admitted only for nonfinal prompt chunks, so no output event is invented.
 The final native fence precedes whole-batch token validation and publication.
 
-The public queue port still requires a real producer of initialized token,
-position and KV metadata. It does not produce those inputs automatically.
+NativeInputs now writes original 0.6B token/position/causal metadata from the
+reserve-owned prompts and existing Memory KV reservations before compilation.
+It uses the same coherent mapped RAM and sampler counter-reset source; no
+upload loop or second allocator is introduced. The 8B queue port still needs
+automatic adoption of its existing paged metadata serializer. Real Memory KV
+reservation/initialization, boot inputs and physical fences remain necessary.
 Flash's stage compilers are not a complete forward and cannot masquerade as a
 whole-model binding. Physical activation, boot adoption and serving are pending.
 

@@ -536,6 +536,46 @@ fn actual(counts: &[u32], sample: bool) {
         )
     }
     .unwrap();
+    let decode_rows = if phase == 1 {
+        work.len() as u32
+    } else {
+        leading
+    };
+    let input_layout = qwen3::native::metadata::Layout::for_work(&work, decode_rows).unwrap();
+    let input_map = owner.map_in(memory::Tier::Ram, 0xd000000000, input_layout.bytes);
+    let input_cells: Vec<_> = (0..input_layout.bytes)
+        .map(|_| UnsafeCell::new(0xa5u8))
+        .collect();
+    let mut next_slot = 1u32;
+    let slot_tables: Vec<Vec<u32>> = work
+        .iter()
+        .map(|w| {
+            let slots: Vec<_> = (next_slot..next_slot + w.position + w.count).collect();
+            next_slot += w.position + w.count;
+            slots
+        })
+        .collect();
+    let assignments: Vec<_> = work
+        .iter()
+        .zip(&slot_tables)
+        .map(|(w, slots)| {
+            unsafe {
+                qwen3::native::metadata::KvAssignment::after_reservation(
+                    w.handle, w.request, slots, &work_map,
+                )
+            }
+            .unwrap()
+        })
+        .collect();
+    let native_inputs = unsafe {
+        modelos_core::engine::model::NativeInputs::after_mapping(
+            MappedRange::new(&input_map, 0, input_layout.bytes).unwrap(),
+            &input_cells,
+            &assignments,
+        )
+    }
+    .unwrap();
+    retained.push(&input_map);
     let activation = model_owner::activation();
     let readback = unsafe {
         modelos_core::engine::model::Readback::after_mapping(
@@ -575,9 +615,43 @@ fn actual(counts: &[u32], sample: bool) {
             forward: &f,
             last_rows: &last,
             sample,
+            inputs: &native_inputs,
         },
     };
     model_owner::drive(binding, image, round, kernels, &signal, &token_cells);
+    // Inspect the input bytes the actual Engine prepared from reserve-owned
+    // prompts, not the fixture's old scratch metadata or initial token=0.
+    let bytes: Vec<_> = input_cells
+        .iter()
+        .map(|c| unsafe { std::ptr::read_volatile(c.get()) })
+        .collect();
+    let wide =
+        |at: u64| u64::from_le_bytes(bytes[at as usize..at as usize + 8].try_into().unwrap());
+    let mut row = 0;
+    for (i, w) in work.iter().enumerate() {
+        for p in w.position..w.position + w.count {
+            assert_eq!(
+                wide(input_layout.ids + row * 8),
+                if i < (decode_rows as usize) {
+                    w.token as u64
+                } else {
+                    ((p + 7) % facts.vocab) as u64
+                }
+            );
+            assert_eq!(wide(input_layout.positions + row * 8), p as u64);
+            assert_eq!(
+                wide(input_layout.slots + row * 8),
+                slot_tables[i][p as usize] as u64
+            );
+            row += 1;
+        }
+    }
+    assert!(bytes[input_layout.counter_zero as usize..]
+        .iter()
+        .all(|&b| b == 0));
+    drop(native_inputs);
+    drop(assignments);
+    owner.retire(input_map);
     owner.retire(token_map);
     owner.retire(prompt_map);
     drop(entries);

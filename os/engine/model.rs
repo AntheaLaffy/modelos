@@ -19,6 +19,8 @@ use crate::{
 use core::cell::UnsafeCell;
 mod inputs;
 pub use inputs::{InputSlot, Inputs};
+mod native_inputs;
+pub use native_inputs::NativeInputs;
 
 /// Original architecture data for ONE current round. Its producer must prepare
 /// actual input/KV metadata before queueing; the compiler rechecks the exact Work.
@@ -29,6 +31,8 @@ pub enum Plan<'a> {
         forward: &'a model::Forward<'a>,
         last_rows: &'a [u32],
         sample: bool,
+        /// Actual coherent input buffer and Memory-reserved KV tokens.
+        inputs: &'a NativeInputs<'a>,
     },
     Vllm {
         forward: &'a vllm_forward::Forward<'a>,
@@ -398,6 +402,12 @@ impl<'a> Native<'a> {
             segment: phase as u32,
             bindings: serial,
         };
+        let bound_native = match round.plan {
+            Plan::Native {
+                forward, inputs, ..
+            } => Some(inputs.prepare(&self.compiler, forward, batch)?),
+            _ => None,
+        };
         let storage = self.compiler.storage.take().ok_or(Error::State)?;
         let c = &self.compiler;
         let compiled = match round.plan {
@@ -405,7 +415,13 @@ impl<'a> Native<'a> {
                 forward,
                 last_rows,
                 sample,
+                inputs: _,
             } => {
+                let bound = model::Forward {
+                    config: bound_native.unwrap(),
+                    layers: forward.layers,
+                };
+                let forward = &bound;
                 if sample {
                     c.model.compile_native(
                         forward, last_rows, c.registry, storage, key, batch, c.mappings,
