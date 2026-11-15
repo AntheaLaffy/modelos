@@ -198,6 +198,7 @@ fn locate(page: &[u8], disk_bytes: u64) -> Result<Locator> {
 #[derive(Clone, Copy)]
 pub struct NativeDirectory<'a> {
     header: Header,
+    disk_bytes:u64,
     data: &'a [u8],
 }
 impl<'a> NativeDirectory<'a> {
@@ -260,7 +261,7 @@ impl<'a> NativeDirectory<'a> {
     }
     fn parse(data: &'a [u8], image: &ModelHeader) -> Result<Self> {
         let h: Header = record(data, 0)?;
-        let d = Self { header: h, data };
+        let d = Self { header: h, data, disk_bytes:image.bytes };
         let epsilon = h.epsilon_bits;
         let programs =
             u64::from(h.tensors) + u64::from(h.tensor_count) * size_of::<TensorRecord>() as u64;
@@ -452,7 +453,7 @@ impl<'a> NativeDirectory<'a> {
         }
         Ok(Envelope {
             key:h.key,
-            bytes: self.image.bytes,
+            bytes: self.disk_bytes,
             layers: h.layers,
             hidden: h.hidden,
             kv_heads: h.kv_heads,
