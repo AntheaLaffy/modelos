@@ -972,7 +972,7 @@ pub unsafe fn pass_once(now: u64) -> bool {
             id: info.id,
             state: info.state as u8,
             channel:
-                <crate::engine::owner::gpu_step::Gpu as crate::engine::objects::Engine>::channel(
+                <crate::engine::gpu_step::Gpu as crate::engine::objects::Engine>::channel(
                     &instance.engine,
                 ),
             in_flight: u32::from(instance.step_in_flight()),

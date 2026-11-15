@@ -163,5 +163,5 @@ pub unsafe fn destroy(id:u64)->Result<()> {
 }
 
 #[cfg(test)]
-#[path="registry_tests.rs"]
+#[path = "registry_tests.rs"]
 mod tests;

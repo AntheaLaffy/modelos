@@ -1835,5 +1835,5 @@ impl<E: Engine> crate::engine::owner_loop::Instance for Instance<E> {
 }
 
 #[cfg(test)]
-#[path = "objects-tests/tests.rs"]
+#[path = "objects_tests/tests.rs"]
 pub(crate) mod tests;

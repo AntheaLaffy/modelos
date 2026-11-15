@@ -8,8 +8,7 @@ fn checked(status: i32) -> Result<()> {
         Err(Error::Engine)
     }
 }
-#[path = "gpu-step/step.rs"]
-pub(crate) mod gpu_step;
+use crate::engine::gpu_step;
 /// The step engine a registered Instance drives.
 pub use gpu_step::Gpu as ModelGpu;
 pub(crate) type RoleGpu = ModelGpu<'static>;
@@ -141,9 +140,8 @@ fn prefix_restore_receipt(
         _ => Err(Error::Engine),
     }
 }
-#[path = "registry/registry.rs"]
 /// Instance-lifetime registry, serialized by the model owner.
-pub mod registry;
+pub(crate) mod registry;
 
 /// Sum the free host/device request memory of every live Instance.
 pub unsafe fn request_memory_headroom() -> [u64; 2] {

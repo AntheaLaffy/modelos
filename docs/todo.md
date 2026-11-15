@@ -96,7 +96,7 @@ Cleanup list from the 12 UTC review, by owner. It comes after item 2, except pur
 - **`flash`:**
   - ~~one CPU worker (`worker.rs`, `mailbox.rs` and the `Mailbox` in `processor.rs`), using UMWAIT where it uses `hlt` today~~ (one worker and one idle policy, `m104`; proven in `jobs/mailbox-wait-r1`);
   - ~~one owner-loop file (`sched.rs`, `turn.rs` and `drive.rs` into `owner_loop.rs`), with `serve`, `drain` and `admit_ready` moved into `os/server`~~ (one file; the stage is `os/server/stage.rs`, `m103`; `jobs/stage-move-r1`);
-  - one Step representation (`gpu-step/step.rs`);
+  - ~~one Step representation (`gpu-step/step.rs`)~~ (there was one `Step`, in `step.rs`; `gpu-step/` was a misnamed directory for the `Gpu` engine, now `os/engine/gpu_step.rs`. `registry/`, `policy/` and `objects-tests/` likewise became `owner/registry.rs`, `policy.rs` and `objects_tests/`; `owner.rs` is `owner/mod.rs`);
   - the C ABI in rows (5) and inputs (2), and the five `_of` policy entries;
   - ~~the glob re-export and `#[path]` renames in `lib.rs`, `request_rows`, and the `#[path]` include of `tests/net.rs`~~ (`m111`, `m112`: names re-exported, `tests/net.rs` is `os/net/stack_tests.rs`, and no `#[path]` remains in `lib.rs`; `os/dev` is empty and deleted, `os/{nic,net,pci,disk,gpu,memory}` are plain modules);
   - ~~`platform/{nic,net,net/stack,pci}.rs` into `os/dev`~~ (`m113`: `os::nic`, `os::net`, `os::pci`; `jobs/dev-move-r1` answers HTTP 200 and reads the whole body);
