@@ -325,9 +325,13 @@ impl BlockQueue for VirtioBlockQueue {
 
 /// Virtio's PCI vendor, which every virtio function reports.
 pub const VENDOR: u16 = 0x1af4;
-/// The modern virtio-blk device id. The transitional id (0x1001) is the same
-/// device with the legacy layout, which this platform does not use.
+/// The modern virtio-blk device id.
 pub const DEVICE: u16 = 0x1042;
+/// The transitional device id, which is what QEMU's default machine type
+/// reports (`qmp` `info pci`: `1af4:1001`, "SCSI controller"). A transitional
+/// function still exposes the modern capability windows, which is the whole
+/// of what this driver uses, so both ids are the same device here.
+pub const DEVICE_TRANSITIONAL: u16 = 0x1001;
 /// The block device's PCI class: mass storage, SCSI/other.
 pub const CLASS: u16 = 0x0100;
 
@@ -453,7 +457,7 @@ pub unsafe fn virtio_block_functions() -> heapless_functions::List {
 /// A fixed list of at most `MAX` functions: a boot's model disks are a few,
 /// and a walk that had to allocate could not run before the pool is live.
 pub mod heapless_functions {
-    use super::{CLASS, DEVICE, VENDOR};
+    use super::{CLASS, DEVICE, DEVICE_TRANSITIONAL, VENDOR};
     /// The most model disks one boot reads.
     pub const MAX: usize = 8;
 
@@ -499,7 +503,8 @@ pub mod heapless_functions {
                         if found as u16 == 0xffff || found as u16 != VENDOR {
                             continue;
                         }
-                        if (found >> 16) as u16 != DEVICE {
+                        let id = (found >> 16) as u16;
+                        if id != DEVICE && id != DEVICE_TRANSITIONAL {
                             continue;
                         }
                         let class = (crate::platform::pci::config_read(bdf, 0x08) >> 16) as u16;

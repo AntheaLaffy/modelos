@@ -187,6 +187,17 @@ fn a_queue_too_short_for_its_requests_is_refused() {
     assert_eq!(size_of::<InFlight>(), 32);
 }
 #[test]
+fn both_virtio_block_ids_are_this_one_device() {
+    // QEMU's default machine reports the transitional id, whose modern
+    // capability windows are the same structure this transport walks.
+    assert_eq!(DEVICE, 0x1042);
+    assert_eq!(DEVICE_TRANSITIONAL, 0x1001);
+    assert_eq!(VENDOR, 0x1af4);
+    // The class is what the id alone does not say: mass storage, other.
+    assert_eq!(CLASS, 0x0100);
+}
+
+#[test]
 fn the_function_list_reports_only_the_entries_its_walk_found() {
     let mut list = heapless_functions::List {
         functions: [0x100, 0x108, 0x200, 0, 0, 0, 0, 0],
