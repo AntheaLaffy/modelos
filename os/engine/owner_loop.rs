@@ -469,7 +469,7 @@ pub fn post_rotating(
 /// still applies.
 ///
 /// This is the owner's half of item 11. The device side - a runlist that
-/// actually preempts a running Step - is `os/dev/gpu/runlist.rs`; here the
+/// actually preempts a running Step - is `os/gpu/runlist.rs`; here the
 /// owner only decides who asks first, which is all a stepped, single-threaded
 /// owner can do about priority. `rank` answers the runlist index of a
 /// candidate's channel, or `None` when it has no runlist (the captured path,

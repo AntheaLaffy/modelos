@@ -6,7 +6,7 @@ ROOT=Path(__file__).resolve().parents[2]
 def library(directory):
     directory=Path(directory)
     source=directory/"checkpoint-host.rs";archive=directory/"checkpoint-host.a"
-    source.write_text('#[path="'+str(ROOT/"os/mem/state/mod.rs")+'"] mod state;\n')
+    source.write_text('#[path="'+str(ROOT/"os/memory/state/mod.rs")+'"] mod state;\n')
     subprocess.run(["rustc","--edition=2021","--crate-type=staticlib","-C","opt-level=1",
                     str(source),"-o",str(archive)],check=True)
     return str(archive)
@@ -16,5 +16,5 @@ def placement_object(directory):
     target=Path(directory)/"placement.o"
     subprocess.run(["rustc","--edition=2021","--crate-type=lib","--emit=obj",
                     "-C","opt-level=1","-C","panic=abort",
-                    str(ROOT/"os/mem/placement/tests/host.rs"),"-o",str(target)],check=True)
+                    str(ROOT/"os/memory/placement/tests/host.rs"),"-o",str(target)],check=True)
     return str(target)

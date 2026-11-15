@@ -54,7 +54,7 @@ fn main(){
   println!("BOOT_RAM_GEOMETRY guest_gib={} largest_upper_bound={} weights={} no_guest=1",guest,largest,weights);
  }
 }
-'''.replace('MEMORY',str(repo/'os/mem/mod.rs'))
+'''.replace('MEMORY',str(repo/'os/memory/mod.rs'))
             program.write_text(code)
             subprocess.run(['rustc','--edition=2021','-O',str(program),'-o',str(root/'check')],check=True,capture_output=True,text=True)
             result=subprocess.run([str(root/'check')],check=True,capture_output=True,text=True)

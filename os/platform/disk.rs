@@ -2,7 +2,7 @@
 //! The boot's own disk: PCI function to a polled NVMe queue, and that queue
 //! as the `ImageSource` the `image_metadata` stage reads.
 //!
-//! `os/dev/disk` owns the controller state machine, the queues and the block
+//! `os/disk` owns the controller state machine, the queues and the block
 //! queue; this module owns only what a boot must do before any of it exists:
 //! find the function, map BAR0 and hand the controller its DMA objects.
 //! Startup advances once per existing owner pass, retaining pending resources. Nothing here is a second driver: every register access

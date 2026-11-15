@@ -94,14 +94,14 @@ Cleanup list from the 12 UTC review, by owner. It comes after item 2, except pur
   - `engine/model/` into `models/qwen3`, with the 11 `vllm_*.rs` files named by function;
   - dependency direction: 7 `os/dev` files take their types from `os/resources`; `execution.rs`, `program/flag.rs` and `mem/prefix/snapshot.rs` stop using `engine`; `os/resources` is recorded in `docs/engineering.md`.
 - **`flash`:**
-  - one CPU worker (`worker.rs`, `mailbox.rs` and the `Mailbox` in `processor.rs`), using UMWAIT where it uses `hlt` today;
-  - one owner-loop file (`sched.rs`, `turn.rs` and `drive.rs` into `owner_loop.rs`), with `serve`, `drain` and `admit_ready` moved into `os/server`;
+  - ~~one CPU worker (`worker.rs`, `mailbox.rs` and the `Mailbox` in `processor.rs`), using UMWAIT where it uses `hlt` today~~ (one worker and one idle policy, `m104`; proven in `jobs/mailbox-wait-r1`);
+  - ~~one owner-loop file (`sched.rs`, `turn.rs` and `drive.rs` into `owner_loop.rs`), with `serve`, `drain` and `admit_ready` moved into `os/server`~~ (one file; the stage is `os/server/stage.rs`, `m103`; `jobs/stage-move-r1`);
   - one Step representation (`gpu-step/step.rs`);
   - the C ABI in rows (5) and inputs (2), and the five `_of` policy entries;
-  - the glob re-export and `#[path]` renames in `lib.rs`, `request_rows`, and the `#[path]` include of `tests/net.rs`;
-  - `platform/{nic,net,net/stack,pci}.rs` into `os/dev/nic`;
+  - ~~the glob re-export and `#[path]` renames in `lib.rs`, `request_rows`, and the `#[path]` include of `tests/net.rs`~~ (`m111`, `m112`: names re-exported, `tests/net.rs` is `os/net/stack_tests.rs`, and no `#[path]` remains in `lib.rs`; `os/dev` is empty and deleted, `os/{nic,net,pci,disk,gpu,memory}` are plain modules);
+  - ~~`platform/{nic,net,net/stack,pci}.rs` into `os/dev`~~ (`m113`: `os::nic`, `os::net`, `os::pci`; `jobs/dev-move-r1` answers HTTP 200 and reads the whole body);
   - tokenizer chosen by the Image, not by name;
-  - `Layer` in `prompt.rs` into `models/flash`;
+  - ~~`Layer` in `prompt.rs` into `models/flash`~~ (`m114`: `models::flash::{Layer, Stage}`);
   - `serve/client.py`.
 
 ## Code and documents in open-source form (07:50 UTC on 11-15, quote 310)

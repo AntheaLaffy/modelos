@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! The three allocator ports the registry calls, over one object table.
 //!
-//! `os/mem` already owns the table: `ObjectMemory` holds every object's id,
+//! `os/memory` already owns the table: `ObjectMemory` holds every object's id,
 //! kind, bytes and address, and the range allocator behind it. The C envelope
 //! used to keep a second one; these are the same table reached through the
 //! three names the registry declares, so an object has exactly one owner.
 //!
-//! RAM addresses are physical, as `os/mem` documents. The registry keeps the
+//! RAM addresses are physical, as `os/memory` documents. The registry keeps the
 //! returned address as-is and maps it with the direct map itself, so no
 //! virtual translation happens here.
 
@@ -25,7 +25,7 @@ pub const RANGES: usize = 2 * OBJECTS;
 /// another table can never name one of these.
 pub const NAMESPACE: u64 = 1;
 
-/// The boot's RAM pool. `os/mem`'s allocator is single-owner, and the owner
+/// The boot's RAM pool. `os/memory`'s allocator is single-owner, and the owner
 /// loop is one core, so a `static mut` reached only from that core is the
 /// whole of its synchronization; the accessors state that.
 static mut MEMORY: ObjectMemory<OBJECTS, RANGES> = ObjectMemory::new(NAMESPACE);

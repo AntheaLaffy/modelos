@@ -9,7 +9,7 @@ pub mod entry;
 pub mod envelope;
 
 
-/// The allocator ports the registry calls, over `os/mem`'s one object table.
+/// The allocator ports the registry calls, over `os/memory`'s one object table.
 pub mod objects;
 
 /// GDT, IDT, local APIC and the AP startup sequence.

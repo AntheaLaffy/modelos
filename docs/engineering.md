@@ -20,14 +20,20 @@ Named for what each part is. Nothing is named after a lane, a milestone or a run
 |---|---|
 | `modelos` | The one entry point: `build`, `test`, `perf`, `add-model` |
 | `os/boot`, `os/platform` | UEFI entry, memory map, cores |
-| `os/dev/{gpu,nic,disk}` | Each device behind post and poll. `gpu` holds bring-up, page tables and native launch |
+| `os/{gpu,nic,net,disk,pci}` | Each device behind post and poll, one module per mechanism. `gpu` holds bring-up, page tables and native launch; `net` is the stack over `nic`; `pci` is the config space they share |
 | `os/image` | Image, Programs, activation and binding of a model at run time |
-| `os/mem` | Model objects and placement |
+| `os/memory` | Model objects and placement |
 | `os/engine` | Request, Job, Step, Op, Instance registry, scheduling |
 | `os/server` | HTTP, SSE, tokenizer host |
 | `models/<architecture>` | How one architecture's Step graph is composed |
 | `models/catalog/<model>.toml` | One model: source, tokenizer, quantization, placement defaults |
 | `kernels/` | GPU program sources and the rule that builds them |
+
+A device is behind Engine's `Device`: an admitted Op is posted once, and only
+its exact completion retires it. GPU channels, NVMe queues and NIC descriptors
+retain their actual mappings and charged metadata through completion or
+recovery; timers and queue cursors do not establish DMA drainage. No device
+chooses a model shape, a placement policy or a Request lifetime.
 | `eval/` | Load generator, baselines, tables |
 | `tests/` | `unit`, `cpu`, `gpu`, one framework |
 | `experiments/<name>/` | Anything one-off, with a short README, deleted when its result is recorded |
@@ -41,9 +47,9 @@ The operator: "代码文件夹组织和低耦合也要做, 减少无意义的代
 - **One module per function.** Each function of the system has one implementation, in one directory. When two modules do the same job, one is merged into the other and the rest is deleted in the same change.
 - **One public interface per module**, at the module's root (`mod.rs`, or one header for C kept from Linux). The module's README describes it. Other modules use only that interface, never its internal files.
 - **Dependencies point one way:**
-  - `os/engine` uses `os/image`, `os/mem` and `os/dev`;
-  - `os/image` and `os/mem` use `os/dev`;
-  - `os/dev` knows no model, Request or policy;
+  - `os/engine` uses `os/image`, `os/memory` and the device modules;
+  - `os/image` and `os/memory` use the device modules;
+  - a device module knows no model, Request or policy;
   - `os/engine/policy` reads observations and writes tables, and calls no mechanism directly.
 - **No model or engine names under `os/`.** Model facts live in `models/`. Code taken from another engine is named for what it does, not for its source.
 - **Each type has one owner module**, and every other module imports it from there.
