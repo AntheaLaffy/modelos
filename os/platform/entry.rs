@@ -175,6 +175,9 @@ mod kernel_entry {
         let mut native_image_done = false;
         let mut native_body = None;
         let mut native_body_done = false;
+        let mut native_upload = None;
+        let mut native_upload_started = false;
+        let mut native_upload_done = false;
         loop {
             if !disk_done {
                 let polled = match disk_startup.as_mut().unwrap() {
@@ -522,6 +525,81 @@ mod kernel_entry {
                         puts(c"; owners_retained\n");
                     }
                     None => {}
+                }
+            }
+            if native_body_done && !native_upload_started {
+                if let (Some(Ok(body)), Some(Ok(space)), Some(Ok(channels))) = (
+                    native_body.as_ref(),
+                    gpu_space.as_mut(),
+                    native_channels.as_mut(),
+                ) {
+                    native_upload_started = true;
+                    match channels.take_compute() {
+                        Ok(channel) => {
+                            native_upload =
+                                Some(crate::platform::native_image::upload::Upload::new(
+                                    body,
+                                    channel,
+                                    space,
+                                    envelope::role_now_ns(),
+                                ))
+                        }
+                        Err(code) => {
+                            native_upload_done = true;
+                            boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_NATIVE_UPLOAD_ERROR channel_code=");
+                            envelope::role_hex(code as u64);
+                            puts(c"; owners_retained\n");
+                        }
+                    }
+                }
+            }
+            if !native_upload_done {
+                if let (Some(upload), Some(Ok(space))) =
+                    (native_upload.as_mut(), gpu_space.as_mut())
+                {
+                    match upload {
+                        Ok(upload) => match upload.poll(space, envelope::role_now_ns()) {
+                            Ok(true) => {
+                                native_upload_done = true;
+                                puts(c"ROLE_NATIVE_UPLOAD tensors_fenced queue=");
+                                envelope::role_hex(upload.queue_id() as u64);
+                                let parts = upload.tensor_parts().unwrap();
+                                puts(c" weights_bytes=");
+                                envelope::role_hex(parts[0].source.bytes);
+                                puts(c" rotary_bytes=");
+                                envelope::role_hex(parts[1].source.bytes);
+                                puts(c"; code_kv_binding_pending\n");
+                            }
+                            Ok(false) => {}
+                            Err(code) => {
+                                native_upload_done = true;
+                                boot.fail(envelope::role_now_ns());
+                                puts(c"ROLE_NATIVE_UPLOAD_ERROR code=");
+                                envelope::role_hex(code as u64);
+                                puts(c" map_index=");
+                                envelope::role_hex(upload.map_index() as u64);
+                                if let Some(e) = upload.mmu_error() {
+                                    puts(c" mmu_code=");
+                                    envelope::role_hex(e as u64);
+                                }
+                                puts(c"; owners_retained\n");
+                            }
+                        },
+                        Err((code, upload, _channel)) => {
+                            native_upload_done = true;
+                            boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_NATIVE_UPLOAD_ERROR prepare_code=");
+                            envelope::role_hex(*code as u64);
+                            if let Some(u) = upload {
+                                if let Some(e) = u.mmu_error() {
+                                    puts(c" mmu_code=");
+                                    envelope::role_hex(e as u64);
+                                }
+                            }
+                            puts(c"; owners_retained\n");
+                        }
+                    }
                 }
             }
             let _retained_gpu_space = &gpu_space;

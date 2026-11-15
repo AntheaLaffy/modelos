@@ -66,6 +66,7 @@ pub struct Upload<'c> {
     mapped: usize,
     id: u64,
     queue: u32,
+    rm_handle: u32,
     failed: Option<Error>,
     mmu_error: Option<memory::Error>,
     done: bool,
@@ -94,6 +95,7 @@ impl<'c> Upload<'c> {
         };
         let depth = taken.channel.depth();
         let queue = taken.id;
+        let rm_handle = taken.rm_handle;
         let mut this = Self {
             parts,
             metadata: None,
@@ -110,6 +112,7 @@ impl<'c> Upload<'c> {
             mapped: 0,
             id,
             queue,
+            rm_handle,
             failed: None,
             mmu_error: None,
             done: false,
@@ -361,7 +364,7 @@ impl<'c> Upload<'c> {
             rm_handle,
             channel,
         } = self.taken.take().ok_or(Error::State)?;
-        let mut device = match GpuDevice::new(
+        let device = match GpuDevice::new(
             channel,
             &[],
             core::slice::from_raw_parts_mut(self.flights, self.depth),
@@ -378,8 +381,8 @@ impl<'c> Upload<'c> {
         };
         // Install the device before the last fallible setup so refusal retains the
         // exact channel and all potential writers; no completion is guessed.
-        device.prepare(submission)?;
         self.device = Some(device);
+        self.device.as_mut().unwrap().prepare(submission)?;
         self.step = Some(Step::new(
             self.id,
             &[Node {
@@ -439,7 +442,7 @@ impl<'c> Upload<'c> {
             return Err(Error::State);
         }
         let device = self.device.take().ok_or(Error::State)?;
-        let rm_handle = 0;
+        let rm_handle = self.rm_handle;
         match device.into_channel() {
             Ok(channel) => Ok(Taken {
                 id: self.queue,
