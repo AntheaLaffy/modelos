@@ -469,6 +469,7 @@ pub struct Executor<'a, H: Hardware> {
     timer: Option<u64>,
     clock_pair: Option<(u64, u64)>,
     domain: Trace,
+    topology: super::topology::Trace,
     next_sequence: u32,
 }
 impl<'a, H: Hardware> Executor<'a, H> {
@@ -523,6 +524,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
             timer: None,
             clock_pair: None,
             domain: Trace::default(),
+            topology: super::topology::Trace::default(),
             next_sequence: 1,
         })
     }
@@ -622,6 +624,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
                 }
                 if a == 0x25 {
                     self.domain.request(frame);
+                    self.topology.request(frame)?;
                     if payload_len >= 32 {
                         self.next_sequence = self.next_sequence.max(
                             w32(frame.payload(), 24)
@@ -643,6 +646,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
                     return Err(Error::Invalid);
                 }
                 self.domain.reply(&self.rx[..received.bytes]);
+                self.topology.reply(&self.rx[..received.bytes])?;
                 true
             }
             6 => {
@@ -799,6 +803,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
             copy: self.copy,
             ring: self.ring,
             next_sequence: self.next_sequence,
+            compute: self.topology.compute(),
         })
     }
     /// Recover original resources only after actual firmware/GPU DMA quiescence.
@@ -850,6 +855,7 @@ impl<H: Hardware> Device for Executor<'_, H> {
 /// Completed original bootstrap, retaining all actual hardware and scratch.
 /// It gives no model Ready or Version grant and does not release the GSP ring.
 pub struct Booted<'a, H: Hardware> {
+    compute: Option<super::topology::Compute>,
     hardware: H,
     program: Program<'a>,
     tx: &'a mut [u8],
@@ -859,6 +865,9 @@ pub struct Booted<'a, H: Hardware> {
     next_sequence: u32,
 }
 impl<'a, H: Hardware> Booted<'a, H> {
+    /// Exact geometry from the already acknowledged static-GR control, if present.
+    pub fn compute(&self) -> Result<super::topology::Compute> { self.compute.ok_or(Error::Missing) }
+
     /// Live acknowledged private domain that matched the original expectation.
     pub fn domain(&self) -> Domain {
         self.program.domain
@@ -1028,6 +1037,7 @@ mod schedule_tests {
         let [tx, rx, copy] = &mut *scratch;
         Booted {
             hardware,
+            compute: None,
             program: Program {
                 tape: &[],
                 contexts: Contexts {

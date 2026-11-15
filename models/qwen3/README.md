@@ -10,7 +10,8 @@ and scheduling; no model-specific execution loop lives here.
 Forward data from actual normalized Work and original layer/KV addresses.
 Attention retains its compiled eight-partition stride even when the numerical
 configuration selects fewer partitions. Norm arguments follow the admitted
-original Entry parameter ABI. An occupancy budget is not a hardware SM count.
+original Entry parameter ABI. Original library and attention recipes use the acknowledged live GPU compute
+geometry. CPU command fixtures explicitly supply simulated geometry.
 
 The module depends on Image facts and the common GPU Program/Mapping ports.
 The activation owner retains code, weights, state, scratch and every command

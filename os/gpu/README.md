@@ -107,3 +107,9 @@ message_queue_cpu.c publish those declared parameters in the same whole TX
 page. Domain validation reads only that bounded declared typed extent from
 ACTUALLY posted Frame bytes; it neither truncates parameters to the logical
 header nor treats arbitrary padding as a grant. Original framing is unchanged.
+
+`bootstrap::topology` correlates the original already posted static-GR control
+with its actual successful GSP response. Its checked TPC/SM product stays with
+the completed Booted owner and inherited Channels; no captured count, new RPC
+or independent transport supplies a hardware fact. CPU fixtures simulate this
+reply and cannot qualify live geometry.

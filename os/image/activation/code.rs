@@ -75,6 +75,7 @@ pub struct Code<'c> {
     queue: u32,
     instance: u64,
     rm_handle: u32,
+    compute: Option<crate::gpu::bootstrap::topology::Compute>,
     taken: Option<Taken<'c>>,
     device: Option<GpuDevice<'static, 'c>>,
     step: Option<Step<'static, 1, 0>>,
@@ -115,6 +116,7 @@ impl<'c> Code<'c> {
         let depth = taken.channel.depth();
         let queue = taken.id;
         let rm_handle = taken.rm_handle;
+        let compute = taken.compute;
         let mut code = Self {
             metadata: None,
             source: None,
@@ -134,6 +136,7 @@ impl<'c> Code<'c> {
             queue,
             instance: body.instance(),
             rm_handle,
+            compute,
             taken: Some(taken),
             device: None,
             step: None,
@@ -443,6 +446,7 @@ impl<'c> Code<'c> {
         let Taken {
             id,
             rm_handle,
+            compute,
             channel,
         } = self.taken.take().ok_or(Error::State)?;
         let device = match GpuDevice::new(
@@ -455,6 +459,7 @@ impl<'c> Code<'c> {
                 self.taken = Some(Taken {
                     id,
                     rm_handle,
+                    compute,
                     channel,
                 });
                 return Err(e);
@@ -530,6 +535,7 @@ impl<'c> Code<'c> {
             Ok(channel) => Ok(Taken {
                 id: self.queue,
                 rm_handle: self.rm_handle,
+                compute: self.compute,
                 channel,
             }),
             Err(d) => {

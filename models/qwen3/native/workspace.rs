@@ -6,6 +6,9 @@ use super::{
     model::{Forward, ForwardConfig, Layer},
     Error, Result,
 };
+/// The original forward permits up to eight split-K down-projection partials.
+/// This is the retained library recipe bound, not the Image attention split cap.
+pub const DOWN_SPLITS: u32 = 8;
 use crate::{
     models::qwen3::{program::Registry, Model},
     Work,
@@ -62,6 +65,10 @@ impl WorkspaceLayout {
         let intermediate = u64::from(f.intermediate);
         let vocab = u64::from(f.vocab);
         let partial_rows = r.checked_mul(intermediate).ok_or(Error::Bounds)?;
+        let down_partials = r
+            .checked_mul(h)
+            .and_then(|n| n.checked_mul(u64::from(DOWN_SPLITS)))
+            .ok_or(Error::Bounds)?;
         let partial_outputs = b.checked_mul(vocab).ok_or(Error::Bounds)?;
         let mut at = 0;
         let splits = take(&mut at, b, 4)?;
@@ -80,7 +87,11 @@ impl WorkspaceLayout {
             b,
             u64::from(f.query_heads) * u64::from(MAX_KV_SPLITS) * 4,
         )?;
-        let partial = take(&mut at, partial_rows.max(partial_outputs), 4)?;
+        let partial = take(
+            &mut at,
+            partial_rows.max(down_partials).max(partial_outputs),
+            4,
+        )?;
         let selected = take(&mut at, b, h * 2)?;
         let logits = take(&mut at, b, vocab * 2)?;
         let logits_f32 = take(&mut at, b, vocab * 4)?;
@@ -109,7 +120,8 @@ impl WorkspaceLayout {
     }
     /// Construct arguments for actual normalized Work. NativeInputs later
     /// writes ids/positions/causal indices from real prompt/Version ownership.
-    /// `budget` is an occupancy scheduling budget, not a physical SM count.
+    /// `compute_units` is the actual device count; original recipes use it. CPU
+    /// command fixtures may explicitly supply simulated geometry.
     #[allow(clippy::too_many_arguments)]
     pub fn forward<'a>(
         &self,
@@ -121,7 +133,7 @@ impl WorkspaceLayout {
         phase: u32,
         leading: u32,
         kv_slots: u32,
-        budget: u32,
+        compute_units: u32,
         norm_abi: u32,
         last: &mut [u32],
     ) -> Result<Forward<'a>> {
@@ -132,7 +144,7 @@ impl WorkspaceLayout {
             || work.len() > self.outputs as usize
             || last.len() != work.len()
             || phase > 1
-            || budget == 0
+            || compute_units == 0
             || kv_slots == 0
             || kv_slots > f.kv_slots
             || base == 0
@@ -171,8 +183,8 @@ impl WorkspaceLayout {
             config: ForwardConfig {
                 rows,
                 outputs: work.len() as u32,
-                down_splits: 1,
-                device_cores: budget,
+                down_splits: DOWN_SPLITS,
+                device_cores: compute_units,
                 max_sequences: f.rows,
                 metadata_shared: model
                     .program(b"metadata")

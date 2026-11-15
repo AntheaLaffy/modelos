@@ -19,3 +19,7 @@ interface cleanup, not a claim that all model formats are already activated.
 Use the kernel-feature compile and scoped native/Graph load tests. The retained
 `native-model-r10` receipt qualifies the pre-relocation0.6B case only; no healthy
 GPU request is repeated for this module move.
+
+The same inherited Channel carries live static-GR compute geometry through
+all stage handoffs and refusals. Acceptance requires it for the original
+attention/linear recipes; a missing reply has no guessed hardware fallback.

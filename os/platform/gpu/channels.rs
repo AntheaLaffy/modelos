@@ -25,6 +25,7 @@ struct Slot<'a> {
 /// Drop never releases DMA, MMIO, FIFO metadata or the bootstrap claim.
 #[must_use = "Retain original channels and backing through last work or actual reset"]
 pub struct Channels<'a> {
+    compute: Option<crate::gpu::bootstrap::topology::Compute>,
     metadata: RamBuffer,
     slots: *mut Slot<'a>,
     count: usize,
@@ -36,6 +37,8 @@ pub struct Channels<'a> {
 pub struct Taken<'a> {
     pub id: u32,
     pub rm_handle: u32,
+    /// Live geometry of the same boot device, absent if no static control replied.
+    pub compute: Option<crate::gpu::bootstrap::topology::Compute>,
     pub channel: Channel<'a>,
 }
 impl<'a> Channels<'a> {
@@ -62,6 +65,7 @@ impl<'a> Channels<'a> {
         }
         let mut owner = Self {
             metadata,
+            compute: restore.booted().and_then(|b| b.compute().ok()),
             slots,
             count,
             failed: None,
@@ -134,6 +138,7 @@ impl<'a> Channels<'a> {
         Ok(Taken {
             id,
             rm_handle,
+            compute: self.compute,
             channel,
         })
     }

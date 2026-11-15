@@ -31,8 +31,6 @@ use core::{
 
 // Format roles: descriptors, push/signal and native model scratch.
 const MAPS: usize = 3;
-// An occupancy budget for initial functional execution, NOT a physical SM count.
-const SCHEDULING_BUDGET: u32 = 1;
 struct Slot {
     object: Option<ObjectId>,
     reservation: Option<Reservation>,
@@ -67,6 +65,7 @@ pub struct Acceptance {
     refs: *mut &'static Mapping,
     flights: *mut Flight,
     depth: usize,
+    compute_units: u32,
     mapped: usize,
     upstream: &'static [&'static Mapping],
     layout: StagingLayout,
@@ -101,6 +100,7 @@ impl Acceptance {
         let workspace =
             WorkspaceLayout::for_model(resources.model()).map_err(|_| (Error::Invalid, None))?;
         let depth = resources.channel_depth();
+        let compute_units = resources.compute_units().map_err(|e| (e, None))?;
         let mut this = Self {
             metadata: None,
             arenas: [None, None, None],
@@ -108,6 +108,7 @@ impl Acceptance {
             refs: ptr::null_mut(),
             flights: ptr::null_mut(),
             depth,
+            compute_units,
             mapped: 0,
             upstream,
             layout,
@@ -373,13 +374,14 @@ impl Acceptance {
                 resources.model().facts().batch as usize,
             ),
             resources.kv_slots(),
-            SCHEDULING_BUDGET,
+            self.compute_units,
         )?;
         let readback = resources.take_readback()?;
         let inputs = resources.take_inputs()?;
         let Taken {
             id,
             rm_handle,
+            compute,
             channel,
         } = resources.take_channel()?;
         let binding = match Binding::after_activation(
@@ -399,6 +401,7 @@ impl Acceptance {
                 self.refused_channel = Some(Taken {
                     id,
                     rm_handle,
+                    compute,
                     channel,
                 });
                 return Err(e);
@@ -431,6 +434,8 @@ impl Acceptance {
         self.layout
     }
     /// Logical scratch extent covered by this activation's actual Mapping.
+    /// Actual live GSP compute count used by the original library recipes.
+    pub fn compute_units(&self) -> u32 { self.compute_units }
     pub fn workspace_bytes(&self) -> u64 {
         self.workspace.bytes
     }

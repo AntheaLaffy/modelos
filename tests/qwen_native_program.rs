@@ -602,10 +602,12 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
         .unwrap();
     let generated_forward = UnsafeCell::new(None);
     let mut generated_last = vec![0;facts.batch as usize];
+    // Synthetic geometry exercises the owner port; this is not a live SM count.
+    let simulated_compute_units = 11;
     let binding = if automatic {
         let rounds = unsafe { modelos_core::models::qwen3::execution::NativeRounds::after_mapping(
             &model, registry, MappedRange::new(&work_map,0,work_map.bytes()).unwrap(),
-            &layers, &native_inputs, &generated_forward, &mut generated_last, kv_slots as u32, 1) }.unwrap();
+            &layers, &native_inputs, &generated_forward, &mut generated_last, kv_slots as u32, simulated_compute_units) }.unwrap();
         binding.with_native_rounds(rounds).ok().unwrap()
     } else { binding };
     let round = modelos_core::models::qwen3::execution::Round {
@@ -625,7 +627,8 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
     if automatic {
         model_owner::drive_automatic(binding,image,round,&signal,&token_cells);
         let f=unsafe{(&*generated_forward.get()).as_ref().unwrap()};
-        assert_eq!((f.rows,f.outputs,f.phase,f.decode_rows,f.device_cores),(1,1,1,0,1));
+        assert_eq!((f.rows,f.outputs,f.phase,f.decode_rows,f.device_cores),(1,1,1,0,simulated_compute_units));
+        assert_eq!(f.down_splits, qwen3::native::workspace::DOWN_SPLITS);
         assert_eq!(f.layers.len(),facts.layers as usize);
         // The actual serializer consumed generated token17 at position128,
         // while the prior canonical Commit had consumed only the known prompt.

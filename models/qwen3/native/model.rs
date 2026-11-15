@@ -474,7 +474,7 @@ fn tensor_variant(role: Role) -> Option<Variant> {
     })
 }
 /// One model-independent library rule. Dimensions and core count come from
-/// the Image; max_splits bounds the owner's admitted partial workspace.
+/// the Image and actual device respectively; max_splits bounds the owner's admitted partial workspace.
 /// Score scheduled CTA waves by padded dot-product/iterator work, then charge
 /// partial writes and reduction work. It is a work estimate, not nanoseconds.
 /// Kernel tile/iterator facts are the same metadata used to build its Params.

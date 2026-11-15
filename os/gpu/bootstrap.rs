@@ -526,3 +526,6 @@ pub mod ports;
 
 /// Original hardware facts and actual PCI resource admission.
 pub mod hardware;
+
+/// Live acknowledged GPU compute geometry for original Program recipes.
+pub mod topology;

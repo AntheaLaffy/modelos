@@ -67,6 +67,7 @@ pub struct Upload<'c> {
     id: u64,
     queue: u32,
     rm_handle: u32,
+    compute: Option<crate::gpu::bootstrap::topology::Compute>,
     failed: Option<Error>,
     mmu_error: Option<memory::Error>,
     done: bool,
@@ -96,6 +97,7 @@ impl<'c> Upload<'c> {
         let depth = taken.channel.depth();
         let queue = taken.id;
         let rm_handle = taken.rm_handle;
+        let compute = taken.compute;
         let mut this = Self {
             parts,
             metadata: None,
@@ -113,6 +115,7 @@ impl<'c> Upload<'c> {
             id,
             queue,
             rm_handle,
+            compute,
             failed: None,
             mmu_error: None,
             done: false,
@@ -362,6 +365,7 @@ impl<'c> Upload<'c> {
         let Taken {
             id,
             rm_handle,
+            compute,
             channel,
         } = self.taken.take().ok_or(Error::State)?;
         let device = match GpuDevice::new(
@@ -374,6 +378,7 @@ impl<'c> Upload<'c> {
                 self.taken = Some(Taken {
                     id,
                     rm_handle,
+                    compute,
                     channel,
                 });
                 return Err(e);
@@ -443,10 +448,12 @@ impl<'c> Upload<'c> {
         }
         let device = self.device.take().ok_or(Error::State)?;
         let rm_handle = self.rm_handle;
+        let compute = self.compute;
         match device.into_channel() {
             Ok(channel) => Ok(Taken {
                 id: self.queue,
                 rm_handle,
+                compute,
                 channel,
             }),
             Err(d) => {

@@ -112,6 +112,7 @@ pub struct Resources<'c> {
     instance: u64,
     queue: u32,
     rm_handle: u32,
+    compute: Option<crate::gpu::bootstrap::topology::Compute>,
     mapped: usize,
     taken: Option<Taken<'c>>,
     device: Option<GpuDevice<'static, 'c>>,
@@ -203,6 +204,7 @@ impl<'c> Resources<'c> {
         let depth = taken.channel.depth();
         let queue = taken.id;
         let rm_handle = taken.rm_handle;
+        let compute = taken.compute;
         let mut this = Self {
             metadata: None,
             templates: None,
@@ -243,6 +245,7 @@ impl<'c> Resources<'c> {
             instance,
             queue,
             rm_handle,
+            compute,
             mapped: 0,
             taken: Some(taken),
             device: None,
@@ -731,6 +734,7 @@ impl<'c> Resources<'c> {
         let Taken {
             id,
             rm_handle,
+            compute,
             channel,
         } = self.taken.take().ok_or(Error::State)?;
         let device = match GpuDevice::new(
@@ -743,6 +747,7 @@ impl<'c> Resources<'c> {
                 self.taken = Some(Taken {
                     id,
                     rm_handle,
+                    compute,
                     channel,
                 });
                 return Err(e);
@@ -847,6 +852,10 @@ impl<'c> Resources<'c> {
         (self.mapped, self.mmu_error, self.entry_error)
     }
     /// Actual inherited FIFO depth, used only for retained Flight records.
+    /// Live static-GR geometry retained with this exact inherited Channel.
+    pub fn compute_units(&self) -> Result<u32> {
+        self.compute.map(|c| c.units()).ok_or(Error::State)
+    }
     pub fn channel_depth(&self) -> usize { self.depth }
     /// Only actual complete work permits handing the same channel forward.
     pub fn take_channel(&mut self) -> Result<Taken<'c>> {
@@ -858,6 +867,7 @@ impl<'c> Resources<'c> {
             Ok(channel) => Ok(Taken {
                 id: self.queue,
                 rm_handle: self.rm_handle,
+                compute: self.compute,
                 channel,
             }),
             Err(d) => {

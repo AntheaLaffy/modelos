@@ -755,6 +755,9 @@ fn original_full_control_flow_and_domain_transcript_execute_only_with_simulated_
     assert_eq!(s.status(), Status::Complete);
     let boot = ex.finish(&s, 0, 0).ok().unwrap();
     assert_eq!(boot.contexts().len(), 4);
+    // Values of THIS retained capture's static-GR reply, not a live GPU claim.
+    let geometry = boot.compute().unwrap();
+    assert_eq!((geometry.tpcs(), geometry.sms_per_tpc(), geometry.units()), (85, 2, 170));
     let (h, _, _, _) = boot.into_parts();
     assert!(h.reads.is_empty());
     assert!(mock.0.borrow().reply.is_empty());

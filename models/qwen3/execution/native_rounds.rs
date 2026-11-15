@@ -20,7 +20,7 @@ pub struct NativeRounds<'a> {
     last: *mut u32,
     count: usize,
     kv_slots: u32,
-    budget: u32,
+    compute_units: u32,
     norm_abi: u32,
 }
 impl<'a> NativeRounds<'a> {
@@ -42,7 +42,7 @@ impl<'a> NativeRounds<'a> {
         slot: &'a UnsafeCell<Option<Forward<'a>>>,
         last: &'a mut [u32],
         kv_slots: u32,
-        budget: u32,
+        compute_units: u32,
     ) -> Result<Self> {
         let layout = WorkspaceLayout::for_model(model).map_err(|_| Error::Invalid)?;
         if workspace.bytes() < layout.bytes
@@ -51,7 +51,7 @@ impl<'a> NativeRounds<'a> {
             || last.len() < model.facts().batch as usize
             || kv_slots == 0
             || kv_slots > model.facts().kv_slots
-            || budget == 0
+            || compute_units == 0
             || (&*slot.get()).is_some()
         {
             return Err(Error::Invalid);
@@ -66,7 +66,7 @@ impl<'a> NativeRounds<'a> {
             last: last.as_mut_ptr(),
             count: last.len(),
             kv_slots,
-            budget,
+            compute_units,
             norm_abi: workspace::norm_abi(registry).map_err(|_| Error::Invalid)?,
         })
     }
@@ -112,7 +112,7 @@ impl<'a> NativeRounds<'a> {
                 u32::from(phase == Phase::Decode),
                 if extend { leading } else { 0 },
                 self.kv_slots,
-                self.budget,
+                self.compute_units,
                 self.norm_abi,
                 last,
             )
