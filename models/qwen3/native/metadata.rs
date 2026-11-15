@@ -174,6 +174,30 @@ impl Layout {
         let indptr_count = requests
             .checked_add(1 + u32::from(decode_rows != 0 && extend != 0))
             .ok_or(Error::Bounds)?;
+        Self::shape(rows, decode_rows, indices, indptr_count, extend)
+    }
+    /// Caller-charged upper footprint for this Image's row/Request limits and
+    /// one actual private KV pool. It emits no Work, layout or token data.
+    pub fn capacity(rows: u32, requests: u32, indices: u32) -> Result<u64> {
+        if rows == 0 || requests == 0 {
+            return Err(Error::Invalid);
+        }
+        Ok(Self::shape(
+            rows,
+            0,
+            indices,
+            requests.checked_add(2).ok_or(Error::Bounds)?,
+            requests,
+        )?
+        .bytes)
+    }
+    fn shape(
+        rows: u32,
+        decode_rows: u32,
+        indices: u32,
+        indptr_count: u32,
+        extend: u32,
+    ) -> Result<Self> {
         let mut bytes = 0u64;
         let mut place = |count: u64, width: u64| -> Result<u64> {
             let at = bytes.checked_add(15).ok_or(Error::Bounds)? & !15;

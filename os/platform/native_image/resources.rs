@@ -3,16 +3,24 @@
 //! the SAME address broker, MMU, Channel, CAB5 and whole initialization Step.
 use super::code::Code;
 use crate::{
-    engine::{Device, Node, Op, Status, Step},
+    engine::{
+        model::{Inputs, InputsLayout, NativeInputs, Readback},
+        Device, Node, Op, Status, Step,
+    },
     gpu::{
         self,
+        checkpoint::MappedRange,
         dma::{self, DmaCopy},
         entry::DriverWindows,
         execution::{Flight, GpuDevice, Key, Submission},
         launch::LocalStorage,
         page_tables::Mapping,
     },
-    memory::{self, Kind, ObjectId, Tier},
+    memory::{
+        self,
+        state::kv::{KvPool, PoolSource},
+        Kind, ObjectId, Tier,
+    },
     models::qwen3::{
         program::{activation::Uploaded, Entry, Function, Registry},
         Model,
@@ -22,7 +30,7 @@ use crate::{
             channels::Taken,
             space::{Mapped, Pending, Reservation, Space},
         },
-        objects::RamBuffer,
+        objects::{self, RamBuffer},
     },
     Error, Result,
 };
@@ -31,7 +39,11 @@ use core::{
     mem::{align_of, size_of},
     ptr,
 };
-const MAPS: usize = 4;
+// Format roles: templates, local, zero, commands, KV, owned prompt arena,
+// native causal metadata and output cells. Not a Request/model capacity.
+const MAPS: usize = 8;
+type Pool = KvPool<{ objects::RANGES }>;
+type Source = PoolSource<'static, { objects::OBJECTS }, { objects::RANGES }, { objects::RANGES }>;
 const ZERO_BYTES: u64 = 2 << 20;
 struct Slot {
     id: Option<ObjectId>,
@@ -65,6 +77,19 @@ pub struct Resources<'c> {
     templates: Option<RamBuffer>,
     zero: Option<RamBuffer>,
     command: Option<RamBuffer>,
+    input_arena: Option<RamBuffer>,
+    native_arena: Option<RamBuffer>,
+    readback_arena: Option<RamBuffer>,
+    pool: *mut Option<Pool>,
+    source: *mut Option<Source>,
+    native_inputs: *mut Option<NativeInputs<'static>>,
+    inputs: Option<Inputs<'static>>,
+    readback: Option<Readback<'static>>,
+    kv_tokens: u32,
+    kv_stride: u64,
+    kv_bytes: u64,
+    input_bytes: usize,
+    native_bytes: u64,
     windows: [Option<Reservation>; 2],
     slots: *mut Slot,
     refs: *mut &'static Mapping,
@@ -124,6 +149,37 @@ impl<'c> Resources<'c> {
         let local_thread = layout.local_bytes.max(16);
         let (_, local_bytes) =
             LocalStorage::requirements(local_thread, 512).map_err(|_| (Error::Invalid, None))?;
+        let facts = model.facts();
+        // One full private context for the first model bring-up. Slot zero is
+        // the original native sentinel; no Request reservation exists yet.
+        let kv_tokens = facts.sequence.min(facts.kv_slots.saturating_sub(1));
+        if kv_tokens == 0 {
+            return Err((Error::Capacity, None));
+        }
+        let kv_stride = (u64::from(kv_tokens) + 1)
+            .checked_mul(u64::from(facts.kv_heads))
+            .and_then(|n| n.checked_mul(u64::from(facts.head_dim)))
+            .and_then(|n| n.checked_mul(2))
+            .and_then(|n| n.checked_add(255))
+            .map(|n| n & !255)
+            .ok_or((Error::Capacity, None))?;
+        let kv_bytes = kv_stride
+            .checked_mul(2)
+            .and_then(|n| n.checked_mul(u64::from(facts.layers)))
+            .and_then(|n| n.checked_add(ZERO_BYTES - 1))
+            .map(|n| n & !(ZERO_BYTES - 1))
+            .ok_or((Error::Capacity, None))?;
+        let input_bytes = InputsLayout::new(facts.sequence, facts.batch as usize)
+            .map_err(|e| (e, None))?
+            .bytes;
+        // Across private reservations, the active index total cannot exceed
+        // the same physical pool's token capacity. No batch*context fake map.
+        let native_bytes = crate::models::qwen3::native::metadata::Layout::capacity(
+            facts.rows,
+            facts.batch,
+            kv_tokens,
+        )
+        .map_err(|_| (Error::Capacity, None))?;
         let id = code
             .completed_step()
             .map_err(|e| (e, None))?
@@ -142,6 +198,19 @@ impl<'c> Resources<'c> {
             templates: None,
             zero: None,
             command: None,
+            input_arena: None,
+            native_arena: None,
+            readback_arena: None,
+            pool: ptr::null_mut(),
+            source: ptr::null_mut(),
+            native_inputs: ptr::null_mut(),
+            inputs: None,
+            readback: None,
+            kv_tokens,
+            kv_stride,
+            kv_bytes,
+            input_bytes,
+            native_bytes,
             windows: [None, None],
             slots: ptr::null_mut(),
             refs: ptr::null_mut(),
@@ -158,7 +227,11 @@ impl<'c> Resources<'c> {
             templates_bytes,
             local_thread,
             local_bytes,
-            copy_count: local_bytes.div_ceil(ZERO_BYTES) as usize,
+            copy_count: local_bytes
+                .div_ceil(ZERO_BYTES)
+                .checked_add(kv_bytes.div_ceil(ZERO_BYTES))
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or((Error::Capacity, None))?,
             depth,
             id,
             instance,
@@ -205,6 +278,24 @@ impl<'c> Resources<'c> {
             size_of::<DmaCopy>(),
             align_of::<DmaCopy>(),
         )?;
+        let (pool, end) = region(
+            end,
+            1,
+            size_of::<Option<Pool>>(),
+            align_of::<Option<Pool>>(),
+        )?;
+        let (source, end) = region(
+            end,
+            1,
+            size_of::<Option<Source>>(),
+            align_of::<Option<Source>>(),
+        )?;
+        let (native, end) = region(
+            end,
+            1,
+            size_of::<Option<NativeInputs>>(),
+            align_of::<Option<NativeInputs>>(),
+        )?;
         self.metadata = Some(
             RamBuffer::allocate(
                 4,
@@ -223,6 +314,12 @@ impl<'c> Resources<'c> {
         self.functions = base.add(functions).cast();
         self.flights = base.add(flights).cast();
         self.copies = base.add(copies).cast();
+        self.pool = base.add(pool).cast();
+        self.pool.write(None);
+        self.source = base.add(source).cast();
+        self.source.write(None);
+        self.native_inputs = base.add(native).cast();
+        self.native_inputs.write(None);
         for i in 0..MAPS {
             self.slots.add(i).write(Slot {
                 id: None,
@@ -268,8 +365,61 @@ impl<'c> Resources<'c> {
         )?;
         self.command =
             Some(RamBuffer::allocate(4, command_bytes, 4096).map_err(|_| Error::Capacity)?);
+        let input_backing = self
+            .input_bytes
+            .checked_add(ZERO_BYTES as usize - 1)
+            .map(|n| n & !(ZERO_BYTES as usize - 1))
+            .ok_or(Error::Capacity)?;
+        self.input_arena = Some(
+            RamBuffer::allocate(4, input_backing as u64, ZERO_BYTES)
+                .map_err(|_| Error::Capacity)?,
+        );
+        let native_backing = self
+            .native_bytes
+            .checked_add(ZERO_BYTES - 1)
+            .map(|n| n & !(ZERO_BYTES - 1))
+            .ok_or(Error::Capacity)?;
+        self.native_arena =
+            Some(RamBuffer::allocate(4, native_backing, ZERO_BYTES).map_err(|_| Error::Capacity)?);
+        self.readback_arena = Some(
+            RamBuffer::allocate(4, page(u64::from(self.model.facts().batch) * 8)?, 4096)
+                .map_err(|_| Error::Capacity)?,
+        );
+        ptr::write_bytes(
+            self.input_arena.as_ref().unwrap().pointer(),
+            0,
+            self.input_bytes,
+        );
+        ptr::write_bytes(
+            self.native_arena.as_ref().unwrap().pointer(),
+            0,
+            self.native_bytes as usize,
+        );
+        for i in 0..self.model.facts().batch as usize {
+            self.readback_arena
+                .as_ref()
+                .unwrap()
+                .pointer()
+                .cast::<i64>()
+                .add(i)
+                .write(-1);
+        }
+        let pool = objects::with_memory(|m| {
+            Pool::allocate(m, Tier::Vram, self.kv_bytes, ZERO_BYTES, self.kv_tokens, 1)
+        })
+        .map_err(|e| {
+            self.mmu_error = Some(e);
+            Error::Capacity
+        })?;
+        self.pool.write(Some(pool));
         for i in 0..MAPS {
-            let (id, bytes, align) = if i == 1 {
+            let (id, bytes, align) = if i == 4 {
+                (
+                    (&*self.pool).as_ref().unwrap().object(),
+                    self.kv_bytes,
+                    ZERO_BYTES,
+                )
+            } else if i == 1 {
                 let id = space
                     .allocate(Kind::Program, Tier::Vram, self.local_bytes, ZERO_BYTES)
                     .map_err(|e| {
@@ -281,12 +431,19 @@ impl<'c> Resources<'c> {
                 let ram = match i {
                     0 => self.templates.as_ref().unwrap(),
                     2 => self.zero.as_ref().unwrap(),
+                    5 => self.input_arena.as_ref().unwrap(),
+                    6 => self.native_arena.as_ref().unwrap(),
+                    7 => self.readback_arena.as_ref().unwrap(),
                     _ => self.command.as_ref().unwrap(),
                 };
                 (
                     ram.object(),
                     ram.physical().bytes,
-                    if i == 2 { ZERO_BYTES } else { 4096 },
+                    if matches!(i, 2 | 5 | 6) {
+                        ZERO_BYTES
+                    } else {
+                        4096
+                    },
                 )
             };
             let slot = &mut *self.slots.add(i);
@@ -410,6 +567,46 @@ impl<'c> Resources<'c> {
         {
             return Err(Error::Stale);
         }
+        // Only this actual whole initialization Step may expose the original
+        // KV source and initialize fresh logical Versions on later reserve.
+        let memory = objects::with_memory(|m| m as *mut _);
+        let pool: &'static mut Pool = (&mut *self.pool).as_mut().ok_or(Error::State)?;
+        let source = Source::after_pool_init(memory, pool).map_err(|e| {
+            self.mmu_error = Some(e);
+            Error::Invalid
+        })?;
+        self.source.write(Some(source));
+        let broker: &'static mut Source = (&mut *self.source).as_mut().unwrap();
+        let arena = self.input_arena.as_ref().unwrap();
+        self.inputs = Some(Inputs::after_mapping(
+            MappedRange::new(self.mapping(5)?, 0, self.input_bytes as u64)
+                .map_err(|_| Error::Invalid)?,
+            core::slice::from_raw_parts_mut(
+                arena.pointer().cast::<u64>(),
+                self.input_bytes.div_ceil(8),
+            ),
+            self.model.facts().sequence,
+            self.model.facts().batch as usize,
+            broker,
+        )?);
+        let native = self.native_arena.as_ref().unwrap();
+        self.native_inputs.write(Some(NativeInputs::after_mapping(
+            MappedRange::new(self.mapping(6)?, 0, self.native_bytes).map_err(|_| Error::Invalid)?,
+            core::slice::from_raw_parts(
+                native.pointer().cast::<UnsafeCell<u8>>(),
+                self.native_bytes as usize,
+            ),
+            self.mapping(4)?,
+        )?));
+        let readback = self.readback_arena.as_ref().unwrap();
+        self.readback = Some(Readback::after_mapping(
+            MappedRange::new(self.mapping(7)?, 0, u64::from(self.model.facts().batch) * 8)
+                .map_err(|_| Error::Invalid)?,
+            core::slice::from_raw_parts(
+                readback.pointer().cast::<UnsafeCell<i64>>(),
+                self.model.facts().batch as usize,
+            ),
+        )?);
         self.done = true;
         Ok(true)
     }
@@ -482,17 +679,24 @@ impl<'c> Resources<'c> {
             .cast::<UnsafeCell<u32>>();
         ptr::write_volatile(signal.get(), 0);
         let release = maps[own + 3].virtual_address() + signal_offset;
-        let mut offset = 0;
-        for i in 0..self.copy_count {
-            let bytes = (self.local_bytes - offset).min(ZERO_BYTES) as u32;
-            self.copies.add(i).write(DmaCopy {
-                source: maps[own + 2].virtual_address(),
-                destination: maps[own + 1].virtual_address() + offset,
-                release,
-                bytes,
-                value: 1,
-            });
-            offset += bytes as u64;
+        let mut next = 0;
+        for (index, bytes) in [(1, self.local_bytes), (4, self.kv_bytes)] {
+            let mut offset = 0;
+            while offset < bytes {
+                let count = (bytes - offset).min(ZERO_BYTES) as u32;
+                self.copies.add(next).write(DmaCopy {
+                    source: maps[own + 2].virtual_address(),
+                    destination: maps[own + index].virtual_address() + offset,
+                    release,
+                    bytes: count,
+                    value: 1,
+                });
+                offset += count as u64;
+                next += 1;
+            }
+        }
+        if next != self.copy_count {
+            return Err(Error::Stale);
         }
         let words = dma::batch(
             core::slice::from_raw_parts(self.copies, self.copy_count),
@@ -577,6 +781,45 @@ impl<'c> Resources<'c> {
             return Err(Error::State);
         }
         unsafe { Ok(core::slice::from_raw_parts(self.refs, self.own() + MAPS)) }
+    }
+    /// Move the same private prompt/Version owner once into final Binding.
+    pub fn take_inputs(&mut self) -> Result<Inputs<'static>> {
+        if !self.done || self.failed.is_some() {
+            return Err(Error::State);
+        }
+        self.inputs.take().ok_or(Error::State)
+    }
+    /// Move the real coherent output cells once into final Binding.
+    pub fn take_readback(&mut self) -> Result<Readback<'static>> {
+        if !self.done || self.failed.is_some() {
+            return Err(Error::State);
+        }
+        self.readback.take().ok_or(Error::State)
+    }
+    /// Original mutable native metadata publisher, retained in charged storage.
+    pub fn native_inputs(&self) -> Result<&'static NativeInputs<'static>> {
+        if !self.done || self.failed.is_some() {
+            return Err(Error::State);
+        }
+        unsafe { (&*self.native_inputs).as_ref().ok_or(Error::State) }
+    }
+    /// Physical rows including native slot-zero, within the Image's own limit.
+    pub fn kv_slots(&self) -> u32 {
+        self.kv_tokens + 1
+    }
+    /// Same actual per-layer K/V backing ranges, never a synthetic slot map.
+    pub fn kv_layer(&self, layer: u32) -> Result<(u64, u64)> {
+        if !self.done || layer >= self.model.facts().layers {
+            return Err(Error::State);
+        }
+        unsafe {
+            let base = self.mapping(4)?.virtual_address() + u64::from(layer) * 2 * self.kv_stride;
+            Ok((base, base + self.kv_stride))
+        }
+    }
+    /// Exact charged KV bytes, not a completed Request or prefix claim.
+    pub fn kv_bytes(&self) -> u64 {
+        self.kv_bytes
     }
     /// Same logical Core registry Instance, retained from the one Image reader.
     pub fn instance(&self) -> u64 {
