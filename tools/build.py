@@ -103,19 +103,27 @@ def main():
     a=p.parse_args();build=a.out.resolve()
     if build!=paths["build"].resolve():
         raise ValueError("This Workspace has one canonical build directory")
-    spec=json.loads(a.inputs.read_text())
-    rows,tokenizer,text=native_images(spec)
-    graphs=graph_images(spec,rows)
-    if a.dry_run:
-        print(json.dumps(dict(scope="runtime-archive" if a.runtime_only else "system",
-            output=str(build),command=commands(build),models=[r["disk"] for r in rows],graphs=graphs),indent=2))
-        return
     build.mkdir(parents=True,exist_ok=True)
     # The public builder owns both locks. Callers do not hold another EX lease
     # around this process; readers retain both SH leases while using artifacts.
     with ExitStack() as held:
         for path in [build.with_name(build.name+".lock"),build/".build.lock"]:
-            f=held.enter_context(path.open("a"));fcntl.flock(f,fcntl.LOCK_EX)
+            f=held.enter_context(path.open("a"));fcntl.flock(f,fcntl.LOCK_SH if a.dry_run else fcntl.LOCK_EX)
+        spec=json.loads(a.inputs.read_text())
+        rows,tokenizer,text=native_images(spec)
+        graphs=graph_images(spec,rows)
+        if a.dry_run:
+            print(json.dumps(dict(scope="runtime-archive" if a.runtime_only else "system",
+                output=str(build),command=commands(build),models=[r["disk"] for r in rows],graphs=graphs),indent=2))
+            return
+        old_receipt=build/"build-done.json"
+        if old_receipt.exists():
+            prior=json.loads(old_receipt.read_text())
+            history=paths["state"]/"evidence/build-receipts"
+            history.mkdir(parents=True,exist_ok=True)
+            saved=history/(str(prior.get("repo","unknown"))+".json")
+            if not saved.exists():saved.write_bytes(old_receipt.read_bytes())
+            old_receipt.unlink()
         receipt=build/"runtime-build.json"
         identity=source_identity(ROOT)
         env=dict(os.environ,CARGO_TARGET_DIR=str(build/"cargo"),RUSTC_BOOTSTRAP="1",
@@ -137,8 +145,6 @@ def main():
         publish(receipt,record)
         if a.runtime_only:
             print(json.dumps(record,indent=2));return
-        # An old successful kernel receipt must not qualify new runtime bytes.
-        (build/"build-done.json").unlink(missing_ok=True)
         linux=paths["sources"]/"linux"
         makefile=linux/"init/modelos_role/Makefile"
         original=makefile.read_bytes()
