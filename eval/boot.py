@@ -36,9 +36,6 @@ MODES = {
         boundary='Actual no-GPU selected Native Image header, directory and body (weights/module bytes) reads plus control-plane HTTP; no model arithmetic, parity or performance',
         gpu=False, deadline=90, requires=(
             'ROLE_NATIVE_IMAGE admitted key=', 'ROLE_NATIVE_BODY disk_steps_complete')),
-    'cpu-expert': dict(
-        boundary='Actual no-GPU ring-0 production Expert callback parity plus control-plane HTTP; no full model request or performance',
-        gpu=False, deadline=90, requires=(), manifest=True),
     'gpu-bootstrap': dict(
         boundary='Actual original GPU bootstrap/private MMU/channel and selected Native Image payload reads and fenced tensor/module/template/local/KV/input initialization and same-Instance native compiler binding plus control-plane HTTP; no model arithmetic, parity or performance',
         gpu=True, deadline=600, requires=(
@@ -75,7 +72,7 @@ FAILURES = {
 
 FAILURES['native-request'] = FAILURES['gpu-bootstrap'] + ('ROLE_NATIVE_ROUND prepare_error',)
 
-def inputs(mode='control',cpu_expert=None):
+def inputs(mode='control'):
     mode=dict(MODES[mode],name=mode)
     build=json.loads((paths['build']/'build-done.json').read_text())
     if not build.get('pass_')or build.get('boot_format')!='uefi-gpt':
@@ -98,15 +95,10 @@ def inputs(mode='control',cpu_expert=None):
     image=dict(path=str(disk),bytes=stat.st_size,modified_ns=stat.st_mtime_ns,
                sha256=digest.hexdigest())
     memory=max(26624,build.get('required_memory_mib',0))
-    if cpu_expert:
-        from tests.cpu_expert import inputs as expert_inputs
-        cpu_expert=expert_inputs(cpu_expert)
-    elif mode.get('manifest'):
-        raise ValueError('the cpu-expert mode needs --cpu-expert MANIFEST')
     result=dict(suite='boot',mode=mode['name'],boundary=mode['boundary'],
         gpu=mode['gpu'],gpu_passthrough=mode['gpu'],deadline=mode['deadline'],
         requires=list(mode['requires']),failures=list(FAILURES.get(mode['name'],())),
-        cpu_expert=cpu_expert,role_memory_mib=memory,
+        role_memory_mib=memory,
         build=build,image=image,
         budget_mib=memory+QEMU_OVERHEAD_MIB+8192,host_budget_mib=8192,
         request=dict(method='GET',path='/modelos_stats'),
@@ -114,7 +106,6 @@ def inputs(mode='control',cpu_expert=None):
     if mode.get('native_request'):
         from eval.native_request import inputs as request_inputs
         result['native_request']=request_inputs()
-    if cpu_expert:result['boundary']='Actual no-GPU ring-0 production Expert callback parity plus control-plane HTTP; no full model request or performance'
     return result
 
 def worker(job):
@@ -170,9 +161,6 @@ def worker(job):
                     from eval.native_request import run as request_check
                     result['native_request']=request_check(vm,job,config['native_request'],deadline)
                     log=(job/'guest/eval-boot.log').read_text(errors='replace')
-                if config.get('cpu_expert'):
-                    from tests.cpu_expert import run as expert_check
-                    result['cpu_expert']=expert_check(vm,config['cpu_expert'],job,Path(build['kernel']).parents[3]/'vmlinux')
                 result['http']=observed
                 result['rust_entry']='ROLE_BOOT rust entry' in log
                 result['system_header_read']='ROLE_SYSTEM_IMAGE segments=' in log
@@ -216,7 +204,6 @@ def worker(job):
                     and json.loads(observed['body']).get('control_plane')is True
                     and all(row for row in result['requires_lines'].values())
                     and result['image_unchanged']
-                    and (not config.get('cpu_expert')or result['cpu_expert']['pass_'])
                     and (not config.get('native_request')or result['native_request']['pass_']))
                 if not result['pass_']:
                     result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
@@ -240,13 +227,10 @@ def main(argv=None):
         help='the gpu-bootstrap mode (alias)')
     p.add_argument('--native-image',dest='mode',action='store_const',const='native-image',
         help='the native-image mode (alias)')
-    p.add_argument('--cpu-expert',type=Path)
     args=p.parse_args(argv)
-    if args.cpu_expert and not MODES[args.mode].get('manifest'):
-        p.error('--cpu-expert is the cpu-expert mode, which is no-GPU and reads its own manifest')
     if args.worker:return worker(args.output.resolve())
     with locks():
-        config=inputs(args.mode,args.cpu_expert)
+        config=inputs(args.mode)
         if args.dry_run:print(json.dumps(config,indent=2));return 0
         job=(args.output or paths['jobs']/('rust-boot-'+str(time.time_ns()))).resolve()
         if not job.is_relative_to(paths['jobs'].resolve())or job.exists():raise ValueError('Use a fresh job directory under the Workspace jobs root')

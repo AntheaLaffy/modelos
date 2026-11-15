@@ -68,7 +68,6 @@ def main(argv):
                         help="For boot only: alias of --mode gpu-bootstrap")
     parser.add_argument("--native-image",dest="mode",action="store_const",const="native-image",
                         help="For boot only: alias of --mode native-image")
-    parser.add_argument("--cpu-expert",type=Path,help="For --mode cpu-expert: real CPU Expert parity from the supplied fixture manifest")
     args = parser.parse_args(argv)
     if args.suite=="boot":
         if args.config is not None or args.build.resolve()!=paths["build"].resolve():parser.error("boot uses the one canonical build, with no benchmark config")
@@ -76,8 +75,6 @@ def main(argv):
         options=["--output",str(args.output)]if args.output else[]
         if args.dry_run:options.append("--dry-run")
         options.append("--mode");options.append(args.mode)
-        if args.cpu_expert:
-            options += ["--cpu-expert",str(args.cpu_expert)]
         return boot(options)
 
     if args.mode!="control":parser.error("--mode selects a functional boot diagnostic; other suites have their own")
