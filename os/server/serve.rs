@@ -172,6 +172,66 @@ pub fn frame(event: &Event, text: &[u8], out: &mut [u8]) -> Option<usize> {
     event::event(text, out)
 }
 
+/// Write every event a streaming connection has to send, then let the
+/// transport send what it buffered.
+///
+/// A connection that reaches `Stream` was admitted, so its SSE head has not
+/// been written yet: it goes first, once, and the connection remembers it by
+/// moving to `Response` when its terminal event leaves. `text` returns the
+/// bytes a token is written as; a token with no text yet writes an empty data
+/// frame, which is what the protocol allows between the head and the first
+/// token.
+///
+/// Returns how many bytes left.
+pub fn drain(
+    t: &mut (impl Transport + Flush),
+    connections: &mut [Connection],
+    events: &[Option<Event>],
+    output: &mut [u8],
+    mut text: impl FnMut(&Event, &mut [u8]) -> Option<usize>,
+) -> Result<usize> {
+    let mut written = 0;
+    for index in 0..connections.len() {
+        let connection = &mut connections[index];
+        if !connection.used || connection.phase != Phase::Stream {
+            continue;
+        }
+        if !connection.served {
+            written += t.write(index as u32, http::SSE_HEAD)?;
+            connection.served = true;
+        }
+        // The token's text and the whole frame are separate regions of the
+        // caller's buffer, so framing never reads what it is writing.
+        let (piece_at, frame_at) = output.split_at_mut(TEXT_BYTES);
+        for event in events.iter().flatten() {
+            if event.session != connection.session || event.terminal && connection.ended != 0 {
+                continue;
+            }
+            let Some(n) = text(event, piece_at) else {
+                continue;
+            };
+            let Some(bytes) = frame(event, &piece_at[..n], frame_at) else {
+                continue;
+            };
+            written += t.write(index as u32, &frame_at[..bytes])?;
+            if event.terminal {
+                connection.ended = connection.ended.saturating_add(1);
+                connection.phase = Phase::Response;
+            }
+        }
+    }
+    t.flush()?;
+    Ok(written)
+}
+
+/// The region a token's text may occupy inside the caller's output buffer.
+pub const TEXT_BYTES: usize = 256;
+
+/// A transport that can send what it buffered.
+pub trait Flush {
+    fn flush(&mut self) -> Result<()>;
+}
+
 #[cfg(test)]
 #[path = "serve_tests.rs"]
 mod tests;

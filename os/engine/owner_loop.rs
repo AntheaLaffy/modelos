@@ -307,7 +307,43 @@ pub unsafe fn pass_once(now: u64) -> bool {
         &mut live.posted_at,
         now,
     );
-    matches!(pass, Ok(done) if done.active()) || served
+    // Drain last: a token this pass's fence published leaves in this pass,
+    // which is what the C cycle's third stage did. The text of a token is a
+    // separate stage the tokenizer owns; until it is linked, a token frames as
+    // an empty data event rather than not leaving at all.
+    let events = &live.events[..pass.as_ref().map(|p| p.events).unwrap_or(0)];
+    let drained = drain(&mut live.connections, events, &mut live.output, now);
+    matches!(pass, Ok(done) if done.active()) || served || drained
+}
+
+/// Write what the pass produced, on the one transport.
+#[cfg(feature = "kernel")]
+fn drain(
+    connections: &mut [crate::engine::sched::Connection],
+    events: &[Option<Event>],
+    output: &mut [u8],
+    now: u64,
+) -> bool {
+    let mut net = crate::platform::net::Net { now, _marker: core::marker::PhantomData };
+    let drained = crate::server::serve::drain(
+        &mut net,
+        connections,
+        events,
+        output,
+        |_, _| Some(0),
+    );
+    drained.map(|written| written > 0).unwrap_or(false)
+}
+
+/// The lib build has no device, so nothing drains.
+#[cfg(not(feature = "kernel"))]
+fn drain(
+    _connections: &mut [crate::engine::sched::Connection],
+    _events: &[Option<Event>],
+    _output: &mut [u8],
+    _now: u64,
+) -> bool {
+    false
 }
 
 /// Connections one owner keeps, and the bytes one read may hold: a head plus

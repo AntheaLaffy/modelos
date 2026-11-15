@@ -127,6 +127,12 @@ fn status(code: i32) -> Error {
     }
 }
 
+impl crate::server::serve::Flush for Net<'_> {
+    fn flush(&mut self) -> Result<()> {
+        Net::flush(self)
+    }
+}
+
 impl Transport for Net<'_> {
     fn accept(&mut self) -> Option<u32> {
         // Safety: an index is a slot in the NIC's own table.

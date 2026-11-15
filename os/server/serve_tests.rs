@@ -35,6 +35,11 @@ impl Transport for Wired {
         self.streams.get(index as usize).map_or(true, |b| b.is_empty())
     }
 }
+impl Flush for Wired {
+    fn flush(&mut self) -> Result<()> {
+        Ok(())
+    }
+}
 fn wired(head: &[u8]) -> Wired {
     Wired { streams: std::vec![head.to_vec()], accepted: std::vec::Vec::new(), written: std::vec::Vec::new() }
 }
@@ -77,6 +82,49 @@ fn a_full_connection_table_keeps_the_socket_waiting() {
     assert_eq!(accept(&mut t, &mut connections, 1, 100), Ok(1), "one slot, one accept");
     assert_eq!(connections[0].phase, Phase::Head);
     let _ = &mut input;
+}
+
+#[test]
+fn a_streaming_connection_writes_its_head_once_then_its_frames() {
+    // A connection that reached `Stream` has been admitted and has not yet
+    // been answered. The head goes first, once, then one data frame per
+    // event; the terminal event ends the body and the connection's turn.
+    let mut connections = [Connection::EMPTY; 1];
+    connections[0].used = true;
+    connections[0].phase = Phase::Stream;
+    connections[0].session = 7;
+    let mut events = [None; 3];
+    for (at, sequence) in [0u32, 1, 2].into_iter().enumerate() {
+        events[at] = Some(Event {
+            handle: Handle { slot: 0, generation: 1 },
+            request: 1,
+            session: 7,
+            token: sequence as u32,
+            sequence,
+            terminal: at == 2,
+            cancelled: false,
+        });
+    }
+    let mut output = [0u8; 1024];
+    let mut t = Wired { streams: std::vec::Vec::new(), accepted: std::vec::Vec::new(), written: std::vec::Vec::new() };
+    let written = drain(&mut t, &mut connections, &events, &mut output, |_, out| {
+        out[..2].copy_from_slice(b"hi");
+        Some(2)
+    })
+    .unwrap();
+    assert!(written > 0, "something left");
+    assert!(t.written.starts_with(http::SSE_HEAD), "the head goes first");
+    assert_eq!(
+        t.written.windows(http::SSE_HEAD.len()).filter(|w| *w == http::SSE_HEAD).count(),
+        1,
+        "the head is written once, not per event"
+    );
+    assert_eq!(connections[0].phase, Phase::Response, "the terminal event ends the stream");
+    assert_eq!(connections[0].ended, 1);
+    // Draining again writes no second head and no second terminal frame.
+    let before = t.written.len();
+    drain(&mut t, &mut connections, &events, &mut output, |_, _| Some(0)).unwrap();
+    assert_eq!(t.written.len(), before, "nothing more left");
 }
 
 #[test]
