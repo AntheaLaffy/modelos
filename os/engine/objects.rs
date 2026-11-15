@@ -166,11 +166,11 @@ impl Image {
     /// each tier; the caller knows it from the parsed model.
     pub fn native(header:&crate::image::Envelope, weights:u64)->Result<Self> {
         let bounds=Envelope::declared(header,weights)?;
-        // The identity is the Image's own: its on-disk size names the model,
-        // and the header's declared geometry is the rest. Nothing here is a
-        // cryptographic digest, matching the C engine's semantic identity.
+        // The catalogue key names the Image. Disk length and geometry are
+        // additional admitted fields, never a size-based substitute for it.
+        if header.key==0||header.bytes==0{return Err(Error::Invalid);}
         let mut layout=[0u8;32];
-        for (i,word) in [header.bytes, u64::from(header.layers), u64::from(header.vocab), 0u64]
+        for (i,word) in [header.key,header.bytes,u64::from(header.layers),u64::from(header.vocab)]
             .iter().enumerate()
         {
             layout[i*8..i*8+8].copy_from_slice(&word.to_le_bytes());
@@ -184,7 +184,7 @@ impl Image {
         Ok(Self::candidate(Identity {
             weights:layout,
             code,
-            layout:header.bytes,
+            layout:header.key,
             platform:120,
             adapter:3,
         },bounds))

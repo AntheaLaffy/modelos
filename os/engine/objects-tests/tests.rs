@@ -938,7 +938,7 @@ fn an_image_builds_its_envelope_from_its_own_header() {
     // in the Image header, so an Image must be able to name and bound itself
     // with no context at all.
     let header = crate::image::Envelope {
-        bytes: 1 << 20, layers: 16, hidden: 1024, kv_heads: 4, vocab: 32000,
+        key:17,bytes: 1 << 20, layers: 16, hidden: 1024, kv_heads: 4, vocab: 32000,
         family: 1, programs: 24, sequence: 64, output: 32, batch: 4, rows: 8,
     };
     let weights = 1 << 19;
@@ -960,10 +960,22 @@ fn an_image_builds_its_envelope_from_its_own_header() {
 }
 
 #[test]
+fn equal_size_images_use_their_admitted_keys_without_identity_collision(){
+ let a=crate::image::Envelope{key:17,bytes:1<<20,layers:16,hidden:1024,kv_heads:4,vocab:32000,
+  family:1,programs:24,sequence:64,output:32,batch:4,rows:8};
+ let b=crate::image::Envelope{key:18,..a};
+ let ia=Image::native(&a,1<<19).unwrap().identity();
+ let ib=Image::native(&b,1<<19).unwrap().identity();
+ assert_ne!(ia,ib);assert_eq!((ia.layout,ib.layout),(17,18));
+ let zero=crate::image::Envelope{key:0,..a};
+ assert!(Image::native(&zero,1<<19).is_err());
+}
+
+#[test]
 fn an_unusable_header_is_rejected_not_rounded_to_zero() {
     // Rows bound each Step; a header that declares none cannot bound one.
     let header = crate::image::Envelope {
-        bytes: 1 << 20, layers: 16, hidden: 1024, kv_heads: 4, vocab: 32000,
+        key:17,bytes: 1 << 20, layers: 16, hidden: 1024, kv_heads: 4, vocab: 32000,
         family: 1, programs: 24, sequence: 64, output: 32, batch: 4, rows: 0,
     };
     let mut image = crate::objects::Image::native(&header, 1 << 19).unwrap();

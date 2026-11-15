@@ -397,12 +397,11 @@ pub struct NativeHeader {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FileRange { pub offset: u64, pub bytes: u64 }
-/// The Image's declared capacity and identity, read from its own header.
-/// `bytes` is the model's on-disk size, which the C engine used as the
-/// Instance's image key; the rest are the declared envelope the C took from
-/// the loaded source rather than from a live device.
+/// Admitted catalogue key, whole model-disk size and declared capacity.
+/// Directory length and disk size are not substitutes for model identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Envelope {
+    pub key:u64,
     pub bytes: u64,
     pub layers: u32,
     pub hidden: u32,
@@ -452,7 +451,8 @@ impl<'a> NativeDirectory<'a> {
             return Err(INVALID);
         }
         Ok(Envelope {
-            bytes: h.bytes,
+            key:h.key,
+            bytes: self.image.bytes,
             layers: h.layers,
             hidden: h.hidden,
             kv_heads: h.kv_heads,

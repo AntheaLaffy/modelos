@@ -119,7 +119,7 @@ fn an_instance_created_from_an_image_alone_is_ready() {
     // The boot's typed path: header, name and weight bytes in; a ready
     // Instance out, with no context anywhere in between.
     let header = crate::image::Envelope {
-        bytes: 1 << 20, layers: 8, hidden: 512, kv_heads: 2, vocab: 1000,
+        key:17,bytes: 1 << 20, layers: 8, hidden: 512, kv_heads: 2, vocab: 1000,
         family: 1, programs: 12, sequence: 32, output: 16, batch: 2, rows: 4,
     };
     unsafe {
