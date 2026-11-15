@@ -26,8 +26,8 @@ and the one interface it presents to the rest of the tree.
 
 | Directory | Owner | Public interface |
 |---|---|---|
-| `models/` | codex | `Model` per family: `activation`, `parse`, `bind_slot`, builders |
-| `models/catalog` | codex | One TOML per model: its Image key and geometry |
+| `os/models/` | codex | `Model` per family: `activation`, `parse`, `bind_slot`, builders |
+| `os/models/catalog` | codex | One TOML per model: its Image key and geometry |
 | `kernel/role` | flash | The `staticlib` the kernel image links (`start_kernel`) |
 | `kernel/configs` | codex | The one generated Linux configuration |
 | `kernels/capture` | codex | The capture root: the one offline input producer |

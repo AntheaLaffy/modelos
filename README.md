@@ -15,7 +15,7 @@ the target contracts are in [the design](docs/design.md).
 
 ## Status
 
-The runtime is Rust in `os/` and `models/`, and the C envelope is out of the
+The runtime is Rust in `os/`, and the C envelope is out of the
 tree. As of the 2026-11-15 review the entry links — `start_kernel`,
 `role_fault` and the boot envelope are Rust — but a boot does not yet reach a
 served Request:
@@ -57,7 +57,7 @@ for GPU, the frozen VFIO devices under the one GPU lock; see
 | Directory | What it is |
 |---|---|
 | `os/` | The runtime: engine, server, platform, image, memory, devices |
-| `models/` | Model adapters, one module per model family, as data over Ops |
+| `os/models/` | Model adapters, one module per model family, as data over Ops |
 | `kernel/`, `kernels/` | Public source pins, configs, capture and the role crate |
 | `eval/`, `bench/` | Guest/launcher harness, baselines, benchmark scenes |
 | `tests/` | Integration tests and shared fixtures |
