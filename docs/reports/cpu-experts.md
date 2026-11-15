@@ -10,8 +10,9 @@ from the vendor headers at build time.
 The canonical builder links `production.o` into the one role runtime. Every
 role core enables its vector state once after its IDT is installed. There is
 no allocation, task switch or FPU ownership transition in an Expert operation.
-The safe interface uses borrowed buffers and descriptor-table indices; the
-platform function mailbox also has one callback over the same backend.
+The safe interface uses borrowed buffers and descriptor-table indices.
+The completed raw debugger callback and its test-only command decoder have
+been removed; callers use ProductionKernels through CpuKernels.
 
 ## Numerical evidence, 2026-11-15 UTC
 
@@ -26,8 +27,8 @@ Real guests: three no-GPU boots, each with the original first HTTP 200. The
 first two numerical harness attempts failed before Expert execution: the
 QEMU debugger socket initially used client mode, and then the diagnostic
 tried the text heap before that optional heap had been reserved. Both raw
-failures remain. The helper now opens the debugger in server mode and
-allocates one original RAM Object through the existing owner.
+failures remain. The corrected helper opened the debugger in server mode
+and allocated one original RAM Object through the existing owner.
 
 `/workspaces/modelos/jobs/cpu-expert-r3/done.json` is the passing real-guest
 receipt. It consumed Codex's existing canonical artifact from `d4481116`
@@ -38,12 +39,10 @@ with zero mismatches. The RAM Object was namespace 1, slot 23, generation 1,
 physical address 3,772,928, and length 2,202,816 bytes. Its backing remained
 owned through guest teardown.
 
-The unified entry is:
-
-```sh
-./modelos test boot --cpu-expert <fixture-manifest> --dry-run
-./modelos test boot --cpu-expert <fixture-manifest> --output <fresh-job-directory>
-```
+The historical check used the unified `modelos test boot` entry and its
+then-existing `--cpu-expert` diagnostic. That option, helper and runtime
+export were removed after the check completed; this is a receipt for the
+original artifact, not a command supported by the current source.
 
 The fixture manifest used here is
 `/workspaces/modelos/jobs/cpu-expert-host-r1/guest-inputs.json`. It names the
@@ -53,7 +52,7 @@ The host control and its raw output remain in the same host job directory.
 The input originates in `first-cpu-probe-data.h`; the Expert bytes and final
 reference were retained in `build/core-strata/cpu-production`.
 
-The guest test uses debugger access to invoke the production callback. It
+The historical guest test used debugger access to invoke the callback. It
 qualifies Expert arithmetic in the no-GPU guest; it does not qualify the
 full Flash owner graph, an AP's queue integration, GPU arithmetic, a model
 request or performance. No benchmark settings, model Images, design or paper
@@ -79,3 +78,21 @@ platform Mailbox. It does not complete review item 4's AP queue merger or
 removal of diagnostic runtime code. Flash owns that cutover and the pending
 canonical r25 build/guest; this lane has not started a duplicate. Historical
 guest counts remain three starts, three HTTP passes and one exact Expert.
+
+## Diagnostic retirement, 20:25 UTC
+
+Flash's completed `/workspaces/modelos/jobs/cpu-expert-r4/done.json` records
+one additional external no-GPU guest, HTTP 200 and exact 640 hidden/2,560
+output values through the synchronous BSP queue adapter, using `332dc7fd`.
+Its inputs, memory supervision, guest log and original output bytes remain.
+This is not an AP queue merger and is not added to this lane's 3/3/1 totals.
+
+`2f210c8d` removes ExpertCommand, Buffer and mos_cpu_expert from the runtime,
+the debugger helper, and only that diagnostic's CLI wiring. The borrowed
+Expert/ProductionKernels interface, CpuQueue host control and original
+math compiler/role merge remain. No replacement test entry was added. Both
+boot help commands and Python syntax checks pass. The first post-removal
+host and freestanding checks stop before arithmetic on six Connection/Phase
+name errors in the concurrent owner_loop/server move; their raw failures
+remain and no current target pass is claimed. Flash retains the AP mailbox
+merger; that part of review item 4 remains open.
