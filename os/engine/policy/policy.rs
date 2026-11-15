@@ -90,17 +90,6 @@ pub fn batch_work(request: &Request, budget: u64, chunk_capacity: u64) -> (u32, 
     (fit as u32, fit)
 }
 
-/// The cheapest variant with a measured latency, if one has one.
-pub fn route_cheapest_of(costs: &Costs) -> Option<i32> {
-    route_cheapest(Some(costs)).map(|variant| variant as i32)
-}
-
-/// The rows and their byte length when `request` is batched into `budget`
-/// with `chunk_capacity` to grow the chunk to.
-pub fn batch_work_of(request: &Request, budget: u64, chunk_capacity: u64) -> (u32, u64) {
-    batch_work(request, budget, chunk_capacity)
-}
-
 /// What the queue holds, as `fill` sees it. A model's queue is the Requests
 /// waiting for it and the rows they would take, which is the same pair the
 /// admission rule reads.
@@ -208,22 +197,6 @@ pub fn plan(queue: &Queue, request: &Request, budget: u64, chunk_capacity: u64) 
     }
 }
 
-/// The Requests and rows a queue holds.
-pub fn fill_of(queue: &Queue) -> (u32, u64) {
-    fill(queue)
-}
-
-/// Record one observation of `slot` in `costs`.
-pub fn observe_into(costs: &mut Costs, seen: &Observation, slot: u32) {
-    costs.observe(seen, slot as usize);
-}
-
-/// The plan for this queue and request at `budget`, with `chunk_capacity` to
-/// grow the chunk to.
-pub fn plan_of(queue: &Queue, request: &Request, budget: u64, chunk_capacity: u64) -> Plan {
-    plan(queue, request, budget, chunk_capacity)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,26 +283,6 @@ mod hook_tests {
     fn costs(latencies: [u64; 4]) -> Costs {
         Costs { latency_ns: latencies, ..Costs::default() }
     }
-    #[test]
-    fn each_policy_hook_answers_the_function_it_names() {
-        // The five hooks are the policy's public surface; each must return
-        // what the function under it returns, since that function is the one
-        // the owner and the tests reason about.
-        let held = queue(3, 6, 8);
-        assert_eq!(fill_of(&held), fill(&held));
-        let request = Request { work: 2, ..Request::default() };
-        assert_eq!(batch_work_of(&request, 8, 8), batch_work(&request, 8, 8));
-        assert_eq!(
-            plan_of(&held, &request, 8, 8),
-            plan(&held, &request, 8, 8)
-        );
-        let mut table = costs([5, 4, 0, 0]);
-        let seen = Observation { elapsed_ns: 40, busy_ns: 0, tokens: 4 };
-        observe_into(&mut table, &seen, 0);
-        assert_eq!(table.latency_ns[0], 10, "40 ns over 4 tokens");
-        assert_eq!(route_cheapest_of(&costs([5, 4, 0, 0])), Some(1));
-    }
-
     #[test]
     fn fill_takes_what_fits_and_leaves_the_rest() {
         // Four Requests wanting three rows each, room for six rows: two fit.
