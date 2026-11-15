@@ -652,6 +652,65 @@ fn actual(shape: Shape, sample: bool) {
     }
     .unwrap();
     retained.push(&paged_map);
+    let reject = matches!(shape, Shape::Decode { .. } | Shape::ChunkedPrefill { .. });
+    let stale_map = owner.map_in(memory::Tier::Ram, 0xe000000000, paged_layout.bytes as u64);
+    let permuted_map = owner.map_in(memory::Tier::Ram, 0xf000000000, paged_layout.bytes as u64);
+    let mut stale_words = vec![0xa5a5a5a5a5a5a5a5u64; paged_layout.bytes.div_ceil(8)];
+    let mut permuted_words = stale_words.clone();
+    let stale_assignments: Vec<_> = work
+        .iter()
+        .zip(&slot_tables)
+        .enumerate()
+        .map(|(i, (w, slots))| {
+            unsafe {
+                qwen3::native::metadata::KvAssignment::after_reservation(
+                    Handle {
+                        generation: w.handle.generation + u32::from(i == 0),
+                        ..w.handle
+                    },
+                    w.request,
+                    slots,
+                    &work_map,
+                )
+            }
+            .unwrap()
+        })
+        .collect();
+    let mut permuted_tables = slot_tables.clone();
+    permuted_tables[0].swap(0, 1);
+    let permuted_assignments: Vec<_> = work
+        .iter()
+        .zip(&permuted_tables)
+        .map(|(w, slots)| {
+            unsafe {
+                qwen3::native::metadata::KvAssignment::after_reservation(
+                    w.handle, w.request, slots, &work_map,
+                )
+            }
+            .unwrap()
+        })
+        .collect();
+    let stale_inputs = unsafe {
+        modelos_core::engine::model::VllmInputs::after_mapping(
+            MappedRange::new(&stale_map, 0, paged_layout.bytes as u64).unwrap(),
+            &mut stale_words,
+            shape,
+            facts.layers as usize,
+            &stale_assignments,
+        )
+    }
+    .unwrap();
+    let permuted_inputs = unsafe {
+        modelos_core::engine::model::VllmInputs::after_mapping(
+            MappedRange::new(&permuted_map, 0, paged_layout.bytes as u64).unwrap(),
+            &mut permuted_words,
+            shape,
+            facts.layers as usize,
+            &permuted_assignments,
+        )
+    }
+    .unwrap();
+    retained.extend([&stale_map, &permuted_map]);
     let activation = model_owner::activation();
     let readback = unsafe {
         modelos_core::engine::model::Readback::after_mapping(
@@ -694,7 +753,43 @@ fn actual(shape: Shape, sample: bool) {
             inputs: &paged_inputs,
         },
     };
-    model_owner::drive(binding, image, round, expected, &signal, &token_cells);
+    let rejected: Vec<_> = if reject {
+        [&stale_inputs, &permuted_inputs]
+            .into_iter()
+            .map(|inputs| modelos_core::engine::model::Round {
+                plan: modelos_core::engine::model::Plan::Vllm {
+                    forward: &forward,
+                    greedy: sample.then_some(&output),
+                    packed: packed.then_some(count),
+                    inputs,
+                },
+                ..round
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    model_owner::drive_with_rejected(
+        binding,
+        image,
+        round,
+        expected,
+        &signal,
+        &token_cells,
+        &rejected,
+    );
+    drop(rejected);
+    drop(stale_inputs);
+    drop(permuted_inputs);
+    drop(stale_assignments);
+    drop(permuted_assignments);
+    assert!(stale_words.iter().all(|&value| value == 0xa5a5a5a5a5a5a5a5));
+    assert!(permuted_words
+        .iter()
+        .all(|&value| value == 0xa5a5a5a5a5a5a5a5));
+    owner.retire(stale_map);
+    owner.retire(permuted_map);
+    println!("actual8B owner input {shape:?}: wire{}B/fullframe{}B, original paged serializer + charged CPU layers, rejected{}; CPU only",paged_layout.wire.bytes,paged_layout.bytes,if reject{2}else{0});
     drop(paged_inputs);
     drop(assignments);
     let bytes = unsafe {

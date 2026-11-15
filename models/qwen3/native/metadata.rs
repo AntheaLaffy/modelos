@@ -232,14 +232,8 @@ impl Metadata<'_> {
         }
         for (i, (w, a)) in self.work.iter().zip(self.assignments).enumerate() {
             let end = w.position.checked_add(w.count).ok_or(Error::Bounds)?;
-            if end > self.context
-                || end as usize > a.slots.len()
-                || w.handle != a.handle
-                || w.request != a.request
-                || a.slots[..end as usize]
-                    .iter()
-                    .any(|&s| s == 0 || u64::from(s) >= self.kv_slots)
-            {
+            a.validate(*w, self.kv_slots)?;
+            if end > self.context {
                 return Err(Error::Invalid);
             }
             let base = (w.handle.slot as usize)
@@ -263,18 +257,7 @@ impl Metadata<'_> {
             // No current writable token may alias ANY prior context or new
             // token of another Request, including different-VA Object aliases.
             for (j, b) in self.assignments[..i].iter().enumerate() {
-                if a.pool.object() != b.pool.object() {
-                    continue;
-                }
-                let old = &self.work[j];
-                let old_end = old.position + old.count;
-                if a.slots[w.position as usize..end as usize]
-                    .iter()
-                    .any(|s| b.slots[..old_end as usize].contains(s))
-                    || b.slots[old.position as usize..old_end as usize]
-                        .iter()
-                        .any(|s| a.slots[..end as usize].contains(s))
-                {
+                if a.write_conflicts(*w, b, self.work[j])? {
                     return Err(Error::Invalid);
                 }
             }

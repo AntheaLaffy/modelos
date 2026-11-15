@@ -41,11 +41,22 @@ pub fn activation() -> Step<'static, 1> {
 // initialization receipt. These cases qualify the Rust call path only.
 pub fn drive<'a>(
     binding: Binding<'a>,
+    image: Image,
+    round: Round<'a>,
+    kernels: u32,
+    signal: &UnsafeCell<u32>,
+    tokens: &[UnsafeCell<i64>],
+) {
+    drive_with_rejected(binding, image, round, kernels, signal, tokens, &[])
+}
+pub fn drive_with_rejected<'a>(
+    binding: Binding<'a>,
     mut image: Image,
     round: Round<'a>,
     kernels: u32,
     signal: &UnsafeCell<u32>,
     tokens: &[UnsafeCell<i64>],
+    rejected: &[Round<'a>],
 ) {
     let sampled = match round.plan {
         modelos_core::engine::model::Plan::Native { sample, .. } => sample,
@@ -55,6 +66,7 @@ pub fn drive<'a>(
         && round.phase == modelos_core::Phase::Prefill
         && round.work.iter().all(|w| w.position == 0)
     {
+        assert!(rejected.is_empty());
         drive_instance(binding, image, round, signal, tokens);
         return;
     }
@@ -146,6 +158,16 @@ pub fn drive<'a>(
         gpu.submit_batch(round.phase, &scheduled, &mut out),
         Err(Error::State)
     );
+    for invalid in rejected {
+        unsafe { gpu.queue_round(*invalid) }.unwrap();
+        assert_eq!(
+            gpu.submit_batch(round.phase, &scheduled, &mut out),
+            Err(Error::Invalid)
+        );
+        assert!(gpu.current_program().is_none());
+        assert!(out.iter().all(|&token| token == u32::MAX));
+    }
+
     unsafe { gpu.queue_round(round) }.unwrap();
     let mut stale = scheduled.clone();
     stale[0].count += 1;
