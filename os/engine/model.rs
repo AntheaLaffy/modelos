@@ -275,7 +275,7 @@ impl<'a> Native<'a> {
             }
             Plan::Vllm { forward, .. } => {
                 if matches!(
-                    forward.layers[0].attention.shape,
+                    forward.layers.first().ok_or(Error::Invalid)?.attention.shape,
                     qwen3::native::vllm_attention::Shape::Decode { .. }
                 ) {
                     Phase::Decode

@@ -100,6 +100,7 @@ fn actual(shape: Shape, sample: bool) {
         },
     ];
     let model = qwen3::Model::bind(NativeBinding::new(d, &parts).unwrap()).unwrap();
+    let facts=model.facts();
     let dimensions = native::dimensions(&model).unwrap();
     let payload = ProgramPayload::new(header.programs(), &data).unwrap();
     payload.validate(&d).unwrap();
@@ -611,7 +612,7 @@ fn actual(shape: Shape, sample: bool) {
     }
     .ok()
     .unwrap();
-    let image = modelos_core::Image::native(&model.envelope().unwrap(), h.weights().bytes)
+    let image = modelos_core::Image::native(&model.envelope().unwrap(), header.weights().bytes)
         .unwrap()
         .named(model.name().unwrap())
         .unwrap();
