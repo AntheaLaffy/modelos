@@ -725,6 +725,18 @@ unsafe fn schema(raw: *const u8, bytes: u64) -> Result<(Schema, Shape)> {
     }
     Ok((h, shape))
 }
+/// Exact canonical GDN layer extent from the SAME immutable schema decoder.
+/// This returns metadata only; a selected bank must still bind actual owners.
+pub fn gdn_layer(raw: &[u8], layer: u32) -> Result<(u64, u64)> {
+    let (_, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
+    if layer >= shape.gdn_layers {
+        return Err(INVALID);
+    }
+    Ok((
+        add(shape.gdn, mul(u64::from(layer), shape.gdn_layer_bytes)?)?,
+        shape.gdn_layer_bytes,
+    ))
+}
 /// # Safety
 /// Readable immutable Image storage; output is exclusive and disjoint.
 #[no_mangle]
@@ -891,23 +903,43 @@ pub unsafe extern "C" fn mos_checkpoint_schema_workspace(
         let (mut count, mut payload) = running_meta(&shape, tokens)?;
         if tokens != 0 {
             for i in 0..h.positional_count {
-                let w = ptr::read(raw.add(h.positional_offset as usize)
-                    .cast::<WireQ8>().add(i as usize));
-                if w.page_size == 0 || w.kv_heads == 0 || w.head_dim == 0 || w.head_dim % 64 != 0
-                    || (w.pooled != 0 && (w.index_block < 2 || w.index_width == 0 || w.pooled_rows == 0)) {
+                let w = ptr::read(
+                    raw.add(h.positional_offset as usize)
+                        .cast::<WireQ8>()
+                        .add(i as usize),
+                );
+                if w.page_size == 0
+                    || w.kv_heads == 0
+                    || w.head_dim == 0
+                    || w.head_dim % 64 != 0
+                    || (w.pooled != 0
+                        && (w.index_block < 2 || w.index_width == 0 || w.pooled_rows == 0))
+                {
                     return Err(INVALID);
                 }
                 let pages = (tokens - 1) / w.page_size as u64 + 1;
-                if pages > w.logical_pages as u64 { return Err(INVALID); }
-                let data = mul(mul(w.page_size as u64, w.kv_heads as u64)?, w.head_dim as u64)?;
-                if (data | (data / 32)) & 3 != 0 { return Err(INVALID); }
-                let pooled = if w.pooled == 0 { 0 } else {
+                if pages > w.logical_pages as u64 {
+                    return Err(INVALID);
+                }
+                let data = mul(
+                    mul(w.page_size as u64, w.kv_heads as u64)?,
+                    w.head_dim as u64,
+                )?;
+                if (data | (data / 32)) & 3 != 0 {
+                    return Err(INVALID);
+                }
+                let pooled = if w.pooled == 0 {
+                    0
+                } else {
                     mul(mul(tokens / w.index_block as u64, w.index_width as u64)?, 4)?
                 };
                 // Each physical page may form its own run in all four planes.
                 let extra = add(mul(pages, 4)?, u64::from(pooled != 0))?;
                 count = u32::try_from(add(count as u64, extra)?).map_err(|_| INVALID)?;
-                payload = add(payload, add(mul(pages, add(mul(data, 2)?, mul(data / 32, 2)?)?)?, pooled)?)?;
+                payload = add(
+                    payload,
+                    add(mul(pages, add(mul(data, 2)?, mul(data / 32, 2)?)?)?, pooled)?,
+                )?;
             }
         }
         let q8 = add(prefix, 7)? & !7;
@@ -924,7 +956,11 @@ pub unsafe extern "C" fn mos_checkpoint_schema_workspace(
                 bytes: end,
                 region_capacity: count,
                 positional_capacity: h.positional_count,
-                map_bytes: if tokens == 0 { 0 } else { h.page_map_bytes as u64 },
+                map_bytes: if tokens == 0 {
+                    0
+                } else {
+                    h.page_map_bytes as u64
+                },
                 payload_bytes: payload,
             },
         );
@@ -950,13 +986,22 @@ pub struct LiveMap {
 /// view must describe the same admitted pool, after its real mapping fence.
 #[no_mangle]
 pub unsafe extern "C" fn mos_checkpoint_schema_plan(
-    raw: *const u8, bytes: u64, scratch: *mut Q8, capacity: u32,
-    maps: *const LiveMap, map_count: u32, tokens: u64,
-    regions: *mut Region, region_capacity: u32, count: *mut u32, payload: *mut u64,
+    raw: *const u8,
+    bytes: u64,
+    scratch: *mut Q8,
+    capacity: u32,
+    maps: *const LiveMap,
+    map_count: u32,
+    tokens: u64,
+    regions: *mut Region,
+    region_capacity: u32,
+    count: *mut u32,
+    payload: *mut u64,
 ) -> i32 {
     let result = (|| {
         let (h, _) = schema(raw, bytes)?;
-        if tokens > h.context || (tokens == 0 && map_count != 0)
+        if tokens > h.context
+            || (tokens == 0 && map_count != 0)
             || (tokens != 0 && (h.positional_count == 0 || map_count != h.positional_count))
         {
             return Err(INVALID);
@@ -965,7 +1010,12 @@ pub unsafe extern "C" fn mos_checkpoint_schema_plan(
         storage(maps, map_count as u64)?;
         let private = mul(capacity as u64, size_of::<Q8>() as u64)?;
         let views = mul(map_count as u64, size_of::<LiveMap>() as u64)?;
-        if overlap(scratch as usize as u64, private, maps as usize as u64, views) {
+        if overlap(
+            scratch as usize as u64,
+            private,
+            maps as usize as u64,
+            views,
+        ) {
             return Err(INVALID);
         }
         let outs = outputs(regions, region_capacity, count, payload, region_capacity)?;
@@ -980,7 +1030,9 @@ pub unsafe extern "C" fn mos_checkpoint_schema_plan(
         // Preflight every input before schema_bind writes its private scratch.
         for i in 0..map_count {
             let m = ptr::read(maps.add(i as usize));
-            if m.reserved != 0 { return Err(INVALID); }
+            if m.reserved != 0 {
+                return Err(INVALID);
+            }
             storage(m.pages, m.count as u64)?;
             let n = mul(m.count as u64, 4)?;
             if overlap(m.pages as usize as u64, n, raw as usize as u64, bytes)
@@ -996,7 +1048,9 @@ pub unsafe extern "C" fn mos_checkpoint_schema_plan(
         }
         let mut bound = core::mem::MaybeUninit::<Layout>::uninit();
         let rc = mos_checkpoint_schema_bind(raw, bytes, scratch, capacity, bound.as_mut_ptr());
-        if rc != 0 { return Err(rc); }
+        if rc != 0 {
+            return Err(rc);
+        }
         let mut l = bound.assume_init();
         if tokens == 0 {
             l.positional = ptr::null();
@@ -1005,17 +1059,20 @@ pub unsafe extern "C" fn mos_checkpoint_schema_plan(
             for i in 0..map_count {
                 let m = ptr::read(maps.add(i as usize));
                 let q = &mut *scratch.add(i as usize);
-                if m.count != q.logical_pages { return Err(INVALID); }
+                if m.count != q.logical_pages {
+                    return Err(INVALID);
+                }
                 q.page_table = m.pages;
             }
         }
         let rc = mos_checkpoint_state_plan(&l, tokens, regions, region_capacity, count, payload);
-        if rc != 0 { return Err(rc); }
+        if rc != 0 {
+            return Err(rc);
+        }
         Ok(())
     })();
     result.err().unwrap_or(0)
 }
-
 
 /// Source page tables for one admitted layout. Reading these regions through
 /// the existing CE save Op produces independent CPU LiveMap backing. This is
@@ -1026,8 +1083,11 @@ pub unsafe extern "C" fn mos_checkpoint_schema_plan(
 /// are exactly what this readback must obtain.
 #[no_mangle]
 pub unsafe extern "C" fn mos_checkpoint_map_plan(
-    descriptor: *const Layout, regions: *mut Region, capacity: u32,
-    count: *mut u32, bytes: *mut u64,
+    descriptor: *const Layout,
+    regions: *mut Region,
+    capacity: u32,
+    count: *mut u32,
+    bytes: *mut u64,
 ) -> i32 {
     let result = (|| {
         storage(descriptor, 1)?;
@@ -1041,7 +1101,9 @@ pub unsafe extern "C" fn mos_checkpoint_map_plan(
         let mut total = 0;
         for i in 0..l.positional_count {
             let q = ptr::read(l.positional.add(i as usize));
-            if q.layer != i { return Err(INVALID); }
+            if q.layer != i {
+                return Err(INVALID);
+            }
             let n = mul(q.logical_pages as u64, 4)?;
             extent(q.page_table_va, n, 1 << 57)?;
             total = add(total, n)?;
@@ -1059,10 +1121,17 @@ pub unsafe extern "C" fn mos_checkpoint_map_plan(
             for i in 0..l.positional_count {
                 let q = ptr::read(l.positional.add(i as usize));
                 let n = q.logical_pages as u64 * 4;
-                ptr::write(regions.add(i as usize), Region {
-                    address: q.page_table_va, bytes: n, offset, mirror: 0,
-                    role: 10, layer: i,
-                });
+                ptr::write(
+                    regions.add(i as usize),
+                    Region {
+                        address: q.page_table_va,
+                        bytes: n,
+                        offset,
+                        mirror: 0,
+                        role: 10,
+                        layer: i,
+                    },
+                );
                 offset += n;
             }
         }
@@ -1073,7 +1142,6 @@ pub unsafe extern "C" fn mos_checkpoint_map_plan(
     result.err().unwrap_or(0)
 }
 
-
 /// Project an actual completed table readback into private Q8 records.
 /// This is metadata only: the caller has already joined the read/mapping
 /// fence and holds the source bank, RAM backing and descriptors.
@@ -1082,8 +1150,12 @@ pub unsafe extern "C" fn mos_checkpoint_map_plan(
 /// Exact in-place Q8/Layout rebinding is allowed; partial aliasing is not.
 #[no_mangle]
 pub unsafe extern "C" fn mos_checkpoint_maps_bind(
-    descriptor: *const Layout, ram: *const u8, ram_bytes: u64,
-    scratch: *mut Q8, capacity: u32, out: *mut Layout,
+    descriptor: *const Layout,
+    ram: *const u8,
+    ram_bytes: u64,
+    scratch: *mut Q8,
+    capacity: u32,
+    out: *mut Layout,
 ) -> i32 {
     let result = (|| {
         storage(descriptor, 1)?;
@@ -1091,8 +1163,12 @@ pub unsafe extern "C" fn mos_checkpoint_maps_bind(
         let mut n = 0;
         let mut bytes = 0;
         let rc = mos_checkpoint_map_plan(descriptor, ptr::null_mut(), 0, &mut n, &mut bytes);
-        if rc != 0 { return Err(rc); }
-        if capacity < n { return Err(SPACE); }
+        if rc != 0 {
+            return Err(rc);
+        }
+        if capacity < n {
+            return Err(SPACE);
+        }
         storage(ram, ram_bytes)?;
         storage(scratch, n as u64)?;
         storage(out, 1)?;
@@ -1111,9 +1187,13 @@ pub unsafe extern "C" fn mos_checkpoint_maps_bind(
             || overlap(output, layout_bytes, target, qbytes)
             || overlap(output, layout_bytes, source, qbytes)
             || overlap(output, layout_bytes, ram as usize as u64, ram_bytes)
-            || input_overlap(output, layout_bytes, l.running.qsa, l.running.qsa_layers as u64)
-            || (out != descriptor.cast_mut()
-                && input_overlap(output, layout_bytes, descriptor, 1))
+            || input_overlap(
+                output,
+                layout_bytes,
+                l.running.qsa,
+                l.running.qsa_layers as u64,
+            )
+            || (out != descriptor.cast_mut() && input_overlap(output, layout_bytes, descriptor, 1))
         {
             return Err(INVALID);
         }
@@ -1124,16 +1204,18 @@ pub unsafe extern "C" fn mos_checkpoint_maps_bind(
             offset += q.logical_pages as u64 * 4;
             ptr::write(scratch.add(i as usize), q);
         }
-        ptr::write(out, Layout {
-            running: l.running,
-            positional: if n == 0 {ptr::null()} else {scratch},
-            positional_count: n,
-        });
+        ptr::write(
+            out,
+            Layout {
+                running: l.running,
+                positional: if n == 0 { ptr::null() } else { scratch },
+                positional_count: n,
+            },
+        );
         Ok(())
     })();
     result.err().unwrap_or(0)
 }
-
 
 /// Initialized version only: a model's table bytes have no producer between
 /// Image initialization and this readback. Check the actual copy against the
@@ -1144,8 +1226,12 @@ pub unsafe extern "C" fn mos_checkpoint_maps_bind(
 /// are immutable and distinct from readback RAM and every output.
 #[no_mangle]
 pub unsafe extern "C" fn mos_checkpoint_initial_maps_bind(
-    descriptor: *const Layout, ram: *const u8, ram_bytes: u64,
-    scratch: *mut Q8, capacity: u32, out: *mut Layout,
+    descriptor: *const Layout,
+    ram: *const u8,
+    ram_bytes: u64,
+    scratch: *mut Q8,
+    capacity: u32,
+    out: *mut Layout,
 ) -> i32 {
     let result = (|| {
         storage(descriptor, 1)?;
@@ -1153,12 +1239,18 @@ pub unsafe extern "C" fn mos_checkpoint_initial_maps_bind(
         let mut count = 0;
         let mut bytes = 0;
         let rc = mos_checkpoint_map_plan(descriptor, ptr::null_mut(), 0, &mut count, &mut bytes);
-        if rc != 0 { return Err(rc); }
+        if rc != 0 {
+            return Err(rc);
+        }
         storage(ram, ram_bytes)?;
         storage(out, 1)?;
         storage(scratch, count as u64)?;
-        if capacity < count { return Err(SPACE); }
-        if bytes > ram_bytes || (bytes != 0 && ram as usize % 4 != 0) { return Err(INVALID); }
+        if capacity < count {
+            return Err(SPACE);
+        }
+        if bytes > ram_bytes || (bytes != 0 && ram as usize % 4 != 0) {
+            return Err(INVALID);
+        }
         let mut offset = 0;
         for i in 0..count {
             let q = ptr::read(l.positional.add(i as usize));
@@ -1180,7 +1272,9 @@ pub unsafe extern "C" fn mos_checkpoint_initial_maps_bind(
             offset += n;
         }
         let rc = mos_checkpoint_maps_bind(descriptor, ram, ram_bytes, scratch, capacity, out);
-        if rc != 0 { return Err(rc); }
+        if rc != 0 {
+            return Err(rc);
+        }
         Ok(())
     })();
     result.err().unwrap_or(0)

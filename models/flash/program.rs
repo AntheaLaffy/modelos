@@ -144,6 +144,7 @@ pub struct Registry<'a> {
 
 pub struct Program<'a, 'image> {
     _model: &'a Model<'image>,
+    _bank: Option<&'a crate::image::BankBinding<'a>>,
     registry: Registry<'a>,
     storage: Storage<'a>,
     recording: Recording,
@@ -152,6 +153,10 @@ pub struct Program<'a, 'image> {
     operands: &'a [&'a Mapping],
 }
 impl<'a, 'image> Program<'a, 'image> {
+    pub(super) fn with_bank(mut self, bank: &'a crate::image::BankBinding<'a>) -> Self {
+        self._bank = Some(bank);
+        self
+    }
     pub fn recording(&self) -> Recording {
         self.recording
     }
@@ -457,6 +462,7 @@ impl<'image> Model<'image> {
         let recording = sequence.finish()?;
         Ok(Program {
             _model: self,
+            _bank: None,
             registry,
             storage,
             recording,

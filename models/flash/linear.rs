@@ -205,6 +205,20 @@ impl<'image> Model<'image> {
         if p.rows == 0 || p.rows > self.prompt().chunk() || self.validate_work(batch)? != p.rows {
             return Err(gpu::Error::Invalid);
         }
+        let private = [storage.descriptors, storage.push, storage.signal];
+        self.record(registry, storage, key, batch, operands, |sink| {
+            self.projection_calls(p, operands, &private, sink)
+        })
+    }
+    /// Validate and emit into the SAME open recorder. Composite architecture
+    /// stages reuse this, without temporary Programs or separate submissions.
+    pub(super) fn projection_calls(
+        &self,
+        p: &Projection<'_>,
+        operands: &[&Mapping],
+        private: &[MappedRange<'_>],
+        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+    ) -> Result<()> {
         let weights = self.prompt().weights();
         let w = match p.weight {
             WeightId::Layer { layer, role } => weights.tensor(layer, role),
@@ -227,7 +241,6 @@ impl<'image> Model<'image> {
             p.output.address() - p.output.mapping().virtual_address(),
             output_bytes,
         )?;
-        let private = [storage.descriptors, storage.push, storage.signal];
         let check = |range: MappedRange<'_>| -> Result<()> {
             if !operands.iter().any(|&m| core::ptr::eq(m, range.mapping()))
                 || private.iter().any(|&r| overlap(r, range))
@@ -276,13 +289,11 @@ impl<'image> Model<'image> {
                 } else {
                     None
                 };
-                self.record(registry, storage, key, batch, operands, |sink| {
-                    sink(first.call())?;
-                    if let Some(second) = second {
-                        sink(second.call())?;
-                    }
-                    Ok(())
-                })
+                sink(first.call())?;
+                if let Some(second) = second {
+                    sink(second.call())?;
+                }
+                Ok(())
             }
             Input::QuantizedF16 { input, scratch } => {
                 if input.bytes() < input_bytes {
@@ -343,7 +354,7 @@ impl<'image> Model<'image> {
                 let groups = u64::from(n) * u64::from(k / 32);
                 let grid = u32::try_from(groups.div_ceil(256)).map_err(|_| gpu::Error::Bounds)?;
                 let gemm = matrix(Precision::F16, input.address(), scratch.address(), false)?;
-                self.record(registry, storage, key, batch, operands, |sink| {
+                {
                     sink(Call {
                         index,
                         parameters: &args,
@@ -352,7 +363,7 @@ impl<'image> Model<'image> {
                         shared: 0,
                     })?;
                     sink(gemm.call())
-                })
+                }
             }
         }
     }
