@@ -142,7 +142,7 @@ pub struct Registry<'a> {
     pub functions: &'a [Function<'a>],
 }
 
-pub struct Route<'a, 'image> {
+pub struct Program<'a, 'image> {
     _model: &'a Model<'image>,
     registry: Registry<'a>,
     storage: Storage<'a>,
@@ -150,14 +150,8 @@ pub struct Route<'a, 'image> {
     key: Key,
     batch: &'a [Work],
     operands: &'a [&'a Mapping],
-    /// Device addresses of the existing Rows results, not CPU-ready outputs.
-    pub order: u64,
-    pub flags: u64,
-    pub bounds: u64,
-    pub slot: u64,
-    pub source_rows: u64,
 }
-impl<'a, 'image> Route<'a, 'image> {
+impl<'a, 'image> Program<'a, 'image> {
     pub fn recording(&self) -> Recording {
         self.recording
     }
@@ -221,7 +215,36 @@ impl<'a, 'image> Route<'a, 'image> {
         )
     }
 }
-fn locate<'a>(maps: &[&'a Mapping], address: u64, bytes: u64) -> Result<MappedRange<'a>> {
+/// Device route outputs, not CPU-ready data or committed model state.
+pub struct Route<'a, 'image> {
+    program: Program<'a, 'image>,
+    pub order: u64,
+    pub flags: u64,
+    pub bounds: u64,
+    pub slot: u64,
+    pub source_rows: u64,
+}
+impl<'a, 'image> core::ops::Deref for Route<'a, 'image> {
+    type Target = Program<'a, 'image>;
+    fn deref(&self) -> &Self::Target {
+        &self.program
+    }
+}
+/// One already-qualified original invocation, consumed immediately by the
+/// sole device recorder. Architecture modules construct it; it is not an
+/// alternate generic request graph or a device implementation.
+pub(super) struct Call<'a> {
+    pub index: u32,
+    pub parameters: &'a [u8],
+    pub grid: [u32; 3],
+    pub block: [u32; 3],
+    pub shared: u32,
+}
+pub(super) fn locate<'a>(
+    maps: &[&'a Mapping],
+    address: u64,
+    bytes: u64,
+) -> Result<MappedRange<'a>> {
     let mut found = None;
     for &m in maps {
         if address >= m.virtual_address() {
@@ -256,7 +279,6 @@ impl<'image> Model<'image> {
             .weights()
             .geometry()
             .map_err(|_| gpu::Error::Invalid)?;
-        let description = self.image().description();
         let capacity = self
             .prompt()
             .chunk()
@@ -278,7 +300,76 @@ impl<'image> Model<'image> {
         {
             return Err(gpu::Error::Invalid);
         }
-        let mut tokens = 0u32;
+        if self.validate_work(batch)? != rows.rows {
+            return Err(gpu::Error::Invalid);
+        }
+        let layout =
+            decision::rows_layout(input.experts, input.entries).map_err(|_| gpu::Error::Invalid)?;
+        let choice = decision::choice_layout(input.experts, input.entries)
+            .map_err(|_| gpu::Error::Invalid)?;
+        let entries = u64::from(rows.rows)
+            .checked_mul(u64::from(rows.top_k))
+            .ok_or(gpu::Error::Bounds)?;
+        let ranges = [
+            locate(operands, input.host, layout.host_bytes)?,
+            locate(operands, input.device, layout.device_bytes)?,
+            locate(operands, input.counts, u64::from(input.experts) * 4)?,
+            locate(operands, rows.ids, entries * 4)?,
+            locate(operands, rows.slot, entries * 4)?,
+            locate(operands, rows.src, entries * 4)?,
+            locate(operands, rows.bounds, (u64::from(input.experts) + 1) * 4)?,
+        ];
+        storage.validate()?;
+        for (i, &range) in ranges.iter().enumerate() {
+            if ranges[..i].iter().any(|&old| overlap(old, range))
+                || [storage.descriptors, storage.push, storage.signal]
+                    .iter()
+                    .any(|&private| overlap(private, range))
+            {
+                return Err(gpu::Error::Invalid);
+            }
+        }
+        let mut failure = None;
+        let program = self.record(registry, storage, key, batch, operands, |sink| {
+            let mut emit = |op: &ChoiceOp| {
+                sink(Call {
+                    index: op.role,
+                    parameters: &op.args[..op.used as usize],
+                    grid: [op.grid, 1, 1],
+                    block: [op.block, 1, 1],
+                    shared: op.shared,
+                })
+                .map_err(|e| {
+                    failure = Some(e);
+                    -22
+                })
+            };
+            let result = (|| {
+                if rows.choice != 0 {
+                    decision::compose_choice(input, &mut emit)?;
+                }
+                decision::compose_rows(input, rows, &mut emit)
+            })();
+            if let Some(error) = failure {
+                return Err(error);
+            }
+            result.map_err(|_| gpu::Error::Invalid)
+        })?;
+        Ok(Route {
+            program,
+            order: input.device + layout.order,
+            flags: input.device + choice.device_flags,
+            bounds: rows.bounds,
+            slot: rows.slot,
+            source_rows: rows.src,
+        })
+    }
+    pub(super) fn validate_work(&self, batch: &[Work]) -> Result<u32> {
+        if batch.is_empty() {
+            return Err(gpu::Error::Invalid);
+        }
+        let description = self.image().description();
+        let mut rows = 0u32;
         for (i, w) in batch.iter().enumerate() {
             if w.count == 0
                 || w.token >= description.vocab
@@ -289,11 +380,21 @@ impl<'image> Model<'image> {
             {
                 return Err(gpu::Error::Invalid);
             }
-            tokens = tokens.checked_add(w.count).ok_or(gpu::Error::Bounds)?;
+            rows = rows.checked_add(w.count).ok_or(gpu::Error::Bounds)?;
         }
-        if tokens != rows.rows {
-            return Err(gpu::Error::Invalid);
-        }
+        Ok(rows)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn record<'a>(
+        &'a self,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+        encode: impl FnOnce(&mut dyn FnMut(Call<'_>) -> Result<()>) -> Result<()>,
+    ) -> Result<Program<'a, 'image>> {
+        self.validate_work(batch)?;
         for entry in registry.entries {
             if !core::ptr::eq(entry.prompt, self.prompt()) {
                 return Err(gpu::Error::Invalid);
@@ -324,32 +425,8 @@ impl<'image> Model<'image> {
         {
             return Err(gpu::Error::Invalid);
         }
-        let layout =
-            decision::rows_layout(input.experts, input.entries).map_err(|_| gpu::Error::Invalid)?;
-        let choice = decision::choice_layout(input.experts, input.entries)
-            .map_err(|_| gpu::Error::Invalid)?;
-        let entries = u64::from(rows.rows)
-            .checked_mul(u64::from(rows.top_k))
-            .ok_or(gpu::Error::Bounds)?;
-        let ranges = [
-            locate(operands, input.host, layout.host_bytes)?,
-            locate(operands, input.device, layout.device_bytes)?,
-            locate(operands, input.counts, u64::from(input.experts) * 4)?,
-            locate(operands, rows.ids, entries * 4)?,
-            locate(operands, rows.slot, entries * 4)?,
-            locate(operands, rows.src, entries * 4)?,
-            locate(operands, rows.bounds, (u64::from(input.experts) + 1) * 4)?,
-        ];
+
         storage.validate()?;
-        for (i, &range) in ranges.iter().enumerate() {
-            if ranges[..i].iter().any(|&old| overlap(old, range))
-                || [storage.descriptors, storage.push, storage.signal]
-                    .iter()
-                    .any(|&private| overlap(private, range))
-            {
-                return Err(gpu::Error::Invalid);
-            }
-        }
         let mut sequence = Sequence::new(
             storage.descriptor_bytes,
             storage.descriptors.address(),
@@ -360,43 +437,25 @@ impl<'image> Model<'image> {
             storage.value,
             storage.initialize_context,
         )?;
-        let mut failure = None;
-        let mut sink = |call: &ChoiceOp| -> core::result::Result<(), i32> {
-            let result = (|| {
-                let mut found = registry.entries.iter().filter(|e| e.index == call.role);
-                let e = found.next().ok_or(gpu::Error::Missing)?;
-                if found.next().is_some()
-                    || call.used as usize > call.args.len()
-                    || call.used != e.prepared.parameter_bytes
-                {
-                    return Err(gpu::Error::Arguments);
-                }
-                sequence.kernel(
-                    &e.prepared,
-                    e.template,
-                    &call.args[..call.used as usize],
-                    [call.grid, 1, 1],
-                    [call.block, 1, 1],
-                    call.shared,
-                )
-            })();
-            result.map_err(|e| {
-                failure = Some(e);
-                -22
-            })
-        };
-        let result = (|| {
-            if rows.choice != 0 {
-                decision::compose_choice(input, &mut sink)?;
+        encode(&mut |call: Call<'_>| {
+            let mut found = registry.entries.iter().filter(|e| e.index == call.index);
+            let e = found.next().ok_or(gpu::Error::Missing)?;
+            if found.next().is_some()
+                || call.parameters.len() != e.prepared.parameter_bytes as usize
+            {
+                return Err(gpu::Error::Arguments);
             }
-            decision::compose_rows(input, rows, &mut sink)
-        })();
-        if let Some(error) = failure {
-            return Err(error);
-        }
-        result.map_err(|_| gpu::Error::Invalid)?;
+            sequence.kernel(
+                &e.prepared,
+                e.template,
+                call.parameters,
+                call.grid,
+                call.block,
+                call.shared,
+            )
+        })?;
         let recording = sequence.finish()?;
-        Ok(Route {
+        Ok(Program {
             _model: self,
             registry,
             storage,
@@ -404,11 +463,6 @@ impl<'image> Model<'image> {
             key,
             batch,
             operands,
-            order: input.device + layout.order,
-            flags: input.device + choice.device_flags,
-            bounds: rows.bounds,
-            slot: rows.slot,
-            source_rows: rows.src,
         })
     }
 }
