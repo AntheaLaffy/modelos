@@ -544,6 +544,7 @@ fn actual(counts: &[u32], sample: bool) {
         modelos_core::engine::model::Binding::after_activation(
             &activation,
             channel_for_owner(),
+            37, // Synthetic fixture ID; production supplies the OS/runlist ID.
             &mut flights_for_owner,
             &model,
             registry,

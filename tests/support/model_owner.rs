@@ -63,6 +63,7 @@ pub fn drive<'a>(
     assert!(!gpu.is_native());
     Engine::load(&mut gpu, &image).unwrap();
     assert!(gpu.is_native());
+    assert_eq!(gpu.channel(), 37);
     unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
     for w in round.work {
         let len = if w.count == 1 && w.position > 0 {

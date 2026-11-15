@@ -70,6 +70,9 @@ impl<'a> Gpu<'a> {
             }
         }
         if let Some(native) = self.native.as_ref() {
+            if !native.is_idle() {
+                return Err(Error::State);
+            }
             native.validate_image(image)?;
         }
         Ok(())
@@ -153,6 +156,7 @@ impl<'a> Gpu<'a> {
         }
         self.native = None;
         self.pending = None;
+        self.mixed = false;
         Ok(())
     }
 }

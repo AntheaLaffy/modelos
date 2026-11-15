@@ -78,13 +78,9 @@ impl Engine for ModelGpu<'_> {
         self.native.as_mut().ok_or(Error::State)?.release(w)
     }
     fn channel(&self) -> i32 {
-        // A native device runs on its own Channel. Without one a Step takes
-        // the captured path, which borrows the one channel every path reaches.
-        if self.native.is_some() {
-            0
-        } else {
-            -1
-        }
+        self.native
+            .as_ref()
+            .map_or(-1, |native| native.queue_id as i32)
     }
     fn start_prefix_publish(&mut self, _w: Work, _scope: u64) -> Result<PrefixPublish> {
         // A private-KV Input publishes no shared prefix: the C answered

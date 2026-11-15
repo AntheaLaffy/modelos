@@ -98,6 +98,7 @@ impl<'a> Readback<'a> {
 /// envelope or a non-null context. Flash's incomplete whole-forward builder
 /// does not enter this native Qwen binding as if a stage were a whole model.
 pub struct Binding<'a> {
+    queue_id: u32,
     device: GpuDevice<'a>,
     compiler: Compiler<'a>,
 }
@@ -111,6 +112,7 @@ struct Compiler<'a> {
     inputs: Inputs<'a>,
 }
 pub(crate) struct Native<'a> {
+    pub(crate) queue_id: u32,
     pub(crate) device: GpuDevice<'a>,
     compiler: Compiler<'a>,
     current: Option<Compiled<'a, 'a>>,
@@ -125,8 +127,12 @@ pub struct ProgramInfo {
 impl<'a> Binding<'a> {
     /// # Safety
     /// activation initialized THESE exact code/weights/state/local/input and
-    /// channel resources, including actual device/MMU fences. Model, registry,
+    /// channel resources, including actual device/MMU fences. queue_id is
+    /// THIS Channel's actual OS/runlist ID, never a model ordinal or doorbell
+    /// token inferred from metadata. Model, registry,
     /// mappings and all backing allocations remain pinned through retirement.
+    /// queue_id is this Channel's actual OS/runlist ID, not a guessed ordinal
+    /// or its doorbell token; the activation owner retains that association.
     /// descriptor_bytes/push_words/signal_cpu are the actual coherent RAM CPU
     /// aliases of Storage's mappings. CPU publication precedes post; no upload
     /// or data initialization is inferred from this constructor. Keep every
@@ -135,6 +141,7 @@ impl<'a> Binding<'a> {
     pub unsafe fn after_activation(
         activation: &impl ActivationStep,
         channel: Channel,
+        queue_id: u32,
         flights: &'a mut [Flight],
         model: &'a qwen3::Model<'a>,
         registry: Registry<'a>,
@@ -144,6 +151,9 @@ impl<'a> Binding<'a> {
         inputs: Inputs<'a>,
     ) -> core::result::Result<Self, (Error, Channel)> {
         let admitted = (|| {
+            if queue_id > i32::MAX as u32 {
+                return Err(Error::Invalid);
+            }
             if activation.activation_id() == 0
                 || !activation.activation_batch_empty()
                 || activation.activation_state() != ActivationState::Complete
@@ -210,6 +220,7 @@ impl<'a> Binding<'a> {
         }
         let device = GpuDevice::new(channel, &[], flights)?;
         Ok(Self {
+            queue_id,
             device,
             compiler: Compiler {
                 model,
@@ -228,6 +239,7 @@ impl<'a> Binding<'a> {
             return Err((error, self));
         }
         Ok(Native {
+            queue_id: self.queue_id,
             device: self.device,
             compiler: self.compiler,
             current: None,
