@@ -40,6 +40,39 @@ impl<'image> Model<'image> {
         batch: &'a [Work],
         operands: &'a [&'a Mapping],
     ) -> Result<Compiled<'a, 'image>> {
+        self.compile_native_mode(
+            plan, last_rows, registry, storage, key, batch, operands, true,
+        )
+    }
+    /// Same complete native forward without sampling for a continuation chunk.
+    /// This returns the hidden address, never an invented generated token.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_native_forward<'a>(
+        &'a self,
+        plan: &native::model::Forward<'_>,
+        last_rows: &[u32],
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> Result<Compiled<'a, 'image>> {
+        self.compile_native_mode(
+            plan, last_rows, registry, storage, key, batch, operands, false,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn compile_native_mode<'a>(
+        &'a self,
+        plan: &native::model::Forward<'_>,
+        last_rows: &[u32],
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+        sample: bool,
+    ) -> Result<Compiled<'a, 'image>> {
         let facts = self.facts();
         let f = &plan.config;
         if facts.family != 0 {
@@ -100,6 +133,17 @@ impl<'image> Model<'image> {
                 return Err(gpu::Error::Invalid);
             }
         }
+        if f.phase == 0
+            && (f.decode_rows as usize >= batch.len()
+                || batch
+                    .iter()
+                    .skip(f.decode_rows as usize)
+                    .map(|w| w.count)
+                    .max()
+                    != Some(f.max_extend))
+        {
+            return Err(gpu::Error::Invalid);
+        }
         if rows != f.rows {
             return Err(gpu::Error::Invalid);
         }
@@ -142,7 +186,7 @@ impl<'image> Model<'image> {
             storage.value,
             storage.initialize_context,
         )?;
-        plan.build(last_rows, |op| match op {
+        let mut sink = |op: native::model::Op<'_>| match op {
             native::model::Op::Kernel(call) => {
                 let mut found = registry
                     .entries
@@ -187,7 +231,12 @@ impl<'image> Model<'image> {
             // No current inference builder emits host writes. They cannot be silently
             // discarded, moved before their dependencies or replaced by device code.
             native::model::Op::Write { .. } => Err(gpu::Error::Unsupported),
-        })?;
+        };
+        if sample {
+            plan.build(last_rows, &mut sink)?;
+        } else {
+            plan.build_hidden(last_rows, &mut sink)?;
+        }
         let done = sequence.finish()?;
         Ok(Compiled {
             _model: self,
@@ -198,7 +247,11 @@ impl<'image> Model<'image> {
             used: done.bytes,
             words: done.words,
             kernels: done.kernels,
-            product: Product::Tokens(f.tokens),
+            product: if sample {
+                Product::Tokens(f.tokens)
+            } else {
+                Product::Hidden(f.hidden)
+            },
             batch,
             operands,
             roots: done.roots,

@@ -61,7 +61,7 @@ fn staging<'a>(
         initialize_context: true,
     }
 }
-fn actual(counts: &[u32]) {
+fn actual(counts: &[u32], sample: bool) {
     let (h, d, data) =
         current("/workspaces/modelos/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin");
     let directory = h.bind(&d).unwrap();
@@ -193,7 +193,9 @@ fn actual(counts: &[u32]) {
                 generation: 1,
             },
             request: i as u32 + 1,
-            position: if phase == 1 || i < (leading as usize) {
+            position: if !sample {
+                13
+            } else if phase == 1 || i < (leading as usize) {
                 7
             } else {
                 0
@@ -314,7 +316,7 @@ fn actual(counts: &[u32]) {
     };
     let operands = [&work_map];
     let (mut kernels, mut copies) = (0, 0);
-    f.build(&last, |op| {
+    let mut sink = |op: Op<'_>| {
         match op {
             Op::Kernel(call) => {
                 kernels += 1;
@@ -333,51 +335,63 @@ fn actual(counts: &[u32]) {
             Op::Write { .. } => panic!("unexpected write"),
         };
         Ok(())
-    })
-    .unwrap();
+    };
+    if sample {
+        f.build(&last, &mut sink).unwrap();
+    } else {
+        f.build_hidden(&last, &mut sink).unwrap();
+    }
+    macro_rules! compile {
+        ($plan:expr,$last:expr,$registry:expr,$storage:expr,$work:expr,$operands:expr$(,)?) => {
+            if sample {
+                model.compile_native($plan, $last, $registry, $storage, key, $work, $operands)
+            } else {
+                model.compile_native_forward(
+                    $plan, $last, $registry, $storage, key, $work, $operands,
+                )
+            }
+        };
+    }
     let registry = Registry {
         entries: &entries,
         functions: &functions,
     };
     let mut wrong_last = last.clone();
     wrong_last[0] = rows;
-    assert!(model
-        .compile_native(
-            &f,
-            &wrong_last,
-            registry,
-            staging(&frame, &mut stage, &mut push, &signal, local),
-            key,
-            &work,
-            &operands
-        )
-        .is_err());
-    assert!(model
-        .compile_native(
-            &f,
-            &last,
-            registry,
-            staging(&frame, &mut stage, &mut push, &signal, local),
-            key,
-            &work,
-            &[]
-        )
-        .is_err());
-    let compiled = model
-        .compile_native(
-            &f,
-            &last,
-            registry,
-            staging(&frame, &mut stage, &mut push, &signal, local),
-            key,
-            &work,
-            &operands,
-        )
-        .unwrap();
+    assert!(compile!(
+        &f,
+        &wrong_last,
+        registry,
+        staging(&frame, &mut stage, &mut push, &signal, local),
+        &work,
+        &operands
+    )
+    .is_err());
+    assert!(compile!(
+        &f,
+        &last,
+        registry,
+        staging(&frame, &mut stage, &mut push, &signal, local),
+        &work,
+        &[]
+    )
+    .is_err());
+    let compiled = compile!(
+        &f,
+        &last,
+        registry,
+        staging(&frame, &mut stage, &mut push, &signal, local),
+        &work,
+        &operands,
+    )
+    .unwrap();
     assert_eq!(compiled.kernel_count(), kernels);
     assert_eq!(compiled.copy_count(), copies);
-    assert!(copies > 0);
-    assert_eq!(compiled.tokens_address(), Some(f.tokens));
+    assert_eq!(copies > 0, sample);
+    assert_eq!(
+        compiled.tokens_address(),
+        if sample { Some(f.tokens) } else { None }
+    );
     assert_eq!(
         compiled.push_words().len(),
         21 + ((compiled.root_count() - 1) as usize) * 14 + copies as usize * 23
@@ -414,8 +428,8 @@ fn actual(counts: &[u32]) {
     assert_eq!(device.poll(), Ok(None));
     // Neither a compute-run release nor a CE intermediate release may retire
     // the only native ticket or make the owner's output ready.
-    for intermediate in [1, 2] {
-        unsafe { std::ptr::write_volatile(signal.get(), intermediate) };
+    for intermediate in if sample { &[1, 2][..] } else { &[][..] } {
+        unsafe { std::ptr::write_volatile(signal.get(), *intermediate) };
         assert_eq!(device.poll(), Ok(None));
         assert_eq!(step.status(), Status::Running);
     }
@@ -426,30 +440,29 @@ fn actual(counts: &[u32]) {
     println!("actual0.6B {counts:?}: {rows}rows/{outputs}Requests -> {} kernels/{} CE copies/{}roots/{}words, {}B workspace, one Step/post; CPU only",kernels,copies,compiled.root_count(),compiled.push_words().len(),scratch.used);
     drop(submissions);
     drop(compiled);
-    let alias = owner.alias(&work_map, 0xa000000000);
-    let aliased = Forward {
-        config: ForwardConfig {
-            selected: alias.virtual_address()
-                + (f.hidden - work_map.virtual_address())
-                + u64::from(last[0]) * hidden * 2,
-            ..f.config
-        },
-        layers: &layers,
-    };
-    let aliased_operands = [&work_map, &alias];
-    assert!(model
-        .compile_native(
+    if sample {
+        let alias = owner.alias(&work_map, 0xa000000000);
+        let aliased = Forward {
+            config: ForwardConfig {
+                selected: alias.virtual_address()
+                    + (f.hidden - work_map.virtual_address())
+                    + u64::from(last[0]) * hidden * 2,
+                ..f.config
+            },
+            layers: &layers,
+        };
+        let aliased_operands = [&work_map, &alias];
+        assert!(compile!(
             &aliased,
             &last,
             registry,
             staging(&frame, &mut stage, &mut push, &signal, local),
-            key,
             &work,
             &aliased_operands
         )
         .is_err());
-    owner.unmap(alias);
-
+        owner.unmap(alias);
+    }
     drop(entries);
     drop(functions);
     drop(model);
@@ -462,27 +475,32 @@ fn actual(counts: &[u32]) {
     owner.retire(local_map);
     owner.retire(work_map);
 }
-fn run(counts: Vec<u32>) {
+fn run(counts: Vec<u32>, sample: bool) {
     std::thread::Builder::new()
         .stack_size(16 << 20)
-        .spawn(move || actual(&counts))
+        .spawn(move || actual(&counts, sample))
         .unwrap()
         .join()
         .unwrap();
 }
 #[test]
 fn actual_native_decode5() {
-    run(vec![1; 5]);
+    run(vec![1; 5], true);
 }
 #[test]
 fn actual_native_prefill257() {
-    run(vec![257]);
+    run(vec![257], true);
 }
 #[test]
 fn actual_native_mixed() {
-    run(vec![1, 1, 1, 17, 65]);
+    run(vec![1, 1, 1, 17, 65], true);
 }
 #[test]
 fn actual_native_batched_prefill() {
-    run(vec![64; 4]);
+    run(vec![64; 4], true);
+}
+
+#[test]
+fn actual_native_continuation4097() {
+    run(vec![4097], false);
 }

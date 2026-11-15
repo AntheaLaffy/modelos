@@ -611,8 +611,17 @@ impl Forward<'_> {
         last_rows: &[u32],
         adapters: Option<&Lora>,
         tape: Option<&LoraTape>,
-        mut sink: impl FnMut(Op<'_>) -> Result<()>,
+        sink: impl FnMut(Op<'_>) -> Result<()>,
     ) -> Result<()> {
+        self.build_mode(last_rows,adapters,tape,true,sink)
+    }
+    /// Full intermediate causal chunk. It updates the same retained KV and
+    /// hidden state but emits no gather, LM-head, sampler or generated token.
+    pub fn build_hidden(&self,last_rows:&[u32],sink:impl FnMut(Op<'_>)->Result<()>)->Result<()>{
+        self.build_mode(last_rows,None,None,false,sink)
+    }
+    fn build_mode(&self,last_rows:&[u32],adapters:Option<&Lora>,tape:Option<&LoraTape>,sample:bool,
+        mut sink:impl FnMut(Op<'_>)->Result<()>)->Result<()>{
         let f = self;
         if let Some(lora) = adapters {
             lora.validate(f.rows)?;
@@ -911,6 +920,7 @@ impl Forward<'_> {
             f,
             &mut sink,
         )?;
+        if !sample{return Ok(());}
         // An owner may bind selected to the exact contiguous hidden-row view.
         // The final norm has completed before the projection reads it, and the
         // scratch lease covers the whole Step. A distinct selected buffer keeps
