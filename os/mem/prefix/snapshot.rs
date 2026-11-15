@@ -22,7 +22,8 @@ pub struct Save(Transfer);
 pub struct Restore(Transfer);
 fn valid(owner:ObjectId,ticket:Ticket)->bool {owner.namespace!=0&&owner.generation!=0&&ticket.step!=0}
 fn layout(schema:&[u8],version:Version)->Result<FrameLayout,Error> {
-    if schema.is_empty()||version.valid!=1||version.reserved!=0 {return Err(Error::Invalid);}
+    if schema.is_empty() {return Err(Error::Invalid);}
+    let version=version.checkpoint().map_err(Error::Codec)?;
     let space=state::schema_workspace(schema,schema.len() as u64,version.position).map_err(Error::Codec)?;
     crate::gpu::frame_layout(space).map_err(Error::Codec)
 }
@@ -85,6 +86,8 @@ impl Transfer {
 }
 impl Save {
     pub fn frame(&self)->FrameLayout {self.0.snapshot.frame}
+    /// The Engine suppresses publication for cancelled/failed Steps. A successful
+    /// device completion alone does not express the owning Step's cancellation.
     pub fn finish<const O:usize,const R:usize>(mut self,memory:&mut ObjectMemory<O,R>,c:Completion,
         copied:Version,current:Version)->Result<Snapshot,(Error,Self)> {
         if let Err(e)=self.0.complete(c,copied,Some(current)){return Err((e,self));}
@@ -105,6 +108,8 @@ impl Save {
 }
 impl Restore {
     pub fn frame(&self)->FrameLayout {self.0.snapshot.frame}
+    /// The Engine suppresses publication for cancelled/failed Steps. A successful
+    /// device completion alone does not express the owning Step's cancellation.
     pub fn finish<const O:usize,const R:usize>(mut self,memory:&mut ObjectMemory<O,R>,c:Completion,copied:Version)
         ->Result<Snapshot,(Error,Self)> {
         if let Err(e)=self.0.complete(c,copied,None){return Err((e,self));}

@@ -20,7 +20,7 @@ fn schema()->Vec<u64> {
 }
 fn raw(s:&[u64])->&[u8] {unsafe{core::slice::from_raw_parts(s.as_ptr().cast(),s.len()*8)}}
 fn setup()->(ObjectMemory<8,8>,ObjectId,ObjectId,Version,Vec<u64>,Vec<u8>,Ticket) {
-    let schema=schema();let version=Version{epoch:5,position:0,valid:1,..Version::default()};
+    let schema=schema();let version=Version{epoch:5,position:0,history:[-1,-1],valid:1,..Version::default()};
     let bytes=Snapshot::required_bytes(raw(&schema),version).unwrap();
     let mut memory=ObjectMemory::new(95);memory.add_range(Tier::Ram,Range{address:0x100000,bytes:1<<30}).unwrap();
     let object=memory.allocate(Kind::Program,Tier::Ram,bytes,4096).unwrap();
@@ -63,4 +63,16 @@ fn schema_mismatch_and_disk_frame_cannot_start_a_restore_or_lose_ownership() {un
     let plan=m.begin_move(id,Tier::Disk,4096).unwrap();m.commit_move(plan).unwrap();
     let(error,snapshot)=snapshot.prepare_restore(&mut m,owner,raw(&schema),&prefix,ticket).err().unwrap();assert_eq!(error,Error::Invalid);
     m.free(snapshot.into_object()).unwrap();
+}}
+
+#[test]
+fn invalid_commit_lineage_is_refused_before_frame_publication_or_pin() {unsafe {
+    let(mut memory,id,owner,valid,schema,mut prefix,ticket)=setup();
+    for version in [Version{epoch:0,..valid},Version{valid:0,..valid},
+        Version{history:[0,0],..valid},Version{position:1,history:[-1,-1],..valid},
+        Version{position:2,history:[-1,5],..valid},Version{reserved:1,..valid}] {
+        assert!(Snapshot::prepare_save(&mut memory,id,owner,version,raw(&schema),&mut prefix,ticket).is_err());
+        assert!(prefix.iter().all(|&b|b==0));
+    }
+    memory.free(id).unwrap();
 }}
