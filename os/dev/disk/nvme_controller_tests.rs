@@ -44,7 +44,8 @@ fn ready(controller:&mut Controller<'_,Port>) {for _ in 0..24{if controller.poll
 fn identify_queue_creation_and_stop_each_require_their_real_fence() {unsafe {
     let mut b=Buffers::new();let (mut c,h)=b.bind();
     assert!(c.namespace().is_none());assert!(c.io().is_err());
-    for _ in 0..8 {assert_eq!(c.poll(),Ok(Progress::Pending));}
+    for _ in 0..256 {assert_eq!(c.poll(),Ok(Progress::Pending));}
+    assert_eq!(c.phase(),"DrainOld");
     assert!(h.borrow().commands.is_empty());assert!(!h.borrow().master);
     c=match c.release(){Err(held)=>held,Ok(_)=>panic!("released before drain")};
     h.borrow_mut().drained=true;ready(&mut c);
