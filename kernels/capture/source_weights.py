@@ -19,7 +19,7 @@ class Compare:
     def write(self, data):
         at = self.stream.tell()
         if self.stream.read(len(data)) != data:
-            raise ValueError(f'Rebuilt checkpoint bytes differ at Image offset {at}')
+            raise ValueError(f'Rebuilt input bytes differ at Image offset {at}')
         self.bytes += len(data)
         return len(data)
 
@@ -63,6 +63,7 @@ def check(model, disk, checkpoint, *, compare=True):
             raise ValueError('Rebuilt checkpoint object set/extent differs from Image')
         stream = held.enter_context(Path(disk).open('rb'))
         output = Compare(stream)
+        previous, tensor_bytes, padding_bytes = PAGE, 0, 0
         for name, obj in objects.items():
             if 'alias_of' in obj:
                 if original[name] != dict(original[obj['alias_of']], name=name):
@@ -73,11 +74,17 @@ def check(model, disk, checkpoint, *, compare=True):
                     or row['shape'] != obj['shape'] or row['dtype'] != obj['dtype']):
                 raise ValueError('Rebuilt checkpoint object differs from Image: '+name)
             if compare:
-                stream.seek(row['offset'])
+                stream.seek(previous)
+                gap = row['offset']-previous
+                output.write(bytes(gap))
+                padding_bytes += gap
                 for chunk in obj['sources']:
                     source, base, origin = sources[chunk['name']]
                     copy_ranges(source, output, base, [dict(chunk, offset=chunk['offset']-origin)])
+                    tensor_bytes += chunk['bytes']
+                previous = row['offset']+row['bytes']
         return dict(checkpoint=str(checkpoint), shards=len(files), tensors=len(objects),
-                    compared_bytes=output.bytes, source_layout_rebuilt=True,
+                    compared_bytes=output.bytes, compared_tensor_bytes=tensor_bytes,
+                    compared_padding_bytes=padding_bytes, source_layout_rebuilt=True,
                     all_tensor_bytes_equal=compare,
                     boundary='Original checkpoint packer and exact source tensor bytes; no new Image, GPU or numerical inference')

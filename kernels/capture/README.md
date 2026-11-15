@@ -54,8 +54,8 @@ When an old packaging cache has gone, `record-programs` can explicitly retain
 selected ELF bytes from their existing Image as raw input evidence. Its
 receipt identifies the Image extent and makes no claim of fresh upstream
 compilation/capture provenance. Such records preserve original opaque code;
-they do not qualify it as a new production export. Each uses the canonical serializers and both exclusive build
-leases. Inspection holds the shared leases. Raw recordings are inputs, never
+they do not qualify it as a new production export. Publication uses the
+canonical serializers and both exclusive build leases. Inspection holds the shared leases. Raw recordings are inputs, never
 disposable output. A new model Image replaces its previous publication; never
 retain a second model Image or build tree.
 

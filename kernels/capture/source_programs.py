@@ -98,6 +98,19 @@ def prepare(directory, sources, output):
                 sink.write(chunk)
         if sink.bytes != image['rope_bytes']:
             raise ValueError('Rebuilt rotary length differs from selected Image')
+        padding_bytes = 0
+        gaps = [(image['weights_offset']+image['weights_bytes'],image['rope_offset']),
+                (image['rope_offset']+image['rope_bytes'],image['programs_offset']),
+                (image['programs_offset']+image['programs_bytes'],image['bytes'])]
+        for start, end in gaps:
+            if end < start: raise ValueError('Overlapping original model banks')
+            stream.seek(start)
+            while start < end:
+                count = min(end-start,1<<20)
+                if stream.read(count) != bytes(count):
+                    raise ValueError('Original inter-bank padding is not reproducible zero data')
+                padding_bytes += count
+                start += count
     # Keep the original module-sharing graph when invoking the sole packer.
     # Hardlink aliases are build inputs to its path-based sharing key; no
     # source bytes, model Image or private source checkout is copied.
@@ -132,7 +145,7 @@ def prepare(directory, sources, output):
         raise ValueError('Repacked original Program bank extent differs')
     result = dict(entries=entries, program_bytes_compared=compared,
         rotary_bytes_compared=sink.bytes, rebuilt_programs=str(output/'programs'),
-        complete_program_bank_bytes=bank.bytes, pass_=True,
+        complete_program_bank_bytes=bank.bytes, inter_bank_padding_bytes=padding_bytes, pass_=True,
         boundary='Exact complete source ELF and original rotary producer bytes; no model Image write, GPU context, guest or inference')
     if 'family' in image:result['family']=image['family']
     (output/'programs-inputs.json').write_text(json.dumps(result, indent=2)+'\n')
