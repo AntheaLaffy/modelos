@@ -88,7 +88,11 @@ fn actual() {
     }
     let map = |module| &code[modules.iter().position(|&n| n == module).unwrap()];
     let mut targets = Vec::new();
-    for (module, name) in [(a, "__assertfail"), (b, "__cuda_syscall_asmFuncs")] {
+    for (module, name) in [
+        (a, "vprintf"),
+        (a, "__assertfail"),
+        (b, "__cuda_syscall_asmFuncs"),
+    ] {
         let cubin = gpu::Cubin::parse(prompt.module(module).unwrap()).unwrap();
         targets.push((
             name,
@@ -104,12 +108,16 @@ fn actual() {
             })
             .unwrap_or_else(|e| panic!("actual Flash module{module}: {e:?}"));
     }
-    let functions: Vec<_> = [a, b]
-        .iter()
-        .map(|&module| {
-            unsafe { Function::after_module_upload(prompt, module, map(module)) }.unwrap()
-        })
-        .collect();
+    let functions: Vec<_> = [
+        (a, "vprintf"),
+        (a, "__assertfail"),
+        (b, "__cuda_syscall_asmFuncs"),
+    ]
+    .iter()
+    .map(|&(module, name)| {
+        unsafe { Function::after_module_upload(prompt, module, name, map(module)) }.unwrap()
+    })
+    .collect();
     let mut templates = Vec::new();
     let mut max_local = 16;
     for i in indices {

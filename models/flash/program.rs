@@ -96,16 +96,15 @@ impl<'a> Function<'a> {
     pub unsafe fn after_module_upload(
         prompt: &'a Prompt<'a>,
         module: u32,
+        name: &'static str,
         code: &'a Mapping,
     ) -> Result<Self> {
         let (a, b) = prompt.symbol_modules();
-        let name = if module == a {
-            "__assertfail"
-        } else if module == b {
-            "__cuda_syscall_asmFuncs"
-        } else {
+        if !((module == a && matches!(name, "vprintf" | "__assertfail"))
+            || (module == b && name == "__cuda_syscall_asmFuncs"))
+        {
             return Err(gpu::Error::Invalid);
-        };
+        }
         let cubin = gpu::Cubin::parse(prompt.module(module).map_err(|_| gpu::Error::Invalid)?)?;
         if cubin.image_bytes()? as u64 > code.bytes() {
             return Err(gpu::Error::Bounds);
@@ -289,11 +288,17 @@ impl<'image> Model<'image> {
             }
         }
         let (a, b) = self.prompt().symbol_modules();
-        for module in [a, b] {
+        for (module, name) in [
+            (a, "vprintf"),
+            (a, "__assertfail"),
+            (b, "__cuda_syscall_asmFuncs"),
+        ] {
             if registry
                 .functions
                 .iter()
-                .filter(|f| core::ptr::eq(f.prompt, self.prompt()) && f.module == module)
+                .filter(|f| {
+                    core::ptr::eq(f.prompt, self.prompt()) && f.module == module && f.name == name
+                })
                 .count()
                 != 1
             {
