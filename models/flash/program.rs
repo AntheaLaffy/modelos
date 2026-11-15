@@ -390,7 +390,10 @@ impl<'image> Model<'image> {
             .chunk()
             .checked_mul(g.top_k)
             .ok_or(gpu::Error::Bounds)?;
-        if input.cpu_patches > g.experts
+        let (roles, place) = self.prompt().routing_roles().map_err(|_| gpu::Error::Invalid)?;
+        if input.roles != roles
+            || rows.place_role != place
+            || input.cpu_patches > g.experts
             || input.gpu_patches > g.experts
         {
             return Err(gpu::Error::Invalid);

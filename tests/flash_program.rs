@@ -522,8 +522,7 @@ fn actual() {
     let prompt = model.prompt();
     let g = prompt.weights().geometry().unwrap();
     let mut owner = Owner::new();
-    // Original MOSPRM01/v5 kernel catalogue indices, not model geometry.
-    let roles = [64, 66, 67, 68, 69, 70, 71];
+    let (roles, place_role) = prompt.routing_roles().unwrap();
     let mut indices = vec![
         1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
         41, 42, 43, 44, 45, 46, 47, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71,
@@ -656,7 +655,7 @@ fn actual() {
         bounds: io.virtual_address() + 8192 + u64::from(total) * 12,
         rows: n,
         top_k: g.top_k,
-        place_role: 65,
+        place_role,
         choice: 1,
     };
     let work = [
