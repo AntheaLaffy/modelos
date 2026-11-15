@@ -165,7 +165,7 @@ fn actual() {
         1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
         41, 42, 43, 44, 45, 46, 47, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71,
     ];
-    indices.extend([20, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57]);
+    indices.extend([20, 22, 23, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57]);
     let format = model.experts().format(0).unwrap();
     for i in 0..prompt.mmq_rows() {
         let m = prompt.mmq(i).unwrap();
@@ -1849,6 +1849,86 @@ fn actual() {
                 ));
             }
         }
+        // Type/identity errors are refused before any GPU gather is posted.
+        let other_model = flash::Model::parse(&data).unwrap();
+        let foreign =
+            [unsafe { ExpertBlob::after_transfer(&other_model, 0, 0, blobs[0].data()) }.unwrap()];
+        let bad = Group {
+            gather: Gather {
+                layer: 0,
+                phase: Phase::GateUp,
+                blobs: &foreign,
+                gate_up: packed_gu,
+                down: packed_down,
+            },
+            product: Product {
+                layer: 0,
+                phase: Phase::GateUp,
+                experts: 1,
+                max_rows: most,
+                units,
+                buffers: ProductBuffers {
+                    weights: packed_gu,
+                    quantized: guq,
+                    bounds,
+                    identity,
+                    output: gu_out,
+                    fixup: Some(fixup),
+                },
+            },
+        };
+        assert!(matches!(
+            model.compile_expert_group(
+                &bad,
+                registry,
+                staging(&frame, &mut stage, &mut push, &signal, local),
+                key,
+                &work,
+                &operands
+            ),
+            Err(gpu::Error::Invalid)
+        ));
+        if n >= 2 {
+            let duplicates = [
+                unsafe { ExpertBlob::after_transfer(&model, 0, 0, blobs[0].data()) }.unwrap(),
+                unsafe { ExpertBlob::after_transfer(&model, 0, 0, blobs[0].data()) }.unwrap(),
+            ];
+            let bad = Group {
+                gather: Gather {
+                    layer: 0,
+                    phase: Phase::GateUp,
+                    blobs: &duplicates,
+                    gate_up: packed_gu,
+                    down: packed_down,
+                },
+                product: Product {
+                    layer: 0,
+                    phase: Phase::GateUp,
+                    experts: 2,
+                    max_rows: most,
+                    units,
+                    buffers: ProductBuffers {
+                        weights: packed_gu,
+                        quantized: guq,
+                        bounds,
+                        identity,
+                        output: gu_out,
+                        fixup: Some(fixup),
+                    },
+                },
+            };
+            assert!(matches!(
+                model.compile_expert_group(
+                    &bad,
+                    registry,
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    key,
+                    &work,
+                    &operands
+                ),
+                Err(gpu::Error::Invalid)
+            ));
+        }
         let request = Hidden {
             layer: 0,
             active_rows: total,
@@ -2010,6 +2090,128 @@ fn actual() {
     for m in weights {
         owner.retire(m);
     }
+
+    use flash::expert::Combine;
+    let next_norm = prompt.weights().tensor(2, 0).unwrap();
+    let base = next_norm.data & !4095;
+    let norm = owner.map(
+        base,
+        next_norm.data - base + u64::from(g.n) * u64::from(g.hc) * 4,
+    );
+    for m in [1u32, 65, prompt.chunk()] {
+        let arena = owner.map(0xe000000000, 128 << 20);
+        let mut at = 0u64;
+        let mut take = |bytes| {
+            let start = (at + 255) & !255;
+            at = start + bytes;
+            MappedRange::new(&arena, start, bytes).unwrap()
+        };
+        let row = u64::from(m);
+        let d = u64::from(g.n) * u64::from(g.hc);
+        let routed = take(row * u64::from(g.top_k) * u64::from(g.n) * 4);
+        let slots = take(row * u64::from(g.top_k) * 4);
+        let weights = take(row * u64::from(g.top_k) * 4);
+        let shared = take(row * u64::from(g.n) * 4);
+        let scalar = take(row * 4);
+        let residual = take(row * d * 4);
+        let injection = take(row * 8 * 4);
+        let intermediate = take(row * u64::from(g.n) * 4);
+        let scales = take(row * u64::from(g.hc) * 4);
+        let normalized = take(row * d * 2);
+        let work = [Work {
+            handle: Handle {
+                slot: 0,
+                generation: 1,
+            },
+            request: 1,
+            position: 0,
+            token: 7,
+            count: m,
+        }];
+        let operands = [&arena, &norm];
+        let registry = Registry {
+            entries: &entries,
+            functions: &functions,
+        };
+        let key = Key {
+            program: 52,
+            segment: 0,
+            bindings: 1,
+        };
+        for fused in [false, true] {
+            let p = Combine {
+                layer: 1,
+                rows: m,
+                routed,
+                slots,
+                weights,
+                shared,
+                scalar,
+                residual,
+                injection,
+                intermediate: if fused { None } else { Some(intermediate) },
+                next: if fused {
+                    Some(flash::hc::Next {
+                        layer: 2,
+                        half: Half::Attention,
+                        scales,
+                        normalized,
+                    })
+                } else {
+                    None
+                },
+            };
+            let compiled = model
+                .compile_expert_combine(
+                    &p,
+                    registry,
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    key,
+                    &work,
+                    &operands,
+                )
+                .unwrap_or_else(|e| panic!("actual Expert combine rows{m}/fused{fused}: {e:?}"));
+            assert_eq!(
+                (
+                    compiled.recording().kernels,
+                    compiled.recording().roots,
+                    compiled.recording().words
+                ),
+                (if fused { 1 } else { 2 }, 1, 21)
+            );
+            let args = active_arguments(&compiled, &frame, &entries);
+            assert_eq!(args[0].0, if fused { 22 } else { 23 });
+            assert_eq!(args[0].1.len(), if fused { 124 } else { 64 });
+            let mut retained = operands.to_vec();
+            retained.extend(code.iter());
+            retained.extend([&frame, &local_map]);
+            drain_program(&compiled, &retained, &signal);
+            println!("actual Flash Expert combine rows{m}/fused{fused}: {} original kernels/one root/Step/post; CPU only, producer join NOT qualified",compiled.recording().kernels);
+            drop(compiled);
+            let bad = Combine {
+                residual: MappedRange::new(
+                    &arena,
+                    shared.address() - arena.virtual_address(),
+                    residual.bytes(),
+                )
+                .unwrap(),
+                ..p
+            };
+            assert!(matches!(
+                model.compile_expert_combine(
+                    &bad,
+                    registry,
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    key,
+                    &work,
+                    &operands
+                ),
+                Err(gpu::Error::Invalid)
+            ));
+        }
+        owner.retire(arena);
+    }
+    owner.retire(norm);
 
     drop(entries);
     drop(functions);
