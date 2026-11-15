@@ -158,3 +158,7 @@ path = "../tests/cpu_mmio.rs"
 [[test]]
 name = "image_partition"
 path = "../tests/image_partition.rs"
+
+[[example]]
+name = "cpu-expert-check"
+path = "../tests/cpu_expert.rs"
