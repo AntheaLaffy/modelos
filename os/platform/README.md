@@ -52,3 +52,12 @@ cargo test --lib --manifest-path os/Cargo.toml platform::
 The kernel-side half is verified at link time: `head.o` plus
 `role-runtime.o` resolves every symbol, NIC included. `./modelos build` reaches
 `vmlinux` with no undefined symbol.
+
+The NVMe startup owner is `disk::Disk::begin` followed by one `Startup::poll`
+per existing entry owner pass. Controller Pending is retained, not limited to
+64 polls; the boot deadline holds all original DMA resources on failure and
+reports the actual phase/status. Network and text backing retain original
+RamBuffer pins and use their CPU aliases, never a physical DMA address.
+CPU controller tests simulate the device. Real firstboot r5 reached all eight
+cores but failed NVMe and faulted on the old network PA; neither is qualified
+as fixed in a guest until the next coherent boot.

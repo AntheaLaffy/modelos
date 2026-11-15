@@ -4,8 +4,8 @@
 //!
 //! `os/dev/disk` owns the controller state machine, the queues and the block
 //! queue; this module owns only what a boot must do before any of it exists:
-//! find the function, map BAR0, hand the controller its DMA objects, and poll
-//! until it is ready. Nothing here is a second driver: every register access
+//! find the function, map BAR0 and hand the controller its DMA objects.
+//! Startup advances once per existing owner pass, retaining pending resources. Nothing here is a second driver: every register access
 //! goes through `nvme::Mmio`, and every command through the controller.
 //!
 //! All storage is model objects from the one pool, so the device's addresses
@@ -152,13 +152,96 @@ pub struct Disk {
     block_bytes: u32,
 }
 
+/// The SAME controller and all its original buffers while Identify/queue
+/// creation are pending. A deadline/error retains every accepted DMA owner.
+pub struct Startup {
+    controller: Option<Controller<'static, Bar>>,
+    held: Option<[Buffer; 9]>,
+    started: u64,
+    failed: bool,
+}
+
+impl Startup {
+    /// One existing controller action per owner pass. The five-second boot
+    /// deadline is cancellation policy, never a completion or a DMA drain.
+    /// # Safety
+    /// Same owner core and resource lifetime as Disk::begin. Retain this owner
+    /// after an error; neither timeout nor controller error frees its buffers.
+    pub unsafe fn poll(&mut self, now: u64) -> core::result::Result<Option<Disk>, i32> {
+        if self.failed {
+            return Err(-5);
+        }
+        let c = self.controller.as_mut().ok_or(-22)?;
+        let phase = c.phase();
+        if now.saturating_sub(self.started) >= 5_000_000_000 {
+            self.failed = true;
+            report(phase, -110);
+            return Err(-110);
+        }
+        match c.poll() {
+            Ok(nvme::Progress::Pending) => return Ok(None),
+            Ok(nvme::Progress::Ready) => {}
+            Ok(nvme::Progress::Stopped) => {
+                self.failed = true;
+                report(phase, -5);
+                return Err(-5);
+            }
+            Err(error) => {
+                self.failed = true;
+                let code = match error {
+                    nvme::Error::Invalid => -22,
+                    nvme::Error::Capacity => -28,
+                    nvme::Error::Uncertain => -5,
+                    nvme::Error::Io(status) => -(0x10000 + status as i32),
+                };
+                report(phase, code);
+                return Err(code);
+            }
+        }
+        let namespace = c.namespace().ok_or(-5)?;
+        let namespace_bytes = namespace.capacity();
+        let block_bytes = namespace.alignment() as u32;
+        let held = self.held.as_ref().ok_or(-22)?;
+        let prps =
+            PrpLists::bind(held[7].region::<u64>(), c.page_bytes(), DEPTH).map_err(|_| -22)?;
+        let transfers = held[8].slot::<DmaTransfer>();
+        let controller = self.controller.take().ok_or(-22)?;
+        let queue = match NvmeBlockQueue::new(controller, prps, Ram, transfers) {
+            Ok(queue) => queue,
+            Err((_, controller, _, _, _)) => {
+                self.controller = Some(controller);
+                self.failed = true;
+                return Err(-22);
+            }
+        };
+        Ok(Some(Disk {
+            queue,
+            _held: self.held.take().unwrap(),
+            staging: None,
+            namespace_bytes,
+            block_bytes,
+        }))
+    }
+}
+unsafe fn report(phase: &str, code: i32) {
+    use crate::platform::envelope::{role_hex, write_byte, write_str};
+    write_str(c"ROLE_NVME_ERROR phase=".as_ptr().cast());
+    for b in phase.bytes() {
+        write_byte(b);
+    }
+    write_str(c" code=".as_ptr().cast());
+    role_hex(code as u64);
+    write_str(c" owners_retained\n".as_ptr().cast());
+}
+
 impl Disk {
-    /// Find the first NVMe function, bring it up, and return a queue over it.
+    /// Find the NVMe function and construct its original asynchronous owner.
+    /// It has not yet disabled, identified or enabled the I/O queue.
     ///
     /// # Safety
     /// Once, on the boot core, before any other device is claimed. The
     /// platform owns PCIe configuration space and the RAM pool.
-    pub unsafe fn bring_up() -> core::result::Result<Self, i32> {
+    pub unsafe fn begin(now: u64) -> core::result::Result<Startup, i32> {
         let mut bdf = None;
         for function in 0..32u32 {
             let candidate = function << 3;
@@ -250,40 +333,17 @@ impl Disk {
             bus: identify.bus,
             entries: 4096,
         };
-        let mut controller =
+        let controller =
             Controller::bind(bar, admin, io, identify_region, NAMESPACE, Access::ReadOnly)
                 .map_err(|_| -22)?;
-        // The controller reaches Ready through its own bounded stages; each
-        // poll is one step, so the bound is the stage count, not a wait.
-        let mut ready = false;
-        for _ in 0..64 {
-            match controller.poll() {
-                Ok(nvme::Progress::Ready) => {
-                    ready = true;
-                    break;
-                }
-                Ok(nvme::Progress::Pending) => {}
-                Ok(nvme::Progress::Stopped) | Err(_) => break,
-            }
-        }
-        if !ready {
-            return Err(-5);
-        }
-        let namespace = controller.namespace().ok_or(-5)?;
-        let namespace_bytes = namespace.capacity();
-        let block_bytes = namespace.alignment() as u32;
-        let prp_lists = PrpLists::bind(prps.region::<u64>(), controller.page_bytes(), DEPTH)
-            .map_err(|_| -22)?;
         let commands = Buffer::new(
             DEPTH as u64 * core::mem::size_of::<DmaTransfer>() as u64,
             64,
         )
         .ok_or(-12)?;
-        let transfers: &'static mut [DmaTransfer] = commands.slot();
-        let queue = NvmeBlockQueue::new(controller, prp_lists, Ram, transfers).map_err(|_| -22)?;
-        Ok(Self {
-            queue,
-            _held: [
+        Ok(Startup {
+            controller: Some(controller),
+            held: Some([
                 admin_sq,
                 admin_cq,
                 admin_slots,
@@ -293,10 +353,9 @@ impl Disk {
                 identify,
                 prps,
                 commands,
-            ],
-            staging: None,
-            namespace_bytes,
-            block_bytes,
+            ]),
+            started: now,
+            failed: false,
         })
     }
 

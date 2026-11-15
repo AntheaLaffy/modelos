@@ -154,81 +154,79 @@ mod kernel_entry {
         // so the stage after it works over a registered Instance rather than a
         // name. A disk that does not come up leaves the registry empty, and
         // the log says so rather than pretending the stage ran.
-        let mut source = match crate::platform::disk::Disk::bring_up() {
-            Ok(disk) => Some(disk),
-            Err(code) => {
-                puts(c"ROLE_DISK_ERROR code=\n");
-                envelope::role_hex(code as u64);
-                puts(c"\n");
-                None
-            }
-        };
-        // This is the firmware System Image's original owner, not a Native
-        // model Image. Preserve even partial failed resources through reboot.
+        let mut disk_startup = Some(crate::platform::disk::Disk::begin(envelope::role_now_ns()));
+        // Even failed owners remain here until reboot. NVMe readiness is not
+        // inferred from a poll count, and its wait never blocks the control port.
+        let mut disk_done = false;
         let mut system = None;
-        for stage in [crate::platform::boot::Stage::ImageMetadata] {
-            if boot.enter(stage, envelope::role_now_ns()).is_err() {
-                let failed = boot.fail(envelope::role_now_ns());
-                puts(c"ROLE_STARTUP failed=\n");
-                puts(unsafe { core::ffi::CStr::from_ptr(boot_names(failed)) });
-                puts(c"\n");
-                break;
-            }
-            puts(c"ROLE_STARTUP phase=\n");
-            puts(unsafe { core::ffi::CStr::from_ptr(boot_names(stage)) });
-            puts(c"\n");
-            if stage == crate::platform::boot::Stage::ImageMetadata {
-                if let Some(disk) = source.take() {
-                    let block_bytes = disk.block_bytes();
-                    match crate::platform::system::System::open(disk, block_bytes) {
-                        Ok(opened) => {
-                            let catalogue = opened.catalogue().expect("admitted system catalogue");
-                            puts(c"ROLE_SYSTEM_IMAGE segments=");
-                            envelope::role_hex(catalogue.segment_count() as u64);
-                            puts(c" arenas=");
-                            envelope::role_hex(catalogue.arena_count() as u64);
-                            puts(c" bytes=");
-                            envelope::role_hex(catalogue.capacity());
-                            puts(c"\n");
-                            system = Some(opened);
-                        }
-                        Err((code, failed)) => {
-                            system = Some(failed); // possible DMA/partial imports stay owned.
-                            puts(c"ROLE_SYSTEM_IMAGE_ERROR code=");
-                            envelope::role_hex((-code) as u64);
-                            puts(c"\n");
-                            boot.fail(envelope::role_now_ns());
-                            break;
-                        }
-                    }
-                } else {
-                    boot.fail(envelope::role_now_ns());
-                    break;
-                }
-            }
-        }
-        // Bootstrap initialization shares the SAME owner passes with the
-        // control plane. No second queue/worker loop blocks HTTP while loading.
         let mut initialization = None;
-        let mut payloads_done = boot.failed.is_some();
-        if !payloads_done {
-            match system.as_mut().unwrap().take_parts(u32::MAX) {
-                Ok(parts) => {
-                    initialization = Some(crate::platform::system::Initialize::new(parts, 1))
-                }
-                Err(code) => {
-                    payloads_done = true;
-                    boot.fail(envelope::role_now_ns());
-                    puts(c"ROLE_BOOT_PAYLOADS handoff_error=");
-                    envelope::role_hex((-code) as u64);
-                    puts(c"\n");
-                }
-            }
-        }
+        let mut payloads_done = false;
         let mut restore = None;
         let mut restore_done = false;
         let mut gpu_space = None;
         loop {
+            if !disk_done {
+                let polled = match disk_startup.as_mut().unwrap() {
+                    Ok(startup) => startup.poll(envelope::role_now_ns()),
+                    Err(code) => Err(*code),
+                };
+                match polled {
+                    Ok(None) => {}
+                    Err(code) => {
+                        disk_done = true;
+                        payloads_done = true;
+                        boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_DISK_ERROR code=");
+                        envelope::role_hex(code as u64);
+                        puts(c"\n");
+                    }
+                    Ok(Some(disk)) => {
+                        disk_done = true;
+                        let _ = boot.enter(
+                            crate::platform::boot::Stage::ImageMetadata,
+                            envelope::role_now_ns(),
+                        );
+                        puts(c"ROLE_STARTUP phase=image_metadata\n");
+                        let block_bytes = disk.block_bytes();
+                        match crate::platform::system::System::open(disk, block_bytes) {
+                            Ok(opened) => {
+                                let catalogue =
+                                    opened.catalogue().expect("admitted system catalogue");
+                                puts(c"ROLE_SYSTEM_IMAGE segments=");
+                                envelope::role_hex(catalogue.segment_count() as u64);
+                                puts(c" arenas=");
+                                envelope::role_hex(catalogue.arena_count() as u64);
+                                puts(c" bytes=");
+                                envelope::role_hex(catalogue.capacity());
+                                puts(c"\n");
+                                system = Some(opened);
+                                match system.as_mut().unwrap().take_parts(u32::MAX) {
+                                    Ok(parts) => {
+                                        initialization =
+                                            Some(crate::platform::system::Initialize::new(parts, 1))
+                                    }
+                                    Err(code) => {
+                                        payloads_done = true;
+                                        boot.fail(envelope::role_now_ns());
+                                        puts(c"ROLE_BOOT_PAYLOADS handoff_error=");
+                                        envelope::role_hex(code as u64);
+                                        puts(c"\n");
+                                    }
+                                }
+                            }
+                            Err((code, failed)) => {
+                                system = Some(failed);
+                                payloads_done = true;
+                                boot.fail(envelope::role_now_ns());
+                                puts(c"ROLE_SYSTEM_IMAGE_ERROR code=");
+                                envelope::role_hex(code as u64);
+                                puts(c"\n");
+                            }
+                        }
+                    }
+                }
+            }
+            let _retained_system = &system;
             if !payloads_done {
                 if let Some(Ok(loads)) = initialization.as_mut() {
                     match loads.poll() {
