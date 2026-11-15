@@ -985,3 +985,34 @@ ONE changedfullcanonicalbuild r27 batches these new actual entry consumers
 and peerWIP coherently for the shared firstboot artifact, not a repeat healthy
 serving/GPU measurement. Observations must use actual source receipt, and
 Executor monomorphs remain source evidence until a guest executes them.
+
+
+Codex firstboot continuation, 2026-11-15 UTC: r27 consumed; actual Executor
+production mono now exists. New original MMU/Booted handoff and private GPU
+Space retain the same BAR/RAM/PTE owners. MMU CPU3+handoff1 passed; no physical
+GPU/MMU/NativeAcceptance qualification. Canonical build now publishes the
+existing EFI/GPT wrapper once and jobs reference it directly; wrapper CPU2
+passed. The control port answers Stats through its existing HTTP/Transport;
+CPU2 passed including partial writes. No model readiness or generate stub.
+
+Actual flash firstboot r5 reached all eight cores, then NVMe -5 and a network
+PA-as-CPU page fault at 0x20e000. Codex650e6bef fixes net/text aliases with
+retained original RamBuffer pins; 2471096a advances original Controller once
+per existing owner pass, retaining all nine DMA Objects through Pending and
+the actual-clock deadline. Original controller CPU3 passed (256 pending
+passes included); pinned System handoff kernel check passed0.63s. Current
+actual canonical GPT/System header CPU1 passed:4RAM/2822051328B/3external
+model records, no payload/device qualification. The first compile rejected a
+borrow across owner passes; 02415fdb pins that original stack owner before
+lending Scope, without another allocator or owner loop. Raw failures retained.
+
+Flash already built clean f8073d95 (object10176936B, canonical EFI/GPT payload
+offset135266304/137697280B). Codex consumes this same artifact; proposed r28
+full build cancelled. Codex owns ONE next failed-boundary no-GPU boot/GET
+continuation, firstboot-control-r6, using public test boot, original launcher,
+queue and memory supervisor. Both build leases held SH from actual receipt
+through job exit. No duplicate CPU fixture, full build, GPU, benchmark or
+reference run. Prior real guest count5 runs/0 complete passes; CPU12 in this
+changed batch are separate. Native binding still requires real original
+model inputs/channel/code/weights/KV/fences. Flash owns the frozen virtio
+model disk's one reader; no device/benchmark-setting changes or wider shapes.
