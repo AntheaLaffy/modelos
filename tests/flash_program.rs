@@ -151,13 +151,24 @@ fn actual() {
     let mut owner = Owner::new();
     // Original MOSPRM01/v5 kernel catalogue indices, not model geometry.
     let roles = CHOICE_ROLES;
-    let indices = [
+    let mut indices = vec![
         1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
         41, 42, 43, 44, 45, 46, 47, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71,
     ];
+    indices.extend([20, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57]);
+    let format = model.experts().format(0).unwrap();
+    for i in 0..prompt.mmq_rows() {
+        let m = prompt.mmq(i).unwrap();
+        if [format.gu_type, format.down_type].contains(&m.kind) {
+            indices.extend([m.kernel, m.fixup]);
+            indices.extend(prompt.quantize(m.layout).unwrap().into_iter().flatten());
+        }
+    }
+    indices.sort();
+    indices.dedup();
     let (a, b) = prompt.symbol_modules();
     let mut modules = vec![a, b];
-    for i in indices {
+    for &i in &indices {
         modules.push(prompt.kernel(i).unwrap().unwrap().module);
     }
     modules.sort();
@@ -204,7 +215,7 @@ fn actual() {
     .collect();
     let mut templates = Vec::new();
     let mut max_local = 16;
-    for i in indices {
+    for &i in &indices {
         let e = prompt.kernel(i).unwrap().unwrap();
         let p = gpu::entry::requirements(
             gpu::Cubin::parse(prompt.module(e.module).unwrap()).unwrap(),
@@ -1575,6 +1586,376 @@ fn actual() {
         for mapped in banks.into_iter().chain(weights) {
             owner.retire(mapped);
         }
+    }
+
+    use flash::{
+        expert::{ExpertBlob, Gather, Group, Hidden, Shared},
+        mmq::{self, Phase, Product, ProductBuffers, Quantize},
+    };
+    let mut fixed = 0;
+    let mut direct = 0;
+    for (m, n, most, units) in [
+        (8u32, 1u32, 8u32, 1u32),
+        (8, 1, 8, 3),
+        (65, 4, 65, 148),
+        (512, 16, 512, 148),
+    ] {
+        let f = model.experts().format(0).unwrap();
+        let total = m * g.top_k;
+        let blobs_map: Vec<_> = (0..n)
+            .map(|i| owner.map(0xb000000000 + u64::from(i) * (4 << 20), f.bytes))
+            .collect();
+        let blobs: Vec<_> = blobs_map
+            .iter()
+            .enumerate()
+            .map(|(i, map)| {
+                unsafe {
+                    ExpertBlob::after_transfer(
+                        &model,
+                        0,
+                        i as u32,
+                        MappedRange::new(map, 0, f.bytes).unwrap(),
+                    )
+                }
+                .unwrap()
+            })
+            .collect();
+        let arena = owner.map(0xe000000000, 256 << 20);
+        let mut at = 0u64;
+        let mut take = |bytes| {
+            let start = (at + 255) & !255;
+            at = start + bytes;
+            MappedRange::new(&arena, start, bytes).unwrap()
+        };
+        let gu = model.select_mmq(0, Phase::GateUp, n, most, units).unwrap();
+        let down = model.select_mmq(0, Phase::Down, n, most, units).unwrap();
+        let packed_gu = take(u64::from(n) * gu.expert_bytes + 4096);
+        let packed_down = take(u64::from(n) * down.expert_bytes + 4096);
+        let guq = take(mmq::q8_bytes(total, g.n).unwrap());
+        let hq = take(mmq::q8_bytes(total, g.ff).unwrap());
+        let input = take(u64::from(m) * u64::from(g.n) * 4);
+        let hidden = take(u64::from(total) * u64::from(g.ff) * 4);
+        let gu_out = take(u64::from(total) * u64::from(2 * g.ff) * 4);
+        let down_out = take(u64::from(total) * u64::from(g.n) * 4);
+        let slots = take(u64::from(total) * 4);
+        let bounds = take((u64::from(n) + 1) * 4);
+        let identity = take(u64::from(total) * 4);
+        let fixup = take(gu.fixup_bytes.max(down.fixup_bytes).max(256));
+        let work = [Work {
+            handle: Handle {
+                slot: 0,
+                generation: 1,
+            },
+            request: 1,
+            position: 0,
+            token: 7,
+            count: m,
+        }];
+        let mut operands = vec![&arena];
+        operands.extend(blobs_map.iter());
+        let mut retained = operands.clone();
+        retained.extend(code.iter());
+        retained.extend([&frame, &local_map]);
+        let registry = Registry {
+            entries: &entries,
+            functions: &functions,
+        };
+        let key = Key {
+            program: 50,
+            segment: 0,
+            bindings: 1,
+        };
+        for phase in [Phase::GateUp, Phase::Down] {
+            let request = Quantize {
+                layer: 0,
+                phase,
+                active_rows: if phase == Phase::GateUp { m } else { total },
+                input: if phase == Phase::GateUp {
+                    input
+                } else {
+                    hidden
+                },
+                slots: if phase == Phase::GateUp {
+                    Some(slots)
+                } else {
+                    None
+                },
+                output: if phase == Phase::GateUp { guq } else { hq },
+            };
+            let compiled = model
+                .compile_expert_quantize(
+                    &request,
+                    registry,
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    key,
+                    &work,
+                    &operands,
+                )
+                .unwrap();
+            assert_eq!(
+                (
+                    compiled.recording().kernels,
+                    compiled.recording().roots,
+                    compiled.recording().words
+                ),
+                (1, 1, 21)
+            );
+            let args = active_arguments(&compiled, &frame, &entries);
+            assert_eq!(args[0].1.len(), 76);
+            assert_eq!(
+                u32::from_le_bytes(args[0].1[64..68].try_into().unwrap()),
+                total
+            );
+            drain_program(&compiled, &retained, &signal);
+            drop(compiled);
+            let plan = if phase == Phase::GateUp { gu } else { down };
+            let request = Group {
+                gather: Gather {
+                    layer: 0,
+                    phase,
+                    blobs: &blobs,
+                    gate_up: packed_gu,
+                    down: packed_down,
+                },
+                product: Product {
+                    layer: 0,
+                    phase,
+                    experts: n,
+                    max_rows: most,
+                    units,
+                    buffers: ProductBuffers {
+                        weights: if phase == Phase::GateUp {
+                            packed_gu
+                        } else {
+                            packed_down
+                        },
+                        quantized: if phase == Phase::GateUp { guq } else { hq },
+                        bounds,
+                        identity,
+                        output: if phase == Phase::GateUp {
+                            gu_out
+                        } else {
+                            down_out
+                        },
+                        fixup: Some(fixup),
+                    },
+                },
+            };
+            let compiled = model
+                .compile_expert_group(
+                    &request,
+                    registry,
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    key,
+                    &work,
+                    &operands,
+                )
+                .unwrap_or_else(|e| {
+                    panic!("actual MMQ {phase:?}, rows{m}/experts{n}/units{units}: {e:?}")
+                });
+            assert_eq!(
+                (
+                    compiled.recording().kernels,
+                    compiled.recording().roots,
+                    compiled.recording().words
+                ),
+                (2 + u32::from(plan.fixup), 1, 21)
+            );
+            let args = active_arguments(&compiled, &frame, &entries);
+            assert_eq!((args[0].0, args[0].1.len()), (48, 224));
+            assert_eq!(
+                u32::from_le_bytes(args[0].1[172..176].try_into().unwrap()),
+                n
+            );
+            for i in 0..n as usize {
+                assert_eq!(
+                    u64::from_le_bytes(args[0].1[i * 8..i * 8 + 8].try_into().unwrap()),
+                    blobs[i].data().address()
+                );
+            }
+            assert_eq!((args[1].0, args[1].1.len()), (plan.entry.kernel, 172));
+            assert_eq!(
+                u32::from_le_bytes(args[1].1[72..76].try_into().unwrap()),
+                total
+            );
+            if plan.fixup {
+                fixed += 1;
+                assert_eq!((args[2].0, args[2].1.len()), (plan.entry.fixup, 100));
+            } else {
+                direct += 1;
+            }
+            drain_program(&compiled, &retained, &signal);
+            println!("actual Flash MMQ {phase:?} rows{m}/group{n}/CPU-units{units}: J{} grid{:?} fixup{} original kernels{}/one root/Step/post; emulated payload only",plan.entry.j,plan.grid,plan.fixup,compiled.recording().kernels);
+            drop(compiled);
+            if plan.fixup {
+                let missing = Product {
+                    buffers: ProductBuffers {
+                        fixup: None,
+                        ..request.product.buffers
+                    },
+                    ..request.product
+                };
+                assert!(matches!(
+                    model.compile_expert_product(
+                        &missing,
+                        registry,
+                        staging(&frame, &mut stage, &mut push, &signal, local),
+                        key,
+                        &work,
+                        &operands
+                    ),
+                    Err(gpu::Error::Missing)
+                ));
+            }
+        }
+        let request = Hidden {
+            layer: 0,
+            active_rows: total,
+            gate_up: gu_out,
+            hidden,
+            quantized: hq,
+        };
+        let compiled = model
+            .compile_expert_hidden(
+                &request,
+                registry,
+                staging(&frame, &mut stage, &mut push, &signal, local),
+                key,
+                &work,
+                &operands,
+            )
+            .unwrap_or_else(|e| panic!("actual MMQ activation rows{total}: {e:?}"));
+        assert_eq!(
+            (compiled.recording().kernels, compiled.recording().roots),
+            (2, 1)
+        );
+        let args = active_arguments(&compiled, &frame, &entries);
+        assert_eq!(args[0].0, 49);
+        assert_eq!(args[0].1[32], 0);
+        drain_program(&compiled, &retained, &signal);
+        drop(compiled);
+        owner.retire(arena);
+        for m in blobs_map {
+            owner.retire(m);
+        }
+    }
+    assert!(fixed > 0 && direct > 0);
+
+    // Shared Expert: same original native GEMMs + swiglu_pair + scalar MMVF.
+    let mut spans = Vec::new();
+    for role in 28..=31 {
+        let w = prompt.weights().tensor(0, role).unwrap();
+        let n = u64::from(w.ne1.max(1));
+        let k = u64::from(w.ne0);
+        let (address, bytes) = if w.kind == 30 {
+            (w.data, k * n * 2)
+        } else {
+            let b = (0..prompt.weights().blocks())
+                .map(|i| prompt.weights().block(i).unwrap())
+                .find(|b| b.kind == w.kind)
+                .unwrap();
+            (w.native, k / u64::from(b.elements) * u64::from(b.bytes) * n)
+        };
+        spans.push((address & !4095, (address + bytes + 4095) & !4095));
+    }
+    spans.sort();
+    let mut merged: Vec<(u64, u64)> = Vec::new();
+    for (base, end) in spans {
+        if let Some(last) = merged.last_mut() {
+            if base <= last.1 {
+                last.1 = last.1.max(end);
+                continue;
+            }
+        }
+        merged.push((base, end));
+    }
+    let weights: Vec<_> = merged
+        .iter()
+        .map(|&(base, end)| owner.map(base, end - base))
+        .collect();
+    for m in [1u32, 9, 65, prompt.chunk()] {
+        let arena = owner.map(0xe000000000, 64 << 20);
+        let scratch = owner.map(0xf000000000, 8 << 20);
+        let mut at = 0u64;
+        let mut take = |bytes| {
+            let start = (at + 255) & !255;
+            at = start + bytes;
+            MappedRange::new(&arena, start, bytes).unwrap()
+        };
+        let row = u64::from(m);
+        let p = Shared {
+            layer: 0,
+            rows: m,
+            input: take(row * u64::from(g.n) * 4),
+            input_f16: take(row * u64::from(g.n) * 2),
+            gate: take(row * u64::from(g.ff) * 4),
+            up: take(row * u64::from(g.ff) * 4),
+            hidden_f16: take(row * u64::from(g.ff) * 2),
+            output: take(row * u64::from(g.n) * 4),
+            scalar: take(row * 4),
+            scratch: MappedRange::new(&scratch, 0, scratch.bytes()).unwrap(),
+        };
+        let work = [Work {
+            handle: Handle {
+                slot: 0,
+                generation: 1,
+            },
+            request: 1,
+            position: 0,
+            token: 7,
+            count: m,
+        }];
+        let mut operands = vec![&arena, &scratch];
+        operands.extend(weights.iter());
+        let registry = Registry {
+            entries: &entries,
+            functions: &functions,
+        };
+        let key = Key {
+            program: 51,
+            segment: 0,
+            bindings: 1,
+        };
+        let compiled = model
+            .compile_shared_expert(
+                &p,
+                registry,
+                staging(&frame, &mut stage, &mut push, &signal, local),
+                key,
+                &work,
+                &operands,
+            )
+            .unwrap_or_else(|e| panic!("actual shared Expert rows{m}: {e:?}"));
+        assert_eq!(
+            (
+                compiled.recording().kernels,
+                compiled.recording().roots,
+                compiled.recording().words
+            ),
+            (7 + m.div_ceil(8), 1, 21)
+        );
+        let args = active_arguments(&compiled, &frame, &entries);
+        let gates: Vec<_> = args.iter().filter(|(i, _)| *i == 57).collect();
+        assert_eq!(gates.len(), m.div_ceil(8) as usize);
+        assert_eq!(gates.last().unwrap().1.len(), 48);
+        assert_eq!(
+            u32::from_le_bytes(gates.last().unwrap().1[44..48].try_into().unwrap()),
+            (m - 1) % 8 + 1
+        );
+        let mut retained = operands.clone();
+        retained.extend(code.iter());
+        retained.extend([&frame, &local_map]);
+        drain_program(&compiled, &retained, &signal);
+        println!(
+            "actual Flash shared Expert rows{m}: {} original kernels/one root/Step/post; CPU only",
+            compiled.recording().kernels
+        );
+        drop(compiled);
+        owner.retire(arena);
+        owner.retire(scratch);
+    }
+    for m in weights {
+        owner.retire(m);
     }
 
     drop(entries);
