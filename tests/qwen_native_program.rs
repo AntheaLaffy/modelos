@@ -367,15 +367,35 @@ fn actual(counts: &[u32], sample: bool) {
         &operands
     )
     .is_err());
-    assert!(compile!(
-        &f,
-        &last,
-        registry,
-        staging(&frame, &mut stage, &mut push, &signal, local),
-        &work,
-        &[]
-    )
-    .is_err());
+    if sample {
+        assert!(compile!(
+            &f,
+            &last,
+            registry,
+            staging(&frame, &mut stage, &mut push, &signal, local),
+            &work,
+            &[]
+        )
+        .is_err());
+    }
+    if phase == 0 && f.max_extend > 1 {
+        let truncated = Forward {
+            config: ForwardConfig {
+                max_extend: 1,
+                ..f.config
+            },
+            layers: &layers,
+        };
+        assert!(compile!(
+            &truncated,
+            &last,
+            registry,
+            staging(&frame, &mut stage, &mut push, &signal, local),
+            &work,
+            &operands
+        )
+        .is_err());
+    }
     let compiled = compile!(
         &f,
         &last,
@@ -396,6 +416,12 @@ fn actual(counts: &[u32], sample: bool) {
         compiled.push_words().len(),
         21 + ((compiled.root_count() - 1) as usize) * 14 + copies as usize * 23
     );
+    if !sample {
+        assert_eq!(
+            compiled.product(),
+            qwen3::program::Product::Hidden(f.hidden)
+        );
+    }
     let mut retained = vec![&weights, &rotary, &frame, &local_map, &work_map];
     retained.extend(code.iter());
     let submissions = [unsafe { compiled.submission(&retained) }.unwrap()];
