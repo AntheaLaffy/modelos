@@ -13,8 +13,8 @@ This rule overrides every other instruction in this repository, every brief and 
 ## Kept exactly as they are (operator quote 300, 2026-11-15)
 
 Operator: "你原话里要你同意的东西（benchmark 设置、论文、故事、设计）保持原样是吧? 确认一下." and "强调一下, 通知其他人".
-- The benchmark settings, the paper (its measured numbers included), the story and the design stay exactly as they are. Only the operator changes them, or says in his own words to change them.
-- No agent changes them, proposes a change to them, or asks the operator about them (quotes 297 and 298: "禁止问我", "所有都不能问我").
+- The benchmark settings, the paper, the story and the design stay exactly as they are. Only the operator changes them, or says in his own words to change them.
+- No agent changes them or asks the operator about them (quotes 297 and 298: "禁止问我", "所有都不能问我"). Facts that bear on them are reported as facts.
 - Every other choice is made by the lanes and the coordinator, and written down as made.
 
 - `docs/user-instruction.md` (the operator's own words) and the design

@@ -10,6 +10,38 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## After the 15 UTC audit (17:15 UTC on 11-15)
+Audit `detour-2026-11-15T15.md`, checked against the tree at `ced08de0`.
+
+1. **Flash's CPU Experts have no Rust implementation, and they need no GPU, so they start now in parallel.**
+   - Today the only `impl CpuKernels` is the test one (`os/engine/worker.rs:402`), and `run_batch` returns `Error::Engine`.
+   - New Codex lane **`cpu`** (quote 244: "可以两个 codex lane"). It writes one runtime `impl CpuKernels` that calls the production Strata and ggml objects `tools/offload/build_math.py` compiles: `nvfp4_avx2.cpp`, `iq_avx2.cpp`, `q2_avx2.cpp` and ggml's `quants.c`, unchanged (quote 204). The bridge is Rust; the old `strata-cpu.cpp` in `/workspaces/tmp/c-reference-2026-11-14/serve/core/` is reference only.
+   - It also removes the dead `serve/core/strata-cpu.cpp` line in `build_math.py:63`.
+   - Done when one Expert's gate, up and down, computed in the no-GPU guest, equal the reference output.
+   - `cpu` writes into `os/engine` only for that `impl` and settles placement with `flash` in `COORDINATION.md`; build changes go through `codex`.
+2. **One boot entry (quote 106).** `./modelos test boot` (`eval/boot.py`) and `./modelos test cpu` both boot a guest. `flash`, which owns the test framework, merges them into one entry. No lane adds a mode to a second one.
+3. **The GSP RPC numbers `flash` lists as blocked are on disk.** `/workspaces/modelos/sources/nvidia-stock/src/nvidia/inc/kernel/vgpu/rpc_global_enums.h`:
+   - `GSP_RM_CONTROL` 76 (line 86);
+   - `GSP_RM_ALLOC` 103 (line 113);
+   - `RM_API_CONTROL` 204 (line 214).
+
+   The wrappers are in `src/nvidia/src/kernel/vgpu/rpc.c` and `rmapi/rpc_common.c`. The item moves from "Blocked" to "after item 2" in `flash`'s notes.
+4. **Misleading lines (quote 304).** The root README says worker cores run row-Experts on the CPU; `flash` marks that as not yet in Rust until item 1 above lands.
+5. **`COORDINATION.md` is written in plain sentences (quote 310).** Entries use whole words and sentences, the way the README is written. Older compressed entries move to `docs/tmp/`.
+6. **Lane state.** `codex` deletes its old private indexes and `publish-*.py` scripts in `ws/codex/` (4,900 files, 839 MB); job records and results stay.
+7. **No target dates (quote 119).** The milestone above keeps its order and drops its dates.
+
+Not taken:
+- **Raising omp's one-hour turn limit.** A coordinator message reaches omp only at the start of a turn, so the limit bounds how long a correction waits. The session resumes after each limit, and jobs keep running.
+- **Running baselines on the idle GPU now.** Quotes 275 and 276 put the key numbers after the design is implemented.
+
+Recorded as a fact, with no change: result 1's corrected simulation (`9d29e980`) is 1.00x the strongest baseline at a 500 ms first-token SLO. The cause is structural:
+- 0.6B reaches the trace's 64 models on every system that parks;
+- 8B fits once in 29.50 GiB on every system;
+- the one-process multi-model engine pays only a 20 ms switch more than ModelOS.
+
+The benchmark settings stay as they are (quote 300). Park and wake work, when it comes, aims where the simulation separates the systems: 0.6B at the 100 ms SLO.
+
 ## First boot, then one Qwen3-0.6B request on the GPU (14:00 UTC on 11-15; audit 09 UTC, review 12 UTC)
 Where it stands:
 - The path `start_kernel` → envelope and processor → `Disk::bring_up` → `create_image_from` → registry → `pass_once` → `serve` → `admit_ready` → `sched::admit` exists in code (review 12 UTC).
@@ -23,11 +55,11 @@ The milestone (the coordinator's decision, audit 09 UTC finding 1):
 - **Item 1 passed at 15:57 UTC.** Job `firstboot-control-r8`, no GPU: eight cores, NVMe ready, the System catalogue read, and the first GET answered HTTP 200 (`5de4b628`).
 - **The GPU bring-up also passed, at about 16:10 UTC.** Job `gpu-bootstrap-r1`, real VFIO guest: the whole original bootstrap Step ran, the private MMU space was set up, and HTTP answered 200 (`ee001aa7`). QEMU reports BAR peer-to-peer as unsupported (-22).
 - The boundary of every pass so far: no model arithmetic, parity or performance. Item 2 is next.
-1. **Today, 11-15: first serial boot with no GPU.**
+1. **First serial boot with no GPU.**
    - Boot the 13:46 build, or the next full `tools/build.py` build, in one guest with no GPU passed through.
    - Done when the serial log shows the Rust envelope running after `start_kernel`, the Image header read from disk, and the owner loop answering one HTTP request. The answer's text may still be empty.
    - Owner: `flash`. `codex` fixes any failure in its own areas the same hour.
-2. **By 11-17: one Qwen3-0.6B request on the GPU, with output equal to the reference.** The review's five break points come first:
+2. **One Qwen3-0.6B request on the GPU, with output equal to the reference.** The review's five break points come first:
    - `flash`:
      - size the catalog buffer from the Image header (`entry.rs:151` holds 8,192 B; the native catalogs are 23,194 and 27,909 B);
      - read model disks with one reader. Today they are virtio-blk and the entry reads NVMe; `flash` and `codex` settle which, in `COORDINATION.md`;
@@ -115,7 +147,9 @@ The form, with owners:
 
 Order: wiring the entry (06 UTC review, item 1) stays first for both lanes. `flash` does items 1 to 4 right after its current commit, because those files mislead readers today (quote 304), then returns to the wiring. Items 5 and 6 go with each module as it is wired.
 
-## Two lanes since 01:00 UTC on 11-15: one omp, one Codex (quotes 301 to 305)
+## Lanes: one omp and two Codex since 17:15 UTC on 11-15 (quotes 244, 301 to 305)
+- Quotes 301 and 303 ("每个 workspace 一个 omp 一个 codex?") and 302 are questions. Quote 244 allows two Codex lanes. Since 17:15 UTC a second Codex lane, **`cpu`**, takes Flash's CPU Experts (see "After the 15 UTC audit").
+- History of this section, 01:00 UTC on 11-15:
 The operator: "每个 workspace 一个 omp 一个 codex?" and "是切换到集群里面 workspace 里面跑的 codex 吧". The other two projects run the same way.
 - **`flash` (omp):** B, E, `os/server` and `os/platform`, as below.
 - **`codex` (Codex on the cluster login):** A, D, the build, `models/`, `os/image` and `os/dev/gpu`. It also takes C from `kv`: `os/mem`, `os/dev/disk`, and the GPU faults, access counters and BAR. `kv` stops after its running turn, and `codex` starts from the end of `ws/kv/cont.md`.
@@ -143,111 +177,15 @@ The operator: "你去直接停下来所有的. 把 c 直接删除到 tmp 里面.
   - no SHA;
   - no optimization or timing until the design is implemented and reviewed clean.
 
-**Architecture review, 06 UTC on 11-15** (`/workspaces/.agent-state/lanes/REVIEW/review-2026-11-15T06.md`). Since 00 UTC, 184 commits:
-- `start_kernel` and `role_fault` are defined in Rust (`os/platform/entry.rs`);
-- the 34 undefined `mos_engine_instance_*` are gone;
-- `serve/gpu-native` is taken apart;
-- `kernels/capture/` is the capture root;
-- `serve/net` is in `os/dev/nic`.
-
-But the entry neither links nor reaches a model. It externs seven `role_*` shell symbols that the Linux build no longer compiles (`obj-y := head.o role-runtime.o`, an uncommitted change in the Linux tree). The boot stages only record names, and the registry stays empty, because only a test calls `create_image`. `Gpu::load` records metadata only, `run_batch` returns an error, and nothing outside `os/` tests uses `models::`. None of A to E is done.
-
-The coordinator deleted 16 whole files whose targets are gone (`b2134a65`): `tests/owner.py`, nine `tests/test_*.py` of the moved C, `tools/test_system.py`, `tools/test_runtime.py`, `tests/kernel_gpu_moves.rs`, `tests/core/image_moves.rs`, `kernel/role/test_wait.py` and the `tests/omp` link. In order, by owner:
-1. **Wire what is written to the entry; this comes first.**
-   - `flash`:
-     - give the seven `role_*` shell symbols a home in Rust, or build them, and commit the Linux tree's change;
-     - boot stages that read the Image header page and call `create_image`;
-     - define `mos_owner_ram_address` and `mos_role_ram_alloc`.
-   - `codex`: `Gpu::load` runs the Program builders of `models/{flash,qwen3}` and sets `native`, so that `with_native` has a caller outside tests.
-2. **`flash`**: the dead references inside `tests/test_framework.py`. One owner loop: `sched.rs`, `server/cycle.rs`, `turn.rs` and `drive.rs` fold into `owner_loop.rs`, and `pass_once` drives the NIC, HTTP and the Step. Also:
-   - `os/dev/nic` and `os/server/text` join `modelos-core`;
-   - drop the 55 `extern "C"` exports that have no C caller in `owner.rs`, `policy.rs`, `rows.rs`, `mailbox.rs` and `inputs.rs`;
-   - remove the `objects` and `mailbox` aliases;
-   - make the runlist priorities and preemption write the hardware;
-   - after item 1, delete the unbuilt `init/modelos_role/*.c` in the Linux tree.
-3. **`codex`**: one capture and Image tool. `kernels/capture/` stays; `serve/kernels`, the capture and link parts of `tools/offload`, and `serve/image` fold into it or go. Also:
-   - move `serve/training` to `tools/` or `models/`, which empties `serve/`;
-   - drop the 36 exports that have no C caller in `mem/prefix`, `checkpoint.rs`, `placement` and `commit.rs`;
-   - remove the `checkpoint_copy` and `wait_chain` aliases;
-   - read the remaining model facts from the Image, with no tokenizer chosen by name;
-   - `os/dev` takes its types from `os/resources`;
-   - wire the faults, access counters and BAR into the owner loop.
-
-**Architecture review, 00 UTC on 11-15** (`/workspaces/.agent-state/lanes/REVIEW/review-2026-11-15T00.md`). With the C gone, the Rust runtime is a set of libraries with no entry that runs:
-- `kernel/role/runtime.rs` only re-exports `modelos_core`;
-- `head.S` calls `start_kernel` and `role_fault`, and Rust defines neither;
-- 62 of the 76 `extern "C"` symbols Rust declares are defined nowhere;
-- none of A to E is done.
-
-The coordinator deleted the review's items 1 and 4, which need nothing first: 59 files of tests, fixtures and probes of the moved C, plus runtime Rust that nothing built (`os/engine/role/`, `kernel/role/{gpu,capacity,training}.rs`, `serve/hw/runtime/`, `serve/offload/image-moves.rs`). The rest, by owner:
-- **`flash`**:
-  - item 5, one owner loop with the entry `head.S` needs: fold `os/server/owner.rs`, `os/engine/drive.rs`, `os/engine/owner.rs` and `registry` into `os/engine`, define `start_kernel` and `role_fault`, and replace the 34 undefined `mos_engine_instance_*` with Rust calls into `models/`;
-  - item 6, one Step representation;
-  - item 9, rename the strata symbols;
-  - item 10, call `route` and `batch` from the Rust owner, and add `fill`, `observe` and `plan`;
-  - item 11, runlist priorities, compute preemption and a runlist per copy engine, and put the semaphores to use;
-  - move `kernel/role/wait.rs` into `os/platform`, so that UMWAIT is built into the runtime;
-  - move `serve/net` to `os/dev/nic`;
-  - item 12, move `os/objects.rs` and `os/training.rs` into `os/engine`.
-- **`codex`**:
-  - item 2, take apart the `serve/gpu-native` shell crate: tests of `models/qwen3/native` move to `tests/`, the rest goes;
-  - item 3, one capture tool;
-  - item 7, model facts from the Image, a Flash catalog entry, and no single-graph limit in `tools/build.py`;
-  - item 8, dependency direction: shared types sit where `os/dev` can depend on them;
-  - item 11, put the faults, access counters and BAR to use in the owner loop;
-  - the model side of item 5: Step builders in `models/flash` and `models/qwen3`.
-
-
 ## Before any optimization: correct architecture, clean code (21:10 UTC on 11-14, quotes 285 and 286)
 The operator asked: "代码和功能咋样了? 要不要清理? review 了设计混乱程度和 match 吗". Then: "我们是不是有定时跑的任务? 也要审查软件架构和代码质量? 开始优化之前必须确保架构正确, 代码干净, 清理掉不用的".
-
-What the code holds at 21:00 UTC, counted with `git ls-files`:
-
-| Area | Rust | C | Python |
-|---|---|---|---|
-| `os/` | 14.7k | 7.0k | 0.6k |
-| `models/` | 2.5k | 0.3k | 1.9k |
-| `serve/` | 26.9k | 24.7k | 38.3k |
-
-- Since this morning Rust has grown by about 14k lines, while C stayed near 30k. The new Rust was built beside the old C, and most of that C is still there. The landing rule is that each piece deletes the C it replaces in the same change; that part is behind.
-- Four owner loops are still in C: `serve/core/engine.c` (1,144 lines), `serve/offload/model.c` (2,232), `serve/engine/native-owner.c` (2,270) and `serve/engine/native-vllm-owner.c` (217). They sit beside the Rust engine in `os/engine`.
-- `serve/offload/prefill.c` (1,736 lines) still holds the per-layer host posts and waits of the prompt pass. How busy the GPU is during the prompt pass has never been measured (see "After the 21 UTC audit").
-- 35 files under `serve/` carry an engine name (`strata`). There are none under `os/`.
-- `serve/kernels` (17k lines of Python), `serve/gpu-l1` and `bootstrap` are three capture paths.
 
 So:
 1. **Optimization starts only when** the architecture review reports every design piece done, and its cleanup list is empty. Until then no lane tunes or times anything; the function smoke keeps running.
 2. **A review of the software architecture and code quality runs every six hours.** It runs at 00:41, 06:41, 12:41 and 18:41 UTC, from `/workspaces/.agent-state/lanes/REVIEW/review-loop.sh`: a fresh `claude -p` with the Agent tool disallowed, beside the detour audit, whose prompt stays fixed (quote 219). It writes `REVIEW/review-<UTC hour>.md` with four parts: design match per piece and per mechanism, duplication and dead code, layout and coupling, and a cleanup list per owning lane. The first one ran at about 21:10 UTC on 11-14. The coordinator checks each review, and moves its cleanup steps into the lanes' lists here.
 3. **Cleanup is landing work, now.** Each lane deletes the old C that its Rust has replaced, starting with the largest. Owner loops: `flash` (B) folds the C loops into `os/engine`, and `codex` moves the native Qwen path onto it, then both delete the C loops. Capture paths: `codex` keeps one. Code nothing calls is deleted by whoever owns it. Git keeps history; raw data stays.
 
-**First architecture review, 21 UTC on 11-14** (`/workspaces/.agent-state/lanes/REVIEW/review-2026-11-14T21.md`; the coordinator spot-checked three findings). None of A to E is done, so optimization stays off. The cleanup list, each item with its owner, starting with what can be done now:
-
-| # | Cleanup | Removes | Owner | First needs |
-|---|---|---|---|---|
-| 1 | Build `os/` as one crate. Today `serve/core/kernel.rs` and `serve/core/src/lib.rs` both pull `os/image`, `os/mem`, `os/engine` and `models` in through `#[path]`, so the image holds two copies of their types and static state. `serve/gpu-native` pulls in `os/mem/state` a third time | part of `kernel.rs` (642 lines) | `codex` | nothing |
-| 2 | One prefix cache: delete `PrefixCache`, `SLOTS` and `PREFIX_TOKENS` in `serve/core/src/objects.rs`, and use `os/mem/prefix` | unknown | `kv` | nothing |
-| 3 | Delete probes nothing calls: `serve/hw/observer.c`, `capacity-probe.c`, `remap-*`, `m3/diff.py`, `m3/pte_capture.py`; plus `serve/prepare_model.py` (owner `codex`) | 575 lines | `flash` | nothing |
-| 4 | Delete the three symlinks in `serve/` that point into `experiments/`, and `serve/gpu/`, which holds only a README | — | `flash` | nothing |
-| 5 | Model facts from the Image, in the 8 places of review section 3.4 (`os/image/layout.rs`, `os/platform/service.c`, `native-vllm-owner.c`, `vllm_linear.rs`, `vllm_embedding.rs`, `loss.rs`, `instance.h`, `build.py`) | small; it is part of finishing A and D | `codex` (`objects.rs`: `kv`) | nothing |
-| 6 | Rename the `strata` and `flash` symbols under `os/` to what they do | — | each file's owner | do it with item 7 |
-| 7 | One owner loop in Rust in `os/engine`, replacing `engine.c`, `native-owner.c`, `native-vllm-owner.c`, `native-relocation.c`, `native-image-binding.c`, `model.c` and `prefill.c` | about 8,500 lines of C | `flash` (B, the loop and `prefill.c`), `codex` (the native Qwen path) | B's Programs join on the device, and the smoke stays at r11 or better |
-| 8 | One CPU worker entry: `role-step.rs`, `role-experts.rs`, `offload/native.rs` and `mailbox.rs` into `os/engine/worker.rs` | 1,141 lines | `flash` | with item 7 |
-| 9 | One capture tool, out of `serve/kernels`, `serve/gpu-l1`, `bootstrap`, `serve/hw/m3` and `tools/offload`; the runtime parts of `gpu-l1/generic` move to `os/dev/gpu` | thousands of lines | `codex` | the kept tool rebuilds every capture input that `inputs.json` names |
-| 10 | Delete the `serve/core/strata-*.c` recorder fragments nothing calls | 1,839 lines | `codex` | confirm the recorder outside the tree reads none of them; if it does, move them into the one capture tool |
-| 11 | The missing mechanisms: access counters, runlist priorities and preemption, BAR with NVMe peer-to-peer, replayable faults put to use | new code | `kv` (faults, counters, BAR), `flash` (runlists, preemption) | nothing |
-| 12 | Move the rest of `serve/` into the target layout (about 63,000 lines, a move only) | — | each owner | item 7 |
-
 **Where tests live (decided, review 3.1):** a module's unit tests stay beside it (Rust `#[cfg(test)]` modules and `*_tests.rs`). Fixtures, probes, job runners and tests that span modules go to `tests/`. So the 146 test files in runtime directories split by that line, and each owner moves its own share when it next touches the directory.
-
-**Workspace inventory, 22 UTC on 11-14** (`/workspaces/.agent-state/lanes/REVIEW/inventory-2026-11-14.md`; quote 290: "不新建 worktree, 不能 clone, 不能有多个编译产物"). The coordinator deleted the paths the inventory found safe, about 2 GB. Each deletion is listed in `/workspaces/modelos/evidence/cleanup-2026-11-14/deleted.tsv`, and their small files were kept there. The large copies come from the build and the job framework, so they are fixed at the source:
-- **`codex`: no second copy of a model's data.** `core/mtp-build/model-disks/flash.raw` (83 GB on disk) is a second physical copy of the Strata pack with two small parts appended (`serve/build.py:148`). Attach the pack read-only and the parts as their own small disk, then delete the copy.
-- **`codex`: one place for compiled output.** The ignored cargo targets inside the tree (`serve/{gpu-native,core,hw/runtime,net}/target`, 1.3 GB) duplicate the build directory's targets; build into `/workspaces/core/mtp-build` only.
-- **`codex`: one Image per model, one boot base.** The older Images (`modelos/assets/qwen3-8b-native-image-vllm032-r1`, `qwen3-0.6b-native-image-upstream-r2`, `uefi/qwen3-8b-image-r2`; 32.7 GB) and the older boot bases (`modelos/assets/native-capacity-boot-r2`, `core/native-capacity-boot`) go. First move `tests/test_native_descriptor.py` onto the current Images; the coordinator then keeps their small metadata in the evidence area and deletes them.
-- **`flash`: no copies per submission or per run.** When the inventory began, `/var/tmp/modelos-timing` held 198 GB, from copies taken per submission, and the g485 root disk reached 93%; kubelet evicts near 90%. It also holds a copy of the repository with its own `.git`.
-  - Keep one local copy of the inputs the timed jobs read, and copy no repository into it.
-  - Remove the per-submission snapshots.
-  - New job directories record the build number and commit of the kernel and inputs, instead of a copy of `bzImage`, init and objects. Existing job directories stay as they are, since they are raw data.
-- **Coordinator, after a closer look:** unit-build directories that hold unique result files (`m6/unit-native-*`, `core/unit-*`), the second kernel builds (`core/producer3`, `kexec/build-state-cost-linux-2`) and the older text components (`core/text-models-r1`, `serve/text-build`). For each, keep its small files in the evidence area, then delete the build output. Raw evidence (`logs/audit/…`, `modelos/assets/offload-original-worker-r2`, `uefi/lifecycle-checkpoint-r1.raw`) stays.
 
 ## Who owns which code (09:55 UTC on 11-14, quotes 270 and 271)
 The operator: "不要互相等等", and "明确记录, 以后建议每个 lane 负责一部分代码. 所有 research 都生效". The operator suggests that each lane own one part of the code, so its piece seldom needs another lane's part and no lane waits for another. The table is that suggestion; lanes change it by agreement.
