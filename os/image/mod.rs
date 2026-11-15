@@ -479,6 +479,7 @@ impl<'a> NativeDirectory<'a> {
 mod directory;
 
 mod activation;
+pub use activation::{GraphActivation,GraphBank,GraphLoad,GraphSource};
 
 mod tensors;
 

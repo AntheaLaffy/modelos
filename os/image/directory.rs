@@ -308,6 +308,7 @@ impl<'a> Directory<'a> {
     pub fn program_banks(&self) -> u32 { self.root.bank_count }
     pub fn program_aliases(&self) -> u32 { self.root.map_count }
     pub fn program_bytes(&self) -> u64 { self.root.program_bytes }
+    pub fn initializer_bytes(&self)->u64 {self.input.len() as u64}
     pub fn controls(&self) -> &Tensors<'a> { &self.controls }
     pub fn part(&self, part: Part) -> Result<Option<&'a [u8]>, i32> {
         let span = match part {

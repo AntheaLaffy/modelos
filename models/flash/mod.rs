@@ -57,6 +57,12 @@ impl<'a> Model<'a> {
             slot_data,
         })
     }
+    /// Consume this model's selected Graph source in the common Image
+    /// activation planner. This binds no live device and publishes no Ready.
+    pub fn activation<'b>(&'b self,source:crate::image::ModelSource,
+        metadata_capacity:u64,source_capacity:u64)->Result<crate::image::GraphActivation<'b,'a>,i32> {
+        crate::image::GraphActivation::new(source,&self.image,metadata_capacity,source_capacity)
+    }
     pub fn image(&self) -> &crate::image::Directory<'a> {
         &self.image
     }
