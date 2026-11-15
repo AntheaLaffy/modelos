@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: MIT
+//! Original Native Image parts -> pinned RAM through the SAME reader and
+//! DiskDevice/Move/Step. No new disk owner, copy protocol or polling loop.
+use super::Parts;
+use crate::{
+    engine::{Device, Node, Op, Status, Step},
+    image::{
+        activation::{ActivationPlan, LoadKind},
+        FileRange, ProgramPayload,
+    },
+    memory::{Move, ObjectId, Tier},
+    platform::objects::{self, RamBuffer},
+    Error, Result,
+};
+use core::{
+    mem::{align_of, size_of, MaybeUninit},
+    ptr,
+};
+struct Read {
+    kind: LoadKind,
+    source: FileRange,
+    buffer: Option<RamBuffer>,
+    plan: MaybeUninit<Move>,
+    leading: usize,
+    logical: usize,
+    transfer: u64,
+    step: u64,
+}
+/// Same original RAM backing after its exact disk Step. Only logical bytes
+/// belong to the immutable payload; transfer/page padding is not model data.
+pub struct LoadedPart {
+    pub source: FileRange,
+    pub owner: &'static RamBuffer,
+    leading: usize,
+    logical: usize,
+}
+impl LoadedPart {
+    /// Whole original backing identity, not an address-derived copy.
+    pub fn object(&self) -> ObjectId {
+        self.owner.object()
+    }
+    /// Logical immutable payload from the actual coherent pinned CPU alias.
+    pub fn bytes(&self) -> &'static [u8] {
+        unsafe { core::slice::from_raw_parts(self.owner.pointer().add(self.leading), self.logical) }
+    }
+}
+/// One retained body activation. No automatic destructor releases the reader,
+/// source pin, current accepted Move, RAM or failed partial allocations.
+#[must_use = "Retain original body/reader/Step owners through actual drainage or reset"]
+pub struct Body {
+    parts: Parts,
+    metadata: Option<RamBuffer>,
+    reads: *mut Read,
+    count: usize,
+    prepared: usize,
+    current: usize,
+    next: u64,
+    step: Option<Step<'static, 1, 0>>,
+    failed: Option<Error>,
+    done: bool,
+    started: u64,
+}
+impl Body {
+    /// Consume the metadata owner's SAME reader and namespace exactly once.
+    /// # Safety
+    /// Serialized owner after actual metadata reads/direct-map setup. Every
+    /// source/target is private and pinned through all accepted DMA and later
+    /// GPU readers. Non-reused Step IDs continue from that metadata owner.
+    pub unsafe fn new(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
+        let next = parts.next_step;
+        let mut body = Self {
+            parts,
+            metadata: None,
+            reads: ptr::null_mut(),
+            count: 0,
+            prepared: 0,
+            current: 0,
+            next,
+            step: None,
+            failed: None,
+            done: false,
+            started: now,
+        };
+        match body.prepare() {
+            Ok(()) => Ok(body),
+            Err(e) => {
+                body.failed = Some(e);
+                Err((e, body))
+            }
+        }
+    }
+    unsafe fn prepare(&mut self) -> Result<()> {
+        let loads = ActivationPlan::new(self.parts.header).loads();
+        self.count = loads.len();
+        if self.next == 0 || self.next.checked_add(self.count as u64).is_none() {
+            return Err(Error::Capacity);
+        }
+        let bytes = self
+            .count
+            .checked_mul(size_of::<Read>())
+            .filter(|n| *n > 0 && *n <= isize::MAX as usize)
+            .ok_or(Error::Capacity)?;
+        self.metadata = Some(
+            RamBuffer::allocate(4, bytes as u64, align_of::<Read>() as u64)
+                .map_err(|_| Error::Capacity)?,
+        );
+        self.reads = self.metadata.as_ref().unwrap().pointer().cast::<Read>();
+        for (index, load) in loads.into_iter().enumerate() {
+            self.reads.add(index).write(Read {
+                kind: load.kind,
+                source: load.source,
+                buffer: None,
+                plan: MaybeUninit::uninit(),
+                leading: 0,
+                logical: 0,
+                transfer: 0,
+                step: 0,
+            });
+            self.prepared += 1;
+            let read = &mut *self.reads.add(index);
+            if load.source.bytes == 0 {
+                return Err(Error::Invalid);
+            }
+            let first = load.source.offset & !511;
+            read.leading = (load.source.offset - first) as usize;
+            read.logical = usize::try_from(load.source.bytes).map_err(|_| Error::Capacity)?;
+            read.transfer = load
+                .source
+                .bytes
+                .checked_add(read.leading as u64)
+                .and_then(|n| n.checked_add(511))
+                .map(|n| n & !511)
+                .filter(|n| *n <= isize::MAX as u64)
+                .ok_or(Error::Capacity)?;
+            // Page-aligned full backing is also usable by the SAME MMU later.
+            // Only transfer bytes are initialized, and only logical bytes read.
+            let backing = read
+                .transfer
+                .checked_add(4095)
+                .map(|n| n & !4095)
+                .ok_or(Error::Capacity)?;
+            read.buffer = Some(RamBuffer::allocate(4, backing, 4096).map_err(|_| Error::Capacity)?);
+            let target = read.buffer.as_ref().unwrap();
+            let plan = objects::with_memory(|m| {
+                m.copy_range(self.parts.source, target.lease()?, first, 0, read.transfer)
+            })
+            .map_err(|_| Error::Invalid)?;
+            read.plan.write(plan);
+            read.step = self.next;
+            self.next += 1;
+        }
+        Ok(())
+    }
+    /// One original Device/Step action per existing owner pass. Cancellation
+    /// deadline is policy and never retires source/target or fabricates data.
+    pub fn poll(&mut self, now: u64) -> Result<bool> {
+        if let Some(e) = self.failed {
+            return Err(e);
+        }
+        if self.done {
+            return Ok(true);
+        }
+        if now.saturating_sub(self.started) > 120_000_000_000 {
+            self.failed = Some(Error::Quarantined);
+            if let Some(s) = self.step.as_mut() {
+                s.quarantine();
+            }
+            return Err(Error::Quarantined);
+        }
+        let result = unsafe { self.advance() };
+        if let Err(e) = result {
+            self.failed = Some(e);
+            if let Some(s) = self.step.as_mut() {
+                if !s.is_drained() {
+                    s.quarantine();
+                }
+            }
+        }
+        result
+    }
+    unsafe fn advance(&mut self) -> Result<bool> {
+        if self.current == self.count {
+            let programs = self.raw_part(LoadKind::Programs)?;
+            let payload = ProgramPayload::new(programs.source, programs.bytes())
+                .map_err(|_| Error::Invalid)?;
+            payload
+                .validate(&self.parts.directory)
+                .map_err(|_| Error::Invalid)?;
+            for index in 0..self.parts.directory.metadata().program_count {
+                let program = self
+                    .parts
+                    .directory
+                    .program(index)
+                    .map_err(|_| Error::Invalid)?;
+                crate::gpu::Cubin::parse(payload.module(program).map_err(|_| Error::Invalid)?)
+                    .map_err(|_| Error::Invalid)?;
+            }
+            self.done = true;
+            return Ok(true);
+        }
+        let read = &*self.reads.add(self.current);
+        let plan: &'static Move = &*read.plan.as_ptr();
+        if self.step.is_none() {
+            self.step = Some(Step::new(
+                read.step,
+                &[Node {
+                    device: 0,
+                    op: Op::Move { plan },
+                    after: &[],
+                }],
+                &[],
+            )?);
+        }
+        let step = self.step.as_mut().unwrap();
+        if let Some(completion) = self.parts.disk.poll()? {
+            step.complete(0, completion)?;
+        }
+        if step.status() != Status::Complete {
+            step.post_ready(&mut [&mut self.parts.disk])?;
+            return Ok(false);
+        }
+        let node = step.drained_node(0)?;
+        if step.id() != read.step
+            || !step.batch().is_empty()
+            || node.device != 0
+            || !matches!(node.op,Op::Move{plan:p}if ptr::eq(p,plan))
+        {
+            return Err(Error::Stale);
+        }
+        let buffer = read.buffer.as_ref().ok_or(Error::State)?;
+        objects::with_memory(|m| {
+            let o = m.get(buffer.object())?;
+            if o.location.tier != Tier::Ram
+                || o.location.address != plan.destination().address
+                || o.bytes < read.transfer
+                || plan.object().bytes != read.transfer
+            {
+                return Err(crate::memory::Error::Stale);
+            }
+            Ok(())
+        })
+        .map_err(|_| Error::Stale)?;
+        self.step = None;
+        self.current += 1;
+        Ok(false)
+    }
+    fn raw_part(&self, kind: LoadKind) -> Result<LoadedPart> {
+        for index in 0..self.prepared {
+            let read = unsafe { &*self.reads.add(index) };
+            if read.kind == kind {
+                if index >= self.current {
+                    return Err(Error::State);
+                }
+                // Same immutable pinned metadata frame; no Drop/recycle path.
+                let owner: &'static RamBuffer = read.buffer.as_ref().ok_or(Error::State)?;
+                return Ok(LoadedPart {
+                    source: read.source,
+                    owner,
+                    leading: read.leading,
+                    logical: read.logical,
+                });
+            }
+        }
+        Err(Error::Invalid)
+    }
+    /// Initialized logical data only after ALL actual part Steps and original
+    /// module-source bounds/ELF parsing. This is not upload or model readiness.
+    pub fn part(&self, kind: LoadKind) -> Result<LoadedPart> {
+        if !self.done || self.failed.is_some() {
+            return Err(Error::State);
+        }
+        self.raw_part(kind)
+    }
+    /// Original modules, not recompiled or replaced device code.
+    pub fn program_payload(&self) -> Result<ProgramPayload<'static>> {
+        let part = self.part(LoadKind::Programs)?;
+        ProgramPayload::new(part.source, part.bytes()).map_err(|_| Error::Invalid)
+    }
+    /// Same admitted directory for the subsequent binding factory.
+    pub fn directory(&self) -> Result<crate::image::NativeDirectory<'static>> {
+        if !self.done || self.failed.is_some() {
+            return Err(Error::State);
+        }
+        Ok(self.parts.directory)
+    }
+    /// Unique continuation ID for the subsequent GPU initialization/upload Step.
+    pub fn next_step_id(&self) -> Result<u64> {
+        if !self.done {
+            return Err(Error::State);
+        }
+        Ok(self.next)
+    }
+    /// Current actual part for a failure diagnostic, not a readiness receipt.
+    pub fn phase(&self) -> &'static str {
+        if self.current >= self.count {
+            return "original_modules";
+        }
+        match unsafe { (*self.reads.add(self.current)).kind } {
+            LoadKind::Weights => "weights",
+            LoadKind::Rotary => "rotary",
+            LoadKind::Programs => "programs",
+        }
+    }
+}

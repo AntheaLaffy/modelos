@@ -173,6 +173,8 @@ mod kernel_entry {
         let mut native_channels = None;
         let mut native_image = None;
         let mut native_image_done = false;
+        let mut native_body = None;
+        let mut native_body_done = false;
         loop {
             if !disk_done {
                 let polled = match disk_startup.as_mut().unwrap() {
@@ -282,13 +284,12 @@ mod kernel_entry {
                             restore = Some(crate::platform::gpu::Restore::new(initialized));
                             match (&*system_ptr).catalogue().and_then(|c| c.model(0)) {
                                 Ok(source) => {
-                                    native_image = Some(
-                                        crate::platform::native_image::NativeImage::open(
+                                    native_image =
+                                        Some(crate::platform::native_image::NativeImage::open(
                                             source,
-                                            free_step,
+                                            free_step.checked_add(1).unwrap_or(0),
                                             envelope::role_now_ns(),
-                                        ),
-                                    );
+                                        ));
                                 }
                                 Err(code) => {
                                     native_image_done = true;
@@ -432,6 +433,22 @@ mod kernel_entry {
                             puts(c" directory_bytes=");
                             envelope::role_hex(image.header().unwrap().directory().bytes);
                             puts(c"; activation_pending\n");
+                            match image.take_parts() {
+                                Ok(parts) => {
+                                    native_body =
+                                        Some(crate::platform::native_image::body::Body::new(
+                                            parts,
+                                            envelope::role_now_ns(),
+                                        ))
+                                }
+                                Err(code) => {
+                                    native_body_done = true;
+                                    boot.fail(envelope::role_now_ns());
+                                    puts(c"ROLE_NATIVE_BODY_ERROR handoff_code=");
+                                    envelope::role_hex(code as u64);
+                                    puts(c"; owners_retained\n");
+                                }
+                            }
                         }
                         Ok(false) => {}
                         Err(code) => {
@@ -450,6 +467,36 @@ mod kernel_entry {
                         native_image_done = true;
                         boot.fail(envelope::role_now_ns());
                         puts(c"ROLE_NATIVE_IMAGE_ERROR prepare_code=");
+                        envelope::role_hex(*code as u64);
+                        puts(c"; owners_retained\n");
+                    }
+                    None => {}
+                }
+            }
+            if !native_body_done {
+                match native_body.as_mut() {
+                    Some(Ok(body)) => match body.poll(envelope::role_now_ns()) {
+                        Ok(true) => {
+                            native_body_done = true;
+                            puts(c"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed; gpu_upload_pending\n");
+                        }
+                        Ok(false) => {}
+                        Err(code) => {
+                            native_body_done = true;
+                            boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_NATIVE_BODY_ERROR phase=");
+                            for byte in body.phase().bytes() {
+                                envelope::write_byte(byte);
+                            }
+                            puts(c" code=");
+                            envelope::role_hex(code as u64);
+                            puts(c"; owners_retained\n");
+                        }
+                    },
+                    Some(Err((code, _))) => {
+                        native_body_done = true;
+                        boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_NATIVE_BODY_ERROR prepare_code=");
                         envelope::role_hex(*code as u64);
                         puts(c"; owners_retained\n");
                     }
