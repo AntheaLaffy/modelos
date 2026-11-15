@@ -94,7 +94,7 @@ fn product(parts: &[u64]) -> Result<u64> {
         .iter()
         .try_fold(1u64, |a, &b| a.checked_mul(b).ok_or(gpu::Error::Bounds))
 }
-fn aliases(
+pub(super) fn aliases(
     reads: &[MappedRange<'_>],
     writes: &[MappedRange<'_>],
     private: &[MappedRange<'_>],
@@ -115,7 +115,11 @@ fn aliases(
     Ok(())
 }
 impl<'image> Model<'image> {
-    fn mmq_geometry(&self, layer: u32, phase: Phase) -> Result<(u32, u32, u32, u64, u32, u32)> {
+    pub(super) fn mmq_geometry(
+        &self,
+        layer: u32,
+        phase: Phase,
+    ) -> Result<(u32, u32, u32, u64, u32, u32)> {
         let g = self
             .prompt()
             .weights()

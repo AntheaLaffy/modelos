@@ -2,11 +2,12 @@
 //! Flash architecture metadata. Device modules are opaque original bytes.
 pub mod decision;
 mod prompt;
-pub use prompt::{Prompt,PromptEntry,PromptMmq,PromptModule};
+pub use prompt::{Prompt, PromptEntry, PromptMmq, PromptModule};
 
 mod weights;
 pub use weights::{
-    Block as WeightBlock, Geometry as WeightGeometry, Rotary, StateOperands, Weight, WeightSource, Weights,
+    Block as WeightBlock, Geometry as WeightGeometry, Rotary, StateOperands, Weight, WeightSource,
+    Weights,
 };
 
 fn record<T: Copy>(data: &[u8], at: u64) -> Result<T, i32> {
@@ -17,44 +18,69 @@ fn record<T: Copy>(data: &[u8], at: u64) -> Result<T, i32> {
 }
 
 mod live;
-pub use live::{Live,Role,Draft,Plan,Residency};
+pub use live::{Draft, Live, Plan, Residency, Role};
 mod slots;
 mod tier;
-pub use tier::{Experts,Format,Initial};
+pub use tier::{Experts, Format, Initial};
 
 /// Checked immutable architecture input, retained through Instance retirement.
 /// Constructing it acquires no resources and publishes no initialized state.
 pub struct Model<'a> {
-    image:crate::image::Directory<'a>,
-    prompt:Prompt<'a>, live:Live, experts:Experts<'a>, slot_data:&'a [u8],
+    image: crate::image::Directory<'a>,
+    prompt: Prompt<'a>,
+    live: Live,
+    experts: Experts<'a>,
+    slot_data: &'a [u8],
 }
 impl<'a> Model<'a> {
-    pub fn parse(data:&'a [u8])->Result<Self,i32> {
-        use crate::image::{Directory,Part};
-        let image=Directory::parse(data)?;
-        let prompt=Prompt::parse(image.part(Part::Prompt)?.ok_or(-22)?)?;
-        let slot_data=image.part(Part::Live)?.ok_or(-22)?;
-        let live=live::parse(slot_data)?;
-        let experts=Experts::parse(image.part(Part::Experts)?.ok_or(-22)?)?;
-        let g=prompt.weights().geometry()?;
-        if g.layers!=experts.layers() || g.layers!=live.residency.layers
-            || g.experts!=experts.experts() || g.experts!=live.residency.experts
-            || g.top_k!=live.top_k {return Err(-22);}
-        Ok(Self {image,prompt,live,experts,slot_data})
+    pub fn parse(data: &'a [u8]) -> Result<Self, i32> {
+        use crate::image::{Directory, Part};
+        let image = Directory::parse(data)?;
+        let prompt = Prompt::parse(image.part(Part::Prompt)?.ok_or(-22)?)?;
+        let slot_data = image.part(Part::Live)?.ok_or(-22)?;
+        let live = live::parse(slot_data)?;
+        let experts = Experts::parse(image.part(Part::Experts)?.ok_or(-22)?)?;
+        let g = prompt.weights().geometry()?;
+        if g.layers != experts.layers()
+            || g.layers != live.residency.layers
+            || g.experts != experts.experts()
+            || g.experts != live.residency.experts
+            || g.top_k != live.top_k
+        {
+            return Err(-22);
+        }
+        Ok(Self {
+            image,
+            prompt,
+            live,
+            experts,
+            slot_data,
+        })
     }
-    pub fn image(&self)->&crate::image::Directory<'a> {&self.image}
-    pub fn prompt(&self)->&Prompt<'a> {&self.prompt}
-    pub fn live(&self)->&Live {&self.live}
-    pub fn experts(&self)->&Experts<'a> {&self.experts}
+    pub fn image(&self) -> &crate::image::Directory<'a> {
+        &self.image
+    }
+    pub fn prompt(&self) -> &Prompt<'a> {
+        &self.prompt
+    }
+    pub fn live(&self) -> &Live {
+        &self.live
+    }
+    pub fn experts(&self) -> &Experts<'a> {
+        &self.experts
+    }
     /// Bind the selected state slot to the Engine's retained Object leases.
     /// Slot0 obeys the same complete-span/actual-generation checks as others.
-    pub fn bind_slot<'b>(&'b self,slot:u32,objects:&'b[crate::image::BankObject<'b>])
-        ->Result<crate::image::BankBinding<'b>,i32> {
-        crate::image::BankBinding::new(slots::bank(self.slot_data,&self.live,slot)?,objects)
+    pub fn bind_slot<'b>(
+        &'b self,
+        slot: u32,
+        objects: &'b [crate::image::BankObject<'b>],
+    ) -> Result<crate::image::BankBinding<'b>, i32> {
+        crate::image::BankBinding::new(slots::bank(self.slot_data, &self.live, slot)?, objects)
     }
     /// Metadata only, for the Engine to reserve/initialize the declared banks.
-    pub fn slot_schema(&self,slot:u32)->Result<crate::memory::state::Bank<'_>,i32>{
-        slots::bank(self.slot_data,&self.live,slot)
+    pub fn slot_schema(&self, slot: u32) -> Result<crate::memory::state::Bank<'_>, i32> {
+        slots::bank(self.slot_data, &self.live, slot)
     }
 }
 
@@ -69,3 +95,5 @@ pub mod gdn;
 pub mod qsa;
 
 pub mod mmq;
+
+pub mod expert;

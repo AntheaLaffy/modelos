@@ -268,6 +268,10 @@ impl Arguments {
         self.bytes[self.used..self.used + 8].copy_from_slice(&v.to_le_bytes());
         self.used += 8;
     }
+    pub(super) fn byte(&mut self, v: u8) {
+        self.bytes[self.used] = v;
+        self.used += 1;
+    }
     pub(super) fn word(&mut self, v: u32) {
         self.used = (self.used + 3) & !3;
         self.bytes[self.used..self.used + 4].copy_from_slice(&v.to_le_bytes());

@@ -1,0 +1,440 @@
+// SPDX-License-Identifier: MIT
+//! Original shared Expert and frozen-blob GPU group composition.
+//! Transfers and CPU-Expert rendezvous stay on the Engine's existing devices.
+use super::{
+    linear::{Input, Projection, WeightId},
+    mmq::{self, Phase, Product, Quantize},
+    program::{Arguments as Args, Call, Program, Registry},
+    Model,
+};
+use crate::{
+    gpu::{
+        self,
+        checkpoint::MappedRange,
+        execution::Key,
+        page_tables::Mapping,
+        program::{overlap, Storage},
+    },
+    Work,
+};
+type Result<T> = gpu::Result<T>;
+pub struct Shared<'a> {
+    pub layer: u32,
+    pub rows: u32,
+    pub input: MappedRange<'a>,
+    pub input_f16: MappedRange<'a>,
+    pub gate: MappedRange<'a>,
+    pub up: MappedRange<'a>,
+    pub hidden_f16: MappedRange<'a>,
+    pub output: MappedRange<'a>,
+    pub scalar: MappedRange<'a>,
+    pub scratch: MappedRange<'a>,
+}
+/// A frozen faithful blob, not a pointer inferred from initial residency.
+pub struct ExpertBlob<'a, 'image> {
+    model: &'a Model<'image>,
+    layer: u32,
+    expert: u32,
+    data: MappedRange<'a>,
+}
+impl<'a, 'image> ExpertBlob<'a, 'image> {
+    /// # Safety
+    /// The owner completed the exact Image Expert transfer into data, retained
+    /// its Object/assignment, and excludes relocation and writers until drainage
+    /// of every submitted reader, including cancellation/error/quarantine.
+    pub unsafe fn after_transfer(
+        model: &'a Model<'image>,
+        layer: u32,
+        expert: u32,
+        data: MappedRange<'a>,
+    ) -> Result<Self> {
+        let f = model
+            .experts()
+            .format(layer)
+            .map_err(|_| gpu::Error::Invalid)?;
+        if expert >= model.experts().experts() || data.bytes() < f.bytes || data.address() & 15 != 0
+        {
+            return Err(gpu::Error::Invalid);
+        }
+        Ok(Self {
+            model,
+            layer,
+            expert,
+            data,
+        })
+    }
+    pub fn expert(&self) -> u32 {
+        self.expert
+    }
+    pub fn data(&self) -> MappedRange<'a> {
+        self.data
+    }
+}
+pub struct Gather<'a, 'image> {
+    pub layer: u32,
+    pub phase: Phase,
+    pub blobs: &'a [ExpertBlob<'a, 'image>],
+    pub gate_up: MappedRange<'a>,
+    pub down: MappedRange<'a>,
+}
+pub struct Group<'a, 'image> {
+    pub gather: Gather<'a, 'image>,
+    pub product: Product<'a>,
+}
+pub struct Hidden<'a> {
+    pub layer: u32,
+    pub active_rows: u32,
+    pub gate_up: MappedRange<'a>,
+    pub hidden: MappedRange<'a>,
+    pub quantized: MappedRange<'a>,
+}
+fn view<'a>(r: MappedRange<'a>, bytes: u64) -> Result<MappedRange<'a>> {
+    if r.bytes() < bytes {
+        return Err(gpu::Error::Bounds);
+    }
+    MappedRange::new(
+        r.mapping(),
+        r.address() - r.mapping().virtual_address(),
+        bytes,
+    )
+}
+fn size(a: u64, b: u64, c: u64) -> Result<u64> {
+    a.checked_mul(b)
+        .and_then(|n| n.checked_mul(c))
+        .ok_or(gpu::Error::Bounds)
+}
+fn same(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
+    core::ptr::eq(a.mapping(), b.mapping()) && a.address() == b.address()
+}
+impl<'image> Model<'image> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_shared_expert<'a>(
+        &'a self,
+        p: &Shared<'a>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> Result<Program<'a, 'image>> {
+        let private = [storage.descriptors, storage.push, storage.signal];
+        self.record(registry, storage, key, batch, operands, |sink| {
+            self.shared_calls(p, &private, batch, operands, sink)
+        })
+    }
+    pub(super) fn shared_calls(
+        &self,
+        p: &Shared<'_>,
+        private: &[MappedRange<'_>],
+        batch: &[Work],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let weights = self.prompt().weights();
+        let g = weights.geometry().map_err(|_| gpu::Error::Invalid)?;
+        if g.ff != 640 {
+            return Err(gpu::Error::Unsupported);
+        } // original swiglu_pair binary
+        if p.rows == 0 || p.rows > self.prompt().chunk() || self.validate_work(batch)? != p.rows {
+            return Err(gpu::Error::Invalid);
+        }
+        let row = u64::from(p.rows);
+        let input = view(p.input, size(row, u64::from(g.n), 4)?)?;
+        let f16 = view(p.input_f16, size(row, u64::from(g.n), 2)?)?;
+        let gate = view(p.gate, size(row, u64::from(g.ff), 4)?)?;
+        let up = view(p.up, size(row, u64::from(g.ff), 4)?)?;
+        let hidden = view(p.hidden_f16, size(row, u64::from(g.ff), 2)?)?;
+        let out = view(p.output, size(row, u64::from(g.n), 4)?)?;
+        let scalar = view(p.scalar, row * 4)?;
+        let w = weights
+            .tensor(p.layer, 28)
+            .map_err(|_| gpu::Error::Invalid)?;
+        if (w.ne0, w.ne1.max(1), w.kind) != (g.n, 1, 30) || g.n & 1 != 0 {
+            return Err(gpu::Error::Invalid);
+        }
+        let weight = super::program::locate(operands, w.data, u64::from(g.n) * 2)?;
+        let mut native = [None; 3];
+        for (i, (role, k, n)) in [(29, g.n, g.ff), (30, g.n, g.ff), (31, g.ff, g.n)]
+            .into_iter()
+            .enumerate()
+        {
+            let w = weights
+                .tensor(p.layer, role)
+                .map_err(|_| gpu::Error::Invalid)?;
+            if (w.ne0, w.ne1.max(1)) != (k, n) {
+                return Err(gpu::Error::Invalid);
+            }
+            let b = (0..weights.blocks())
+                .map(|i| weights.block(i))
+                .find(|b| b.as_ref().is_ok_and(|b| b.kind == w.kind))
+                .ok_or(gpu::Error::Unsupported)?
+                .map_err(|_| gpu::Error::Invalid)?;
+            if k % b.elements != 0 {
+                return Err(gpu::Error::Invalid);
+            }
+            native[i] = Some(super::program::locate(
+                operands,
+                w.native,
+                size(u64::from(k / b.elements), u64::from(b.bytes), u64::from(n))?,
+            )?);
+        }
+        let reads = [
+            input,
+            f16,
+            weight,
+            native[0].unwrap(),
+            native[1].unwrap(),
+            native[2].unwrap(),
+        ];
+        let writes = [gate, up, hidden, out, scalar, p.scratch];
+        mmq::aliases(&reads, &writes, private, operands)?;
+        let proj = |role, k, n, input, output| Projection {
+            weight: WeightId::Layer {
+                layer: p.layer,
+                role,
+            },
+            rows: p.rows,
+            input_stride: k,
+            output_stride: n,
+            input: Input::QuantizedF16 {
+                input,
+                scratch: p.scratch,
+            },
+            output,
+        };
+        self.projection_calls(&proj(29, g.n, g.ff, f16, gate), operands, private, sink)?;
+        self.projection_calls(&proj(30, g.n, g.ff, f16, up), operands, private, sink)?;
+        let mut a = Args::new();
+        for n in [gate.address(), up.address(), hidden.address(), row] {
+            a.wide(n);
+        }
+        sink(
+            a.call(
+                20,
+                [
+                    (row * u64::from(g.ff))
+                        .div_ceil(256)
+                        .try_into()
+                        .map_err(|_| gpu::Error::Bounds)?,
+                    1,
+                    1,
+                ],
+            ),
+        )?;
+        self.projection_calls(&proj(31, g.ff, g.n, hidden, out), operands, private, sink)?;
+        let mut best = 32;
+        let mut iterations = g.n.div_ceil(64);
+        for block in (64..=256).step_by(32) {
+            let n = g.n.div_ceil(2 * block);
+            if n < iterations {
+                iterations = n;
+                best = block;
+            }
+        }
+        for t0 in (0..p.rows).step_by(8) {
+            let mut a = Args::new();
+            for n in [
+                input.address() + u64::from(t0) * u64::from(g.n) * 4,
+                u64::from(g.n),
+                weight.address(),
+                scalar.address() + u64::from(t0) * 4,
+                1,
+            ] {
+                a.wide(n);
+            }
+            a.word(g.n);
+            a.word((p.rows - t0).min(8));
+            sink(a.call_with(50 + (best - 32) / 32, [1, 1, 1], [best, 1, 1], 0))?;
+        }
+        Ok(())
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_expert_group<'a>(
+        &'a self,
+        p: &'a Group<'a, 'image>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> Result<Program<'a, 'image>> {
+        let g = &p.gather;
+        let m = &p.product;
+        let weights = match g.phase {
+            Phase::GateUp => g.gate_up,
+            Phase::Down => g.down,
+        };
+        if g.layer != m.layer
+            || g.phase != m.phase
+            || g.blobs.len() != m.experts as usize
+            || !same(weights, m.buffers.weights)
+        {
+            return Err(gpu::Error::Invalid);
+        }
+        let private = [storage.descriptors, storage.push, storage.signal];
+        self.record(registry, storage, key, batch, operands, |sink| {
+            self.gather_calls(g, &private, operands, sink)?;
+            self.mmq_calls(m, &private, batch, operands, sink)
+        })
+    }
+    pub(super) fn gather_calls(
+        &self,
+        p: &Gather<'_, 'image>,
+        private: &[MappedRange<'_>],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let n = u32::try_from(p.blobs.len()).map_err(|_| gpu::Error::Bounds)?;
+        if n == 0 || n > 16 {
+            return Err(gpu::Error::Invalid);
+        }
+        let f = self
+            .experts()
+            .format(p.layer)
+            .map_err(|_| gpu::Error::Invalid)?;
+        let (_, _, _, gu, _, _) = self.mmq_geometry(p.layer, Phase::GateUp)?;
+        let (_, _, _, down, _, _) = self.mmq_geometry(p.layer, Phase::Down)?;
+        if gu % 32 != 0
+            || down % 16 != 0
+            || f.up % 16 != 0
+            || f.down % 16 != 0
+            || gu > u64::from(u32::MAX)
+            || down > u64::from(u32::MAX)
+            || gu / 2 > f.bytes
+            || f.up > f.bytes - gu / 2
+            || down > f.bytes
+            || f.down > f.bytes - down
+        {
+            return Err(gpu::Error::Invalid);
+        }
+        let gout = view(
+            p.gate_up,
+            size(u64::from(n), gu, 1)?
+                .checked_add(4096)
+                .ok_or(gpu::Error::Bounds)?,
+        )?;
+        let dout = view(
+            p.down,
+            size(u64::from(n), down, 1)?
+                .checked_add(4096)
+                .ok_or(gpu::Error::Bounds)?,
+        )?;
+        mmq::aliases(&[], &[gout, dout], private, operands)?;
+        let mut a = Args::new();
+        for i in 0..16 {
+            let address = if let Some(blob) = p.blobs.get(i) {
+                if !core::ptr::eq(blob.model, self)
+                    || blob.layer != p.layer
+                    || p.blobs[..i].iter().any(|b| b.expert == blob.expert)
+                {
+                    return Err(gpu::Error::Invalid);
+                }
+                let data = view(blob.data, f.bytes)?;
+                mmq::aliases(&[data], &[gout, dout], private, operands)?;
+                data.address()
+            } else {
+                0
+            };
+            a.wide(address);
+        }
+        for v in [f.up / 16, f.down / 16, gu / 16, down / 16, 4096 / 16] {
+            a.wide(v);
+        }
+        a.word(0);
+        a.word(n);
+        let na = if p.phase == Phase::GateUp { gu / 32 } else { 0 };
+        let nc = if p.phase == Phase::Down { down / 16 } else { 0 };
+        let nz = 4096 / 16;
+        for v in [na, nc, nz, gout.address(), dout.address(), 0] {
+            a.wide(v);
+        }
+        let grid = (2 * na + nc + 2 * nz)
+            .div_ceil(256)
+            .try_into()
+            .map_err(|_| gpu::Error::Bounds)?;
+        sink(a.call(48, [grid, n, 1]))
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_expert_hidden<'a>(
+        &'a self,
+        p: &Hidden<'a>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> Result<Program<'a, 'image>> {
+        let private = [storage.descriptors, storage.push, storage.signal];
+        self.record(registry, storage, key, batch, operands, |sink| {
+            self.hidden_calls(p, &private, batch, operands, sink)
+        })
+    }
+    pub(super) fn hidden_calls(
+        &self,
+        p: &Hidden<'_>,
+        private: &[MappedRange<'_>],
+        batch: &[Work],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| gpu::Error::Invalid)?;
+        let rows = self.validate_work(batch)?;
+        let total = rows.checked_mul(g.top_k).ok_or(gpu::Error::Bounds)?;
+        if p.active_rows == 0 || p.active_rows > total {
+            return Err(gpu::Error::Invalid);
+        }
+        self.mmq_geometry(p.layer, Phase::Down)?;
+        let input = view(
+            p.gate_up,
+            size(u64::from(p.active_rows), u64::from(g.ff), 8)?,
+        )?;
+        let hidden = view(
+            p.hidden,
+            size(u64::from(p.active_rows), u64::from(g.ff), 4)?,
+        )?;
+        mmq::aliases(&[input], &[hidden], private, operands)?;
+        let mut a = Args::new();
+        for n in [
+            input.address(),
+            hidden.address(),
+            u64::from(p.active_rows),
+            u64::from(g.ff),
+        ] {
+            a.wide(n);
+        }
+        a.byte(0);
+        sink(
+            a.call(
+                49,
+                [
+                    u64::from(p.active_rows)
+                        .checked_mul(u64::from(g.ff))
+                        .ok_or(gpu::Error::Bounds)?
+                        .div_ceil(256)
+                        .try_into()
+                        .map_err(|_| gpu::Error::Bounds)?,
+                    1,
+                    1,
+                ],
+            ),
+        )?;
+        self.quantize_calls(
+            &Quantize {
+                layer: p.layer,
+                phase: Phase::Down,
+                active_rows: p.active_rows,
+                input: hidden,
+                slots: None,
+                output: p.quantized,
+            },
+            private,
+            batch,
+            operands,
+            sink,
+        )
+    }
+}
