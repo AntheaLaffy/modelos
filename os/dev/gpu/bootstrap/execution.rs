@@ -172,7 +172,7 @@ impl<'a> Program<'a> {
                         if a != f.kind() as u64 {
                             return Err(Error::Invalid);
                         }
-                        (f.kind(), f.payload(), p.len())
+                        (f.kind(), &p[24..24 + f.payload().len()], p.len())
                     } else {
                         if !matches!(a, 0x25 | 0x26) || p.is_empty() {
                             return Err(Error::Invalid);
@@ -725,7 +725,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
         index: usize,
         device: usize,
     ) -> core::result::Result<Booted<'a, H>, Self> {
-        let valid=self.complete&&!self.uncertain&&step.status()==Status::Complete&&step.batch().is_empty()&&self.ticket==Some(Ticket{step:step.id(),op:index as u16})&&index<=u16::MAX as usize&&step.drained_node(index).is_some_and(|n|n.device==device&&matches!(n.op,Op::Gpu{program,segment,bindings}if self.key==Key{program,segment,bindings}));
+        let valid=self.complete&&!self.uncertain&&step.status()==Status::Complete&&step.batch().is_empty()&&self.ticket==Some(Ticket{step:step.id(),op:index as u16})&&index<=u16::MAX as usize&&step.drained_node(index as u16).is_ok_and(|n|n.device==device&&matches!(n.op,Op::Gpu{program,segment,bindings}if self.key==Key{program,segment,bindings}));
         if !valid {
             return Err(self);
         }
@@ -746,12 +746,8 @@ impl<'a, H: Hardware> Executor<'a, H> {
         (self.hardware, self.tx, self.rx, self.copy)
     }
 }
-fn engine(e: Error) -> crate::Error {
-    match e {
-        Error::Busy => crate::Error::Busy,
-        Error::Unsupported => crate::Error::Unsupported,
-        _ => crate::Error::Invalid,
-    }
+fn engine(_: Error) -> crate::Error {
+    crate::Error::Engine
 }
 impl<H: Hardware> Device for Executor<'_, H> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, batch: &[Work]) -> crate::Result<Posted> {
