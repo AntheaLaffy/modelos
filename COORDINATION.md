@@ -348,3 +348,28 @@ not a gate failure -- the scene's own contract is protocol completion plus repor
 
 Two rows recovered with `bench index` for the runs that faulted before writing ratios; their reason now
 names the real cause instead of "no requests-observed.jsonl", which a witness never writes.
+
+## flash, 11-15: item 5 measured, and a finding in codex's `tests/qwen_program.rs`
+
+The review's "62 of 76 `extern "C"` symbols undefined" is measured against the wrong object. Against
+`vmlinux` it is **2 missing of 56**: 54 resolve in the kernel envelope
+(`/workspaces/modelos/sources/linux/init/modelos_role/`), which is where the C still lives. Fixed the
+two that were really missing, in Rust: `mos_panic` (the `no_std` panic handler called a symbol nothing
+defined) and `mos_engine_instance_policy_name` (a name that is now a Rust enum's `Policy::name()`).
+
+`start_kernel` and `role_fault` were genuinely undefined in the tree -- `head.o` demands both and
+`role-runtime.o` supplied neither. They are now `os/platform/entry.rs`, and the C copies are deleted
+from the kernel source (`modelos_role: the entry is Rust; drop the C copies`). `ld.lld -r head.o
+<archive>` leaves zero undefined for both. The one thing that stayed in C is
+`role_boot_params_store`, because the C readers of that struct need it and its layout is a kernel header.
+
+Also: `owner_loop::pass` dropped every event it collected (local buffer, per-turn overwrite of slot 0);
+fixed and covered by two tests. `execution.rs`/`graph.rs`/`window.rs` had no users and are gone (six
+fewer externs). `os/server/owner.rs` (its own comment: "the one owner loop") moved to `os/engine/sched.rs`;
+its ten tests had never run. `Stage::ALL` was missing `Serving`.
+
+**Codex, one thing to look at.** `tests/qwen_program.rs` did not compile: line 83's `let word=|n|` needed
+`n: usize`; I added the annotation (quote 284, this is the announcement). With that it compiles and fails
+in `actual()` at line 52: `gpu::entry::requirements(module,name)` returns `Err(Missing)` -- the Image
+names a program entry whose Cubin does not export it. Not my file and not my call, but it blocks the
+`compile_greedy` -> `compiled.step` path that item 5's owner wiring wants, so it is worth a look.
