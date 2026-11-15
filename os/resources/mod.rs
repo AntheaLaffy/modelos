@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: MIT
+//! Shared resource values. No allocator, placement policy or device owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    Invalid,
+    Capacity,
+    NoSpace,
+    Stale,
+    Busy,
+    Uncertain,
+}
+pub type Result<T> = core::result::Result<T, Error>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub struct Range {
+    pub address: u64,
+    pub bytes: u64,
+}
+impl Range {
+    pub(crate) const EMPTY: Self = Self {
+        address: 0,
+        bytes: 0,
+    };
+    pub(crate) fn end(self) -> Result<u64> {
+        if self.bytes == 0 {
+            return Err(Error::Invalid);
+        }
+        self.address.checked_add(self.bytes).ok_or(Error::Invalid)
+    }
+    pub(crate) fn overlaps(self, other: Self) -> bool {
+        self.address < other.address + other.bytes && other.address < self.address + self.bytes
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub struct ObjectId {
+    pub namespace: u64,
+    pub slot: u32,
+    pub generation: u32,
+}
+
+pub mod table;

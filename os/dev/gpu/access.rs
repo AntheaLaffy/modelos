@@ -3,7 +3,7 @@
 //! Fields follow NVIDIA clc365.h and the UVM Turing/Blackwell access-counter
 //! path. The caller supplies the actual RM buffer registers and granularity;
 //! no support flag, register offset or threshold is inferred from a GPU name.
-use crate::memory::{Error,Kind,ObjectMemory,Result,placement::KvUsage};
+use crate::resources::{Error,ObjectId,Result};
 use super::{fault::Binding,notification::DmaRing,page_tables::Mapping};
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct Event {pub address:u64,pub instance:u64,pub subregions:u32,pub tag:u32,pub engine:u16,pub count:u16,
@@ -58,30 +58,35 @@ impl<'a> Buffer<'a> {
         if self.stopped{Ok(self.ring.into_storage())}else{Err(self)}
     }
 }
-/// Attribute an entire sampled granule to ONE currently retained KV mapping.
-/// A granule crossing Objects is ambiguous; its aggregate count is never
-/// duplicated or guessed per subregion. Original subregion bits stay recorded.
+/// A complete sampled granule attributed to one retained Mapping. Memory or
+/// Engine decides whether its Object is KV and records placement-version data.
+/// The device mechanism never imports residency policy or mutates a usage row.
+pub struct Observation<'a>{mapping:&'a Mapping,count:u16,subregions:u32}
+impl<'a> Observation<'a>{
+    pub fn object(&self)->ObjectId{self.mapping.object()}
+    pub fn mapping(&self)->&'a Mapping{self.mapping}
+    pub fn count(&self)->u16{self.count}
+    pub fn subregions(&self)->u32{self.subregions}
+}
 /// # Safety
-/// Binding and mappings belong to the same actual inherited channel/PDB; caller
-/// retains the mapping leases and serializes this with its existing owner.
-/// Before replacing a mapping/placement version, the owner must drain old
-/// notifications and fence its counter clear; a GVA packet has no Object epoch.
-pub unsafe fn observe<const O:usize,const R:usize>(event:Event,binding:&Binding,granule:u64,
-    mappings:&[&Mapping],usage:&mut[KvUsage],memory:&ObjectMemory<O,R>)->Result<bool> {
+/// Binding and mappings belong to the same retained channel/PDB. Before any
+/// mapping/version change, drain old notifications and fence the actual clear;
+/// GVA notifications contain no Object epoch. This does not qualify a device.
+pub unsafe fn attribute<'a>(event:Event,binding:&Binding,granule:u64,
+    mappings:&[&'a Mapping])->Result<Option<Observation<'a>>>{
     binding.validate()?;
-    if !granule.is_power_of_two()||granule<4096||mappings.len()!=usage.len(){return Err(Error::Invalid);}
-    if event.physical||binding.roots==0||event.instance!=binding.instance||event.instance_aperture as u32!=binding.aperture{return Ok(false);}
+    if !granule.is_power_of_two()||granule<4096{return Err(Error::Invalid);}
+    if event.physical||binding.roots==0||event.instance!=binding.instance||event.instance_aperture as u32!=binding.aperture{return Ok(None);}
     let start=event.address&!(granule-1);let end=start.checked_add(granule).ok_or(Error::Invalid)?;
     let mut selected=None;
-    for (i,map) in mappings.iter().enumerate(){
+    for map in mappings{
         let map_end=map.virtual_address().checked_add(map.bytes()).ok_or(Error::Invalid)?;
-        if start<map_end&&map.virtual_address()<end {
-            if selected.is_some()||start<map.virtual_address()||end>map_end{return Err(Error::Invalid);}selected=Some(i);
+        if start<map_end&&map.virtual_address()<end{
+            if selected.is_some()||start<map.virtual_address()||end>map_end{return Err(Error::Invalid);}
+            selected=Some(*map);
         }
     }
-    let Some(i)=selected else{return Ok(false);};let map=mappings[i];let object=memory.get(map.object())?;
-    if object.kind!=Kind::KvBlock||object.bytes!=map.bytes(){return Err(Error::Stale);}
-    usage[i].record(object,event.count,event.subregions)?;Ok(true)
+    Ok(selected.map(|mapping|Observation{mapping,count:event.count,subregions:event.subregions}))
 }
 /// Original host MEM_OP_A..D counter clear. This is command encoding, not
 /// submission or completion. Owner must select an actual privileged channel,
@@ -124,6 +129,4 @@ mod tests {
     }
 }
 
-#[cfg(test)]
-#[path="../../../tests/gpu_access.rs"]
-mod mapping_tests;
+

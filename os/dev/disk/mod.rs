@@ -294,6 +294,4 @@ mod tests {
 #[cfg(test)]
 mod write_tests;
 
-#[cfg(test)]
-#[path="../../../tests/disk_peer.rs"]
-mod peer_tests;
+

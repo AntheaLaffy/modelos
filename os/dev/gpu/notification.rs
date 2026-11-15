@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Shared coherent DMA entry protocol for C369 faults and C365 access counts.
 //! VALID releases the entry. PUT is a cursor/status word, not a DMA fence.
-use crate::memory::{Error,Result};
+use crate::resources::{Error,Result};
 use core::{ptr,sync::atomic::{fence,Ordering}};
 pub struct DmaRing<'a> {words:&'a mut[[u32;8]],get:usize,held:bool,pending:Option<[u32;8]>}
 impl<'a> DmaRing<'a> {

@@ -2,7 +2,8 @@
 //! Real ObjectMemory/PageTables first touch, with independently controlled
 //! data-ready admission, mapping MMU completion and one batch replay fence.
 extern crate std;
-use super::*;
+use modelos_core::gpu::{page_tables::{demand::*,Hardware,PageTables},fault::{Binding,Fault}};
+use modelos_core::memory::{Error,Kind,Location,ObjectMemory,ObjectId,Range,Tier};
 use std::collections::BTreeMap;
 #[derive(Default)]
 struct Mmu {

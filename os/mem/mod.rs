@@ -8,38 +8,7 @@
 //! Alignment belongs to each object/engine; neither size nor alignment is tied
 //! to a page. Metadata capacity is a deployment bound, not a fixed placement.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error {
-    Invalid,
-    Capacity,
-    NoSpace,
-    Stale,
-    Busy,
-    Uncertain,
-}
-pub type Result<T> = core::result::Result<T, Error>;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-pub struct Range {
-    pub address: u64,
-    pub bytes: u64,
-}
-impl Range {
-    const EMPTY: Self = Self {
-        address: 0,
-        bytes: 0,
-    };
-    fn end(self) -> Result<u64> {
-        if self.bytes == 0 {
-            return Err(Error::Invalid);
-        }
-        self.address.checked_add(self.bytes).ok_or(Error::Invalid)
-    }
-    fn overlaps(self, other: Self) -> bool {
-        self.address < other.address + other.bytes && other.address < self.address + self.bytes
-    }
-}
+pub use crate::resources::{Error,Result,Range,ObjectId,table};
 
 /// Sorted *object allocations*, not a buddy allocator or a page map. Gaps
 /// between live objects are free; freeing needs no new metadata and coalesces
@@ -371,8 +340,6 @@ pub enum Kind {
     Gradient,
     Program,
 }
-mod identity;
-pub use identity::ObjectId;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub struct Location {
@@ -1177,4 +1144,3 @@ pub mod prefix;
 pub mod state;
 pub use state::abi as state_abi;
 
-pub mod table;

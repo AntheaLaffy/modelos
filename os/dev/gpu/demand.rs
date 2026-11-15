@@ -305,6 +305,4 @@ impl<'a, 'b, F> Batch<'a, 'b, F> {
         Ok(Progress::Pending)
     }
 }
-#[cfg(test)]
-#[path = "../../../tests/gpu_demand.rs"]
-mod tests;
+

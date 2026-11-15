@@ -126,9 +126,9 @@ impl<'a> CopyPlan<'a>{
 
 /// All private staging and payload for one committed version, in one charged
 /// mapped RAM Object. No maximum-context allocation or initial-map assumption.
-pub fn frame_layout(space: crate::gpu::state::SchemaWorkspace) -> core::result::Result<FrameLayout, i32> {
+pub fn frame_layout(space: crate::memory::state::SchemaWorkspace) -> core::result::Result<FrameLayout, i32> {
     use core::mem::size_of;
-    let q8_end = add(space.q8, mul(space.positional_capacity as u64, size_of::<crate::gpu::state::Q8>() as u64)?)?;
+    let q8_end = add(space.q8, mul(space.positional_capacity as u64, size_of::<crate::memory::state::Q8>() as u64)?)?;
     let end = add(space.regions, mul(space.region_capacity as u64, size_of::<Region>() as u64)?)?;
     if space.q8 & 7 != 0 || space.regions & 7 != 0 || q8_end > space.regions
         || end != space.bytes || space.region_capacity == 0 || space.payload_bytes == 0

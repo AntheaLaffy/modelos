@@ -80,6 +80,4 @@ impl<F> PendingWindow<F> {
         match result {Ok(())=>Ok(Window{resource:self.resource}),Err(error)=>{if !matches!(error,Error::Busy|Error::Stale){tables.uncertain=true;}Err((error,self))}}
     }
 }
-#[cfg(test)]
-#[path="../../../tests/gpu_bar.rs"]
-mod tests;
+

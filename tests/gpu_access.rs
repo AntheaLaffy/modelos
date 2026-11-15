@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Counter attribution against actual ObjectMemory and retained PageTables maps.
 extern crate std;
-use super::*;
-use crate::memory::{Kind,Location,ObjectMemory,Range,Tier};
-use crate::gpu::page_tables::{Hardware,PageTables,Quiescent};
+use modelos_core::gpu::{access::*,fault::Binding};
+use modelos_core::resources::{Error,Result};
+use modelos_core::memory::placement::KvUsage;
+use modelos_core::memory::{Kind,Location,ObjectMemory,Range,Tier};
+use modelos_core::gpu::page_tables::{Hardware,PageTables,Quiescent};
 use std::collections::BTreeMap;
 #[derive(Default)]
 struct Mmu {words:BTreeMap<u64,u64>,fence:u64}
@@ -29,10 +31,12 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {unsafe {
     let mappings=[&first_map,&second_map];let mut usage=[KvUsage::new(memory.get(first).unwrap()).unwrap(),KvUsage::new(memory.get(second).unwrap()).unwrap()];
     let binding=Binding{version:1,channel:9,instance:0x20000,bytes:4096,aperture:2,roots:1,owned:1,reserved:0};
     let event=Event{address:0x40210000,instance:0x20000,instance_aperture:2,aperture:0,physical:false,count:37,subregions:5,bank:1,tag:3,engine:0,peer:0};
-    assert_eq!(observe(event,&binding,65536,&mappings,&mut usage,&memory),Ok(true));
+    let hit=attribute(event,&binding,65536,&mappings).unwrap().unwrap();
+    assert_eq!(hit.object(),second);assert_eq!(hit.mapping().object(),second);
+    usage[1].record(memory.get(hit.object()).unwrap(),hit.count(),hit.subregions()).unwrap();
     assert_eq!(usage[0].counts().notifications,0);assert_eq!(usage[1].counts().accesses,37);
-    let mut alien=event;alien.instance+=4096;assert_eq!(observe(alien,&binding,65536,&mappings,&mut usage,&memory),Ok(false));
-    assert_eq!(observe(event,&binding,0x400000,&mappings,&mut usage,&memory),Err(Error::Invalid));assert_eq!(usage[1].counts().accesses,37);
-    assert_eq!(memory.begin_move(second,Tier::Ram,4096).err(),Some(Error::Busy)); // actual retained Mapping lease excludes relocation
-    usage.swap(0,1);assert_eq!(observe(event,&binding,65536,&mappings,&mut usage,&memory),Err(Error::Stale));
+    let mut alien=event;alien.instance+=4096;assert!(attribute(alien,&binding,65536,&mappings).unwrap().is_none());
+    assert!(matches!(attribute(event,&binding,0x400000,&mappings),Err(Error::Invalid)));assert_eq!(usage[1].counts().accesses,37);
+    assert_eq!(memory.begin_move(second,Tier::Ram,4096).err(),Some(Error::Busy));
+    assert_eq!(usage[0].record(memory.get(hit.object()).unwrap(),hit.count(),hit.subregions()),Err(Error::Stale));
 }}

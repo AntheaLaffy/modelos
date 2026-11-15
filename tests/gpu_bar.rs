@@ -2,8 +2,9 @@
 //! Full VRAM aperture with actual PageTables preparation and readback; the
 //! hardware port is CPU-only. No physical peer DMA qualification is implied.
 extern crate std;
-use super::*;
-use crate::disk::{DmaAddress,PeerDma,Visibility};
+use modelos_core::gpu::page_tables::{bar::*,Hardware,PageTables};
+use modelos_core::memory::{Error,Kind,Location,ObjectMemory,Range,Tier};
+use modelos_core::disk::{DmaAddress,PeerDma,Visibility};
 use std::{collections::BTreeMap,rc::Rc,cell::RefCell};
 #[derive(Default)]
 struct Mmu {words:BTreeMap<u64,u64>,ready:bool,tamper:bool,next:u64}

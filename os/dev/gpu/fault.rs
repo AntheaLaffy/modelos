@@ -2,7 +2,7 @@
 //! C369 DMA notifications. The device's VALID store releases an entry; PUT is
 //! only a cursor/error report, never proof that all entry words are visible.
 //! This consumes metadata, not a placement, work, mapping or replay fence.
-use crate::memory::{Error,Result};
+use crate::resources::{Error,Result};
 #[repr(C)]
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
 pub struct Fault {

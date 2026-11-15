@@ -25,7 +25,6 @@ pub mod entry;
 pub mod program;
 
 pub use cubin::{Cubin, Kernel, Parameter, Section};
-pub use crate::memory::state;
 pub use checkpoint as checkpoint_copy;
 pub use waits as wait_chain;
 

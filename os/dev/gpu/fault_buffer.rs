@@ -3,7 +3,7 @@
 //! The MMIO owner is borrowed per action so one GPU owner serializes this with
 //! its existing MMU; no second BAR alias, allocation or IRQ owner is introduced.
 use super::{fault::{self,Fault},notification::DmaRing};
-use crate::memory::{Error,Result};
+use crate::resources::{Error,Result};
 const LO:u64=0xb83020;const HI:u64=0xb83024;const GET:u64=0xb83028;const PUT:u64=0xb8302c;const SIZE:u64=0xb83030;
 const ENABLE:u32=1<<31;const INDEX:u32=0xfffff;
 pub trait Registers {

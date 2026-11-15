@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! CPU fixture using actual ObjectMemory, PageTables and Rust MMIO adapter.
 //! Volatile writes emulate a device clearing TRIGGER, not a real GPU fence.
-#[path = "../os/mem/mod.rs"] mod memory;
-#[path = "../os/dev/gpu/page_tables.rs"] mod page_tables;
+use modelos_core::memory;
+use modelos_core::gpu::page_tables;
 use memory::{Error, Kind, Location, ObjectMemory, Range, Tier};
 use page_tables::{Hardware, PageTables, Quiescent, mmu::{Mmu, Ram}};
 use std::{collections::BTreeMap, ptr::{read_volatile, write_volatile}};

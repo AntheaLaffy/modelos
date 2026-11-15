@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Exclusive handoff of an initialized compute channel; post/poll never sleeps.
 use crate::gpu::{Error, Result};
-pub use crate::memory::table::Table;
+pub use crate::resources::table::Table;
 use core::{
     ptr::{read_volatile, write_volatile},
     sync::atomic::{fence, Ordering},
