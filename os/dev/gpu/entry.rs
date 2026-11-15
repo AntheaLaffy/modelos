@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: MIT
+//! Original cubin entry resources and constant-bank binding. Direct Rust
+//! slices replace the retired C pointer/count and model-owner wrappers.
+use super::{cubin::{Cubin, Kernel}, launch::ConstantBank, Error, Result};
+#[repr(C)]
+pub struct DriverWindows {
+    pub shared: u64,
+    pub local: u64,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Prepared {
+    pub program: u64,
+    pub image_bytes: usize,
+    pub constant0_bytes: usize,
+    pub code_bytes: u32,
+    pub registers: u32,
+    pub shared_section_bytes: u32,
+    pub local_bytes: u32,
+    pub parameter_base: u32,
+    pub parameter_bytes: u32,
+    pub constants: [ConstantBank; 8],
+}
+fn describe(c: Cubin<'_>, k: Kernel<'_>, program_va: u64, constant_va: u64) -> Result<Prepared> {
+    let constant0_bytes = k.constant(0)?.size.max(k.parameter_base as usize + k.parameter_bytes as usize);
+    let mut constants = [ConstantBank::default(); 8];
+    constants[0] = ConstantBank {
+        address: constant_va,
+        bytes: u32::try_from(constant0_bytes).map_err(|_| Error::Bounds)?,
+    };
+    for (i, b) in constants.iter_mut().enumerate().skip(1) {
+        match k.constant(i) {
+            Ok(section) => {
+                *b = ConstantBank {
+                    address: program_va
+                        .checked_add(c.section_offset(section.index)? as u64)
+                        .ok_or(Error::Bounds)?,
+                    bytes: u32::try_from(section.size).map_err(|_| Error::Bounds)?,
+                }
+            }
+            Err(Error::Missing) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(Prepared {
+        program: program_va
+            .checked_add(k.program_offset()? as u64)
+            .ok_or(Error::Bounds)?,
+        image_bytes: c.image_bytes()?,
+        constant0_bytes,
+        code_bytes: u32::try_from(k.text.size - k.entry_offset).map_err(|_| Error::Bounds)?,
+        registers: k.registers,
+        shared_section_bytes: u32::try_from(k.shared_section_bytes).map_err(|_| Error::Bounds)?,
+        local_bytes: k.local_bytes,
+        parameter_base: k.parameter_base as u32,
+        parameter_bytes: k.parameter_bytes as u32,
+        constants,
+    })
+}
+fn driver_bank(
+    bank: &mut [u8],
+    constant_va: u64,
+    parameter_base: u32,
+    parameter_bytes: u32,
+    windows: &DriverWindows,
+) -> Result<()> {
+    if bank.len() < 0x380 || constant_va & 63 != 0 {
+        return Err(Error::Invalid);
+    }
+    let parameter_begin = constant_va
+        .checked_add(parameter_base as u64)
+        .ok_or(Error::Bounds)?;
+    let parameter_end = parameter_begin
+        .checked_add(parameter_bytes as u64)
+        .ok_or(Error::Bounds)?;
+    if parameter_end >= 1 << 57 {
+        return Err(Error::Bounds);
+    }
+    bank[0x348..0x350].copy_from_slice(&parameter_begin.to_le_bytes());
+    bank[0x350..0x358].copy_from_slice(&parameter_end.to_le_bytes());
+    bank[0x358..0x360].fill(0); // witnessed flat global-memory descriptor
+    bank[0x2f0..0x2f8].copy_from_slice(&windows.shared.to_le_bytes());
+    bank[0x2f8..0x300].copy_from_slice(&windows.local.to_le_bytes());
+    bank[0x37c..0x380].copy_from_slice(&0xfffdc0u32.to_le_bytes());
+    Ok(())
+}
+pub fn rebind(p: &Prepared, constant_va: u64, bank: &mut [u8],
+                     data: &[u8], windows: &DriverWindows) -> Result<Prepared> {
+    let begin = p.parameter_base as usize;
+    let end = begin
+        .checked_add(p.parameter_bytes as usize)
+        .ok_or(Error::Bounds)?;
+    if begin < 0x380
+        || end > p.constant0_bytes
+        || p.constant0_bytes > bank.len()
+        || p.constant0_bytes > 131056
+        || data.len() != p.parameter_bytes as usize
+        || constant_va == 0
+        || constant_va & 63 != 0
+        || constant_va
+            .checked_add(p.constant0_bytes as u64)
+            .is_none_or(|n| n > 1 << 57)
+    {
+        return Err(Error::Bounds);
+    }
+    // Validate pointer arithmetic before changing any caller staging bytes.
+    let parameter_end = constant_va.checked_add(end as u64).ok_or(Error::Bounds)?;
+    if parameter_end >= 1 << 57 {
+        return Err(Error::Bounds);
+    }
+    bank[begin..end].copy_from_slice(data);
+    driver_bank(
+        bank,
+        constant_va,
+        p.parameter_base,
+        p.parameter_bytes,
+        windows,
+    )?;
+    let mut out = *p;
+    out.constants[0].address = constant_va;
+    Ok(out)
+}
+
+fn program_range(c: Cubin<'_>, base: u64) -> Result<()> {
+    if base == 0 || base & 4095 != 0
+        || base.checked_add(c.image_bytes()? as u64).is_none_or(|end| end > 1 << 57) {
+        return Err(Error::Bounds);
+    }
+    Ok(())
+}
+/// Resource sizes are queried before the owner reserves charged backing.
+/// Program/constant addresses in this result are image-relative, not live VAs.
+pub fn requirements(c: Cubin<'_>, name: &str) -> Result<Prepared> {
+    describe(c, c.kernel(name)?, 0, 0)
+}
+/// Build an immutable zero-parameter entry template in unpublished staging.
+pub fn template(c: Cubin<'_>, name: &str, program_va: u64, constant_va: u64,
+    bank: &mut [u8], windows: &DriverWindows) -> Result<Prepared> {
+    program_range(c, program_va)?;
+    let k = c.kernel(name)?;
+    let prepared = describe(c, k, program_va, constant_va)?;
+    if constant_va == 0 || constant_va & 63 != 0
+        || constant_va.checked_add(prepared.constant0_bytes as u64).is_none_or(|end| end > 1 << 57) {
+        return Err(Error::Bounds);
+    }
+    k.constant_template(bank)?;
+    for p in k.parameters() {
+        let p = p?;
+        let begin = k.parameter_base as usize + p.offset as usize;
+        bank[begin..begin+p.bytes as usize].fill(0);
+    }
+    driver_bank(bank, constant_va, k.parameter_base as u32, k.parameter_bytes as u32, windows)?;
+    Ok(prepared)
+}
+/// Bind fresh semantic arguments to an already loaded original module.
+/// The owner publishes staging only after success and retains every operand
+/// through its actual channel release. This function posts no work.
+pub fn bind(c: Cubin<'_>, name: &str, program_va: u64, constant_va: u64,
+    bank: &mut [u8], args: &[&[u8]], windows: &DriverWindows) -> Result<Prepared> {
+    let prepared = template(c, name, program_va, constant_va, bank, windows)?;
+    let k = c.kernel(name)?;
+    k.arguments_with(bank, args.len(), |i| args.get(i).copied().ok_or(Error::Arguments))?;
+    driver_bank(bank, constant_va, k.parameter_base as u32, k.parameter_bytes as u32, windows)?;
+    Ok(prepared)
+}

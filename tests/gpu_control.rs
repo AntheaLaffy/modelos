@@ -5,4 +5,8 @@ mod memory { pub use crate::table; }
 #[path = "../os/dev/gpu/error.rs"] mod error;
 #[path = "../os/dev/gpu/channel.rs"] pub mod channel;
 #[path = "../os/dev/gpu/launch.rs"] pub mod launch;
-mod gpu { pub use crate::error::{Error,Result}; }
+#[path = "../os/dev/gpu/cubin.rs"] pub mod cubin;
+#[path = "../os/dev/gpu/entry.rs"] pub mod entry;
+#[path = "../os/dev/gpu/program.rs"] pub mod program;
+#[path = "../os/dev/gpu/dma.rs"] pub mod dma;
+mod gpu { pub use crate::error::{Error,Result}; pub use crate::{launch,dma}; }

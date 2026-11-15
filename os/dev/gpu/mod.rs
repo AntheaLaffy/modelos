@@ -16,3 +16,7 @@ pub mod page_tables;
 
 mod error;
 pub use error::{Error, Result};
+
+pub mod cubin;
+pub mod entry;
+pub mod program;

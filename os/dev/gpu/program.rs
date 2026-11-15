@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Owner-built Programs from original entry templates and live argument data.
 //! Staging is unpublished until LIST upload and the final native channel fence.
-use crate::gpu::{align, ffi::{self, DriverWindows, Prepared}, launch, Error, Result};
+use super::{cubin::align, entry::{self, DriverWindows, Prepared}, launch, Error, Result};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,15 +15,10 @@ impl Default for List {
     fn default() -> Self { Self { used:0,root:0,count:0,last:core::ptr::null_mut() } }
 }
 
-/// All pointer fields are borrowed only by the FFI adapter. Grid, block and
+/// Grid, block and
 /// parameters are data for this invocation, not model constants in the kernel.
 #[repr(C)]
 pub struct Append {
-    pub prototype: *const Prepared,
-    pub bank_template: *const u8,
-    pub parameters: *const u8,
-    pub template_bytes: usize,
-    pub parameter_capacity: usize,
     pub parameter_used: u32,
     pub grid: [u32;3],
     pub block: [u32;3],
@@ -86,7 +81,7 @@ pub fn append(list: &mut List, stage: &mut [u8], device_va: u64,
         Some(offset)
     };
     stage[bank..bank+prototype.constant0_bytes].copy_from_slice(&template[..prototype.constant0_bytes]);
-    let entry=ffi::rebind(prototype,bank_va,&mut stage[bank..qmd],
+    let entry=entry::rebind(prototype,bank_va,&mut stage[bank..qmd],
         &parameters[..prototype.parameter_bytes as usize],&op.windows)?;
     let config=launch::Launch {
         program:entry.program,code_bytes:entry.code_bytes,registers:entry.registers,
@@ -133,8 +128,7 @@ mod tests {
             parameter_base:0x380,parameter_bytes:1144,constants}
     }
     fn op() -> Append {
-        Append {prototype:core::ptr::null(),bank_template:core::ptr::null(),parameters:core::ptr::null(),
-            template_bytes:0x380+1144,parameter_capacity:1144,parameter_used:1144,
+        Append {parameter_used:1144,
             grid:[120,2,1],block:[256,1,1],dynamic_shared:0,
             windows:DriverWindows {shared:0x5000000000,local:0x6000000000},
             local:LocalStorage {address:0x700000000,bytes:LocalStorage::requirements(256,512).unwrap().1,
