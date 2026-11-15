@@ -31,3 +31,10 @@ complete original disk Steps and pass the public Image/Qwen validators. Only
 metadata is admitted; weights, module upload, Instance Binding and inference
 remain unqualified. Failures record the header/directory phase and retain raw
 guest/PCI evidence. Earlier receipts keep their original narrower boundary.
+
+The GPU-resource body continuation additionally waits for `native_body_loaded`:
+all original weights/rotary/module disk Steps must complete, followed by the
+same ProgramPayload bounds and original ELF parser. Exact logical byte counts
+are in serial. This grants no GPU tensor initialization, module upload, KV,
+Instance Binding, model output, parity or performance qualification. The
+CPU-only `--native-image` continuation uses the same reader without GPU setup.

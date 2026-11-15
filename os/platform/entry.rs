@@ -478,7 +478,28 @@ mod kernel_entry {
                     Some(Ok(body)) => match body.poll(envelope::role_now_ns()) {
                         Ok(true) => {
                             native_body_done = true;
-                            puts(c"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed; gpu_upload_pending\n");
+                            puts(c"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=");
+                            envelope::role_hex(
+                                body.part(crate::image::LoadKind::Weights)
+                                    .unwrap()
+                                    .source
+                                    .bytes,
+                            );
+                            puts(c" rotary_bytes=");
+                            envelope::role_hex(
+                                body.part(crate::image::LoadKind::Rotary)
+                                    .unwrap()
+                                    .source
+                                    .bytes,
+                            );
+                            puts(c" programs_bytes=");
+                            envelope::role_hex(
+                                body.part(crate::image::LoadKind::Programs)
+                                    .unwrap()
+                                    .source
+                                    .bytes,
+                            );
+                            puts(c"; gpu_upload_pending\n");
                         }
                         Ok(false) => {}
                         Err(code) => {
