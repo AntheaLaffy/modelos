@@ -8,8 +8,7 @@ Read [`AGENTS.md`](AGENTS.md), the operator's
 
 - One checkout, `/workspaces/repository`, on `main`. **No worktrees or clones** —
   a second tree of the same project is forbidden (operator quotes 207, 208, 290).
-- No branch switches and no stashes: three lanes share this checkout (the
-  coordinator's rule for the shared tree).
+- No branches and no stashes (operator quote 319: "不许分支、不许 stash 我说的"; operator, 2026-11-09, in the kprog session: "以后禁止切换branch 和开不同的 tree").
 - One kernel source, one build directory, one Image, one boot base. A new build
   replaces the previous Image; a second copy is never kept.
 - Raw data is never deleted: job directories, `results/`, captures and
