@@ -1,7 +1,7 @@
 //! Serving: connection storage and framing over a transport.
 extern crate std;
 use super::*;
-use crate::engine::owner_loop::{Connection, Phase};
+use crate::server::stage::{Connection, Phase};
 
 /// A transport that hands out prepared byte streams, one per connection.
 struct Wired {
@@ -60,6 +60,7 @@ fn a_complete_head_moves_the_connection_to_its_body() {
     assert_eq!(read(&mut t, &mut connections, &mut input, 2), Ok(1));
     assert_eq!(connections[0].phase, Phase::Body);
     assert_eq!(connections[0].body, 4, "the head's Content-Length");
+    assert!(body_range(&connections[0]).is_none(), "a head alone grants no body");
 }
 
 #[test]
@@ -183,7 +184,7 @@ fn a_terminal_event_frames_as_the_stream_s_end() {
 
 #[test]
 fn a_body_after_its_head_decodes_and_admits() {
-    use crate::engine::owner_loop::{Connection, Phase};
+    use crate::server::stage::{Connection, Phase};
     use crate::server::body::{MAGIC, VERSION};
     let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 2);
     let words: [u32; 8] = [MAGIC, VERSION, 16, 1, 7, 1, 3, 42];
@@ -197,6 +198,7 @@ fn a_body_after_its_head_decodes_and_admits() {
     conn.used = true;
     conn.phase = Phase::Body;
     conn.have = head.len() + words.len() * 4;
+    conn.length = head.len();
     conn.body = words.len() * 4;
     let mut requests: [Request<'static>; 2] = [Request {
         id: 0,
@@ -294,4 +296,39 @@ fn stats_reply_does_not_admit_generate_or_claim_model_readiness() {
     );
     assert!(t.written.is_empty());
     assert_eq!(c[0].tx_have, 0);
+}
+
+#[test]
+fn fragmented_body_admits_without_consuming_the_pipelined_request() {
+    use crate::server::body::{MAGIC, VERSION};
+    let body:std::vec::Vec<u8>=[MAGIC,VERSION,16,1,7,1,3,42]
+        .into_iter().flat_map(u32::to_le_bytes).collect();
+    let head=b"POST /generate HTTP/1.1\r\nContent-Length: 32\r\n\r\n";
+    let next=b"GET /modelos_stats HTTP/1.1\r\n\r\n";
+    let mut t=wired(head);
+    let mut input=[0u8;512];let mut connections=[Connection::EMPTY;1];
+    accept(&mut t,&mut connections,1,41).unwrap();
+    read(&mut t,&mut connections,&mut input,2).unwrap();
+    assert_eq!(connections[0].length,head.len());
+    assert!(body_range(&connections[0]).is_none());
+    t.streams[0].extend_from_slice(&body[..12]);
+    read(&mut t,&mut connections,&mut input,3).unwrap();
+    assert!(body_range(&connections[0]).is_none());
+    let mut instance=crate::engine::objects::tests::instance(crate::Policy::Deadline,2);
+    let mut requests=[Request{id:0,tokens:0,budget:0,prompt:&[]};2];
+    let mut words=[0u32;128];let mut handles=[Handle{slot:0,generation:0};2];
+    assert_eq!(admit_body(&mut instance,41,3,&mut connections[0],&input,
+        &mut requests,&mut words,&mut handles),Err(Error::State));
+    assert_eq!(instance.accounting().live,0);
+    t.streams[0].extend_from_slice(&body[12..]);t.streams[0].extend_from_slice(next);
+    read(&mut t,&mut connections,&mut input,4).unwrap();
+    let end=head.len()+body.len();
+    assert_eq!(body_range(&connections[0]),Some(head.len()..end));
+    assert_ne!(connections[0].have,connections[0].body,
+        "header and pipelined bytes are not body bytes");
+    assert_eq!(admit_body(&mut instance,41,4,&mut connections[0],&input,
+        &mut requests,&mut words,&mut handles),Ok((1,0)));
+    assert_eq!(connections[0].phase,Phase::Stream);
+    assert_eq!(instance.accounting().live,1);
+    assert_eq!(&input[end..end+next.len()],next);
 }

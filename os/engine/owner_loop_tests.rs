@@ -9,6 +9,7 @@ use crate::engine::owner_loop::Ready;
 use crate::gpu::runlist::Runlists;
 use crate::engine::objects::Handle;
 use std::collections::BTreeMap;
+use crate::server::stage::{Connection, Phase};
 
 struct Fake {
     /// What the owner measured of this fake's Steps, as the real Instance
@@ -297,7 +298,10 @@ fn a_pass_with_no_registered_instance_moves_nothing() {
     // The boot loop starts before any Instance exists, so an empty registry
     // must answer "nothing moved" rather than fault.
     // Safety: the test registry is empty and this is the only holder here.
-    let moved = unsafe { pass_once(1) };
+    // The serving stage is the one driver over the registry, so it is the one
+    // that answers with nothing to do.
+    let mut live = crate::server::stage::Live::new();
+    let moved = unsafe { crate::server::stage::pass_once(&mut live, 1) };
     assert!(!moved);
 }
 
@@ -305,7 +309,7 @@ fn a_pass_with_no_registered_instance_moves_nothing() {
 fn a_whole_generate_body_reaches_the_instance_through_the_loop() {
     // The live serving path, minus transport and registry: a buffered head and
     // body admit their Requests, and the Instance has them.
-    use crate::engine::owner_loop::{Connection, Phase};
+    use crate::server::stage::{Connection, Phase};
     use crate::server::body::{MAGIC, VERSION};
     use crate::server::http::Route;
     let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 2);
@@ -323,6 +327,7 @@ fn a_whole_generate_body_reaches_the_instance_through_the_loop() {
     connections[0].phase = Phase::Body;
     connections[0].route = Route::Generate(0);
     connections[0].have = head.len() + body_words.len() * 4;
+    connections[0].length = head.len();
     connections[0].body = body_words.len() * 4;
     connections[0].session = 5;
     let mut requests: [crate::server::body::Request<'static>; 2] =
@@ -777,122 +782,6 @@ fn without_preemption_a_held_channel_keeps_the_second_step_waiting() {
 }
 
 }
-// ---- sched ----
-mod sched {
-extern crate std;
-use super::*;
-
-
-fn waiting(instance: u64, arrival: u64) -> Connection {
-    let mut connection = Connection::EMPTY;
-    connection.used = true;
-    connection.phase = Phase::Adopt;
-    connection.instance = instance;
-    connection.arrival = arrival;
-    connection
-}
-
-#[test]
-fn a_freed_slot_goes_to_the_longest_wait_not_the_lowest_connection() {
-    // Connection 0 arrived last, so it is the *shortest* wait. If the owner
-    // walked the array it would serve 0; it must serve 2.
-    let mut connections = [
-        waiting(1, 300),
-        waiting(1, 100),
-        waiting(1, 200),
-    ];
-    assert_eq!(next_adopter(&connections, 1, Some(1)), Some(1));
-    connections[1].held = 1;
-    assert_eq!(next_adopter(&connections, 1, Some(1)), Some(2));
-    connections[2].held = 1;
-    assert_eq!(next_adopter(&connections, 1, Some(1)), Some(0));
-    connections[0].held = 1;
-    assert_eq!(next_adopter(&connections, 1, Some(1)), None);
-}
-
-#[test]
-fn a_waiter_that_does_not_fit_holds_its_models_younger_waiters_only() {
-    // The oldest waiter of model 1 does not fit this pass. Its younger
-    // waiters are held, so the entry cannot go to a shorter wait; model 2's
-    // waiters are untouched.
-    let mut connections = [
-        waiting(1, 100),
-        waiting(1, 200),
-        waiting(2, 150),
-    ];
-    hold_behind(&mut connections, 7, 1, None, 100);
-    assert_eq!(connections[0].held, 0, "the waiter that did not fit stays ready");
-    assert_eq!(connections[1].held, 7, "a younger waiter of the same model is held");
-    assert_eq!(connections[2].held, 0, "another model's waiter is free");
-    assert_eq!(next_adopter(&connections, 7, Some(1)), Some(0));
-    assert_eq!(next_adopter(&connections, 7, Some(2)), Some(2));
-}
-
-#[test]
-fn an_older_waiter_is_not_held_by_a_younger_one() {
-    // Only waiters arriving after the one that did not fit are held.
-    let mut connections = [waiting(1, 50), waiting(1, 100)];
-    hold_behind(&mut connections, 3, 1, None, 100);
-    assert_eq!(connections[0].held, 0);
-    assert_eq!(connections[1].held, 0);
-}
-
-#[test]
-fn a_model_filter_keeps_other_models_out_of_its_pass() {
-    let connections = [waiting(1, 10), waiting(2, 20)];
-    assert_eq!(next_adopter(&connections, 1, Some(2)), Some(1));
-    assert_eq!(next_adopter(&connections, 1, Some(1)), Some(0));
-    assert_eq!(next_adopter(&connections, 1, Some(3)), None);
-}
-
-#[test]
-fn adoption_skips_connections_that_are_not_waiting() {
-    let mut streaming = waiting(1, 1);
-    streaming.phase = Phase::Stream;
-    let mut lost = waiting(1, 2);
-    lost.phase = Phase::Lost;
-    let mut idle = waiting(1, 3);
-    idle.used = false;
-    let connections = [streaming, lost, idle, waiting(1, 4)];
-    assert_eq!(next_adopter(&connections, 1, Some(1)), Some(3));
-}
-
-#[test]
-fn an_absent_slot_is_backpressure_not_a_refusal() {
-    assert!(can_admit(2, 1));
-    assert!(!can_admit(2, 2));
-    assert!(!can_admit(0, 0), "a full Model admits nothing");
-}
-
-#[test]
-fn connections_follow_the_image_batch_and_keep_a_floor() {
-    // One batch runs while one waits, plus the control port.
-    assert_eq!(connections_for(16), 33);
-    assert_eq!(connections_for(2), MIN_CONNECTIONS);
-    assert_eq!(connections_for(0), MIN_CONNECTIONS);
-}
-
-#[test]
-fn a_served_connection_keeps_its_session_and_deadline_on_restart() {
-    let mut connection = Connection::EMPTY;
-    connection.used = true;
-    connection.served = true;
-    connection.session = 9;
-    connection.deadline = 42;
-    connection.arrival = 5;
-    connection.have = 17;
-    connection.phase = Phase::Response;
-    connection.instance = 3;
-    connection.restart();
-    assert_eq!(connection.session, 9);
-    assert_eq!(connection.deadline, 42);
-    assert_eq!(connection.arrival, 5);
-    assert!(connection.served, "a keep-alive connection stays served");
-    assert!(connection.used);
-    assert_eq!(connection.have, 0, "the next request starts at its first byte");
-    assert_eq!(connection.phase, Phase::Head);
-    assert_eq!(connection.instance, 0, "the route is re-read, not carried over");
-}
 
 #[test]
 fn events_are_ordered_by_request_then_sequence() {
@@ -918,12 +807,6 @@ fn events_are_ordered_by_request_then_sequence() {
 }
 
 #[test]
-fn a_request_owes_one_frame_per_token_and_one_terminal() {
-    assert_eq!(frames(0), 1);
-    assert_eq!(frames(128), 129);
-    assert_eq!(frames(u32::MAX), u32::MAX);
-}
-#[test]
 fn an_admission_is_sized_by_the_policy_not_a_constant() {
     use crate::engine::policy::{Queue, Request};
     let queue = Queue { waiting: 1, rows: 4, capacity: 8 };
@@ -938,6 +821,4 @@ fn an_admission_is_sized_by_the_policy_not_a_constant() {
     // A queue with nothing in it plans nothing, so the request's own budget
     // stands rather than an admission of zero tokens.
     assert_eq!(admitted_output(&Queue::default(), &large, 9), 9);
-}
-
 }

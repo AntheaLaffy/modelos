@@ -191,7 +191,7 @@ pub unsafe fn create_image(
             crate::server::text_binding::reserve_heap().map_err(|_| -12)?;
             crate::server::text_binding::init(
                 text,
-                crate::engine::owner_loop::MIN_CONNECTIONS,
+                crate::server::stage::MIN_CONNECTIONS,
                 1,
                 name,
             )

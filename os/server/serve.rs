@@ -8,7 +8,7 @@
 //! set of connections and buffers is the only one there is.
 
 use crate::engine::objects::{Engine, Event, Handle, Instance};
-use crate::engine::owner_loop::{Connection, Phase};
+use crate::server::stage::{Connection, Phase};
 use crate::server::body::{self, Request};
 use crate::server::event;
 use crate::server::http::{self, Progress, Route};
@@ -65,7 +65,8 @@ pub fn read(
         if connections[index].phase == Phase::Head {
             let have = connections[index].have;
             match http::head(&input[..have], have, input.len()) {
-                Progress::Complete { route, body, .. } => {
+                Progress::Complete { route, body, used } => {
+                    connections[index].length = used;
                     connections[index].route = route;
                     connections[index].body = body;
                     connections[index].phase = Phase::Body;
@@ -80,6 +81,15 @@ pub fn read(
         }
     }
     Ok(moved)
+}
+
+/// Complete declared body within the buffered HTTP request. `have` includes
+/// the header and may include pipelined bytes; neither changes Content-Length.
+/// The same boundary gates the stage and selects the decoder's exact slice.
+pub fn body_range(connection:&Connection)->Option<core::ops::Range<usize>> {
+    if !connection.used || connection.phase!=Phase::Body || connection.length==0 {return None;}
+    let end=connection.length.checked_add(connection.body)?;
+    (end<=connection.have).then_some(connection.length..end)
 }
 
 /// Decode and admit a connection whose whole body has arrived.
@@ -107,8 +117,8 @@ where
     // a whole number of words but its offset is not, and `body::words` reads
     // the buffer as words, so the body is re-based into the aligned scratch
     // the caller already has rather than copied into a new allocation.
-    let body_at = connection.have.saturating_sub(connection.body);
-    let slice = &input[body_at..body_at + connection.body];
+    let range=body_range(connection).ok_or(Error::State)?;
+    let slice=input.get(range).ok_or(Error::Invalid)?;
     // The decoded Requests borrow the body for this call only, so the
     // caller's storage keeps its own lifetime: only the batch bound and the
     // handles leave here.

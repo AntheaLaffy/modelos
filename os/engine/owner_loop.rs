@@ -39,7 +39,6 @@ use crate::engine::objects::{Admission, Handle};
 /// The event a pass publishes; public because the serving stage frames it.
 pub use crate::engine::objects::Event;
 use crate::engine::policy::Observation;
-use crate::server::http::Route;
 use crate::{Error, Result};
 
 /// The most Instances one pass visits. The registry's own limit is smaller;
@@ -564,195 +563,9 @@ pub fn poll_set<'a>(all: &'a [Candidate], live: &'a [u64]) -> impl Iterator<Item
         .map(|candidate| candidate.id)
 }
 
-// ---- Connections, admission and event order -------------------------------
-
-// SPDX-License-Identifier: MIT
-// The one owner loop: connection phases, admission order and the Step cycle.
-//
-// One thread owns every Instance, every connection and the polled NIC. A
-// round is a fixed sequence, and the order is the contract:
-//
-// 1. poll the device Step of every Instance with one in flight
-// 2. receive bytes and parse completed requests
-// 3. admit in arrival order, oldest waiter of a Model first
-// 4. post one Step per Instance whose device channel is free
-// 5. drain ready events into SSE frames, then flush the NIC once
-//
-// Nothing here allocates, reads a host clock or sleeps; `now` is passed in so
-// a step is a function of its state and the round's timestamp.
-
-/// Requests one connection may pipeline in one body.
-pub const BATCH: usize = 64;
-/// Connections the owner keeps open; sized from the Image's batch at start.
-pub const MIN_CONNECTIONS: usize = 32;
-/// The stage's own buffer sizes, re-exported so the owner's buffers and the
-/// tests that size them keep one name for each.
-pub use crate::server::stage::{CONNECTIONS, INPUT_BYTES, OUTPUT_BYTES};
-/// An idle connection is closed after this long.
-pub const DEADLINE_NS: u64 = 30_000_000_000;
-
-/// Connection lifecycle position; each variant names the step in flight.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Phase {
-    /// Reading request bytes; the head may not be complete yet.
-    Head,
-    /// The head is complete and the body is being read.
-    Body,
-    /// The body is complete and the request awaits its Model's text pass.
-    Parse,
-    /// The Model's encoder holds this connection.
-    Tokenize,
-    /// The encoded wire awaits an admission slot.
-    Adopt,
-    /// Admitted; the Step streams events on this connection.
-    Stream,
-    /// A terminal event is written and the connection may serve again.
-    Response,
-    /// The peer is gone or was refused.
-    Lost,
-}
-
-/// Owner-private connection state. Storage lives in the owner, not here.
-#[derive(Clone, Copy)]
-pub struct Connection {
-    pub used: bool,
-    pub served: bool,
-    pub phase: Phase,
-    pub session: u64,
-    pub arrival: u64,
-    pub deadline: u64,
-    /// Instance the route named; 0 is the default Image.
-    pub instance: u64,
-    /// Bytes of head buffered, and of body.
-    pub have: usize,
-    pub length: usize,
-    /// The route of the head currently being served.
-    pub route: Route,
-    /// Body bytes owed for that request.
-    pub body: usize,
-    /// Encoded wire bytes the Model handed back.
-    pub wire: usize,
-    /// Requests in this body, and those still to finish.
-    pub count: u32,
-    pub live: u32,
-    pub ended: u32,
-    /// Events read back from the queue, and output bytes owed to the peer.
-    pub tx_have: usize,
-    pub tx_sent: usize,
-    pub read_eof: bool,
-    /// The text component's decoder slot for this connection's request, one
-    /// based; 0 until the request's wire is adopted there.
-    pub text_id: u32,
-    /// Held this admission pass, so a Model's waiters keep arrival order.
-    pub held: u64,
-}
-
-impl Connection {
-    /// An unused connection, in the head phase with nothing buffered.
-    pub const EMPTY: Self = Self {
-        used: false,
-        served: false,
-        phase: Phase::Head,
-        session: 0,
-        arrival: 0,
-        deadline: 0,
-        instance: 0,
-        have: 0,
-        length: 0,
-        route: Route::Unknown,
-        body: 0,
-        wire: 0,
-        count: 0,
-        live: 0,
-        ended: 0,
-        tx_have: 0,
-        tx_sent: 0,
-        read_eof: false,
-        text_id: 0,
-        held: 0,
-    };
-    /// Clear everything but the fields that outlive a served request.
-    pub fn restart(&mut self) {
-        let session = self.session;
-        let deadline = self.deadline;
-        let arrival = self.arrival;
-        let eof = self.read_eof;
-        let served = self.served;
-        *self = Self::EMPTY;
-        self.session = session;
-        self.deadline = deadline;
-        self.arrival = arrival;
-        self.read_eof = eof;
-        self.used = true;
-        self.served = served;
-    }
-}
-
-/// The ordering the owner enforces on one round's admission.
-///
-/// A Model admits its oldest ready waiter first, and a waiter that does not
-/// fit holds its Model's younger waiters for this pass. That is what makes a
-/// freed entry go to the longest wait rather than the lowest connection.
-pub fn next_adopter(connections: &[Connection], pass: u64, model: Option<u64>) -> Option<usize> {
-    let mut oldest: Option<usize> = None;
-    for (index, connection) in connections.iter().enumerate() {
-        if !connection.used || connection.phase != Phase::Adopt || connection.held == pass {
-            continue;
-        }
-        if let Some(wanted) = model {
-            if connection.instance != wanted {
-                continue;
-            }
-        }
-        match oldest {
-            Some(best) if connections[best].arrival <= connection.arrival => {}
-            _ => oldest = Some(index),
-        }
-    }
-    oldest
-}
-
-/// Mark a Model's younger waiters held for this pass, leaving `kept` free.
-/// A waiter that did not fit blocks the ones behind it in the same Model.
-pub fn hold_behind(
-    connections: &mut [Connection],
-    pass: u64,
-    model: u64,
-    kept: Option<usize>,
-    arrival: u64,
-) {
-    for (index, connection) in connections.iter_mut().enumerate() {
-        if Some(index) == kept || conn_skip(connection, model) {
-            continue;
-        }
-        if connection.used
-            && connection.phase == Phase::Adopt
-            && connection.instance == model
-            && connection.arrival > arrival
-        {
-            connection.held = pass;
-        }
-    }
-}
-
-/// A connection that is not in this Model's adoption set.
-#[inline]
-fn conn_skip(connection: &Connection, model: u64) -> bool {
-    !connection.used || connection.phase != Phase::Adopt || connection.instance != model
-}
-
-/// Whether a request may be admitted now: its Model has a free slot and is
-/// not draining or placing. `capacity` is the Instance's admission limit.
-pub fn can_admit(available: usize, pending: usize) -> bool {
-    pending < available
-}
-
-/// How many connections the owner keeps, from the Image's batch size. The
-/// port stays open for one waiting batch and for control clients.
-pub fn connections_for(batch: usize) -> usize {
-    core::cmp::max(batch.saturating_mul(2).saturating_add(1), MIN_CONNECTIONS)
-}
-
+#[cfg(test)]
+#[path = "owner_loop_tests.rs"]
+mod tests;
 /// A Step's events in the order the peer must read them: every event of one
 /// request before the next request's, and a terminal event last.
 /// Insertion order: a Step's batch is bounded by the Image's capacity, and
@@ -876,83 +689,44 @@ pub fn admitted_output(
     spent.max(1)
 }
 
-/// The SSE budget of a request body: the number of output tokens plus one
-/// terminal event.
-pub fn frames(budget: u32) -> u32 {
-    budget.saturating_add(1)
+/// The engine's share of one running loop's state, kept between passes.
+///
+/// Serving keeps its own buffers; these are the pass's. The events are
+/// drained every pass; a pass that leaves them behind would hand the next
+/// Step an old slot.
+pub struct Live {
+    pub events: [Option<Event>; EVENTS],
+    pub posted_at: [u64; MAX_INSTANCES],
+    pub runlists: crate::gpu::runlist::Runlists,
 }
 
-#[cfg(test)]
-#[path = "owner_loop_tests.rs"]
-mod tests;
-/// The buffers one running loop keeps between passes.
-///
-/// This profile has no allocator, so the owner's one loop owns one set. The
-/// events are drained every pass; a pass that leaves them behind would hand
-/// the next Step an old slot.
-struct Live {
-    events: [Option<Event>; EVENTS],
-    posted_at: [u64; MAX_INSTANCES],
-    runlists: crate::gpu::runlist::Runlists,
-    /// The connections this loop serves, and the buffers one read admits
-    /// from. Sized once: the owner has no allocator.
-    connections: [Connection; CONNECTIONS],
-    input: [u8; INPUT_BYTES],
-    requests: [crate::server::body::Request<'static>; crate::server::body::MAX_REQUESTS],
-    /// The body's words, aligned: a body follows a variable-length head, so
-    /// it cannot be read as words in place.
-    words: [u32; crate::server::http::BODY_BYTES / 4],
-    handles: [crate::Handle; crate::server::body::MAX_REQUESTS],
-    output: [u8; OUTPUT_BYTES],
-    /// The next session number, so two connections never share one.
-    session: u64,
+impl Live {
+    /// An empty loop, sized once: the owner has no allocator.
+    pub fn new() -> Self {
+        Self {
+            events: [None; EVENTS],
+            posted_at: [0; MAX_INSTANCES],
+            runlists: crate::gpu::runlist::Runlists::provisioned(),
+        }
+    }
+    /// The events this pass published, in the order it published them.
+    pub fn published(&self, pass: &Pass) -> &[Option<Event>] {
+        &self.events[..pass.events]
+    }
 }
 
-/// One pass of the running owner loop over every registered Instance.
+/// One pass over every registered Instance: post what can be posted, poll
+/// what is in flight, and publish the events it advanced.
 ///
-/// Returns whether anything moved, so a caller that has nothing to do can
-/// yield. This is the body `role_service` runs; it replaces the C loop that
-/// used to enumerate the registry.
+/// The server calls this between its own accept and its own drain; the engine
+/// neither knows nor asks what drives it. Returns how much the pass advanced,
+/// or the error that stopped it.
 ///
 /// # Safety
 /// Called from the booting core only, after the registry is populated. Every
 /// Instance it visits is the same `'static` registry entry the C entry points
 /// hand out, so no borrow outlives the pass.
-pub unsafe fn pass_once(now: u64) -> bool {
-    static mut LIVE: Option<Live> = None;
-    let live = &mut *core::ptr::addr_of_mut!(LIVE);
-    let live = live.get_or_insert_with(|| Live {
-        events: [None; EVENTS],
-        posted_at: [0; MAX_INSTANCES],
-        runlists: crate::gpu::runlist::Runlists::provisioned(),
-        connections: [Connection::EMPTY; CONNECTIONS],
-        input: [0; INPUT_BYTES],
-        requests: [crate::server::body::Request {
-            id: 0,
-            tokens: 0,
-            budget: 0,
-            prompt: &[],
-        }; crate::server::body::MAX_REQUESTS],
-        words: [0; crate::server::http::BODY_BYTES / 4],
-        handles: [crate::Handle {
-            slot: 0,
-            generation: 0,
-        }; crate::server::body::MAX_REQUESTS],
-        output: [0; OUTPUT_BYTES],
-        session: 1,
-    });
-    // Serving comes before the pass, because a Request admitted here may post
-    // in it - the C cycle admitted before posting for the same reason.
-    let served = crate::server::stage::serve(
-        &mut live.connections,
-        &mut live.input,
-        &mut live.requests,
-        &mut live.words,
-        &mut live.handles,
-        &mut live.output,
-        &mut live.session,
-        now,
-    );
+pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
     let mut candidates = [Candidate {
         id: 0,
         state: 0,
@@ -981,9 +755,9 @@ pub unsafe fn pass_once(now: u64) -> bool {
         after = info.id;
     }
     if count == 0 {
-        return false;
+        return Ok(Pass::default());
     }
-    let pass = pass(
+    pass(
         &mut candidates[..count],
         &mut (),
         |_, id| {
@@ -995,13 +769,6 @@ pub unsafe fn pass_once(now: u64) -> bool {
         &live.runlists,
         &mut live.posted_at,
         now,
-    );
-    // Drain last: a token this pass's fence published leaves in this pass,
-    // which is what the C cycle's third stage did. The text of a token is a
-    // separate stage the tokenizer owns; until it is linked, a token frames as
-    // an empty data event rather than not leaving at all.
-    let events = &live.events[..pass.as_ref().map(|p| p.events).unwrap_or(0)];
-    let drained = crate::server::stage::drain(&mut live.connections, events, &mut live.output, now);
-    matches!(pass, Ok(done) if done.active()) || served || drained
+    )
 }
 

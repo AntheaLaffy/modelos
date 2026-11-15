@@ -191,6 +191,9 @@ mod kernel_entry {
         let mut native_acceptance = None;
         let mut native_acceptance_started = false;
         let mut native_acceptance_done = false;
+        // The serving stage's buffers, made once. Every pass after the first
+        // reuses them; the owner has no allocator.
+        let mut stage: Option<crate::server::stage::Live> = None;
         loop {
             if !disk_done {
                 let polled = match disk_startup.as_mut().unwrap() {
@@ -831,7 +834,11 @@ mod kernel_entry {
             }
             let _retained_gpu_space = &gpu_space;
             let _retained_native_channels = &native_channels;
-            if !crate::engine::owner_loop::pass_once(envelope::role_now_ns()) {
+            let stage = match stage.as_mut() {
+                Some(stage) => stage,
+                None => stage.insert(crate::server::stage::Live::new()),
+            };
+            if !crate::server::stage::pass_once(stage, envelope::role_now_ns()) {
                 core::hint::spin_loop();
             }
         }
