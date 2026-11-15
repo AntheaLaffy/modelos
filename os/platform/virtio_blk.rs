@@ -323,6 +323,23 @@ impl BlockQueue for VirtioBlockQueue {
     }
 }
 
+/// The features the device offered, so a cleared `FEATURES_OK` is read rather
+/// than guessed.
+///
+/// # Safety
+/// The boot core owns the serial port.
+#[cfg(feature = "kernel")]
+unsafe fn report_features(index: u16, low: u32, high: u32) {
+    use crate::platform::envelope::{role_hex, write_str};
+    write_str(c"ROLE_MODEL_DISK_FEATURES index=".as_ptr().cast());
+    role_hex(index as u64);
+    write_str(c" low=".as_ptr().cast());
+    role_hex(low as u64);
+    write_str(c" high=".as_ptr().cast());
+    role_hex(high as u64);
+    write_str(c"\n".as_ptr().cast());
+}
+
 /// The stage a model disk's bring-up refused, so one code in the log names
 /// its own cause.
 ///
@@ -354,11 +371,11 @@ pub const DEVICE_TRANSITIONAL: u16 = 0x1001;
 /// The block device's PCI class: mass storage, SCSI/other.
 pub const CLASS: u16 = 0x0100;
 
-/// The features this driver accepts, one 64-bit word. `VIRTIO_BLK_F_FLUSH` is
-/// bit 9: without it a write is not durable, and the boot needs no durability
-/// it cannot already state.
-pub const FEATURE_WORD: u32 = 0;
-/// The flush feature's bit.
+/// `VIRTIO_F_VERSION_1`: bit 0 of the features' high word, the only feature
+/// this driver requires. A modern PCI function refuses to run without it.
+pub const VERSION_1: u32 = 1;
+/// `VIRTIO_BLK_F_FLUSH`: bit 9 of the low word. A read-only model disk needs
+/// no durability, so the driver accepts nothing in the low word.
 pub const FEATURE_FLUSH: u32 = 1 << 9;
 
 /// One model disk, brought up: the transport, the queue, and the reader.
@@ -404,12 +421,17 @@ impl ModelDisk {
         if virtio::device_features(&device, 1) & 1 == 0 {
             return Err(-95);
         }
-        // No feature is required: a read-only model disk needs no flush and
-        // no negotiated geometry, and the device's own default is the
-        // legacy 512-byte sector this driver addresses.
-        virtio::set_driver_features(&device, FEATURE_WORD, 0);
-        // Modern PCI common configuration requires VIRTIO_F_VERSION_1.
-        virtio::set_driver_features(&device, 1, 1);
+        // Accept exactly what the device offers out of what this driver uses:
+        // nothing in the low word (a read-only model disk needs no flush and
+        // no negotiated geometry), and `VIRTIO_F_VERSION_1` in the high one,
+        // which a modern PCI function requires and a transitional one also
+        // offers. Accepting a bit the device did not offer is what makes a
+        // device clear `FEATURES_OK`.
+        let offered_low = virtio::device_features(&device, 0);
+        let offered_high = virtio::device_features(&device, 1);
+        report_features(index, offered_low, offered_high);
+        virtio::set_driver_features(&device, 0, 0);
+        virtio::set_driver_features(&device, 1, offered_high & VERSION_1);
         virtio::features_ok(&device).map_err(|code| {
             report_stage(index, "features", code);
             code

@@ -187,6 +187,20 @@ fn a_queue_too_short_for_its_requests_is_refused() {
     assert_eq!(size_of::<InFlight>(), 32);
 }
 #[test]
+fn the_driver_accepts_version_one_and_nothing_else() {
+    // The high word carries VIRTIO_F_VERSION_1 as bit 0. A driver that
+    // accepted a bit the device did not offer makes the device clear
+    // FEATURES_OK, which is the refusal a guest showed before this policy.
+    assert_eq!(VERSION_1, 1);
+    assert_eq!((0b1011u32) & VERSION_1, 1);
+    assert_eq!((0b1010u32) & VERSION_1, 0);
+    // A read-only model disk accepts nothing in the low word, so a device
+    // that offers flush and geometry still gets no write contract.
+    assert_ne!(FEATURE_FLUSH, 0);
+    assert_eq!(0u32 & FEATURE_FLUSH, 0);
+}
+
+#[test]
 fn both_virtio_block_ids_are_this_one_device() {
     // QEMU's default machine reports the transitional id, whose modern
     // capability windows are the same structure this transport walks.

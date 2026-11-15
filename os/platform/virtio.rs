@@ -416,6 +416,9 @@ pub unsafe fn device_features(device: &Device, word: u32) -> u32 {
 
 /// The features the driver accepts in one word.
 ///
+/// The driver may only accept features the device offered: a device clears
+/// `FEATURES_OK` when it is asked for one it does not have.
+///
 /// # Safety
 /// `device` is live and has been reset.
 pub unsafe fn set_driver_features(device: &Device, word: u32, bits: u32) {
