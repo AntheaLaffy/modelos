@@ -44,7 +44,7 @@ def inputs():
         source_identity=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip())
 
 def worker(job):
-    config=json.loads((job/'inputs.json').read_text());result=dict(pass_=False,boundary=config['boundary'],real_guest_started=False)
+    config=json.loads((job/'inputs.json').read_text());result=dict(pass_=False,boundary=config['boundary'],real_guest_started=False,http_attempts=0,http_errors={})
     try:
         with locks(),(paths['jobs']/'queue.lock').open('a')as queue:
             fcntl.flock(queue,fcntl.LOCK_EX)
@@ -61,10 +61,14 @@ def worker(job):
                     if 'ROLE_BOOT rust entry' in log and 'ROLE_SYSTEM_IMAGE segments=' in log:
                         connection=http.client.HTTPConnection(vm.host,8000,timeout=.5)
                         try:
+                            result['http_attempts']+=1
                             connection.request('GET','/modelos_stats',headers={'Connection':'close'})
                             response=connection.getresponse();body=response.read(4096)
                             observed=dict(status=response.status,body=body.decode('utf-8',errors='replace'));break
-                        except(OSError,http.client.HTTPException):pass
+                        except(OSError,http.client.HTTPException)as error:
+                            kind=type(error).__name__
+                            result['http_errors'][kind]=result['http_errors'].get(kind,0)+1
+                            result['last_http_error']=repr(error)
                         finally:connection.close()
                     time.sleep(.05)
                 result['http']=observed
