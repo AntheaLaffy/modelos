@@ -313,6 +313,7 @@ fn actual() {
         41, 42, 43, 44, 45, 46, 47, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71,
     ];
     indices.extend([20, 22, 23, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57]);
+    indices.extend([0, 25, 26, 27, 28, 29, 30]);
     let format = model.experts().format(0).unwrap();
     for i in 0..prompt.mmq_rows() {
         let m = prompt.mmq(i).unwrap();
@@ -2613,6 +2614,364 @@ fn actual() {
     }
     owner.retire(norm);
 
+    use flash::prelude::{Embedding, Ple, PleBuffers};
+    let table = prompt.weights().global(0).unwrap();
+    let block = (0..prompt.weights().blocks())
+        .map(|i| prompt.weights().block(i).unwrap())
+        .find(|b| b.kind == table.kind)
+        .unwrap();
+    let row_bytes = u64::from(table.ne0 / block.elements) * u64::from(block.bytes);
+    let base = table.native & !4095;
+    let embedding_table = owner.map(base, table.native - base + row_bytes * u64::from(table.ne1));
+    for (rows, packed) in [
+        (1u32, false),
+        (9, true),
+        (128, false),
+        (129, false),
+        (prompt.chunk(), false),
+    ] {
+        let arena = owner.map(0xe000000000, 64 << 20);
+        let n = u64::from(g.n);
+        let d = n * u64::from(g.hc);
+        let emb = MappedRange::new(&arena, 0, u64::from(rows) * n * 4).unwrap();
+        let residual = MappedRange::new(&arena, emb.bytes(), u64::from(rows) * d * 4).unwrap();
+        let tokens: Vec<_> = (0..rows).map(|r| (7 + r * 17) % table.ne1).collect();
+        let counts = if packed {
+            vec![1, rows - 1]
+        } else {
+            vec![rows]
+        };
+        let mut first = 0;
+        let work: Vec<_> = counts
+            .iter()
+            .enumerate()
+            .map(|(i, &count)| {
+                let w = Work {
+                    handle: Handle {
+                        slot: i as u32,
+                        generation: 1,
+                    },
+                    request: i as u32 + 1,
+                    position: 37,
+                    token: tokens[first],
+                    count,
+                };
+                first += count as usize;
+                w
+            })
+            .collect();
+        let p = Embedding {
+            tokens: &tokens,
+            embeddings: emb,
+            residual,
+        };
+        let operands = [&arena, &embedding_table];
+        let registry = Registry {
+            entries: &entries,
+            functions: &functions,
+        };
+        let key = Key {
+            program: 53,
+            segment: 0,
+            bindings: 1,
+        };
+        let compiled = model
+            .compile_embedding(
+                &p,
+                registry,
+                staging(&frame, &mut stage, &mut push, &signal, local),
+                key,
+                &work,
+                &operands,
+            )
+            .unwrap();
+        assert_eq!(
+            (
+                compiled.recording().kernels,
+                compiled.recording().roots,
+                compiled.recording().words
+            ),
+            (rows + 1, 1, 21)
+        );
+        let args = active_arguments(&compiled, &frame, &entries);
+        for t in 0..rows as usize {
+            assert_eq!((args[t].0, args[t].1.len()), (25, 56));
+            let expected = [
+                table.native,
+                row_bytes,
+                u64::from(tokens[t]),
+                1,
+                n / 32,
+                n,
+                emb.address() + t as u64 * n * 4,
+            ];
+            for (arg, &value) in args[t].1.chunks_exact(8).zip(&expected) {
+                assert_eq!(u64::from_le_bytes(arg.try_into().unwrap()), value);
+            }
+        }
+        assert_eq!(
+            (args.last().unwrap().0, args.last().unwrap().1.len()),
+            (0, 24)
+        );
+        let mut retained = operands.to_vec();
+        retained.extend(code.iter());
+        retained.extend([&frame, &local_map]);
+        drain_program(&compiled, &retained, &signal);
+        println!("actual Flash embedding rows{rows}/packed{packed}: {} original kernels/one root/Step/post; token values inline, data/math emulated",compiled.recording().kernels);
+        drop(compiled);
+        let mut invalid = tokens.clone();
+        invalid[rows as usize - 1] = table.ne1;
+        let bad = Embedding {
+            tokens: &invalid,
+            ..p
+        };
+        assert!(model
+            .compile_embedding(
+                &bad,
+                registry,
+                staging(&frame, &mut stage, &mut push, &signal, local),
+                key,
+                &work,
+                &operands
+            )
+            .is_err());
+        let bad = Embedding {
+            residual: MappedRange::new(&arena, 0, residual.bytes()).unwrap(),
+            ..p
+        };
+        assert!(model
+            .compile_embedding(
+                &bad,
+                registry,
+                staging(&frame, &mut stage, &mut push, &signal, local),
+                key,
+                &work,
+                &operands
+            )
+            .is_err());
+        assert!(model
+            .compile_embedding(
+                &p,
+                registry,
+                staging(&frame, &mut stage, &mut push, &signal, local),
+                key,
+                &work,
+                &operands[..1]
+            )
+            .is_err());
+        owner.retire(arena);
+    }
+    owner.retire(embedding_table);
+
+    // Only the original GPU PLE postops are tested. Hash/lookup input, history,
+    // residual values and actual GPU execution remain emulated.
+    let mut spans = Vec::new();
+    for role in 32..=36 {
+        let w = prompt.weights().tensor(1, role).unwrap();
+        let bytes = u64::from(w.ne0) * u64::from(w.ne1.max(1)) * if w.kind == 30 { 2 } else { 4 };
+        spans.push((w.data & !4095, (w.data + bytes + 4095) & !4095));
+    }
+    let state = prompt.weights().state().unwrap();
+    let d = u64::from(g.n) * u64::from(g.hc);
+    spans.push((
+        state.ple_conv & !4095,
+        (state.ple_conv + d * 8 + 4095) & !4095,
+    ));
+    spans.sort();
+    let mut merged: Vec<(u64, u64)> = Vec::new();
+    for (base, end) in spans {
+        if let Some(last) = merged.last_mut() {
+            if base <= last.1 {
+                last.1 = last.1.max(end);
+                continue;
+            }
+        }
+        merged.push((base, end));
+    }
+    let weights: Vec<_> = merged
+        .iter()
+        .map(|&(base, end)| owner.map(base, end - base))
+        .collect();
+    let raw_schema = model
+        .image()
+        .part(modelos_core::image::Part::State)
+        .unwrap()
+        .unwrap();
+    let (canonical, history_bytes) = memory::state::ple_history(raw_schema).unwrap();
+    assert_eq!(history_bytes, 9 * d * 4);
+    for slot in [0, model.live().slots.count - 1] {
+        let schema = model.slot_schema(slot).unwrap();
+        let banks: Vec<_> = (0..schema.ranges())
+            .map(|i| {
+                let r = schema.range(i).unwrap();
+                owner.map(r.selected, r.bytes)
+            })
+            .collect();
+        let leases: Vec<_> = banks
+            .iter()
+            .map(|m| owner.memory.pin(m.object()).unwrap())
+            .collect();
+        let objects: Vec<_> = banks
+            .iter()
+            .enumerate()
+            .map(|(i, m)| BankObject {
+                range: i as u32,
+                owner: &leases[i],
+                mapping: m,
+            })
+            .collect();
+        let binding = model.bind_slot(slot, &objects).unwrap();
+        let bound = binding.range(canonical, history_bytes).unwrap();
+        for rows in [1u32, 8, 9, 127, 128, 129, 257, prompt.chunk()] {
+            for extra_low in [false, true] {
+                let arena = owner.map(0xe000000000, 64 << 20);
+                let input = owner.map_in(
+                    Tier::Ram,
+                    0xf000000000,
+                    u64::from(rows) * u64::from(g.n) * 4,
+                );
+                let mut at = 0u64;
+                let mut take = |bytes| {
+                    let first = (at + 255) & !255;
+                    at = first + bytes;
+                    MappedRange::new(&arena, first, bytes).unwrap()
+                };
+                let n = u64::from(g.n);
+                let cap = u64::from(rows.min(128));
+                let bf16 = take(cap * n * 2);
+                let low = take(cap * n * 2);
+                let p = Ple {
+                    rows,
+                    bank: &binding,
+                    input: MappedRange::new(&input, 0, u64::from(rows) * n * 4).unwrap(),
+                    residual: take(u64::from(rows) * d * 4),
+                    buffers: PleBuffers {
+                        bf16,
+                        low: extra_low.then_some(low),
+                        key: take(cap * d * 4),
+                        query: take(cap * d * 4),
+                        value: take(cap * n * 4),
+                        gate: take(cap * u64::from(g.hc) * 4),
+                        gated: take(cap * d * 4),
+                    },
+                };
+                let work = [Work {
+                    handle: Handle {
+                        slot: 0,
+                        generation: 1,
+                    },
+                    request: 1,
+                    position: 37,
+                    token: 7,
+                    count: rows,
+                }];
+                let mut operands = vec![&arena, &input];
+                operands.extend(banks.iter());
+                operands.extend(weights.iter());
+                let registry = Registry {
+                    entries: &entries,
+                    functions: &functions,
+                };
+                let key = Key {
+                    program: 54,
+                    segment: 0,
+                    bindings: u64::from(slot) + 1,
+                };
+                let compiled = model
+                    .compile_ple(
+                        &p,
+                        registry,
+                        staging(&frame, &mut stage, &mut push, &signal, local),
+                        key,
+                        &work,
+                        &operands,
+                    )
+                    .unwrap_or_else(|e| {
+                        panic!("actual PLE slot{slot}/rows{rows}/low{extra_low}: {e:?}")
+                    });
+                assert_eq!(
+                    (
+                        compiled.recording().kernels,
+                        compiled.recording().roots,
+                        compiled.recording().words
+                    ),
+                    (rows.div_ceil(128) * if extra_low { 12 } else { 10 }, 1, 21)
+                );
+                let args = active_arguments(&compiled, &frame, &entries);
+                for (i, a) in &args {
+                    if *i == 29 || *i == 30 {
+                        assert_eq!(
+                            u64::from_le_bytes(a[..8].try_into().unwrap()),
+                            bound.address()
+                        );
+                        if slot != 0 {
+                            assert_ne!(bound.address(), canonical);
+                        }
+                    }
+                }
+                let chunks: Vec<_> = args.iter().filter(|(i, _)| *i == 30).collect();
+                assert_eq!(chunks.len(), rows.div_ceil(128) as usize);
+                assert_eq!(
+                    i32::from_le_bytes(chunks.last().unwrap().1[16..20].try_into().unwrap()),
+                    ((rows - 1) % 128 + 1) as i32
+                );
+                let mut retained = operands.clone();
+                retained.extend(code.iter());
+                retained.extend([&frame, &local_map]);
+                drain_program(&compiled, &retained, &signal);
+                println!("actual Flash PLE slot{slot}/rows{rows}/low{extra_low}: {} original kernels/one root/Step/post; uploaded input and arithmetic emulated",compiled.recording().kernels);
+                drop(compiled);
+                let mut bad = Ple {
+                    buffers: PleBuffers {
+                        bf16,
+                        low: extra_low.then_some(low),
+                        key: p.buffers.key,
+                        query: p.buffers.key,
+                        value: p.buffers.value,
+                        gate: p.buffers.gate,
+                        gated: p.buffers.gated,
+                    },
+                    ..p
+                };
+                assert!(model
+                    .compile_ple(
+                        &bad,
+                        registry,
+                        staging(&frame, &mut stage, &mut push, &signal, local),
+                        key,
+                        &work,
+                        &operands
+                    )
+                    .is_err());
+                // An input buffer is not an initializer/current history substitute.
+                bad.input = MappedRange::new(&input, 0, u64::from(rows) * n * 4 - 4).unwrap();
+                assert!(model
+                    .compile_ple(
+                        &bad,
+                        registry,
+                        staging(&frame, &mut stage, &mut push, &signal, local),
+                        key,
+                        &work,
+                        &operands
+                    )
+                    .is_err());
+                owner.retire(input);
+                owner.retire(arena);
+            }
+        }
+        drop(bound);
+        drop(binding);
+        drop(objects);
+        for lease in leases {
+            owner.memory.unpin(lease).unwrap();
+        }
+        for bank in banks {
+            owner.retire(bank);
+        }
+    }
+    for weight in weights {
+        owner.retire(weight);
+    }
     drop(entries);
     drop(functions);
     drop(model);
