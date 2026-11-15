@@ -28,8 +28,9 @@ fn word(b: &[u8], offset: usize) -> u32 {
 fn wire_header(bytes: &[u8]) -> Result<(u8, usize, usize)> {
     if bytes.len() < HEAD
         || word(bytes, 0) != MAGIC
-        || word(bytes, 8) != 0xc0000001
-        || word(bytes, 12) & 0x00ff_ffff != 0x10de7e
+        || word(bytes, 8) & 15 != 1
+        || (word(bytes, 12) >> 8) & 0xffff != 0x10de
+        || word(bytes, 12) & 0xff != 0x7e
     {
         return Err(Error::Invalid);
     }
@@ -37,11 +38,7 @@ fn wire_header(bytes: &[u8]) -> Result<(u8, usize, usize)> {
     let payload = word(bytes, 16) as usize;
     let total = payload.checked_add(HEAD).ok_or(Error::Bounds)?;
     let slots = total.div_ceil(PAGE);
-    if !matches!(kind, 0x25 | 0x26)
-        || word(bytes, 4) as usize != total
-        || slots == 0
-        || slots > SLOTS as usize
-    {
+    if word(bytes, 4) as usize != total || slots == 0 || slots > SLOTS as usize {
         return Err(Error::Bounds);
     }
     Ok((kind, payload, slots))
@@ -292,6 +289,9 @@ impl<'a, R: Registers> Queue<'a, R> {
             )?;
             copied += n;
         }
+        // NVIDIA message_queue_cpu.c marks consumed DMA messages SEEN before
+        // returning credit. A stale DMA kickoff must never become a fresh reply.
+        self.ram.write_bytes(first, &0x5345454eu32.to_le_bytes())?;
         fence(Ordering::Release);
         if let Err(error) = self.registers.write32(RX_TAIL, next) {
             self.uncertain = true;

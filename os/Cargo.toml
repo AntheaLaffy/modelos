@@ -134,3 +134,7 @@ path = "../tests/qwen_module_activation.rs"
 [[test]]
 name = "gpu_native_handoff"
 path = "../tests/gpu_native_handoff.rs"
+
+[[test]]
+name = "gpu_gsp"
+path = "../tests/gpu_gsp.rs"
