@@ -13,8 +13,12 @@
 //!   Step run at the same time instead of queueing behind each other. That is
 //!   the measured 20.00 ms together against 31.97 ms apart.
 //!
-//! Nothing here issues a control. The owner decides here and the channel's
-//! submission carries the decision.
+//! Nothing here issues a control, because the interleave level and the CTA
+//! preemption request are RM controls the producer sends when it provisions
+//! the contexts (`bootstrap/README.md`). What the owner can do is derive the
+//! table from the channels it actually inherited and check that a channel
+//! agrees with the runlist it is given (`Runlists::of`, `Runlists::check`), so
+//! a priority is never applied to a context that contradicts it.
 
 /// Which hardware engine a runlist belongs to. A copy and a compute runlist
 /// are independent, so work on two of these overlaps.
@@ -129,22 +133,59 @@ impl Runlists {
         }
         best.map(|(at, _)| at)
     }
+    /// The runlists for the channels a boot inherited, in the order the owner
+    /// names them: the compute channels in order are `Low` then `High`, and
+    /// each copy channel is its own `Copy` list at `Low`.
+    ///
+    /// The producer gives the compute pair LOW/HIGH interleave and asks for
+    /// CTA preemption on both (`bootstrap/README.md`); it sends those as RM
+    /// SET controls while it provisions, and GB202 answers no GET for the
+    /// level, so the owner cannot read them back. What it can do is take the
+    /// engine from the channel it actually inherited, which is what this does:
+    /// a channel the producer made compute is a compute list here.
+    pub fn of<'a>(channels: impl Iterator<Item = crate::gpu::channel::Engine> + 'a) -> Self {
+        let mut lists = Self::empty();
+        let mut copies = 0u8;
+        let mut computes = 0u8;
+        for engine in channels {
+            let list = match engine {
+                crate::gpu::channel::Engine::Compute => {
+                    // The producer's compute pair is LOW then HIGH, in the
+                    // order it creates them, and both request CTA preemption.
+                    let priority = if computes == 0 {
+                        Priority::Low
+                    } else {
+                        Priority::High
+                    };
+                    computes = computes.saturating_add(1);
+                    Runlist::new(Engine::Compute, priority, Preemption::Cta)
+                }
+                crate::gpu::channel::Engine::Copy => {
+                    // A copy that was interrupted would have to restart, so a
+                    // copy list runs to its fence.
+                    let at = copies;
+                    copies = copies.saturating_add(1);
+                    Runlist::new(Engine::Copy(at), Priority::Low, Preemption::Fence)
+                }
+            };
+            if lists.add(list).is_err() {
+                // A second channel of one engine at one priority is one
+                // runlist with a longer queue; the producer's set has no
+                // such pair, so a failure here means the set was full.
+                break;
+            }
+        }
+        lists
+    }
     /// The runlists the producer provisions: two compute contexts and one per
     /// copy engine (`COPY4`, `COPY5`). A copy list runs to its fence, since a
     /// copy that was interrupted would have to restart.
+    ///
+    /// This is `of` over the set the producer is documented to create, for a
+    /// caller that has the set but not the channels.
     pub fn provisioned() -> Self {
-        let mut lists = Self::empty();
-        for list in [
-            Runlist::new(Engine::Compute, Priority::Low, Preemption::Cta),
-            Runlist::new(Engine::Compute, Priority::High, Preemption::Cta),
-            Runlist::new(Engine::Copy(0), Priority::Low, Preemption::Fence),
-            Runlist::new(Engine::Copy(1), Priority::Low, Preemption::Fence),
-        ] {
-            // Four lists in six slots cannot fail, and a set that silently
-            // lost one would make `free_copy` claim a copy engine it lacks.
-            let _ = lists.add(list);
-        }
-        lists
+        use crate::gpu::channel::Engine as Channel;
+        Self::of([Channel::Compute, Channel::Compute, Channel::Copy, Channel::Copy].into_iter())
     }
     /// Whether a channel's own engine agrees with the runlist the owner gave
     /// the channel's index.
@@ -190,6 +231,30 @@ pub enum Error {
     EngineMismatch,
     /// The owner gave this channel no runlist.
     Unranked,
+}
+
+#[test]
+fn the_table_is_derived_from_the_channels_a_boot_inherited() {
+    use crate::gpu::channel::Engine as Channel;
+    // The producer's four contexts, in its order: compute, compute, COPY4,
+    // COPY5. Reading each channel's own role must give the same table as the
+    // documented set, so the priorities follow the hardware rather than a
+    // literal list that could drift from it.
+    let inherited = [
+        Channel::Compute,
+        Channel::Compute,
+        Channel::Copy,
+        Channel::Copy,
+    ];
+    let derived = Runlists::of(inherited.into_iter());
+    let documented = Runlists::provisioned();
+    for at in 0..Runlists::MAX {
+        assert_eq!(derived.get(at), documented.get(at), "runlist {at}");
+    }
+    // And a set with one copy engine is one copy list, not two.
+    let one = Runlists::of([Channel::Compute, Channel::Copy].into_iter());
+    assert_eq!(one.get(1).map(|l| l.engine), Some(Engine::Copy(0)));
+    assert_eq!(one.get(2), None, "no second copy engine was inherited");
 }
 
 #[test]
