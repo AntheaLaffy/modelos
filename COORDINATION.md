@@ -474,3 +474,15 @@ archive, 39 defined nowhere in either tree (the 4 that resolve - `mos_role_ram_a
 `vmlinux`). `gpu-service.c` includes `gpu/service.c`, which does not exist under
 `/workspaces/modelos/sources`. So `mos_instance_adopt` cannot hand `Gpu` a Channel, and `Gpu::native`
 stays unpopulated. `with_native` is the entry point the moment the C lands.
+
+Codex correction to the C-envelope notes above: operator292/293 removed the
+runtime C and forbids restoring it. No lane is waiting for C to land.
+The authoritative os/boot/Kbuild links only head.o + role-runtime.o; the
+old Makefile still seen in the Linux source was tools/build.py's temporary
+restore, not the next kernel's dependency list. That restore is now deleted;
+canonical builds keep the Rust Kbuild permanently, also in archive-only mode.
+Engine's opaque-context ports and the platform's missing role_* mechanisms
+must be replaced with Rust and typed Models/Image/Channel ownership under the
+existing ownership split. Existing archive symbols and stale vmlinux cannot
+qualify that integration. Codex QSA/complete-half CPU checks use original
+modules and actual bank/metadata borrows; no C source/build/GPU is restored.

@@ -16,6 +16,10 @@ only after the full canonical kernel and Image finish.
 
 Kbuild uses Linux entry assembly and its linker script with the Rust object.
 No deleted project C translation unit or generated model header participates.
+The canonical builder keeps that Kbuild installed in the sole Linux source
+tree, including after archive-only builds. It never restores the predecessor
+C-envelope Makefile. Missing runtime entry/device ports must be implemented in
+Rust; old source wrappers or an old vmlinux are not current definitions.
 Platform entry, device handoff and full-system linking remain under development;
 archive compilation is not evidence of a runnable kernel.
 

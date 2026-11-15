@@ -124,6 +124,13 @@ def main():
             print(json.dumps(dict(scope="runtime-archive" if a.runtime_only else "system",
                 output=str(build),command=commands(build),models=[r["disk"] for r in rows],graphs=graphs),indent=2))
             return
+        # The canonical Kbuild is permanent for this source tree. Never put
+        # the retired C envelope back after a build or an archive-only check.
+        linux=paths["sources"]/"linux"
+        makefile=linux/"init/modelos_role/Makefile"
+        kbuild=(ROOT/"os/boot/Kbuild").read_bytes()
+        if makefile.read_bytes()!=kbuild:
+            makefile.write_bytes(kbuild)
         old_receipt=build/"build-done.json"
         if old_receipt.exists():
             prior=json.loads(old_receipt.read_text())
@@ -155,16 +162,9 @@ def main():
         publish(receipt,record)
         if a.runtime_only:
             print(json.dumps(record,indent=2));return
-        linux=paths["sources"]/"linux"
-        makefile=linux/"init/modelos_role/Makefile"
-        original=makefile.read_bytes()
-        try:
-            makefile.write_bytes((ROOT/"os/boot/Kbuild").read_bytes())
-            shutil.copyfile(ROOT/"kernel/modelos.config",build/".config")
-            subprocess.run(["make","-C",str(linux),"O="+str(build),"LLVM=1","olddefconfig"],env=env,check=True)
-            subprocess.run(["make","-C",str(linux),"O="+str(build),"LLVM=1","-j4","bzImage"],env=env,check=True)
-        finally:
-            makefile.write_bytes(original)
+        shutil.copyfile(ROOT/"kernel/modelos.config",build/".config")
+        subprocess.run(["make","-C",str(linux),"O="+str(build),"LLVM=1","olddefconfig"],env=env,check=True)
+        subprocess.run(["make","-C",str(linux),"O="+str(build),"LLVM=1","-j4","bzImage"],env=env,check=True)
         product=image(build,spec,rows,tokenizer,graphs)
         final=dict(pass_=True,repo=identity["commit"],source_identity=identity,
             kernel=str(build/"arch/x86/boot/bzImage"),runtime=record,native_text_catalog=text,
