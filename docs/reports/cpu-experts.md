@@ -96,3 +96,11 @@ host and freestanding checks stop before arithmetic on six Connection/Phase
 name errors in the concurrent owner_loop/server move; their raw failures
 remain and no current target pass is claimed. Flash retains the AP mailbox
 merger; that part of review item 4 remains open.
+
+The follow-up `cpu-expert-no-hook-host-r2` passed after the owner-loop
+adoption functions moved to the server: 640 hidden and 2,560 output floats
+exact, including all six queued partition Ops. The actual freestanding
+role target check also passed in 1.64 seconds. These checks include peer
+uncommitted source changes, recorded in the host profile; they are not a
+clean-commit/full-build or guest claim. Original failed r1 logs remain.
+No new guest or GPU run was started, and AP Mailbox integration stays open.
