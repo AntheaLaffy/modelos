@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: MIT
+//! Claim the Program's actual PCI function, size its BARs with decoding off,
+//! and obtain UC windows through the one retained CPU MMIO mapper. This does
+//! not execute bootstrap, initialize model memory, or grant GPU/Model Ready.
+use super::{
+    mmio::{self, Cache, Mapping},
+    pci,
+};
+use crate::{
+    gpu::{
+        bootstrap::{
+            execution::Program,
+            hardware::{Facts, Plan},
+            ports::{Bar, Pci},
+        },
+        Error, Result,
+    },
+    resources::{self, Range},
+};
+use core::{
+    cell::UnsafeCell,
+    sync::atomic::{AtomicBool, Ordering},
+};
+// One physical GPU/reset owner in this boot. Intentionally never released by
+// Drop or an error: only a future actual reset/drain handoff can retire it.
+static CLAIMED: AtomicBool = AtomicBool::new(false);
+/// Retained original failure owner, including every successful UC mapping.
+/// No destructor reenables decode, clears the global claim or frees resources.
+#[must_use = "Retain failure ownership until actual GPU reset or reboot"]
+pub struct Failure {
+    /// Admission or config/mapping failure; never an implicit completion.
+    pub error: Error,
+    /// Exact mapper failure when present, without losing its uncertainty class.
+    pub mapping_error: Option<resources::Error>,
+    /// None only if refusal occurred before the actual claim was acquired.
+    pub claim: Option<Claim>,
+}
+/// Actual exclusive function claim. The six BAR slots are PCI header geometry.
+/// Page-table owners are held by the same permanent platform MMIO mechanism.
+#[must_use = "Retain PCI and MMIO ownership through all DMA readers or actual reset"]
+pub struct Claim {
+    facts: Facts,
+    resources: [Option<Range>; 6],
+    mappings: [Option<Mapping>; 6],
+    original_command: u16,
+    enabled: bool,
+}
+impl Claim {
+    /// Read back the exact actual identity BEFORE selecting the claim, then
+    /// disable decode/master, probe BARs, admit required windows and map UC.
+    /// # Safety
+    /// BSP/owner only after original firmware/previous DMA has actually been
+    /// quiesced. PCI configuration cycles are exclusive across the machine;
+    /// no other BAR aliases/readers or GPU/reset owner remain. RAM E820 and
+    /// canonical ObjectMemory/PAT/core rendezvous have already been initialized.
+    /// This function does not make any of those proofs from metadata.
+    pub unsafe fn for_program(program: &Program<'_>) -> core::result::Result<Self, Failure> {
+        let before = |error| Failure {
+            error,
+            mapping_error: None,
+            claim: None,
+        };
+        let facts = program.hardware().ok_or_else(|| before(Error::Missing))?;
+        if pci::config_read(facts.bdf(), 0) != facts.identity()
+            || (pci::config_byte(facts.bdf(), 0x0e) & 0x7f) != 0
+        {
+            return Err(before(Error::Invalid));
+        }
+        CLAIMED
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| before(Error::Busy))?;
+        let mut claim = Self {
+            facts,
+            resources: [None; 6],
+            mappings: core::array::from_fn(|_| None),
+            original_command: pci::config_read(facts.bdf(), 4) as u16,
+            enabled: false,
+        };
+        let result = claim.prepare(program);
+        match result {
+            Ok(()) => Ok(claim),
+            Err((error, mapping_error)) => Err(Failure {
+                error,
+                mapping_error,
+                claim: Some(claim),
+            }),
+        }
+    }
+    unsafe fn prepare(
+        &mut self,
+        program: &Program<'_>,
+    ) -> core::result::Result<(), (Error, Option<resources::Error>)> {
+        let invalid = || (Error::Invalid, None);
+        let bdf = self.facts.bdf();
+        pci::command(bdf, 0, 7);
+        if pci::config_read(bdf, 4) & 7 != 0 {
+            return Err(invalid());
+        }
+        let mut i = 0;
+        while i < 6 {
+            let low = pci::config_read(bdf, 16 + i * 4);
+            if low == 0 || low & 1 != 0 {
+                i += 1;
+                continue;
+            }
+            let wide = match (low >> 1) & 3 {
+                0 => false,
+                2 if i < 5 => true,
+                _ => return Err(invalid()),
+            };
+            let (base, bytes) = pci::bar(bdf, i).ok_or_else(invalid)?;
+            self.resources[i as usize] = Some(Range {
+                address: base,
+                bytes,
+            });
+            // The high half of a 64-bit BAR is never probed as a second BAR.
+            i += if wide { 2 } else { 1 };
+        }
+        let plan = Plan::for_program(program, self.resources).map_err(|e| (e, None))?;
+        for i in 0..6 {
+            if let Some(r) = plan.window(i) {
+                let mapping = mmio::kernel::map_resource(r.address, r.bytes, Cache::Uncached)
+                    .map_err(|e| (Error::Busy, Some(e)))?;
+                self.mappings[i] = Some(mapping);
+            }
+        }
+        // Preserve all other command bits. Actual readback precedes any port
+        // exposure; a possible write failure retains the same Claim on error.
+        pci::Write::new(bdf, 4, 2, (self.original_command | 6) as u32)
+            .map_err(|e| (Error::Invalid, Some(e)))?
+            .issue();
+        if pci::config_read(bdf, 4) as u16 != self.original_command | 6 {
+            return Err(invalid());
+        }
+        self.enabled = true;
+        Ok(())
+    }
+    /// Immutable original hardware facts, checked against actual PCI identity.
+    pub fn facts(&self) -> Facts {
+        self.facts
+    }
+    /// Actual physical parent BAR; a 64-bit high word returns None.
+    pub fn resource(&self, index: usize) -> Option<Range> {
+        self.resources.get(index).copied().flatten()
+    }
+    /// Borrow the SAME retained UC CPU alias, never a new raw direct-map guess.
+    /// The borrow keeps the Claim live through Executor/Channel users.
+    pub fn bar(&self, index: usize) -> Result<Bar<'_>> {
+        if !self.enabled {
+            return Err(Error::Busy);
+        }
+        let mapping = self
+            .mappings
+            .get(index)
+            .and_then(|m| m.as_ref())
+            .ok_or(Error::Missing)?;
+        if mapping.cache() != Cache::Uncached {
+            return Err(Error::Invalid);
+        }
+        let range = mapping.physical();
+        let bytes = usize::try_from(range.bytes).map_err(|_| Error::Bounds)?;
+        if bytes > isize::MAX as usize {
+            return Err(Error::Bounds);
+        }
+        let cells = unsafe {
+            core::slice::from_raw_parts(mapping.pointer().cast::<UnsafeCell<u8>>(), bytes)
+        };
+        unsafe { Bar::after_mapping(range.address, cells) }
+    }
+    /// Exact-width config adapter tied to this same claimed function lifetime.
+    pub fn configuration(&self) -> Result<Configuration<'_>> {
+        if !self.enabled {
+            return Err(Error::Busy);
+        }
+        Ok(Configuration { claim: self })
+    }
+}
+/// PCI writes from the bootstrap executor, serialized by its original owner.
+pub struct Configuration<'a> {
+    claim: &'a Claim,
+}
+unsafe impl Pci for Configuration<'_> {
+    fn admit(&self, bdf: u64, offset: u64, width: u64) -> Result<()> {
+        if !self.claim.enabled || bdf != self.claim.facts.bdf() as u64 {
+            return Err(Error::Invalid);
+        }
+        let offset = u16::try_from(offset).map_err(|_| Error::Bounds)?;
+        let width = u8::try_from(width).map_err(|_| Error::Bounds)?;
+        pci::Write::new(bdf as u32, offset, width, 0)
+            .map(|_| ())
+            .map_err(|_| Error::Invalid)
+    }
+    fn write(&mut self, bdf: u64, offset: u64, width: u64, value: u64) -> Result<()> {
+        self.admit(bdf, offset, width)?;
+        let value = u32::try_from(value).map_err(|_| Error::Bounds)?;
+        let write = pci::Write::new(bdf as u32, offset as u16, width as u8, value)
+            .map_err(|_| Error::Invalid)?;
+        // The Pci trait's unsafe contract is discharged by Claim::for_program.
+        // No RMW or widening of the original operation occurs here.
+        unsafe {
+            write.issue();
+        }
+        Ok(())
+    }
+}

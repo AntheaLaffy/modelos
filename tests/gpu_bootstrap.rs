@@ -793,7 +793,7 @@ fn hardware_tape(t: &[u8], bdf: u64) -> Vec<u8> {
 #[test]
 fn original_hardware_identity_is_required_by_physical_plan_and_checked_without_writes() {
     use modelos_core::{gpu::bootstrap::hardware::Plan, resources::Range};
-    let (t, _) = tape(&[], 0, false);
+    let (t, _) = tape(&[(18, 0x380000001000, 0, vec![0; 4])], 0, false);
     let legacy = Program::parse(&t).unwrap();
     assert_eq!(legacy.hardware(), None);
     assert!(matches!(
@@ -822,10 +822,21 @@ fn original_hardware_identity_is_required_by_physical_plan_and_checked_without_w
         p.window(0),
         Some(Range {
             address: facts.bar0(),
-            bytes: 0xb84000
+            bytes: 0xbc0000
         })
     );
-    assert_eq!(p.window(4), Some(bell));
+    assert_eq!(
+        p.window(4),
+        Some(Range {
+            address: facts.bar2() + 4096,
+            bytes: 4096
+        })
+    );
+    assert!(
+        bell.address >= p.window(0).unwrap().address
+            && bell.address + bell.bytes
+                <= p.window(0).unwrap().address + p.window(0).unwrap().bytes
+    );
     assert_eq!(p.window(2), None);
     let mut wrong = bars;
     wrong[0].as_mut().unwrap().address += 4096;

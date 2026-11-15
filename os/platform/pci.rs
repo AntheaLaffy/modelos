@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! PCI configuration space, as the one place the platform reads it.
 //!
-//! Both devices the boot owns - the NVMe controller and the NIC - find their
+//! NVMe, NIC and GPU bring-up find their
 //! function and their BARs here, because the mechanism is the same and a
 //! second copy would be a second set of the same bugs. The type-1 ports are
 //! what the firmware leaves enabled; there is no PCI core, no resource tree
@@ -10,8 +10,54 @@
 //! Nothing here allocates or caches: each call is one or more configuration
 //! cycles, and the callers hold the results they need.
 
-// PCI configuration space, through the type-1 mechanism the firmware leaves
-// enabled. The C driver used the same two ports and no other device framework.
+use crate::resources::{Error, Result};
+/// One admitted exact-width type-1 write. No device access occurs at admission.
+/// Offset 256 and above require ECAM, which this platform does not implement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Write {
+    address: u32,
+    port: u16,
+    width: u8,
+    value: u32,
+}
+impl Write {
+    /// Check BDF, alignment, width and value before selecting any config port.
+    pub fn new(bdf: u32, offset: u16, width: u8, value: u32) -> Result<Self> {
+        if bdf > 0xffff
+            || !matches!(width, 1 | 2 | 4)
+            || offset & (width as u16 - 1) != 0
+            || (offset as u32 + width as u32) > 256
+            || (width < 4 && value >= (1u32 << (width as u32 * 8)))
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            address: 0x80000000 | (bdf << 8) | (offset as u32 & !3),
+            port: 0xcfc + (offset & 3),
+            width,
+            value,
+        })
+    }
+    /// Issue the SAME admitted cycle, without widening or RMW of W1C status.
+    /// # Safety
+    /// Privileged owner core only; exclusive actual function/config-mechanism
+    /// ownership excludes concurrent CF8 users across all cores/interrupts.
+    pub unsafe fn issue(self) {
+        core::arch::asm!("out dx, eax",in("dx")0xcf8u16,in("eax")self.address,options(nostack));
+        match self.width {
+            1 => {
+                core::arch::asm!("out dx, al",in("dx")self.port,in("al")self.value as u8,options(nostack))
+            }
+            2 => {
+                core::arch::asm!("out dx, ax",in("dx")self.port,in("ax")self.value as u16,options(nostack))
+            }
+            4 => {
+                core::arch::asm!("out dx, eax",in("dx")self.port,in("eax")self.value,options(nostack))
+            }
+            _ => unreachable!(),
+        }
+    }
+}
 
 pub unsafe fn config_read(bdf: u32, offset: u8) -> u32 {
     let address = 0x8000_0000u32 | (bdf << 8) | (offset as u32 & !3);
@@ -22,9 +68,9 @@ pub unsafe fn config_read(bdf: u32, offset: u8) -> u32 {
 }
 
 pub unsafe fn config_write(bdf: u32, offset: u8, value: u32) {
-    let address = 0x8000_0000u32 | (bdf << 8) | (offset as u32 & !3);
-    core::arch::asm!("out dx, eax", in("dx") 0xcf8u16, in("eax") address, options(nostack));
-    core::arch::asm!("out dx, eax", in("dx") 0xcfcu16, in("eax") value, options(nostack));
+    Write::new(bdf, offset as u16, 4, value)
+        .expect("aligned actual PCI function")
+        .issue();
 }
 
 pub unsafe fn config_byte(bdf: u32, offset: u8) -> u8 {
@@ -35,7 +81,10 @@ pub unsafe fn config_byte(bdf: u32, offset: u8) -> u8 {
 /// Bits 0 and 1 are I/O and memory decode, 2 is bus master.
 pub unsafe fn command(bdf: u32, set: u16, clear: u16) {
     let current = config_read(bdf, 4) as u16;
-    config_write(bdf, 4, ((current & !clear) | set) as u32);
+    // Only the 16-bit command word; never acknowledge adjacent W1C status.
+    Write::new(bdf, 4, 2, ((current & !clear) | set) as u32)
+        .expect("actual PCI function")
+        .issue();
 }
 
 /// The first `vendor:device` on any numbered bus, as a BDF, or `None`.
@@ -59,10 +108,18 @@ pub unsafe fn find(vendor: u16, device_id: u16) -> Option<u32> {
             if first as u16 == 0xffff {
                 continue;
             }
-            let functions = if config_read(base, 12) & 0x0080_0000 != 0 { 8 } else { 1 };
+            let functions = if config_read(base, 12) & 0x0080_0000 != 0 {
+                8
+            } else {
+                1
+            };
             for function in 0..functions {
                 let bdf = base | function;
-                let found = if function == 0 { first } else { config_read(bdf, 0) };
+                let found = if function == 0 {
+                    first
+                } else {
+                    config_read(bdf, 0)
+                };
                 if found as u16 == 0xffff {
                     continue;
                 }
@@ -92,7 +149,11 @@ pub unsafe fn bar(bdf: u32, index: u8) -> Option<(u64, u64)> {
         return None;
     }
     let wide = (low >> 1) & 3 == 2;
-    let high = if wide { config_read(bdf, offset + 4) } else { 0 };
+    let high = if wide {
+        config_read(bdf, offset + 4)
+    } else {
+        0
+    };
     config_write(bdf, offset, !0);
     if wide {
         config_write(bdf, offset + 4, !0);
@@ -115,3 +176,39 @@ pub unsafe fn bar(bdf: u32, index: u8) -> Option<(u64, u64)> {
     Some((base, (!mask).wrapping_add(1)))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn exact_width_cycles_never_widen_command_or_byte_writes() {
+        let command = Write::new(24, 4, 2, 6).unwrap();
+        assert_eq!(
+            (command.address, command.port, command.width, command.value),
+            (0x80001804, 0xcfc, 2, 6)
+        );
+        let byte = Write::new(0xffff, 0xff, 1, 0x80).unwrap();
+        assert_eq!(
+            (byte.address, byte.port, byte.width),
+            (0x80fffffc, 0xcff, 1)
+        );
+        let word = Write::new(24, 6, 2, 0x1234).unwrap();
+        assert_eq!(
+            (word.address, word.port, word.width),
+            (0x80001804, 0xcfe, 2)
+        );
+    }
+    #[test]
+    fn unsupported_ecam_misalignment_width_and_truncation_are_rejected() {
+        for (bdf, offset, width, value) in [
+            (0x10000, 0, 4, 0),
+            (24, 256, 4, 0),
+            (24, 255, 2, 0),
+            (24, 2, 4, 0),
+            (24, 0, 8, 0),
+            (24, 1, 1, 256),
+            (24, 2, 2, 65536),
+        ] {
+            assert_eq!(Write::new(bdf, offset, width, value), Err(Error::Invalid));
+        }
+    }
+}
