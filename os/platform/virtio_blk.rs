@@ -323,6 +323,25 @@ impl BlockQueue for VirtioBlockQueue {
     }
 }
 
+/// The stage a model disk's bring-up refused, so one code in the log names
+/// its own cause.
+///
+/// # Safety
+/// The boot core owns the serial port.
+#[cfg(feature = "kernel")]
+unsafe fn report_stage(index: u16, stage: &str, code: i32) {
+    use crate::platform::envelope::{role_hex, write_byte, write_str};
+    write_str(c"ROLE_MODEL_DISK_STAGE index=".as_ptr().cast());
+    role_hex(index as u64);
+    write_str(c" stage=".as_ptr().cast());
+    for b in stage.bytes() {
+        write_byte(b);
+    }
+    write_str(c" code=".as_ptr().cast());
+    role_hex(code as u64);
+    write_str(c"\n".as_ptr().cast());
+}
+
 /// Virtio's PCI vendor, which every virtio function reports.
 pub const VENDOR: u16 = 0x1af4;
 /// The modern virtio-blk device id.
@@ -371,7 +390,10 @@ impl ModelDisk {
         // mapped, then on: the device must not touch its rings yet.
         crate::platform::pci::command(bdf, 0, 7);
         let mut device = virtio::Device::empty();
-        virtio::map_capabilities(bdf, &mut device)?;
+        virtio::map_capabilities(bdf, &mut device).map_err(|code| {
+            report_stage(index, "capabilities", code);
+            code
+        })?;
         virtio::reset(&mut device);
         // No feature is required: a read-only model disk needs no flush and
         // no negotiated geometry, and the device's own default is the
@@ -379,19 +401,31 @@ impl ModelDisk {
         virtio::set_driver_features(&device, FEATURE_WORD, 0);
         // Modern PCI common configuration requires VIRTIO_F_VERSION_1.
         virtio::set_driver_features(&device, 1, 1);
-        virtio::features_ok(&device)?;
+        virtio::features_ok(&device).map_err(|code| {
+            report_stage(index, "features", code);
+            code
+        })?;
         if virtio::queue_count(&device) < 1 {
+            report_stage(index, "no_queue", -19);
             return Err(-19);
         }
         // One queue's rings, and one slot per request's header and status.
         let ring_bytes = virtio::Queue::ring_bytes(virtio::QUEUE_MAX as u16) as u64;
-        let ring =
-            crate::platform::objects::RamBuffer::allocate(4, ring_bytes, 4096).map_err(|_| -12)?;
+        let ring = crate::platform::objects::RamBuffer::allocate(4, ring_bytes, 4096).map_err(|_| {
+            report_stage(index, "ring_object", -12);
+            -12
+        })?;
         let staging_bytes = (slots * SLOT_BYTES) as u64;
         let staging = crate::platform::objects::RamBuffer::allocate(4, staging_bytes, 4096)
-            .map_err(|_| -12)?;
+            .map_err(|_| {
+                report_stage(index, "staging_object", -12);
+                -12
+            })?;
         let mut queue = virtio::Queue::empty();
-        virtio::bind_queue(&device, 0, &ring, &mut queue)?;
+        virtio::bind_queue(&device, 0, &ring, &mut queue).map_err(|code| {
+            report_stage(index, "queue", code);
+            code
+        })?;
         virtio::driver_ok(&mut device);
         // Only complete initialized queue ownership permits actual DMA.
         crate::platform::pci::command(bdf, 6, 0);
@@ -400,7 +434,10 @@ impl ModelDisk {
         }
         // The capacity the device declares, in 512-byte sectors.
         let mut capacity = [0u8; 8];
-        virtio::read_config(&device, 0, &mut capacity)?;
+        virtio::read_config(&device, 0, &mut capacity).map_err(|code| {
+            report_stage(index, "config", code);
+            code
+        })?;
         let sectors = u64::from_le_bytes(capacity);
         let bytes = sectors.checked_mul(512).ok_or(-22)?;
         if bytes == 0 {
@@ -417,7 +454,11 @@ impl ModelDisk {
             512,
             false,
         )
-        .map_err(|_| -22)?;
+        .map_err(|code| {
+            report_stage(index, "reader", -22);
+            let _ = code;
+            -22
+        })?;
         Ok(Self {
             device,
             queue: reader,
