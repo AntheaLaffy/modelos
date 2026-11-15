@@ -802,3 +802,43 @@ model MOSNAT01 disks remain virtio-blk-pci; current NativeHeader-first NVMe
 entry is mismatched. Native directories are23194/27909B, exceed8192 buffer.
 Do not change benchmark attachments; proper catalogue/driver/charged metadata
 consumption is required. Source entry ownership stays with flash.
+
+
+Boot resource binding, 2026-11-15 (6ad1de79..2eb06fea): Image owns
+image::boot_memory::{Scope,Slot,Load,FencedLoad}. The first draft was under
+Memory; c1ed3026 MOVED it and deleted the old module in the same piece, so the
+allocator does not acquire an Engine Step dependency. Original BootCatalogue
+prefix sizing/capacity/RAM descriptors derive from the existing MOSGPU01v5;
+external models stay external. Scope imports/pins exact existing RAM through
+ONE ObjectMemory, sector padding retained, complete geometry/kinds checked
+before any import. Partial collision/failure returns the exact remaining owner;
+wrong table or external readers cannot discard pins or free somebody else's
+Object. Dynamic metadata follows actual descriptors, no default64/fixed header.
+Load borrows original Disk0 read-only source and target pins, constructs SAME
+Memory copy_range, and feeds existing DiskDevice/Step. No second copy engine,
+allocator, transport or bootstrap owner loop. FencedLoad needs the exact Op,
+expected Step ID, WHOLE completed empty-batch Step. Empty/early/wrong/cancelled
+Steps give no payload fence; initialization copies are never commit_move.
+CPU mappings, logical payload CRC, actual disk/boot fences and Ready remain
+separate requirements; FencedLoad grants none of those by metadata alone.
+platform::objects::with_memory exposes the SAME original table to bounded
+Rust resource factories; existing allocation/address/free ports now use it.
+No new C export or second table/namespace. 6Scope CPU cases PASS0.02s, including
+actual current512B header:4 RAM owners/2822051328B bookkeeping/3 external models.
+Synthetic12800B header:515 SAME-table Objects/pins/2102784B accounting (NOT515GPU
+shape/physical allocation); partial collision, foreign reader/table, padding
+alias and existing DiskDevice two-payload/three512B simulated DMA/fenced cancel
+cases pass. platform::objects original3 cases PASS0.00s. Current system example
+reads the ORIGINAL image and reports models[[6,1,0],[6,2,0],[8,4,3]],arenas2,
+segments6. No payload/model disk copies or GPU job. boot-scope-r6 source exact
+2eb06fea, clean. R23 is one changed kernel-profile archive, no repeated healthy
+native/GPU/serving jobs. Entry factory/import/adoption remains incomplete.
+R22 consumed actual6e1d52d7 clean, archive2821576/object2901680/undefined10 linker
+names; Mapped Hardware10 methods, Queue3 and shared aperture2 monomorphs present.
+Bar::mmio standalone absent/inlined and Executor kernel mono absent. This was
+not physical boot nor an entry invocation. Do not substitute E's later changed
+text/full-build receipt for that actual source boundary.
+Next entry resource factory uses this existing async DiskDevice/Step path,
+not a second synchronous bulk-copy loop. Header/metadata allocation, read-only
+system disk identity, payload CRC/coherent aliases, actual PCI/MMIO attributes
+and wall-clock provider plus real entry caller still need implementation.
