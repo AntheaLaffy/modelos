@@ -14,8 +14,11 @@ ownership. Namespace data comes from Identify and an explicit selected NSID;
 write permission is never inferred from unused sectors.
 
 `NvmeBlockQueue` binds this queue into the same DiskDevice and ObjectMove path.
-It supports aligned read, write and ordered queued flush. Unaligned Image
-headers need an explicit owned RAM staging plan; peer bus addresses must come
+It supports aligned read, write and ordered queued flush. `ReadStaging` encloses
+byte-granular Image reads in checked LBAs using one explicitly charged pinned
+RAM Object. It copies only the requested bytes after the actual DMA fence;
+failed or unknown DMA never copies or reuses scratch. Writes and flush pass to
+the original queue without read/modify/write. Peer bus addresses must come
 from a proved BAR mapping, never from a GPU physical offset. The deleted C
 role queue and opaque global cache wrappers are not compatibility paths.
 
@@ -27,5 +30,4 @@ platform's actual DMA-drain proof. A timeout or unknown completion never grants
 permission to free DMA Objects. Failed block-adapter admission returns the
 controller and its other owners so recovery remains reachable.
 
-Platform PCI takeover/drain wiring, byte-read staging and actual NVMe/BAR first
-use remain unfinished. CPU queue fixtures cannot establish physical DMA or serving output.
+Platform PCI takeover/drain wiring and actual NVMe/BAR first use remain unfinished. CPU queue fixtures cannot establish physical DMA or serving output.
