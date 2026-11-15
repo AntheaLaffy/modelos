@@ -93,10 +93,10 @@ fn dynamic_original_extents_exceed_old_header_and_request_counts() {
     let object = scope.object(&m, 513).unwrap();
     assert_eq!(scope.lease(513).unwrap().object(), object.id);
     assert_eq!(m.free(object.id), Err(memory::Error::Busy));
-    assert_eq!(
+    assert!(matches!(
         m.begin_move(object.id, Tier::Ram, 512),
         Err(memory::Error::Busy)
-    );
+    ));
     let accounted = m.stats(Tier::Ram).allocated_bytes;
     assert_eq!(accounted, 513 * 4096 + 1024 + 512);
     let slots = scope.retire(&mut m).ok().unwrap();
