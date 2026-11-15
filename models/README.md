@@ -49,6 +49,18 @@ original runtime functions, private staging, input/output mappings and Work
 stay borrowed through drainage. This is one routing segment that the owner
 can append to the same open model Step, not a complete Flash forward.
 
+Flash compile_projection binds the selected tensor's actual dimensions and
+format. It emits the original BF16 high/low GEMMs, or the original packed-weight
+dequantizer followed by its FP16 GEMM. The same retained Program also serves
+compile_hc_read (norm, low-rank projections, activation, mix and injection)
+and compile_hc_write (write, optionally fused with the following half's
+normalization). Tensor extents and physical aliases are checked against their
+actual mappings. No stage allocates, posts, polls or selects placement.
+These segments still need the original attention and Expert stages for a
+complete Flash forward. CPU checks load the actual original modules and
+validate their entry arguments; uploads, payloads, fences and execution are
+emulated, so these checks do not establish GPU arithmetic or serving.
+
 Adapter layers are borrowed from the selected forward instead of a fixed
 28-entry array. Tape base extents use that same checked layer count. The
 original adapter binaries' row/channel specialization remains an explicit

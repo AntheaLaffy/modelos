@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! Original hyper-connection ingress: norm, low-rank projection, activation,
-//! upmix and injection. One retained Program; no device post or host wait.
+//! Original hyper-connection read/write and optional following normalization.
+//! Each segment uses the same retained Program; no device post or host wait.
 use super::{
     linear::{Matrix, Precision},
     program::{self, Call, Program, Registry},

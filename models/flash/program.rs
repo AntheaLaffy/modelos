@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! Original Flash route/choice/Rows -> same device Program and Engine Op.
-//! This is one routing segment, not the complete Flash forward. No owner loop,
-//! allocator, transport, GPU arithmetic, Commit or CPU/GPU placement decision.
+//! Original Flash invocations -> same retained device Program and Engine Op.
+//! Architecture stages share this recorder; full forward composition remains
+//! unfinished. No owner loop, allocator, transport, GPU arithmetic or Commit.
 use super::{
     decision::{self, ChoiceInput, ChoiceOp, RowsInput},
     Model, Prompt,
@@ -162,7 +162,7 @@ impl<'a, 'image> Program<'a, 'image> {
         &self.storage.push_words[..self.recording.words]
     }
     /// The enclosing model round may append this Op to its SAME open Step after
-    /// the actual counts/IDs producer. This does not create a host post/wait loop.
+    /// the actual input producers. This does not create a host post/wait loop.
     pub fn op(&self) -> Op<'static> {
         Op::Gpu {
             program: self.key.program,
@@ -170,7 +170,7 @@ impl<'a, 'image> Program<'a, 'image> {
             bindings: self.key.bindings,
         }
     }
-    /// A standalone route-segment Step, also useful for its device first use.
+    /// A standalone segment Step, also useful for its device first use.
     pub fn step(&self, id: u64, device: usize) -> crate::Result<Step<'a, 1>> {
         Step::new(
             id,
