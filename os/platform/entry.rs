@@ -202,6 +202,8 @@ mod kernel_entry {
             None
         };
         let mut payloads_done = false;
+        let mut restore = None;
+        let mut restore_done = false;
         loop {
             if !payloads_done {
                 if let Some(Ok(loads)) = initialization.as_mut() {
@@ -209,6 +211,20 @@ mod kernel_entry {
                         Ok(true) => {
                             payloads_done = true;
                             puts(c"ROLE_BOOT_PAYLOADS fenced_crc_complete\n");
+                            let initialized = initialization
+                                .take()
+                                .unwrap()
+                                .ok()
+                                .unwrap()
+                                .finish()
+                                .ok()
+                                .unwrap();
+                            let _ = boot.enter(
+                                crate::platform::boot::Stage::GpuBootRestore,
+                                envelope::role_now_ns(),
+                            );
+                            puts(c"ROLE_STARTUP phase=gpu_boot_restore\n");
+                            restore = Some(crate::platform::gpu::Restore::new(initialized));
                         }
                         Ok(false) => {}
                         Err(code) => {
@@ -223,6 +239,30 @@ mod kernel_entry {
                     payloads_done = true;
                     boot.fail(envelope::role_now_ns());
                     puts(c"ROLE_BOOT_PAYLOADS prepare_error; owners_retained\n");
+                }
+            }
+            if !restore_done {
+                match restore.as_mut() {
+                    Some(Ok(gpu)) => match gpu.poll() {
+                        Ok(true) => {
+                            restore_done = true;
+                            puts(c"ROLE_GPU_BOOTSTRAP fenced_complete; model_activation_pending\n");
+                        }
+                        Ok(false) => {}
+                        Err(code) => {
+                            restore_done = true;
+                            boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_GPU_BOOTSTRAP_ERROR code=");
+                            envelope::role_hex(code as u64);
+                            puts(c"\n");
+                        }
+                    },
+                    Some(Err(_)) => {
+                        restore_done = true;
+                        boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_GPU_BOOTSTRAP unavailable_or_prepare_error; owners_retained\n");
+                    }
+                    None => {}
                 }
             }
             if !crate::engine::owner_loop::pass_once(envelope::role_now_ns()) {

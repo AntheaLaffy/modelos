@@ -26,3 +26,9 @@ Move has a real Step; only its whole completion permits bounded logical CRC.
 Immutable Program/tokenizer payloads stay out of writable bootstrap RAM ports.
 After all checks, Program parsing and arena views borrow these same owners.
 The remaining GPU and Native stages are not logged as completed placeholders.
+
+`Initialize::finish` seals only actual completed payloads; Initialized retains
+the same source/Scope/frame and exports the unique Program plus arena views
+to `platform::gpu::Restore`. Entry now calls Restore from those same owner
+passes. No-GPU/preparation errors leave the control plane running while
+retaining resources; they do not publish a model or NativeAcceptance success.

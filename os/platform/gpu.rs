@@ -203,3 +203,7 @@ unsafe impl Pci for Configuration<'_> {
         Ok(())
     }
 }
+
+mod restore;
+/// Actual system/PCI/RTC bootstrap resource producer over the existing Step.
+pub use restore::Restore;

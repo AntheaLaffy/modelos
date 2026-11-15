@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: MIT
+//! Concrete retained bootstrap resources over the SAME completed system
+//! activation, actual PCI/UC mappings, RTC and original GSP/Executor. This is
+//! one Device/Step driven by existing owner passes, not a second owner loop.
+use super::{Claim, Configuration, Failure};
+use crate::{
+    disk::BlockQueue,
+    engine::{Device, Node, Op, Status, Step},
+    gpu::{
+        bootstrap::{
+            execution::{Booted, Executor},
+            ports::{Bar, Mapped},
+        },
+        execution::Key,
+        gsp::Mmio,
+    },
+    platform::{clock::Rtc, objects::RamBuffer, system::Initialized},
+    Error, Result,
+};
+use core::{
+    cell::RefCell,
+    mem::{size_of, MaybeUninit},
+    ptr,
+};
+struct Resources<'a> {
+    claim: MaybeUninit<Claim>,
+    clock: MaybeUninit<Rtc>,
+    pci: MaybeUninit<Configuration<'a>>,
+    bars: [MaybeUninit<Bar<'a>>; 6],
+    mmio: MaybeUninit<RefCell<Mmio<'a>>>,
+}
+/// The actual original bootstrap activation. Partial construction, failed
+/// post/poll and cancellation never release Claim, RAM, GSP or scratch owners.
+#[must_use = "Retain every original bootstrap owner through actual drain/reset"]
+pub struct Restore<'a, S: BlockQueue> {
+    initialized: Initialized<'a, S>,
+    metadata: Option<RamBuffer>,
+    claim_failure: Option<Failure>,
+    executor: Option<Executor<'a, Mapped<'a>>>,
+    step: Option<Step<'a, 1, 0>>,
+    booted: Option<Booted<'a, Mapped<'a>>>,
+    failed: Option<Error>,
+}
+impl<'a, S: BlockQueue> Restore<'a, S> {
+    /// Construct only from completed original payload Steps/CRC/CPU aliases.
+    /// Failure returns all original ownership, including partially claimed BARs.
+    /// # Safety
+    /// Serialized BSP owner; same actual Memory/direct-map/exclusivity as
+    /// System::open/Initialize, actual prior GPU/firmware DMA drained, and no
+    /// competing PCI/GPU/CMOS writer. Every original resource is held through
+    /// all accepted readers, failures and actual reset. This constructor does
+    /// NOT infer prior quiescence or IOMMU identity from PCI metadata.
+    pub unsafe fn new(
+        initialized: Initialized<'a, S>,
+    ) -> core::result::Result<Self, (Error, Self)> {
+        let mut owner = Self {
+            initialized,
+            metadata: None,
+            claim_failure: None,
+            executor: None,
+            step: None,
+            booted: None,
+            failed: None,
+        };
+        match owner.prepare() {
+            Ok(()) => Ok(owner),
+            Err(e) => {
+                owner.failed = Some(e);
+                Err((e, owner))
+            }
+        }
+    }
+    unsafe fn prepare(&mut self) -> Result<()> {
+        let program = self.initialized.program().map_err(|_| Error::Invalid)?;
+        let (tx, rx) = program.scratch();
+        let tx_at = (size_of::<Resources>() + 7) & !7;
+        let rx_at = tx_at.checked_add(tx).ok_or(Error::Capacity)?;
+        let copy_at = rx_at.checked_add(rx).ok_or(Error::Capacity)?;
+        let bytes = copy_at.checked_add(4096).ok_or(Error::Capacity)?;
+        if bytes > isize::MAX as usize {
+            return Err(Error::Capacity);
+        }
+        self.metadata =
+            Some(RamBuffer::allocate(4, bytes as u64, 4096).map_err(|_| Error::Capacity)?);
+        let base = self.metadata.as_ref().unwrap().pointer();
+        ptr::write_bytes(base, 0, bytes);
+        let resources = base.cast::<Resources<'a>>();
+        resources.write(Resources {
+            claim: MaybeUninit::uninit(),
+            clock: MaybeUninit::uninit(),
+            pci: MaybeUninit::uninit(),
+            bars: [const { MaybeUninit::uninit() }; 6],
+            mmio: MaybeUninit::uninit(),
+        });
+        // The actual original pin keeps this exact metadata frame immovable
+        // through 'a; it has no automatic Drop/unpin/free path. Fields below
+        // are disjoint and are each initialized once before creating aliases.
+        let claim = match Claim::for_program(&program) {
+            Ok(c) => c,
+            Err(f) => {
+                self.claim_failure = Some(f);
+                return Err(Error::Engine);
+            }
+        };
+        (*resources).claim.write(claim);
+        let claim: &'a Claim = &*(*resources).claim.as_ptr();
+        (*resources)
+            .clock
+            .write(Rtc::discover().map_err(|_| Error::Engine)?);
+        (*resources)
+            .pci
+            .write(claim.configuration().map_err(|_| Error::Engine)?);
+        let mut count = 0;
+        for i in 0..6 {
+            match claim.bar(i) {
+                Ok(bar) => {
+                    (*resources).bars[count].write(bar);
+                    count += 1;
+                }
+                Err(crate::gpu::Error::Missing) => {}
+                Err(_) => return Err(Error::Engine),
+            }
+        }
+        if count == 0 {
+            return Err(Error::Invalid);
+        }
+        let bars: &'a [Bar<'a>] =
+            core::slice::from_raw_parts((*resources).bars.as_ptr().cast::<Bar<'a>>(), count);
+        if bars[0].physical().address != claim.facts().bar0() {
+            return Err(Error::Invalid);
+        }
+        (*resources)
+            .mmio
+            .write(RefCell::new(bars[0].mmio().map_err(|_| Error::Invalid)?));
+        let mmio: &'a RefCell<Mmio<'a>> = &*(*resources).mmio.as_ptr();
+        let clock: &'a mut Rtc = &mut *(*resources).clock.as_mut_ptr();
+        let pci: &'a mut Configuration<'a> = &mut *(*resources).pci.as_mut_ptr();
+        let hardware = Mapped::after_resources(
+            mmio,
+            bars,
+            self.initialized.ram(),
+            claim.facts().vram_bytes(),
+            clock,
+            pci,
+        )
+        .map_err(|_| Error::Invalid)?;
+        let tx: &'a mut [u8] = core::slice::from_raw_parts_mut(base.add(tx_at), tx);
+        let rx: &'a mut [u8] = core::slice::from_raw_parts_mut(base.add(rx_at), rx);
+        let copy: &'a mut [u8] = core::slice::from_raw_parts_mut(base.add(copy_at), 4096);
+        let id = self.initialized.next_step_id();
+        let key = Key {
+            program: id,
+            segment: 0,
+            bindings: id,
+        };
+        let executor =
+            Executor::new(program, key, hardware, tx, rx, copy).map_err(|_| Error::Invalid)?;
+        self.executor = Some(executor);
+        self.step = Some(Step::new(
+            id,
+            &[Node {
+                device: 0,
+                op: Op::Gpu {
+                    program: key.program,
+                    segment: key.segment,
+                    bindings: key.bindings,
+                },
+                after: &[],
+            }],
+            &[],
+        )?);
+        Ok(())
+    }
+    /// Advance the SAME original Executor at most once per existing owner pass.
+    /// Completion still requires its exact whole nonempty activation Step.
+    pub fn poll(&mut self) -> Result<bool> {
+        if let Some(e) = self.failed {
+            return Err(e);
+        }
+        if self.booted.is_some() {
+            return Ok(true);
+        }
+        let result = self.advance();
+        if let Err(e) = result {
+            if let Some(step) = self.step.as_mut() {
+                if !step.is_drained() {
+                    step.quarantine();
+                }
+            }
+            self.failed = Some(e);
+        }
+        result
+    }
+    fn advance(&mut self) -> Result<bool> {
+        let step = self.step.as_mut().ok_or(Error::State)?;
+        let executor = self.executor.as_mut().ok_or(Error::State)?;
+        if let Some(completion) = executor.poll()? {
+            step.complete(0, completion)?;
+        }
+        if step.status() == Status::Complete {
+            let executor = self.executor.take().unwrap();
+            match executor.finish(step, 0, 0) {
+                Ok(booted) => {
+                    self.booted = Some(booted);
+                    return Ok(true);
+                }
+                Err(executor) => {
+                    self.executor = Some(executor);
+                    return Err(Error::State);
+                }
+            }
+        }
+        step.post_ready(&mut [executor])?;
+        Ok(false)
+    }
+    /// Exact completed bootstrap, for the SAME GSP/channel/model resource owner.
+    /// Neither its presence nor domain metadata means model weights/KV ready.
+    pub fn booted(&self) -> Option<&Booted<'a, Mapped<'a>>> {
+        self.booted.as_ref()
+    }
+    /// Serialize later live controls through this same original GSP owner.
+    pub fn booted_mut(&mut self) -> Option<&mut Booted<'a, Mapped<'a>>> {
+        self.booted.as_mut()
+    }
+}

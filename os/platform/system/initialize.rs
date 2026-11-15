@@ -280,3 +280,63 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
             .ok_or(Error::State)
     }
 }
+
+/// Sealed original disk activation. No further payload writer/poll is exposed.
+/// The same queue, metadata frame and Scope pins remain retained here.
+#[must_use = "Retain the original completed disk activation through bootstrap users"]
+pub struct Initialized<'a, S: BlockQueue> {
+    owner: Initialize<'a, S>,
+}
+impl<'a, S: BlockQueue> Initialize<'a, S> {
+    /// Seal only after all actual Steps, logical CRCs and arena views succeeded.
+    /// Refusal returns the same pending/failed activation for retention.
+    pub fn finish(self) -> core::result::Result<Initialized<'a, S>, Self> {
+        if !self.done || self.failed.is_some() {
+            return Err(self);
+        }
+        Ok(Initialized { owner: self })
+    }
+}
+impl<'a, S: BlockQueue> Initialized<'a, S> {
+    /// Original initialized Program bytes, retained by the same external Scope.
+    pub fn program(&self) -> crate::gpu::Result<Program<'a>> {
+        let expected = self
+            .owner
+            .parts
+            .scope
+            .catalogue()
+            .bootstrap()
+            .map_err(|_| crate::gpu::Error::Invalid)?;
+        let i = (0..self.owner.count)
+            .find(|i| {
+                self.owner
+                    .load(*i)
+                    .is_ok_and(|load| load.segment() == expected)
+            })
+            .ok_or(crate::gpu::Error::Missing)?;
+        let object = unsafe {
+            objects::with_memory(|m| self.owner.parts.scope.object(m, self.owner.arenas + i))
+        }
+        .map_err(|_| crate::gpu::Error::Invalid)?;
+        let cells =
+            unsafe { Initialize::<S>::cells(object) }.map_err(|_| crate::gpu::Error::Invalid)?;
+        if expected.bytes > cells.len() as u64 {
+            return Err(crate::gpu::Error::Bounds);
+        }
+        // No writer remains: Initialize is sealed and the original target
+        // Scope pin prevents movement/retirement through 'a. The metadata
+        // frame also stays pinned with no automatic Drop release.
+        let bytes = unsafe {
+            core::slice::from_raw_parts(cells.as_ptr().cast::<u8>(), expected.bytes as usize)
+        };
+        Program::parse(bytes)
+    }
+    /// Same arena aliases. Immutable payloads never become writable RAM ports.
+    pub fn ram(&self) -> &'a [Ram<'a>] {
+        unsafe { core::slice::from_raw_parts(self.owner.ram, self.owner.arenas) }
+    }
+    /// The next owner-assigned, non-reused activation Step ID.
+    pub fn next_step_id(&self) -> u64 {
+        self.owner.first_step + self.owner.count as u64
+    }
+}
