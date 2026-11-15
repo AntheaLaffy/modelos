@@ -42,6 +42,22 @@ pub struct Read<'a> {
     pub normalized: bool,
     pub buffers: Buffers<'a>,
 }
+/// Optional fusion writes the following half's normalized input as well.
+pub struct Next<'a> {
+    pub layer: u32,
+    pub half: Half,
+    pub scales: MappedRange<'a>,
+    pub normalized: MappedRange<'a>,
+}
+pub struct Write<'a> {
+    pub layer: u32,
+    pub half: Half,
+    pub rows: u32,
+    pub residual: MappedRange<'a>,
+    pub value: MappedRange<'a>,
+    pub injection: MappedRange<'a>,
+    pub next: Option<Next<'a>>,
+}
 struct Args {
     bytes: [u8; 96],
     used: usize,
@@ -343,6 +359,124 @@ impl<'image> Model<'image> {
                 sink(mix.call(14, [g.n / 32, p.rows.div_ceil(128), 1]))?;
             }
             sink(inject_gemm.call())
+        })
+    }
+    /// Original write or write+next-normalization. The same Step must order
+    /// the half's actual value/injection producers before this segment.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_hc_write<'a>(
+        &'a self,
+        p: &Write<'a>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> Result<Program<'a, 'image>> {
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| gpu::Error::Invalid)?;
+        if p.layer >= g.layers
+            || p.rows == 0
+            || p.rows > self.prompt().chunk()
+            || self.validate_work(batch)? != p.rows
+            || g.hc != 4
+        {
+            return Err(gpu::Error::Invalid);
+        }
+        let d = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
+        let extent = |columns: u32, bytes: u64| {
+            u64::from(p.rows)
+                .checked_mul(u64::from(columns))
+                .and_then(|v| v.checked_mul(bytes))
+                .ok_or(gpu::Error::Bounds)
+        };
+        let residual = view(p.residual, extent(d, 4)?)?;
+        let value = view(p.value, extent(g.n, 4)?)?;
+        let inject = view(p.injection, extent(8, 4)?)?;
+        let private = [storage.descriptors, storage.push, storage.signal];
+        let mut args = Args::new();
+        for v in [residual.address(), value.address(), inject.address(), 8] {
+            args.wide(v);
+        }
+        let mut writes = [Some(residual), None, None];
+        let mut reads = [Some(value), Some(inject), None];
+        let (index, grid) = if let Some(next) = &p.next {
+            let expected = match p.half {
+                Half::Attention => (p.layer, Half::Ffn),
+                Half::Ffn => (
+                    p.layer.checked_add(1).ok_or(gpu::Error::Bounds)?,
+                    Half::Attention,
+                ),
+            };
+            if next.layer >= g.layers
+                || next.layer != expected.0
+                || !matches!(
+                    (next.half, expected.1),
+                    (Half::Attention, Half::Attention) | (Half::Ffn, Half::Ffn)
+                )
+            {
+                return Err(gpu::Error::Invalid);
+            }
+            let role = match next.half {
+                Half::Attention => 0,
+                Half::Ffn => 4,
+            };
+            let norm = self
+                .prompt()
+                .weights()
+                .tensor(next.layer, role)
+                .map_err(|_| gpu::Error::Invalid)?;
+            if (norm.ne0, norm.ne1.max(1)) != (d, 1) {
+                return Err(gpu::Error::Invalid);
+            }
+            let norm = program::locate(operands, norm.data, u64::from(d) * 4)?;
+            let scales = view(next.scales, extent(g.hc, 4)?)?;
+            let normalized = view(next.normalized, extent(d, 2)?)?;
+            writes[1] = Some(scales);
+            writes[2] = Some(normalized);
+            reads[2] = Some(norm);
+            args.wide(norm.address());
+            args.word(g.eps.to_bits());
+            args.wide(scales.address());
+            args.wide(normalized.address());
+            args.wide(0);
+            args.wide(u64::from(d));
+            args.word(0);
+            (5, p.rows.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?)
+        } else {
+            args.wide(u64::from(p.rows));
+            (
+                4,
+                u32::try_from((u64::from(p.rows) * u64::from(d)).div_ceil(256))
+                    .map_err(|_| gpu::Error::Bounds)?,
+            )
+        };
+        for range in reads.iter().chain(writes.iter()).filter_map(|&r| r) {
+            if !operands.iter().any(|&m| core::ptr::eq(m, range.mapping()))
+                || private.iter().any(|&r| overlap(r, range))
+            {
+                return Err(gpu::Error::Invalid);
+            }
+        }
+        for (i, range) in writes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &r)| r.map(|r| (i, r)))
+        {
+            if reads
+                .iter()
+                .filter_map(|&r| r)
+                .chain(writes[..i].iter().filter_map(|&r| r))
+                .any(|other| overlap(other, range))
+            {
+                return Err(gpu::Error::Invalid);
+            }
+        }
+        self.record(registry, storage, key, batch, operands, |sink| {
+            sink(args.call(index, [grid, 1, 1]))
         })
     }
 }
