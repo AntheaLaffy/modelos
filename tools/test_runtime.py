@@ -1,14 +1,80 @@
-"""Run the runtime test suites: the OS library tests, then the integration tests."""
-import subprocess, sys
+"""Run the test suites: the Rust unit tests, the Python checks, and the VM jobs."""
+
+import argparse
+import os
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[1]
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.paths import paths
+from tools.runtime import python_suite, unit_inputs
+from eval.result import record, save
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def unit(args):
+    """Every crate's library tests, then every `test_*.py` beside the code."""
+    base = paths["results"]
+    base.mkdir(exist_ok=True)
+    output = args.output or Path(tempfile.mkdtemp(prefix="unit-", dir=base))
+    output.mkdir(parents=True, exist_ok=True)
+    crates, modules = unit_inputs(ROOT)
+    result = record(
+        "unit",
+        boundary="Rust contracts and Python checks; no VM",
+        configuration={"manifests": [crate["path"] for crate in crates],
+                       "python_tests": modules},
+    )
+    env = dict(os.environ, CARGO_TARGET_DIR=str(paths["build"] / "cargo"))
+    for crate in crates:
+        features = ["--features", ",".join(crate["features"])] if crate["features"] else []
+        subprocess.run(
+            ["cargo", "test", "--offline", "--manifest-path",
+             str(ROOT / crate["path"] / "Cargo.toml"), *features],
+            env=env,
+            check=True,
+        )
+    # One file, discovered by the same rule as the crates: a Python check sits
+    # beside the code it checks.
+    suite = python_suite(ROOT, [m for m in modules if m.endswith("test_framework.py")])
+    outcome = unittest.TextTestRunner(verbosity=1).run(suite)
+    result["passed"] = outcome.wasSuccessful()
+    result["tests"] = suite.countTestCases()
+    save(output / "unit.json", result)
+    return 0 if outcome.wasSuccessful() else 1
+
+
 def main(argv):
-    target=([a for a in argv if not a.startswith("-")] or ["lib"])[0]
-    if target in ("unit","lib"):
-        return subprocess.run(["cargo","test","--lib","--manifest-path",str(ROOT/"os/Cargo.toml")],cwd=ROOT).returncode
-    if target=="all":
-        return subprocess.run(["cargo","test","--manifest-path",str(ROOT/"os/Cargo.toml")],cwd=ROOT).returncode
-    print("usage: ./modelos test [unit|lib|all]",file=sys.stderr)
-    return 2
-if __name__=="__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("suite", nargs="?", default="unit",
+                        choices=["unit", "cpu", "gpu", "perf", "smoke"])
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--build", type=Path, default=paths["build"])
+    parser.add_argument("--config", type=Path)
+    parser.add_argument("--wait", action="store_true")
+    parser.add_argument("--loss", type=float, default=0)
+    args = parser.parse_args(argv)
+    if args.suite == "unit":
+        return unit(args)
+    if args.suite == "smoke":
+        if args.config is not None:
+            parser.error("smoke runs its own scene; drop --config")
+        command = [str(ROOT / "modelos"), "bench", "run", "smoke-head-128",
+                   "--build", str(args.build)]
+        if args.output:
+            command += ["--output", str(args.output)]
+        if args.wait:
+            command.append("--wait")
+        return subprocess.call(command, cwd=ROOT)
+    from eval.job import submit
+
+    return submit(args.output or Path("auto"), args.suite, args.wait,
+                  build_dir=args.build, config=args.config, loss=args.loss)
+
+
+if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))
