@@ -163,6 +163,17 @@ impl Gpu {
             native: None,
         }
     }
+    /// An Instance that drives a native device from its first Step: no C
+    /// context, and `post_gpu`/`poll_task` take the native branch.
+    pub(crate) fn with_native(native: Native<'static>) -> Self {
+        let mut gpu = Self::new();
+        gpu.native = Some(native);
+        gpu
+    }
+    /// Whether this Instance drives a native device.
+    pub(crate) fn is_native(&self) -> bool {
+        self.native.is_some()
+    }
     /// Owner supplies one disjoint charged arena, retained through Task fence
     /// or recovery. Only this adapter writes its immutable posted Work copy.
     pub(crate) unsafe fn bind_batch_storage(&mut self,batch:*mut Work,capacity:usize) {

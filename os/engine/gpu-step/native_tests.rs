@@ -75,3 +75,34 @@ fn a_native_gpu_takes_the_native_branch_before_the_c_one() {
     // faulted, and the error names the native device's own verdict.
     assert_eq!(gpu.post_gpu(Phase::Decode, &[work()]), Err(Error::Quarantined));
 }
+
+#[test]
+fn with_native_makes_an_instance_that_drives_the_device_from_its_first_step() {
+    let mut fifo = [0u64; 4];
+    let mut userd = [0u32; 36];
+    let mut doorbell = [0u32; 37];
+    let mut pending = [Pending::FREE; 3];
+    // Safety: the arrays live for the whole test.
+    let channel = unsafe {
+        Channel::inherit_fenced(
+            Aliases {
+                fifo: fifo.as_mut_ptr(),
+                entries: 4,
+                userd: userd.as_mut_ptr(),
+                userd_bytes: 144,
+                doorbell: doorbell.as_mut_ptr(),
+                doorbell_bytes: 148,
+                token: 3,
+            },
+            crate::memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
+        )
+    }
+    .unwrap();
+    let submissions: &'static [Submission<'static>] = &[];
+    let flights: &'static mut [Flight] =
+        std::boxed::Box::leak(std::vec![Flight::FREE; 3].into_boxed_slice());
+    let native = Native::new(channel, submissions, flights).unwrap();
+    let gpu = Gpu::with_native(native);
+    assert!(gpu.is_native());
+    assert!(gpu.context.is_null());
+}
