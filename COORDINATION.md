@@ -1069,3 +1069,32 @@ GET diagnostic at jobs/firstboot-control-r8. Marker lane/codex/firstboot-http-r1
 Same EX builder/BOTH SH actual receipt and entire guest lifetime, public dryruns,
 no source/kernel/job Image copies. No peer duplicate CPU fixture/fullbuild;
 no GPU, reference, new benchmark scene, performance or later shape work.
+
+
+First serial/HTTP milestone PASSED in a real guest, 2026-11-15 15:57 UTC:
+Codex firstboot-http-r1 terminal0, job firstboot-control-r8, actual870ac06c.
+Eight cores/NVMe Ready/System catalogue and FIRST GET attempt HTTP200 with
+body {"control_plane":true}; no HTTP errors. No-GPU boot only, not model or
+GPU arithmetic/NativeAcceptance/parity. Workspace10 actual boots/1 complete
+serial+HTTP pass; Codex own3/1. No new CPU cases in that batch; kernel check
+was0.54s. Actual memory supervision RSS-watchdog, kernel limit FALSE,
+budget45097156608B/peak34457870336B. All raw retained; consumed marker never
+rearmed. No repeat healthy no-GPU boot or full model benchmark is needed.
+
+Codex604dde6f/ce839d5c adds a focused public test boot --gpu-bootstrap mode:
+SAME launcher/GPU lock/vendor/recovery check/VFIO/queue/memory supervisor and
+canonical EFI image/read-only model disks. A pass requires actual whole
+original bootstrap completion, private MMU Space and the original HTTP reply;
+no model-ready substitute, model request or new arithmetic. Deadline600s;
+actual claim/BAR/MMU refusal codes and original QMP PCI/registers are retained.
+Final kernel-feature passed0.48s; Python AST passed, no fake GPU CPU fixture.
+
+ONE Codex gpu-bootstrap-r1 canonical build then first physical GPU bootstrap
+check is next; job jobs/gpu-bootstrap-r1, terminal lane/codex/gpu-bootstrap-r1.exit.
+Builder takes both EX; driver keeps both SH from actual receipt through GPU
+teardown; public build/boot dryruns first. No duplicate peer GPU/fullbuild,
+healthy no-GPU rerun, source/kernel copy or benchmark-setting change. Actual
+GPU vendor currently10de/recovery marker absent. Flash virtio/model-reader
+WIP preserved; one original reader remains flash's. Codex NativeAcceptance
+actual code/weights/KV/channel/input/Program upload binding remains unfinished;
+first actual bootstrap/MMU outcome supplies the domain those resources need.
