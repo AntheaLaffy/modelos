@@ -137,10 +137,18 @@ pub unsafe extern "C" fn sched_yield() -> c_int {
 
 /// `syscall`: no kernel entry from the role, which is the kernel.
 ///
+/// Returns -1 with `errno` set to `ENOSYS`, the libc contract for an
+/// unimplemented entry. Both halves matter: `std`'s Linux `getrandom` reads
+/// `errno` after its call and, on a zero, reports "errno: did not return a
+/// positive value" instead of the real reason - a panic inside `ahash`'s seed
+/// choice that names nothing.
+///
 /// # Safety
 /// The variadic arguments are the caller's.
 #[no_mangle]
 pub unsafe extern "C" fn syscall(_number: c_long) -> c_long {
+    const ENOSYS: c_int = 38;
+    *__errno_location() = ENOSYS;
     -1
 }
 
