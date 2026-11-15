@@ -21,12 +21,14 @@ def data_source(banks, spans, aliases, pack_bytes, initialized, raw_bytes):
         aliases=[dict(bank=bank,va=va) for bank,va,n in aliases])
 
 def slot_map(m, config, slots):
-    """Per-slot state banks. The capture ran Strata with --batch 4, so every per-session buffer exists
-    five times: banks of identical size and span layout (family), the lowest allocation id being the solo
-    session the captured Programs name, the next ones the slot sessions. A family counts when the
-    captured driver controls name its first member. Slot s (0..slots-1) uses member s; the parameter
-    blocks of slot 0 relocate to slot s by moving every word inside a first member to the same offset
-    in member s. Returns rows (source va, bytes, [destination va for slots 1..slots-1])."""
+    """Return original source/destination views for the declared slot count.
+
+    Group equal-size initialized state banks with equal span layouts. Their
+    first allocation is the original solo session and the capture includes
+    its declared per-session banks. The driver controls must name that first
+    member. Runtime slot zero keeps it; later slots relocate to the following
+    members without changing captured source contents.
+    """
     directory = config.get('control_directory')
     if directory is None:
         return []

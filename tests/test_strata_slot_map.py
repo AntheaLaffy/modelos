@@ -4,7 +4,9 @@ import struct
 import tempfile
 import unittest
 
-from kernels.capture.image.initializers import SLOTS, slot_map
+from kernels.capture.image.initializers import slot_map
+
+SLOTS = 4  # This fixture declares its slot count; production reads the source recipe.
 
 
 class StrataSlotMap(unittest.TestCase):
@@ -22,7 +24,7 @@ class StrataSlotMap(unittest.TestCase):
                     model=dict(raw=str(raw),banks=banks,spans=spans)
                     expected=[] if kind=='pack' else [(0x10000,4096,
                         [0x10000+i*4096 for i in range(1,SLOTS)])]
-                    self.assertEqual(slot_map(model,dict(control_directory=str(root))),expected)
+                    self.assertEqual(slot_map(model,dict(control_directory=str(root)),SLOTS),expected)
 
     def test_different_initial_raw_data_is_not_a_relocatable_slot_family(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -34,7 +36,7 @@ class StrataSlotMap(unittest.TestCase):
                    for i in range(SLOTS+1)]
             (root/'controls.bin').write_bytes(struct.pack('<Q',0x10000))
             self.assertEqual(slot_map(dict(raw=str(raw),banks=banks,spans=spans),
-                dict(control_directory=str(root))),[])
+                dict(control_directory=str(root)),SLOTS),[])
 
 
 if __name__=='__main__':unittest.main()
