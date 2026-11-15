@@ -118,3 +118,7 @@ path = "../tests/gpu_rendezvous.rs"
 [[test]]
 name = "image_sources"
 path = "../tests/image_sources.rs"
+
+[[test]]
+name = "qwen_metadata"
+path = "../tests/qwen_metadata.rs"
