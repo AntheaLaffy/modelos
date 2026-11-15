@@ -234,6 +234,7 @@ pub struct Live {
     output: [u8; OUTPUT_BYTES],
     /// The next session number, so two connections never share one.
     session: u64,
+    last_engine_error: Option<crate::Error>,
 }
 
 impl Live {
@@ -256,6 +257,7 @@ impl Live {
             }; crate::server::body::MAX_REQUESTS],
             output: [0; OUTPUT_BYTES],
             session: 1,
+            last_engine_error: None,
         }
     }
 }
@@ -286,8 +288,21 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
     // drain still runs: a token already pledged leaves rather than waits for
     // the next pass to notice it.
     let events = match &pass {
-        Ok(pass) => live.engine.published(pass),
-        Err(_) => &[],
+        Ok(pass) => {live.last_engine_error=None;live.engine.published(pass)},
+        Err(error) => {
+            if live.last_engine_error!=Some(*error) {
+                #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                {
+                    crate::platform::envelope::write_str(c"ROLE_ENGINE_PASS_ERROR code=".as_ptr().cast());
+                    crate::platform::envelope::role_hex(*error as u64);
+                    crate::platform::envelope::write_str(c"; original_owners_retained\n".as_ptr().cast());
+                }
+                live.last_engine_error=Some(*error);
+            }
+            // pass clears this buffer before polling; it contains only this
+            // pass's fenced publications, even when a later post refused.
+            &live.engine.events
+        },
     };
     let drained = drain(&mut live.connections, events, &mut live.output, now);
     matches!(pass, Ok(done) if done.active()) || served || drained

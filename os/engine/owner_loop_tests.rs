@@ -22,6 +22,8 @@ struct Fake {
     /// Sequences this fake emits, in the order it emits them. Empty means the
     /// plain one-event answer.
     sequences: [u32; 4],
+    trace: Option<(u64,std::rc::Rc<std::cell::RefCell<std::vec::Vec<u64>>>)>,
+    submit_error: Option<Error>,
 }
 
 impl Fake {
@@ -33,6 +35,8 @@ impl Fake {
             posted: 0,
             acks: 0,
             sequences: [0; 4],
+            trace: None,
+            submit_error: None,
         }
     }
 }
@@ -54,6 +58,8 @@ impl Instance for Fake {
         Ok(())
     }
     fn submit(&mut self) -> Result<bool> {
+        if let Some(error)=self.submit_error {return Err(error);}
+        if let Some((id,trace))=&self.trace {trace.borrow_mut().push(*id);}
         self.posted += 1;
         self.in_flight = true;
         Ok(true)
@@ -135,6 +141,7 @@ fn an_instance_the_pass_cannot_find_is_reported_not_skipped() {
     let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut [0; MAX_INSTANCES], 0).unwrap();
     assert_eq!(done.lost(), [2]);
     assert!(!done.may_dispatch(), "the driver cannot see instance 2's channel");
+    assert_eq!(fakes[&1].posted,0,"unknown owner prevents actual dispatch");
 }
 
 #[test]
@@ -146,7 +153,7 @@ fn a_pass_with_every_instance_found_may_dispatch() {
     assert_eq!(done.lost(), []);
     assert!(done.may_dispatch());
     // Both channels are free after the fences, so both are dispatchable.
-    assert_eq!(done.dispatchable, 2);
+    assert_eq!(done.posted, 2);
 }
 
 #[test]
@@ -228,6 +235,8 @@ fn a_runlist_set_makes_a_pass_post_the_high_channel_first() {
         (1, Fake::new(false, 0)),
         (2, Fake::new(false, 0)),
     ]);
+    let trace=std::rc::Rc::new(std::cell::RefCell::new(std::vec::Vec::new()));
+    for(&id,fake)in &mut fakes {fake.trace=Some((id,trace.clone()));}
     let mut candidates = [instance(1, 0, 0), instance(2, 1, 0)];
     let mut events = [None; EVENTS];
     let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &runlists, &mut [0; MAX_INSTANCES], 0)
@@ -236,7 +245,9 @@ fn a_runlist_set_makes_a_pass_post_the_high_channel_first() {
     // changes is the order the pass visits them in, which `post_ranked` fixes
     // at the high list first. A pass that could not rank them would still
     // report two, so this checks the ranking is wired, not just the count.
-    assert_eq!(done.dispatchable, 2);
+    assert_eq!(done.posted, 2);
+    assert_eq!(*trace.borrow(),[2,1],"actual high-priority submit precedes low");
+    assert_eq!((fakes[&1].posted,fakes[&2].posted),(1,1));
     assert_eq!(runlist_of(&runlists, candidates[1].channel), Some(1));
     assert_eq!(runlist_of(&runlists, candidates[0].channel), Some(0));
     assert!(
@@ -264,7 +275,8 @@ fn a_completed_step_feeds_its_latency_into_the_cost_table() {
     // 500 ns for one token, recorded on the Instance that routes with it.
     assert_eq!(fakes[&1].costs.latency_ns[SELECT_GPU], 500);
     assert_eq!(fakes[&1].route(), Some(SELECT_GPU), "a measured Step routes");
-    assert_eq!(posted_at[0], 0, "a completed Step clears its post time");
+    assert_eq!(second.posted,1,"this fake still has a ready next Step");
+    assert_eq!(posted_at[0],1_500,"a next Step records its own post time");
 }
 
 #[test]
@@ -491,22 +503,13 @@ fn a_ready_step_is_bounded_then_submitted() {
 }
 
 #[test]
-fn a_refused_frame_retries_once_with_one_row() {
-    // An old Image rejects the whole-prefill frame before accepting any Op.
-    let mut fake = Fake::new(Ready {
-        prefill: 0,
-        decode: 4,
-    })
-    .answering(std::vec![Err(Error::Invalid), Ok(true)]);
-    assert_eq!(post(&mut fake, 0), Ok(1));
-    assert_eq!(
-        fake.budget,
-        [
-            (u32::MAX, OWNER_BATCH, OWNER_BATCH),
-            (u32::MAX, RETRY_BATCH, RETRY_BATCH)
-        ],
-        "the retry asks for one row, not the batch"
-    );
+fn a_refused_frame_returns_its_error_without_a_guessed_shape_retry() {
+    let mut fake = Fake::new(Ready{prefill:0,decode:2})
+        .answering(std::vec![Err(Error::Invalid),Ok(true)]);
+    assert_eq!(post(&mut fake,0),Err(Error::Invalid));
+    assert_eq!(fake.submitted.len(),1);
+    assert_eq!(fake.budget,[(u32::MAX,OWNER_BATCH,OWNER_BATCH)]);
+    assert_eq!(fake.submissions,[Ok(true)],"the second result was never requested");
 }
 
 #[test]
@@ -821,4 +824,35 @@ fn an_admission_is_sized_by_the_policy_not_a_constant() {
     // A queue with nothing in it plans nothing, so the request's own budget
     // stands rather than an admission of zero tokens.
     assert_eq!(admitted_output(&Queue::default(), &large, 9), 9);
+}
+
+#[test]
+fn the_first_ready_instance_posts_without_a_preexisting_step() {
+    let mut fakes=BTreeMap::from([(7,Fake::new(false,1))]);
+    let mut candidates=[instance(7,0,0)];let mut events=[None;EVENTS];
+    let mut posted=[0;MAX_INSTANCES];
+    let first=pass(&mut candidates,&mut fakes,|all,id|lookup(all,id),
+        &mut events,&Runlists::empty(),&mut posted,100).unwrap();
+    assert_eq!((first.posted,first.polled,first.events),(1,0,0));
+    assert_eq!(fakes[&7].posted,1);assert!(fakes[&7].in_flight);
+    assert_eq!(candidates[0].in_flight,1);assert_eq!(posted[0],100);
+    let second=pass(&mut candidates,&mut fakes,|all,id|lookup(all,id),
+        &mut events,&Runlists::empty(),&mut posted,130).unwrap();
+    assert_eq!((second.polled,second.events),(1,1));assert!(events[0].is_some());
+}
+
+#[test]
+fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
+    let mut fake=Fake::new(true,1);fake.submit_error=Some(Error::Engine);
+    let mut fakes=BTreeMap::from([(1,fake)]);
+    let mut candidates=[instance(1,0,1)];let mut events=[None;EVENTS];
+    let first=pass(&mut candidates,&mut fakes,|all,id|lookup(all,id),
+        &mut events,&Runlists::empty(),&mut [0;MAX_INSTANCES],1);
+    assert_eq!(first.err(),Some(Error::Engine));
+    assert_eq!(events[0].unwrap().token,7);
+    assert_eq!(fakes[&1].acks,1);assert_eq!(fakes[&1].posted,0);
+    // A fresh invocation cannot redrain that previous publication.
+    assert!(pass(&mut candidates,&mut fakes,|all,id|lookup(all,id),
+        &mut events,&Runlists::empty(),&mut [0;MAX_INSTANCES],2).is_err());
+    assert!(events.iter().all(Option::is_none));
 }

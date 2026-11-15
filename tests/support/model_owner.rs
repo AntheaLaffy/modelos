@@ -397,20 +397,42 @@ fn drive_instance<'a>(
         prompt.fill(0); // reserve owns the earlier known input.
         handles.push(handle);
     }
+    use modelos_core::engine::owner_loop::{self,Candidate,Instance as OwnerInstance};
+    let mut candidates=[Candidate{id:1,state:1,channel:37,in_flight:0}];
+    let mut owner_events=[None;owner_loop::EVENTS];
+    let mut posted=[0;owner_loop::MAX_INSTANCES];
+    let mut tick=|held:&mut Instance<ModelGpu<'a>>,now| {
+        let pass=owner_loop::pass(&mut candidates,held,
+            |held,id|if id==1{Some(held as &mut dyn OwnerInstance)}else{None},
+            &mut owner_events,&modelos_core::gpu::runlist::Runlists::empty(),
+            &mut posted,now).unwrap();
+        (pass,owner_events)
+    };
     if !automatic {unsafe { instance.queue_model_round(round) }.unwrap();}
-    assert_eq!(instance.submit_step(), Ok(true));
+    if automatic {
+        let(first,_)=tick(&mut instance,1);
+        assert_eq!((first.posted,first.polled,first.events),(1,0,0));
+        assert!(instance.step_in_flight());
+    } else {assert_eq!(instance.submit_step(),Ok(true));}
     assert_eq!(
         unsafe { instance.queue_model_round(round) },
         Err(Error::State)
     );
     let mut events = vec![None; round.work.len()];
-    assert_eq!(instance.poll_step(&mut events), Ok(None));
+    if automatic {
+        let(p,e)=tick(&mut instance,2);assert_eq!((p.polled,p.posted),(0,0));
+        events.copy_from_slice(&e[..round.work.len()]);
+    } else {assert_eq!(instance.poll_step(&mut events),Ok(None));}
     assert!(events.iter().all(Option::is_none));
     for (i, token) in tokens.iter().enumerate() {
         unsafe { std::ptr::write_volatile(token.get(), 17 + i as i64) }
     }
     unsafe { std::ptr::write_volatile(signal.get(), 91) };
-    assert_eq!(instance.poll_step(&mut events), Ok(Some(round.work.len())));
+    if automatic {
+        let(p,e)=tick(&mut instance,100);
+        assert_eq!((p.polled,p.posted),(1,1),"fenced prefill posts its decode through same owner");
+        events.copy_from_slice(&e[..round.work.len()]);
+    } else {assert_eq!(instance.poll_step(&mut events),Ok(Some(round.work.len())));}
     for (i, event) in events.iter().enumerate() {
         let event = event.unwrap();
         assert_eq!(event.handle, handles[i]);
@@ -421,19 +443,21 @@ fn drive_instance<'a>(
     }
     if automatic {
         assert_eq!(round.work.len(),1);
-        instance.acknowledge(41,handles[0],100).unwrap();
-        // No queue_model_round call: the original owner builds the next data
-        // from normalized scheduler Work and the just committed private KV.
-        assert_eq!(instance.submit_step(),Ok(true));
-        assert_eq!(instance.poll_step(&mut events),Ok(None));
+        // The pass acknowledged the canonical first publication and posted
+        // decode without queue_model_round or a direct submit_step call.
+        assert!(instance.step_in_flight());
+        let(p,_)=tick(&mut instance,101);assert_eq!((p.polled,p.posted),(0,0));
         unsafe {std::ptr::write_volatile(tokens[0].get(),18);std::ptr::write_volatile(signal.get(),91);}
-        assert_eq!(instance.poll_step(&mut events),Ok(Some(1)));
+        let(p,e)=tick(&mut instance,102);assert_eq!((p.polled,p.posted),(1,0));
+        events.copy_from_slice(&e[..1]);
         let e=events[0].unwrap();assert_eq!((e.token,e.sequence,e.terminal,e.cancelled),(18,2,true,false));
     }
     for i in 0..handles.len() {
-        instance.acknowledge(41, handles[i], 101).unwrap();
-        assert_eq!(instance.accounting().live, (handles.len() - i) as u64);
-        instance.acknowledge(41, handles[i], 102).unwrap();
+        if !automatic {instance.acknowledge(41,handles[i],101).unwrap();}
+        assert_eq!(instance.accounting().live,(handles.len()-i)as u64);
+        // The owner's final publication acknowledgement precedes the
+        // transport release in both paths; it is never acknowledged twice.
+        instance.acknowledge(41,handles[i],103).unwrap();
     }
     assert_eq!(instance.accounting().live, 0);
     instance.quiesce().unwrap();

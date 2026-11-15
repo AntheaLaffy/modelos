@@ -1,38 +1,27 @@
-# os/engine
+# Request execution
 
-Request execution: the Step and its Ops, the devices that run them, the CPU
-worker ring, the policy hooks, and the one owner loop that drives all of it.
+`owner_loop::pass_once(&mut Live, now)` is the engine's public running pass.
+The server owns admission/transport and calls it between input and output.
+The pass polls original in-flight Instances, refreshes their actual channel
+ownership, then submits real ranked work, including the first idle Step.
+Missing or overflowed owners forbid dispatch. Counters report accepted
+submissions; a refusal returns its error without a guessed-shape retry.
+Fenced publications remain available even if a later post refuses.
 
-## Public interface
-
-`engine/mod.rs` re-exports `Step`, `Op`, `Device`, `Posted`, `Completion`,
-`Ticket`, `Rows`, `Node`, `Frame`, `Status`, `Worker`, `CpuQueue`,
-`CpuDevice`, `CpuKernels`, `CpuPool`, `Completion`, `ModelGpu` and
-`owner_loop::pass_once`.
-
-- `step.rs` — the only `Step` type: an ordered `Vec`-free `[Op; N]` with the
-  append/validation rules; `Op` covers `Gpu`, `Cpu`, `Move` and `Fence`.
-- `worker.rs` — `CpuQueue` split into a `CpuDevice` (owner side) and a
-  `Worker` (role core). A worker gates on its Op's GPU producer (`>=`, not
-  equality) and publishes its release even when the kernel failed.
-- `owner_loop.rs` — `pass_once(now)`: the serving stage, then one Step pass.
-  This is the single owner loop; `os/server/{adopt,cycle}.rs` were its second
-  copy and are deleted.
-- `registry/` — Instance lifetime metadata in `ObjectMemory`, serialized by the
-  model owner. Registration publishes `Activating`; only
-  `complete_activation` publishes `Ready`.
-- `policy/` — `route` and `batch`, the two hooks every placement table carries.
-- `owner_loop.rs` — the whole loop in one file: the connection table and its
-  phases, admission order, which Instance posts next, one Instance's turn,
-  event order, and the pass that runs them in sequence.
-
-## Depends on
-
-`os::memory` (objects), `os::server` (admission), `os::platform` (wait,
-entry), and, for the model seam, `engine::model` (`Binding`, `Round`).
-
-## Test
+`Step` and `Device` share the original ordered Ops and completion tickets.
+`ModelGpu` binds the Image's original Program builders and uses the same Step,
+channel, immutable Work, readback and Commit. `CpuQueue`, `CpuDevice` and Worker
+provide the CPU role contract; production math remains in its upstream objects.
+`owner/` owns charged Instance lifetime metadata. Memory owns objects, version
+and reuse; devices own DMA/fences; model builders own operands and math.
 
 ```sh
-cargo test --lib --manifest-path os/Cargo.toml engine::
+CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo cargo test --manifest-path os/Cargo.toml --lib engine::owner_loop::tests
+CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo cargo test --manifest-path os/Cargo.toml --test qwen_native_program actual_native_single_prefill128 -- --exact
 ```
+
+The automatic128-row CPU case drives prefill, pending polling, canonical
+publication acknowledgement and decode through this same pass, without a
+queued Round. Its device math/activation/fences are emulated. The original
+`modelos test boot --mode native-request` qualifies actual GPU output against
+the retained reference; CPU cases or activation receipts cannot replace it.

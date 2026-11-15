@@ -1,39 +1,14 @@
 // SPDX-License-Identifier: MIT
-//! The owner's whole loop, and every part of it one file.
+//! One engine pass over the original Instances. The server owns transport
+//! and calls this between admission and output drainage.
 //!
-//! One thread owns every Instance and every connection, and a pass is a fixed
-//! sequence of stages. The parts, in the order a pass runs them:
-//!
-//! - **Which Instance posts** (`Candidate`, `post_ranked`, `poll_set`). The
-//!   device decides, not fairness: one Step per channel, and a captured-path
-//!   Step takes the shared one. Instances rotate from the last that posted,
-//!   and a channel with a runlist goes before one without.
-//! - **One Instance's turn** (`Instance`, `Ready`, `Turn`, `post`, `poll`,
-//!   `turn`). A prompt waits its own gather window; an old Image may refuse a
-//!   whole-prefill frame and be retried one row; a failed post ends the pass.
-//! - **The connection table and admission** (`Connection`, `Phase`,
-//!   `next_adopter`, `hold_behind`, `admit`). A Model admits its oldest ready
-//!   waiter first, and one that does not fit holds the ones behind it.
-//! - **Event order** (`order`, `order_events`): a peer reads a request's
-//!   tokens in the order the model made them.
-//!
-//! The C cycle's stage order is the order here, and it is not arbitrary -
-//! each stage frees work the next needs:
-//!
-//! 1. **Poll** the Steps in flight. A fence both publishes tokens and frees
-//!    the channel the next Step needs, so polling first is what lets the rest
-//!    of the pass post. `pass` does this for every Instance before posting.
-//! 2. **Admit and post** where a channel is free (`turn`), highest runlist
-//!    first so a device with priority work is not queued behind a low channel.
-//! 3. **Drain** output: a token produced by this pass's fence leaves in the
-//!    same pass rather than waiting for the next.
-//!
-//! Text, the control port and the NIC are the server's own stages around this
-//! one; they run in `os/server` and hand admitted Requests here.
-//!
-//! The walk reads a caller-supplied slice rather than the registry, so the
-//! loop can be driven over any set of Instances - the registry in the image, a
-//! plain array in a test - and a caller keeps its Instances wherever it does.
+//! Poll all existing Steps before any post; canonical publications are
+//! acknowledged once and retained in the caller's event buffer. Refresh
+//! channel occupancy from the same Instances, then invoke real submissions
+//! in runlist priority order, including an idle Instance's first Step.
+//! Missing/overflowed owners forbid dispatch. Data and output budgets still
+//! come from each Image/Request; a refused submit is never retried with a
+//! guessed shape. This module contains no transport, allocator or device loop.
 
 use crate::engine::objects::{Admission, Handle};
 /// The event a pass publishes; public because the serving stage frames it.
@@ -80,85 +55,62 @@ pub fn pass<S>(
     now: u64,
 ) -> Result<Pass> {
     let mut pass = Pass::default();
-    let mut visited = [0u64; MAX_INSTANCES];
-    let mut count = 0;
-    for id in poll_set(candidates, &[]) {
-        if count == MAX_INSTANCES {
-            pass.overflow = true;
-            break;
-        }
-        visited[count] = id;
-        count += 1;
-    }
-    for &id in &visited[..count] {
-        let Some(instance) = lookup(storage, id) else {
-            if pass.lost == MAX_INSTANCES {
-                pass.overflow = true;
-            } else {
-                pass.lost_ids[pass.lost] = id;
-                pass.lost += 1;
-            }
-            continue;
+    events.fill(None);
+    let count=candidates.len().min(MAX_INSTANCES);
+    pass.overflow=candidates.len()>MAX_INSTANCES;
+    let ids=core::array::from_fn::<_,MAX_INSTANCES,_>(|i|candidates.get(i).map_or(0,|c|c.id));
+    // First drain every existing Step. Refresh occupancy from the SAME
+    // Instances before choosing any next post, including their first Step.
+    for index in 0..count {
+        let candidate=&mut candidates[index];
+        let Some(instance)=lookup(storage,candidate.id)else {
+            pass.lost_ids[pass.lost]=candidate.id;pass.lost+=1;continue;
         };
-        // Each Instance's events are appended after the ones already
-        // collected, so one pass hands out every request's tokens rather than
-        // the last Instance's alone.
-        let room = pass.events.min(EVENTS);
-        let turn = turn(instance, &mut events[room..], now)?;
-        pass.polled += turn.polled;
-        pass.posted += turn.posted;
-        pass.events += turn.polled;
-        // A Step that fenced just now took `now - posted_at` and produced
-        // `polled` tokens, which is the only latency the owner can measure
-        // without asking the device. `busy_ns` stays zero: nothing in this
-        // loop reads a device counter, and a zero is "unknown", not "free".
-        if turn.polled != 0 {
-            let slot = visited[..count].iter().position(|&x| x == id);
-            let since = slot.map(|slot| posted_at[slot]).unwrap_or(0);
-            if since != 0 {
-                // The Instance keeps its own table, because it is the one
-                // that routes with it; the slot is the tier it posted on.
-                instance.observe(&Observation {
-                    tokens: turn.polled as u32,
-                    elapsed_ns: now.saturating_sub(since),
-                    busy_ns: 0,
-                });
-            }
-            if let Some(slot) = slot {
-                posted_at[slot] = 0;
-            }
-        } else if turn.posted != 0 {
-            if let Some(slot) = visited[..count].iter().position(|&x| x == id) {
-                posted_at[slot] = now;
+        let was_in_flight=instance.in_flight();
+        if was_in_flight {
+            let emitted=poll(instance,&mut events[pass.events..],now)?;
+            pass.polled+=emitted;pass.events+=emitted;
+            if !instance.in_flight() {
+                let since=posted_at[index];
+                if since!=0 && emitted!=0 {
+                    instance.observe(&Observation{tokens:emitted as u32,
+                        elapsed_ns:now.saturating_sub(since),busy_ns:0});
+                }
+                posted_at[index]=0;
             }
         }
+        candidate.in_flight=u32::from(instance.in_flight());
     }
-    // A peer reads a request's tokens in the order the model made them, so
-    // they are ordered once here rather than at every socket write.
     order_events(&mut events[..pass.events]);
-    let mut cursor = 0;
-    // The post's own device work belongs to each Instance's turn; this counts
-    // what the channel rule would let start, which is what the caller reports.
-    //
-    // Priority is `runlists`: a channel the owner has given a runlist posts
-    // before one it has not, and a higher runlist before a lower. With an
-    // empty set every candidate is unranked, which is the plain rotation.
-    pass.dispatchable = post_ranked(
-        candidates,
-        &mut cursor,
-        |candidate| runlist_of(runlists, candidate.channel),
-        |list| {
-            runlists
-                .get(list)
-                .map(|held| held.priority as u8)
-                .unwrap_or(u8::MAX)
-        },
-        |mine, theirs| match (runlists.get(mine), runlists.get(theirs)) {
-            (Some(mine), Some(theirs)) => mine.preempts(&theirs),
-            _ => false,
-        },
-        |_| Ok(1),
-    )?;
+    if pass.may_dispatch() {
+        let mut cursor=0;
+        pass.posted=post_ranked(
+            &mut candidates[..count],&mut cursor,
+            |candidate|runlist_of(runlists,candidate.channel),
+            |list|runlists.get(list).map(|held|match held.priority {
+                crate::gpu::runlist::Priority::High=>0,
+                crate::gpu::runlist::Priority::Low=>1,
+            }).unwrap_or(u8::MAX),
+            |mine,theirs|match(runlists.get(mine),runlists.get(theirs)) {
+                (Some(mine),Some(theirs))=>mine.preempts(&theirs),_=>false,
+            },
+            |id| {
+                let instance=lookup(storage,id).ok_or(Error::State)?;
+                let posted=post(instance,now)?;
+                if posted!=0 {
+                    let index=ids[..count].iter().position(|known|*known==id).ok_or(Error::State)?;
+                    posted_at[index]=now;
+                }
+                Ok(posted as u64)
+            },
+        )?;
+        // A synchronous submit may already have retired its Step; a post
+        // counter is not authoritative channel ownership.
+        for candidate in &mut candidates[..count] {
+            candidate.in_flight=u32::from(lookup(storage,candidate.id)
+                .ok_or(Error::State)?.in_flight());
+        }
+    }
     // A copy engine that is free can take a copy now. A runlist the owner
     // has in flight is busy; one it has never given a Step is free.
     pass.free_copy = runlists.free_copy(|list| {
@@ -184,7 +136,6 @@ pub struct Pass {
     pub polled: usize,
     pub posted: usize,
     pub events: usize,
-    pub dispatchable: usize,
     pub lost: usize,
     pub lost_ids: [u64; MAX_INSTANCES],
     /// More Instances than one pass visits.
@@ -201,7 +152,6 @@ impl Default for Pass {
             polled: 0,
             posted: 0,
             events: 0,
-            dispatchable: 0,
             lost: 0,
             lost_ids: [0; MAX_INSTANCES],
             overflow: false,
@@ -213,7 +163,7 @@ impl Default for Pass {
 impl Pass {
     /// Whether anything moved.
     pub fn active(&self) -> bool {
-        self.polled > 0 || self.posted > 0 || self.dispatchable > 0
+        self.polled > 0 || self.posted > 0
     }
     /// The Instances the caller could not find, in visit order.
     pub fn lost(&self) -> &[u64] {
@@ -241,18 +191,8 @@ pub const fn counts(turn: Turn) -> (usize, usize) {
 // walking or its timers. `Candidate` above decides *which* Instance may post;
 // this decides what one Instance's post and poll actually do.
 //
-// Three rules the C carried and this keeps:
-//
-// - **A prompt waits its own window.** Prompts that arrive together are read
-//   together, so a ready prompt is held until its Instance's window passes.
-//   An idle Instance resets only its timer.
-// - **An old Image may refuse a whole-prefill frame.** An unsupported
-//   metadata plan accepts no GPU Op, so one decode Request is retried with its
-//   available frame. A submitted Op whose result is uncertain stays in flight
-//   and is never retried - retrying it would post a second Step over a device
-//   state the first one may already have moved.
-// - **A failed post posts nothing.** The caller stops the pass rather than
-//   posting past it.
+// A prompt waits its original gather window, an in-flight Step retains its
+// channel, and a refused submission is returned without a shape retry.
 
 /// What one Instance reports about its ready work.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -294,8 +234,6 @@ pub trait Instance {
 
 /// The Step bounds the owner asks for: no token ceiling, the owner's row batch.
 pub const OWNER_BATCH: u32 = 16;
-/// The one-row bounds an old Image's retry asks for.
-pub const RETRY_BATCH: u32 = 1;
 
 /// Post one Step for this Instance, if it has work and none is in flight.
 ///
@@ -311,17 +249,7 @@ pub fn post<I: Instance + ?Sized>(instance: &mut I, now: u64) -> Result<usize> {
         return Ok(0);
     }
     instance.budget(u32::MAX, OWNER_BATCH, OWNER_BATCH)?;
-    match instance.submit() {
-        Ok(true) => Ok(1),
-        Ok(false) => Ok(0),
-        // An old Image's whole-prefill frame was refused before any Op was
-        // accepted. One decode Request fits its available frame.
-        Err(Error::Invalid) if !instance.in_flight() && ready.decode > 0 => {
-            instance.budget(u32::MAX, RETRY_BATCH, RETRY_BATCH)?;
-            Ok(instance.submit()? as usize)
-        }
-        Err(error) => Err(error),
-    }
+    instance.submit().map(usize::from)
 }
 
 /// Observe one Instance's Step and account every event it published.
