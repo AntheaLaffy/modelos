@@ -701,7 +701,7 @@ fn kv_error(error: crate::memory::Error) -> Error {
     }
 }
 fn kv_work<const N: usize, const B: usize>(
-    step: &crate::Step<'_, N, B>,
+    step: &crate::step::Step<'_, N, B>,
     reservation: &crate::memory::state::kv::KvReservation,
 ) -> Result<Work> {
     if reservation.writer() != Some(step.id()) {
@@ -724,14 +724,14 @@ fn kv_work<const N: usize, const B: usize>(
 /// initialization and actual device-completion contracts still hold. Passing a
 /// pending Step is permitted: this function refuses it before touching Memory.
 pub unsafe fn commit_kv_for_step<const N: usize, const B: usize>(
-    step: &crate::Step<'_, N, B>,
+    step: &crate::step::Step<'_, N, B>,
     reservation: &crate::memory::state::kv::KvReservation,
     tokens: &[i32],
     keep: u32,
 ) -> Result<()> {
     match step.status() {
-        crate::Status::Complete => {}
-        crate::Status::Quarantined => return Err(Error::Quarantined),
+        crate::step::Status::Complete => {}
+        crate::step::Status::Quarantined => return Err(Error::Quarantined),
         _ => return Err(Error::State),
     }
     let work = kv_work(step, reservation)?;
@@ -749,11 +749,11 @@ pub unsafe fn commit_kv_for_step<const N: usize, const B: usize>(
 /// Same actual producer/reader/visibility scope and initialized resource proof
 /// as commit_kv_for_step. A pending Step is refused, never treated as a fence.
 pub unsafe fn abort_kv_for_step<const N: usize, const B: usize>(
-    step: &crate::Step<'_, N, B>,
+    step: &crate::step::Step<'_, N, B>,
     reservation: &crate::memory::state::kv::KvReservation,
 ) -> Result<()> {
     if !step.is_drained() {
-        return Err(if step.status() == crate::Status::Quarantined {
+        return Err(if step.status() == crate::step::Status::Quarantined {
             Error::Quarantined
         } else {
             Error::State
