@@ -270,11 +270,12 @@ impl<const N: usize> Worker<'_, N> {
             result: match d.work {
                 CpuWork::Kernel { kernel, args, rows, release, .. } => {
                     let result = kernels.run(kernel, args, rows);
-                    // Publish only a visible output: a failed kernel leaves
-                    // the flag where a GPU consumer must not acquire it.
-                    if result.is_ok() {
-                        self.publish(release);
-                    }
+                    // Publish the completion even when the kernel failed, so a
+                    // GPU consumer already waiting on this flag can drain
+                    // instead of hanging. The flag carries "the producer is
+                    // done", not success: `CoherentFlag::complete` has the
+                    // same rule, and the failure travels in this completion.
+                    self.publish(release);
                     result
                 }
                 CpuWork::Move {
@@ -324,8 +325,11 @@ impl<const N: usize> Worker<'_, N> {
             ) == 1
         }
     }
-    /// Publish this Op's output flag once its result is visible. The store is
-    /// a release, matching the acquire a GPU consumer's packet performs.
+    /// Publish this Op's completion flag once its writes are system-visible.
+    /// The store is a release, matching the acquire a GPU consumer's packet
+    /// performs. It publishes on failure too, exactly as
+    /// `gpu::program::flag::CoherentFlag::complete` does, so a consumer
+    /// blocked on the flag drains rather than waiting forever.
     fn publish(&self, release: Release) {
         if release.is_none() {
             return;
@@ -456,7 +460,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cpu_op_publishes_its_flag_only_after_a_visible_output() {
+    fn a_cpu_op_publishes_its_completion_flag_after_the_run() {
         use core::sync::atomic::AtomicU32;
         let visible = AtomicU32::new(0);
         let failed = AtomicU32::new(0);
@@ -484,8 +488,9 @@ mod tests {
         assert!(worker.run_one(&mut kernels));
         assert_eq!(
             failed.load(Ordering::Acquire),
-            0,
-            "a failed kernel must not publish an output a GPU consumer would acquire"
+            11,
+            "a failed kernel still publishes completion, so a GPU consumer drains \
+             instead of hanging; the failure travels in the completion"
         );
     }
 
