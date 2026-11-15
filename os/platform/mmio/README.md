@@ -17,3 +17,9 @@ GPU fence or model Ready. Callers must quiesce affected aliases/users first.
 Run `cpu_mmio` via os/Cargo.toml in `/workspaces/core/mtp-build/cargo`. CPU
 fixtures simulate PUD/PMD visibility, cache flush and remote acknowledgements;
 only actual device first use can qualify physical mapping and IPI behaviour.
+
+The real processor mailbox and CPU tests share the same atomic rendezvous
+generation logic. Each actual core performs cache/TLB maintenance before its
+release acknowledgement; the idle recheck prevents a lost wake. Old/foreign
+acknowledgements or counter wrap cannot grant completion. Privileged hardware
+maintenance and IPI delivery still require physical qualification.

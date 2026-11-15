@@ -514,17 +514,12 @@ static MAILBOX: [Mailbox; MAX_CPUS] = [const { Mailbox {
     bytes: 0,
 } }; MAX_CPUS];
 
-// Actual all-core cache/TLB generation; no post result is an acknowledgement.
-static CACHE_TLB_REQUEST: AtomicU32 = AtomicU32::new(0);
-static CACHE_TLB_ACK: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
-/// Prior actual cache/TLB work drained on every currently online core.
+// Same atomic generation mechanism used by the real mailbox and CPU tests.
+static CACHE_TLB:crate::platform::mmio::fence::Rendezvous<MAX_CPUS>=crate::platform::mmio::fence::Rendezvous::new();
+/// Every online core acknowledged its actual cache/TLB work for this generation.
 /// # Safety
-/// Serialized BSP after topology startup; this is only a fence observation.
-pub unsafe fn cache_tlb_ready() -> bool {
-    let request = CACHE_TLB_REQUEST.load(Ordering::Acquire);
-    let count = CPUS.load(Ordering::Acquire) as usize;
-    count <= MAX_CPUS && (0..count).all(|i| CACHE_TLB_ACK[i].load(Ordering::Acquire) == request)
-}
+/// BSP/owner only after topology startup; not a model/device completion.
+pub unsafe fn cache_tlb_ready()->bool{CACHE_TLB.ready(CPUS.load(Ordering::Acquire)as usize)}
 unsafe fn local_cache_tlb() {
     core::sync::atomic::fence(Ordering::SeqCst);
     // Flush global as well as ordinary translations, as Linux __flush_tlb_all.
@@ -539,14 +534,9 @@ unsafe fn local_cache_tlb() {
     core::arch::asm!("wbinvd", options(nostack, preserves_flags));
     core::sync::atomic::fence(Ordering::SeqCst);
 }
-unsafe fn service_cache_tlb(slot: u32) -> bool {
-    let request = CACHE_TLB_REQUEST.load(Ordering::Acquire);
-    if CACHE_TLB_ACK[slot as usize].load(Ordering::Relaxed) == request {
-        return false;
-    }
-    local_cache_tlb();
-    CACHE_TLB_ACK[slot as usize].store(request, Ordering::Release);
-    true
+unsafe fn service_cache_tlb(slot:u32)->bool{
+    let Some(request)=CACHE_TLB.pending(slot as usize).expect("online CPU slot")else{return false;};
+    local_cache_tlb();CACHE_TLB.acknowledge(slot as usize,request).expect("same current request");true
 }
 /// Actual synchronous privileged cache/TLB rendezvous after CPU PTE writes.
 /// No model/device completion is inferred. Timeout leaves ownership uncertain.
@@ -563,14 +553,9 @@ pub unsafe fn cache_tlb_fence() -> crate::resources::Result<()> {
     if count > 1 && hz == 0 {
         return Err(Error::Invalid);
     }
-    let request = CACHE_TLB_REQUEST
-        .load(Ordering::Relaxed)
-        .checked_add(1)
-        .ok_or(Error::Capacity)?;
-    CACHE_TLB_REQUEST.store(request, Ordering::Release);
+    let request=CACHE_TLB.begin(count)?;
     core::sync::atomic::fence(Ordering::SeqCst);
-    local_cache_tlb();
-    CACHE_TLB_ACK[0].store(request, Ordering::Release);
+    local_cache_tlb();CACHE_TLB.acknowledge(0,request)?;
     let deadline = envelope::tsc().checked_add(hz).ok_or(Error::Uncertain)?;
     for i in 1..count {
         while apic_read(LAPIC_ICR_LOW) & (1 << 12) != 0 {
@@ -623,7 +608,7 @@ unsafe fn mailbox(slot: u32) {
     m.sleeping.store(1, Ordering::Release);
     core::sync::atomic::fence(Ordering::SeqCst);
     if m.posted.load(Ordering::Acquire) == m.done.load(Ordering::Relaxed)
-        && CACHE_TLB_REQUEST.load(Ordering::Acquire)==CACHE_TLB_ACK[slot as usize].load(Ordering::Relaxed) {
+        && CACHE_TLB.pending(slot as usize).expect("online CPU slot").is_none() {
         core::arch::asm!("sti", "hlt", "cli", options(nomem, nostack, preserves_flags));
     }
     m.sleeping.store(0, Ordering::Release);

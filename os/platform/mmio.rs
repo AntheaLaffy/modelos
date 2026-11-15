@@ -200,3 +200,6 @@ mod kernel;
 /// Kernel resource adapter over the sole actual CPU root/Memory owner.
 #[cfg(feature = "kernel")]
 pub use kernel::map_resource;
+
+// Same request bookkeeping in real processor mailbox service and CPU tests.
+pub(crate) mod fence;
