@@ -8,6 +8,7 @@ pub(crate) mod graph;
 pub(crate) mod request_rows;
 pub mod step;
 pub mod window;
+pub mod prompt;
 pub mod worker;
 #[path = "policy/policy.rs"]
 pub mod policy;
