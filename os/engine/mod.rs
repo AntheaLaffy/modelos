@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Request execution, post/poll Steps and fixed-core CPU work.
 //! This root exports the engine contract; mechanisms live in memory/devices.
-pub(crate) mod inputs;
 pub mod owner_loop;
 pub mod objects;
 pub mod step;

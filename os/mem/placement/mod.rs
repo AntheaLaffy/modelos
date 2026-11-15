@@ -469,3 +469,60 @@ pub extern "C" fn mos_mem_bank_bytes(remaining:u64,largest:u64,granule:u64)->u64
     let need=remaining.checked_add(granule-1).map(|n|n&!(granule-1)).unwrap_or(available);
     need.min(available)
 }
+
+#[cfg(all(test, not(target_os = "none")))]
+mod pin_tests {
+    //! What a Step's input pins must guarantee, on the one `Group` that
+    //! implements them: a pin of every listed key, exactly as many readers as
+    //! pins issued, and a release that refuses a stale epoch rather than
+    //! decrementing some other lease.
+    extern crate std;
+    use super::*;
+    use std::vec;
+
+    fn group(rows: &mut [Residency]) -> Group {
+        Group { image: ptr::null(), table: rows.as_mut_ptr(), count: rows.len() as u64, table_va: 0 }
+    }
+
+    #[test]
+    fn every_listed_key_is_pinned_and_a_moving_row_refuses() {
+        unsafe {
+            let mut rows = [Residency { flags: 2, gpu_va: 0x40000, slot: 0, bytes: 4096, epoch: 7, ..Default::default() },
+                            Residency { flags: 1, cpu: 0x50000, epoch: 8, ..Default::default() },
+                            Residency { flags: 4, epoch: 9, ..Default::default() }];
+            let mut g = group(&mut rows);
+            for key in 0..3u64 {
+                let mut epoch = 0u64;
+                assert_eq!(mos_group_pin(&mut g, key, &mut epoch), 0);
+                assert_eq!(epoch, rows[key as usize].epoch);
+            }
+            assert_eq!(rows.map(|r| r.readers), [1, 1, 1]);
+            rows[1].moving = 1;
+            let mut epoch = 0u64;
+            assert_eq!(mos_group_pin(&mut g, 1, &mut epoch), -11);
+            assert_eq!(rows[1].readers, 1);
+        }
+    }
+
+    #[test]
+    fn a_pin_past_the_table_and_a_stale_release_are_refused() {
+        unsafe {
+            let mut rows = [Residency { epoch: 14, ..Default::default() }; 1];
+            let mut g = group(&mut rows);
+            let mut epoch = 0u64;
+            assert_eq!(mos_group_pin(&mut g, 0, &mut epoch), 0);
+            assert_eq!(mos_group_pin(&mut g, 1, &mut epoch), -22);
+            // A duplicate pin is a second reader, and each release takes one.
+            assert_eq!(mos_group_pin(&mut g, 0, &mut epoch), 0);
+            assert_eq!(rows[0].readers, 2);
+            // An epoch the row has left behind cannot release this lease, so
+            // the reader count does not fall for somebody else's pin.
+            assert_eq!(mos_group_release(&mut g, 0, 15), -116);
+            assert_eq!(rows[0].readers, 2);
+            assert_eq!(mos_group_release(&mut g, 0, 14), 0);
+            assert_eq!(mos_group_release(&mut g, 0, 14), 0);
+            assert_eq!(rows[0].readers, 0);
+            assert_eq!(mos_group_release(&mut g, 0, 14), -116);
+        }
+    }
+}
