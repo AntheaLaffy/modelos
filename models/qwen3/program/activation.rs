@@ -174,17 +174,24 @@ impl<'a, 'image> Modules<'a, 'image> {
             if range.address() & 4095 != 0 {
                 return Err(gpu::Error::Bounds);
             }
-            for j in 0..i {
-                let old = modules.module(j)?;
-                if overlap(range, MappedRange::new(code[j], 0, old.image_bytes as u64)?) {
+            for previous in &code[..i] {
+                if overlap(
+                    MappedRange::new(code[i], 0, code[i].bytes())?,
+                    MappedRange::new(previous, 0, previous.bytes())?,
+                ) {
                     return Err(gpu::Error::Invalid);
                 }
-                if info.source.function_only
-                    && old.source.function_only
-                    && info.source.entry == old.source.entry
-                    && info.function_address != old.function_address
-                {
-                    return Err(gpu::Error::Invalid);
+            }
+            if info.source.function_only {
+                for (j, previous) in model.programs().take(i).enumerate() {
+                    let previous = previous.map_err(|_| gpu::Error::Invalid)?;
+                    if previous.function_only && previous.entry == info.source.entry {
+                        let target = describe(previous, payload, code[j].virtual_address(), 0)?
+                            .function_address;
+                        if target != info.function_address {
+                            return Err(gpu::Error::Invalid);
+                        }
+                    }
                 }
             }
         }
@@ -208,29 +215,42 @@ impl<'a, 'image> Modules<'a, 'image> {
         for (i, source) in self.model.programs().enumerate() {
             let source = source.map_err(|_| gpu::Error::Invalid)?;
             offset = aligned(offset, 256)?;
-            let info = describe(
-                source,
-                self.payload,
-                self.code
-                    .get(i)
-                    .ok_or(gpu::Error::Bounds)?
-                    .virtual_address(),
-                offset,
-            )?;
             if i == index {
-                return Ok(info);
+                return describe(
+                    source,
+                    self.payload,
+                    self.code
+                        .get(i)
+                        .ok_or(gpu::Error::Bounds)?
+                        .virtual_address(),
+                    offset,
+                );
             }
+            // Only the preceding full image extents determine this offset;
+            // another kernel's entry/parameter ABI cannot affect this module.
+            let cubin = Cubin::parse(
+                self.payload
+                    .module(source)
+                    .map_err(|_| gpu::Error::Invalid)?,
+            )?;
             offset = offset
-                .checked_add(info.image_bytes)
+                .checked_add(cubin.image_bytes()?)
                 .ok_or(gpu::Error::Bounds)?;
         }
         Err(gpu::Error::Bounds)
     }
     fn resolve(&self, name: &str) -> Option<u64> {
-        (0..self.layout.modules)
-            .filter_map(|i| self.module(i).ok())
-            .find(|m| m.source.function_only && m.source.entry == name.as_bytes())
-            .map(|m| m.function_address)
+        for (i, source) in self.model.programs().enumerate() {
+            let source = source.ok()?;
+            if source.function_only && source.entry == name.as_bytes() {
+                // Resolve only this admitted callable module. Its exact target
+                // was checked against all competing definitions at admission.
+                let cubin = Cubin::parse(self.payload.module(source).ok()?).ok()?;
+                let offset = cubin.function_offset(name).ok()? as u64;
+                return self.code.get(i)?.virtual_address().checked_add(offset);
+            }
+        }
+        None
     }
     /// Relocate with the ONE Cubin loader and encode the ONE existing CAB5 batch.
     /// Errors may change private unpublished staging, never code, a queue or
