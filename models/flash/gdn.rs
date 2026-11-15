@@ -3,7 +3,7 @@
 //! Selected state is bound through actual retained bank owners, not a VA guess.
 use super::{
     linear::{Input, Projection, WeightId},
-    program::{self, Call, Program, Registry},
+    program::{self, Arguments as Args, Program, Registry},
     Model,
 };
 use crate::{
@@ -40,36 +40,6 @@ pub struct Gdn<'a> {
     pub rows: u32,
     pub bank: &'a BankBinding<'a>,
     pub buffers: Buffers<'a>,
-}
-struct Args {
-    bytes: [u8; 96],
-    used: usize,
-}
-impl Args {
-    fn new() -> Self {
-        Self {
-            bytes: [0; 96],
-            used: 0,
-        }
-    }
-    fn wide(&mut self, n: u64) {
-        self.used = (self.used + 7) & !7;
-        self.bytes[self.used..self.used + 8].copy_from_slice(&n.to_le_bytes());
-        self.used += 8;
-    }
-    fn word(&mut self, n: u32) {
-        self.bytes[self.used..self.used + 4].copy_from_slice(&n.to_le_bytes());
-        self.used += 4;
-    }
-    fn call(&self, index: u32, grid: [u32; 3], block: [u32; 3], shared: u32) -> Call<'_> {
-        Call {
-            index,
-            grid,
-            block,
-            shared,
-            parameters: &self.bytes[..self.used],
-        }
-    }
 }
 fn view<'a>(r: MappedRange<'a>, bytes: u64) -> Result<MappedRange<'a>> {
     if bytes > r.bytes() {
@@ -370,7 +340,7 @@ impl<'image> Model<'image> {
                 a.wide(n);
             }
             sink(
-                a.call(
+                a.call_with(
                     6,
                     [
                         (row * u64::from(g.hv))
@@ -395,19 +365,19 @@ impl<'image> Model<'image> {
                 a.wide(n);
             }
             if p.rows <= 64 {
-                sink(a.call(7, [channels / 128, 1, 1], [128, 1, 1], 0))?;
+                sink(a.call_with(7, [channels / 128, 1, 1], [128, 1, 1], 0))?;
             } else {
-                sink(a.call(8, [channels / 128, p.rows.div_ceil(64), 1], [128, 1, 1], 0))?;
+                sink(a.call_with(8, [channels / 128, p.rows.div_ceil(64), 1], [128, 1, 1], 0))?;
                 let mut a = Args::new();
                 for n in [conv, qkv.address(), row] {
                     a.wide(n);
                 }
-                sink(a.call(9, [channels / 128, 1, 1], [128, 1, 1], 0))?;
+                sink(a.call_with(9, [channels / 128, 1, 1], [128, 1, 1], 0))?;
             }
             let mut a = Args::new();
             a.wide(hbuf.address());
             a.word(g.eps.to_bits());
-            sink(a.call(10, [2 * g.hk, p.rows, 1], [g.s, 1, 1], 0))?;
+            sink(a.call_with(10, [2 * g.hk, p.rows, 1], [g.s, 1, 1], 0))?;
             if let Some(chunk) = chunks {
                 let prep = 4 * (2 * 32 * (g.s + 1) + 2 * 32 * (32 + 1));
                 let scan = 4 * (3 * 32 * (g.s + 4) + heads * (g.s * 16 + 3 * 32 * 16));
@@ -431,7 +401,7 @@ impl<'image> Model<'image> {
                     ] {
                         a.wide(n);
                     }
-                    sink(a.call(12, [count, g.hk, 1], [256, 1, 1], prep))?;
+                    sink(a.call_with(12, [count, g.hk, 1], [256, 1, 1], prep))?;
                     let mut a = Args::new();
                     for n in [
                         state.address(),
@@ -447,7 +417,7 @@ impl<'image> Model<'image> {
                     }
                     a.word(count);
                     a.wide(row);
-                    sink(a.call(13, [g.hk, g.s / 16, 1], [128 * heads, 1, 1], scan))?;
+                    sink(a.call_with(13, [g.hk, g.s / 16, 1], [128 * heads, 1, 1], scan))?;
                 }
             } else {
                 let mut a = Args::new();
@@ -461,7 +431,7 @@ impl<'image> Model<'image> {
                 ] {
                     a.wide(n);
                 }
-                sink(a.call(11, [g.hk * (g.s / 32), 1, 1], [32, 4, heads], 0))?;
+                sink(a.call_with(11, [g.hk * (g.s / 32), 1, 1], [32, 4, heads], 0))?;
             }
             let mut a = Args::new();
             a.wide(z.address());
@@ -470,7 +440,7 @@ impl<'image> Model<'image> {
             a.wide(y.address());
             a.wide(yh.address());
             a.wide(u64::from(g.zv));
-            sink(a.call(16, [p.rows, g.hv, 1], [g.s, 1, 1], 0))?;
+            sink(a.call_with(16, [p.rows, g.hv, 1], [g.s, 1, 1], 0))?;
             self.projection_calls(
                 &projection(10, g.zv, g.n, native(yh), out),
                 operands,

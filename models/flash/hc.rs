@@ -3,7 +3,7 @@
 //! Each segment uses the same retained Program; no device post or host wait.
 use super::{
     linear::{Matrix, Precision},
-    program::{self, Call, Program, Registry},
+    program::{self, Arguments as Args, Program, Registry},
     Model,
 };
 use crate::{
@@ -57,37 +57,6 @@ pub struct Write<'a> {
     pub value: MappedRange<'a>,
     pub injection: MappedRange<'a>,
     pub next: Option<Next<'a>>,
-}
-struct Args {
-    bytes: [u8; 96],
-    used: usize,
-}
-impl Args {
-    fn new() -> Self {
-        Self {
-            bytes: [0; 96],
-            used: 0,
-        }
-    }
-    fn wide(&mut self, v: u64) {
-        self.used = (self.used + 7) & !7;
-        self.bytes[self.used..self.used + 8].copy_from_slice(&v.to_le_bytes());
-        self.used += 8;
-    }
-    fn word(&mut self, v: u32) {
-        self.used = (self.used + 3) & !3;
-        self.bytes[self.used..self.used + 4].copy_from_slice(&v.to_le_bytes());
-        self.used += 4;
-    }
-    fn call(&self, index: u32, grid: [u32; 3]) -> Call<'_> {
-        Call {
-            index,
-            parameters: &self.bytes[..self.used],
-            grid,
-            block: [256, 1, 1],
-            shared: 0,
-        }
-    }
 }
 fn view<'a>(range: MappedRange<'a>, bytes: u64) -> Result<MappedRange<'a>> {
     if range.bytes() < bytes {

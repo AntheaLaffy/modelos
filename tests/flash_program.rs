@@ -984,8 +984,8 @@ fn actual() {
             println!("actual Flash GDN slot{slot} rows{m}: {} original kernels/one root/21PBwords/Step/post; selected state/drain CPU only",record.kernels);
             drop(submissions);
             drop(compiled);
-            // Missing chunk workspace, a different recurrence/conv bank extent,
-            // QSA layer and aliased output must never produce a submit-ready object.
+            // QSA layers, oversized batches, missing chunk workspace and
+            // aliased output must never produce a submit-ready object.
             let too_many = prompt.chunk().checked_add(1).unwrap();
             let invalid_work = [Work {
                 count: too_many,
@@ -1078,7 +1078,7 @@ fn actual() {
     }
 }
 #[test]
-fn actual_flash_original_route_and_rows_form_one_retained_program() {
+fn actual_flash_stages_retain_original_programs_and_selected_state() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
         .spawn(actual)

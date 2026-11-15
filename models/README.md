@@ -61,6 +61,18 @@ complete Flash forward. CPU checks load the actual original modules and
 validate their entry arguments; uploads, payloads, fences and execution are
 emulated, so these checks do not establish GPU arithmetic or serving.
 
+Flash compile_gdn reuses that projection lowerer inside one complete GDN
+Program: original gates, convolution/history, L2 normalization, short or chunk
+recurrence, output normalization and projection. State addresses come from the
+same immutable schema decoder and the selected BankBinding's actual leased
+Objects and mappings. The Program retains that binding through drainage.
+This Op handles one Request's bank; Engine may append independent bank-bound
+Ops to the same Step. The Image chunk limit remains mandatory. Actual-module
+CPU checks cover both bank0 and a relocated slot through convolution and
+recurrence row boundaries. They neither initialize/commit state nor execute
+GPU arithmetic. QSA attention and the complete Expert/CPU-join forward remain
+unfinished.
+
 Adapter layers are borrowed from the selected forward instead of a fixed
 28-entry array. Tape base extents use that same checked layer count. The
 original adapter binaries' row/channel specialization remains an explicit

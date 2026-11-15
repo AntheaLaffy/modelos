@@ -245,6 +245,49 @@ pub(super) struct Call<'a> {
     pub block: [u32; 3],
     pub shared: u32,
 }
+/// Small scalar/pointer argument lists for original entry ABIs. All stages
+/// use the same natural CUDA argument alignment before sole Entry validation.
+pub(super) struct Arguments {
+    bytes: [u8; 96],
+    used: usize,
+}
+impl Arguments {
+    pub(super) fn new() -> Self {
+        Self {
+            bytes: [0; 96],
+            used: 0,
+        }
+    }
+    pub(super) fn wide(&mut self, v: u64) {
+        self.used = (self.used + 7) & !7;
+        self.bytes[self.used..self.used + 8].copy_from_slice(&v.to_le_bytes());
+        self.used += 8;
+    }
+    pub(super) fn word(&mut self, v: u32) {
+        self.used = (self.used + 3) & !3;
+        self.bytes[self.used..self.used + 4].copy_from_slice(&v.to_le_bytes());
+        self.used += 4;
+    }
+    pub(super) fn call(&self, index: u32, grid: [u32; 3]) -> Call<'_> {
+        self.call_with(index, grid, [256, 1, 1], 0)
+    }
+    pub(super) fn call_with(
+        &self,
+        index: u32,
+        grid: [u32; 3],
+        block: [u32; 3],
+        shared: u32,
+    ) -> Call<'_> {
+        Call {
+            index,
+            grid,
+            block,
+            shared,
+            parameters: &self.bytes[..self.used],
+        }
+    }
+}
+
 pub(super) fn locate<'a>(
     maps: &[&'a Mapping],
     address: u64,
