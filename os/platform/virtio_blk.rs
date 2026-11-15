@@ -15,8 +15,8 @@
 use crate::platform::virtio;
 use crate::{
     disk::BlockQueue,
-    step::Posted,
     memory::{Location, Tier},
+    step::Posted,
     Error, Result,
 };
 
@@ -195,7 +195,9 @@ impl VirtioBlockQueue {
             (destination, bytes, data_flags),
             (status_bus, 1u32, virtio::DESC_WRITE),
         ];
-        self.queue.submit(head, &chain).map_err(|_| Error::Invalid)?;
+        self.queue
+            .submit(head, &chain)
+            .map_err(|_| Error::Invalid)?;
         Ok(Posted::Accepted)
     }
     /// The status byte of the request whose chain head is `head`.
@@ -242,7 +244,9 @@ impl BlockQueue for VirtioBlockQueue {
         if destination.tier != Tier::Ram || destination.address == 0 {
             return 0;
         }
-        if self.admit(source, bytes as u64).is_err() || destination.address.checked_add(bytes as u64).is_none() {
+        if self.admit(source, bytes as u64).is_err()
+            || destination.address.checked_add(bytes as u64).is_none()
+        {
             return 0;
         }
         bytes
@@ -355,7 +359,10 @@ impl ModelDisk {
     /// Once, on the boot core, before any other device is claimed. The RAM
     /// pool is live and the function's BARs stay mapped for its life.
     pub unsafe fn bring_up(index: u16, slots: usize) -> core::result::Result<Self, i32> {
-        let bdf = virtio_block_functions().get(index as usize).copied().ok_or(-19)?;
+        let bdf = virtio_block_functions()
+            .get(index as usize)
+            .copied()
+            .ok_or(-19)?;
         // Memory and bus-master decode off while the BARs are sized and
         // mapped, then on: the device must not touch its rings yet.
         crate::platform::pci::command(bdf, 0, 7);
@@ -366,22 +373,25 @@ impl ModelDisk {
         // no negotiated geometry, and the device's own default is the
         // legacy 512-byte sector this driver addresses.
         virtio::set_driver_features(&device, FEATURE_WORD, 0);
+        // Modern PCI common configuration requires VIRTIO_F_VERSION_1.
+        virtio::set_driver_features(&device, 1, 1);
         virtio::features_ok(&device)?;
         if virtio::queue_count(&device) < 1 {
             return Err(-19);
         }
         // One queue's rings, and one slot per request's header and status.
         let ring_bytes = virtio::Queue::ring_bytes(virtio::QUEUE_MAX as u16) as u64;
-        let ring = crate::platform::objects::RamBuffer::allocate(4, ring_bytes, 4096)
-            .map_err(|_| -12)?;
+        let ring =
+            crate::platform::objects::RamBuffer::allocate(4, ring_bytes, 4096).map_err(|_| -12)?;
         let staging_bytes = (slots * SLOT_BYTES) as u64;
         let staging = crate::platform::objects::RamBuffer::allocate(4, staging_bytes, 4096)
             .map_err(|_| -12)?;
         let mut queue = virtio::Queue::empty();
         virtio::bind_queue(&device, 0, &ring, &mut queue)?;
         virtio::driver_ok(&mut device);
-        crate::platform::pci::command(bdf, 2, 0);
-        if crate::platform::pci::config_read(bdf, 4) & 7 != 2 {
+        // Only complete initialized queue ownership permits actual DMA.
+        crate::platform::pci::command(bdf, 6, 0);
+        if crate::platform::pci::config_read(bdf, 4) & 7 != 6 {
             return Err(-5);
         }
         // The capacity the device declares, in 512-byte sectors.
@@ -421,7 +431,12 @@ impl ModelDisk {
     }
     /// The blocks and staging this disk keeps live, so a boot can report that
     /// its objects are held.
-    pub fn held(&self) -> (&crate::platform::objects::RamBuffer, &crate::platform::objects::RamBuffer) {
+    pub fn held(
+        &self,
+    ) -> (
+        &crate::platform::objects::RamBuffer,
+        &crate::platform::objects::RamBuffer,
+    ) {
         (&self.ring, &self.staging)
     }
 }
@@ -468,11 +483,12 @@ pub mod heapless_functions {
                     if first as u16 == 0xffff {
                         continue;
                     }
-                    let functions = if crate::platform::pci::config_read(base, 12) & 0x0080_0000 != 0 {
-                        8
-                    } else {
-                        1
-                    };
+                    let functions =
+                        if crate::platform::pci::config_read(base, 12) & 0x0080_0000 != 0 {
+                            8
+                        } else {
+                            1
+                        };
                     for function in 0..functions {
                         let bdf = base | function;
                         let found = if function == 0 {
