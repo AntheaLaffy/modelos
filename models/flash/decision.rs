@@ -2,7 +2,6 @@
 //! Host composition of the original integer/data operators for CPU Expert choice.
 //! Counts, stable ranks, row budgets and the final split stay on the device.
 //! This module emits parameter data; it contains no device implementation.
-use core::{ffi::c_void, slice};
 const INVALID: i32 = -22;
 const SPACE: i32 = -28;
 const CLASSES: u64 = 9;
@@ -39,7 +38,6 @@ pub struct ChoiceOp {
     pub reserved: u32,
     pub args: [u8; 80],
 }
-pub type Emit = unsafe extern "C" fn(*mut c_void, *const ChoiceOp) -> i32;
 struct Arena(u64);
 impl Arena {
     fn words(&mut self, n: u64) -> u64 {
@@ -171,42 +169,14 @@ impl Layout {
         })
     }
 }
-#[no_mangle]
-pub unsafe extern "C" fn mos_flash_choice_layout(
-    e: u32,
-    entries: u32,
-    out: *mut ChoiceLayout,
-) -> i32 {
-    if out.is_null() {
-        return INVALID;
-    }
-    match Layout::new(e, entries) {
-        Ok(l) => {
-            out.write(l.out);
-            0
-        }
-        Err(e) => e,
-    }
+pub fn choice_layout(e: u32, entries: u32) -> Result<ChoiceLayout, i32> {
+    Ok(Layout::new(e, entries)?.out)
 }
-#[no_mangle]
-pub unsafe extern "C" fn mos_flash_choice_seed(
-    e: u32,
-    entries: u32,
-    row_capacity: u32,
-    host: *mut u8,
-    bytes: u64,
-) -> i32 {
-    let l = match Layout::new(e, entries) {
-        Ok(l) => l,
-        Err(e) => return e,
-    };
-    if host.is_null() || (host as usize) % 4 != 0 {
-        return INVALID;
-    }
-    if bytes < l.out.host_bytes {
-        return SPACE;
-    }
-    let ram = slice::from_raw_parts_mut(host.cast::<u32>(), l.out.host_bytes as usize / 4);
+/// Seed only the caller's charged host workspace. No raw pointer or callback.
+/// A short slice is refused before any word changes.
+pub fn seed_choice(e: u32, entries: u32, row_capacity: u32, ram: &mut [u32]) -> Result<(), i32> {
+    let l = Layout::new(e, entries)?;
+    let ram = ram.get_mut(..l.out.host_bytes as usize / 4).ok_or(SPACE)?;
     ram.fill(0);
     let mut set = |base: u64, index: u64, v: u32| {
         ram[base as usize / 4 + index as usize] = v;
@@ -241,15 +211,14 @@ pub unsafe extern "C" fn mos_flash_choice_seed(
         set(l.row_lut, n, u32::from(n <= u64::from(row_capacity)));
     }
     set(l.marker_lut, 1, 1);
-    0
+    Ok(())
 }
-struct Composer<'a> {
+struct Composer<'a, 'emit> {
     input: &'a ChoiceInput,
     layout: Layout,
-    context: *mut c_void,
-    emit: Emit,
+    emit: &'emit mut dyn FnMut(&ChoiceOp) -> Result<(), i32>,
 }
-impl Composer<'_> {
+impl Composer<'_, '_> {
     fn h(&self, at: u64) -> u64 {
         self.input.host + at
     }
@@ -281,12 +250,7 @@ impl Composer<'_> {
             op.args[at..at + width as usize].copy_from_slice(&arg.to_le_bytes()[..width as usize]);
             op.used += width;
         }
-        let rc = unsafe { (self.emit)(self.context, &op) };
-        if rc == 0 {
-            Ok(())
-        } else {
-            Err(rc)
-        }
+        (self.emit)(&op)
     }
     fn op(
         &mut self,
@@ -485,20 +449,13 @@ impl Composer<'_> {
         self.copy(flags + u64::from(e) * 4, streamed + 4, 1)
     }
 }
-#[no_mangle]
-pub unsafe extern "C" fn mos_flash_choice_compose(
-    input: *const ChoiceInput,
-    context: *mut c_void,
-    emit: Option<Emit>,
-) -> i32 {
-    if input.is_null() || emit.is_none() {
-        return INVALID;
-    }
-    let input = &*input;
-    let layout = match Layout::new(input.experts, input.entries) {
-        Ok(l) => l,
-        Err(e) => return e,
-    };
+/// Emit the complete original device choice recipe into private staging.
+/// A sink error aborts the recipe; no device post or owner loop runs here.
+pub fn compose_choice(
+    input: &ChoiceInput,
+    mut emit: impl FnMut(&ChoiceOp) -> Result<(), i32>,
+) -> Result<(), i32> {
+    let layout = Layout::new(input.experts, input.entries)?;
     if input.cpu_patches > input.experts
         || input.gpu_patches > input.experts
         || input.host % 16 != 0
@@ -510,19 +467,14 @@ pub unsafe extern "C" fn mos_flash_choice_compose(
         || input.host.checked_add(layout.out.host_bytes).is_none()
         || input.device.checked_add(layout.out.device_bytes).is_none()
     {
-        return INVALID;
+        return Err(INVALID);
     }
-    match (Composer {
+    Composer {
         input,
         layout,
-        context,
-        emit: emit.unwrap(),
-    })
-    .compose()
-    {
-        Ok(()) => 0,
-        Err(e) => e,
+        emit: &mut emit,
     }
+    .compose()
 }
 #[cfg(test)]
 #[path = "decision_tests.rs"]
@@ -530,3 +482,5 @@ mod tests;
 
 #[path = "decision_rows.rs"]
 mod rows;
+
+pub use rows::{compose_rows, rows_layout, seed_rows, RowsInput, RowsLayout};

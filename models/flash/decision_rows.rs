@@ -112,38 +112,14 @@ impl Rows {
         })
     }
 }
-#[no_mangle]
-pub unsafe extern "C" fn mos_flash_rows_layout(e: u32, entries: u32, out: *mut RowsLayout) -> i32 {
-    if out.is_null() {
-        return INVALID;
-    }
-    match Rows::new(e, entries) {
-        Ok(r) => {
-            out.write(r.out);
-            0
-        }
-        Err(e) => e,
-    }
+pub fn rows_layout(e: u32, entries: u32) -> Result<RowsLayout, i32> {
+    Ok(Rows::new(e, entries)?.out)
 }
-#[no_mangle]
-pub unsafe extern "C" fn mos_flash_rows_seed(
-    e: u32,
-    entries: u32,
-    host: *mut u8,
-    bytes: u64,
-) -> i32 {
-    let r = match Rows::new(e, entries) {
-        Ok(r) => r,
-        Err(e) => return e,
-    };
-    if host.is_null() || (host as usize) % 4 != 0 {
-        return INVALID;
-    }
-    if bytes < r.out.host_bytes {
-        return SPACE;
-    }
-    let ram = slice::from_raw_parts_mut(host.cast::<u32>(), r.out.host_bytes as usize / 4);
-    let start = Layout::new(e, entries).unwrap().out.host_bytes as usize / 4;
+/// Preserve the preceding choice seed, then initialize only the Rows suffix.
+pub fn seed_rows(e: u32, entries: u32, ram: &mut [u32]) -> Result<(), i32> {
+    let r = Rows::new(e, entries)?;
+    let ram = ram.get_mut(..r.out.host_bytes as usize / 4).ok_or(SPACE)?;
+    let start = Layout::new(e, entries)?.out.host_bytes as usize / 4;
     ram[start..].fill(0);
     for i in 0..u64::from(e) {
         ram[r.out.tiers as usize / 4 + e as usize + i as usize] = 2;
@@ -155,9 +131,9 @@ pub unsafe extern "C" fn mos_flash_rows_seed(
     for group in 0..3 {
         ram[r.equal as usize / 4 + group * 4 + group] = 1;
     }
-    0
+    Ok(())
 }
-impl Composer<'_> {
+impl Composer<'_, '_> {
     fn rows_scan(&mut self, r: &Rows, e: u32) -> Result<(), i32> {
         self.op(
             1,
@@ -303,23 +279,13 @@ impl Composer<'_> {
         )
     }
 }
-#[no_mangle]
-pub unsafe extern "C" fn mos_flash_rows_compose(
-    input: *const ChoiceInput,
-    rows: *const RowsInput,
-    context: *mut c_void,
-    emit: Option<Emit>,
-) -> i32 {
-    if input.is_null() || rows.is_null() || emit.is_none() {
-        return INVALID;
-    }
-    let input = &*input;
-    let rows = &*rows;
-    let r = match Rows::new(input.experts, input.entries) {
-        Ok(r) => r,
-        Err(e) => return e,
-    };
-    let layout = Layout::new(input.experts, input.entries).unwrap();
+pub fn compose_rows(
+    input: &ChoiceInput,
+    rows: &RowsInput,
+    mut emit: impl FnMut(&ChoiceOp) -> Result<(), i32>,
+) -> Result<(), i32> {
+    let r = Rows::new(input.experts, input.entries)?;
+    let layout = Layout::new(input.experts, input.entries)?;
     if input.host == 0
         || input.host % 16 != 0
         || input.device == 0
@@ -339,17 +305,12 @@ pub unsafe extern "C" fn mos_flash_rows_compose(
             .iter()
             .any(|&p| p == 0 || p % 4 != 0)
     {
-        return INVALID;
+        return Err(INVALID);
     }
-    match (Composer {
+    Composer {
         input,
         layout,
-        context,
-        emit: emit.unwrap(),
-    })
-    .rows(&r, rows)
-    {
-        Ok(()) => 0,
-        Err(e) => e,
+        emit: &mut emit,
     }
+    .rows(&r, rows)
 }

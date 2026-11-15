@@ -140,15 +140,15 @@ impl Machine {
         }
     }
 }
-unsafe extern "C" fn emit(context: *mut c_void, op: *const ChoiceOp) -> i32 {
-    let m = &mut *context.cast::<Machine>();
+fn emit(m: &mut Machine, op: &ChoiceOp) -> Result<(), i32> {
     m.calls += 1;
     if m.calls == m.fail {
-        return -5;
+        return Err(-5);
     }
-    m.execute(&*op);
-    0
+    m.execute(op);
+    Ok(())
 }
+
 fn compare(counts: &[u32], placement: &[u32], take: impl Fn(u32) -> u32, row_cap: u32) -> Machine {
     let e = counts.len() as u32;
     let entries = counts.iter().copied().sum::<u32>().max(1);
@@ -160,18 +160,7 @@ fn compare(counts: &[u32], placement: &[u32], take: impl Fn(u32) -> u32, row_cap
         calls: 0,
         fail: 0,
     };
-    assert_eq!(
-        unsafe {
-            mos_flash_choice_seed(
-                e,
-                entries,
-                row_cap,
-                m.host.as_mut_ptr().cast(),
-                l.out.host_bytes,
-            )
-        },
-        0
-    );
+    seed_choice(e, entries, row_cap, &mut m.host).unwrap();
     for n in 0..=e {
         m.host[l.out.take as usize / 4 + n as usize] = take(n).min(e);
     }
@@ -196,10 +185,7 @@ fn compare(counts: &[u32], placement: &[u32], take: impl Fn(u32) -> u32, row_cap
         counts: COUNTS,
         roles: [0, 1, 2, 3, 4, 5, 6],
     };
-    assert_eq!(
-        unsafe { mos_flash_choice_compose(&input, (&mut m as *mut Machine).cast(), Some(emit)) },
-        0
-    );
+    assert_eq!(compose_choice(&input, |op| emit(&mut m, op)), Ok(()));
     let streamed = counts
         .iter()
         .zip(placement)
@@ -251,17 +237,9 @@ fn full_geometry_row_budget_and_policy_table() {
 }
 #[test]
 fn rejected_admission_and_emitter_failure() {
-    let mut out = ChoiceLayout::default();
-    assert_eq!(
-        unsafe { mos_flash_choice_layout(1024, 1, &mut out) },
-        INVALID
-    );
-    assert_eq!(out, ChoiceLayout::default());
+    assert_eq!(choice_layout(1024, 1), Err(INVALID));
     let mut tiny = [17u32; 16];
-    assert_eq!(
-        unsafe { mos_flash_choice_seed(512, 1280, 1536, tiny.as_mut_ptr().cast(), 64) },
-        SPACE
-    );
+    assert_eq!(seed_choice(512, 1280, 1536, &mut tiny), Err(SPACE));
     assert_eq!(tiny, [17; 16]);
     let mut m = compare(&[1; 32], &[1; 32], |n| n / 2, 1536);
     m.calls = 0;
@@ -276,10 +254,7 @@ fn rejected_admission_and_emitter_failure() {
         counts: COUNTS,
         roles: [0, 1, 2, 3, 4, 5, 6],
     };
-    assert_eq!(
-        unsafe { mos_flash_choice_compose(&input, (&mut m as *mut Machine).cast(), Some(emit)) },
-        -5
-    );
+    assert_eq!(compose_choice(&input, |op| emit(&mut m, op)), Err(-5));
     assert_eq!(m.calls, 7);
 }
 
@@ -295,8 +270,7 @@ fn compare_rows(
     let entries = counts.iter().sum::<u32>().max(1);
     let mut m = compare(counts, placement, take, 1536);
     let cl = Layout::new(e, entries).unwrap();
-    let mut layout = RowsLayout::default();
-    assert_eq!(unsafe { mos_flash_rows_layout(e, entries, &mut layout) }, 0);
+    let layout = rows_layout(e, entries).unwrap();
     m.host.resize(
         layout.host_bytes as usize / 4 + entries as usize * 2 + 16,
         77,
@@ -305,10 +279,7 @@ fn compare_rows(
         layout.device_bytes as usize / 4 + entries as usize + e as usize + 1,
         99,
     );
-    assert_eq!(
-        unsafe { mos_flash_rows_seed(e, entries, m.host.as_mut_ptr().cast(), layout.host_bytes) },
-        0
-    );
+    seed_rows(e, entries, &mut m.host).unwrap();
     for expert in 0..e as usize {
         m.host[layout.tiers as usize / 4 + expert] = if prefix && placement[expert] == 0 {
             0
@@ -366,12 +337,7 @@ fn compare_rows(
         place_role: 7,
         choice: u32::from(sharing),
     };
-    assert_eq!(
-        unsafe {
-            mos_flash_rows_compose(&input, &rows, (&mut m as *mut Machine).cast(), Some(emit))
-        },
-        0
-    );
+    assert_eq!(compose_rows(&input, &rows, |op| emit(&mut m, op)), Ok(()));
     let mut expected: Vec<_> = (0..e as usize).filter(|&i| counts[i] != 0).collect();
     let group = |i: usize| {
         if flags[i] != 0 {
@@ -428,12 +394,7 @@ fn compare_rows(
     let calls = m.calls;
     m.calls = 0;
     m.fail = 7;
-    assert_eq!(
-        unsafe {
-            mos_flash_rows_compose(&input, &rows, (&mut m as *mut Machine).cast(), Some(emit))
-        },
-        -5
-    );
+    assert_eq!(compose_rows(&input, &rows, |op| emit(&mut m, op)), Err(-5));
     assert_eq!(m.calls, 7);
     assert!(calls > 70);
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Flash architecture metadata. Device modules are opaque original bytes.
-mod decision;
+pub mod decision;
 mod prompt;
 pub use prompt::{Prompt,PromptEntry,PromptMmq,PromptModule};
 
