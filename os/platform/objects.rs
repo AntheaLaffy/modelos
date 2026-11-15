@@ -237,9 +237,10 @@ impl RamBuffer {
 }
 
 /// The three names the registry declares. The lib build's tests supply their
-/// own ports, so these are the kernel's.
-#[cfg(feature = "kernel")]
-mod ports {
+/// own ports, so these are the kernel's: a `--features kernel` test build
+/// would otherwise define each twice.
+#[cfg(all(feature = "kernel", not(test)))]
+pub(crate) mod ports {
     use super::*;
     /// `mos_role_ram_alloc`.
     ///

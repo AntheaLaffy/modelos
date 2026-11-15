@@ -22,7 +22,9 @@ pub mod pci;
 /// GDT, IDT, local APIC and the AP startup sequence.
 pub mod processor;
 /// The C library surface a `std` staticlib names, at plain `extern "C"` names.
-#[cfg(feature = "kernel")]
+/// A host test build links the real library, so these are the kernel's alone:
+/// defining them there would collide with it (`rust_eh_personality` first).
+#[cfg(all(feature = "kernel", not(test)))]
 pub mod support;
 /// The `mos_text_*` component the serving stage tokenizes and frames with.
 /// Only the kernel build links it; the lib build's text lives in the host

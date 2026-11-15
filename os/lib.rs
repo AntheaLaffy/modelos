@@ -26,7 +26,7 @@ pub mod gpu;
 /// envelope supplies both halves: `role_puts` writes to the serial line and
 /// `role_halt` stops with interrupts off. Nothing unwinds, because there is no
 /// unwinder in the archive and no thread to unwind to.
-#[cfg(feature = "kernel")]
+#[cfg(all(feature = "kernel", not(test)))]
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
     extern "C" {
