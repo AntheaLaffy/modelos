@@ -2,7 +2,7 @@
 //! Fresh CPU TensorIterator operands for the unchanged original PyTorch copy.
 //! No device instructions. OffsetCalculator<2,uint32_t> uses MAX_DIMS=25;
 //! get() stops at dims, so only its four initialized dimensions are meaningful.
-use crate::gpu::{Error, Result};
+use crate::models::qwen3::native::{Error, Result};
 pub const CUBIN_ORIGIN: &str = "vllm032-r8/module-326-31.cubin";
 pub const ENTRY: &str = "_ZN2at6native18elementwise_kernelILi128ELi4EZNS0_22gpu_kernel_impl_nocastIZZZNS0_23direct_copy_kernel_cudaERNS_18TensorIteratorBaseEENKUlvE1_clEvENKUlvE10_clEvEUlN3c108BFloat16EE_EEvS4_RKT_EUliE_EEviT1_";
 #[derive(Clone, Copy)]

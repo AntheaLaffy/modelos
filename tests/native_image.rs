@@ -3,7 +3,7 @@
 //! their header/directory are read; GPU mappings below are CPU fixture values.
 #[path = "../os/mem/identity.rs"] mod memory;
 #[path = "../os/dev/gpu/mapping.rs"] pub mod mapping;
-mod gpu { pub mod device { pub use crate::mapping; } }
+mod gpu { pub use crate::mapping; }
 #[path = "../os/image/mod.rs"] mod image;
 #[path = "../models/qwen3/mod.rs"] mod qwen3;
 use std::{fs::File, io::{Read, Seek, SeekFrom}};

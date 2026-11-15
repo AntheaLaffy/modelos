@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Source-composed cross entropy derivative. All three kernels are unmodified
 //! TorchInductor programs; bindings are this Step's leased objects, not capture.
-use crate::gpu::{model::{Kernel, Role}, Error, Result};
+use crate::models::qwen3::native::{model::{Kernel, Role}, Error, Result};
 #[repr(C)]
 pub struct LossGradient {
     pub logits: u64,

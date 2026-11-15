@@ -2,7 +2,7 @@
 //! Source-defined PyTorch embedding, BF16->FP32 copy and ArgMaxOps<float>.
 //! TensorInfo/OffsetCalculator/ReduceConfig layouts come from engine headers;
 //! no captured stack objects or pointer-bearing parameter templates are used.
-use crate::gpu::{Error, Result};
+use crate::models::qwen3::native::{Error, Result};
 pub const EMBEDDING: u32 = 0;
 pub const CAST_LOGITS: u32 = 1;
 pub const ARGMAX: u32 = 2;

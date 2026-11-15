@@ -2,7 +2,7 @@
 //! Ordinary cuBLAS BF16 GEMV, scalar host mode, one live input vector.
 //! Strided-batched tensor descriptors are constructed from current bindings;
 //! no device addresses or launch records are inputs to this source factory.
-use crate::gpu::{Error, Result};
+use crate::models::qwen3::native::{Error, Result};
 #[repr(C)]
 pub struct Gemv {
     pub columns: u32,

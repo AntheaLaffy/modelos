@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Owner-bound Qwen3-8B linear lowering to unchanged vLLM 0.32 entries.
 //! Fresh row counts use original predicated GEMM entries. No device code.
-use crate::gpu::{
+use crate::models::qwen3::native::{
     gemm::WmmaGemm,
     gemv::Gemv,
     tensor_gemm::{TensorMatrix, Variant},

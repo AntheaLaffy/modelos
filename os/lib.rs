@@ -15,7 +15,7 @@ pub mod mailbox;
 pub mod training;
 #[path = "../models/mod.rs"]
 pub mod models;
-#[path = "../serve/gpu-native/src/native.rs"]
+#[path = "dev/gpu/mod.rs"]
 pub mod gpu;
 #[cfg(feature = "kernel")]
 #[panic_handler]

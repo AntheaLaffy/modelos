@@ -20,3 +20,9 @@ pub use error::{Error, Result};
 pub mod cubin;
 pub mod entry;
 pub mod program;
+
+pub use cubin::{Cubin, Kernel, Parameter, Section};
+pub use crate::memory::state;
+pub use checkpoint as checkpoint_copy;
+pub use waits as wait_chain;
+pub mod state_owner;

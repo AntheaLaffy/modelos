@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Source CUTLASS tensor-op Params for ordinary cuBLAS BF16 linears.
 //! UniversalParamsBase and iterator constructors define every live field.
-use crate::gpu::{Error, Result};
+use crate::models::qwen3::native::{Error, Result};
 #[repr(u32)]
 #[derive(Clone, Copy)]
 pub enum Kind {

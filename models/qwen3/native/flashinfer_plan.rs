@@ -6,7 +6,7 @@
 //! scheduling operations over this Step's live lengths, not GPU math kernels.
 //! The caller supplies the admitted kernel's resource budget. No device
 //! address, recorded plan, allocation or launch is consumed or published.
-use crate::gpu::{Error, Result};
+use crate::models::qwen3::native::{Error, Result};
 
 /// Capacity of this planner's owned per-Request tables.
 pub const MAX_REQUESTS: usize = 128;
@@ -153,7 +153,7 @@ pub struct Plan {
 }
 
 fn allocate(cursor: &mut usize, bytes: usize, alignment: usize) -> Result<u64> {
-    let offset = crate::gpu::align(*cursor, alignment)?;
+    let offset = crate::models::qwen3::native::align(*cursor, alignment)?;
     *cursor = offset.checked_add(bytes).ok_or(Error::Bounds)?;
     Ok(offset as u64)
 }

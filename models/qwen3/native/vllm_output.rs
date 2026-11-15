@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! CPU composition of original LM-head, PyTorch cast/reduction and counter copy.
 //! No GPU implementation or launch, no authored BF16 argmax replacement.
-use crate::gpu::{copy::CounterCopy,tensor::{TensorKernel,CAST_LOGITS,ARGMAX},
+use crate::models::qwen3::native::{copy::CounterCopy,tensor::{TensorKernel,CAST_LOGITS,ARGMAX},
     vllm_forward::Forward,vllm_linear::{Dimensions,Linear,Stage},vllm_stage::Call,Error,Result};
 pub const CAST_ORIGIN:&str="compose-20261103/module-203-31.cubin";
 pub const CAST_ENTRY:&str="_ZN2at6native27unrolled_elementwise_kernelIZZZNS0_23direct_copy_kernel_cudaERNS_18TensorIteratorBaseEENKUlvE1_clEvENKUlvE5_clEvEUlfE_St5arrayIPcLm2EELi4E23TrivialOffsetCalculatorILi1EjESB_NS0_6memory12LoadWithCastILi1EEENSC_13StoreWithCastILi1EEEEEviT_T0_T2_T3_T4_T5_";
@@ -129,7 +129,7 @@ impl PackedStep<'_,'_> {
     }
     pub fn build(&self,mut sink:impl FnMut(Call<'_>)->Result<()>)->Result<u64> {
         if self.forward.layers.iter().any(|l|l.attention.shape!=
-            crate::gpu::vllm_attention::Shape::PackedPrefill{tokens_per_sequence:self.tokens_per_sequence}) {
+            crate::models::qwen3::native::vllm_attention::Shape::PackedPrefill{tokens_per_sequence:self.tokens_per_sequence}) {
             return Err(Error::Invalid);
         }
         if self.forward.dimensions!=self.output.dimensions{return Err(Error::Invalid);}
