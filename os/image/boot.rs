@@ -318,11 +318,19 @@ impl<'a> BootCatalogue<'a> {
             source: RamSource::Segment(segment),
         })
     }
+    /// The selected default Image's original tokenizer payload. Its logical
+    /// bytes are readable only after the System initialization has sealed.
+    pub fn tokenizer(&self) -> Result<Segment, i32> {
+        self.internal(1)
+    }
     /// Unique original internal bootstrap Program; no fixed PA or source name.
     pub fn bootstrap(&self) -> Result<Segment, i32> {
+        self.internal(4)
+    }
+    fn internal(&self, kind: u32) -> Result<Segment, i32> {
         let mut rows = (0..self.segments)
             .map(|i| self.segment(i).unwrap())
-            .filter(|s| s.kind == 4 && s.device == 0);
+            .filter(|s| s.kind == kind && s.device == 0);
         let segment = rows.next().ok_or(-22)?;
         if rows.next().is_some() {
             return Err(-22);

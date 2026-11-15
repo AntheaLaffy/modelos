@@ -177,6 +177,9 @@ mod kernel_entry {
         let mut native_channels = None;
         let mut native_image = None;
         let mut native_image_done = false;
+        // Borrow only the sealed original System payload; Restore retains
+        // its same Scope/Object pins through the serving lifetime.
+        let mut native_tokenizer: Option<&'static [u8]> = None;
         let mut native_body = None;
         let mut native_body_done = false;
         let mut native_upload = None;
@@ -300,6 +303,7 @@ mod kernel_entry {
                             // the GPU. Its step id is the one the sealed
                             // payload owner leaves free.
                             let free_step = initialized.next_step_id();
+                            native_tokenizer = initialized.tokenizer().ok();
                             restore = Some(crate::platform::gpu::Restore::new(initialized));
                             match (&*system_ptr).catalogue().and_then(|c| c.model(0)) {
                                 Ok(source) => {
@@ -452,7 +456,8 @@ mod kernel_entry {
                             puts(c" directory_bytes=");
                             envelope::role_hex(image.header().unwrap().directory().bytes);
                             puts(c"; activation_pending\n");
-                            match image.take_parts() {
+                            match native_tokenizer.ok_or(crate::Error::State)
+                                .and_then(|text| image.take_parts(text)) {
                                 Ok(parts) => {
                                     puts(c"ROLE_NATIVE_INSTANCE registered id=");
                                     envelope::role_hex(parts.instance);

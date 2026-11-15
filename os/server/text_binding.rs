@@ -199,15 +199,22 @@ mod heap {
         unsafe {
             *core::ptr::addr_of_mut!(STORAGE) = Some(held);
         }
-        // The whole object is one free block.
-        // Safety: `base` is this object's own bytes and nothing else reads it
-        // between here and the first allocation.
-        unsafe {
-            base.cast::<Head>().write(Head {
-                bytes: length - HEAD,
-                next_free: 0,
-            });
+        // Offset zero is the list's empty sentinel, so its first header must
+        // live at HEAD as well. Reserving a sentinel header keeps every live
+        // and free block representable by the same offsets.
+        unsafe { initialize(base, length) }
+    }
+
+    /// Install the retained backing before any allocation or free can run.
+    /// The caller keeps this exclusive, aligned region alive through all uses.
+    unsafe fn initialize(base: *mut u8, length: usize) -> crate::Result<()> {
+        if base.is_null() || (base as usize) % ALIGN != 0 || length < 2 * HEAD + ALIGN {
+            return Err(crate::Error::Invalid);
         }
+        base.add(HEAD).cast::<Head>().write(Head {
+            bytes: length - 2 * HEAD,
+            next_free: 0,
+        });
         BASE.store(base as usize, Ordering::Release);
         BYTES.store(length, Ordering::Release);
         FIRST.store(HEAD, Ordering::Release);
@@ -346,6 +353,34 @@ mod heap {
                 // Safety: `previous` is a free block the list names.
                 unsafe { (*((base + previous) as *mut Head)).next_free = start };
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn first_allocation_split_and_coalesced_reuse_stay_in_retained_backing() {
+            #[repr(align(16))]
+            struct Backing([u8; 4096]);
+            let mut backing = Backing([0; 4096]);
+            unsafe { initialize(backing.0.as_mut_ptr(), backing.0.len()).unwrap(); }
+            let before = stats();
+            let first = allocate(Layout::from_size_align(80,16).unwrap());
+            let second = allocate(Layout::from_size_align(144,16).unwrap());
+            assert!(!first.is_null()); assert!(!second.is_null());
+            assert!(first as usize >= backing.0.as_ptr() as usize);
+            assert!((second as usize)+144 <= backing.0.as_ptr() as usize+4096);
+            unsafe { first.write_bytes(0x31,80);second.write_bytes(0x72,144); }
+            assert_eq!(unsafe { *first.add(79) },0x31);
+            release(first);release(second);
+            assert_eq!(stats(),before);
+            let all = allocate(Layout::from_size_align(before.1,16).unwrap());
+            assert!(!all.is_null());assert_eq!(stats().1,0);
+            release(all);assert_eq!(stats(),before);
+            // No test-owned backing can remain installed after its lifetime.
+            BASE.store(0,Ordering::Release);BYTES.store(0,Ordering::Release);
+            FIRST.store(0,Ordering::Release);
         }
     }
 

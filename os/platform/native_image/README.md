@@ -23,3 +23,8 @@ Real `native-resources-r4` confirms registration, original uploaded modules,
 local/KV initialization and coherent inputs. Actual `native-acceptance-r1` confirms the command binding. New automatic
 round data and model execution need their own actual guest receipt; CPU tests
 do not qualify them.
+
+Before handing its reader to Body, the selected default Image binds the sealed
+System tokenizer payload through the original text component, using its own
+Image key and name. JSON admission therefore uses the same tokenizer as token
+decoding. Missing or invalid text resources refuse activation.

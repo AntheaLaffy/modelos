@@ -19,3 +19,7 @@ Memory/direct-map/CPU visibility, original disk and Engine Step. Test the touche
 boot_memory/image_partition CPU subset plus kernel-feature build in the sole
 canonical target. Actual import, NVMe DMA/aliases, GPU restore and native model
 activation require guest first-use, not type checking or ELF symbol presence.
+
+The sealed `Initialized::tokenizer` view uses the same checked Object generation
+and Scope pin as the bootstrap Program. It excludes sector padding and is
+passed to the selected default Native Image, without another disk read.

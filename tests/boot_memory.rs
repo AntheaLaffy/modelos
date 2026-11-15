@@ -87,6 +87,11 @@ fn dynamic_original_extents_exceed_old_header_and_request_counts() {
     let scope = Scope::import(&mut m, c, &mut slots).ok().unwrap();
     assert_eq!(scope.len(), 515);
     assert!(scope.complete());
+    let text = scope.catalogue().tokenizer().unwrap();
+    assert_eq!(text.kind, 1);
+    assert_eq!(text.device, 0);
+    assert_eq!(text.bytes, 512);
+    assert_ne!(text, scope.catalogue().bootstrap().unwrap());
     assert_eq!(
         scope.descriptor(513).unwrap().source,
         BootRamSource::Segment(0)

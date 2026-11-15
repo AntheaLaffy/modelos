@@ -298,15 +298,21 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
     }
 }
 impl<'a, S: BlockQueue> Initialized<'a, S> {
-    /// Original initialized Program bytes, retained by the same external Scope.
+    /// Original initialized Program, retained by the same external Scope.
     pub fn program(&self) -> crate::gpu::Result<Program<'a>> {
-        let expected = self
-            .owner
-            .parts
-            .scope
-            .catalogue()
-            .bootstrap()
+        let expected = self.owner.parts.scope.catalogue().bootstrap()
             .map_err(|_| crate::gpu::Error::Invalid)?;
+        Program::parse(self.payload(expected)?)
+    }
+    /// Default selected Image's exact tokenizer bytes, after every original
+    /// disk Step and CRC. Sector padding is excluded; the same Scope retains
+    /// its Object generation and immutable pin through the text component.
+    pub fn tokenizer(&self) -> crate::gpu::Result<&'a [u8]> {
+        let expected = self.owner.parts.scope.catalogue().tokenizer()
+            .map_err(|_| crate::gpu::Error::Invalid)?;
+        self.payload(expected)
+    }
+    fn payload(&self, expected: crate::image::BootSegment) -> crate::gpu::Result<&'a [u8]> {
         let i = (0..self.owner.count)
             .find(|i| {
                 self.owner
@@ -329,7 +335,7 @@ impl<'a, S: BlockQueue> Initialized<'a, S> {
         let bytes = unsafe {
             core::slice::from_raw_parts(cells.as_ptr().cast::<u8>(), expected.bytes as usize)
         };
-        Program::parse(bytes)
+        Ok(bytes)
     }
     /// Same arena aliases. Immutable payloads never become writable RAM ports.
     pub fn ram(&self) -> &'a [Ram<'a>] {

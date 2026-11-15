@@ -367,7 +367,7 @@ impl NativeImage {
     /// Pass the original reader/namespace on to body activation exactly once.
     /// Its original pinned frame survives even on drop/refusal; no new open,
     /// namespace alias, source copy, decoder or queue is constructed.
-    pub fn take_parts(&mut self) -> Result<Parts> {
+    pub fn take_parts(&mut self, tokenizer: &[u8]) -> Result<Parts> {
         self.directory()?;
         let state = unsafe { &mut *self.state };
         if state.phase != Phase::Done || self.step.is_some() {
@@ -382,6 +382,22 @@ impl NativeImage {
                 let envelope = directory.envelope().map_err(|_| Error::Invalid)?;
                 let name = directory.name().map_err(|_| Error::Invalid)?;
                 let weights = state.header.ok_or(Error::State)?.weights().bytes;
+                // The System's kind1 payload belongs to its selected default
+                // Image. It has already crossed its actual disk fence/CRC;
+                // bind the existing text component to this SAME Image key.
+                let binding = usize::try_from(directory.metadata().key)
+                    .map_err(|_| Error::Invalid)?;
+                crate::server::text_binding::reserve_heap()?;
+                crate::server::text_binding::init(tokenizer,
+                    crate::server::stage::MIN_CONNECTIONS, binding, name)?;
+                // Safety: serialized boot owner; all strings are static.
+                unsafe {
+                    crate::platform::envelope::write_str(c"ROLE_NATIVE_TEXT ready binding=".as_ptr().cast());
+                    crate::platform::envelope::role_hex(binding as u64);
+                    crate::platform::envelope::write_str(c" bytes=".as_ptr().cast());
+                    crate::platform::envelope::role_hex(tokenizer.len() as u64);
+                    crate::platform::envelope::write_str(c"; model_execution_pending\n".as_ptr().cast());
+                }
                 // A single first request uses the original round-robin policy.
                 // Frozen benchmark settings are independent and unchanged.
                 let id = unsafe {

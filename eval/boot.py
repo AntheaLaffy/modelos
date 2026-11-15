@@ -55,7 +55,7 @@ MODES = {
 # request instead of ending at control-plane readiness.
 MODES['native-request'] = dict(MODES['gpu-bootstrap'], native_request=True,
     boundary='Actual0.6B original128/128 HTTP request and exact reference IDs/text; no performance or8B/Flash claim',
-    requires=MODES['gpu-bootstrap']['requires']+('ROLE_NATIVE_ROUNDS work_data_ready',))
+    requires=MODES['gpu-bootstrap']['requires']+('ROLE_NATIVE_TEXT ready binding=', 'ROLE_NATIVE_ROUNDS work_data_ready'))
 
 # A mode's own failure markers: reaching one ends its wait at once rather than
 # at the deadline, so the failing phase is what the receipt records.
