@@ -842,3 +842,48 @@ Next entry resource factory uses this existing async DiskDevice/Step path,
 not a second synchronous bulk-copy loop. Header/metadata allocation, read-only
 system disk identity, payload CRC/coherent aliases, actual PCI/MMIO attributes
 and wall-clock provider plus real entry caller still need implementation.
+
+
+Codex GPU resource/clock boundary, 2026-11-15 UTC
+------------------------------------------------
+First actual guest checks remain 0. Adopt current todo: flash owns first serial
+boot/HTTP; codex owns actual GPU BAR claim and NativeAcceptance resources. No
+breadth past one 0.6B request, and no frozen disk/benchmark settings change.
+Model disks keep their current virtio attachments; NVMe remains MOSGPU01 system
+disk. One model reader must read those actual devices, not reinterpret MOSGPU01
+as MOSNAT01. Header lengths are declared, not an 8192-byte catalog guess.
+
+r24 consumed: original RAM owner/pin4 PASS plus kernel-feature check. Shared
+partial object9966040/archive2800396/undefined19 and all8 related MMIO/NIC/NVMe/
+objects/processor/envelope source files matched the actual93b100+19960B tracked
+patch+support.rs receipt exactly. This is not a physical MMIO/IPI/boot result.
+
+New sole kernels/capture/native.prepare_program replaces deleted native_boot.py
+and unused direct raw-replay builder. Op33 carries typed identity from existing
+unchanged parameters and original PCI BDF; NativeContext stays288B. Program's
+one access visitor serves both Executor admission and hardware::Plan. Actual
+Claim reads PCI identity/header, disables decode/master, probes real BARs while
+skipping64-bit high halves, maps only required UC windows using shared MMIO's
+same charged owner/allcore fence, then verifies actual command readback. No
+Drop releases/reset/free; any partial failure returns original owner/mappings.
+Pci::Write issues exact1/2/4-byte config cycles; command16 avoids W1C status RMW.
+
+One checked ACPI walker now serves MADT and FADT. Clock::Rtc uses actual declared
+century/RTC flags and bounded CMOS stable-second/UIP reads. Missing/uncertain
+hardware refuses use; Busy retries original Executor before timer publication.
+Hardware resolution1second, no nanosecond-accuracy/captured-epoch/uptime claim.
+
+Focused current CPU checks: Python publication/emission4 PASS0.007s, original
+bootstrap plus new facts2 total9 PASS0.25s, PCI cycle2 PASS0.00s, clock calendar2
+PASS0.00s, ACPI checksum2 PASS0.00s, new Executor clock Busy1 PASS0.05s; total20.
+Final kernel-feature check PASS1.16s. Early GPU Error::Stale compile failure,
+fixture assuming doorbell in BAR4 (actual original doorbell is BAR0), private
+MMIO module reference and wrong TSC getter name were fixed; raw logs retained.
+All CPU alias/MMIO/PCI/DMA behavior in fixtures remains explicitly simulated.
+
+Actual entry import/async payload Move+CRC/RAM aliases, live bootstrap Step,
+Native module/weights/KV/MMU initialization and SAME Instance Binding caller
+are still unfinished. Do not label Claim/Clock symbols as completed entry or
+GPU readiness. ONE changed full canonical build now prepares the actual named
+op33 input plus kernel, to be shared by flash's first serial boot. No duplicate
+GPU, healthy serving run or physical replay is launched by codex.
