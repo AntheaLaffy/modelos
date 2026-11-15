@@ -22,8 +22,10 @@ pub use inputs::{InputSlot, Inputs};
 mod native_inputs;
 pub use native_inputs::NativeInputs;
 
-/// Original architecture data for ONE current round. Its producer must prepare
-/// actual input/KV metadata before queueing; the compiler rechecks the exact Work.
+/// Original architecture data for ONE current round. The owner prepares actual
+/// operands and KV reservations; native token/causal payload is written from
+/// owned prompts on submit. Other variants require their fenced metadata.
+/// The compiler rechecks exact normalized Work.
 /// These descriptors are not cached Steps, precompiled shapes or callbacks.
 #[derive(Clone, Copy)]
 pub enum Plan<'a> {
@@ -323,10 +325,11 @@ impl<'a> Native<'a> {
         self.compiler.model.facts().family == 0
     }
     /// # Safety
-    /// Exact tokens, causal positions/KV metadata and all argument targets are
-    /// initialized and visible at their actual mappings. No writer or move may
-    /// invalidate them through the next accepted round. This queues data only;
-    /// original sealed model builders remain the only Program emitters.
+    /// All model operands, KV reservations and existing KV state are real,
+    /// initialized and fenced. NativeInputs prepares native token/causal bytes
+    /// on submit; Vllm currently requires those metadata targets preinitialized.
+    /// No writer/move may invalidate any target through accepted round drainage.
+    /// This queues data only; original builders remain the Program emitters.
     pub(crate) unsafe fn queue(&mut self, round: Round<'a>) -> Result<()> {
         if self.current.is_some() || self.device.in_flight() != 0 || self.compiler.queued.is_some()
         {

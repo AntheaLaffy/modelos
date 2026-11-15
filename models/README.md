@@ -135,3 +135,12 @@ binding now invokes the original per-Work builders on submit, then uses the
 same native Step/Channel and coherent result retirement. Its real boot
 activation and automatic input/KV metadata producer are still required;
 Flash's complete prompt assembly remains unfinished.
+
+Native model submit now generates original 0.6B token/position/causal metadata
+from reserve-owned prompts and existing generation-matched Memory KV token
+reservations. It binds the actual coherent input Mapping and original sampler
+counter-reset source before invoking the same Program compiler. This neither
+allocates/initializes KV nor publishes Commit. CPU inspection of the original
+embedding's actual CB0 confirms consumption of this buffer; physical aliases,
+initialization, math and releases still need device receipts. The 8B variant's
+existing paged serializer still needs automatic owner adoption.
