@@ -8,6 +8,15 @@ extern "C" {
     fn mos_role_object_free(id:ObjectId)->i32;
     fn mos_owner_ram_address(id:ObjectId, bytes:u64)->*mut core::ffi::c_void;
 }
+// The original ABI returns a PHYSICAL address. Production writes require the
+// validated direct-map CPU alias. Host fixtures supply real Box aliases via
+// their existing mock port; that seam never adds a kernel identity mapping.
+unsafe fn cpu_address(id:ObjectId,bytes:u64)->*mut u8{
+    #[cfg(feature="kernel")]
+    {crate::platform::objects::ram_cpu_address(id,bytes)}
+    #[cfg(not(feature="kernel"))]
+    {mos_owner_ram_address(id,bytes).cast()}
+}
 struct Entry {
     owner: ObjectId,
     workspace_owner:ObjectId,
@@ -75,7 +84,7 @@ unsafe fn workspace(entry:*mut Entry,image:&Image)->Result<InstanceWorkspace> {
     // Publish ownership before inspecting the address. Failed admission still
     // has the original registry Entry, never an unreachable accepted Object.
     (*entry).workspace_owner=id;(*entry).workspace_bytes=layout.bytes as u64;
-    let raw=mos_owner_ram_address(id,layout.bytes as u64).cast::<u8>();
+    let raw=cpu_address(id,layout.bytes as u64);
     InstanceWorkspace::bind(image,raw,layout.bytes)
 }
 unsafe fn free_workspace(p:*mut Entry)->Result<()> {
@@ -89,7 +98,7 @@ pub unsafe fn prepare(image_hint:u64, policy:Policy,
     let id=(*addr_of!(NEXT)).checked_add(1).ok_or(Error::Capacity)?;
     let mut owner=ObjectId{namespace:0,slot:0,generation:0};
     checked(mos_role_ram_alloc(4,size_of::<Entry>() as u64,align_of::<Entry>() as u64,&mut owner))?;
-    let p=mos_owner_ram_address(owner,size_of::<Entry>() as u64).cast::<Entry>();
+    let p=cpu_address(owner,size_of::<Entry>() as u64).cast::<Entry>();
     if p.is_null() {let _=mos_role_object_free(owner);return Err(Error::Engine);}
     addr_of_mut!((*p).owner).write(owner);addr_of_mut!((*p).id).write(id);
     addr_of_mut!((*p).workspace_owner).write(ObjectId{namespace:0,slot:0,generation:0});

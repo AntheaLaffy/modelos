@@ -67,3 +67,8 @@ zero-on-success convention. A successful poll always reaches the existing
 server accept/read/control-reply pass, including when the connection table is
 empty. It does not claim that a frame or model token was produced. Physical
 HTTP first use is checked by the focused `./modelos test boot` diagnostic.
+
+The original RAM address ABI remains a physical-address observation for DMA
+and debugger clients. Registry CPU writes use ram_cpu_address, which validates
+the same current RAM Object and resolves its actual kernel direct-map alias.
+Returning a physical scalar does not grant a CPU-dereferenceable pointer.

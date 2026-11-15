@@ -114,6 +114,22 @@ pub unsafe fn ram_address(id: ObjectId, need: u64) -> *mut u8 {
     }
 }
 
+/// Current RAM Object's actual CPU direct-map alias, after the same identity,
+/// tier and extent validation as ram_address. The physical getter remains
+/// physical for DMA/debugger callers; the two address domains are distinct.
+/// # Safety
+/// One owner core after the real kernel direct map is installed. The Object
+/// must remain allocated and its CPU access exclusive through every reader.
+pub unsafe fn ram_cpu_address(id: ObjectId, need: u64) -> *mut u8 {
+    let physical = ram_address(id, need) as u64;
+    if physical == 0 {
+        return core::ptr::null_mut();
+    }
+    crate::platform::entry::zero_page::DIRECT
+        .checked_add(physical)
+        .map_or(core::ptr::null_mut(), |address| address as *mut u8)
+}
+
 /// Release one object's extent.
 ///
 /// # Safety
@@ -175,7 +191,7 @@ impl RamBuffer {
                     address: o.location.address,
                     bytes: o.bytes,
                 },
-                cpu: (0xffff_8880_0000_0000 + o.location.address) as *mut u8,
+                cpu: (crate::platform::entry::zero_page::DIRECT + o.location.address) as *mut u8,
             })
         })
     }
@@ -334,12 +350,18 @@ mod tests {
             let second = ram_alloc(0, 256, 64).expect("a tensor fits");
             let at = ram_address(first, 4096);
             assert!(!at.is_null());
+            assert_eq!(
+                ram_cpu_address(first, 4096) as u64,
+                crate::platform::entry::zero_page::DIRECT + at as u64
+            );
+            assert!(ram_cpu_address(second, 4096).is_null());
             // An object of 256 bytes is not a 4096-byte one: the address
             // port answers only for what the object actually owns.
             assert!(ram_address(second, 4096).is_null());
             assert!(ram_address(first, 0).is_null(), "no need is no claim");
             object_free(first).unwrap();
             assert!(ram_address(first, 4096).is_null(), "a freed id is gone");
+            assert!(ram_cpu_address(first, 4096).is_null());
             object_free(second).unwrap();
             // Freeing twice is stale, not a second release of the extent.
             assert_eq!(object_free(second), Err(Error::Stale));
