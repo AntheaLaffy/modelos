@@ -13,7 +13,7 @@
 //! Nothing here allocates, reads a host clock or sleeps; `now` is passed in so
 //! a step is a function of its state and the round's timestamp.
 
-use super::http::Route;
+use crate::server::http::Route;
 use crate::objects::{Admission, Event, Handle, Instance};
 
 /// Requests one connection may pipeline in one body.
@@ -257,5 +257,5 @@ pub fn frames(budget: u32) -> u32 {
 }
 
 #[cfg(test)]
-#[path = "owner_tests.rs"]
+#[path = "sched_tests.rs"]
 mod tests;

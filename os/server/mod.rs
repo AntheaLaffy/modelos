@@ -6,7 +6,6 @@ pub mod body;
 pub mod cycle;
 pub mod event;
 pub mod http;
-pub mod owner;
 
 #[cfg(test)]
 #[path = "http_tests.rs"]
