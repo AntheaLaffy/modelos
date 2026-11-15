@@ -138,6 +138,12 @@ impl<'a> Mmio<'a> {
         }
         Ok(Self { words })
     }
+    pub(super) fn cpu_range(&self) -> (usize, usize) {
+        (
+            self.words.as_ptr() as usize,
+            core::mem::size_of_val(self.words),
+        )
+    }
     fn at(&self, offset: u64) -> Result<*mut u32> {
         let i = usize::try_from(offset).map_err(|_| Error::Bounds)?;
         if i & 3 != 0 {

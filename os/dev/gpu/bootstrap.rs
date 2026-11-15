@@ -293,6 +293,42 @@ impl<'a> Ram<'a> {
         }
         Ok(())
     }
+    // Reborrow the SAME original pin for the sole serialized GSP transport.
+    // This cannot outlive the retained RAM owner or introduce another writer.
+    pub(super) fn reborrow(&self) -> Ram<'_> {
+        Ram {
+            _lease: self._lease,
+            physical: self.physical,
+            cpu: self.cpu,
+            object: self.object,
+        }
+    }
+    pub(super) fn cpu_range(&self) -> (usize, usize) {
+        (self.cpu.as_ptr() as usize, self.cpu.len())
+    }
+    pub(super) fn flush_bytes(&self, offset: usize, bytes: usize) -> Result<()> {
+        let end = offset
+            .checked_add(bytes)
+            .filter(|end| *end <= self.cpu.len())
+            .ok_or(Error::Bounds)?;
+        #[cfg(target_arch = "x86_64")]
+        {
+            let start = self.cpu.as_ptr() as usize + offset;
+            let stop = self.cpu.as_ptr() as usize + end;
+            for at in (start & !63..stop).step_by(64) {
+                unsafe {
+                    core::arch::x86_64::_mm_clflush(at as *const u8);
+                }
+            }
+            core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            let _ = end;
+            Err(Error::Unsupported)
+        }
+    }
     /// The exact same parent Object generation, not an address-derived ID.
     pub fn object(&self) -> ObjectId {
         self.object
@@ -469,3 +505,6 @@ impl<'a> Contexts<'a> {
 pub mod domain;
 /// Bounded original bootstrap execution on the existing Engine Step.
 pub mod execution;
+
+/// Retained actual RAM/BAR ports and the same live GSP ring.
+pub mod ports;

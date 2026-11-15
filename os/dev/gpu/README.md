@@ -89,3 +89,14 @@ resources until actual reset. There is no bootstrap owner loop or recorded RX
 injection. The unsafe Hardware port requires real owned RAM, BAR/PCI/coherence,
 wall clock and the one GSP Queue; concrete platform construction and entry
 invocation remain incomplete. Scoped CPU fixtures cannot qualify physical boot.
+
+`bootstrap::ports::Mapped` supplies actual volatile RAM/BAR access, bounded
+cache publication and the same live GSP Queue to the executor. BAR aliases and
+RAM pins are retained, overlap/generation identities admitted, and no live GSP
+ring may be overwritten by a later raw store. PCI configuration and real-time
+clock remain explicit unsafe platform providers; no no-op defaults exist.
+Bootstrap and the existing post-boot MMU now share ONE `aperture` implementation
+for PRAMIN selection, readback, partial byte access and write drainage. There
+is no second walker, allocator or VRAM copy transport. Entry still must import
+original memory, claim/map actual PCI resources and supply the clock/PCI ports;
+CPU tests do not qualify physical bootstrap or serving.

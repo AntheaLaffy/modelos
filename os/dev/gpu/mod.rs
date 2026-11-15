@@ -36,3 +36,6 @@ pub mod bootstrap;
 
 /// The retained GSP MCTP ring used by bootstrap and live firmware RPCs.
 pub mod gsp;
+
+// Shared physical VRAM window; neither a second page walker nor allocator.
+mod aperture;
