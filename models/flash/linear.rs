@@ -213,6 +213,10 @@ impl<'image> Model<'image> {
         .map_err(|_| gpu::Error::Invalid)?;
         let n = w.ne1.max(1);
         let k = w.ne0;
+        let weight_elements = u64::from(k)
+            .checked_mul(u64::from(n))
+            .ok_or(gpu::Error::Bounds)?;
+        let half_bytes = weight_elements.checked_mul(2).ok_or(gpu::Error::Bounds)?;
         let input_bytes = strided(p.rows, p.input_stride, k, 2)?;
         let output_bytes = strided(p.rows, p.output_stride, n, 4)?;
         if p.output.bytes() < output_bytes {
@@ -254,7 +258,7 @@ impl<'image> Model<'image> {
                     return Err(gpu::Error::Bounds);
                 }
                 check(high)?;
-                let weight = program::locate(operands, w.data, u64::from(k) * u64::from(n) * 2)?;
+                let weight = program::locate(operands, w.data, half_bytes)?;
                 check(weight)?;
                 if overlap(out, high) || overlap(out, weight) {
                     return Err(gpu::Error::Invalid);
@@ -299,7 +303,11 @@ impl<'image> Model<'image> {
                     return Err(gpu::Error::Invalid);
                 }
                 let stride = u64::from(k / block.elements) * u64::from(block.bytes);
-                let weight = program::locate(operands, w.native, stride * u64::from(n))?;
+                let weight = program::locate(
+                    operands,
+                    w.native,
+                    stride.checked_mul(u64::from(n)).ok_or(gpu::Error::Bounds)?,
+                )?;
                 check(weight)?;
                 if [input, weight]
                     .iter()

@@ -70,7 +70,9 @@ fn actual() {
     let mut owner = Owner::new();
     // Original MOSPRM01/v5 kernel catalogue indices, not model geometry.
     let roles = CHOICE_ROLES;
-    let indices = [64, 65, 66, 67, 68, 69, 70, 71];
+    let indices = [
+        44, 45, 46, 47, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71,
+    ];
     let (a, b) = prompt.symbol_modules();
     let mut modules = vec![a, b];
     for i in indices {
@@ -374,6 +376,135 @@ fn actual() {
             )
             .is_err());
         owner.unmap(alias);
+    }
+
+    // Qualified source tensor views, with emulated owner allocation/upload.
+    // No tensor payload is read or matrix arithmetic run in this CPU fixture.
+    use flash::linear::{Input, Projection, WeightId};
+    for (role, quantized) in [(1u32, false), (8u32, true)] {
+        let w = prompt.weights().tensor(0, role).unwrap();
+        let n = w.ne1.max(1);
+        let block = (0..prompt.weights().blocks())
+            .map(|i| prompt.weights().block(i).unwrap())
+            .find(|b| b.kind == w.kind);
+        let source = if quantized { w.native } else { w.data };
+        let source_bytes = if quantized {
+            let b = block.unwrap();
+            assert_eq!(w.ne0 % b.elements, 0);
+            u64::from(w.ne0 / b.elements) * u64::from(b.bytes) * u64::from(n)
+        } else {
+            u64::from(w.ne0) * u64::from(n) * 2
+        };
+        let base = source & !4095;
+        let weight = owner.map(base, source - base + source_bytes);
+        let matrix_elements = u64::from(w.ne0) * u64::from(n);
+        let data_map = owner.map(0xb000000000, 64 << 20);
+        let scratch = owner.map(0xc000000000, matrix_elements * 2);
+        let m = 8u32;
+        let input_bytes = u64::from(m) * u64::from(w.ne0) * 2;
+        let output_bytes = u64::from(m) * u64::from(n) * 4;
+        let high = MappedRange::new(&data_map, 0, input_bytes).unwrap();
+        let low = MappedRange::new(&data_map, (input_bytes + 255) & !255, input_bytes).unwrap();
+        let output_offset = ((input_bytes + 255) & !255) * 2;
+        let output = MappedRange::new(&data_map, output_offset, output_bytes).unwrap();
+        let input = if quantized {
+            Input::QuantizedF16 {
+                input: high,
+                scratch: MappedRange::new(&scratch, 0, matrix_elements * 2).unwrap(),
+            }
+        } else {
+            Input::Bf16 {
+                high,
+                low: Some(low),
+            }
+        };
+        let projection = Projection {
+            weight: WeightId::Layer { layer: 0, role },
+            rows: m,
+            input_stride: w.ne0,
+            output_stride: n,
+            input,
+            output,
+        };
+        let operands = [&weight, &data_map, &scratch];
+        let registry = Registry {
+            entries: &entries,
+            functions: &functions,
+        };
+        let key = Key {
+            program: 20,
+            segment: 0,
+            bindings: 7,
+        };
+        let compiled = model
+            .compile_projection(
+                &projection,
+                registry,
+                staging(&frame, &mut stage, &mut push, &signal, local),
+                key,
+                &work,
+                &operands,
+            )
+            .unwrap_or_else(|e| panic!("actual Flash weightrole{role}/kind{}: {e:?}", w.kind));
+        let record = compiled.recording();
+        assert_eq!(
+            (record.kernels, record.roots, record.copies, record.words),
+            (2, 1, 0, 21)
+        );
+        let mut retained = vec![&weight, &data_map, &scratch, &frame, &local_map];
+        retained.extend(code.iter());
+        let submissions = [unsafe { compiled.submission(&retained) }.unwrap()];
+        let mut fifo = [0u64; 4];
+        let mut userd = [0u32; 36];
+        let mut bell = [0u32; 37];
+        let mut pending = [Pending::FREE; 3];
+        let mut flights = [Flight::FREE; 3];
+        let channel = unsafe {
+            Channel::inherit_fenced(
+                Aliases {
+                    fifo: fifo.as_mut_ptr(),
+                    entries: 4,
+                    userd: userd.as_mut_ptr(),
+                    userd_bytes: 144,
+                    doorbell: bell.as_mut_ptr(),
+                    doorbell_bytes: 148,
+                    token: 9,
+                },
+                memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
+            )
+        }
+        .unwrap();
+        let mut gpu = GpuDevice::new(channel, &submissions, &mut flights)
+            .ok()
+            .unwrap();
+        let mut step = compiled.step(27 + u64::from(role), 0).unwrap();
+        assert_eq!(step.post_ready(&mut [&mut gpu]), Ok(1));
+        assert_eq!(userd[35], 1);
+        assert_eq!(gpu.poll(), Ok(None));
+        unsafe { std::ptr::write_volatile(signal.get(), 91) };
+        step.complete(0, gpu.poll().unwrap().unwrap()).unwrap();
+        assert_eq!(step.status(), Status::Complete);
+        assert!(gpu.into_channel().is_ok());
+        println!("actual Flash projection role{role} kind{} {m}x{}x{n}: {} original kernels/one root/Step/post; CPU only",w.kind,w.ne0,record.kernels);
+        drop(submissions);
+        drop(compiled);
+        let bad = Projection {
+            output: high,
+            ..projection
+        };
+        assert!(model
+            .compile_projection(
+                &bad,
+                registry,
+                staging(&frame, &mut stage, &mut push, &signal, local),
+                key,
+                &work,
+                &operands
+            )
+            .is_err());
+        for mapped in [weight, data_map, scratch] {
+            owner.retire(mapped);
+        }
     }
     drop(entries);
     drop(functions);
