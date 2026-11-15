@@ -8,6 +8,7 @@ pub mod step;
 pub mod training;
 pub mod prompt;
 pub mod worker;
+pub mod cpu;
 
 #[path = "policy/policy.rs"]
 pub mod policy;
