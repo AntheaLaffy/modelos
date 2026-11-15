@@ -931,6 +931,11 @@ impl<'a, H: Hardware> Booted<'a, H> {
         }
         Ok(())
     }
+    /// Borrow the SAME fenced hardware for a serialized resource handoff.
+    /// This does not release original GSP/RAM/BAR owners or grant model Ready.
+    pub(crate) fn hardware_mut(&mut self) -> &mut H {
+        &mut self.hardware
+    }
     /// Transfer all original owners for subsequent channel/Image activation.
     /// A concrete Hardware owner still enforces its own reset/drain obligations.
     pub fn into_parts(self) -> (H, &'a mut [u8], &'a mut [u8], &'a mut [u8]) {
@@ -1025,7 +1030,10 @@ mod schedule_tests {
             hardware,
             program: Program {
                 tape: &[],
-                contexts: Contexts { tape: &[], count: 0 },
+                contexts: Contexts {
+                    tape: &[],
+                    count: 0,
+                },
                 tx: 4096,
                 rx: 4096,
                 owner: Owner::parse(&owner).unwrap(),
@@ -1049,7 +1057,12 @@ mod schedule_tests {
         let mut booted = booted(Recorder::default(), scratch);
         let lists = Runlists::provisioned();
         booted
-            .post_schedule(&lists, |at| Some(0x10 + at as u32), |at| Some(0x20 + at as u32), 0x99)
+            .post_schedule(
+                &lists,
+                |at| Some(0x10 + at as u32),
+                |at| Some(0x20 + at as u32),
+                0x99,
+            )
             .unwrap();
         let posted = &booted.hardware.posted;
         // Runlist policy, two levels, two preemptions.
@@ -1058,7 +1071,11 @@ mod schedule_tests {
             u32::from_le_bytes(frame[24 + at..24 + at + 4].try_into().unwrap())
         };
         assert_eq!(word(&posted[0], 12), rm::FUNCTION_RM_CONTROL);
-        assert_eq!(word(&posted[0], 32), 0x1d, "the domain's own client identity");
+        assert_eq!(
+            word(&posted[0], 32),
+            0x1d,
+            "the domain's own client identity"
+        );
         assert_eq!(word(&posted[0], 40), rm::CMD_FIFO_RUNLIST_SET_SCHED_POLICY);
         assert_eq!(word(&posted[0], 24), 1, "the first sequence this owner had");
         assert_eq!(word(&posted[4], 24), 5, "each control is charged one");
@@ -1069,9 +1086,11 @@ mod schedule_tests {
         // The preemption control names the subdevice and its channel.
         assert_eq!(word(&posted[2], 36), 0x99);
         assert_eq!(
-            u32::from_le_bytes(posted[2][24 + rm::CONTROL_HEAD + 4..24 + rm::CONTROL_HEAD + 8]
-                .try_into()
-                .unwrap()),
+            u32::from_le_bytes(
+                posted[2][24 + rm::CONTROL_HEAD + 4..24 + rm::CONTROL_HEAD + 8]
+                    .try_into()
+                    .unwrap()
+            ),
             0x10,
             "the channel handle its runlist names"
         );
@@ -1097,7 +1116,11 @@ mod schedule_tests {
         let scratch: &'static mut [[u8; 8192]; 3] = Box::leak(Box::new([[0u8; 8192]; 3]));
         let mut booted = booted(Recorder::default(), scratch);
         let lists = Runlists::of(
-            [crate::gpu::channel::Engine::Copy, crate::gpu::channel::Engine::Copy].into_iter(),
+            [
+                crate::gpu::channel::Engine::Copy,
+                crate::gpu::channel::Engine::Copy,
+            ]
+            .into_iter(),
         );
         booted
             .post_schedule(&lists, |_| Some(1), |_| Some(2), 0x99)

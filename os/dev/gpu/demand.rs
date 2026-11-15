@@ -62,7 +62,7 @@ impl<'a> Context<'a> {
 pub trait Replay: Hardware {
     fn replay(&mut self, root: Location) -> Result<Self::Fence, Error>;
 }
-impl<R: mmu::Ram> Replay for mmu::Mmu<'_, R> {
+impl<R: mmu::Ram, B: crate::gpu::gsp::Registers> Replay for mmu::Mmu<'_, R, B> {
     fn replay(&mut self, root: Location) -> Result<u64, Error> {
         mmu::Mmu::replay(self, root)
     }
@@ -305,4 +305,3 @@ impl<'a, 'b, F> Batch<'a, 'b, F> {
         Ok(Progress::Pending)
     }
 }
-

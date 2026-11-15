@@ -164,7 +164,8 @@ pub unsafe trait Pci {
     fn admit(&self, bdf: u64, offset: u64, width: u64) -> Result<()>;
     fn write(&mut self, bdf: u64, offset: u64, width: u64, value: u64) -> Result<()>;
 }
-struct Shared<'a>(&'a RefCell<Mmio<'a>>);
+/// Same retained serialized BAR register port used by GSP and MMU.
+pub struct Shared<'a>(&'a RefCell<Mmio<'a>>);
 impl Registers for Shared<'_> {
     fn read32(&mut self, a: u64) -> Result<u32> {
         self.0.try_borrow_mut().map_err(|_| Error::Busy)?.read32(a)
@@ -188,6 +189,7 @@ pub struct Mapped<'a> {
     pci: &'a mut dyn Pci,
     queue: Option<Queue<'a, Shared<'a>>>,
     uncertain: bool,
+    mmu_taken: bool,
 }
 impl<'a> Mapped<'a> {
     /// # Safety
@@ -258,7 +260,29 @@ impl<'a> Mapped<'a> {
             pci,
             queue: None,
             uncertain: false,
+            mmu_taken: false,
         })
+    }
+    /// Handoff one persistent MMU sequence over these SAME retained BAR/arena
+    /// ports. Only the exact completed Booted owner may call this; metadata
+    /// parsing alone cannot grant it. Unknown/busy refusal returns no new MMU.
+    pub(crate) fn take_mmu(
+        &mut self,
+    ) -> Result<super::super::page_tables::mmu::Mmu<'a, ArenaRam<'a>, Shared<'a>>> {
+        if self.uncertain() || self.mmu_taken {
+            return Err(Error::Busy);
+        }
+        let mmu = super::super::page_tables::mmu::Mmu::inherit_ports(
+            Shared(self.bar),
+            self.vram,
+            ArenaRam(self.ram),
+        )
+        .map_err(|(e, _, _)| match e {
+            crate::memory::Error::Busy => Error::Busy,
+            _ => Error::Invalid,
+        })?;
+        self.mmu_taken = true;
+        Ok(mmu)
     }
     fn ram(&self, a: u64, n: u64) -> Result<&Ram<'a>> {
         self.ram
@@ -434,5 +458,49 @@ unsafe impl Hardware for Mapped<'_> {
             self.uncertain = true;
         }
         result
+    }
+}
+
+/// Only original retained boot arenas resolve RAM page-table words. Immutable
+/// Program/tokenizer payloads and unrelated Kernel objects are not admitted.
+pub struct ArenaRam<'a>(&'a [Ram<'a>]);
+impl ArenaRam<'_> {
+    fn at(&self, address: u64, words: usize) -> crate::memory::Result<(&Ram<'_>, usize)> {
+        let bytes = words.checked_mul(8).ok_or(crate::memory::Error::Invalid)?;
+        if address & 7 != 0 || words == 0 || words > 512 {
+            return Err(crate::memory::Error::Invalid);
+        }
+        let r = self
+            .0
+            .iter()
+            .find(|r| contains(r.physical(), address, bytes as u64))
+            .ok_or(crate::memory::Error::Invalid)?;
+        Ok((r, (address - r.physical().address) as usize))
+    }
+}
+impl super::super::page_tables::mmu::Ram for ArenaRam<'_> {
+    fn read(&mut self, address: u64, words: &mut [u64]) -> crate::memory::Result<()> {
+        let (r, offset) = self.at(address, words.len())?;
+        let bytes = unsafe {
+            core::slice::from_raw_parts_mut(
+                words.as_mut_ptr().cast::<u8>(),
+                core::mem::size_of_val(words),
+            )
+        };
+        r.read_bytes(offset, bytes)
+            .map_err(|_| crate::memory::Error::Uncertain)
+    }
+    fn write(&mut self, address: u64, words: &[u64]) -> crate::memory::Result<()> {
+        let (r, offset) = self.at(address, words.len())?;
+        let bytes = unsafe {
+            core::slice::from_raw_parts(words.as_ptr().cast::<u8>(), core::mem::size_of_val(words))
+        };
+        r.write_bytes(offset, bytes)
+            .and_then(|_| r.flush_bytes(offset, bytes.len()))
+            .map_err(|_| crate::memory::Error::Uncertain)
+    }
+    fn flush(&mut self) -> crate::memory::Result<()> {
+        fence(Ordering::SeqCst);
+        Ok(())
     }
 }

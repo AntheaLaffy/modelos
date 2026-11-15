@@ -220,6 +220,23 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
             .as_ref()
             .is_some_and(|f| f.claim.is_none() && f.error == crate::gpu::Error::Missing)
     }
+    /// One live post-bootstrap MMU owner over the SAME original registers and
+    /// RAM arenas. Pending/failed boot and a repeated handoff refuse access.
+    pub fn take_mmu(
+        &mut self,
+    ) -> crate::gpu::Result<
+        crate::gpu::page_tables::mmu::Mmu<
+            'a,
+            crate::gpu::bootstrap::ports::ArenaRam<'a>,
+            crate::gpu::bootstrap::ports::Shared<'a>,
+        >,
+    > {
+        self.booted
+            .as_mut()
+            .ok_or(crate::gpu::Error::Missing)?
+            .hardware_mut()
+            .take_mmu()
+    }
     /// Exact completed bootstrap, for the SAME GSP/channel/model resource owner.
     /// Neither its presence nor domain metadata means model weights/KV ready.
     pub fn booted(&self) -> Option<&Booted<'a, Mapped<'a>>> {

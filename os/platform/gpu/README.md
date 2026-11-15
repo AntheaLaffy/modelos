@@ -20,3 +20,9 @@ and kernel-feature check in the canonical target. Physical bootstrap/PCI/DMA
 and first served model still require actual guest evidence. Actual PCI absence
 is distinguished from bad identity/mapping/clock, while retaining the control
 plane; neither case publishes NativeAcceptance or model Ready.
+
+`Restore::take_mmu` hands off one persistent MMU sequence only after exact
+Booted completion. It shares retained RefCell register ports with GSP instead
+of inventing a mutable BAR slice. Original arenas resolve RAM table words;
+immutable payloads never do. MMU port/coherence uncertainty retains ownership
+and refuses ticket completion until actual reset.

@@ -268,10 +268,10 @@ impl<'a> Ram<'a> {
             object: object.id,
         })
     }
-    pub(super) fn physical(&self) -> Range {
+    pub(crate) fn physical(&self) -> Range {
         self.physical
     }
-    pub(super) fn read_bytes(&self, offset: usize, out: &mut [u8]) -> Result<()> {
+    pub(crate) fn read_bytes(&self, offset: usize, out: &mut [u8]) -> Result<()> {
         let source = self
             .cpu
             .get(offset..offset.checked_add(out.len()).ok_or(Error::Bounds)?)
@@ -281,7 +281,7 @@ impl<'a> Ram<'a> {
         }
         Ok(())
     }
-    pub(super) fn write_bytes(&self, offset: usize, bytes: &[u8]) -> Result<()> {
+    pub(crate) fn write_bytes(&self, offset: usize, bytes: &[u8]) -> Result<()> {
         let target = self
             .cpu
             .get(offset..offset.checked_add(bytes.len()).ok_or(Error::Bounds)?)
@@ -306,7 +306,7 @@ impl<'a> Ram<'a> {
     pub(super) fn cpu_range(&self) -> (usize, usize) {
         (self.cpu.as_ptr() as usize, self.cpu.len())
     }
-    pub(super) fn flush_bytes(&self, offset: usize, bytes: usize) -> Result<()> {
+    pub(crate) fn flush_bytes(&self, offset: usize, bytes: usize) -> Result<()> {
         let end = offset
             .checked_add(bytes)
             .filter(|end| *end <= self.cpu.len())

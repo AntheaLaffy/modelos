@@ -3,7 +3,9 @@
 //! The owner borrows the real BAR0 mapping and charged RAM access together;
 //! there is no RM call, C callback, allocator, timer or polling loop here.
 use super::{Error, Hardware, Location, Tier};
+use crate::gpu::gsp::Registers;
 use core::{
+    marker::PhantomData,
     ptr::{read_volatile, write_volatile},
     sync::atomic::{fence, Ordering},
 };
@@ -19,38 +21,77 @@ pub trait Ram {
     fn write(&mut self, address: u64, words: &[u64]) -> Result<(), Error>;
     fn flush(&mut self) -> Result<(), Error>;
 }
-pub struct Mmu<'a, R> {
-    bar: &'a mut [u32],
+pub struct Mmu<'a, R, B = BarWords<'a>> {
+    bar: B,
+    _lifetime: PhantomData<&'a mut [u32]>,
+    uncertain: bool,
     ram: R,
     vram_bytes: u64,
     next: u64,
     completed: u64,
 }
 impl<'a, R: Ram> Mmu<'a, R> {
-    /// The caller has fenced bring-up and owns these MMIO aliases exclusively.
-    /// This borrow excludes concurrent aperture selectors or invalidations.
+    /// Borrow the actual exclusive register slice, using the SAME MMU path as
+    /// retained register ports. Bring-up and prior work must already be fenced.
     pub fn inherit(bar: &'a mut [u32], vram_bytes: u64, ram: R) -> Result<Self, Error> {
-        if bar.len() <= INVALIDATE || vram_bytes == 0 || vram_bytes > 1 << 48 {
-            return Err(Error::Invalid);
+        Self::inherit_ports(BarWords(bar), vram_bytes, ram).map_err(|(e, _, _)| e)
+    }
+}
+impl<'a, R: Ram, B: Registers> Mmu<'a, R, B> {
+    /// Use the same actual claimed BAR port as bootstrap/GSP without creating
+    /// an exclusive mutable slice over MMIO aliases. Refusal returns both ports.
+    /// No device write, allocation, root change or new invalidation is posted.
+    pub fn inherit_ports(
+        mut bar: B,
+        vram_bytes: u64,
+        ram: R,
+    ) -> core::result::Result<Self, (Error, B, R)> {
+        if vram_bytes == 0 || vram_bytes > 1 << 48 {
+            return Err((Error::Invalid, bar, ram));
         }
-        if unsafe { read_volatile(bar.as_ptr().add(INVALIDATE)) } & TRIGGER != 0 {
-            return Err(Error::Busy);
+        let value = match bar.read32(INVALIDATE as u64 * 4) {
+            Ok(v) => v,
+            Err(_) => return Err((Error::Uncertain, bar, ram)),
+        };
+        if value & TRIGGER != 0 {
+            return Err((Error::Busy, bar, ram));
         }
         Ok(Self {
             bar,
             ram,
+            _lifetime: PhantomData,
+            uncertain: false,
             vram_bytes,
             next: 0,
             completed: 0,
         })
     }
-    fn get(&self, at: usize) -> u32 {
-        unsafe { read_volatile(self.bar.as_ptr().add(at)) }
+    /// A possible hardware/coherence error is retained until actual reset.
+    pub fn uncertain(&self) -> bool {
+        self.uncertain
     }
-    fn put(&mut self, at: usize, value: u32) {
-        unsafe { write_volatile(self.bar.as_mut_ptr().add(at), value) }
+    fn get(&mut self, at: usize) -> Result<u32, Error> {
+        if self.uncertain {
+            return Err(Error::Uncertain);
+        }
+        self.bar.read32(at as u64 * 4).map_err(|_| {
+            self.uncertain = true;
+            Error::Uncertain
+        })
+    }
+    fn put(&mut self, at: usize, value: u32) -> Result<(), Error> {
+        if self.uncertain {
+            return Err(Error::Uncertain);
+        }
+        self.bar.write32(at as u64 * 4, value).map_err(|_| {
+            self.uncertain = true;
+            Error::Uncertain
+        })
     }
     fn extent(&self, at: Location, count: usize) -> Result<(), Error> {
+        if self.uncertain {
+            return Err(Error::Uncertain);
+        }
         let bytes = (count as u64).checked_mul(8).ok_or(Error::Invalid)?;
         if count > 512
             || at.address & 7 != 0
@@ -70,21 +111,27 @@ impl<'a, R: Ram> Mmu<'a, R> {
                 core::mem::size_of_val(words),
             )
         };
-        super::super::aperture::read(&mut BarWords(self.bar), self.vram_bytes, address, bytes)
-            .map_err(|_| Error::Uncertain)
+        super::super::aperture::read(&mut self.bar, self.vram_bytes, address, bytes).map_err(|_| {
+            self.uncertain = true;
+            Error::Uncertain
+        })
     }
     fn window_write(&mut self, address: u64, words: &[u64]) -> Result<(), Error> {
         let bytes = unsafe {
             core::slice::from_raw_parts(words.as_ptr().cast::<u8>(), core::mem::size_of_val(words))
         };
-        super::super::aperture::write(&mut BarWords(self.bar), self.vram_bytes, address, bytes)
-            .map_err(|_| Error::Uncertain)
+        super::super::aperture::write(&mut self.bar, self.vram_bytes, address, bytes).map_err(
+            |_| {
+                self.uncertain = true;
+                Error::Uncertain
+            },
+        )
     }
     fn invalidate_request(&mut self, root: Location, replay: bool) -> Result<u64, Error> {
         if root.tier == Tier::Disk || root.address & 4095 != 0 || root.address >> 52 != 0 {
             return Err(Error::Invalid);
         }
-        if self.get(INVALIDATE) & TRIGGER != 0 {
+        if self.get(INVALIDATE)? & TRIGGER != 0 {
             return Err(Error::Busy);
         }
         let next = self.next.checked_add(1).ok_or(Error::Capacity)?;
@@ -93,11 +140,11 @@ impl<'a, R: Ram> Mmu<'a, R> {
         self.put(
             PDB_LO,
             ((root.address >> 12) as u32) << 4 | if root.tier == Tier::Vram { 0 } else { 2 },
-        );
-        self.put(PDB_HI, (root.address >> 40) as u32);
+        )?;
+        self.put(PDB_HI, (root.address >> 40) as u32)?;
         fence(Ordering::SeqCst);
         // ALL_VA, SYS_MEMBAR, global ACK, all caches/TLBs, TRIGGER.
-        self.put(INVALIDATE, 0x800000c1 | if replay { 2 << 3 } else { 0 });
+        self.put(INVALIDATE, 0x800000c1 | if replay { 2 << 3 } else { 0 })?;
         fence(Ordering::SeqCst);
         self.next = next;
         Ok(next)
@@ -108,7 +155,7 @@ impl<'a, R: Ram> Mmu<'a, R> {
         self.invalidate_request(root, true)
     }
 }
-impl<R: Ram> Hardware for Mmu<'_, R> {
+impl<R: Ram, B: Registers> Hardware for Mmu<'_, R, B> {
     type Fence = u64;
     fn read(&mut self, at: Location) -> Result<u64, Error> {
         let mut value = [0];
@@ -138,22 +185,28 @@ impl<R: Ram> Hardware for Mmu<'_, R> {
         self.write_entries(at, &[0; 512])
     }
     fn flush(&mut self) -> Result<(), Error> {
-        self.ram.flush()?;
+        self.ram.flush().map_err(|e| {
+            self.uncertain = true;
+            e
+        })?;
         fence(Ordering::SeqCst);
-        self.get(WINDOW);
+        self.get(WINDOW)?;
         Ok(())
     }
     fn invalidate(&mut self, root: Location) -> Result<u64, Error> {
         self.invalidate_request(root, false)
     }
     fn completed(&mut self, ticket: &u64) -> Result<bool, Error> {
+        if self.uncertain {
+            return Err(Error::Uncertain);
+        }
         if *ticket == 0 || *ticket > self.next {
             return Err(Error::Stale);
         }
         if *ticket <= self.completed {
             return Ok(true);
         }
-        if self.get(INVALIDATE) & TRIGGER != 0 {
+        if self.get(INVALIDATE)? & TRIGGER != 0 {
             return Ok(false);
         }
         fence(Ordering::Acquire);
@@ -163,7 +216,8 @@ impl<R: Ram> Hardware for Mmu<'_, R> {
 }
 
 // The existing borrowed MMU BAR, adapted to the one physical aperture helper.
-struct BarWords<'a>(&'a mut [u32]);
+/// Original exclusive word-slice adapter; no second register/MMU protocol.
+pub struct BarWords<'a>(&'a mut [u32]);
 impl super::super::gsp::Registers for BarWords<'_> {
     fn read32(&mut self, offset: u64) -> super::super::Result<u32> {
         let i = usize::try_from(offset).map_err(|_| super::super::Error::Bounds)?;
