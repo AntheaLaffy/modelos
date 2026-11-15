@@ -24,7 +24,8 @@ class BringupProgram(unittest.TestCase):
         self.capture = self.root / "captured.bin"
         owner = struct.pack("<8Q", 1, 0x20000000, 4096, 0x4000000000, 4096, 1, 2, 3)
         self.capture.write_bytes(
-            program.OP.pack(17, 0, 0x110040, 0)
+            program.OP.pack(11, 16, 0xac, 4) + struct.pack('<QQ',24,7)
+            + program.OP.pack(17, 0, 0x110040, 0)
             + program.OP.pack(3, 16, program.DEFAULTS["sys_high"], 0)
             + bytes(16)
             + program.OP.pack(13, 4, program.DEFAULTS["sys_high"] + 16, 0)
@@ -39,13 +40,18 @@ class BringupProgram(unittest.TestCase):
         program.import_capture(self.capture, self.bundle, self.driver)
         self.output = self.root / "generated.bin"
 
+    def identity(self):
+        p=program.DEFAULTS
+        return program.OP.pack(33,56,0,0)+struct.pack('<7Q',1,0x10de,
+            p['gpu_id'],24,p['bar0'],p['bar2'],p['vram_bytes'])
+
     def test_complete_byte_equality_and_unexplained_count_without_capture(self):
-        expected = self.capture.read_bytes()
+        expected = self.identity()+self.capture.read_bytes()
         self.capture.unlink()
         report = program.emit(self.bundle, self.output)
         self.assertEqual(self.output.read_bytes(), expected)
         self.assertEqual(report["bytes"], len(expected))
-        self.assertEqual((report["operations"], report["unexplained"]), (6, 1))
+        self.assertEqual((report["operations"], report["unexplained"]), (8, 1))
 
     def test_bar_address_is_an_expression_and_hardware_inputs_stay_in_metadata(self):
         new_bar = program.DEFAULTS["bar2"] + (1 << 30)
@@ -54,7 +60,7 @@ class BringupProgram(unittest.TestCase):
             self.output,
             dict(bar2=new_bar, gpu_id=0x1234, vram_bytes=16 << 30, plan_base=0x240000000),
         )
-        self.assertEqual(list(program.operations(self.output))[3][1], new_bar + 0x90)
+        self.assertEqual(list(program.operations(self.output))[5][1], new_bar + 0x90)
         self.assertEqual(report["parameters"]["gpu_id"],0x1234)
         self.assertEqual(report["parameters"]["vram_bytes"],16<<30)
 
@@ -65,17 +71,18 @@ class BringupProgram(unittest.TestCase):
 
     def test_rpc_header_is_generated_by_named_function(self):
         rpc = struct.pack("<8I", 1, 0x43505256, 36, 103, 0, 0, 7, 0) + b"body"
-        self.capture.write_bytes(program.OP.pack(5, len(rpc), 0x25, 0) + rpc)
+        self.capture.write_bytes(program.OP.pack(11,16,0xac,4)+struct.pack('<QQ',24,7)
+            +program.OP.pack(5, len(rpc), 0x25, 0) + rpc)
         bundle = self.root / "rpc-program"
         manifest = program.import_capture(self.capture, bundle, self.driver)
         program.emit(bundle, self.output)
-        self.assertEqual(self.output.read_bytes(), self.capture.read_bytes())
-        key = next(iter(manifest["catalog"]))
+        self.assertEqual(self.output.read_bytes(), self.identity()+self.capture.read_bytes())
+        key = next(k for k,v in manifest["catalog"].items() if v["kind"]==5)
         self.assertIn("GSP_RM_ALLOC", key)
         manifest["catalog"][key]["function"] = 104
         (bundle / "program.json").write_text(json.dumps(manifest))
         report = program.emit(bundle, self.output)
-        data = next(program.operations(self.output))[3]
+        data = next(row for row in program.operations(self.output) if row[0]==5)[3]
         self.assertEqual(struct.unpack_from("<I", data, 12)[0], 104)
 
     def test_rpc_class_names_do_not_confuse_method_offsets_with_class_ids(self):
@@ -110,7 +117,7 @@ class BringupProgram(unittest.TestCase):
                 out.write(program.OP.pack(kind, len(data), address, value) + data)
         bundle = self.root / "dual-named"
         program.import_capture(self.capture, bundle, self.driver)
-        expected = self.capture.read_bytes()
+        expected = self.identity()+self.capture.read_bytes()
         self.capture.unlink()
         files = ["plan.bin", "memory.bin", "state-data.h", "family-data.h", "bringup-aliases.h"]
         for name in files[1:]:
@@ -125,7 +132,7 @@ class BringupProgram(unittest.TestCase):
         self.assertEqual(payload, self.root / "memory.bin")
         self.assertEqual(report["owner"]["channel"], 3)
         self.assertNotIn(str(self.root / "plan.bin"), report["files"])
-        self.assertEqual(report["named_program"]["operations"], 7)
+        self.assertEqual(report["named_program"]["operations"], 9)
         metadata = json.loads((self.root / "input.json").read_text())
         metadata["owner"][-1] = 4
         (self.root / "input.json").write_text(json.dumps(metadata))
