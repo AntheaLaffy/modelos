@@ -122,7 +122,11 @@ mod kernel_entry {
         // route, and it is only meaningful if it can see the EBDA.
         puts(c"ROLE_ACPI rsdp=");
         envelope::role_hex(unsafe {
-            core::ptr::read_unaligned(zero_page.add(crate::platform::entry::zero_page::RSDP).cast::<u64>())
+            core::ptr::read_unaligned(
+                zero_page
+                    .add(crate::platform::entry::zero_page::RSDP)
+                    .cast::<u64>(),
+            )
         });
         puts(c"\n");
         processor::role_start_aps();
@@ -220,6 +224,7 @@ mod kernel_entry {
         }
         let mut restore = None;
         let mut restore_done = false;
+        let mut gpu_space = None;
         loop {
             if !payloads_done {
                 if let Some(Ok(loads)) = initialization.as_mut() {
@@ -259,20 +264,33 @@ mod kernel_entry {
             }
             if !restore_done {
                 match restore.as_mut() {
-                    Some(Ok(gpu)) => match gpu.poll() {
-                        Ok(true) => {
-                            restore_done = true;
-                            puts(c"ROLE_GPU_BOOTSTRAP fenced_complete; model_activation_pending\n");
+                    Some(Ok(gpu)) => {
+                        match gpu.poll() {
+                            Ok(true) => {
+                                restore_done = true;
+                                puts(c"ROLE_GPU_BOOTSTRAP fenced_complete; model_activation_pending\n");
+                                let _ = boot.enter(
+                                    crate::platform::boot::Stage::NativeAcceptance,
+                                    envelope::role_now_ns(),
+                                );
+                                gpu_space = Some(crate::platform::gpu::space::Space::new(gpu));
+                                if matches!(gpu_space, Some(Ok(_))) {
+                                    puts(c"ROLE_NATIVE_RESOURCES private_space_ready; model_image_pending\n");
+                                } else {
+                                    boot.fail(envelope::role_now_ns());
+                                    puts(c"ROLE_NATIVE_RESOURCES private_space_error; owners_retained\n");
+                                }
+                            }
+                            Ok(false) => {}
+                            Err(code) => {
+                                restore_done = true;
+                                boot.fail(envelope::role_now_ns());
+                                puts(c"ROLE_GPU_BOOTSTRAP_ERROR code=");
+                                envelope::role_hex(code as u64);
+                                puts(c"\n");
+                            }
                         }
-                        Ok(false) => {}
-                        Err(code) => {
-                            restore_done = true;
-                            boot.fail(envelope::role_now_ns());
-                            puts(c"ROLE_GPU_BOOTSTRAP_ERROR code=");
-                            envelope::role_hex(code as u64);
-                            puts(c"\n");
-                        }
-                    },
+                    }
                     Some(Err((_, owner))) => {
                         restore_done = true;
                         boot.fail(envelope::role_now_ns());
@@ -285,6 +303,7 @@ mod kernel_entry {
                     None => {}
                 }
             }
+            let _retained_gpu_space = &gpu_space;
             if !crate::engine::owner_loop::pass_once(envelope::role_now_ns()) {
                 core::hint::spin_loop();
             }

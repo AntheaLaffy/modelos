@@ -209,3 +209,6 @@ unsafe impl Pci for Configuration<'_> {
 mod restore;
 /// Actual system/PCI/RTC bootstrap resource producer over the existing Step.
 pub use restore::Restore;
+
+/// Actual private domain and original Memory/PTE resource ownership.
+pub mod space;
