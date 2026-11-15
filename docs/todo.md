@@ -49,7 +49,7 @@ What the code holds at 21:00 UTC, counted with `git ls-files`:
 - `serve/kernels` (17k lines of Python), `serve/gpu-l1` and `bootstrap` are three capture paths.
 
 So:
-1. **Optimization starts only when** the architecture review reports every design piece done, and its cleanup list is empty or holds only items the operator chose to keep. Until then no lane tunes or times anything; the function smoke keeps running.
+1. **Optimization starts only when** the architecture review reports every design piece done, and its cleanup list is empty. Until then no lane tunes or times anything; the function smoke keeps running.
 2. **A review of the software architecture and code quality runs every six hours.** It runs at 00:41, 06:41, 12:41 and 18:41 UTC, from `/workspaces/.agent-state/lanes/REVIEW/review-loop.sh`: a fresh `claude -p` with the Agent tool disallowed, beside the detour audit, whose prompt stays fixed (quote 219). It writes `REVIEW/review-<UTC hour>.md` with four parts: design match per piece and per mechanism, duplication and dead code, layout and coupling, and a cleanup list per owning lane. The first one ran at about 21:10 UTC on 11-14. The coordinator checks each review, and moves its cleanup steps into the lanes' lists here.
 3. **Cleanup is landing work, now.** Each lane deletes the old C that its Rust has replaced, starting with the largest. Owner loops: `flash` (B) folds the C loops into `os/engine`, and `codex` moves the native Qwen path onto it, then both delete the C loops. Capture paths: `codex` keeps one. Code nothing calls is deleted by whoever owns it. Git keeps history; raw data stays.
 
@@ -157,7 +157,7 @@ The operator: "先把设计实现做好", then "做好之后, 我们只需要 10
 
 Nothing here starts before the design is implemented.
 
-The ten numbers below are the coordinator's proposal. They become the paper's claims only with the operator's yes (quotes 190 and 191). Each comes from one scene against its strongest baseline:
+The ten numbers below are the measurement list. The paper's story and claims stay as the frozen story states them (quotes 190 and 191); nothing is put to the operator as a question (quotes 297 and 298). Each comes from one scene against its strongest baseline:
 
 | # | Number | Scene | Strongest baseline |
 |---|---|---|---|
