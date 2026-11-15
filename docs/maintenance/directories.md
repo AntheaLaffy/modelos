@@ -12,17 +12,17 @@ jobs cannot be enumerated from Git, so compatibility paths remain.
 | `.github` | active | `.github` | no external literal path found; 0 candidates | — |
 | `LICENSES` | active | `LICENSES` | no external literal path found; 1 candidates | — |
 | `bench` | active | `bench` | no external literal path found; 17 candidates | — |
-| `docs` | active | `docs` | `bench/scripts/sglang-06b.sh`, `bench/scripts/sglang-8b.sh`, `eval/guest.py`; 113 candidates | — |
+| `docs` | active | `docs` | `bench/scripts/sglang-06b.sh`, `bench/scripts/sglang-8b.sh`, `eval/guest.py`; 114 candidates | — |
 | `eval` | active | `eval` | no external literal path found; 20 candidates | — |
 | `eval/workers` | active | `eval/workers` | no external literal path found; 9 candidates | hold |
 | `kernel` | active | `kernel` | `eval/lifecycle.py`, `eval/native.py`, `eval/strata/capture.py`; 29 candidates | — |
 | `kernels` | active | `kernels` | no external literal path found; 29 candidates | — |
 | `kernels/capture/recording` | active | `kernels/capture/recording` | no external literal path found; 7 candidates | hold |
 | `models` | active | `models` | no external literal path found; 11 candidates | — |
-| `os` | active | `os` | no external literal path found; 13 candidates | — |
+| `os` | active | `os` | no external literal path found; 15 candidates | — |
 | `os/server/text` | active | `os/server/text` | no external literal path found; 11 candidates | hold |
 | `references` | active | `references` | no external literal path found; 3 candidates | — |
-| `results` | active | `results` | no external literal path found; 179 candidates | — |
+| `results` | active | `results` | no external literal path found; 180 candidates | — |
 | `tests` | active | `tests` | `eval/job.py`, `os/engine/objects.rs`, `os/memory/state/mod.rs`; 10 candidates | — |
 | `tools` | active | `tools` | no external literal path found; 13 candidates | — |
 

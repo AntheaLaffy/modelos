@@ -1,5 +1,5 @@
 {
-  "source_commit": "e6eff205ceb3852d01529c6b3347b6654e0e7c3d",
+  "source_commit": "6629299760a96d4401aa34703104dd6a22598729",
   "directories": [
     {
       "path": ".cargo",
@@ -70,7 +70,7 @@
       "status": "active",
       "owner": "docs",
       "frozen": false,
-      "tracked_files": 1338,
+      "tracked_files": 1339,
       "code_consumers": [
         "bench/agreement.py",
         "bench/bench.py",
@@ -164,6 +164,7 @@
         "tests/test_vllm_copy_contract.py",
         "tests/test_vllm_programs.py",
         "tests/test_witness.py",
+        "tests/text_runtime.py",
         "tools/audit.py",
         "tools/build.py",
         "tools/capture_provenance.py",
@@ -419,7 +420,7 @@
       "status": "active",
       "owner": "os",
       "frozen": false,
-      "tracked_files": 200,
+      "tracked_files": 202,
       "code_consumers": [
         "eval/workers/prepare-resident.py",
         "kernels/capture/environment/environment.py",
@@ -430,13 +431,15 @@
         "tests/test_boot_catalogue.py",
         "tests/test_boot_memory.py",
         "tests/test_flash_prompt.py",
+        "tests/text_runtime.py",
+        "tests/text_runtime.rs",
         "tools/build.py",
         "tools/compile_target.py",
         "tools/runtime.py",
         "tools/test_runtime.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 399,
+      "document_consumer_count": 401,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -634,6 +637,7 @@
         "tests/test_vllm_padding.py",
         "tests/test_vllm_programs.py",
         "tests/test_witness.py",
+        "tests/text_runtime.py",
         "tests/vllm_embedding.rs",
         "tests/vllm_linears.rs",
         "tests/vllm_output.rs",
@@ -673,7 +677,7 @@
       "status": "active",
       "owner": "tests",
       "frozen": false,
-      "tracked_files": 118,
+      "tracked_files": 122,
       "code_consumers": [
         "eval/job.py",
         "eval/training.py",

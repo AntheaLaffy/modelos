@@ -36,8 +36,8 @@ def is_code(name):
 
 def main():
     actual_files = tracked()
-    # The tracked tree, and only it: `serve/` holds no tracked file any more,
-    # so nothing can be reachable there that Git does not list.
+    # The tracked tree, and only it: a directory holding no tracked file is
+    # not part of the repository, so nothing outside Git can be reachable.
     files = sorted(actual_files)
     directories = set()
     basenames = collections.defaultdict(list)
