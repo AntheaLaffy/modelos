@@ -261,6 +261,7 @@ impl Disk {
         // memory/I/O decode and bus mastering OFF while sizing actual BARs.
         pci::command(bdf, 0, 7);
         if pci::config_read(bdf, 4) & 7 != 0 {
+            report("decode_off", -5);
             return Err(-5);
         }
         let (base, length) = pci::bar(bdf, 0).ok_or(-19)?;
@@ -277,6 +278,7 @@ impl Disk {
         // Actual shared UC mapping/cache-TLB fence completed before decode.
         pci::command(bdf, 2, 0);
         if pci::config_read(bdf, 4) & 7 != 2 {
+            report("decode_on", -5);
             return Err(-5);
         }
         let mmio = Mmio::bind(registers, length as usize).map_err(|_| -22)?;
