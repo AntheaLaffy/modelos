@@ -12,9 +12,11 @@ extern "C" {
 // validated direct-map CPU alias. Host fixtures supply real Box aliases via
 // their existing mock port; that seam never adds a kernel identity mapping.
 unsafe fn cpu_address(id:ObjectId,bytes:u64)->*mut u8{
-    #[cfg(feature="kernel")]
+    // A kernel-feature test build has no provisioned pool, and its tests
+    // supply the address callback themselves, so it takes that path too.
+    #[cfg(all(feature="kernel",not(test)))]
     {crate::platform::objects::ram_cpu_address(id,bytes)}
-    #[cfg(not(feature="kernel"))]
+    #[cfg(any(not(feature="kernel"),test))]
     {mos_owner_ram_address(id,bytes).cast()}
 }
 struct Entry {

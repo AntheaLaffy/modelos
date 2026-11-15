@@ -8,8 +8,10 @@
 //! so a boot and a test run the same code.
 use crate::engine::owner_loop::{Connection, Phase};
 
-/// Write what the pass produced, on the one transport.
-#[cfg(feature = "kernel")]
+/// Write what the pass produced, on the one transport. A kernel-feature test
+/// build has no device, so it takes the lib's version below, like the plain
+/// lib build does.
+#[cfg(all(feature = "kernel", not(test)))]
 pub fn drain(
     connections: &mut [Connection],
     events: &[Option<crate::engine::objects::Event>],
@@ -25,8 +27,9 @@ pub fn drain(
     drained.map(|written| written > 0).unwrap_or(false)
 }
 
-/// The lib build has no device, so nothing drains.
-#[cfg(not(feature = "kernel"))]
+/// The lib build, and a kernel-feature test build, have no device, so
+/// nothing drains.
+#[cfg(any(not(feature = "kernel"), test))]
 pub fn drain(
     _connections: &mut [Connection],
     _events: &[Option<crate::engine::objects::Event>],
@@ -47,7 +50,7 @@ pub const OUTPUT_BYTES: usize = 8 << 10;
 /// The transport is the NIC in the kernel build and absent in the lib, where
 /// the serving stage is tested through `server::serve`'s own transport. One
 /// implementation, so a boot and a test run the same code.
-#[cfg(feature = "kernel")]
+#[cfg(all(feature = "kernel", not(test)))]
 pub fn serve(
     connections: &mut [Connection],
     input: &mut [u8],
@@ -157,7 +160,7 @@ pub fn admit_ready(
 }
 
 
-#[cfg(not(feature = "kernel"))]
+#[cfg(any(not(feature = "kernel"), test))]
 pub fn serve(
     _connections: &mut [Connection],
     _input: &mut [u8],
