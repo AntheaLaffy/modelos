@@ -58,6 +58,10 @@ The milestone (the coordinator's decision, audit 09 UTC finding 1):
 - **Item 1 passed at 15:57 UTC.** Job `firstboot-control-r8`, no GPU: eight cores, NVMe ready, the System catalogue read, and the first GET answered HTTP 200 (`5de4b628`).
 - **The GPU bring-up also passed, at about 16:10 UTC.** Job `gpu-bootstrap-r1`, real VFIO guest: the whole original bootstrap Step ran, the private MMU space was set up, and HTTP answered 200 (`ee001aa7`). QEMU reports BAR peer-to-peer as unsupported (-22).
 - The boundary of every pass so far: no model arithmetic, parity or performance. Item 2 is next.
+- **Item 2 passed on one case at 22:15 UTC.** Job `native-model-r10`: one 128/128 request through HTTP and SSE on the GPU, with 128 of 128 output IDs and the final text equal to the vLLM reference (`bench/corpora/qwen3-0.6b-smoke-reference.json`, vLLM job `core-qwen06b-codex-b128-vllm-r1`).
+  - The case was `sharegpt-4-128`. Its prompt is cut at "MOV AX, [1", so its reference output is token 15 ("0") 128 times.
+  - That case checks less than the other one, `sharegpt-5-128`, whose reference has 48 distinct tokens.
+  - Item 2 counts as done once `sharegpt-5-128` also matches; it runs next.
 1. **First serial boot with no GPU.**
    - Boot the 13:46 build, or the next full `tools/build.py` build, in one guest with no GPU passed through.
    - Done when the serial log shows the Rust envelope running after `start_kernel`, the Image header read from disk, and the owner loop answering one HTTP request. The answer's text may still be empty.
