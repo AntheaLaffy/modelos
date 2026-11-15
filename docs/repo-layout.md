@@ -12,13 +12,12 @@ and the one interface it presents to the rest of the tree.
 | `os/engine` | flash | `Step`, `Op`, `Device`, `Worker`, `owner_loop::pass_once` |
 | `os/engine/model` | codex | `Binding`, `Round`, `Plan`: the model-compiler seam |
 | `os/server` | flash | HTTP/SSE framing, body decode, admission |
-| `os/platform` | flash | `boot::Stage`, `entry::start_kernel`, `envelope`, `processor`, `wait` |
+| `os/platform` | flash | `boot::Stage`, `entry::start_kernel`, `envelope`, `processor`, `wait`, `nic` + `net::stack` (the net stack as `server::serve::Transport`) |
 | `os/image` | codex | `Image`, `Envelope`, `NativeHeader`, `BootCatalogue`, `ModelSource` |
 | `os/mem` | codex | `ObjectMemory`: placement, `Commit`, pinning, Moves |
 | `os/resources` | codex | `Error`, `Range`, `ObjectId`, `SourceExtent` (shared leaf) |
 | `os/dev/gpu` | codex | `Device` ops over channels, faults, BAR, page tables |
 | `os/dev/disk` | codex | `DiskDevice`, NVMe queues, `BlockQueue` |
-| `os/dev/nic` | flash | The NIC ABI (`mos_net_*`) as `server::serve::Transport` |
 
 ## Models and kernel
 

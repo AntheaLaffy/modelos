@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
-//! The polled virtio-net device, as the `mos_nic_*` calls the Rust net stack
-//! makes.
+//! The polled virtio-net device the net stack drives.
 //!
-//! This is the layer under `os/dev/nic`: that crate owns smoltcp and the
-//! sockets, and asks this one for frames. Everything here is polled: rings are
+//! This is the layer under `platform::net::stack`: that module owns smoltcp
+//! and the sockets, and asks this one for frames. Everything here is polled: rings are
 //! split virtqueues in model objects, the doorbell is a write to the notify
 //! BAR, and completion is a used-ring index. No interrupt handler, no netdev,
 //! no skb, and no second copy of the packet.
@@ -419,12 +418,11 @@ unsafe fn used_index(queue: &Queue) -> u16 {
     core::ptr::read_volatile(queue.used.add(2).cast::<u16>())
 }
 
-/// `mos_nic_init`: take the device, negotiate, and bring both queues up.
+/// Take the device, negotiate, and bring both queues up.
 ///
 /// The MAC it returns is the device's, which is why `NET_F_MAC` is required:
 /// a driver that invented an address would answer to traffic nobody sent it.
-#[no_mangle]
-pub unsafe extern "C" fn mos_nic_init(mac: *mut u8) -> i32 {
+pub unsafe fn init(mac: &mut [u8]) -> i32 {
     let device = device();
     if device.ready || !device.common.is_null() {
         return -16;
@@ -481,10 +479,8 @@ pub unsafe extern "C" fn mos_nic_init(mac: *mut u8) -> i32 {
     if common_read16(common, common::NUM_QUEUES) < 2 {
         return -19;
     }
-    if !mac.is_null() {
-        for index in 0..6 {
-            *mac.add(index) = core::ptr::read_volatile(device.config.add(index));
-        }
+    for (index, byte) in mac.iter_mut().take(6).enumerate() {
+        *byte = core::ptr::read_volatile(device.config.add(index));
     }
     for index in 0..2u16 {
         status = init_one(device, index);
@@ -602,9 +598,8 @@ unsafe fn kick(device: &mut Device, index: usize) {
     core::ptr::write_volatile(queue.notify, index as u16);
 }
 
-/// `mos_nic_flush`: publish the batch the owner queued, then ring once.
-#[no_mangle]
-pub unsafe extern "C" fn mos_nic_flush() {
+/// Publish the batch the owner queued, then ring once.
+pub unsafe fn flush() {
     let device = device();
     if !device.ready {
         return;
@@ -621,9 +616,8 @@ pub unsafe extern "C" fn mos_nic_flush() {
     }
 }
 
-/// `mos_nic_poll`: return the transmit buffers the device finished with.
-#[no_mangle]
-pub unsafe extern "C" fn mos_nic_poll() {
+/// Return the transmit buffers the device finished with.
+pub unsafe fn poll() {
     let device = device();
     if !device.ready {
         return;
@@ -647,32 +641,30 @@ pub unsafe extern "C" fn mos_nic_poll() {
     }
 }
 
-/// `mos_nic_tx_ready`: is there a transmit buffer to write into?
-#[no_mangle]
-pub unsafe extern "C" fn mos_nic_tx_ready() -> i32 {
+/// Is there a transmit buffer to write into?
+pub unsafe fn tx_ready() -> i32 {
     if !device().ready {
         return 0;
     }
     if device().queues[1].free_count == 0 {
-        mos_nic_poll();
+        poll();
     }
     let queue = &device().queues[1];
     (queue.free_count > 0 && queue.reserved < 0) as i32
 }
 
-/// `mos_nic_tx_acquire`: one buffer's frame area, past the virtio header.
+/// One buffer's frame area, past the virtio header.
 ///
 /// The header stays zero because nothing is offloaded, and it is zeroed once
 /// at bring-up rather than per frame.
-#[no_mangle]
-pub unsafe extern "C" fn mos_nic_tx_acquire(bytes: usize) -> *mut u8 {
+pub unsafe fn tx_acquire(bytes: usize) -> *mut u8 {
     let device = device();
     if bytes < 14 || bytes > FRAME_BYTES || !device.ready {
         return core::ptr::null_mut();
     }
     let queue = &mut device.queues[1];
     if queue.free_count == 0 {
-        mos_nic_poll();
+        poll();
     }
     if queue.free_count == 0 || queue.reserved >= 0 {
         return core::ptr::null_mut();
@@ -683,9 +675,8 @@ pub unsafe extern "C" fn mos_nic_tx_acquire(bytes: usize) -> *mut u8 {
     queue.buffers.add(id as usize * BUFFER_BYTES + HDR_BYTES)
 }
 
-/// `mos_nic_tx_commit`: make the frame the device's, after `acquire`.
-#[no_mangle]
-pub unsafe extern "C" fn mos_nic_tx_commit(bytes: usize) -> i32 {
+/// Make the frame the device's, after `acquire`.
+pub unsafe fn tx_commit(bytes: usize) -> i32 {
     let device = device();
     let queue = &mut device.queues[1];
     let id = queue.reserved;
@@ -707,12 +698,11 @@ pub unsafe extern "C" fn mos_nic_tx_commit(bytes: usize) -> i32 {
     0
 }
 
-/// `mos_nic_receive`: copy one received frame out, or report none.
+/// Copy one received frame out, or report none.
 ///
 /// The buffer goes straight back to the device after the copy, because the
 /// caller owns the bytes it was given and the ring owns the buffer.
-#[no_mangle]
-pub unsafe extern "C" fn mos_nic_receive(out: *mut u8, capacity: usize) -> i32 {
+pub unsafe fn receive(out: &mut [u8]) -> i32 {
     let device = device();
     if !device.ready {
         return -19;
@@ -737,12 +727,12 @@ pub unsafe extern "C" fn mos_nic_receive(out: *mut u8, capacity: usize) -> i32 {
         // stack did not negotiate.
         if length >= HDR_BYTES + 14
             && length <= BUFFER_BYTES
-            && length - HDR_BYTES <= capacity
+            && length - HDR_BYTES <= out.len()
             && buffer.read_volatile() == 0
             && buffer.add(1).read_volatile() == 0
         {
             copied = (length - HDR_BYTES) as i32;
-            core::ptr::copy_nonoverlapping(buffer.add(HDR_BYTES), out, copied as usize);
+            core::ptr::copy_nonoverlapping(buffer.add(HDR_BYTES), out.as_mut_ptr(), copied as usize);
         }
         // Hand the same buffer back, which is what re-arms the queue.
         desc_write(queue, id as usize, queue.buffers_bus + (id as usize * BUFFER_BYTES) as u64,

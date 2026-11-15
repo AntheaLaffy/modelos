@@ -4,7 +4,7 @@ The image's code: what runs on the owner and the CPU Ops, the build that
 places it in a boot image, and the clients that drive a booted image.
 
 Nothing here is a Linux service. The image has no tasks, no tick, no sockets
-of its own; the owner polls, and `os/dev/nic` carries HTTP over a polled NIC.
+of its own; the owner polls, and `os/platform/net` carries HTTP over a polled NIC.
 The runtime is Rust wherever the object and channel code can be, with C left at
 the Linux early-boot interface and for vendor ABI headers.
 

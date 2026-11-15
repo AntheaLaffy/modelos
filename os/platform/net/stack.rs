@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Allocation-free, single-owner adapter over upstream smoltcp 0.12.
-#![cfg_attr(not(test), no_std)]
+//!
+//! The device under it is `platform::nic`; this module owns the sockets and
+//! the TCP state, and asks the driver for frames.
 use core::{
     mem::{align_of, size_of, MaybeUninit},
     ptr::{addr_of, addr_of_mut},
@@ -18,19 +20,10 @@ const FRAME: usize = 1536;
 const AGAIN: i32 = -11;
 const INVALID: i32 = -22;
 const RESET: i32 = -104;
-extern "C" {
-    fn mos_nic_poll();
-    fn mos_nic_receive(out: *mut u8, capacity: usize) -> i32;
-    fn mos_nic_tx_ready() -> i32;
-    fn mos_nic_tx_acquire(bytes: usize) -> *mut u8;
-    fn mos_nic_tx_commit(bytes: usize) -> i32;
-    fn mos_nic_flush();
-    fn mos_net_panic() -> !;
-}
-#[cfg(not(test))]
-#[panic_handler]
-fn panic(_: &core::panic::PanicInfo) -> ! {
-    unsafe { mos_net_panic() }
+use crate::platform::nic;
+/// The role's serial print-and-halt, for a ring the driver no longer shares.
+fn halt() -> ! {
+    unsafe { crate::platform::envelope::mos_net_panic() }
 }
 struct Nic {
     frame: [u8; FRAME],
@@ -66,10 +59,10 @@ impl TxToken for Transmit {
     {
         // The sole owner reserves one fixed DMA descriptor until consume ends.
         // smoltcp writes the complete frame directly into that DMA buffer.
-        let buffer = unsafe { mos_nic_tx_acquire(len) };
+        let buffer = unsafe { nic::tx_acquire(len) };
         assert!(!buffer.is_null());
         let result = f(unsafe { core::slice::from_raw_parts_mut(buffer, len) });
-        assert_eq!(unsafe { mos_nic_tx_commit(len) }, 0);
+        assert_eq!(unsafe { nic::tx_commit(len) }, 0);
         result
     }
 }
@@ -77,10 +70,10 @@ impl Device for Nic {
     type RxToken<'a> = Receive<'a>;
     type TxToken<'a> = Transmit;
     fn receive(&mut self, _: Instant) -> Option<(Receive<'_>, Transmit)> {
-        if unsafe { mos_nic_tx_ready() } <= 0 {
+        if unsafe { nic::tx_ready() } <= 0 {
             return None;
         }
-        let n = unsafe { mos_nic_receive(self.frame.as_mut_ptr(), FRAME) };
+        let n = unsafe { nic::receive(&mut self.frame) };
         if n <= 0 || n as usize > FRAME {
             None
         } else if self.blocked_port.is_some_and(|port| deferred_open(&self.frame[..n as usize], port)) {
@@ -94,7 +87,7 @@ impl Device for Nic {
         }
     }
     fn transmit(&mut self, _: Instant) -> Option<Transmit> {
-        if unsafe { mos_nic_tx_ready() } > 0 {
+        if unsafe { nic::tx_ready() } > 0 {
             Some(Transmit)
         } else {
             None
@@ -299,7 +292,7 @@ pub unsafe extern "C" fn mos_net_poll(now: u64) -> i32 {
         return INVALID;
     }
     s.now = now;
-    mos_nic_poll();
+    unsafe { nic::poll() };
     // Upstream's poll() drains until empty. Use bounded ingress/egress passes
     // so a flood cannot prevent Step progress or HTTP admission in the owner.
     for _ in 0..32 {
@@ -332,7 +325,7 @@ pub unsafe extern "C" fn mos_net_poll(now: u64) -> i32 {
             break;
         }
     }
-    mos_nic_flush();
+    unsafe { nic::flush() };
     for i in 0..s.handles.len() {
         let Some(h) = s.handles[i] else {
             continue;
@@ -521,5 +514,5 @@ pub unsafe extern "C" fn mos_net_flush(now: u64) -> i32 {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/net.rs"]
+#[path = "../../../../tests/net.rs"]
 mod tests;

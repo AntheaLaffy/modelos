@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT
-//! The NIC crate's ABI, as the serving stage's transport.
+//! The net stack, as the serving stage's transport.
 //!
-//! `os/dev/nic` is its own crate with a `staticlib` interface: its whole
-//! surface is the `mos_net_*` functions. This is the one place the owner names
-//! them, so `server::serve` stays testable without a device and the ABI has a
-//! single declaration.
+//! `stack` owns smoltcp and the sockets; `nic` owns the device under them.
+//! This module brings both up over the one object pool and maps their result
+//! codes onto the `Result` the serving stage already handles, so `server::serve`
+//! stays testable without a device.
 //!
-//! Nothing here decides anything. Each method is one call, and its result is
-//! mapped onto the `Result` the serving stage already handles.
+//! Nothing here decides anything. Each method is one call.
 
+pub mod stack;
+
+use crate::platform::nic;
 use crate::server::serve::Transport;
 use crate::{Error, Result};
 
@@ -39,7 +41,7 @@ const PORT: u16 = 8000;
 /// because the CPU-only fixture test has no device.
 pub unsafe fn bring_up(slots: u32, now: u64) -> i32 {
     let mut mac = [0u8; 6];
-    let status = mos_nic_init(mac.as_mut_ptr());
+    let status = nic::init(&mut mac);
     if status != 0 {
         return status;
     }
@@ -74,8 +76,6 @@ const AGAIN: i32 = -11;
 const RESET: i32 = -104;
 
 extern "C" {
-    /// The device's own init; returns 0 and fills the MAC.
-    fn mos_nic_init(mac: *mut u8) -> i32;
     /// The stack's init over caller storage; returns 0 once it listens.
     fn mos_net_init(config: *const NetConfig, storage: *mut u8, bytes: u64, now: u64) -> i32;
     /// Bytes of storage the stack needs for `slots` connections.
