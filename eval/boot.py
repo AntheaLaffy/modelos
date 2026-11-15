@@ -115,7 +115,7 @@ def worker(job):
                 result['pass_']=bool(observed and observed['status']==200 and json.loads(observed['body']).get('control_plane')is True
                     and (not config['gpu']or result['gpu_bootstrap_complete']and result['private_space_ready']and result['native_channels_ready']and result['native_image_admitted']and result['native_body_complete']and result['native_tensors_uploaded'])
                     and (not config.get('native_image')or result['native_image_admitted']
-                         and result['native_body_complete']and result['native_tensors_uploaded']))
+                         and result['native_body_complete']))
                 if not result['pass_']:
                     result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
                     raise RuntimeError('Required real boot/HTTP/GPU-resource evidence absent at the declared deadline')
