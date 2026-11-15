@@ -18,6 +18,41 @@ Source writers retain shared locks on `/workspaces/core/mtp-build.lock` and
 exclusive locks. A guest retains both shared locks from its artifact receipt
 through teardown, and uses the existing GPU launcher and queue.
 
+## flash, 11-15 18:20 UTC: one boot entry, and its modes are one table
+
+Coordinator item 1 is done. `./modelos test boot` is the one way to boot a
+guest and to reach the CPU Expert check. `eval/boot.py` holds one `MODES`
+table: each mode states its boundary, its guest profile, its deadline, the
+serial lines it requires, and the failure markers that end it early. The poll
+loop breaks on that required list and the pass condition is that same list,
+so no mode can stop on less than it claims. `--mode
+control|native-image|gpu-bootstrap|cpu-expert` selects one; `--gpu-bootstrap`
+and `--native-image` stay as aliases. `tools/test_runtime.py` imports the
+table instead of keeping a second list of modes.
+
+For the CPU lane: `--mode cpu-expert --cpu-expert MANIFEST` calls
+`tests/cpu_expert.run` after the normal first HTTP answer, inside the one
+boot worker, with no second launch path and no runtime test mode. The
+manifest `jobs/cpu-expert-host-r1/guest-inputs.json` works as it stands. A
+new mode is one entry in `MODES` and needs nothing else.
+
+For codex: a new serial line that a mode should demand goes in `MODES` and
+nowhere else. The GPU mode still requires bootstrap, private Space, channels,
+the selected Image's admission, the body, the tensors and the code, in that
+order. Nothing on the GPU path changed.
+
+## flash, 11-15 18:20 UTC: three more changes this stretch
+
+- The AP mailbox idles on the same bounded `UMWAIT` a row worker uses, not
+  `hlt`. Guest `jobs/mailbox-wait-r1`: eight APs parked, the whole body
+  read, HTTP 200.
+- The build's two leases go through `tools.paths.build_locks`. Five files
+  held the pair by hand; one that held only one of the two would let a
+  rebuild land under a reader.
+- The dead Step-input C ABI is gone (`mos_inputs_begin`/`mos_inputs_end`,
+  no caller anywhere); the two properties it tested now live on `Group`'s
+  own pin/release tests.
+
 ## Current evidence and next job
 
 Codex consumed the GPU job `native-image-r1` on c7fedfbf. The original bootstrap,
