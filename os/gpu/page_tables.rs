@@ -5,13 +5,9 @@
 //! processes, Linux allocator or RM entry is used here.
 
 use crate::memory::{Error, Kind, Lease, Location, ObjectId, ObjectMemory, Range, Tier};
-#[path = "mmu.rs"]
 pub mod mmu;
-#[path = "bar.rs"]
 pub mod bar;
-#[path = "demand.rs"]
 pub mod demand;
-#[path = "relocation.rs"]
 mod relocation;
 pub use relocation::{CopyComplete, PendingCopyDestination, PendingRelocation, Relocation};
 
