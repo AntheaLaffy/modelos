@@ -121,8 +121,19 @@ pub fn rebind(p: &Prepared, constant_va: u64, bank: &mut [u8],
     Ok(out)
 }
 
+/// The module's base and extent inside its code owner.
+///
+/// The alignment this checks is the one the descriptor itself needs:
+/// `launch::qmd_bound` refuses `program & 127 != 0`, and the program it
+/// encodes is `base + kernel.program_offset()`. A native Image uploads every
+/// module at offset 0 of its own staging, so its base is page aligned and
+/// either gate passes; a graph Image's banks place module bodies at the
+/// offsets the plan read them to, which are sector aligned, not page
+/// aligned. Checking the base at 4096 refused those bodies for a reason the
+/// hardware does not impose, so `template` checks the encoded program
+/// address at the descriptor's own 128 bytes instead.
 fn program_range(c: Cubin<'_>, base: u64) -> Result<()> {
-    if base == 0 || base & 4095 != 0
+    if base == 0
         || base.checked_add(c.image_bytes()? as u64).is_none_or(|end| end > 1 << 57) {
         return Err(Error::Bounds);
     }
@@ -139,6 +150,14 @@ pub fn template(c: Cubin<'_>, name: &str, program_va: u64, constant_va: u64,
     program_range(c, program_va)?;
     let k = c.kernel(name)?;
     let prepared = describe(c, k, program_va, constant_va)?;
+    // The address the descriptor will carry, at the descriptor's own
+    // granularity (`launch::qmd_bound`). A distinct class, because a module
+    // placed inside a shared bank can have a base that is only 16 aligned
+    // (measured on the shipped Image: 112, 48, 80 mod 128), so this refusal
+    // is what says whether the body's own `.text` offset compensates.
+    if prepared.program & 127 != 0 {
+        return Err(Error::Arguments);
+    }
     if constant_va == 0 || constant_va & 63 != 0
         || constant_va.checked_add(prepared.constant0_bytes as u64).is_none_or(|end| end > 1 << 57) {
         return Err(Error::Bounds);
