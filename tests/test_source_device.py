@@ -76,3 +76,17 @@ class SourceDevice(unittest.TestCase):
                     (kind,4,parts['parts'][str(kind)]['bytes'],parts['parts'][str(kind)]['offset']//512))
             self.assertEqual(row[6],3)
             self.assertEqual(image.stat().st_size,512)  # metadata only, both parts stay on their one disk
+
+            # Runtime attachment follows explicit current locations after a
+            # permitted move; the original producer manifest stays byte-exact.
+            manifest=root/'parts/flash-parts.json';recorded=manifest.read_bytes()
+            moved=root/'local-nvme';moved.mkdir()
+            new_pack=moved/'pack.raw';pack.rename(new_pack);pack=new_pack
+            new_parts=moved/'parts.raw';disk.rename(new_parts)
+            selected['graph_models'][0].update(weights_disk=str(new_pack),parts_disk=str(new_parts))
+            with patch.object(Path,'open',guarded):relocated=graph_images(selected,[{},{}])[0]
+            self.assertEqual(relocated['path'],str(new_pack.resolve()))
+            self.assertEqual(relocated['parts_disk']['path'],str(new_parts.resolve()))
+            self.assertEqual(relocated['model'],graph['model'])
+            self.assertEqual(manifest.read_bytes(),recorded)
+            self.assertEqual((relocated['bytes'],relocated['parts_disk']['bytes']),(graph['bytes'],metadata['bytes']))

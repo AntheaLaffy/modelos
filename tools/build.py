@@ -70,10 +70,14 @@ def graph_images(inputs,native):
     names={r.get('manifest',{}).get('catalog',{}).get('name') for r in native}
     for row in inputs.get("graph_models",[]):
         parts=json.loads(Path(row["parts_manifest"]).read_text())
-        weight=parts["weights"]
-        if source_identity(Path(weight["path"]))!=weight:
-            raise ValueError("Selected graph Image weight identity changed")
-        path=Path(parts["path"])
+        # The retained producer manifest is provenance. A permitted move of
+        # the SAME pack changes its path/device/inode, not its Image geometry.
+        recorded=parts["weights"]
+        weight=source_identity(Path(row.get("weights_disk",recorded["path"])))
+        if weight["bytes"]!=recorded["bytes"]:
+            raise ValueError("Selected graph Image weight extent changed")
+        path=Path(row.get("parts_disk",parts["path"])).resolve()
+        parts=dict(parts,path=str(path),weights=weight)
         if path.stat().st_size!=parts["bytes"] or path.resolve()==Path(weight["path"]).resolve():
             raise ValueError("Graph cold parts must be their own bounded disk")
         identity=model_identity(parts)

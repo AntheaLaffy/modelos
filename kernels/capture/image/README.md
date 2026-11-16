@@ -40,3 +40,9 @@ If this producer is interrupted after invalidating its header, `--resume`
 finishes the same binding. It accepts only a zeroed magic with every other
 header byte matching the original published manifest. It never admits that
 invalid header as a usable model or restores an older Program version.
+
+Graph build inputs may name `weights_disk` and `parts_disk` independently of
+`parts_manifest`. These select the current locations of the same moved media;
+producer-time paths and filesystem IDs stay in the original manifest as
+provenance. The builder reads the selected directory and declared extents,
+never the weight payload, and never copies a pack or rewrites its manifest.
