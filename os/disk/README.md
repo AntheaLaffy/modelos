@@ -1,6 +1,13 @@
 # Disk object moves
 
 DiskDevice executes the existing Step Move through one Rust BlockQueue.
+Each owner pass posts and drains only the transport's declared command
+capacity, without waiting for DMA. Virtio negotiates up to 128 descriptors
+(42 three-descriptor reads), with physical slices capped at 4 MiB. Single
+scratch-buffer adapters retain depth one. All accepted reads drain before
+one Move completion, including when an earlier command failed. Writes retain
+their ordered data-then-flush path.
+
 ObjectMove retains the non-Copy ObjectMemory plan; data and queued flush must
 finish before it publishes the destination. Unknown completion retains all
 backings and DMA metadata. ExtentQueue remains the read-only source projection;

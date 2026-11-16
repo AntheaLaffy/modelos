@@ -563,7 +563,7 @@ impl WeightDisk {
             core::slice::from_raw_parts(table.pointer().cast(), count as usize);
         let ordinal = source_device.checked_sub(1).ok_or(Error::Invalid)?;
         let index = u16::try_from(ordinal).map_err(|_| Error::Capacity)?;
-        let disk = crate::disk::virtio_blk::ModelDisk::bring_up(index, 4)
+        let disk = crate::disk::virtio_blk::ModelDisk::bring_up(index)
             .map_err(|_| Error::Engine)?;
         let capacity = disk.bytes();
         let queue = match crate::disk::ExtentQueue::try_new(disk, extents, capacity) {

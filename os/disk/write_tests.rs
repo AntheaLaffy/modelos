@@ -88,7 +88,7 @@ fn failed_flush_is_terminal_but_uncertain_flush_retains_both_extents() {
   assert_eq!(d.queue.flushes,1);
   if uncertain {
    d.queue.uncertain=true;assert!(matches!(d.poll(),Err(Error::Quarantined)));
-   assert!(d.active.is_some()&&d.flight.is_some());
+   assert!(d.active.is_some()&&d.flight > 0);
    m.quarantine(&plan).unwrap();
    let (e,plan)=m.abort_move(plan).unwrap_err();assert_eq!(e,crate::memory::Error::Uncertain);
    assert_eq!(m.pin(id).unwrap_err(),crate::memory::Error::Busy);

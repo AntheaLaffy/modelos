@@ -26,6 +26,11 @@ pub use staging::{RamWrite,ReadStaging};
 /// Byte addresses in the disk/RAM tiers, not files or sectors. A transport
 /// handles its alignment/bounce rules without writing outside the object.
 pub trait BlockQueue {
+    /// Data commands this transport can retain concurrently. Single-buffer
+    /// adapters keep one; a physical ring reports its actual chain capacity.
+    /// A Move still completes once, after every accepted command has fenced.
+    fn max_in_flight(&self) -> usize { 1 }
+
     /// Validate the complete logical object before accepting a Move ticket.
     /// A transport's source namespace is independent of chunk geometry.
     fn validate(&self, _source: u64, _bytes: u64) -> Result<()> {
@@ -78,23 +83,26 @@ struct Transfer {
     write: bool,
     memory_tier:Tier,
 }
-enum Flight { Data(u32), Flush }
 pub struct DiskDevice<Q> {
     queue: Q,
     active: Option<Transfer>,
-    flight: Option<Flight>,
+    flight: usize,
+    flushing: bool,
+    error: Option<Error>,
     max_bytes: u32,
     quarantined: bool,
 }
 impl<Q: BlockQueue> DiskDevice<Q> {
     pub fn new(queue: Q, max_bytes: u32) -> Result<Self> {
-        if max_bytes == 0 {
+        if max_bytes == 0 || queue.max_in_flight() == 0 {
             return Err(Error::Invalid);
         }
         Ok(Self {
             queue,
             active: None,
-            flight: None,
+            flight: 0,
+            flushing: false,
+            error: None,
             max_bytes,
             quarantined: false,
         })
@@ -160,50 +168,68 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
         if self.active.is_none() {
             return Ok(None);
         }
-        if self.flight.is_some() {
+        // Each pass drains/posts at most the device's declared command
+        // capacity. Never wait inside this pass for a completion to arrive.
+        let depth = if self.active.as_ref().unwrap().write { 1 }
+            else { self.queue.max_in_flight() };
+        for _ in 0..depth {
+            if self.flight == 0 { break; }
             match self.queue.poll() {
-                Ok(None) => return Ok(None),
+                Ok(None) => break,
                 Err(_) => return Err(self.uncertain()),
                 Ok(Some(result)) => {
-                    let flight = self.flight.take().unwrap();
-                    if result.is_err() { return Ok(self.finish(result)); }
-                    match flight {
-                        Flight::Flush => return Ok(self.finish(Ok(()))),
-                        Flight::Data(bytes) => {
-                            let r = self.active.as_mut().unwrap();
-                            r.source += bytes as u64;
-                            r.destination += bytes as u64;
-                            r.remaining -= bytes as u64;
-                        }
+                    self.flight -= 1;
+                    if let Err(error) = result { self.error.get_or_insert(error); }
+                    if self.flushing {
+                        self.flushing = false;
+                        let result = self.error.take().map_or(Ok(()), Err);
+                        return Ok(self.finish(result));
                     }
                 }
             }
         }
-        let r = self.active.as_ref().unwrap();
-        if r.remaining == 0 {
-            if !r.write { return Ok(self.finish(Ok(()))); }
+        if self.error.is_some() {
+            // A failed slice is fenced; the OTHER accepted slices still own
+            // their destination and the full Move until their completions.
+            if self.flight != 0 { return Ok(None); }
+            let error = self.error.take().unwrap();
+            return Ok(self.finish(Err(error)));
+        }
+        if self.active.as_ref().unwrap().remaining == 0 {
+            if self.flight != 0 { return Ok(None); }
+            if !self.active.as_ref().unwrap().write { return Ok(self.finish(Ok(()))); }
             match self.queue.post_flush() {
                 Ok(Posted::Busy) => {}
-                Ok(Posted::Accepted) => self.flight = Some(Flight::Flush),
+                Ok(Posted::Accepted) => { self.flight = 1; self.flushing = true; }
                 Err(_) => return Err(self.uncertain()),
             }
             return Ok(None);
         }
-        let requested = r.remaining.min(self.max_bytes as u64) as u32;
-        let limit = if r.write {
-            self.queue.max_bytes_from(Location{tier:r.memory_tier,address:r.source},r.destination,requested)
-        } else {
-            self.queue.max_bytes_to(r.source,Location{tier:r.memory_tier,address:r.destination},requested)
-        };
-        let bytes = requested.min(limit);
-        if bytes == 0 { return Err(self.uncertain()); }
-        let result = if r.write {
-            self.queue.post_from(Location{tier:r.memory_tier,address:r.source},r.destination,bytes)
-        } else { self.queue.post_to(r.source,Location{tier:r.memory_tier,address:r.destination},bytes) };
-        match result {
-            Ok(Posted::Busy) => {}
-            Ok(Posted::Accepted) => self.flight = Some(Flight::Data(bytes)),
-            Err(_) => return Err(self.uncertain()),
+        for _ in self.flight..depth {
+            let r = self.active.as_ref().unwrap();
+            if r.remaining == 0 { break; }
+            let requested = r.remaining.min(self.max_bytes as u64) as u32;
+            let limit = if r.write {
+                self.queue.max_bytes_from(Location{tier:r.memory_tier,address:r.source},r.destination,requested)
+            } else {
+                self.queue.max_bytes_to(r.source,Location{tier:r.memory_tier,address:r.destination},requested)
+            };
+            let bytes = requested.min(limit);
+            if bytes == 0 { return Err(self.uncertain()); }
+            let result = if r.write {
+                self.queue.post_from(Location{tier:r.memory_tier,address:r.source},r.destination,bytes)
+            } else { self.queue.post_to(r.source,Location{tier:r.memory_tier,address:r.destination},bytes) };
+            match result {
+                Ok(Posted::Busy) => break,
+                Ok(Posted::Accepted) => {
+                    self.flight += 1;
+                    let r = self.active.as_mut().unwrap();
+                    r.source += bytes as u64;
+                    r.destination += bytes as u64;
+                    r.remaining -= bytes as u64;
+                }
+                Err(_) => return Err(self.uncertain()),
+            }
         }
         Ok(None)
     }
@@ -302,3 +328,54 @@ mod write_tests;
 pub mod nvme_device;
 /// The catalogue model disks' sole BlockQueue reader.
 pub mod virtio_blk;
+
+#[cfg(test)]
+mod pipeline_tests {
+    extern crate std;
+    use super::*;
+    use std::{collections::VecDeque, vec::Vec};
+    struct Ring { posted: Vec<(u64,u64,u32)>, ready: VecDeque<Result<()>>, live: usize }
+    impl BlockQueue for Ring {
+        fn max_in_flight(&self) -> usize { 3 }
+        fn post(&mut self, source:u64, destination:u64, bytes:u32)->Result<Posted> {
+            if self.live == 3 { return Ok(Posted::Busy); }
+            self.posted.push((source,destination,bytes)); self.live += 1;
+            Ok(Posted::Accepted)
+        }
+        fn poll(&mut self)->Result<Option<Result<()>>> {
+            Ok(self.ready.pop_front().map(|result| { self.live -= 1; result }))
+        }
+    }
+    #[test]
+    fn reads_overlap_but_a_failed_move_waits_for_every_accepted_dma() {
+        use crate::memory::{Kind, ObjectMemory, Range};
+        let mut memory=ObjectMemory::<4,4>::new(41);
+        memory.add_range(Tier::Disk,Range{address:5120,bytes:2048}).unwrap();
+        memory.add_range(Tier::Ram,Range{address:4096,bytes:2048}).unwrap();
+        let id=memory.allocate(Kind::Expert,Tier::Disk,2048,1).unwrap();
+        let plan=memory.begin_move(id,Tier::Ram,1).unwrap();
+        let mut device=DiskDevice::new(Ring{posted:Vec::new(),ready:VecDeque::new(),live:0},512).unwrap();
+        let ticket=Ticket{step:42,op:0};
+        assert_eq!(device.post(ticket,&Op::Move{plan:&plan},&[]),Ok(Posted::Accepted));
+        assert_eq!(device.poll(),Ok(None));
+        assert_eq!(device.queue.posted,[(5120,4096,512),(5632,4608,512),(6144,5120,512)]);
+        assert_eq!(device.poll(),Ok(None)); // yields with all three still live
+        device.queue.ready.push_back(Ok(()));
+        assert_eq!(device.poll(),Ok(None));
+        assert_eq!(device.queue.posted[3],(6656,5632,512));
+        assert_eq!(device.queue.live,3);
+        device.queue.ready.push_back(Err(Error::Engine));
+        device.queue.ready.push_back(Ok(()));
+        assert_eq!(device.poll(),Ok(None));
+        assert_eq!(device.queue.live,1);
+        assert_eq!(memory.pin(id).unwrap_err(),crate::memory::Error::Busy);
+        device.queue.ready.push_back(Ok(()));
+        let completed=device.poll().unwrap().unwrap();
+        assert_eq!(completed.ticket,ticket);
+        assert_eq!(completed.result,Err(Error::Engine));
+        assert_eq!(device.queue.live,0);
+        assert_eq!(memory.get(id).unwrap().location.tier,Tier::Disk);
+        memory.abort_move(plan).unwrap();
+        assert!(memory.pin(id).is_ok());
+    }
+}

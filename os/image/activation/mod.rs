@@ -194,7 +194,7 @@ impl Activation {
         };
         let ordinal = device.checked_sub(1).ok_or(Error::Invalid)?;
         let index = u16::try_from(ordinal).map_err(|_| Error::Capacity)?;
-        let disk = ModelDisk::bring_up(index, 4).map_err(|_| Error::Engine)?;
+        let disk = ModelDisk::bring_up(index).map_err(|_| Error::Engine)?;
         let capacity = disk.bytes();
         (*self.state).unbound = Some(disk);
         // Read-only domains start at3: System0 and writable cache2 are never

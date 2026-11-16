@@ -20,8 +20,12 @@ use crate::{
     Error, Result,
 };
 
-// Existing per-controller descriptor budget; not a transport-wide limit.
-const QUEUE_MAX: usize = 16;
+// Per-controller budget; the negotiated ring may be smaller. Three
+// descriptors per request leave up to 42 independent reads in flight.
+const QUEUE_MAX: usize = 128;
+// A bounded physical request avoids handing a whole model bank to one
+// command; adjacent slices can occupy distinct chains at the same time.
+const REQUEST_BYTES: u32 = 4 * 1024 * 1024;
 
 /// The request header: type, reserved, and the 64-bit 512-byte sector.
 pub const HEADER_BYTES: usize = 16;
@@ -64,6 +68,7 @@ struct InFlight {
 pub struct VirtioBlockQueue {
     queue: virtio::Queue,
     staging: Staging,
+    slots: usize,
     /// The namespace's length in bytes.
     bytes: u64,
     /// The logical block a request must be a whole multiple of.
@@ -109,6 +114,7 @@ impl VirtioBlockQueue {
         Ok(Self {
             queue,
             staging,
+            slots,
             bytes,
             block,
             writable,
@@ -158,7 +164,7 @@ impl VirtioBlockQueue {
     }
     /// The descriptor head of a free chain and the slot its header uses.
     fn free_chain(&self) -> Option<(u16, usize)> {
-        let chains = self.queue.num as usize / CHAIN;
+        let chains = self.slots;
         (0..chains)
             .map(|chain| ((chain * CHAIN) as u16, chain))
             .find(|(head, _)| self.live.get(*head as usize).is_none_or(|h| h.is_none()))
@@ -214,6 +220,10 @@ impl VirtioBlockQueue {
 }
 
 impl BlockQueue for VirtioBlockQueue {
+    fn max_in_flight(&self) -> usize {
+        self.slots
+    }
+
     fn validate(&self, source: u64, bytes: u64) -> Result<()> {
         self.admit(source, bytes)
     }
@@ -252,7 +262,7 @@ impl BlockQueue for VirtioBlockQueue {
         {
             return 0;
         }
-        bytes
+        bytes.min(REQUEST_BYTES)
     }
     fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
         self.admit(source, bytes as u64)?;
@@ -407,7 +417,8 @@ impl ModelDisk {
     /// # Safety
     /// Once, on the boot core, before any other device is claimed. The RAM
     /// pool is live and the function's BARs stay mapped for its life.
-    pub unsafe fn bring_up(index: u16, slots: usize) -> core::result::Result<Self, i32> {
+    pub unsafe fn bring_up(index: u16) -> core::result::Result<Self, i32> {
+        let slots = QUEUE_MAX / CHAIN;
         let bdf = virtio_block_functions()
             .get(index as usize)
             .copied()
@@ -484,6 +495,7 @@ impl ModelDisk {
         if bytes == 0 {
             return Err(-19);
         }
+        let slots = slots.min(queue.num as usize / CHAIN);
         let reader = VirtioBlockQueue::new(
             queue,
             Staging {
@@ -618,6 +630,7 @@ mod tests;
 // Writes remain refused by the read-only BlockQueue defaults.
 #[cfg(feature = "kernel")]
 impl BlockQueue for ModelDisk {
+    fn max_in_flight(&self) -> usize { self.queue.max_in_flight() }
     fn validate(&self, source: u64, bytes: u64) -> Result<()> {
         self.queue.validate(source, bytes)
     }

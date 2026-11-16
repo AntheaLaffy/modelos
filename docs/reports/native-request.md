@@ -495,3 +495,27 @@ this run establishes no Flash activation/forward, snapshot, fault or peer DMA.
 For the scoped wait-adapter deletion, the actual CPU count is three stride
 cases plus one original Image wire-layout case. The f12cec7e commit prose
 incorrectly says five command cases; the retained raw test logs are3+1.
+
+
+Engine-owned Image lifecycle continuation (`engine-image-cycle-r1`)
+
+The canonical build passed on31f7e004 with its recorded Graph Body working
+changes. This guest started and answered the boot-control HTTP request, but
+its first original varied0.6B model request timed out without response headers.
+No park or reactivation was attempted. Both native Instances reached
+work_data_ready. The last activation record is Graph Body prepare_code0,
+site0xb, weight_loads0x391; this is an observation, not attribution of the
+request failure. Raw request, serial and memory records remain in the job.
+RSS peak was34470379520 bytes under the unchanged36507222016-byte main and
+8589934592-byte host budgets; kernel_memory_limit=false.
+
+Totals are41 guest starts,37 boot-control HTTP200s,20 completion whole-job
+passes,nine exact0.6B executions andsix completed8B requests. This failed job
+adds no model inference, new numerical comparison or lifecycle qualification.
+
+The following disk change is CPU-qualified only: physical virtio rings allow
+up to128 descriptors/42 read commands, with4MiB slices. DiskDevice uses the
+transport's declared concurrency and retains one Move until every accepted
+DMA fences, including after a failed slice. Single-buffer adapters and
+ordered write/flush retain depth one. Forty-one disk CPU cases and the
+freestanding role check pass; no guest throughput number follows.

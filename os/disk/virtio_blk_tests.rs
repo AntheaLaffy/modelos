@@ -49,7 +49,7 @@ fn disk(wire: &mut Wire, num: u16, block: u32, writable: bool) -> VirtioBlockQue
     let queue = wire.queue(num);
     let staging = wire.staging();
     // Safety: the wire keeps both regions live for the queue's life.
-    unsafe { VirtioBlockQueue::new(queue, staging, 1, 1 << 20, block, writable).unwrap() }
+    unsafe { VirtioBlockQueue::new(queue, staging, num as usize / CHAIN, 1 << 20, block, writable).unwrap() }
 }
 
 /// The device's half: publish a used entry for `head` with `status`.
@@ -247,4 +247,32 @@ fn a_ring_that_wraps_still_names_each_completion() {
     // Nothing is left in flight and no completion is invented once the
     // device has published none.
     assert_eq!(queue.poll().unwrap(), None);
+}
+
+#[test]
+fn the_selected_ring_can_retain_forty_two_reads_and_fence_them_in_reverse_order() {
+    let mut wire = Wire::new();
+    let mut queue = disk(&mut wire, 128, 512, false);
+    assert_eq!(queue.max_in_flight(), 42);
+    for index in 0..42 {
+        assert_eq!(queue.post(index * 512, 0x100000 + index * 512, 512), Ok(Posted::Accepted));
+    }
+    assert_eq!(queue.post(0, 0x200000, 512), Ok(Posted::Busy));
+    assert_eq!(queue.active(), 42);
+    for index in (0..42).rev() {
+        unsafe { complete(&queue.queue, index * CHAIN as u32, STATUS_OK, queue.staging); }
+        assert_eq!(queue.poll(), Ok(Some(Ok(()))));
+    }
+    assert_eq!(queue.active(), 0);
+    assert_eq!(queue.poll(), Ok(None));
+}
+
+#[test]
+fn physical_requests_are_bounded_without_splitting_the_logical_namespace() {
+    let mut wire = Wire::new();
+    let raw = wire.queue(128);
+    let staging = wire.staging();
+    let queue = unsafe { VirtioBlockQueue::new(raw, staging, 42, 64 << 20, 512, false).unwrap() };
+    assert_eq!(queue.validate(0, 32 << 20), Ok(()));
+    assert_eq!(queue.max_bytes(0, 0x100000, 32 << 20), 4 << 20);
 }
