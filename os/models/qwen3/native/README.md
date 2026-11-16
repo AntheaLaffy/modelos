@@ -26,3 +26,9 @@ The production paged kernel adapters have functional names: `linear`,
 `paged_layers` still holds the paged composition until its calls join the
 retained native forward. This rename preserves original module origins and
 entry symbols; it does not complete the single-forward cleanup or qualify a GPU.
+
+`selection` holds the original matrix entry tables. The native library work
+rule reads tile geometry from the same table as argument construction; the
+paged adapters select original entries by semantic Op and current row count.
+The Image still checks exact module/entry and argument resources. No numerical
+recipe, split bound or kernel binary changes in this table consolidation.

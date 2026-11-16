@@ -51,3 +51,6 @@ pub mod workspace;
 
 /// Image-sized caller-owned scratch for the original paged forward.
 pub mod paged_workspace;
+
+/// Op/shape entry tables shared by the original parameter factories.
+pub mod selection;

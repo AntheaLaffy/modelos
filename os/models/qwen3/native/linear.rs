@@ -95,21 +95,7 @@ impl Linear {
     /// aliases and leases remain owner responsibilities; this is not activation.
     pub fn build(&self) -> Result<Launch> {
         use Entry::*;
-        let entry = match (self.rows, self.stage) {
-            (1, Stage::Output | Stage::Head) => Gemv64,
-            (1, _) => Gemv128,
-            (16, _) => Wmma16, // includes actual r8 B16 LM-head3112408
-            // Actual128-row QKV uses this generic entry. Other widths retain
-            // its qualified2048 N/K contracts with fresh M128 and unsplit1.
-            // This is not a claim to reproduce vLLM's split-K policy at B128.
-            (128, Stage::Qkv | Stage::Output | Stage::GateUp | Stage::Down) => TensorOther,
-            (2048, Stage::Qkv) => TensorQkv,
-            (2048, Stage::Output | Stage::GateUp | Stage::Down) => TensorOther,
-            // The original CUTLASS kernel predicates the M tail. Pack the
-            // actual row count; never append synthetic tokens to a Request.
-            (2..=2048, Stage::Qkv | Stage::Output | Stage::GateUp | Stage::Down) => TensorOther,
-            _ => return Err(Error::Unsupported),
-        };
+        let entry = super::selection::paged(self.rows,self.stage)?;
         let (n, k) = self.stage.dimensions(self.dimensions)?;
         // Check the whole fresh operand spans, including weights, before
         // constructing arguments. This is address arithmetic, not lease proof.

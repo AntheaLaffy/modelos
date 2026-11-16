@@ -5,11 +5,12 @@
 use crate::models::qwen3::native::{
     attention::{DecodeAttention, Metadata, MAX_KV_SPLITS},
     extend::ExtendAttention,
-    gemm::{WmmaGemm, WmmaVariant},
+    gemm::WmmaGemm,
     gemv::Gemv,
     helpers::{Helper, ADD_RMS_NORM, KV_STORE, QK_NORM, RMS_NORM, ROPE, SILU_MUL},
     tensor::{TensorKernel, ARGMAX, CAST_LOGITS, EMBEDDING},
-    tensor_gemm::{TensorMatrix, Variant},
+    tensor_gemm::TensorMatrix,
+    selection::{self, Factory},
     Error, Result,
 };
 
@@ -449,30 +450,6 @@ fn helper(
         sink,
     )
 }
-fn wmma_variant(role: Role) -> Option<WmmaVariant> {
-    Some(match role {
-        Role::Gemm => WmmaVariant::Tile16K128TwoStage,
-        Role::Wmma32K128 => WmmaVariant::Tile32K128TwoStage,
-        Role::Wmma32K64 => WmmaVariant::Tile32K64TwoStage,
-        Role::Wmma16OneStage => WmmaVariant::Tile16K128OneStage,
-        _ => return None,
-    })
-}
-fn tensor_variant(role: Role) -> Option<Variant> {
-    Some(match role {
-        Role::PrefillQkv => Variant::Tile128x128K32FourStage,
-        Role::PrefillOutput => Variant::Tile64x64K32TenStage,
-        Role::PrefillGateUp => Variant::Tile256x128K32ThreeStage,
-        Role::PrefillDown => Variant::Tile64x64K64SixStage,
-        Role::Tensor64K32SixStage => Variant::Tile64x64K32SixStage,
-        Role::Tensor128x64K64 => Variant::Tile128x64K64ThreeStage,
-        Role::Tensor128x64K32 => Variant::Tile128x64K32SixStage,
-        Role::Tensor64x128K64 => Variant::Tile64x128K64ThreeStage,
-        Role::Tensor128x256K32 => Variant::Tile128x256K32ThreeStage,
-        Role::Tensor64x256K32FourStage => Variant::Tile64x256K32FourStage,
-        _ => return None,
-    })
-}
 /// One model-independent library rule. Dimensions and core count come from
 /// the Image and actual device respectively; max_splits bounds the owner's admitted partial workspace.
 /// Score scheduled CTA waves by padded dot-product/iterator work, then charge
@@ -488,17 +465,10 @@ pub fn linear_recipe(m:u32,n:u32,k:u32,cores:u32,max_splits:u32) -> Result<(Role
        u64::from(m)*u64::from(k)>i32::MAX as u64 ||
        u64::from(n)*u64::from(k)>i32::MAX as u64 {return Err(Error::Bounds);}
     if m==1 {return Ok((Gemv,1));}
-    let entries=[Gemm,Wmma32K128,Wmma32K64,Wmma16OneStage,
-        PrefillQkv,PrefillOutput,PrefillGateUp,PrefillDown,
-        Tensor64K32SixStage,Tensor128x64K64,Tensor128x64K32,
-        Tensor64x128K64,Tensor128x256K32,Tensor64x256K32FourStage];
     let mut best=None;
-    for role in entries {
-        let (tm,tn,threads)=if let Some(v)=wmma_variant(role) {
-            let (tm,tn,_,_,_,_,threads,_)=v.layout();(tm,tn,threads)
-        } else {
-            let (tn,tm,_,_,_,_,threads,_)=tensor_variant(role).ok_or(Error::Unsupported)?.layout();(tm,tn,threads)
-        };
+    for entry in selection::NATIVE_MATMUL {
+        let role=entry.role;
+        let (tm,tn,threads)=entry.tile();
         let tiled_n=n.div_ceil(tn);
         let swizzle=if tiled_n>=6 {8} else if tiled_n>=3 {4} else if tiled_n>=2 {2} else {1};
         let base=u128::from(m.div_ceil(tm))*u128::from(tiled_n.div_ceil(swizzle)*swizzle);
@@ -558,12 +528,12 @@ fn gemm(
             output
         },
     };
-    let wmma = wmma_variant(role);
-    if let Some(variant) = wmma {
+    let factory = selection::native(role)?.factory;
+    if let Factory::Wmma(variant) = factory {
         let p = g.build_variant(variant)?;
         emit(role, &p.parameters, p.grid, p.block, p.dynamic_shared, sink)?;
     } else {
-        let variant = tensor_variant(role).ok_or(Error::Unsupported)?;
+        let Factory::Tensor(variant) = factory else { return Err(Error::Unsupported); };
         let p = TensorMatrix {
             variant,
             rows,
