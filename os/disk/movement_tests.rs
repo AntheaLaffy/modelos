@@ -116,3 +116,66 @@ fn drain(j:&mut Pin<Box<ObjectMove<CacheQueue<Queue>>>>,m:&mut ObjectMemory<16,1
         Some(Range{address:BASE+3584,bytes:512}),33),Err(Error::Capacity));
     assert!(too_small.plan.is_none());assert_eq!(m.get(id).unwrap().location.tier,Tier::Ram);
 }}
+
+#[test]
+fn pinned_frame_admission_preserves_the_pin_on_busy_capacity_and_transport_refusal() {unsafe {
+    let mut m=memory();let id=m.allocate(Kind::KvBlock,Tier::Ram,1536,512).unwrap();
+    let original=m.get(id).unwrap();let mut source=Some(m.pin(id).unwrap());
+    let q=Queue::new();let mut j=job(q.clone());let extra=m.pin(id).unwrap();
+    assert_eq!(j.as_mut().begin_from_lease(&mut m,&mut source,Tier::Disk,512,
+        Some(Range{address:BASE,bytes:4096}),21),Err(Error::State));
+    assert_eq!(m.pinned(source.as_ref().unwrap()).unwrap(),original);
+    assert_eq!(m.stats(Tier::Disk).free_bytes,4096);m.unpin(extra).unwrap();
+    assert_eq!(j.as_mut().begin_from_lease(&mut m,&mut source,Tier::Disk,512,
+        Some(Range{address:BASE+3584,bytes:512}),21),Err(Error::Capacity));
+    assert_eq!(m.pinned(source.as_ref().unwrap()).unwrap(),original);
+    q.0.borrow_mut().writable=false;
+    assert_eq!(j.as_mut().begin_from_lease(&mut m,&mut source,Tier::Disk,512,
+        Some(Range{address:BASE,bytes:4096}),21),Err(Error::Invalid));
+    assert_eq!(m.pinned(source.as_ref().unwrap()).unwrap(),original);
+    assert_eq!(m.stats(Tier::Disk).free_bytes,4096);assert!(j.is_drained()==false);
+    assert_eq!(q.0.borrow().writes,0);assert_eq!(m.free(id),Err(memory::Error::Busy));
+    // Exactly one pin remains: a normal ObjectMove cannot bypass it.
+    assert!(matches!(m.begin_move(id,Tier::Disk,512),Err(memory::Error::Busy)));
+    m.unpin(source.take().unwrap()).unwrap();m.free(id).unwrap();
+}}
+#[test]
+fn the_handed_off_frame_pin_covers_flush_and_readback_into_a_different_ram_extent() {unsafe {
+    let mut m=memory();let id=m.allocate(Kind::KvBlock,Tier::Ram,1536,512).unwrap();
+    let original=m.get(id).unwrap();let q=Queue::new();let expected=q.0.borrow().ram[..1536].to_vec();
+    let mut source=Some(m.pin(id).unwrap());let mut j=job(q.clone());
+    j.as_mut().begin_from_lease(&mut m,&mut source,Tier::Disk,512,
+        Some(Range{address:BASE,bytes:4096}),21).unwrap();assert!(source.is_none());
+    assert_eq!(m.pin(id).unwrap_err(),memory::Error::Busy);
+    assert_eq!(j.as_mut().poll(&mut m).unwrap(),MoveStatus::Pending);
+    for _ in 0..4 {q.0.borrow_mut().ready=true;assert_eq!(j.as_mut().poll(&mut m).unwrap(),MoveStatus::Pending);}
+    assert!(q.0.borrow().flush);assert_eq!(m.get(id).unwrap(),original);
+    assert_eq!(m.free(id),Err(memory::Error::Busy));
+    assert_eq!(drain(&mut j,&mut m,&q),MoveStatus::Committed);
+    let disk=m.get(id).unwrap();assert_eq!(disk.id,original.id);assert_eq!(disk.location.address,BASE);
+    let block=m.allocate(Kind::Tensor,Tier::Ram,1536,512).unwrap();assert_eq!(m.get(block).unwrap().location.address,4096);
+    q.0.borrow_mut().ram[1536..3072].fill(0);let mut back=job(q.clone());
+    let mut disk_pin=Some(m.pin(id).unwrap());
+    back.as_mut().begin_from_lease(&mut m,&mut disk_pin,Tier::Ram,512,None,22).unwrap();
+    assert!(disk_pin.is_none());assert_eq!(drain(&mut back,&mut m,&q),MoveStatus::Committed);
+    let restored=m.get(id).unwrap();assert_eq!(restored.id,original.id);
+    assert_eq!(restored.location.address,5632);assert_eq!(restored.version,original.version+2);
+    assert_eq!(&q.0.borrow().ram[1536..3072],expected.as_slice());
+    assert_eq!(q.0.borrow().flushes,1);let final_pin=m.pin(id).unwrap();
+    assert_eq!(m.pinned(&final_pin).unwrap(),restored);m.unpin(final_pin).unwrap();m.free(id).unwrap();m.free(block).unwrap();
+}}
+#[test]
+fn an_unknown_flush_after_pin_handoff_retains_the_original_move_owners() {unsafe {
+    let mut m=memory();let id=m.allocate(Kind::KvBlock,Tier::Ram,1536,512).unwrap();
+    let q=Queue::new();let mut j=job(q.clone());let mut source=Some(m.pin(id).unwrap());
+    j.as_mut().begin_from_lease(&mut m,&mut source,Tier::Disk,512,
+        Some(Range{address:BASE,bytes:4096}),31).unwrap();
+    j.as_mut().poll(&mut m).unwrap();
+    for _ in 0..4 {q.0.borrow_mut().ready=true;j.as_mut().poll(&mut m).unwrap();}
+    assert!(q.0.borrow().flush);q.0.borrow_mut().unknown=true;
+    assert_eq!(j.as_mut().poll(&mut m).unwrap(),MoveStatus::Quarantined);
+    assert!(source.is_none());assert!(!j.is_drained());
+    assert!(j.plan.is_some()&&j.step.is_some());assert_eq!(m.pin(id).unwrap_err(),memory::Error::Busy);
+    assert_eq!(m.stats(Tier::Ram).free_bytes,2560);assert_eq!(m.stats(Tier::Disk).free_bytes,2560);
+    core::mem::forget(j); // The test has no actual reset or final flush fence.
+}}

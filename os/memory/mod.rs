@@ -571,6 +571,17 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             version: e.object.unwrap().version,
         })
     }
+    /// Read the placement covered by this actual current-generation pin.
+    /// A copied ObjectId or physical address cannot stand in for the lease.
+    pub fn pinned(&self, lease: &Lease) -> Result<Object> {
+        let at = self.index(lease.id)?;
+        let e = &self.entries[at];
+        let object = e.object.unwrap();
+        if e.pins == 0 || object.version != lease.version || e.pending.is_some() {
+            return Err(Error::Stale);
+        }
+        Ok(object)
+    }
     /// Failure returns the exact still-owned lease; an uncertain operation
     /// cannot lose its pin by consuming an error-only result.
     pub fn try_unpin(&mut self, lease: Lease) -> core::result::Result<(), (Error, Lease)> {
@@ -706,6 +717,18 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         tier: Tier,
         alignment: u64,
     ) -> core::result::Result<Move, (Error, Lease)> {
+        self.begin_move_from_lease_within(lease, tier, alignment, None)
+    }
+    /// The same atomic pin exchange, confined to an explicitly admitted
+    /// namespace. Cache destinations cannot use a free gap in an Image disk.
+    /// Refusal returns the unchanged source pin and reserves no destination.
+    pub fn begin_move_from_lease_within(
+        &mut self,
+        lease: Lease,
+        tier: Tier,
+        alignment: u64,
+        within: Option<Range>,
+    ) -> core::result::Result<Move, (Error, Lease)> {
         let (at, object) = match self.movable_with_pins(lease.id, 1) {
             Ok(value) => value,
             Err(error) => return Err((error, lease)),
@@ -713,7 +736,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         if object.version != lease.version {
             return Err((Error::Stale, lease));
         }
-        match self.reserve_move(at, object, tier, alignment, None) {
+        match self.reserve_move(at, object, tier, alignment, within) {
             Ok(plan) => {
                 // No callback or hardware publication occurs between reserving
                 // destination storage and consuming the unique source lease.

@@ -12,6 +12,13 @@ one Move completion, including when an earlier command failed. Writes retain
 their ordered data-then-flush path, filling the same admitted command capacity
 before waiting for all data and then the queued durability fence.
 
+ObjectMove::begin_from_lease atomically exchanges the frame's sole pin for a
+namespace-confined plan in that same table. Busy/NoSpace preserve the original
+pin; a refused transport rolls its unposted reservation back before returning
+the source pin. Accepted or uncertain work never reconstructs a CPU alias.
+CPU fixtures cover delayed flush, exact bytes on readback at a different RAM
+address, pin refusal and unknown completion; these are not guest disk results.
+
 ObjectMove retains the non-Copy ObjectMemory plan; data and queued flush must
 finish before it publishes the destination. Unknown completion retains all
 backings and DMA metadata. ExtentQueue remains the read-only source projection;

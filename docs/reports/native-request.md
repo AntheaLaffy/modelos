@@ -1619,3 +1619,23 @@ Management controls and generate-response headers are not additional starts
 or initial control responses. Raw before/root receipts and all prior failures
 remain. The next C component hands the original frame pin atomically to the
 existing ObjectMove/CacheQueue, before disk-store/readback integration.
+
+
+C disk-tier ownership prerequisite (CPU only)
+
+The existing RamBuffer now consumes into its exact original lease, and can
+recover from that same lease after refusal without allocating or pinning
+again. ObjectMove exchanges it atomically for a namespace-confined Move in
+ObjectMemory; it does not unpin and then attempt a separate reservation.
+Extra GPU/mapping pins and NoSpace preserve the source. Transport admission
+failure rolls back only its unposted destination and restores the source pin.
+Accepted disk writes keep both extents through their queued flush; unknown
+flush retains the same Step and plan. Original ObjectId survives readback at
+a different RAM address while placement version advances normally.
+
+Eight movement, five platform Object and fourteen Memory CPU cases pass (27
+scoped distinct, four new). The existing queue fixture emulates payload DMA;
+it verifies exact bytes after write/flush/readback and pressure reuse of the
+old RAM extent. This is not a new disk-cache hit, guest or physical NVMe
+qualification. Serving still uses the qualified RAM path; C disk/radix and
+boot namespace integration remain the next component.

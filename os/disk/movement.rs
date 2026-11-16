@@ -72,6 +72,47 @@ impl<Q:BlockQueue> ObjectMove<Q> {
         step.append(Node {device:0,op:Op::Move {plan},after:&[]})?;
         step.seal()?;j.step=Some(step);Ok(())
     }
+    /// Atomically exchange the caller's sole source pin for this original
+    /// relocation plan. No unpinned window exists before reservation. A normal
+    /// admission refusal restores the pin in `source`; uncertainty retains the
+    /// plan here and leaves it empty. The caller can reconstruct its RamBuffer
+    /// from the returned pin without another allocation or pin count change.
+    /// # Safety
+    /// As for begin_within. In particular every old GPU mapping and CPU/DMA
+    /// user of this pin has actually drained before this call.
+    pub unsafe fn begin_from_lease<const O:usize,const R:usize>(self:Pin<&mut Self>,
+        memory:&mut ObjectMemory<O,R>,source:&mut Option<memory::Lease>,tier:Tier,
+        alignment:u64,within:Option<Range>,step_id:u64)->Result<()> {
+        let j=self.get_unchecked_mut();
+        if j.step.is_some() || j.plan.is_some() || j.status!=MoveStatus::Pending {return Err(Error::State)}
+        let mut step=Step::open(step_id,&[])?;
+        let object=memory.pinned(source.as_ref().ok_or(Error::State)?).map_err(admission)?;
+        if !matches!((object.location.tier,tier),(Tier::Ram,Tier::Disk)|(Tier::Disk,Tier::Ram)) {
+            return Err(Error::Invalid)
+        }
+        let lease=source.take().unwrap();
+        let plan=match memory.begin_move_from_lease_within(lease,tier,alignment,within) {
+            Ok(plan)=>plan,Err((error,lease))=>{*source=Some(lease);return Err(admission(error))}
+        };
+        if let Err(error)=j.device.validate_plan(&plan) {
+            if let Err((_,plan))=memory.abort_move(plan) {
+                j.plan=Some(plan);j.status=MoveStatus::Quarantined;return Err(Error::Quarantined)
+            }
+            // No callback or external borrower runs in this owner operation.
+            // Abort does not change the original Object's placement/version.
+            match memory.pin(object.id) {
+                Ok(lease)=>*source=Some(lease),
+                Err(_)=>{j.status=MoveStatus::Quarantined;return Err(Error::Quarantined)}
+            }
+            return Err(error)
+        }
+        j.plan=Some(plan);
+        let plan=&*(j.plan.as_ref().unwrap() as *const Move);
+        if step.append(Node{device:0,op:Op::Move{plan},after:&[]}).and_then(|_|step.seal()).is_err() {
+            j.step=Some(step);j.status=MoveStatus::Quarantined;return Err(Error::Quarantined)
+        }
+        j.step=Some(step);Ok(())
+    }
     pub fn cancel(self:Pin<&mut Self>)->Result<()> {
         let j=unsafe{self.get_unchecked_mut()};
         j.step.as_mut().ok_or(Error::State)?.cancel();Ok(())

@@ -217,6 +217,34 @@ impl RamBuffer {
             })
         })
     }
+    /// Transfer this exact pin without freeing, unpinning or copying its
+    /// Object. Consuming the handle makes its old CPU alias inaccessible.
+    /// # Safety
+    /// Every CPU, GPU mapping and DMA user has actually drained. The caller
+    /// retains the returned pin through admission or a terminal Move/reset.
+    pub unsafe fn into_lease(mut self) -> core::result::Result<crate::memory::Lease, (crate::resources::Error, Self)> {
+        match self.lease.take() {
+            Some(lease) => Ok(lease),
+            None => Err((crate::resources::Error::Stale, self)),
+        }
+    }
+    /// Recover the same RAM owner after refused relocation, without creating
+    /// another pin or allocation. Successful readback obtains its new pin
+    /// through from_object, after ObjectMemory publishes the RAM destination.
+    /// # Safety
+    /// As for from_object: exclusive serialized owner and actual direct map.
+    pub unsafe fn from_lease(lease: crate::memory::Lease) -> core::result::Result<Self, (crate::resources::Error, crate::memory::Lease)> {
+        let object = match with_memory(|m| m.pinned(&lease)) {
+            Ok(object) => object, Err(error) => return Err((error, lease)),
+        };
+        if object.location.tier != Tier::Ram || object.location.address >= 64 << 40
+            || object.bytes > (64 << 40) - object.location.address {
+            return Err((crate::resources::Error::Invalid, lease));
+        }
+        Ok(Self { id: object.id, lease: Some(lease),
+            range: Range { address: object.location.address, bytes: object.bytes },
+            cpu: (crate::platform::entry::zero_page::DIRECT + object.location.address) as *mut u8 })
+    }
     /// Original current Object identity; copying it does not copy this pin.
     pub fn object(&self) -> ObjectId {
         self.id
@@ -293,6 +321,23 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn ram_owner_hands_off_its_exact_pin_without_freeing_and_recovers_without_repinning() {
+        let _serial=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
+        unsafe {
+            add_ram(Range{address:0xa0000000,bytes:0x100000}).unwrap();
+            let buffer=RamBuffer::allocate(4,4096,4096).unwrap();
+            let id=buffer.object();let physical=buffer.physical();let pointer=buffer.pointer();
+            let before=free_bytes();let lease=buffer.into_lease().ok().unwrap();
+            assert_eq!(lease.object(),id);assert_eq!(object_free(id),Err(Error::Busy));
+            assert!(with_memory(|m|m.begin_move(id,Tier::Ram,4096)).is_err());
+            let buffer=RamBuffer::from_lease(lease).ok().unwrap();
+            assert_eq!(buffer.object(),id);assert_eq!(buffer.physical(),physical);assert_eq!(buffer.pointer(),pointer);
+            assert_eq!(free_bytes(),before);buffer.retire().ok().unwrap();
+            assert_eq!(free_bytes(),before+4096,"recovery did not duplicate or leak the original pin");
+        }
+    }
 
     /// The ports are one table, so each test names its own range: two tests
     /// adding the same RAM would see it as an overlap, which is correct but

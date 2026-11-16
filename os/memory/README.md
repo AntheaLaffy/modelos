@@ -4,6 +4,9 @@
 pins. `RangeAllocator` and `AddressReservations` are the same range/ticket
 mechanism for backing bytes, GPU VA domains and logical KV token domains.
 Devices own mapping, DMA and completion; Memory owns publication and reuse.
+`pinned` resolves an actual current-generation lease, and
+`begin_move_from_lease_within` exchanges the sole drained pin for a destination
+reservation without an unpinned interval or access to another disk namespace.
 
 `state` contains generic Version/Commit, model-declared Regions and bank projection. `state::kv`
 owns one actual KV Object and private Request spans, using the existing broker
