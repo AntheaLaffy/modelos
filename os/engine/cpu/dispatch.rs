@@ -121,3 +121,36 @@ pub unsafe fn poll(core: u32) -> bool {
     }
     true
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_published_assignment_holds_its_ring_until_the_stop_is_acknowledged() {
+        // `ap_idle` calls `poll` once per turn and reads one bit: remain on
+        // the ring, or fall through to the platform's fence and `hlt`. An AP
+        // with no Assignment must fall through; a published one must stay;
+        // the stop is acknowledged by exactly one more true, and the next
+        // poll is false again so the idle path resumes.
+        let core = 1;
+        let mut queue = CpuQueue::<1>::new();
+        let mut experts: [Expert<'_>; 0] = [];
+        let (_device, assignment) = Assignment::new(&mut queue, &mut experts).unwrap();
+        assert!(!unsafe { poll(core) }, "no Assignment published yet");
+        unsafe { assignment.publish(core).unwrap() };
+        assert!(unsafe { poll(core) }, "a live Assignment keeps the AP here");
+        assert!(!assignment.is_stopped());
+        assert_eq!(assignment.completed(), 0, "an empty ring runs nothing");
+        unsafe { assignment.stop().unwrap() };
+        assert!(
+            unsafe { poll(core) },
+            "the stop is acknowledged by one more poll, not dropped"
+        );
+        assert!(assignment.is_stopped(), "the AP retired its storage");
+        assert!(
+            !unsafe { poll(core) },
+            "a retired Assignment leaves the AP on the idle path"
+        );
+    }
+}
