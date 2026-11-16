@@ -422,6 +422,23 @@ impl Owner {
                             self.boot.fail(envelope::role_now_ns());
                             puts(c"ROLE_GPU_BOOTSTRAP_ERROR code=");
                             envelope::role_hex(code as u64);
+                            if let Some(refusal) = gpu.execution_refusal() {
+                                for (name,value) in [(c" gpu_code=",refusal.error as u64),
+                                    (c" tape_offset=",refusal.offset as u64),(c" part=",refusal.part as u64),
+                                    (c" op=",refusal.kind as u64),(c" address=",refusal.address),
+                                    (c" value=",refusal.value),(c" expected_bytes=",refusal.payload_bytes as u64)] {
+                                    puts(name);envelope::role_hex(value);
+                                }
+                                if let Some(reply) = refusal.reply {
+                                    puts(c" reply_kind=");envelope::role_hex(reply.kind as u64);
+                                    puts(c" reply_bytes=");envelope::role_hex(reply.bytes as u64);
+                                    if let Some((at,expected,actual)) = reply.difference {
+                                        puts(c" first_byte=");envelope::role_hex(at as u64);
+                                        puts(c" expected=");envelope::role_hex(expected as u64);
+                                        puts(c" actual=");envelope::role_hex(actual as u64);
+                                    }
+                                }
+                            }
                             puts(c"\n");
                         }
                     }
@@ -523,6 +540,15 @@ impl Owner {
             match self.native_image.as_mut() {
                 Some(Ok(image)) => match image.poll(envelope::role_now_ns()) {
                     Ok(true) => {
+                        // Metadata can read beside firmware; a cold std
+                        // initializer cannot yet yield. Let the original
+                        // firmware post/reply sequence drain before it runs.
+                        let settled = match self.restore.as_ref() {
+                            Some(Ok(owner)) => owner.booted().is_some(),
+                            Some(Err((_,owner))) => owner.gpu_absent(),
+                            None => false,
+                        };
+                        if !settled { return; }
                         self.native_image_done = true;
                         // The two containers have different directories: a
                         // native Image's header names one, and a graph

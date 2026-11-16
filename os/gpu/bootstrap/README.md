@@ -10,7 +10,10 @@ Each poll advances one operation or at most 4 KiB of a store/copy. `finish`
 requires the same exact nonempty Op and whole completed activation Step.
 It returns retained `Booted` resources, not initialized weights or model Ready.
 Cancellation drains accepted protocol work; unknown publication quarantines.
-Only actual reset may justify recovery after uncertainty.
+Only actual reset may justify recovery after uncertainty. The first refusal
+retains its mechanism error, original tape offset/op/part and any live reply
+length/first differing byte before the Device error conversion; observation
+neither retries nor releases the original scratch or hardware ownership.
 
 Depends on the original Memory Object pins and coherent RAM aliases, actual
 PCI/BAR claims, wall-clock and exact-width PCI ports, the sole GSP Queue, the

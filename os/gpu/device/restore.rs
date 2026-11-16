@@ -215,6 +215,11 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
         step.post_ready(&mut [executor])?;
         Ok(false)
     }
+    /// The retained live Executor's first mechanism refusal, before the
+    /// shared Device error conversion. No register poll or resource release.
+    pub fn execution_refusal(&self) -> Option<crate::gpu::bootstrap::execution::Refusal> {
+        self.executor.as_ref().and_then(|executor| executor.refusal())
+    }
     /// Original retained PCI/mapping refusal, for a serial failure diagnostic.
     /// Inspecting it neither releases resources nor completes activation.
     pub fn claim_failure(&self) -> Option<&Failure> {

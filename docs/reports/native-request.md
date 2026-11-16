@@ -569,3 +569,34 @@ ownership. Three text ownership/entropy CPU cases,41 disk CPU cases and the
 freestanding role check pass. The next physical receipt must show whether
 Ready0.6B streams while the other model's transport has actually accepted
 reads; a second registered Instance alone is insufficient evidence.
+
+
+The same-archive host and physical continuation (`text-binding-serving-r1`)
+
+Canonical build37acaf36 is clean. The real freestanding Qwen tokenizer census
+completes with the original512MiB diagnostic heap: init and the second
+identical-input binding return0, the second binding adds one allocation,
+encode_count=4 and decode is `Hello, world!`. Peak live usable payload is
+118634768 bytes; final live payload39123744 includes the now-owned JSON input.
+The original64MiB run refuses allocation and exits70; that is retained as a
+separate capacity boundary. Neither allocation count nor elapsed time gates
+reference agreement or a job.
+
+The GPU guest starts and returns boot-control HTTP200, then refuses bootstrap
+with shared Device error4. It submits no model request and produces no SSE.
+The original mechanism error was lost by the Device conversion, so this
+receipt cannot attribute the refusal to firmware timeout, byte mismatch,
+transport, tokenizer sharing or GPU arithmetic. It adds one start and one
+control HTTP200 only:44 starts,40 control HTTP200s,22 completion whole-job
+passes,thirteen exact0.6B executions andsix completed8B requests. RSS peak is
+34476867584 bytes under the unchanged budgets; kernel_memory_limit=false.
+
+The focused follow-up retains the Executor's first mechanism error and
+original tape op/offset/partial progress, with live reply length and first
+payload difference when present. It also waits for the original completed
+Booted resources (or actual pre-claim GPU absence) before the first synchronous
+cold text registration, while metadata disk reads continue. This prevents
+that long CPU call from interrupting a live firmware post/reply sequence;
+it is an ordering correction, not proof that starvation caused this refusal.
+Eighteen bootstrap/GSP/MMU CPU cases and the freestanding check pass. No tape
+expectation, timeout, replay or resource ownership rule is relaxed.

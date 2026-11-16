@@ -412,6 +412,12 @@ fn failed_or_duplicate_live_ack_read_once_and_unknown_post_never_complete() {
     s.post_ready(&mut [&mut ex]).unwrap();
     assert!(!run(&mut ex, &mut s));
     assert_eq!(mock.0.borrow().reads[&0x8f2ac4], 1);
+    let refusal=ex.refusal().unwrap();
+    assert_eq!(refusal.error,Error::Invalid);
+    assert_eq!((refusal.part,refusal.kind,refusal.address,refusal.value),(0,7,0x8f2ac4,1));
+    assert_eq!(word(&t,refusal.offset),7);
+    assert_eq!(u64at(&t,refusal.offset+8),0x8f2ac4);
+    assert_eq!(refusal.reply,None);
     assert!(mock.0.borrow().posts.is_empty());
     unsafe { ex.after_reset() };
     let (t, replies) = tape(&[], 0, false);
@@ -965,4 +971,23 @@ fn canonical_named_program_publishes_hardware_facts_without_executing_a_device()
     assert!(pci > 0);
     assert!(!program.contexts().is_empty());
     println!("canonical named metadata ONLY: bytes={} identity={:#x} bdf={:#x} bar0={:#x} named_bar2={:#x} declared_vram={} contexts={} pci={} scratch={:?}",bytes.len(),facts.identity(),facts.bdf(),facts.bar0(),facts.bar2(),facts.vram_bytes(),program.contexts().len(),pci,program.scratch());
+}
+
+#[test]
+fn live_reply_mismatch_keeps_its_actual_byte_and_never_completes_the_step() {
+    let (t,mut replies)=tape(&[],0,false);
+    let expected=replies.front().unwrap()[0];
+    replies.front_mut().unwrap()[0]^=0x80;
+    let program=Program::parse(&t).unwrap();
+    let mock=Mock::default();mock.0.borrow_mut().reply=replies;
+    let (mut tx,mut rx,mut copy)=(vec![0;program.scratch().0],vec![0;program.scratch().1],vec![0;4096]);
+    let mut executor=Executor::new(program,key(),mock,&mut tx,&mut rx,&mut copy).ok().unwrap();
+    let mut step=step();step.post_ready(&mut [&mut executor]).unwrap();
+    assert!(!run(&mut executor,&mut step));
+    let refusal=executor.refusal().unwrap();
+    assert_eq!(refusal.error,Error::Invalid);assert_eq!(refusal.kind,5);
+    assert_eq!(refusal.reply.unwrap().difference,Some((0,expected,expected^0x80)));
+    assert!(executor.uncertain());assert_ne!(step.status(),Status::Complete);
+    assert!(executor.poll().is_err());assert_eq!(executor.refusal(),Some(refusal));
+    unsafe { executor.after_reset(); }
 }

@@ -448,6 +448,27 @@ impl<'a> Program<'a> {
         Ok(())
     }
 }
+/// Live reply metadata retained with a refused original operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReplyObservation {
+    pub kind: u32,
+    pub bytes: usize,
+    /// First differing payload byte, when both replies contain that byte.
+    pub difference: Option<(usize,u8,u8)>,
+}
+/// The first mechanism refusal before conversion to the shared Device error.
+/// Observing it neither drains hardware nor authorizes scratch reclamation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub error: Error,
+    pub offset: usize,
+    pub part: usize,
+    pub kind: u32,
+    pub address: u64,
+    pub value: u64,
+    pub payload_bytes: usize,
+    pub reply: Option<ReplyObservation>,
+}
 /// Existing Step adapter. It owns the real hardware ports and charged scratch;
 /// failure after any possible publication quarantines, never reports a fence.
 #[must_use = "Keep bootstrap resources through whole Step completion or actual reset"]
@@ -461,6 +482,8 @@ pub struct Executor<'a, H: Hardware> {
     ticket: Option<Ticket>,
     started: bool,
     uncertain: bool,
+    refusal: Option<Refusal>,
+    reply: Option<ReplyObservation>,
     complete: bool,
     at: usize,
     part: usize,
@@ -516,6 +539,8 @@ impl<'a, H: Hardware> Executor<'a, H> {
             ticket: None,
             started: false,
             uncertain: false,
+            refusal: None,
+            reply: None,
             complete: false,
             at: 0,
             part: 0,
@@ -536,6 +561,8 @@ impl<'a, H: Hardware> Executor<'a, H> {
     pub fn uncertain(&self) -> bool {
         self.uncertain
     }
+    /// First actual mechanism failure and original operation; no retry/reset.
+    pub fn refusal(&self) -> Option<Refusal> { self.refusal }
     /// Current original tape byte offset; observation only.
     pub fn offset(&self) -> usize {
         self.at
@@ -639,6 +666,12 @@ impl<'a, H: Hardware> Executor<'a, H> {
                 let Some(received) = self.hardware.gsp_receive(self.ring, self.rx)? else {
                     return Ok(false);
                 };
+                self.reply = Some(ReplyObservation {
+                    kind: received.kind as u32,
+                    bytes: received.bytes,
+                    difference: p.iter().zip(self.rx.iter().take(received.bytes)).enumerate()
+                        .find_map(|(index,(&expected,&actual))| (expected != actual).then_some((index,expected,actual))),
+                });
                 if received.kind as u64 != a
                     || received.bytes != p.len()
                     || self.rx[..received.bytes] != *p
@@ -647,6 +680,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
                 }
                 self.domain.reply(&self.rx[..received.bytes]);
                 self.topology.reply(&self.rx[..received.bytes])?;
+                self.reply = None;
                 true
             }
             6 => {
@@ -847,6 +881,11 @@ impl<H: Hardware> Device for Executor<'_, H> {
             })),
             Ok(false) => Ok(None),
             Err(e) => {
+                let (kind,address,value,payload_bytes) = record(self.program.tape,self.at)
+                    .map(|(kind,address,value,payload,_)| (kind,address,value,payload.len()))
+                    .unwrap_or((u32::MAX,0,0,0));
+                self.refusal = Some(Refusal { error:e, offset:self.at, part:self.part,
+                    kind,address,value,payload_bytes,reply:self.reply });
                 self.uncertain = true;
                 Err(engine(e))
             }
