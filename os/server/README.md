@@ -18,7 +18,9 @@ publishes).
   so the same admission runs in both.
 - The kernel prepares/adopts JSON through the original text component before
   Core decodes that exact wire and owns its prompts. An explicit generate
-  ordinal selects that Instance, not the next registry entry.
+  ordinal selects that Instance, not the next registry entry. Admission pairs
+  the resolved registry ID with that Instance and retains the ID in its
+  connection through output release, including when the route used ordinal 0.
 - `serve::body_range` gates admission using the parsed header extent and
   declared Content-Length. It selects that exact slice even when a TCP read
   also carries bytes of the next request. Partial bodies stay unadmitted.
@@ -50,7 +52,9 @@ cargo test --lib --manifest-path os/Cargo.toml server::
 Lifecycle management uses `POST /modelos/control/park/<instance>`,
 `POST /modelos/control/activate/<instance>` and
 `GET /modelos/control/state/<instance>`. A reply reports the current numeric
-Instance state; command acceptance is not completion. Parking needs drained
+Instance state and live Request count; command acceptance is not completion.
+A refused command reports that same current accounting when its owner exists.
+Parking needs drained
 Request/output work. A generate for a Retained model starts its activation
 while preserving the original buffered body. Replies remain frozen through
 partial transport writes.

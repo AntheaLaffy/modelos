@@ -69,7 +69,7 @@ pub enum Phase {
 
 /// One immutable management response, independent of later owner progress.
 #[derive(Clone,Copy)]
-pub struct ControlReply{pub accepted:bool,pub instance:u64,pub state:u64,pub error:u32}
+pub struct ControlReply{pub accepted:bool,pub instance:u64,pub state:u64,pub live:u64,pub error:u32}
 /// Owner-private connection state. Storage lives in the owner, not here.
 #[derive(Clone, Copy)]
 pub struct Connection {
@@ -434,7 +434,7 @@ pub fn admit_ready(
         if instance.state()!=crate::InstanceState::Ready{continue;}
         let session = connections[index].session;
         if let Ok((admitted, _)) = crate::server::serve::admit_body(
-            instance,
+            (id, instance),
             session,
             now,
             &mut connections[index],

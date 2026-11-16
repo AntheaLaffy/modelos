@@ -82,10 +82,11 @@ pub fn body_range(connection:&Connection)->Option<core::ops::Range<usize>> {
 /// Decode and admit a connection whose whole body has arrived.
 ///
 /// Returns `(admitted, refused)` and leaves the connection in `Stream` when
-/// anything was admitted. A body that decodes to nothing and a body the
-/// Instance refuses both restart the connection rather than losing it.
+/// anything was admitted. `owner` pairs the resolved registry identity with
+/// the Instance receiving this admission. An empty body and a body the Instance
+/// refuses both restart the connection rather than losing it.
 pub fn admit_body<E>(
-    instance: &mut Instance<E>,
+    owner: (u64, &mut Instance<E>),
     session: u64,
     now: u64,
     connection: &mut Connection,
@@ -97,6 +98,7 @@ pub fn admit_body<E>(
 where
     E: Engine,
 {
+    let (identity, instance) = owner;
     if connection.phase != Phase::Body {
         return Err(Error::State);
     }
@@ -157,6 +159,9 @@ where
     // The original decoder ID was adopted with the very wire Core admitted.
     #[cfg(feature = "kernel")]
     { connection.text_id = text_id; }
+    // This is the resolved registry identity, not the Image key or the
+    // route ordinal (which may be zero). Terminal release uses the same owner.
+    connection.instance = identity;
     connection.phase = Phase::Stream;
     Ok((admitted, usize::from(refused)))
 }
@@ -334,8 +339,13 @@ pub fn control_reply(
         if !stats&&management.is_none(){continue;}
         if c.control_reply.is_none(){if let Some((id,action))=management{
             c.control_reply=Some(match crate::engine::owner::manage(id,action){
-                Ok(info)=>super::stage::ControlReply{accepted:true,instance:info.id,state:info.state,error:0},
-                Err(error)=>super::stage::ControlReply{accepted:false,instance:id,state:0,error:error as u32},
+                Ok(info)=>super::stage::ControlReply{accepted:true,instance:info.id,state:info.state,live:info.live,error:0},
+                Err(error)=>{
+                    // Inspect only: never repeat the failed state-changing action.
+                    let info=crate::engine::owner::manage(id,crate::engine::owner::Management::State).ok();
+                    super::stage::ControlReply{accepted:false,instance:id,
+                        state:info.as_ref().map_or(0,|v|v.state),live:info.as_ref().map_or(0,|v|v.live),error:error as u32}
+                },
             });
         }}
         let mut json=[0u8;192];
@@ -347,7 +357,7 @@ pub fn control_reply(
                 self.bytes[self.used..end].copy_from_slice(text.as_bytes());self.used=end;Ok(())
             }}
             let mut writer=Json{bytes:&mut json,used:0};
-            write!(&mut writer,"{{\"accepted\":{},\"instance\":{},\"state\":{},\"error\":{}}}",reply.accepted,reply.instance,reply.state,reply.error).map_err(|_|Error::Capacity)?;
+            write!(&mut writer,"{{\"accepted\":{},\"instance\":{},\"state\":{},\"live\":{},\"error\":{}}}",reply.accepted,reply.instance,reply.state,reply.live,reply.error).map_err(|_|Error::Capacity)?;
             let used=writer.used;&json[..used]
         }else{b"{\"control_plane\":true}"};
         let head=http::content_length(body.len(),out).ok_or(Error::Capacity)?;

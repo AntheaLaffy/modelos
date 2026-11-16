@@ -55,6 +55,7 @@ def run(vm, job, config, before, deadline):
     try:
         if not before.get('complete') or before.get('status') != 200:
             raise RuntimeError('No completed request before park')
+        result['before_state'] = control('state')
         result['park_accept'] = control('park', 'POST')
         result['parked'] = until(5)
         result['activate_accept'] = control('activate', 'POST')

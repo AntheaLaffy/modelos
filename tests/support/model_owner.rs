@@ -378,12 +378,30 @@ fn drive_instance<'a>(
         })
         .unwrap();
     let mut handles = Vec::new();
+    let mut connection = modelos_core::server::stage::Connection::EMPTY;
     for w in round.work {
         assert_eq!(w.token, 0);
         let mut prompt: Vec<_> = (0..w.count)
             .map(|i| (i + 7) % instance.image().bounds().vocab)
             .collect();
-        let handle = instance
+        let handle = if automatic {
+            use modelos_core::server::{body,serve,stage::Phase as WirePhase};
+            let head=b"POST /generate HTTP/1.1\r\n\r\n";
+            let mut input=head.to_vec();
+            let mut words=vec![body::MAGIC,body::VERSION,(12+prompt.len()*4)as u32,1,w.request, w.count,2];
+            words.extend_from_slice(&prompt);
+            for word in words {input.extend_from_slice(&word.to_le_bytes());}
+            connection.used=true;connection.phase=WirePhase::Body;connection.session=41;
+            connection.length=head.len();connection.body=input.len()-head.len();connection.have=input.len();
+            assert_eq!(connection.instance,0,"start with unresolved/default route identity");
+            let mut requests=[body::Request{id:0,tokens:0,budget:0,prompt:&[]};1];
+            let mut aligned=vec![0u32;input.len().div_ceil(4)];
+            let mut admitted=[modelos_core::Handle{slot:0,generation:0}];
+            assert_eq!(serve::admit_body((9,&mut instance),41,0,&mut connection,&input,
+                &mut requests,&mut aligned,&mut admitted),Ok((1,0)));
+            assert_eq!(connection.instance,9,"registry owner differs from both Image key and default ordinal0");
+            admitted[0]
+        } else { instance
             .admit(
                 Admission {
                     session: 41,
@@ -395,7 +413,7 @@ fn drive_instance<'a>(
                 },
                 &prompt,
             )
-            .unwrap();
+            .unwrap() };
         assert_eq!(handle, w.handle);
         prompt.fill(0); // reserve owns the earlier known input.
         handles.push(handle);
@@ -471,9 +489,8 @@ fn drive_instance<'a>(
                 fn eof(&mut self,_:u32)->bool{false}
             }
             impl modelos_core::net::Flush for Transport {fn flush(&mut self)->modelos_core::Result<()>{Ok(())}}
-            use modelos_core::server::{serve,stage::{Connection,Phase as WirePhase}};
-            let mut connection=Connection::EMPTY;connection.used=true;connection.phase=WirePhase::Stream;
-            connection.session=41;connection.instance=9;connection.live=1;
+            use modelos_core::server::serve;
+            assert_eq!(connection.instance,9);
             serve::drain(&mut Transport,&mut[connection],&events,&mut[0u8;1024],|_,_|Some(0),
                 |id,event|{assert_eq!(id,9);instance.acknowledge(event.session,event.handle,103)}).unwrap();
         } else {instance.acknowledge(41,handles[i],103).unwrap();}

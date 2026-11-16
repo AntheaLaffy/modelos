@@ -202,3 +202,32 @@ that failure is recorded as the external kill, with no model-code fix for it.
 The affected native and paged owner subsets have since been rerun successfully.
 The lifecycle guest started at 06:13 and ended normally at 06:16, so its
 Request-release refusal is independent of that infrastructure event.
+
+
+`native-image-cycle-r2`, built from clean `3ff99c98`, also completes its first
+original 0.6B request with 128/128 matching IDs and text, then refuses park with
+`State`. It reaches neither resource retirement nor the second request. The
+terminal release now exists, but the actual admission did not retain its
+resolved registry Instance ID in the connection, so release addressed ID 0.
+The prior fixture manually supplied an already-streaming connection's ID and
+missed this second production seam.
+
+Admission now accepts the resolved ID paired with the Instance and carries
+that ID through the same connection into release. The native and paged model
+fixtures both enter through actual body admission, starting with connection
+ID 0 and a registry identity different from their Image keys. They then run the
+original owner, terminal drain, release and pending park/detach. Fifty server
+cases, the direct owner-loop admission case, the two actual model adapter
+cases and two host lifecycle cases pass: 55 distinct scoped CPU cases. They
+emulate device arithmetic/fences, not physical park. The freestanding role
+check also passes. Management records the actual current state and live count,
+including on refusal, and the lifecycle client retains a pre-command snapshot.
+No comparison becomes a gate.
+
+Raw r2 evidence remains under `/workspaces/modelos/jobs/native-image-cycle-r2/`.
+The main RSS watchdog peak is 34,477,944,832 bytes at the unchanged
+36,507,222,016-byte main and 8,589,934,592-byte host budgets; the kernel memory
+limit remains false and there is no profile/performance result. Counts become
+32 guest starts, 28 control HTTP200s, 14 completion whole-job passes (12 in
+historical raw fields), six exact 0.6B executions over two cases, and two
+completed nonexact 8B requests. Actual Image park/reactivation remains pending.

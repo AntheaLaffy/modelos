@@ -250,7 +250,7 @@ fn a_body_after_its_head_decodes_and_admits() {
         generation: 0,
     }; 2];
     let got = admit_body(
-        &mut instance,
+        (19, &mut instance),
         5,
         10,
         &mut conn,
@@ -260,6 +260,7 @@ fn a_body_after_its_head_decodes_and_admits() {
         &mut handles,
     );
     assert_eq!(got, Ok((1, 0)));
+    assert_eq!(conn.instance,19,"resolved registry ID retained for terminal release");
 }
 
 #[test]
@@ -355,7 +356,7 @@ fn fragmented_body_admits_without_consuming_the_pipelined_request() {
     let mut instance=crate::engine::objects::tests::instance(crate::Policy::Deadline,2);
     let mut requests=[Request{id:0,tokens:0,budget:0,prompt:&[]};2];
     let mut words=[0u32;128];let mut handles=[Handle{slot:0,generation:0};2];
-    assert_eq!(admit_body(&mut instance,41,3,&mut connections[0],&input,
+    assert_eq!(admit_body((19,&mut instance),41,3,&mut connections[0],&input,
         &mut requests,&mut words,&mut handles),Err(Error::State));
     assert_eq!(instance.accounting().live,0);
     t.streams[0].extend_from_slice(&body[12..]);t.streams[0].extend_from_slice(next);
@@ -364,7 +365,7 @@ fn fragmented_body_admits_without_consuming_the_pipelined_request() {
     assert_eq!(body_range(&connections[0]),Some(head.len()..end));
     assert_ne!(connections[0].have,connections[0].body,
         "header and pipelined bytes are not body bytes");
-    assert_eq!(admit_body(&mut instance,41,4,&mut connections[0],&input,
+    assert_eq!(admit_body((19,&mut instance),41,4,&mut connections[0],&input,
         &mut requests,&mut words,&mut handles),Ok((1,0)));
     assert_eq!(connections[0].phase,Phase::Stream);
     assert_eq!(instance.accounting().live,1);

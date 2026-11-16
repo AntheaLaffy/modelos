@@ -24,7 +24,7 @@ class Placement(unittest.TestCase):
             job=Path(temp);first=b'original first SSE bytes'
             (job/'native-request.sse').write_bytes(first)
             (job/'native-request.json').write_text('{"phase":"before"}')
-            connection=Connection([7,7,5,6,6,1])
+            connection=Connection([1,7,7,5,6,6,1])
             before=dict(complete=True,status=200,pass_=False,comparison=dict(token_mismatches=80))
             config=dict(target=dict(instance=3))
             def after(vm,where,selected,deadline):
@@ -45,7 +45,7 @@ class Placement(unittest.TestCase):
     def test_failed_placement_retains_first_request_and_submits_no_second(self):
         with tempfile.TemporaryDirectory() as temp:
             job=Path(temp);(job/'native-request.sse').write_bytes(b'kept')
-            connection=Connection([7,4])
+            connection=Connection([1,7,4])
             with patch.object(native_placement.http.client,'HTTPConnection',return_value=connection),patch.object(native_placement,'request')as request:
                 result=native_placement.run(SimpleNamespace(host='guest'),job,dict(target=dict(instance=3)),dict(complete=True,status=200),time.monotonic()+10)
             self.assertFalse(result['pass_']);request.assert_not_called()
