@@ -10,7 +10,7 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
-## Where the speed is short (15:10 UTC on 11-16, quote 328)
+## Where the speed is short (15:02 UTC on 11-16, quote 328)
 The operator: "我们现在的速度哪里差?"
 
 These figures come from the job records, one 128/128 request each. They are diagnostic and make no performance claim. Baselines are from `docs/osdi/single-model-floor.md` and `docs/design.md`.
