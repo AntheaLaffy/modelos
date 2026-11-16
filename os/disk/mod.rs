@@ -91,6 +91,9 @@ pub struct DiskDevice<Q> {
     error: Option<Error>,
     max_bytes: u32,
     quarantined: bool,
+    /// Which check quarantined this device. A poll error carries no class, so
+    /// the owner reads this to say what actually refused it.
+    site: u8,
 }
 impl<Q: BlockQueue> DiskDevice<Q> {
     pub fn new(queue: Q, max_bytes: u32) -> Result<Self> {
@@ -105,11 +108,14 @@ impl<Q: BlockQueue> DiskDevice<Q> {
             error: None,
             max_bytes,
             quarantined: false,
+            site: 0,
         })
     }
     /// A transport accepted at least one command that has not completed.
     /// This observation alone grants no cancellation, reuse or placement.
     pub fn in_flight(&self) -> bool { self.flight != 0 }
+    /// Which check quarantined this device, 0 while it is healthy.
+    pub fn site(&self) -> u8 { self.site }
     /// Full admission check before a Step borrows the reservation. No I/O.
     fn validate_plan(&self, plan: &crate::memory::Move) -> Result<bool> {
         if self.quarantined { return Err(Error::Quarantined); }
@@ -131,8 +137,9 @@ impl<Q: BlockQueue> DiskDevice<Q> {
         else { self.queue.validate(object.location.address, object.bytes)?;self.queue.validate_memory(destination,object.bytes,true)?; }
         Ok(write)
     }
-    fn uncertain(&mut self) -> Error {
+    fn uncertain_at(&mut self, site: u8) -> Error {
         self.quarantined = true;
+        self.site = site;
         Error::Quarantined
     }
     fn finish(&mut self, result: Result<()>) -> Option<Completion> {
@@ -182,7 +189,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
             if self.flight == 0 { break; }
             match self.queue.poll() {
                 Ok(None) => break,
-                Err(_) => return Err(self.uncertain()),
+                Err(_) => return Err(self.uncertain_at(2)),
                 Ok(Some(result)) => {
                     self.flight -= 1;
                     if let Err(error) = result { self.error.get_or_insert(error); }
@@ -207,7 +214,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
             match self.queue.post_flush() {
                 Ok(Posted::Busy) => {}
                 Ok(Posted::Accepted) => { self.flight = 1; self.flushing = true; }
-                Err(_) => return Err(self.uncertain()),
+                Err(_) => return Err(self.uncertain_at(3)),
             }
             return Ok(None);
         }
@@ -221,7 +228,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
                 self.queue.max_bytes_to(r.source,Location{tier:r.memory_tier,address:r.destination},requested)
             };
             let bytes = requested.min(limit);
-            if bytes == 0 { return Err(self.uncertain()); }
+            if bytes == 0 { return Err(self.uncertain_at(4)); }
             let result = if r.write {
                 self.queue.post_from(Location{tier:r.memory_tier,address:r.source},r.destination,bytes)
             } else { self.queue.post_to(r.source,Location{tier:r.memory_tier,address:r.destination},bytes) };
@@ -234,7 +241,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
                     r.destination += bytes as u64;
                     r.remaining -= bytes as u64;
                 }
-                Err(_) => return Err(self.uncertain()),
+                Err(_) => return Err(self.uncertain_at(5)),
             }
         }
         Ok(None)

@@ -497,14 +497,16 @@ impl GraphBody {
         } else {
             self.disk.poll().map_err(|e| {
                 self.site = 23;
-                self.diagnostic = e as u64;
+                self.diagnostic = e as u64 | (self.disk.site() as u64) << 8;
                 Error::State
             })?
         };
         let from_weight = match self.weight_disk.as_mut() {
             Some(disk) if weight => disk.device.poll().map_err(|e| {
                 self.site = 24;
-                self.diagnostic = e as u64;
+                // A poll error names only "quarantined"; the device's own
+                // marker says which of its checks quarantined it.
+                self.diagnostic = e as u64 | (disk.device.site() as u64) << 8;
                 Error::State
             })?,
             _ => None,
