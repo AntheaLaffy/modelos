@@ -12,6 +12,7 @@
 //! reaching deadlines, never by waiting on an interrupt.
 
 use crate::platform::objects;
+#[cfg(feature = "kernel")]
 use crate::pci;
 
 /// One MMIO window a capability names: which BAR, at what offset, how many

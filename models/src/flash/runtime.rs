@@ -31,8 +31,9 @@ struct Request {
     budget: u32,
 }
 
-/// The longest prompt one Flash request may carry, in tokens. The Live port
-/// declares `max_tokens` positions in total; the prompt is all but one.
+/// Storage for one request's prompt. This is an array's length, not a
+/// policy: the admitted limit is the Image's own `max_tokens`, read at
+/// `reserve`.
 pub const MAX_PROMPT: usize = 4096;
 
 /// Flash's model-owned runtime, retained in the charged argument frame.
@@ -53,6 +54,12 @@ pub struct FlashSlot<'a> {
     /// this is `None` until then and `device_mut` says so.
     device: Option<GpuDevice<'a, 'a>>,
     requests: [Option<Request>; MAX_REQUESTS],
+    /// The longest prompt and the request count this slot admits. They come
+    /// from the Image (`max_tokens`, `plan.cap`) at `load`; before a model is
+    /// bound they are the storage's own, which is what a device-less slot can
+    /// honestly promise.
+    longest_prompt: usize,
+    request_capacity: usize,
     prepared: Option<Forward<'a>>,
     /// The planner's stage list for a round this slot builds itself, at the
     /// model-visible bound so no allocation is needed. `Forward` borrows it,
@@ -88,8 +95,8 @@ fn walk_count(stages: &[Stage]) -> usize {
         .count()
 }
 
-/// Requests one Instance holds at a time: the Live port declares the row
-/// count its Plan was sized for, so this is that bound.
+/// Storage for one Instance's request slots. The admitted count is the Live
+/// port's own `plan.cap`; this is the array's length.
 pub const MAX_REQUESTS: usize = 8;
 
 impl<'a> FlashSlot<'a> {
@@ -108,6 +115,8 @@ impl<'a> FlashSlot<'a> {
             output_address: model.live().roles.out.va,
             device: Some(device),
             requests: [const { None }; MAX_REQUESTS],
+            longest_prompt: MAX_PROMPT,
+            request_capacity: MAX_REQUESTS,
             prepared: None,
             stages: [Stage { layer: 0, program: 0, kind: super::Layer::Gdn }; MAX_STAGES],
             walks: [Expert::EMPTY; MAX_LAYERS],
@@ -125,6 +134,8 @@ impl<'a> FlashSlot<'a> {
             output_address: model.live().roles.out.va,
             device: None,
             requests: [const { None }; MAX_REQUESTS],
+            longest_prompt: MAX_PROMPT,
+            request_capacity: MAX_REQUESTS,
             prepared: None,
             stages: [Stage { layer: 0, program: 0, kind: super::Layer::Gdn }; MAX_STAGES],
             walks: [Expert::EMPTY; MAX_LAYERS],
@@ -198,7 +209,14 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if self.model.is_none() {
             return Err(Error::State);
         }
-        self.validate_image(image)
+        self.validate_image(image)?;
+        // The admission limits are the Image's: the positions it declares,
+        // less the one the next token needs, and the rows its Plan holds.
+        // They are read once, here, so `reserve` needs no model.
+        let live = self.model().live();
+        self.longest_prompt = (live.max_tokens as usize).saturating_sub(1).min(MAX_PROMPT);
+        self.request_capacity = (live.plan.cap as usize).min(MAX_REQUESTS);
+        Ok(())
     }
     fn retain_binding(&mut self, activation_id: u64) {
         self.activation_id = activation_id;
@@ -240,10 +258,20 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         Ok(())
     }
     fn reserve(&mut self, work: Work, prompt: &[u32], budget: u32) -> Result<()> {
-        if prompt.is_empty() || prompt.len() > MAX_PROMPT || budget == 0 {
+        // The limits were read from the Image at `load`: `max_tokens` is the
+        // positions it declares, one of which the next token needs, which is
+        // the same rule `Envelope::declared` applies to a native Image.
+        // The array is the ceiling however the field was set: a limit larger
+        // than the storage would let the copy below run past its end.
+        if prompt.is_empty()
+            || prompt.len() > self.longest_prompt.min(MAX_PROMPT)
+            || budget == 0
+        {
             return Err(Error::Invalid);
         }
-        if self.requests.iter().flatten().count() >= MAX_REQUESTS {
+        // The Plan declares the rows one round holds, which is the request
+        // count its workspace was sized for.
+        if self.requests.iter().flatten().count() >= self.request_capacity.min(MAX_REQUESTS) {
             return Err(Error::Capacity);
         }
         if self

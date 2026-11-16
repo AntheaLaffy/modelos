@@ -66,6 +66,8 @@ fn slot() -> FlashSlot<'static> {
         output_address: 0,
         device: None,
         requests: [const { None }; MAX_REQUESTS],
+        longest_prompt: MAX_PROMPT,
+        request_capacity: MAX_REQUESTS,
         prepared: None,
         stages: [Stage { layer: 0, program: 0, kind: crate::flash::Layer::Gdn }; MAX_STAGES],
         walks: [Expert::EMPTY; MAX_LAYERS],
@@ -91,6 +93,24 @@ fn a_request_is_retained_by_value_and_released_by_handle() {
     slot.release(w).unwrap();
     assert!(slot.prompt(w).is_err(), "a released request is not readable");
     assert!(slot.release(w).is_err());
+}
+
+#[test]
+fn an_admitted_request_always_fits_the_storage() {
+    use modelos_core::model::Runtime as _;
+    // `reserve` copies the prompt into a fixed array and takes one slot of a
+    // fixed table, so the limits it admits against can never exceed them. The
+    // Image's own numbers are the input; the array is the ceiling.
+    let mut slot = slot();
+    slot.longest_prompt = usize::MAX;
+    slot.request_capacity = usize::MAX;
+    assert_eq!(slot.longest_prompt, usize::MAX, "the field is the limit");
+    // A prompt one past the array is refused by the guard, not copied past it.
+    assert!(slot.reserve(work(1, 1), &[1u32; MAX_PROMPT + 1], 4).is_err());
+    for i in 0..MAX_REQUESTS as u32 {
+        slot.reserve(work(i, i), &[1u32], 4).unwrap();
+    }
+    assert!(slot.reserve(work(50, 50), &[1u32], 4).is_err());
 }
 
 #[test]
