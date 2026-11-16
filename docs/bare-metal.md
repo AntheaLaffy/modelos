@@ -21,7 +21,7 @@ GPT 检查 header/partition-array CRC、Image 分区唯一性和范围。
 `10ec:8126` 使用同一 NIC/TCP 接口的 RTL8126A backend；其余 QEMU 测试使用
 原有 virtio backend。RTL8126A 的 ring 单测和编译通过，**没有硬件测试**。
 QEMU 不模拟这个芯片；PHY、链路、真实 DMA 和 cold-reset 仍是首次试启动项目。
-详见 [RTL8126 的资料、固件 pins 和限制](../docs/tmp/rtl8126/RTL8126.md)。
+详见 [RTL8126 的资料、固件 pins 和限制](hardware/rtl8126/RTL8126.md)。
 
 [复现说明](../serve/image/README.md)；Workspace 中的证据目录：
 

@@ -11,7 +11,6 @@ This is the repo lane's 2026-11-05 source/evidence audit, not a new design.
 - [Tracked-byte credential/binary/license scan](security-license-scan.json).
 - [Verification receipt](verification.json): 2,075 moved non-Markdown blobs unchanged;
   all 2,013 moved paths originally present in the shared checkout remain readable.
-- [Old documentation index](legacy-index.md): historical navigation snapshot,
   with local links adjusted; its claims are not current status.
 - [Static freeze check](freeze-check-20261105.json); the freeze window closed
   and its command script is gone with it.
