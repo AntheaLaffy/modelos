@@ -14,8 +14,10 @@ contract. The OS owns Image allocation/fences and Instance scheduling. All
 code, operands, scratch and commands remain retained through accepted work,
 cancellation drainage or reset. There is no architecture-specific device loop.
 
-Run `qwen3`, `qwen_native_program` and `qwen_program` via `models/Cargo.toml`
-with the canonical Cargo target. CPU cases use emulated math/MMU/fences. Two
-original 0.6B cases are exact on the retained shared-composer artifact. The
-later 8B case completes with a strict mismatch; it is reported beside the
-original vLLM self-spread. New factory/crate first use remains pending.
+Run `qwen3`, `qwen_metadata` and `qwen_native_program` via `models/Cargo.toml`
+with the canonical Cargo target. CPU cases emulate math/MMU/fences. The two
+current Images use one dependent compute root and charged VRAM descriptors;
+physical receipts and reference agreement/spread are recorded separately in
+`docs/reports/native-request.md`. Per-round causal metadata keeps the growing
+context indices last, so fixed-shape decode operand addresses stay stable.
+The current serializer and command lifetime remain model-owned.

@@ -701,3 +701,15 @@ receipts remain under the two job directories.
 Totals:47 guest starts,43 boot-control HTTP200s,25 completion whole-job passes,
 fifteen exact0.6B executions across two cases,seven completed8B requests
 (one exact,six nonexact). No CPU case is added by these physical jobs.
+
+
+Stable decode metadata addresses (CPU boundary)
+
+The same transient serializer now places context indices after the fixed
+row/request fields and dedicated counter source. Growing a decode context
+therefore changes index contents/used bytes, rather than moving the sampler
+source and query-prefix addresses. The same current Work/KV reservations and
+original kernel pointer ABI consume all arrays; no Image or reference changes.
+Five metadata cases (including growing contexts) and eight actual Image owner
+cases pass. Counter assertions now cover the dedicated4096-byte zero region,
+rather than assuming everything after it is zero. Physical first use is pending.

@@ -757,7 +757,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
             row += 1;
         }
     }
-    assert!(bytes[input_layout.counter_zero as usize..]
+    assert!(bytes[input_layout.counter_zero as usize..input_layout.counter_zero as usize + 4096]
         .iter()
         .all(|&b| b == 0));
     drop(native_inputs);

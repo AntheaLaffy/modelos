@@ -208,9 +208,12 @@ impl Layout {
         let slots = place(rows as u64, 8)?;
         let lengths = place(rows as u64, 4)?;
         let indptr = place(indptr_count as u64, 4)?;
-        let indices_offset = place(indices as u64, 8)?;
         let qo = place(extend as u64 + 1, 8)?;
         let counter_zero = place(4096, 1)?;
+        // Context grows every decode, while row/request geometry stays fixed.
+        // Keep that variable payload last so every operand address, including
+        // the counter source, remains stable for the same decode shape.
+        let indices_offset = place(indices as u64, 8)?;
         Ok(Self {
             bytes,
             rows,

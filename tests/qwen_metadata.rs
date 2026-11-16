@@ -110,7 +110,7 @@ fn mixed_decode_extend_payload_uses_known_prompt_and_original_indptr_gap() {
         [0, 3, 3, 4]
     );
     assert_eq!((wide(&out, l.qo), wide(&out, l.qo + 8)), (0, 3));
-    assert!(out[l.counter_zero as usize..l.bytes as usize]
+    assert!(out[l.counter_zero as usize..l.counter_zero as usize + 4096]
         .iter()
         .all(|&v| v == 0));
     assert_eq!(&out[l.bytes as usize..], &[0xa5; 8]);
@@ -298,4 +298,21 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
     drop(metadata);drop(assignments);
     broker.release(&mut owner.memory,reservation).ok().unwrap();
     owner.unmap(mapped);broker.retire(&mut owner.memory).ok().unwrap();
+}
+
+
+#[test]
+fn decode_operand_addresses_stay_fixed_while_causal_indices_grow() {
+    let first = Layout::for_work(&[work(0, 7, 1, 1), work(1, 8, 6, 1)], 2).unwrap();
+    for position in [2, 3, 32, 4095] {
+        let next = Layout::for_work(&[work(0, 7, position, 1), work(1, 8, position + 5, 1)], 2).unwrap();
+        assert_eq!((next.ids, next.positions, next.slots, next.lengths, next.indptr,
+            next.qo, next.counter_zero, next.indices),
+            (first.ids, first.positions, first.slots, first.lengths, first.indptr,
+            first.qo, first.counter_zero, first.indices));
+        assert_eq!(next.index_count, 2 * position + 7);
+        assert_eq!(next.bytes, next.indices + u64::from(next.index_count) * 8);
+        assert!(next.indices >= next.counter_zero + 4096);
+        assert!(next.bytes > first.bytes);
+    }
 }
