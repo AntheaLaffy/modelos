@@ -189,6 +189,9 @@ pub enum Op<'a> {
     Move {
         plan: &'a Move,
     },
+    /// Remove one drained object's translations. The mapping device retains
+    /// the original pin until PTE publication and its actual MMU fence finish.
+    Unmap {object:crate::resources::ObjectId,virtual_address:u64,bytes:u64},
     /// Transmit or receive work, as the selected device queue defines it.
     Network {
         frames: &'a [Frame],

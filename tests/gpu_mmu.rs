@@ -99,12 +99,22 @@ fn actual_mmu_publication_requires_map_and_unmap_fences() {
     let mapping = pending.finish(&mut pt, &mut hw).ok().unwrap();
     assert_eq!(mapping.object(), id);
     assert_eq!(mapping.granule_bytes(), 2 << 20);
-    let pending = pt.unmap(&mut m, &mut hw, mapping, &q).ok().unwrap();
-    assert_eq!(m.free(id), Err(Error::Busy));
-    unsafe {
-        write_volatile(hwbar.add(INVALIDATE), 0);
-    }
-    pending.finish(&mut m, &mut pt, &mut hw).ok().unwrap();
+    // The production retirement device owns this same actual Mapping and
+    // submits PTE retirement as an empty-batch Step, not a CPU completion flag.
+    use modelos_core::{gpu::retirement::Unmap,step::{Device,Step,Status}};
+    let mut retirement=unsafe{Unmap::after_work_fence(mapping)};
+    let mut step=Step::<1>::new(91,&[retirement.node()],&[]).unwrap();
+    assert_eq!(step.post_ready(&mut[&mut retirement.device(&mut m,&mut pt,&mut hw)]),Ok(1));
+    assert_eq!(m.free(id),Err(Error::Busy));
+    assert!(retirement.device(&mut m,&mut pt,&mut hw).poll().unwrap().is_none());
+    assert!(!retirement.finished());assert_ne!(step.status(),Status::Complete);
+    assert_eq!(m.free(id),Err(Error::Busy));
+    unsafe{write_volatile(hwbar.add(INVALIDATE),0);}
+    let completion=retirement.device(&mut m,&mut pt,&mut hw).poll().unwrap().unwrap();
+    assert_eq!(completion.ticket.step,91);assert_eq!(completion.busy_ns,0);
+    step.complete(0,completion).unwrap();
+    assert_eq!(step.status(),Status::Complete);assert!(retirement.finished());
+    assert!(retirement.device(&mut m,&mut pt,&mut hw).poll().unwrap().is_none());
     m.free(id).unwrap();
     assert!(hw.completed(&1).unwrap());
     assert_eq!(hw.completed(&0), Err(Error::Stale));

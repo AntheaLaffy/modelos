@@ -12,7 +12,7 @@ use crate::{
     image::{modules::upload::{Layout, Modules, Prepared, UploadStorage, Uploaded}, MappedPart, NativeBinding, NativeDirectory, ProgramPayload},
     memory::{self, Kind, ObjectId, Tier},
     model::activation::{Factory,Model},
-    gpu::device::{channels::Taken,space::{Mapped, Pending, Reservation, Space}},
+    gpu::device::{channels::Taken,space::{Allocation, Space}},
     platform::{
         objects::RamBuffer,
     },
@@ -23,12 +23,7 @@ use core::{
     mem::{align_of, size_of},
     ptr,
 };
-struct Slot {
-    id: Option<ObjectId>,
-    reservation: Option<Reservation>,
-    pending: Option<Pending>,
-    mapped: Option<Mapped>,
-}
+
 fn region(at: usize, count: usize, bytes: usize, alignment: usize) -> Result<(usize, usize)> {
     let start = at
         .checked_add(alignment - 1)
@@ -57,7 +52,7 @@ pub struct Code<'c> {
     model: Option<&'static dyn Model<'static>>,
     factory: &'static dyn Factory,
     directory: NativeDirectory<'static>,
-    slots: *mut Slot,
+    slots: *mut Allocation,
     refs: *mut &'static gpu::page_tables::Mapping,
     prepared: *mut Option<Prepared<'static, 'static, 'static>>,
     uploaded: *mut Option<Uploaded<'static, 'static>>,
@@ -160,7 +155,7 @@ impl<'c> Code<'c> {
         let model_layout=self.factory.native_layout(&directory)?;
         let (model,end)=region(0,1,model_layout.size(),model_layout.align())?;
         let (parts, end) = region(end, 2, size_of::<MappedPart>(), align_of::<MappedPart>())?;
-        let (slots, end) = region(end, count, size_of::<Slot>(), align_of::<Slot>())?;
+        let (slots, end) = region(end, count, size_of::<Allocation>(), align_of::<Allocation>())?;
         let (refs, end) = region(
             end,
             count,
@@ -180,7 +175,7 @@ impl<'c> Code<'c> {
             align_of::<Option<Uploaded>>(),
         )?;
         let (flights, end) = region(end, self.depth, size_of::<Flight>(), align_of::<Flight>())?;
-        let align = align_of::<Slot>()
+        let align = align_of::<Allocation>()
             .max(model_layout.align())
             .max(align_of::<Prepared>())
             .max(align_of::<Uploaded>())
@@ -210,12 +205,7 @@ impl<'c> Code<'c> {
         self.prepared.write(None);
         self.uploaded.write(None);
         for i in 0..count {
-            self.slots.add(i).write(Slot {
-                id: None,
-                reservation: None,
-                pending: None,
-                mapped: None,
-            });
+            self.slots.add(i).write(Allocation::new());
         }
         for i in 0..self.depth {
             self.flights.add(i).write(Flight::FREE);
@@ -539,4 +529,23 @@ impl<'c> Code<'c> {
             }
         }
     }
+    /// Retire original allocation/mapping owners after the model detached.
+    /// # Safety
+    /// All old compiler/CPU views and accepted work have drained; retain this
+    /// original frame and every refused owner through uncertainty or reset.
+    pub(super) unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,last:&mut Option<crate::gpu::device::space::Retirement>)->Result<bool>{
+        if self.device.is_some()||self.taken.is_some(){return Err(Error::State)}
+        if self.step.as_ref().is_some_and(|s|s.status()!=Status::Complete){return Err(Error::State)}
+        self.done=false;
+        self.model=None;
+        // End uploaded/prepared views before moving any original Mapping.
+        self.uploaded.write(None);self.prepared.write(None);self.storage=None;
+        if !super::retirement::allocations(self.slots,&mut self.mapped,space,next,last)?{return Ok(false)}
+        self.step=None;
+        super::retirement::buffer(&mut self.source)?;
+        super::retirement::buffer(&mut self.command)?;
+        super::retirement::buffer(&mut self.metadata)?;
+        Ok(true)
+    }
+
 }

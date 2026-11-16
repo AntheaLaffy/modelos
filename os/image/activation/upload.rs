@@ -11,7 +11,7 @@ use crate::{
     },
     image::{MappedPart, NativePart},
     memory::{self, Kind, ObjectId, Tier},
-    gpu::device::{channels::Taken,space::{Mapped, Pending, Reservation, Space}},
+    gpu::device::{channels::Taken,space::{Allocation, Space}},
     platform::{
         objects::{self, RamBuffer},
     },
@@ -24,12 +24,7 @@ use core::{
 };
 // Weights and rotary each need a source and destination, plus command RAM.
 // These are format roles, never Request, prompt, model or module capacities.
-struct Slot {
-    id: Option<ObjectId>,
-    reservation: Option<Reservation>,
-    pending: Option<Pending>,
-    mapped: Option<Mapped>,
-}
+
 fn layout(at: usize, n: usize, a: usize) -> Result<(usize, usize)> {
     let start = at
         .checked_add(a - 1)
@@ -54,7 +49,7 @@ pub struct Upload<'c> {
     map_count: usize,
     metadata: Option<RamBuffer>,
     command: Option<RamBuffer>,
-    slots: *mut Slot,
+    slots: *mut Allocation,
     refs: *mut &'static Mapping,
     copies: *mut DmaCopy,
     flights: *mut Flight,
@@ -190,9 +185,9 @@ impl<'c> Upload<'c> {
         let (slots, end) = layout(
             0,
             self.map_count
-                .checked_mul(size_of::<Slot>())
+                .checked_mul(size_of::<Allocation>())
                 .ok_or(Error::Capacity)?,
-            align_of::<Slot>(),
+            align_of::<Allocation>(),
         )?;
         let (refs, end) = layout(
             end,
@@ -226,7 +221,7 @@ impl<'c> Upload<'c> {
             RamBuffer::allocate(
                 4,
                 end as u64,
-                align_of::<Slot>().max(align_of::<Flight>()) as u64,
+                align_of::<Allocation>().max(align_of::<Flight>()) as u64,
             )
             .map_err(|_| Error::Capacity)?,
         );
@@ -248,12 +243,7 @@ impl<'c> Upload<'c> {
         }
         self.copy_count = count;
         for i in 0..self.map_count {
-            self.slots.add(i).write(Slot {
-                id: None,
-                reservation: None,
-                pending: None,
-                mapped: None,
-            });
+            self.slots.add(i).write(Allocation::new());
         }
         for i in 0..self.depth {
             self.flights.add(i).write(Flight::FREE);
@@ -547,4 +537,19 @@ impl<'c> Upload<'c> {
             }
         }
     }
+    /// Retire original allocation/mapping owners after the model detached.
+    /// # Safety
+    /// All old compiler/CPU views and accepted work have drained; retain this
+    /// original frame and every refused owner through uncertainty or reset.
+    pub(super) unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,last:&mut Option<crate::gpu::device::space::Retirement>)->Result<bool>{
+        if self.device.is_some()||self.taken.is_some(){return Err(Error::State)}
+        if self.step.as_ref().is_some_and(|s|s.status()!=Status::Complete){return Err(Error::State)}
+        self.done=false;
+        if !super::retirement::allocations(self.slots,&mut self.mapped,space,next,last)?{return Ok(false)}
+        self.step=None;
+        super::retirement::buffer(&mut self.command)?;
+        super::retirement::buffer(&mut self.metadata)?;
+        Ok(true)
+    }
+
 }

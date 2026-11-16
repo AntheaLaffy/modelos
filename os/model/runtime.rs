@@ -102,6 +102,9 @@ pub trait Runtime<'a> {
     fn info(&self) -> Option<ProgramInfo>;
     /// Read the current retained private command bytes.
     fn descriptors(&self) -> Option<&[u8]>;
+    /// Detach the original idle device and all compiler operand views. Refusal
+    /// retains the same runtime. The Image owner still owns backing/mappings.
+    fn detach(&mut self)->Result<crate::gpu::channel::Channel<'a>>;
     /// True only when no current Program or accepted reader needs drainage.
     fn is_idle(&self) -> bool;
 }
@@ -134,6 +137,9 @@ pub(crate) struct Native<'a> {
     port: &'a mut dyn Runtime<'a>,
 }
 impl<'a> Native<'a> {
+    pub(crate) fn detach(self)->core::result::Result<crate::gpu::channel::Channel<'a>,(Error,Self)>{
+        match self.port.detach(){Ok(channel)=>Ok(channel),Err(error)=>Err((error,self))}
+    }
     pub(crate) fn queue_id(&self) -> u32 {
         self.port.queue_id()
     }

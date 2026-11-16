@@ -132,6 +132,13 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     fn descriptors(&self) -> Option<&[u8]> {
         self.native().descriptors()
     }
+    fn detach(&mut self)->Result<modelos_core::gpu::channel::Channel<'a>>{
+        let state=core::mem::replace(&mut self.state,State::Moving);
+        match state {
+            State::Native(native)=>match native.detach(){Ok(channel)=>Ok(channel),Err((error,native))=>{self.state=State::Native(native);Err(error)}},
+            other=>{self.state=other;Err(Error::State)},
+        }
+    }
     fn is_idle(&self) -> bool {
         self.native().is_idle()
     }

@@ -22,7 +22,7 @@ use crate::{
         Kind, ObjectId, Tier,
     },
     model::activation::Model,
-    gpu::device::{channels::Taken,space::{Mapped, Pending, Reservation, Space}},
+    gpu::device::{channels::Taken,space::{Allocation,Reservation,Space}},
     platform::{
         objects::{self, RamBuffer},
     },
@@ -39,12 +39,7 @@ const MAPS: usize = 8;
 type Pool = KvPool<{ objects::RANGES }>;
 type Source = PoolSource<'static, { objects::OBJECTS }, { objects::RANGES }, { objects::RANGES }>;
 const ZERO_BYTES: u64 = 2 << 20;
-struct Slot {
-    id: Option<ObjectId>,
-    reservation: Option<Reservation>,
-    pending: Option<Pending>,
-    mapped: Option<Mapped>,
-}
+
 fn region(at: usize, count: usize, bytes: usize, alignment: usize) -> Result<(usize, usize)> {
     let start = at
         .checked_add(alignment - 1)
@@ -83,7 +78,7 @@ pub struct Resources<'c> {
     input_bytes: usize,
     native_bytes: u64,
     windows: [Option<Reservation>; 2],
-    slots: *mut Slot,
+    slots: *mut Allocation,
     refs: *mut &'static Mapping,
     entries: *mut Entry<'static>,
     functions: *mut Function<'static>,
@@ -232,7 +227,7 @@ impl<'c> Resources<'c> {
             .len()
             .checked_add(2 + MAPS)
             .ok_or(Error::Capacity)?;
-        let (slots, end) = region(0, MAPS, size_of::<Slot>(), align_of::<Slot>())?;
+        let (slots, end) = region(0, MAPS, size_of::<Allocation>(), align_of::<Allocation>())?;
         let (refs, end) = region(end, retained, size_of::<&Mapping>(), align_of::<&Mapping>())?;
         let (entries, end) = region(end, layout.entries, size_of::<Entry>(), align_of::<Entry>())?;
         let (functions, end) = region(
@@ -264,7 +259,7 @@ impl<'c> Resources<'c> {
             RamBuffer::allocate(
                 4,
                 end as u64,
-                align_of::<Slot>()
+                align_of::<Allocation>()
                     .max(align_of::<Entry>())
                     .max(align_of::<Function>())
                     .max(align_of::<Flight>()) as u64,
@@ -283,12 +278,7 @@ impl<'c> Resources<'c> {
         self.source = base.add(source).cast();
         self.source.write(None);
         for i in 0..MAPS {
-            self.slots.add(i).write(Slot {
-                id: None,
-                reservation: None,
-                pending: None,
-                mapped: None,
-            });
+            self.slots.add(i).write(Allocation::new());
         }
         for i in 0..self.depth {
             self.flights.add(i).write(Flight::FREE);
@@ -803,4 +793,28 @@ impl<'c> Resources<'c> {
             }
         }
     }
+    /// Retire original allocation/mapping owners after the model detached.
+    /// # Safety
+    /// All old compiler/CPU views and accepted work have drained; retain this
+    /// original frame and every refused owner through uncertainty or reset.
+    pub(super) unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,last:&mut Option<crate::gpu::device::space::Retirement>)->Result<bool>{
+        if self.device.is_some()||self.taken.is_some(){return Err(Error::State)}
+        if self.step.as_ref().is_some_and(|s|s.status()!=Status::Complete){return Err(Error::State)}
+        self.done=false;
+        if !super::retirement::allocations(self.slots,&mut self.mapped,space,next,last)?{return Ok(false)}
+        self.step=None;
+        self.source.write(None);self.pool.write(None);
+        for window in &mut self.windows {
+            if let Some(r)=window.take(){if let Err((_e,r))=space.release(r){*window=Some(r);return Err(Error::Engine)}}
+        }
+        super::retirement::buffer(&mut self.templates)?;
+        super::retirement::buffer(&mut self.zero)?;
+        super::retirement::buffer(&mut self.command)?;
+        super::retirement::buffer(&mut self.input_arena)?;
+        super::retirement::buffer(&mut self.native_arena)?;
+        super::retirement::buffer(&mut self.readback_arena)?;
+        super::retirement::buffer(&mut self.metadata)?;
+        Ok(true)
+    }
+
 }

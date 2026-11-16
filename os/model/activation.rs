@@ -116,6 +116,11 @@ pub trait Model<'a> {
         kv: MappedRange<'a>,
         stride: u64,
     ) -> Result<()>;
+    /// Drop private serializer/model views before their original backing retires.
+    /// # Safety
+    /// Runtime detached its real idle Channel, every Request/output drained,
+    /// and no other typed view or accepted user will access this context again.
+    unsafe fn retire(&self);
     /// Transfer the same compiler/Channel into the OS runtime interface.
     /// # Safety
     /// Original code, state and command aliases are initialized/fenced and kept

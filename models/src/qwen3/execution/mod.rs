@@ -367,6 +367,15 @@ impl Compiler<'_> {
     }
 }
 impl<'a> Native<'a> {
+    fn detach(self)->core::result::Result<Channel<'a>,(Error,Self)>{
+        if !self.is_idle(){return Err((Error::State,self))}
+        let Native{queue_id,device,compiler,current}=self;
+        match device.into_channel(){
+            Ok(channel)=>{drop(compiler);Ok(channel)}
+            Err(device)=>Err((Error::Quarantined,Native{queue_id,device,compiler,current})),
+        }
+    }
+
     /// Recover the original binding if Instance admission refuses a fresh load.
     /// This path has not prepared or submitted any model Program.
     pub(crate) fn into_binding(self, activation_id: u64) -> Binding<'a> {

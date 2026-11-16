@@ -123,3 +123,8 @@ space and channel owners drive the same bootstrap Executor, page tables and
 MMU fences. No platform GPU entry or forwarding alias remains. Platform RAM,
 MMIO and clock dependencies are unchanged. CPU bootstrap/channel tests cover
 contracts; physical qualification uses unified `modelos test boot` GPU modes.
+
+`retirement::Unmap` carries a drained original Mapping through an empty-batch
+Step and the same MMU device. PTE writes alone do not release the physical pin
+or VA. The CPU `gpu_mmu` case exercises actual Memory/PageTables/MMIO adapters
+with an emulated fence; it is not a new physical GPU retirement receipt.

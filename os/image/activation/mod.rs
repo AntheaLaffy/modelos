@@ -353,6 +353,15 @@ impl Activation {
         }
         state.directory.ok_or(Error::State)
     }
+
+    /// Return the original fenced Body reader for a later activation. Retain the
+    /// exact header/source pin and logical Instance; never reopen the device.
+    pub(super) fn return_parts(&mut self,parts:Parts)->core::result::Result<(),(Error,Parts)>{
+        let state=unsafe{&mut*self.state};
+        if state.phase!=Phase::Taken||state.disk.is_some()||state.instance!=Some(parts.instance)
+            ||state.directory.is_none_or(|d|d.metadata().key!=parts.directory.metadata().key){return Err((Error::State,parts))}
+        state.disk=Some(parts.disk);state.next=parts.next_step;state.phase=Phase::Done;Ok(())
+    }
     /// Current metadata action for a failure diagnostic, not a readiness flag.
     pub fn phase(&self) -> &'static str {
         match unsafe { (*self.state).phase } {
@@ -460,3 +469,5 @@ pub mod acceptance;
 
 /// Catalogue continuation and original completed-stage retention.
 pub mod catalogue;
+
+mod retirement;

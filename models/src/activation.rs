@@ -23,7 +23,8 @@ pub struct Qwen<'a> {
     model: qwen3::Model<'a>,
 }
 struct Context<'a> {
-    qwen: Qwen<'a>,
+    qwen: UnsafeCell<Option<Qwen<'a>>>,
+    facts:Header,
     inputs: UnsafeCell<Option<Inputs<'a>>>,
     metadata: UnsafeCell<Option<Metadata<'a>>>,
     output: UnsafeCell<Option<Output<'a>>>,
@@ -316,8 +317,9 @@ impl modelos_core::model::activation::Factory for Models {
             return Err(Error::Invalid);
         }
         let context = storage.as_mut_ptr().cast::<Context<'a>>();
+        let qwen=Qwen::bind(binding)?;let facts=qwen.facts();
         context.write(Context {
-            qwen: Qwen::bind(binding)?,
+            qwen:UnsafeCell::new(Some(qwen)),facts,
             inputs: UnsafeCell::new(None),
             metadata: UnsafeCell::new(None),
             output: UnsafeCell::new(None),
@@ -326,15 +328,18 @@ impl modelos_core::model::activation::Factory for Models {
         Ok(&*context)
     }
 }
+impl<'a> Context<'a>{
+    fn live(&self)->Result<&Qwen<'a>>{unsafe{(&*self.qwen.get()).as_ref().ok_or(Error::State)}}
+}
 impl<'a> modelos_core::model::activation::Model<'a> for Context<'a> {
     fn facts(&self) -> Header {
-        self.qwen.facts()
+        self.facts
     }
     fn validate_registry(&self, registry: Registry<'_>) -> modelos_core::gpu::Result<()> {
-        self.qwen.validate_registry(registry)
+        self.live().map_err(|_|modelos_core::gpu::Error::Invalid)?.validate_registry(registry)
     }
     fn state_layout(&self) -> Result<modelos_core::model::activation::StateLayout> {
-        let s = self.qwen.state_layout()?;
+        let s = self.live()?.state_layout()?;
         Ok(modelos_core::model::activation::StateLayout {
             kv_tokens: s.kv_tokens,
             kv_stride: s.kv_stride,
@@ -348,7 +353,7 @@ impl<'a> modelos_core::model::activation::Model<'a> for Context<'a> {
         &self,
         registry: Registry<'_>,
     ) -> Result<modelos_core::model::activation::ExecutionLayout> {
-        let p = self.qwen.execution_layout(registry)?;
+        let p = self.live()?.execution_layout(registry)?;
         Ok(modelos_core::model::activation::ExecutionLayout {
             staging: p.staging(),
             frame: p.frame(),
@@ -364,7 +369,7 @@ impl<'a> modelos_core::model::activation::Model<'a> for Context<'a> {
         if (*self.inputs.get()).is_some() {
             return Err(Error::State);
         }
-        *self.inputs.get() = Some(self.qwen.initialize_inputs(range, words, source)?);
+        *self.inputs.get() = Some(self.live()?.initialize_inputs(range, words, source)?);
         Ok(())
     }
     unsafe fn initialize_metadata(
@@ -376,7 +381,7 @@ impl<'a> modelos_core::model::activation::Model<'a> for Context<'a> {
         if (*self.metadata.get()).is_some() {
             return Err(Error::State);
         }
-        *self.metadata.get() = Some(self.qwen.initialize_metadata(range, cpu, pool)?);
+        *self.metadata.get() = Some(self.live()?.initialize_metadata(range, cpu, pool)?);
         Ok(())
     }
     unsafe fn initialize_output(
@@ -387,7 +392,7 @@ impl<'a> modelos_core::model::activation::Model<'a> for Context<'a> {
         if (*self.output.get()).is_some() {
             return Err(Error::State);
         }
-        *self.output.get() = Some(self.qwen.initialize_output(range, cpu)?);
+        *self.output.get() = Some(self.live()?.initialize_output(range, cpu)?);
         Ok(())
     }
     unsafe fn initialize_arguments(
@@ -401,11 +406,17 @@ impl<'a> modelos_core::model::activation::Model<'a> for Context<'a> {
             return Err(Error::State);
         }
         *self.arguments.get() = Some(
-            self.qwen
+            self.live()?
                 .execution_layout(registry)?
-                .initialize(&self.qwen, frame, kv, stride)?,
+                .initialize(self.live()?, frame, kv, stride)?,
         );
         Ok(())
+    }
+    unsafe fn retire(&self){
+        // Runtime::detach ended all compiler/round borrows. Clear these views
+        // before any original CPU frame, Mapping or backing may be retired.
+        *self.arguments.get()=None;*self.inputs.get()=None;
+        *self.metadata.get()=None;*self.output.get()=None;*self.qwen.get()=None;
     }
     unsafe fn bind_execution(
         &'a self,
@@ -424,13 +435,14 @@ impl<'a> modelos_core::model::activation::Model<'a> for Context<'a> {
         modelos_core::model::activation::BindFailure<'a>,
     > {
         use modelos_core::model::activation::BindFailure;
+        let qwen=match self.live(){Ok(q)=>q,Err(e)=>return Err(BindFailure::Channel(e,channel))};
         let rounds = (|| {
             let metadata = (&*self.metadata.get()).as_ref().ok_or(Error::State)?;
             (&mut *self.arguments.get())
                 .take()
                 .ok_or(Error::State)?
                 .rounds(
-                    &self.qwen,
+                    self.live()?,
                     registry,
                     scratch,
                     metadata,
@@ -449,9 +461,7 @@ impl<'a> modelos_core::model::activation::Model<'a> for Context<'a> {
             (Some(i), Some(o)) => (i, o),
             _ => return Err(BindFailure::Channel(Error::State, channel)),
         };
-        let binding = self
-            .qwen
-            .bind_execution(
+        let binding = qwen.bind_execution(
                 activation, channel, queue_id, flights, registry, storage, mappings, pair.1, pair.0,
             )
             .map_err(|(e, c)| BindFailure::Channel(e, c))?;

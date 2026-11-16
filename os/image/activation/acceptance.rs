@@ -8,7 +8,7 @@ use crate::{
     model::runtime::Binding,
     gpu::{checkpoint::MappedRange, execution::Flight, page_tables::Mapping, program::{StagingLayout, Storage}},
     memory::{Kind, ObjectId, Tier},
-    gpu::device::{channels::Taken,space::{Mapped, Pending, Reservation, Space}},
+    gpu::device::{channels::Taken,space::{Allocation, Space}},
     platform::{
         objects::RamBuffer,
     },
@@ -22,12 +22,7 @@ use core::{
 
 // Format roles: descriptors, push/signal and native model scratch.
 const MAPS: usize = 3;
-struct Slot {
-    object: Option<ObjectId>,
-    reservation: Option<Reservation>,
-    pending: Option<Pending>,
-    mapped: Option<Mapped>,
-}
+
 fn place(at: usize, count: usize, bytes: usize, alignment: usize) -> Result<(usize, usize)> {
     let start = at
         .checked_add(alignment - 1)
@@ -52,7 +47,7 @@ fn pages(bytes: usize) -> Result<usize> {
 pub struct Acceptance {
     metadata: Option<RamBuffer>,
     arenas: [Option<RamBuffer>; MAPS],
-    slots: *mut Slot,
+    slots: *mut Allocation,
     refs: *mut &'static Mapping,
     flights: *mut Flight,
     depth: usize,
@@ -121,7 +116,7 @@ impl Acceptance {
         resources: &Resources<'static>,
         space: &mut Space<'_>,
     ) -> Result<()> {
-        let (slots, end) = place(0, MAPS, size_of::<Slot>(), align_of::<Slot>())?;
+        let (slots, end) = place(0, MAPS, size_of::<Allocation>(), align_of::<Allocation>())?;
         let (refs, end) = place(
             end,
             self.upstream
@@ -137,7 +132,7 @@ impl Acceptance {
             RamBuffer::allocate(
                 4,
                 end as u64,
-                align_of::<Slot>().max(align_of::<Flight>()).max(self.execution.frame().align()) as u64,
+                align_of::<Allocation>().max(align_of::<Flight>()).max(self.execution.frame().align()) as u64,
             )
             .map_err(|_| Error::Capacity)?,
         );
@@ -152,12 +147,7 @@ impl Acceptance {
             resources.kv_stride(),
         )?;
         for i in 0..MAPS {
-            self.slots.add(i).write(Slot {
-                object: None,
-                reservation: None,
-                pending: None,
-                mapped: None,
-            });
+            self.slots.add(i).write(Allocation::new());
         }
         for i in 0..self.depth {
             self.flights.add(i).write(Flight::FREE);
@@ -172,7 +162,7 @@ impl Acceptance {
             let bytes = pages(bytes)?;
             let ram = RamBuffer::allocate(4, bytes as u64, 4096).map_err(|_| Error::Capacity)?;
             self.arenas[i] = Some(ram);
-            (*self.slots.add(i)).object = Some(self.arenas[i].as_ref().unwrap().object());
+            (*self.slots.add(i)).id = Some(self.arenas[i].as_ref().unwrap().object());
             ptr::write_bytes(self.arenas[i].as_ref().unwrap().pointer(), 0, bytes);
             // Store the charged Object before any fallible VA/MMU operation.
             (*self.slots.add(i)).reservation =
@@ -187,7 +177,7 @@ impl Acceptance {
             .checked_add((2 << 20) - 1)
             .map(|n| n & !((2 << 20) - 1))
             .ok_or(Error::Capacity)?;
-        (*self.slots.add(2)).object = Some(
+        (*self.slots.add(2)).id = Some(
             space
                 .allocate(Kind::Tensor, Tier::Vram, bytes, 2 << 20)
                 .map_err(|e| {
@@ -261,7 +251,7 @@ impl Acceptance {
                 }
             } else {
                 let r = slot.reservation.take().ok_or(Error::State)?;
-                match space.map(slot.object.ok_or(Error::State)?, r) {
+                match space.map(slot.id.ok_or(Error::State)?, r) {
                     Ok(p) => slot.pending = Some(p),
                     Err((e, r)) => {
                         slot.reservation = Some(r);
@@ -379,4 +369,17 @@ impl Acceptance {
     pub fn errors(&self) -> (usize, Option<crate::memory::Error>) {
         (self.mapped, self.mmu_error)
     }
+    /// Retire original allocation/mapping owners after the model detached.
+    /// # Safety
+    /// All old compiler/CPU views and accepted work have drained; retain this
+    /// original frame and every refused owner through uncertainty or reset.
+    pub(super) unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,last:&mut Option<crate::gpu::device::space::Retirement>)->Result<bool>{
+        if self.binding.is_some()||self.refused_channel.is_some(){return Err(Error::State)}
+        self.done=false;
+        if !super::retirement::allocations(self.slots,&mut self.mapped,space,next,last)?{return Ok(false)}
+        for owner in &mut self.arenas{super::retirement::buffer(owner)?;}
+        super::retirement::buffer(&mut self.metadata)?;
+        Ok(true)
+    }
+
 }

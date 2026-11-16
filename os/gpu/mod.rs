@@ -42,3 +42,6 @@ mod aperture;
 /// The physical GPU's sole PCI claim, bootstrap, private space and channel owner.
 #[cfg(feature = "kernel")]
 pub mod device;
+
+/// Fenced retirement through the same Step and MMU device.
+pub mod retirement;

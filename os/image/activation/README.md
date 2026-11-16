@@ -21,3 +21,10 @@ Run the scoped Image/Program CPU cases and the freestanding role check. CPU
 fixtures emulate payload/device completion. The original shared-composer GPU
 pair qualifies its old artifact; the new factory/context port is not yet guest
 qualified. Flash activation, parking and re-activation remain unfinished.
+
+Retirement uses the same stages and allocation slots in reverse dependency
+order. The model detaches its original idle Channel and drops private typed
+views before mapping retirement. Each `Op::Unmap` runs through the original
+Step and MMU adapter; only its fence permits VA/backing release. A refused
+owner remains in the original field. The Body can return its same drained
+reader to the admitted Image; owner-triggered park/re-activation is being wired.
