@@ -1,10 +1,16 @@
 # Production CPU Experts
 
+## What it is
+
 `cpu.rs` is the public interface. `Expert` borrows one packed weight blob,
 input rows, exclusive scratch and output. `Format::layout` derives byte spans
 and alignment from the admitted dimensions and the vendor ABI. The build
 extracts Q2 scratch capacity and layout from the unchanged production headers;
 no vendor geometry is repeated in Rust.
+
+`dispatch.rs` is the per-AP side: one `Assignment` per online worker core,
+holding that core's `CpuQueue<1>` device half and its `Expert` table, plus
+`poll(core)` for the AP loop and `online_workers()` for the owner's sizing.
 
 A worker owns a `ProductionKernels` table until its last completion. `Op::Cpu`
 uses `Kernel` as its kernel ID and the table index as `args`. `Expert` operates
@@ -26,10 +32,33 @@ completion. Role-core initialization enables vector state once. The backend
 performs no allocation or task/FPU transition. It has no raw command decoder
 or diagnostic-only callable entry.
 
+`os/models/flash/cpu_layer.rs` derives formats from the admitted Image, validates
+routing and current placement, and emits CPU nodes for the existing owner
+Step. Its typed `Layer::run` is the serial owner form over the same queue.
+The three-window original final-layer cohort passes all 53,760 CPU output
+floats in the actual no-GPU guest; see the numerical report for the exact
+artifact, original inputs and limits. It remains no AP or full-model result.
+
+## Public interface
+
+`Kernel` (the six quantize/projection Ops), `Format`/`Layout` (byte spans and
+alignment from the admitted dimensions and the vendor ABI), `Expert` (one
+packed weight blob, input rows, exclusive scratch and output),
+`ProductionKernels` (the table `Op::Cpu` indexes through `args`), and
+`available()`. `dispatch::{Assignment, online_workers, poll}` is the AP side.
+
+## Depends on
+
 `kernels/capture/cpu.py` compiles the unchanged NVFP4, IQ, Q2 and ggml
 translation units, with musl's production `expf`. The canonical builder merges
 that object into the sole role runtime. Rust supplies the C++ local-static
 synchronization and the role's fixed AVX2/no-gather/no-environment policy.
+
+`engine::worker::{CpuKernels, CpuQueue}` and `engine::step::{Op, Rows}`; the
+C++ backend `kernels/capture/cpu.py` builds; `engine::cpu::ffi` for the
+vendor ABI. It knows no Step policy, Request or router.
+
+## Test
 
 The host numerical control is the `cpu-expert-check` example in `tests/`.
 It checks a real packed Expert against retained reference bytes: the full
@@ -39,10 +68,3 @@ The historical no-GPU Expert receipts are recorded in
 [the numerical report](../../../docs/reports/cpu-experts.md). The completed
 debugger-only runtime entry and helper were removed. A host pass does not
 qualify AP dispatch, a real guest, GPU arithmetic or a full model request.
-
-`os/models/flash/cpu_layer.rs` derives formats from the admitted Image, validates
-routing and current placement, and emits CPU nodes for the existing owner
-Step. Its typed `Layer::run` is the serial owner form over the same queue.
-The three-window original final-layer cohort passes all 53,760 CPU output
-floats in the actual no-GPU guest; see the numerical report for the exact
-artifact, original inputs and limits. It remains no AP or full-model result.
