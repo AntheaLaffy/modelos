@@ -20,13 +20,14 @@ def main():
     gdb_script.write_text('set pagination off\nset confirm off\nset logging file /out/cpu-gdb.log\n'
         'set logging overwrite on\nset logging redirect on\nset logging enabled on\n'
         'set print thread-events off\nset breakpoint pending on\nset disable-randomization off\n'
-        # SIGTRAP joins SIGSEGV/SIGBUS because libcuda raises it internally as a
-        # probe: gdb default stops on it, and 73124 stops in one run burned the
-        # whole deadline before Strata produced a layer. Passing it through
-        # leaves each signal's own handler to decide, which is what the guest
-        # run without gdb does.
+        # libcuda probes with SIGTRAP when a debugger is attached: one run
+        # stopped 73124 times at two alternating addresses, wrote 8.9 MB of log
+        # over 9p, and soft-locked the guest inside ptrace_check_attach three
+        # times, so Strata never reached READY in 900 s. `pass` is wrong too:
+        # the program installs no handler, so passing it terminates the
+        # process at startup. Swallow the probe: no stop, no print, no delivery.
         'handle SIGSEGV nostop noprint pass\nhandle SIGBUS nostop noprint pass\n'
-        'handle SIGTRAP nostop noprint pass\nunset environment PYTHONHOME\n'
+        'handle SIGTRAP nostop noprint nopass\nunset environment PYTHONHOME\n'
         'set environment LD_LIBRARY_PATH '+c['component']+':/usr/lib\n'
         'set environment LD_PRELOAD '+c['recorder']+'\n'
         'set environment MODELOS_STRATA_CAPTURE_WINDOW 1\n'
