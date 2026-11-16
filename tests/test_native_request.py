@@ -139,7 +139,7 @@ class RequestCohort(unittest.TestCase):
         self.assertEqual(cases,original)
         self.assertEqual(row['case'],cases[1])
 
-    def cohort(self, fail_first=False, functional=False):
+    def cohort(self, fail_first=False, functional=False, count=3, fail_launch=False):
         import io
         import tempfile
         import threading
@@ -147,7 +147,7 @@ class RequestCohort(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
         from eval import native_request
-        count=3;state=dict(connected=0,connections=[]);lock=threading.Lock()
+        state=dict(connected=0,connections=[]);lock=threading.Lock()
         class Connection:
             def __init__(self,*args,**kwargs):
                 self.posts=0
@@ -171,24 +171,43 @@ class RequestCohort(unittest.TestCase):
             cases=self.cases()
             if functional:
                 cases=[dict(case_id=c['case_id'],input_ids=c['input_ids'],output_tokens=len(c['output_ids']))for c in cases]
-            cohort=[cases[0],cases[1],cases[0]]
+            cohort=[cases[i%len(cases)]for i in range(count)]
             config=dict(model='original',reference=None if functional else 'original-reference',case=cases[0],cases=cohort,
                 request_count=count,boundary='CPU cohort protocol only',endpoint='/generate/17')
-            with patch.object(native_request.http.client,'HTTPConnection',Connection),patch.object(native_request,'Oracle') as oracle:
+            from concurrent.futures import ThreadPoolExecutor
+            class LimitedPool(ThreadPoolExecutor):
+                def submit(self,fn,index):
+                    if fail_launch and index==1:raise RuntimeError('cannot start client thread')
+                    return super().submit(fn,index)
+            with patch.object(native_request,'ThreadPoolExecutor',LimitedPool),patch.object(native_request.http.client,'HTTPConnection',Connection),patch.object(native_request,'Oracle') as oracle:
                 oracle.return_value.check.return_value=dict(exact_tokens=False,exact_text=False,token_mismatches=2)
                 result=native_request.run(SimpleNamespace(host='guest'),job,config,time.monotonic()+10)
             saved=json.loads((job/'native-request.json').read_text())
             self.assertEqual(saved['completed_requests'],result['completed_requests'])
             for index,row in enumerate(result['requests']):
                 directory=job/'native-requests'/('request-%04d'%index)
-                self.assertEqual(json.loads((directory/'native-request-body.json').read_text())['input_ids'],cohort[index]['input_ids'])
                 self.assertTrue((directory/'native-request.json').exists())
+                if row.get('client_started') is False:
+                    self.assertFalse(row['request_submitted'])
+                    self.assertFalse((directory/'native-request-body.json').exists())
+                    continue
+                self.assertEqual(json.loads((directory/'native-request-body.json').read_text())['input_ids'],cohort[index]['input_ids'])
                 saved_input=json.loads((directory/'native-request-inputs.json').read_text())
                 self.assertEqual(saved_input['request_count'],1)
                 self.assertEqual((saved_input['cohort_index'],saved_input['cohort_size']),(index,count))
                 self.assertEqual(row['case_id'],cohort[index]['case_id'])
                 self.assertIn('original guest',row['serial_tail'])
             return result,state
+
+    def test_thread_launch_failure_releases_barrier_and_retains_every_request(self):
+        result,state=self.cohort(functional=True,fail_launch=True)
+        self.assertFalse(result['pass_']);self.assertFalse(result['complete'])
+        self.assertEqual(result['submitted_requests'],0)
+        self.assertEqual(result['completed_requests'],0)
+        self.assertEqual(len(result['requests']),3)
+        self.assertIn('BrokenBarrierError',result['requests'][0]['error'])
+        self.assertTrue(all(r.get('client_started') is False for r in result['requests'][1:]))
+        self.assertTrue(all(c.posts==0 for c in state['connections']))
 
     def test_functional_cohort_retains_each_length_and_reports_comparison_unavailable(self):
         result,state=self.cohort(functional=True)

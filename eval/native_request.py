@@ -266,7 +266,27 @@ def run(vm, job, config, deadline):
                         serial_job=job, barrier=barrier, progress=progress)
     try:
         with ThreadPoolExecutor(max_workers=count) as clients:
-            results = list(clients.map(client, range(count)))
+            futures = []
+            launch_error = None
+            for index in range(count):
+                try:
+                    futures.append(clients.submit(client, index))
+                except Exception as error:
+                    launch_error = repr(error)
+                    # The missing participants can never reach this barrier.
+                    # Release connected clients now and keep their receipts.
+                    barrier.abort()
+                    break
+            results = [future.result() for future in futures]
+            for index in range(len(futures), count):
+                directory = job/'native-requests'/('request-%04d' % index)
+                directory.mkdir(parents=True)
+                row = dict(pass_=False, complete=False, request_submitted=False,
+                           case_id=cases[index]['case_id'], error=launch_error,
+                           client_started=False, boundary=config['boundary'],
+                           reference=config['reference'])
+                save(directory/'native-request.json', row)
+                results.append(row)
     finally:
         if progress is not None:
             try:

@@ -1167,3 +1167,31 @@ cases or a new reference: 1677 known tokens plus 4096 output reservations,
 128/128 B128 reservation would require 32768; runtime table growth alone does
 not supply that KV capacity. No numerical, original-workload B128 or timing
 claim follows from the short-shape functional scope.
+
+
+`d-functional-06b128-r1` starts one real guest and receives control HTTP 200,
+then the host cannot start a client thread. Its 112 child receipts all have
+zero submitted POSTs and zero completed Requests: 111 broken barriers and
+one connection deadline. There is no observed GPU batch shape. The actual
+sole artifact is `7add8516`, clean in its own runtime receipt, rather than
+the planned `318a3a2b`: it changed before the reader acquired its leases.
+All raw child and boot records stay. Counts are 60 guest starts, 56 control
+HTTP 200, 33 completion-qualified whole-job passes, 40 completed 8B Requests,
+18 exact original 0.6B executions and zero functional 0.6B completions.
+
+A CPU reproduction under the unchanged 8 GiB address-space limit fails at
+116 threads with default glibc arenas: 8,380,884 KiB virtual, 30,492 KiB RSS.
+Sharing one arena starts 128 threads at 1,089,980 KiB virtual, 31,788 KiB RSS.
+Bounded workers now default to one arena and record the selected setting;
+explicit caller settings are retained. Guest, host and RSS budgets stay as
+before. Thread-launch failure aborts the cohort barrier immediately and
+records every requested client, including those never started, without
+retrying a POST or dropping receipts from started clients.
+
+Thirteen scoped host protocol cases pass. A separate actual bounded worker
+runs the same client/parser with CPU HTTP stand-ins: 128 submitted POSTs,
+128 complete streams, 384 output tokens and unavailable numerical comparison.
+Its original 8,589,934,592-byte AS limit stays in force; peak sampled RSS is
+29,904,896 bytes. These are host controls, not 128 guest model executions.
+The physical short-shape cohort remains unfinished and is retried on the
+same sole completed artifact; no healthy B16/model arithmetic run is repeated.

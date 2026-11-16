@@ -372,6 +372,12 @@ def supervise(job, command, *, budget_mib, host_mib=8192, env=None, cwd=None):
     environment = dict(
         os.environ if env is None else env, MODELOS_JOB_HOST_LIMIT=str(host_mib * MIB)
     )
+    # glibc otherwise reserves a 64 MiB arena per busy client thread. At
+    # 128 clients that alone exhausts the worker's 8 GiB address-space bound,
+    # even with only tens of MiB resident. Keep the original AS/RSS budgets;
+    # share an arena instead of reserving the budget once per connection.
+    environment.setdefault("MALLOC_ARENA_MAX", "1")
+    report["malloc_arena_max"] = environment["MALLOC_ARENA_MAX"]
     if group:
         environment["MODELOS_JOB_CGROUP"] = str(group)
     else:

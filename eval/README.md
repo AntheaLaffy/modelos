@@ -62,3 +62,10 @@ budget, raw output and completion. These files have no numerical reference:
 `comparison` is null and comparison availability is false. Existing `--case`
 and `--reference` commands retain their original data and comparisons. A
 functional shape check does not change benchmark recipes or qualify timing.
+
+Bounded host workers default to one glibc allocation arena, recorded as
+`malloc_arena_max` in `memory.json`. This lets the independent HTTP clients
+share allocator address space under the existing host limit; it changes
+neither the guest RAM budget nor the RSS accounting. A client-thread launch
+failure aborts the connected cohort barrier and retains one receipt per
+requested client, including clients that never started. No POST is retried.
