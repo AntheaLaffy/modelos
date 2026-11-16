@@ -7,13 +7,13 @@ use core::{
     mem::{align_of, size_of},
 };
 use qwen3::native::{
-    metadata::KvAssignment, vllm_attention::Shape, vllm_forward as forward, vllm_metadata as paged,
+    metadata::KvAssignment, paged_attention::Shape, paged_layers as forward, paged_metadata as paged,
 };
 
 /// Exact charged workspace for wire metadata and temporary CPU views.
 /// The page-table stride is the selected original FA2 ABI, not a Request cap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VllmInputLayout {
+pub struct PagedInputLayout {
     /// Existing serializer's public GPU payload layout.
     pub wire: paged::Layout,
     /// Entire caller-charged RAM size including CPU-only preparation records.
@@ -25,7 +25,7 @@ pub struct VllmInputLayout {
     layer_count: usize,
     constants: usize,
 }
-impl VllmInputLayout {
+impl PagedInputLayout {
     /// Size a selected shape and the Image's actual layer count, without allocation.
     pub fn for_shape(shape: Shape, layers: usize) -> Result<Self> {
         let wire = paged::Layout::for_shape(shape).map_err(|_| Error::Invalid)?;
@@ -80,15 +80,15 @@ impl VllmInputLayout {
 /// An exclusive input frame retained by the SAME Instance/Step owner.
 /// Temporary sequences/layers and the GPU wire view use this one charged RAM
 /// Object; no heap or fixed layer/Request array is allocated by the runtime.
-pub struct VllmInputs<'a> {
+pub struct PagedInputs<'a> {
     range: MappedRange<'a>,
     cpu: *mut u8,
-    layout: VllmInputLayout,
+    layout: PagedInputLayout,
     shape: Option<Shape>,
     pool: &'a Mapping,
     _exclusive: PhantomData<&'a mut [u64]>,
 }
-impl<'a> VllmInputs<'a> {
+impl<'a> PagedInputs<'a> {
     /// Bind exact CPU backing for the mapped frame, without producing GPU inputs.
     /// # Safety
     /// words is the actual SYS-coherent RAM alias starting at range. Its Object
@@ -102,7 +102,7 @@ impl<'a> VllmInputs<'a> {
         layers: usize,
         pool: &'a Mapping,
     ) -> Result<Self> {
-        let layout = VllmInputLayout::for_shape(shape, layers)?;
+        let layout = PagedInputLayout::for_shape(shape, layers)?;
         Self::bind(range, words, layout, Some(shape), pool)
     }
     /// Bind one original serializer frame for successive idle-owner rounds.
@@ -113,11 +113,11 @@ impl<'a> VllmInputs<'a> {
         range: MappedRange<'a>, words: &'a mut [u64], rows: u32, sequences: u32,
         layers: usize, pool: &'a Mapping,
     ) -> Result<Self> {
-        let layout = VllmInputLayout::capacity(rows, sequences, layers)?;
+        let layout = PagedInputLayout::capacity(rows, sequences, layers)?;
         Self::bind(range, words, layout, None, pool)
     }
     unsafe fn bind(
-        range: MappedRange<'a>, words: &'a mut [u64], layout: VllmInputLayout,
+        range: MappedRange<'a>, words: &'a mut [u64], layout: PagedInputLayout,
         shape: Option<Shape>, pool: &'a Mapping,
     ) -> Result<Self> {
         if words.as_ptr() as usize

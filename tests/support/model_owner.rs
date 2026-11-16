@@ -70,7 +70,7 @@ pub fn drive_with_rejected<'a>(
 ) {
     let sampled = match round.plan {
         modelos_core::models::qwen3::execution::Plan::Native { sample, .. } => sample,
-        modelos_core::models::qwen3::execution::Plan::Vllm { greedy, .. } => greedy.is_some(),
+        modelos_core::models::qwen3::execution::Plan::Paged { greedy, .. } => greedy.is_some(),
     };
     if sampled
         && round.phase == modelos_core::Phase::Prefill
@@ -100,7 +100,7 @@ pub fn drive_with_rejected<'a>(
     unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
     let hidden = match round.plan {
         modelos_core::models::qwen3::execution::Plan::Native { sample, .. } => !sample,
-        modelos_core::models::qwen3::execution::Plan::Vllm { greedy, .. } => greedy.is_none(),
+        modelos_core::models::qwen3::execution::Plan::Paged { greedy, .. } => greedy.is_none(),
     };
     let mut scheduled = round.work.to_vec();
     let quantum = round.work.iter().map(|w| w.count).max().unwrap();
@@ -174,12 +174,12 @@ pub fn drive_with_rejected<'a>(
                 sample: false,
                 inputs,
             },
-            modelos_core::models::qwen3::execution::Plan::Vllm {
+            modelos_core::models::qwen3::execution::Plan::Paged {
                 forward,
                 packed,
                 inputs,
                 ..
-            } => modelos_core::models::qwen3::execution::Plan::Vllm {
+            } => modelos_core::models::qwen3::execution::Plan::Paged {
                 forward,
                 greedy: None,
                 packed,

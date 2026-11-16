@@ -101,7 +101,7 @@ for file in pathlib.Path(sys.argv[1]).glob('cupti-*.jsonl'):
 #[test]
 fn production_vllm_128_thread_entry_matches_the_captured_full_descriptor() {
     // Original vLLM 0.32 Qwen3-8B call, not a generated expected descriptor:
-    // core-qwen8b-codex-vllm-capture-r3/kernel-capture/cupti-325.jsonl,
+    // core-qwen8b-codex-paged_kernels-capture-r3/kernel-capture/cupti-325.jsonl,
     // correlation 895361; unchanged cuBLAS gemvx Li7 entry.
     let captured = concat!(
         "0000006ae47f000000000000000000000020a0e9df7f00000000000000000000",

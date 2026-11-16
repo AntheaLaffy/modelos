@@ -32,9 +32,9 @@ recipe. `Arguments::rounds` attaches the same NativeRounds without another
 allocator, mapping, upload, submission or lifecycle owner. The automatic native
 CPU case also checks refused short frames/KV and the initialized operands.
 
-`VllmInputLayout::capacity` sizes the same existing paged serializer's retained
+`PagedInputLayout::capacity` sizes the same existing paged serializer's retained
 wire and CPU preparation records from the admitted Image envelope. One
-`VllmInputs::after_mapping_capacity` can prepare successive idle-owner shapes;
+`PagedInputs::after_mapping_capacity` can prepare successive idle-owner shapes;
 each round still uses the original Shape policy and exact serializer offsets.
 Its private tail holds immutable scale-one and reset-zero operands. Explicit
 fixed-shape bindings keep their original no-write constructor contract.

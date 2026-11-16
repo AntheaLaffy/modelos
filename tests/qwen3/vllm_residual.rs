@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // CPU metadata/argument checks only; no GPU execution or source compilation.
 use modelos_core::models::qwen3::native as native;
-use native::{vllm_residual::*, Cubin, Error};
+use native::{residual_norm::*, Cubin, Error};
 
 const VARIANTS:[Variant;4]=[Variant::Separate512,Variant::Separate256,Variant::Final512,Variant::Final256];
 const SEPARATE:&str=concat!("00000094497f0000000000a8497f0000000000a4497f0000",

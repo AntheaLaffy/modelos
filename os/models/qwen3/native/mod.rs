@@ -17,23 +17,23 @@ pub mod model;
 pub mod tensor;
 pub mod tensor_gemm;
 pub mod unsplit;
-pub mod vllm;
-pub mod vllm_attention;
-pub mod vllm_copy;
-pub mod vllm_embedding;
-pub mod vllm_forward;
-pub mod vllm_linear;
-pub mod vllm_metadata;
-pub mod vllm_output;
-pub mod vllm_qk_rope;
-pub mod vllm_residual;
-pub mod vllm_stage;
+pub mod paged_kernels;
+pub mod paged_attention;
+pub mod group_copy;
+pub mod embedding_norm;
+pub mod paged_layers;
+pub mod linear;
+pub mod paged_metadata;
+pub mod greedy;
+pub mod qk_rope;
+pub mod residual_norm;
+pub mod paged_attention_stage;
 
 /// Actual selected Image dimensions, independent of the registered entry's
 /// supported shape/format contract (which each constructor checks separately).
-pub fn dimensions(image: &super::Model<'_>) -> Result<vllm_linear::Dimensions> {
+pub fn dimensions(image: &super::Model<'_>) -> Result<linear::Dimensions> {
     let f = image.facts();
-    let d = vllm_linear::Dimensions {
+    let d = linear::Dimensions {
         hidden: f.hidden,
         query: f.query_heads.checked_mul(f.head_dim).ok_or(Error::Bounds)?,
         kv: f.kv_heads.checked_mul(f.head_dim).ok_or(Error::Bounds)?,

@@ -8,7 +8,7 @@ use core::{
     mem::{align_of, size_of},
 };
 use qwen3::native::{
-    paged_workspace, vllm_attention::Shape, vllm_forward as forward, vllm_output::Greedy,
+    paged_workspace, paged_attention::Shape, paged_layers as forward, greedy::Greedy,
 };
 
 /// CPU argument records and original device staging/scratch requirements.
@@ -133,7 +133,7 @@ impl<'a> Arguments<'a> {
         self,
         model: &'a qwen3::Model<'a>,
         workspace: MappedRange<'a>,
-        inputs: &'a VllmInputs<'a>,
+        inputs: &'a PagedInputs<'a>,
         compute_units: u32,
     ) -> Result<PagedRounds<'a>> {
         let layout = paged_workspace::Layout::for_model(model).map_err(|_| Error::Invalid)?;
@@ -181,7 +181,7 @@ pub struct PagedRounds<'a> {
     model: &'a qwen3::Model<'a>,
     workspace: MappedRange<'a>,
     layout: paged_workspace::Layout,
-    inputs: &'a VllmInputs<'a>,
+    inputs: &'a PagedInputs<'a>,
     layers: *mut forward::Layer,
     forward: *mut Option<forward::Forward<'a>>,
     greedy: *mut Option<Greedy>,
@@ -235,7 +235,7 @@ impl<'a> PagedRounds<'a> {
         Ok(Round {
             phase,
             work,
-            plan: Plan::Vllm {
+            plan: Plan::Paged {
                 forward: (&*self.forward).as_ref().ok_or(Error::State)?,
                 greedy: if c.inputs.needs_sample(w)? {
                     (&*self.greedy).as_ref()

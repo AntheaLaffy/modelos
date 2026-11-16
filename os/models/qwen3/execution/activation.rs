@@ -31,7 +31,7 @@ impl StateLayout {
     pub fn for_model(model: &Model<'_>) -> Result<Self> {
         let f = model.facts();
         if !matches!(f.family,0|1) { return Err(Error::Invalid); }
-        let page_tokens = if f.family==0 {1} else {super::qwen3::native::vllm_metadata::PAGE_TOKENS};
+        let page_tokens = if f.family==0 {1} else {super::qwen3::native::paged_metadata::PAGE_TOKENS};
         let requested = if f.family==0 {f.sequence.min(f.kv_slots.saturating_sub(1))}
             else {f.kv_slots.saturating_sub(1)};
         let kv_tokens = requested/page_tokens*page_tokens;
@@ -52,7 +52,7 @@ impl StateLayout {
             crate::models::qwen3::native::metadata::Layout::capacity(f.rows,f.batch,kv_tokens)
                 .map_err(|_| Error::Capacity)?
         } else {
-            super::VllmInputLayout::capacity(f.rows,f.batch,f.layers as usize)?.bytes as u64
+            super::PagedInputLayout::capacity(f.rows,f.batch,f.layers as usize)?.bytes as u64
         };
         Ok(Self { kv_tokens, kv_stride, kv_bytes, input_bytes, metadata_bytes, page_tokens })
     }

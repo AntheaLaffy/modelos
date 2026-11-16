@@ -78,7 +78,7 @@ impl<'a> Model<'a> {
                     }
                     let words=core::slice::from_raw_parts_mut(cpu.as_ptr().cast::<u64>().cast_mut(),cpu.len()/8);
                     let f=m.facts();
-                    qwen::VllmInputs::after_mapping_capacity(range,words,f.rows,f.batch,f.layers as usize,pool)
+                    qwen::PagedInputs::after_mapping_capacity(range,words,f.rows,f.batch,f.layers as usize,pool)
                         .map(Metadata::Qwen3Paged)
                 },
                 _=>Err(Error::Invalid),
@@ -120,7 +120,7 @@ pub struct StateLayout {
 /// Private architecture-owned prompt/Version views in the Image's charged arena.
 pub enum Inputs<'a> { Qwen3(qwen::Inputs<'a>) }
 /// Model serializer views over the same original coherent input storage.
-pub enum Metadata<'a> { Qwen3(qwen::NativeInputs<'a>), Qwen3Paged(qwen::VllmInputs<'a>) }
+pub enum Metadata<'a> { Qwen3(qwen::NativeInputs<'a>), Qwen3Paged(qwen::PagedInputs<'a>) }
 /// Original sampled-output cells, retained until whole-Step Commit/readback.
 pub enum Output<'a> { Qwen3(qwen::Readback<'a>) }
 /// Model argument ABI, device scratch and descriptor/push capacity requirements.

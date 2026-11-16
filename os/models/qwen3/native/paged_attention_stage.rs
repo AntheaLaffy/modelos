@@ -3,9 +3,9 @@
 //! No GPU code or captured launch/address input; caller stages emitted calls
 //! privately and publishes only on success, retaining objects until its fence.
 use crate::models::qwen3::native::{
-    vllm::{FlashKvCache, FLASH_KV_ENTRY},
-    vllm_attention::{Attention, Shape, StorageLayout},
-    vllm_copy::{self, Direction, GroupCopy},
+    paged_kernels::{FlashKvCache, FLASH_KV_ENTRY},
+    paged_attention::{Attention, Shape, StorageLayout},
+    group_copy::{self, Direction, GroupCopy},
     Error, Result,
 };
 
@@ -88,15 +88,15 @@ impl Stage {
         })?;
         if let Some(c) = input_copy {
             sink(Call {
-                module_origin: vllm_copy::CUBIN_ORIGIN,
-                entry: vllm_copy::ENTRY,
+                module_origin: group_copy::CUBIN_ORIGIN,
+                entry: group_copy::ENTRY,
                 parameters: &c.parameters,
                 grid: c.grid,
                 block: c.block,
                 dynamic_shared: c.dynamic_shared,
             })?;
         }
-        let mut dispatch = |d: &crate::models::qwen3::native::vllm_attention::Dispatch| {
+        let mut dispatch = |d: &crate::models::qwen3::native::paged_attention::Dispatch| {
             let (module_origin, entry) = d.entry.identity();
             sink(Call {
                 module_origin,
@@ -113,8 +113,8 @@ impl Stage {
         }
         if let Some(c) = output_copy {
             sink(Call {
-                module_origin: vllm_copy::CUBIN_ORIGIN,
-                entry: vllm_copy::ENTRY,
+                module_origin: group_copy::CUBIN_ORIGIN,
+                entry: group_copy::ENTRY,
                 parameters: &c.parameters,
                 grid: c.grid,
                 block: c.block,

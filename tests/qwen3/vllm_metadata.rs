@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 use modelos_core::models::qwen3::native as native;
-use native::{vllm_metadata::*,vllm_attention::Shape};
+use native::{paged_metadata::*,paged_attention::Shape};
 fn word(p:&[u8],at:u32)->u32{u32::from_le_bytes(p[at as usize..at as usize+4].try_into().unwrap())}
 fn wide(p:&[u8],at:u32)->u64{u64::from_le_bytes(p[at as usize..at as usize+8].try_into().unwrap())}
 #[test]

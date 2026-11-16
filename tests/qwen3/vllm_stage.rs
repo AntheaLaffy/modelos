@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 use modelos_core::models::qwen3::native as native;
 use native::{
-    vllm::FlashKvCache,
-    vllm_attention::{Attention, Buffers, Shape},
-    vllm_stage::Stage,
+    paged_kernels::FlashKvCache,
+    paged_attention::{Attention, Buffers, Shape},
+    paged_attention_stage::Stage,
     Error,
 };
 fn raw(hex: &str) -> Vec<u8> {

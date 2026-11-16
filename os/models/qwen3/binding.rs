@@ -125,10 +125,10 @@ impl<'a> Model<'a> {
     /// Construct the selected original paged-attention metadata from this
     /// Image's facts. Matching Program/layout admission still belongs to the
     /// owner; this borrows input metadata and submits no work.
-    pub fn paged_metadata<'b>(&self,shape:super::native::vllm_attention::Shape,
-        cache_blocks:u32,sequences:&'b[super::native::vllm_metadata::Sequence<'b>],
-        prefill_tokens:&'b[u32])->super::native::vllm_metadata::Metadata<'b,'b>{
-        let facts=self.facts();super::native::vllm_metadata::Metadata{
+    pub fn paged_metadata<'b>(&self,shape:super::native::paged_attention::Shape,
+        cache_blocks:u32,sequences:&'b[super::native::paged_metadata::Sequence<'b>],
+        prefill_tokens:&'b[u32])->super::native::paged_metadata::Metadata<'b,'b>{
+        let facts=self.facts();super::native::paged_metadata::Metadata{
             vocabulary:facts.vocab,context:facts.sequence,shape,cache_blocks,sequences,prefill_tokens}
     }
 

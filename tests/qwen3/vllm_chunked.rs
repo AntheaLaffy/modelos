@@ -1,6 +1,6 @@
 use modelos_core::models::qwen3::native as native;
-use native::vllm_attention::{Attention,Buffers,Entry,Shape};
-use native::vllm_metadata::{Layout,Metadata,Sequence};
+use native::paged_attention::{Attention,Buffers,Entry,Shape};
+use native::paged_metadata::{Layout,Metadata,Sequence};
 fn word(p:&[u8],at:u32)->u32{u32::from_le_bytes(p[at as usize..at as usize+4].try_into().unwrap())}
 fn wide(p:&[u8],at:u32)->u64{u64::from_le_bytes(p[at as usize..at as usize+8].try_into().unwrap())}
 fn buffers()->Buffers{Buffers{query:0x10000000,cache:0x20000000,cache_blocks:2048,output:0x30000000,

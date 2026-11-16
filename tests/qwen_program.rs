@@ -17,9 +17,9 @@ use modelos_core::{
         self,
         native::{
             self,
-            vllm_attention::{Attention, Buffers, Shape, StorageLayout},
-            vllm_embedding::EmbeddingRms,
-            vllm_forward as forward, vllm_output as output,
+            paged_attention::{Attention, Buffers, Shape, StorageLayout},
+            embedding_norm::EmbeddingRms,
+            paged_layers as forward, greedy as output,
         },
         program::{Product, Storage},
     },
@@ -451,7 +451,7 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
     )
     .unwrap();
     let mut expected = 0;
-    let mut sink = |_: native::vllm_stage::Call<'_>| {
+    let mut sink = |_: native::paged_attention_stage::Call<'_>| {
         expected += 1;
         Ok(())
     };
@@ -605,7 +605,7 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
     }
     .unwrap();
     let paged_layout =
-        modelos_core::models::qwen3::execution::VllmInputLayout::capacity(
+        modelos_core::models::qwen3::execution::PagedInputLayout::capacity(
             facts.rows, facts.batch, facts.layers as usize).unwrap();
     let paged_map = owner.map_in(memory::Tier::Ram, 0xd000000000, paged_layout.bytes as u64);
     let mut paged_words = vec![0u64; paged_layout.bytes.div_ceil(8)];
@@ -635,7 +635,7 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
     let mut layer_words = vec![0xa5a5a5a5a5a5a5a5u64; paged_layout.bytes.div_ceil(8)];
     let mut missing_words = layer_words.clone();
     let layer_inputs = unsafe {
-        modelos_core::models::qwen3::execution::VllmInputs::after_mapping(
+        modelos_core::models::qwen3::execution::PagedInputs::after_mapping(
             MappedRange::new(&layer_map, 0, paged_layout.bytes as u64).unwrap(),
             &mut layer_words,
             shape,
@@ -645,7 +645,7 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
     }
     .unwrap();
     let missing_inputs = unsafe {
-        modelos_core::models::qwen3::execution::VllmInputs::after_mapping(
+        modelos_core::models::qwen3::execution::PagedInputs::after_mapping(
             MappedRange::new(&missing_map, 0, paged_layout.bytes as u64).unwrap(),
             &mut missing_words,
             shape,
@@ -705,7 +705,7 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
             modelos_core::Phase::Prefill
         },
         work: &work,
-        plan: modelos_core::models::qwen3::execution::Plan::Vllm {
+        plan: modelos_core::models::qwen3::execution::Plan::Paged {
             forward: &forward,
             greedy: sample.then_some(&output),
             packed: packed.then_some(count),
@@ -716,7 +716,7 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
         [&layer_inputs, &missing_inputs]
             .into_iter()
             .map(|inputs| modelos_core::models::qwen3::execution::Round {
-                plan: modelos_core::models::qwen3::execution::Plan::Vllm {
+                plan: modelos_core::models::qwen3::execution::Plan::Paged {
                     forward: &forward,
                     greedy: sample.then_some(&output),
                     packed: packed.then_some(count),
@@ -760,7 +760,7 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
         std::slice::from_raw_parts(paged_words.as_ptr().cast::<u8>(), paged_layout.bytes)
     };
     let observed_shape=if automatic{Shape::Decode{sequences:1}}else{shape};
-    let wire = qwen3::native::vllm_metadata::Layout::for_shape(observed_shape).unwrap();
+    let wire = qwen3::native::paged_metadata::Layout::for_shape(observed_shape).unwrap();
     let dword =
         |at: u32| u32::from_le_bytes(bytes[at as usize..at as usize + 4].try_into().unwrap());
     let wide =
@@ -787,7 +787,7 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
     }
     let embedding = entries
         .iter()
-        .find(|entry| entry.source().entry == qwen3::native::vllm_embedding::ENTRY.as_bytes())
+        .find(|entry| entry.source().entry == qwen3::native::embedding_norm::ENTRY.as_bytes())
         .unwrap();
     let parameter = embedding.resources().parameter_base as usize;
     assert_eq!(

@@ -3,7 +3,7 @@ use modelos_core::models::qwen3::native as native;
 mod dimensions;
 // SPDX-License-Identifier: MIT
 use native::{copy::CounterCopy,tensor::{TensorKernel,CAST_LOGITS,ARGMAX},
-    vllm_output::*,vllm_linear::{Linear,Stage},Cubin};
+    greedy::*,linear::{Linear,Stage},Cubin};
 fn config(outputs:u32)->Greedy {
     Greedy{dimensions:dimensions::original(),device_sms:170,selection:Selection{hidden:0x100000000,hidden_rows:if outputs==1{2048}else{16},
         first_row:if outputs==1{2047}else{0},outputs},head_weight:0x200000000,

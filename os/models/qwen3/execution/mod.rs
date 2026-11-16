@@ -11,7 +11,7 @@ use crate::{
     },
     models::qwen3::{
         self,
-        native::{model, vllm_forward, vllm_output},
+        native::{model, paged_layers, greedy},
         program::{Compiled, Product},
     },
     image::modules::Registry,
@@ -29,8 +29,8 @@ mod native_rounds;
 pub use native_rounds::NativeRounds;
 pub mod paged_rounds;
 pub use paged_rounds::PagedRounds;
-mod vllm_inputs;
-pub use vllm_inputs::{VllmInputLayout, VllmInputs};
+mod paged_inputs;
+pub use paged_inputs::{PagedInputLayout, PagedInputs};
 
 /// Original architecture data for ONE current round. The owner prepares actual
 /// operands and KV reservations; native token/causal payload is written from
@@ -46,12 +46,12 @@ pub enum Plan<'a> {
         /// Actual coherent input buffer and Memory-reserved KV tokens.
         inputs: &'a NativeInputs<'a>,
     },
-    Vllm {
-        forward: &'a vllm_forward::Forward<'a>,
-        greedy: Option<&'a vllm_output::Greedy>,
+    Paged {
+        forward: &'a paged_layers::Forward<'a>,
+        greedy: Option<&'a greedy::Greedy>,
         packed: Option<u32>,
         /// Charged frame for the existing paged serializer and frozen layer views.
-        inputs: &'a VllmInputs<'a>,
+        inputs: &'a PagedInputs<'a>,
     },
 }
 #[derive(Clone, Copy)]
@@ -419,7 +419,7 @@ impl<'a> Native<'a> {
     /// # Safety
     /// All model operands, KV reservations and existing KV state are real,
     /// initialized and fenced. NativeInputs prepares native token/causal bytes
-    /// on submit; VllmInputs uses the existing paged serializer for its payload.
+    /// on submit; PagedInputs uses the existing paged serializer for its payload.
     /// No writer/move may invalidate any target through accepted round drainage.
     /// This queues data only; original builders remain the Program emitters.
     pub(crate) unsafe fn queue(&mut self, round: Round<'a>) -> Result<()> {
@@ -432,7 +432,7 @@ impl<'a> Native<'a> {
         }
         let sampled = match round.plan {
             Plan::Native { sample, .. } => sample,
-            Plan::Vllm { greedy, .. } => greedy.is_some(),
+            Plan::Paged { greedy, .. } => greedy.is_some(),
         };
         let mut prefill = false;
         for work in round.work {
@@ -504,7 +504,7 @@ impl<'a> Native<'a> {
                     Phase::Decode
                 }
             }
-            Plan::Vllm { forward, .. } => {
+            Plan::Paged { forward, .. } => {
                 if matches!(
                     forward
                         .layers
@@ -512,7 +512,7 @@ impl<'a> Native<'a> {
                         .ok_or(Error::Invalid)?
                         .attention
                         .shape,
-                    qwen3::native::vllm_attention::Shape::Decode { .. }
+                    qwen3::native::paged_attention::Shape::Decode { .. }
                 ) {
                     Phase::Decode
                 } else {
@@ -530,7 +530,7 @@ impl<'a> Native<'a> {
         };
         let pool = match round.plan {
             Plan::Native { inputs, .. } => inputs.pool(),
-            Plan::Vllm { inputs, .. } => inputs.pool(),
+            Plan::Paged { inputs, .. } => inputs.pool(),
         };
         let assignments = unsafe { self.compiler.inputs.prepare_assignments(batch, pool) }?;
         let bound_native = match round.plan {
@@ -540,7 +540,7 @@ impl<'a> Native<'a> {
             _ => None,
         };
         let bound_vllm = match round.plan {
-            Plan::Vllm {
+            Plan::Paged {
                 forward, inputs, ..
             } => Some(inputs.prepare(&self.compiler, forward, batch, assignments)?),
             _ => None,
@@ -569,13 +569,13 @@ impl<'a> Native<'a> {
                     )
                 }
             }
-            Plan::Vllm {
+            Plan::Paged {
                 forward: _,
                 greedy: Some(greedy),
                 packed: None,
                 inputs: _,
             } => c.model.compile_greedy(
-                &vllm_output::Step {
+                &greedy::Step {
                     forward: bound_vllm.as_ref().unwrap(),
                     output: greedy,
                 },
@@ -584,13 +584,13 @@ impl<'a> Native<'a> {
                 key,
                 batch,
             ),
-            Plan::Vllm {
+            Plan::Paged {
                 forward: _,
                 greedy: Some(greedy),
                 packed: Some(tokens_per_sequence),
                 inputs: _,
             } => c.model.compile_greedy(
-                &vllm_output::PackedStep {
+                &greedy::PackedStep {
                     forward: bound_vllm.as_ref().unwrap(),
                     output: greedy,
                     tokens_per_sequence,
@@ -600,7 +600,7 @@ impl<'a> Native<'a> {
                 key,
                 batch,
             ),
-            Plan::Vllm {
+            Plan::Paged {
                 forward: _,
                 greedy: None,
                 packed: None,

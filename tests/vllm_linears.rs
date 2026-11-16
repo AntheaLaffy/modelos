@@ -8,7 +8,7 @@ use native::{
     gemm::WmmaGemm,
     gemv::Gemv,
     tensor_gemm::{TensorMatrix, Variant},
-    vllm_linear::{Linear, Stage},
+    linear::{Linear, Stage},
 };
 fn word(p: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(p[at..at + 4].try_into().unwrap())

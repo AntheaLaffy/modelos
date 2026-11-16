@@ -3,8 +3,8 @@ use modelos_core::models::qwen3::native as native;
 mod dimensions;
 // SPDX-License-Identifier: MIT
 // CPU integration: state dependencies, original call identities and layouts.
-use native::{vllm_attention::{Attention,Buffers,Shape},
-    vllm_embedding::EmbeddingRms,vllm_forward::*,vllm_residual::Variant,Error};
+use native::{paged_attention::{Attention,Buffers,Shape},
+    embedding_norm::EmbeddingRms,paged_layers::*,residual_norm::Variant,Error};
 fn ptr(i:u64)->u64 {0x100000000+i*0x10000000}
 fn layer(rows:u32,index:u64)->Layer {
     let n=100+index*40;
@@ -35,14 +35,14 @@ fn whole_forward_preserves_producer_state_and_layout_contracts() {
         let layers=(0..36).map(|i|layer(rows,i)).collect::<Vec<_>>();let g=graph(rows,&layers);
         let mut calls=Vec::new();let out=g.build(|c|{calls.push(Saved{origin:c.module_origin,name:c.entry,p:c.parameters.to_vec()});Ok(())}).unwrap();
         assert_eq!(calls.len(),total);assert_eq!(out,layers[35].workspace.down);
-        assert_eq!(calls[0].name,native::vllm_embedding::ENTRY);
+        assert_eq!(calls[0].name,native::embedding_norm::ENTRY);
         assert_eq!(wide(&calls[0].p,0),ptr(2));assert_eq!(wide(&calls[0].p,16),layers[0].weights.input_norm);
         let mut incoming=State{normalized:ptr(1),residual:ptr(0)};let count=substage+8;
         let(a,w,o)=linear_fields(rows);
         for(i,l)in layers.iter().enumerate(){
             let b=&l.workspace;let c=&calls[1+i*count..1+(i+1)*count];
             assert_eq!((wide(&c[0].p,a),wide(&c[0].p,w),wide(&c[0].p,o)),(incoming.normalized,l.weights.qkv,b.qkv));
-            assert_eq!(c[1].origin,native::vllm_qk_rope::CUBIN_ORIGIN);
+            assert_eq!(c[1].origin,native::qk_rope::CUBIN_ORIGIN);
             assert_eq!((wide(&c[1].p,0),wide(&c[1].p,8),wide(&c[1].p,32)),(b.qkv,l.weights.q_norm,l.weights.k_norm));
             assert_eq!((wide(&c[1].p,16),wide(&c[1].p,24)),(g.positions_i64,g.cos_sin));
             assert_eq!((wide(&c[1].p,40),wide(&c[1].p,48)),(b.query,b.key));
@@ -56,7 +56,7 @@ fn whole_forward_preserves_producer_state_and_layout_contracts() {
             let projected=&c[2+substage];
             assert_eq!((wide(&projected.p,a),wide(&projected.p,w),wide(&projected.p,o)),(b.attention,l.weights.output,b.projected));
             let rms=&c[3+substage];assert_eq!(rms.p.len(),56);
-            assert_eq!(rms.name,native::vllm::RMS0_ENTRY);
+            assert_eq!(rms.name,native::paged_kernels::RMS0_ENTRY);
             assert_eq!((wide(&rms.p,0),wide(&rms.p,8),wide(&rms.p,16),wide(&rms.p,24)),
                 (b.projected,incoming.residual,l.weights.post_norm,b.mlp_normalized));
             let gate=&c[4+substage];assert_eq!((wide(&gate.p,a),wide(&gate.p,w),wide(&gate.p,o)),(b.mlp_normalized,l.weights.gate_up,b.gate_up));
@@ -108,7 +108,7 @@ fn unsupported_shape_and_private_sink_failure_do_not_continue() {
 
 #[test]
 fn complete_greedy_step_checks_the_tail_before_exposing_any_forward_call() {
-    use native::vllm_output::{Greedy,Selection,Step};
+    use native::greedy::{Greedy,Selection,Step};
     for rows in [1,16,128,2048] {
         let layers=(0..36).map(|i|layer(rows,i)).collect::<Vec<_>>();let forward=graph(rows,&layers);
         let mut output=Greedy{dimensions:dimensions::original(),device_sms:170,selection:Selection{hidden:layers[35].workspace.down,hidden_rows:rows,
@@ -128,7 +128,7 @@ fn complete_greedy_step_checks_the_tail_before_exposing_any_forward_call() {
 
 #[test]
 fn packed_forward_gathers_only_each_last_row_then_one_original_head16() {
-    use native::vllm_output::{Greedy,Selection,PackedStep,RESET_ENTRY};
+    use native::greedy::{Greedy,Selection,PackedStep,RESET_ENTRY};
     let mut layers=(0..36).map(|i|layer(2048,i)).collect::<Vec<_>>();
     for l in &mut layers{l.attention.shape=Shape::PackedPrefill{tokens_per_sequence:128};}
     let forward=graph(2048,&layers);

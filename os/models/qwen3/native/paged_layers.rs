@@ -2,13 +2,13 @@
 //! Owner-bound Qwen3-8B graph over unchanged production kernel factories.
 //! CPU Program construction only: no GPU code, launch, allocation or activation.
 use crate::models::qwen3::native::{
-    vllm::{self, FlashKvCache, RmsNorm0, SiluMul},
-    vllm_attention::{Attention, Shape},
-    vllm_embedding::{self, EmbeddingRms},
-    vllm_linear::{Dimensions,Linear, Stage as LinearStage},
-    vllm_qk_rope::{self, QkRope},
-    vllm_residual::{self, Inputs, Outputs, ResidualRms, Variant},
-    vllm_stage::{Call, Stage}, Error, Result,
+    paged_kernels::{self, FlashKvCache, RmsNorm0, SiluMul},
+    paged_attention::{Attention, Shape},
+    embedding_norm::{self, EmbeddingRms},
+    linear::{Dimensions,Linear, Stage as LinearStage},
+    qk_rope::{self, QkRope},
+    residual_norm::{self, Inputs, Outputs, ResidualRms, Variant},
+    paged_attention_stage::{Call, Stage}, Error, Result,
 };
 
 /// Normalized input and UNNORMALIZED residual are distinct state versions.
@@ -77,23 +77,23 @@ impl Layer {
             residual:input.residual,weight:next_norm},outputs}.build(variant)?;
         // All constructors have succeeded before the first visible sink call.
         emit_linear(&mut sink,&qkv)?;
-        sink(Call{module_origin:vllm_qk_rope::CUBIN_ORIGIN,entry:vllm_qk_rope::ENTRY,
+        sink(Call{module_origin:qk_rope::CUBIN_ORIGIN,entry:qk_rope::ENTRY,
             parameters:&qk.parameters,grid:qk.grid,block:qk.block,dynamic_shared:qk.dynamic_shared})?;
         stage.build(&mut sink)?;
         emit_linear(&mut sink,&projected)?;
-        sink(Call{module_origin:vllm::RMS0_CUBIN_ORIGIN,entry:vllm::RMS0_ENTRY,
+        sink(Call{module_origin:paged_kernels::RMS0_CUBIN_ORIGIN,entry:paged_kernels::RMS0_ENTRY,
             parameters:&rms.parameters[..56],grid:rms.grid,block:rms.block,dynamic_shared:rms.dynamic_shared})?;
         emit_linear(&mut sink,&gate)?;
-        sink(Call{module_origin:vllm::SILU_CUBIN_ORIGIN,entry:vllm::SILU_ENTRY,
+        sink(Call{module_origin:paged_kernels::SILU_CUBIN_ORIGIN,entry:paged_kernels::SILU_ENTRY,
             parameters:&silu.parameters[..40],grid:silu.grid,block:silu.block,dynamic_shared:silu.dynamic_shared})?;
         emit_linear(&mut sink,&down)?;
-        sink(Call{module_origin:variant.origin(),entry:vllm_residual::ENTRY,
+        sink(Call{module_origin:variant.origin(),entry:residual_norm::ENTRY,
             parameters:&residual.parameters[..residual.parameter_bytes],grid:residual.grid,
             block:residual.block,dynamic_shared:residual.dynamic_shared})?;
         Ok(product)
     }
 }
-fn emit_linear(sink:&mut impl FnMut(Call<'_>)->Result<()>,l:&crate::models::qwen3::native::vllm_linear::Launch)->Result<()> {
+fn emit_linear(sink:&mut impl FnMut(Call<'_>)->Result<()>,l:&crate::models::qwen3::native::linear::Launch)->Result<()> {
     let(module_origin,entry)=l.entry.identity();
     sink(Call{module_origin,entry,parameters:l.parameters(),grid:l.grid,block:l.block,dynamic_shared:l.dynamic_shared})
 }
@@ -109,7 +109,7 @@ pub struct Forward<'a> {
 impl Forward<'_> {
     fn walk(&self,sink:&mut impl FnMut(Call<'_>)->Result<()>)->Result<u64> {
         let e=self.embedding.build()?;
-        sink(Call{module_origin:vllm_embedding::CUBIN_ORIGIN,entry:vllm_embedding::ENTRY,
+        sink(Call{module_origin:embedding_norm::CUBIN_ORIGIN,entry:embedding_norm::ENTRY,
             parameters:&e.parameters,grid:e.grid,block:e.block,dynamic_shared:e.dynamic_shared})?;
         let mut state=State{normalized:self.embedding.normalized,residual:self.embedding.raw_embedding};
         for(i,layer)in self.layers.iter().enumerate(){

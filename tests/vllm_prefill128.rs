@@ -3,8 +3,8 @@ use modelos_core::models::qwen3::native as native;
 mod dimensions;
 // SPDX-License-Identifier: MIT
 // Reuse retained production observations; no new capture, CUDA or GPU work.
-use native::{vllm_attention::{Attention,Buffers,Shape,StorageLayout},
-    vllm_linear::{Linear,Stage},Cubin,Error};
+use native::{paged_attention::{Attention,Buffers,Shape,StorageLayout},
+    linear::{Linear,Stage},Cubin,Error};
 fn wide(p:&[u8],at:usize)->u64{u64::from_le_bytes(p[at..at+8].try_into().unwrap())}
 fn raw(hex:&str)->Vec<u8>{hex.as_bytes().chunks_exact(2).map(|b|u8::from_str_radix(std::str::from_utf8(b).unwrap(),16).unwrap()).collect()}
 #[test]
@@ -86,7 +86,7 @@ fn ragged43_uses_real_lengths_and_original_predicated_tiles() {
     assert_eq!(p.splits,0);
     for stage in [Stage::Qkv,Stage::Output,Stage::GateUp,Stage::Down] {
         let launch=Linear{dimensions:dimensions::original(),rows:43,stage,input:0x100000000,weight:0x200000000,output:0x300000000}.build().unwrap();
-        assert_eq!(launch.entry,native::vllm_linear::Entry::TensorOther);
+        assert_eq!(launch.entry,native::linear::Entry::TensorOther);
         assert_eq!(u32::from_le_bytes(launch.parameters()[0..4].try_into().unwrap()),43);
         assert_eq!(u32::from_le_bytes(launch.parameters()[12..16].try_into().unwrap()),1);
         assert_eq!(launch.entry.identity().0,"vllm032-r8/module-326-81.cubin");

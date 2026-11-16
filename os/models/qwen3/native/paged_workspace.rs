@@ -4,10 +4,10 @@
 //! allocation, serialization, device work, state publication or owner loop.
 use super::{
     dimensions,
-    vllm_attention::{Attention, Buffers, Shape},
-    vllm_embedding::EmbeddingRms,
-    vllm_forward as forward,
-    vllm_output::{Greedy, Selection},
+    paged_attention::{Attention, Buffers, Shape},
+    embedding_norm::EmbeddingRms,
+    paged_layers as forward,
+    greedy::{Greedy, Selection},
     Error, Result,
 };
 use crate::models::qwen3::Model;
@@ -84,12 +84,12 @@ impl Layout {
         let partial_output = take(
             &mut at,
             b,
-            q * u64::from(super::vllm_attention::MAX_SPLITS) * 4,
+            q * u64::from(super::paged_attention::MAX_SPLITS) * 4,
         )?;
         let partial_lse = take(
             &mut at,
             b,
-            u64::from(f.query_heads) * u64::from(super::vllm_attention::MAX_SPLITS) * 4,
+            u64::from(f.query_heads) * u64::from(super::paged_attention::MAX_SPLITS) * 4,
         )?;
         let stride = take(&mut at, 0, 1)?;
         at = 0;
@@ -193,7 +193,7 @@ impl Layout {
         {
             return Err(Error::Invalid);
         }
-        let wire = super::vllm_metadata::Layout::for_shape(shape)?;
+        let wire = super::paged_metadata::Layout::for_shape(shape)?;
         for i in 0..self.layers {
             let w = model.layer(i).map_err(|_| Error::Invalid)?;
             let base = scratch + self.layer_base + u64::from(i) * self.stride;

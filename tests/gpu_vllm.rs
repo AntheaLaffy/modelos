@@ -1,6 +1,6 @@
 use modelos_core::models::qwen3::native as native;
 // SPDX-License-Identifier: MIT
-use native::{vllm::*, Cubin, Error};
+use native::{paged_kernels::*, Cubin, Error};
 
 fn raw(hex: &str) -> Vec<u8> {
     hex.as_bytes()

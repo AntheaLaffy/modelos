@@ -2,7 +2,7 @@
 //! Owner-generated paged FA2 metadata, never captured buffers or GPU code.
 //! vLLM flash_attn_interface.py uses seqused_k for paged KV; cu_seqlens_k is
 //! a dummy shape operand. Zero that owned array instead of copying stack data.
-use crate::models::qwen3::native::{vllm_attention::Shape,Error,Result};
+use crate::models::qwen3::native::{paged_attention::Shape,Error,Result};
 pub const PAGE_TOKENS:u32=16;
 /// Block-table stride of the registered FA2 Program family, not an Image
 /// context default. Longer contexts need a compatible selected Program.

@@ -2,7 +2,7 @@
 //! Original Qwen calls -> private CB/QMD chain -> one Engine GPU Op.
 //! No allocator, device submission, alternate owner loop or new GPU arithmetic.
 use super::{
-    native::{self, vllm_output, vllm_stage::Call},
+    native::{self, greedy, paged_attention_stage::Call},
     Model,
 };
 use crate::{
@@ -163,23 +163,23 @@ impl<'a, 'image> Compiled<'a, 'image> {
 }
 mod sealed {
     pub trait Plan {}
-    impl Plan for super::vllm_output::Step<'_, '_> {}
-    impl Plan for super::native::vllm_forward::Forward<'_> {}
-    impl Plan for super::vllm_output::PackedStep<'_, '_> {}
+    impl Plan for super::greedy::Step<'_, '_> {}
+    impl Plan for super::native::paged_layers::Forward<'_> {}
+    impl Plan for super::greedy::PackedStep<'_, '_> {}
 }
 /// Only the existing complete original-operator builders implement this
 /// contract. A custom emitter cannot substitute an incomplete forward/tail.
 pub trait Plan: sealed::Plan {
-    fn forward(&self) -> &native::vllm_forward::Forward<'_>;
-    fn output(&self) -> Option<&vllm_output::Greedy>;
+    fn forward(&self) -> &native::paged_layers::Forward<'_>;
+    fn output(&self) -> Option<&greedy::Greedy>;
     fn packed(&self) -> bool;
     fn emit(&self, sink: &mut dyn FnMut(Call<'_>) -> Result<()>) -> Result<Product>;
 }
-impl Plan for vllm_output::Step<'_, '_> {
-    fn forward(&self) -> &native::vllm_forward::Forward<'_> {
+impl Plan for greedy::Step<'_, '_> {
+    fn forward(&self) -> &native::paged_layers::Forward<'_> {
         self.forward
     }
-    fn output(&self) -> Option<&vllm_output::Greedy> {
+    fn output(&self) -> Option<&greedy::Greedy> {
         Some(self.output)
     }
     fn packed(&self) -> bool {
@@ -189,11 +189,11 @@ impl Plan for vllm_output::Step<'_, '_> {
         self.build(sink).map(Product::Tokens)
     }
 }
-impl Plan for vllm_output::PackedStep<'_, '_> {
-    fn forward(&self) -> &native::vllm_forward::Forward<'_> {
+impl Plan for greedy::PackedStep<'_, '_> {
+    fn forward(&self) -> &native::paged_layers::Forward<'_> {
         self.forward
     }
-    fn output(&self) -> Option<&vllm_output::Greedy> {
+    fn output(&self) -> Option<&greedy::Greedy> {
         Some(self.output)
     }
     fn packed(&self) -> bool {
@@ -203,18 +203,18 @@ impl Plan for vllm_output::PackedStep<'_, '_> {
         self.build(sink).map(Product::Tokens)
     }
 }
-impl Plan for native::vllm_forward::Forward<'_> {
-    fn forward(&self) -> &native::vllm_forward::Forward<'_> {
+impl Plan for native::paged_layers::Forward<'_> {
+    fn forward(&self) -> &native::paged_layers::Forward<'_> {
         self
     }
-    fn output(&self) -> Option<&vllm_output::Greedy> {
+    fn output(&self) -> Option<&greedy::Greedy> {
         None
     }
     fn packed(&self) -> bool {
         self.layers.first().is_some_and(|l| {
             matches!(
                 l.attention.shape,
-                native::vllm_attention::Shape::PackedPrefill { .. }
+                native::paged_attention::Shape::PackedPrefill { .. }
             )
         })
     }
@@ -225,8 +225,8 @@ impl Plan for native::vllm_forward::Forward<'_> {
 /// Complete forward plus final selection, implemented only by the original
 /// contiguous/packed greedy builders. Continuation chunks use compile_forward.
 pub trait GreedyPlan: Plan {}
-impl GreedyPlan for vllm_output::Step<'_, '_> {}
-impl GreedyPlan for vllm_output::PackedStep<'_, '_> {}
+impl GreedyPlan for greedy::Step<'_, '_> {}
+impl GreedyPlan for greedy::PackedStep<'_, '_> {}
 impl<'image> Model<'image> {
     /// Whole semantic plan and actual Image bindings are validated before
     /// filling the private chain. Any error leaves no ready Step/Program; the
@@ -246,7 +246,7 @@ impl<'image> Model<'image> {
     /// supplies next chunk metadata after the same Step's real dependencies.
     pub fn compile_forward<'a>(
         &'a self,
-        plan: &native::vllm_forward::Forward<'_>,
+        plan: &native::paged_layers::Forward<'_>,
         registry: Registry<'a>,
         storage: Storage<'a>,
         key: Key,
@@ -349,7 +349,7 @@ impl<'image> Model<'image> {
         {
             return Err(gpu::Error::Invalid);
         }
-        use native::vllm_attention::Shape;
+        use native::paged_attention::Shape;
         let shape = f.layers[0].attention.shape;
         let shape_matches = match shape {
             Shape::Decode { sequences } => {
