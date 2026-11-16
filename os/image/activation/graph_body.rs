@@ -1110,22 +1110,33 @@ impl<'a> GraphRegistry<'a> {
             let image_bytes = cubin
                 .image_bytes()
                 .map_err(|_| refuse(49, at, bytes))? as u64;
-            // The body must fit its own module, and the arena must have room
-            // for it at the offset the descriptor's code base will carry.
-            if image_bytes > bytes {
-                return Err(refuse(44, image_bytes, bytes));
-            }
+            #[cfg(test)]
+            TEST_MODULES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+            // The arena must have room for the body at the offset the
+            // descriptor's code base will carry. This is the only length
+            // test: a CUBIN's loaded image is its sections laid out and
+            // rounded up, so it may exceed the ELF's own file length by the
+            // padding of its final section (module 49: 118,784 against
+            // 116,336) - and the file holds every section already, which is
+            // what parse just proved. Comparing the image against the file
+            // therefore refused a module that is whole.
             if arena_at
                 .checked_add(image_bytes)
                 .is_none_or(|end| end > code.bytes())
             {
                 return Err(refuse(45, arena_at, code.bytes()));
             }
+            // The binding's own module extent, not the CUBIN's loaded image:
+            // `Cubin::parse` walks every section header, and a module's
+            // header table sits past its last loaded section (module 0:
+            // table 838,640..865,584 against 598,016 of loaded image). A
+            // slice cut to `image_bytes` therefore has no section table and
+            // parses as `Bounds`, which is how the first bind refused.
             let source = crate::image::Program {
                 role: binding.symbol,
                 entry: binding.symbol,
                 offset: at,
-                bytes: image_bytes,
+                bytes,
                 max_sequences: 0,
                 dynamic_shared: 0,
                 function_only: binding.function_only,
@@ -1134,9 +1145,9 @@ impl<'a> GraphRegistry<'a> {
             let payload = crate::image::ProgramPayload::new(
                 FileRange {
                     offset: at,
-                    bytes: image_bytes,
+                    bytes,
                 },
-                &blob[..image_bytes as usize],
+                blob,
             )
             .map_err(|_| refuse(50, at, bytes))?;
             if binding.function_only {
@@ -1233,6 +1244,9 @@ fn refuse(site: u64, left: u64, right: u64) -> Error {
     BIND_RIGHT.store(right, Ordering::Relaxed);
     Error::Invalid
 }
+/// How many modules a bind has parsed in this process (fixture diagnosis).
+#[cfg(test)]
+pub static TEST_MODULES: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 /// The last bind refusal's own numbers: which comparison, and its operands.
 pub static BIND_SITE: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 pub static BIND_LEFT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
@@ -1352,6 +1366,245 @@ mod tests {
             584_451_752 + 51_758_072,
             "the last module body sits where the constants say"
         );
+    }
+
+    /// The whole bind over the shipped Image, on the host: 24 modules, 269
+    /// entries, one `Mapping` per class arena and one for the template.
+    ///
+    /// This is the same call the boot makes (`GraphRegistry::bind`), with the
+    /// Space/MMU replaced by `Mapping::stand_in` - a real object identity,
+    /// VA and extent with no page tables behind it - because the bind reads
+    /// only `bytes()` and `virtual_address()` from a mapping. What it proves
+    /// is arithmetic and parsing over the Image's own bytes: every kernel in
+    /// the prompt's module table yields a CUBIN that parses whole, every
+    /// descriptor base lands inside its arena, and every template fits the
+    /// RAM the boot gives it.
+    ///
+    /// It exists because the GPU was the only place this ran: six boots
+    /// (r21..r27) each returned one number, and the seventh was the first
+    /// to name a cause. The run below names all 26 banks and 269 entries.
+    #[test]
+    fn the_shipped_images_whole_bind_completes_on_the_host() {
+        extern crate std;
+        use crate::gpu::entry::DriverWindows;
+        use crate::gpu::page_tables::Mapping;
+        use crate::image::{KernelBinding, Part};
+        use crate::memory::{Kind, ObjectMemory, Range, Tier};
+
+        let path = "/local-nvme/model-disks/flash-parts.raw";
+        let Ok(data) = std::fs::read(path) else {
+            return;
+        };
+        let image: &'static [u8] = std::boxed::Box::leak(data.into_boxed_slice());
+        let at = 54_526_464usize;
+        let span = 642_781_184usize;
+        let image: &'static [u8] = &image[at..at + span];
+        let directory = crate::image::Directory::parse(image).expect("the Image's directory");
+        let prompt = directory.part(Part::Prompt).expect("prompt part").expect("present");
+        // The prompt is the model's own format; this test reads only its
+        // module and kernel tables, which is what the model hands the bind.
+        let prompt = crate::image::activation::graph_body::tests::prompt(prompt);
+
+        // One binding per dispatchable kernel, exactly as the model builds
+        // them: the module's real body at `offset + MODULE_BASE`.
+        let mut bindings = std::vec::Vec::new();
+        for index in 0..prompt.kernels {
+            let Some((module, name)) = prompt.kernel(index) else {
+                continue;
+            };
+            let source = prompt.module(module).expect("module inside the table");
+            bindings.push(KernelBinding {
+                bank: module,
+                offset: source.0,
+                bytes: source.1,
+                function_only: false,
+                symbol: name,
+            });
+        }
+        assert_eq!(bindings.len(), 269, "the prompt's dispatchable kernels");
+
+        // The class arenas the plan fills, and the template RAM the boot
+        // reserves (`GRAPH_TEMPLATES`). Sizes are upper bounds: the bind
+        // reads `bytes()` only.
+        const PROGRAM_ARENA: u64 = 1 << 32;
+        const TENSOR_ARENA: u64 = 0x5bc0_0000;
+        const CONTROL_ARENA: u64 = 1 << 28;
+        let mut memory: ObjectMemory<16, 8> = ObjectMemory::new(7);
+        for tier in [Tier::Ram, Tier::Vram] {
+            memory
+                .add_range(
+                    tier,
+                    Range {
+                        address: if tier == Tier::Ram { 0x10_0000 } else { 0x1000_0000 },
+                        bytes: 8 << 30,
+                    },
+                )
+                .expect("fixture pool");
+        }
+        let mut stand = |bytes: u64, va: u64| {
+            Mapping::stand_in(&mut memory, Kind::Program, Tier::Vram, bytes, va, 4096)
+        };
+        let arenas: [Option<&'static Mapping>; 3] = [
+            Some(&*std::boxed::Box::leak(std::boxed::Box::new(stand(PROGRAM_ARENA, 0x1_0000_0000)))),
+            Some(&*std::boxed::Box::leak(std::boxed::Box::new(stand(TENSOR_ARENA, 0x2_0000_0000)))),
+            Some(&*std::boxed::Box::leak(std::boxed::Box::new(stand(CONTROL_ARENA, 0x3_0000_0000)))),
+        ];
+        let template = &*std::boxed::Box::leak(std::boxed::Box::new(stand(64 << 20, 0x4_0000_0000)));
+        let templates: &'static mut [u8] =
+            std::boxed::Box::leak(std::vec![0u8; 32 << 20].into_boxed_slice());
+        let windows = DriverWindows {
+            shared: 0x5000_0000_00,
+            local: 0x5800_0000_00,
+        };
+
+        // Where each module's body actually went, from the plan's own reads.
+        // The fixture fills one read per module at the module's own
+        // destination, so the lookup this exercises is the same shape.
+        let binding_at = |offset: u64, bytes: u64| -> Option<(usize, u64)> {
+            for binding in &bindings {
+                if binding.offset == offset && binding.bytes == bytes {
+                    // Program module index -> its bank's own 2 MiB multiple.
+                    return Some((0, u64::from(binding.bank) * (2 << 20)));
+                }
+            }
+            None
+        };
+        let bound = unsafe {
+            super::GraphRegistry::bind(
+                image,
+                &bindings,
+                &arenas,
+                binding_at,
+                template,
+                &windows,
+                templates,
+            )
+        };
+        let bound = match bound {
+            Ok(bound) => bound,
+            Err(e) => std::panic::panic_any(std::format!(
+                "bind refused after {} modules: site={} left={:#x} right={:#x}",
+                super::TEST_MODULES.load(core::sync::atomic::Ordering::Relaxed),
+                super::BIND_SITE.load(core::sync::atomic::Ordering::Relaxed),
+                super::BIND_LEFT.load(core::sync::atomic::Ordering::Relaxed),
+                super::BIND_RIGHT.load(core::sync::atomic::Ordering::Relaxed),
+            )),
+        };
+        assert_eq!(bound.entries, 269, "every dispatchable kernel binds");
+        assert_eq!(bound.functions, 0, "no module is callable-only");
+        // Every entry's program base is inside the arena its class maps.
+        for entry in bound.registry.entries.iter() {
+            let code = entry.code();
+            let program = entry.resources().program;
+            assert!(
+                program >= code.virtual_address()
+                    && program < code.virtual_address() + code.bytes(),
+                "entry {} at {program:#x} inside its arena",
+                entry.source().entry.len()
+            );
+        }
+    }
+
+    /// The prompt tables the bind is driven from, read here rather than
+    /// through the model crate (which this feature does not depend on).
+    pub(super) struct Prompt {
+        pub modules: std::vec::Vec<(u64, u64)>,
+        pub entries: std::vec::Vec<(u32, &'static [u8])>,
+        pub data: &'static [u8],
+        header: Header,
+        kernels: u32,
+    }
+    /// The model's `flash::prompt::Header`, field for field, so this fixture
+    /// reads the Image the same way the model does.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Header {
+        magic: [u8; 8],
+        version: u32,
+        header: u32,
+        bytes: u64,
+        modules: u32,
+        kernels: u32,
+        mmq: u32,
+        quantize: u32,
+        module_at: u32,
+        entry_at: u32,
+        mmq_at: u32,
+        quantize_at: u32,
+        names: u32,
+        payload: u32,
+        nv_module: u32,
+        nv_asm: u32,
+        chunk: u32,
+        flags: u32,
+        weights: u64,
+        weight_bytes: u64,
+    }
+
+    /// Read the prompt's module and kernel tables.
+    pub(super) fn prompt(data: &'static [u8]) -> Prompt {
+        let u32at = |o: usize| {
+            u32::from_le_bytes(data[o..o + 4].try_into().unwrap())
+        };
+        let header = Header {
+            magic: data[0..8].try_into().unwrap(),
+            version: u32at(8),
+            header: u32at(12),
+            bytes: u64::from_le_bytes(data[16..24].try_into().unwrap()),
+            modules: u32at(24),
+            kernels: u32at(28),
+            mmq: u32at(32),
+            quantize: u32at(36),
+            module_at: u32at(40),
+            entry_at: u32at(44),
+            mmq_at: u32at(48),
+            quantize_at: u32at(52),
+            names: u32at(56),
+            payload: u32at(60),
+            nv_module: u32at(64),
+            nv_asm: u32at(68),
+            chunk: u32at(72),
+            flags: u32at(76),
+            weights: u64::from_le_bytes(data[80..88].try_into().unwrap()),
+            weight_bytes: u64::from_le_bytes(data[88..96].try_into().unwrap()),
+        };
+        assert_eq!(&header.magic, b"MOSPRM01", "the prompt's own magic");
+        let mut modules = std::vec::Vec::new();
+        for index in 0..header.modules {
+            let o = header.module_at as usize + index as usize * 16;
+            modules.push((
+                u64::from_le_bytes(data[o..o + 8].try_into().unwrap()) + MODULE_BASE,
+                u64::from_le_bytes(data[o + 8..o + 16].try_into().unwrap()),
+            ));
+        }
+        let mut entries = std::vec::Vec::new();
+        for index in 0..header.kernels {
+            let o = header.entry_at as usize + index as usize * 8;
+            let module = u32at(o);
+            let name = u32at(o + 4) as usize;
+            let tail = &data[name..header.weights as usize];
+            let n = tail.iter().position(|&b| b == 0).unwrap();
+            entries.push((module, &tail[..n]));
+        }
+        Prompt {
+            modules,
+            entries,
+            data,
+            header,
+            kernels: header.kernels,
+        }
+    }
+    impl Prompt {
+        fn module(&self, index: u32) -> Option<(u64, u64)> {
+            self.modules.get(index as usize).copied()
+        }
+        fn kernel(&self, index: u32) -> Option<(u32, &'static [u8])> {
+            let (module, name) = *self.entries.get(index as usize)?;
+            if module == u32::MAX {
+                return None;
+            }
+            Some((module, name))
+        }
     }
 
     /// The shipped manifest's own geometry: 1,839 disk loads, of which

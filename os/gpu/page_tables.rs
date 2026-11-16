@@ -663,6 +663,34 @@ pub struct Mapping {
     lease: Lease,
 }
 impl Mapping {
+    /// A mapping stand-in for host fixtures: the object identity, VA and
+    /// extent the bind path reads, with no page tables behind it. Device
+    /// code must never see one; a fence that would publish it does not exist.
+    #[cfg(test)]
+    pub fn stand_in<const O: usize, const R: usize>(
+        memory: &mut ObjectMemory<O, R>,
+        kind: Kind,
+        tier: Tier,
+        bytes: u64,
+        va: u64,
+        granule: u64,
+    ) -> Self {
+        let id = memory
+            .allocate(kind, tier, bytes, granule)
+            .expect("stand-in object inside its pool");
+        let lease = memory.pin(id).expect("stand-in lease");
+        Self {
+            id,
+            va,
+            bytes,
+            granule,
+            root: Location {
+                tier: Tier::Ram,
+                address: 0,
+            },
+            lease,
+        }
+    }
     pub fn object(&self) -> ObjectId {
         self.id
     }
