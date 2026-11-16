@@ -213,9 +213,14 @@ impl VirtioBlockQueue {
             (destination, bytes, data_flags),
             (status_bus, 1u32, virtio::DESC_WRITE),
         ];
-        self.queue
-            .submit(head, &chain)
-            .map_err(|_| Error::Invalid)?;
+        // FLUSH has no payload descriptor. Keeping each request's reserved
+        // three-slot head geometry does not put a zero-length data descriptor
+        // on the device wire.
+        if kind == TYPE_FLUSH {
+            self.queue.submit(head, &[chain[0], chain[2]])
+        } else {
+            self.queue.submit(head, &chain)
+        }.map_err(|_| Error::Invalid)?;
         Ok(Posted::Accepted)
     }
     /// The status byte of the request whose chain head is `head`.
@@ -304,6 +309,36 @@ impl BlockQueue for VirtioBlockQueue {
         });
         Ok(Posted::Accepted)
     }
+    fn max_write_bytes(&self, source:u64, destination:u64, bytes:u32)->u32 {
+        self.max_bytes_from(Location{tier:Tier::Ram,address:source},destination,bytes)
+    }
+    fn max_bytes_from(&self, source:Location, destination:u64, bytes:u32)->u32 {
+        if source.tier!=Tier::Ram||source.address==0
+            ||source.address.checked_add(bytes as u64).is_none()
+            ||self.validate_write(destination,bytes as u64).is_err(){return 0}
+        bytes.min(REQUEST_BYTES)
+    }
+    fn post_write(&mut self, source:u64, destination:u64, bytes:u32)->Result<Posted> {
+        self.post_from(Location{tier:Tier::Ram,address:source},destination,bytes)
+    }
+    fn post_from(&mut self, source:Location, destination:u64, bytes:u32)->Result<Posted> {
+        self.validate_write(destination,bytes as u64)?;
+        if source.tier!=Tier::Ram||source.address==0
+            ||source.address.checked_add(bytes as u64).is_none(){return Err(Error::Invalid)}
+        let Some((head,slot))=self.free_chain()else{return Ok(Posted::Busy)};
+        unsafe{self.post_chain(head,slot,TYPE_OUT,destination,source.address,bytes,false)?;}
+        self.live[head as usize]=Some(InFlight{source:destination,destination:source,bytes,device_writes:false});
+        Ok(Posted::Accepted)
+    }
+    fn post_flush(&mut self)->Result<Posted> {
+        if self.held{return Err(Error::Quarantined)}
+        if !self.writable{return Err(Error::Invalid)}
+        if self.active()!=0{return Ok(Posted::Busy)}
+        let Some((head,slot))=self.free_chain()else{return Ok(Posted::Busy)};
+        unsafe{self.post_chain(head,slot,TYPE_FLUSH,0,0,0,false)?;}
+        self.live[head as usize]=Some(InFlight{source:0,destination:Location{tier:Tier::Ram,address:0},bytes:0,device_writes:false});
+        Ok(Posted::Accepted)
+    }
     /// One completion, if the device published one. `Ok(None)` means the
     /// device is still working; `Err(_)` means this call's ownership is
     /// uncertain and nothing else may start.
@@ -346,26 +381,26 @@ impl BlockQueue for VirtioBlockQueue {
     }
 }
 
-/// All the negotiated queues of one read-only Image namespace. Each chain
+/// All negotiated queues of one namespace with one admitted access mode. Each chain
 /// keeps its own destination pinned; completion order across queues is free.
 /// The enclosing DiskDevice still publishes only the fully drained Move.
-struct ReadQueues<'a> {
+struct Queues<'a> {
     queues: &'a mut [VirtioBlockQueue],
     post: usize,
     poll: usize,
 }
-impl<'a> ReadQueues<'a> {
+impl<'a> Queues<'a> {
     fn new(queues: &'a mut [VirtioBlockQueue]) -> Result<Self> {
         let Some(first) = queues.first() else { return Err(Error::Invalid); };
         let bytes = first.bytes();
-        if queues.iter().any(|q| q.bytes() != bytes || q.writable || q.max_in_flight() == 0)
+        if queues.iter().any(|q| q.bytes() != bytes || q.writable != first.writable || q.max_in_flight() == 0)
             || queues.iter().try_fold(0usize, |n,q| n.checked_add(q.max_in_flight())).is_none() {
             return Err(Error::Invalid);
         }
         Ok(Self { queues, post: 0, poll: 0 })
     }
 }
-impl BlockQueue for ReadQueues<'_> {
+impl BlockQueue for Queues<'_> {
     fn site(&self) -> u8 { self.queues.iter().map(BlockQueue::site).find(|s| *s != 0).unwrap_or(0) }
     fn max_in_flight(&self) -> usize { self.queues.iter().map(BlockQueue::max_in_flight).sum() }
     fn validate(&self, source:u64, bytes:u64) -> Result<()> {
@@ -385,6 +420,30 @@ impl BlockQueue for ReadQueues<'_> {
             }
         }
         Ok(Posted::Busy)
+    }
+    fn validate_write(&self, destination:u64, bytes:u64)->Result<()> {
+        for q in self.queues.iter(){q.validate_write(destination,bytes)?;}Ok(())
+    }
+    fn max_write_bytes(&self, source:u64, destination:u64, bytes:u32)->u32 {
+        self.queues.iter().map(|q|q.max_write_bytes(source,destination,bytes)).min().unwrap_or(0)
+    }
+    fn post_write(&mut self, source:u64, destination:u64, bytes:u32)->Result<Posted> {
+        if self.queues.iter().any(VirtioBlockQueue::uncertain){return Err(Error::Quarantined)}
+        self.validate_write(destination,bytes as u64)?;
+        for _ in 0..self.queues.len(){
+            let index=self.post;self.post=(index+1)%self.queues.len();
+            match self.queues[index].post_write(source,destination,bytes)?{
+                Posted::Accepted=>return Ok(Posted::Accepted),Posted::Busy=>{}
+            }
+        }Ok(Posted::Busy)
+    }
+    fn post_flush(&mut self)->Result<Posted> {
+        if self.queues.iter().any(VirtioBlockQueue::uncertain){return Err(Error::Quarantined)}
+        // DiskDevice normally calls this only after every data completion.
+        // Enforce that ordering over ALL rings, including a direct caller.
+        if self.queues.iter().any(|q|q.active()!=0){return Ok(Posted::Busy)}
+        let index=self.post;self.post=(index+1)%self.queues.len();
+        self.queues[index].post_flush()
     }
     fn poll(&mut self) -> Result<Option<Result<()>>> {
         if self.queues.iter().any(VirtioBlockQueue::uncertain) { return Err(Error::Quarantined); }
@@ -407,6 +466,14 @@ fn negotiated_queues(features:u32, config:u16, common:u16) -> Result<usize> {
     let count = if features & FEATURE_MQ != 0 { config } else { 1 };
     if count == 0 || count > common { return Err(Error::Invalid); }
     Ok(count as usize)
+}
+
+/// VIRTIO_BLK_F_RO: write authority is explicit, never inferred from a
+/// namespace's free sectors. The same queue initializer serves both modes.
+const FEATURE_RO:u32=1<<5;
+fn accepted_features(offered:u32,writable:bool)->Result<u32>{
+    if writable&&(offered&FEATURE_RO!=0||offered&FEATURE_FLUSH==0){return Err(Error::Invalid)}
+    Ok((offered&FEATURE_MQ)|if writable{FEATURE_FLUSH}else{0})
 }
 
 /// The features the device offered, so a cleared `FEATURES_OK` is read rather
@@ -452,10 +519,10 @@ pub use discovery::{CLASS, DEVICE, DEVICE_TRANSITIONAL, VENDOR};
 /// this driver requires. A modern PCI function refuses to run without it.
 pub const VERSION_1: u32 = 1;
 /// `VIRTIO_BLK_F_FLUSH`: bit 9 of the low word. A read-only model disk needs
-/// no durability, so the driver accepts nothing in the low word.
+/// no durability and does not negotiate this feature; a cache must offer it.
 pub const FEATURE_FLUSH: u32 = 1 << 9;
 
-/// One model disk, brought up: the transport, the queue, and the reader.
+/// One block namespace, brought up with explicit access authority.
 ///
 /// The device is claimed once and its request staging is an object, so the
 /// region the device writes the status into is the same bytes the CPU reads.
@@ -468,7 +535,7 @@ pub const FEATURE_FLUSH: u32 = 1 << 9;
 pub struct ModelDisk {
     /// The mapped device windows, as `pci` found and mapped them.
     pub device: virtio::Device,
-    queue: ReadQueues<'static>,
+    queue: Queues<'static>,
     records: crate::platform::objects::RamBuffer,
     ring: crate::platform::objects::RamBuffer,
     staging: crate::platform::objects::RamBuffer,
@@ -483,6 +550,19 @@ impl ModelDisk {
     /// Once, on the boot core, before any other device is claimed. The RAM
     /// pool is live and the function's BARs stay mapped for its life.
     pub unsafe fn bring_up(index: u16) -> core::result::Result<Self, i32> {
+        Self::open(index,false)
+    }
+    /// Claim an explicitly selected, exclusive writable cache device. It uses
+    /// the same discovery/rings/Objects as an Image reader, with negotiated
+    /// write/flush authority. The caller confines it through CacheQueue and
+    /// retains it for every original frame Object and accepted DMA user.
+    /// # Safety
+    /// As bring_up; this ordinal is actual writable cache media, never an
+    /// Image disk or a free-sector inference from a read-only catalogue.
+    pub unsafe fn bring_up_cache(index:u16)->Result<Self>{
+        Self::open(index,true).map_err(|_|Error::Engine)
+    }
+    unsafe fn open(index:u16,writable:bool)->core::result::Result<Self,i32>{
         let slots = QUEUE_MAX / CHAIN;
         let bdf = virtio_block_function(index as usize).ok_or(-19)?;
         // Memory and bus-master decode off while the BARs are sized and
@@ -504,15 +584,18 @@ impl ModelDisk {
             return Err(-95);
         }
         // Accept exactly what the device offers out of what this driver uses:
-        // MQ in the low word (a read-only model disk needs no flush and
-        // no negotiated geometry), and `VIRTIO_F_VERSION_1` in the high one,
+        // MQ, and FLUSH only for an explicitly writable cache, in the low
+        // word; `VIRTIO_F_VERSION_1` in the high one,
         // which a modern PCI function requires and a transitional one also
         // offers. Accepting a bit the device did not offer is what makes a
         // device clear `FEATURES_OK`.
         let offered_low = virtio::device_features(&device, 0);
         let offered_high = virtio::device_features(&device, 1);
         report_features(index, offered_low, offered_high);
-        virtio::set_driver_features(&device, 0, offered_low & FEATURE_MQ);
+        let low=accepted_features(offered_low,writable).map_err(|_|{
+            report_stage(index,"write_authority",-95);-95
+        })?;
+        virtio::set_driver_features(&device, 0, low);
         virtio::set_driver_features(&device, 1, offered_high & VERSION_1);
         virtio::features_ok(&device).map_err(|code| {
             report_stage(index, "features", code);
@@ -556,10 +639,10 @@ impl ModelDisk {
             let reader = VirtioBlockQueue::new(queue, Staging {
                 cpu: staging.pointer().add(offset as usize),
                 bus: staging.physical().address + offset,
-            }, actual_slots, bytes, 512, false).map_err(|_| -22)?;
+            }, actual_slots, bytes, 512, writable).map_err(|_| -22)?;
             pointers.add(index).write(reader);
         }
-        let queue = ReadQueues::new(core::slice::from_raw_parts_mut(pointers,count)).map_err(|_| -22)?;
+        let queue = Queues::new(core::slice::from_raw_parts_mut(pointers,count)).map_err(|_| -22)?;
         // No request can be posted until every negotiated queue is initialized.
         virtio::driver_ok(&mut device);
         crate::pci::command(bdf, 6, 0);
@@ -570,6 +653,8 @@ impl ModelDisk {
         crate::log::role_hex(queue.max_in_flight() as u64);
         crate::log::write_str(c" request_bytes=".as_ptr().cast());
         crate::log::role_hex(REQUEST_BYTES as u64);
+        crate::log::write_str(c" writable=".as_ptr().cast());
+        crate::log::role_hex(writable as u64);
         crate::log::write_str(c"; direct_payload_dma\n".as_ptr().cast());
         Ok(Self { device, queue, records, ring, staging })
     }
@@ -598,9 +683,14 @@ pub unsafe fn virtio_block_function(index: usize) -> Option<u32> {
 mod tests;
 
 // One owned source port, preserving the very same transport, rings and pins.
-// Writes remain refused by the read-only BlockQueue defaults.
+// Image access remains read-only; an explicitly claimed cache uses the same
+// queue's negotiated write and flush operations.
 #[cfg(feature = "kernel")]
 impl BlockQueue for ModelDisk {
+    fn validate_write(&self,destination:u64,bytes:u64)->Result<()>{self.queue.validate_write(destination,bytes)}
+    fn max_write_bytes(&self,source:u64,destination:u64,bytes:u32)->u32{self.queue.max_write_bytes(source,destination,bytes)}
+    fn post_write(&mut self,source:u64,destination:u64,bytes:u32)->Result<Posted>{self.queue.post_write(source,destination,bytes)}
+    fn post_flush(&mut self)->Result<Posted>{self.queue.post_flush()}
     fn site(&self) -> u8 { self.queue.site() }
     fn max_in_flight(&self) -> usize { self.queue.max_in_flight() }
     fn validate(&self, source: u64, bytes: u64) -> Result<()> {

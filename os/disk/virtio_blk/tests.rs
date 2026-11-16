@@ -259,6 +259,11 @@ fn physical_requests_are_bounded_without_splitting_the_logical_namespace() {
     let queue = unsafe { VirtioBlockQueue::new(raw, staging, 42, 64 << 20, 512, false).unwrap() };
     assert_eq!(queue.validate(0, 32 << 20), Ok(()));
     assert_eq!(queue.max_bytes(0, 0x100000, 32 << 20), 4 << 20);
+    let mut wire=Wire::new();let raw=wire.queue(128);let staging=wire.staging();
+    let writer=unsafe{VirtioBlockQueue::new(raw,staging,42,64<<20,512,true).unwrap()};
+    assert_eq!(writer.max_write_bytes(0x100000,0,32<<20),4<<20);
+    assert_eq!(writer.max_bytes_from(Location{tier:Tier::Vram,address:0x100000},0,512),0);
+    assert_eq!(writer.max_write_bytes(0,0,512),0);
 }
 
 #[test]
@@ -269,7 +274,7 @@ fn negotiated_read_queues_fill_all_rings_and_drain_out_of_order() {
     assert_eq!(negotiated_queues(FEATURE_MQ, 9, 8), Err(Error::Invalid));
     let (mut a, mut b) = (Wire::new(), Wire::new());
     let mut queues = [disk(&mut a,8,512,false),disk(&mut b,8,512,false)];
-    let mut reader = ReadQueues::new(&mut queues).unwrap();
+    let mut reader = Queues::new(&mut queues).unwrap();
     assert_eq!(reader.max_in_flight(),4);
     for i in 0..4 {
         assert_eq!(reader.post(0x1000+i*512,0x10000+i*512,512),Ok(Posted::Accepted));
@@ -302,11 +307,77 @@ fn negotiated_read_queues_fill_all_rings_and_drain_out_of_order() {
 fn foreign_head_in_any_ring_retains_every_accepted_destination() {
     let (mut a,mut b)=(Wire::new(),Wire::new());
     let mut queues=[disk(&mut a,8,512,false),disk(&mut b,8,512,false)];
-    let mut reader=ReadQueues::new(&mut queues).unwrap();
+    let mut reader=Queues::new(&mut queues).unwrap();
     assert_eq!(reader.post(0,0x10000,512),Ok(Posted::Accepted));
     unsafe { complete(&reader.queues[1].queue,0,STATUS_OK,b.staging()); }
     assert_eq!(reader.poll(),Err(Error::Quarantined));
     assert_eq!(reader.post(512,0x20000,512),Err(Error::Quarantined));
     assert!(reader.queues[0].live[0].is_some());
     assert_eq!(reader.site(),2);
+}
+
+#[test]
+fn writable_cache_features_are_explicit_and_share_the_reader_negotiation(){
+    assert_eq!(accepted_features(FEATURE_MQ|FEATURE_FLUSH|FEATURE_RO,false),Ok(FEATURE_MQ));
+    assert_eq!(accepted_features(FEATURE_MQ|FEATURE_FLUSH,true),Ok(FEATURE_MQ|FEATURE_FLUSH));
+    assert_eq!(accepted_features(FEATURE_FLUSH,true),Ok(FEATURE_FLUSH));
+    assert_eq!(accepted_features(FEATURE_MQ|FEATURE_FLUSH|FEATURE_RO,true),Err(Error::Invalid));
+    assert_eq!(accepted_features(FEATURE_MQ,true),Err(Error::Invalid));
+    let(mut a,mut b)=(Wire::new(),Wire::new());
+    let mut mixed=[disk(&mut a,8,512,false),disk(&mut b,8,512,true)];
+    assert!(matches!(Queues::new(&mut mixed),Err(Error::Invalid)));
+}
+#[test]
+fn writable_multiqueue_uses_original_ram_addresses_and_flushes_after_every_data_fence(){
+    let(mut a,mut b)=(Wire::new(),Wire::new());
+    let mut queues=[disk(&mut a,8,512,true),disk(&mut b,8,512,true)];
+    let mut writer=Queues::new(&mut queues).unwrap();assert_eq!(writer.max_in_flight(),4);
+    for i in 0..4{assert_eq!(writer.post_write(0x10000+i*512,0x1000+i*512,512),Ok(Posted::Accepted));}
+    assert_eq!(writer.post_write(0x20000,0x2000,512),Ok(Posted::Busy));
+    assert_eq!(writer.post_flush(),Ok(Posted::Busy));
+    unsafe{
+        for(q,wire)in[(0,&mut a),(1,&mut b)]{
+            for slot in 0..2{
+                let header=wire.staging().cpu.add(slot*SLOT_BYTES);
+                assert_eq!(core::ptr::read_unaligned(header.cast::<u32>()),TYPE_OUT);
+                assert_eq!(core::ptr::read_unaligned(header.add(8).cast::<u64>()),8+(slot*2+q)as u64);
+                let data=wire.base().add((slot*CHAIN+1)*16);
+                assert_eq!(core::ptr::read_unaligned(data.cast::<u64>()),0x10000+(slot*2+q)as u64*512);
+                assert_eq!(core::ptr::read_unaligned(data.add(12).cast::<u16>())&virtio::DESC_WRITE,0);
+            }
+        }
+        complete(&writer.queues[1].queue,3,STATUS_OK,b.staging());
+        complete(&writer.queues[0].queue,0,STATUS_OK,a.staging());
+        complete(&writer.queues[1].queue,0,STATUS_OK,b.staging());
+    }
+    for _ in 0..3{assert_eq!(writer.poll(),Ok(Some(Ok(()))));}
+    assert_eq!(writer.post_flush(),Ok(Posted::Busy),"the fourth data buffer is still owned");
+    unsafe{complete(&writer.queues[0].queue,3,STATUS_OK,a.staging());}
+    assert_eq!(writer.poll(),Ok(Some(Ok(()))));
+    assert_eq!(writer.post_flush(),Ok(Posted::Accepted));
+    let index=writer.queues.iter().position(|q|q.active()!=0).unwrap();
+    let queue=&writer.queues[index];
+    let header=if index==0{a.staging()}else{b.staging()};
+    unsafe{
+        assert_eq!(core::ptr::read_unaligned(header.cpu.cast::<u32>()),TYPE_FLUSH);
+        let desc=if index==0{a.base()}else{b.base()};
+        let status=desc.add(16);assert_eq!(core::ptr::read_unaligned(status.cast::<u64>()),header.bus+STATUS_AT as u64);
+        assert_eq!(core::ptr::read_unaligned(status.add(8).cast::<u32>()),1);
+        assert_eq!(core::ptr::read_unaligned(status.add(12).cast::<u16>())&virtio::DESC_WRITE,virtio::DESC_WRITE);
+        complete(&queue.queue,0,STATUS_OK,header);
+    }
+    assert_eq!(writer.poll(),Ok(Some(Ok(()))));assert_eq!(writer.poll(),Ok(None));
+}
+#[test]
+fn readonly_or_uncertain_multiqueue_accepts_no_cache_write_or_flush(){
+    let(mut a,mut b)=(Wire::new(),Wire::new());
+    let mut queues=[disk(&mut a,8,512,false),disk(&mut b,8,512,false)];let mut reader=Queues::new(&mut queues).unwrap();
+    assert_eq!(reader.post_write(0x10000,0,512),Err(Error::Invalid));assert_eq!(reader.post_flush(),Err(Error::Invalid));
+    drop(reader);
+    let(mut a,mut b)=(Wire::new(),Wire::new());let mut queues=[disk(&mut a,8,512,true),disk(&mut b,8,512,true)];
+    let mut writer=Queues::new(&mut queues).unwrap();assert_eq!(writer.post_write(0x10000,0,512),Ok(Posted::Accepted));
+    unsafe{complete(&writer.queues[1].queue,0,STATUS_OK,b.staging());}
+    assert_eq!(writer.poll(),Err(Error::Quarantined));
+    assert_eq!(writer.post_write(0x20000,512,512),Err(Error::Quarantined));assert_eq!(writer.post_flush(),Err(Error::Quarantined));
+    assert!(writer.queues[0].live[0].is_some());
 }

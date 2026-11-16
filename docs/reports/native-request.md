@@ -1658,3 +1658,31 @@ changing production admission, payload math or references. Those raw failures
 stay. Payload and flush are emulated in the existing queue fixture. This leaf
 still needs actual writable boot cache admission, Store policy, MMU retirement
 and re-map wiring before it can supply a disk prefix hit.
+
+
+Writable virtio transport prerequisite (CPU only)
+
+The existing virtio queue initializer now supports an explicitly selected
+writable cache with offered FLUSH authority. Image reads keep their original
+read-only contract. TYPE_OUT descriptors reference the original RAM addresses;
+all negotiated queues fill, and the two-descriptor, payload-free TYPE_FLUSH
+follows every data completion across all rings. A foreign head retains every
+accepted buffer and stops later write/flush admission. Physical slices retain
+the4MiB bound; neither a null RAM address nor a VRAM offset becomes disk DMA.
+
+All18 virtio CPU cases pass (three new; the physical-size case gained write
+assertions and passed separately). These are emulated wire observations. The
+joined-ledger11 movement cases overlap the earlier8; across this turn there
+are48 scoped distinct CPU cases,10 new, including the5 platform and14 Memory
+cases. The actual freestanding role target passes2.44s. Its first command
+omitted the canonical build-std flags, failed before target compilation and
+remains as raw evidence; the successful command reuses tools.build.commands
+and canonical flags, without installing targets or creating another build.
+
+All new disk components are source/CPU-qualified only. The serving Store still
+uses the real qualified RAM path; explicit boot cache admission, its tier
+policy, original MMU retirement/re-map and real disk cache store/readback
+remain to be connected. No new GPU request or healthy B128 scope was repeated.
+The audit's grown-KV Case5 token2 observation remains required before the next
+physical C lifecycle run. The current exact B1 RAM receipt uses8192 tokens;
+it cannot alone settle the32768-token after-park batching observation.

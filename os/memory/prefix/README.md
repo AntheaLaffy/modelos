@@ -19,8 +19,10 @@ its original radix entry/readers and every mapping retire before Memory frees it
 Disk/RAM Moves use the existing Move and post/poll devices. The frame must be
 back in RAM with its mapping and data fences complete before restoration.
 Opaque provider/mapped C-vtables and their duplicate polling phases are deleted.
-Typed Step metadata is present; serving integration, charged radix ownership
-ports and actual GPU/Disk first use of this new path remain pending.
+The Engine's charged radix/Snapshot ownership now serves real RAM reuse:
+`c-native-prefix-ram-r2` saves/restores63 inputs /7225344 payload bytes across
+park/reactivation and completes both original Requests exactly. Disk-tier
+serving and actual disk store/readback remain unfinished.
 
 The caller computes the backend frame layout from the model schema and passes
 that exact `FrameLayout` to `Snapshot::prepare_save`. Memory retains its opaque

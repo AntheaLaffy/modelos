@@ -12,6 +12,12 @@ one Move completion, including when an earlier command failed. Writes retain
 their ordered data-then-flush path, filling the same admitted command capacity
 before waiting for all data and then the queued durability fence.
 
+The same virtio initializer exposes explicit writable cache access only with
+write/FLUSH authority. Its data descriptors use original pinned RAM, distribute
+writes over every negotiated queue and send a payload-free FLUSH only after all
+rings drain. A read-only Image cannot acquire write authority through this API.
+These wire cases are CPU-tested; real writable cache serving remains unwired.
+
 ObjectMove::begin_from_lease atomically exchanges the frame's sole pin for a
 namespace-confined plan in that same table. Busy/NoSpace preserve the original
 pin; a refused transport rolls its unposted reservation back before returning
