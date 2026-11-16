@@ -11,7 +11,7 @@
 use modelos_core::{Error, Result};
 use super::prompt_step::{self, Layer, Stage};
 use super::weights::Geometry;
-use modelos_core::engine::step::{Op, Producer, Release, Rows};
+use modelos_core::resources::{Op, Producer, Release, Rows};
 
 /// Which phase a round is: a prompt pass fills the KV from many rows, a
 /// decode round advances one.

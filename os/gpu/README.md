@@ -12,7 +12,7 @@ staging changes. No replacement GPU kernel is introduced.
 
 `channel` owns one inherited exclusive GPFIFO, dynamic charged pending metadata,
 FIFO credit and direct doorbell/release access. A release, rather than a cursor
-or timeout, retires a ticket. `execution::GpuDevice` implements Engine Device:
+or timeout, retires a ticket. `execution::GpuDevice` implements the shared resource Device contract:
 one Op names one prepared linked Program, one native post, and one final SYS
 release. Exact Step/native ticket routing keeps cancellation draining accepted
 work. Multiple Ops mean multiple posts even in one call to Step::post_ready.

@@ -9,10 +9,11 @@ pub mod engine;
 /// The names a module writes as `crate::…` rather than by its own path: the
 /// Instance and Step contract, its failure class, and the placement policy.
 pub use engine::objects::{
-    Accounting, ActivationState, ActivationStep, Admission, Engine, Envelope, Error, Event,
+    Accounting, ActivationState, ActivationStep, Admission, Engine, Envelope, Event,
     Handle, Identity, Image, ImageState, Instance, InstanceState, InstanceWorkspace,
-    InstanceWorkspaceLayout, Phase, Policy, ReadyWork, RequestState, Result, StepBudget, Work,
+    InstanceWorkspaceLayout, Phase, Policy, ReadyWork, RequestState, StepBudget,
 };
+pub use resources::{ExecutionError as Error, ExecutionResult as Result, Work};
 pub use engine::{policy, step, training, worker};
 pub mod disk;
 /// The NIC and the stack over it are the kernel build's: they map device

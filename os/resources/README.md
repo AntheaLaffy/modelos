@@ -1,15 +1,19 @@
 # Shared resource values
 
-`resources` defines ObjectId, Request Handle, Range, SourceExtent and resource
-errors, plus the caller-backed Table used for dynamic metadata. Memory and
-device mechanisms import these shared values; neither layer owns another
-copy of their identities or allocates through this module.
+`resources` is the public value/trait interface used by Memory, devices and
+execution. It defines Object identity, placement descriptions, Request work,
+Ops, cross-device flags, exact Tickets and Completions, plus `Device::post/poll`.
+A Busy post accepts nothing; an accepted post owes one exact completion.
+The core and resource error classes keep their existing distinct meanings.
 
-The public interface is `os/resources/mod.rs` and `Table`. Counts and storage
-come from the admitted Image or the caller's charged Object, not fixed model
-or Request arrays. SourceExtent is shared by the Image decoder and the existing
-disk ExtentQueue; it does not perform IO or treat logical offsets as physical.
+These values own no allocator, device, scheduler or model admission. Memory
+constructs non-Copy Move plans after retaining backing, and checks its pending
+Object/version before commit or cancellation; models cannot construct plans.
+The caller-backed `Table` sizes metadata from charged storage. SourceExtent
+is an immutable read projection, not IO or a physical-address grant.
 
-Compile through `os/Cargo.toml`. Scoped `image_sources`, GPU and disk Cargo tests
-exercise consumers with CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo.
-CPU value/metadata checks do not establish physical mapping or DMA completion.
+Dependencies are only shared values, core atomics and caller storage. There is
+no Engine or Memory implementation import here. Compile via `os/Cargo.toml`
+and the canonical Cargo target. Existing Memory Move, Engine Step, prefix,
+GPU and disk tests exercise the same type definitions and ownership paths.
+CPU checks do not establish physical mapping, DMA or model arithmetic.

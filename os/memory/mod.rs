@@ -8,7 +8,7 @@
 //! Alignment belongs to each object/engine; neither size nor alignment is tied
 //! to a page. Metadata capacity is a deployment bound, not a fixed placement.
 
-pub use crate::resources::{table, Error, ObjectId, Range, Result};
+pub use crate::resources::{table, Error, ObjectId, Range, Result, Kind, Tier, TIERS, Location, Object, Move};
 
 /// Coalescing byte allocations over retained original RAM Objects.
 pub mod heap;
@@ -385,38 +385,6 @@ pub struct Stats {
     pub allocations: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u32)]
-pub enum Tier {
-    Ram = 0,
-    Vram = 1,
-    Disk = 2,
-}
-pub const TIERS: usize = 3;
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u32)]
-pub enum Kind {
-    Tensor,
-    KvBlock,
-    Expert,
-    Gradient,
-    Program,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-pub struct Location {
-    pub tier: Tier,
-    pub address: u64,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-pub struct Object {
-    pub id: ObjectId,
-    pub kind: Kind,
-    pub bytes: u64,
-    pub location: Location,
-    pub version: u64,
-}
 #[derive(Clone, Copy)]
 struct Pending {
     destination: Location,
@@ -450,22 +418,6 @@ impl Lease {
         self.id
     }
 }
-/// Copy/rebind is done by core/hw, not this metadata layer. A plan keeps BOTH
-/// ranges owned until copying and GPU mapping updates are fenced. It is not Copy.
-#[derive(Debug)]
-pub struct Move {
-    object: Object,
-    destination: Location,
-}
-impl Move {
-    pub fn object(&self) -> Object {
-        self.object
-    }
-    pub fn destination(&self) -> Location {
-        self.destination
-    }
-}
-
 /// Physical record capacity for an explicitly reserved metadata-byte budget.
 /// This counts complete entries, including pins and in-flight Move state; it
 /// is not a model, Request, batch, prompt or KV capacity.
@@ -706,10 +658,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         {
             return Err(Error::Invalid);
         }
-        Ok(Move {
-            object,
-            destination,
-        })
+        Ok(Move::reserved(object, destination))
     }
     fn reserve_move(
         &mut self,
@@ -729,10 +678,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             version: object.version,
             uncertain: false,
         });
-        Ok(Move {
-            object,
-            destination,
-        })
+        Ok(Move::reserved(object, destination))
     }
     /// Exchange the sole mapping lease for a move reservation, atomically.
     /// The owner must first fence every user of that mapping. The page-table
@@ -776,17 +722,14 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             version: object.version,
             uncertain: false,
         });
-        Ok(Move {
-            object,
-            destination,
-        })
+        Ok(Move::reserved(object, destination))
     }
     fn pending(&self, plan: &Move) -> Result<usize> {
-        let at = self.index(plan.object.id)?;
+        let at = self.index(plan.object().id)?;
         let p = self.entries[at].pending.ok_or(Error::Stale)?;
-        if p.destination != plan.destination
-            || p.version != plan.object.version
-            || self.entries[at].object != Some(plan.object)
+        if p.destination != plan.destination()
+            || p.version != plan.object().version
+            || self.entries[at].object != Some(plan.object())
         {
             return Err(Error::Stale);
         }
@@ -830,19 +773,19 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             return Err((Error::Uncertain, plan));
         }
         let release = if commit {
-            plan.object.location
+            plan.object().location
         } else {
-            plan.destination
+            plan.destination()
         };
         if let Err(e) = self.pools[release.tier as usize].release(Range {
             address: release.address,
-            bytes: plan.object.bytes,
+            bytes: plan.object().bytes,
         }) {
             return Err((e, plan));
         }
         if commit {
             let o = self.entries[at].object.as_mut().unwrap();
-            o.location = plan.destination;
+            o.location = plan.destination();
             o.version += 1;
         }
         self.entries[at].pending = None;

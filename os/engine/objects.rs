@@ -2,25 +2,8 @@
 //! Allocation-free model ownership; the caller serializes core entry.
 pub use crate::memory::prefix::{PrefixOp, PrefixStats, PrefixSource, PrefixReceipt, PrefixRestore, PrefixPublish};
 use crate::memory::table::Table;
+pub use crate::resources::{ExecutionError as Error, ExecutionResult as Result, Work};
 use crate::memory::prefix::Reservation as PrefixReservation;
-/// Failure class of a core call; the control port maps each to an errno.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error {
-    /// An argument, field or admission failed validation.
-    Invalid,
-    /// The Handle names no current Request of that session.
-    Stale,
-    /// The declared envelope has no room for the reservation.
-    Capacity,
-    /// The Instance or Request is not in a lifecycle state that allows the call.
-    State,
-    /// The engine adapter reported failure.
-    Engine,
-    /// A fence outcome is uncertain; the reservation is retained until retried.
-    Quarantined,
-}
-/// A core call's result: `Error` on the failure classes above.
-pub type Result<T> = core::result::Result<T, Error>;
 /// Image lifecycle, published by the call that proves each stage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageState {
@@ -392,17 +375,6 @@ pub struct Admission {
     pub output: u32,
     pub first_deadline: u64,
     pub token_interval: u64,
-}
-/// One Request's row in a Step: the slot it owns, the next token to emit and
-/// the prompt span. `position < count` marks a prefill row, otherwise decode.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-pub struct Work {
-    pub handle: Handle,
-    pub request: u32,
-    pub position: u32,
-    pub token: u32,
-    pub count: u32,
 }
 /// One fenced row of a Step. `terminal` marks the Request's last output;
 /// `cancelled` marks a cancellation, which carries no token.

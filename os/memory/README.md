@@ -29,3 +29,8 @@ ObjectMemory allocations on demand and retains each Object/pin in its own
 charged header. Adjacent distinct Objects never coalesce. Alignment is per
 allocation, not assumed from a model or chunk size. Run `memory::heap::tests`
 for multi-region growth, payload preservation, aligned reuse and region bounds.
+
+Placement and Move descriptions come from the shared resource interface;
+Memory retains the allocator, pins, pending versions and commit/cancel checks.
+Snapshot consumes shared exact Tickets/Completions without importing Engine.
+A Move description grants no copy, MMU fence or publication by itself.

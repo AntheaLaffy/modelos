@@ -4,9 +4,9 @@
 //! Keys and tier accounting remain in the sole radix in the parent module.
 use super::super::{ObjectId,ObjectMemory,Lease,Tier,Error as MemoryError,state};
 use state::abi::{Version,FrameLayout,SchemaWorkspace};
-use crate::engine::{Completion,Ticket};
+use crate::resources::{Completion,Ticket,ExecutionError};
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum Error { Invalid,Stale,InFlight,Storage(MemoryError),Codec(i32),Device(crate::Error) }
+pub enum Error { Invalid,Stale,InFlight,Storage(MemoryError),Codec(i32),Device(ExecutionError) }
 #[repr(C)]#[derive(Clone,Copy,Default)]
 pub struct Receipt {pub ticket:u64,pub consumed:u32,pub tier:u32}
 /// A successful copy is not itself a prefix hit. The radix separately admits

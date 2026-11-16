@@ -3,8 +3,7 @@
 //! This adapter routes exact Step tickets. It does not build model graphs,
 //! publish Versions, wait, allocate, or turn several host posts into one post.
 use super::{channel::{Channel,Engine}, page_tables::Mapping};
-use crate::engine::{Completion, Device, Op, Posted, Ticket};
-use crate::{Error, Result, Work};
+use crate::resources::{Completion, Device, Op, Posted, Ticket, Work, ExecutionError as Error, ExecutionResult as Result};
 use core::cell::UnsafeCell;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
