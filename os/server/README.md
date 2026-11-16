@@ -42,3 +42,11 @@ chunk. Every SSE payload uses the one HTTP chunk encoder.
 ```sh
 cargo test --lib --manifest-path os/Cargo.toml server::
 ```
+
+Lifecycle management uses `POST /modelos/control/park/<instance>`,
+`POST /modelos/control/activate/<instance>` and
+`GET /modelos/control/state/<instance>`. A reply reports the current numeric
+Instance state; command acceptance is not completion. Parking needs drained
+Request/output work. A generate for a Retained model starts its activation
+while preserving the original buffered body. Replies remain frozen through
+partial transport writes.

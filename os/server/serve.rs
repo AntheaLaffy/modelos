@@ -297,18 +297,38 @@ pub fn control_reply(
     connections: &mut [Connection],
     out: &mut [u8],
 ) -> Result<usize> {
-    let body = b"{\"control_plane\":true}";
-    let head = http::content_length(body.len(), out).ok_or(Error::Capacity)?;
-    if head + body.len() > out.len() {
-        return Err(Error::Capacity);
-    }
-    out[head..head + body.len()].copy_from_slice(body);
-    let bytes = head + body.len();
     let mut moved = 0;
     for (index, c) in connections.iter_mut().enumerate() {
-        if !c.used || c.phase != Phase::Body || c.route != http::Route::Stats || c.body != 0 {
-            continue;
-        }
+        if !c.used||c.phase!=Phase::Body||c.body!=0{continue;}
+        let stats=c.route==http::Route::Stats;
+        let management=match c.route{
+            http::Route::Park(id)=>Some((id,crate::engine::owner::Management::Park)),
+            http::Route::Activate(id)=>Some((id,crate::engine::owner::Management::Activate)),
+            http::Route::Instance(id)=>Some((id,crate::engine::owner::Management::State)),
+            _=>None,
+        };
+        if !stats&&management.is_none(){continue;}
+        if c.control_reply.is_none(){if let Some((id,action))=management{
+            c.control_reply=Some(match crate::engine::owner::manage(id,action){
+                Ok(info)=>super::stage::ControlReply{accepted:true,instance:info.id,state:info.state,error:0},
+                Err(error)=>super::stage::ControlReply{accepted:false,instance:id,state:0,error:error as u32},
+            });
+        }}
+        let mut json=[0u8;192];
+        let body:&[u8]=if let Some(reply)=c.control_reply{
+            use core::fmt::Write;
+            struct Json<'a>{bytes:&'a mut[u8],used:usize}
+            impl core::fmt::Write for Json<'_>{fn write_str(&mut self,text:&str)->core::fmt::Result{
+                let end=self.used.checked_add(text.len()).filter(|n|*n<=self.bytes.len()).ok_or(core::fmt::Error)?;
+                self.bytes[self.used..end].copy_from_slice(text.as_bytes());self.used=end;Ok(())
+            }}
+            let mut writer=Json{bytes:&mut json,used:0};
+            write!(&mut writer,"{{\"accepted\":{},\"instance\":{},\"state\":{},\"error\":{}}}",reply.accepted,reply.instance,reply.state,reply.error).map_err(|_|Error::Capacity)?;
+            let used=writer.used;&json[..used]
+        }else{b"{\"control_plane\":true}"};
+        let head=http::content_length(body.len(),out).ok_or(Error::Capacity)?;
+        if head+body.len()>out.len(){return Err(Error::Capacity)}
+        out[head..head+body.len()].copy_from_slice(body);let bytes=head+body.len();
         if c.tx_have == 0 {
             c.tx_have = bytes;
             c.tx_sent = 0;

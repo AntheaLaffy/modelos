@@ -463,12 +463,23 @@ fn drive_instance<'a>(
         instance.acknowledge(41,handles[i],103).unwrap();
     }
     assert_eq!(instance.accounting().live, 0);
-    instance.quiesce().unwrap();
-    instance.retire().unwrap();
-    assert_eq!(instance.state(), InstanceState::Retired);
-    println!("actual Instance admission/scheduler/native Step/events/two acknowledgements/retire: Image-key{} batch{} quantum{}; CPU-emulated device",identity.layout,round.work.len(),quantum);
-    drop(instance);
-    drop(backing);
+    if automatic{
+        // Actual model runtime, without an Image/MMU owner in this CPU fixture:
+        // detach returns the original Channel but cannot publish a parked state.
+        assert_eq!(instance.park(),Err(Error::State));
+        instance.quiesce().unwrap();assert_eq!(instance.state(),InstanceState::Drained);
+        instance.park().unwrap();let operation=instance.placement_request().unwrap();
+        assert!(!operation.resident);assert_eq!(instance.poll_placement(),Ok(false));
+        let channel=instance.detach_placement_channel(operation.ticket).unwrap();
+        assert!(!channel.in_flight());assert_eq!(instance.state(),InstanceState::Parking);
+        assert_eq!(instance.available_admissions(),0);assert_eq!(instance.poll_placement(),Ok(false));
+    }else{
+        instance.quiesce().unwrap();instance.retire().unwrap();
+        assert_eq!(instance.state(),InstanceState::Retired);
+    }
+    println!("actual Instance lifecycle: Image-key{} batch{} quantum{}; CPU-emulated device",identity.layout,round.work.len(),quantum);
+    drop(instance);drop(backing);
+
 }
 
 /// The exact Instance path, with no queued captured shape/argument Round.

@@ -27,4 +27,12 @@ order. The model detaches its original idle Channel and drops private typed
 views before mapping retirement. Each `Op::Unmap` runs through the original
 Step and MMU adapter; only its fence permits VA/backing release. A refused
 owner remains in the original field. The Body can return its same drained
-reader to the admitted Image; owner-triggered park/re-activation is being wired.
+reader to the admitted Image; the boot owner now services park/re-activation beside the original serving pass.
+
+The same retained Instance issues placement tickets. Parking detaches the
+actual idle runtime, retires allocations in reverse dependency order, returns
+the drained reader to its Image and publishes Retained only after the final
+MMU Step. Activation reads the original disk again and runs the existing Body,
+Upload, Code, Resources and Acceptance stages. Partial/uncertain owners remain
+in this same table. A pending generate may request that activation without
+losing its buffered body. Physical round-trip qualification remains pending.

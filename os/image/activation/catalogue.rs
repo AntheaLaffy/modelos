@@ -21,49 +21,123 @@ use core::{
 /// charged frames, never the address of this movable collection of handles.
 #[must_use = "Retain all source, payload, mapping and compiler pins through final users or reset"]
 pub struct Completed {
-    image: Activation,
-    body: Body,
-    upload: Upload<'static>,
-    code: Code<'static>,
-    resources: Resources<'static>,
-    acceptance: Acceptance,
+    image:Activation,
+    body:Option<Body>,upload:Option<Upload<'static>>,code:Option<Code<'static>>,
+    resources:Option<Resources<'static>>,acceptance:Option<Acceptance>,
+    channel:Option<crate::gpu::device::channels::Taken<'static>>,
+    returned:Option<super::Parts>,
+    operation:Option<crate::step::PlacementRequest>,
+    last:Option<crate::gpu::device::space::Retirement>,
+    next:u64,instance:u64,failed:Option<Error>,
 }
 impl Completed {
-    /// Collect existing owners without constructing or copying any resource.
-    /// Validation before retention checks their actual completed handoffs.
-    pub fn new(
-        image: Activation,
-        body: Body,
-        upload: Upload<'static>,
-        code: Code<'static>,
-        resources: Resources<'static>,
-        acceptance: Acceptance,
-    ) -> Self {
-        Self {
-            image,
-            body,
-            upload,
-            code,
-            resources,
-            acceptance,
+    /// Retain the same original owners, without copying or reconstructing them.
+    pub fn new(image:Activation,body:Body,upload:Upload<'static>,code:Code<'static>,resources:Resources<'static>,acceptance:Acceptance)->Self {
+        let instance=body.instance();
+        Self{image,body:Some(body),upload:Some(upload),code:Some(code),resources:Some(resources),acceptance:Some(acceptance),
+            channel:None,returned:None,operation:None,last:None,next:0,instance,failed:None}
+    }
+    fn validate(&self)->Result<()> {
+        let body=self.body.as_ref().ok_or(Error::State)?;
+        let code=self.code.as_ref().ok_or(Error::State)?;
+        let resources=self.resources.as_ref().ok_or(Error::State)?;
+        let acceptance=self.acceptance.as_ref().ok_or(Error::State)?;
+        if self.instance==0||body.instance()!=self.instance||code.instance()!=self.instance||resources.instance()!=self.instance
+            ||acceptance.instance()!=self.instance||!acceptance.is_complete()
+            ||self.image.directory()?.metadata().key!=body.directory()?.metadata().key
+            ||!core::ptr::eq(resources.model(),code.model()?)
+            ||self.upload.as_ref().ok_or(Error::State)?.completed_step()?.status()!=Status::Complete
+            ||code.completed_step()?.status()!=Status::Complete||resources.completed_step()?.status()!=Status::Complete{return Err(Error::State)}
+        Ok(())
+    }
+    /// The original owner progresses this Image's placement once per pass.
+    /// # Safety
+    /// Serialized with the registry/model owner and the same GPU Space. All
+    /// returned/refused backing stays in this charged table through recovery.
+    unsafe fn poll(&mut self,space:&mut crate::gpu::device::space::Space<'_>,now:u64,tokenizer:&[u8])->Result<bool>{
+        if self.failed.is_some(){return Ok(false)}
+        let instance=crate::engine::owner::registry::get(self.instance)?;
+        let Some(request)=instance.placement_request()else{return Ok(false)};
+        if self.operation.is_none(){
+            self.operation=Some(request);self.next=request.ticket;self.last=None;
+            if !request.resident{
+                self.validate()?;
+                let (id,rm_handle,compute)=self.code.as_ref().unwrap().channel_metadata();
+                let channel=instance.detach_placement_channel(request.ticket)?;
+                self.channel=Some(crate::gpu::device::channels::Taken{id,rm_handle,compute,channel});
+                self.code.as_ref().unwrap().model()?.retire();
+            }else{
+                let mut parts=self.image.take_parts(tokenizer)?;
+                parts.next_step=parts.next_step.max(request.ticket);
+                self.body=Some(match Body::new(parts,now){Ok(body)=>body,Err((e,body))=>{self.body=Some(body);return Err(e)}});
+            }
+            self.log(if request.resident{c"ROLE_IMAGE activate_begin"}else{c"ROLE_IMAGE park_begin"},space);
+        }
+        if self.operation!=Some(request){return Err(Error::Stale)}
+        if !request.resident{
+            if let Some(owner)=self.acceptance.as_mut(){
+                if !owner.retire(space,&mut self.next,&mut self.last)?{return Ok(true)}
+                self.acceptance=None;
+            }
+            if let Some(owner)=self.resources.as_mut(){
+                if !owner.retire(space,&mut self.next,&mut self.last)?{return Ok(true)}
+                self.resources=None;
+            }
+            if let Some(owner)=self.code.as_mut(){
+                if !owner.retire(space,&mut self.next,&mut self.last)?{return Ok(true)}
+                self.code=None;
+            }
+            if let Some(owner)=self.upload.as_mut(){
+                if !owner.retire(space,&mut self.next,&mut self.last)?{return Ok(true)}
+                self.upload=None;
+            }
+            if let Some(owner)=self.body.as_mut(){
+                if !owner.retire()?{return Ok(true)}
+                let body=self.body.take().unwrap();
+                match body.into_parts(self.next){Ok(parts)=>self.returned=Some(parts),Err((e,body))=>{self.body=Some(body);return Err(e)}}
+            }
+            if let Some(parts)=self.returned.take(){
+                if let Err((e,parts))=self.image.return_parts(parts){self.returned=Some(parts);return Err(e)}
+            }
+            instance.complete_model_park(request.ticket,self.last.as_ref().ok_or(Error::State)?.completed_step()?)?;
+            self.operation=None;self.log(c"ROLE_IMAGE parked",space);Ok(true)
+        }else{
+            let body=self.body.as_mut().ok_or(Error::State)?;
+            if !body.poll(now)?{return Ok(true)}
+            if self.upload.is_none(){
+                let channel=self.channel.take().ok_or(Error::State)?;
+                match Upload::new(body,channel,space,now){Ok(owner)=>self.upload=Some(owner),Err((e,owner,channel))=>{self.upload=owner;self.channel=channel;return Err(e)}}
+            }
+            let upload=self.upload.as_mut().unwrap();
+            if !upload.poll(space,now)?{return Ok(true)}
+            if self.code.is_none(){
+                match Code::new(body,upload,space,now,self.image.factory){Ok(owner)=>self.code=Some(owner),Err((e,owner))=>{self.code=owner;return Err(e)}}
+            }
+            let code=self.code.as_mut().unwrap();
+            if !code.poll(space,now)?{return Ok(true)}
+            if self.resources.is_none(){
+                match Resources::new(code,space,now){Ok(owner)=>self.resources=Some(owner),Err((e,owner))=>{self.resources=owner;return Err(e)}}
+            }
+            let resources=self.resources.as_mut().unwrap();
+            if !resources.poll(space,now)?{return Ok(true)}
+            if self.acceptance.is_none(){
+                match Acceptance::new(resources,space,now){Ok(owner)=>self.acceptance=Some(owner.reactivation(request.ticket)),Err((e,owner))=>{self.acceptance=owner;return Err(e)}}
+            }
+            if !self.acceptance.as_mut().unwrap().poll(resources,space,now)?{return Ok(true)}
+            self.validate()?;self.operation=None;self.last=None;
+            self.log(c"ROLE_IMAGE activated",space);Ok(true)
         }
     }
-    fn validate(&self) -> Result<()> {
-        let id = self.body.instance();
-        if id == 0
-            || self.code.instance() != id
-            || self.resources.instance() != id
-            || self.acceptance.instance() != id
-            || !self.acceptance.is_complete()
-            || self.image.directory()?.metadata().key != self.body.directory()?.metadata().key
-            || !core::ptr::eq(self.resources.model(), self.code.model()?)
-            || self.upload.completed_step()?.status() != Status::Complete
-            || self.code.completed_step()?.status() != Status::Complete
-            || self.resources.completed_step()?.status() != Status::Complete
-        {
-            return Err(Error::State);
+    fn log(&self,label:&core::ffi::CStr,_space:&crate::gpu::device::space::Space<'_>){
+        unsafe{
+            use crate::platform::envelope::{write_str,role_hex};
+            write_str(label.as_ptr().cast());write_str(c" instance=".as_ptr().cast());role_hex(self.instance);
+            for(tier,name)in[(crate::memory::Tier::Vram,c" vram_free="),(crate::memory::Tier::Ram,c" ram_free=")]{
+                let free=crate::platform::objects::with_memory(|m|m.stats(tier).free_bytes);
+                write_str(name.as_ptr().cast());role_hex(free);
+            }
+            write_str(c"; original_image_and_instance\n".as_ptr().cast());
         }
-        Ok(())
     }
 }
 /// One exact charged table keeps the original completed stage owners alive.
@@ -121,6 +195,20 @@ impl Retained {
         }
         self.len += 1;
         Ok(())
+    }
+    /// The same owner pass services park and re-activation for retained Images.
+    /// # Safety
+    /// Original single owner, registry and GPU Space are serialized here.
+    pub unsafe fn poll(&mut self,space:&mut crate::gpu::device::space::Space<'_>,now:u64,tokenizer:&[u8])->bool{
+        let mut moved=false;
+        for i in 0..self.len{
+            let owner=&mut*self.slots.add(i);
+            match owner.poll(space,now,tokenizer){Ok(progress)=>moved|=progress,Err(error)=>{
+                owner.failed=Some(error);
+                if let Ok(instance)=crate::engine::owner::registry::get(owner.instance){instance.fail_model_placement(error);}
+                owner.log(c"ROLE_IMAGE placement_failed",space);
+            }}
+        }moved
     }
     pub fn len(&self) -> usize {
         self.len

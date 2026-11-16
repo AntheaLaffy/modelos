@@ -129,3 +129,10 @@ fn an_sse_frame_is_one_chunk_with_its_size_in_hex() {
     let mut small = [0u8; 4];
     assert!(http::chunk(b"data: x\n\n", &mut small).is_none());
 }
+#[test]
+fn lifecycle_routes_name_an_existing_nonzero_instance(){
+    assert_eq!(http::route(b"POST /modelos/control/park/17 HTTP/1.1"),http::Route::Park(17));
+    assert_eq!(http::route(b"POST /modelos/control/activate/17 HTTP/1.1"),http::Route::Activate(17));
+    assert_eq!(http::route(b"GET /modelos/control/state/17 HTTP/1.1"),http::Route::Instance(17));
+    assert_eq!(http::route(b"POST /modelos/control/park/0 HTTP/1.1"),http::Route::Unknown);
+}

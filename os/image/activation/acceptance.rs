@@ -56,6 +56,7 @@ pub struct Acceptance {
     upstream: &'static [&'static Mapping],
     layout: StagingLayout,
     execution: ExecutionLayout,
+    reactivation:Option<u64>,
     binding: Option<Binding<'static>>,
     refused_channel: Option<Taken<'static>>,
     failed: Option<Error>,
@@ -95,6 +96,7 @@ impl Acceptance {
             layout,
             execution,
             binding: None,
+            reactivation:None,
             refused_channel: None,
             failed: None,
             mmu_error: None,
@@ -111,6 +113,7 @@ impl Acceptance {
             }
         }
     }
+    pub(super) fn reactivation(mut self,ticket:u64)->Self{self.reactivation=Some(ticket);self}
     unsafe fn prepare(
         &mut self,
         resources: &Resources<'static>,
@@ -334,11 +337,11 @@ impl Acceptance {
             }
             Err(BindFailure::Binding(e,b))=>{self.binding=Some(b);return Err(e)}
         };
-        match crate::engine::owner::bind_image_activation(
-            self.instance,
-            binding,
-            resources.completed_step()?,
-        ) {
+        let admitted=match self.reactivation{
+            Some(ticket)=>crate::engine::owner::bind_image_reactivation(self.instance,binding,resources.completed_step()?,ticket),
+            None=>crate::engine::owner::bind_image_activation(self.instance,binding,resources.completed_step()?),
+        };
+        match admitted {
             Ok(()) => {
                 self.done = true;
                 Ok(true)

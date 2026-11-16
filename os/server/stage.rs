@@ -61,6 +61,9 @@ pub enum Phase {
     Lost,
 }
 
+/// One immutable management response, independent of later owner progress.
+#[derive(Clone,Copy)]
+pub struct ControlReply{pub accepted:bool,pub instance:u64,pub state:u64,pub error:u32}
 /// Owner-private connection state. Storage lives in the owner, not here.
 #[derive(Clone, Copy)]
 pub struct Connection {
@@ -94,6 +97,8 @@ pub struct Connection {
     pub text_id: u32,
     /// Held this admission pass, so a Model's waiters keep arrival order.
     pub held: u64,
+    /// Frozen management reply across partial transport writes.
+    pub control_reply:Option<ControlReply>,
 }
 
 impl Connection {
@@ -119,6 +124,7 @@ impl Connection {
         read_eof: false,
         text_id: 0,
         held: 0,
+        control_reply:None,
     };
     /// Clear everything but the fields that outlive a served request.
     pub fn restart(&mut self) {
@@ -411,6 +417,12 @@ pub fn admit_ready(
         let Ok(instance) = (unsafe { crate::engine::owner::registry::get(id) }) else {
             continue;
         };
+        // A parked model is activated by this existing request's demand. Keep
+        // its original buffered body while the Image's real Steps run.
+        if instance.state()==crate::InstanceState::Retained{
+            if instance.activate().is_ok(){moved+=1;}continue;
+        }
+        if instance.state()!=crate::InstanceState::Ready{continue;}
         let session = connections[index].session;
         if let Ok((admitted, _)) = crate::server::serve::admit_body(
             instance,

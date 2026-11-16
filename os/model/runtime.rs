@@ -137,6 +137,7 @@ pub(crate) struct Native<'a> {
     port: &'a mut dyn Runtime<'a>,
 }
 impl<'a> Native<'a> {
+    pub(crate) fn activation_id(&self)->u64{self.port.activation_id()}
     pub(crate) fn detach(self)->core::result::Result<crate::gpu::channel::Channel<'a>,(Error,Self)>{
         match self.port.detach(){Ok(channel)=>Ok(channel),Err(error)=>Err((error,self))}
     }

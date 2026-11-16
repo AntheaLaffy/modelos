@@ -533,10 +533,16 @@ impl<const N: usize, const B: usize> crate::ActivationStep for Step<'_, N, B> {
     }
 }
 
+/// A placement request in the existing Instance, progressed by its Image owner.
+/// This is not a completion: only original disk/GPU/MMU Steps can finish it.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct PlacementRequest{pub ticket:u64,pub resident:bool}
+struct Placement{request:PlacementRequest,complete:bool,error:Option<Error>}
 /// One Instance's model binding and the Step each round compiles through the
 /// native Device. A `Gpu` owns at most one Step at a time.
 pub struct Gpu<'a> {
     pub(crate) native: Option<Native<'a>>,
+    placement:Option<Placement>,
     pending: Option<Binding<'a>>,
     pub(crate) format: u32,
     pub(crate) mixed: bool,
@@ -561,6 +567,7 @@ impl<'a> Gpu<'a> {
     pub const fn new() -> Self {
         Self {
             native: None,
+            placement:None,
             pending: None,
             format: 0,
             mixed: false,
@@ -740,6 +747,35 @@ impl<'a> Gpu<'a> {
         result?;
         Ok(true)
     }
+
+    pub(crate) fn post_placement(&mut self,resident:bool)->Result<u64>{
+        if self.placement.is_some()||self.task.is_some()||self.pending.is_some(){return Err(Error::State)}
+        if resident {
+            if self.native.is_some(){return Err(Error::State)}
+        }else if self.native.as_ref().is_none_or(|n|!n.is_idle()){return Err(Error::State)}
+        let last=self.native.as_ref().map_or(0,|n|n.activation_id());
+        let ticket=self.serial.max(last).checked_add(1).ok_or(Error::Capacity)?;
+        self.serial=ticket;self.placement=Some(Placement{request:PlacementRequest{ticket,resident},complete:false,error:None});Ok(ticket)
+    }
+    pub(crate) fn poll_placement(&mut self,ticket:u64)->Result<bool>{
+        let p=self.placement.as_ref().ok_or(Error::State)?;
+        if p.request.ticket!=ticket{return Err(Error::Stale)}
+        if let Some(e)=p.error{return Err(e)}
+        if !p.complete{return Ok(false)}
+        self.placement=None;Ok(true)
+    }
+    fn placement_request(&self)->Option<PlacementRequest>{self.placement.as_ref().filter(|p|!p.complete&&p.error.is_none()).map(|p|p.request)}
+    fn complete_placement(&mut self,ticket:u64,step:&dyn ActivationStep)->Result<()>{
+        let p=self.placement.as_mut().ok_or(Error::State)?;
+        if p.request.ticket!=ticket||p.complete||p.error.is_some()||step.activation_id()<ticket
+            ||!step.activation_batch_empty()||step.activation_state()!=ActivationState::Complete{return Err(Error::State)}
+        self.serial=self.serial.max(step.activation_id());p.complete=true;Ok(())
+    }
+    fn detach_model(&mut self)->Result<crate::gpu::channel::Channel<'a>>{
+        if self.task.is_some(){return Err(Error::State)}
+        let native=self.native.take().ok_or(Error::State)?;
+        match native.detach(){Ok(channel)=>{self.mixed=false;Ok(channel)},Err((error,native))=>{self.native=Some(native);Err(error)}}
+    }
     /// Drop the binding and any model. Requires an idle `Gpu` with no Step.
     pub(crate) fn release_model(&mut self) -> Result<()> {
         if self.task.is_some() || self.native.as_ref().is_some_and(|n| !n.is_idle()) {
@@ -759,6 +795,43 @@ impl Default for Gpu<'_> {
 
 /// Serialized owner data port over the existing Instance and native compiler.
 impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
+    /// The same Instance's requested park/restore, without publishing completion.
+    pub fn placement_request(&self)->Option<PlacementRequest>{self.engine.placement_request()}
+    /// Detach only after the original park request and all Request/output work
+    /// drained. Refusal leaves the same model runtime and backing retained.
+    pub fn detach_placement_channel(&mut self,ticket:u64)->Result<crate::gpu::channel::Channel<'a>>{
+        if self.state()!=crate::InstanceState::Parking||self.accounting().live!=0||self.step_in_flight()
+            ||self.placement_ticket()!=Some(ticket)||self.engine.placement_request()!=Some(PlacementRequest{ticket,resident:false}){return Err(Error::State)}
+        self.engine.detach_model()
+    }
+    /// Finish a park only with the Image owner's final real retirement Step.
+    pub(crate) fn complete_model_park(&mut self,ticket:u64,step:&dyn ActivationStep)->Result<()>{
+        if self.state()!=crate::InstanceState::Parking||self.engine.native.is_some()||self.placement_ticket()!=Some(ticket){return Err(Error::State)}
+        self.engine.complete_placement(ticket,step)?;
+        if !self.poll_placement()?{return Err(Error::State)}
+        self.placement_weights(0,0)?;Ok(())
+    }
+    pub(crate) fn fail_model_placement(&mut self,error:Error){
+        if let Some(p)=self.engine.placement.as_mut(){p.error=Some(error);}
+        let _=self.poll_placement();
+    }
+    /// Bind a newly rebuilt Image to this SAME retained Instance. The original
+    /// completed resource Step must match its returned runtime binding.
+    pub(crate) fn bind_model_reactivation(&mut self,binding:Binding<'a>,step:&dyn ActivationStep,ticket:u64)
+        ->core::result::Result<(),(Error,Binding<'a>)>{
+        if self.state()!=crate::InstanceState::Restoring||self.placement_ticket()!=Some(ticket)
+            ||self.engine.placement_request()!=Some(PlacementRequest{ticket,resident:true})
+            ||!self.engine.can_bind_model()||self.step_in_flight()||step.activation_id()!=binding.activation_id()
+            ||step.activation_id()<ticket||!step.activation_batch_empty()||step.activation_state()!=ActivationState::Complete{return Err((Error::State,binding))}
+        let activation_id=binding.activation_id();
+        let native=match binding.load(self.image()){Ok(n)=>n,Err(pair)=>return Err(pair)};
+        if let Err(error)=self.engine.complete_placement(ticket,step){return Err((error,native.into_binding(activation_id)))}
+        self.engine.mixed=native.mixed();self.engine.native=Some(native);
+        if let Err(error)=self.poll_placement(){
+            let native=self.engine.native.take().unwrap();return Err((error,native.into_binding(activation_id)))
+        }Ok(())
+    }
+
     /// Deliver actual fenced model resources to THIS registered Image Instance.
     /// Readiness follows the exact same activation Step used to admit Binding;
     /// parsing/registering metadata alone cannot reach this boundary. Failure

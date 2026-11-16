@@ -115,6 +115,8 @@ impl Engine for ModelGpu<'_> {
     fn prefix(&mut self, _op: PrefixOp, _w: Work) -> Result<()> {
         Ok(())
     }
+    fn post_placement(&mut self,resident:bool)->Result<u64>{self.post_placement(resident)}
+    fn poll_placement(&mut self,ticket:u64)->Result<bool>{self.poll_placement(ticket)}
     fn unload(&mut self) -> Result<()> {
         self.release_model()?;
         self.image_key = 0;
@@ -537,3 +539,36 @@ pub unsafe fn prefix_stats_for(instance: u64) -> Result<(PrefixStats, [u64; 3])>
 pub unsafe fn prefix_stats_of(instance: u64) -> Option<PrefixStats> {
     registry::get(instance).ok().map(|s| s.prefix_stats())
 }
+
+/// Rebind the same parked logical Instance after its original Image read/copy Steps.
+pub fn bind_image_reactivation(instance:u64,binding:crate::model::runtime::Binding<'static>,step:&dyn ActivationStep,ticket:u64)
+    ->core::result::Result<(),(Error,crate::model::runtime::Binding<'static>)>{
+    unsafe{match registry::get(instance){Ok(owner)=>owner.bind_model_reactivation(binding,step,ticket),Err(error)=>Err((error,binding))}}
+}
+
+/// Existing Instance lifecycle commands, serialized by the serving owner.
+#[derive(Clone,Copy)]
+pub enum Management{State,Park,Activate}
+/// Issue or inspect a placement operation. Success reports its CURRENT state;
+/// accepting a command never reports an outstanding MMU/disk copy as complete.
+pub fn manage(id:u64,action:Management)->Result<registry::Info>{unsafe{
+    let instance=registry::get(id)?;
+    match action{
+        Management::State=>(),
+        Management::Park=>match instance.state(){
+            InstanceState::Ready=>{
+                if instance.accounting().live!=0||instance.step_in_flight(){return Err(Error::State)}
+                instance.quiesce()?;instance.park()?;
+            },
+            InstanceState::Drained=>instance.park()?,
+            InstanceState::Parking|InstanceState::Retained=>(),
+            _=>return Err(Error::State),
+        },
+        Management::Activate=>match instance.state(){
+            InstanceState::Retained=>instance.activate()?,
+            InstanceState::Restoring|InstanceState::Ready=>(),
+            _=>return Err(Error::State),
+        },
+    }
+    Ok(registry::Info{id,image:registry::image_key(id)?,state:registry::state_code(instance.state()),live:instance.accounting().live})
+}}

@@ -45,3 +45,8 @@ publication acknowledgement and decode through this same pass, without a
 queued Round. Its device math/activation/fences are emulated. The original
 `modelos test boot --mode native-request` qualifies actual GPU output against
 the retained reference; CPU cases or activation receipts cannot replace it.
+
+`Instance::park` and `activate` now post placement to the same Image owner.
+Placement keeps its ticket in that Instance until the actual disk/GPU/MMU
+Steps finish. The old model cannot admit work after detachment. Weight charges
+change only when backing retirement or re-activation has completed.

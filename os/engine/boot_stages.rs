@@ -179,7 +179,11 @@ impl Owner {
             // single-core contract the C boot had.
             unsafe { stage(self) };
         }
-        moved(false, before, self.progress())
+        let placed=match(self.retained_activations.as_mut(),self.gpu_space.as_mut(),self.native_tokenizer){
+            (Some(images),Some(Ok(space)),Some(tokenizer))=>unsafe{images.poll(space,envelope::role_now_ns(),tokenizer)},
+            _=>false,
+        };
+        moved(placed, before, self.progress())
     }
 
     /// Every stage's position, as one number: which stages have started,

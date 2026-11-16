@@ -918,6 +918,8 @@ impl<E: Engine> Instance<E> {
             }
         }
     }
+    /// The current owner-issued placement operation, without completion proof.
+    pub(crate) fn placement_ticket(&self)->Option<u64>{self.engine_activation.then_some(self.activation).flatten()}
     /// Poll the placement Step `activate` or `park` posted: `Ok(false)` while it is
     /// outstanding, `Ok(true)` once it fenced, publishing `Ready` for a restore and
     /// `Retained` for a park. An engine error records `Failed`.
@@ -1058,6 +1060,12 @@ impl<E: Engine> Instance<E> {
         self.accounting.device = self.image.bounds.weights_device;
         self.state = InstanceState::Ready;
         Ok(())
+    }
+    /// Update weight charges only after the Image's placement has completed.
+    pub(crate) fn placement_weights(&mut self,host:u64,device:u64)->Result<()>{
+        if !matches!(self.state,InstanceState::Retained|InstanceState::Ready)||self.accounting.live!=0||self.flight.is_some()
+            ||host>self.image.bounds.host||device>self.image.bounds.device{return Err(Error::State)}
+        self.accounting.host=host;self.accounting.device=device;Ok(())
     }
     /// The Request slots the workspace reserved, including any slot the prefix
     /// cache borrows.
