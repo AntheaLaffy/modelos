@@ -7,6 +7,9 @@ from eval.strata.oracle import PYTHON,ENGINE
 from tools.paths import paths
 
 def freeze(config,storage):
+    if config.get('cpu_layers'):
+        from eval.strata.cpu_capture import freeze as freeze_cpu
+        return freeze_cpu(config,storage)
     # Host executables are immutable inputs for this job, not another boot
     # Image/kernel/base. Every snapshot is raw submission evidence.
     out={k:config[k] for k in ('context','slot_context','slots')}

@@ -156,6 +156,39 @@ fn a_streaming_connection_writes_its_head_once_then_its_frames() {
 }
 
 #[test]
+fn a_hook_that_yields_nothing_writes_no_event() {
+    // `pass_once` passes `|_, _| None` on the kernel path, reached when the
+    // text component yields no bytes. `None` must skip the event, not frame
+    // an empty one: an empty `data:` chunk is a token the client did not get.
+    let mut connections = [Connection::EMPTY; 1];
+    connections[0].used = true;
+    connections[0].phase = Phase::Stream;
+    connections[0].session = 7;
+    let mut events = [None; 1];
+    events[0] = Some(Event {
+        handle: Handle {
+            slot: 0,
+            generation: 1,
+        },
+        request: 1,
+        session: 7,
+        token: 3,
+        sequence: 0,
+        terminal: false,
+        cancelled: false,
+    });
+    let mut output = [0u8; 1024];
+    let mut t = Wired {
+        streams: std::vec::Vec::new(),
+        accepted: std::vec::Vec::new(),
+        written: std::vec::Vec::new(),
+    };
+    let written = drain(&mut t, &mut connections, &events, &mut output, |_, _| None).unwrap();
+    assert_eq!(written, http::SSE_HEAD.len(), "the head and no event");
+    assert_eq!(&t.written, http::SSE_HEAD);
+}
+
+#[test]
 fn a_terminal_event_frames_as_the_stream_s_end() {
     let mut out = [0u8; 64];
     let event = Event {

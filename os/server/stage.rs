@@ -22,8 +22,10 @@ pub fn drain(
         now,
         _marker: core::marker::PhantomData,
     };
-    let drained =
-        crate::server::serve::drain(&mut net, connections, events, output, |_, _| Some(0));
+    // The kernel build frames text in `serve::drain` from the bound text
+    // component; this closure is only reached when that yields nothing, and
+    // `None` then means "no event", not "an event with no text".
+    let drained = crate::server::serve::drain(&mut net, connections, events, output, |_, _| None);
     drained.map(|written| written > 0).unwrap_or(false)
 }
 

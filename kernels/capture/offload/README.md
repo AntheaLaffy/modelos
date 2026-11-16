@@ -19,3 +19,24 @@ remain. Rebuilding a fresh observer is not qualified here.
 Run `python3 -m unittest discover -s kernels/capture/offload -p 'test_*.py'`.
 These CPU parser/linker checks establish no capture completeness, GPU replay,
 model output agreement or performance result.
+
+`cpu_layers_audit` reads raw headers and proves whether each layer's operands
+were published before shared-buffer reuse. In the retained matrix recording,
+all 141 non-final layer instances lack such publications; the three final
+layers have their existing window fences. This is a coverage observation,
+not an every-layer reference.
+
+For the missing versions, `eval.strata.cpu_capture` selects an optional
+`cpu_layers` observation through the existing offload GPU queue. It uses the
+unchanged annotated engine and an explicitly published observer. GDB binds
+literal exported function entries after DSO loading and reads input, router
+IDs/weights, original placement and CPU results at dispatch phase 1, before
+return and next-layer reuse. `cpu_layers_request` uses the retained request
+and engine arguments; `cpu_layers_gdb` supplies the debugger-side observer.
+No original function is called by the debugger, no operand/result is changed,
+and no new recorder, C/C++ wrapper or numerical implementation is compiled.
+The program's genuine SIGTRAP write-watch events are forwarded individually;
+globally passing SIGTRAP would also pass debugger/loader traps. Source, host
+debugger tools, original engine and observer are read-only shares of their
+canonical paths; the existing boot base and model disk are reused. These are
+untimed references; subsequent ModelOS layer checks run in no-GPU guests.

@@ -228,3 +228,27 @@ cohort and the retained earlier failures. External Flash receipts remain
 separate. This completes AP dispatch for the retained final-layer CPU half;
 recorded-router coverage of every layer, router arithmetic, GPU combine and
 a full Flash request remain separate work.
+
+
+## Earlier-layer reference coverage
+
+The raw 6,088,218,372-byte matrix recording contains 144 selected layer plans
+across three windows. `cpu_layers_audit` verifies each plan's adjacent start
+and end annotations and checks page publications against the actual named
+input/ID/output spans before their next writer. All 141 non-final layer
+instances have zero intersecting page records in that interval. Their
+pointers are reused by successive layers. Only the final layer of each
+window has the retained window-fence publication. The raw audit lives in
+`/workspaces/modelos/jobs/flash-cpu-layer-publications-r1/`. No every-layer
+numerical result follows from those three final snapshots.
+
+The optional original-engine `cpu_layers` capture reads each CPU-completed
+layer before reuse using the existing published observer's exported ABI and
+GDB. It retains exact router IDs/weights and original GPU grouping as data;
+it runs no replacement router. Dry-run binds all five actual observer entry
+addresses. An actual two-tier-callback control and delivered program SIGTRAP
+pass through the same debugger helper. Global SIGTRAP forwarding failed at
+loader startup and the generic-stop classification initially failed; both
+raw failures remain beside the successful siginfo-based continuation. These
+are debugger/coverage checks, not a new original-model or ModelOS guest pass.
+The new reference capture and every-layer no-GPU checks remain pending.
