@@ -1,0 +1,45 @@
+# Reactivated native state observation
+
+The 21 UTC audit found that the second cohort of
+`d-state-capacity-06b128-r2` had 29 case-5 streams diverging at output index 2
+after KV capacity grew to 32,768 tokens and the Instance was parked and
+reactivated. The comparison is against original B1 references, without a
+same-batch reference; it does not establish a state error by itself.
+
+The existing `native-placement` client now accepts `--reactivated-case`.
+It preserves the original pressure cohort, waits for its capacity rebuilding
+to drain, parks and reactivates the same Instance, flushes prefix lookup
+through the normal Instance management interface, and runs the selected
+original case once at B1. The flush hides new lookup while existing readers
+retain their leases. No model math, original reference or sampling changes.
+
+`--observe-logits-step` uses the existing debugger observation only for this
+reactivated B1. It records original head/cast operands, top-two values and
+whether the preceding output history matches the original reference.
+Missing debugger evidence and numerical differences remain observations;
+functional completion still means the requested stream finishes.
+
+## Host check after redispatch
+
+The committed WIP in `ac384ef1` passes 31 distinct scoped CPU cases: 19
+Python request/placement cases, 11 HTTP route cases, and one owner registry
+case. The separately run lifecycle-route case overlaps those 11 and is not
+counted twice. The Python cases cover the fresh B1 selection and preservation
+of numerical differences and missing optional debugger observations. The
+registry case checks that a prefix-flush refusal leaves an activating owner
+unchanged. The tests use the canonical Cargo output directory.
+
+Logs for the Rust subsets and a host summary are retained in the lane's
+`redispatch-placement-host-r1` directory. These tests exercise host contracts
+and simulated control replies, not model inference or numerical state.
+The grown-KV case-5 question remains open until the physical observation.
+
+## Next evidence
+
+One canonical build and one existing placement guest will run the original
+128-request pressure cohort, then the selected case-5 B1 after the same
+Instance's park/reactivation. Actual capacity, fresh prefill, emitted IDs,
+history and optional logit gap must be read together. A B1 match distinguishes
+this case from the original batched divergence; a changed output alone still
+requires inspecting its same-history operands before assigning a cause.
+No SLO, baseline speedup or disk-cache result follows from this diagnostic.
