@@ -67,3 +67,14 @@ original CE, then constructs the canonical PoolSource/Inputs, native metadata
 publisher and coherent readback. Serial reports exact pool bytes and slots.
 No Request has been reserved or executed by that activation. Final Binding,
 context-window setup and the first model Program still follow.
+
+`--mode flash-cpu-layer --case MANIFEST` continues the same no-GPU boot after
+control HTTP. The manifest names retained original final-layer fixtures and
+the same-target compiler's Rust layout observations. The debugger uses existing
+RAM Object allocation ports, actual checked `Format`/`Expert`/`Layer`
+constructors and typed `Layer::run`, which posts through the existing CPU
+queue. It injects no executable and adds no runtime callback. Every selected
+CPU output float is compared bit for bit to Strata; unscheduled rows must stay
+untouched. Outputs, original object IDs, method disassembly and per-case
+results stay in the job. This is serial owner work in ring 0, with no AP
+handoff, router arithmetic, GPU combine, model request or performance claim.

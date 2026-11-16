@@ -69,10 +69,10 @@ def main(argv):
     parser.add_argument("--native-image",dest="mode",action="store_const",const="native-image",
                         help="For boot only: alias of --mode native-image")
     parser.add_argument("--case", dest="case_id",
-                        help="For native-request only: exact case_id in the unchanged smoke reference")
+                        help="For native-request: exact reference case_id; for flash-cpu-layer: retained fixture manifest")
     args = parser.parse_args(argv)
-    if args.case_id is not None and (args.suite != "boot" or args.mode != "native-request"):
-        parser.error("--case requires test boot --mode native-request")
+    if args.case_id is not None and (args.suite != "boot" or args.mode not in ("native-request", "flash-cpu-layer")):
+        parser.error("--case requires test boot --mode native-request or flash-cpu-layer")
     if args.suite=="boot":
         # `test boot` and `test cpu` are the same entry and the same
         # controller: a boot is a suite, its mode comes from `eval.boot`'s one

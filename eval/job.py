@@ -491,6 +491,21 @@ def terminal_marker(job):
 
 
 def run(job):
+    inputs = json.loads((job / "inputs.json").read_text())
+    if inputs["suite"] == "boot":
+        from eval.boot import locks
+        with locks():
+            # The sole Image/ELF can change while a submitted job is queued.
+            # Refuse that stale identity before constructing a guest or caller.
+            image = inputs["image"]
+            stat = Path(image["path"]).stat()
+            if (stat.st_size, stat.st_mtime_ns) != (image["bytes"], image["modified_ns"]):
+                raise RuntimeError("Canonical Image changed before the boot reader acquired its leases")
+            return _run(job)
+    return _run(job)
+
+
+def _run(job):
     import signal
 
     for signum in [signal.SIGTERM, signal.SIGINT, signal.SIGHUP]:
@@ -708,6 +723,8 @@ def enqueue(job, inputs, wait, commit):
             "job.py",
             "boot.py",
             "native_request.py",
+            "flash_cpu_layer.py",
+            "flash_cpu_layer_gdb.py",
             "build.py",
             "guest.py",
             "memory.py",
@@ -801,10 +818,19 @@ def enqueue(job, inputs, wait, commit):
             names += ['kernels/capture/rotary.py','kernels/capture/oracle.py',
                 'kernels/capture/image/paged_image.py','kernels/capture/image/paged_programs.py','kernels/capture/image/paged_programs.json',
                 'kernels/capture/image/metadata.py','models/qwen3/producer.py','kernels/capture/image/native_programs.py','kernels/capture/image/native_rotary.py']
-    for name in names:
-        dest = source / name
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(REPO / name, dest)
+    if inputs.get("suite") == "boot":
+        # One checkout: boot consumes that workspace directly, under the two
+        # build leases in run(). Retain source differences as raw evidence,
+        # never an executable copy of the framework tree.
+        source = REPO
+        inputs["source_mode"] = "workspace-checkout"
+        (job / "framework-source.patch").write_text(subprocess.check_output(
+            ["git", "diff", "--no-ext-diff", "--binary", commit, "--"], cwd=REPO, text=True))
+    else:
+        for name in names:
+            dest = source / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO / name, dest)
     inputs["source_files"] = names
     save(job / "inputs.json", inputs)
     env = dict(
