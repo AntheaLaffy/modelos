@@ -21,6 +21,20 @@ pub enum Error {
 }
 /// A core call's result: `Error` on the failure classes above.
 pub type Result<T> = core::result::Result<T, Error>;
+/// Lifecycle of a Step. `Ready`, `Running` and `Draining` still own memory and
+/// leases; `Complete`, `Cancelled` and `Failed` are drained; `Quarantined`
+/// keeps every reservation until device recovery.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Ready,
+    Running,
+    Draining,
+    Complete,
+    Cancelled,
+    Failed(Error),
+    Quarantined,
+}
+
 /// One Request's row in a Step: the slot it owns, the next token to emit and
 /// the prompt span. `position < count` marks a prefill row, otherwise decode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

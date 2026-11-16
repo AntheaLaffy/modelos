@@ -2,10 +2,94 @@
 //! Resource retirement shared by the original Image stages. Actual map Steps
 //! precede backing release; every refusal returns ownership to the same field.
 use crate::{
-    gpu::device::space::{Allocation, Retirement, Space},
+    gpu::device::space::{Mapped, Pending, Reservation, Space},
+    memory::{ObjectId,Tier},
+    platform::objects,
+    engine::{Node,Step},
+    resources::{Op,Status},
     platform::objects::RamBuffer,
     Error, Result,
 };
+/// One Image-owned retirement Step and its original VA capability.
+#[must_use="Retain original retirement/VA ownership through failure or reset"]
+pub(crate) struct Retirement{
+    mapping:crate::gpu::retirement::Unmap<u64>,
+    step:Step<'static,1>,
+    reservation:Option<Reservation>,
+}
+impl Retirement{
+    /// # Safety
+    /// The Image detached and drained every old compiler, CPU and device user.
+    unsafe fn new(mapped:Mapped,step_id:u64)->core::result::Result<Self,(Error,Mapped)>{
+        let mapping=mapped.mapping();
+        let node=Node{device:0,op:Op::Unmap{object:mapping.object(),
+            virtual_address:mapping.virtual_address(),bytes:mapping.bytes()},after:&[]};
+        let step=match Step::new(step_id,&[node],&[]){Ok(step)=>step,Err(error)=>return Err((error,mapped))};
+        let(mapping,reservation)=mapped.into_unmap();
+        Ok(Self{mapping,step,reservation:Some(reservation)})
+    }
+    fn poll(&mut self,space:&mut Space<'_>)->Result<bool>{
+        let step=&mut self.step;
+        space.with_unmap_device(&mut self.mapping,|device|{
+            if let Some(completion)=device.poll()?{step.complete(0,completion)?;}
+            if step.status()!=Status::Complete{step.post_ready(&mut[device])?;}
+            Ok(())
+        })?;
+        if self.step.status()!=Status::Complete{return Ok(false)}
+        if let Some(reservation)=self.reservation.take(){
+            if let Err((_error,reservation))=space.release(reservation){
+                self.reservation=Some(reservation);return Err(Error::Engine);
+            }
+        }
+        Ok(true)
+    }
+}
+
+/// One Image allocation slot shared by initialization and retirement owners.
+/// It stores original capabilities, not another object table or allocator.
+pub(crate) struct Allocation{
+    pub id:Option<ObjectId>,pub reservation:Option<Reservation>,pub pending:Option<Pending>,pub mapped:Option<Mapped>,
+    retiring:Option<Retirement>,
+}
+impl Allocation{
+    pub fn new()->Self{Self{id:None,reservation:None,pending:None,mapped:None,retiring:None}}
+    /// # Safety
+    /// All old model users and typed views have been detached after actual
+    /// drainage. The containing charged frame stays live through this operation.
+    pub unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,last:&mut Option<Retirement>)->crate::Result<bool>{
+        if self.pending.is_some(){return Err(crate::Error::State)}
+        if self.mapped.is_some(){
+            let serial=next.checked_add(1).filter(|_|*next!=0).ok_or(crate::Error::Capacity)?;
+            if self.retiring.is_some(){return Err(crate::Error::State)}
+            let mapped=self.mapped.take().unwrap();
+            match Retirement::new(mapped,*next){Ok(r)=>self.retiring=Some(r),Err((e,m))=>{self.mapped=Some(m);return Err(e)}}
+            *next=serial;
+        }
+        if let Some(retiring)=self.retiring.as_mut(){
+            if !retiring.poll(space)?{return Ok(false)}
+            *last=self.retiring.take();
+        }
+        if let Some(reservation)=self.reservation.take(){
+            if let Err((_e,r))=space.release(reservation){self.reservation=Some(r);return Err(crate::Error::Engine)}
+        }
+        if let Some(id)=self.id{
+            let object=objects::with_memory(|m|m.get(id)).map_err(|_|crate::Error::Stale)?;
+            if object.location.tier==Tier::Vram{space.free(id).map_err(|_|crate::Error::Engine)?;}
+            // RAM remains owned by its existing RamBuffer, retired by that owner.
+            self.id=None;
+        }
+        Ok(true)
+    }
+}
+
+impl Retirement{
+    /// Original empty-batch Step after actual MMU and VA retirement.
+    pub(crate) fn completed_step(&self)->crate::Result<&crate::step::Step<'static,1>>{
+        if self.reservation.is_some()||!self.mapping.finished()||self.step.status()!=crate::step::Status::Complete{return Err(crate::Error::State)}
+        Ok(&self.step)
+    }
+}
+
 /// # Safety
 /// The caller detached every old model reader. `slots` remains in its original
 /// charged frame through all MMU operations and uncertain completions.

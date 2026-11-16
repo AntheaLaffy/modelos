@@ -328,24 +328,15 @@ impl Mapped {
     }
 }
 
-/// One original MMU operation and its empty-batch Step. VA release follows
-/// actual Step completion; the physical allocation remains its caller's.
-#[must_use="Retain original retirement/VA ownership through failure or reset"]
-pub struct Retirement {
-    mapping:crate::gpu::retirement::Unmap<u64>,
-    step:crate::step::Step<'static,1>,
-    reservation:Option<Reservation>,
-}
 impl Mapped {
+    /// Hand the original mapping and VA reservation to its retirement owner.
+    /// The caller places `Unmap::op()` in its own Step and returns this VA
+    /// reservation only after that exact device fence completes.
     /// # Safety
-    /// Every compiler, CPU view and accepted work using this mapping has drained
-    /// and will not run again. Keep backing through this MMU operation's fence.
-    pub unsafe fn retire(self,step_id:u64)->core::result::Result<Retirement,(crate::Error,Self)>{
-        let node=crate::step::Node{device:0,op:crate::step::Op::Unmap{
-            object:self.mapping.object(),virtual_address:self.mapping.virtual_address(),bytes:self.mapping.bytes()},after:&[]};
-        let step=match crate::step::Step::new(step_id,&[node],&[]){Ok(s)=>s,Err(e)=>return Err((e,self))};
-        let mapping=crate::gpu::retirement::Unmap::after_work_fence(self.mapping);
-        Ok(Retirement{mapping,step,reservation:Some(self.reservation)})
+    /// Every compiler, CPU view and accepted user has drained and will not
+    /// run again. Keep physical backing through retirement or recovery.
+    pub unsafe fn into_unmap(self)->(crate::gpu::retirement::Unmap<u64>,Reservation){
+        (crate::gpu::retirement::Unmap::after_work_fence(self.mapping),self.reservation)
     }
 }
 impl Space<'_>{
@@ -357,70 +348,18 @@ impl Space<'_>{
             unsafe{(*self.state).addresses.as_mut().unwrap().release(reservation.lease.ticket)}
         })();result.map_err(|e|(e,reservation))
     }
-    /// Poll/post through the original Memory, PageTables and hardware MMU.
-    /// This is one owner pass, not an additional device loop.
-    pub fn retire_mapping(&mut self,retirement:&mut Retirement)->crate::Result<bool>{
+    /// Borrow the original unmap Device for one serialized owner pass.
+    /// The caller owns scheduling and exact completion routing in its Step;
+    /// this mechanism neither builds a graph nor publishes VA retirement.
+    pub fn with_unmap_device<T>(&mut self,unmap:&mut crate::gpu::retirement::Unmap<u64>,
+        action:impl FnOnce(&mut dyn crate::resources::Device)->crate::Result<T>)->crate::Result<T>{
         self.live().map_err(|_|crate::Error::Quarantined)?;
         let state=unsafe{&mut*self.state};
         unsafe{objects::with_memory(|memory|{
-            use crate::step::Device;
-            let mut device=retirement.mapping.device(memory,state.tables.as_mut().unwrap(),state.mmu.as_mut().unwrap());
-            if let Some(completion)=device.poll()?{retirement.step.complete(0,completion)?;}
-            if retirement.step.status()!=crate::step::Status::Complete{
-                retirement.step.post_ready(&mut[&mut device])?;
-            }
-            Ok::<(),crate::Error>(())
-        })}?;
-        if retirement.step.status()!=crate::step::Status::Complete{return Ok(false)}
-        if let Some(reservation)=retirement.reservation.take(){
-            if let Err((_error,reservation))=self.release(reservation){retirement.reservation=Some(reservation);return Err(crate::Error::Engine)}
-        }
-        Ok(true)
+            let mut device=unmap.device(memory,state.tables.as_mut().unwrap(),state.mmu.as_mut().unwrap());
+            action(&mut device)
+        })}
     }
     /// Free only the original unpinned backing after its users/MMU fenced.
     pub fn free(&mut self,id:ObjectId)->memory::Result<()>{self.live()?;unsafe{objects::with_memory(|m|m.free(id))}}
-}
-/// One Image allocation slot shared by initialization and retirement owners.
-/// It stores original capabilities, not another object table or allocator.
-pub(crate) struct Allocation{
-    pub id:Option<ObjectId>,pub reservation:Option<Reservation>,pub pending:Option<Pending>,pub mapped:Option<Mapped>,
-    retiring:Option<Retirement>,
-}
-impl Allocation{
-    pub fn new()->Self{Self{id:None,reservation:None,pending:None,mapped:None,retiring:None}}
-    /// # Safety
-    /// All old model users and typed views have been detached after actual
-    /// drainage. The containing charged frame stays live through this operation.
-    pub unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,last:&mut Option<Retirement>)->crate::Result<bool>{
-        if self.pending.is_some(){return Err(crate::Error::State)}
-        if self.mapped.is_some(){
-            let serial=next.checked_add(1).filter(|_|*next!=0).ok_or(crate::Error::Capacity)?;
-            if self.retiring.is_some(){return Err(crate::Error::State)}
-            let mapped=self.mapped.take().unwrap();
-            match mapped.retire(*next){Ok(r)=>self.retiring=Some(r),Err((e,m))=>{self.mapped=Some(m);return Err(e)}}
-            *next=serial;
-        }
-        if let Some(retiring)=self.retiring.as_mut(){
-            if !space.retire_mapping(retiring)?{return Ok(false)}
-            *last=self.retiring.take();
-        }
-        if let Some(reservation)=self.reservation.take(){
-            if let Err((_e,r))=space.release(reservation){self.reservation=Some(r);return Err(crate::Error::Engine)}
-        }
-        if let Some(id)=self.id{
-            let object=objects::with_memory(|m|m.get(id)).map_err(|_|crate::Error::Stale)?;
-            if object.location.tier==Tier::Vram{space.free(id).map_err(|_|crate::Error::Engine)?;}
-            // RAM remains owned by its existing RamBuffer, retired by that owner.
-            self.id=None;
-        }
-        Ok(true)
-    }
-}
-
-impl Retirement{
-    /// Original empty-batch Step after actual MMU and VA retirement.
-    pub(crate) fn completed_step(&self)->crate::Result<&crate::step::Step<'static,1>>{
-        if self.reservation.is_some()||!self.mapping.finished()||self.step.status()!=crate::step::Status::Complete{return Err(crate::Error::State)}
-        Ok(&self.step)
-    }
 }

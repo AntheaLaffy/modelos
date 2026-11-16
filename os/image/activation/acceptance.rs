@@ -2,13 +2,14 @@
 //! NativeAcceptance returns the original fenced compiler binding to its caller.
 //! The resource Step initializes model state; coherent command Objects need
 //! their own real MMU fences. No new GPU packet, Step or owner loop is invented.
+use super::retirement::Allocation;
 use super::resources::Resources;
 use crate::{
     model::activation::{BindFailure,ExecutionLayout},
     model::runtime::Binding,
     gpu::{checkpoint::MappedRange, execution::Flight, page_tables::Mapping, program::{StagingLayout, Storage}},
     memory::{Kind, ObjectId, Tier},
-    gpu::device::{channels::Taken,space::{Allocation, Space}},
+    gpu::device::{channels::Taken,space::Space},
     platform::{
         objects::RamBuffer,
     },
@@ -393,7 +394,7 @@ impl Acceptance {
     /// # Safety
     /// All old compiler/CPU views and accepted work have drained; retain this
     /// original frame and every refused owner through uncertainty or reset.
-    pub(crate) unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,last:&mut Option<crate::gpu::device::space::Retirement>)->Result<bool>{
+    pub(crate) unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,last:&mut Option<super::retirement::Retirement>)->Result<bool>{
         if self.binding.is_some()||self.refused_channel.is_some(){return Err(Error::State)}
         self.done=false;
         if !super::retirement::allocations(self.slots,&mut self.mapped,space,next,last)?{return Ok(false)}

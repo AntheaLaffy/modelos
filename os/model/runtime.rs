@@ -5,6 +5,7 @@ use crate::{
     gpu::execution::{GpuDevice, Key},
     memory::state::Version,
     step::{Node, Step},
+    resources::Status,
     ActivationStep, Error, Image, Phase, Result, Work,
 };
 use core::{any::TypeId, marker::PhantomData, ptr::NonNull};
@@ -19,7 +20,7 @@ pub trait DrainedStep {
     fn step_id(&self) -> u64;
     fn batch(&self) -> &[Work];
     fn is_drained(&self) -> bool;
-    fn status(&self) -> crate::step::Status;
+    fn status(&self) -> Status;
 }
 impl<const N: usize, const B: usize> DrainedStep for crate::step::Step<'_, N, B> {
     fn step_id(&self) -> u64 {
@@ -31,7 +32,7 @@ impl<const N: usize, const B: usize> DrainedStep for crate::step::Step<'_, N, B>
     fn is_drained(&self) -> bool {
         self.is_drained()
     }
-    fn status(&self) -> crate::step::Status {
+    fn status(&self) -> Status {
         self.status()
     }
 }

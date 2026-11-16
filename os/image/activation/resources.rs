@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original uploaded entries and private shader-local backing, prepared on
 //! the SAME address broker, MMU, Channel, CAB5 and whole initialization Step.
+use super::retirement::Allocation;
 use super::code::Code;
 use crate::{
     engine::{
@@ -22,7 +23,7 @@ use crate::{
         Kind, ObjectId, Tier,
     },
     model::activation::Model,
-    gpu::device::{channels::Taken,space::{Allocation,Reservation,Space}},
+    gpu::device::{channels::Taken,space::{Reservation,Space}},
     platform::{
         objects::{self, RamBuffer},
     },
@@ -803,7 +804,7 @@ impl<'c> Resources<'c> {
     /// # Safety
     /// All old compiler/CPU views and accepted work have drained; retain this
     /// original frame and every refused owner through uncertainty or reset.
-    pub(crate) unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,last:&mut Option<crate::gpu::device::space::Retirement>)->Result<bool>{
+    pub(crate) unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,last:&mut Option<super::retirement::Retirement>)->Result<bool>{
         if self.device.is_some()||self.taken.is_some(){return Err(Error::State)}
         if self.step.as_ref().is_some_and(|s|s.status()!=Status::Complete){return Err(Error::State)}
         self.done=false;

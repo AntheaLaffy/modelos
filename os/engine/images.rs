@@ -28,7 +28,7 @@ pub struct Completed {
     returned:Option<Parts>,
     evicting_ram: bool,
     operation:Option<crate::step::PlacementRequest>,
-    last:Option<crate::gpu::device::space::Retirement>,
+    last:Option<crate::image::activation::retirement::Retirement>,
     next:u64,instance:u64,failed:Option<Error>,
 }
 impl Completed {

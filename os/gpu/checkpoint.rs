@@ -3,7 +3,7 @@
 //! No channel/callback/phase loop: the Engine posts the encoded Program with
 //! gpu::execution::GpuDevice and routes its exact completion to Memory.
 use super::{dma::{self,DmaCopy},page_tables::Mapping,Error,Result};
-use crate::memory::{ObjectId,state::{Region,add,mul}};
+use crate::memory::{ObjectId,state::Region};
 pub use crate::memory::state::abi::FrameLayout;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -126,13 +126,15 @@ impl<'a> CopyPlan<'a>{
 
 /// All private staging and payload for one committed version, in one charged
 /// mapped RAM Object. No maximum-context allocation or initial-map assumption.
-pub fn frame_layout(space: crate::memory::state::SchemaWorkspace) -> core::result::Result<FrameLayout, i32> {
+pub fn frame_layout(space: crate::memory::state::SchemaWorkspace) -> Result<FrameLayout> {
     use core::mem::size_of;
+    let add=|a:u64,b:u64|a.checked_add(b).ok_or(Error::Bounds);
+    let mul=|a:u64,b:u64|a.checked_mul(b).ok_or(Error::Bounds);
     let end = add(space.regions, mul(space.region_capacity as u64, size_of::<Region>() as u64)?)?;
     if space.records & 7 != 0 || space.regions & 7 != 0 || space.records > space.regions
         || end != space.bytes || space.region_capacity == 0 || space.payload_bytes == 0
         || (space.map_bytes | space.payload_bytes) & 3 != 0
-        || (space.map_bytes != 0 && space.map_capacity == 0) { return Err(-22); }
+        || (space.map_bytes != 0 && space.map_capacity == 0) { return Err(Error::Invalid); }
     // Every region can cross 1GiB boundaries. RESTORE may also copy each
     // region to its mirror; this bound covers both the payload and map pass.
     let regions = (space.region_capacity as u64).max(space.map_capacity as u64);
@@ -144,15 +146,15 @@ pub fn frame_layout(space: crate::memory::state::SchemaWorkspace) -> core::resul
     // post. The actual CopyPlan checks its coalesced region count.
     let copies = worst_copies.min(((1u64 << 21) - 1 - 6) / 11);
     let words = add(mul(copies, 11)?, 6)?;
-    if words >= 1 << 21 { return Err(-28); }
-    let align = |n: u64, a: u64| -> core::result::Result<u64, i32> { Ok(add(n, a - 1)? & !(a - 1)) };
+    if words >= 1 << 21 { return Err(Error::Bounds); }
+    let align = |n: u64, a: u64| -> Result<u64> { Ok(add(n, a - 1)? & !(a - 1)) };
     let maps = align(space.bytes, 8)?;
     let copy_at = align(add(maps, space.map_bytes)?, 8)?;
     let commands = align(add(copy_at, mul(copies, size_of::<DmaCopy>() as u64)?)?, 8)?;
     let release = align(add(commands, mul(words, 4)?)?, 8)?;
     let payload = align(add(release, 4)?, 4096)?;
     let bytes = align(add(payload, space.payload_bytes)?, 4096)?;
-    if bytes > isize::MAX as u64 { return Err(-22); }
+    if bytes > isize::MAX as u64 { return Err(Error::Invalid); }
     Ok(FrameLayout { space, maps, copies: copy_at, commands, release, payload, bytes,
         copy_capacity: copies as u32, command_capacity: words as u32 })
 }

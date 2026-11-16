@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
-//! Drained Mapping retirement as one original engine Step. The controller owns
+//! Drained Mapping retirement through the shared Op/Device contract. The owner keeps
 //! the original mapping/pin until its MMU fence, never a timeout or CPU flag.
 use super::page_tables::{Hardware, Mapping, PageTables, PendingUnmap, Quiescent};
 use crate::{
     memory::{self, ObjectMemory},
-    step::{Completion, Device, Node, Op, Posted, Ticket},
+    resources::{Completion, Device, Op, Posted, Ticket},
     Error, Result, Work,
 };
 use core::mem;
@@ -41,14 +41,9 @@ impl<F> Unmap<F> {
             error: None,
         }
     }
-    /// The operation's exact immutable identity, with no completion inference.
-    pub fn node(&self) -> Node<'static> {
-        Node {
-            device: 0,
-            op: self.op,
-            after: &[],
-        }
-    }
+    /// Exact immutable operation; the caller chooses its Step, dependencies
+    /// and device index. Returning this value neither posts nor retires it.
+    pub fn op(&self) -> Op<'static> { self.op }
     /// Whether the actual MMU fence completed, not merely whether PTEs cleared.
     pub fn finished(&self) -> bool {
         matches!(self.state, State::Done)
@@ -100,7 +95,6 @@ impl<F, H: Hardware<Fence = F>, const O: usize, const R: usize, const T: usize> 
         };
         if !work.is_empty()
             || ticket.step == 0
-            || ticket.op != 0
             || self.owner.ticket.is_some()
             || *object != expected
             || *virtual_address != va

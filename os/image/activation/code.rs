@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Bind the actual tensor mappings, relocate the Image's original full modules
 //! with the one loader, then upload through the SAME GpuDevice and whole Step.
+use super::retirement::Allocation;
 use super::{body::Body, upload::Upload};
 use crate::{
     engine::{Device, Status, Step},
@@ -12,7 +13,7 @@ use crate::{
     image::{modules::upload::{Layout, Modules, Prepared, UploadStorage, Uploaded}, MappedPart, NativeBinding, NativeDirectory, ProgramPayload},
     memory::{self, Kind, ObjectId, Tier},
     model::activation::{Factory,Model},
-    gpu::device::{channels::Taken,space::{Allocation, Space}},
+    gpu::device::{channels::Taken,space::Space},
     platform::{
         objects::RamBuffer,
     },
@@ -534,7 +535,7 @@ impl<'c> Code<'c> {
     /// # Safety
     /// All old compiler/CPU views and accepted work have drained; retain this
     /// original frame and every refused owner through uncertainty or reset.
-    pub(crate) unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,last:&mut Option<crate::gpu::device::space::Retirement>)->Result<bool>{
+    pub(crate) unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,last:&mut Option<super::retirement::Retirement>)->Result<bool>{
         if self.device.is_some()||self.taken.is_some(){return Err(Error::State)}
         if self.step.as_ref().is_some_and(|s|s.status()!=Status::Complete){return Err(Error::State)}
         self.done=false;

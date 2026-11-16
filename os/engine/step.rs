@@ -11,7 +11,7 @@
 use crate::model::runtime::{Binding, Native, ProgramInfo, Round};
 use core::mem::MaybeUninit;
 use crate::{Error, Handle, Result, Work};
-pub use crate::resources::{Rows, Producer, Release, Frame, Op, Ticket, Posted, Completion, Device};
+pub use crate::resources::{Rows, Producer, Release, Frame, Op, Ticket, Posted, Completion, Device, Status};
 use crate::{ActivationState, ActivationStep, Phase};
 
 /// The largest node count one round may publish: every stage the planner can
@@ -27,19 +27,6 @@ pub struct Node<'a> {
     pub op: Op<'a>,
     /// Predecessors are earlier owner-issued node indices in this round.
     pub after: &'a [u16],
-}
-/// Lifecycle of a Step. `Ready`, `Running` and `Draining` still own memory and
-/// leases; `Complete`, `Cancelled` and `Failed` are drained; `Quarantined`
-/// keeps every reservation until device recovery.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Status {
-    Ready,
-    Running,
-    Draining,
-    Complete,
-    Cancelled,
-    Failed(Error),
-    Quarantined,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {

@@ -901,7 +901,13 @@ impl Owner {
                     4096,
                 )
             } else {
-                space.reserve(bytes, 4096)
+                // A fresh VA for a class arena must not share a directory
+                // with the restored Image's own layout: an inherited entry
+                // at the same index is a different kind of leaf, which the
+                // page-table writer refuses rather than overwrites. A
+                // 4 GiB-aligned lease lands in the empty upper space, the
+                // same way a native Image leases its driver windows.
+                space.reserve(bytes, 1 << 32)
             };
             let reservation = match reservation {
                 Ok(r) => r,

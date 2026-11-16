@@ -3,7 +3,7 @@
 //! provider loop, allocator, transport, opaque model pointer or function table.
 //! Keys and tier accounting remain in the sole radix in the parent module.
 use super::super::{ObjectId,ObjectMemory,Lease,Tier,Error as MemoryError,state};
-use state::abi::{Version,FrameLayout,SchemaWorkspace};
+use state::abi::{Version,FrameLayout};
 use crate::resources::{Completion,Ticket,ExecutionError};
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Error { Invalid,Stale,InFlight,Storage(MemoryError),Codec(i32),Device(ExecutionError) }
@@ -21,14 +21,10 @@ pub struct Save(Transfer);
 #[must_use="Retain the source Object pin through the exact restore completion"]
 pub struct Restore(Transfer);
 fn valid(owner:ObjectId,ticket:Ticket)->bool {owner.namespace!=0&&owner.generation!=0&&ticket.step!=0}
-fn layout(space:SchemaWorkspace,version:Version)->Result<FrameLayout,Error> {
-    version.checkpoint().map_err(Error::Codec)?;
-    crate::gpu::frame_layout(space).map_err(Error::Codec)
-}
 impl Snapshot {
-    pub fn required_bytes(space:SchemaWorkspace,version:Version)->Result<u64,Error> {Ok(layout(space,version)?.bytes)}
-    /// Prepare before the Engine posts its SAVE Op. `space` is the model
-    /// decoder's workspace for this exact schema and committed version. `prefix` is an exclusive
+    /// Prepare before the Engine posts its SAVE Op. The caller supplies the
+    /// frame layout computed by its backend from this exact model schema.
+    /// `prefix` is an exclusive
     /// CPU alias of this exact Object's schema prefix; the full Object is
     /// charged and remains pinned until completion or cancellation drains.
     /// # Safety
@@ -36,10 +32,10 @@ impl Snapshot {
     /// Every device/worker view and mapping of the full frame stays owned
     /// through the Step; a CPU slice alone does not prove a GPU/DMA fence.
     pub unsafe fn prepare_save<const O:usize,const R:usize>(memory:&mut ObjectMemory<O,R>,
-        object:ObjectId,owner:ObjectId,version:Version,schema:&[u8],space:SchemaWorkspace,prefix:&mut[u8],ticket:Ticket)
+        object:ObjectId,owner:ObjectId,version:Version,schema:&[u8],frame:FrameLayout,prefix:&mut[u8],ticket:Ticket)
         ->Result<Save,Error> {
-        if !valid(owner,ticket)||schema.is_empty()||prefix.len()<schema.len()||schema.len() as u64>space.records{return Err(Error::Invalid);}
-        let frame=layout(space,version)?;
+        version.checkpoint().map_err(Error::Codec)?;
+        if !valid(owner,ticket)||schema.is_empty()||prefix.len()<schema.len()||schema.len() as u64>frame.space.records{return Err(Error::Invalid);}
         let backing=memory.get(object).map_err(Error::Storage)?;
         if backing.location.tier!=Tier::Ram||backing.bytes<frame.bytes {return Err(Error::Invalid);}
         let lease=memory.pin(object).map_err(Error::Storage)?;

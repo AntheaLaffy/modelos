@@ -68,5 +68,5 @@ mod placement;
 pub use placement::{Kind, Tier, TIERS, Location, Object, Move};
 /// One shared contract for device work and its exact completion.
 mod execution;
-pub use execution::{Rows, Producer, Release, Frame, Op, Ticket, Posted, Completion, Device, Work};
+pub use execution::{Rows, Producer, Release, Frame, Op, Ticket, Posted, Completion, Device, Work, Status};
 pub use execution::{Error as ExecutionError, Result as ExecutionResult};

@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! Original immutable tensor payloads -> real VRAM through the SAME private
 //! Space, inherited Channel, CAB5 builder, GpuDevice and whole activation Step.
+use super::retirement::Allocation;
 use super::body::{Body, LoadedPart};
 use crate::{
     engine::{Device, Node, Op, Status, Step},
     gpu::device::{
         channels::Taken,
-        space::{Allocation, Space},
+        space::Space,
     },
     gpu::{
         dma::{self, DmaCopy},
@@ -603,7 +604,7 @@ impl<'c> Upload<'c> {
         &mut self,
         space: &mut Space<'_>,
         next: &mut u64,
-        last: &mut Option<crate::gpu::device::space::Retirement>,
+        last: &mut Option<super::retirement::Retirement>,
     ) -> Result<bool> {
         if self.device.is_some() || self.taken.is_some() {
             return Err(Error::State);

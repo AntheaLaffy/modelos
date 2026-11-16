@@ -575,4 +575,4 @@ pub mod resources;
 /// Fenced coherent command storage and same-Instance native binding.
 pub mod acceptance;
 
-mod retirement;
+pub(crate) mod retirement;
