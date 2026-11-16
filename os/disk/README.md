@@ -15,7 +15,10 @@ before waiting for all data and then the queued durability fence.
 ObjectMove retains the non-Copy ObjectMemory plan; data and queued flush must
 finish before it publishes the destination. Unknown completion retains all
 backings and DMA metadata. ExtentQueue remains the read-only source projection;
-CacheQueue grants only an explicit exclusive writable namespace.
+CacheQueue grants only an explicit exclusive writable namespace and forwards
+its original transport capacity and refusal site. NvmeBlockQueue exposes the
+admitted SQ depth minus its required empty entry, with the same retained PRP
+and command records; it no longer inherits the single-buffer trait default.
 
 `nvme.rs` owns each controller queue's SQ/CQ, phase, CID and PRP-list geometry.
 Queues borrow charged Object-backed DMA storage with independent CPU and bus

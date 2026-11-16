@@ -22,6 +22,8 @@ impl<Q: BlockQueue> CacheQueue<Q> {
     }
 }
 impl<Q: BlockQueue> BlockQueue for CacheQueue<Q> {
+    fn max_in_flight(&self) -> usize { self.queue.max_in_flight() }
+    fn site(&self) -> u8 { self.queue.site() }
     fn validate(&self, source:u64, bytes:u64)->Result<()> {
         self.queue.validate(self.offset(source,bytes)?,bytes)
     }

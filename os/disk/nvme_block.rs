@@ -73,6 +73,9 @@ fn finish_visible(commands:&mut[DmaTransfer],address:&mut impl DmaAddress)->Resu
     let result=commands[index].result.take().unwrap();commands[index]=DmaTransfer::empty();Ok(Some(result))
 }
 impl<R:ControllerRegisters,A:DmaAddress> BlockQueue for NvmeBlockQueue<'_,R,A> {
+    // The SQ retains one empty entry to distinguish full from empty. The
+    // corresponding PRP/command records were already admitted at construction.
+    fn max_in_flight(&self)->usize { self.controller.io_depth().saturating_sub(1) }
     fn validate(&self,source:u64,bytes:u64)->Result<()> {self.namespace.validate(source,bytes,false).map_err(status)}
     fn max_bytes(&self,source:u64,destination:u64,bytes:u32)->u32 {self.limit(source,Location{tier:Tier::Ram,address:destination},bytes,false)}
     fn post(&mut self,source:u64,destination:u64,bytes:u32)->Result<Posted> {self.post_to(source,Location{tier:Tier::Ram,address:destination},bytes)}
