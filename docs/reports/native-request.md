@@ -600,3 +600,25 @@ that long CPU call from interrupting a live firmware post/reply sequence;
 it is an ordering correction, not proof that starvation caused this refusal.
 Eighteen bootstrap/GSP/MMU CPU cases and the freestanding check pass. No tape
 expectation, timeout, replay or resource ownership rule is relaxed.
+
+
+The bootstrap/text ordering continuation (`text-bootstrap-serving-r2`)
+
+The actual6b8b9c2e build includes the recorded Graph Body working changes.
+Bootstrap and the original varied0.6B request complete:128/128 IDs and text
+match. The first SSE arrives8.096434ms after headers;129 events, including
+the terminal event, have a maximum event gap4.470686ms. After Instance2's
+original transport accepts its first Body read,128 events arrive. No second
+work_data_ready is observed, so this demonstrates Ready0.6B serving beside
+another accepted model read, not completed8B activation or concurrent inference.
+QMP sampling was enabled; these are diagnostic times, not clean performance
+measurements. Distinct-tokenizer cold parsing remains synchronous.
+
+Totals are45 guest starts,41 boot-control HTTP200s,23 completion whole-job
+passes,fourteen exact0.6B executions across two cases, andsix completed8B
+requests (one exact,five nonexact). No CPU case is added by this guest.
+RSS peak34478235648 bytes remains under the original main/host budgets;
+kernel_memory_limit=false. Raw done/request/SSE/serial/owner/memory records
+remain in the job. No bootstrap refusal was observed. The earlier generic
+refusal retains its unknown cause; this successful ordering correction does
+not retrospectively supply its missing mechanism detail.
