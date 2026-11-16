@@ -15,6 +15,7 @@
 //! device's own address is that object's physical address, which is what the
 //! direct map makes reachable at `DIRECT + address`.
 
+use crate::pci::virtio;
 use crate::{pci, platform::objects};
 
 /// Ring entries per queue. The device may offer more; the C driver capped at
@@ -137,62 +138,6 @@ unsafe fn device() -> &'static mut Device {
 // ---------------------------------------------------------------------------
 // Device registers. The common configuration is a packed structure the device
 // defines; each accessor names one field so no layout is guessed twice.
-// ---------------------------------------------------------------------------
-
-unsafe fn common_read16(common: *mut u8, offset: usize) -> u16 {
-    core::ptr::read_volatile(common.add(offset).cast::<u16>())
-}
-unsafe fn common_write16(common: *mut u8, offset: usize, value: u16) {
-    core::ptr::write_volatile(common.add(offset).cast::<u16>(), value)
-}
-unsafe fn common_read32(common: *mut u8, offset: usize) -> u32 {
-    core::ptr::read_volatile(common.add(offset).cast::<u32>())
-}
-unsafe fn common_write32(common: *mut u8, offset: usize, value: u32) {
-    core::ptr::write_volatile(common.add(offset).cast::<u32>(), value)
-}
-unsafe fn common_write8(common: *mut u8, offset: usize, value: u8) {
-    core::ptr::write_volatile(common.add(offset), value)
-}
-unsafe fn common_read8(common: *mut u8, offset: usize) -> u8 {
-    core::ptr::read_volatile(common.add(offset))
-}
-
-/// The device's own field offsets into the common configuration, as the
-/// virtio spec lays it out: every accessor above names one of these rather
-/// than repeating a number.
-mod common {
-    /// Which feature word the device's features are read from.
-    pub const DEVICE_FEATURE_SELECT: usize = 0;
-    /// The device's offered features, for the selected word.
-    pub const DEVICE_FEATURE: usize = 4;
-    /// Which feature word the driver's features are written to.
-    pub const GUEST_FEATURE_SELECT: usize = 8;
-    /// The features the driver accepts, for the selected word.
-    pub const GUEST_FEATURE: usize = 12;
-    /// The MSI-X vector for configuration changes; unused, since MSI-X is off.
-    pub const MSIX_CONFIG: usize = 16;
-    /// How many virtqueues the device has.
-    pub const NUM_QUEUES: usize = 18;
-    /// The device status byte.
-    pub const DEVICE_STATUS: usize = 20;
-    /// Which queue the following queue fields address.
-    pub const QUEUE_SELECT: usize = 22;
-    /// Entries in the selected queue.
-    pub const QUEUE_SIZE: usize = 24;
-    /// The MSI-X vector for the selected queue; unused.
-    pub const QUEUE_MSIX_VECTOR: usize = 26;
-    /// Whether the selected queue is live.
-    pub const QUEUE_ENABLE: usize = 28;
-    /// The queue's notification offset within the notify window.
-    pub const QUEUE_NOTIFY_OFF: usize = 30;
-    /// The selected queue's descriptor table.
-    pub const QUEUE_DESC: usize = 32;
-    /// The selected queue's available ring.
-    pub const QUEUE_AVAIL: usize = 40;
-    /// The selected queue's used ring.
-    pub const QUEUE_USED: usize = 48;
-}
 
 /// One MMIO window a capability names.
 #[derive(Clone, Copy)]
@@ -338,11 +283,11 @@ pub unsafe fn init(mac: &mut [u8]) -> i32 {
     }
 
     let common = device.common;
-    common_write8(common, common::DEVICE_STATUS, 0);
+    virtio::registers::write8(common, virtio::common::DEVICE_STATUS, 0);
     // The device reports 0 once it has finished its own reset; a device that
     // never does is not one this driver may program.
     let mut retry = 0;
-    while common_read8(common, common::DEVICE_STATUS) != 0 {
+    while virtio::registers::read8(common, virtio::common::DEVICE_STATUS) != 0 {
         if retry == 1000 {
             return -110;
         }
@@ -351,29 +296,29 @@ pub unsafe fn init(mac: &mut [u8]) -> i32 {
             core::arch::asm!("pause", options(nomem, nostack));
         }
     }
-    common_write8(common, common::DEVICE_STATUS, ACKNOWLEDGE | DRIVER);
+    virtio::registers::write8(common, virtio::common::DEVICE_STATUS, ACKNOWLEDGE | DRIVER);
 
-    common_write32(common, common::DEVICE_FEATURE_SELECT, 0);
-    let low = common_read32(common, common::DEVICE_FEATURE);
-    common_write32(common, common::DEVICE_FEATURE_SELECT, 1);
-    let high = common_read32(common, common::DEVICE_FEATURE);
+    virtio::registers::write32(common, virtio::common::DEVICE_FEATURE_SELECT, 0);
+    let low = virtio::registers::read32(common, virtio::common::DEVICE_FEATURE);
+    virtio::registers::write32(common, virtio::common::DEVICE_FEATURE_SELECT, 1);
+    let high = virtio::registers::read32(common, virtio::common::DEVICE_FEATURE);
     if low & NET_F_MAC == 0 || high & VERSION_1 == 0 {
         return -95;
     }
-    common_write32(common, common::GUEST_FEATURE_SELECT, 0);
-    common_write32(common, common::GUEST_FEATURE, NET_F_MAC);
-    common_write32(common, common::GUEST_FEATURE_SELECT, 1);
-    common_write32(common, common::GUEST_FEATURE, VERSION_1);
-    common_write8(
+    virtio::registers::write32(common, virtio::common::GUEST_FEATURE_SELECT, 0);
+    virtio::registers::write32(common, virtio::common::GUEST_FEATURE, NET_F_MAC);
+    virtio::registers::write32(common, virtio::common::GUEST_FEATURE_SELECT, 1);
+    virtio::registers::write32(common, virtio::common::GUEST_FEATURE, VERSION_1);
+    virtio::registers::write8(
         common,
-        common::DEVICE_STATUS,
+        virtio::common::DEVICE_STATUS,
         ACKNOWLEDGE | DRIVER | FEATURES_OK,
     );
-    if common_read8(common, common::DEVICE_STATUS) & FEATURES_OK == 0 {
+    if virtio::registers::read8(common, virtio::common::DEVICE_STATUS) & FEATURES_OK == 0 {
         return -95;
     }
-    common_write16(common, common::MSIX_CONFIG, NO_VECTOR);
-    if common_read16(common, common::NUM_QUEUES) < 2 {
+    virtio::registers::write16(common, virtio::common::MSIX_CONFIG, NO_VECTOR);
+    if virtio::registers::read16(common, virtio::common::NUM_QUEUES) < 2 {
         return -19;
     }
     for (index, byte) in mac.iter_mut().take(6).enumerate() {
@@ -385,9 +330,9 @@ pub unsafe fn init(mac: &mut [u8]) -> i32 {
             return status.unwrap_err();
         }
     }
-    common_write8(
+    virtio::registers::write8(
         common,
-        common::DEVICE_STATUS,
+        virtio::common::DEVICE_STATUS,
         ACKNOWLEDGE | DRIVER | FEATURES_OK | DRIVER_OK,
     );
     device.ready = true;
@@ -401,8 +346,8 @@ pub unsafe fn init(mac: &mut [u8]) -> i32 {
 /// One queue: pick its size, hand it ring and buffer objects, and enable it.
 unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), i32> {
     let common = device.common;
-    common_write16(common, common::QUEUE_SELECT, index);
-    let mut num = common_read16(common, common::QUEUE_SIZE);
+    virtio::registers::write16(common, virtio::common::QUEUE_SELECT, index);
+    let mut num = virtio::registers::read16(common, virtio::common::QUEUE_SIZE);
     if num == 0 {
         return Err(-19);
     }
@@ -412,8 +357,8 @@ unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), i32> {
     if !num.is_power_of_two() {
         return Err(-22);
     }
-    common_write16(common, common::QUEUE_SIZE, num);
-    common_write16(common, common::QUEUE_MSIX_VECTOR, NO_VECTOR);
+    virtio::registers::write16(common, virtio::common::QUEUE_SIZE, num);
+    virtio::registers::write16(common, virtio::common::QUEUE_MSIX_VECTOR, NO_VECTOR);
     let queue=&mut device.queues[index as usize];
     if queue.held_ring.is_some()||queue.held_buffers.is_some(){return Err(-16);}
     let held=objects::RamBuffer::allocate(4,RING_BYTES as u64,PAGE).map_err(|_|-12)?;
@@ -458,23 +403,23 @@ unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), i32> {
     core::ptr::write_unaligned(queue.avail.add(2).cast::<u16>(), queue.avail_at);
     queue.published = queue.avail_at;
 
-    let notify_off = common_read16(common, common::QUEUE_NOTIFY_OFF);
+    let notify_off = virtio::registers::read16(common, virtio::common::QUEUE_NOTIFY_OFF);
     let offset = notify_off as u64 * device.notify_multiplier as u64;
     if offset + 2 > device.notify_bytes as u64 {
         return Err(-22);
     }
     queue.notify = device.notify.cast::<u8>().add(offset as usize).cast::<u16>();
 
-    common_write32(common, common::QUEUE_DESC, ring_bus as u32);
-    common_write32(common, common::QUEUE_DESC + 4, (ring_bus >> 32) as u32);
+    virtio::registers::write32(common, virtio::common::QUEUE_DESC, ring_bus as u32);
+    virtio::registers::write32(common, virtio::common::QUEUE_DESC + 4, (ring_bus >> 32) as u32);
     let avail_bus = ring_bus + (queue.avail as usize - ring as usize) as u64;
-    common_write32(common, common::QUEUE_AVAIL, avail_bus as u32);
-    common_write32(common, common::QUEUE_AVAIL + 4, (avail_bus >> 32) as u32);
+    virtio::registers::write32(common, virtio::common::QUEUE_AVAIL, avail_bus as u32);
+    virtio::registers::write32(common, virtio::common::QUEUE_AVAIL + 4, (avail_bus >> 32) as u32);
     let used_bus = ring_bus + (queue.used as usize - ring as usize) as u64;
-    common_write32(common, common::QUEUE_USED, used_bus as u32);
-    common_write32(common, common::QUEUE_USED + 4, (used_bus >> 32) as u32);
+    virtio::registers::write32(common, virtio::common::QUEUE_USED, used_bus as u32);
+    virtio::registers::write32(common, virtio::common::QUEUE_USED + 4, (used_bus >> 32) as u32);
     core::arch::asm!("mfence", options(nostack));
-    common_write16(common, common::QUEUE_ENABLE, 1);
+    virtio::registers::write16(common, virtio::common::QUEUE_ENABLE, 1);
     Ok(())
 }
 
