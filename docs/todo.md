@@ -10,7 +10,7 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
-## Best against current (quote 179, restored 16:56 UTC on 11-16, updated 19:46)
+## Best against current (quote 179, restored 16:56 UTC on 11-16, updated 19:41)
 Standing direction: "One table records the best number each capability has ever reached against its current value, reviewed hourly, report-only." The table had stayed in `docs/tmp/capabilities.md` with C-era values since 11-15 (15 UTC audit, kind 4). The coordinator now keeps it here and updates it with each hourly report. The C-era column is the deleted C system's best (`docs/osdi/single-model-floor.md`, `docs/osdi/plan.md`). The Rust column is the current system's diagnostic job records. Each row is one of the ten numbers.
 
 | # | Number | Best ever (C system) | Now (Rust, diagnostic) | Missing piece |
