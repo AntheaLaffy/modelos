@@ -11,20 +11,20 @@ jobs cannot be enumerated from Git, so compatibility paths remain.
 | `.cargo` | active | `.cargo` | no external literal path found; 0 candidates | — |
 | `.github` | active | `.github` | no external literal path found; 0 candidates | — |
 | `LICENSES` | active | `LICENSES` | no external literal path found; 1 candidates | — |
-| `bench` | active | `bench` | no external literal path found; 17 candidates | — |
+| `bench` | active | `bench` | `eval/job.py`, `eval/native_request.py`, `eval/replay/replay.py`; 18 candidates | — |
 | `docs` | active | `docs` | `bench/scripts/sglang-06b.sh`, `bench/scripts/sglang-8b.sh`, `eval/guest.py`; 119 candidates | — |
-| `eval` | active | `eval` | no external literal path found; 20 candidates | — |
-| `eval/workers` | active | `eval/workers` | no external literal path found; 9 candidates | hold |
-| `kernel` | active | `kernel` | `eval/lifecycle.py`, `eval/native.py`, `eval/strata/capture.py`; 30 candidates | — |
-| `kernels` | active | `kernels` | no external literal path found; 33 candidates | — |
-| `kernels/capture/recording` | active | `kernels/capture/recording` | no external literal path found; 7 candidates | hold |
-| `models` | active | `models` | no external literal path found; 5 candidates | — |
-| `os` | active | `os` | no external literal path found; 18 candidates | — |
-| `os/server/text` | active | `os/server/text` | no external literal path found; 12 candidates | hold |
+| `eval` | active | `eval` | `bench/scripts/trtllm-06b.sh`, `modelos`, `tests/owner.py`; 21 candidates | — |
+| `eval/workers` | active | `eval/workers` | `tools/repo_inventory.py`; 10 candidates | hold |
+| `kernel` | active | `kernel` | `eval/lifecycle.py`, `eval/native.py`, `eval/strata/capture.py`; 29 candidates | — |
+| `kernels` | active | `kernels` | `eval/guest.py`, `eval/job.py`, `eval/native.py`; 45 candidates | — |
+| `kernels/capture/recording` | active | `kernels/capture/recording` | `eval/job.py`, `kernels/capture/offload/capture_frames.py`, `kernels/capture/offload/capture_program.py`; 9 candidates | hold |
+| `models` | active | `models` | `bench/scripts/sglang-06b.sh`, `bench/scripts/sglang-8b.sh`, `bench/scripts/sllm-guest-load.py`; 19 candidates | — |
+| `os` | active | `os` | `bench/scripts/strata-flash-capture.sh`, `eval/counters.py`, `eval/job.py`; 59 candidates | — |
+| `os/server/text` | active | `os/server/text` | `kernels/capture/environment/environment.py`, `os/platform/host_stubs.rs`, `os/platform/support.rs`; 16 candidates | hold |
 | `references` | active | `references` | no external literal path found; 3 candidates | — |
 | `results` | active | `results` | no external literal path found; 185 candidates | — |
 | `tests` | active | `tests` | `eval/job.py`, `os/engine/objects.rs`, `os/memory/state/mod.rs`; 10 candidates | — |
-| `tools` | active | `tools` | no external literal path found; 13 candidates | — |
+| `tools` | active | `tools` | `eval/job.py`, `eval/strata/oracle.py`, `eval/workers/prepare-offload.sh`; 15 candidates | — |
 
 Freeze marks a directory another lane may still call through a path it
 has not moved yet. Evidence directories inherit their lane's state;

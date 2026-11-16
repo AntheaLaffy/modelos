@@ -66,7 +66,10 @@ def main():
                     references[target].add(name)
         # Tokenize paths once, then visit ancestors rather than rescanning
         # hundreds of MB once for every directory.
-        for candidate in set(re.findall(r"(?:serve|docs|kernel|tests)(?:/[\w.+-]+)+", source)):
+        # The longer name first, or `kernel` swallows `kernels/...` and the
+        # directory's consumers vanish from the inventory.
+        for candidate in set(re.findall(
+                r"(?:serve|docs|kernels?|tests|os|models|bench|eval|tools)(?:/[\w.+-]+)+", source)):
             for parent in (Path(candidate), *Path(candidate).parents):
                 directory = str(parent)
                 if directory in directories and not name.startswith(directory + "/"):
