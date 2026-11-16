@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Real original routed CPU pairs through Flash Layer and ProductionKernels.
-use modelos_core::{
-    engine::{
+use modelos_core::{engine::{
         cpu::{Expert, Format, ProductionKernels},
         worker::CpuQueue,
-    },
-    models::flash::cpu_layer::{Binding, Placement},
-    step::{Device, Status, Step},
-};
+    },step::{Device, Status, Step}};
+use modelos_models::{flash::cpu_layer::{Binding, Placement}};
 use std::{
     alloc::{alloc_zeroed, dealloc, Layout},
     fs,
@@ -86,7 +83,7 @@ fn main() {
     let mut metadata = vec![0; word(56) as usize];
     image.seek(SeekFrom::Start(word(48))).unwrap();
     image.read_exact(&mut metadata).unwrap();
-    let model = modelos_core::models::flash::Model::parse(&metadata).unwrap();
+    let model = modelos_models::flash::Model::parse(&metadata).unwrap();
     let layer_id = number(11) as u32;
     let format = model.cpu_format(layer_id).unwrap();
     assert_eq!((format.input, format.hidden, format.gate_up, format.down),

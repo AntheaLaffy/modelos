@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use modelos_core::models::qwen3::native as native;
+use modelos_models::qwen3::native as native;
 use native::gemv::Gemv;
 fn config() -> Gemv {
     Gemv {

@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Full original modules and actual Rust allocation/MMU transactions. No
 //! physical alias/copy/init/device-completion or numerical qualification.
-use modelos_core::{
-    image::{MappedPart, NativeBinding, ProgramPayload},
-    memory,
-    image::modules::upload::{Layout, Modules},
-    models::qwen3::Model,
-};
+use modelos_core::{image::{MappedPart, NativeBinding, ProgramPayload},memory,image::modules::upload::{Layout, Modules}};
+use modelos_models::{qwen3::Model};
 #[path = "support/model_modules.rs"]
 mod model_modules;
 #[path = "support/gpu_program.rs"]

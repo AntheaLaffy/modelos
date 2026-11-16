@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Host decoder of the actual borrowed Image/model API. No C fixture, code
 //! generation, GPU work or model payload copy is involved.
-use modelos_core::{image,models::flash};
+use modelos_core::{image};
+use modelos_models::{flash};
 use std::{fs::File,io::{Read,Seek,SeekFrom}};
 fn quote(s:&str)->String {
     let mut out=String::from("\"");

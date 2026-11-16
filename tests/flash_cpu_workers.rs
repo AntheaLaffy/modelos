@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Host thread control for the same typed AP assignments, never a guest result.
 use super::{Aligned, Buffers};
-use modelos_core::{engine::{cpu::{dispatch::{self, Assignment}, Expert, Format}, CpuQueue},
-    models::flash::cpu_layer::Layer};
+use modelos_core::{engine::{cpu::{dispatch::{self, Assignment}, Expert, Format}, CpuQueue}};
+use modelos_models::{flash::cpu_layer::Layer};
 use std::{fs, path::Path};
 
 pub fn check(layer: &Layer<'_>, format: Format, input: &[f32], source: &[Buffers],

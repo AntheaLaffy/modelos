@@ -53,10 +53,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "modelos-models"
+version = "0.1.0"
+dependencies = [
+ "modelos-core",
+]
+
+[[package]]
 name = "modelos-role-runtime"
 version = "0.1.0"
 dependencies = [
  "modelos-core",
+ "modelos-models",
 ]
 
 [[package]]

@@ -331,7 +331,7 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         Ok(step)
     }
     /// Borrow the same immutable Work for owner-side fenced state publication.
-    pub(crate) fn batch(&self) -> &[Work] {
+    pub fn batch(&self) -> &[Work] {
         if self.owned_count == 0 {
             self.batch
         } else {

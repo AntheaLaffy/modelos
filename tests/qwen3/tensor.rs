@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use modelos_core::models::qwen3::native as native;
+use modelos_models::qwen3::native as native;
 use native::tensor::*;
 #[test]
 fn bf16_argmax_extents_and_unpublished_parameter_failures() {

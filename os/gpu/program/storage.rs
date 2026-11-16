@@ -22,7 +22,8 @@ pub struct Storage<'a> {
     /// that context's existing windows/local pool instead of rewriting it.
     pub initialize_context: bool,
 }
-pub(crate) fn overlap(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
+/// Detect overlap through either VA or two aliases of the same original Object.
+pub fn overlap(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
     let va = a.address() < b.address() + b.bytes() && b.address() < a.address() + a.bytes();
     let same = a.mapping().object() == b.mapping().object();
     let ao = a.address() - a.mapping().virtual_address();

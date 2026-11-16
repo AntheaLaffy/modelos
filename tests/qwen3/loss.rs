@@ -1,4 +1,4 @@
-use modelos_core::models::qwen3::native as native;
+use modelos_models::qwen3::native as native;
 use native::{loss::LossGradient,model::Role,Error};
 fn input() -> LossGradient {LossGradient{logits:0x10000000,labels:0x20000000,
     gradient:0x30000000,workspace:0x40000000}}

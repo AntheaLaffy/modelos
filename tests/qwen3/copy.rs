@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use modelos_core::models::qwen3::native as native;
+use modelos_models::qwen3::native as native;
 use native::{copy::*, Cubin, Error};
 fn config(rows: u32) -> CounterCopy {
     CounterCopy {

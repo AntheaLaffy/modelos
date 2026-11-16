@@ -5,7 +5,7 @@ mod kernel;
 pub use kernel::KernelBinding;
 mod storage;
 pub use storage::Storage;
-pub(crate) use storage::overlap;
+pub use storage::overlap;
 mod flag;
 pub use flag::CoherentFlag;
 mod sequence;

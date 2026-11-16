@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Actual 8B Image/modules -> original calls -> QMD chain -> Step/Channel.
 //! All GPU data/upload/MMU/releases are CPU-emulated; no GPU arithmetic claim.
-use modelos_core::{
-    gpu::{
+use modelos_core::{gpu::{
         self,
         channel::{Aliases, Channel, Pending},
         checkpoint::MappedRange,
@@ -10,10 +9,8 @@ use modelos_core::{
         execution::{Flight, GpuDevice, Key},
         launch::LocalStorage,
         page_tables::Mapping,
-    },
-    image::{modules::{Entry, Function, Registry}, MappedPart, NativeBinding, ProgramPayload},
-    memory,
-    models::qwen3::{
+    },image::{modules::{Entry, Function, Registry}, MappedPart, NativeBinding, ProgramPayload},memory,step::{Device, Status},Handle,Work};
+use modelos_models::{qwen3::{
         self,
         native::{
             self,
@@ -22,10 +19,7 @@ use modelos_core::{
             paged_ops as forward, greedy as output,
         },
         program::{Product, Storage},
-    },
-    step::{Device, Status},
-    Handle, Work,
-};
+    }};
 use std::cell::UnsafeCell;
 #[path = "support/model_modules.rs"]
 mod model_modules;
@@ -102,16 +96,16 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
             mapping: &rotary,
         },
     ];
-    let selected=modelos_core::models::activation::Qwen::bind(NativeBinding::new(d,&parts).unwrap()).unwrap();
+    let selected=modelos_models::activation::Qwen::bind(NativeBinding::new(d,&parts).unwrap()).unwrap();
     use modelos_core::model::activation::Factory;
-    let context_layout=modelos_core::models::activation::FACTORY.native_layout(&d).unwrap();
+    let context_layout=modelos_models::activation::FACTORY.native_layout(&d).unwrap();
     assert!(context_layout.align()<=std::mem::align_of::<u64>());
     let mut context_words=vec![0xa5a5_a5a5_a5a5_a5a5u64;context_layout.size().div_ceil(8)];
     let context_bytes=unsafe{std::slice::from_raw_parts_mut(context_words.as_mut_ptr().cast::<u8>(),context_layout.size())};
-    assert!(unsafe{modelos_core::models::activation::FACTORY.bind_native(
+    assert!(unsafe{modelos_models::activation::FACTORY.bind_native(
         NativeBinding::new(d,&parts).unwrap(),&mut context_bytes[..context_layout.size()-1])}.is_err());
     assert!(context_bytes.iter().all(|b|*b==0xa5));
-    let os_model=unsafe{modelos_core::models::activation::FACTORY.bind_native(
+    let os_model=unsafe{modelos_models::activation::FACTORY.bind_native(
         NativeBinding::new(d,&parts).unwrap(),context_bytes)}.unwrap();
     let model=selected.model();
     let facts = model.facts();
@@ -596,7 +590,7 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
         .unwrap()
     };
     let input_arena_layout =
-        modelos_core::models::qwen3::execution::InputsLayout::new(facts.sequence, facts.batch as usize)
+        modelos_models::qwen3::execution::InputsLayout::new(facts.sequence, facts.batch as usize)
             .unwrap();
     let prompt_bytes = input_arena_layout.bytes;
     let prompt_map = owner.map_in(memory::Tier::Ram, 0xc000000000, prompt_bytes as u64);
@@ -620,7 +614,7 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
     .unwrap())};
 
     let paged_layout =
-        modelos_core::models::qwen3::execution::PagedInputLayout::capacity(
+        modelos_models::qwen3::execution::PagedInputLayout::capacity(
             facts.rows, facts.batch, facts.layers as usize).unwrap();
     let paged_map = owner.map_in(memory::Tier::Ram, 0xd000000000, paged_layout.bytes as u64);
     let mut paged_words = vec![0u64; paged_layout.bytes.div_ceil(8)];
@@ -641,7 +635,7 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
         std::slice::from_raw_parts(paged_words.as_mut_ptr().cast::<UnsafeCell<u8>>(),paged_layout.bytes),
         &kv_map,
     )}.unwrap();
-    let modelos_core::models::activation::Metadata::Qwen3Paged(paged_inputs)=&metadata
+    let modelos_models::activation::Metadata::Qwen3Paged(paged_inputs)=&metadata
         else{panic!("paged Image selected native metadata")};
     retained.push(&paged_map);
     let reject = matches!(shape, Shape::Decode { .. } | Shape::ChunkedPrefill { .. });
@@ -650,7 +644,7 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
     let mut layer_words = vec![0xa5a5a5a5a5a5a5a5u64; paged_layout.bytes.div_ceil(8)];
     let mut missing_words = layer_words.clone();
     let layer_inputs = unsafe {
-        modelos_core::models::qwen3::execution::PagedInputs::after_mapping(
+        modelos_models::qwen3::execution::PagedInputs::after_mapping(
             MappedRange::new(&layer_map, 0, paged_layout.bytes as u64).unwrap(),
             &mut layer_words,
             shape,
@@ -660,7 +654,7 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
     }
     .unwrap();
     let missing_inputs = unsafe {
-        modelos_core::models::qwen3::execution::PagedInputs::after_mapping(
+        modelos_models::qwen3::execution::PagedInputs::after_mapping(
             MappedRange::new(&missing_map, 0, paged_layout.bytes as u64).unwrap(),
             &mut missing_words,
             shape,
@@ -741,14 +735,14 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
     }
     .ok()
     .unwrap())).binding().unwrap()};
-    let round = modelos_core::models::qwen3::execution::Round {
+    let round = modelos_models::qwen3::execution::Round {
         phase: if matches!(shape, Shape::Decode { .. }) {
             modelos_core::Phase::Decode
         } else {
             modelos_core::Phase::Prefill
         },
         work: &work,
-        plan: modelos_core::models::qwen3::execution::Plan::Paged {
+        plan: modelos_models::qwen3::execution::Plan::Paged {
             forward: &forward,
             greedy: sample.then_some(&output),
             packed: packed.then_some(count),
@@ -758,8 +752,8 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
     let rejected: Vec<_> = if reject {
         [&layer_inputs, &missing_inputs]
             .into_iter()
-            .map(|inputs| modelos_core::models::qwen3::execution::Round {
-                plan: modelos_core::models::qwen3::execution::Plan::Paged {
+            .map(|inputs| modelos_models::qwen3::execution::Round {
+                plan: modelos_models::qwen3::execution::Plan::Paged {
                     forward: &forward,
                     greedy: sample.then_some(&output),
                     packed: packed.then_some(count),

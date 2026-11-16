@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Header/directory-only host decoder of the sole public Image implementation.
-use modelos_core::{image::NativeHeader,models::qwen3};
+use modelos_core::{image::NativeHeader};
+use modelos_models::{qwen3};
 use std::{fs::File,io::{Read,Seek,SeekFrom}};
 fn decode()->Result<(),Box<dyn std::error::Error>> {
     let mut args=std::env::args().skip(1);let path=args.next().ok_or("missing Image")?;

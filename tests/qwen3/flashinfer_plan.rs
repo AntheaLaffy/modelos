@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Compare owner CPU partition choices with the original independent C++
 //! scheduler functions. No CUDA context, GPU launch or model claim is made.
-use modelos_core::models::qwen3::native as native;
+use modelos_models::qwen3::native as native;
 use native::{flashinfer_plan::*, Error};
 use std::{
     fs,

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! The actual Flash slot schema + real Object/lease/PTE owners. CPU fences only.
-use modelos_core::{image::{BankObject,BankBinding},models::flash,
-    gpu::page_tables::{Hardware,Mapping,PageTables,Quiescent},memory::{self,
+use modelos_core::{image::{BankObject,BankBinding},gpu::page_tables::{Hardware,Mapping,PageTables,Quiescent},memory::{self,
     ObjectMemory,Kind,Tier,Location,Range,state::Region}};
+use modelos_models::{flash};
 use std::{collections::BTreeMap,fs::File,io::{Read,Seek,SeekFrom}};
 fn current()->Vec<u8>{
     let mut f=File::open("/workspaces/core/mtp-build/model-disks/flash-parts.raw").unwrap();let mut h=[0;512];f.read_exact(&mut h).unwrap();

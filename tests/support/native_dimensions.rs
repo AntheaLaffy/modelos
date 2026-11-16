@@ -1,4 +1,4 @@
 // SPDX-License-Identifier: MIT
-pub fn original()->modelos_core::models::qwen3::native::linear::Dimensions {
-    modelos_core::models::qwen3::native::linear::Dimensions{hidden:4096,query:4096,kv:1024,intermediate:12288,vocabulary:151936}
+pub fn original()->modelos_models::qwen3::native::linear::Dimensions {
+    modelos_models::qwen3::native::linear::Dimensions{hidden:4096,query:4096,kv:1024,intermediate:12288,vocabulary:151936}
 }

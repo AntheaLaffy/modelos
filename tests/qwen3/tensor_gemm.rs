@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use modelos_core::models::qwen3::native as native;
+use modelos_models::qwen3::native as native;
 use native::tensor_gemm::{Kind, TensorGemm};
 fn at(p: &[u8], i: usize) -> u32 {
     u32::from_le_bytes(p[i..i + 4].try_into().unwrap())

@@ -72,12 +72,17 @@ def main():
             if args.build:
                 with (args.output / 'build.log').open('w') as log:
                     run(['python3', 'kernels/capture/cpu.py'], log, 480).check_returncode()
-                    run(['cargo', 'build', '--offline', '--manifest-path', 'os/Cargo.toml', '--lib'], log, 180).check_returncode()
+                    # Refresh both canonical root rlibs used by this original
+                    # host control; a dependency build alone leaves core's root
+                    # rlib stale even though Cargo updated its hashed dependency.
+                    for manifest in ['os/Cargo.toml','models/Cargo.toml']:
+                        run(['cargo', 'build', '--offline', '--manifest-path', manifest, '--lib'], log, 180).check_returncode()
                     binary = Path(cohort[0][0])
                     binary.parent.mkdir(parents=True, exist_ok=True)
                     run(['rustc', '--edition=2021', '-Copt-level=2', '-Crelocation-model=static',
                         '-Clink-arg=-no-pie', '--extern',
                         'modelos_core=' + str(paths['build'] / 'cargo/debug/libmodelos_core.rlib'),
+                        '--extern', 'modelos_models=' + str(paths['build'] / 'cargo/debug/libmodelos_models.rlib'),
                         '-Ldependency=' + str(paths['build'] / 'cargo/debug/deps'),
                         '-Clink-arg=' + str(paths['build'] / 'offload/cpu-production/production.o'),
                         'tests/flash_cpu_layer.rs', '-o', str(binary)], log, 180).check_returncode()

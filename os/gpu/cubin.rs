@@ -20,7 +20,8 @@ fn u64at(b: &[u8], o: usize) -> Result<u64> {
 fn usizeat(b: &[u8], o: usize) -> Result<usize> {
     usize::try_from(u64at(b, o)?).map_err(|_| Error::Bounds)
 }
-pub(crate) fn align(n: usize, a: usize) -> Result<usize> {
+/// Checked power-of-two alignment for Program image and parameter layouts.
+pub fn align(n: usize, a: usize) -> Result<usize> {
     if !a.is_power_of_two() {
         return Err(Error::Invalid);
     }

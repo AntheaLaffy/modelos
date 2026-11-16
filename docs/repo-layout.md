@@ -10,7 +10,7 @@ and the one interface it presents to the rest of the tree.
 |---|---|---|
 | `os/lib.rs` | flash | The crate: `Image`, `Instance`, `Envelope`, `memory`, `gpu` |
 | `os/engine` | flash | `Step`, `Op`, `Device`, `Worker`, `owner_loop::pass_once`, `boot_stages::Owner` |
-| `os/models/qwen3/execution` | codex | `Binding`, `Round`, `Plan`: the model-compiler seam |
+| `models/src/qwen3/execution` | codex | `Binding`, `Round`, `Plan`: the model-compiler seam |
 | `os/server` | flash | HTTP/SSE framing, body decode, admission |
 | `os/platform` | flash | `boot::Stage`, `entry::start_kernel`, `envelope`, `processor`, `wait`, `mmio` |
 | `os/image` | codex | `Image`, `Envelope`, `NativeHeader`, `BootCatalogue`, `ModelSource` |
@@ -26,8 +26,8 @@ and the one interface it presents to the rest of the tree.
 
 | Directory | Owner | Public interface |
 |---|---|---|
-| `os/models/` | flash | `Model` per family: `activation`, `parse`, `bind_slot`, builders; the Rust half of `models/` |
-| `models/` | codex | The Python half: `catalog` (one TOML per model, its Image key and geometry) and the builders `kernels/capture` imports |
+| `models/src/` | codex | `activation::FACTORY` implements the OS model traits; per-family tensor views and Program builders |
+| `models/` | codex | Python inputs beside the Rust crate: `catalog` (one TOML per model, its Image key and geometry) and the builders `kernels/capture` imports |
 | `kernel/role` | flash | The `staticlib` the kernel image links (`start_kernel`) |
 | `kernel/configs` | codex | The one generated Linux configuration |
 | `kernels/capture` | codex | The capture root: the one offline input producer |

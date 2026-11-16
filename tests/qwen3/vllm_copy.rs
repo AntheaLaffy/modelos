@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use modelos_core::models::qwen3::native as native;
+use modelos_models::qwen3::native as native;
 use native::{group_copy::*, Cubin, Error};
 fn word(p: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(p[at..at + 4].try_into().unwrap())

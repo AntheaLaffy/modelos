@@ -2,14 +2,11 @@
 //! Original native causal payload over actual Memory/Mapping owners. No GPU
 //! arithmetic, payload initialization or physical MMU evidence. KV reservations
 //! and parent Object pins are the actual sole Memory implementation.
-use modelos_core::{
-    memory::{
+use modelos_core::{memory::{
         self,
         state::kv::{KvPool, KvReservation},
-    },
-    models::qwen3::native::metadata::{KvAssignment, Layout, Metadata},
-    Handle, Work,
-};
+    },Handle,Work};
+use modelos_models::{qwen3::native::metadata::{KvAssignment, Layout, Metadata}};
 #[path = "support/gpu_program.rs"]
 mod support;
 fn work(slot: u32, request: u32, position: u32, count: u32) -> Work {

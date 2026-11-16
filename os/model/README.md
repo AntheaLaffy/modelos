@@ -15,7 +15,8 @@ Dependencies are the shared Image, Memory, Work, Version, Step and GPU ports.
 There is no architecture import, allocator, global factory table, transport or
 additional execution loop here.
 
-Run the existing `qwen_native_program` and `qwen_program` CPU suites using the
+Run the existing `qwen_native_program` and `qwen_program` CPU suites via
+`models/Cargo.toml`, using the
 canonical Cargo target. Their real model adapters cover retained context,
 refusals, owned prompts, compile/post/cancel/Commit with emulated devices.
 Real inference requires the unified `modelos test boot` request.

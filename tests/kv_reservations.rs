@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Real ObjectMemory/range/pin and canonical Commit lifecycle; device data and
 //! fences are simulated. No physical KV, COW sharing, GPU or serving evidence.
-use modelos_core::{
-    engine::{CpuKernels, CpuQueue},
-    memory::{state::kv::KvPool, Error, ObjectMemory, Range, Tier},
-    resources::Handle,
-    step::{Device, Node, Op, Producer, Release, Rows, Status, Step},
-};
+use modelos_core::{engine::{CpuKernels, CpuQueue},memory::{state::kv::KvPool, Error, ObjectMemory, Range, Tier},resources::Handle,step::{Device, Node, Op, Producer, Release, Rows, Status, Step}};
 fn memory() -> ObjectMemory<16, 32> {
     let mut m = ObjectMemory::new(71);
     for tier in [Tier::Ram, Tier::Vram] {
@@ -117,7 +112,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     assert_eq!(step.status(), Status::Running);
     assert_eq!(r.version(), initial);
     assert_eq!(
-        unsafe { modelos_core::models::qwen3::execution::commit_kv_for_step(&step, &r, &[10, 11, 12], 2) },
+        unsafe { modelos_models::qwen3::execution::commit_kv_for_step(&step, &r, &[10, 11, 12], 2) },
         Err(modelos_core::Error::State)
     );
     assert_eq!(r.version(), initial);
@@ -136,7 +131,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     );
     assert_eq!(r.version(), initial);
     assert_eq!(r.writer(), Some(81));
-    unsafe { modelos_core::models::qwen3::execution::commit_kv_for_step(&step, &r, &[10, 11, 12], 2) }
+    unsafe { modelos_models::qwen3::execution::commit_kv_for_step(&step, &r, &[10, 11, 12], 2) }
         .unwrap();
     assert_eq!((r.version().position, r.version().history), (2, [10, 11]));
     assert_eq!(r.begin_write(82, 3, 1), Err(Error::Stale));
@@ -159,7 +154,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     assert_eq!(cancelled.post_ready(&mut [&mut device]), Ok(1));
     cancelled.cancel();
     assert_eq!(
-        unsafe { modelos_core::models::qwen3::execution::abort_kv_for_step(&cancelled, &r) },
+        unsafe { modelos_models::qwen3::execution::abort_kv_for_step(&cancelled, &r) },
         Err(modelos_core::Error::State)
     );
     assert_eq!(r.version(), before);
@@ -170,10 +165,10 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
         .unwrap();
     assert_eq!(cancelled.status(), Status::Cancelled);
     assert_eq!(
-        unsafe { modelos_core::models::qwen3::execution::commit_kv_for_step(&cancelled, &r, &[12, 13], 2) },
+        unsafe { modelos_models::qwen3::execution::commit_kv_for_step(&cancelled, &r, &[12, 13], 2) },
         Err(modelos_core::Error::State)
     );
-    unsafe { modelos_core::models::qwen3::execution::abort_kv_for_step(&cancelled, &r) }.unwrap();
+    unsafe { modelos_models::qwen3::execution::abort_kv_for_step(&cancelled, &r) }.unwrap();
     assert_eq!(r.version(), before);
     assert_eq!(unsafe { r.abort_after_fence(83) }, Err(Error::Stale));
     pool.release(&mut m, r).ok().unwrap();
@@ -226,10 +221,8 @@ fn dynamic_257_real_request_pins_use_the_existing_broker_capacity() {
 mod support;
 #[test]
 fn model_borrows_real_memory_reservation_and_rejects_pending_or_stale_position() {
-    use modelos_core::{
-        models::qwen3::native::metadata::{KvAssignment, Layout, Metadata},
-        Work,
-    };
+    use modelos_models::{qwen3::native::metadata::{KvAssignment, Layout, Metadata}};
+use modelos_core::{Work};
     let mut owner = support::Owner::new();
     let mut pool =
         KvPool::<4>::allocate(&mut owner.memory, Tier::Vram, 4096, 4096, 32, 16).unwrap();

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use modelos_core::models::qwen3::native as native;
+use modelos_models::qwen3::native as native;
 use native::{model::*, Cubin, Error};
 fn forward(rows: u32, outputs: u32, splits: u32) -> Forward<'static> {
     let mut p = 0x4200000000;

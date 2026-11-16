@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: MIT
+//! Qwen implementation of the OS runtime port in caller-retained storage.
+//! These states own the original binding/device/compiler, never another Step
+//! loop. Moving an OS handle does not move this model-owned argument frame.
+use super::{Binding, Native, Round};
+use modelos_core::{gpu::execution::GpuDevice,memory::state::Version,model::runtime::{self, ProgramInfo, Runtime},step::{Node, Step},ActivationStep,Error,Image,Phase,Result,Work};
+
+/// The schema of copied immutable Qwen round arguments across the OS port.
+pub struct RoundType;
+impl runtime::RoundSchema for RoundType {
+    type Data<'a> = Round<'a>;
+}
+impl<'a> Round<'a> {
+    /// Borrow this typed data only for the queue call; the model copies the
+    /// original value and retains its operand lifetimes until Step drainage.
+    pub fn borrowed<'r>(&'r self) -> runtime::Round<'r, 'a> {
+        runtime::Round::borrow::<RoundType>(self)
+    }
+}
+enum State<'a> {
+    Binding(Binding<'a>),
+    Native(Native<'a>),
+    Moving,
+}
+/// Exact model-owned storage requirement, included in the charged argument
+/// frame at activation. No allocator, global table or fixed capacity is added.
+pub struct RuntimeSlot<'a> {
+    activation_id: u64,
+    state: State<'a>,
+}
+impl<'a> RuntimeSlot<'a> {
+    pub fn new(binding: Binding<'a>) -> Self {
+        Self {
+            activation_id: binding.activation_id(),
+            state: State::Binding(binding),
+        }
+    }
+    /// Borrow only an initial/refused binding; a loaded owner cannot be rebound.
+    pub fn binding(&'a mut self) -> Result<runtime::Binding<'a>> {
+        if !matches!(self.state, State::Binding(_)) {
+            return Err(Error::State);
+        }
+        runtime::Binding::after_retention(self)
+    }
+    fn native(&self) -> &Native<'a> {
+        match &self.state {
+            State::Native(n) => n,
+            _ => panic!("loaded model handle"),
+        }
+    }
+    fn native_mut(&mut self) -> &mut Native<'a> {
+        match &mut self.state {
+            State::Native(n) => n,
+            _ => panic!("loaded model handle"),
+        }
+    }
+}
+impl<'a> Runtime<'a> for RuntimeSlot<'a> {
+    fn activation_id(&self) -> u64 {
+        self.activation_id
+    }
+    fn load(&mut self, image: &Image) -> Result<()> {
+        let state = core::mem::replace(&mut self.state, State::Moving);
+        match state {
+            State::Binding(b) => match b.load(image) {
+                Ok(n) => {
+                    self.state = State::Native(n);
+                    Ok(())
+                }
+                Err((e, b)) => {
+                    self.state = State::Binding(b);
+                    Err(e)
+                }
+            },
+            other => {
+                self.state = other;
+                Err(Error::State)
+            }
+        }
+    }
+    fn retain_binding(&mut self, activation_id: u64) {
+        let state = core::mem::replace(&mut self.state, State::Moving);
+        self.state = match state {
+            State::Native(n) => State::Binding(n.into_binding(activation_id)),
+            other => other,
+        };
+        self.activation_id = activation_id;
+    }
+    fn queue_id(&self) -> u32 {
+        self.native().queue_id
+    }
+    fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
+        &mut self.native_mut().device
+    }
+    unsafe fn queue(&mut self, round: runtime::Round<'_, 'a>) -> Result<()> {
+        let data = round.get::<RoundType>().ok_or(Error::Invalid)?;
+        self.native_mut().queue(*data)
+    }
+    fn validate_image(&self, i: &Image) -> Result<()> {
+        self.native().validate_image(i)
+    }
+    fn reserve(&mut self, w: Work, p: &[u32], b: u32) -> Result<()> {
+        self.native_mut().reserve(w, p, b)
+    }
+    fn prompt(&self, w: Work) -> Result<&[u32]> {
+        self.native().prompt(w)
+    }
+    fn release(&mut self, w: Work) -> Result<()> {
+        self.native_mut().release(w)
+    }
+    fn normalize(&self, b: &mut [Work], q: u32) -> Result<()> {
+        self.native().normalize(b, q)
+    }
+    fn mixed(&self) -> bool {
+        self.native().mixed()
+    }
+    fn prepare(&mut self, p: Phase, b: &'a [Work], s: u64) -> Result<Node<'static>> {
+        self.native_mut().prepare(p, b, s)
+    }
+    fn retire(&mut self, s: &Step<'_, 1>, o: &mut [u32], p: bool) -> Result<()> {
+        self.native_mut().retire(s, o, p)
+    }
+    unsafe fn restore(&self, w: Work, v: &Version, s: &dyn ActivationStep) -> Result<()> {
+        self.native().restore(w, v, s)
+    }
+    fn version(&self, w: Work) -> Result<Version> {
+        self.native().version(w)
+    }
+    fn info(&self) -> Option<ProgramInfo> {
+        self.native().info()
+    }
+    fn descriptors(&self) -> Option<&[u8]> {
+        self.native().descriptors()
+    }
+    fn is_idle(&self) -> bool {
+        self.native().is_idle()
+    }
+}

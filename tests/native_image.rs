@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Current immutable Images and real ObjectMemory/PTE mapping ownership.
 //! Hardware completion is emulated; no tensor payload or GPU work is read.
-use modelos_core::{image,models::qwen3,memory,
-    gpu::page_tables::{Hardware,Mapping,PageTables,Quiescent}};
+use modelos_core::{image,memory,gpu::page_tables::{Hardware,Mapping,PageTables,Quiescent}};
+use modelos_models::{qwen3};
 use image::{NativeHeader,NativeBinding,MappedPart,FileRange};
 use memory::{Error,Kind,Location,ObjectMemory,Range,Tier};
 use std::{collections::BTreeMap,fs::File,io::{Read,Seek,SeekFrom}};
@@ -66,7 +66,7 @@ fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
             assert_eq!((model.facts().hidden,model.facts().layers),(hidden,layers));
             // The actual selected Image, not an engine-name table, controls
             // token/context admission in the original paged metadata builder.
-            use modelos_core::models::qwen3::native::{paged_attention::Shape,paged_metadata::{Layout,Sequence}};
+            use modelos_models::qwen3::native::{paged_attention::Shape,paged_metadata::{Layout,Sequence}};
             let pages=[0];let sequences=[Sequence{token_id:model.facts().vocab-1,length:1,pages:&pages}];
             let metadata=model.paged_metadata(Shape::Decode{sequences:1},1,&sequences,&[]);
             assert_eq!((metadata.vocabulary,metadata.context),(model.facts().vocab,model.facts().sequence));

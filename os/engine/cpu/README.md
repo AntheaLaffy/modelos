@@ -32,7 +32,7 @@ completion. Role-core initialization enables vector state once. The backend
 performs no allocation or task/FPU transition. It has no raw command decoder
 or diagnostic-only callable entry.
 
-`os/models/flash/cpu_layer.rs` derives formats from the admitted Image, validates
+`models/src/flash/cpu_layer.rs` derives formats from the admitted Image, validates
 routing and current placement, and emits CPU nodes for the existing owner
 Step. Its typed `Layer::run` is the serial owner form over the same queue.
 The same three-window original final-layer cohort passes all 53,760 CPU

@@ -10,6 +10,6 @@ The public build is `./modelos build`, preceded by `--dry-run`, with every outpu
 under `/workspaces/core/mtp-build`. `--runtime-only` constructs the archive and
 does not qualify a Linux link or boot. The receipt records actual source/diff.
 
-Dependencies are the OS and model implementations. GPU/model integration tests
+Dependencies are `modelos-core` and `modelos-models`. GPU/model integration tests
 live in `tests/`; real serving uses the unified boot job. A freestanding compile
 or archive does not prove physical device execution or model arithmetic.

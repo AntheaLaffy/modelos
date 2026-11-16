@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! One runtime crate owns Image, memory, execution, model adapters and GPU state.
+//! OS mechanisms own Image, memory, execution and GPU state. Model semantics
+//! implement the public model interfaces from their own crate.
 #![no_std]
 pub mod image;
 pub mod resources;
@@ -24,7 +25,6 @@ pub mod net;
 pub mod pci;
 pub mod server;
 pub mod platform;
-pub mod models;
 /// Architecture interfaces consumed by the OS and implemented by models.
 pub mod model;
 pub mod gpu;

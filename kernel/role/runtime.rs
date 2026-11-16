@@ -7,5 +7,5 @@
 /// Called once on the boot core with the original physical boot parameters.
 #[no_mangle]
 pub unsafe extern "C" fn start_kernel(params: u64) -> ! {
-    modelos_core::platform::entry::start_kernel(params, &modelos_core::models::activation::FACTORY)
+    modelos_core::platform::entry::start_kernel(params, &modelos_models::activation::FACTORY)
 }

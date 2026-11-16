@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use modelos_core::models::qwen3::native as native;
+use modelos_models::qwen3::native as native;
 use native::{
     paged_kernels::FlashKvCache,
     paged_attention::{Attention, Buffers, Shape},

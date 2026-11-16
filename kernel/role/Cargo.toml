@@ -8,6 +8,7 @@ path = "runtime.rs"
 crate-type = ["staticlib"]
 [dependencies]
 modelos-core = { path = "../../os", features = ["kernel"] }
+modelos-models = { path = "../../models", features = ["kernel"] }
 [profile.release]
 opt-level = 2
 panic = "abort"

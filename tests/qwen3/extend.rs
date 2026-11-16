@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use modelos_core::models::qwen3::native as native;
+use modelos_models::qwen3::native as native;
 use native::{extend::ExtendAttention, Error};
 fn config() -> ExtendAttention {
     ExtendAttention {

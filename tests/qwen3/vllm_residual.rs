@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // CPU metadata/argument checks only; no GPU execution or source compilation.
-use modelos_core::models::qwen3::native as native;
+use modelos_models::qwen3::native as native;
 use native::{residual_norm::*, Cubin, Error};
 
 const VARIANTS:[Variant;4]=[Variant::Separate512,Variant::Separate256,Variant::Final512,Variant::Final256];

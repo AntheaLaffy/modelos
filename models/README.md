@@ -1,33 +1,21 @@
-# models
+# Model implementations and inputs
 
-The Python half of the model adapters. `kernels/capture` imports
-`models.flash...` and `models.qwen3...` from the repository root to build and
-check an Image; the Rust adapters that consume that Image's records are in
-`os/models/`.
+The Rust crate `modelos-models` lives in `src/`. It implements OS model traits
+and builds Programs from admitted Image facts and original tensor/code views.
+The executable supplies `activation::FACTORY` to the OS entry; the OS does not
+import architectures. Image owns allocation and initialization fences, and the
+original Instance owns scheduling, device submission and canonical Commit.
 
-## What it is
+The public Rust interface is the factory plus `qwen3` and `flash` builders.
+Dependencies point from this crate to `modelos-core`. See [src](src/README.md)
+for the current execution boundary and unqualified features.
 
-- `flash/` - the Flash Image builders: programs, weights, state, tiers, the
-  Live records and the prompt encoder.
-- `qwen3/` - the Qwen3 Image producer: tensor layout, copy ranges, groups.
-- `catalog/` - one TOML per model, naming its Image key and geometry.
+The Python namespace remains `models.flash` and `models.qwen3`, beside the
+unchanged `catalog/` inputs. Capture tools use their `prepare`/`encode`/`metadata`
+interfaces. Cargo's `src/` layout avoids a Python module-name collision; no
+compatibility copy, forwarding Rust module or duplicate input package exists.
 
-No `.rs` file lives here. `706b982b` moved all sixty to `os/models/`, because
-this directory is a Python package resolved from the repository root.
-
-## Public interface
-
-`models.flash.{programs,weights,state,tier,live,prompt}` and
-`models.qwen3.producer`, each with the `prepare`/`encode`/`metadata` entries
-`kernels/capture` calls.
-
-## Depends on
-
-The selected Image's records and the checkpoints outside the checkout. Nothing
-under `os/`; the direction is one way, `os/models/` -> here by reading the
-same catalogs.
-
-## Test
-
-`./modelos test unit`, and `tests/test_flash_prompt.py`,
-`tests/test_vllm_image.py`, `models/qwen3/test_producer.py`.
+Run `cargo test --manifest-path models/Cargo.toml` with the canonical
+`/workspaces/core/mtp-build/cargo` target. Python input checks run through
+`./modelos test unit`. CPU command/schema tests emulate device math and fences;
+only the retained unified boot request receipts qualify actual GPU inference.

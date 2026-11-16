@@ -1,4 +1,4 @@
-use modelos_core::models::qwen3::native as native;
+use modelos_models::qwen3::native as native;
 // SPDX-License-Identifier: MIT
 use native::{paged_kernels::*, Cubin, Error};
 

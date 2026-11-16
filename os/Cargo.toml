@@ -19,57 +19,9 @@ unit-features = ["role-block"]
 name = "training_job"
 path = "../tests/core/training_job.rs"
 
-[[example]]
-name = "flash-image-decoder"
-path = "../tests/flash_image.rs"
-
-[[test]]
-name = "native_image"
-path = "../tests/native_image.rs"
-
-[[example]]
-name = "native-image-decoder"
-path = "../tests/native_decode.rs"
-
 [[test]]
 name = "gpu_execution"
 path = "../tests/gpu_execution.rs"
-
-[[test]]
-name = "flash_binding"
-path = "../tests/flash_binding.rs"
-
-[[test]]
-name = "qwen3"
-path = "../tests/qwen3.rs"
-
-[[test]]
-name = "gpu_vllm"
-path = "../tests/gpu_vllm.rs"
-
-[[test]]
-name = "vllm_linear_profile"
-path = "../tests/vllm_linear_profile.rs"
-
-[[test]]
-name = "vllm_linears"
-path = "../tests/vllm_linears.rs"
-
-[[test]]
-name = "vllm_prefill128"
-path = "../tests/vllm_prefill128.rs"
-
-[[test]]
-name = "vllm_embedding"
-path = "../tests/vllm_embedding.rs"
-
-[[test]]
-name = "vllm_forward"
-path = "../tests/vllm_forward.rs"
-
-[[test]]
-name = "vllm_output"
-path = "../tests/vllm_output.rs"
 
 [[test]]
 name = "gpu_access"
@@ -96,44 +48,12 @@ name = "boot-catalogue-decoder"
 path = "../tests/boot_catalogue.rs"
 
 [[test]]
-name = "qwen_program"
-path = "../tests/qwen_program.rs"
-
-[[test]]
-name = "qwen_native_program"
-path = "../tests/qwen_native_program.rs"
-
-[[test]]
-name = "flash_program"
-path = "../tests/flash_program.rs"
-
-[[test]]
-name = "flash_linear"
-path = "../tests/flash_linear.rs"
-
-[[test]]
-name = "flash_mmq"
-path = "../tests/flash_mmq.rs"
-
-[[test]]
 name = "gpu_rendezvous"
 path = "../tests/gpu_rendezvous.rs"
 
 [[test]]
 name = "image_sources"
 path = "../tests/image_sources.rs"
-
-[[test]]
-name = "qwen_metadata"
-path = "../tests/qwen_metadata.rs"
-
-[[test]]
-name = "kv_reservations"
-path = "../tests/kv_reservations.rs"
-
-[[test]]
-name = "qwen_module_activation"
-path = "../tests/qwen_module_activation.rs"
 
 [[test]]
 name = "gpu_native_handoff"

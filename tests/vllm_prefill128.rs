@@ -1,4 +1,4 @@
-use modelos_core::models::qwen3::native as native;
+use modelos_models::qwen3::native as native;
 #[path="support/native_dimensions.rs"]
 mod dimensions;
 // SPDX-License-Identifier: MIT

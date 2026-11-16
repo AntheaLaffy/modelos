@@ -1,4 +1,4 @@
-use modelos_core::models::qwen3::native as native;
+use modelos_models::qwen3::native as native;
 use native::paged_attention::{Attention,Buffers,Entry,Shape};
 use native::paged_metadata::{Layout,Metadata,Sequence};
 fn word(p:&[u8],at:u32)->u32{u32::from_le_bytes(p[at as usize..at as usize+4].try_into().unwrap())}

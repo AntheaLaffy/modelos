@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: MIT
+//! Flash architecture metadata. Device modules are opaque original bytes.
+pub mod decision;
+mod prompt;
+pub use prompt::{Prompt, PromptEntry, PromptMmq, PromptModule};
+/// The layer kinds a prompt pass places, and one layer's identity.
+pub mod prompt_step;
+pub use prompt_step::{Layer, Stage};
+
+mod weights;
+pub use weights::{
+    Block as WeightBlock, Geometry as WeightGeometry, Rotary, StateOperands, Weight, WeightSource,
+    Weights,
+};
+
+fn record<T: Copy>(data: &[u8], at: u64) -> Result<T, i32> {
+    let at = usize::try_from(at).map_err(|_| -22)?;
+    let end = at.checked_add(core::mem::size_of::<T>()).ok_or(-22)?;
+    let bytes = data.get(at..end).ok_or(-22)?;
+    Ok(unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast()) })
+}
+
+mod live;
+pub use live::{Draft, Live, Plan, Residency, Role};
+mod slots;
+mod tier;
+pub use tier::{ExpertPart,Experts, Format, Initial};
+
+/// Checked immutable architecture input, retained through Instance retirement.
+/// Constructing it acquires no resources and publishes no initialized state.
+pub struct Model<'a> {
+    image: modelos_core::image::Directory<'a>,
+    prompt: Prompt<'a>,
+    live: Live,
+    experts: Experts<'a>,
+    slot_data: &'a [u8],
+    sources: modelos_core::image::Sources<'a>,
+}
+impl<'a> Model<'a> {
+    pub fn parse(data: &'a [u8]) -> Result<Self, i32> {
+        use modelos_core::image::{Directory, Part};
+        let image = Directory::parse(data)?;
+        let prompt = Prompt::parse(image.part(Part::Prompt)?.ok_or(-22)?)?;
+        let slot_data = image.part(Part::Live)?.ok_or(-22)?;
+        let live = live::parse(slot_data)?;
+        let experts = Experts::parse(image.part(Part::Experts)?.ok_or(-22)?)?;
+        let g = prompt.weights().geometry()?;
+        if g.layers != experts.layers()
+            || g.layers != live.residency.layers
+            || g.experts != experts.experts()
+            || g.experts != live.residency.experts
+            || g.top_k != live.top_k
+        {
+            return Err(-22);
+        }
+        let sources=modelos_core::image::Sources::parse(image.part(Part::Catalogue)?.ok_or(-22)?)?;
+        if sources.logical_bytes()!=image.tensors.pack_bytes() {return Err(-22);}
+        for i in 0..sources.object_count() {
+            let object=sources.object(i)?;
+            if object.kind==1 {
+                let block=(0..prompt.weights().blocks()).map(|i|prompt.weights().block(i))
+                    .find(|b|b.as_ref().is_ok_and(|b|b.kind==object.dtype)).ok_or(-22)??;
+                object.validate_tensor(block.elements,block.bytes)?;
+            }
+        }
+        Ok(Self {
+            sources,
+            image,
+            prompt,
+            live,
+            experts,
+            slot_data,
+        })
+    }
+    /// Consume this model's selected Graph source in the common Image
+    /// activation planner. This binds no live device and publishes no Ready.
+    pub fn loads<'b>(&'b self,source:modelos_core::image::ModelSource,
+        metadata_capacity:u64,source_capacity:u64)->Result<modelos_core::image::GraphLoads<'b,'a>,i32> {
+        modelos_core::image::GraphLoads::new(source,&self.image,metadata_capacity,source_capacity)
+    }
+    pub fn image(&self) -> &modelos_core::image::Directory<'a> {
+        &self.image
+    }
+    pub fn prompt(&self) -> &Prompt<'a> {
+        &self.prompt
+    }
+    pub fn live(&self) -> &Live {
+        &self.live
+    }
+    pub fn sources(&self)->&modelos_core::image::Sources<'a> {&self.sources}
+    pub fn experts(&self) -> &Experts<'a> {
+        &self.experts
+    }
+    /// Bind the selected state slot to the Engine's retained Object leases.
+    /// Slot0 obeys the same complete-span/actual-generation checks as others.
+    pub fn bind_slot<'b>(
+        &'b self,
+        slot: u32,
+        objects: &'b [modelos_core::image::BankObject<'b>],
+    ) -> Result<modelos_core::image::BankBinding<'b>, i32> {
+        modelos_core::image::BankBinding::new(slots::bank(self.slot_data, &self.live, slot)?, objects)
+    }
+    /// Metadata only, for the Engine to reserve/initialize the declared banks.
+    pub fn slot_schema(&self, slot: u32) -> Result<modelos_core::memory::state::Bank<'_>, i32> {
+        slots::bank(self.slot_data, &self.live, slot)
+    }
+}
+
+pub mod program;
+
+pub mod linear;
+
+pub mod hc;
+
+pub mod gdn;
+
+pub mod qsa;
+
+pub mod mmq;
+
+pub mod expert;
+
+pub mod prelude;
+
+/// CPU selection and existing queue Ops over original fenced MoE routing data.
+pub mod cpu_layer;

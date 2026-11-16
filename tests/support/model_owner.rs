@@ -1,14 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Actual Engine load/compiler/Step/Channel path; flags/results are emulated.
-use modelos_core::{
-    engine::{
+use modelos_core::{engine::{
         CpuKernels, CpuQueue, ModelGpu,
-    },
-    model::runtime::Binding,
-    models::qwen3::execution::Round,
-    step::{Device, Node, Op, Producer, Release, Rows, Step},
-    Engine, Error, Image, Work,
-};
+    },model::runtime::Binding,step::{Device, Node, Op, Producer, Release, Rows, Step},Engine,Error,Image,Work};
+use modelos_models::{qwen3::execution::Round};
 use std::cell::UnsafeCell;
 pub fn activation() -> Step<'static, 1> {
     activation_with_id(9001)
@@ -70,8 +65,8 @@ pub fn drive_with_rejected<'a>(
     rejected: &[Round<'a>],
 ) {
     let sampled = match round.plan {
-        modelos_core::models::qwen3::execution::Plan::Native { sample, .. } => sample,
-        modelos_core::models::qwen3::execution::Plan::Paged { greedy, .. } => greedy.is_some(),
+        modelos_models::qwen3::execution::Plan::Native { sample, .. } => sample,
+        modelos_models::qwen3::execution::Plan::Paged { greedy, .. } => greedy.is_some(),
     };
     if sampled
         && round.phase == modelos_core::Phase::Prefill
@@ -110,8 +105,8 @@ pub fn drive_with_rejected<'a>(
     assert_eq!(gpu.channel(), 37);
     unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
     let hidden = match round.plan {
-        modelos_core::models::qwen3::execution::Plan::Native { sample, .. } => !sample,
-        modelos_core::models::qwen3::execution::Plan::Paged { greedy, .. } => greedy.is_none(),
+        modelos_models::qwen3::execution::Plan::Native { sample, .. } => !sample,
+        modelos_models::qwen3::execution::Plan::Paged { greedy, .. } => greedy.is_none(),
     };
     let mut scheduled = round.work.to_vec();
     let quantum = round.work.iter().map(|w| w.count).max().unwrap();
@@ -174,23 +169,23 @@ pub fn drive_with_rejected<'a>(
     if !hidden {
         let mut no_sample = round;
         no_sample.plan = match round.plan {
-            modelos_core::models::qwen3::execution::Plan::Native {
+            modelos_models::qwen3::execution::Plan::Native {
                 forward,
                 last_rows,
                 inputs,
                 ..
-            } => modelos_core::models::qwen3::execution::Plan::Native {
+            } => modelos_models::qwen3::execution::Plan::Native {
                 forward,
                 last_rows,
                 sample: false,
                 inputs,
             },
-            modelos_core::models::qwen3::execution::Plan::Paged {
+            modelos_models::qwen3::execution::Plan::Paged {
                 forward,
                 packed,
                 inputs,
                 ..
-            } => modelos_core::models::qwen3::execution::Plan::Paged {
+            } => modelos_models::qwen3::execution::Plan::Paged {
                 forward,
                 greedy: None,
                 packed,
@@ -345,10 +340,7 @@ fn drive_instance<'a>(
     tokens: &[UnsafeCell<i64>],
     automatic: bool,
 ) {
-    use modelos_core::{
-        Admission, Instance, InstanceState, InstanceWorkspace, InstanceWorkspaceLayout, Policy,
-        StepBudget,
-    };
+    use modelos_core::{Admission,Instance,InstanceState,InstanceWorkspace,InstanceWorkspaceLayout,Policy,StepBudget};
     let identity = image.identity();
     image.validate(identity).unwrap();
     let layout = InstanceWorkspaceLayout::for_image(&image).unwrap();

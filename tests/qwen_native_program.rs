@@ -2,25 +2,19 @@
 //! Actual 0.6B Image -> original SGLang calls/copies -> ONE Program/Step.
 //! Full original CUBIN relocation is real CPU work; upload/execution are mock.
 use modelos_core::gpu::page_tables::Mapping;
-use modelos_core::{
-    gpu::{
+use modelos_core::{gpu::{
         self,
         channel::{Aliases, Channel, Pending},
         checkpoint::MappedRange,
         entry::DriverWindows,
         execution::{Flight, GpuDevice, Key},
         launch::LocalStorage,
-    },
-    image::{modules::Registry, MappedPart, NativeBinding, ProgramPayload},
-    memory,
-    models::qwen3::{
+    },image::{modules::Registry, MappedPart, NativeBinding, ProgramPayload},memory,step::{Device, Status},Handle,Work};
+use modelos_models::{qwen3::{
         self,
         native::model::{Forward, ForwardConfig, Layer, Op},
         program::Storage,
-    },
-    step::{Device, Status},
-    Handle, Work,
-};
+    }};
 use std::cell::UnsafeCell;
 #[path = "support/model_modules.rs"]
 mod model_modules;
@@ -82,18 +76,18 @@ fn actual(counts: &[u32], sample: bool, automatic: bool, bridge:bool) {
             mapping: &rotary,
         },
     ];
-    let selected = modelos_core::models::activation::Qwen::bind(
+    let selected = modelos_models::activation::Qwen::bind(
         NativeBinding::new(directory, &parts).unwrap(),
     ).unwrap();
     use modelos_core::model::activation::Factory;
-    let context_layout=modelos_core::models::activation::FACTORY.native_layout(&directory).unwrap();
+    let context_layout=modelos_models::activation::FACTORY.native_layout(&directory).unwrap();
     assert!(context_layout.align()<=std::mem::align_of::<u64>());
     let mut context_words=vec![0xa5a5_a5a5_a5a5_a5a5u64;context_layout.size().div_ceil(8)];
     let context_bytes=unsafe{std::slice::from_raw_parts_mut(context_words.as_mut_ptr().cast::<u8>(),context_layout.size())};
-    assert!(unsafe{modelos_core::models::activation::FACTORY.bind_native(
+    assert!(unsafe{modelos_models::activation::FACTORY.bind_native(
         NativeBinding::new(directory,&parts).unwrap(),&mut context_bytes[..context_layout.size()-1])}.is_err());
     assert!(context_bytes.iter().all(|b|*b==0xa5));
-    let os_model=unsafe{modelos_core::models::activation::FACTORY.bind_native(
+    let os_model=unsafe{modelos_models::activation::FACTORY.bind_native(
         NativeBinding::new(directory,&parts).unwrap(),context_bytes)}.unwrap();
     let model=selected.model();
     let facts = model.facts();
@@ -533,7 +527,7 @@ fn actual(counts: &[u32], sample: bool, automatic: bool, bridge:bool) {
         .unwrap()
     };
     let input_arena_layout =
-        modelos_core::models::qwen3::execution::InputsLayout::new(facts.sequence, facts.batch as usize)
+        modelos_models::qwen3::execution::InputsLayout::new(facts.sequence, facts.batch as usize)
             .unwrap();
     let prompt_bytes = input_arena_layout.bytes;
     let prompt_map = owner.map_in(memory::Tier::Ram, 0xc000000000, prompt_bytes as u64);
@@ -586,7 +580,7 @@ fn actual(counts: &[u32], sample: bool, automatic: bool, bridge:bool) {
         )
     }
     .unwrap();
-    let modelos_core::models::activation::Metadata::Qwen3(native_inputs) = &metadata else { panic!("native Image selected paged metadata") };
+    let modelos_models::activation::Metadata::Qwen3(native_inputs) = &metadata else { panic!("native Image selected paged metadata") };
     retained.push(&input_map);
     let activation = model_owner::activation();
     let readback=if bridge {
@@ -627,7 +621,7 @@ fn actual(counts: &[u32], sample: bool, automatic: bool, bridge:bool) {
     }else{Some(unsafe{recipe.initialize(&selected,argument_bytes,
         MappedRange::new(&kv_map,0,kv_map.bytes()).unwrap(),tensor_bytes)}.unwrap())};
     let generated_forward=arguments.as_ref().map(|arguments| {
-        let modelos_core::models::activation::Arguments::Qwen3(qwen_arguments)=arguments
+        let modelos_models::activation::Arguments::Qwen3(qwen_arguments)=arguments
             else{panic!("native Image selected paged arguments")};
         assert_eq!(qwen_arguments.layers.len(),layers.len());
         for(actual,expected)in qwen_arguments.layers.iter().zip(&layers){
@@ -678,14 +672,14 @@ fn actual(counts: &[u32], sample: bool, automatic: bool, bridge:bool) {
     }
     .ok()
     .unwrap())).binding().unwrap() };
-    let round = modelos_core::models::qwen3::execution::Round {
+    let round = modelos_models::qwen3::execution::Round {
         phase: if phase == 1 {
             modelos_core::Phase::Decode
         } else {
             modelos_core::Phase::Prefill
         },
         work: &work,
-        plan: modelos_core::models::qwen3::execution::Plan::Native {
+        plan: modelos_models::qwen3::execution::Plan::Native {
             forward: &f,
             last_rows: &last,
             sample,

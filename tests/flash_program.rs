@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Actual immutable Flash Image/original modules -> route/Rows Program/Step.
 //! Full CPU relocation/command construction. GPU uploads/releases are emulated.
-use modelos_core::{
-    gpu::{
+use modelos_core::{gpu::{
         self,
         channel::{Aliases, Channel, Pending},
         checkpoint::MappedRange,
@@ -11,16 +10,12 @@ use modelos_core::{
         launch::LocalStorage,
         page_tables::Mapping,
         program::Storage,
-    },
-    memory::{self, Tier},
-    models::flash::{
+    },memory::{self, Tier},step::{Device, Status},Handle,Work};
+use modelos_models::{flash::{
         self,
         decision::{self, ChoiceInput, RowsInput},
         program::{Entry, Function, Registry},
-    },
-    step::{Device, Status},
-    Handle, Work,
-};
+    }};
 use std::{
     cell::UnsafeCell,
     fs::File,

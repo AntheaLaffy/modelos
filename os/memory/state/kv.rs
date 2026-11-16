@@ -262,7 +262,7 @@ impl KvReservation {
     }
     /// Claim a contiguous append before posting. This changes NO Version and
     /// cannot make any prefix reusable or free any reservation.
-    pub(crate) fn check_begin(&self, step: u64, position: u32, rows: u32) -> Result<()> {
+    pub fn check_begin(&self, step: u64, position: u32, rows: u32) -> Result<()> {
         if self.pin.is_none() || step == 0 || rows == 0 {
             return Err(Error::Invalid);
         }
@@ -295,7 +295,9 @@ impl KvReservation {
         }));
         Ok(())
     }
-    pub(crate) fn commit_item(&self, step: u64, tokens: &[i32], keep: u32) -> Result<Commit> {
+    /// Validate one item for the canonical whole-batch Commit. The caller retains
+    /// the original token view until that unsafe publication completes.
+    pub fn commit_item(&self, step: u64, tokens: &[i32], keep: u32) -> Result<Commit> {
         let w = self.writer.get().ok_or(Error::Stale)?;
         if w.step != step {
             return Err(Error::Stale);
@@ -320,8 +322,11 @@ impl KvReservation {
         }
         Ok(item)
     }
-    /// Called only after canonical WHOLE-batch publication succeeded.
-    pub(crate) fn finish_commit(&self, step: u64) -> Result<()> {
+    /// Release this writer after canonical WHOLE-batch publication succeeded.
+    /// # Safety
+    /// The matching producing/visibility fences and the complete canonical batch
+    /// publication have succeeded. No accepted reader may observe an early release.
+    pub unsafe fn finish_commit(&self, step: u64) -> Result<()> {
         if self.writer.get().is_none_or(|writer| writer.step != step) {
             return Err(Error::Stale);
         }

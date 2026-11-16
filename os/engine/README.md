@@ -27,17 +27,17 @@ provide the CPU role contract; production math remains in its upstream objects.
 ## Depends on
 
 `owner/` owns charged Instance lifetime metadata. Memory owns objects, version
-and reuse; devices own DMA/fences; model adapters in `crate::models` own
+and reuse; devices own DMA/fences; model adapters in `modelos_models` own
 operands, compilation and math. The engine retains the generic Instance
-handoff; `crate::models::runtime` dispatches to architecture builders in
-`os/models/` without a compatibility model module or second owner in the
+handoff; the OS `model::runtime` trait dispatches to architecture builders in
+`models/src/` without a compatibility model module or second owner in the
 engine.
 
 ## Test
 
 ```sh
 CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo cargo test --manifest-path os/Cargo.toml --lib engine::owner_loop::tests
-CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo cargo test --manifest-path os/Cargo.toml --test qwen_native_program actual_native_single_prefill128 -- --exact
+CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo cargo test --manifest-path models/Cargo.toml --test qwen_native_program actual_native_single_prefill128 -- --exact
 ```
 
 The automatic128-row CPU case drives prefill, pending polling, canonical

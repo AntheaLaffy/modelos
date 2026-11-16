@@ -48,7 +48,9 @@ impl ExecutionLayout {
 /// A refusal retains the same actual Channel or already constructed Binding.
 /// Neither variant grants completion, retirement or permission to free backing.
 pub enum BindFailure<'a> {
+    /// Compiler construction refused; retain its original channel.
     Channel(Error, Channel<'a>),
+    /// Live data attachment refused; retain the original constructed binding.
     Binding(Error, Binding<'a>),
 }
 
@@ -72,9 +74,13 @@ pub trait Factory {
 /// All unsafe calls are serialized by one activation owner, before accepted
 /// readers, and each initialization is performed exactly once.
 pub trait Model<'a> {
+    /// Immutable facts from the admitted Image.
     fn facts(&self) -> Header;
+    /// Match the original uploaded modules to the model's selected entries.
     fn validate_registry(&self, registry: Registry<'_>) -> crate::gpu::Result<()>;
+    /// State extent requests, without allocating or reserving a Request.
     fn state_layout(&self) -> Result<StateLayout>;
+    /// Exact argument and device staging requirements at this Image envelope.
     fn execution_layout(&self, registry: Registry<'_>) -> Result<ExecutionLayout>;
     /// # Safety
     /// `words` is the exact exclusive coherent alias of the fenced `range`;

@@ -24,7 +24,7 @@ class Prompt(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();cls.root=Path(cls.temp.name)
-        subprocess.run(['cargo','build','--manifest-path','os/Cargo.toml','--example','flash-image-decoder'],check=True)
+        subprocess.run(['cargo','build','--manifest-path','models/Cargo.toml','--example','flash-image-decoder'],check=True)
         cls.decoder=Path('/workspaces/core/mtp-build/cargo/debug/examples/flash-image-decoder')
     @classmethod
     def tearDownClass(cls):cls.temp.cleanup()

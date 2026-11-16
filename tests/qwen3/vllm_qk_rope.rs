@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use modelos_core::models::qwen3::native as native;
+use modelos_models::qwen3::native as native;
 use native::{qk_rope::*,Cubin,Error};
 const WITNESS:&str=concat!("0000009e497f0000005ea2374e7f00000000d1004a7f0000",
     "00308a4c4a7f000000fca2374e7f0000000000a8497f0000",

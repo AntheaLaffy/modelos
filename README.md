@@ -15,7 +15,7 @@ the target contracts are in [the design](docs/design.md).
 
 ## Status
 
-The runtime is Rust in `os/`, model adapters included (`os/models/`); the C envelope is out of the tree.
+The OS runtime is Rust in `os/`; model adapters are the independent `models/src/` crate. The C envelope is out of the tree.
 A boot reaches a served Request, and a native Image's selected model answers
 one:
 
@@ -53,8 +53,7 @@ for GPU, the frozen VFIO devices under the one GPU lock; see
 | Directory | What it is |
 |---|---|
 | `os/` | The runtime: engine, server, platform, image, memory, devices |
-| `os/models/` | Model adapters, one module per model family, as data over Ops |
-| `models/` | The Python half those adapters share: catalogs and the image builders `kernels/capture` imports |
+| `models/` | Rust model adapters in `src/`, beside the Python Image builders and catalogs |
 | `kernel/`, `kernels/` | Public source pins, configs, capture and the role crate |
 | `eval/`, `bench/` | Guest/launcher harness, baselines, benchmark scenes |
 | `tests/` | Integration tests and shared fixtures |
