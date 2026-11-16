@@ -35,7 +35,7 @@ fn physical_parts(path: &Path) -> Option<Vec<u8>> {
 
 #[test]
 fn the_builds_own_flash_image_is_admitted() {
-    let path = Path::new("/workspaces/core/mtp-build/model-disks/flash-parts.raw");
+    let path = Path::new("/local-nvme/model-disks/flash-parts.raw");
     let Some(input) = physical_parts(path) else {
         eprintln!("no Flash model disk at {}; the rejection cases still ran", path.display());
         return;
@@ -69,7 +69,7 @@ fn the_factory_selects_a_flash_image_and_refuses_other_bytes() {
     use modelos_core::image::Directory;
     use modelos_core::model::activation::Factory as _;
     use modelos_models::activation::FACTORY;
-    let path = Path::new("/workspaces/core/mtp-build/model-disks/flash-parts.raw");
+    let path = Path::new("/local-nvme/model-disks/flash-parts.raw");
     let Some(input) = physical_parts(path) else {
         eprintln!("no Flash model disk at {}; the factory arm was not exercised", path.display());
         return;
@@ -95,7 +95,7 @@ fn a_native_only_factory_refuses_a_graph_image() {
     // native Image's factory answers even when the directory is a valid graph.
     use modelos_core::image::Directory;
     use modelos_core::model::activation::Factory as _;
-    let path = Path::new("/workspaces/core/mtp-build/model-disks/flash-parts.raw");
+    let path = Path::new("/local-nvme/model-disks/flash-parts.raw");
     let Some(input) = physical_parts(path) else {
         eprintln!("no Flash model disk at {}", path.display());
         return;
@@ -126,7 +126,7 @@ fn the_flash_context_reports_the_images_own_facts() {
     use modelos_core::image::Directory;
     use modelos_core::model::activation::{Factory as _, Model as _};
     use modelos_models::activation::FACTORY;
-    let path = Path::new("/workspaces/core/mtp-build/model-disks/flash-parts.raw");
+    let path = Path::new("/local-nvme/model-disks/flash-parts.raw");
     let Some(input) = physical_parts(path) else {
         eprintln!("no Flash model disk at {}", path.display());
         return;
@@ -160,7 +160,7 @@ fn the_flash_context_sizes_its_state_from_the_image() {
     use modelos_core::image::Directory;
     use modelos_core::model::activation::{Factory as _, Model as _};
     use modelos_models::activation::FACTORY;
-    let path = Path::new("/workspaces/core/mtp-build/model-disks/flash-parts.raw");
+    let path = Path::new("/local-nvme/model-disks/flash-parts.raw");
     let Some(input) = physical_parts(path) else {
         eprintln!("no Flash model disk at {}", path.display());
         return;
@@ -189,7 +189,7 @@ fn a_flash_image_needs_every_kernel_it_names_in_the_registry() {
     use modelos_core::image::modules::Registry;
     use modelos_core::model::activation::{Factory as _, Model as _};
     use modelos_models::activation::FACTORY;
-    let path = Path::new("/workspaces/core/mtp-build/model-disks/flash-parts.raw");
+    let path = Path::new("/local-nvme/model-disks/flash-parts.raw");
     let Some(input) = physical_parts(path) else {
         eprintln!("no Flash model disk at {}", path.display());
         return;
@@ -226,7 +226,7 @@ fn the_flash_context_reads_its_wire_counts_from_the_templates() {
     use modelos_core::image::modules::Registry;
     use modelos_core::model::activation::{Factory as _, Model as _};
     use modelos_models::activation::FACTORY;
-    let path = Path::new("/workspaces/core/mtp-build/model-disks/flash-parts.raw");
+    let path = Path::new("/local-nvme/model-disks/flash-parts.raw");
     let Some(input) = physical_parts(path) else {
         eprintln!("no Flash model disk at {}", path.display());
         return;

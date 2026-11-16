@@ -278,7 +278,7 @@ fn device_post_and_complete(step: &mut Step<'_, 1, 1>) {
 /// graph Image parses. `None` when this host has no model disk.
 fn physical_parts() -> Option<std::vec::Vec<u8>> {
     use std::io::{Read, Seek, SeekFrom};
-    let path = std::path::Path::new("/workspaces/core/mtp-build/model-disks/flash-parts.raw");
+    let path = std::path::Path::new("/local-nvme/model-disks/flash-parts.raw");
     let mut file = std::fs::File::open(path).ok()?;
     let capacity = file.metadata().ok()?.len();
     let mut header = [0u8; 512];

@@ -29,7 +29,7 @@
     }
   },
   "graphs": {
-    "/workspaces/core/mtp-build/model-disks/flash-parts.json": {
+    "/local-nvme/model-disks/flash-parts.json": {
       "offload_data": {
         "control_directory": "/workspaces/core/mtp-family/family2/controls",
         "manifest": "/workspaces/core/mtp-family/family/same-source-r1/data.json",

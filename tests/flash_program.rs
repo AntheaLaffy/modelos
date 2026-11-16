@@ -25,7 +25,7 @@ use std::{
 mod support;
 use support::Owner;
 fn current() -> Vec<u8> {
-    let mut f = File::open("/workspaces/core/mtp-build/model-disks/flash-parts.raw").unwrap();
+    let mut f = File::open("/local-nvme/model-disks/flash-parts.raw").unwrap();
     let mut h = [0; 512];
     f.read_exact(&mut h).unwrap();
     let u = |i| u64::from_le_bytes(h[i..i + 8].try_into().unwrap());
@@ -337,7 +337,7 @@ fn actual() {
     // Actual cold-parts descriptors with synthetic CPU fixture device IDs.
     // The common Image planner consumes Graph, not a family-specific build.
     use modelos_core::image::{BootSegment, GraphBank, GraphSource, ModelSource};
-    let mut parts = File::open("/workspaces/core/mtp-build/model-disks/flash-parts.raw").unwrap();
+    let mut parts = File::open("/local-nvme/model-disks/flash-parts.raw").unwrap();
     let mut head = [0u8; 512];
     parts.read_exact(&mut head).unwrap();
     let u = |at| u64::from_le_bytes(head[at..at + 8].try_into().unwrap());

@@ -7,7 +7,7 @@ use modelos_core::memory::{Kind,Range,Tier};
 use std::{fs::File,io::{Read,Seek,SeekFrom},vec,vec::Vec};
 fn schema()->Vec<u64> {
     // Read just the immutable schema from the sole original cold-parts disk.
-    let mut f=File::open("/workspaces/core/mtp-build/model-disks/flash-parts.raw").unwrap();
+    let mut f=File::open("/local-nvme/model-disks/flash-parts.raw").unwrap();
     let mut h=[0u8;512];f.read_exact(&mut h).unwrap();
     let n=|h:&[u8],at|u64::from_le_bytes(h[at..at+8].try_into().unwrap());
     let base=n(&h,48);let bytes=n(&h,56);let mut loc=[0u8;32];

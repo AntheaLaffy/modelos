@@ -34,7 +34,7 @@ def commands(manifest, output, workers=0):
             *[str(case[key]) for key in ('input_width', 'hidden_width', 'gate_up_type',
                 'down_type', 'tokens', 'top_k', 'experts')],
             ','.join(map(str, case['cpu_rows'])),
-            str(paths['build'] / 'model-disks/flash-parts.raw'), str(case['layer']), *blobs])
+            str(paths['model_disks'] / 'flash-parts.raw'), str(case['layer']), *blobs])
     return result
 
 

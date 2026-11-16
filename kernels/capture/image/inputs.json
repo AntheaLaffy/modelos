@@ -21,7 +21,7 @@
   "text_reference": "/workspaces/modelos/references/text-reference.json",
   "graph_models": [
     {
-      "parts_manifest": "/workspaces/core/mtp-build/model-disks/flash-parts.json",
+      "parts_manifest": "/local-nvme/model-disks/flash-parts.json",
       "catalog": "models/catalog/flash.toml"
     }
   ],
