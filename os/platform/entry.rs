@@ -157,10 +157,18 @@ mod kernel_entry {
             crate::platform::system::System<crate::platform::disk::Disk>,
         >::uninit());
         let mut owner = Owner::new(system.as_mut().get_unchecked_mut().as_mut_ptr());
+        // The serving stage is the driver's, not the boot owner's: a boot
+        // stage names its own owner and nothing above it. The two passes run
+        // back to back on this one core, so a boot that has settled still
+        // serves what it was asked for, and a boot still moving still says
+        // so even when the serving pass carried nothing.
+        let mut stage = crate::server::stage::Live::new();
         loop {
             // Safety: one owner core, one boot; every stage in `poll` has the
             // same single-core contract the C boot had.
-            if unsafe { owner.poll() } {
+            let booted = unsafe { owner.poll() };
+            let served = unsafe { crate::server::stage::pass_once(&mut stage, envelope::role_now_ns()) };
+            if booted || served {
                 continue;
             }
             core::hint::spin_loop();

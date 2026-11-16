@@ -42,8 +42,9 @@ const STAGES: [unsafe fn(&mut Owner); 13] = [
 ];
 
 /// Whether a pass moved anything: a boot stage advanced, or the serving
-/// pass carried a connection. The driver spins on the answer.
-fn moved(serving: bool, before: u32, after: u32) -> bool {
+/// pass carried a connection. The driver spins on the answer; the rule is
+/// kept here, next to `progress`, because it is a statement about `poll`.
+pub fn moved(serving: bool, before: u32, after: u32) -> bool {
     serving || after != before
 }
 
@@ -59,9 +60,6 @@ fn positions(flags: [bool; 13]) -> u32 {
 
 pub struct Owner {
     boot: crate::platform::boot::Boot,
-    /// Whether the last serving pass moved a connection. `progress`
-    /// covers the boot; serving is the one thing that moves after it.
-    serving: bool,
     disk_startup: Option<core::result::Result<crate::platform::disk::Startup, i32>>,
     disk_done: bool,
     /// The catalogue/Scope must not move after `parts` borrows it, so the
@@ -124,9 +122,6 @@ pub struct Owner {
     >>,
     native_acceptance_started: bool,
     native_acceptance_done: bool,
-    /// The serving stage's buffers, made once. Every pass after the first
-    /// reuses them; the owner has no allocator.
-    stage: Option<crate::server::stage::Live>,
 }
 
 impl Owner {
@@ -134,7 +129,6 @@ impl Owner {
     pub unsafe fn new(system_ptr: *mut crate::platform::system::System<crate::platform::disk::Disk>) -> Self {
         Self {
             boot: crate::platform::boot::Boot::new(envelope::role_now_ns()),
-            serving: false,
             disk_startup: Some(crate::platform::disk::Disk::begin(envelope::role_now_ns())),
             disk_done: false,
             system_ptr,
@@ -165,17 +159,17 @@ impl Owner {
             native_acceptance: None,
             native_acceptance_started: false,
             native_acceptance_done: false,
-            stage: None,
         }
     }
 
-    /// One pass: every boot stage in order, then one serving turn.
+    /// One pass: every boot stage in order. Whether it moved is the
+    /// driver's to combine with the serving pass it runs beside this one.
     ///
     /// The order is the C boot log's, and each stage is its own method
     /// because each owns one owner for its whole life: the disk it opened,
     /// the System over that disk, the Image on it. A stage that has
-    /// finished is not polled again; a stage that failed never advances,
-    /// and serving continues regardless.
+    /// finished is not polled again, and a stage that failed never
+    /// advances.
     pub unsafe fn poll(&mut self) -> bool {
         let before = self.progress();
         for stage in STAGES {
@@ -183,9 +177,7 @@ impl Owner {
             // single-core contract the C boot had.
             unsafe { stage(self) };
         }
-        self.serving = false;
-        self.serve();
-        moved(self.serving, before, self.progress())
+        moved(false, before, self.progress())
     }
 
     /// Every stage's position, as one number: which stages have started,
@@ -930,26 +922,6 @@ impl Owner {
                 puts(c"ROLE_NATIVE_IMAGE source_error continuation_code=");envelope::role_hex(code as u64);
                 puts(c"; owners_retained\n");
             }
-        }
-    }
-
-    /// Serve one control-plane pass.
-    ///
-    /// The GPU owners stay pinned across the pass: the server's frames
-    /// name them, and a release here would unpin an object a served
-    /// request is still reading.
-    unsafe fn serve(&mut self) {
-        let _retained_gpu_space = &self.gpu_space;
-        let _retained_native_channels = &self.native_channels;
-        let stage = match self.stage.as_mut() {
-            Some(stage) => stage,
-            None => self.stage.insert(crate::server::stage::Live::new()),
-        };
-        // The driver spins on `progress`; a pass that only served still
-        // has to say so, or a request waiting on the control plane would
-        // wait for a spin instead of the next pass.
-        if crate::server::stage::pass_once(stage, envelope::role_now_ns()) {
-            self.serving = true;
         }
     }
 }
