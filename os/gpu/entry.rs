@@ -132,9 +132,24 @@ pub fn rebind(p: &Prepared, constant_va: u64, bank: &mut [u8],
 /// aligned. Checking the base at 4096 refused those bodies for a reason the
 /// hardware does not impose, so `template` checks the encoded program
 /// address at the descriptor's own 128 bytes instead.
+/// Where the last `template` refusal happened and the numbers it compared.
+pub static ENTRY_SITE: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+pub static ENTRY_LEFT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+pub static ENTRY_RIGHT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+fn note(site: u64, left: u64, right: u64) {
+    use core::sync::atomic::Ordering::Relaxed;
+    ENTRY_SITE.store(site, Relaxed);
+    ENTRY_LEFT.store(left, Relaxed);
+    ENTRY_RIGHT.store(right, Relaxed);
+}
 fn program_range(c: Cubin<'_>, base: u64) -> Result<()> {
-    if base == 0
-        || base.checked_add(c.image_bytes()? as u64).is_none_or(|end| end > 1 << 57) {
+    if base == 0 {
+        note(1, base, 0);
+        return Err(Error::Bounds);
+    }
+    let bytes = c.image_bytes()? as u64;
+    if base.checked_add(bytes).is_none_or(|end| end > 1 << 57) {
+        note(2, base, bytes);
         return Err(Error::Bounds);
     }
     Ok(())
@@ -149,20 +164,24 @@ pub fn template(c: Cubin<'_>, name: &str, program_va: u64, constant_va: u64,
     bank: &mut [u8], windows: &DriverWindows) -> Result<Prepared> {
     program_range(c, program_va)?;
     let k = c.kernel(name)?;
-    let prepared = describe(c, k, program_va, constant_va)?;
+    let prepared = describe(c, k, program_va, constant_va).inspect_err(|_| {
+        note(3, program_va, constant_va);
+    })?;
     // The address the descriptor will carry, at the descriptor's own
     // granularity (`launch::qmd_bound`). A distinct class, because a module
     // placed inside a shared bank can have a base that is only 16 aligned
     // (measured on the shipped Image: 112, 48, 80 mod 128), so this refusal
     // is what says whether the body's own `.text` offset compensates.
     if prepared.program & 127 != 0 {
+        note(6, prepared.program, 128);
         return Err(Error::Arguments);
     }
     if constant_va == 0 || constant_va & 63 != 0
         || constant_va.checked_add(prepared.constant0_bytes as u64).is_none_or(|end| end > 1 << 57) {
+        note(4, constant_va, prepared.constant0_bytes as u64);
         return Err(Error::Bounds);
     }
-    k.constant_template(bank)?;
+    k.constant_template(bank).inspect_err(|_| note(5, constant_va, bank.len() as u64))?;
     for p in k.parameters() {
         let p = p?;
         let begin = k.parameter_base as usize + p.offset as usize;

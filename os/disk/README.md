@@ -35,7 +35,7 @@ adapter has been removed. Writes stay within the admitted cache extent and do
 not read-modify-write neighbouring sectors. Peer bus addresses come from a
 proved BAR mapping, never from a GPU physical offset.
 
-`nvme_controller.rs` owns bounded asynchronous disable/drain, Identify for the
+`nvme/controller.rs` owns bounded asynchronous disable/drain, Identify for the
 explicit NSID, and admin Create CQ/SQ completion. It checks CAP queue/page
 geometry and the namespace's LBA format/MDTS before exposing an I/O queue.
 Stop disables the controller and PCI bus mastering, then waits for the
@@ -85,6 +85,10 @@ Model-disk admission finds the selected PCI ordinal and stops at that actual
 function. It keeps enumeration order and multifunction/class checks, without
 scanning later unrelated buses or retaining a fixed eight-function table.
 A missing ordinal still requires a complete walk and is reported as missing.
-`discovery.rs` contains this same configuration-read walk and its two CPU
+`virtio_blk/discovery.rs` contains this same configuration-read walk and its two CPU
 cases. Run them directly with `rustc --test` into the canonical build; they
 need no privileged PCI access. Full transport tests run through Cargo.
+
+Controller, virtio discovery and their tests are ordinary Rust submodules
+under `nvme/` and `virtio_blk/`. Module ownership and Cargo discovery follow
+the source layout; no path aliases or compatibility source copies remain.

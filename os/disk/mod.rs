@@ -7,7 +7,6 @@ use crate::{
     step::{Completion, Device, Op, Posted, Ticket},
 };
 use crate::{Error, Result, Work};
-#[path = "extents.rs"]
 mod extents;
 pub use extents::{Extent, ExtentQueue};
 mod namespace;

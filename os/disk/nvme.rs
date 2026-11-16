@@ -539,10 +539,8 @@ impl<'a> PrpLists<'a> {
     }
 }
 
-#[path = "nvme_controller.rs"]
 mod controller;
 pub use controller::{Controller, ControllerRegisters, Progress};
 
 #[cfg(test)]
-#[path = "nvme_tests.rs"]
 mod tests;

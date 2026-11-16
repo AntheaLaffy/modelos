@@ -445,7 +445,6 @@ unsafe fn report_stage(index: u16, stage: &str, code: i32) {
     write_str(c"\n".as_ptr().cast());
 }
 
-#[path = "discovery.rs"]
 mod discovery;
 pub use discovery::{CLASS, DEVICE, DEVICE_TRANSITIONAL, VENDOR};
 
@@ -596,7 +595,6 @@ pub unsafe fn virtio_block_function(index: usize) -> Option<u32> {
 
 
 #[cfg(test)]
-#[path = "virtio_blk_tests.rs"]
 mod tests;
 
 // One owned source port, preserving the very same transport, rings and pins.
