@@ -80,3 +80,23 @@ individual edits. Raw inputs, SSE, comparison, serial, symbols and memory
 receipts remain in those two job directories. This adds two guest starts,
 two control HTTP200s, two whole-job passes and two exact request executions;
 it does not add distinct cases, an 8B result, Flash, parking or performance.
+
+
+The first Rust 8B attempt, `native-model-8b-r2` on `83bfeb0d`, reached the
+original bootstrap, bound the 0.6B Instance through the OS runtime trait, and
+completed the 8B weight upload, all 22 original modules, private KV and input
+initialization. The 8B Acceptance prepare phase then returned `Capacity` and
+retained its owners. No 8B Ready or model POST occurred, and no token comparison
+was made. The upper error did not identify which allocator refused admission.
+Raw evidence remains in that job, with a separate lane summary.
+
+The existing paged scratch recipe retained each block's temporary tensors for
+the whole model: 11,995,620,352 bytes at the unchanged Image envelope. The
+corrected serial lifetime retains one temporary region plus two separate
+normalized/residual versions, requesting 380,019,712 bytes; all 4,831,838,208
+KV bytes remain distinct per layer. The actual-Image CPU fixture checks the
+original entry arguments, source/destination version separation, and admission
+in an emulated bounded pool beside the prior Image weights. It is neither an
+observation of actual guest free VRAM nor a device fence or arithmetic result.
+The kernel recipes, dimensions, batch/context envelope, reference and sampling
+are unchanged. Actual GPU confirmation remains pending.
