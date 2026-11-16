@@ -410,9 +410,15 @@ impl GraphBody {
             // One reservation at a time: a `Move` is pending on its
             // DESTINATION object until its Step commits, so every plan in a
             // class would otherwise collide on that class's one arena.
-            let target = self.arenas[read.arena].buffer.as_ref().ok_or(Error::State)?;
+            let target = self.arenas[read.arena].buffer.as_ref().ok_or_else(|| {
+                self.site = 21;
+                Error::State
+            })?;
             let (lease, first) = if read.weight {
-                let disk = self.weight_disk.as_ref().ok_or(Error::State)?;
+                let disk = self.weight_disk.as_ref().ok_or_else(|| {
+                    self.site = 22;
+                    Error::State
+                })?;
                 (&disk._pin, read.source.offset & !511)
             } else {
                 (self.source, read.source.offset & !511)
@@ -440,7 +446,14 @@ impl GraphBody {
                     after: &[],
                 }],
                 &[],
-            )?);
+            )
+            .map_err(|_| {
+                // 20: constructing the Step. `Step::open` refuses only a
+                // zero id, so report the id the body was handed.
+                self.site = 20;
+                self.diagnostic = step_id;
+                Error::Invalid
+            })?);
         }
         let read = &*self.reads.add(self.current);
         let plan: &'static Move = &*read.plan.as_ptr();

@@ -668,6 +668,8 @@ impl Owner {
                     envelope::role_hex(code as u64);
                     puts(c" site=");
                     envelope::role_hex(body.site() as u64);
+                    puts(c" detail=");
+                    envelope::role_hex(body.diagnostic());
                     puts(c"; owners_retained\n");
                 }
             },
