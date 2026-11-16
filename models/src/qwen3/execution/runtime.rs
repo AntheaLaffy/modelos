@@ -3,18 +3,18 @@
 //! These states own the original binding/device/compiler, never another Step
 //! loop. Moving an OS handle does not move this model-owned argument frame.
 use super::{Binding, Native, Round};
-use modelos_core::{gpu::execution::GpuDevice,memory::state::Version,model::runtime::{self, ProgramInfo, Runtime},step::Node,ActivationStep,Error,Image,Phase,Result,Work};
+use modelos_core::{gpu::execution::GpuDevice,memory::state::Version,model::{self as os_model, ProgramInfo, Runtime},step::Node,ActivationStep,Error,Image,Phase,Result,Work};
 
 /// The schema of copied immutable Qwen round arguments across the OS port.
 pub struct RoundType;
-impl runtime::RoundSchema for RoundType {
+impl os_model::RoundSchema for RoundType {
     type Data<'a> = Round<'a>;
 }
 impl<'a> Round<'a> {
     /// Borrow this typed data only for the queue call; the model copies the
     /// original value and retains its operand lifetimes until Step drainage.
-    pub fn borrowed<'r>(&'r self) -> runtime::Round<'r, 'a> {
-        runtime::Round::borrow::<RoundType>(self)
+    pub fn borrowed<'r>(&'r self) -> os_model::Round<'r, 'a> {
+        os_model::Round::borrow::<RoundType>(self)
     }
 }
 enum State<'a> {
@@ -36,11 +36,11 @@ impl<'a> RuntimeSlot<'a> {
         }
     }
     /// Borrow only an initial/refused binding; a loaded owner cannot be rebound.
-    pub fn binding(&'a mut self) -> Result<runtime::Binding<'a>> {
+    pub fn binding(&'a mut self) -> Result<os_model::Binding<'a>> {
         if !matches!(self.state, State::Binding(_)) {
             return Err(Error::State);
         }
-        runtime::Binding::after_retention(self)
+        os_model::Binding::after_retention(self)
     }
     fn native(&self) -> &Native<'a> {
         match &self.state {
@@ -92,7 +92,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
         &mut self.native_mut().device
     }
-    unsafe fn queue(&mut self, round: runtime::Round<'_, 'a>) -> Result<()> {
+    unsafe fn queue(&mut self, round: os_model::Round<'_, 'a>) -> Result<()> {
         let data = round.get::<RoundType>().ok_or(Error::Invalid)?;
         self.native_mut().queue(*data)
     }
@@ -126,7 +126,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         *nodes.first_mut().ok_or(Error::Capacity)? = node;
         Ok(1)
     }
-    fn retire(&mut self, s: &dyn runtime::DrainedStep, o: &mut [u32], p: bool) -> Result<()> {
+    fn retire(&mut self, s: &dyn os_model::DrainedStep, o: &mut [u32], p: bool) -> Result<()> {
         self.native_mut().retire(s, o, p)
     }
     unsafe fn restore(&self, w: Work, v: &Version, s: &dyn ActivationStep) -> Result<()> {

@@ -14,7 +14,7 @@ use modelos_core::{
     gpu::{channel::Channel, execution::GpuDevice},
     step::ROUND_NODES,
     memory::state::Version,
-    model::runtime::{self, DrainedStep, ProgramInfo, Runtime},
+    model::{self as os_model, DrainedStep, ProgramInfo, Runtime},
     step::{self, Node, Op},
     ActivationStep, Error, Image, Phase, Result, Work,
 };
@@ -169,8 +169,8 @@ impl<'a> FlashSlot<'a> {
     }
     /// The OS handle over this slot. Refuses a slot with no activation, which
     /// is the one state `Binding::after_retention` cannot express.
-    pub fn binding(&'a mut self) -> Result<runtime::Binding<'a>> {
-        runtime::Binding::after_retention(self)
+    pub fn binding(&'a mut self) -> Result<os_model::Binding<'a>> {
+        os_model::Binding::after_retention(self)
     }
     fn model(&self) -> &'a Model<'a> {
         *self.model.as_ref().expect("a loaded Flash slot")
@@ -218,7 +218,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     /// Accept the model's round. It is copied here, by value and by
     /// reference, so the scheduler's staging buffer is not retained.
-    unsafe fn queue(&mut self, round: runtime::Round<'_, 'a>) -> Result<()> {
+    unsafe fn queue(&mut self, round: os_model::Round<'_, 'a>) -> Result<()> {
         if self.prepared.is_some() {
             return Err(Error::State);
         }

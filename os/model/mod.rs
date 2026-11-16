@@ -4,3 +4,8 @@
 pub mod runtime;
 /// Image-owned initialization and executable-supplied model factory.
 pub mod activation;
+
+/// The architecture adapter presented by an Image's typed factory.
+pub use activation::{BindFailure, ExecutionLayout, Factory, Model, StateLayout};
+/// Retained runtime borrowing and exact Step/round publication.
+pub use runtime::{Binding, DrainedStep, ProgramInfo, Round, RoundSchema, Runtime};

@@ -80,7 +80,7 @@ pub struct Forward<'a> {
 /// stages and Expert walks by reference; the OS copies this value on queue
 /// and never owns an allocated Step or transport.
 pub struct FlashRound;
-impl modelos_core::model::runtime::RoundSchema for FlashRound {
+impl modelos_core::model::RoundSchema for FlashRound {
     type Data<'a> = Forward<'a>;
 }
 

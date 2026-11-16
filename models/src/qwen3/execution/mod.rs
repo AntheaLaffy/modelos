@@ -14,7 +14,7 @@ use crate::{qwen3::{
         program::{Compiled, Product},
     }};
 use core::cell::UnsafeCell;
-use modelos_core::model::runtime::ProgramInfo;
+use modelos_core::model::ProgramInfo;
 mod runtime;
 pub use runtime::RuntimeSlot;
 /// Model requirements and argument initialization for the single Image activation.
@@ -572,7 +572,7 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn retire(
         &mut self,
-        step: &dyn modelos_core::model::runtime::DrainedStep,
+        step: &dyn modelos_core::model::DrainedStep,
         out: &mut [u32],
         publish: bool,
     ) -> Result<()> {
@@ -692,7 +692,7 @@ fn kv_error(error: modelos_core::memory::Error) -> Error {
     }
 }
 fn kv_work(
-    step: &dyn modelos_core::model::runtime::DrainedStep,
+    step: &dyn modelos_core::model::DrainedStep,
     reservation: &modelos_core::memory::state::kv::KvReservation,
 ) -> Result<Work> {
     if reservation.writer() != Some(step.step_id()) {
@@ -740,7 +740,7 @@ pub unsafe fn commit_kv_for_step<const N: usize, const B: usize>(
 /// Same actual producer/reader/visibility scope and initialized resource proof
 /// as commit_kv_for_step. A pending Step is refused, never treated as a fence.
 pub unsafe fn abort_kv_for_step(
-    step: &dyn modelos_core::model::runtime::DrainedStep,
+    step: &dyn modelos_core::model::DrainedStep,
     reservation: &modelos_core::memory::state::kv::KvReservation,
 ) -> Result<()> {
     if !step.is_drained() {

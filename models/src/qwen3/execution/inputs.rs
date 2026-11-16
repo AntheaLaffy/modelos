@@ -378,7 +378,7 @@ impl<'a> Inputs<'a> {
     }
     pub(super) unsafe fn commit(
         &mut self,
-        step: &dyn modelos_core::model::runtime::DrainedStep,
+        step: &dyn modelos_core::model::DrainedStep,
     ) -> Result<()> {
         if step.status() != modelos_core::step::Status::Complete || step.batch().len() != self.assigned {
             return Err(Error::State);

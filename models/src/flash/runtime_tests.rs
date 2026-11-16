@@ -75,7 +75,7 @@ fn slot() -> FlashSlot<'static> {
 
 #[test]
 fn a_request_is_retained_by_value_and_released_by_handle() {
-    use modelos_core::model::runtime::Runtime as _;
+    use modelos_core::model::Runtime as _;
     let mut slot = slot();
     let prompt = [5u32, 6, 7];
     let w = work(1, 2);
@@ -95,7 +95,7 @@ fn a_request_is_retained_by_value_and_released_by_handle() {
 
 #[test]
 fn the_slot_holds_exactly_its_declared_requests() {
-    use modelos_core::model::runtime::Runtime as _;
+    use modelos_core::model::Runtime as _;
     let mut slot = slot();
     for i in 0..MAX_REQUESTS as u32 {
         slot.reserve(work(i, i), &[1u32], 4).unwrap();
@@ -107,7 +107,7 @@ fn the_slot_holds_exactly_its_declared_requests() {
 
 #[test]
 fn a_round_publishes_one_node_per_stage_in_order() {
-    use modelos_core::model::runtime::{Round, Runtime as _};
+    use modelos_core::model::{Round, Runtime as _};
     let g = geometry();
     let mut stages = [prompt_step::Stage {
         layer: 0,
@@ -179,7 +179,7 @@ fn a_round_publishes_one_node_per_stage_in_order() {
 
 #[test]
 fn a_round_drains_only_when_it_is_fenced_and_the_batch_matches() {
-    use modelos_core::model::runtime::Runtime as _;
+    use modelos_core::model::Runtime as _;
     let nodes = [Node {
         device: 0,
         op: Op::Gpu {
@@ -208,7 +208,7 @@ fn a_round_drains_only_when_it_is_fenced_and_the_batch_matches() {
 
 #[test]
 fn publishing_is_refused_without_the_os_output_cells() {
-    use modelos_core::model::runtime::Runtime as _;
+    use modelos_core::model::Runtime as _;
     // The cells are the OS's: bound at `initialize_output` and handed to the
     // slot at bind time. A slot without them can drain a round but cannot
     // report a token, which is the state between activation and bind.
@@ -276,7 +276,7 @@ fn physical_parts() -> Option<std::vec::Vec<u8>> {
 
 #[test]
 fn the_slots_image_is_the_one_the_model_parsed() {
-    use modelos_core::model::runtime::Runtime as _;
+    use modelos_core::model::Runtime as _;
     let Some(input) = physical_parts() else {
         std::eprintln!("no Flash model disk; the format case still ran");
         return;
@@ -316,7 +316,7 @@ fn the_slots_image_is_the_one_the_model_parsed() {
 
 #[test]
 fn a_slot_builds_the_round_itself_when_none_was_queued() {
-    use modelos_core::model::runtime::Runtime as _;
+    use modelos_core::model::Runtime as _;
     // The scheduler queues a round only when something else has already
     // built one. Flash's own build is what makes a request servable when
     // nothing did, so `prepare` must produce the same stage-for-stage list

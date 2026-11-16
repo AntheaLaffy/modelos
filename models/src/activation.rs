@@ -232,8 +232,8 @@ impl<'a> Binding<'a> {
         self,
         arguments: Automatic<'a>,
     ) -> core::result::Result<
-        modelos_core::model::runtime::Binding<'a>,
-        (Error, modelos_core::model::runtime::Binding<'a>),
+        modelos_core::model::Binding<'a>,
+        (Error, modelos_core::model::Binding<'a>),
     > {
         let result = self.with_native_rounds(arguments.rounds);
         let (binding, error) = match result {
@@ -276,7 +276,7 @@ pub struct FlashContext<'a> {
     /// both, and the OS handle never points at storage this context loses.
     slot: UnsafeCell<Option<flash::runtime::FlashSlot<'a>>>,
 }
-impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
+impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     fn facts(&self) -> Header {
         self.model.facts()
     }
@@ -312,7 +312,7 @@ impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
     /// not a KV cache: the bytes are the schema's total over the Live port's
     /// token count, and the bank has the Live port's slot count. There are no
     /// KV pages, so a page is one token.
-    fn state_layout(&self) -> Result<modelos_core::model::activation::StateLayout> {
+    fn state_layout(&self) -> Result<modelos_core::model::StateLayout> {
         let state = self
             .model
             .image()
@@ -324,7 +324,7 @@ impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
         let (layer_bytes, bytes) =
             flash::state::running_extents(state, u64::from(kv_tokens))
                 .map_err(|_| Error::Invalid)?;
-        Ok(modelos_core::model::activation::StateLayout {
+        Ok(modelos_core::model::StateLayout {
             kv_tokens,
             // One running layer's state extent, the field's own meaning.
             kv_stride: layer_bytes,
@@ -343,7 +343,7 @@ impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
     fn execution_layout(
         &self,
         _: Registry<'_>,
-    ) -> Result<modelos_core::model::activation::ExecutionLayout> {
+    ) -> Result<modelos_core::model::ExecutionLayout> {
         let graphs = &self.model.image().graphs;
         if graphs.count() == 0 {
             return Err(Error::Invalid);
@@ -366,7 +366,7 @@ impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
             push_words = push_words.max(pushes);
             kernels = kernels.checked_add(qmds).ok_or(Error::Capacity)?;
         }
-        Ok(modelos_core::model::activation::ExecutionLayout {
+        Ok(modelos_core::model::ExecutionLayout {
             staging: StagingLayout {
                 descriptors,
                 push_words,
@@ -441,10 +441,10 @@ impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
         _: u32,
         _: u32,
     ) -> core::result::Result<
-        modelos_core::model::runtime::Binding<'a>,
-        modelos_core::model::activation::BindFailure<'a>,
+        modelos_core::model::Binding<'a>,
+        modelos_core::model::BindFailure<'a>,
     > {
-        use modelos_core::model::activation::BindFailure;
+        use modelos_core::model::BindFailure;
         let admitted = (|| {
             if queue_id > i32::MAX as u32
                 || channel.engine() != modelos_core::gpu::channel::Engine::Compute
@@ -516,7 +516,7 @@ impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
 pub struct Models;
 /// The one factory supplied by the executable composition root.
 pub static FACTORY: Models = Models;
-impl modelos_core::model::activation::Factory for Models {
+impl modelos_core::model::Factory for Models {
     fn native_layout(&self, directory: &NativeDirectory<'_>) -> Result<Layout> {
         Qwen::validate_native(directory)?;
         Ok(Layout::new::<Context<'static>>())
@@ -537,9 +537,9 @@ impl modelos_core::model::activation::Factory for Models {
         &self,
         directory: &modelos_core::image::Directory<'a>,
         storage: &'a mut [u8],
-    ) -> Result<&'a dyn modelos_core::model::activation::Model<'a>> {
+    ) -> Result<&'a dyn modelos_core::model::Model<'a>> {
         let layout =
-            <Self as modelos_core::model::activation::Factory>::graph_layout(self, directory)?;
+            <Self as modelos_core::model::Factory>::graph_layout(self, directory)?;
         if storage.len() != layout.size() || storage.as_ptr() as usize % layout.align() != 0 {
             return Err(Error::Invalid);
         }
@@ -555,9 +555,9 @@ impl modelos_core::model::activation::Factory for Models {
         &self,
         binding: NativeBinding<'a>,
         storage: &'a mut [u8],
-    ) -> Result<&'a dyn modelos_core::model::activation::Model<'a>> {
+    ) -> Result<&'a dyn modelos_core::model::Model<'a>> {
         let layout =
-            <Self as modelos_core::model::activation::Factory>::native_layout(self, binding.directory())?;
+            <Self as modelos_core::model::Factory>::native_layout(self, binding.directory())?;
         if storage.len() != layout.size() || storage.as_ptr() as usize % layout.align() != 0 {
             return Err(Error::Invalid);
         }
@@ -576,16 +576,16 @@ impl modelos_core::model::activation::Factory for Models {
 impl<'a> Context<'a>{
     fn live(&self)->Result<&Qwen<'a>>{unsafe{(&*self.qwen.get()).as_ref().ok_or(Error::State)}}
 }
-impl<'a> modelos_core::model::activation::Model<'a> for Context<'a> {
+impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     fn facts(&self) -> Header {
         self.facts
     }
     fn validate_registry(&self, registry: Registry<'_>) -> modelos_core::gpu::Result<()> {
         self.live().map_err(|_|modelos_core::gpu::Error::Invalid)?.validate_registry(registry)
     }
-    fn state_layout(&self) -> Result<modelos_core::model::activation::StateLayout> {
+    fn state_layout(&self) -> Result<modelos_core::model::StateLayout> {
         let s = self.live()?.state_layout()?;
-        Ok(modelos_core::model::activation::StateLayout {
+        Ok(modelos_core::model::StateLayout {
             kv_tokens: s.kv_tokens,
             kv_stride: s.kv_stride,
             kv_bytes: s.kv_bytes,
@@ -597,9 +597,9 @@ impl<'a> modelos_core::model::activation::Model<'a> for Context<'a> {
     fn execution_layout(
         &self,
         registry: Registry<'_>,
-    ) -> Result<modelos_core::model::activation::ExecutionLayout> {
+    ) -> Result<modelos_core::model::ExecutionLayout> {
         let p = self.live()?.execution_layout(registry)?;
-        Ok(modelos_core::model::activation::ExecutionLayout {
+        Ok(modelos_core::model::ExecutionLayout {
             staging: p.staging(),
             frame: p.frame(),
             workspace_bytes: p.workspace_bytes(),
@@ -676,10 +676,10 @@ impl<'a> modelos_core::model::activation::Model<'a> for Context<'a> {
         kv_slots: u32,
         compute_units: u32,
     ) -> core::result::Result<
-        modelos_core::model::runtime::Binding<'a>,
-        modelos_core::model::activation::BindFailure<'a>,
+        modelos_core::model::Binding<'a>,
+        modelos_core::model::BindFailure<'a>,
     > {
-        use modelos_core::model::activation::BindFailure;
+        use modelos_core::model::BindFailure;
         let qwen=match self.live(){Ok(q)=>q,Err(e)=>return Err(BindFailure::Channel(e,channel))};
         let rounds = (|| {
             let metadata = (&*self.metadata.get()).as_ref().ok_or(Error::State)?;

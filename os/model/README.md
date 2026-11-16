@@ -5,8 +5,8 @@ one factory; Image owns allocation, mappings and initialization fences. Models
 retain their typed views inside that same charged context. Engine schedules the
 original compiler/device through an exclusive runtime borrow.
 
-The public interface is `activation::{Factory, Model}` followed by
-`runtime::{Binding, Runtime}`. Layouts describe exact storage, not readiness.
+The public interface is the root `Factory`/`Model`, followed by
+`Binding`/`Runtime` and the shared typed round/Step ports. Layouts describe exact storage, not readiness.
 A binding refusal returns its original Channel or already constructed Binding.
 `RoundSchema` associates immutable explicit arguments with their model; a wrong
 schema is refused before payload access, without extending operand lifetimes.
@@ -15,7 +15,7 @@ Dependencies are the shared Image, Memory, Work, Version, Step and GPU ports.
 There is no architecture import, allocator, global factory table, transport or
 additional execution loop here.
 
-Run the existing `qwen_native_program` and `qwen_program` CPU suites via
+Run the existing `qwen_native_program`, `flash_program` and `flash_binding` CPU suites via
 `models/Cargo.toml`, using the
 canonical Cargo target. Their real model adapters cover retained context,
 refusals, owned prompts, compile/post/cancel/Commit with emulated devices.
