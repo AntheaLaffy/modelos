@@ -588,6 +588,14 @@ unsafe fn ap_idle(slot: u32) {
     if service_cache_tlb(slot) {
         return;
     }
+    // Before parking, take this AP's assigned ring if it has one: an
+    // Assignment keeps a core on its ring until it stops, so a true here
+    // returns to the caller rather than falling through to `hlt`.
+    if let Some(core) = core_slot() {
+        if unsafe { crate::engine::cpu::dispatch::poll(core) } {
+            return;
+        }
+    }
     if CACHE_TLB
         .pending(slot as usize)
         .expect("online CPU slot")
