@@ -301,11 +301,121 @@ impl<'a> Binding<'a> {
 /// Flash's checked model in the same charged metadata frame.
 ///
 /// It holds the parsed graph Image, which owns the checked prompt, Live,
-/// Experts and catalogue views. The `Model` port's device-facing parts
-/// (state, inputs, execution layout) are not implemented yet, so this
-/// context answers facts and refuses the rest.
+/// Experts and catalogue views. `facts` answers from the Image: the key and
+/// vocabulary are the directory's, the row count is the Live port's, and the
+/// shapes are the prompt weights' geometry. The device-facing parts of the
+/// port (state, inputs, metadata, output, arguments, execution) are not
+/// implemented yet, so they refuse rather than invent values.
 pub struct FlashContext<'a> {
     pub model: flash::Model<'a>,
+}
+impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
+    fn facts(&self) -> Header {
+        let description = self.model.image().description();
+        let g = self
+            .model
+            .prompt()
+            .weights()
+            .geometry()
+            .expect("a parsed Flash Image has a geometry");
+        let live = self.model.live();
+        Header {
+            magic: *b"MOSFLS01",
+            version: 11,
+            header_bytes: 0,
+            bytes: description.context,
+            key: description.key,
+            // The graph family: neither of Qwen's two native
+            // backends, and the value `Qwen::validate_native` refuses.
+            family: 2,
+            layers: g.layers,
+            hidden: g.n,
+            intermediate: g.ff,
+            query_heads: g.heads,
+            kv_heads: g.kv_heads,
+            head_dim: g.head_dim,
+            vocab: description.vocab,
+            epsilon_bits: g.eps.to_bits(),
+            sequence: live.max_tokens,
+            output: live.max_tokens,
+            batch: live.max_tokens,
+            rows: live.max_tokens,
+            kv_slots: live.slots.count,
+            attention_backend: g.attention_interval,
+            attention_maximum: g.idx_top_k,
+            name: 0,
+            tensor_count: 0,
+            program_count: 0,
+            tensors: 0,
+            programs: self.model.image().program_banks(),
+            strings: 0,
+        }
+    }
+    fn validate_registry(&self, _: Registry<'_>) -> modelos_core::gpu::Result<()> {
+        // The graph Image carries its own module banks and their entries;
+        // matching an uploaded registry to them is part of the runtime
+        // binding that does not exist yet.
+        Err(modelos_core::gpu::Error::Invalid)
+    }
+    fn state_layout(&self) -> Result<modelos_core::model::activation::StateLayout> {
+        Err(Error::Invalid)
+    }
+    fn execution_layout(
+        &self,
+        _: Registry<'_>,
+    ) -> Result<modelos_core::model::activation::ExecutionLayout> {
+        Err(Error::Invalid)
+    }
+    unsafe fn initialize_inputs(
+        &self,
+        _: MappedRange<'a>,
+        _: &'a mut [u64],
+        _: &'a mut dyn ReservationSource,
+    ) -> Result<()> {
+        Err(Error::Invalid)
+    }
+    unsafe fn initialize_metadata(
+        &self,
+        _: MappedRange<'a>,
+        _: &'a [UnsafeCell<u8>],
+        _: &'a Mapping,
+    ) -> Result<()> {
+        Err(Error::Invalid)
+    }
+    unsafe fn initialize_output(&self, _: MappedRange<'a>, _: &'a [UnsafeCell<i64>]) -> Result<()> {
+        Err(Error::Invalid)
+    }
+    unsafe fn initialize_arguments(
+        &self,
+        _: Registry<'a>,
+        _: &'a mut [u8],
+        _: MappedRange<'a>,
+        _: u64,
+    ) -> Result<()> {
+        Err(Error::Invalid)
+    }
+    unsafe fn retire(&self) {}
+    unsafe fn bind_execution(
+        &'a self,
+        _: &dyn ActivationStep,
+        channel: Channel<'a>,
+        _: u32,
+        _: &'a mut [Flight],
+        _: Registry<'a>,
+        _: Storage<'a>,
+        _: &'a [&'a Mapping],
+        _: MappedRange<'a>,
+        _: u32,
+        _: u32,
+    ) -> core::result::Result<
+        modelos_core::model::runtime::Binding<'a>,
+        modelos_core::model::activation::BindFailure<'a>,
+    > {
+        Err(modelos_core::model::activation::BindFailure::Channel(
+            Error::Invalid,
+            channel,
+        ))
+    }
 }
 
 /// Executable-supplied factory. No OS architecture registry or name lookup.
@@ -323,6 +433,27 @@ impl modelos_core::model::activation::Factory for Models {
     fn graph_layout(&self, directory: &modelos_core::image::Directory<'_>) -> Result<Layout> {
         flash::Model::parse(directory.input()).map_err(|_| Error::Invalid)?;
         Ok(Layout::new::<FlashContext<'static>>())
+    }
+    /// Bind the Flash model into the charged context frame.
+    ///
+    /// # Safety
+    /// `storage` is exclusive, aligned to `graph_layout` for this directory,
+    /// and stays pinned with the Image bytes through every returned user.
+    unsafe fn bind_graph<'a>(
+        &self,
+        directory: &modelos_core::image::Directory<'a>,
+        storage: &'a mut [u8],
+    ) -> Result<&'a dyn modelos_core::model::activation::Model<'a>> {
+        let layout =
+            <Self as modelos_core::model::activation::Factory>::graph_layout(self, directory)?;
+        if storage.len() != layout.size() || storage.as_ptr() as usize % layout.align() != 0 {
+            return Err(Error::Invalid);
+        }
+        let context = storage.as_mut_ptr().cast::<FlashContext<'a>>();
+        context.write(FlashContext {
+            model: flash::Model::parse(directory.input()).map_err(|_| Error::Invalid)?,
+        });
+        Ok(&*context)
     }
     unsafe fn bind_native<'a>(
         &self,

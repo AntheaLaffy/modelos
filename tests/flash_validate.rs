@@ -120,3 +120,37 @@ fn a_native_only_factory_refuses_a_graph_image() {
     }
     assert!(NativeOnly.graph_layout(&directory).is_err());
 }
+
+#[test]
+fn the_flash_context_reports_the_images_own_facts() {
+    use modelos_core::image::Directory;
+    use modelos_core::model::activation::{Factory as _, Model as _};
+    use modelos_models::activation::FACTORY;
+    let path = Path::new("/workspaces/core/mtp-build/model-disks/flash-parts.raw");
+    let Some(input) = physical_parts(path) else {
+        eprintln!("no Flash model disk at {}", path.display());
+        return;
+    };
+    let directory = Directory::parse(&input).unwrap();
+    let layout = FACTORY.graph_layout(&directory).unwrap();
+    let mut storage = vec![0u64; layout.size().div_ceil(8)].into_boxed_slice();
+    let bytes = unsafe {
+        core::slice::from_raw_parts_mut(storage.as_mut_ptr().cast::<u8>(), layout.size())
+    };
+    let model = unsafe { FACTORY.bind_graph(&directory, bytes) }.unwrap();
+    let facts = model.facts();
+    let description = directory.description();
+    // The Image's own numbers, not a caller's.
+    assert_eq!(facts.key, description.key);
+    assert_eq!(facts.vocab, description.vocab);
+    assert_eq!(facts.family, 2, "the graph family, not a native one");
+    assert!(facts.layers > 0 && facts.hidden > 0, "geometry is read");
+    assert!(facts.batch > 0, "the Live port's row count");
+    eprintln!("facts: key={} vocab={} layers={} hidden={} batch={}",
+        facts.key, facts.vocab, facts.layers, facts.hidden, facts.batch);
+    // A Qwen native Image must not be admitted by this same arm.
+    assert!(
+        !matches!(facts.family, 0 | 1),
+        "Qwen::validate_native refuses exactly these two"
+    );
+}
