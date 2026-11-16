@@ -1,0 +1,36 @@
+# Owner
+
+The `Engine` implementation a registered Instance drives: one serialized port
+per Instance over the runtime registry, with no second owner loop.
+
+## What it is
+
+`mod.rs` implements `engine::objects::Engine` for the model's `Gpu` Step
+engine, so the registry stores one kind of port and `owner_loop::pass_once`
+drives it like any other. A Submission is the owner's own work: the owner
+submits its native Step and polls it, rather than the port spinning here.
+
+`run_batch` accepts asynchronous Programs only and returns `Error::Engine`
+for a synchronous batch. That is why no model request reaches a worker core
+yet; the boot advertises it (root `README.md`) and nothing hides it.
+
+`registry.rs` is the Instance table: `Info` (id, Image, state, live) and the
+state codes `admit` and the boot report.
+
+## Public interface
+
+`owner::ModelGpu`, the re-exported `Gpu` Step engine, and its
+`impl Engine for ModelGpu`. `registry::{Info, state_code}` for the table.
+
+## Depends on
+
+`engine::objects` (the `Engine`, `Handle` and `Instance` traits it
+implements), `engine::gpu_step` (the Step engine it wraps), `image` and
+`memory` (the Image and the pool the Steps run in). It decides no policy and
+owns no socket.
+
+## Test
+
+`./modelos test unit`; `registry_tests.rs` covers the table's states and
+`engine/objects_tests/` the `Engine` contract. The no-GPU guest is where a
+real Instance is registered and driven.
