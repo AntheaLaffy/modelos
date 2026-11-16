@@ -69,7 +69,7 @@ def main(argv):
     parser.add_argument("--native-image",dest="mode",action="store_const",const="native-image",
                         help="For boot only: alias of --mode native-image")
     parser.add_argument("--case", dest="case_id",
-                        help="For native-request: exact reference case_id; for flash-cpu-layer: retained fixture manifest")
+                        help="For native-request/placement: exact reference case_id")
     parser.add_argument("--reference",type=Path,
                         help="For native request/placement: unchanged original reference file; its model selects the admitted Image")
     parser.add_argument('--observe-logits-step',type=int,
@@ -79,8 +79,8 @@ def main(argv):
         parser.error('--observe-logits-step requires test boot --mode native-request')
     if args.reference is not None and (args.suite!="boot" or args.mode not in ("native-request","native-placement")):
         parser.error("--reference requires test boot --mode native-request or native-placement")
-    if args.case_id is not None and (args.suite != "boot" or args.mode not in ("native-request", "native-placement", "flash-cpu-layer")):
-        parser.error("--case requires test boot --mode native-request, native-placement or flash-cpu-layer")
+    if args.case_id is not None and (args.suite != "boot" or args.mode not in ("native-request", "native-placement")):
+        parser.error("--case requires test boot --mode native-request or native-placement")
     if args.suite=="boot":
         # `test boot` and `test cpu` are the same entry and the same
         # controller: a boot is a suite, its mode comes from `eval.boot`'s one

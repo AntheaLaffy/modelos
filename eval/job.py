@@ -723,8 +723,6 @@ def enqueue(job, inputs, wait, commit):
             "job.py",
             "boot.py",
             "native_request.py",
-            "flash_cpu_layer.py",
-            "flash_cpu_layer_gdb.py",
             "build.py",
             "guest.py",
             "memory.py",

@@ -40,3 +40,9 @@ globally passing SIGTRAP would also pass debugger/loader traps. Source, host
 debugger tools, original engine and observer are read-only shares of their
 canonical paths; the existing boot base and model disk are reused. These are
 untimed references; subsequent ModelOS layer checks run in no-GPU guests.
+
+`cpu_layers_request`/`cpu_layers_gdb` are the one read-only original-engine
+CPU-layer observation path, orchestrated by `eval/strata/cpu_capture.py`. The
+legacy ModelOS guest debugger calculator and its diagnostic allocation C ABI
+have been removed; their historical numerical/AP receipts remain evidence.
+Current ModelOS execution uses the production CpuQueue through the model Step.

@@ -238,65 +238,6 @@ impl RamBuffer {
     }
 }
 
-/// The three names the registry declares. The lib build's tests supply their
-/// own ports, so these are the kernel's: a `--features kernel` test build
-/// would otherwise define each twice.
-#[cfg(all(feature = "kernel", not(test)))]
-pub(crate) mod ports {
-    use super::*;
-    /// `mos_role_ram_alloc`.
-    ///
-    /// # Safety
-    /// One owner core. `id` must be writable for one `ObjectId`.
-    #[no_mangle]
-    pub unsafe extern "C" fn mos_role_ram_alloc(
-        kind: u32,
-        bytes: u64,
-        alignment: u64,
-        id: *mut ObjectId,
-    ) -> i32 {
-        if id.is_null() {
-            return -22;
-        }
-        match super::ram_alloc(kind, bytes, alignment) {
-            Ok(object) => {
-                id.write(object);
-                0
-            }
-            // -ENOMEM: the pool had no free extent of that size. Capacity,
-            // not a broken caller.
-            Err(crate::resources::Error::Invalid) => -22,
-            Err(_) => -12,
-        }
-    }
-
-    /// `mos_owner_ram_address`.
-    ///
-    /// # Safety
-    /// One owner core; the address is valid until the object is freed.
-    #[no_mangle]
-    pub unsafe extern "C" fn mos_owner_ram_address(
-        id: ObjectId,
-        need: u64,
-    ) -> *mut core::ffi::c_void {
-        super::ram_address(id, need).cast()
-    }
-
-    /// `mos_role_object_free`.
-    ///
-    /// # Safety
-    /// One owner core; nothing may still map or reference the object.
-    #[no_mangle]
-    pub unsafe extern "C" fn mos_role_object_free(id: ObjectId) -> i32 {
-        match super::object_free(id) {
-            Ok(()) => 0,
-            // A pinned object or a pending move is busy; a stale id is gone.
-            Err(crate::resources::Error::Busy) => -16,
-            Err(_) => -22,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     extern crate std;

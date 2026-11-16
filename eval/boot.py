@@ -67,11 +67,6 @@ MODES['graph-image'] = dict(
         'ROLE_NATIVE_IMAGE graph_admitted',
         'ROLE_FLASH_INSTANCE registered'))
 
-# Original CPU routing fixtures continue the same no-GPU boot after HTTP.
-MODES['flash-cpu-layer'] = dict(
-    boundary='Actual ring-0 Flash CPU Layer/Expert/owner queue on original final-layer CPU pairs; no AP, router arithmetic, GPU combine, full model or performance claim',
-    gpu=False, deadline=300, requires=())
-
 # A mode's own failure markers: reaching one ends its wait at once rather than
 # at the deadline, so the failing phase is what the receipt records.
 FAILURES = {
@@ -94,10 +89,8 @@ def inputs(mode='control', case_id=None, reference=None, observe_logits_step=Non
         raise ValueError('Logits observation names a nonnegative output in the native-request mode')
     if reference is not None and mode not in ('native-request','native-placement'):
         raise ValueError('--reference requires the native-request boot mode')
-    if case_id is not None and mode not in ('native-request','native-placement','flash-cpu-layer'):
-        raise ValueError('--case requires the native-request or flash-cpu-layer boot mode')
-    if mode == 'flash-cpu-layer' and case_id is None:
-        raise ValueError('--case must name the retained Flash CPU fixture manifest')
+    if case_id is not None and mode not in ('native-request','native-placement'):
+        raise ValueError('--case requires the native-request or native-placement boot mode')
     mode=dict(MODES[mode],name=mode)
     build=json.loads((paths['build']/'build-done.json').read_text())
     if not build.get('pass_')or build.get('boot_format')!='uefi-gpt':
@@ -134,10 +127,6 @@ def inputs(mode='control', case_id=None, reference=None, observe_logits_step=Non
                 debug_info=build.get('runtime',{}).get('debug_info',False),
                 candidates=result['native_request']['case']['output_ids'][observe_logits_step:observe_logits_step+1],
                 boundary='Read-only debugger observation of original head/cast operands after original model retirement; no timing, reference gate or replacement sampler')
-    if mode['name'] == 'flash-cpu-layer':
-        from eval.flash_cpu_layer import inputs as cpu_inputs
-        result['flash_cpu_layer'] = cpu_inputs(case_id, build)
-        result['boundary'] = result['flash_cpu_layer']['boundary']
     return result
 
 
@@ -198,12 +187,6 @@ def run(job, config, result, vm):
             if target_ready:result['native_request_target']=target
         if observed is not None and all(marker in log for marker in config['requires']) and target_ready:break
         time.sleep(.05)
-    if config.get('flash_cpu_layer'):
-        if not observed or observed['status'] != 200:
-            raise RuntimeError('No control-plane HTTP before Flash CPU layer check')
-        from eval.flash_cpu_layer import run as cpu_check
-        result['flash_cpu_layer'] = cpu_check(vm, job, config['flash_cpu_layer'], deadline)
-        log=(job/'guest/eval-boot.log').read_text(errors='replace')
     if config.get('native_request'):
         if not all(marker in log for marker in config['requires']):
             result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
@@ -275,8 +258,7 @@ def run(job, config, result, vm):
         and all(row for row in result['requires_lines'].values())
         and result['image_unchanged']
         and (not config.get('native_request')or result['native_request']['pass_'])
-        and (not config.get('native_placement')or result['native_placement']['pass_'])
-        and (not config.get('flash_cpu_layer')or result['flash_cpu_layer']['pass_']))
+        and (not config.get('native_placement')or result['native_placement']['pass_']))
     if not result['pass_']:
         result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
         if not result['image_unchanged']:
