@@ -359,3 +359,20 @@ and every learned tensor interval before replacing only that same Image's
 rotary/Program/directory tail. Two selected metadata cases pass, and the
 original 0.6B factory/owner CPU fixture still passes. None of these establish
 8B inference on the kept path; the old paged path remains until it runs.
+
+
+`native-shared-8b-r1` stops in the input writer, before the 8B CPU fixture,
+canonical build or any guest. A serialized source path reached `copy_input`,
+which expects `Path`. The rotary tail was written and the old magic was
+intentionally invalidated; no write targeted a learned tensor interval. The
+fix converts that path before copying. An explicit resume accepts only this
+producer's invalidated header with every remaining header byte matching the
+original typed manifest; it does not restore or admit the old version.
+
+Two inert host metadata cases now exercise the real file writer, including
+the serialized path, same inode, unchanged learned bytes, complete new
+header/directory, injected failure and refusal of a changed interrupted
+header. They pass in 0.032 seconds. The original r1 raw failure remains.
+No GPU job directory was created, and all guest/inference totals stay at
+35 starts, 31 boot-control HTTP200s, 16 completion whole-job passes, eight
+exact 0.6B executions and three completed nonexact 8B requests.

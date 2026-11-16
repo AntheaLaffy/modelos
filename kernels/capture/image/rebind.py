@@ -8,7 +8,7 @@ import json
 import os
 from pathlib import Path
 from kernels.capture.image.native_image import (
-    PAGE, layout, copy_input, input_view, rotary_rows, transport_header,
+    PAGE, align, layout, copy_input, input_view, rotary_rows, transport_header,
     verify_program_payload,
 )
 from kernels.capture.image.native_descriptor import (
@@ -16,7 +16,23 @@ from kernels.capture.image.native_descriptor import (
 )
 
 
-def plan(directory, programs, maximum):
+def interrupted_header(manifest, stream):
+    """Recognize only this producer's invalidated old publication.
+
+    This is an explicit resume, never an admitted Image. All non-magic header
+    bytes must still name the exact original typed manifest and weight bank.
+    """
+    original = manifest["layout"]
+    size = align(original["programs_offset"] + original["programs_bytes"])
+    base = dict(manifest, layout=dict(original, bytes=size))
+    page, _, _ = publication(base, transport_header(base))
+    stream.seek(0)
+    actual = stream.read(PAGE)
+    if actual != bytes(8) + page[8:]:
+        raise ValueError("Resume requires the exact invalidated original header")
+
+
+def plan(directory, programs, maximum, *, resume=False):
     directory, programs = Path(directory), Path(programs)
     old = json.loads((directory / "image.json").read_text())
     weights = json.loads(Path(old["inputs"]["weights"]).read_text())
@@ -38,7 +54,10 @@ def plan(directory, programs, maximum):
         verify_program_payload(stream, code["programs"], count)
     disk = directory / old["payload"]["file"]
     with disk.open("rb") as stream:
-        read_published(old, stream)
+        if resume:
+            interrupted_header(old, stream)
+        else:
+            read_published(old, stream)
     manifest = dict(old, layout=target, payload=dict(file=old["payload"]["file"], bytes=target["bytes"]),
         inputs=dict(old["inputs"], programs=str(programs / "programs.json")),
         execution=dict(backend="triton", max_kv_splits=maximum,
@@ -57,8 +76,8 @@ def plan(directory, programs, maximum):
         boundary="In-place original Program binding; weight bytes stay at the same offsets; no inference claim")
 
 
-def replace(directory, programs, maximum, *, dry_run=False):
-    manifest, receipt = plan(directory, programs, maximum)
+def replace(directory, programs, maximum, *, dry_run=False, resume=False):
+    manifest, receipt = plan(directory, programs, maximum, resume=resume)
     if dry_run:
         return receipt
     directory = Path(directory)
@@ -78,7 +97,7 @@ def replace(directory, programs, maximum, *, dry_run=False):
         if stream.tell() != image["rope_offset"] + image["rope_bytes"]:
             raise ValueError("Replacement rotary extent differs")
         stream.write(bytes(image["programs_offset"] - stream.tell()))
-        copy_input(receipt["program_source"], stream, offset=receipt["program_offset"], count=receipt["program_bytes"])
+        copy_input(Path(receipt["program_source"]), stream, offset=receipt["program_offset"], count=receipt["program_bytes"])
         stream.write(bytes(image["bytes"] - stream.tell()))
         stream.truncate(image["bytes"])
         verify_program_payload(stream, image["programs"], image["bytes"])

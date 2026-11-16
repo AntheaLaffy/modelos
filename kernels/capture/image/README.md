@@ -35,3 +35,8 @@ rewrites only the same Image's rotary, Program and directory tail under both
 writer leases. Learned tensor geometry and byte offsets stay fixed; no second
 Image body or backup is made. Runtime execution policy is explicit beside the
 retained numerical reference record, which is never relabelled or changed.
+
+If this producer is interrupted after invalidating its header, `--resume`
+finishes the same binding. It accepts only a zeroed magic with every other
+header byte matching the original published manifest. It never admits that
+invalid header as a usable model or restores an older Program version.
