@@ -421,10 +421,14 @@ impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
                 push_words,
                 kernels,
             },
-            // Flash's argument views live in the Live port's own words, which
-            // the Image already declares; no frame is charged here yet.
+            // Flash's argument views are the Live port's own declared
+            // arrays: `plan.arrays[n]` names each one's virtual address and
+            // `plan.sizes[n]` its bytes, and the ledger already proves every
+            // one of them lies inside the `plan` role without overlap. The
+            // frame therefore charges nothing of its own; what the device
+            // scratch needs is the plan's own declared staging capacity.
             frame: Layout::new::<()>(),
-            workspace_bytes: 0,
+            workspace_bytes: u64::from(self.model.live().plan.staging_cap),
         })
     }
     unsafe fn initialize_inputs(
