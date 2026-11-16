@@ -238,7 +238,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
     }
     let token_map = owner.map_in(memory::Tier::Ram, 0xb000000000, u64::from(facts.batch) * 8);
     let token_cells: Vec<_> = (0..facts.batch).map(|_| UnsafeCell::new(-1i64)).collect();
-    let f = Forward {
+    let mut f = Forward {
         config: ForwardConfig {
             rows,
             outputs,
@@ -320,6 +320,10 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
             end - 1
         })
         .collect();
+    let contiguous = last.windows(2).all(|rows| rows[1] == rows[0] + 1);
+    if contiguous {
+        f.selected = f.hidden + u64::from(last[0]) * u64::from(facts.hidden) * 2;
+    }
     let mut stage = vec![0; 4 << 20];
     let mut push = vec![0; 8192];
     let signal = UnsafeCell::new(0);
@@ -381,7 +385,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
         &operands
     )
     .is_err());
-    if sample {
+    if copies != 0 {
         assert!(compile!(
             &f,
             &last,
@@ -425,7 +429,12 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
     assert!(compiled.descriptor_bytes().len() <= capacity.descriptors);
     assert!(compiled.push_words().len() <= capacity.push_words);
     assert_eq!(compiled.copy_count(), copies + 1);
-    assert_eq!(copies > 0, sample);
+    if sample && contiguous {
+        assert_eq!(compiled.root_count(), 1, "original dependent forward stays one compute root");
+        assert!(copies <= 1, "only a required independent sampler-counter copy remains");
+    }
+    if !sample { assert_eq!(copies, 0); }
+    if sample && !contiguous { assert!(copies > 0); }
     assert_eq!(
         compiled.tokens_address(),
         if sample { Some(f.tokens) } else { None }
@@ -698,6 +707,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
         let f=unsafe{(&*generated_forward.get()).as_ref().unwrap()};
         assert_eq!((f.rows,f.outputs,f.phase,f.decode_rows,f.device_cores),(1,1,1,0,simulated_compute_units));
         assert_eq!(f.down_splits, qwen3::native::workspace::DOWN_SPLITS);
+        assert_eq!(f.selected, f.hidden, "automatic decode head reads the actual normalized row view");
         assert_eq!(f.layers.len(),facts.layers as usize);
         }
         // The actual serializer consumed generated token17 at position128,

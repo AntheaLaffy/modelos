@@ -16,8 +16,8 @@ against the original input IDs on 11-14. No reference was regenerated.
 Raw evidence remains in `/workspaces/modelos/jobs/native-model-r10/`:
 `native-request-inputs.json`, `native-request-body.json`, `native-request.sse`,
 `native-request.json`, `done.json`, `kernel-symbols.txt`, serial and memory
-logs. The lane's `native-model-r10-pass-summary.json` records the reference
-SHA256 and scope. No benchmark, paper, story or design setting changed.
+logs. The original lane summary and raw scope records remain retained.
+No benchmark, paper, story or design setting changed.
 
 The memory supervisor used a 45097156608-byte RSS watchdog, with observed
 process-tree peak 34472009728 bytes. `kernel_memory_limit` was false because
@@ -645,3 +645,27 @@ in this Qwen change. The first new encoder test had an incorrect expected
 window-packet slice; the corrected test verifies the actual14-word packet.
 An initial role invocation omitted RUSTC_BOOTSTRAP; the corrected original
 freestanding command succeeds. Raw failures remain. No new guest is claimed.
+
+
+One dependent inference root (physical first use pending)
+
+The original ReduceConfig and sampler argument factory now prepare their
+dedicated counters before compute. No earlier forward operation consumes
+those counters. Contiguous final normalized rows are an existing head-input
+view, including every decode batch; strided prefill selections retain their
+ordered gather. This removes the unnecessary compute/CE/compute split for
+decode without changing a kernel, parameter ABI or arithmetic recipe.
+The VRAM descriptor prefix, optional counter preparation and dependent
+forward remain one channel submission with one original final release.
+
+Forty-one original parameter/composition cases and eight actual0.6B/8B
+Image compiler/owner cases pass. The same automatic owner path still covers
+prefill128 followed by decode1; actual contiguous Programs assert one root.
+The role target check passes2.21s. An initial fixture incorrectly required
+a missing-copy-operands refusal when decode5 now needs no gather and its
+original ReduceConfig needs no counters; the corrected case preserves
+operand refusal for actual copies. The failed output is retained separately.
+CPU cases emulate arithmetic/fences; GPU qualification is pending. Plans
+still rebuild and upload each round, causal input metadata is still coherent
+RAM, and final retirement/readback remains mandatory. No latency gain or
+complete persistent-plan architecture follows from these CPU counts.

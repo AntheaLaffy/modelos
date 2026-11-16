@@ -161,6 +161,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                 } => {
                     if (source, destination) == (f.counter_zero, f.counters) {
                         assert_eq!(bytes, outputs * 4);
+                        assert!(seen.iter().all(|&n| n == 0), "independent counter preparation precedes compute");
                         resets += 1;
                     } else {
                         assert_eq!(source, f.hidden + u64::from(last[copies]) * 2048);

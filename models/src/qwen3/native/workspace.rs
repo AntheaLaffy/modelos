@@ -210,7 +210,12 @@ impl WorkspaceLayout {
                 mid: base + self.mid,
                 lse: base + self.lse,
                 partial: base + self.partial,
-                selected: base + self.selected,
+                // Head consumes these exact rows after final norm. A
+                // contiguous selection is already a view, including every
+                // decode batch and the single-request prefill tail.
+                selected: if last.windows(2).all(|rows| rows[1] == rows[0] + 1) {
+                    base + self.hidden + u64::from(last[0]) * u64::from(f.hidden) * 2
+                } else { base + self.selected },
                 logits: base + self.logits,
                 tokens,
                 embedding: model.embedding().map_err(|_| Error::Missing)?.address,

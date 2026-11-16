@@ -430,6 +430,7 @@ pub struct ForwardConfig {
     pub final_norm: u64,
     pub head: u64,
     pub logits_f32: u64,
+    /// Dedicated sampler scratch; it must not alias forward tensors or inputs.
     pub counters: u64,
     pub counter_zero: u64,
     pub qo: u64,
@@ -756,6 +757,39 @@ impl Forward<'_> {
             .checked_add(kv.checked_mul(2).ok_or(Error::Bounds)?)
             .ok_or(Error::Bounds)?;
         let gate = f.intermediate_size.checked_mul(2).ok_or(Error::Bounds)?;
+        // Counters are the sampler's dedicated scratch, not transformer data.
+        // Prepare them before compute so their independent CE write does not
+        // split the dependent forward into another host-visible root. The
+        // original ReduceConfig, argument bytes and numerical order stay intact.
+        let reduce = if sample {
+            Some(TensorKernel {
+                kind: ARGMAX,
+                rows: outputs,
+                device_cores: 1,
+                max_threads_per_sm: 512,
+                input: f.logits_f32,
+                output: f.tokens,
+                weight: 0,
+                workspace: f.partial,
+                semaphores: f.counters,
+                hidden_size: f.hidden_size,
+                vocab_size: f.vocab_size,
+            }.build()?)
+        } else { None };
+        if let Some(reduce) = &reduce {
+            if reduce.semaphore_bytes != 0 {
+                let bytes = u32::try_from(reduce.semaphore_bytes).map_err(|_| Error::Bounds)?;
+                let (source, destination) = (f.counter_zero, f.counters);
+                let a = source.checked_add(bytes as u64).ok_or(Error::Bounds)?;
+                let b = destination.checked_add(bytes as u64).ok_or(Error::Bounds)?;
+                if source == 0 || destination == 0 || a > 1 << 57 || b > 1 << 57
+                    || source < b && destination < a
+                {
+                    return Err(Error::Invalid);
+                }
+                sink(Op::Copy { source, destination, bytes })?;
+            }
+        }
         use crate::qwen3::forward::{self, Op as ForwardOp};
         forward::compose(f.layers.len(), |op, i| match op {
             ForwardOp::Embedding => {
@@ -1219,43 +1253,7 @@ impl Forward<'_> {
                     cast.dynamic_shared,
                     &mut sink,
                 )?;
-                // The upstream ReduceConfig policy runs on a one-unit scheduling
-                // budget. Any cross-CTA scratch/counters are real owner-held objects;
-                // the owner stages zeros after the preceding Step fences and CAB5
-                // initializes real VRAM counters before the reduction kernel.
-                let reduce = TensorKernel {
-                    kind: ARGMAX,
-                    rows: outputs,
-                    device_cores: 1,
-                    max_threads_per_sm: 512,
-                    input: f.logits_f32,
-                    output: f.tokens,
-                    weight: 0,
-                    workspace: f.partial,
-                    semaphores: f.counters,
-                    hidden_size: f.hidden_size,
-                    vocab_size: f.vocab_size,
-                }
-                .build()?;
-                if reduce.semaphore_bytes != 0 {
-                    let bytes = u32::try_from(reduce.semaphore_bytes).map_err(|_| Error::Bounds)?;
-                    let (source, destination) = (f.counter_zero, f.counters);
-                    let a = source.checked_add(bytes as u64).ok_or(Error::Bounds)?;
-                    let b = destination.checked_add(bytes as u64).ok_or(Error::Bounds)?;
-                    if source == 0
-                        || destination == 0
-                        || a > 1 << 57
-                        || b > 1 << 57
-                        || source < b && destination < a
-                    {
-                        return Err(Error::Invalid);
-                    }
-                    sink(Op::Copy {
-                        source,
-                        destination,
-                        bytes,
-                    })?;
-                }
+                let reduce = reduce.as_ref().ok_or(Error::Invalid)?;
                 emit(
                     Role::Argmax,
                     &reduce.data,
