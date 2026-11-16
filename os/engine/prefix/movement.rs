@@ -46,7 +46,12 @@ impl<Q:BlockQueue> Migration<Q> {
         source:&mut Option<Lease>,tier:Tier,within:Option<Range>,
         alignment:u64,target_handle:u64,step_id:u64)->Result<()> {
         let j=self.get_unchecked_mut();
-        if j.status.is_some()||entry.is_null(){return Err(Error::State)}
+        if entry.is_null(){return Err(Error::Invalid)}
+        if j.status.is_some(){
+            if !j.is_drained(){return Err(Error::State)}
+            Pin::new_unchecked(&mut j.io).rearm()?;
+            j.status=None;
+        }
         let object=memory.get(snapshot.object()).map_err(admission)?;
         if (*entry).cache.is_null()||(*entry).consumed!=snapshot.version().position
             ||(*entry).payload_bytes!=snapshot.frame().space.payload_bytes

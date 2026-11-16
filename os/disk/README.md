@@ -24,6 +24,10 @@ pin; a refused transport rolls its unposted reservation back before returning
 the source pin. Accepted or uncertain work never reconstructs a CPU alias.
 CPU fixtures cover delayed flush, exact bytes on readback at a different RAM
 address, pin refusal and unknown completion; these are not guest disk results.
+The stationary Migration and ObjectMove reuse their original transport after
+a terminal fenced operation. Rearming cannot reset quarantined ownership or
+discard a live plan. The round-trip fixture uses the same queue for both
+directions; boxed device ownership forwards every transport capability.
 
 ObjectMove retains the non-Copy ObjectMemory plan; data and queued flush must
 finish before it publishes the destination. Unknown completion retains all

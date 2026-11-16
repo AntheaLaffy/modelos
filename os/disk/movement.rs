@@ -34,6 +34,16 @@ impl<Q:BlockQueue> ObjectMove<Q> {
     pub fn status(&self)->MoveStatus {self.status}
     /// No new location is published while a plan or transport can own bytes.
     pub fn is_drained(&self)->bool {self.plan.is_none() && self.status!=MoveStatus::Pending}
+    /// Reuse the same stationary transport only after a terminal fenced Move.
+    /// This never resets hardware or clears uncertain ownership.
+    pub fn rearm(self:Pin<&mut Self>)->Result<()> {
+        let j=unsafe{self.get_unchecked_mut()};
+        if !j.is_drained()||j.step.is_some()||j.device.in_flight()
+            ||j.device.progress()!=(0,0)||j.device.quarantined {
+            return Err(Error::State)
+        }
+        j.status=MoveStatus::Pending;Ok(())
+    }
     /// # Safety
     /// Pin this metadata until is_drained, or retain it indefinitely if
     /// ownership becomes uncertain. Use the SAME serialized ObjectMemory for

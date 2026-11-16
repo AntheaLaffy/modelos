@@ -77,6 +77,25 @@ pub trait BlockQueue {
     /// Outer error: ownership uncertain. Inner error: operation failed but fenced.
     fn poll(&mut self) -> Result<Option<Result<()>>>;
 }
+// An owner may retain a heterogeneous admitted device without replacing its
+// transport. Forward every capability, including geometry and peer admission.
+impl<Q:BlockQueue+?Sized> BlockQueue for alloc::boxed::Box<Q> {
+    fn max_in_flight(&self)->usize{(**self).max_in_flight()}
+    fn site(&self)->u8{(**self).site()}
+    fn validate(&self,s:u64,n:u64)->Result<()>{(**self).validate(s,n)}
+    fn max_bytes(&self,s:u64,d:u64,n:u32)->u32{(**self).max_bytes(s,d,n)}
+    fn post(&mut self,s:u64,d:u64,n:u32)->Result<Posted>{(**self).post(s,d,n)}
+    fn validate_write(&self,d:u64,n:u64)->Result<()>{(**self).validate_write(d,n)}
+    fn max_write_bytes(&self,s:u64,d:u64,n:u32)->u32{(**self).max_write_bytes(s,d,n)}
+    fn post_write(&mut self,s:u64,d:u64,n:u32)->Result<Posted>{(**self).post_write(s,d,n)}
+    fn post_flush(&mut self)->Result<Posted>{(**self).post_flush()}
+    fn validate_memory(&self,l:Location,n:u64,w:bool)->Result<()>{(**self).validate_memory(l,n,w)}
+    fn max_bytes_to(&self,s:u64,d:Location,n:u32)->u32{(**self).max_bytes_to(s,d,n)}
+    fn post_to(&mut self,s:u64,d:Location,n:u32)->Result<Posted>{(**self).post_to(s,d,n)}
+    fn max_bytes_from(&self,s:Location,d:u64,n:u32)->u32{(**self).max_bytes_from(s,d,n)}
+    fn post_from(&mut self,s:Location,d:u64,n:u32)->Result<Posted>{(**self).post_from(s,d,n)}
+    fn poll(&mut self)->Result<Option<Result<()>>>{(**self).poll()}
+}
 struct Transfer {
     ticket: Ticket,
     source: u64,

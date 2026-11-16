@@ -246,9 +246,11 @@ fn cache_radix_and_snapshot_follow_the_same_frame_through_flush_and_different_ra
     let(rc,mut lease)=c.acquire();assert_eq!(rc,1);assert_eq!(radix::mos_prefix_release(&mut lease),0);
     let block=c.memory.allocate(Kind::Tensor,Tier::Ram,original.bytes,4096).unwrap();
     assert_eq!(c.memory.get(block).unwrap().location.address,original.location.address);
-    c.queue.0.borrow_mut().ram[..n].fill(0);let mut load=c.operation();let mut no_cpu_pin=None;
-    load.as_mut().begin(&mut c.memory,&c.snapshot,&mut*c.entry,&mut no_cpu_pin,Tier::Ram,None,4096,12,52).unwrap();
-    assert_eq!(c.acquire().0,0);assert_eq!(c.drain(&mut load),MoveStatus::Committed);assert!(load.is_drained());
+    c.queue.0.borrow_mut().ram[..n].fill(0);let mut no_cpu_pin=None;
+    // The one admitted cache queue/metadata services both directions. Reuse
+    // follows its real terminal fence; no replacement device is constructed.
+    store.as_mut().begin(&mut c.memory,&c.snapshot,&mut*c.entry,&mut no_cpu_pin,Tier::Ram,None,4096,12,52).unwrap();
+    assert_eq!(c.acquire().0,0);assert_eq!(c.drain(&mut store),MoveStatus::Committed);assert!(store.is_drained());
     let restored=c.memory.get(id).unwrap();assert_ne!(restored.location.address,original.location.address);
     assert_eq!(restored.id,original.id);assert_eq!(restored.version,original.version+2);
     assert_eq!(c.snapshot.version(),version,"physical migration never changes the saved semantic Version");
@@ -298,6 +300,8 @@ fn unknown_cache_flush_keeps_the_radix_hidden_and_both_original_extents_owned() 
     while !c.queue.0.borrow().flush {c.queue.0.borrow_mut().ready=true;op.as_mut().poll(&mut c.memory).unwrap();}
     c.queue.0.borrow_mut().unknown=true;assert_eq!(op.as_mut().poll(&mut c.memory).unwrap(),MoveStatus::Quarantined);
     assert!(!op.is_drained());assert!(source.is_none());assert_eq!(c.acquire().0,0);
+    let mut no_pin=None;
+    assert_eq!(op.as_mut().begin(&mut c.memory,&c.snapshot,&mut*c.entry,&mut no_pin,Tier::Ram,None,4096,12,82),Err(Error::State));
     assert_eq!(c.memory.pin(id).unwrap_err(),memory::Error::Busy);assert_eq!(c.memory.get(id).unwrap(),original);
     assert_eq!(c.cache.used[Tier::Ram as usize],used[Tier::Ram as usize]);
     assert_eq!(c.cache.used[Tier::Disk as usize],original.bytes);core::mem::forget(op);
