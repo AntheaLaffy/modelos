@@ -36,3 +36,8 @@ Placement and Move descriptions come from the shared resource interface;
 Memory retains the allocator, pins, pending versions and commit/cancel checks.
 Snapshot consumes shared exact Tickets/Completions without importing Engine.
 A Move description grants no copy, MMU fence or publication by itself.
+
+Bank projection reports `state::BankError::Invalid` for malformed rows/extents
+and `Missing` for an uncovered canonical span. A late error preserves every
+Region, including mirrors. Image binding translates these named classes at
+its own boundary without introducing a device dependency into Memory.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Immutable Tensor/control initialization sources in a model directory.
 //! These are exact extents and original aliases, not captured live contents.
+use super::{Error, Result};
 use super::directory::Alias;
 use super::record;
 use core::mem::size_of;
@@ -50,7 +51,7 @@ pub struct Tensors<'a> {
     end: u64,
 }
 impl<'a> Tensors<'a> {
-    pub fn parse(data: &'a [u8], at: u32, raw_bytes: u64, payload_bytes: u64) -> Result<Self, i32> {
+    pub fn parse(data: &'a [u8], at: u32, raw_bytes: u64, payload_bytes: u64) -> Result<Self> {
         let w: Wire = record(data, at as usize)?;
         let banks = u64::from(at) + size_of::<Wire>() as u64;
         let spans = banks + u64::from(w.count) * size_of::<Bank>() as u64;
@@ -67,7 +68,7 @@ impl<'a> Tensors<'a> {
             || u64::from(w.aliases) != aliases
             || end > data.len() as u64
         {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         let t = Self { wire: w, data, end };
         let mut part = 0u32;
@@ -87,7 +88,7 @@ impl<'a> Tensors<'a> {
                 || b.tier > 1
                 || b.reserved != 0
             {
-                return Err(-22);
+                return Err(Error::Invalid);
             }
             for j in part..part + b.count {
                 let s = t.span(j)?;
@@ -98,12 +99,12 @@ impl<'a> Tensors<'a> {
                     || s.bytes > b.bytes - s.offset
                     || s.kind > 2
                 {
-                    return Err(-22);
+                    return Err(Error::Invalid);
                 }
                 match s.kind {
                     0 => {
                         if s.source != 0 {
-                            return Err(-22);
+                            return Err(Error::Invalid);
                         }
                     }
                     _ => {
@@ -113,11 +114,11 @@ impl<'a> Tensors<'a> {
                             w.pack_bytes
                         };
                         if s.source > limit || s.bytes > limit - s.source {
-                            return Err(-22);
+                            return Err(Error::Invalid);
                         }
                     }
                 }
-                initialized = initialized.checked_add(s.bytes).ok_or(-22)?;
+                initialized = initialized.checked_add(s.bytes).ok_or(Error::Invalid)?;
                 position = s.offset + s.bytes;
             }
             for j in map..map + b.aliases {
@@ -129,13 +130,13 @@ impl<'a> Tensors<'a> {
                     || a.va >= (1u64 << 47)
                     || b.bytes > (1u64 << 47) - a.va
                 {
-                    return Err(-22);
+                    return Err(Error::Invalid);
                 }
                 for k in 0..j {
                     let other = t.alias(k)?;
                     let other_bank = t.bank(other.bank)?;
                     if a.va < other.va + other_bank.bytes && other.va < a.va + b.bytes {
-                        return Err(-22);
+                        return Err(Error::Invalid);
                     }
                 }
             }
@@ -143,7 +144,7 @@ impl<'a> Tensors<'a> {
             map += b.aliases;
         }
         if part != w.parts || map != w.maps || initialized != w.initialized_bytes {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         Ok(t)
     }
@@ -156,34 +157,34 @@ impl<'a> Tensors<'a> {
     pub fn pack_bytes(&self) -> u64 {
         self.wire.pack_bytes
     }
-    pub fn bank(&self, index: u32) -> Result<Bank, i32> {
+    pub fn bank(&self, index: u32) -> Result<Bank> {
         if index >= self.wire.count {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         record(
             self.data,
             self.wire.banks as usize + index as usize * size_of::<Bank>(),
         )
     }
-    pub fn span(&self, index: u32) -> Result<Span, i32> {
+    pub fn span(&self, index: u32) -> Result<Span> {
         if index >= self.wire.parts {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         record(
             self.data,
             self.wire.spans as usize + index as usize * size_of::<Span>(),
         )
     }
-    pub fn alias(&self, index: u32) -> Result<Alias, i32> {
+    pub fn alias(&self, index: u32) -> Result<Alias> {
         if index >= self.wire.maps {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         record(
             self.data,
             self.wire.aliases as usize + index as usize * size_of::<Alias>(),
         )
     }
-    pub fn disjoint(&self, other: &Self) -> Result<(), i32> {
+    pub fn disjoint(&self, other: &Self) -> Result<()> {
         for i in 0..self.maps() {
             let a = self.alias(i)?;
             let b = self.bank(a.bank)?;
@@ -191,7 +192,7 @@ impl<'a> Tensors<'a> {
                 let x = other.alias(j)?;
                 let y = other.bank(x.bank)?;
                 if a.va < x.va + y.bytes && x.va < a.va + b.bytes {
-                    return Err(-22);
+                    return Err(Error::Invalid);
                 }
             }
         }
@@ -200,11 +201,11 @@ impl<'a> Tensors<'a> {
     pub fn banks(&self) -> u32 { self.wire.count }
     pub fn spans(&self) -> u32 { self.wire.parts }
     pub fn initialized_bytes(&self) -> u64 { self.wire.initialized_bytes }
-    pub fn initialization(&self, index: u32) -> Result<InitSpan, i32> {
+    pub fn initialization(&self, index: u32) -> Result<InitSpan> {
         let s = self.span(index)?;
         let source = match s.kind {
             0 => Initialization::Zero, 1 => Initialization::Payload(s.source),
-            2 => Initialization::Source(s.source), _ => return Err(-22),
+            2 => Initialization::Source(s.source), _ => return Err(Error::Invalid),
         };
         Ok(InitSpan { offset: s.offset, bytes: s.bytes, source })
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Checked Graph bank load descriptions. These contain no I/O, owner loop,
 //! allocation or Ready publication; the one Image activation consumes them.
+use super::{Error, Result};
 use super::FileRange;
 /// Bank identities are local to the selected Image, never physical addresses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,22 +49,22 @@ impl<'a, 'image> GraphLoads<'a, 'image> {
         directory: &'a super::Directory<'image>,
         metadata_capacity: u64,
         source_capacity: u64,
-    ) -> Result<Self, i32> {
+    ) -> Result<Self> {
         let super::ModelSource::Graph {
             programs,
             initializer,
             source_device,
         } = source
         else {
-            return Err(-22);
+            return Err(Error::Invalid);
         };
         let end = |s: super::BootSegment| {
             s.sector
                 .checked_mul(512)
                 .and_then(|base| base.checked_add(s.bytes))
-                .ok_or(-22)
+                .ok_or(Error::Invalid)
         };
-        let sources = super::Sources::parse(directory.part(super::Part::Catalogue)?.ok_or(-22)?)?;
+        let sources = super::Sources::parse(directory.part(super::Part::Catalogue)?.ok_or(Error::Invalid)?)?;
         let pe = end(programs)?;
         let ie = end(initializer)?;
         if programs.kind != 7
@@ -89,13 +90,13 @@ impl<'a, 'image> GraphLoads<'a, 'image> {
             || ie > metadata_capacity
             || programs.sector * 512 < ie && initializer.sector * 512 < pe
         {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         let loads = directory
             .program_banks()
             .checked_add(directory.tensors.spans())
             .and_then(|n| n.checked_add(directory.controls().spans()))
-            .ok_or(-22)?;
+            .ok_or(Error::Invalid)?;
         Ok(Self {
             directory,
             programs,
@@ -121,16 +122,16 @@ impl<'a, 'image> GraphLoads<'a, 'image> {
     pub fn load_count(&self) -> u32 {
         self.loads
     }
-    fn read(segment: super::BootSegment, offset: u64, bytes: u64) -> Result<GraphSource, i32> {
+    fn read(segment: super::BootSegment, offset: u64, bytes: u64) -> Result<GraphSource> {
         if bytes == 0 || offset > segment.bytes || bytes > segment.bytes - offset {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         let offset = segment
             .sector
             .checked_mul(512)
             .and_then(|n| n.checked_add(offset))
-            .ok_or(-22)?;
-        offset.checked_add(bytes).ok_or(-22)?;
+            .ok_or(Error::Invalid)?;
+        offset.checked_add(bytes).ok_or(Error::Invalid)?;
         Ok(GraphSource::Disk {
             device: segment.device,
             range: FileRange { offset, bytes },
@@ -141,7 +142,7 @@ impl<'a, 'image> GraphLoads<'a, 'image> {
         tensors: &super::Tensors<'_>,
         index: u32,
         control: bool,
-    ) -> Result<GraphLoad, i32> {
+    ) -> Result<GraphLoad> {
         let span = tensors.initialization(index)?;
         let bank = (0..tensors.banks())
             .find(|&i| {
@@ -149,7 +150,7 @@ impl<'a, 'image> GraphLoads<'a, 'image> {
                     .bank(i)
                     .is_ok_and(|b| index >= b.first && index - b.first < b.count)
             })
-            .ok_or(-22)?;
+            .ok_or(Error::Invalid)?;
         let source = match span.source {
             super::Initialization::Zero => GraphSource::Zero,
             super::Initialization::Payload(offset) => {
@@ -182,9 +183,9 @@ impl<'a, 'image> GraphLoads<'a, 'image> {
     /// an existing disk/zero/DMA Op at that bank's owner-reserved offset. Gaps
     /// stay uninitialized, not implicitly zero or safe to read. The enclosing
     /// activation owns all reservations and waits for every real final fence.
-    pub fn load(&self, index: u32) -> Result<GraphLoad, i32> {
+    pub fn load(&self, index: u32) -> Result<GraphLoad> {
         if index >= self.loads {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         let programs = self.directory.program_banks();
         if index < programs {

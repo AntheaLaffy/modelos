@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Per-Instance views borrow actual non-Copy, MMU-fenced Mapping owners. Image offsets
 //! never become GPU addresses by adding an unchecked canonical bank alias.
+use super::{Error, Result};
 use super::{FileRange, NativeDirectory, Tensor};
 use crate::gpu::page_tables::Mapping;
 /// The owner retains this exact Object generation and its mapping through the
@@ -16,8 +17,8 @@ pub struct NativeBinding<'a> {
     parts: &'a [MappedPart<'a>],
 }
 impl<'a> NativeBinding<'a> {
-    pub fn new(directory: NativeDirectory<'a>, parts: &'a [MappedPart<'a>]) -> Result<Self, i32> {
-        if parts.is_empty() { return Err(-22); }
+    pub fn new(directory: NativeDirectory<'a>, parts: &'a [MappedPart<'a>]) -> Result<Self> {
+        if parts.is_empty() { return Err(Error::Invalid); }
         for (i, p) in parts.iter().enumerate() {
             let m = p.mapping;
             let object = m.object();
@@ -27,14 +28,14 @@ impl<'a> NativeBinding<'a> {
                 || m.bytes() == 0 || m.bytes() % 4096 != 0
                 || p.source.bytes == 0 || p.source.bytes > m.bytes()
                 || p.source.offset.checked_add(p.source.bytes).is_none()
-                || m.virtual_address().checked_add(m.bytes()).is_none() { return Err(-22); }
+                || m.virtual_address().checked_add(m.bytes()).is_none() { return Err(Error::Invalid); }
             for previous in &parts[..i] {
                 let q = previous.source;
                 if p.source.offset < q.offset + q.bytes && q.offset < p.source.offset + p.source.bytes {
-                    return Err(-22);
+                    return Err(Error::Invalid);
                 }
                 let n = previous.mapping;
-                if m.virtual_address() < n.virtual_address() + n.bytes() && n.virtual_address() < m.virtual_address() + m.bytes() { return Err(-22); }
+                if m.virtual_address() < n.virtual_address() + n.bytes() && n.virtual_address() < m.virtual_address() + m.bytes() { return Err(Error::Invalid); }
             }
         }
         let binding = Self { directory, parts };
@@ -43,21 +44,21 @@ impl<'a> NativeBinding<'a> {
     }
     pub fn directory(&self) -> &NativeDirectory<'a> { &self.directory }
     pub fn mappings(&self)->impl Iterator<Item=&'a Mapping>+'_ {self.parts.iter().map(|p|p.mapping)}
-    pub fn tensor_named(&self, name: &[u8]) -> Result<BoundTensor<'a>, i32> {
+    pub fn tensor_named(&self, name: &[u8]) -> Result<BoundTensor<'a>> {
         self.tensor(self.directory.tensor_named(name)?)
     }
-    fn tensor(&self, source: Tensor<'a>) -> Result<BoundTensor<'a>, i32> {
-        let end = source.offset.checked_add(source.bytes).ok_or(-22)?;
+    fn tensor(&self, source: Tensor<'a>) -> Result<BoundTensor<'a>> {
+        let end = source.offset.checked_add(source.bytes).ok_or(Error::Invalid)?;
         let mut at = source.offset;
         let mut address = None;
         while at < end {
             let part = self.parts.iter().find(|p| p.source.offset <= at
-                && at - p.source.offset < p.source.bytes).ok_or(-22)?;
-            let va = part.mapping.virtual_address().checked_add(at - part.source.offset).ok_or(-22)?;
+                && at - p.source.offset < p.source.bytes).ok_or(Error::Invalid)?;
+            let va = part.mapping.virtual_address().checked_add(at - part.source.offset).ok_or(Error::Invalid)?;
             let first = *address.get_or_insert(va);
-            if va.checked_sub(first) != Some(at - source.offset) { return Err(-22); }
+            if va.checked_sub(first) != Some(at - source.offset) { return Err(Error::Invalid); }
             at = end.min(part.source.offset + part.source.bytes);
         }
-        Ok(BoundTensor { source, address: address.ok_or(-22)? })
+        Ok(BoundTensor { source, address: address.ok_or(Error::Invalid)? })
     }
 }

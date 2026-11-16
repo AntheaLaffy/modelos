@@ -2,10 +2,10 @@
 //! Original firmware disk partition admission. Checks the primary GPT and
 //! complete entry array before exposing the one ModelOS Image extent. No
 //! filesystem, disk loop, source copy, alternate driver or allocation lives here.
+use super::{Error, Result};
 use super::checksum::{crc, Crc32};
 use crate::resources::{Range, SourceExtent};
-type Result<T> = core::result::Result<T, i32>;
-const INVALID: i32 = -22;
+const INVALID: Error = Error::Invalid;
 /// The partition type written by the existing firmware disk packager.
 const IMAGE: [u8; 16] = [
     0xb5, 0xd9, 0xf9, 0xc8, 0x23, 0x13, 0x19, 0x4b, 0xa3, 0xa8, 0x4d, 0x4f, 0x53, 0x49, 0x4d, 0x47,
@@ -156,7 +156,7 @@ impl Header {
                 });
             }
         }
-        selected.ok_or(-19)
+        selected.ok_or(Error::NoDevice)
     }
 }
 /// One immutable logical Image view onto the original read-only device.

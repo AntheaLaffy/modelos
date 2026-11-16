@@ -22,3 +22,6 @@ physical receipts and reference agreement/spread are recorded separately in
 `docs/reports/native-request.md`. Per-round causal metadata keeps the growing
 context indices last, so fixed-shape decode operand addresses stay stable.
 The current serializer and command lifetime remain model-owned.
+
+Tensor/schema binding borrows the common `image::Result` and its named error
+classes; it keeps no second integer-status alias for the same metadata errors.

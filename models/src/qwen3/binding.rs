@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Qwen3 tensor semantics over a checked Image directory; no device work.
-use modelos_core::image::{NativeDirectory, NativeBinding, BoundTensor};
-type Result<T> = core::result::Result<T, i32>;
-const INVALID: i32 = -22;
+use modelos_core::image::{NativeDirectory, NativeBinding, BoundTensor, Error, Result};
+const INVALID: Error = Error::Invalid;
 fn require(
     directory: &NativeDirectory<'_>,
     name: &[u8],

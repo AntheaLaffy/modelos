@@ -146,7 +146,7 @@ pub unsafe fn create_image_from<S: ImageSource>(
     source.read(0, page)?;
     // The header names the directory's offset and length; those are the only
     // words needed to read it.
-    let header = crate::image::NativeHeader::parse(page, disk_bytes)?;
+    let header = crate::image::NativeHeader::parse(page, disk_bytes).map_err(|e|e as i32)?;
     let range = header.directory();
     if range.bytes as usize > directory.len() {
         return Err(-28);
@@ -175,10 +175,10 @@ pub unsafe fn create_image(
     disk_bytes: u64,
     policy: crate::Policy,
 ) -> core::result::Result<(u64, [u8; 256]), i32> {
-    let header = crate::image::NativeHeader::parse(page, disk_bytes)?;
-    let bound = header.bind(directory)?;
-    let envelope = bound.envelope()?;
-    let name = bound.name()?;
+    let header = crate::image::NativeHeader::parse(page, disk_bytes).map_err(|e|e as i32)?;
+    let bound = header.bind(directory).map_err(|e|e as i32)?;
+    let envelope = bound.envelope().map_err(|e|e as i32)?;
+    let name = bound.name().map_err(|e|e as i32)?;
     // The server's text binding is initialized in one place, by the
     // server root port the startup owner calls, which
     // runs for the Image a boot actually selects. A second copy here would

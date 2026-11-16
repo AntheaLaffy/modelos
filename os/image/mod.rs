@@ -7,9 +7,40 @@
 //! every original owner until actual drainage/reset. Parsing alone is not Ready.
 use core::{mem::size_of, ptr};
 
-const INVALID: i32 = -22;
-const UNSUPPORTED: i32 = -95;
-type Result<T> = core::result::Result<T, i32>;
+/// Image admission and binding failure, independent of a caller's transport.
+/// Discriminants preserve existing control/boot status values at the few
+/// legacy numeric boundaries; Rust callers keep the named failure class.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum Error {
+    /// A metadata field, extent or binding fails its existing admission rule.
+    Invalid = -22,
+    /// The selected on-disk format/version is unsupported.
+    Unsupported = -95,
+    /// A required bank span or retained owner is absent.
+    Missing = -2,
+    /// The retained Object identity disagrees with its actual Mapping.
+    Stale = -116,
+    /// The selected Image partition is not present.
+    NoDevice = -19,
+}
+impl core::fmt::Display for Error {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::Invalid => "invalid Image metadata or binding",
+            Self::Unsupported => "unsupported Image format",
+            Self::Missing => "missing Image entry or mapping",
+            Self::Stale => "stale Image mapping identity",
+            Self::NoDevice => "Image partition not found",
+        })
+    }
+}
+impl core::error::Error for Error {}
+
+const INVALID: Error = Error::Invalid;
+const UNSUPPORTED: Error = Error::Unsupported;
+/// Image metadata/binding result; device execution keeps its own completion.
+pub type Result<T> = core::result::Result<T, Error>;
 
 #[repr(C, packed)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -545,12 +576,12 @@ pub enum ImageFormat {
     Graph = 2,
 }
 impl TryFrom<u32> for ImageFormat {
-    type Error = i32;
-    fn try_from(value: u32) -> core::result::Result<Self, i32> {
+    type Error = crate::image::Error;
+    fn try_from(value: u32) -> Result<Self> {
         match value {
             1 => Ok(Self::Native),
             2 => Ok(Self::Graph),
-            _ => Err(-22),
+            _ => Err(Error::Invalid),
         }
     }
 }

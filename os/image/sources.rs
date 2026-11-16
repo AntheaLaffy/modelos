@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Borrowed MOSCAT02 source catalogue: logical bytes are NOT disk offsets.
 //! No filesystem, allocation, Move/queue loop or independent object cache.
+use super::{Error, Result};
 use super::record;
 pub use crate::resources::SourceExtent;
 #[derive(Clone, Copy)]
@@ -33,10 +34,10 @@ pub struct SourceObject {
 impl SourceObject {
     /// The selected model supplies its Image's format block, not a compiled
     /// model type table. Raw objects have no tensor interpretation here.
-    pub fn validate_tensor(&self, elements: u32, bytes: u32) -> Result<(), i32> {
+    pub fn validate_tensor(&self, elements: u32, bytes: u32) -> Result<()> {
         if self.kind != 1 || elements == 0 || bytes == 0 || self.shape[0] % u64::from(elements) != 0
         {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         let mut count = 1u64;
         let mut padding = false;
@@ -45,13 +46,13 @@ impl SourceObject {
                 padding = true;
             } else {
                 if padding {
-                    return Err(-22);
+                    return Err(Error::Invalid);
                 }
-                count = count.checked_mul(n).ok_or(-22)?;
+                count = count.checked_mul(n).ok_or(Error::Invalid)?;
             }
         }
         if (count / u64::from(elements)).checked_mul(u64::from(bytes)) != Some(self.bytes) {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         Ok(())
     }
@@ -62,12 +63,12 @@ pub struct Sources<'a> {
     header: Header,
 }
 impl<'a> Sources<'a> {
-    pub fn parse(data: &'a [u8]) -> Result<Self, i32> {
+    pub fn parse(data: &'a [u8]) -> Result<Self> {
         let h: Header = record(data, 0)?;
-        let object_at = 128u64.checked_add(u64::from(h.extents) * 24).ok_or(-22)?;
+        let object_at = 128u64.checked_add(u64::from(h.extents) * 24).ok_or(Error::Invalid)?;
         let end = object_at
             .checked_add(u64::from(h.objects) * 80)
-            .ok_or(-22)?;
+            .ok_or(Error::Invalid)?;
         if &h.magic != b"MOSCAT02"
             || h.version != 2
             || h.header != 128
@@ -81,7 +82,7 @@ impl<'a> Sources<'a> {
             || end != h.bytes
             || h.reserved != [0; 64]
         {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         let view = Self { data, header: h };
         let mut end = 0u64;
@@ -94,12 +95,12 @@ impl<'a> Sources<'a> {
                 || e.physical > h.capacity
                 || e.bytes > h.capacity - e.physical
             {
-                return Err(-22);
+                return Err(Error::Invalid);
             }
             end += e.bytes;
         }
         if end != h.logical {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         let mut previous = [0u8; 16];
         for i in 0..h.objects {
@@ -112,7 +113,7 @@ impl<'a> Sources<'a> {
                 || o.logical > h.logical
                 || o.bytes > h.logical - o.logical
             {
-                return Err(-22);
+                return Err(Error::Invalid);
             }
             match o.kind {
                 1 => {
@@ -123,21 +124,21 @@ impl<'a> Sources<'a> {
                             padding = true;
                         } else {
                             if padding {
-                                return Err(-22);
+                                return Err(Error::Invalid);
                             }
-                            count = count.checked_mul(n).ok_or(-22)?;
+                            count = count.checked_mul(n).ok_or(Error::Invalid)?;
                         }
                     }
                     if o.shape[0] == 0 {
-                        return Err(-22);
+                        return Err(Error::Invalid);
                     }
                 }
                 2 => {
                     if o.dtype != u32::MAX || o.shape != [o.bytes, 0, 0, 0] {
-                        return Err(-22);
+                        return Err(Error::Invalid);
                     }
                 }
-                _ => return Err(-22),
+                _ => return Err(Error::Invalid),
             }
             previous = o.key;
         }
@@ -155,25 +156,25 @@ impl<'a> Sources<'a> {
     pub fn object_count(&self) -> u32 {
         self.header.objects
     }
-    pub fn extent(&self, index: u32) -> Result<SourceExtent, i32> {
+    pub fn extent(&self, index: u32) -> Result<SourceExtent> {
         if index >= self.header.extents {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         record(
             self.data,
-            usize::try_from(self.header.extent_at + u64::from(index) * 24).map_err(|_| -22)?,
+            usize::try_from(self.header.extent_at + u64::from(index) * 24).map_err(|_| Error::Invalid)?,
         )
     }
-    pub fn object(&self, index: u32) -> Result<SourceObject, i32> {
+    pub fn object(&self, index: u32) -> Result<SourceObject> {
         if index >= self.header.objects {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         record(
             self.data,
-            usize::try_from(self.header.object_at + u64::from(index) * 80).map_err(|_| -22)?,
+            usize::try_from(self.header.object_at + u64::from(index) * 80).map_err(|_| Error::Invalid)?,
         )
     }
-    pub fn find(&self, key: &[u8; 16]) -> Result<Option<SourceObject>, i32> {
+    pub fn find(&self, key: &[u8; 16]) -> Result<Option<SourceObject>> {
         let (mut lo, mut hi) = (0, self.object_count());
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
@@ -189,9 +190,9 @@ impl<'a> Sources<'a> {
     /// The owner charges this exact dynamic table in its existing workspace;
     /// Disk::ExtentQueue borrows it through its actual read/Move drainage.
     /// Validation precedes writing, and no transport/polling occurs here.
-    pub fn copy_extents(&self, out: &mut [SourceExtent]) -> Result<(), i32> {
+    pub fn copy_extents(&self, out: &mut [SourceExtent]) -> Result<()> {
         if out.len() != self.extent_count() as usize {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         for (i, e) in out.iter_mut().enumerate() {
             *e = self.extent(i as u32)?;

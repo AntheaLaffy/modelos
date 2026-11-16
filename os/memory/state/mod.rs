@@ -5,7 +5,7 @@ pub mod abi;
 mod banks;
 mod checked;
 mod commit;
-pub use banks::{Bank, BankRange};
+pub use banks::{Bank, BankRange, BankError};
 pub(crate) use checked::{add, mul};
 pub use abi::{Region, SchemaWorkspace};
 pub use commit::{commit_batch, copy_version, initialize, Commit, Version};

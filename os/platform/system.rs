@@ -74,7 +74,7 @@ impl<S: ImageSource> System<S> {
         let source = self.source.as_mut().ok_or(-22)?;
         let capacity = source.capacity();
         source.read(block_bytes as u64, block)?;
-        let header = Header::parse(block, capacity, block_bytes)?;
+        let header = Header::parse(block, capacity, block_bytes).map_err(|e|e as i32)?;
         let array = header.entry_read();
         let owned = RamBuffer::allocate(4, array.bytes, 4096).map_err(|_| -12)?;
         self.arrays = Some(owned);
@@ -83,10 +83,10 @@ impl<S: ImageSource> System<S> {
             array.bytes as usize,
         );
         source.read(array.address, target)?;
-        let partition = header.image(&target[..header.entry_bytes()])?;
+        let partition = header.image(&target[..header.entry_bytes()]).map_err(|e|e as i32)?;
         self.partition = Some(partition);
-        source.read(partition.translate(0, block_bytes as u64)?, block)?;
-        let n = BootCatalogue::header_bytes(&block[..32], partition.range().bytes)?;
+        source.read(partition.translate(0, block_bytes as u64).map_err(|e|e as i32)?, block)?;
+        let n = BootCatalogue::header_bytes(&block[..32], partition.range().bytes).map_err(|e|e as i32)?;
         let retained =
             (n as u64).checked_add(block_bytes as u64 - 1).ok_or(-22)? & !(block_bytes as u64 - 1);
         if retained > partition.range().bytes || retained > isize::MAX as u64 {
@@ -95,14 +95,14 @@ impl<S: ImageSource> System<S> {
         self.header = Some(RamBuffer::allocate(4, retained, 4096).map_err(|_| -12)?);
         let cpu = self.header.as_ref().unwrap().pointer();
         source.read(
-            partition.translate(0, retained)?,
+            partition.translate(0, retained).map_err(|e|e as i32)?,
             core::slice::from_raw_parts_mut(cpu, retained as usize),
         )?;
         // Both aliases refer to the SAME original pinned allocation, retained
         // by System for boot lifetime. No public API exports this static slice.
         let catalogue =
-            BootCatalogue::parse(core::slice::from_raw_parts(cpu, n), partition.range().bytes)?;
-        let count = catalogue.ram_count()?;
+            BootCatalogue::parse(core::slice::from_raw_parts(cpu, n), partition.range().bytes).map_err(|e|e as i32)?;
+        let count = catalogue.ram_count().map_err(|e|e as i32)?;
         let slots = count.checked_mul(size_of::<Slot>()).ok_or(-22)?;
         let extent_at = slots
             .checked_add(align_of::<SourceExtent>() - 1)

@@ -38,3 +38,9 @@ the boot/activation owner without creating a second loader or owner loop.
 catalogue without interpreting model names or geometry. `StagingRanges` composes
 opaque part extents for the original reader/upload owners. Both are pure views;
 actual runtime ownership, DMA and publication remain in activation.
+
+Metadata, graph templates and retained bank bindings return `image::Result`
+with named `image::Error` classes. Invalid, unsupported, missing and stale
+remain distinct; no parsing or extent predicate changes with this interface.
+Only the existing numeric boot/control boundaries convert the stable error
+representation to their status value. Rust consumers do not use errno aliases.
