@@ -1,6 +1,5 @@
 """CPU ELF metadata tests; fixtures contain no GPU instructions."""
 import copy
-import hashlib
 import json
 from pathlib import Path
 import struct
@@ -82,7 +81,7 @@ class EntryIdentity(unittest.TestCase):
             root=Path(directory);capture=root/"capture";capture.mkdir()
             source=capture/"module-11-42.cubin";source.write_bytes(b"\x7fELFhost metadata, no GPU instructions")
             layout=[[0,0,8]]
-            candidate=dict(module_id=42,file=str(source),sha256=hashlib.sha256(source.read_bytes()).hexdigest(),parameter_layout=layout)
+            candidate=dict(module_id=42,file=str(source),parameter_layout=layout)
             kernel=dict(pid=11,name="original",grid=[1,1,1],block=[32,1,1],dynamic_shared=0,
                 arguments_match_observed_entry=False,loaded_module_candidates=[candidate],
                 provenance=dict(status="launch_observed",observed_module_ids=[],launch=dict(pid=11,name="original",
@@ -110,15 +109,20 @@ class EntryIdentity(unittest.TestCase):
                 inventory_receipt(2)
                 with self.assertRaisesRegex(ValueError,"inventory changed"):
                     entry_library.collect(capture,report,infer_entries=True)
-                kernel["loaded_module_candidates"].append(dict(candidate,module_id=43,file=str(second),sha256=hashlib.sha256(second.read_bytes()).hexdigest()));save()
-                with patch.object(entry_library,"fingerprint",return_value=dict(supported=True,sha256="same-referents")):
+                kernel["loaded_module_candidates"].append(dict(candidate,module_id=43,file=str(second)));save()
+                same=dict(supported=True,representation=dict(bytes="same-referents"))
+                with patch.object(entry_library,"fingerprint",return_value=same):
                     entries,evidence=entry_library.collect(capture,report,infer_entries=True)
                     self.assertEqual(evidence["selection_proofs"],{"equivalent_entries":1})
-                    self.assertEqual(len(entries[0]["provenance"]["selection_proof"]["candidate_module_sha256s"]),2)
-                with patch.object(entry_library,"fingerprint",side_effect=[dict(supported=True,sha256="one"),dict(supported=True,sha256="two")]):
+                    # The proof names both saved modules, which is what a
+                    # reader re-checks; no digest stands in for them.
+                    self.assertEqual(len(entries[0]["provenance"]["selection_proof"]["candidate_modules"]),2)
+                with patch.object(entry_library,"fingerprint",side_effect=[
+                        dict(supported=True,representation=dict(bytes="one")),
+                        dict(supported=True,representation=dict(bytes="two"))]):
                     with self.assertRaisesRegex(ValueError,"No verified"):
                         entry_library.collect(capture,report,infer_entries=True)
-                with patch.object(entry_library,"fingerprint",return_value=dict(supported=False,sha256="same-referents")):
+                with patch.object(entry_library,"fingerprint",return_value=dict(supported=False,representation=dict(bytes="same-referents"))):
                     with self.assertRaisesRegex(ValueError,"No verified"):
                         entry_library.collect(capture,report,infer_entries=True)
 

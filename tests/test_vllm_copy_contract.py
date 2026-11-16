@@ -1,5 +1,4 @@
 """Original host-layout and unused-capture evidence for the admitted copy entry."""
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -8,7 +7,11 @@ import unittest
 from kernels.capture.recording.entry_identity import attributes
 from kernels.capture.recording.inventory import elf_sections
 
-HEADERS = {'ATen/cuda/detail/OffsetCalculator.cuh': '43c3bed0df5e04f4e7483ae6310ef1bc574cbf229e07f220eefae280edddbb1e', 'ATen/cuda/detail/IntegerDivider.cuh': 'a8e45106f2d3271239e3fafb4b5fd89fb1dfb72b22ccd5ad28a491cac107cd5b', 'ATen/native/cuda/CUDALoops.cuh': '105b8ef6c0e676af72ae40ed2e5bbb673bed8620228088b1633c381f8d5ffc17'}
+# The headers are pinned by size and by the lines read below, not by a digest
+# (operator quote 140: no digests of anything are kept).
+HEADERS = {'ATen/cuda/detail/OffsetCalculator.cuh': 5112,
+           'ATen/cuda/detail/IntegerDivider.cuh': 4273,
+           'ATen/native/cuda/CUDALoops.cuh': 41158}
 
 
 class OriginalGroupCopyContract(unittest.TestCase):
@@ -18,8 +21,8 @@ class OriginalGroupCopyContract(unittest.TestCase):
         tool=Path('/workspaces/megakernel/fast/tools/nvidia/cu13/bin/cuobjdump')
         if not tool.is_file() or not (job/'provenance-r2.json').is_file() or not root.is_dir():
             self.skipTest('original Torch headers, saved r7 witness and NVIDIA disassembler required')
-        for name,digest in HEADERS.items():
-            self.assertEqual(hashlib.sha256((root/name).read_bytes()).hexdigest(),digest)
+        for name,size in HEADERS.items():
+            self.assertEqual((root/name).stat().st_size,size)
         source=(root/'ATen/cuda/detail/OffsetCalculator.cuh').read_text()
         self.assertIn('constexpr int MAX_DIMS = 25;',source)
         loop=source[source.index('for (int dim = 0; dim < MAX_DIMS; ++dim)'):]
@@ -27,8 +30,10 @@ class OriginalGroupCopyContract(unittest.TestCase):
         report=json.loads((job/'provenance-r2.json').read_text())
         kernel=next(k for e in report['executions'] for k in e['kernels'] if 'direct_copy_kernel_cuda' in k['name'])
         c=kernel['loaded_module_candidates'][0];path=Path(c['file'])
-        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),c['sha256'])
-        sections,_=elf_sections(path)
+        sections,relocations=elf_sections(path)
+        # The saved module is the file on disk: its recorded section bytes and
+        # relocations are the record, and they are re-read here.
+        self.assertEqual(relocations,c['relocations'])
         bank=next(b for _,kind,_,b in attributes(sections['.nv.info.'+kernel['name']]['data']) if kind==0x0a)
         base=int.from_bytes(bank[4:6],'little');self.assertEqual(int.from_bytes(bank[6:8],'little'),544)
         sass=subprocess.check_output([str(tool),'--dump-sass','--function',kernel['name'],str(path)],text=True)

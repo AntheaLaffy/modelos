@@ -1,5 +1,4 @@
 """Check padding against unchanged original instructions, without a GPU."""
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -19,8 +18,9 @@ class OriginalQkvPadding(unittest.TestCase):
         report=json.loads((job/'prefill-provenance-r1.json').read_text())
         kernel=next(k for e in report['executions'] for k in e['kernels'] if '64x256_32x4_tn_align8' in k['name'])
         candidate=kernel['loaded_module_candidates'][0];path=Path(candidate['file'])
-        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),candidate['sha256'])
-        sections,_=elf_sections(path)
+        sections,relocations=elf_sections(path)
+        # The recorded relocations are the saved-file record; re-read here.
+        self.assertEqual(relocations,candidate['relocations'])
         banks=[blob for _,kind,_,blob in attributes(sections['.nv.info.'+kernel['name']]['data']) if kind==0x0a]
         self.assertEqual(len(banks),1)
         base=int.from_bytes(banks[0][4:6],'little')

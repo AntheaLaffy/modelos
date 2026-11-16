@@ -100,7 +100,9 @@ class ClosedReferenceTests(unittest.TestCase):
         cases, receipt = self.run_materializer()
         self.assertEqual(cases[0]['references']['vllm']['output_ids'],[3,4])
         self.assertEqual(receipt['worker_engine'],'vllm')
-        self.assertEqual(len(receipt['guest_log_sha256']),64)
+        # The receipt names the guest log; a reader re-reads that path.
+        self.assertEqual(receipt['guest_log']['path'], str(log))
+        self.assertEqual(receipt['guest_log']['bytes'], log.stat().st_size)
 
 
 if __name__ == '__main__':

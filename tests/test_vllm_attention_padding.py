@@ -1,5 +1,4 @@
 """Qualify only the padding excluded by the original FA2 operand comparison."""
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -26,8 +25,9 @@ class OriginalAttentionPadding(unittest.TestCase):
         for name,c in entries.items():
             with self.subTest(entry=name):
                 path=Path(c['file'])
-                self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),c['sha256'])
-                sections,_=elf_sections(path)
+                sections,relocations=elf_sections(path)
+                # The recorded relocations are the saved-file record; re-read.
+                self.assertEqual(relocations,c['relocations'])
                 banks=[b for _,kind,_,b in attributes(sections['.nv.info.'+name]['data']) if kind==0x0a]
                 self.assertEqual(len(banks),1)
                 base=int.from_bytes(banks[0][4:6],'little')

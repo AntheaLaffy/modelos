@@ -7,7 +7,6 @@ filled from another call with the same name.
 """
 import argparse
 import collections
-import hashlib
 import importlib
 import json
 from pathlib import Path
@@ -195,10 +194,8 @@ def extract(capture, anchor, grids, after_ns):
         relevant = names.intersection(n[6:] for n in sections if n.startswith('.text.'))
         if not relevant:
             continue
-        with path.open('rb') as stream:
-            digest = hashlib.file_digest(stream, 'sha256').hexdigest()
         for name in relevant:
-            entries[pid, name].append(dict(module_id=module_id, file=str(path), sha256=digest,
+            entries[pid, name].append(dict(module_id=module_id, file=str(path),
                 parameter_layout=inventory.parameter_layout(sections, name),
                 elf_shared_section_bytes=sections.get('.nv.shared.' + name, {}).get('bytes', 0),
                 relocations=relocations))
@@ -244,7 +241,6 @@ def main():
     if args.output.exists():
         raise FileExistsError(args.output)
     report = extract(args.capture, args.anchor, args.anchor_grid, args.after_ns)
-    report['tool_sha256'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     args.output.write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps({k: v for k, v in report.items() if k != 'executions'}, indent=2))
 

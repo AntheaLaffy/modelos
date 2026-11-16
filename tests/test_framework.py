@@ -1950,7 +1950,6 @@ except BlockingIOError:sys.exit(7)
 
     def test_capture_timeline_audit_keeps_process_context_and_evidence_gaps(self):
         from tools.capture_timeline import audit
-        import hashlib
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             binary=b'original-observer-module-fixture'
@@ -1987,7 +1986,7 @@ except BlockingIOError:sys.exit(7)
             self.assertEqual(len({r['stream_view'] for r in schedule}),3)
             self.assertEqual(summary['correlation'],dict(matched=3,missing=1))
             self.assertEqual(summary['graph_kernels'],2)
-            self.assertEqual(summary['modules'][0]['sha256'],hashlib.sha256(binary).hexdigest())
+            self.assertEqual(summary['modules'][0]['bytes'],len(binary))
             self.assertEqual(summary['issues'],dict(module_not_saved=1,activity_records_dropped=3,
                 launch_parameter_abi_unresolved=1,launch_extra_buffer_unrecorded=1,
                 invalid_gpu_timestamp=1,malformed_record=1))
@@ -2086,7 +2085,7 @@ except BlockingIOError:sys.exit(7)
         self.assertEqual(index.resolve(11,106)['observed_module_ids'],[88])
 
     def test_vllm_entry_library_checks_evidence_and_packs_no_argument_values(self):
-        import copy,hashlib
+        import copy
         from unittest.mock import patch
         from kernels.capture.image import entry_library
         with tempfile.TemporaryDirectory() as directory:
@@ -2102,7 +2101,7 @@ except BlockingIOError:sys.exit(7)
                 arguments_match_observed_entry=True,
                 provenance=dict(status='launch_observed',observed_module_ids=[42],launch=launch),
                 loaded_module_candidates=[dict(module_id=42,file=str(binary),
-                    sha256=hashlib.sha256(blob).hexdigest(),parameter_layout=layout)])
+                    parameter_layout=layout)])
             unknown=copy.deepcopy(kernel);unknown['arguments_match_observed_entry']=False
             data=dict(mutations=0,gaps=0,executions=[dict(pid=11,kernels=[kernel,copy.deepcopy(kernel),unknown])])
             report=root/'report.json';report.write_text(json.dumps(data))
@@ -2122,7 +2121,7 @@ except BlockingIOError:sys.exit(7)
                 case(lambda d:d.update(mutations=1))
                 case(lambda d:d.update(gaps=1))
                 def selected(d):return d['executions'][0]['kernels'][0]
-                case(lambda d:selected(d)['loaded_module_candidates'][0].update(sha256='0'*64))
+                case(lambda d:selected(d)['loaded_module_candidates'][0].update(file=str(root/'capture/module-11-43.cubin')))
                 case(lambda d:selected(d)['loaded_module_candidates'][0].update(file=str(root/'outside.cubin')))
                 case(lambda d:selected(d)['provenance'].update(observed_module_ids=[43]))
                 case(lambda d:selected(d)['loaded_module_candidates'].append(copy.deepcopy(kernel['loaded_module_candidates'][0])))
@@ -2138,7 +2137,6 @@ except BlockingIOError:sys.exit(7)
                 with self.assertRaisesRegex(ValueError,'No verified'):entry_library.collect(capture,report)
 
     def test_vllm_entry_library_preserves_all_actual_qualified_r7_cubins(self):
-        import hashlib
         from kernels.capture.image.entry_library import prepare
         job=Path('/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r7')
         if not (job/'provenance-r2.json').is_file():
@@ -2153,7 +2151,6 @@ except BlockingIOError:sys.exit(7)
                 for entry in manifest['programs']:
                     payload.seek(entry['offset']);packed=payload.read(entry['bytes'])
                     self.assertEqual(packed,Path(entry['provenance']['source']).read_bytes())
-                    self.assertEqual(hashlib.sha256(packed).hexdigest(),entry['provenance']['sha256'])
                     self.assertNotIn('parameters',entry)
 
     def test_native_context_needs_paired_real_allocation_and_channel_records(self):

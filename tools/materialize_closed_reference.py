@@ -5,7 +5,6 @@ expected_* fields are deliberately ignored. Original job data is never modified.
 """
 import argparse
 import copy
-import hashlib
 import json
 from pathlib import Path
 
@@ -17,8 +16,11 @@ def read_jsonl(path):
         return [json.loads(line) for line in stream if line.strip()]
 
 
-def digest(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+def record(path):
+    """Name the file and its size. A reader re-reads the path itself
+    (operator quote 140: no digests of anything are kept)."""
+    path = Path(path)
+    return {'path': str(path), 'bytes': path.stat().st_size}
 
 
 def selected_cases(scene):
@@ -82,8 +84,7 @@ def materialize(scene, job_dir, checkpoint):
             if len(matches) != 1:
                 raise ValueError('No retained producer input')
             path = Path(matches[0])
-        sources.append({'path': str(path), 'sha256': digest(path),
-                        'frozen_submission': frozen})
+        sources.append(dict(record(path), frozen_submission=frozen))
         for case in read_jsonl(path):
             producer[(case['shape'], case['case_id'])] = case
     gates_path = job_dir / 'closed-gates.jsonl'
@@ -111,10 +112,10 @@ def materialize(scene, job_dir, checkpoint):
                            'selection': 'first complete actual observation; report-only'}}
         output.append(case)
     return output, {'job': str(job_dir), 'checkpoint': str(checkpoint),
-                    'checkpoint_config_sha256': digest(checkpoint / 'config.json'),
-                    'done_sha256': digest(job_dir / 'done.json'),
-                    'closed_gates_sha256': digest(gates_path), 'producer_inputs': sources,
-                    'guest_log_sha256': digest(log_path), 'worker_engine': engine,
+                    'checkpoint_config': record(checkpoint / 'config.json'),
+                    'done': record(job_dir / 'done.json'),
+                    'closed_gates': record(gates_path), 'producer_inputs': sources,
+                    'guest_log': record(log_path), 'worker_engine': engine,
                     'cases': len(output), 'gpu_job_started': False}
 
 
@@ -130,7 +131,7 @@ def main():
     # Exclusive creation preserves any existing measurement or materialization.
     with Path(args.output).open('x') as stream:
         stream.write(payload)
-    receipt['output_sha256'] = digest(args.output)
+    receipt['output'] = record(args.output)
     print(json.dumps(receipt, indent=2))
 
 

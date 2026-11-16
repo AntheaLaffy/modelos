@@ -8,7 +8,6 @@ inferred from an entry name. This tool launches nothing and changes no capture.
 """
 import argparse
 import collections
-import hashlib
 import json
 from pathlib import Path
 
@@ -73,9 +72,6 @@ def audit(root):
                         issue("module_not_saved", source)
                     elif module.stat().st_size != row["bytes"]:
                         issue("module_size_mismatch", source)
-                    else:
-                        with module.open("rb") as binary:
-                            meta["sha256"] = hashlib.file_digest(binary, "sha256").hexdigest()
                     modules.append(meta)
                 if event in ("subscribe", "activity_setup", "activity_buffer") and row.get("status", 0):
                     issue("observer_status_nonzero", source)
