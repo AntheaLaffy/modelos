@@ -260,3 +260,41 @@ Counts become 33 guest starts and 29 control HTTP200s. Whole-job passes remain
 six exact 0.6B executions over two cases and two completed nonexact 8B requests.
 Neither the runtime identity fix nor physical Image parking gains a new
 qualification from a connection failure.
+
+
+`native-image-cycle-r4` completes the first real original-Image park/reload cycle
+on the unchanged canonical `3a9b7149` kernel. The host framework is `2c0e0d74`;
+its recorded working runtime changes were not in that older artifact. There
+was no kernel rebuild. Instance 1 completes the original varied 0.6B request,
+reports Ready with zero live Requests, accepts park as Parking, and reaches
+Retained (state 5) after the Image's actual unmap/MMU/backing retirement.
+The original reader and Channel remain retained with that same Instance.
+Activation uses the original Image disk and the same body/upload/code/state/
+binding pipeline, reaches Ready (state 1), and completes the second original
+request. Both 128-token outputs and full texts equal the unchanged reference;
+there are zero mismatches before and after, over the same 48 distinct reference
+tokens. Both client connections succeeded on their first attempt in this run.
+
+Serial records retain `park_begin`, `parked`, `activate_begin` and `activated`
+for Instance 1. The next-Step counter moves from `0x81` to `0xb3` during
+retirement. Global free VRAM is `0x7263f8000` before park, `0x7dbff8000` while
+parked and `0x7263f8000` after activation. Global free RAM likewise returns
+from `0x308899d3c`, through `0x362e20354` while parked, to `0x308899d3c` after
+activation. These are global ledger observations, not isolated per-model
+occupancy or latency measurements. The 194 management responses, including
+exactly two state-changing POSTs, remain in the raw lifecycle record.
+
+This qualifies one drained immutable Native 0.6B Instance physically releasing
+and reconstructing its resources from its original Image, then serving again.
+It does not qualify snapshot restoration, training mutations, live KV parking,
+Flash, 8B placement, prefix caching, fault/replay, peer I/O or performance.
+Raw evidence is `/workspaces/modelos/jobs/native-image-cycle-r4/`, including
+both request streams, actual kernel/framework identities and the full state
+sequence. No new CPU cases are counted from reading this receipt.
+
+The run adds one guest start, one boot-control HTTP200, one whole-job pass and
+two exact request executions. Totals are 34 starts, 30 boot-control HTTP200s,
+15 completion whole-job passes (13 in historical raw fields), eight exact
+0.6B executions over two cases, and two completed nonexact 8B requests. The
+RSS watchdog peak is 34,477,690,880 bytes at the same main/host budgets;
+`kernel_memory_limit` remains false. There is no profile or performance result.
