@@ -33,7 +33,7 @@ class NativeRequest(unittest.TestCase):
 
 
 class RequestConnection(unittest.TestCase):
-    def run_client(self, connections, clock=None):
+    def run_client(self, connections, clock=None, *, case=None, reference="retained-reference"):
         import tempfile
         import time
         from types import SimpleNamespace
@@ -41,7 +41,7 @@ class RequestConnection(unittest.TestCase):
         from eval import native_request
         with tempfile.TemporaryDirectory() as temporary:
             job=Path(temporary);(job/'guest').mkdir();(job/'guest/eval-boot.log').write_text('original guest')
-            config=dict(model='original',reference='retained-reference',case=dict(case_id='original',
+            config=dict(model='original',reference=reference,case=case or dict(case_id='original',
                 input_ids=[1]*128,output_ids=[2]*128,output_text='reference'),boundary='CPU HTTP client only',endpoint='/generate/17')
             with patch.object(native_request.http.client,'HTTPConnection',side_effect=connections), \
                     patch.object(native_request.time,'sleep'), \
@@ -102,6 +102,18 @@ class RequestConnection(unittest.TestCase):
         self.assertEqual(result['sse_events'][0]['kind'],'event')
         connected.request.assert_called_once()
 
+    def test_functional_shape_uses_its_budget_without_a_fabricated_reference(self):
+        connected=self.connection();response=connected.getresponse.return_value
+        raw=b'data: '+json.dumps(dict(text='functional',output_ids=[5005]*4,
+            meta_info=dict(completion_tokens=4))).encode()+b'\n'
+        response.readline.side_effect=[raw,b'\n',b'']
+        case=dict(case_id='functional-3-4',input_ids=[1,2,3],output_tokens=4)
+        result=self.run_client([connected],case=case,reference=None)
+        self.assertTrue(result['pass_']);self.assertTrue(result['complete'])
+        self.assertEqual(result['completion_tokens'],4);self.assertIsNone(result['comparison'])
+        body=json.loads(connected.request.call_args.args[2])
+        self.assertEqual(body['input_ids'],[1,2,3]);self.assertEqual(body['sampling_params']['max_new_tokens'],4)
+
     def test_connect_failures_use_the_existing_deadline(self):
         refused=self.connection();refused.connect.side_effect=OSError(113,'No route to host')
         result=self.run_client([refused],clock=[0,2])
@@ -127,7 +139,7 @@ class RequestCohort(unittest.TestCase):
         self.assertEqual(cases,original)
         self.assertEqual(row['case'],cases[1])
 
-    def cohort(self, fail_first=False):
+    def cohort(self, fail_first=False, functional=False):
         import io
         import tempfile
         import threading
@@ -156,8 +168,11 @@ class RequestCohort(unittest.TestCase):
             def close(self):pass
         with tempfile.TemporaryDirectory() as temporary:
             job=Path(temporary);(job/'guest').mkdir();(job/'guest/eval-boot.log').write_text('original guest')
-            cases=self.cases();cohort=[cases[0],cases[1],cases[0]]
-            config=dict(model='original',reference='original-reference',case=cases[0],cases=cohort,
+            cases=self.cases()
+            if functional:
+                cases=[dict(case_id=c['case_id'],input_ids=c['input_ids'],output_tokens=len(c['output_ids']))for c in cases]
+            cohort=[cases[0],cases[1],cases[0]]
+            config=dict(model='original',reference=None if functional else 'original-reference',case=cases[0],cases=cohort,
                 request_count=count,boundary='CPU cohort protocol only',endpoint='/generate/17')
             with patch.object(native_request.http.client,'HTTPConnection',Connection),patch.object(native_request,'Oracle') as oracle:
                 oracle.return_value.check.return_value=dict(exact_tokens=False,exact_text=False,token_mismatches=2)
@@ -174,6 +189,31 @@ class RequestCohort(unittest.TestCase):
                 self.assertEqual(row['case_id'],cohort[index]['case_id'])
                 self.assertIn('original guest',row['serial_tail'])
             return result,state
+
+    def test_functional_cohort_retains_each_length_and_reports_comparison_unavailable(self):
+        result,state=self.cohort(functional=True)
+        self.assertTrue(result['pass_']);self.assertEqual(result['completion_tokens'],8)
+        self.assertEqual([r['completion_tokens']for r in result['requests']],[2,4,2])
+        self.assertTrue(all(r['comparison']is None for r in result['requests']))
+        self.assertTrue(all(r['available']is False for r in result['comparisons']))
+        self.assertEqual([c.posts for c in state['connections']],[1,1,1])
+
+    def test_functional_file_keeps_data_and_does_not_load_an_oracle(self):
+        import tempfile
+        from unittest.mock import patch
+        from eval import native_request
+        cases=[dict(case_id='a',input_ids=[7],output_tokens=3),
+               dict(case_id='b',input_ids=[8,9,10],output_tokens=5)]
+        with tempfile.TemporaryDirectory()as directory:
+            p=Path(directory)/'functional.json';spec=dict(model='original',requests=cases,provenance=dict(scope='functional geometry only'))
+            p.write_text(json.dumps(spec));original=p.read_bytes()
+            with patch.object(native_request,'Oracle')as oracle:
+                row=native_request.inputs(request_file=p,catalog=[dict(catalog=dict(name='original',key=7),comparison='literal bytes equal to boot tokenizer')],requests=3)
+                oracle.assert_not_called()
+            self.assertIsNone(row['reference']);self.assertEqual(row['model'],'original')
+            self.assertEqual(row['cases'],[cases[0],cases[1],cases[0]])
+            self.assertEqual(p.read_bytes(),original)
+            self.assertNotIn('output_ids',row['case'])
 
     def test_all_connected_before_post_and_each_stream_keeps_its_own_case(self):
         result,state=self.cohort()

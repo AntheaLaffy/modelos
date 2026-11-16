@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: MIT
-"""One unchanged original Native smoke case through the unified boot guest.
+"""Native requests through the unified boot guest and original HTTP parser.
 
-This is a functional request/reference observation, not a benchmark or another
-boot runner. The original HTTP client and stream parser own the wire; the
-Oracle records numerical differences.
+Unchanged original cases keep their numerical observations. Explicit functional
+shape files supply completion budgets without inventing a numerical reference.
 """
 import http.client
 import json
@@ -30,36 +29,46 @@ def first_divergence(expected, actual):
     return dict(index=None, expected=None, actual=None, shared_prefix=short)
 
 
-def inputs(case_id=None, reference=None, catalog=(), requests=None):
-    reference=Path(reference or REFERENCE).resolve()
-    oracle = Oracle(reference)
-    selected = [case_id] if isinstance(case_id, str) else case_id
-    selected = selected or [oracle.cases[0]['case_id']]
-    cases = []
+def output_tokens(case):
+    """A functional budget or the unchanged original reference output length."""
+    return case['output_tokens'] if 'output_tokens' in case else len(case['output_ids'])
+
+
+def inputs(case_id=None, reference=None, catalog=(), requests=None, request_file=None):
+    functional = request_file is not None
+    if functional:
+        request_file=Path(request_file).resolve()
+        specification=json.loads(request_file.read_text())
+        available=specification['requests'];model=specification['model']
+        provenance=specification.get('provenance',{})
+        reference=None
+    else:
+        reference=Path(reference or REFERENCE).resolve()
+        oracle=Oracle(reference);available=oracle.cases
+        model=oracle.provenance.get('model');provenance=oracle.provenance
+    selected=[case_id] if isinstance(case_id,str) else case_id
+    selected=selected or ([row['case_id'] for row in available] if functional else [available[0]['case_id']])
+    cases=[]
     for identity in selected:
-        case = next((row for row in oracle.cases if row['case_id'] == identity), None)
-        if case is None:
-            raise ValueError('Unknown original smoke case: ' + str(identity))
+        case=next((row for row in available if row['case_id']==identity),None)
+        if case is None:raise ValueError('Unknown request case: '+str(identity))
         cases.append(case)
-    count = len(cases) if requests is None else requests
-    if type(count) is not int or count < 1:
-        raise ValueError('A request cohort needs a positive client count')
-    model=oracle.provenance.get('model')
+    count=len(cases) if requests is None else requests
+    if type(count)is not int or count<1:raise ValueError('A request cohort needs a positive client count')
     matches=[row for row in catalog if row.get('catalog',{}).get('name')==model]
     if len(matches)!=1 or matches[0].get('comparison')!='literal bytes equal to boot tokenizer':
-        raise ValueError('Reference model needs one actually admitted Native text/catalogue binding')
+        raise ValueError('Request model needs one actually admitted Native text/catalogue binding')
     key=matches[0]['catalog']['key']
-    if type(key) is not int or key<=0:raise ValueError('Invalid admitted Image identity')
-    # Select original case data, never generate or modify a reference/recipe.
-    # The owner decides admission and actual Step batch sizes; client count
-    # and a reference comparison are not claims about a dispatched GPU shape.
-    cohort = [cases[i % len(cases)] for i in range(count)]
-    return dict(reference=str(reference), provenance=oracle.provenance,
-                case=cohort[0], cases=cohort, request_count=count,
-                model=model, image_key=key,
-                boundary='Original cases through independent HTTP connections on the same owner; '
-                    'all requested streams complete for functional evidence; per-request reference '
-                    'differences and actual dispatched shapes are report-only, no performance claim')
+    if type(key)is not int or key<=0:raise ValueError('Invalid admitted Image identity')
+    cohort=[cases[i%len(cases)] for i in range(count)]
+    return dict(reference=str(reference) if reference is not None else None,
+                request_file=str(request_file) if functional else None,provenance=provenance,
+                case=cohort[0],cases=cohort,request_count=count,model=model,image_key=key,
+                boundary=('Functional input shapes through the same HTTP/owner/parser; output lengths '
+                          'are observed, no qualified numerical reference or performance claim' if functional else
+                          'Original cases through independent HTTP connections on the same owner; '
+                          'all requested streams complete for functional evidence; per-request reference '
+                          'differences and actual dispatched shapes are report-only, no performance claim'))
 
 
 def boot_log_mtime(job):
@@ -97,20 +106,25 @@ def ready(config, log):
 
 def _stream_observation(result, raw, case, reference):
     """Record any received prefix, including a stream interrupted by timeout."""
-    output, text, counts, available = parse_stream(raw.splitlines(), 1, len(case['output_ids']), 'sglang')
+    output, text, counts, available = parse_stream(raw.splitlines(), 1, output_tokens(case), 'sglang')
     result.update(output_ids=output[0], output_text=text[0], completion_tokens=counts[0])
-    result['comparison'] = Oracle(reference).check(
-        case['output_ids'], case['output_text'], output[0], text[0])
-    result['comparison']['first_divergence'] = first_divergence(case['output_ids'], output[0])
-    return available and counts[0] == len(case['output_ids'])
+    if reference is None:
+        result['comparison']=None
+        result['comparison_boundary']='No qualified reference for these functional input shapes'
+    else:
+        result['comparison'] = Oracle(reference).check(
+            case['output_ids'], case['output_text'], output[0], text[0])
+        result['comparison']['first_divergence'] = first_divergence(case['output_ids'], output[0])
+    return available and counts[0] == output_tokens(case)
+
 
 
 def _request(vm, job, config, deadline, *, serial_job=None, barrier=None, progress=None):
-    """Retain the actual request, raw dechunked SSE and the original comparison."""
+    """Retain the request, raw SSE and a qualified comparison when supplied."""
     serial_job = serial_job or job
     case = config['case']
     payload = dict(model=config['model'], input_ids=case['input_ids'], stream=True,
-                   sampling_params=dict(temperature=0, max_new_tokens=len(case['output_ids']),
+                   sampling_params=dict(temperature=0, max_new_tokens=output_tokens(case),
                                         ignore_eos=True, stream_interval=1))
     save(job/'native-request-inputs.json', config)
     save(job/'native-request-body.json', payload)
@@ -268,7 +282,7 @@ def run(vm, job, config, deadline):
                   submitted_requests=sum(row['request_submitted'] for row in results),
                   completed_requests=sum(row['complete'] for row in results),
                   completion_tokens=sum(row.get('completion_tokens',0) for row in results),
-                  comparisons=[dict(case_id=row['case_id'], **row.get('comparison',{})) for row in results],
+                  comparisons=[dict(case_id=row['case_id'], available=row.get('comparison') is not None, **(row.get('comparison') or {})) for row in results],
                   serial_tail=(job/'guest/eval-boot.log').read_text(errors='replace')[-12000:])
     if observation_error is not None:
         result['owner_progress_error'] = observation_error

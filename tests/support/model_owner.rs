@@ -70,7 +70,7 @@ pub fn drive_with_rejected<'a>(
         && round.work.iter().all(|w| w.position == 0)
     {
         assert!(rejected.is_empty());
-        drive_instance(binding, image, round, signal, tokens, false);
+        drive_instance(binding, image, round, signal, tokens, false, 1);
         return;
     }
     let mut arena: Vec<Work> = vec![round.work[0]; image.bounds().max_batch];
@@ -313,6 +313,7 @@ fn drive_instance<'a>(
     signal: &UnsafeCell<u32>,
     tokens: &[UnsafeCell<i64>],
     automatic: bool,
+    output_budget: u32,
 ) {
     use modelos_core::{Admission,Instance,InstanceState,InstanceWorkspace,InstanceWorkspaceLayout,Policy,StepBudget};
     let identity = image.identity();
@@ -344,7 +345,7 @@ fn drive_instance<'a>(
         .unwrap();
     assert_eq!(instance.state(), InstanceState::Ready);
     if automatic && round.work.len() > 1 {
-        drive_late_cohort(&mut instance, round.work, signal, tokens);
+        drive_late_cohort(&mut instance, round.work, signal, tokens, output_budget);
         return;
     }
     let quantum = round.work.iter().map(|w| w.count).max().unwrap();
@@ -493,9 +494,9 @@ fn drive_instance<'a>(
 
 }
 
-/// The exact Instance path, with no queued captured shape/argument Round.
-pub fn drive_automatic<'a>(binding:impl Into<Binding<'a>>,image:Image,round:Round<'a>,signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>]) {
-    drive_instance(binding,image,round,signal,tokens,true);
+/// Same automatic owner, with the supplied functional completion budget.
+pub fn drive_automatic<'a>(binding:impl Into<Binding<'a>>,image:Image,round:Round<'a>,signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>],output_budget:u32) {
+    drive_instance(binding,image,round,signal,tokens,true,output_budget);
 }
 
 /// The real automatic owner handles a new prompt admitted while older rows
@@ -503,14 +504,14 @@ pub fn drive_automatic<'a>(binding:impl Into<Binding<'a>>,image:Image,round:Roun
 /// round or guessed shape is queued after activation.
 fn drive_late_cohort<'a>(
     instance: &mut modelos_core::Instance<ModelGpu<'a>>,
-    work: &[Work], signal: &UnsafeCell<u32>, tokens: &[UnsafeCell<i64>],
+    work: &[Work], signal: &UnsafeCell<u32>, tokens: &[UnsafeCell<i64>], output_budget:u32,
 ) {
     use modelos_core::{Admission, engine::owner_loop::{self, Candidate, Instance as OwnerInstance}};
     let mut handles = Vec::new();
     let admit = |instance: &mut modelos_core::Instance<ModelGpu<'a>>, w: &Work| {
         let prompt: Vec<_> = (0..w.count).map(|i| (i+7)%instance.image().bounds().vocab).collect();
         instance.admit(Admission {session:41,sharing_scope:0,request:w.request,
-            output:2,first_deadline:100,token_interval:1}, &prompt).unwrap()
+            output:output_budget,first_deadline:100,token_interval:1}, &prompt).unwrap()
     };
     for w in &work[..work.len()-1] { handles.push(admit(instance,w)); }
     let mut candidates=[Candidate{id:1,state:1,channel:37,in_flight:0}];
@@ -540,11 +541,11 @@ fn drive_late_cohort<'a>(
             let i=handles.iter().position(|h|*h==event.handle).unwrap();
             assert!(!terminal[i]);assert!(!event.cancelled);assert_eq!(event.token,17);
             sequences[i]+=1;assert_eq!(event.sequence,sequences[i]);
-            if event.terminal {assert_eq!(event.sequence,2);terminal[i]=true;this_terminals.push(event.handle);}
+            if event.terminal {assert_eq!(event.sequence,output_budget);terminal[i]=true;this_terminals.push(event.handle);}
         }
         // A pass that finished older requests also produced the late prompt's
         // first token: both classes shared the same actual automatic Step.
-        mixed |= !this_terminals.is_empty() && sequences.last()==Some(&1);
+        mixed |= sequences.last()==Some(&1) && sequences[..sequences.len()-1].iter().any(|n|*n>1);
         for h in this_terminals {instance.acknowledge(41,h,now).unwrap();}
         if terminal.iter().all(|done|*done) {break;}
     }

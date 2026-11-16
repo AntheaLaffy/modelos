@@ -1141,3 +1141,29 @@ check, with no added guest or B128 GPU qualification. The next canonical build
 replaces the sole system image. The already completed healthy B16 cohort is
 not repeated for this storage change. D's remaining physical shape coverage
 and actual KV/admission capacity remain separate from these storage checks.
+
+
+`d-runtime-capacity-build-r1` completes its role preflight, canonical archive
+and full link. Its actual source is `318a3a2b` plus recorded Graph/model working
+changes; it is not a clean-commit artifact. There is no guest or model job,
+so the previous 59 starts, 55 control HTTP 200, 33 whole-job completions,
+40 completed 8B Requests and 18 exact 0.6B executions remain unchanged.
+
+The same native-request host path accepts explicit functional request files
+with per-request input IDs and output budgets. It retains the original case
+and reference path unchanged by default. Functional shapes have no qualified
+reference, so comparison is null; observed output length still determines
+functional completion. Twelve host cases pass, including original references,
+unequal budgets, one-POST semantics, partial timeout evidence and unavailable
+comparisons for functional files. An actual 0.6B Image CPU fixture passes
+128 unequal prompts with a 32-token budget, a full-cohort publication and
+canonical retirement; math, release and MMU remain emulated.
+
+The first physical functional cohort selects 128 requests with prompt lengths
+1, 2, 3, 7, 17, 31 and 32, cycling prefixes of retained known input IDs, and
+32 output tokens each. These are separate functional inputs, not edited smoke
+cases or a new reference: 1677 known tokens plus 4096 output reservations,
+5773 total, fit the currently observed 8192-token private pool. The original
+128/128 B128 reservation would require 32768; runtime table growth alone does
+not supply that KV capacity. No numerical, original-workload B128 or timing
+claim follows from the short-shape functional scope.

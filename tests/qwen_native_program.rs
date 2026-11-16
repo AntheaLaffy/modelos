@@ -66,6 +66,9 @@ fn actual(counts: &[u32], sample: bool, automatic: bool, bridge:bool) {
     actual_image("/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin", counts, sample, automatic, bridge);
 }
 fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridge:bool) {
+    actual_image_budget(path,counts,sample,automatic,bridge,2);
+}
+fn actual_image_budget(path: &str, counts: &[u32], sample: bool, automatic: bool, bridge:bool, automatic_budget:u32) {
     let (h, d, data) = current(path);
     let directory = h.bind(&d).unwrap();
     let mut owner = Owner::new();
@@ -204,7 +207,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
         .iter()
         .map(|w| model_owner::prompt_length(*w, !sample))
         .collect();
-    let output_budget = if automatic { 2 } else { 1 };
+    let output_budget = if automatic { automatic_budget } else { 1 };
     let kv_slots = 3 + prompt_lengths.iter().map(|n| u64::from(n + output_budget)).sum::<u64>();
     let tensor_bytes = (kv_slots * kv * 2 + 255) & !255;
     let mut kv_pool = memory::state::kv::KvPool::<1024>::allocate(
@@ -732,7 +735,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
         },
     };
     if automatic {
-        model_owner::drive_automatic(binding,image,round,&signal,&token_cells);
+        model_owner::drive_automatic(binding,image,round,&signal,&token_cells,output_budget);
         if bridge{unsafe{os_model.retire()};assert_eq!(os_model.facts().key,facts.key);assert!(os_model.state_layout().is_err());}
 
         if work.len()==1 {
@@ -900,4 +903,15 @@ fn actual_image_06b_automatic_batch128_late_prefill_with_decode() {
     std::thread::Builder::new().stack_size(16<<20)
         .spawn(||actual_image("/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin", &[2;128],true,true,true))
         .unwrap().join().unwrap();
+}
+
+/// Unequal functional prompts and a 32-token completion budget fit the same
+/// private KV reservation demand as the first physical short-shape cohort.
+#[test]
+fn actual_image_06b_automatic_batch128_unequal_short_prompts() {
+    std::thread::Builder::new().stack_size(16<<20).spawn(|| {
+        let lengths=[1,2,3,7,17,31,32];
+        let counts:Vec<_>=(0..128).map(|i|lengths[i%lengths.len()]).collect();
+        actual_image_budget("/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin",&counts,true,true,true,32);
+    }).unwrap().join().unwrap();
 }

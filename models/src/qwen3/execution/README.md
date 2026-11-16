@@ -38,3 +38,9 @@ Automatic-owner CPU coverage includes admission during an in-flight Step,
 then mixed decode/prefill and final transport release for every Request.
 The original native causal ABI requires leading decode rows. A failed prepare
 flushes its deferred records because that Request cannot reach normal retirement.
+
+The actual-Image CPU owner fixture also covers 128 unequal short prompts and
+32 output publications per Request. It sizes metadata from the same Image/KV
+capacity calculation, validates one full-cohort publication and final release,
+and emulates math/MMU/fence values. Physical request-file checks separately
+record actual completed shapes; no qualified reference is invented for them.

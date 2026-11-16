@@ -49,7 +49,7 @@ MODES = {
 # The same boot and resource table; this one continues with an original model
 # request instead of ending at control-plane readiness.
 MODES['native-request'] = dict(MODES['gpu-bootstrap'], native_request=True,
-    boundary='One original case HTTP model request; completion is functional evidence, reference IDs/text are report-only; no performance claim',
+    boundary='Native HTTP model requests; completion is functional evidence, qualified reference IDs/text are report-only; no performance claim',
     requires=MODES['gpu-bootstrap']['requires']+('ROLE_NATIVE_TEXT ready binding=', 'ROLE_NATIVE_ROUNDS work_data_ready'))
 
 # Same guest, reader and request client, with a real placement round trip.
@@ -90,11 +90,13 @@ FAILURES['graph-image'] = FAILURES['gpu-bootstrap'] + (
     'ROLE_FLASH_BODY_ERROR')
 FAILURES['native-placement'] = FAILURES['native-request']
 
-def inputs(mode='control', case_id=None, reference=None, observe_logits_step=None, observe_owner=False, requests=None):
+def inputs(mode='control', case_id=None, reference=None, observe_logits_step=None, observe_owner=False, requests=None, request_file=None):
     if observe_owner and mode not in ('native-request','native-placement'):
         raise ValueError('Owner observation requires a native request or placement')
     if observe_logits_step is not None and (mode!='native-request' or observe_logits_step<0):
         raise ValueError('Logits observation names a nonnegative output in the native-request mode')
+    if request_file is not None and mode not in ('native-request','native-placement'):
+        raise ValueError('--request-file requires a native request boot mode')
     if reference is not None and mode not in ('native-request','native-placement'):
         raise ValueError('--reference requires the native-request boot mode')
     if case_id is not None and mode not in ('native-request','native-placement'):
@@ -128,12 +130,12 @@ def inputs(mode='control', case_id=None, reference=None, observe_logits_step=Non
     if mode.get('native_placement'):result['native_placement']=True
     if mode.get('native_request'):
         from eval.native_request import inputs as request_inputs
-        result['native_request']=request_inputs(case_id, reference, build.get('native_text_catalog',()), requests)
+        result['native_request']=request_inputs(case_id, reference, build.get('native_text_catalog',()), requests, request_file)
         if observe_logits_step is not None:
             result['observe_logits']=dict(step=observe_logits_step,
                 kernel=str(kernel.parents[3]/'vmlinux'),
                 debug_info=build.get('runtime',{}).get('debug_info',False),
-                candidates=result['native_request']['case']['output_ids'][observe_logits_step:observe_logits_step+1],
+                candidates=result['native_request']['case'].get('output_ids',[])[observe_logits_step:observe_logits_step+1],
                 boundary='Read-only debugger observation of original head/cast operands after original model retirement; no timing, reference gate or replacement sampler')
     result['observe_owner'] = observe_owner
     return result
@@ -213,9 +215,9 @@ def run(job, config, result, vm):
             result['logits_observation']=observation.receipt
             step=config['observe_logits']['step']
             actual=result['native_request'].get('output_ids',[])
-            expected=selected['case']['output_ids']
+            expected=selected['case'].get('output_ids')
             result['logits_observation'].update(history_matches_reference=
-                len(actual)>=step and actual[:step]==expected[:step],
+                (len(actual)>=step and actual[:step]==expected[:step]) if expected is not None else None,
                 output_token_at_step=actual[step] if step<len(actual) else None)
         else:
             if config.get('observe_logits'):

@@ -70,6 +70,8 @@ def main(argv):
                         help="For boot only: alias of --mode native-image")
     parser.add_argument("--case", dest="case_id", action="append",
                         help="For native-request/placement: original reference case_id; repeat to cycle cases across a cohort")
+    parser.add_argument("--request-file",type=Path,
+                        help="Functional native requests: model and requests with input_ids/output_tokens; no numerical reference")
     parser.add_argument("--requests", type=int, help="Native-request cohort size; defaults to one per selected original case")
     parser.add_argument("--reference",type=Path,
                         help="For native request/placement: unchanged original reference file; its model selects the admitted Image")
@@ -82,6 +84,8 @@ def main(argv):
         parser.error('--observe-owner requires test boot --mode native-request or native-placement')
     if args.observe_logits_step is not None and (args.suite!='boot' or args.mode!='native-request'):
         parser.error('--observe-logits-step requires test boot --mode native-request')
+    if args.request_file is not None and (args.suite!='boot' or args.mode not in ('native-request','native-placement')):
+        parser.error('--request-file selects functional native requests in the boot suite')
     if args.reference is not None and (args.suite!="boot" or args.mode not in ("native-request","native-placement")):
         parser.error("--reference requires test boot --mode native-request or native-placement")
     if args.case_id is not None and (args.suite != "boot" or args.mode not in ("native-request", "native-placement")):
@@ -94,10 +98,10 @@ def main(argv):
         if args.dry_run:
             from eval.boot import inputs as boot_inputs
             import json
-            print(json.dumps(boot_inputs(args.mode, case_id=args.case_id, reference=args.reference, observe_logits_step=args.observe_logits_step, observe_owner=args.observe_owner, requests=args.requests),indent=2));return 0
+            print(json.dumps(boot_inputs(args.mode, case_id=args.case_id, reference=args.reference, observe_logits_step=args.observe_logits_step, observe_owner=args.observe_owner, requests=args.requests, request_file=args.request_file),indent=2));return 0
         from eval.job import submit
         return submit(args.output or Path("auto"), "boot", args.wait,
-                      build_dir=args.build, mode=args.mode, case_id=args.case_id, reference=args.reference, observe_logits_step=args.observe_logits_step, observe_owner=args.observe_owner, requests=args.requests)
+                      build_dir=args.build, mode=args.mode, case_id=args.case_id, reference=args.reference, observe_logits_step=args.observe_logits_step, observe_owner=args.observe_owner, requests=args.requests, request_file=args.request_file)
 
     if args.mode!="control":parser.error("--mode selects a functional boot diagnostic; other suites have their own")
     if args.dry_run:parser.error("--dry-run here describes the focused boot diagnostic; bench run has its own dry-run")

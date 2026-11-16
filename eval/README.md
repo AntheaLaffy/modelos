@@ -53,3 +53,12 @@ and by the harness tests under `tests/test_*.py`.
 Native request timeouts retain received token prefixes and SSE arrival records
 in each child result. A partial prefix keeps the request incomplete and the
 original transport error; it is never promoted to a completed inference.
+
+`modelos test boot --mode native-request --request-file requests.json` uses the
+same boot, client and owner for functional shapes. The JSON names `model` and
+`requests`; each request has `case_id`, `input_ids` and `output_tokens`.
+`--requests N` can cycle those records. Each stream retains its own input,
+budget, raw output and completion. These files have no numerical reference:
+`comparison` is null and comparison availability is false. Existing `--case`
+and `--reference` commands retain their original data and comparisons. A
+functional shape check does not change benchmark recipes or qualify timing.

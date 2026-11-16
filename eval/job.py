@@ -866,7 +866,7 @@ def enqueue(job, inputs, wait, commit):
     return 0
 
 
-def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, idle=False, mode="control", case_id=None, reference=None, observe_logits_step=None, observe_owner=False, requests=None):
+def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, idle=False, mode="control", case_id=None, reference=None, observe_logits_step=None, observe_owner=False, requests=None, request_file=None):
     """Supervise preparation as well as execution, before staging declared inputs."""
     BASE.mkdir(parents=True, exist_ok=True)
     job = BASE / (suite + "-" + str(time.time_ns())) if str(job) == "auto" else job.resolve()
@@ -887,6 +887,7 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, idle
             observe_logits_step=observe_logits_step,
             observe_owner=observe_owner,
             requests=requests,
+            request_file=str(Path(request_file).resolve()) if request_file else None,
         ),
     )
     command = [sys.executable, str(Path(__file__).resolve()), "supervise", str(job)]
@@ -1001,7 +1002,7 @@ def prepare(job):
     return prepare_submission(job, wait=True, **request)
 
 
-def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, idle=False, mode="control", case_id=None, reference=None, observe_logits_step=None, observe_owner=False, requests=None):
+def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, idle=False, mode="control", case_id=None, reference=None, observe_logits_step=None, observe_owner=False, requests=None, request_file=None):
     # A requested measurement uses the existing perf queue directly. Suites
     # report independently and cannot precede a scene or replay as implicit gates.
     if suite == "gpu" and config is not None:
@@ -1049,7 +1050,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             # than booting a private copy of it.
             from eval.boot import inputs as boot_inputs
 
-            found = boot_inputs(mode, case_id=case_id, reference=reference, observe_logits_step=observe_logits_step, observe_owner=observe_owner, requests=requests)
+            found = boot_inputs(mode, case_id=case_id, reference=reference, observe_logits_step=observe_logits_step, observe_owner=observe_owner, requests=requests, request_file=request_file)
             found.update(suite="boot", framework_commit=r["repo_commit"], owned_storage=None)
             return enqueue(job, found, wait, r["repo_commit"])
         if suite == "producer":
