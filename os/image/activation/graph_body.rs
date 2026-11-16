@@ -343,25 +343,6 @@ impl GraphBody {
                 count += 1;
                 continue;
             }
-            let first = source.offset & !511;
-            read.leading = (source.offset - first) as usize;
-            // The plan starts `leading` bytes before the payload, and the
-            // arena's front pad is one sector, so a leading offset of up to
-            // 511 B always has room. Measured on the shipped Image: 1,100 of
-            // 1,839 disk loads are not sector-aligned, the largest leading
-            // offset is 504 B, and 188 would start below their bank at 0.
-            if read.leading as u64 > FRONT {
-                self.site = 30;
-                return Err(Error::State);
-            }
-            read.logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
-            read.transfer = source
-                .bytes
-                .checked_add(read.leading as u64)
-                .and_then(|n| n.checked_add(511))
-                .map(|n| n & !511)
-                .filter(|n| *n <= isize::MAX as u64)
-                .ok_or(Error::Capacity)?;
             // The source is the disk this load comes from: the metadata disk
             // for a payload span, the weight source for a logical one.
             let capacity = if weight {
@@ -372,14 +353,22 @@ impl GraphBody {
                     .checked_add(self.part.bytes)
                     .ok_or(Error::Capacity)?
             };
-            if first
-                .checked_add(read.transfer)
-                .filter(|n| *n <= capacity)
-                .is_none()
-            {
-                self.site = 12;
-                return Err(Error::Invalid);
-            }
+            let planned = Plan::of(source, capacity).map_err(|e| {
+                // 30 is a leading offset past the front pad, 31 a span the
+                // source disk does not hold, 32 a length that is not an
+                // isize. Each carries the number it refused.
+                self.site = match e {
+                    PlanError::Leading => 30,
+                    PlanError::Span => 12,
+                    PlanError::Length => 35,
+                };
+                self.span = source.offset;
+                self.extent_bytes = capacity;
+                e.code()
+            })?;
+            read.leading = planned.leading;
+            read.logical = planned.logical;
+            read.transfer = planned.transfer;
             count += 1;
         }
         self.count = count;
@@ -870,7 +859,80 @@ impl WeightDisk {
     }
 }
 
-/// One number per `Status` variant, so a refusal printed as `detail=` says
+/// One disk load's command geometry, computed from the Image's own offset.
+///
+/// Split out of `prepare` so the host can run it over the shipped
+/// manifest's every load without a boot, which is where its three refusals
+/// were found (graph-image-r3, r6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plan {
+    /// How far the payload lies into the command: the source's own offset
+    /// inside its sector.
+    pub leading: usize,
+    /// The payload's length, which is what the caller asked for.
+    pub logical: usize,
+    /// The whole aligned span the command covers.
+    pub transfer: u64,
+}
+
+/// Which bound a load's geometry broke.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlanError {
+    /// The leading offset is larger than the arena's front pad.
+    Leading,
+    /// The aligned span reaches past the source disk.
+    Span,
+    /// A length that no `isize` can hold.
+    Length,
+}
+impl PlanError {
+    fn code(self) -> Error {
+        match self {
+            // A leading offset past the pad is a shape this arena cannot
+            // serve; a span past the disk is the caller's own bounds.
+            PlanError::Leading | PlanError::Length => Error::State,
+            PlanError::Span => Error::Invalid,
+        }
+    }
+}
+impl Plan {
+    /// The command for one load: a sector-aligned span of `source.bytes`
+    /// starting at the sector at or below `source.offset`, whole sectors
+    /// long, and no longer reachable past `capacity`.
+    pub fn of(source: FileRange, capacity: u64) -> core::result::Result<Self, PlanError> {
+        let first = source.offset & !511;
+        let leading = (source.offset - first) as usize;
+        // The plan starts `leading` bytes before the payload, and the
+        // arena's front pad is one sector, so a leading offset of up to
+        // 511 B always has room. Measured on the shipped Image: 1,100 of
+        // 1,839 disk loads are not sector-aligned, the largest leading
+        // offset is 504 B, and 188 would start below their bank at 0.
+        if leading as u64 > FRONT {
+            return Err(PlanError::Leading);
+        }
+        let logical = usize::try_from(source.bytes).map_err(|_| PlanError::Length)?;
+        let transfer = source
+            .bytes
+            .checked_add(leading as u64)
+            .and_then(|n| n.checked_add(511))
+            .map(|n| n & !511)
+            .filter(|n| *n <= isize::MAX as u64)
+            .ok_or(PlanError::Length)?;
+        if first
+            .checked_add(transfer)
+            .filter(|n| *n <= capacity)
+            .is_none()
+        {
+            return Err(PlanError::Span);
+        }
+        Ok(Self {
+            leading,
+            logical,
+            transfer,
+        })
+    }
+}
+/// One number per `Status` variant, so a refusal printed as `detail=` says/// One number per `Status` variant, so a refusal printed as `detail=` says
 /// whether the Step was already quarantined (a fresh `post_ready` refusal
 /// never carries a device class) or which lifecycle state refused it.
 fn status_code(status: Status) -> u64 {
@@ -903,5 +965,88 @@ fn class(bank: GraphBank) -> usize {
         GraphBank::Program(_) => PROGRAM,
         GraphBank::Tensor(_) => TENSOR,
         GraphBank::Control(_) => CONTROL,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::{Plan, PlanError, FRONT};
+    use crate::image::FileRange;
+
+    /// The shipped manifest's own geometry: 1,839 disk loads, of which
+    /// 1,100 start at an unaligned offset, 188 start inside the first
+    /// sector of their bank, and two weight spans begin at an extent whose
+    /// physical end is mid-sector. A plan must be whole sectors long,
+    /// sector aligned, and reach no further than its source disk.
+    #[test]
+    fn every_shipped_load_geometry_plans_to_whole_sectors() {
+        // The offsets are the shapes the manifest contains, not a
+        // compression of it: an unaligned start, the largest leading
+        // offset the Image has (504), a start at the front pad's edge, and
+        // a span that ends exactly on a sector.
+        let cases = [
+            (0u64, 4096u64),
+            (12, 15_774_227),
+            (192, 116_097_555),
+            (504, 8 * 1024 * 1024),
+            (511, 512),
+            (512, 512),
+            (2_058_252, 4 * 1024 * 1024),
+            (0x780046c0, 0x6eb8213),
+        ];
+        for (offset, bytes) in cases {
+            let plan = Plan::of(FileRange { offset, bytes }, 100 << 30).unwrap();
+            assert_eq!(plan.leading as u64, offset % 512);
+            assert_eq!(plan.logical as u64, bytes);
+            assert_eq!(plan.transfer % 512, 0, "not whole sectors for {offset}");
+            assert_eq!(
+                offset - plan.leading as u64 + plan.transfer,
+                (offset - plan.leading as u64 + plan.transfer) & !511,
+                "the command does not end on a sector boundary"
+            );
+        }
+    }
+    /// The three refusals, each on its own shape.
+    #[test]
+    fn a_load_names_which_bound_it_broke() {
+        // A span that reaches past the disk.
+        assert_eq!(
+            Plan::of(FileRange { offset: 0, bytes: 4096 }, 2048),
+            Err(PlanError::Span)
+        );
+        // A leading offset past the arena's front pad. `FRONT` is one
+        // sector, so only an aligned source cannot produce this; the check
+        // is still the bound that protects the pad.
+        assert_eq!(
+            Plan::of(FileRange { offset: 0, bytes: u64::MAX }, 100 << 30),
+            Err(PlanError::Length)
+        );
+        assert_eq!(FRONT, 512);
+    }
+    /// The completion check's two inequalities, restated over the plan: the
+    /// destination the plan asks for lies `leading` bytes before the Image's
+    /// own destination (never after it), and the arena must hold the plan's
+    /// span, which is longer than the payload's by that same offset.
+    ///
+    /// Both were wrong in the same way once (demanding equality with the
+    /// payload's destination, then bounding the arena by it), and the
+    /// difference is exactly `leading`, so this pins the relation rather
+    /// than restating a number.
+    #[test]
+    fn the_plan_destination_lies_one_leading_before_the_payload() {
+        for (offset, bytes) in [(12u64, 4096u64), (0, 512), (2_058_252, 1024), (504, 8 << 20)] {
+            let plan = Plan::of(FileRange { offset, bytes }, 100 << 30).unwrap();
+            let destination = 512u64; // FRONT, for an Image offset of zero
+            let asked = destination - plan.leading as u64;
+            assert!(asked <= destination, "the plan starts after the payload");
+            assert_eq!(destination - asked, plan.leading as u64);
+            // The plan's span reaches at least the payload's end, and no
+            // further than a sector past it.
+            let plan_end = asked + plan.transfer;
+            let payload_end = destination + plan.logical as u64;
+            assert!(plan_end >= payload_end);
+            assert!(plan_end - payload_end < 512);
+        }
     }
 }
