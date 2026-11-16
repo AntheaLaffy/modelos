@@ -10,6 +10,32 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## Weight on Qwen3.8-27B NVFP4 and Flash (23:44 UTC on 11-16, quote 332)
+The operator: "能不能更多看 27b nvfp4 和 flash? 小模型不太重要吧?" His earlier words on 27B: quotes 51 ("qwen 3.8 27b nvfp4 也可以试试?"), 151, 211 and 213.
+
+Checked by the coordinator:
+- **No Qwen3.8-27B checkpoint is on g485.**
+  - The Hugging Face cache holds only an empty `models--Qwen--Qwen3.8-27B-FP8` entry (12 KB).
+  - `/workspaces/models/strata-nvfp4` is empty.
+- **Qwen publishes no NVFP4 build; community ModelOpt builds exist.** Two of them:
+  - `RadixArk/Qwen3.8-27B-NVFP4`: NVFP4 W4A4 for the MLP and `lm_head`, FP8 attention, BF16 MTP and vision; Apache 2.0; served by SGLang, validated on GB300.
+  - `bernhardbrieger/Qwen3.8-27B-NVFP4`: quantized on an RTX 5090 with ModelOpt 0.46.
+
+**New order** (the coordinator's decision under 332). The small models stay as the regression carriers they are, and their rows and settings in the ten numbers stay as they are (300). No new work is started only for 0.6B or 8B.
+
+- **`flash`: unchanged and first.** Flash on the native path, then one Flash request end to end against Strata, then Flash's numbers 6 and 7.
+- **`codex`:**
+  1. Finish the case-5 probe already in flight (one run). It checks state after a grown-KV park, which every model uses.
+  2. **Qwen3.8-27B NVFP4 as a native model:**
+     - Download `RadixArk/Qwen3.8-27B-NVFP4` to `/local-nvme/models`, one copy (quote 325).
+     - Run stock SGLang on it on g485 at its documented settings, with one GPU and no TP. If SGLang cannot run its W4A4 path on the RTX 5090 (SM120), use `bernhardbrieger/Qwen3.8-27B-NVFP4`, which was made on an RTX 5090.
+     - Record SGLang's own numbers on the 8B scenes: 128/128 and 2048/128, B1 and B16.
+     - Capture what SGLang executes, as for 8B, and build the native Image through the same Qwen path. If its layer types differ, they are a new architecture in `models/`, not a second runtime.
+     - Run one request against SGLang's own output (a number, never a gate), then B1 and B16.
+  3. Then C's disk tier, measured on Flash and 27B rather than 0.6B, and D's open loop.
+  4. Then your cleanup items.
+- **Ten numbers:** number 5 becomes "Qwen3-8B and Qwen3.8-27B NVFP4 first token and time per token, B1 and B16". Its baselines are SGLang and vLLM on the same checkpoint.
+
 ## Dispatch after quote 329 (23:34 UTC on 11-16)
 The operator: "所有 lane 停掉, 该删的你去删掉, 然后重新派". The coordinator stopped `flash` and `codex` at 23:26 UTC, by STOP files and exact pids. No GPU job was running. The AUDIT and REVIEW loops keep running: they are the scheduled checks of quotes 178 and 286 and write no code.
 
@@ -637,7 +663,7 @@ The ten numbers below are the measurement list. The paper's story and claims sta
 | 2 | Cold start to the first token | Fresh guest, Qwen3-0.6B | CRIU restore, fresh SGLang |
 | 3 | Activation to ready, including parking the model that was running | Parked model to its first token | vLLM sleep, run for real (its park takes 1.35 to 2.06 s in `bench-vllm-sleep1-*/lifecycle/activation.json`) |
 | 4 | Qwen3-0.6B SLO goodput | Open loop, 128/128 | vLLM, SGLang |
-| 5 | Qwen3-8B first token and time per token | Closed loop, B1 and B16 | vLLM, SGLang |
+| 5 | Qwen3-8B and Qwen3.8-27B NVFP4 first token and time per token (27B added by quote 332) | Closed loop, B1 and B16 | vLLM, SGLang on the same checkpoint |
 | 6 | Flash first token and throughput | 1 and 4 clients, distinct prompts | Strata |
 | 7 | Models together beyond VRAM | Flash plus Qwen in 32 GiB | Strata and vLLM in the same guest |
 | 8 | Agent traces with a prefix cache and disk offload | Standard agent traces (quote 255) | SGLang HiCache, Strata |
