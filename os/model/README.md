@@ -35,3 +35,7 @@ keep model semantics out of Memory. Layout/schema/regions grant no copied
 state, Version publication or prefix hit; the owning Step must keep every
 input and Mapping frozen until its transfer drains. Providers without a
 codec report no layout.
+
+`StateCopy::SavePrefix` requests a model-proved committed selection. The saved
+Version may precede `CheckpointLayout::frozen`; both describe the same retained
+producer lineage. A layout still grants no transfer fence or publication.

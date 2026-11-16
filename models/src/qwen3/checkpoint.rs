@@ -21,18 +21,26 @@ impl<'a>KvCheckpoint<'a>{
     /// reservation. Save reads only committed inputs with no pending writer;
     /// restore projects into a fresh target and leaves its Version untouched.
     pub fn new(range:MappedRange<'a>,layers:&'a[Layer],kv_heads:u32,head_dim:u32,
-        reservation:&'a KvReservation,copy:StateCopy)->Result<Self>{
+        reservation:&'a KvReservation,copy:StateCopy,prompt:&[u32])->Result<Self>{
         if layers.is_empty()||layers.len()>u32::MAX as usize||kv_heads==0||head_dim==0
             ||range.mapping().object()!=reservation.object()||reservation.writer().is_some(){return Err(Error::State);}
         let current=reservation.version();
         current.checkpoint().map_err(|_|Error::Invalid)?;
         let version=match copy{
             StateCopy::Save=>current,
+            StateCopy::SavePrefix(tokens)=>{
+                let n=tokens as usize;
+                if tokens==0||u64::from(tokens)>current.position||n>prompt.len(){return Err(Error::Invalid)}
+                Version{position:u64::from(tokens),history:[if n<2{-1}else{prompt[n-2]as i32},prompt[n-1]as i32],..current}
+            }
             StateCopy::Restore(saved)=>{
                 if current.position!=0{return Err(Error::State)}
                 saved.checkpoint().map_err(|_|Error::Invalid)?;saved
             }
         };
+        let n=usize::try_from(version.position).map_err(|_|Error::Capacity)?;
+        if n==0||n>prompt.len()||version.history[1]!=prompt[n-1]as i32
+            ||version.history[0]!=(if n<2{-1}else{prompt[n-2]as i32}){return Err(Error::Invalid)}
         let tokens=u32::try_from(version.position).map_err(|_|Error::Capacity)?;
         if tokens==0||tokens>reservation.capacity(){return Err(Error::Invalid)}
         let row_bytes=u64::from(kv_heads).checked_mul(u64::from(head_dim))
@@ -46,7 +54,7 @@ impl<'a>KvCheckpoint<'a>{
             bytes:(SCHEMA_BYTES as u64).checked_add(u64::from(regions).checked_mul(core::mem::size_of::<Region>()as u64).ok_or(Error::Capacity)?).ok_or(Error::Capacity)?,
             region_capacity:regions,map_capacity:0,map_bytes:0,payload_bytes:payload};
         let view=Self{range,layers,reservation,row_bytes,
-            layout:CheckpointLayout{version,schema_bytes:SCHEMA_BYTES,space}};
+            layout:CheckpointLayout{version,frozen:current,schema_bytes:SCHEMA_BYTES,space}};
         // Validate every address and every pair before writing caller storage.
         for i in 0..regions as usize{
             let region=view.region(i)?;

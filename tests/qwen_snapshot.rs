@@ -29,7 +29,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
     let mapped=owner.map_object(pool.object(),0x100000000);let range=MappedRange::new(&mapped,0,mapped.bytes()).unwrap();
     let layers=layers(range.address(),2304);freeze(&source);
     unsafe{target.initialize_after_fence().unwrap();}
-    let view=KvCheckpoint::new(range,&layers,1,2,&source,StateCopy::Save).unwrap();
+    let view=KvCheckpoint::new(range,&layers,1,2,&source,StateCopy::Save,&[7;128]).unwrap();
     let(layout,schema,regions)=header(&view);let version=layout.version;
     assert_eq!((layout.space.region_capacity,layout.space.map_bytes,layout.space.payload_bytes),(4,0,2048));
     assert_eq!(regions[0].address,layers[0].k+4);
@@ -57,9 +57,9 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
     assert_eq!(error,memory::prefix::snapshot::Error::Stale);
     assert_eq!(owner.memory.free(frame_map.object()),Err(memory::Error::Busy));
     let snapshot=save.finish(&mut owner.memory,Completion{ticket,result:Ok(()),busy_ns:0},version,version).ok().unwrap();
-    let target_view=KvCheckpoint::new(range,&layers,1,2,&target,StateCopy::Restore(version)).unwrap();
+    let target_view=KvCheckpoint::new(range,&layers,1,2,&target,StateCopy::Restore(version),&[7;256]).unwrap();
     let(target_layout,target_schema,target_regions)=header(&target_view);
-    assert_eq!(schema,target_schema);assert_eq!(layout,target_layout);
+    assert_eq!(schema,target_schema);assert_eq!(layout.version,target_layout.version);assert_eq!(layout.space,target_layout.space);
     assert_ne!(target_regions[0].address,regions[0].address);
     let restore=unsafe{snapshot.prepare_restore(&mut owner.memory,pool.object(),&target_schema,&prefix,ticket)}.ok().unwrap();
     let plan=CopyPlan::new(&target_regions,&live,payload,Direction::Restore).unwrap();
@@ -91,17 +91,32 @@ fn pending_writer_foreign_mapping_aliases_and_short_buffers_cannot_project_state
     let mapped=owner.map_object(pool.object(),0x100000000);let range=MappedRange::new(&mapped,0,mapped.bytes()).unwrap();
     let mut layers=layers(range.address(),2304);
     source.begin_write(42,128,1).unwrap();
-    assert!(KvCheckpoint::new(range,&layers,1,2,&source,StateCopy::Save).is_err());
+    assert!(KvCheckpoint::new(range,&layers,1,2,&source,StateCopy::Save,&[7;128]).is_err());
     unsafe{source.abort_after_fence(42).unwrap();}
     let foreign=owner.map(0x300000000,16384);let wrong=MappedRange::new(&foreign,0,foreign.bytes()).unwrap();
-    assert!(KvCheckpoint::new(wrong,&layers,1,2,&source,StateCopy::Save).is_err());
+    assert!(KvCheckpoint::new(wrong,&layers,1,2,&source,StateCopy::Save,&[7;128]).is_err());
     layers[1].v=layers[0].k;
-    assert!(KvCheckpoint::new(range,&layers,1,2,&source,StateCopy::Save).is_err());
+    assert!(KvCheckpoint::new(range,&layers,1,2,&source,StateCopy::Save,&[7;128]).is_err());
     layers[1].v=range.address()+3*2304;
-    let view=KvCheckpoint::new(range,&layers,1,2,&source,StateCopy::Save).unwrap();
+    let view=KvCheckpoint::new(range,&layers,1,2,&source,StateCopy::Save,&[7;128]).unwrap();
     let mut schema=[0xa5;32];let region=Region{address:77,..Region::default()};let mut regions=[region;4];
     assert!(view.encode(&mut schema[..31],&mut regions).is_err());assert_eq!(schema,[0xa5;32]);assert_eq!(regions,[region;4]);
     assert!(view.encode(&mut schema,&mut regions[..3]).is_err());assert_eq!(schema,[0xa5;32]);assert_eq!(regions,[region;4]);
-    assert!(KvCheckpoint::new(range,&layers,1,2,&source,StateCopy::Restore(source.version())).is_err());
+    assert!(KvCheckpoint::new(range,&layers,1,2,&source,StateCopy::Restore(source.version()),&[7;128]).is_err());
     drop(view);owner.retire(foreign);owner.unmap(mapped);pool.release(&mut owner.memory,source).ok().unwrap();pool.retire(&mut owner.memory).ok().unwrap();
+}
+
+#[test]
+fn an_append_selection_freezes_the_source_but_saves_only_the_reusable_prefix(){
+    let mut owner=support::Owner::new();
+    let mut pool=KvPool::<16>::allocate(&mut owner.memory,Tier::Vram,16384,4096,512,1).unwrap();
+    let source=pool.reserve(&mut owner.memory,handle(0),11,128,16).unwrap();freeze(&source);
+    let mapped=owner.map_object(pool.object(),0x100000000);let range=MappedRange::new(&mapped,0,mapped.bytes()).unwrap();
+    let layers=layers(range.address(),2304);
+    let view=KvCheckpoint::new(range,&layers,1,2,&source,StateCopy::SavePrefix(127),&[7;128]).unwrap();
+    let(layout,schema,_)=header(&view);assert_eq!((layout.version.position,layout.frozen.position),(127,128));
+    let frame=modelos_core::gpu::frame_layout(layout.space).unwrap();let object=owner.memory.allocate(memory::Kind::Program,Tier::Ram,frame.bytes,4096).unwrap();let mut prefix=[0;32];let ticket=Ticket{step:71,op:0};
+    let save=unsafe{Snapshot::prepare_save_selected(&mut owner.memory,object,pool.object(),layout.version,layout.frozen,&schema,frame,&mut prefix,ticket)}.unwrap();
+    let snapshot=save.finish(&mut owner.memory,Completion{ticket,result:Ok(()),busy_ns:0},layout.version,source.version()).ok().unwrap();assert_eq!(snapshot.version().position,127);
+    owner.memory.free(snapshot.into_object()).unwrap();drop(view);owner.unmap(mapped);pool.release(&mut owner.memory,source).ok().unwrap();pool.retire(&mut owner.memory).ok().unwrap();
 }

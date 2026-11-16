@@ -67,5 +67,10 @@ from actual KV reservations, layer banks and consumed-input history. It is
 available only between drained execution Steps. The model writes opaque
 schema/regions into caller-owned buffers; it allocates no snapshot, posts no
 copy and publishes no prefix entry. `qwen_snapshot` and the bound-Image codec
-case in `qwen_native_program` cover the projection. The serving provider still
-needs its asynchronous load/store integration.
+case in `qwen_native_program` cover the projection. The serving provider delegates transfers to its existing Image/Engine service.
+
+Qwen can select an earlier immutable append prefix, deriving its history from
+the exact owned prompt. The full producing Version remains frozen through
+SAVE; RESTORE projects a fresh target's own private slot addresses. The Engine
+now wires these ports to its original RAM transfer/Step and radix service.
+Physical RAM reuse and disk tier remain separately qualified in job records.

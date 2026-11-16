@@ -715,13 +715,8 @@ impl<'a> Native<'a> {
     fn checkpoint_view(&self,w:Work,copy:modelos_core::model::runtime::StateCopy)->Result<qwen3::checkpoint::KvCheckpoint<'_>>{
         if !self.is_idle()||self.compiler.queued.is_some(){return Err(Error::State)}
         let reservation=self.compiler.inputs.reservation(w)?;
-        let version=match copy{modelos_core::model::runtime::StateCopy::Save=>reservation.version(),
-            modelos_core::model::runtime::StateCopy::Restore(version)=>version};
         let prompt=self.compiler.inputs.prompt(w)?;
-        let n=usize::try_from(version.position).map_err(|_|Error::Capacity)?;
-        if n==0||n>prompt.len()||version.history[1]!=prompt[n-1]as i32
-            ||version.history[0]!=(if n<2{-1}else{prompt[n-2]as i32}){return Err(Error::Invalid)}
-        self.compiler.automatic.as_ref().ok_or(Error::State)?.checkpoint(reservation,self.compiler.mappings,copy)
+        self.compiler.automatic.as_ref().ok_or(Error::State)?.checkpoint(reservation,self.compiler.mappings,copy,prompt)
     }
     pub(crate) fn checkpoint_layout(&self,w:Work,copy:modelos_core::model::runtime::StateCopy)->Result<Option<modelos_core::model::runtime::CheckpointLayout>>{
         Ok(Some(self.checkpoint_view(w,copy)?.layout()))

@@ -1496,3 +1496,46 @@ private `models/examples/pk.rs` is already absent. Twenty-eight ignored Python
 bytecode-cache directories are removed; only caches, no evidence or sources.
 The scoped receipt lists them. Future Python tools may recreate bytecode;
 this is no fixed linter or action gate.
+
+
+The canonical checkpoint/submodule build is terminal 0 on clean `25a2c857`,
+with no guest or inference. C's RAM provider is now wired in source: Image
+Completed lends its original Space and mappings, Engine retains a producing
+Flight or restoring admission, and the same native GPU Device executes an
+empty-batch CAB5 CopyPlan Step. Memory Snapshot retains the original frame
+Object pin and exact ticket. A successful SAVE publishes into the existing
+radix only after copy completion and the unchanged producing Version; a
+successful RESTORE publishes private Version and Core hit counters after
+that transfer's actual Step. Cached frames retain the logical Instance owner
+across park/rebinding; old compiler Mapping borrows are removed before park.
+
+Qwen supplies model-proved committed append selections, leaving a real suffix
+for normal sampling. The saved prefix Version and full frozen producer are
+separate. Host storage is charged before subsequent admission; provider
+selection halves its proposed prefix only to fit the available byte budget,
+independently of output/reference/timing. Unposted allocation refusal skips
+caching. Accepted uncertain ownership remains retained. Cache invalidation
+hides the existing radix value while old reader leases remain, preventing a
+new lookup from borrowing an invalidated frame or replacing its key early.
+
+Validation comprises 58 scoped distinct CPU cases: 47 Instance cases,
+two Store/radix ownership cases, three Qwen byte/projection cases, five Memory
+snapshot cases and one actual-Image bound-runtime case. Five of these cases
+are new; the others overlap earlier populations and are not added as fresh
+independent samples. Two Store tests caught an incorrect RAM tier array index,
+which was fixed using the typed Tier index. Freestanding compilation caught a
+kernel-only byte-string cast spacing error; host model builds caught missing
+feature guards around the Image/Space backend. Initial host compilation also
+caught error-class conversions and an overlapping Rust borrow, all fixed
+before any guest. Failure logs remain. The real none-target check passes in
+2.48 s; CPU tests emulate MMU/device completions, and no passing test here
+proves a physical prefix hit.
+
+The next first-use scope is one existing native-placement guest with one
+original varied 0.6B 128/128 Request before park and one after same-Instance
+reactivation. It records actual SAVE/RESTORE/radix/normalized rows and both
+original-reference comparisons without a numerical or hit gate. This is no
+healthy B128 repeat. Disk-tier cache load/store remains unfinished and
+separate from this RAM first use. Guest counts remain 64 starts, 60 initial
+control HTTP 200 responses, 37 completion whole passes (raw 35), 420 exact
+original 0.6B, 128 functional 0.6B and 40 completed 8B until its receipt.

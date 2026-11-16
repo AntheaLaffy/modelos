@@ -11,19 +11,25 @@ struct Saving {
     pending: Option<(Work,u64)>,
     compute_polls: u32,
     released: u32,
+    dynamic:bool,storage:u64,limit:u64,cancelled:u32,
 }
 impl Saving {
     fn finish(&mut self, result: Result<PrefixPublish>) -> Result<PrefixPublish> {
-        if result == Ok(PrefixPublish::Published) {
+        let result=if self.dynamic&&self.cancelled!=0&&result==Ok(PrefixPublish::Published){Ok(PrefixPublish::Skipped)}else{result};
+        if result == Ok(PrefixPublish::Published) && !self.dynamic {
             let (work,scope)=self.pending.take().unwrap();
             self.cpu.start_prefix_publish(work,scope)?;
-        } else if result == Ok(PrefixPublish::Skipped) {
+        } else if result == Ok(PrefixPublish::Published)||result == Ok(PrefixPublish::Skipped) {
             self.pending=None;
         }
         result
     }
 }
 impl Engine for Saving {
+    fn dynamic_prefix(&self)->bool{self.dynamic}
+    fn prefix_host_bytes(&self)->u64{self.storage}
+    fn set_prefix_budget(&mut self,bytes:u64){self.limit=bytes;}
+    fn cancel_prefix_publish(&mut self,ticket:u64)->Result<()>{assert_eq!(ticket,7);self.cancelled+=1;Ok(())}
     fn load(&mut self, i:&Image)->Result<()> {self.cpu.load(i)}
     fn reserve(&mut self,w:Work,p:&[u32],n:u32)->Result<()> {self.cpu.reserve(w,p,n)}
     fn run_batch(&mut self,p:Phase,w:&[Work],out:&mut[u32])->Result<()> {self.cpu.run_batch(p,w,out)}
@@ -38,7 +44,7 @@ impl Engine for Saving {
     fn prefix(&mut self,p:PrefixOp,w:Work)->Result<()> {self.cpu.prefix(p,w)}
     fn start_prefix_publish(&mut self,w:Work,scope:u64)->Result<PrefixPublish> {
         assert!(self.pending.is_none());
-        self.starts.push(w);self.pending=Some((w,scope));self.finish(self.start)
+        self.starts.push(w);self.pending=Some((w,scope));if self.dynamic{self.storage=10;}self.finish(self.start)
     }
     fn poll_prefix_publish(&mut self,ticket:u64)->Result<PrefixPublish> {
         assert_eq!(ticket,7);
@@ -52,7 +58,7 @@ fn owner()->TestInstance<Saving> {
     let mut image=Image::candidate(id,template.image.bounds());image.validate(id).unwrap();
     let mut c=load_instance(image,Saving {
         cpu:Cpu::default(),start:Ok(PrefixPublish::Pending(7)),
-        replies:VecDeque::new(),starts:Vec::new(),pending:None,compute_polls:0,released:0,
+        replies:VecDeque::new(),starts:Vec::new(),pending:None,compute_polls:0,released:0,dynamic:false,storage:0,limit:0,cancelled:0,
     },Policy::Deadline).unwrap();
     c.configure_prefix_layout(true,3,16,10,10).unwrap();c
 }
@@ -128,4 +134,24 @@ fn changed_or_zero_ticket_and_uncertain_copies_quarantine_without_freeing() {
         assert_eq!(c.accounting().live,1);assert_eq!(c.engine.released,0);
         assert_eq!(c.retire(),Err(Error::State));assert!(c.step_in_flight());
     }
+}
+
+#[test]
+fn dynamic_snapshot_eligibility_and_host_charges_need_no_fixed_prefix_length(){
+    let mut c=owner();let old=c.prefix.take().unwrap();c.accounting.host-=old.host;c.accounting.device-=old.device;c.engine.dynamic=true;
+    let h=c.admit(admission(1,1),&[1,2,3,4,5]).unwrap();assert!(c.submit_step().unwrap());let mut events=[None;TEST_ROWS];
+    assert_eq!(c.poll_step(&mut events),Ok(None));assert_eq!(c.engine.starts.len(),1);assert_eq!(c.engine.limit,70);
+    // The retained transfer's budget is included before another admission.
+    c.admit(admission(2,1),&[6,7]).unwrap();assert_eq!(c.prefix_charged,10);assert_eq!(c.accounting.host,50);
+    c.engine.replies.push_back(Ok(PrefixPublish::Published));
+    assert_eq!(c.poll_step(&mut events),Ok(Some(1)));assert_eq!(c.prefix_stats().publishes,1);assert_eq!(events[0].unwrap().handle,h);
+}
+#[test]
+fn a_cancelled_dynamic_save_keeps_the_original_ticket_until_provider_drainage(){
+    let mut c=owner();let old=c.prefix.take().unwrap();c.accounting.host-=old.host;c.accounting.device-=old.device;c.engine.dynamic=true;
+    let h=c.admit(admission(1,1),&[1,2,3,4]).unwrap();c.submit_step().unwrap();let mut events=[None;TEST_ROWS];
+    assert_eq!(c.poll_step(&mut events),Ok(None));c.cancel(1,h).unwrap();assert_eq!(c.poll_step(&mut events),Ok(None));
+    assert!(c.engine.cancelled>0);assert_eq!(c.engine.released,0);assert_eq!(c.prefix_stats().publishes,0);
+    c.engine.replies.push_back(Ok(PrefixPublish::Published));assert_eq!(c.poll_step(&mut events),Ok(Some(1)));
+    assert_eq!(c.prefix_stats().publishes,0);assert!(events[0].unwrap().cancelled);
 }

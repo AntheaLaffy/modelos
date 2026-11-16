@@ -324,6 +324,7 @@ struct Placement{request:PlacementRequest,complete:bool,error:Option<Error>}
 /// native Device. A `Gpu` owns at most one Step at a time.
 pub struct Gpu<'a> {
     pub(crate) native: Option<Native<'a>>,
+    pub(crate) prefix:crate::engine::prefix::Store,
     placement:Option<Placement>,
     pending: Option<Binding<'a>>,
     pub(crate) format: u32,
@@ -338,7 +339,7 @@ pub struct Gpu<'a> {
     pub(crate) name: [u8; 256],
     pub(crate) image_key: u64,
     task: Option<Step<'a, ROUND_NODES>>,
-    serial: u64,
+    pub(crate) serial: u64,
     count: usize,
     pub(crate) quantum: u32,
     batch: *mut Work,
@@ -349,6 +350,7 @@ impl<'a> Gpu<'a> {
     pub const fn new() -> Self {
         Self {
             native: None,
+            prefix:crate::engine::prefix::Store::new(),
             placement:None,
             pending: None,
             format: 0,
@@ -430,6 +432,16 @@ impl<'a> Gpu<'a> {
     /// A private metadata observation, not a checkpoint or copied KV lease.
     pub fn request_version(&self, work: Work) -> Result<crate::memory::state::Version> {
         self.native.as_ref().ok_or(Error::State)?.version(work)
+    }
+    /// Image lends its original Space/mappings after binding and through park.
+    /// # Safety
+    /// One owner serializes all Image/model/Store users and retains every
+    /// mapping and frame until its exact accepted copy/unmap users drain.
+    #[cfg(feature="kernel")]
+    pub(crate) unsafe fn service_prefix(&mut self,space:&mut crate::gpu::device::space::Space<'_>,live:&'static[&'static crate::gpu::page_tables::Mapping],owner:crate::memory::ObjectId,retired:bool)->Result<bool>{
+        if let Some(identity)=self.identity{if !retired{self.prefix.enable(owner,self.image_key,identity)?;}}
+        if self.task.is_some(){return Ok(false)}
+        self.prefix.poll(space,self.native.as_mut(),live,&mut self.serial,retired)
     }
     /// Query the bound model's state codec while no execution Step owns it.
     /// The returned layout grants no snapshot, transfer fence or cache hit.

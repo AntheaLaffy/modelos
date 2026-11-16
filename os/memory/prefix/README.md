@@ -26,3 +26,10 @@ The caller computes the backend frame layout from the model schema and passes
 that exact `FrameLayout` to `Snapshot::prepare_save`. Memory retains its opaque
 offsets, byte charge, schema and Version; it never calls a GPU frame encoder.
 Version, backing-tier and lease checks remain in this same preparation path.
+
+Selected append snapshots retain both the saved prefix Version and the
+producing frozen Version. The model supplies the exact selection; Memory
+checks lineage and final source stability without decoding model geometry.
+The same radix can extend stable caller-owned node arenas. Invalidation hides
+a READY key from new lookup while existing reader leases retain its Entry;
+removal still waits for the last reader.

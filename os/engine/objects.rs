@@ -394,6 +394,15 @@ pub struct Event {
 /// Failed reserve/load must roll back or quarantine inside the engine; uncertain
 /// execution/release causes core to retain the reservation and stop admission.
 pub trait Engine {
+    /// Dynamic providers select model-proved committed prefixes from actual
+    /// available byte budget, without a fixed captured token length.
+    fn dynamic_prefix(&self)->bool{false}
+    /// Actual/reserved provider host storage, included in admission accounting.
+    fn prefix_host_bytes(&self)->u64{0}
+    /// Total storage headroom after ordinary live Request/weight charges.
+    fn set_prefix_budget(&mut self,_bytes:u64){}
+    /// Cancel publication, then poll its original transfer through drainage.
+    fn cancel_prefix_publish(&mut self,_ticket:u64)->Result<()>{Ok(())}
     /// Legacy providers keep cache metadata in the last Request backing.
     /// A provider returning false owns a dedicated cache slot after the admitted Request table;
     /// that slot is never dispatched as a Request. Byte charges still apply.
@@ -674,6 +683,7 @@ pub struct Instance<E: Engine> {
     accounting: Accounting,
     pending_state_tokens:u64,
     prefix: Option<PrefixReservation>,
+    prefix_charged:u64,
     restored: PrefixStats,
     prefix_sources: [u64; 3],
 }
@@ -743,8 +753,15 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).accounting).write(accounting);
         core::ptr::addr_of_mut!((*storage).pending_state_tokens).write(0);
         core::ptr::addr_of_mut!((*storage).prefix).write(None);
+        core::ptr::addr_of_mut!((*storage).prefix_charged).write(0);
         core::ptr::addr_of_mut!((*storage).restored).write(PrefixStats::default());
         core::ptr::addr_of_mut!((*storage).prefix_sources).write([0; 3]);
+    }
+    fn refresh_prefix_charge(&mut self)->Result<()>{
+        let bytes=self.engine.prefix_host_bytes();
+        let host=self.accounting.host.checked_sub(self.prefix_charged).and_then(|n|n.checked_add(bytes)).ok_or(Error::Capacity)?;
+        if host>self.image.bounds.host{return Err(Error::Capacity)}
+        self.accounting.host=host;self.prefix_charged=bytes;Ok(())
     }
     /// Engine-declared cache storage. A captured in-place immutable prefix may
     /// charge zero extra bytes when its storage is already in the Image pool.
@@ -826,14 +843,14 @@ impl<E: Engine> Instance<E> {
         if self.state != InstanceState::Ready {
             return Err(Error::State);
         }
-        if self.prefix.is_some() { self.engine.invalidate_prefix()?; }
+        if self.prefix.is_some()||self.engine.dynamic_prefix() { self.engine.invalidate_prefix()?; }
         Ok(())
     }
     /// Cache hits, publications and skipped input tokens accumulated so far,
     /// including the engine's own publication count.
     pub fn prefix_stats(&self) -> PrefixStats {
         PrefixStats {
-            publishes: self.prefix.as_ref().map_or(0, |c| c.publishes).saturating_add(self.engine.prefix_publications()),
+            publishes: self.restored.publishes.saturating_add(self.prefix.as_ref().map_or(0, |c| c.publishes)).saturating_add(self.engine.prefix_publications()),
             ..self.restored
         }
     }
@@ -1195,6 +1212,7 @@ impl<E: Engine> Instance<E> {
     /// session/request pair must name no live Request. An uncertain prefix restore
     /// quarantines the slot and fails the Instance.
     pub fn admit(&mut self, a: Admission, prompt: &[u32]) -> Result<Handle> {
+        self.refresh_prefix_charge()?;
         if self.state != InstanceState::Ready {
             return Err(Error::State);
         }
@@ -1239,8 +1257,10 @@ impl<E: Engine> Instance<E> {
             .map(|offset| (self.admission_cursor + offset) % limit)
             .find(|i| self.requests[*i].is_none() && self.generations[*i] < u32::MAX)
             .ok_or(Error::Capacity)?;
-        let cacheable = a.sharing_scope != 0 && self.prefix.as_ref()
-            .is_some_and(|c| n > c.tokens && n <= c.max_prompt);
+        let cacheable = a.sharing_scope != 0 && match self.prefix.as_ref(){
+            Some(c)=>n>c.tokens&&n<=c.max_prompt,
+            None=>self.engine.dynamic_prefix(),
+        };
         self.generations[slot] += 1; // never wrap a stale capability back into validity
         let handle = Handle {
             slot: slot as u32,
@@ -1658,11 +1678,18 @@ impl<E: Engine> Instance<E> {
             let eligible = r.state != RequestState::Cancelling
                 && flight.phase == Phase::Prefill && w.position < w.count
                 && r.cacheable
-                && self.prefix.as_ref().is_some_and(|c|
-                    c.enabled && w.position < c.tokens && position >= c.tokens);
+                && match self.prefix.as_ref(){
+                    Some(c)=>c.enabled&&w.position<c.tokens&&position>=c.tokens,
+                    None=>self.engine.dynamic_prefix(),
+                };
             if flight.publish_ticket.is_none() && !eligible {
                 flight.publish_cursor += 1;
                 continue;
+            }
+            self.refresh_prefix_charge()?;
+            self.engine.set_prefix_budget(self.image.bounds.host.saturating_sub(self.accounting.host.saturating_sub(self.prefix_charged)));
+            if r.state==RequestState::Cancelling{
+                if let Some(ticket)=flight.publish_ticket{self.engine.cancel_prefix_publish(ticket)?;}
             }
             let result = match flight.publish_ticket {
                 Some(ticket) => self.engine.poll_prefix_publish(ticket),
@@ -1676,7 +1703,7 @@ impl<E: Engine> Instance<E> {
                     return Ok(false);
                 }
                 Ok(PrefixPublish::Published) => {
-                    self.prefix.as_mut().unwrap().publishes += 1;
+                    if let Some(cache)=self.prefix.as_mut(){cache.publishes+=1;}else{self.restored.publishes=self.restored.publishes.saturating_add(1);}
                 }
                 Ok(PrefixPublish::Skipped) => {}
                 _ => return Err(self.quarantine_batch(flight.count)),
@@ -1691,6 +1718,7 @@ impl<E: Engine> Instance<E> {
     pub fn poll_step(&mut self, events: &mut [Option<Event>]) -> Result<Option<usize>> {
         if events.len()<self.flight.map_or(usize::from(self.request_slots!=0),|f|f.count){return Err(Error::Capacity);}
         events.fill(None);
+        self.refresh_prefix_charge()?;
         if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
             return Err(Error::State);
         }
@@ -1856,6 +1884,7 @@ impl<E: Engine> Instance<E> {
         self.state = InstanceState::Retired;
         self.image.state = ImageState::Retired;
         self.accounting.host = 0;
+        self.prefix_charged=0;
         self.accounting.device = 0;
         Ok(())
     }

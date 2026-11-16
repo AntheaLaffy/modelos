@@ -90,6 +90,9 @@ pub struct ProgramInfo {
 pub enum StateCopy {
     /// Freeze the current committed input prefix for SAVE.
     Save,
+    /// Select this many already committed append inputs; models that cannot
+    /// project an earlier prefix refuse it rather than replaying in this port.
+    SavePrefix(u32),
     /// Project a fresh private destination for this saved consumed Version.
     Restore(Version),
 }
@@ -99,6 +102,9 @@ pub enum StateCopy {
 pub struct CheckpointLayout {
     /// Exact consumed-input Version to retain through the transfer.
     pub version: Version,
+    /// Producing state that must remain frozen through SAVE drainage. For a
+    /// selected append prefix this differs from the saved consumed position.
+    pub frozen: Version,
     /// Opaque model schema bytes supplied to Memory Snapshot.
     pub schema_bytes: usize,
     /// Caller-owned region/map workspace and payload geometry.

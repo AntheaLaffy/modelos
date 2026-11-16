@@ -39,3 +39,9 @@ ObjectMemory ports. Only host fixtures use injected C-name callbacks to
 exercise allocation/address/free failure ownership; production declares no
 registry allocation ABI. The original failure semantics and retained Entry
 remain in the same registry.
+
+Dynamic prefix hooks now delegate to the same Engine-owned Store. Image enables
+it with the original logical Instance Object; no cache exists before binding.
+SAVE/RESTORE return exact pending tickets and retain the producing Flight or
+target admission through their real copy Steps. References in those hooks are
+metadata only until Image services the original Space and Device.

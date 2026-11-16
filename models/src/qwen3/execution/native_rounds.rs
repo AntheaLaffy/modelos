@@ -71,10 +71,10 @@ impl<'a> NativeRounds<'a> {
         })
     }
     pub(super) fn checkpoint<'r>(&'r self,reservation:&'r modelos_core::memory::state::kv::KvReservation,
-        live:&'r[&'r Mapping],copy:modelos_core::model::runtime::StateCopy)->Result<qwen3::checkpoint::KvCheckpoint<'r>>{
+        live:&'r[&'r Mapping],copy:modelos_core::model::runtime::StateCopy,prompt:&[u32])->Result<qwen3::checkpoint::KvCheckpoint<'r>>{
         let facts=self.model.facts();
         qwen3::checkpoint::KvCheckpoint::new(qwen3::checkpoint::mapping(live,reservation)?,
-            self.layers,facts.kv_heads,facts.head_dim,reservation,copy)
+            self.layers,facts.kv_heads,facts.head_dim,reservation,copy,prompt)
     }
     // No public round callback. Only the same idle Native owner may update
     // these records after its previous current Program has actually drained.

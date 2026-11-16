@@ -15,7 +15,7 @@ pub struct Receipt {pub ticket:u64,pub consumed:u32,pub tier:u32}
 pub struct Snapshot {
     object:ObjectId,owner:ObjectId,version:Version,frame:FrameLayout,schema_bytes:usize,
 }
-struct Transfer {snapshot:Snapshot,lease:Option<Lease>,ticket:Ticket,drained:bool,failed:Option<Error>}
+struct Transfer {snapshot:Snapshot,frozen:Version,lease:Option<Lease>,ticket:Ticket,drained:bool,failed:Option<Error>}
 #[must_use="Drain or explicitly cancel unposted work; dropping metadata does not release its Object pin"]
 pub struct Save(Transfer);
 #[must_use="Retain the source Object pin through the exact restore completion"]
@@ -34,14 +34,27 @@ impl Snapshot {
     pub unsafe fn prepare_save<const O:usize,const R:usize>(memory:&mut ObjectMemory<O,R>,
         object:ObjectId,owner:ObjectId,version:Version,schema:&[u8],frame:FrameLayout,prefix:&mut[u8],ticket:Ticket)
         ->Result<Save,Error> {
+        Self::prepare_save_selected(memory,object,owner,version,version,schema,frame,prefix,ticket)
+    }
+    /// Prepare a model-proved projection of an immutable append prefix. The
+    /// saved Version and the producing frozen Version have one lineage; only
+    /// the model knows whether its declared state supports this selection.
+    /// # Safety
+    /// As for prepare_save; the projected bytes encode exactly `version`, and
+    /// all producing state remains at `frozen` through this entire transfer.
+    pub unsafe fn prepare_save_selected<const O:usize,const R:usize>(memory:&mut ObjectMemory<O,R>,
+        object:ObjectId,owner:ObjectId,version:Version,frozen:Version,schema:&[u8],frame:FrameLayout,prefix:&mut[u8],ticket:Ticket)
+        ->Result<Save,Error>{
         version.checkpoint().map_err(Error::Codec)?;
+        frozen.checkpoint().map_err(Error::Codec)?;
+        if version.epoch!=frozen.epoch||version.position>frozen.position{return Err(Error::Stale)}
         if !valid(owner,ticket)||schema.is_empty()||prefix.len()<schema.len()||schema.len() as u64>frame.space.records{return Err(Error::Invalid);}
         let backing=memory.get(object).map_err(Error::Storage)?;
         if backing.location.tier!=Tier::Ram||backing.bytes<frame.bytes {return Err(Error::Invalid);}
         let lease=memory.pin(object).map_err(Error::Storage)?;
         prefix[..schema.len()].copy_from_slice(schema);
         Ok(Save(Transfer {snapshot:Snapshot {object,owner,version,frame,schema_bytes:schema.len()},
-            lease:Some(lease),ticket,drained:false,failed:None}))
+            frozen,lease:Some(lease),ticket,drained:false,failed:None}))
     }
     pub fn object(&self)->ObjectId {self.object}
     pub fn version(&self)->Version {self.version}
@@ -58,7 +71,8 @@ impl Snapshot {
         let object=match memory.get(self.object){Ok(o)=>o,Err(e)=>return Err((Error::Storage(e),self))};
         if object.location.tier!=Tier::Ram||object.bytes<self.frame.bytes {return Err((Error::Invalid,self));}
         let lease=match memory.pin(self.object){Ok(l)=>l,Err(e)=>return Err((Error::Storage(e),self))};
-        Ok(Restore(Transfer {snapshot:self,lease:Some(lease),ticket,drained:false,failed:None}))
+        let frozen=self.version;
+        Ok(Restore(Transfer {snapshot:self,frozen,lease:Some(lease),ticket,drained:false,failed:None}))
     }
     /// No free happens here. The owner first removes the original radix entry
     /// and retires every mapping/reader, then returns the Object to Memory.
@@ -70,7 +84,7 @@ impl Transfer {
         if c.ticket!=self.ticket {return Err(Error::Stale);}
         self.drained=true;
         let error=if let Err(e)=c.result {Some(Error::Device(e))}
-            else if copied!=self.snapshot.version || current.is_some_and(|v|v!=self.snapshot.version) {Some(Error::Stale)}
+            else if copied!=self.snapshot.version || current.is_some_and(|v|v!=self.frozen) {Some(Error::Stale)}
             else {None};
         self.failed=error;error.map_or(Ok(()),Err)
     }

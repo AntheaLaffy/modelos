@@ -56,6 +56,7 @@ const EMPTY: u32 = 0;
 const SAVING: u32 = 1;
 const READY: u32 = 2;
 const MOVING: u32 = 3;
+const INVALIDATED:u32=4;
 fn storage<T>(p: *const T, n: u64) -> bool {
     let a = p as usize as u64;
     let Some(bytes) = n.checked_mul(size_of::<T>() as u64) else {
@@ -416,6 +417,18 @@ pub unsafe fn mos_prefix_cache_init(
     mos_prefix_index_init(ptr::addr_of_mut!((*c).index), nodes, count);
     0
 }
+/// Add fresh caller-owned nodes to this SAME radix. The allocation remains
+/// charged to its original owner; existing links and live leases never move.
+/// # Safety
+/// The arena is fresh, stable and disjoint from every node/key/entry. The
+/// owner retains it through removal of every branch that may borrow it.
+pub(crate) unsafe fn extend_nodes(c:*mut Cache,nodes:*mut Node,count:u32)->super::Result<()>{
+    if !storage(c,1)||!storage(nodes,u64::from(count))||count==0{return Err(super::Error::Invalid)}
+    let bytes=u64::from(count).checked_mul(size_of::<Node>()as u64).ok_or(super::Error::Invalid)?;
+    if !fits(&*c,RAM,bytes){return Err(super::Error::NoSpace)}
+    for i in 0..count{give(ptr::addr_of_mut!((*c).index),nodes.add(i as usize));}
+    (*c).used[RAM]+=bytes;Ok(())
+}
 /// # Safety
 /// key length covers ALL state dependencies; consumed is the independently
 /// proved main input position. Provider retains actual writer/storage leases
@@ -595,13 +608,22 @@ pub unsafe fn mos_prefix_release(lease: *mut Lease) -> i32 {
     );
     0
 }
+/// Hide a completed key from new lookup without discarding existing leases
+/// or reusing its radix value. Removal remains illegal until its last reader.
+/// # Safety
+/// One owner, same stable Entry and backing; no Move or SAVE is in flight.
+pub(crate) unsafe fn invalidate_entry(e:*mut Entry)->super::Result<()>{
+    if !storage(e,1)||(*e).cache.is_null(){return Err(super::Error::Stale)}
+    if (*e).phase!=READY&&(*e).phase!=INVALIDATED{return Err(super::Error::Busy)}
+    (*e).phase=INVALIDATED;Ok(())
+}
 /// # Safety
 /// No readers/savers/Move may borrow this entry or its actual backing.
 pub unsafe fn mos_prefix_remove(e: *mut Entry) -> i32 {
     if !storage(e, 1) || (*e).cache.is_null() {
         return INVALID;
     }
-    if (*e).phase != READY || (*e).readers != 0 {
+    if !matches!((*e).phase,READY|INVALIDATED) || (*e).readers != 0 {
         return BUSY;
     }
     erase(e);

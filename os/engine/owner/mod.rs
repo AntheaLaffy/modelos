@@ -79,40 +79,35 @@ impl Engine for ModelGpu<'_> {
     fn device_busy_ns(&self) -> u64 {
         self.device_busy_ns
     }
-    fn start_prefix_publish(&mut self, _w: Work, _scope: u64) -> Result<PrefixPublish> {
-        // A private-KV Input publishes no shared prefix: the C answered
-        // `Skipped` for exactly this case, and a typed engine is that case.
-        Ok(PrefixPublish::Skipped)
+    fn dynamic_prefix(&self)->bool{self.prefix.enabled()}
+    fn prefix_host_bytes(&self)->u64{self.prefix.bytes()}
+    fn set_prefix_budget(&mut self,bytes:u64){self.prefix.budget(bytes);}
+    fn start_prefix_publish(&mut self,w:Work,scope:u64)->Result<PrefixPublish>{
+        let ticket=self.serial.checked_add(1).ok_or(Error::Capacity)?;
+        let result=match self.prefix.start_save(self.native.as_ref().ok_or(Error::State)?,w,scope,ticket){
+            Ok(result)=>result,Err(Error::Capacity)=>PrefixPublish::Skipped,Err(error)=>return Err(error),
+        };
+        if matches!(result,PrefixPublish::Pending(_)){self.serial=ticket;}Ok(result)
     }
-    fn invalidate_prefix(&mut self) -> Result<()> {
-        Ok(())
+    fn poll_prefix_publish(&mut self,ticket:u64)->Result<PrefixPublish>{self.prefix.poll_save(ticket)}
+    fn cancel_prefix_publish(&mut self,ticket:u64)->Result<()>{self.prefix.cancel(ticket)}
+    fn invalidate_prefix(&mut self)->Result<()>{self.prefix.invalidate()}
+    fn prefix_publications(&self)->u64{0}
+    fn prefix_restore_serializes_steps(&self)->bool{self.prefix.enabled()||self.format==image::ImageFormat::Graph as u32}
+    fn cancel_prefix_restore(&mut self,ticket:u64)->Result<()>{self.prefix.cancel(ticket)}
+    fn start_prefix_restore(&mut self,w:Work,prompt:&[u32],scope:u64)->Result<PrefixRestore>{
+        let ticket=self.serial.checked_add(1).ok_or(Error::Capacity)?;
+        let result=self.prefix.start_restore(w,prompt,scope,ticket)?;
+        if matches!(result,PrefixRestore::Pending(_)){self.serial=ticket;}Ok(result)
     }
-    fn prefix_publications(&self) -> u64 {
-        0
-    }
-    fn prefix_restore_serializes_steps(&self) -> bool {
-        self.format == image::ImageFormat::Graph as u32
-    }
-    fn cancel_prefix_restore(&mut self, _ticket: u64) -> Result<()> {
-        Ok(())
-    }
-    fn start_prefix_restore(
-        &mut self,
-        _w: Work,
-        _prompt: &[u32],
-        _scope: u64,
-    ) -> Result<PrefixRestore> {
-        Ok(PrefixRestore::Miss)
-    }
-    fn poll_prefix_restore(&mut self, _ticket: u64) -> Result<PrefixRestore> {
-        Ok(PrefixRestore::Miss)
-    }
+    fn poll_prefix_restore(&mut self,ticket:u64)->Result<PrefixRestore>{self.prefix.poll_restore(ticket)}
     fn prefix(&mut self, _op: PrefixOp, _w: Work) -> Result<()> {
         Ok(())
     }
     fn post_placement(&mut self,resident:bool)->Result<u64>{self.post_placement(resident)}
     fn poll_placement(&mut self,ticket:u64)->Result<bool>{self.poll_placement(ticket)}
     fn unload(&mut self) -> Result<()> {
+        self.prefix.invalidate()?;
         self.release_model()?;
         self.image_key = 0;
         self.bounds = None;

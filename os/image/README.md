@@ -44,3 +44,8 @@ with named `image::Error` classes. Invalid, unsupported, missing and stale
 remain distinct; no parsing or extent predicate changes with this interface.
 Only the existing numeric boot/control boundaries convert the stable error
 representation to their status value. Rust consumers do not use errno aliases.
+
+Completed native Images also lend the same Space and original live Mapping
+set to the Engine's prefix service once per owner pass. Prefix RAM frames use
+Image Allocation/Retirement capabilities; a prefix transfer does not create
+a second activation path or free old mappings before its Request drains.

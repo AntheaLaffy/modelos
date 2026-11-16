@@ -1,0 +1,24 @@
+# Prefix transfers
+
+The Engine prefix hooks retain one pending SAVE or RESTORE and drive it from
+the existing Image owner, using the same GPU Space, model Device and Step.
+The public contract is `Engine`'s prefix methods; this module adds no owner
+loop, kernel, allocator namespace, cache index or runtime test export.
+
+Qwen selects an immutable append prefix from known inputs and available host
+headroom. Memory retains the sole radix, reader epochs and Snapshot pins.
+Frames use original RamBuffer Objects, Image Mapping/retirement capabilities
+and original CAB5 CopyPlan/Submission. Only the exact drained Step may publish
+a radix entry or a private consumed Version. Cached frames survive park;
+old compiler Mapping references are removed before rebinding.
+
+Cancellation drains accepted work; invalidation hides a key while old readers
+keep their lease. Budget is charged before another Request is admitted.
+Unposted allocation refusal skips caching; uncertain accepted ownership stays
+retained. RAM transfer is wired; disk-tier serving is still unfinished.
+
+Run scoped `engine::objects` and `engine::prefix::tests` CPU cases with the
+kernel feature, plus `qwen_snapshot`/`flash_snapshot` via `models/Cargo.toml`.
+CPU fixtures emulate transfer/MMU completion and prove no guest cache hit.
+The existing boot `native-placement` scope checks actual transfer, park and
+served reuse; capacity, reference differences and times remain observations.

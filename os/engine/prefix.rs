@@ -1,0 +1,352 @@
+// SPDX-License-Identifier: MIT
+//! The owning Engine's snapshot transfers. One original radix, charged RAM
+//! frames, caller-owned MMU/CE Steps and the existing model state codec. This
+//! has no independent owner loop, tokenizer, kernel or allocation namespace.
+use alloc::{boxed::Box,vec::Vec};
+use core::{cell::UnsafeCell,mem::size_of,ptr,slice};
+use crate::{Error,Result,Work,Identity,model::{CheckpointLayout,StateCopy,runtime::Native},
+    memory::{self,ObjectId,Tier,prefix::{self as index,PrefixPublish,PrefixRestore,PrefixReceipt,snapshot::{Snapshot,Save,Restore}}},
+    gpu::{checkpoint::{CopyPlan,Direction,MappedRange},dma::DmaCopy,execution::{Key,Submission},page_tables::Mapping},
+    platform::objects::{self,RamBuffer},
+    resources::{Completion,Device,Op,Status,Ticket},step::{Node,Step}};
+
+#[cfg(feature="kernel")]
+use crate::{gpu::device::space::Space,image::activation::retirement::{Allocation,Retirement}};
+struct Scope{cache:Box<index::Cache>}
+struct Frame{
+    scope:usize,key:Vec<u32>,entry:index::Entry,nodes:[index::Node;2],registered:bool,
+    layout:CheckpointLayout,frame:crate::memory::state::abi::FrameLayout,
+    buffer:Option<RamBuffer>,
+    #[cfg(feature="kernel")]mapping:Allocation,
+    #[cfg(feature="kernel")]last:Option<Retirement>,
+    regions:Vec<crate::memory::state::Region>,schema:Vec<u8>,refs:Vec<&'static Mapping>,
+    snapshot:Option<Snapshot>,valid:bool,planned:bool,
+}
+impl Frame{
+    fn charge(&self)->u64{
+        size_of::<Self>()as u64+(self.key.capacity()*4+self.schema.capacity()
+            +self.regions.capacity()*size_of::<crate::memory::state::Region>()
+            +self.refs.capacity()*size_of::<&Mapping>())as u64
+            +if self.planned||self.buffer.is_some(){self.frame.bytes}else{0}
+    }
+    fn entry(&mut self)->*mut index::Entry{&mut self.entry}
+    #[cfg(feature="kernel")]
+    unsafe fn mapped(&mut self,space:&mut Space<'_>)->Result<bool>{
+        if self.buffer.is_none(){
+            let b=RamBuffer::allocate(4,self.frame.bytes,4096).map_err(|e|match e{crate::resources::Error::Capacity|crate::resources::Error::NoSpace=>Error::Capacity,_=>Error::Engine})?;
+            self.mapping.id=Some(b.object());self.buffer=Some(b);
+        }
+        if self.mapping.mapped.is_some(){return Ok(true)}
+        if self.mapping.pending.is_none(){
+            if self.mapping.reservation.is_none(){self.mapping.reservation=Some(space.reserve(self.frame.bytes,4096).map_err(|_|Error::Capacity)?);}
+            let r=self.mapping.reservation.take().unwrap();
+            match space.map(self.buffer.as_ref().unwrap().object(),r){
+                Ok(p)=>self.mapping.pending=Some(p),Err((_,r))=>{self.mapping.reservation=Some(r);return Err(Error::Engine)}
+            }
+        }
+        let p=self.mapping.pending.take().unwrap();
+        match p.finish(space){
+            Ok(m)=>{self.mapping.mapped=Some(m);Ok(true)},
+            Err((memory::Error::Busy,p))=>{self.mapping.pending=Some(p);Ok(false)},
+            Err((_,p))=>{self.mapping.pending=Some(p);Err(Error::Engine)}
+        }
+    }
+}
+enum Transfer{Save(Save),Restore(Restore)}
+#[derive(Clone,Copy,PartialEq,Eq)]enum Kind{Save,Restore}
+struct Pending{
+    kind:Kind,slot:usize,work:Work,ticket:u64,cancelled:bool,done:bool,published:bool,
+    lease:index::Lease,transfer:Option<Transfer>,step:Option<Step<'static,1>>,
+    completion:Option<Completion>,
+}
+/// This handle moves; its live radix headers and Entry/node/key storage never
+/// do. Image lends its original Space and mappings once per owner pass.
+pub(crate) struct Store{
+    owner:ObjectId,image:u64,identity:Option<Identity>,enabled:bool,limit:u64,
+    scopes:Vec<Scope>,frames:Vec<Box<Frame>>,pending:Option<Pending>,
+}
+impl Store{
+    /// Construct metadata only; Image enables it after the real binding.
+    pub const fn new()->Self{Self{owner:ObjectId{namespace:0,slot:0,generation:0},image:0,identity:None,
+        enabled:false,limit:0,scopes:Vec::new(),frames:Vec::new(),pending:None}}
+    /// Whether Image installed this logical Instance owner.
+    pub fn enabled(&self)->bool{self.enabled}
+    /// Bind the original logical owner, retained across physical reactivation.
+    pub fn enable(&mut self,owner:ObjectId,image:u64,identity:Identity)->Result<()>{
+        if self.enabled&&self.owner!=owner{return Err(Error::Stale)}
+        self.owner=owner;self.image=image;self.identity=Some(identity);self.enabled=true;Ok(())
+    }
+    /// Update total provider headroom after active Request charges.
+    pub fn budget(&mut self,bytes:u64){self.limit=bytes;for s in &mut self.scopes{s.cache.capacity[Tier::Ram as usize]=bytes;}}
+    /// Reserved and retained host bytes, including stable radix metadata.
+    pub fn bytes(&self)->u64{self.frames.iter().map(|f|f.charge()).sum::<u64>()+self.scopes.len()as u64*size_of::<index::Cache>()as u64}
+    fn scope(&mut self,scope:u64)->Result<usize>{
+        if let Some(i)=self.scopes.iter().position(|s|s.cache.identity.scope==scope){return Ok(i)}
+        self.scopes.try_reserve(1).map_err(|_|Error::Capacity)?;
+        let id=self.identity.ok_or(Error::State)?;
+        let identity=index::Identity{image:self.image,model_generation:u64::from(self.owner.generation),
+            storage_owner:u64::from(self.owner.slot)+1,storage_generation:u64::from(self.owner.generation),
+            layout:id.layout,tokenizer:self.image,adapter:id.adapter,scope};
+        let mut cache:Box<index::Cache>=Box::new(unsafe{core::mem::zeroed()});
+        let mut capacity=[0;crate::memory::TIERS];capacity[Tier::Ram as usize]=self.limit;
+        let rc=unsafe{index::mos_prefix_cache_init(&mut*cache,ptr::null_mut(),0,&identity,capacity.as_ptr())};
+        if rc!=0{return Err(Error::Capacity)}
+        self.scopes.push(Scope{cache});Ok(self.scopes.len()-1)
+    }
+    /// Retain a producing Work and choose a model-proved prefix within budget.
+    pub fn start_save(&mut self,native:&Native<'_>,work:Work,scope:u64,ticket:u64)->Result<PrefixPublish>{
+        if !self.enabled||scope==0||self.pending.is_some(){return Ok(PrefixPublish::Skipped)}
+        let Some(full)=native.checkpoint_layout(work,StateCopy::Save)?else{return Ok(PrefixPublish::Skipped)};
+        let prompt=native.prompt(work)?;
+        let mut n=u32::try_from(full.version.position).map_err(|_|Error::Capacity)?.min(prompt.len().saturating_sub(1)as u32);
+        while n!=0{
+            let Some(layout)=native.checkpoint_layout(work,StateCopy::SavePrefix(n))?else{return Ok(PrefixPublish::Skipped)};
+            let frame=crate::gpu::frame_layout(layout.space).map_err(|_|Error::Invalid)?;
+            let estimate=frame.bytes+size_of::<Frame>()as u64+size_of::<index::Cache>()as u64+u64::from(n)*4
+                +u64::from(layout.space.region_capacity)*size_of::<crate::memory::state::Region>()as u64
+                +layout.schema_bytes as u64;
+            if self.bytes().checked_add(estimate).is_some_and(|b|b<=self.limit){
+                let scope=self.scope(scope)?;
+                let c=&mut*self.scopes[scope].cache;
+                let found=unsafe{index::mos_prefix_index_longest(&c.index,prompt.as_ptr(),u64::from(n))};
+                if !found.is_null()&&unsafe{(*found).length==u64::from(n)&&!(*found).value.is_null()}{return Ok(PrefixPublish::Skipped)}
+                self.frames.try_reserve(1).map_err(|_|Error::Capacity)?;
+                let mut key=Vec::new();key.try_reserve_exact(n as usize).map_err(|_|Error::Capacity)?;key.extend_from_slice(&prompt[..n as usize]);
+                let mut regions=Vec::new();regions.try_reserve_exact(layout.space.region_capacity as usize).map_err(|_|Error::Capacity)?;
+                regions.resize(layout.space.region_capacity as usize,crate::memory::state::Region::default());
+                let mut schema=Vec::new();schema.try_reserve_exact(layout.schema_bytes).map_err(|_|Error::Capacity)?;schema.resize(layout.schema_bytes,0);
+                // Nodes/Entry are fresh raw metadata in the original heap. The
+                // Box keeps every intrusive pointer stable across Vec growth.
+                let f=Box::new(Frame{scope,key,entry:unsafe{core::mem::zeroed()},nodes:unsafe{core::mem::zeroed()},registered:false,
+                    layout,frame,buffer:None,#[cfg(feature="kernel")]mapping:Allocation::new(),#[cfg(feature="kernel")]last:None,regions,schema,refs:Vec::new(),snapshot:None,valid:false,planned:true});
+                let slot=self.frames.len();self.frames.push(f);
+                self.pending=Some(Pending{kind:Kind::Save,slot,work,ticket,cancelled:false,done:false,published:false,
+                    lease:index::Lease{entry:ptr::null_mut(),epoch:0},transfer:None,step:None,completion:None});
+                return Ok(PrefixPublish::Pending(ticket));
+            }
+            n/=2; // Capacity selection, independent of model outputs or timing.
+        }
+        Ok(PrefixPublish::Skipped)
+    }
+    /// Acquire one literal scoped radix lease; copying is serviced by Image.
+    pub fn start_restore(&mut self,work:Work,prompt:&[u32],scope:u64,ticket:u64)->Result<PrefixRestore>{
+        if !self.enabled||scope==0||self.pending.is_some(){return Ok(PrefixRestore::Miss)}
+        let Some(scope)=self.scopes.iter().position(|s|s.cache.identity.scope==scope)else{return Ok(PrefixRestore::Miss)};
+        let c=&mut*self.scopes[scope].cache;let mut lease=index::Lease{entry:ptr::null_mut(),epoch:0};
+        let rc=unsafe{index::mos_prefix_acquire(c,&c.identity,prompt.as_ptr(),prompt.len()as u64,&mut lease)};
+        if rc==0{return Ok(PrefixRestore::Miss)}if rc<0{return Err(Error::Engine)}
+        let Some(slot)=self.frames.iter_mut().position(|f|f.entry()==lease.entry&&f.valid&&f.snapshot.is_some())else{
+            unsafe{index::mos_prefix_release(&mut lease)};return Ok(PrefixRestore::Miss)
+        };
+        self.pending=Some(Pending{kind:Kind::Restore,slot,work,ticket,cancelled:false,done:false,published:false,
+            lease,transfer:None,step:None,completion:None});Ok(PrefixRestore::Pending(ticket))
+    }
+    /// Request cancellation without retiring accepted copy/mapping readers.
+    pub fn cancel(&mut self,ticket:u64)->Result<()>{
+        let op=self.pending.as_mut().filter(|p|p.ticket==ticket).ok_or(Error::Stale)?;
+        op.cancelled=true;if let Some(s)=op.step.as_mut(){s.cancel();}
+        if op.done&&op.kind==Kind::Save&&op.published{
+            let f=&mut self.frames[op.slot];f.valid=false;op.published=false;
+            unsafe{if !f.entry.cache.is_null(){index::invalidate_entry(f.entry()).map_err(|_|Error::State)?;if f.entry.readers==0&&index::mos_prefix_remove(f.entry())!=0{return Err(Error::State)}}}
+        }Ok(())
+    }
+    /// Consume only this transfer ticket after all original fences drain.
+    pub fn poll_save(&mut self,ticket:u64)->Result<PrefixPublish>{
+        let op=self.pending.as_ref().filter(|p|p.ticket==ticket&&p.kind==Kind::Save).ok_or(Error::Stale)?;
+        if !op.done{return Ok(PrefixPublish::Pending(ticket))}
+        let result=if op.published{PrefixPublish::Published}else{PrefixPublish::Skipped};self.pending=None;Ok(result)
+    }
+    /// A hit requires the copied bytes and canonical private Version.
+    pub fn poll_restore(&mut self,ticket:u64)->Result<PrefixRestore>{
+        let op=self.pending.as_ref().filter(|p|p.ticket==ticket&&p.kind==Kind::Restore).ok_or(Error::Stale)?;
+        if !op.done{return Ok(PrefixRestore::Pending(ticket))}
+        let result=if op.cancelled{PrefixRestore::Miss}else{
+            PrefixRestore::Restored(PrefixReceipt{consumed:self.frames[op.slot].snapshot.as_ref().ok_or(Error::State)?.version().position as u32,source:Tier::Ram})
+        };self.pending=None;Ok(result)
+    }
+    /// Hide future lookup; existing immutable readers keep their leases.
+    pub fn invalidate(&mut self)->Result<()>{
+        let pending=self.pending.as_mut().filter(|p|!p.done).map(|p|{
+            if p.kind==Kind::Save{p.cancelled=true;if let Some(s)=p.step.as_mut(){s.cancel();}}p.slot
+        });
+        for(index,f)in self.frames.iter_mut().enumerate(){f.valid=false;
+            if !f.entry.cache.is_null(){
+                if Some(index)!=pending||self.pending.as_ref().is_some_and(|p|p.kind==Kind::Restore){
+                    unsafe{index::invalidate_entry(f.entry()).map_err(|_|Error::State)?;}
+                    if f.entry.readers==0&&unsafe{index::mos_prefix_remove(f.entry())}!=0{return Err(Error::State)}
+                }
+            }
+        }Ok(())
+    }
+    /// One service turn, from the existing Image owner and original Space.
+    /// # Safety
+    /// The single owner excludes all other Store/Native accesses. Mapping,
+    /// command/region and key storage remain immovable until all accepted users
+    /// drain; old compiler mappings cannot retire while a transfer is pending.
+    #[cfg(feature="kernel")]
+    pub unsafe fn poll<'a>(&mut self,space:&mut Space<'_>,native:Option<&mut Native<'a>>,live:&'static[&'static Mapping],serial:&mut u64,retired:bool)->Result<bool>{
+        if retired{self.invalidate()?;}
+        if let Some(mut op)=self.pending.take(){
+            let result=if op.done{Ok(false)}else if let Some(native)=native{self.advance(&mut op,space,native,live)}else{Ok(false)};
+            self.pending=Some(op);return result;
+        }
+        for f in &mut self.frames{
+            if f.valid||!f.entry.cache.is_null(){continue}
+            if f.mapping.pending.is_some(){let p=f.mapping.pending.take().unwrap();match p.finish(space){Ok(m)=>f.mapping.mapped=Some(m),Err((memory::Error::Busy,p))=>{f.mapping.pending=Some(p);return Ok(false)},Err((_,p))=>{f.mapping.pending=Some(p);return Err(Error::Engine)}}}
+            if f.mapping.id.is_some()||f.mapping.mapped.is_some()||f.mapping.reservation.is_some(){
+                *serial=serial.checked_add(1).ok_or(Error::Capacity)?;
+                if !f.mapping.retire(space,serial,&mut f.last)?{return Ok(false)}
+            }
+            if let Some(buffer)=f.buffer.take(){if let Err((e,b))=buffer.retire(){f.buffer=Some(b);let _=e;return Err(Error::Engine)}}
+            f.planned=false;f.snapshot=None;
+        }
+        if retired{self.scopes.clear();self.frames.clear();self.enabled=false;}
+        Ok(false)
+    }
+    #[cfg(feature="kernel")]
+    unsafe fn advance<'a>(&mut self,op:&mut Pending,space:&mut Space<'_>,native:&mut Native<'a>,live:&'static[&'static Mapping])->Result<bool>{
+        let charged=self.bytes();
+        let f=&mut*self.frames[op.slot];
+        if op.step.is_none(){
+            if !native.is_idle(){return Ok(false)}
+            if op.cancelled{
+                if op.kind==Kind::Restore{if index::mos_prefix_release(&mut op.lease)!=0{return Err(Error::Engine)}}
+                f.planned=false;op.done=true;return Ok(true)
+            }
+            let more=live.len().saturating_add(1).saturating_sub(f.refs.capacity());
+            let can_reserve=charged.checked_add((more*size_of::<&Mapping>())as u64).is_some_and(|n|n<=self.limit);
+            if !can_reserve||f.refs.try_reserve_exact(live.len()+1).is_err(){
+                if op.kind==Kind::Restore{if index::mos_prefix_release(&mut op.lease)!=0{return Err(Error::Engine)}op.cancelled=true;}
+                else{f.planned=false;}
+                op.done=true;return Ok(true)
+            }
+            match f.mapped(space){
+                Ok(false)=>return Ok(false),Ok(true)=>{},
+                Err(Error::Capacity) if f.mapping.pending.is_none()&&f.mapping.mapped.is_none()=>{
+                    f.planned=false;op.done=true;
+                    if op.kind==Kind::Restore{index::mos_prefix_release(&mut op.lease);op.cancelled=true;}
+                    return Ok(true)
+                }
+                Err(error)=>return Err(error),
+            }
+            let copy=match op.kind{Kind::Save=>StateCopy::SavePrefix(f.layout.version.position as u32),Kind::Restore=>StateCopy::Restore(f.snapshot.as_ref().ok_or(Error::State)?.version())};
+            let actual=native.checkpoint(op.work,copy,&mut f.schema,&mut f.regions)?;
+            if actual.version!=f.layout.version||actual.space!=f.layout.space||op.kind==Kind::Save&&actual.frozen!=f.layout.frozen{return Err(Error::Stale)}
+            let map:&'static Mapping=&*(f.mapping.mapped.as_ref().unwrap().mapping()as*const Mapping);
+            let object=f.buffer.as_ref().unwrap().object();let cpu=f.buffer.as_ref().unwrap().pointer();let ticket=Ticket{step:op.ticket,op:0};
+            let prefix=slice::from_raw_parts_mut(cpu,f.layout.schema_bytes);
+            if op.kind==Kind::Save{
+                let c=&mut*self.scopes[f.scope].cache;
+                if !f.registered{index::extend_nodes(c,f.nodes.as_mut_ptr(),2).map_err(|_|Error::Capacity)?;f.registered=true;}
+                let backing=index::Backing{handle:u64::from(object.slot)+1,bytes:f.frame.bytes,tier:Tier::Ram as u32};
+                let rc=index::mos_prefix_save_begin(c,f.entry(),&c.identity,f.key.as_ptr(),f.key.len()as u64,f.key.len()as u64*4,f.layout.version.position,f.frame.space.payload_bytes,backing);
+                if rc!=0{return Err(Error::Capacity)}
+                let save=objects::with_memory(|m|Snapshot::prepare_save_selected(m,object,self.owner,f.layout.version,f.layout.frozen,&f.schema,f.frame,prefix,ticket)).map_err(|_|Error::Engine)?;
+                op.transfer=Some(Transfer::Save(save));
+            }else{
+                let snapshot=f.snapshot.take().unwrap();
+                let restore=match objects::with_memory(|m|snapshot.prepare_restore(m,self.owner,&f.schema,prefix,ticket)){
+                    Ok(r)=>r,Err((_,s))=>{f.snapshot=Some(s);return Err(Error::Stale)}
+                };op.transfer=Some(Transfer::Restore(restore));
+            }
+            let payload=MappedRange::new(map,f.frame.payload,f.layout.space.payload_bytes).map_err(|_|Error::Invalid)?;
+            let release=MappedRange::new(map,f.frame.release,4).map_err(|_|Error::Invalid)?;
+            let plan=CopyPlan::new(&f.regions,live,payload,if op.kind==Kind::Save{Direction::Save}else{Direction::Restore}).map_err(|_|Error::Invalid)?;
+            let copies=slice::from_raw_parts_mut(cpu.add(f.frame.copies as usize).cast::<DmaCopy>(),f.frame.copy_capacity as usize);
+            let commands=slice::from_raw_parts_mut(cpu.add(f.frame.commands as usize).cast::<u32>(),f.frame.command_capacity as usize);
+            let encoded=plan.encode(copies,commands,release,1).map_err(|_|Error::Invalid)?;
+            let signal:&'static UnsafeCell<u32>=&*cpu.add(f.frame.release as usize).cast();ptr::write_volatile(signal.get(),0);
+            f.refs.clear();f.refs.extend_from_slice(live);f.refs.push(map);
+            let refs:&'a[&'a Mapping]=slice::from_raw_parts(f.refs.as_ptr(),f.refs.len());
+            let key=Key{program:self.image,segment:u32::MAX,bindings:op.ticket};
+            let submission=Submission::copy(key,map.virtual_address()+f.frame.commands,encoded.words as u32,signal,1,refs)?;
+            native.device_mut().prepare(submission)?;
+            op.step=Some(Step::new(op.ticket,&[Node{device:0,op:Op::Gpu{program:key.program,segment:key.segment,bindings:key.bindings},after:&[]}],&[])?);
+        }
+        let step=op.step.as_mut().unwrap();let device=native.device_mut();
+        if let Some(completion)=device.poll()?{step.complete(0,completion)?;op.completion=Some(completion);}
+        if !step.is_drained(){step.post_ready(&mut[device])?;return Ok(false)}
+        let completion=op.completion.ok_or(Error::State)?;native.device_mut().clear_prepared()?;
+        // Drop stale compiler Mapping borrows BEFORE Image park/rebinding.
+        f.refs.clear();
+        match op.transfer.take().ok_or(Error::State)?{
+            Transfer::Save(save)=>{
+                let current=native.version(op.work)?;
+                match objects::with_memory(|m|save.finish(m,completion,f.layout.version,current)){
+                    Ok(snapshot)=>f.snapshot=Some(snapshot),Err((_,save))=>{op.transfer=Some(Transfer::Save(save));return Err(Error::Engine)}
+                }
+                let code=if op.cancelled||step.status()!=Status::Complete{-125}else{0};
+                let rc=index::mos_prefix_save_finish(f.entry(),code);
+                if rc!=code{return Err(Error::Engine)}
+                f.valid=code==0;op.published=f.valid;Self::record(if f.valid{b"saved"}else{b"save_cancelled"},op.work,f.layout.version.position,f.frame.space.payload_bytes);
+            }
+            Transfer::Restore(restore)=>{
+                let saved=f.layout.version;
+                match objects::with_memory(|m|restore.finish(m,completion,saved)){
+                    Ok(snapshot)=>f.snapshot=Some(snapshot),Err((_,restore))=>{op.transfer=Some(Transfer::Restore(restore));return Err(Error::Engine)}
+                }
+                if !op.cancelled&&step.status()==Status::Complete{native.restore(op.work,&saved,step)?;Self::record(b"restored",op.work,saved.position,f.frame.space.payload_bytes);}
+                else{op.cancelled=true;}
+                if index::mos_prefix_release(&mut op.lease)!=0{return Err(Error::Engine)}
+                if !f.valid&&!f.entry.cache.is_null(){if index::mos_prefix_remove(f.entry())!=0{return Err(Error::State)}}
+            }
+        }
+        op.done=true;Ok(true)
+    }
+    fn record(what:&[u8],work:Work,tokens:u64,bytes:u64){
+        #[cfg(all(feature="kernel",target_os="none"))]{
+            use crate::log::{put,put_hex,ring};let mut line=[0u8;192];let mut at=put(&mut line,0,b"ROLE_PREFIX ");at=put(&mut line,at,what);
+            for(label,value)in[(b" request=" as &[u8],u64::from(work.request)),(b" consumed=",tokens),(b" bytes=",bytes)]{at=put(&mut line,at,label);at=put_hex(&mut line,at,value);}
+            at=put(&mut line,at,b" tier=ram; original_step_and_radix\n");ring::record(&line[..at]);
+        }
+        #[cfg(not(all(feature="kernel",target_os="none")))]let _=(what,work,tokens,bytes);
+    }
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    use crate::memory::{ObjectMemory,Kind as MemoryKind,Range,state::{Version,SchemaWorkspace}};
+    fn saved()->(Store,ObjectMemory<16,32>,usize){unsafe{
+        let mut memory=ObjectMemory::new(37);memory.add_range(Tier::Ram,Range{address:0x100000,bytes:1<<20}).unwrap();
+        let owner=memory.allocate(MemoryKind::Program,Tier::Ram,4096,4096).unwrap();
+        let mut store=Store::new();store.enable(owner,9,Identity{weights:[1;32],code:[2;32],layout:9,platform:1,adapter:3}).unwrap();store.budget(1<<20);
+        let scope=store.scope(7).unwrap();let version=Version{epoch:2,position:2,history:[9,10],valid:1,reserved:0};
+        let space=SchemaWorkspace{records:32,regions:32,bytes:32+size_of::<memory::state::Region>()as u64*2,region_capacity:2,map_capacity:0,map_bytes:0,payload_bytes:16};
+        let frame=crate::gpu::frame_layout(space).unwrap();let layout=CheckpointLayout{version,frozen:version,schema_bytes:32,space};
+        let object=memory.allocate(MemoryKind::Program,Tier::Ram,frame.bytes,4096).unwrap();let schema=alloc::vec![5;32];let mut prefix=[0;32];let ticket=Ticket{step:9,op:0};
+        let save=Snapshot::prepare_save(&mut memory,object,owner,version,&schema,frame,&mut prefix,ticket).unwrap();
+        let snapshot=save.finish(&mut memory,Completion{ticket,result:Ok(()),busy_ns:0},version,version).ok().unwrap();
+        let mut f=Box::new(Frame{scope,key:alloc::vec![9,10],entry:core::mem::zeroed(),nodes:core::mem::zeroed(),registered:false,layout,frame,buffer:None,#[cfg(feature="kernel")]mapping:Allocation::new(),#[cfg(feature="kernel")]last:None,regions:Vec::new(),schema,refs:Vec::new(),snapshot:Some(snapshot),valid:true,planned:false});
+        let c=&mut*store.scopes[scope].cache;index::extend_nodes(c,f.nodes.as_mut_ptr(),2).unwrap();f.registered=true;
+        let identity=c.identity;let rc=index::mos_prefix_save_begin(c,f.entry(),&identity,f.key.as_ptr(),2,8,2,16,index::Backing{handle:u64::from(object.slot)+1,bytes:frame.bytes,tier:Tier::Ram as u32});assert_eq!(rc,0);assert_eq!(index::mos_prefix_save_finish(f.entry(),0),0);
+        store.frames.push(f);(store,memory,0)
+    }}
+    fn work()->Work{Work{handle:crate::Handle{slot:0,generation:1},request:31,position:0,count:3,token:0}}
+    #[test]
+    fn original_radix_lease_survives_owner_vector_growth_and_never_crosses_scope(){unsafe{
+        let(mut s,mut m,slot)=saved();let entry=s.frames[slot].entry();
+        assert_eq!(s.start_restore(work(),&[9,10,11],8,21),Ok(PrefixRestore::Miss));
+        assert_eq!(s.start_restore(work(),&[9,12,11],7,21),Ok(PrefixRestore::Miss));
+        assert_eq!(s.start_restore(work(),&[9,10,11],7,21),Ok(PrefixRestore::Pending(21)));
+        s.frames.reserve(128);assert_eq!(s.frames[slot].entry(),entry);assert_eq!((*entry).readers,1);
+        assert_eq!(s.poll_restore(22),Err(Error::Stale));assert_eq!(s.poll_restore(21),Ok(PrefixRestore::Pending(21)));
+        s.cancel(21).unwrap();assert_eq!((*entry).readers,1);assert_eq!(s.poll_restore(21),Ok(PrefixRestore::Pending(21)));
+        // Emulate the external transfer's drainage, not a real Device fence.
+        let p=s.pending.as_mut().unwrap();assert_eq!(index::mos_prefix_release(&mut p.lease),0);p.done=true;
+        assert_eq!(s.poll_restore(21),Ok(PrefixRestore::Miss));assert_eq!((*entry).readers,0);
+        s.invalidate().unwrap();assert!((*entry).cache.is_null());assert_eq!(s.start_restore(work(),&[9,10,11],7,23),Ok(PrefixRestore::Miss));
+        m.free(s.frames[slot].snapshot.take().unwrap().into_object()).unwrap();m.free(s.owner).unwrap();
+    }}
+    #[test]
+    fn flush_hides_future_lookup_while_the_original_reader_keeps_its_frame(){unsafe{
+        let(mut s,mut m,slot)=saved();let entry=s.frames[slot].entry();
+        assert_eq!(s.start_restore(work(),&[9,10,11],7,21),Ok(PrefixRestore::Pending(21)));s.invalidate().unwrap();
+        assert_eq!((*entry).readers,1);assert!(!s.frames[slot].valid);assert!(s.frames[slot].snapshot.is_some());
+        let p=s.pending.as_mut().unwrap();assert_eq!(index::mos_prefix_release(&mut p.lease),0);p.done=true;
+        assert_eq!(s.poll_restore(21),Ok(PrefixRestore::Restored(PrefixReceipt{consumed:2,source:Tier::Ram})));
+        assert_eq!(s.start_restore(work(),&[9,10,11],7,23),Ok(PrefixRestore::Miss));
+        s.invalidate().unwrap();assert!((*entry).cache.is_null());
+        m.free(s.frames[slot].snapshot.take().unwrap().into_object()).unwrap();m.free(s.owner).unwrap();
+    }}
+}

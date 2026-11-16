@@ -62,6 +62,10 @@ pub unsafe fn get(id:u64)->Result<&'static mut Instance<Gpu>> {
     if !(*p).ready {return Err(Error::Quarantined);}
     Ok((*p).instance.assume_init_mut())
 }
+/// Original logical Instance metadata Object, retained through park/rebind.
+/// # Safety
+/// The single registry owner excludes concurrent retirement of this entry.
+pub(crate) unsafe fn object(id:u64)->Result<ObjectId>{Ok((*find(id)?).owner)}
 /// Borrowed NUL-terminated model name, owned by the registry entry.
 pub unsafe fn model_name(id:u64)->Result<*const core::ffi::c_char> {
     let p=find(id)?;if !(*p).ready{return Err(Error::Quarantined);}

@@ -63,6 +63,11 @@ impl Completed {
         if self.failed.is_some(){return Ok(false)}
         if self.evicting_ram { return self.evict_ram(space); }
         let instance=crate::engine::owner::registry::get(self.instance)?;
+        // Same Image Space, same resource mappings, and the original model
+        // Device service one prefix transfer between other owner Steps.
+        let maps=match self.resources.as_ref(){Some(r)=>r.mappings().unwrap_or(&[]),None=>&[]};
+        let prefix_progress=instance.engine.service_prefix(space,maps,
+            crate::engine::owner::registry::object(self.instance)?,instance.state()==crate::InstanceState::Retired)?;
         // Demand is data from retained wires. Reserve the physical budget
         // before stopping admission; accepted Requests continue to drain.
         if !self.growing && self.operation.is_none() && instance.state()==crate::InstanceState::Ready{
@@ -84,7 +89,7 @@ impl Completed {
             if instance.state()==crate::InstanceState::Drained{instance.park()?;}
             if instance.state()==crate::InstanceState::Retained{instance.activate()?;}
         }
-        let Some(request)=instance.placement_request()else{return Ok(false)};
+        let Some(request)=instance.placement_request()else{return Ok(prefix_progress)};
         if self.operation.is_none(){
             self.operation=Some(request);self.next=request.ticket;self.last=None;
             if !request.resident{
