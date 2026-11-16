@@ -253,6 +253,15 @@ tolerance = "first token and tpot within 15%"
 backs = "docs/osdi/single-model-floor.md (Qwen3-8B row)"
 baseline = "none: this is the baseline"
 
+[experiment.qwen38-27b-nvfp4-sglang]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen38-27b-nvfp4-sglang"
+runtime = "~25 min"
+tolerance = "first token and tpot within 15%"
+backs = "Qwen3.8-27B NVFP4 row of the single-model floor (operator quote 332)"
+baseline = "none: this is the baseline"
+
 [experiment.q1-192-modelos]
 claim = "Single-model floor"
 kind = "perf"

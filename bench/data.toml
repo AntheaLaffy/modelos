@@ -129,3 +129,10 @@ source = "SWE-bench/SWE-smith problem_statement (HuggingFace data/train-00000-of
 revision = "SWE-bench/SWE-smith main, 2026-11-14; input_tokens MEASURED with the Qwen3-0.6B tokenizer, 2084-2560 per turn"
 size_gib = 0.00017
 note = "Agent-loop shape: one growing prompt per turn (the issue plus the observations so far), 64 output tokens, arrivals 1.5 s apart. SemiAnalysis AgentX is not public (HF returns 401 for every id tried), so SWE-smith is the source; say so in any table that uses this."
+
+[data.qwen38-27b-nvfp4]
+path = "/local-nvme/models/qwen3.8-27b-nvfp4"
+kind = "model"
+source = "huggingface:RadixArk/Qwen3.8-27B-NVFP4"
+size_gib = 18.6
+note = "Qwen3.8-27B (qwen3_5: 48 Gated DeltaNet and 16 full-attention layers, dense MLP) in a ModelOpt NVFP4 W4A4 build with FP8 attention; downloaded 2026-11-16 for operator quote 332."

@@ -29,6 +29,6 @@ export VLLM_SERVER_DEV_MODE=1
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 export PYTHONDONTWRITEBYTECODE=1 VLLM_NO_USAGE_STATS=1
 exec /workspaces/venvs/perf-vllm/bin/python -m vllm.entrypoints.openai.api_server \
-  --model /workspaces/models/qwen3-8b-hf --served-model-name perf \
+  --model /local-nvme/models/qwen3-8b-hf --served-model-name perf \
   --host 0.0.0.0 --port 8000 --dtype bfloat16 --max-model-len 8192 \
   --max-num-seqs 128 --gpu-memory-utilization 0.85 --max-num-batched-tokens 8192

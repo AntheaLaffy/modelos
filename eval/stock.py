@@ -49,6 +49,7 @@ def prepare(job, *, disk_mount=None, switch_root=False, data_mounts=(), read_roo
     for name in ["workspaces","run","var/tmp"]:
         (root_copy/name).mkdir(parents=True,exist_ok=True)
     (root_copy/paths["local_timing"].relative_to("/")).mkdir(parents=True,exist_ok=True)
+    (root_copy/paths["models"].relative_to("/")).mkdir(parents=True,exist_ok=True)
     # A writable job share carries control/results. Keep frozen source on
     # NVMe even when that job mount shadows its subtree in the input mirror.
     commands=[]
@@ -60,7 +61,10 @@ def prepare(job, *, disk_mount=None, switch_root=False, data_mounts=(), read_roo
     if read_roots and source.is_relative_to(job):
         commands+=["mount --bind /sysroot/run/modelos-source /sysroot"+str(source)+" || poweroff -f"]
     commands+=["mkdir -p /sysroot"+str(paths["local_timing"]),
-               "mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose,ro localtiming /sysroot"+str(paths["local_timing"])+" || poweroff -f"]
+               "mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose,ro localtiming /sysroot"+str(paths["local_timing"])+" || poweroff -f",
+               # Model checkpoints live on the local NVMe (quote 325), read-only and once.
+               "mkdir -p /sysroot"+str(paths["models"]),
+               "mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose,ro models /sysroot"+str(paths["models"])+" || poweroff -f"]
     script=script.replace("echo PERF_DRIVER_READY","\n".join(commands)+"\necho PERF_DRIVER_READY")
     # The mount point is an empty directory in the local namespace; the
     # actual writable job files are exported independently below it.
@@ -143,4 +147,6 @@ def payload(job, *, kernel_args=()):
         f"local,path={job},mount_tag=job,security_model=none",
         "-virtfs",
         f"local,path={paths['local_timing']},mount_tag=localtiming,security_model=none,readonly=on",
+        "-virtfs",
+        f"local,path={paths['models']},mount_tag=models,security_model=none,readonly=on",
     ]
