@@ -8,37 +8,36 @@
 //! so a boot and a test run the same code.
 use crate::server::http::Route;
 
-/// Write what the pass produced, on the one transport. A kernel-feature test
-/// build has no device, so it takes the lib's version below, like the plain
-/// lib build does.
-#[cfg(all(feature = "kernel", not(test)))]
+/// Write what the pass produced, on the one transport.
+///
+/// The lib build and a kernel-feature test build have no device, so nothing
+/// drains there. That arm is inside this one function rather than a second
+/// `drain` beside it: two definitions of the same signature is a place for
+/// one to drift from the other, and `pass_once` must link in both builds.
 pub fn drain(
     connections: &mut [Connection],
     events: &[Option<crate::engine::objects::Event>],
     output: &mut [u8],
     now: u64,
 ) -> bool {
-    let mut net = crate::net::Net {
-        now,
-        _marker: core::marker::PhantomData,
-    };
-    // The kernel build frames text in `serve::drain` from the bound text
-    // component; this closure is only reached when that yields nothing, and
-    // `None` then means "no event", not "an event with no text".
-    let drained = crate::server::serve::drain(&mut net, connections, events, output, |_, _| None);
-    drained.map(|written| written > 0).unwrap_or(false)
-}
-
-/// The lib build, and a kernel-feature test build, have no device, so
-/// nothing drains.
-#[cfg(any(not(feature = "kernel"), test))]
-pub fn drain(
-    _connections: &mut [Connection],
-    _events: &[Option<crate::engine::objects::Event>],
-    _output: &mut [u8],
-    _now: u64,
-) -> bool {
-    false
+    #[cfg(all(feature = "kernel", not(test)))]
+    {
+        let mut net = crate::net::Net {
+            now,
+            _marker: core::marker::PhantomData,
+        };
+        // The kernel build frames text in `serve::drain` from the bound text
+        // component; this closure is only reached when that yields nothing,
+        // and `None` then means "no event", not "an event with no text".
+        crate::server::serve::drain(&mut net, connections, events, output, |_, _| None)
+            .map(|written| written > 0)
+            .unwrap_or(false)
+    }
+    #[cfg(not(all(feature = "kernel", not(test))))]
+    {
+        let _ = (connections, events, output, now);
+        false
+    }
 }
 
 /// Connection lifecycle position; each variant names the step in flight.
