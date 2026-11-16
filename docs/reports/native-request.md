@@ -1089,3 +1089,25 @@ still provides 32 sockets and 32 publication slots. Expanding that retained
 runtime storage from Image demand remains part of D; these CPU checks do not
 silently claim it has been done. No Image, math, reference or original request
 settings are changed.
+
+
+`d-native-8b-cohort-r4` completes the original 16 independent streams: each
+returns HTTP 200 and 128 tokens, for 2048 tokens and one whole-job completion.
+Matching retained records qualify a mixed B16 Step with 1921 logical rows
+(one decode plus fifteen 128-row prompts), then B16 decode. The first decode
+has one compute root and two original copies. The actual build is `91e5d005`
+with recorded `boot_stages.rs` and `models/examples/` working changes, not a
+clean artifact. Original memory limits hold; peak tree RSS is 34,495,725,568
+bytes and no kernel memory-limit event occurs. All input/body/stream/results
+and actual-artifact QMP symbols remain in the job and its lane directory.
+
+Numerical differences remain observations against the original B1 references.
+Seven case-4 streams have 74 mismatches and shared prefix 53; the first-started
+case-4 stream has 84 mismatches and prefix 40. All eight case-5 streams have
+97 mismatches and prefix 30. No same-chunk batch reference control is claimed.
+These differences did not gate completion or subsequent work. The job adds
+one guest start, one control HTTP 200, one whole-job completion and sixteen
+completed 8B Requests: cumulative counts are 59 / 55 / 33 / 40 respectively.
+The 18 exact 0.6B executions over two cases are unchanged. This qualifies the
+changed HTTP/owner B16 path; the healthy cohort need not be repeated while
+D proceeds to Image-sized runtime storage and 0.6B shapes.
