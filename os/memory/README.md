@@ -5,13 +5,14 @@ pins. `RangeAllocator` and `AddressReservations` are the same range/ticket
 mechanism for backing bytes, GPU VA domains and logical KV token domains.
 Devices own mapping, DMA and completion; Memory owns publication and reuse.
 
-`state` contains the canonical Version/Commit and schema codec. `state::kv`
+`state` contains generic Version/Commit, model-declared Regions and bank projection. `state::kv`
 owns one actual KV Object and private Request spans, using the existing broker
 and original Object pins. It tracks pending appends without early Version
 publication. It allocates no second page table, cache or transport. Metadata
 capacity is explicitly caller-charged; it is not a fixed model batch size.
 
-`prefix` owns the one radix/snapshot path. `placement` holds migration policy
+Models own their schema decoding and provide opaque workspace sizes to the
+snapshot API. `prefix` owns the one radix/snapshot path. `placement` holds migration policy
 metadata; existing Moves keep both tiers charged through the provider fence.
 Shared identities, Request handles and range values come from `os/resources`.
 No Model/kernel math, device polling or independent Request loop lives here.

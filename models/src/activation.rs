@@ -374,7 +374,7 @@ impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
         let live = self.model.live();
         let kv_tokens = live.max_tokens;
         let (layer_bytes, bytes) =
-            modelos_core::memory::state::running_extents(state, u64::from(kv_tokens))
+            flash::state::running_extents(state, u64::from(kv_tokens))
                 .map_err(|_| Error::Invalid)?;
         Ok(modelos_core::model::activation::StateLayout {
             kv_tokens,

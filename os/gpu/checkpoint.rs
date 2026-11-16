@@ -44,8 +44,8 @@ fn locate(mappings:&[&Mapping],address:u64,bytes:u64)->Result<Backing>{
     found.ok_or(Error::Missing)
 }
 /// The canonical schema/page-map decoder supplies Regions. Before constructing
-/// this plan, the owner has fenced actual map readback, decoded it with Memory's
-/// one codec, and projected the selected bank. Two dependent passes can extend
+/// this plan, the owner has fenced actual map readback, decoded it with the model's
+/// state codec, and projected the selected bank. Two dependent passes can extend
 /// the same open Step after readback completes; no second checkpoint loop.
 ///
 /// Keep this plan and all mappings until the Engine's copy Op has fenced.
@@ -128,15 +128,14 @@ impl<'a> CopyPlan<'a>{
 /// mapped RAM Object. No maximum-context allocation or initial-map assumption.
 pub fn frame_layout(space: crate::memory::state::SchemaWorkspace) -> core::result::Result<FrameLayout, i32> {
     use core::mem::size_of;
-    let q8_end = add(space.q8, mul(space.positional_capacity as u64, size_of::<crate::memory::state::Q8>() as u64)?)?;
     let end = add(space.regions, mul(space.region_capacity as u64, size_of::<Region>() as u64)?)?;
-    if space.q8 & 7 != 0 || space.regions & 7 != 0 || q8_end > space.regions
+    if space.records & 7 != 0 || space.regions & 7 != 0 || space.records > space.regions
         || end != space.bytes || space.region_capacity == 0 || space.payload_bytes == 0
         || (space.map_bytes | space.payload_bytes) & 3 != 0
-        || (space.map_bytes != 0 && space.positional_capacity == 0) { return Err(-22); }
+        || (space.map_bytes != 0 && space.map_capacity == 0) { return Err(-22); }
     // Every region can cross 1GiB boundaries. RESTORE may also copy each
     // region to its mirror; this bound covers both the payload and map pass.
-    let regions = (space.region_capacity as u64).max(space.positional_capacity as u64);
+    let regions = (space.region_capacity as u64).max(space.map_capacity as u64);
     let largest = space.payload_bytes.max(space.map_bytes);
     let worst_copies = mul(2, add(regions, (largest - 1) / (1 << 30))?)?;
     // Metadata covers the whole prefix. A real native GPFIFO entry carries

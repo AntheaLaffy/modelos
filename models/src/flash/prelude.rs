@@ -2,6 +2,7 @@
 //! Original embedding and PLE launch recipes, not new GPU arithmetic.
 //! CPU PLE hash/lookups and activation remain existing owner/device work.
 use super::{
+    state,
     linear::{Input, Projection, WeightId},
     mmq,
     program::{self, Arguments as Args, Call, Program, Registry},
@@ -13,7 +14,7 @@ use modelos_core::{gpu::{
         execution::Key,
         page_tables::Mapping,
         program::{overlap, Storage},
-    },image::{BankBinding, Part},memory::state,Work};
+    },image::{BankBinding, Part},Work};
 type Result<T> = gpu::Result<T>;
 pub struct Embedding<'a> {
     /// Exact token IDs for the Work rows, copied into original kernel arguments.

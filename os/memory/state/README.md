@@ -3,8 +3,10 @@
 `Version`, `initialize`, `copy_version` and `commit_batch` are the canonical
 state publication interface. `Commit(n_keep)` tracks consumed input history,
 never generated output. The unused C ABI names are removed; existing Rust
-validation/lineage semantics are preserved. Image schema/bank/Q8 decoding is
-shared with the one GPU CopyPlan and prefix provider, not copied per model.
+validation/lineage semantics are preserved. `Region`, `SchemaWorkspace` and
+`Bank` describe model-declared extents without interpreting them. The model
+owns schema decoding; the GPU CopyPlan accepts the resulting Regions and
+the prefix snapshot retains the declared frame and its exact Object pin.
 
 `kv::KvPool` owns one ObjectMemory KV allocation. Its private Request spans
 reuse AddressReservations and real Object pins. `KvReservation::begin_write`

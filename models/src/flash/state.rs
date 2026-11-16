@@ -2,7 +2,7 @@
 //! Owner-held Flash checkpoint geometry. No allocation, transport or device code.
 //! Descriptors and page maps remain immutable through planning; output is
 //! published only after whole validation. A plan is not a Commit/cache receipt.
-pub use super::abi::SchemaWorkspace;
+pub use modelos_core::memory::state::{Region, SchemaWorkspace};
 use core::{
     mem::{align_of, size_of},
     ptr,
@@ -30,16 +30,6 @@ pub struct Shape {
     pub index_width: u32,
     pub index_block: u32,
     pub qsa: *const Qsa,
-}
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Region {
-    pub address: u64,
-    pub bytes: u64,
-    pub offset: u64,
-    pub mirror: u64,
-    pub role: u32,
-    pub layer: u32,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -420,7 +410,7 @@ unsafe fn emit_positional(q: &Q8, m: Positional, out: *mut Region, mut offset: u
 /// # Safety
 /// The single owner supplies live immutable descriptors/maps and disjoint
 /// writable output storage. No address in the described GPU state is followed.
-pub unsafe fn mos_checkpoint_running_plan(
+pub unsafe fn running_plan(
     shape: *const Shape,
     tokens: u64,
     regions: *mut Region,
@@ -447,9 +437,9 @@ pub unsafe fn mos_checkpoint_running_plan(
     result.err().unwrap_or(0)
 }
 /// # Safety
-/// Same ownership contract as mos_checkpoint_running_plan. page_table is the
+/// Same ownership contract as running_plan. page_table is the
 /// actual resident owner-held map, not a presumed identity mapping.
-pub unsafe fn mos_checkpoint_q8_plan(
+pub unsafe fn q8_plan(
     descriptor: *const Q8,
     tokens: u64,
     regions: *mut Region,
@@ -495,7 +485,7 @@ unsafe fn positional_span(q: &Q8, tokens: u64, part: usize) -> (u64, u64) {
 /// # Safety
 /// Same owner contract. Nonzero versions include every main pool and the draft
 /// pool. Descriptors/maps remain unchanged between validation and emission.
-pub unsafe fn mos_checkpoint_state_plan(
+pub unsafe fn state_plan(
     descriptor: *const Layout,
     tokens: u64,
     regions: *mut Region,
@@ -849,7 +839,7 @@ pub fn gdn_layer(raw: &[u8], layer: u32) -> Result<(u64, u64)> {
 }
 /// # Safety
 /// Readable immutable Image storage; output is exclusive and disjoint.
-pub unsafe fn mos_checkpoint_schema_info(
+pub unsafe fn schema_info(
     raw: *const u8,
     bytes: u64,
     out: *mut SchemaInfo,
@@ -885,7 +875,7 @@ pub unsafe fn mos_checkpoint_schema_info(
 /// Raw Image bytes and scratch remain live through every use of the returned
 /// layout. Scratch is private staging and MAY change on failure; out is only
 /// published after complete validation. No allocation, transfer or Commit.
-pub unsafe fn mos_checkpoint_schema_bind(
+pub unsafe fn schema_bind(
     raw: *const u8,
     bytes: u64,
     scratch: *mut Q8,
@@ -930,7 +920,7 @@ pub unsafe fn mos_checkpoint_schema_bind(
             let mut count = 0;
             let mut payload = 0;
             let rc =
-                mos_checkpoint_state_plan(&layout, 1, ptr::null_mut(), 0, &mut count, &mut payload);
+                state_plan(&layout, 1, ptr::null_mut(), 0, &mut count, &mut payload);
             if rc != 0 {
                 return Err(rc);
             }
@@ -946,7 +936,7 @@ pub unsafe fn mos_checkpoint_schema_bind(
 /// # Safety
 /// Immutable readable schema; disjoint exclusive output. The prefix describes
 /// existing owner storage. This only sizes metadata, never allocates or binds.
-pub unsafe fn mos_checkpoint_schema_workspace(
+pub unsafe fn schema_workspace_into(
     raw: *const u8,
     bytes: u64,
     prefix: u64,
@@ -1020,11 +1010,11 @@ pub unsafe fn mos_checkpoint_schema_workspace(
         ptr::write(
             out,
             SchemaWorkspace {
-                q8,
+                records: q8,
                 regions,
                 bytes: end,
                 region_capacity: count,
-                positional_capacity: h.positional_count,
+                map_capacity: h.positional_count,
                 map_bytes: if tokens == 0 {
                     0
                 } else {
@@ -1053,7 +1043,7 @@ pub struct LiveMap {
 /// # Safety
 /// Readable schema/live maps, exclusive disjoint scratch and outputs. A map
 /// view must describe the same admitted pool, after its real mapping fence.
-pub unsafe fn mos_checkpoint_schema_plan(
+pub unsafe fn schema_plan(
     raw: *const u8,
     bytes: u64,
     scratch: *mut Q8,
@@ -1115,7 +1105,7 @@ pub unsafe fn mos_checkpoint_schema_plan(
             }
         }
         let mut bound = core::mem::MaybeUninit::<Layout>::uninit();
-        let rc = mos_checkpoint_schema_bind(raw, bytes, scratch, capacity, bound.as_mut_ptr());
+        let rc = schema_bind(raw, bytes, scratch, capacity, bound.as_mut_ptr());
         if rc != 0 {
             return Err(rc);
         }
@@ -1133,7 +1123,7 @@ pub unsafe fn mos_checkpoint_schema_plan(
                 q.page_table = m.pages;
             }
         }
-        let rc = mos_checkpoint_state_plan(&l, tokens, regions, region_capacity, count, payload);
+        let rc = state_plan(&l, tokens, regions, region_capacity, count, payload);
         if rc != 0 {
             return Err(rc);
         }
@@ -1149,7 +1139,7 @@ pub unsafe fn mos_checkpoint_schema_plan(
 /// Stable admitted layout/descriptors; disjoint exclusive output storage.
 /// CPU page_table pointers are deliberately not read: their current contents
 /// are exactly what this readback must obtain.
-pub unsafe fn mos_checkpoint_map_plan(
+pub unsafe fn map_plan(
     descriptor: *const Layout,
     regions: *mut Region,
     capacity: u32,
@@ -1215,7 +1205,7 @@ pub unsafe fn mos_checkpoint_map_plan(
 /// # Safety
 /// Stable admitted source, readable aligned RAM and exclusive output/scratch.
 /// Exact in-place Q8/Layout rebinding is allowed; partial aliasing is not.
-pub unsafe fn mos_checkpoint_maps_bind(
+pub unsafe fn maps_bind(
     descriptor: *const Layout,
     ram: *const u8,
     ram_bytes: u64,
@@ -1228,7 +1218,7 @@ pub unsafe fn mos_checkpoint_maps_bind(
         let l = ptr::read(descriptor);
         let mut n = 0;
         let mut bytes = 0;
-        let rc = mos_checkpoint_map_plan(descriptor, ptr::null_mut(), 0, &mut n, &mut bytes);
+        let rc = map_plan(descriptor, ptr::null_mut(), 0, &mut n, &mut bytes);
         if rc != 0 {
             return Err(rc);
         }
@@ -1290,7 +1280,7 @@ pub unsafe fn mos_checkpoint_maps_bind(
 /// # Safety
 /// Same live/disjoint storage contract as maps_bind. Expected initial maps
 /// are immutable and distinct from readback RAM and every output.
-pub unsafe fn mos_checkpoint_initial_maps_bind(
+pub unsafe fn initial_maps_bind(
     descriptor: *const Layout,
     ram: *const u8,
     ram_bytes: u64,
@@ -1303,7 +1293,7 @@ pub unsafe fn mos_checkpoint_initial_maps_bind(
         let l = ptr::read(descriptor);
         let mut count = 0;
         let mut bytes = 0;
-        let rc = mos_checkpoint_map_plan(descriptor, ptr::null_mut(), 0, &mut count, &mut bytes);
+        let rc = map_plan(descriptor, ptr::null_mut(), 0, &mut count, &mut bytes);
         if rc != 0 {
             return Err(rc);
         }
@@ -1336,11 +1326,19 @@ pub unsafe fn mos_checkpoint_initial_maps_bind(
             }
             offset += n;
         }
-        let rc = mos_checkpoint_maps_bind(descriptor, ram, ram_bytes, scratch, capacity, out);
+        let rc = maps_bind(descriptor, ram, ram_bytes, scratch, capacity, out);
         if rc != 0 {
             return Err(rc);
         }
         Ok(())
     })();
     result.err().unwrap_or(0)
+}
+
+/// Size the model-declared metadata and payload without allocating or copying.
+/// The returned workspace is opaque to Memory; only Flash decodes these bytes.
+pub fn schema_workspace(raw: &[u8], prefix: u64, tokens: u64) -> Result<SchemaWorkspace> {
+    let mut out = SchemaWorkspace::default();
+    let rc = unsafe { schema_workspace_into(raw.as_ptr(), raw.len() as u64, prefix, tokens, &mut out) };
+    if rc == 0 { Ok(out) } else { Err(rc) }
 }

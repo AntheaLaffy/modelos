@@ -4,7 +4,7 @@
 //! A discontinuous physical-bank write loses prefix lineage instead of
 //! manufacturing a reusable prefix. No allocation, transport or device code.
 pub use super::abi::Version;
-use super::checkpoint::{add, mul, overlap, storage};
+use super::checked::{add, mul, overlap, storage};
 use core::{
     mem::size_of,
     ptr,

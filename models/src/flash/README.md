@@ -21,3 +21,10 @@ Run `flash_binding`, `flash_program`, `flash_linear` and `flash_mmq` through
 The retained no-GPU AP receipt covers three final-layer windows and all seven
 workers, not router arithmetic, every-layer execution or full Flash serving.
 See `docs/reports/cpu-experts.md` for those exact boundaries.
+
+`state` is the one decoder and checkpoint planner for Flash GDN, QSA and PLE.
+It borrows the selected Image schema and current fenced page maps, and emits
+Memory Regions plus opaque workspace sizes. It allocates nothing and supplies
+no Commit or copy fence. Memory retains Versions, Objects and Step tickets;
+the GPU copy planner consumes the declared Regions. Run the `flash_program`
+and `flash_snapshot` model integration targets for the selected Image tests.

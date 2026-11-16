@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
-use super::*;
-use super::super::super::{Kind,Range};
+use modelos_core::memory::prefix::snapshot::*;
+use modelos_core::{memory::{ObjectMemory,ObjectId,state::Version,Error as MemoryError},step::{Completion,Ticket}};
+use modelos_models::flash::state::schema_workspace;
+use modelos_core::memory::{Kind,Range,Tier};
 use std::{fs::File,io::{Read,Seek,SeekFrom},vec,vec::Vec};
 fn schema()->Vec<u64> {
     // Read just the immutable schema from the sole original cold-parts disk.
@@ -21,7 +23,7 @@ fn schema()->Vec<u64> {
 fn raw(s:&[u64])->&[u8] {unsafe{core::slice::from_raw_parts(s.as_ptr().cast(),s.len()*8)}}
 fn setup()->(ObjectMemory<8,8>,ObjectId,ObjectId,Version,Vec<u64>,Vec<u8>,Ticket) {
     let schema=schema();let version=Version{epoch:5,position:0,history:[-1,-1],valid:1,..Version::default()};
-    let bytes=Snapshot::required_bytes(raw(&schema),version).unwrap();
+    let bytes=Snapshot::required_bytes(schema_workspace(raw(&schema),schema.len() as u64*8,version.position).unwrap(),version).unwrap();
     let mut memory=ObjectMemory::new(95);memory.add_range(Tier::Ram,Range{address:0x100000,bytes:1<<30}).unwrap();
     let object=memory.allocate(Kind::Program,Tier::Ram,bytes,4096).unwrap();
     let owner=ObjectId{namespace:31,slot:7,generation:2};let prefix=vec![0;schema.len()*8];
@@ -29,9 +31,9 @@ fn setup()->(ObjectMemory<8,8>,ObjectId,ObjectId,Version,Vec<u64>,Vec<u8>,Ticket
 }
 fn completion(ticket:Ticket)->Completion {Completion{ticket,result:Ok(()),busy_ns:0}}
 #[test]
-fn real_schema_and_exact_step_completion_gate_save_and_restore() {unsafe {
+fn model_schema_and_exact_step_completion_preserve_save_and_restore() {unsafe {
     let(mut m,id,owner,v,schema,mut prefix,ticket)=setup();
-    let save=Snapshot::prepare_save(&mut m,id,owner,v,raw(&schema),&mut prefix,ticket).unwrap();
+    let save=Snapshot::prepare_save(&mut m,id,owner,v,raw(&schema),schema_workspace(raw(&schema),schema.len() as u64*8,v.position).unwrap(),&mut prefix,ticket).unwrap();
     assert_eq!(m.free(id),Err(MemoryError::Busy));assert_eq!(prefix,raw(&schema));
     let(error,save)=save.finish(&mut m,completion(Ticket{step:8,..ticket}),v,v).err().unwrap();assert_eq!(error,Error::Stale);
     let(error,save)=save.discard(&mut m).err().unwrap();assert_eq!(error,Error::InFlight);
@@ -46,7 +48,7 @@ fn real_schema_and_exact_step_completion_gate_save_and_restore() {unsafe {
 #[test]
 fn frozen_commit_mismatch_is_terminal_and_keeps_the_lease_until_drained_discard() {unsafe {
     let(mut m,id,owner,v,schema,mut prefix,ticket)=setup();
-    let save=Snapshot::prepare_save(&mut m,id,owner,v,raw(&schema),&mut prefix,ticket).unwrap();
+    let save=Snapshot::prepare_save(&mut m,id,owner,v,raw(&schema),schema_workspace(raw(&schema),schema.len() as u64*8,v.position).unwrap(),&mut prefix,ticket).unwrap();
     let(error,save)=save.finish(&mut m,completion(ticket),v,Version{epoch:6,..v}).err().unwrap();assert_eq!(error,Error::Stale);
     assert_eq!(m.free(id),Err(MemoryError::Busy));
     let(error,save)=save.finish(&mut m,completion(ticket),v,v).err().unwrap();assert_eq!(error,Error::Stale);
@@ -56,7 +58,7 @@ fn frozen_commit_mismatch_is_terminal_and_keeps_the_lease_until_drained_discard(
 #[test]
 fn schema_mismatch_and_disk_frame_cannot_start_a_restore_or_lose_ownership() {unsafe {
     let(mut m,id,owner,v,schema,mut prefix,ticket)=setup();
-    let save=Snapshot::prepare_save(&mut m,id,owner,v,raw(&schema),&mut prefix,ticket).unwrap();
+    let save=Snapshot::prepare_save(&mut m,id,owner,v,raw(&schema),schema_workspace(raw(&schema),schema.len() as u64*8,v.position).unwrap(),&mut prefix,ticket).unwrap();
     let snapshot=save.finish(&mut m,completion(ticket),v,v).ok().unwrap();prefix[8]^=1;
     let(error,snapshot)=snapshot.prepare_restore(&mut m,owner,raw(&schema),&prefix,ticket).err().unwrap();assert_eq!(error,Error::Stale);
     prefix[8]^=1;m.add_range(Tier::Disk,Range{address:0x40000000,bytes:1<<30}).unwrap();
@@ -71,7 +73,7 @@ fn invalid_commit_lineage_is_refused_before_frame_publication_or_pin() {unsafe {
     for version in [Version{epoch:0,..valid},Version{valid:0,..valid},
         Version{history:[0,0],..valid},Version{position:1,history:[-1,-1],..valid},
         Version{position:2,history:[-1,5],..valid},Version{reserved:1,..valid}] {
-        assert!(Snapshot::prepare_save(&mut memory,id,owner,version,raw(&schema),&mut prefix,ticket).is_err());
+        assert!(Snapshot::prepare_save(&mut memory,id,owner,version,raw(&schema),schema_workspace(raw(&schema),schema.len() as u64*8,version.position).unwrap(),&mut prefix,ticket).is_err());
         assert!(prefix.iter().all(|&b|b==0));
     }
     memory.free(id).unwrap();

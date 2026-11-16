@@ -1409,9 +1409,9 @@ fn actual() {
                 .part(modelos_core::image::Part::State)
                 .unwrap()
                 .unwrap();
-            let (canonical, bytes) = modelos_core::memory::state::gdn_layer(raw, 0).unwrap();
+            let (canonical, bytes) = modelos_models::flash::state::gdn_layer(raw, 0).unwrap();
             assert_eq!(
-                modelos_core::memory::state::gdn_layer(
+                modelos_models::flash::state::gdn_layer(
                     raw,
                     g.layers - g.layers / g.attention_interval
                 ),
@@ -1668,16 +1668,16 @@ fn actual() {
             .part(modelos_core::image::Part::State)
             .unwrap()
             .unwrap();
-        let qsa = memory::state::qsa_layer(raw, 0).unwrap();
+        let qsa = modelos_models::flash::state::qsa_layer(raw, 0).unwrap();
         assert_eq!(
             qsa.initial_page_map().len(),
             qsa.pool.logical_pages as usize
         );
-        assert!(memory::state::qsa_layer(raw, g.layers / g.attention_interval).is_err());
+        assert!(modelos_models::flash::state::qsa_layer(raw, g.layers / g.attention_interval).is_err());
         let mut bad_schema = raw.to_vec();
         let map_at = qsa.initial_page_map().as_ptr() as usize - raw.as_ptr() as usize;
         bad_schema[map_at..map_at + 4].copy_from_slice(&(-1i32).to_le_bytes());
-        assert!(memory::state::qsa_layer(&bad_schema, 0).is_err());
+        assert!(modelos_models::flash::state::qsa_layer(&bad_schema, 0).is_err());
         let mut views = Vec::new();
         for role in [0, 1, 2, 3, 4, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26] {
             let w = prompt.weights().tensor(layer, role).unwrap();
@@ -3033,7 +3033,7 @@ fn actual() {
         .part(modelos_core::image::Part::State)
         .unwrap()
         .unwrap();
-    let (canonical, history_bytes) = memory::state::ple_history(raw_schema).unwrap();
+    let (canonical, history_bytes) = modelos_models::flash::state::ple_history(raw_schema).unwrap();
     assert_eq!(history_bytes, 9 * d * 4);
     for slot in [0, model.live().slots.count - 1] {
         let schema = model.slot_schema(slot).unwrap();

@@ -2,6 +2,7 @@
 //! Original Flash GDN projections, convolution and recurrence in one Program.
 //! Selected state is bound through actual retained bank owners, not a VA guess.
 use super::{
+    state,
     linear::{Input, Projection, WeightId},
     program::{self, Arguments as Args, Program, Registry},
     Model,
@@ -12,7 +13,7 @@ use modelos_core::{gpu::{
         execution::Key,
         page_tables::Mapping,
         program::{overlap, Storage},
-    },image::{BankBinding, Part},memory::state,Work};
+    },image::{BankBinding, Part},Work};
 type Result<T> = gpu::Result<T>;
 pub struct Buffers<'a> {
     pub mixed_bf16: MappedRange<'a>,
