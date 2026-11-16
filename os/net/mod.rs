@@ -16,4 +16,4 @@ pub mod transport;
 
 #[cfg(feature = "kernel")]
 pub use device::*;
-pub use transport::Transport;
+pub use transport::{Flush, Transport};

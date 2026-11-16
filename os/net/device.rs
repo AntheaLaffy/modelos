@@ -4,7 +4,7 @@
 //! It maps device BARs and polls real rings through the `mos_net_*` ABI, so
 //! it is compiled only with `kernel`. A lib test implements the trait itself.
 
-use super::Transport;
+use super::{Flush, Transport};
 use crate::nic;
 use crate::{Error, Result};
 
@@ -127,7 +127,7 @@ fn status(code: i32) -> Error {
     }
 }
 
-impl crate::server::serve::Flush for Net<'_> {
+impl Flush for Net<'_> {
     fn flush(&mut self) -> Result<()> {
         Net::flush(self)
     }

@@ -7,6 +7,15 @@
 
 use crate::Result;
 
+/// A transport that can send what it buffered.
+///
+/// Beside `Transport` for the same reason: `serve::drain` needs it to end a
+/// pass, and the only implementations are the NIC and a test's own bytes.
+pub trait Flush {
+    /// Send everything buffered; a short write is an Error, not a retry.
+    fn flush(&mut self) -> Result<()>;
+}
+
 /// The transport a serving pass reads and writes.
 pub trait Transport {
     /// Next connection whose socket is accepted, if any.

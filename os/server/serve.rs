@@ -281,11 +281,9 @@ pub fn drain(
 /// The region a token's text may occupy inside the caller's output buffer.
 pub const TEXT_BYTES: usize = 256;
 
-/// A transport that can send what it buffered.
-pub trait Flush {
-    /// Send everything buffered; a short write is an Error, not a retry.
-    fn flush(&mut self) -> Result<()>;
-}
+/// Re-exported so `serve`'s callers name one path. The trait is defined in
+/// `net` beside `Transport`, because the NIC is its only real implementation.
+pub use crate::net::transport::Flush;
 
 #[cfg(test)]
 #[path = "serve_tests.rs"]
