@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: MIT
+//! Whether a byte string is one admitted Flash graph Image.
+//!
+//! The check a factory makes before it selects this model. The real Image is
+//! read from the build's model disk when it is present; a host without it
+//! still runs the rejection cases, which need no payload.
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
+
+use modelos_models::flash;
+
+/// The parts of a `MOSFLC01` container: the directory bytes a graph Image
+/// parses, taken from the disk the build wrote.
+fn physical_parts(path: &Path) -> Option<Vec<u8>> {
+    let mut file = File::open(path).ok()?;
+    let capacity = file.metadata().ok()?.len();
+    let mut header = [0u8; 512];
+    file.read_exact(&mut header).ok()?;
+    let u64at = |at: usize| u64::from_le_bytes(header[at..at + 8].try_into().unwrap());
+    let (at, bytes) = (u64at(48), u64at(56));
+    if &header[..8] != b"MOSFLC01"
+        || u32::from_le_bytes(header[8..12].try_into().unwrap()) != 2
+        || u64at(16) != capacity
+        || at > capacity
+        || bytes > capacity - at
+    {
+        return None;
+    }
+    let mut input = vec![0; usize::try_from(bytes).ok()?];
+    file.seek(SeekFrom::Start(at)).ok()?;
+    file.read_exact(&mut input).ok()?;
+    Some(input)
+}
+
+#[test]
+fn the_builds_own_flash_image_is_admitted() {
+    let path = Path::new("/workspaces/core/mtp-build/model-disks/flash-parts.raw");
+    let Some(input) = physical_parts(path) else {
+        eprintln!("no Flash model disk at {}; the rejection cases still ran", path.display());
+        return;
+    };
+    flash::Model::validate(&input).expect("the build's own Flash Image is admitted");
+    // A single changed byte in the directory's locator is no longer the Image.
+    let mut damaged = input.clone();
+    let end = damaged.len();
+    damaged[end - 1] ^= 0xff;
+    assert!(flash::Model::validate(&damaged).is_err(), "a damaged locator is refused");
+}
+
+#[test]
+fn bytes_that_are_not_a_graph_image_are_refused() {
+    // Empty, a native Image's magic, a graph Image's magic with no directory
+    // behind it, and a truncated graph Image: none of these is admitted.
+    assert!(flash::Model::validate(&[]).is_err());
+    assert!(flash::Model::validate(b"MOSFLS01").is_err());
+    assert!(flash::Model::validate(b"MOSFLC01").is_err());
+    let mut short = vec![0u8; 4096];
+    short[..8].copy_from_slice(b"MOSFLS01");
+    assert!(flash::Model::validate(&short).is_err());
+    // The locator the parser reads is the last record; a zeroed one fails its
+    // magic check rather than being trusted.
+    let mut zeroed = vec![0u8; 4096];
+    zeroed[..8].copy_from_slice(b"MOSFLS01");
+    assert!(flash::Model::validate(&zeroed).is_err());
+}

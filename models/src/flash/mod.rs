@@ -73,6 +73,16 @@ impl<'a> Model<'a> {
             slot_data,
         })
     }
+    /// Whether these bytes are one admitted Flash graph Image.
+    ///
+    /// This is the check a factory makes before it selects this model: the
+    /// directory parses as a graph Image (`Directory::parse`), and its parts
+    /// agree on depth, expert count and ranking, and its catalogue covers its
+    /// packed tensors. It publishes nothing and binds no device.
+    pub fn validate(data: &'a [u8]) -> Result<(), i32> {
+        Self::parse(data).map(|_| ())
+    }
+
     /// Consume this model's selected Graph source in the common Image
     /// activation planner. This binds no live device and publishes no Ready.
     pub fn loads<'b>(&'b self,source:modelos_core::image::ModelSource,
