@@ -236,22 +236,6 @@ pub unsafe fn create_graph_from_image(
         Ok((identity.layout, image))
     })
 }
-/// Deliver fenced model resources to the SAME Image Instance registered by boot.
-/// No second Instance or metadata-only readiness is created. Failure returns
-/// Binding unchanged so the caller retains its actual channel/mapping owners.
-/// # Safety
-/// This is called only by the serialized boot/model owner. Binding's retained
-/// resources and the exact Step proof remain valid through retirement/recovery.
-pub unsafe fn bind_image_activation(
-    id: u64,
-    binding: crate::model::runtime::Binding<'static>,
-    step: &dyn ActivationStep,
-) -> core::result::Result<(), (Error, crate::model::runtime::Binding<'static>)> {
-    match registry::get(id) {
-        Ok(instance) => instance.bind_model_activation(binding, step),
-        Err(error) => Err((error, binding)),
-    }
-}
 /// Queue a checked architecture-data plan for the current owner-selected Work.
 /// # Safety
 /// Same frozen-input and lifetime obligations as ModelGpu::queue_round.
@@ -581,12 +565,6 @@ pub unsafe fn prefix_stats_for(instance: u64) -> Result<(PrefixStats, [u64; 3])>
 /// Prefix statistics, or `None` for an Instance that is not registered.
 pub unsafe fn prefix_stats_of(instance: u64) -> Option<PrefixStats> {
     registry::get(instance).ok().map(|s| s.prefix_stats())
-}
-
-/// Rebind the same parked logical Instance after its original Image read/copy Steps.
-pub fn bind_image_reactivation(instance:u64,binding:crate::model::runtime::Binding<'static>,step:&dyn ActivationStep,ticket:u64)
-    ->core::result::Result<(),(Error,crate::model::runtime::Binding<'static>)>{
-    unsafe{match registry::get(instance){Ok(owner)=>owner.bind_model_reactivation(binding,step,ticket),Err(error)=>Err((error,binding))}}
 }
 
 /// Existing Instance lifecycle commands, serialized by the serving owner.

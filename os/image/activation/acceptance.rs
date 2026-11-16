@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! NativeAcceptance delivers the original compiler to its registered Instance.
+//! NativeAcceptance returns the original fenced compiler binding to its caller.
 //! The resource Step initializes model state; coherent command Objects need
 //! their own real MMU fences. No new GPU packet, Step or owner loop is invented.
 use super::resources::Resources;
@@ -56,7 +56,6 @@ pub struct Acceptance {
     upstream: &'static [&'static Mapping],
     layout: StagingLayout,
     execution: ExecutionLayout,
-    reactivation:Option<u64>,
     binding: Option<Binding<'static>>,
     refused_channel: Option<Taken<'static>>,
     failed: Option<Error>,
@@ -96,7 +95,6 @@ impl Acceptance {
             layout,
             execution,
             binding: None,
-            reactivation:None,
             refused_channel: None,
             failed: None,
             mmu_error: None,
@@ -113,7 +111,6 @@ impl Acceptance {
             }
         }
     }
-    pub(super) fn reactivation(mut self,ticket:u64)->Self{self.reactivation=Some(ticket);self}
     unsafe fn prepare(
         &mut self,
         resources: &Resources<'static>,
@@ -201,7 +198,7 @@ impl Acceptance {
             .map(|m| m.mapping())
             .ok_or(Error::State)
     }
-    /// Progress only the original MMU tickets, then invoke the canonical bind.
+    /// Progress the original MMU tickets, then prepare the original model binding.
     /// Failure retains the exact pending mappings, Channel or returned Binding.
     /// # Safety
     /// Same serialized pin/exclusion contract as new, through accepted drainage.
@@ -337,23 +334,23 @@ impl Acceptance {
             }
             Err(BindFailure::Binding(e,b))=>{self.binding=Some(b);return Err(e)}
         };
-        let admitted=match self.reactivation{
-            Some(ticket)=>crate::engine::owner::bind_image_reactivation(self.instance,binding,resources.completed_step()?,ticket),
-            None=>crate::engine::owner::bind_image_activation(self.instance,binding,resources.completed_step()?),
-        };
-        match admitted {
-            Ok(()) => {
-                self.done = true;
-                Ok(true)
-            }
-            Err((e, b)) => {
-                self.binding = Some(b);
-                Err(e)
-            }
-        }
+        self.binding = Some(binding);
+        self.done = true;
+        Ok(true)
     }
-    /// True only after the original Instance accepted this real binding.
-    pub fn is_complete(&self)->bool{self.done && self.failed.is_none()}
+    /// Return the original model binding after every resource/MMU fence.
+    /// The caller owns registry publication and must retain a refused binding.
+    pub fn take_binding(&mut self) -> Result<Binding<'static>> {
+        if !self.is_prepared() { return Err(Error::State); }
+        self.binding.take().ok_or(Error::State)
+    }
+    /// Retain the same failed publication, including its channel/operand views.
+    pub(crate) fn refuse_binding(&mut self, error: Error, binding: Binding<'static>) {
+        self.binding = Some(binding);
+        self.failed = Some(error);
+    }
+    /// This resource owner prepared the binding; only Engine may publish Ready.
+    pub fn is_prepared(&self)->bool{self.done && self.failed.is_none()}
     /// The actual Image identity bound to this same registered Instance.
     pub fn image_key(&self)->u64{self.image_key}
     /// Exact charged command extent, not an executed model Program.
@@ -376,7 +373,7 @@ impl Acceptance {
     /// # Safety
     /// All old compiler/CPU views and accepted work have drained; retain this
     /// original frame and every refused owner through uncertainty or reset.
-    pub(super) unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,last:&mut Option<crate::gpu::device::space::Retirement>)->Result<bool>{
+    pub(crate) unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,last:&mut Option<crate::gpu::device::space::Retirement>)->Result<bool>{
         if self.binding.is_some()||self.refused_channel.is_some(){return Err(Error::State)}
         self.done=false;
         if !super::retirement::allocations(self.slots,&mut self.mapped,space,next,last)?{return Ok(false)}

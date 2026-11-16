@@ -2,9 +2,9 @@
 //! Catalogue iteration and retained completed Image activations.
 //! These own data and pins only; the original boot/Engine pass progresses every
 //! disk, mapping, upload and binding through its existing stages.
-use super::{
+use crate::image::activation::{
     acceptance::Acceptance, body::Body, code::Code, resources::Resources, upload::Upload,
-    Activation,
+    Activation, Parts,
 };
 use crate::{
     engine::step::Status,
@@ -25,7 +25,7 @@ pub struct Completed {
     body:Option<Body>,upload:Option<Upload<'static>>,code:Option<Code<'static>>,
     resources:Option<Resources<'static>>,acceptance:Option<Acceptance>,
     channel:Option<crate::gpu::device::channels::Taken<'static>>,
-    returned:Option<super::Parts>,
+    returned:Option<Parts>,
     operation:Option<crate::step::PlacementRequest>,
     last:Option<crate::gpu::device::space::Retirement>,
     next:u64,instance:u64,failed:Option<Error>,
@@ -43,7 +43,7 @@ impl Completed {
         let resources=self.resources.as_ref().ok_or(Error::State)?;
         let acceptance=self.acceptance.as_ref().ok_or(Error::State)?;
         if self.instance==0||body.instance()!=self.instance||code.instance()!=self.instance||resources.instance()!=self.instance
-            ||acceptance.instance()!=self.instance||!acceptance.is_complete()
+            ||acceptance.instance()!=self.instance||!acceptance.is_prepared()
             ||self.image.directory()?.metadata().key!=body.directory()?.metadata().key
             ||!core::ptr::eq(resources.model(),code.model()?)
             ||self.upload.as_ref().ok_or(Error::State)?.completed_step()?.status()!=Status::Complete
@@ -111,7 +111,7 @@ impl Completed {
             let upload=self.upload.as_mut().unwrap();
             if !upload.poll(space,now)?{return Ok(true)}
             if self.code.is_none(){
-                match Code::new(body,upload,space,now,self.image.factory){Ok(owner)=>self.code=Some(owner),Err((e,owner))=>{self.code=owner;return Err(e)}}
+                match Code::new(body,upload,space,now,self.image.factory()){Ok(owner)=>self.code=Some(owner),Err((e,owner))=>{self.code=owner;return Err(e)}}
             }
             let code=self.code.as_mut().unwrap();
             if !code.poll(space,now)?{return Ok(true)}
@@ -121,9 +121,10 @@ impl Completed {
             let resources=self.resources.as_mut().unwrap();
             if !resources.poll(space,now)?{return Ok(true)}
             if self.acceptance.is_none(){
-                match Acceptance::new(resources,space,now){Ok(owner)=>self.acceptance=Some(owner.reactivation(request.ticket)),Err((e,owner))=>{self.acceptance=owner;return Err(e)}}
+                match Acceptance::new(resources,space,now){Ok(owner)=>self.acceptance=Some(owner),Err((e,owner))=>{self.acceptance=owner;return Err(e)}}
             }
             if !self.acceptance.as_mut().unwrap().poll(resources,space,now)?{return Ok(true)}
+            bind_image(self.acceptance.as_mut().unwrap(), resources, Some(request.ticket))?;
             self.validate()?;self.operation=None;self.last=None;
             self.log(c"ROLE_IMAGE activated",space);Ok(true)
         }
@@ -223,5 +224,34 @@ impl Retained {
     }
     pub fn is_empty(&self) -> bool {
         self.len == 0
+    }
+}
+
+/// Consume Image's fenced Binding for the same registered Instance. Refusals
+/// return to that Image owner; no channel or operand lease is dropped here.
+/// # Safety
+/// The single Engine/boot owner retains all Image stages and the exact
+/// resource Step through model drainage, placement or reset recovery.
+pub unsafe fn bind_image(
+    acceptance: &mut Acceptance,
+    resources: &Resources<'static>,
+    reactivation: Option<u64>,
+) -> Result<()> {
+    if acceptance.instance() != resources.instance() { return Err(Error::Stale); }
+    let step = resources.completed_step()?;
+    let binding = acceptance.take_binding()?;
+    let result = match crate::engine::owner::registry::get(acceptance.instance()) {
+        Ok(instance) => match reactivation {
+            Some(ticket) => instance.bind_model_reactivation(binding, step, ticket),
+            None => instance.bind_model_activation(binding, step),
+        },
+        Err(error) => Err((error, binding)),
+    };
+    match result {
+        Ok(()) => Ok(()),
+        Err((error, binding)) => {
+            acceptance.refuse_binding(error, binding);
+            Err(error)
+        }
     }
 }

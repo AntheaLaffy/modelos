@@ -90,8 +90,8 @@ pub struct Owner {
         (crate::gpu::Error, Option<crate::gpu::device::channels::Channels<'static>>),
     >>,
     native_sources: crate::image::loading::NativeSources,
-    retained_activations: Option<crate::image::activation::catalogue::Retained>,
-    refused_activation: Option<crate::image::activation::catalogue::Completed>,
+    retained_activations: Option<crate::engine::Retained>,
+    refused_activation: Option<crate::engine::Completed>,
     native_catalogue_done: bool,
     native_image: Option<core::result::Result<
         crate::image::activation::Activation,
@@ -339,7 +339,7 @@ impl Owner {
                         self.restore = Some(crate::gpu::device::Restore::new(initialized));
                         let start=(||{
                             let catalogue=(&*self.system_ptr).catalogue().map_err(|_|crate::Error::Invalid)?;
-                            self.retained_activations=Some(crate::image::activation::catalogue::Retained::new(&catalogue)?);
+                            self.retained_activations=Some(crate::engine::Retained::new(&catalogue)?);
                             self.start_next_image(free_step.checked_add(1).ok_or(crate::Error::Capacity)?)
                         })();
                         if let Err(code)=start {
@@ -491,7 +491,7 @@ impl Owner {
         }
         let first_step=self.native_resources.as_ref().and_then(|r|r.as_ref().ok())
             .ok_or(crate::Error::State)?.completed_step()?.id().checked_add(1).ok_or(crate::Error::Capacity)?;
-        let held=crate::image::activation::catalogue::Completed::new(
+        let held=crate::engine::Completed::new(
             self.native_image.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
             self.native_body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
             self.native_upload.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
@@ -982,7 +982,10 @@ impl Owner {
             if let (Some(acceptance), Some(Ok(resources)), Some(Ok(space))) =
                 (self.native_acceptance.as_mut(), self.native_resources.as_mut(), self.gpu_space.as_mut()) {
                 match acceptance {
-                    Ok(a) => match a.poll(resources, space, envelope::role_now_ns()) {
+                    Ok(a) => match a.poll(resources, space, envelope::role_now_ns()).and_then(|prepared| {
+                        if prepared { crate::engine::bind_image(a, resources, None)?; }
+                        Ok(prepared)
+                    }) {
                         Ok(true) => {
                             self.native_acceptance_done = true;
                             puts(c"ROLE_NATIVE_ACCEPTANCE bound instance=");

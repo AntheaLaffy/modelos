@@ -20,3 +20,9 @@ pub use worker::enable_role_fpu;
 pub mod owner;
 
 pub use owner::ModelGpu;
+
+/// Image lifecycle ownership and exact resource-binding publication.
+#[cfg(feature = "kernel")]
+mod images;
+#[cfg(feature = "kernel")]
+pub use images::{Completed, Retained, bind_image};

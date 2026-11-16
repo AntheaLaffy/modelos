@@ -455,7 +455,7 @@ impl<'c> Code<'c> {
         self.step = Some(Step::new(self.id, &[prepared.node(0, &[])], &[])?);
         Ok(())
     }
-    pub(super) fn channel_metadata(&self)->(u32,u32,Option<crate::gpu::bootstrap::topology::Compute>){(self.queue,self.rm_handle,self.compute)}
+    pub(crate) fn channel_metadata(&self)->(u32,u32,Option<crate::gpu::bootstrap::topology::Compute>){(self.queue,self.rm_handle,self.compute)}
     /// Exact source model over tensor mappings qualified by their prior CE Step.
     /// The immutable Model lives in the original retained charged metadata frame.
     pub fn model(&self) -> Result<&'static dyn Model<'static>> {
@@ -534,7 +534,7 @@ impl<'c> Code<'c> {
     /// # Safety
     /// All old compiler/CPU views and accepted work have drained; retain this
     /// original frame and every refused owner through uncertainty or reset.
-    pub(super) unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,last:&mut Option<crate::gpu::device::space::Retirement>)->Result<bool>{
+    pub(crate) unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,last:&mut Option<crate::gpu::device::space::Retirement>)->Result<bool>{
         if self.device.is_some()||self.taken.is_some(){return Err(Error::State)}
         if self.step.as_ref().is_some_and(|s|s.status()!=Status::Complete){return Err(Error::State)}
         self.done=false;

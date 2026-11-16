@@ -36,3 +36,7 @@ MMU Step. Activation reads the original disk again and runs the existing Body,
 Upload, Code, Resources and Acceptance stages. Partial/uncertain owners remain
 in this same table. A pending generate may request that activation without
 losing its buffered body. Physical round-trip qualification remains pending.
+
+Acceptance returns the original fenced Binding to Engine. Engine owns its
+registry publication, retained Image collection and park/reactivation schedule;
+a prepared Image resource binding alone does not publish an Instance Ready.

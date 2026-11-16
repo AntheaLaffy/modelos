@@ -368,7 +368,7 @@ impl Body {
     /// # Safety
     /// Upload, code, model views and every original Step using these bytes are
     /// drained and will never read them again; retain refusal ownership.
-    pub(super) unsafe fn retire(&mut self)->Result<bool>{
+    pub(crate) unsafe fn retire(&mut self)->Result<bool>{
         if self.step.as_ref().is_some_and(|s|s.status()!=Status::Complete){return Err(Error::State)}
         self.step=None;
         if self.prepared!=0{
@@ -378,7 +378,7 @@ impl Body {
         super::retirement::buffer(&mut self.metadata)?;Ok(true)
     }
     /// Transfer the SAME drained reader back to its original Image owner.
-    pub(super) fn into_parts(self,next:u64)->core::result::Result<Parts,(Error,Self)>{
+    pub(crate) fn into_parts(self,next:u64)->core::result::Result<Parts,(Error,Self)>{
         if self.metadata.is_some()||self.prepared!=0||self.step.is_some(){return Err((Error::State,self))}
         let mut parts=self.parts;parts.next_step=next;Ok(parts)
     }

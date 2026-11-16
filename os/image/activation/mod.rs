@@ -417,7 +417,7 @@ impl Activation {
 
     /// Return the original fenced Body reader for a later activation. Retain the
     /// exact header/source pin and logical Instance; never reopen the device.
-    pub(super) fn return_parts(&mut self,parts:Parts)->core::result::Result<(),(Error,Parts)>{
+    pub(crate) fn return_parts(&mut self,parts:Parts)->core::result::Result<(),(Error,Parts)>{
         let state=unsafe{&mut*self.state};
         if state.phase!=Phase::Taken||state.disk.is_some()||state.instance!=Some(parts.instance)
             ||state.directory.is_none_or(|d|d.metadata().key!=parts.directory.metadata().key){return Err((Error::State,parts))}
@@ -595,6 +595,9 @@ impl Activation {
         })
     }
 
+    /// The executable-supplied model factory retained with this Image.
+    pub(crate) fn factory(&self) -> &'static dyn crate::model::Factory { self.factory }
+
     /// Canonical charged metadata identity, for accounting only.
     pub fn metadata_object(&self) -> ObjectId {
         self.metadata.object()
@@ -618,8 +621,5 @@ pub mod resources;
 
 /// Fenced coherent command storage and same-Instance native binding.
 pub mod acceptance;
-
-/// Catalogue continuation and original completed-stage retention.
-pub mod catalogue;
 
 mod retirement;
