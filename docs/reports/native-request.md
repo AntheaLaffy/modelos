@@ -519,3 +519,24 @@ transport's declared concurrency and retains one Move until every accepted
 DMA fences, including after a failed slice. Single-buffer adapters and
 ordered write/flush retain depth one. Forty-one disk CPU cases and the
 freestanding role check pass; no guest throughput number follows.
+
+
+The next physical continuation, `activation-interleave-r1`, completes both
+original varied0.6B requests exactly (128/128 IDs and text) around Instance1's
+real park and disk reactivation. Actual build isca6dc366 with the recorded
+Graph Body working changes. It adds one start, one control HTTP200, one
+completion whole-job pass and two model inferences. Totals:42 starts,
+38 control HTTP200s,21 completion whole-job passes,eleven exact0.6B executions
+and six completed8B requests. RSS peak34471813120 bytes remains under the
+original main/host budgets; kernel_memory_limit=false.
+
+This does **not** resolve the initial activation stall: POST-to-headers was
+1.75ms, but the first SSE arrived122.39s after headers. Subsequent SSE event
+gaps before park peaked39.37ms; after reactivation the first SSE arrived
+5.58ms after headers and subsequent gaps peaked4.20ms. The other native
+Instance registered but had no work_data_ready record before this job ended.
+Serial byte positions and all129 event records per response are retained;
+they are observations, not a concurrency or performance qualification.
+The changed disk/owner path and Engine-owned lifecycle now have physical
+first-use evidence; the stalled first response still needs an actual owner
+execution sample rather than attribution from the last serial line.
