@@ -472,3 +472,26 @@ The run adds one start and one boot-control HTTP200. Totals are 38 starts,
 executions and five completed 8B requests. The complete source diff, serial
 log, registers and failed request stay in the original job. No new inference
 or post-deletion numerical qualification follows from Ready metadata.
+
+
+`one-qwen-function-r2` completes both varied cases on the same clean
+`f12cec7e` canonical build after the retired-path, Program, typed-error,
+module and transport cleanup. The 0.6B output is exact: 128/128 IDs and text.
+The 8B output completes128, with14 matching IDs, prefix11 and the same first
+split66051 versus74300 as before cleanup. Comparisons are report-only.
+The original same-chunk vLLM self-control is117/128 for this8B case. No new
+logits observation follows; the old gap0.125 belongs to its earlier artifact.
+
+These add two guest starts, two boot-controlHTTP200s, two completion whole-job
+passes and two completed model requests. Totals are40 starts,36 boot-control
+HTTP200s,20 completion whole-job passes, nine exact0.6B executions across two
+cases, and six completed8B requests (one exact, five nonexact). RSS peaks are
+34477502464B and34477244416B, under the original36507222016B main and
+8589934592B host budgets; kernel_memory_limit is false. These are functional
+receipts, not performance measurements. Raw jobs retain serial/request/memory
+outputs. Graph Image metadata registration still says graph_body_pending;
+this run establishes no Flash activation/forward, snapshot, fault or peer DMA.
+
+For the scoped wait-adapter deletion, the actual CPU count is three stride
+cases plus one original Image wire-layout case. The f12cec7e commit prose
+incorrectly says five command cases; the retained raw test logs are3+1.
