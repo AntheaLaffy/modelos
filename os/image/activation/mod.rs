@@ -147,10 +147,14 @@ impl Activation {
         // catalogue names the device for whichever variant it produced, and
         // everything below opens that disk and reads its header. Which parts
         // the Image has is the Image's own question, asked after the header.
-        let (device, bytes) = match source {
-            ModelSource::Native { image } => (image.device, image.bytes),
-            ModelSource::Graph { programs, initializer, .. } => {
-                (initializer.source_device, programs.bytes)
+        // A graph Image's directory sits at the start of its initializer part,
+        // not at the start of the disk: the part is one span of a metadata
+        // disk the build published, and the descriptor names that span. A
+        // native Image owns the whole disk, so its part starts at zero.
+        let (device, bytes, part_sector) = match source {
+            ModelSource::Native { image } => (image.device, image.bytes, 0),
+            ModelSource::Graph { initializer, .. } => {
+                (initializer.device, initializer.bytes, initializer.sector)
             }
         };
         let ordinal = device.checked_sub(1).ok_or(Error::Invalid)?;
@@ -165,7 +169,11 @@ impl Activation {
             .filter(|n| *n <= u16::MAX as u32)
             .ok_or(Error::Invalid)?;
         let logical = (domain as u64) << 48;
-        if capacity == 0 || capacity > 1 << 48 || bytes > capacity {
+        if capacity == 0 || capacity > 1 << 48 || bytes == 0 {
+            return Err(Error::Invalid);
+        }
+        let part_base = part_sector.checked_mul(512).ok_or(Error::Invalid)?;
+        if part_base.checked_add(bytes).filter(|end| *end <= capacity).is_none() {
             return Err(Error::Invalid);
         }
         let range = Range {
@@ -201,7 +209,7 @@ impl Activation {
         (*self.state).disk =
             Some(DiskDevice::new(queue, u32::MAX).expect("nonzero transfer bound"));
         self.start_read(FileRange {
-            offset: 0,
+            offset: part_base,
             bytes: 4096,
         })
     }
