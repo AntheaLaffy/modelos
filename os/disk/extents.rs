@@ -123,7 +123,15 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
     }
     fn post_slice(&mut self) -> Result<Posted> {
         let read = self.active.as_ref().ok_or(Error::Invalid)?;
-        let (source, bytes, shift) = self.slice(read.source, read.remaining)?;
+        // Each refusal names its own check, so a quarantined device says
+        // which of them refused rather than only "a slice was not taken".
+        let (source, bytes, shift) = self.slice(read.source, read.remaining).map_err(|e| {
+            if !self.quarantined {
+                self.quarantined = true;
+                self.site = 5;
+            }
+            e
+        })?;
         // The command starts `shift` bytes before the requested destination,
         // so the requested byte still lands at `read.destination`.
         let destination = read.destination.checked_sub(u64::from(shift)).ok_or(Error::Invalid)?;
@@ -136,6 +144,12 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
             bytes,
         ));
         if bytes == 0 {
+            // The transport took none of the slice: its own admission
+            // refused the destination or the source span.
+            if !self.quarantined {
+                self.quarantined = true;
+                self.site = 6;
+            }
             return Err(Error::Invalid);
         }
         match self.queue.post_to(
