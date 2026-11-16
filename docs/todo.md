@@ -10,6 +10,41 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## After the 09 UTC audit on 11-16 (11:20 UTC)
+Audit `detour-2026-11-16T09.md`. The coordinator checked it against the job records and the tree (quote 320). The jobs' new SSE times give the first time account of the Rust system.
+
+1. **Activation blocks the owner and reads the disk at about 130 MB/s.** This is an architecture item, against design: "Activating a model is itself a Step of disk and DMA Ops", and one owner posts and polls every device.
+   - **Verified:** in `native-image-cycle-r4`, the 0.6B request's first token came 122.65 s after its response header, while 8B (16.39 GB) activated. Park and reactivation of 0.6B took 9.95 s, from disk.
+   - **Verified by the coordinator at 11:05:** the host reads the 8B Image file from `/workspaces` at 683 MB/s (2 GiB, 4 MiB direct reads). The guest's activation gets about 121 to 137 MB/s, so most of the loss is in the guest's disk path: request size, `QUEUE_MAX = 16` in `os/disk/virtio_blk.rs`, and staging that waits.
+   - **`codex` (A):**
+     - Activation runs as Steps the owner loop polls between other Steps, so a ready model keeps serving while another activates. Each job records the ready model's token gaps during the activation, as a record, not a gate.
+     - The disk path gets deeper queues, larger requests, and staging that overlaps the reads.
+   - **Design detail (coordinator, quotes 191 and 37):** park keeps a model's weights in pinned RAM while the RAM budget allows, the tier vLLM's sleep mode also keeps. Dropping them to disk is a policy choice under RAM pressure. Written into `docs/design.md`.
+2. **Decode carries about 4.4 ms of fixed cost per token.** This is an architecture item.
+   - **Verified:** 0.6B takes about 4.8 to 5.9 ms per token and 8B about 14.1 ms (SSE spans over 128 tokens). The C system took 1.280 ms per step at 0.6B B1.
+   - The design already records how that cost went away (`docs/design.md` "At B1 the decode step went from 2.849 to 1.280 ms"): launch plans and operand metadata in VRAM, then a single root submission with dependent execution and no wait-for-idle.
+   - **`codex`:** the one Program builder (cleanup item 6) is finished in that shape, not in today's prepare, fence and read back per round.
+   - **`flash`:** `ring::flush()` runs after every fence (`models/src/qwen3/execution/mod.rs:645`), so the 03 UTC change still writes about 225 bytes per token to COM1. The flush moves to the end of the request, or its failure, where the server releases it. The 96-byte line buffer (`mod.rs:635`) that cuts the fenced line short is fixed in the same change.
+3. **The optimization gate is narrowed** (see the cleanup list's last line and "Before any optimization").
+   - It had tied optimization to an empty cleanup list that each six-hour review refills, together with "no lane times anything".
+   - That is stricter than quote 286 and than quote 265.
+4. **NVMe peer-to-peer cannot be exercised on the frozen KVM setup.**
+   - **Checked by the coordinator from the Workspace pod:**
+     - g485's only physical NVMe (`01:00.0`) is bound to the host's `nvme` driver and holds the host's storage.
+     - The guest's NVMe and its model disks are QEMU devices backed by files.
+     - QEMU (10.0.13, legacy VFIO container) cannot map the GPU's BAR for peer DMA: `vfio_container_dma_map ... = -22`, "PCI peer-to-peer transactions on BARs are not supported". The host kernel 7.3 has `/dev/iommu`.
+   - `PeerDma` stays in the code. Activation reads disk into pinned RAM and copies with the copy engine. The design's hardware-mechanism line records this platform fact.
+5. **Small items:**
+   - `guest_start_ns` in `eval/native_request.py:54-62` is a wall-clock file mtime; cold start uses `boot.py`'s monotonic `guest_start` (`flash`).
+   - The last SHA is in `tools/retire_native_tail.py:8,18,59` (`flash`; quote 140).
+   - `flash`'s `cont.md` carries times ahead of UTC; write UTC.
+   - Of the two 0.6B cases, only `sharegpt-5-128` (48 distinct reference tokens) discriminates; `sharegpt-4-128`'s reference is token 15 repeated.
+
+Operator's words (the audit's required section: 0 / 1 / 1 / 2):
+- **Kind 2, the one-omp-one-Codex rule (301, 303, 323): kept.** He asked the same question three times, which the coordinator reads as his direction.
+- **Kind 3, the gate: narrowed** (item 3).
+- **Kind 4:** NVMe peer-to-peer is now recorded with the platform fact (item 4); the last SHA goes to `flash` (item 5).
+
 ## After the 03 UTC audit on 11-16 (05:10 UTC)
 Audit `detour-2026-11-16T03.md`, checked against the tree, the jobs and the operator's words (quote 320).
 
@@ -195,7 +230,7 @@ A to E remain partial.
     - `codex`: GPU faults, access counters and placement in the owner loop; `waits.rs` at Flash's rendezvous.
     - `flash`: GPU `busy_ns` from the device clock (`gpu/execution.rs:152`); one Step checks preemption.
 
-Optimization waits until A to E are done and this list is empty (quote 286).
+Optimization (tuning against the baselines) waits until A to E are done and the architecture items are done (quote 286: "开始优化之前必须确保架构正确, 代码干净, 清理掉不用的"). Renames and README passes ride along with real changes and do not hold it. Behaviour in time that the design states (activation as a Step while other models serve; one root submission per decode step) is architecture, not optimization. Reading timestamps that jobs already record is not a speed test (quote 265: "速度先不测试").
 
 ## Code and documents in open-source form (07:50 UTC on 11-15, quote 310)
 The operator: "代吗文档都需要按照高价值开源项目整理". Code and documents are organized the way a high-value open-source project organizes them: a reader finds what the project is, its status, how to build and test it, and where each piece lives, from the root README in a few minutes; every directory says what it is; no link points at a moved or deleted file. The design, paper, story and benchmark settings stay as they are (quote 300); only how they are presented and found changes.
@@ -278,7 +313,7 @@ The operator: "你去直接停下来所有的. 把 c 直接删除到 tmp 里面.
 The operator asked: "代码和功能咋样了? 要不要清理? review 了设计混乱程度和 match 吗". Then: "我们是不是有定时跑的任务? 也要审查软件架构和代码质量? 开始优化之前必须确保架构正确, 代码干净, 清理掉不用的".
 
 So:
-1. **Optimization starts only when** the architecture review reports every design piece done, and its cleanup list is empty. Until then no lane tunes or times anything; the function smoke keeps running.
+1. **Optimization starts only when** the architecture review reports every design piece done and its architecture items done (narrowed after the 09 UTC audit on 11-16; quote 288: a rule that is not his is relaxed when it blocks). No lane tunes against the baselines before then. Reading recorded times, and fixing behaviour in time that departs from the design, are allowed now.
 2. **A review of the software architecture and code quality runs every six hours.** It runs at 00:41, 06:41, 12:41 and 18:41 UTC, from `/workspaces/.agent-state/lanes/REVIEW/review-loop.sh`: a fresh `claude -p` with the Agent tool disallowed, beside the detour audit, whose prompt stays fixed (quote 219). It writes `REVIEW/review-<UTC hour>.md` with four parts: design match per piece and per mechanism, duplication and dead code, layout and coupling, and a cleanup list per owning lane. The first one ran at about 21:10 UTC on 11-14. The coordinator checks each review, and moves its cleanup steps into the lanes' lists here.
 3. **Cleanup is landing work, now.** Each lane deletes the old C that its Rust has replaced, starting with the largest. Owner loops: `flash` (B) folds the C loops into `os/engine`, and `codex` moves the native Qwen path onto it, then both delete the C loops. Capture paths: `codex` keeps one. Code nothing calls is deleted by whoever owns it. Git keeps history; raw data stays.
 
