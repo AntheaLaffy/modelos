@@ -272,18 +272,22 @@ impl GraphBody {
             if arena.bytes == 0 {
                 continue;
             }
-            // Page aligned, as the native body's backing is: the same
-            // mappings serve a GPU later, and a 4K leaf is the minimum.
+            // A class arena is mapped for the GPU, so its backing must let
+            // the page tables take 2 MiB leaves: `PageTables::map` takes
+            // large leaves only when the VA AND the physical base are both
+            // 2 MiB aligned, and otherwise falls back to 4 KiB leaves -
+            // 1.5 GiB needs about 770 leaf tables, which is `Capacity`.
             // The extent is what the object must be, and `Move` checks the
             // transfer against the OBJECT's bytes, so the rounding must be
             // in the size, not only in the alignment request.
+            const LARGE: u64 = 2 << 20;
             let bytes = arena
                 .bytes
-                .checked_add(4095)
-                .map(|n| n & !4095)
+                .checked_add(LARGE - 1)
+                .map(|n| n & !(LARGE - 1))
                 .ok_or(Error::Capacity)?;
             arena.bytes = bytes;
-            arena.buffer = Some(RamBuffer::allocate(4, bytes, 4096).map_err(|_| Error::Capacity)?);
+            arena.buffer = Some(RamBuffer::allocate(4, bytes, LARGE).map_err(|_| Error::Capacity)?);
         }
         // One `Read` per load: every one is either posted to a device or
         // written here.

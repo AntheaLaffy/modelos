@@ -952,6 +952,13 @@ impl Owner {
                     envelope::role_hex(o_tier);
                     puts(c" physical=");
                     envelope::role_hex(o_address);
+                    let(used,free)=crate::platform::objects::with_memory(|m| m.occupancy());
+                    puts(c" objects=");
+                    envelope::role_hex(used as u64);
+                    puts(c" slots_free=");
+                    envelope::role_hex(free as u64);
+                    puts(c" slots=");
+                    envelope::role_hex(crate::platform::objects::OBJECTS as u64);
                     if let Ok(managed) = space.managed() {
                         puts(c" managed_at=");
                         envelope::role_hex(managed.address);

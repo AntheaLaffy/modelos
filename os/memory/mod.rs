@@ -465,6 +465,20 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         }
         Ok(self.pools[tier as usize].stats_aligned(alignment).1)
     }
+    /// How many slots hold an object and how many are still free. A
+    /// `Capacity` from an allocation names which of the two ran out only if
+    /// the caller can see both numbers.
+    pub fn occupancy(&self) -> (usize, usize) {
+        self.entries
+            .iter()
+            .fold((0, 0), |(used, free), e| {
+                if e.object.is_some() {
+                    (used + 1, free)
+                } else {
+                    (used, free + 1)
+                }
+            })
+    }
     fn index(&self, id: ObjectId) -> Result<usize> {
         let at = id.slot as usize;
         if id.namespace != self.namespace
