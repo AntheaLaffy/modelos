@@ -154,8 +154,9 @@ impl<'a, 'image> Compiled<'a, 'image> {
         )
     }
     /// # Safety
-    /// The owner has published descriptor/push bytes to these exact mappings,
-    /// with a real upload fence or correctly attributed coherent CPU aliases.
+    /// The owner has published push bytes and producer sources at their exact
+    /// coherent aliases. Descriptors/operands are initialized before their
+    /// first reader, by an existing fence or this Program's explicit CE/acquire.
     /// signal_cpu is this signal's actual coherent CPU alias. All input/output,
     /// local pool and metadata objects stay mapped/initialized through release.
     /// No writer or teardown may run until the owning Step drains or actual

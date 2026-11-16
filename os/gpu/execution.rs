@@ -26,9 +26,10 @@ pub struct Submission<'a> {
 }
 impl<'a> Submission<'a> {
     /// # Safety
-    /// Program/QMD/constants are initialized and represented by these live
-    /// mappings in this Channel's address space. Each data input is initialized
-    /// before its first reader. Cooperating CPU/CE writers may run only through
+    /// Commands and producer sources are initialized at their real CPU/device
+    /// aliases and represented by these live mappings in this Channel's space.
+    /// QMD/constants and data inputs are initialized before their first reader,
+    /// either before post or by the Program's explicit producer dependencies. Cooperating CPU/CE writers may run only through
     /// the Program's explicit SYS release/acquire dependencies. Their producer
     /// Ops and success results belong to the SAME enclosing Step; an ordering
     /// flag is neither a producer-success receipt nor an Op completion.
