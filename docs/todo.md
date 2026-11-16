@@ -10,16 +10,16 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
-## Best against current (quote 179, restored 16:56 UTC on 11-16)
+## Best against current (quote 179, restored 16:56 UTC on 11-16, updated 17:43)
 Standing direction: "One table records the best number each capability has ever reached against its current value, reviewed hourly, report-only." The table had stayed in `docs/tmp/capabilities.md` with C-era values since 11-15 (15 UTC audit, kind 4). The coordinator now keeps it here and updates it with each hourly report. The C-era column is the deleted C system's best (`docs/osdi/single-model-floor.md`, `docs/osdi/plan.md`). The Rust column is the current system's diagnostic job records. Each row is one of the ten numbers.
 
 | # | Number | Best ever (C system) | Now (Rust, diagnostic) | Missing piece |
 |---|---|---|---|---|
 | 1 | Models per GPU at the same SLO | simulation only: 1.00x at 500 ms SLO; 0.6B 1.47x at 100 ms | not run | A (interleaving seen once, `nvme-overlap-*-r4`), D, E, traces |
-| 2 | Cold start to first token | 6.83 s (paper 7.00 s); SGLang 58.67 s, CRIU 28.54 s | 0.6B 47.4 to 47.8 s, of which 44.9 s is tokenizer init | the guest heap and tokenizer |
+| 2 | Cold start to first token | 6.83 s (paper 7.00 s); SGLang 58.67 s, CRIU 28.54 s | 0.6B **4.16 s** (`timing-06b-r9`, one request, exact; tokenizer bind 0.283 s after `f52ee707`); was 47.4 to 47.8 s | — |
 | 3 | Activation to ready | 0.30 s; vLLM sleep 1.57 s | 0.69 s from RAM; 8B from disk 3.4 s with upload and code | — |
 | 4 | Qwen3-0.6B SLO goodput | level with vLLM at 192 req/s (q1: 1.0/1.0/0.972 against 0.939); B128 0.935x vLLM | B1 only: median 1.77 to 2.72 ms per token, against SGLang's 1.274 ms step | D, open loop |
-| 5 | Qwen3-8B first token and time per token, B1 and B16 | B1 r12 withdrawn; SGLang 17.3 ms first token, 9.84 ms per token | B1: 17.8 ms first token; median 11.1 to 12.0 ms per token; B16 not run | D for B16; the Graph zero-fill stall |
+| 5 | Qwen3-8B first token and time per token, B1 and B16 | B1 r12 withdrawn; SGLang 17.3 ms first token, 9.84 ms per token | B1: 17.8 ms first token; median 11.1 to 12.0 ms per token; first decode device interval 10.68 ms, prefill 15.25 ms (`activation-discovery-8b-r2`); B16 cohort started (`d-native-8b-cohort-r1`) | D for B16; the Graph zero-fill stall (fix `38ebd483`, not yet seen in a run) |
 | 6 | Flash first token and throughput | 681.67 ms first token (0.27x Strata's 186.47); four clients 89.9 tok/s (0.65x Strata's 139 to 140) | no GPU run | B |
 | 7 | Models together beyond VRAM | Flash 46.9 to 64.3 tok/s against Strata plus vLLM 27.8 to 38.7 | not run | B, A |
 | 8 | Agent traces with prefix cache and disk offload | no recorded number | prefix cache load and store not wired | C |
