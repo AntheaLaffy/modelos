@@ -229,6 +229,7 @@ impl VirtioBlockQueue {
 }
 
 impl BlockQueue for VirtioBlockQueue {
+    fn site(&self) -> u8 { self.site }
     fn max_in_flight(&self) -> usize {
         self.slots
     }
@@ -345,6 +346,69 @@ impl BlockQueue for VirtioBlockQueue {
     }
 }
 
+/// All the negotiated queues of one read-only Image namespace. Each chain
+/// keeps its own destination pinned; completion order across queues is free.
+/// The enclosing DiskDevice still publishes only the fully drained Move.
+struct ReadQueues<'a> {
+    queues: &'a mut [VirtioBlockQueue],
+    post: usize,
+    poll: usize,
+}
+impl<'a> ReadQueues<'a> {
+    fn new(queues: &'a mut [VirtioBlockQueue]) -> Result<Self> {
+        let Some(first) = queues.first() else { return Err(Error::Invalid); };
+        let bytes = first.bytes();
+        if queues.iter().any(|q| q.bytes() != bytes || q.writable || q.max_in_flight() == 0)
+            || queues.iter().try_fold(0usize, |n,q| n.checked_add(q.max_in_flight())).is_none() {
+            return Err(Error::Invalid);
+        }
+        Ok(Self { queues, post: 0, poll: 0 })
+    }
+}
+impl BlockQueue for ReadQueues<'_> {
+    fn site(&self) -> u8 { self.queues.iter().map(BlockQueue::site).find(|s| *s != 0).unwrap_or(0) }
+    fn max_in_flight(&self) -> usize { self.queues.iter().map(BlockQueue::max_in_flight).sum() }
+    fn validate(&self, source:u64, bytes:u64) -> Result<()> {
+        for q in self.queues.iter() { q.validate(source,bytes)?; } Ok(())
+    }
+    fn max_bytes(&self, source:u64, destination:u64, bytes:u32) -> u32 {
+        self.queues.iter().map(|q| q.max_bytes(source,destination,bytes)).min().unwrap_or(0)
+    }
+    fn post(&mut self, source:u64, destination:u64, bytes:u32) -> Result<Posted> {
+        if self.queues.iter().any(VirtioBlockQueue::uncertain) { return Err(Error::Quarantined); }
+        for _ in 0..self.queues.len() {
+            let index = self.post;
+            self.post = (index+1) % self.queues.len();
+            match self.queues[index].post(source,destination,bytes)? {
+                Posted::Accepted => return Ok(Posted::Accepted),
+                Posted::Busy => {}
+            }
+        }
+        Ok(Posted::Busy)
+    }
+    fn poll(&mut self) -> Result<Option<Result<()>>> {
+        if self.queues.iter().any(VirtioBlockQueue::uncertain) { return Err(Error::Quarantined); }
+        for _ in 0..self.queues.len() {
+            let index = self.poll;
+            self.poll = (index+1) % self.queues.len();
+            let result = self.queues[index].poll()?;
+            // A foreign head is not a fenced request on this or another ring.
+            if self.queues[index].uncertain() { return Err(Error::Quarantined); }
+            if result.is_some() { return Ok(result); }
+        }
+        Ok(None)
+    }
+}
+
+/// VIRTIO_BLK_F_MQ: device configuration's num_queues is at byte34, as in
+/// the original virtio-blk config layout. Without MQ only queue0 is usable.
+const FEATURE_MQ: u32 = 1 << 12;
+fn negotiated_queues(features:u32, config:u16, common:u16) -> Result<usize> {
+    let count = if features & FEATURE_MQ != 0 { config } else { 1 };
+    if count == 0 || count > common { return Err(Error::Invalid); }
+    Ok(count as usize)
+}
+
 /// The features the device offered, so a cleared `FEATURES_OK` is read rather
 /// than guessed.
 ///
@@ -408,12 +472,13 @@ pub const FEATURE_FLUSH: u32 = 1 << 9;
 /// One model's Image disk: a virtio-blk function and its queue.
 ///
 /// Each model has exactly one Image on its own disk, so this is that disk's
-/// device, its queue, and the two RAM buffers the queue reads and writes
-/// through.
+/// device and all negotiated queues, with three retained RAM Objects for
+/// their rings, header/status slots and stationary queue records.
 pub struct ModelDisk {
     /// The mapped device windows, as `pci` found and mapped them.
     pub device: virtio::Device,
-    queue: VirtioBlockQueue,
+    queue: ReadQueues<'static>,
+    records: crate::platform::objects::RamBuffer,
     ring: crate::platform::objects::RamBuffer,
     staging: crate::platform::objects::RamBuffer,
 }
@@ -421,7 +486,7 @@ pub struct ModelDisk {
 #[cfg(feature = "kernel")]
 impl ModelDisk {
     /// Find the virtio-blk function at `index` (in PCI enumeration order),
-    /// reset it, take its one queue, and read the capacity it declares.
+    /// reset it, bind every negotiated queue, and read its declared capacity.
     ///
     /// # Safety
     /// Once, on the boot core, before any other device is claimed. The RAM
@@ -451,7 +516,7 @@ impl ModelDisk {
             return Err(-95);
         }
         // Accept exactly what the device offers out of what this driver uses:
-        // nothing in the low word (a read-only model disk needs no flush and
+        // MQ in the low word (a read-only model disk needs no flush and
         // no negotiated geometry), and `VIRTIO_F_VERSION_1` in the high one,
         // which a modern PCI function requires and a transitional one also
         // offers. Accepting a bit the device did not offer is what makes a
@@ -459,40 +524,29 @@ impl ModelDisk {
         let offered_low = virtio::device_features(&device, 0);
         let offered_high = virtio::device_features(&device, 1);
         report_features(index, offered_low, offered_high);
-        virtio::set_driver_features(&device, 0, 0);
+        virtio::set_driver_features(&device, 0, offered_low & FEATURE_MQ);
         virtio::set_driver_features(&device, 1, offered_high & VERSION_1);
         virtio::features_ok(&device).map_err(|code| {
             report_stage(index, "features", code);
             code
         })?;
-        if virtio::queue_count(&device) < 1 {
-            report_stage(index, "no_queue", -19);
-            return Err(-19);
+        let mut queue_config = [0u8; 2];
+        if offered_low & FEATURE_MQ != 0 {
+            virtio::read_config(&device, 34, &mut queue_config)?;
         }
-        // One queue's rings, and one slot per request's header and status.
-        let ring_bytes = virtio::Queue::ring_bytes(QUEUE_MAX as u16) as u64;
-        let ring =
-            crate::platform::objects::RamBuffer::allocate(4, ring_bytes, 4096).map_err(|_| {
-                report_stage(index, "ring_object", -12);
-                -12
-            })?;
-        let staging_bytes = (slots * SLOT_BYTES) as u64;
-        let staging = crate::platform::objects::RamBuffer::allocate(4, staging_bytes, 4096)
-            .map_err(|_| {
-                report_stage(index, "staging_object", -12);
-                -12
-            })?;
-        let mut queue = virtio::Queue::empty();
-        virtio::bind_queue(&device, 0, QUEUE_MAX as u16, &ring, &mut queue).map_err(|code| {
-            report_stage(index, "queue", code);
-            code
-        })?;
-        virtio::driver_ok(&mut device);
-        // Only complete initialized queue ownership permits actual DMA.
-        crate::pci::command(bdf, 6, 0);
-        if crate::pci::config_read(bdf, 4) & 7 != 6 {
-            return Err(-5);
-        }
+        let count = negotiated_queues(offered_low, u16::from_le_bytes(queue_config), virtio::queue_count(&device))
+            .map_err(|_| -22)?;
+        // Three Objects cover every queue: disjoint ring extents, header/status
+        // slots, and stationary queue records. Payload DMA never uses scratch.
+        let ring_stride = (virtio::Queue::ring_bytes(QUEUE_MAX as u16) as u64 + 4095) & !4095;
+        let staging_stride = (slots * SLOT_BYTES) as u64;
+        let records = crate::platform::objects::RamBuffer::allocate(4,
+            (count as u64).checked_mul(core::mem::size_of::<VirtioBlockQueue>() as u64).ok_or(-12)?, 4096)
+            .map_err(|_| -12)?;
+        let ring = crate::platform::objects::RamBuffer::allocate(4,
+            ring_stride.checked_mul(count as u64).ok_or(-12)?, 4096).map_err(|_| -12)?;
+        let staging = crate::platform::objects::RamBuffer::allocate(4,
+            staging_stride.checked_mul(count as u64).ok_or(-12)?, 4096).map_err(|_| -12)?;
         // The capacity the device declares, in 512-byte sectors.
         let mut capacity = [0u8; 8];
         virtio::read_config(&device, 0, &mut capacity).map_err(|code| {
@@ -504,48 +558,41 @@ impl ModelDisk {
         if bytes == 0 {
             return Err(-19);
         }
-        let slots = slots.min(queue.num as usize / CHAIN);
-        let reader = VirtioBlockQueue::new(
-            queue,
-            Staging {
-                cpu: staging.pointer(),
-                bus: staging.physical().address,
-            },
-            slots,
-            bytes,
-            512,
-            false,
-        )
-        .map_err(|code| {
-            report_stage(index, "reader", -22);
-            let _ = code;
-            -22
-        })?;
-        Ok(Self {
-            device,
-            queue: reader,
-            ring,
-            staging,
-        })
-    }
-    /// The reader, for a boot that moves a segment off this disk.
-    pub fn reader(&mut self) -> &mut VirtioBlockQueue {
-        &mut self.queue
+        let pointers = records.pointer().cast::<VirtioBlockQueue>();
+        for index in 0..count {
+            let mut queue = virtio::Queue::empty();
+            virtio::bind_queue_at(&device, index as u16, QUEUE_MAX as u16,
+                &ring, index as u64 * ring_stride, &mut queue)?;
+            let actual_slots = slots.min(queue.num as usize / CHAIN);
+            let offset = index as u64 * staging_stride;
+            let reader = VirtioBlockQueue::new(queue, Staging {
+                cpu: staging.pointer().add(offset as usize),
+                bus: staging.physical().address + offset,
+            }, actual_slots, bytes, 512, false).map_err(|_| -22)?;
+            pointers.add(index).write(reader);
+        }
+        let queue = ReadQueues::new(core::slice::from_raw_parts_mut(pointers,count)).map_err(|_| -22)?;
+        // No request can be posted until every negotiated queue is initialized.
+        virtio::driver_ok(&mut device);
+        crate::pci::command(bdf, 6, 0);
+        if crate::pci::config_read(bdf, 4) & 7 != 6 { return Err(-5); }
+        crate::log::write_str(c"ROLE_MODEL_DISK queues=".as_ptr().cast());
+        crate::log::role_hex(count as u64);
+        crate::log::write_str(c" capacity=".as_ptr().cast());
+        crate::log::role_hex(queue.max_in_flight() as u64);
+        crate::log::write_str(c" request_bytes=".as_ptr().cast());
+        crate::log::role_hex(REQUEST_BYTES as u64);
+        crate::log::write_str(c"; direct_payload_dma\n".as_ptr().cast());
+        Ok(Self { device, queue, records, ring, staging })
     }
     /// The namespace's length in bytes, as the device declared it.
-    pub fn bytes(&self) -> u64 {
-        self.queue.bytes()
+    pub fn bytes(&self) -> u64 { self.queue.queues[0].bytes() }
+    /// The three retained Objects for all rings, status slots and queue records.
+    pub fn held(&self) -> (&crate::platform::objects::RamBuffer,
+        &crate::platform::objects::RamBuffer, &crate::platform::objects::RamBuffer) {
+        (&self.ring, &self.staging, &self.records)
     }
-    /// The blocks and staging this disk keeps live, so a boot can report that
-    /// its objects are held.
-    pub fn held(
-        &self,
-    ) -> (
-        &crate::platform::objects::RamBuffer,
-        &crate::platform::objects::RamBuffer,
-    ) {
-        (&self.ring, &self.staging)
-    }
+
 }
 
 /// Every virtio-blk function, in PCI enumeration order, which is the order
@@ -639,6 +686,7 @@ mod tests;
 // Writes remain refused by the read-only BlockQueue defaults.
 #[cfg(feature = "kernel")]
 impl BlockQueue for ModelDisk {
+    fn site(&self) -> u8 { self.queue.site() }
     fn max_in_flight(&self) -> usize { self.queue.max_in_flight() }
     fn validate(&self, source: u64, bytes: u64) -> Result<()> {
         self.queue.validate(source, bytes)

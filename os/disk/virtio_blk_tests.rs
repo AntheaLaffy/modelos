@@ -276,3 +276,53 @@ fn physical_requests_are_bounded_without_splitting_the_logical_namespace() {
     assert_eq!(queue.validate(0, 32 << 20), Ok(()));
     assert_eq!(queue.max_bytes(0, 0x100000, 32 << 20), 4 << 20);
 }
+
+#[test]
+fn negotiated_read_queues_fill_all_rings_and_drain_out_of_order() {
+    assert_eq!(negotiated_queues(0, 8, 8), Ok(1));
+    assert_eq!(negotiated_queues(FEATURE_MQ, 8, 8), Ok(8));
+    assert_eq!(negotiated_queues(FEATURE_MQ, 0, 8), Err(Error::Invalid));
+    assert_eq!(negotiated_queues(FEATURE_MQ, 9, 8), Err(Error::Invalid));
+    let (mut a, mut b) = (Wire::new(), Wire::new());
+    let mut queues = [disk(&mut a,8,512,false),disk(&mut b,8,512,false)];
+    let mut reader = ReadQueues::new(&mut queues).unwrap();
+    assert_eq!(reader.max_in_flight(),4);
+    for i in 0..4 {
+        assert_eq!(reader.post(0x1000+i*512,0x10000+i*512,512),Ok(Posted::Accepted));
+    }
+    assert_eq!(reader.post(0x2000,0x20000,512),Ok(Posted::Busy));
+    // Queue1 completes its second command first. These are the exact final
+    // RAM addresses in each wire descriptor, without a payload scratch copy.
+    unsafe {
+        for (q,wire) in [(0,&mut a),(1,&mut b)] {
+            for slot in 0..2 {
+                let data = wire.base().add((slot*CHAIN+1)*16);
+                assert_eq!(core::ptr::read_unaligned(data.cast::<u64>()),0x10000+(slot*2+q) as u64*512);
+            }
+        }
+        complete(&reader.queues[1].queue,3,STATUS_OK,b.staging());
+        complete(&reader.queues[0].queue,0,1,a.staging());
+        complete(&reader.queues[1].queue,0,STATUS_OK,b.staging());
+        complete(&reader.queues[0].queue,3,STATUS_OK,a.staging());
+    }
+    let mut success=0;let mut failure=0;
+    for _ in 0..4 {
+        match reader.poll().unwrap().unwrap() { Ok(())=>success+=1,Err(Error::Engine)=>failure+=1,r=>panic!("{r:?}") }
+    }
+    assert_eq!((success,failure),(3,1));
+    assert_eq!(reader.poll(),Ok(None));
+    assert_eq!(reader.post(0x2000,0x20000,512),Ok(Posted::Accepted));
+}
+
+#[test]
+fn foreign_head_in_any_ring_retains_every_accepted_destination() {
+    let (mut a,mut b)=(Wire::new(),Wire::new());
+    let mut queues=[disk(&mut a,8,512,false),disk(&mut b,8,512,false)];
+    let mut reader=ReadQueues::new(&mut queues).unwrap();
+    assert_eq!(reader.post(0,0x10000,512),Ok(Posted::Accepted));
+    unsafe { complete(&reader.queues[1].queue,0,STATUS_OK,b.staging()); }
+    assert_eq!(reader.poll(),Err(Error::Quarantined));
+    assert_eq!(reader.post(512,0x20000,512),Err(Error::Quarantined));
+    assert!(reader.queues[0].live[0].is_some());
+    assert_eq!(reader.site(),2);
+}

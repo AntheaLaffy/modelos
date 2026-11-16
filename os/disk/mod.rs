@@ -212,8 +212,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
         }
         // Each pass drains/posts at most the device's declared command
         // capacity. Never wait inside this pass for a completion to arrive.
-        let depth = if self.active.as_ref().unwrap().write { 1 }
-            else { self.queue.max_in_flight() };
+        let depth = self.queue.max_in_flight();
         for _ in 0..depth {
             if self.flight == 0 { break; }
             match self.queue.poll() {
@@ -376,13 +375,22 @@ mod pipeline_tests {
     extern crate std;
     use super::*;
     use std::{collections::VecDeque, vec::Vec};
-    struct Ring { posted: Vec<(u64,u64,u32)>, ready: VecDeque<Result<()>>, live: usize }
+    struct Ring { posted: Vec<(u64,u64,u32)>, ready: VecDeque<Result<()>>, live: usize, flushes:usize }
     impl BlockQueue for Ring {
         fn max_in_flight(&self) -> usize { 3 }
         fn post(&mut self, source:u64, destination:u64, bytes:u32)->Result<Posted> {
             if self.live == 3 { return Ok(Posted::Busy); }
             self.posted.push((source,destination,bytes)); self.live += 1;
             Ok(Posted::Accepted)
+        }
+        fn validate_write(&self, _:u64, _:u64) -> Result<()> { Ok(()) }
+        fn max_write_bytes(&self, _:u64, _:u64, bytes:u32) -> u32 { bytes }
+        fn post_write(&mut self, source:u64,destination:u64,bytes:u32)->Result<Posted> {
+            self.post(source,destination,bytes)
+        }
+        fn post_flush(&mut self)->Result<Posted> {
+            assert_eq!(self.live,0,"flush cannot precede outstanding data");
+            self.live=1;self.flushes+=1;Ok(Posted::Accepted)
         }
         fn poll(&mut self)->Result<Option<Result<()>>> {
             Ok(self.ready.pop_front().map(|result| { self.live -= 1; result }))
@@ -396,7 +404,7 @@ mod pipeline_tests {
         memory.add_range(Tier::Ram,Range{address:4096,bytes:2048}).unwrap();
         let id=memory.allocate(Kind::Expert,Tier::Disk,2048,1).unwrap();
         let plan=memory.begin_move(id,Tier::Ram,1).unwrap();
-        let mut device=DiskDevice::new(Ring{posted:Vec::new(),ready:VecDeque::new(),live:0},512).unwrap();
+        let mut device=DiskDevice::new(Ring{posted:Vec::new(),ready:VecDeque::new(),live:0,flushes:0},512).unwrap();
         let ticket=Ticket{step:42,op:0};
         assert_eq!(device.post(ticket,&Op::Move{plan:&plan},&[]),Ok(Posted::Accepted));
         assert_eq!(device.poll(),Ok(None));
@@ -420,4 +428,39 @@ mod pipeline_tests {
         memory.abort_move(plan).unwrap();
         assert!(memory.pin(id).is_ok());
     }
+    #[test]
+    fn cache_writes_fill_the_ring_then_wait_for_data_and_queued_flush() {
+        use crate::memory::{Kind,ObjectMemory,Range};
+        let mut memory=ObjectMemory::<4,4>::new(42);
+        memory.add_range(Tier::Ram,Range{address:4096,bytes:2048}).unwrap();
+        memory.add_range(Tier::Disk,Range{address:5120,bytes:2048}).unwrap();
+        let id=memory.allocate(Kind::Expert,Tier::Ram,2048,1).unwrap();
+        let plan=memory.begin_move(id,Tier::Disk,1).unwrap();
+        let mut device=DiskDevice::new(Ring{posted:Vec::new(),ready:VecDeque::new(),live:0,flushes:0},512).unwrap();
+        let ticket=Ticket{step:43,op:0};
+        assert_eq!(device.post(ticket,&Op::Move{plan:&plan},&[]),Ok(Posted::Accepted));
+        assert_eq!(device.poll(),Ok(None));
+        assert_eq!(device.queue.live,3);
+        assert_eq!(device.queue.posted,[(4096,5120,512),(4608,5632,512),(5120,6144,512)]);
+        device.queue.ready.push_back(Ok(()));
+        assert_eq!(device.poll(),Ok(None));
+        assert_eq!(device.queue.live,3);
+        assert_eq!(device.queue.posted[3],(5632,6656,512));
+        for _ in 0..2 { device.queue.ready.push_back(Ok(())); }
+        assert_eq!(device.poll(),Ok(None));
+        assert_eq!(device.queue.flushes,0);
+        assert_eq!(memory.pin(id).unwrap_err(),crate::memory::Error::Busy);
+        device.queue.ready.push_back(Ok(()));
+        assert_eq!(device.poll(),Ok(None));
+        assert_eq!(device.queue.flushes,1);
+        assert_eq!(device.queue.live,1);
+        assert_eq!(memory.pin(id).unwrap_err(),crate::memory::Error::Busy);
+        device.queue.ready.push_back(Ok(()));
+        let completion=device.poll().unwrap().unwrap();
+        assert_eq!(completion.ticket,ticket);assert_eq!(completion.result,Ok(()));
+        assert_eq!(memory.get(id).unwrap().location.tier,Tier::Ram);
+        memory.commit_move(plan).unwrap();
+        assert_eq!(memory.get(id).unwrap().location.tier,Tier::Disk);
+    }
+
 }

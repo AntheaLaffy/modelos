@@ -2,11 +2,15 @@
 
 DiskDevice executes the existing Step Move through one Rust BlockQueue.
 Each owner pass posts and drains only the transport's declared command
-capacity, without waiting for DMA. Virtio negotiates up to 128 descriptors
-(42 three-descriptor reads), with physical slices capped at 4 MiB. Single
-scratch-buffer adapters retain depth one. All accepted reads drain before
+capacity, without waiting for DMA. Virtio binds every queue advertised by the negotiated MQ feature. Each
+negotiates up to 128 descriptors (42 three-descriptor reads), with physical
+slices capped at 4 MiB. Queue records, rings and header/status slots occupy
+three charged Objects per disk; payload DMA goes directly to final pinned RAM.
+The unused generic scratch adapter retains depth one; it is not the Native
+activation data path. All accepted reads drain before
 one Move completion, including when an earlier command failed. Writes retain
-their ordered data-then-flush path.
+their ordered data-then-flush path, filling the same admitted command capacity
+before waiting for all data and then the queued durability fence.
 
 ObjectMove retains the non-Copy ObjectMemory plan; data and queued flush must
 finish before it publishes the destination. Unknown completion retains all
@@ -72,5 +76,5 @@ Test the disk lib subset and virtio fixtures via `os/Cargo.toml` and the canonic
 Cargo target; physical boot and DMA use the unified `modelos test boot`.
 
 The model-disk virtio block adapter borrows the shared `pci::virtio` transport;
-its sixteen-entry controller budget stays local to the block adapter. Feature,
+its per-queue descriptor budget stays local to the block adapter. Feature,
 ring and notification mechanism is not duplicated under Disk.

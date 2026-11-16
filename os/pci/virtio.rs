@@ -493,17 +493,30 @@ pub unsafe fn bind_queue(
     ring: &objects::RamBuffer,
     queue: &mut Queue,
 ) -> Result<u16, i32> {
+    bind_queue_at(device, index, maximum_entries, ring, 0, queue)
+}
+
+/// Bind one split ring in a disjoint region of the caller's charged Object.
+/// # Safety
+/// As for `bind_queue`; every live ring has a distinct, aligned extent and
+/// the whole Object stays pinned through device drainage or reset.
+pub unsafe fn bind_queue_at(
+    device: &Device, index: u16, maximum_entries: u16,
+    ring: &objects::RamBuffer, offset: u64, queue: &mut Queue,
+) -> Result<u16, i32> {
     registers::write16(device.common, common::QUEUE_SELECT, index);
     let offered = registers::read16(device.common, common::QUEUE_SIZE);
     if offered == 0 {
         return Err(-19);
     }
     let num = offered.min(maximum_entries);
-    if num < 2 || (ring.physical().bytes as u128) < Queue::ring_bytes(num) as u128 {
+    if num < 2 || offset & 4095 != 0 || offset.checked_add(Queue::ring_bytes(num) as u64)
+        .is_none_or(|end| end > ring.physical().bytes) {
         return Err(-22);
     }
-    let base = ring.physical().address;
-    queue.bind(num, ring.pointer(), base);
+    let base = ring.physical().address.checked_add(offset).ok_or(-22)?;
+    let pointer = ring.pointer().add(usize::try_from(offset).map_err(|_| -22)?);
+    queue.bind(num, pointer, base);
     queue.queue_index = index;
     queue.notify_multiplier = device.notify_multiplier;
     queue.notify = device.notify;
@@ -511,7 +524,7 @@ pub unsafe fn bind_queue(
     queue.notify_off = offset;
     // The ring object is one allocation, so each ring's device address is
     // its CPU offset from the object's start plus the object's base.
-    let at = |ring_at: *mut u8| base + (ring_at as usize - ring.pointer() as usize) as u64;
+    let at = |ring_at: *mut u8| base + (ring_at as usize - pointer as usize) as u64;
     let desc = at(queue.desc);
     let avail = at(queue.avail);
     let used = at(queue.used);
