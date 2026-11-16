@@ -114,8 +114,17 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     fn mixed(&self) -> bool {
         self.native().mixed()
     }
-    fn prepare(&mut self, p: Phase, b: &'a [Work], s: u64) -> Result<Node<'static>> {
-        self.native_mut().prepare(p, b, s)
+    fn prepare(
+        &mut self,
+        p: Phase,
+        b: &'a [Work],
+        s: u64,
+        nodes: &mut [Node<'static>],
+    ) -> Result<usize> {
+        // A native round is one dispatch; it is one node.
+        let node = self.native_mut().prepare(p, b, s)?;
+        *nodes.first_mut().ok_or(Error::Capacity)? = node;
+        Ok(1)
     }
     fn retire(&mut self, s: &dyn runtime::DrainedStep, o: &mut [u32], p: bool) -> Result<()> {
         self.native_mut().retire(s, o, p)

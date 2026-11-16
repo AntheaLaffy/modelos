@@ -110,8 +110,17 @@ pub trait Runtime<'a> {
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()>;
     /// Whether this model can compose mixed prefill/decode work.
     fn mixed(&self) -> bool;
-    /// Prepare one complete original Program for immutable retained Work.
-    fn prepare(&mut self, phase: Phase, batch: &'a [Work], serial: u64) -> Result<Node<'static>>;
+    /// Prepare this round's complete original Programs for immutable
+    /// retained Work, into the caller's buffer, and return how many nodes it
+    /// filled. A native round is one node; a graph round is every Op its
+    /// stages emit. The buffer is sized from the model's own `staging`.
+    fn prepare(
+        &mut self,
+        phase: Phase,
+        batch: &'a [Work],
+        serial: u64,
+        nodes: &mut [Node<'static>],
+    ) -> Result<usize>;
     /// Complete readback and Commit, or abort after real Step drainage.
     fn retire(&mut self, step: &dyn DrainedStep, out: &mut [u32], publish: bool) -> Result<()>;
     /// # Safety
@@ -199,8 +208,14 @@ impl<'a> Native<'a> {
     pub(crate) fn mixed(&self) -> bool {
         self.port.mixed()
     }
-    pub(crate) fn prepare(&mut self, p: Phase, b: &'a [Work], s: u64) -> Result<Node<'static>> {
-        self.port.prepare(p, b, s)
+    pub(crate) fn prepare(
+        &mut self,
+        p: Phase,
+        b: &'a [Work],
+        s: u64,
+        nodes: &mut [Node<'static>],
+    ) -> Result<usize> {
+        self.port.prepare(p, b, s, nodes)
     }
     pub(crate) fn retire(&mut self, s: &dyn DrainedStep, o: &mut [u32], p: bool) -> Result<()> {
         self.port.retire(s, o, p)

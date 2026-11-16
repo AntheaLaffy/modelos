@@ -9,8 +9,13 @@
 //! has no further work to discover. Neither graphs nor placement belong to an
 //! immutable Image. Only the bounded storage capacity N is chosen at build time.
 use crate::model::runtime::{Binding, Native, ProgramInfo, Round};
+use core::mem::MaybeUninit;
 use crate::{memory::Move, Error, Handle, Result, Work};
 use crate::{ActivationState, ActivationStep, Phase};
+
+/// The largest node count one round may publish: every stage the planner can
+/// place, since a graph round's Ops follow its stages one for one.
+pub const ROUND_NODES: usize = crate::engine::prompt::MAX_STAGES;
 
 /// A half-open interval of batch rows: `first` plus `count` rows, as a Cpu Op
 /// indexes the batch. The sum must not overflow; append rejects it when it does.
@@ -555,7 +560,7 @@ pub struct Gpu<'a> {
     pub(crate) identity: Option<crate::Identity>,
     pub(crate) name: [u8; 256],
     pub(crate) image_key: u64,
-    task: Option<Step<'a, 1>>,
+    task: Option<Step<'a, ROUND_NODES>>,
     serial: u64,
     count: usize,
     pub(crate) quantum: u32,
@@ -703,9 +708,30 @@ impl<'a> Gpu<'a> {
         let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, work.len()) };
         native.normalize(rows, self.quantum)?;
         let batch: &'a [Work] = rows;
-        let node = native.prepare(phase, batch, self.serial)?;
+        // A native round fills one node; a graph round fills every Op its
+        // stages emit. The buffer is at the model-visible bound, and only
+        // the filled prefix is read.
+        let mut buffer: [MaybeUninit<Node<'static>>; ROUND_NODES] =
+            [const { MaybeUninit::uninit() }; ROUND_NODES];
+        let filled = {
+            // Safety: `prepare` writes initialized Nodes into the prefix and
+            // reports how many; only that prefix is read below.
+            let nodes: &mut [Node<'static>] = unsafe {
+                core::slice::from_raw_parts_mut(
+                    buffer.as_mut_ptr().cast::<Node<'static>>(),
+                    ROUND_NODES,
+                )
+            };
+            native.prepare(phase, batch, self.serial, nodes)?
+        };
+        if filled == 0 || filled > ROUND_NODES {
+            return Err(Error::Invalid);
+        }
+        let nodes: &[Node<'static>] = unsafe {
+            core::slice::from_raw_parts(buffer.as_ptr().cast::<Node<'static>>(), filled)
+        };
         self.count = batch.len();
-        self.task = Some(Step::new(self.serial, &[node], batch)?);
+        self.task = Some(Step::new(self.serial, nodes, batch)?);
         self.task
             .as_mut()
             .unwrap()
