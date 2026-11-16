@@ -27,10 +27,11 @@ provide the CPU role contract; production math remains in its upstream objects.
 ## Depends on
 
 `owner/` owns charged Instance lifetime metadata. Memory owns objects, version
-and reuse; devices own DMA/fences; model adapters in `models` own operands, compilation and math.
-The engine retains the generic Instance handoff; Qwen input/compiler storage
-is `models::runtime`, which dispatches to architecture builders under `models/`
-without a compatibility model module or second owner in the engine.
+and reuse; devices own DMA/fences; model adapters in `crate::models` own
+operands, compilation and math. The engine retains the generic Instance
+handoff; `crate::models::runtime` dispatches to architecture builders in
+`os/models/` without a compatibility model module or second owner in the
+engine.
 
 ## Test
 
