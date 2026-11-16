@@ -154,3 +154,31 @@ fn the_flash_context_reports_the_images_own_facts() {
         "Qwen::validate_native refuses exactly these two"
     );
 }
+
+#[test]
+fn the_flash_context_sizes_its_state_from_the_image() {
+    use modelos_core::image::Directory;
+    use modelos_core::model::activation::{Factory as _, Model as _};
+    use modelos_models::activation::FACTORY;
+    let path = Path::new("/workspaces/core/mtp-build/model-disks/flash-parts.raw");
+    let Some(input) = physical_parts(path) else {
+        eprintln!("no Flash model disk at {}", path.display());
+        return;
+    };
+    let directory = Directory::parse(&input).unwrap();
+    let layout = FACTORY.graph_layout(&directory).unwrap();
+    let mut storage = vec![0u64; layout.size().div_ceil(8)].into_boxed_slice();
+    let bytes = unsafe {
+        core::slice::from_raw_parts_mut(storage.as_mut_ptr().cast::<u8>(), layout.size())
+    };
+    let model = unsafe { FACTORY.bind_graph(&directory, bytes) }.unwrap();
+    let state = model.state_layout().expect("Flash sizes its state from the Image");
+    assert!(state.kv_tokens > 0);
+    assert_eq!(state.page_tokens, 1, "Flash commits per token, not per page");
+    assert!(state.kv_bytes > 0, "the running bank has bytes");
+    // One GDN layer's extent, and the total over every running region
+    // (GDN layers, PLE, and each QSA layer's index regions), so the total
+    // exceeds any multiple of one layer.
+    assert!(state.kv_stride > 0 && state.kv_stride < state.kv_bytes);
+    eprintln!("state: tokens={} layer={} bytes={}", state.kv_tokens, state.kv_stride, state.kv_bytes);
+}

@@ -813,6 +813,28 @@ pub fn ple_history(raw:&[u8])->Result<(u64,u64)> {
     if shape.ple==0 || shape.ple_bytes==0 {return Err(INVALID);}
     Ok((shape.ple,shape.ple_bytes))
 }
+/// One running layer's state extent and the total of all of them at
+/// `tokens` positions, from the SAME immutable schema decoder that plans
+/// them. The pair is `(layer_bytes, total_bytes)`. Metadata only.
+pub fn running_extents(raw: &[u8], tokens: u64) -> Result<(u64, u64)> {
+    let (_, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
+    if tokens == 0 {
+        return Err(INVALID);
+    }
+    let (_, bytes) = unsafe { running_meta(&shape, tokens) }?;
+    Ok((shape.gdn_layer_bytes, bytes))
+}
+/// Total bytes of every running state region at `tokens` positions, from the
+/// SAME immutable schema decoder that plans them. Metadata only: a selected
+/// bank must still bind actual owners.
+pub fn running_bytes(raw: &[u8], tokens: u64) -> Result<u64> {
+    let (_, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
+    if tokens == 0 {
+        return Err(INVALID);
+    }
+    let (_, bytes) = unsafe { running_meta(&shape, tokens) }?;
+    Ok(bytes)
+}
 /// Exact canonical GDN layer extent from the SAME immutable schema decoder.
 /// This returns metadata only; a selected bank must still bind actual owners.
 pub fn gdn_layer(raw: &[u8], layer: u32) -> Result<(u64, u64)> {

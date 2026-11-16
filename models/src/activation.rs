@@ -357,8 +357,31 @@ impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
         // binding that does not exist yet.
         Err(modelos_core::gpu::Error::Invalid)
     }
+    /// Flash's state is one running bank over the Image's own `State` schema,
+    /// not a KV cache: the bytes are the schema's total over the Live port's
+    /// token count, and the bank has the Live port's slot count. There are no
+    /// KV pages, so a page is one token.
     fn state_layout(&self) -> Result<modelos_core::model::activation::StateLayout> {
-        Err(Error::Invalid)
+        let state = self
+            .model
+            .image()
+            .part(modelos_core::image::Part::State)
+            .map_err(|_| Error::Invalid)?
+            .ok_or(Error::Invalid)?;
+        let live = self.model.live();
+        let kv_tokens = live.max_tokens;
+        let (layer_bytes, bytes) =
+            modelos_core::memory::state::running_extents(state, u64::from(kv_tokens))
+                .map_err(|_| Error::Invalid)?;
+        Ok(modelos_core::model::activation::StateLayout {
+            kv_tokens,
+            // One running layer's state extent, the field's own meaning.
+            kv_stride: layer_bytes,
+            kv_bytes: bytes,
+            input_bytes: 0,
+            metadata_bytes: 0,
+            page_tokens: 1,
+        })
     }
     fn execution_layout(
         &self,
