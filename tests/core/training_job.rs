@@ -77,7 +77,7 @@ fn gradient_lives_until_forward_backward_optimizer_fences() {
         round
             .complete(
                 0,
-                Completion {
+                Completion { busy_ns: 0,
                     ticket,
                     result: Ok(()),
                 },
@@ -120,7 +120,7 @@ fn cancellation_drains_and_quarantine_never_reclaims() {
             round
                 .complete(
                     0,
-                    Completion {
+                    Completion { busy_ns: 0,
                         ticket: queue.0[0],
                         result: Err(modelos_core::Error::Engine),
                     },

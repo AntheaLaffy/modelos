@@ -96,7 +96,7 @@ fn cancellation_keeps_accepted_program_and_refuses_unposted_success(){
     let nodes=[Node{device:0,op:op(0),after:&[]},Node{device:0,op:op(1),after:&[0]}];
     let mut step=Step::<2>::new(8,&nodes,&[]).unwrap();assert_eq!(step.post_ready(&mut[&mut device]),Ok(1));
     step.cancel();assert_eq!(step.status(),Status::Draining);assert_eq!(step.post_ready(&mut[&mut device]),Ok(0));
-    assert_eq!(device.poll(),Ok(None));assert!(step.complete(0,modelos_core::engine::Completion{
+    assert_eq!(device.poll(),Ok(None));assert!(step.complete(0,modelos_core::engine::Completion{busy_ns:0,
         ticket:Ticket{step:8,op:1},result:Ok(())}).is_err());
     unsafe{release(&words[0],11)};step.complete(0,device.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.status(),Status::Cancelled);assert_eq!(registers.userd(35),1);
