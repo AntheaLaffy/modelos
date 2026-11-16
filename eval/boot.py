@@ -90,7 +90,9 @@ FAILURES['graph-image'] = FAILURES['gpu-bootstrap'] + (
     'ROLE_FLASH_BODY_ERROR')
 FAILURES['native-placement'] = FAILURES['native-request']
 
-def inputs(mode='control', case_id=None, reference=None, observe_logits_step=None):
+def inputs(mode='control', case_id=None, reference=None, observe_logits_step=None, observe_owner=False):
+    if observe_owner and mode not in ('native-request','native-placement'):
+        raise ValueError('Owner observation requires a native request or placement')
     if observe_logits_step is not None and (mode!='native-request' or observe_logits_step<0):
         raise ValueError('Logits observation names a nonnegative output in the native-request mode')
     if reference is not None and mode not in ('native-request','native-placement'):
@@ -133,6 +135,7 @@ def inputs(mode='control', case_id=None, reference=None, observe_logits_step=Non
                 debug_info=build.get('runtime',{}).get('debug_info',False),
                 candidates=result['native_request']['case']['output_ids'][observe_logits_step:observe_logits_step+1],
                 boundary='Read-only debugger observation of original head/cast operands after original model retirement; no timing, reference gate or replacement sampler')
+    result['observe_owner'] = observe_owner
     return result
 
 
@@ -201,7 +204,8 @@ def run(job, config, result, vm):
         from eval.native_request import run as request_check
         target=result.get('native_request_target')
         if target is None:raise RuntimeError('Requested original Image has no completed native binding before deadline')
-        selected=dict(config['native_request'],target=target,endpoint='/generate/'+str(target['instance']))
+        selected=dict(config['native_request'],target=target,endpoint='/generate/'+str(target['instance']),
+                      observe_owner=config.get('observe_owner',False))
         if config.get('observe_logits'):
             from eval.observe_logits import Observation
             with Observation(vm,job,config['observe_logits'],deadline) as observation:

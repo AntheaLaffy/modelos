@@ -92,6 +92,7 @@ def run(vm, job, config, deadline):
     result = dict(pass_=False, boundary=config['boundary'], reference=config['reference'],
                   case_id=case['case_id'], request_submitted=False, complete=False)
     connection = None
+    owner_progress = None
     raw = bytearray()
     result['connect_attempts'] = []
     try:
@@ -127,6 +128,13 @@ def run(vm, job, config, deadline):
         result['headers_monotonic_ns'] = time.monotonic_ns()
         result['status'] = response.status
         result['headers'] = response.getheaders()
+        if config.get('observe_owner'):
+            try:
+                from tests.owner_progress import OwnerProgress
+                owner_progress = OwnerProgress(vm, job).start()
+                result['owner_progress'] = str(owner_progress.path)
+            except Exception as error:
+                result['owner_progress_error'] = repr(error)
         # A host time for every SSE line as it arrives, and for the guest's
         # own start: raw data, no timing claim (the guest's clock and this
         # one are different clocks, and the numbers are kept so a reader can
@@ -138,6 +146,8 @@ def run(vm, job, config, deadline):
                 line = response.readline()
                 if not line:
                     break
+                if owner_progress is not None and line.startswith(b'data: '):
+                    owner_progress.first_event()
                 evidence.write(line); evidence.flush(); raw.extend(line)
                 arrived = time.monotonic_ns()
                 # A position in the SAME raw serial stream relates this
@@ -168,6 +178,11 @@ def run(vm, job, config, deadline):
     except BaseException as error:
         result['error'] = repr(error)
     finally:
+        if owner_progress is not None:
+            try:
+                owner_progress.close()
+            except Exception as error:
+                result['owner_progress_error'] = repr(error)
         if connection is not None:
             connection.close()
         result['serial_tail'] = (job/'guest/eval-boot.log').read_text(errors='replace')[-12000:]

@@ -336,6 +336,7 @@ class Guest:
         self.log = None
         self.qmp_socket = None
         self.qmp_file = None
+        self.qmp_mutex = threading.RLock()
         self.stop = threading.Event()
         self.watcher = None
         self.fault_watch = None
@@ -381,19 +382,21 @@ class Guest:
             tmp.replace(self.run_dir / "launcher.json")
 
     def qmp(self, execute, arguments=None):
-        body = {"execute": execute}
-        if arguments is not None:
-            body["arguments"] = arguments
-        self.qmp_file.write((json.dumps(body) + "\n").encode())
-        while True:
-            line = self.qmp_file.readline()
-            if not line:
-                raise SetupError("QMP closed")
-            reply = json.loads(line)
-            if "error" in reply:
-                raise SetupError(str(reply["error"]))
-            if "return" in reply:
-                return reply["return"]
+        # One monitor stream: each command retains its own complete reply.
+        with self.qmp_mutex:
+            body = {"execute": execute}
+            if arguments is not None:
+                body["arguments"] = arguments
+            self.qmp_file.write((json.dumps(body) + "\n").encode())
+            while True:
+                line = self.qmp_file.readline()
+                if not line:
+                    raise SetupError("QMP closed")
+                reply = json.loads(line)
+                if "error" in reply:
+                    raise SetupError(str(reply["error"]))
+                if "return" in reply:
+                    return reply["return"]
 
     def pin(self, tid, cpus):
         if tid not in self.original:
