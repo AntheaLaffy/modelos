@@ -6,7 +6,7 @@
   },
   "native": {
     "/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin": {
-      "checkpoint": "/workspaces/models/qwen3-0.6b/hf/model.safetensors",
+      "checkpoint": "/local-nvme/models/qwen3-0.6b/hf/model.safetensors",
       "programs": {
         "directories": [
           "/workspaces/kernels/20261103T040556Z-compose-batch",
@@ -19,7 +19,7 @@
       }
     },
     "/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin": {
-      "checkpoint": "/workspaces/models/qwen3-8b-hf/model.safetensors.index.json",
+      "checkpoint": "/local-nvme/models/qwen3-8b-hf/model.safetensors.index.json",
       "programs": {
         "directories": [
           "/workspaces/core/mtp-build/capture/qwen-native-8b/programs-compiler"
