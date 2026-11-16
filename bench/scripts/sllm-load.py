@@ -15,9 +15,9 @@ from pathlib import Path
 VENV = Path("/workspaces/venvs/sllm312")
 SRC = Path("/workspaces/sllm-src")
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/sllm-load.json")
-MODELS = [("qwen3-0.6b", "/workspaces/models/qwen3-0.6b/hf"),
-          ("qwen3-8b", "/workspaces/models/qwen3-8b-hf")]
-STORAGE = Path("/workspaces/models/sllm-store")
+MODELS = [("qwen3-0.6b", "/local-nvme/models/qwen3-0.6b/hf"),
+          ("qwen3-8b", "/local-nvme/models/qwen3-8b-hf")]
+STORAGE = Path("/local-nvme/models/sllm-store")
 
 
 def main():

@@ -3,7 +3,7 @@
 # `revision` is the upstream identity (commit, tag or sha256) where one exists.
 
 [data.qwen3-0_6b_hf]
-path = "/workspaces/models/qwen3-0.6b/hf"
+path = "/local-nvme/models/qwen3-0.6b/hf"
 kind = "model"
 source = "huggingface:Qwen/Qwen3-0.6B"
 revision = "local BF16 snapshot; 1.21 GB of weights, 1.51 GB on disk"
@@ -11,7 +11,7 @@ size_gib = 1.5
 note = "The Qwen3-0.6B BF16 checkpoint every Qwen3-0.6B scene loads."
 
 [data.strata_pack]
-path = "/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw"
+path = "/local-nvme/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw"
 kind = "pack"
 source = "huggingface:ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF"
 revision = "ed59f92082b1e93c0e96d60a8b11aab089b52f09"
@@ -87,7 +87,7 @@ size_gib = 0.00007
 note = "Both halves keep the trace's natural lengths (27..1024; the 8B half has 29 distinct lengths and max 1024), each row's text a real azure-conv prompt round-tripped at that length. Earlier the 8B half used 128 only, because a chunked-prefill build rejected any prompt whose final chunk was not 128 or 2048 rows; d7e3db3d composes monolithic natural prefills and the restriction is gone."
 
 [data.qwen3-8b-hf]
-path = "/workspaces/models/qwen3-8b-hf"
+path = "/local-nvme/models/qwen3-8b-hf"
 kind = "model"
 source = "huggingface:Qwen/Qwen3-8B"
 revision = "b968826d9c46"

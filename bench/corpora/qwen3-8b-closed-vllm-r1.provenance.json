@@ -1,6 +1,6 @@
 {
   "job": "/workspaces/modelos/jobs/core-qwen8b-codex-vllm-reference-r1",
-  "checkpoint": "/workspaces/models/qwen3-8b-hf",
+  "checkpoint": "/local-nvme/models/qwen3-8b-hf",
   "checkpoint_config_sha256": "f7c4eadfbbf522470667b797a3c89be2524832d2d599797248dc304fff447c30",
   "done_sha256": "04b89bd11eef3417103e40d0078b8626b062e1451f02c5c441b3819c1dc123f5",
   "closed_gates_sha256": "9d4259d99e145e8f1dd7181fba7568b4f4a7d4b0451fc23b7e57caba4111d21a",
