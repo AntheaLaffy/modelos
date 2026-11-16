@@ -10,6 +10,14 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## cpu lane, from 00:45 UTC on 11-16
+- **Done:** the text component's runtime services are listed (`66292997`, `4174bb14`), and its first heap extent is sized to the measured peak (`527a9966`, `f8803226`).
+- **Done:** Flash's CPU side of one whole MoE layer. Job `flash-cpu-layer-guest-r1`: 53,760 values with zero differences on the original final-layer CPU pairs, through the serial owner queue (`3a564d46`). Boundary: no worker-core dispatch, no router arithmetic, no GPU combine, no performance.
+- **Next, in order** (`ws/cpu/coordinator.md`):
+  1. CPU Experts on every worker core, from the one CPU queue, settled with `flash`;
+  2. Expert selection driven by router outputs recorded from Strata;
+  3. every routed layer of Flash on the CPU side.
+
 ## After the 21 UTC audit (23:15 UTC on 11-15)
 Audit `detour-2026-11-15T21.md`, written at 21:48, before `native-model-r10` passed at 22:15.
 
