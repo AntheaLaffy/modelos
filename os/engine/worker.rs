@@ -550,6 +550,43 @@ mod tests {
     }
 
     #[test]
+    fn a_two_core_pool_runs_both_ops_and_returns_each_completion() {
+        // One queue per core, split once: the shape the boot provisions.
+        // The pool posts to the next free ring and polls every one, so both
+        // Ops run and each completion keeps its own ticket.
+        struct Count(u32);
+        impl CpuKernels for Count {
+            fn run(&mut self, _kernel: u64, _args: u64, _rows: Rows) -> Result<()> {
+                self.0 += 1;
+                Ok(())
+            }
+        }
+        let mut a = CpuQueue::<1>::new();
+        let mut b = CpuQueue::<1>::new();
+        let (device_a, mut worker_a) = a.split().unwrap();
+        let (device_b, mut worker_b) = b.split().unwrap();
+        let mut workers = [device_a, device_b];
+        let mut pool = CpuPool::new(&mut workers).unwrap();
+        let op = |i| Op::Cpu {
+            kernel: 4,
+            args: 8192,
+            rows: Rows { first: i, count: 1 },
+            producer: Producer::NONE,
+            release: Release::NONE,
+        };
+        let ticket = |i| Ticket { step: 9, op: i };
+        assert_eq!(pool.post(ticket(0), &op(0), &[]), Ok(Posted::Accepted));
+        assert_eq!(pool.post(ticket(1), &op(1), &[]), Ok(Posted::Accepted));
+        let mut kernels = Count(0);
+        assert!(worker_a.run_one(&mut kernels));
+        assert!(worker_b.run_one(&mut kernels));
+        assert_eq!(kernels.0, 2, "one Op ran on each core");
+        let mut seen = [pool.poll().unwrap().unwrap().ticket.op, pool.poll().unwrap().unwrap().ticket.op];
+        seen.sort_unstable();
+        assert_eq!(seen, [0, 1], "each completion keeps its own ticket");
+    }
+
+    #[test]
     fn a_cpu_op_waits_for_its_gpu_producer_before_it_runs() {
         let mut queue = CpuQueue::<2>::new();
         let (mut owner, mut worker) = queue.split().unwrap();
