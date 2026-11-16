@@ -48,6 +48,7 @@ struct Encoding<'a, 'image> {
     roots: u32,
     copies: u32,
     input: Option<modelos_core::gpu::program::CopySlot>,
+    timing: Option<u64>,
 }
 /// Current metadata publication, borrowed from the original input owners.
 /// It is neither a tier Move nor an Op completion; the enclosing GPU Program
@@ -66,7 +67,7 @@ impl InputUpload<'_> {
         for data in [self.source, self.destination] {
             if !operands.iter().any(|m| core::ptr::eq(*m, data.mapping()))
                 || [storage.descriptors, storage.push, storage.signal].into_iter()
-                    .chain(storage.descriptor_source).any(|private| overlap(data, private))
+                    .chain(storage.descriptor_source).chain(storage.timing.map(|t|t.range())).any(|private| overlap(data, private))
             { return Err(gpu::Error::Invalid); }
         }
         Ok(())
@@ -191,6 +192,7 @@ impl<'a, 'image> Compiled<'a, 'image> {
         ]
         .into_iter()
         .chain(self.storage.descriptor_source.map(|source| source.mapping()))
+        .chain(self.storage.timing.map(|t|t.range().mapping()))
         .chain(self.encoding.registry.entries.iter().map(|entry| entry.code()))
         .chain(self.encoding.registry.functions.iter().map(|function| function.code()))
         .chain(self.encoding.operands.iter().copied())
@@ -199,14 +201,10 @@ impl<'a, 'image> Compiled<'a, 'image> {
                 return Err(modelos_core::Error::Invalid);
             }
         }
-        Submission::new(
-            self.key,
-            self.storage.push.address(),
-            self.encoding.words as u32,
-            self.storage.signal_cpu,
-            self.storage.value,
-            mappings,
-        )
+        let submission=Submission::new(
+            self.key,self.storage.push.address(),self.encoding.words as u32,
+            self.storage.signal_cpu,self.storage.value,mappings)?;
+        match self.storage.timing {Some(timing)=>submission.with_timing(timing),None=>Ok(submission)}
     }
 }
 impl Model<'_> {

@@ -43,6 +43,7 @@ fn staging<'a>(
     push: &'a mut [u32],
     signal: &'a UnsafeCell<u32>,
     local: LocalStorage,
+    timing: Option<modelos_core::gpu::program::Timing<'a>>,
 ) -> Storage<'a> {
     Storage {
         descriptors: MappedRange::new(resident, 0, 4 << 20).unwrap(),
@@ -58,7 +59,7 @@ fn staging<'a>(
             local: 0x5800000000,
         },
         local,
-        initialize_context: true,
+        timing, initialize_context: true,
     }
 }
 fn actual(counts: &[u32], sample: bool, automatic: bool, bridge:bool) {
@@ -327,6 +328,10 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
     let mut stage = vec![0; 4 << 20];
     let mut push = vec![0; 8192];
     let signal = UnsafeCell::new(0);
+    #[repr(align(16))] struct Reports([UnsafeCell<u64>;4]);
+    let reports=Reports(std::array::from_fn(|_|UnsafeCell::new(0)));
+    let timing=if bridge {Some(unsafe{modelos_core::gpu::program::Timing::after_mapping(
+        MappedRange::new(&frame,(4<<20)+32768+16,32).unwrap(),&reports.0)}.unwrap())} else {None};
     let key = Key {
         program: 19,
         segment: 0,
@@ -380,7 +385,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
         &f,
         &wrong_last,
         registry,
-        staging(&frame, &resident, &mut stage, &mut push, &signal, local),
+        staging(&frame, &resident, &mut stage, &mut push, &signal, local,timing),
         &work,
         &operands
     )
@@ -390,7 +395,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
             &f,
             &last,
             registry,
-            staging(&frame, &resident, &mut stage, &mut push, &signal, local),
+            staging(&frame, &resident, &mut stage, &mut push, &signal, local,timing),
             &work,
             &[]
         )
@@ -408,7 +413,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
             &truncated,
             &last,
             registry,
-            staging(&frame, &resident, &mut stage, &mut push, &signal, local),
+            staging(&frame, &resident, &mut stage, &mut push, &signal, local,timing),
             &work,
             &operands
         )
@@ -418,7 +423,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
         &f,
         &last,
         registry,
-        staging(&frame, &resident, &mut stage, &mut push, &signal, local),
+        staging(&frame, &resident, &mut stage, &mut push, &signal, local,timing),
         &work,
         &operands,
     )
@@ -442,6 +447,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
     assert_eq!(
         compiled.push_words().len(),
         21 + ((compiled.root_count() - 1) as usize) * 14 + (copies as usize + 1) * 23
+            + if timing.is_some() {modelos_core::gpu::program::Timing::PUSH_WORDS} else {0}
     );
     if !sample {
         assert_eq!(
@@ -488,8 +494,14 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
         assert_eq!(device.poll(), Ok(None));
         assert_eq!(step.status(), Status::Running);
     }
-    unsafe { std::ptr::write_volatile(signal.get(), 91) };
-    step.complete(0, device.poll().unwrap().unwrap()).unwrap();
+    unsafe {
+        std::ptr::write_volatile(reports.0[1].get(),100);
+        std::ptr::write_volatile(reports.0[3].get(),350);
+        std::ptr::write_volatile(signal.get(),91);
+    }
+    let completion=device.poll().unwrap().unwrap();
+    assert_eq!(completion.busy_ns,if timing.is_some(){250}else{0});
+    step.complete(0,completion).unwrap();
     assert_eq!(step.status(), Status::Complete);
     assert!(device.into_channel().is_ok());
     println!("actual native model key={} {counts:?}: {rows}rows/{outputs}Requests -> {} kernels/{} CE copies/{}roots/{}words, {}B workspace, one Step/post; CPU only",facts.key,kernels,copies,compiled.root_count(),compiled.push_words().len(),scratch.used);
@@ -511,7 +523,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
             &aliased,
             &last,
             registry,
-            staging(&frame, &resident, &mut stage, &mut push, &signal, local),
+            staging(&frame, &resident, &mut stage, &mut push, &signal, local,timing),
             &work,
             &aliased_operands
         )
@@ -662,7 +674,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
     let binding = if bridge {
             unsafe {modelos_core::model::activation::Model::bind_execution(os_model,
                 &activation,channel_for_owner(),37,&mut flights_for_owner,registry,
-                staging(&frame, &resident,&mut stage,&mut push,&signal,local),&retained,
+                staging(&frame, &resident,&mut stage,&mut push,&signal,local,timing),&retained,
                 MappedRange::new(&work_map,0,work_map.bytes()).unwrap(),kv_slots as u32,simulated_compute_units)
             }.ok().unwrap()
     }else if automatic {
@@ -676,7 +688,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
             37, // Synthetic fixture ID; production supplies the OS/runlist ID.
             &mut flights_for_owner,
             registry,
-            staging(&frame, &resident, &mut stage, &mut push, &signal, local),
+            staging(&frame, &resident, &mut stage, &mut push, &signal, local,timing),
             &retained,
             readback.unwrap(),
             inputs.unwrap(),
@@ -691,7 +703,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
             37, // Synthetic fixture ID; production supplies the OS/runlist ID.
             &mut flights_for_owner,
             registry,
-            staging(&frame, &resident, &mut stage, &mut push, &signal, local),
+            staging(&frame, &resident, &mut stage, &mut push, &signal, local,timing),
             &retained,
             readback.unwrap(),
             inputs.unwrap(),

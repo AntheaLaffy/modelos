@@ -55,7 +55,7 @@ fn staging<'a>(
             local: 0x5800000000,
         },
         local,
-        initialize_context: true,
+        timing: None, initialize_context: true,
     }
 }
 // Inspect what the actual QMD chain consumes, not stale alignment holes

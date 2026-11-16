@@ -48,3 +48,10 @@ Native model-shaped kernels take dynamic shared-memory bytes from the selected
 Image's original compiler record. Legacy records with no resource hint retain
 the existing factory recipe. Argument ABI and actual ELF/hardware admission
 remain in the same encoder; model size does not select a second forward path.
+
+The same Storage may retain optional coherent timestamp reports. Native plans
+use the shared Sequence/device timing port; cache reuse also matches the report
+address. Timestamp reports and final ticket remain ordered in the one submission.
+The sampler still writes each i64 token directly to coherent RAM; retiring its
+CPU alias is not an extra GPU copy or download. Actual device time and owner
+waiting must be recorded separately before attributing the remaining step cost.

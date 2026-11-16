@@ -9,6 +9,8 @@ use core::cell::UnsafeCell;
 /// CPU aliases are unpublished while compiling. Stage/commands/signal cannot
 /// alias even via a second VA of the same Object.
 pub struct Storage<'a> {
+    /// Optional same-owner coherent timestamp reports, outside commands/signal.
+    pub timing: Option<super::Timing<'a>>,
     pub descriptors: MappedRange<'a>,
     /// CPU-written source when descriptors name a separate device destination.
     /// The same Program copies the used bytes before its first compute root.
@@ -50,6 +52,12 @@ impl Storage<'_> {
         {
             return Err(Error::Invalid);
         }
+        if let Some(timing)=self.timing {
+            if [self.descriptors,self.push,self.signal].into_iter()
+                .chain(self.descriptor_source).any(|range|overlap(range,timing.range())) {
+                return Err(Error::Invalid);
+            }
+        }
         if let Some(source) = self.descriptor_source {
             if self.descriptor_bytes.len() as u64 > source.bytes()
                 || overlap(source, self.descriptors)
@@ -60,7 +68,8 @@ impl Storage<'_> {
             }
         }
         let words = if self.initialize_context { 21 } else { 8 };
-        let words = words + if self.descriptor_source.is_some() { 23 } else { 0 };
+        let words = words + if self.descriptor_source.is_some() { 23 } else { 0 }
+            + if self.timing.is_some() {super::Timing::PUSH_WORDS}else{0};
         if self.push_words.len() < words {
             return Err(Error::Bounds);
         }

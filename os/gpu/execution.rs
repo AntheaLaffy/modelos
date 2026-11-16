@@ -5,6 +5,7 @@
 use super::{channel::{Channel,Engine}, page_tables::Mapping};
 use crate::resources::{Completion, Device, Op, Posted, Ticket, Work, ExecutionError as Error, ExecutionResult as Result};
 use core::cell::UnsafeCell;
+use super::program::{Timing,Duration};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Key {
@@ -16,6 +17,7 @@ pub struct Key {
 /// Construction is the platform/Program publisher's unsafe boundary. Actual
 /// mappings, not nominal VA ranges or cached layout constants, stay borrowed.
 pub struct Submission<'a> {
+    timing: Option<Timing<'a>>,
     key: Key,
     needs_compute:bool,
     push: u64,
@@ -49,7 +51,7 @@ impl<'a> Submission<'a> {
                 && end<=m.virtual_address().saturating_add(m.bytes())) {
             return Err(Error::Invalid);
         }
-        Ok(Self {key,needs_compute:true,push,words,release,value,_mappings:mappings})
+        Ok(Self {timing:None,key,needs_compute:true,push,words,release,value,_mappings:mappings})
     }
     /// A pure original CE Program may run on either inherited engine role.
     /// # Safety
@@ -57,16 +59,30 @@ impl<'a> Submission<'a> {
     pub unsafe fn copy(key:Key,push:u64,words:u32,release:&'a UnsafeCell<u32>,value:u32,mappings:&'a[&'a Mapping])->Result<Self>{
         let mut s=Self::new(key,push,words,release,value,mappings)?;s.needs_compute=false;Ok(s)
     }
+    /// Attach the original Program's two reports, never a timer-based fence.
+    /// # Safety
+    /// The SAME commands write both reports before their final SYS release.
+    /// cpu is the real coherent alias; no unrelated writer or reuse is allowed
+    /// until that release, including when the Step is cancelled or uncertain.
+    pub unsafe fn with_timing(mut self,timing:Timing<'a>)->Result<Self> {
+        let range=timing.range();
+        if !self._mappings.iter().any(|m|core::ptr::eq(*m,range.mapping()))
+            || range.address()<self.push+self.words as u64*4 && self.push<range.address()+range.bytes() {
+            return Err(Error::Invalid);
+        }
+        self.timing=Some(timing);Ok(self)
+    }
     pub fn key(&self)->Key {self.key}
 }
 /// Caller-charged ticket metadata; capacity is the actual Channel's FIFO depth.
 #[derive(Clone, Copy)]
-pub struct Flight {step:Option<Ticket>, native:u64}
-impl Flight {pub const FREE:Self=Self{step:None,native:0};}
+pub struct Flight {step:Option<Ticket>, native:u64, source:Option<usize>}
+impl Flight {pub const FREE:Self=Self{step:None,native:0,source:None};}
 
 /// Operation metadata ('a) and the original Channel resources ('c) have
 /// independent borrows. Admission failure and hand-back preserve 'c exactly.
 pub struct GpuDevice<'a,'c> {
+    last_duration: Option<Duration>,
     channel: Channel<'c>,
     submissions: &'a [Submission<'a>],
     prepared:Option<Submission<'a>>,
@@ -86,7 +102,7 @@ impl<'a,'c> GpuDevice<'a,'c> {
             return Err((Error::Invalid,channel));
         }
         flights.fill(Flight::FREE);
-        Ok(Self{channel,submissions,prepared:None,flights,quarantined:false})
+        Ok(Self{last_duration:None,channel,submissions,prepared:None,flights,quarantined:false})
     }
     /// Install the current owner-built Program on this SAME Device. A new
     /// round cannot replace accepted work or an uncertain Channel's resources.
@@ -104,6 +120,9 @@ impl<'a,'c> GpuDevice<'a,'c> {
         if self.in_flight()!=0 || self.channel.in_flight() {return Err(Error::State);}
         self.prepared=None;Ok(())
     }
+    /// The last actually fenced Op's device-clock interval, or None if no
+    /// valid report exists. Not an idle indication or a host-clock duration.
+    pub fn last_duration(&self)->Option<Duration> {self.last_duration}
     pub fn depth(&self)->usize {self.flights.len()}
     pub fn in_flight(&self)->usize {self.flights.iter().filter(|f|f.step.is_some()).count()}
     pub fn release_word(&self)->(*mut u32,u32) {self.channel.release_word()}
@@ -127,8 +146,12 @@ impl Device for GpuDevice<'_,'_> {
         if ticket.step==0 || self.flights.iter().any(|f|f.step==Some(ticket)) {
             return Err(Error::Stale);
         }
-        let submission=self.prepared.as_ref().filter(|s|s.key==key)
-            .or_else(||self.submissions.iter().find(|s|s.key==key)).ok_or(Error::Invalid)?;
+        let (submission,source)=if let Some(s)=self.prepared.as_ref().filter(|s|s.key==key) {
+            (s,None)
+        } else {
+            let (index,s)=self.submissions.iter().enumerate().find(|(_,s)|s.key==key).ok_or(Error::Invalid)?;
+            (s,Some(index))
+        };
         let slot=match self.flights.iter().position(|f|f.step.is_none()) {
             Some(slot)=>slot,None=>return Ok(Posted::Busy),
         };
@@ -140,7 +163,7 @@ impl Device for GpuDevice<'_,'_> {
             Ok(ticket)=>ticket,Err(super::Error::Busy)=>return Ok(Posted::Busy),
             Err(_)=>return Err(Error::Engine),
         };
-        self.flights[slot]=Flight{step:Some(ticket),native};
+        self.flights[slot]=Flight{step:Some(ticket),native,source};
         Ok(Posted::Accepted)
     }
     fn poll(&mut self)->Result<Option<Completion>> {
@@ -149,7 +172,15 @@ impl Device for GpuDevice<'_,'_> {
             let Some(ticket)=flight.step else {continue};
             match self.channel.poll(flight.native) {
                 Ok(false)=>{},
-                Ok(true)=>{*flight=Flight::FREE;return Ok(Some(Completion{ticket,result:Ok(()),busy_ns:0}));},
+                Ok(true)=>{
+                    // The prepared view cannot change while any flight exists;
+                    // static-table views are borrowed for this Device's life.
+                    let submission=match flight.source {Some(i)=>self.submissions.get(i),None=>self.prepared.as_ref()};
+                    self.last_duration=submission.and_then(|s|s.timing).and_then(|t|unsafe{t.after_fence()});
+                    let busy_ns=self.last_duration.map_or(0,Duration::elapsed_ns);
+                    *flight=Flight::FREE;
+                    return Ok(Some(Completion{ticket,result:Ok(()),busy_ns}));
+                },
                 Err(_)=>{self.quarantined=true;return Err(Error::Quarantined);},
             }
         }

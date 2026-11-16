@@ -31,6 +31,18 @@ fn method(offset: u32, count: u32) -> u32 {
     0x20000000 | (count << 16) | (4 << 13) | (offset / 4)
 }
 
+/// Original CAB5 semaphore report followed by SYS flush. Timestamp reports
+/// write16 bytes (time in the second u64); ordinary releases write one word.
+/// Matching NVIDIA UVM hopper_ce_semaphore_timestamp, without a transfer,
+/// replacement kernel, host wait or WFI. The caller retains the exact extent.
+pub fn semaphore(address:u64,value:u32,timestamp:bool)->Result<[u32;8]> {
+    let bytes=if timestamp {16}else{4};
+    if address & (bytes-1)!=0 {return Err(Error::Invalid);}
+    interval(address,bytes)?;
+    Ok([method(0,1),0xcab5,method(0x240,3),(address>>32) as u32,address as u32,value,
+        method(0x300,1),(1<<26)|(1<<2)|((if timestamp {2}else{1})<<3)])
+}
+
 impl DmaCopy {
     /// Caller retains both mapped extents, command storage and the exclusive
     /// channel lease through the real GPU release, including timeout/error.
@@ -116,12 +128,7 @@ pub fn batch_pipelined(copies: &[DmaCopy], out: &mut [u32]) -> Result<usize> {
 /// CAB5 NONE+SYS timestamp release to an owner-held sixteen-byte signal.
 /// This publishes no work and supplies no lifetime or completion receipt.
 pub fn timestamp_pushbuffer(address: u64) -> Result<[u32; 8]> {
-    if address == 0 || address & 15 != 0 || address >= 1 << 57 {
-        return Err(Error::Invalid);
-    }
-    Ok([0x20018000, 0xcab5, 0x20038090,
-        (address >> 32) as u32, address as u32, 1,
-        0x200180c0, (1 << 26) | (1 << 2) | (2 << 3)])
+    semaphore(address, 1, true).map_err(|_| Error::Invalid)
 }
 
 /// Add one owner-selected release1 to an unpublished QMDv5. Preserve release0,

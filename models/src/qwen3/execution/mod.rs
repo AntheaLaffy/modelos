@@ -196,6 +196,7 @@ impl<'a> Binding<'a> {
             ]
             .into_iter()
             .chain(storage.descriptor_source.map(|source| source.mapping()))
+            .chain(storage.timing.map(|t|t.range().mapping()))
             .chain(model.mappings())
             .chain(registry.entries.iter().map(|e| e.code()))
             .chain(registry.functions.iter().map(|f| f.code()))
@@ -214,7 +215,7 @@ impl<'a> Binding<'a> {
                 readback.range,
                 inputs.range(),
             ];
-            let private = private.into_iter().chain(storage.descriptor_source);
+            let private = private.into_iter().chain(storage.descriptor_source).chain(storage.timing.map(|t|t.range()));
             for (i, writer) in private.clone().enumerate() {
                 if private.clone().take(i).any(|old| overlap(old, writer))
                     || model
@@ -297,7 +298,7 @@ impl Compiler<'_> {
             storage.signal,
             c.readback.range,
             c.inputs.range(),
-        ].into_iter().chain(storage.descriptor_source) {
+        ].into_iter().chain(storage.descriptor_source).chain(storage.timing.map(|t|t.range())) {
             if overlap(range, private) {
                 return Err(Error::Invalid);
             }
@@ -646,14 +647,16 @@ impl<'a> Native<'a> {
         #[cfg(all(feature = "kernel", target_os = "none"))]
         {
             use modelos_core::log::{put, put_hex, ring};
-            // The line is 78 bytes at the longest serial, so it fits the same
-            // 128-byte buffer the prepare line uses; the old 96 cut it.
-            let mut line = [0u8; 128];
+            // Keep the device-clock field and original readback suffix intact
+            // at maximum-width serials; record to RAM, never per-token COM1.
+            let mut line = [0u8; 192];
             let mut at = 0;
             at = put(&mut line, at, b"ROLE_NATIVE_ROUND fenced serial=");
             at = put_hex(&mut line, at, step.step_id());
             at = put(&mut line, at, b" published=");
             at = put_hex(&mut line, at, u64::from(result.is_ok() && publish));
+            at = put(&mut line, at, b" gpu_ns=");
+            at = put_hex(&mut line, at, self.device.last_duration().map_or(0,|d|d.elapsed_ns()));
             at = put(&mut line, at, b"; original_commit_and_readback\n");
             ring::record(&line[..at]);
             // No flush here: a round happens per token, and the line waits in

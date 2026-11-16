@@ -325,7 +325,7 @@ fn descriptor_source_checks_actual_object_alias_and_extent() {
         descriptor_bytes: &mut stage.0,
         push: MappedRange::new(&command, 0, 512).unwrap(), push_words: &mut push,
         signal: MappedRange::new(&command, 512, 4).unwrap(), signal_cpu: &signal,
-        value: 91, windows: windows(), local: local(), initialize_context: true,
+        value: 91, windows: windows(), local: local(), timing: None, initialize_context: true,
     };
     assert_eq!(storage.validate(), Ok(44));
     storage.descriptors = MappedRange::new(&alias, 0, 8192).unwrap();
@@ -333,6 +333,15 @@ fn descriptor_source_checks_actual_object_alias_and_extent() {
     storage.descriptors = MappedRange::new(&target, 0, 8192).unwrap();
     storage.descriptor_source = Some(MappedRange::new(&source, 0, 4096).unwrap());
     assert_eq!(storage.validate(), Err(Error::Invalid));
+    storage.descriptor_source = Some(MappedRange::new(&source,0,8192).unwrap());
+    #[repr(align(16))]struct Reports([UnsafeCell<u64>;4]);
+    let reports=Reports(std::array::from_fn(|_|UnsafeCell::new(0)));
+    storage.timing=Some(unsafe{modelos_core::gpu::program::Timing::after_mapping(
+        MappedRange::new(&command,512,32).unwrap(),&reports.0)}.unwrap());
+    assert_eq!(storage.validate(),Err(Error::Invalid),"reports may not overwrite the actual signal");
+    storage.timing=Some(unsafe{modelos_core::gpu::program::Timing::after_mapping(
+        MappedRange::new(&command,528,32).unwrap(),&reports.0)}.unwrap());
+    assert_eq!(storage.validate(),Ok(44+modelos_core::gpu::program::Timing::PUSH_WORDS));
 }
 
 
@@ -362,4 +371,39 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
     assert_eq!(push, updated, "a refused update changes no command");
     assert_eq!(slot.refresh(0x400001000, 0x700002000, 8192, &mut push[..22]), Err(Error::Bounds));
     assert_eq!(push, updated);
+}
+
+#[test]
+fn timestamp_reports_are_fenced_by_the_same_single_root_program() {
+    let mut stage=Stage([0;8192]);let mut push=[0u32;256];
+    let (w,l,e)=(windows(),local(),entry());
+    let signal=0x60000a000;let reports=0x60000b000;
+    let mut seq=Sequence::new(&mut stage.0,0x500000000,&mut push,&w,&l,signal,91,false).unwrap();
+    seq.time_interval(reports).unwrap();
+    seq.kernel(&e,&[0;0x388],&[0;8],[1,1,1],[256,1,1],0).unwrap();
+    let done=seq.finish().unwrap();
+    assert_eq!((done.roots,done.kernels,done.copies),(1,1,0));
+    assert_eq!(done.words,8+modelos_core::gpu::program::Timing::PUSH_WORDS);
+    let tail=qmd(&stage,(done.first_root-0x500000000) as usize);
+    assert_ne!(tail[17],91,"QMD is an intermediate dependency, not the ticket release");
+    assert_eq!(&push[..8],&modelos_core::gpu::dma::semaphore(reports,0,true).unwrap());
+    assert_eq!(&push[16..22],&launch::acquire_pushbuffer(signal,1).unwrap());
+    assert_eq!(&push[done.words-22..done.words-16],&launch::acquire_pushbuffer(signal,tail[17]).unwrap());
+    assert_eq!(&push[done.words-16..done.words-8],&modelos_core::gpu::dma::semaphore(reports+16,0,true).unwrap());
+    assert_eq!(&push[done.words-8..done.words],&modelos_core::gpu::dma::semaphore(signal,91,false).unwrap());
+    // Original CAB5 fields: SYS flush, timestamp report versus one-word
+    // release; no transfer or replacement code. Misalignment is refused.
+    assert_eq!(push[7],(1<<26)|(1<<2)|(2<<3));
+    assert_eq!(push[done.words-1],(1<<26)|(1<<2)|(1<<3));
+    assert!(modelos_core::gpu::dma::semaphore(reports+4,0,true).is_err());
+}
+
+#[test]
+fn a_refused_timestamp_range_cannot_leave_an_untimed_recording() {
+    let mut stage=Stage([0;8192]);let mut push=[0u32;256];
+    let (w,l,e)=(windows(),local(),entry());
+    let mut seq=Sequence::new(&mut stage.0,0x500000000,&mut push,&w,&l,0x60000a000,91,false).unwrap();
+    assert_eq!(seq.time_interval(0),Err(Error::Invalid));
+    assert_eq!(seq.kernel(&e,&[0;0x388],&[0;8],[1,1,1],[256,1,1],0),Err(Error::Invalid));
+    assert!(seq.finish().is_err());
 }

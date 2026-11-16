@@ -3,6 +3,8 @@
 //! Staging is unpublished until LIST upload and the final native channel fence.
 mod kernel;
 pub use kernel::KernelBinding;
+mod timing;
+pub use timing::{Timing,Duration};
 mod storage;
 pub use storage::Storage;
 pub use storage::overlap;

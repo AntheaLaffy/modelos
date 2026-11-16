@@ -21,3 +21,17 @@ guest receipts qualify only their recorded source and request boundary.
 Dependent-QMD run state and invocation encoding are private parts of that
 recorder, not a second `List`/`Append` construction interface. Existing entry,
 root, acquire and CAB5 encoders remain the hardware mechanisms it uses.
+
+Optional `Timing` borrows two16-byte reports in the same charged coherent RAM.
+`Sequence::time_interval` records the original CAB5 report after initial producers,
+then an ordered SYS release/acquire before the first compute run. The exact tail
+QMD acquire precedes the end report and final CE SYS completion. No timestamp
+payload is a completion, no global wait-for-idle or extra root is added, and
+cancellation retains all reports and original operands through the final fence.
+`GpuDevice` then fills the existing `Completion.busy_ns`; absent/regressing reports
+remain unknown, never a request failure. This is device elapsed time over the
+compute/mid-Program dependencies, not SM-active cycles; it excludes the initial
+metadata uploads. The field layout follows NVIDIA UVM's
+[semaphore timestamp contract](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/main/kernel-open/nvidia-uvm/uvm_hal.h)
+and its Hopper CE encoder, with16-byte alignment and time in the second u64.
+The real guest timestamp qualification is pending; CPU fixtures emulate stores.

@@ -79,6 +79,7 @@ impl<'image> Model<'image> {
         if let Some(encoding) = encoding.filter(|e|
             sample && e.signature.as_ref() == Some(&plan.config)
                 && e.input.is_some() == upload.is_some()
+                && e.timing == storage.timing.map(|t|t.range().address())
                 && core::ptr::eq(e._model, self)
                 && core::ptr::eq(e.registry.entries, registry.entries)
                 && core::ptr::eq(e.registry.functions, registry.functions)
@@ -234,6 +235,7 @@ impl<'image> Model<'image> {
         if let Some(source) = storage.descriptor_source {
             sequence.upload_descriptors(source.address())?;
         }
+        if let Some(timing)=storage.timing {sequence.time_interval(timing.range().address())?;}
         let input = upload.map(|data| sequence.copy_slot(
             data.source.address(), data.destination.address(), data.bytes)).transpose()?;
         let mut sink = |op: native::model::Op<'_>| match op {
@@ -277,7 +279,7 @@ impl<'image> Model<'image> {
                 let b = range(operands, destination, bytes as u64)?;
                 if overlap(a, b)
                     || [descriptors, push, signal]
-                        .into_iter().chain(storage.descriptor_source)
+                        .into_iter().chain(storage.timing.map(|t|t.range())).chain(storage.descriptor_source)
                         .any(|private| overlap(a, private) || overlap(b, private))
                 {
                     return Err(gpu::Error::Invalid);
@@ -313,6 +315,7 @@ impl<'image> Model<'image> {
                 roots: done.roots,
                 copies: done.copies,
                 input,
+                timing: storage.timing.map(|t|t.range().address()),
             },
             storage,
             key,

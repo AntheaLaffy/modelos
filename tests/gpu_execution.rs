@@ -214,3 +214,32 @@ fn piecewise_copy_reuses_command_and_signal_only_after_actual_step_drain() {
     assert!(device.into_channel().is_ok());
     owner.retire(mapping);
 }
+
+#[test]
+fn device_duration_is_observed_only_after_original_fence_and_never_gates_completion() {
+    use modelos_core::gpu::{program::Timing,checkpoint::MappedRange};
+    #[repr(align(16))]struct Reports([UnsafeCell<u64>;4]);
+    let reports=Reports(std::array::from_fn(|_|UnsafeCell::new(0)));
+    let mut owner=Owner::new();let mapping=owner.map();let mappings=[&mapping];
+    let timing=unsafe{Timing::after_mapping(MappedRange::new(&mapping,256,32).unwrap(),&reports.0)}.unwrap();
+    let signal=UnsafeCell::new(0);
+    let submissions:Vec<_>=(0..2).map(|i|unsafe{
+        Submission::copy(key(i),0x10000,8,&signal,1,&mappings).unwrap().with_timing(timing)
+    }.unwrap()).collect();
+    let registers=Registers::new();let channel=unsafe{registers.inherit()};let mut flights=[Flight::FREE;3];
+    let mut device=GpuDevice::new(channel,&submissions,&mut flights).ok().unwrap();
+    assert_eq!(device.post(Ticket{step:201,op:0},&op(0),&[]),Ok(Posted::Accepted));
+    unsafe{core::ptr::write_volatile(reports.0[1].get(),100);core::ptr::write_volatile(reports.0[3].get(),350);}
+    assert_eq!(device.poll(),Ok(None),"valid time reports are not an Op fence");
+    assert_eq!(device.last_duration(),None);
+    unsafe{release(&signal,1)};
+    let first=device.poll().unwrap().unwrap();
+    assert_eq!((first.ticket,first.busy_ns,first.result),(Ticket{step:201,op:0},250,Ok(())));
+    assert_eq!(device.last_duration().unwrap().start_ns,100);
+    assert_eq!(device.post(Ticket{step:202,op:0},&op(1),&[]),Ok(Posted::Accepted));
+    unsafe{core::ptr::write_volatile(reports.0[1].get(),700);core::ptr::write_volatile(reports.0[3].get(),600);release(&signal,1)};
+    let second=device.poll().unwrap().unwrap();
+    assert_eq!((second.ticket,second.busy_ns,second.result),(Ticket{step:202,op:0},0,Ok(())));
+    assert_eq!(device.last_duration(),None,"missing/regressing time is an observation, not a failure");
+    assert!(device.into_channel().is_ok());drop(submissions);owner.retire(mapping);
+}

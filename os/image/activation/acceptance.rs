@@ -156,7 +156,7 @@ impl Acceptance {
             .layout
             .push_words
             .checked_mul(4)
-            .and_then(|n| n.checked_add(4))
+            .and_then(|n| n.checked_add(4 + 32 + 15))
             .ok_or(Error::Capacity)?;
         for (i, bytes) in [self.layout.descriptors, push].into_iter().enumerate() {
             let bytes = pages(bytes)?;
@@ -285,7 +285,13 @@ impl Acceptance {
         let desc = self.arenas[0].as_ref().unwrap();
         let push = self.arenas[1].as_ref().unwrap();
         let signal_offset = push.physical().bytes - 4;
+        let timing_offset=(signal_offset-32)&!15;
+        let timing=crate::gpu::program::Timing::after_mapping(
+            MappedRange::new(self.mapping(1)?,timing_offset,32).map_err(|_|Error::Invalid)?,
+            &*push.pointer().add(timing_offset as usize).cast::<[UnsafeCell<u64>;4]>())
+            .map_err(|_|Error::Invalid)?;
         let storage = Storage {
+            timing: Some(timing),
             descriptors: MappedRange::new(self.mapping(3)?, 0, self.layout.descriptors as u64)
                 .map_err(|_| Error::Invalid)?,
             descriptor_source: Some(MappedRange::new(self.mapping(0)?, 0, self.layout.descriptors as u64)

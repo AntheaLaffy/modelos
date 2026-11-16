@@ -48,7 +48,7 @@ impl Model<'_> {
             .checked_add(2)
             .and_then(|n| n.checked_mul(23))
             .and_then(|n| kernels.checked_mul(14).and_then(|k| n.checked_add(k)))
-            .and_then(|n| n.checked_add(13))
+            .and_then(|n| n.checked_add(13+modelos_core::gpu::program::Timing::PUSH_WORDS))
             .filter(|n| *n < (1 << 21))
             .ok_or(Error::Bounds)?;
         if descriptors > isize::MAX as usize {

@@ -168,6 +168,7 @@ pub struct Sequence<'a> {
     local: &'a LocalStorage,
     initialize: bool,
     signal: u64,
+    timing: Option<u64>,
     final_value: u32,
     next: u32,
     run_value: u32,
@@ -183,8 +184,10 @@ impl<'a> Sequence<'a> {
     /// retained coherent release word. Channel::post initializes it to !value.
     /// Each intermediate producer uses a distinct value and is followed by an
     /// acquire BEFORE a later producer can overwrite it. None equals value or
-    /// !value. The tail QMD alone releases value, with no command after its root:
-    /// this also proves the FE consumed every push word before reuse is legal.
+    /// !value. Normally the tail QMD alone releases value with no later words.
+    /// With timing, its intermediate release is acquired before the end report
+    /// and final CE SYS release. Either form consumes every push word before
+    /// the Channel ticket permits reuse.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         stage: &'a mut [u8],
@@ -215,6 +218,7 @@ impl<'a> Sequence<'a> {
             local,
             initialize,
             signal,
+            timing: None,
             final_value: value,
             next: 1,
             run_value: 0,
@@ -225,6 +229,31 @@ impl<'a> Sequence<'a> {
             failed: false,
             descriptor_upload: None,
         })
+    }
+    /// Record timestamps around device execution. The publisher validates the
+    /// retained32-byte coherent range against every command/data alias.
+    pub fn time_interval(&mut self,address:u64)->Result<()> {
+        if self.failed || self.kernels!=0 || self.timing.is_some() || address==0 || address&15!=0
+            || address.checked_add(32).is_none_or(|end|end>1<<57)
+            || address < self.signal+4 && self.signal < address+32
+            || address < self.base+self.stage.len() as u64 && self.base < address+32 {
+            self.failed=true;return Err(Error::Invalid);
+        }
+        dma::semaphore(address,0,true)?;
+        self.timing=Some(address);Ok(())
+    }
+    fn start_timing(&mut self)->Result<()> {
+        if self.kernels==0 {
+            if let Some(address)=self.timing {
+                let value=self.value()?;
+                self.words(&dma::semaphore(address,0,true)?)?;
+                // Timestamp payload is NOT a completion. The ordered CE SYS
+                // release/acquire establishes its report before compute.
+                self.words(&dma::semaphore(self.signal,value,false)?)?;
+                self.words(&launch::acquire_pushbuffer(self.signal,value)?)?;
+            }
+        }
+        Ok(())
     }
     /// Reserve one existing CAB5 transfer/acquire ahead of all compute roots.
     /// `source` is the actual coherent alias backing `stage`; `base` is its
@@ -325,6 +354,7 @@ impl<'a> Sequence<'a> {
         block: [u32; 3],
         shared: u32,
     ) -> Result<()> {
+        self.start_timing()?;
         if self.run_value == 0 {
             self.run_value = self.value()?;
         }
@@ -487,13 +517,21 @@ impl<'a> Sequence<'a> {
         if q[9] & 1 == 0 || q[17] != self.run_value {
             return Err(Error::Invalid);
         }
-        q[17] = self.final_value;
-        write_qmd(tail, &q);
+        if self.timing.is_none() {
+            q[17] = self.final_value;
+            write_qmd(tail, &q);
+        }
         if let Some((source, value)) = self.descriptor_upload {
             CopySlot { at: 0, release: self.signal, value, external: false }.refresh(
                 source, self.base, u32::try_from(self.list.used).map_err(|_| Error::Bounds)?, self.push)?;
         }
-        self.flush(false)?;
+        if let Some(address)=self.timing {
+            // Exact last-QMD dependency, never a global wait-for-idle. The
+            // final CE SYS release drains both reports before ticket reuse.
+            self.flush(true)?;
+            self.words(&dma::semaphore(address+16,0,true)?)?;
+            self.words(&dma::semaphore(self.signal,self.final_value,false)?)?;
+        } else { self.flush(false)?; }
         Ok(Recording {
             first_root: self.first_root,
             bytes: self.list.used as usize,
