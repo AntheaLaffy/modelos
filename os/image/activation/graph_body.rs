@@ -498,18 +498,34 @@ impl GraphBody {
             from_meta.or(from_weight)
         };
         if let Some(completion) = completion {
-            step.complete(0, completion)?;
+            step.complete(0, completion).map_err(|e| {
+                self.site = 25;
+                self.diagnostic = e as u64;
+                Error::State
+            })?;
         }
         if step.status() != Status::Complete {
             if weight {
                 let disk = self.weight_disk.as_mut().ok_or(Error::State)?;
-                step.post_ready(&mut [&mut disk.device])?;
+                step.post_ready(&mut [&mut disk.device]).map_err(|e| {
+                    self.site = 26;
+                    self.diagnostic = e as u64;
+                    Error::State
+                })?;
             } else {
-                step.post_ready(&mut [&mut self.disk])?;
+                step.post_ready(&mut [&mut self.disk]).map_err(|e| {
+                    self.site = 26;
+                    self.diagnostic = e as u64;
+                    Error::State
+                })?;
             }
             return Ok(false);
         }
-        let node = step.drained_node(0)?;
+        let node = step.drained_node(0).map_err(|e| {
+            self.site = 27;
+            self.diagnostic = e as u64;
+            Error::Stale
+        })?;
         if step.id() != read.step
             || !step.batch().is_empty()
             || node.device != usize::from(read.weight)
@@ -537,7 +553,11 @@ impl GraphBody {
             }
             Ok(())
         })
-        .map_err(|_| Error::Stale)?;
+        .map_err(|e| {
+            self.site = 28;
+            self.diagnostic = e as u64;
+            Error::Stale
+        })?;
         self.step = None;
         self.current += 1;
         Ok(false)
