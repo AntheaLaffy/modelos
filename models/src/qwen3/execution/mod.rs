@@ -691,7 +691,7 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn retire(
         &mut self,
-        step: &modelos_core::step::Step<'_, 1>,
+        step: &dyn modelos_core::model::runtime::DrainedStep,
         out: &mut [u32],
         publish: bool,
     ) -> Result<()> {
@@ -699,7 +699,7 @@ impl<'a> Native<'a> {
             return Err(Error::State);
         }
         let current = self.current.as_ref().ok_or(Error::State)?;
-        if current.key().bindings != step.id()
+        if current.key().bindings != step.step_id()
             || current.work() != step.batch()
             || out.len() != step.batch().len()
         {
@@ -810,11 +810,11 @@ fn kv_error(error: modelos_core::memory::Error) -> Error {
         modelos_core::memory::Error::Uncertain => Error::Quarantined,
     }
 }
-fn kv_work<const N: usize, const B: usize>(
-    step: &modelos_core::step::Step<'_, N, B>,
+fn kv_work(
+    step: &dyn modelos_core::model::runtime::DrainedStep,
     reservation: &modelos_core::memory::state::kv::KvReservation,
 ) -> Result<Work> {
-    if reservation.writer() != Some(step.id()) {
+    if reservation.writer() != Some(step.step_id()) {
         return Err(Error::Stale);
     }
     let mut matches = step.batch().iter().filter(|work| {
@@ -858,8 +858,8 @@ pub unsafe fn commit_kv_for_step<const N: usize, const B: usize>(
 /// # Safety
 /// Same actual producer/reader/visibility scope and initialized resource proof
 /// as commit_kv_for_step. A pending Step is refused, never treated as a fence.
-pub unsafe fn abort_kv_for_step<const N: usize, const B: usize>(
-    step: &modelos_core::step::Step<'_, N, B>,
+pub unsafe fn abort_kv_for_step(
+    step: &dyn modelos_core::model::runtime::DrainedStep,
     reservation: &modelos_core::memory::state::kv::KvReservation,
 ) -> Result<()> {
     if !step.is_drained() {
@@ -870,5 +870,5 @@ pub unsafe fn abort_kv_for_step<const N: usize, const B: usize>(
         });
     }
     kv_work(step, reservation)?;
-    reservation.abort_after_fence(step.id()).map_err(kv_error)
+    reservation.abort_after_fence(step.step_id()).map_err(kv_error)
 }

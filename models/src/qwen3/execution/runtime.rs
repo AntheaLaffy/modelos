@@ -117,7 +117,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     fn prepare(&mut self, p: Phase, b: &'a [Work], s: u64) -> Result<Node<'static>> {
         self.native_mut().prepare(p, b, s)
     }
-    fn retire(&mut self, s: &Step<'_, 1>, o: &mut [u32], p: bool) -> Result<()> {
+    fn retire(&mut self, s: &dyn runtime::DrainedStep, o: &mut [u32], p: bool) -> Result<()> {
         self.native_mut().retire(s, o, p)
     }
     unsafe fn restore(&self, w: Work, v: &Version, s: &dyn ActivationStep) -> Result<()> {

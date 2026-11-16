@@ -44,6 +44,7 @@ pub struct Expert {
 ///
 /// A stage of kind `Expert` has no GPU program of its own; it runs the
 /// layer's walk on a worker core after the program named by `Expert`.
+#[derive(Clone, Copy)]
 pub struct Forward<'a> {
     geometry: Geometry,
     stages: &'a [Stage],
@@ -53,6 +54,14 @@ pub struct Forward<'a> {
     /// The batch rows this round covers.
     first: u32,
     count: u32,
+}
+
+/// The OS round schema this model answers. It carries the round's own
+/// stages and Expert walks by reference; the OS copies this value on queue
+/// and never owns an allocated Step or transport.
+pub struct FlashRound;
+impl modelos_core::model::runtime::RoundSchema for FlashRound {
+    type Data<'a> = Forward<'a>;
 }
 
 impl<'a> Forward<'a> {

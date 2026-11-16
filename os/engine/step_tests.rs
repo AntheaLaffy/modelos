@@ -356,3 +356,71 @@ fn owned_rounds_keep_their_batch_through_moves_backpressure_and_fences() {
     let empty = Step::<1, 1>::new_owned(74, &[], &[]).unwrap();
     assert!(empty.activation_batch_empty() && empty.is_drained());
 }
+
+#[test]
+fn a_multi_node_round_reads_through_the_same_drained_view() {
+    // A graph round's node count is larger than a native round's, so retire
+    // must read a finished Step without pinning that count. Two nodes and
+    // two Work in one Step go through the same view a single-node round
+    // goes through.
+    use crate::model::runtime::DrainedStep;
+    let nodes = [
+        Node {
+            device: 0,
+            op: Op::Cpu {
+                kernel: 1,
+                args: 4096,
+                rows: Rows { first: 0, count: 1 },
+                producer: Producer::NONE,
+                release: Release::NONE,
+            },
+            after: &[],
+        },
+        Node {
+            device: 1,
+            op: Op::Cpu {
+                kernel: 2,
+                args: 8192,
+                rows: Rows { first: 0, count: 1 },
+                producer: Producer::NONE,
+                release: Release::NONE,
+            },
+            after: &[0],
+        },
+    ];
+    let work = [
+        Work {
+            handle: Handle { slot: 1, generation: 1 },
+            request: 2,
+            position: 0,
+            token: 8,
+            count: 1,
+        },
+        Work {
+            handle: Handle { slot: 3, generation: 1 },
+            request: 4,
+            position: 0,
+            token: 9,
+            count: 1,
+        },
+    ];
+    let mut step = Step::<2, 2>::new(7, &nodes, &work).unwrap();
+    {
+        let view: &dyn DrainedStep = &step;
+        assert_eq!(view.step_id(), 7);
+        assert_eq!(view.batch().len(), 2, "the round's own Work, not a fixed one");
+        // The view is what retire sees; it reports the Step's own
+        // lifecycle, so a round that has not run reads Ready.
+        assert_eq!(view.status(), Status::Ready);
+        assert!(!view.is_drained());
+    }
+    let mut a = Queue::default();
+    let mut b = Queue::default();
+    step.post_ready(&mut [&mut a, &mut b]).unwrap();
+    step.complete(0, a.poll().unwrap().unwrap()).unwrap();
+    step.post_ready(&mut [&mut a, &mut b]).unwrap();
+    step.complete(1, b.poll().unwrap().unwrap()).unwrap();
+    let view: &dyn DrainedStep = &step;
+    assert_eq!(view.status(), Status::Complete);
+    assert!(view.is_drained());
+}

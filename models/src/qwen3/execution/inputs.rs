@@ -376,7 +376,10 @@ impl<'a> Inputs<'a> {
             .restore_after_fence(version)
             .map_err(kv_error)
     }
-    pub(super) unsafe fn commit(&mut self, step: &modelos_core::step::Step<'_, 1>) -> Result<()> {
+    pub(super) unsafe fn commit(
+        &mut self,
+        step: &dyn modelos_core::model::runtime::DrainedStep,
+    ) -> Result<()> {
         if step.status() != modelos_core::step::Status::Complete || step.batch().len() != self.assigned {
             return Err(Error::State);
         }
@@ -399,7 +402,7 @@ impl<'a> Inputs<'a> {
             };
             let record = a
                 .reservation()
-                .commit_item(step.id(), tokens, w.count)
+                .commit_item(step.step_id(), tokens, w.count)
                 .map_err(kv_error)?;
             records.add(i).write(record);
         }
@@ -408,7 +411,7 @@ impl<'a> Inputs<'a> {
             return Err(Error::Engine);
         }
         for a in self.assignments() {
-            a.reservation().finish_commit(step.id()).map_err(kv_error)?;
+            a.reservation().finish_commit(step.step_id()).map_err(kv_error)?;
         }
         Ok(())
     }

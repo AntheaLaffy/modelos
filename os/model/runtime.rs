@@ -9,6 +9,33 @@ use crate::{
 };
 use core::{any::TypeId, marker::PhantomData, ptr::NonNull};
 
+/// What a model reads from a finished Step, independent of its node budget.
+///
+/// A round's node count is the model's business: a native round is one
+/// dispatch, a graph round is every Op its stages emit. Retire therefore
+/// sees this view rather than a `Step<'_, 1>`, so a model's signature does
+/// not have to pin the owner's const parameter.
+pub trait DrainedStep {
+    fn step_id(&self) -> u64;
+    fn batch(&self) -> &[Work];
+    fn is_drained(&self) -> bool;
+    fn status(&self) -> crate::step::Status;
+}
+impl<const N: usize, const B: usize> DrainedStep for crate::step::Step<'_, N, B> {
+    fn step_id(&self) -> u64 {
+        self.id()
+    }
+    fn batch(&self) -> &[Work] {
+        self.batch()
+    }
+    fn is_drained(&self) -> bool {
+        self.is_drained()
+    }
+    fn status(&self) -> crate::step::Status {
+        self.status()
+    }
+}
+
 /// A model-owned immutable argument schema. Its data contains borrowed
 /// operands, never an allocated Step, transport or executable callback.
 pub trait RoundSchema: 'static {
@@ -86,7 +113,7 @@ pub trait Runtime<'a> {
     /// Prepare one complete original Program for immutable retained Work.
     fn prepare(&mut self, phase: Phase, batch: &'a [Work], serial: u64) -> Result<Node<'static>>;
     /// Complete readback and Commit, or abort after real Step drainage.
-    fn retire(&mut self, step: &Step<'_, 1>, out: &mut [u32], publish: bool) -> Result<()>;
+    fn retire(&mut self, step: &dyn DrainedStep, out: &mut [u32], publish: bool) -> Result<()>;
     /// # Safety
     /// The original known-input span and whole Step's data/MMU fences match
     /// this exact private KV reservation; metadata alone supplies no restore.
@@ -175,7 +202,7 @@ impl<'a> Native<'a> {
     pub(crate) fn prepare(&mut self, p: Phase, b: &'a [Work], s: u64) -> Result<Node<'static>> {
         self.port.prepare(p, b, s)
     }
-    pub(crate) fn retire(&mut self, s: &Step<'_, 1>, o: &mut [u32], p: bool) -> Result<()> {
+    pub(crate) fn retire(&mut self, s: &dyn DrainedStep, o: &mut [u32], p: bool) -> Result<()> {
         self.port.retire(s, o, p)
     }
     pub(crate) unsafe fn restore(
