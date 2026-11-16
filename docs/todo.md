@@ -10,12 +10,54 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## Disks at the PCIe 5.0 x4 line (14:45 UTC on 11-16, quotes 325 and 327)
+The operator: "我们所有模型都必须是本地 nvme? ofload 也是 nvme offload 包括前缀缓存?" and "带宽应该是 pcie5 x 4 的速度? 我们应该能打满? 你看看理论上来说加载只需要多少时间? 我们应该能基本上接近理论上线. 包括 kvcahe prefix cache 也是".
+
+**Measured by the coordinator, 14:30 UTC.** O_DIRECT, 4 MiB blocks, read-only on the raw device.
+- **The drive:** g485's one NVMe is a Crucial T710 2 TB (`CT2000T710SSD8`). Its link is up at 32 GT/s x4, i.e. PCIe 5.0 x4. It is rated 14.5 GB/s read and 13.8 GB/s write.
+- **Host reads of the raw partition:**
+  - 6.83 GB/s with one stream;
+  - 9.22 GB/s with 16 streams, 9.33 GB/s with 32;
+  - 9.24 GB/s with 8 processes of 4 streams.
+- **Why the host stops near 9.3 GB/s is not verified.** Candidates: the IOMMU translates the host NVMe's DMA (`DMA-FQ`), the payload is 256 of 512 B, and commands are 128 KiB. No host setting was changed.
+- **`/workspaces` is Longhorn, which reaches the same NVMe only through iSCSI** (`IET VIRTUAL-DISK`, `/dev/sdg`). The 8B Image file reads at 0.75 GB/s with one stream and 0.27 GB/s with 16. The 11-16 "683 against 625 MB/s" was one dd stream, and the 625 is wrong: the local NVMe gives 7.2 to 8.1 GB/s on one stream.
+- **The guest's activation reads at about 0.12 to 0.14 GB/s** (09 UTC audit).
+  - Every Image (`MOSNAT01`, `MOSFLC01`, `MOSGPU01`, GPT) stays on `/workspaces` by `eval/guest.py`'s `local_timing_copy`.
+  - Image reads go through a single scratch buffer at depth one (`os/disk/README.md`).
+- **The theoretical load time is the disk's, since the GPU link (PCIe 5.0 x16) and RAM are faster.** Times are at the drive's 14.5 GB/s rating, and in brackets at the host's measured 9.3 GB/s:
+  - 0.6B Image, 1.38 GB: 0.10 s (0.15 s);
+  - 8B Image, 16.57 GB: 1.14 s (1.78 s);
+  - the Flash Expert pack, 86.5 GB allocated: 6.0 s (9.3 s) for all of it;
+  - KV of a 4,096-token prefix, 4,096 B per token per layer in BF16: 8B 604 MB in 0.04 s (0.065 s); 0.6B 470 MB in 0.03 s (0.05 s).
+  - At 0.13 GB/s the 8B Image takes about 127 s, and the 8B prefix about 4.6 s.
+- **Done by the coordinator:** `/local-nvme` in the Workspace is a directory on g485's NVMe outside Longhorn. Its host path is `/var/lib/coder-local-nvme/coder-43928b23-…` and it persists across pod restarts. The template carries the same mount (spark-manage). It reads 9.29 GB/s and writes 9.84 GB/s with 16 streams.
+
+**Standing (325, 327):** every model Image, the offload source and the KV/prefix cache's disk tier live on the local NVMe, one copy each. Loads and cache transfers run near the disk's line.
+
+1. **Placement** (`flash`: `paths.toml`, `eval/`, now).
+   - Add `local_nvme = "/local-nvme"`.
+   - Move each disk there, one copy each, moved not copied (290):
+     - the current 0.6B and 8B Images;
+     - the Flash pack (`default_disk`, 86.5 GB);
+     - the system image;
+     - every cache disk.
+   - `local_timing` (`/var/tmp/modelos-timing`) moves under it. Today it is in the pod's overlay root, which is lost when the pod is recreated.
+   - `local_timing_copy` keeps no second copy of an Image.
+   - The coordinator then trims `/workspaces` so Longhorn returns the space.
+2. **QEMU** (`flash`, `eval/guest.py`, now).
+   - Every model and cache disk keeps `cache=none,aio=io_uring`, and its virtio queues spread over several iothreads (`iothread-vq-mapping`).
+   - Cache disks change from `cache=writeback` to `cache=none`, so writes reach the NVMe and do not double in host RAM.
+3. **Guest disk path** (`codex`: `os/disk`, `os/image`, `os/memory`, now; this is A's activation item).
+   - Image reads and the prefix cache's disk tier keep every negotiated queue full: many 4 MiB requests in flight, DMA straight into the destination's pinned RAM with no depth-one scratch copy, and overlapped with the copy engine into VRAM.
+   - Writes to the cache tier work the same way.
+4. **Records** (`flash` and `codex`). Every activation, and every prefix-cache load and store, records bytes and seconds as raw data in its job. The guest's GB/s is written beside the host's 9.3 and the rating's 14.5. These are records, not gates (157).
+
 ## Cold start and where the disks live (14:20 UTC on 11-16, quotes 324 to 326)
 The operator: "cold start?", then "0.6B 约 47 秒…为啥?", "我们所有模型都必须是本地 nvme? ofload 也是 nvme offload 包括前缀缓存?" and "我们现在还有线程的概念吗".
 
 Checked by the coordinator from the job records and the Workspace:
 - **Cold start now:** QEMU start to first token is 47.43 to 47.82 s for 0.6B (three jobs) and 59.24 s for 8B (one job). These are diagnostic times from the harness. The C system's number was 6.83 s; the paper says 7.00 s.
-- **The disks are all on the local NVMe.** g485 has one physical NVMe (`01:00.0`). `/workspaces` is a Longhorn volume whose replica sits on that NVMe, and `/var/tmp/modelos-timing` is a plain directory on it.
+- **The disks (corrected at 14:45, see the section above).** g485 has one physical NVMe (`01:00.0`). `/workspaces` is a Longhorn volume whose replica sits on that NVMe, and `/var/tmp/modelos-timing` is a plain directory on it.
   - Read speed is the same on both paths: 683 and 625 MB/s, 2 GiB in 4 MiB direct reads.
   - The guest's model Images, Flash parts disk and system image are on `/workspaces`; the Flash Expert pack (the offload source) is in `/var/tmp/modelos-timing`.
   - The prefix cache's disk tier is not wired in the current Rust runs.
