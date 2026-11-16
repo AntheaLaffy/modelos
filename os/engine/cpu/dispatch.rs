@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MIT
+//! Typed production CPU ownership on the boot's existing APs.
+//!
+//! One owner CPU port aggregates the existing per-AP SPSC rings. Registry
+//! entries name only this concrete production backend, never arbitrary code.
+use super::{Expert, ProductionKernels};
+use crate::{engine::worker::{CpuDevice, CpuQueue, Worker}, Error, Result};
+use core::{cell::UnsafeCell, ptr, sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering}};
+use crate::platform::processor::{CPUS, MAX_CPUS};
+
+const NEW: u32 = 0;
+const LIVE: u32 = 1;
+const STOPPING: u32 = 2;
+const STOPPED: u32 = 3;
+
+struct Context<'queue, 'buffers> {
+    worker: Worker<'queue, 1>,
+    kernels: ProductionKernels<'queue, 'buffers>,
+}
+
+/// Storage provisioned by the owner and exclusively consumed by one AP.
+/// Queue, registered Experts and their buffers remain borrowed until the AP
+/// acknowledges stop. The owner reads only atomic state/receipt fields.
+pub struct Assignment<'queue, 'buffers> {
+    context: UnsafeCell<Context<'queue, 'buffers>>,
+    state: AtomicU32,
+    observed_core: AtomicU32,
+    completed: AtomicUsize,
+}
+// Safety: only the uniquely registered AP accesses context. Publication and
+// stop acknowledgement bound its lifetime; all owner-visible fields are atomic.
+unsafe impl Sync for Assignment<'_, '_> {}
+
+static ASSIGNED: [AtomicPtr<Assignment<'static, 'static>>; MAX_CPUS] =
+    [const { AtomicPtr::new(ptr::null_mut()) }; MAX_CPUS];
+
+impl<'queue, 'buffers> Assignment<'queue, 'buffers> {
+    /// Split the same existing queue into an owner port and a typed AP body.
+    /// Each AP's table must borrow its own disjoint mutable scratch/output.
+    pub fn new(queue: &'queue mut CpuQueue<1>, experts: &'queue mut [Expert<'buffers>])
+        -> Result<(CpuDevice<'queue, 1>, Self)> {
+        let (device, worker) = queue.split()?;
+        Ok((device, Self {
+            context: UnsafeCell::new(Context { worker, kernels: ProductionKernels::new(experts) }),
+            state: AtomicU32::new(NEW),
+            observed_core: AtomicU32::new(u32::MAX),
+            completed: AtomicUsize::new(0),
+        }))
+    }
+    /// Publish to one dedicated online AP. The caller then wakes it using the
+    /// existing platform rendezvous; descriptor posts need no further wake.
+    ///
+    /// # Safety
+    /// Owner only. Pin this Assignment, queue, table and all borrowed buffers
+    /// at their current addresses until is_stopped() is observed after a stop
+    /// request. No other executor may access this worker/backend. `core` is a
+    /// dedicated online AP; the caller must arrange its platform wake after
+    /// publication. Never drop a possibly published registration on failure.
+    pub unsafe fn publish(&self, core: u32) -> Result<()> {
+        let slot = core as usize;
+        if slot == 0 || slot >= MAX_CPUS { return Err(Error::Invalid); }
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        if core >= CPUS.load(Ordering::Acquire) { return Err(Error::Invalid); }
+        self.state.compare_exchange(NEW, LIVE, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| Error::State)?;
+        let pointer = self as *const Self as *mut Assignment<'static, 'static>;
+        if ASSIGNED[slot].compare_exchange(ptr::null_mut(), pointer, Ordering::Release, Ordering::Acquire).is_err() {
+            self.state.store(NEW, Ordering::Release);
+            return Err(Error::State);
+        }
+        Ok(())
+    }
+    /// Ask the AP to relinquish its exact registered storage.
+    ///
+    /// # Safety
+    /// Owner only, after all accepted queue completions have been consumed.
+    /// Post no further Ops. Retain every referenced owner until is_stopped()
+    /// observes the AP's acknowledgement; cancellation alone is insufficient.
+    pub unsafe fn stop(&self) -> Result<()> {
+        self.state.compare_exchange(LIVE, STOPPING, Ordering::AcqRel, Ordering::Acquire)
+            .map(|_| ()).map_err(|_| Error::State)
+    }
+    pub fn is_stopped(&self) -> bool { self.state.load(Ordering::Acquire) == STOPPED }
+    pub fn completed(&self) -> usize { self.completed.load(Ordering::Acquire) }
+    pub fn observed_core(&self) -> Option<u32> {
+        match self.observed_core.load(Ordering::Acquire) { u32::MAX => None, core => Some(core) }
+    }
+}
+
+/// Number of actual online APs, excluding the boot/owner core.
+pub fn online_workers() -> usize { (CPUS.load(Ordering::Acquire) as usize).saturating_sub(1) }
+
+/// Poll this AP's registered ring; true means it must remain on that ring.
+/// Unassigned APs return to the platform's existing fence/idle path.
+///
+/// # Safety
+/// Called only by the actual dedicated AP identified by core, once per turn.
+/// Its normal role initialization already enabled the FPU. No reentrant caller
+/// may run that core's body. The owner obeys publish/stop retention contracts.
+pub unsafe fn poll(core: u32) -> bool {
+    let slot = core as usize;
+    if slot == 0 || slot >= MAX_CPUS { return false; }
+    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+    if crate::platform::processor::core_slot() != Some(core) { return false; }
+    let pointer = ASSIGNED[slot].load(Ordering::Acquire);
+    if pointer.is_null() { return false; }
+    let assignment = &*pointer;
+    if assignment.state.load(Ordering::Acquire) == STOPPING {
+        // Remove the only discoverable pointer before the final access. The
+        // owner's acquire of STOPPED then permits retirement of the backing.
+        ASSIGNED[slot].store(ptr::null_mut(), Ordering::Release);
+        assignment.state.store(STOPPED, Ordering::Release);
+        return true;
+    }
+    let context = &mut *assignment.context.get();
+    if context.worker.run_one(&mut context.kernels) {
+        assignment.observed_core.store(core, Ordering::Release);
+        assignment.completed.fetch_add(1, Ordering::Release);
+    } else {
+        core::hint::spin_loop();
+    }
+    true
+}

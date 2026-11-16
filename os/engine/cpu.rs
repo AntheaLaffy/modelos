@@ -5,6 +5,7 @@
 //! every completion is consumed. `args` is a table index, never a raw pointer.
 //! Row phases permit several workers to partition projections without changing
 //! their arithmetic. A full Expert Op interprets Rows as a range of tokens.
+pub mod dispatch;
 mod ffi;
 mod support;
 #[allow(dead_code)]

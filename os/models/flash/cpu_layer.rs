@@ -135,13 +135,10 @@ impl<'a> Layer<'a> {
         }
         Ok(self.ids.iter().filter(|&&id| id == expert).count())
     }
-    /// Serial owner form, for a core that retains this layer's registered
-    /// storage itself. Uses the same queue and backend as a provisioned worker;
-    /// callers needing overlap instead post `Route::node` in their owner Step.
-    /// All input/routing producers must already have fenced, as for `new`.
-    pub fn run(&self, experts: &mut [crate::engine::cpu::Expert<'_>]) -> Result<()> {
-        use crate::engine::{cpu::ProductionKernels, CpuQueue};
-        use crate::step::Ticket;
+    /// Prepare each registered table before publishing it to a worker core.
+    /// Different workers use separate mutable scratch/output for these same
+    /// immutable weights/input; Ops retain the original token coordinates.
+    pub fn prepare(&self, experts: &mut [crate::engine::cpu::Expert<'_>]) -> Result<()> {
         // Validate every registration before the first accepted Op.
         for binding in self.bindings {
             let expert = experts.get_mut(usize::try_from(binding.argument).map_err(|_| Error::Invalid)?)
@@ -152,6 +149,42 @@ impl<'a> Layer<'a> {
                 expert.set_routed_tokens(count)?;
             }
         }
+        Ok(())
+    }
+    /// Dispatch through the existing unified CPU port over provisioned APs.
+    /// Tables must have been prepared before publication. This bounded owner
+    /// form drains each accepted ticket before advancing; it makes no timing
+    /// or overlap claim, and computes no kernel on the owner core.
+    pub fn run_workers(&self, devices: &mut [crate::engine::worker::CpuDevice<'_, 1>]) -> Result<()> {
+        use crate::engine::worker::CpuPool;
+        use crate::step::{Device, Posted, Ticket};
+        let mut port = CpuPool::new(devices)?;
+        for index in 0..self.pairs() {
+            let Some(route) = self.route(index)? else { continue; };
+            let ticket = Ticket { step: 1, op: 0 };
+            match port.post(ticket, &route.op(), &[])? {
+                Posted::Accepted => {},
+                Posted::Busy => return Err(Error::State),
+            }
+            loop {
+                if let Some(completed) = port.poll()? {
+                    if completed.ticket != ticket { return Err(Error::Stale); }
+                    completed.result?;
+                    break;
+                }
+                core::hint::spin_loop();
+            }
+        }
+        Ok(())
+    }
+    /// Serial owner form, for a core that retains this layer's registered
+    /// storage itself. Uses the same queue and backend as a provisioned worker;
+    /// callers needing overlap instead post `Route::node` in their owner Step.
+    /// All input/routing producers must already have fenced, as for `new`.
+    pub fn run(&self, experts: &mut [crate::engine::cpu::Expert<'_>]) -> Result<()> {
+        use crate::engine::{cpu::ProductionKernels, CpuQueue};
+        use crate::step::Ticket;
+        self.prepare(experts)?;
         let mut queue = CpuQueue::<1>::new();
         let mut kernels = ProductionKernels::new(experts);
         for index in 0..self.pairs() {
