@@ -10,7 +10,7 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
-## After the 21 UTC audit on 11-16 (22:58 UTC)
+## After the 21 UTC audit on 11-16 (22:56 UTC)
 Audit `detour-2026-11-16T21.md`. The coordinator checked each finding against the jobs, commits and tree (quote 320).
 
 1. **Flash registry: 20 GPU boots of field-by-field serial debugging, and no Flash Op yet.**
