@@ -676,22 +676,11 @@ impl WeightDisk {
             count as usize,
         );
         sources.copy_extents(slice).map_err(|_| Error::Invalid)?;
-        let extents: &'static [crate::resources::SourceExtent] =
-            core::slice::from_raw_parts(table.pointer().cast(), count as usize);
         let ordinal = source_device.checked_sub(1).ok_or(Error::Invalid)?;
         let index = u16::try_from(ordinal).map_err(|_| Error::Capacity)?;
         let disk = crate::disk::virtio_blk::ModelDisk::bring_up(index)
             .map_err(|_| Error::Engine)?;
         let capacity = disk.bytes();
-        let queue = match crate::disk::ExtentQueue::try_new(disk, extents, capacity) {
-            Ok(queue) => queue,
-            Err((_, disk)) => {
-                core::mem::forget(disk);
-                return Err(Error::Engine);
-            }
-        };
-        let device =
-            crate::disk::DiskDevice::new(queue, u32::MAX).map_err(|_| Error::Engine)?;
         // Read-only domains start at 3, as the metadata disk's does, so a
         // logical address can never name the System or a writable cache.
         let domain = ordinal
@@ -702,6 +691,28 @@ impl WeightDisk {
         if capacity == 0 || capacity > 1 << 48 {
             return Err(Error::Invalid);
         }
+        // The catalogue's own logical offsets start at zero; every address
+        // this disk is asked about is in the domain above, because the plan's
+        // source is that object's base plus the Image's offset. Prefix each
+        // extent into the same space, or `slice` searches below every one of
+        // them and refuses the span as a gap (measured: r14/r15, `detail=0`).
+        for extent in slice.iter_mut() {
+            extent.logical = extent
+                .logical
+                .checked_add(logical)
+                .ok_or(Error::Capacity)?;
+        }
+        let extents: &'static [crate::resources::SourceExtent] =
+            core::slice::from_raw_parts(table.pointer().cast(), count as usize);
+        let queue = match crate::disk::ExtentQueue::try_new(disk, extents, capacity) {
+            Ok(queue) => queue,
+            Err((_, disk)) => {
+                core::mem::forget(disk);
+                return Err(Error::Engine);
+            }
+        };
+        let device =
+            crate::disk::DiskDevice::new(queue, u32::MAX).map_err(|_| Error::Engine)?;
         let range = crate::memory::Range {
             address: logical,
             bytes: capacity,
