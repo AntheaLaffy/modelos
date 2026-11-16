@@ -116,6 +116,13 @@ impl<'a> Space<'a> {
         Ok(s)
     }
     /// The actual acknowledged private root/identity, not a model-ready flag.
+    /// The managed user-VA interval this Space's page tables serve, which is
+    /// the domain's own extent. A reservation outside it can be granted by
+    /// the address broker and still be unmappable, so a caller that maps a
+    /// fresh object wants to see both numbers.
+    pub fn managed(&self) -> memory::Result<Range> {
+        Ok(self.live()?.domain.extent())
+    }
     pub fn domain(&self) -> memory::Result<Domain> {
         Ok(self.live()?.domain)
     }

@@ -937,10 +937,21 @@ impl Owner {
                     envelope::role_hex(refused.range().address);
                     puts(c" object=");
                     envelope::role_hex(object.slot as u64);
+                    let(o_bytes,o_tier,o_address)=crate::platform::objects::with_memory(|m| {
+                        m.get(object).map(|o| (o.bytes, o.location.tier as u64, o.location.address)).unwrap_or((0,0xffff_ffff,0))
+                    });
                     puts(c" table_bytes=");
-                    envelope::role_hex(crate::platform::objects::with_memory(|m| {
-                        m.get(object).map(|o| o.bytes).unwrap_or(0)
-                    }));
+                    envelope::role_hex(o_bytes);
+                    puts(c" tier=");
+                    envelope::role_hex(o_tier);
+                    puts(c" physical=");
+                    envelope::role_hex(o_address);
+                    if let Ok(managed) = space.managed() {
+                        puts(c" managed_at=");
+                        envelope::role_hex(managed.address);
+                        puts(c" managed_bytes=");
+                        envelope::role_hex(managed.bytes);
+                    }
                     puts(c" plans=");
                     envelope::role_hex(banks as u64);
                     puts(c"; owners_retained\n");
