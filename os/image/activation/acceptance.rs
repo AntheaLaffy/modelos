@@ -4,10 +4,9 @@
 //! their own real MMU fences. No new GPU packet, Step or owner loop is invented.
 use super::resources::Resources;
 use crate::{
-    models::qwen3::execution::{activation::{Arguments, ExecutionLayout}, Binding},
-    gpu::{checkpoint::MappedRange, execution::Flight, page_tables::Mapping, program::Storage},
+    models::{activation::{Arguments, ExecutionLayout}, runtime::Binding},
+    gpu::{checkpoint::MappedRange, execution::Flight, page_tables::Mapping, program::{StagingLayout, Storage}},
     memory::{Kind, ObjectId, Tier},
-    models::qwen3::program::StagingLayout,
     platform::{
         gpu::{
             channels::Taken,
@@ -85,9 +84,9 @@ impl Acceptance {
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let upstream = resources.mappings().map_err(|e| (e, None))?;
         let registry = resources.registry().map_err(|e| (e, None))?;
-        let execution = ExecutionLayout::for_model(resources.model(), registry)
+        let execution = resources.model().execution_layout(registry)
             .map_err(|e| (e, None))?;
-        let layout = execution.staging;
+        let layout = execution.staging();
         let depth = resources.channel_depth();
         let compute_units = resources.compute_units().map_err(|e| (e, None))?;
         let mut this = Self {
@@ -135,12 +134,12 @@ impl Acceptance {
             align_of::<&Mapping>(),
         )?;
         let (flights, end) = place(end, self.depth, size_of::<Flight>(), align_of::<Flight>())?;
-        let (arguments, end) = place(end, 1, self.execution.frame.size(), self.execution.frame.align())?;
+        let (arguments, end) = place(end, 1, self.execution.frame().size(), self.execution.frame().align())?;
         self.metadata = Some(
             RamBuffer::allocate(
                 4,
                 end as u64,
-                align_of::<Slot>().max(align_of::<Flight>()).max(self.execution.frame.align()) as u64,
+                align_of::<Slot>().max(align_of::<Flight>()).max(self.execution.frame().align()) as u64,
             )
             .map_err(|_| Error::Capacity)?,
         );
@@ -150,7 +149,7 @@ impl Acceptance {
         self.flights = cpu.add(flights).cast();
         self.arguments = Some(self.execution.initialize(
             resources.model(),
-            core::slice::from_raw_parts_mut(cpu.add(arguments), self.execution.frame.size()),
+            core::slice::from_raw_parts_mut(cpu.add(arguments), self.execution.frame().size()),
             resources.kv_range()?,
             resources.kv_stride(),
         )?);
@@ -186,7 +185,7 @@ impl Acceptance {
         }
         let bytes = self
             .execution
-            .workspace_bytes
+            .workspace_bytes()
             .checked_add((2 << 20) - 1)
             .map(|n| n & !((2 << 20) - 1))
             .ok_or(Error::Capacity)?;
@@ -315,13 +314,13 @@ impl Acceptance {
         // CPU writes to these exact SYS-coherent aliases precede GPPut. No GPU
         // descriptor upload or completion is inferred from zero-filled memory.
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
-        let scratch = MappedRange::new(self.mapping(2)?, 0, self.execution.workspace_bytes)
+        let scratch = MappedRange::new(self.mapping(2)?, 0, self.execution.workspace_bytes())
             .map_err(|_| Error::Invalid)?;
         let rounds = self.arguments.take().ok_or(Error::State)?.rounds(
             resources.model(), resources.registry()?, scratch,
-            resources.native_inputs()?, resources.kv_slots(), self.compute_units,
+            resources.input_metadata()?, resources.kv_slots(), self.compute_units,
         )?;
-        let readback = resources.take_readback()?;
+        let readback = resources.take_output()?;
         let inputs = resources.take_inputs()?;
         let Taken {
             id,
@@ -329,12 +328,11 @@ impl Acceptance {
             compute,
             channel,
         } = resources.take_channel()?;
-        let binding = match Binding::after_activation(
+        let binding = match resources.model().bind_execution(
             resources.completed_step()?,
             channel,
             id,
             core::slice::from_raw_parts_mut(self.flights, self.depth),
-            resources.model(),
             resources.registry()?,
             storage,
             maps,
@@ -352,7 +350,7 @@ impl Acceptance {
                 return Err(e);
             }
         };
-        let binding = match binding.with_native_rounds(rounds) {
+        let binding = match binding.with_automatic(rounds) {
             Ok(b) => b,
             Err((e, b)) => {
                 self.binding = Some(b);
@@ -382,7 +380,7 @@ impl Acceptance {
     /// Actual live GSP compute count used by the original library recipes.
     pub fn compute_units(&self) -> u32 { self.compute_units }
     pub fn workspace_bytes(&self) -> u64 {
-        self.execution.workspace_bytes
+        self.execution.workspace_bytes()
     }
     pub fn instance(&self) -> u64 {
         self.instance

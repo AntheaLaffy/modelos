@@ -13,6 +13,14 @@ pub use sequence::{Sequence,Recording};
 
 use super::{cubin::align, entry::{self, DriverWindows, Prepared}, launch, Error, Result};
 
+/// One retained descriptor arena and one hardware-bounded pushbuffer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StagingLayout {
+    pub descriptors: usize,
+    pub push_words: usize,
+    pub kernels: usize,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct List {

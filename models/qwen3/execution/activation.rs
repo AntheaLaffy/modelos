@@ -4,11 +4,10 @@
 //! allocate, map, upload, post, poll or grant readiness to an Instance.
 use super::{InputsLayout, NativeInputs, NativeRounds};
 use crate::{
-    gpu::checkpoint::MappedRange,
+    gpu::{checkpoint::MappedRange, program::StagingLayout},
     image::modules::Registry,
     models::qwen3::{
         native::{model::{Forward, Layer}, workspace::WorkspaceLayout},
-        program::StagingLayout,
         Model,
     },
     Error, Result,
@@ -91,7 +90,8 @@ impl ExecutionLayout {
     /// Initialize live model arguments in the owner's one immovable frame.
     /// Every K/V pair is bounded by its actual retained Mapping.
     /// # Safety
-    /// `frame` is private charged storage, pinned through all round readers.
+    /// `frame` is fresh untyped private charged storage, with no live old
+    /// records; it stays pinned through all round readers.
     /// Its coherent alias and the KV Mapping have their real MMU fences. No
     /// other writer/retirement may touch them until all accepted Steps drain.
     pub unsafe fn initialize<'a>(

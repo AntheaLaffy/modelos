@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Instance model binding and per-round compilation through ONE native Device.
-use crate::models::qwen3::execution::{Binding, Native, ProgramInfo, Round};
+use crate::models::runtime::{Binding, Native, ProgramInfo, Round};
 use crate::{
     step::{Device, Status, Step},
     ActivationState, ActivationStep, Error, Phase, Result, Work,
@@ -47,9 +47,9 @@ impl<'a> Gpu<'a> {
         }
     }
     /// A `Gpu` holding `binding` until `load_model` takes it.
-    pub fn with_binding(binding: Binding<'a>) -> Self {
+    pub fn with_binding(binding: impl Into<Binding<'a>>) -> Self {
         let mut gpu = Self::new();
-        gpu.pending = Some(binding);
+        gpu.pending = Some(binding.into());
         gpu
     }
     /// Hold `binding` for the next `load_model`. Requires an idle `Gpu`.
@@ -100,11 +100,11 @@ impl<'a> Gpu<'a> {
     /// # Safety
     /// See model::Native queue contract: every target is the actual initialized
     /// current-round input, with all producers/mappings retained through drain.
-    pub unsafe fn queue_round(&mut self, round: Round<'a>) -> Result<()> {
+    pub unsafe fn queue_round(&mut self, round: impl Into<Round<'a>>) -> Result<()> {
         if self.task.is_some() {
             return Err(Error::State);
         }
-        self.native.as_mut().ok_or(Error::State)?.queue(round)
+        self.native.as_mut().ok_or(Error::State)?.queue(round.into())
     }
     /// A private metadata observation, not a checkpoint or copied KV lease.
     pub fn request_version(&self, work: Work) -> Result<crate::memory::state::Version> {
@@ -170,7 +170,7 @@ impl<'a> Gpu<'a> {
         self.task
             .as_mut()
             .unwrap()
-            .post_ready(&mut [&mut native.device])?;
+            .post_ready(&mut [native.device_mut()])?;
         Ok(false)
     }
     /// Drain the current Step into `output`. Returns whether it completed; a
@@ -181,9 +181,9 @@ impl<'a> Gpu<'a> {
         }
         let native = self.native.as_mut().ok_or(Error::State)?;
         let task = self.task.as_mut().ok_or(Error::State)?;
-        task.post_ready(&mut [&mut native.device])?;
+        task.post_ready(&mut [native.device_mut()])?;
         if !task.is_drained() {
-            match native.device.poll() {
+            match native.device_mut().poll() {
                 Ok(Some(completion)) => task.complete(0, completion)?,
                 Ok(None) => return Ok(false),
                 Err(_) => {
@@ -230,9 +230,10 @@ impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
     /// returns the original resource owner so its recovery remains reachable.
     pub fn bind_model_activation(
         &mut self,
-        binding: Binding<'a>,
+        binding: impl Into<Binding<'a>>,
         step: &dyn ActivationStep,
     ) -> core::result::Result<(), (Error, Binding<'a>)> {
+        let binding = binding.into();
         if self.state() != crate::InstanceState::Activating
             || self.step_in_flight()
             || !self.engine.can_bind_model()
@@ -262,7 +263,7 @@ impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
     /// # Safety
     /// Same initialized operands and retain-through-drain contract as
     /// ModelGpu::queue_round. This is called by the one owner between Steps.
-    pub unsafe fn queue_model_round(&mut self, round: Round<'a>) -> Result<()> {
+    pub unsafe fn queue_model_round(&mut self, round: impl Into<Round<'a>>) -> Result<()> {
         if self.step_in_flight() {
             return Err(Error::State);
         }

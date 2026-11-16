@@ -18,6 +18,7 @@ use crate::{
     ActivationState, ActivationStep, Error, Image, Phase, Result, Work,
 };
 use core::cell::UnsafeCell;
+use crate::models::runtime::ProgramInfo;
 /// Model requirements and argument initialization for the single Image activation.
 pub mod activation;
 mod inputs;
@@ -145,18 +146,6 @@ pub(crate) struct Native<'a> {
     pub(crate) device: GpuDevice<'a, 'a>,
     compiler: Compiler<'a>,
     current: Option<Compiled<'a, 'a>>,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-/// Construction diagnostics, never a physical execution receipt.
-pub struct ProgramInfo {
-    /// Model identity, phase and non-reused round serial.
-    pub key: Key,
-    /// Number of original kernel calls.
-    pub kernels: u32,
-    /// Number of dependent compute roots in the one pushbuffer.
-    pub roots: u32,
-    /// Number of encoded copy packets.
-    pub copies: u32,
 }
 impl<'a> Binding<'a> {
     /// The exact completed activation Step retained with this binding.

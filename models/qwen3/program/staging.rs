@@ -4,13 +4,7 @@
 use super::{Model, Registry, Result};
 use crate::gpu::Error;
 
-/// One retained descriptor arena and one hardware-bounded pushbuffer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StagingLayout {
-    pub descriptors: usize,
-    pub push_words: usize,
-    pub kernels: usize,
-}
+use crate::gpu::program::StagingLayout;
 impl Model<'_> {
     /// Bound the original native forward, including mixed attention and every
     /// split reduction. Each layer has eight helper/attention calls and four

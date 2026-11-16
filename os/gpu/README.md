@@ -113,3 +113,7 @@ with its actual successful GSP response. Its checked TPC/SM product stays with
 the completed Booted owner and inherited Channels; no captured count, new RPC
 or independent transport supplies a hardware fact. CPU fixtures simulate this
 reply and cannot qualify live geometry.
+
+`program::StagingLayout` describes one caller-retained descriptor arena and
+hardware-bounded pushbuffer. Model builders compute its capacity; Image owns
+and maps the actual storage. The shared record creates no Program or fence.

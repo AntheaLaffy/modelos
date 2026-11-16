@@ -148,3 +148,15 @@ sequence and layer views are exact charged CPU records beside that wire payload;
 there is no second serializer, allocation loop or fixed layer/Request table.
 The boot delivers its completed Binding into the same registered Image Instance
 through owner::bind_image_activation; physical preparation remains unfinished.
+
+`activation::Model` is the Image-selected activation interface. It validates
+the actual tensor schema and backend, supplies model resource/frame requirements
+and attaches the original serializer/compiler to fenced resources. It owns no
+allocator, transport or polling loop. `runtime::Binding` is the Engine-facing
+handoff; rejection returns the original resources. Its loaded variant delegates
+to the same architecture compiler and actual GpuDevice through the one Engine
+Step. Native Images currently select Qwen3; Graph/Flash needs its complete
+execution binding before it can join this interface. Unsupported ports refuse
+before a Ready Instance is published. Run the existing `qwen_native_program`
+(single-request128) and `qwen_program` CPU consumers via os/Cargo.toml. Real
+module loading is CPU work; device math, initialization and fences are emulated.

@@ -82,7 +82,10 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
             mapping: &rotary,
         },
     ];
-    let model = qwen3::Model::bind(NativeBinding::new(directory, &parts).unwrap()).unwrap();
+    let selected = modelos_core::models::activation::Model::bind(
+        NativeBinding::new(directory, &parts).unwrap(),
+    ).unwrap();
+    let modelos_core::models::activation::Model::Qwen3(model) = &selected;
     let facts = model.facts();
     let payload = ProgramPayload::new(h.programs(), &data).unwrap();
     payload.validate(&directory).unwrap();
@@ -532,11 +535,9 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
         unsafe { memory::state::kv::PoolSource::after_pool_init(&mut owner.memory, &mut kv_pool) }
             .unwrap();
     let inputs = unsafe {
-        modelos_core::models::qwen3::execution::Inputs::after_mapping(
+        selected.initialize_inputs(
             MappedRange::new(&prompt_map, 0, prompt_bytes as u64).unwrap(),
             &mut prompt_cells,
-            facts.sequence,
-            facts.batch as usize,
             &mut kv_source,
         )
     }
@@ -563,30 +564,30 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
             (start..start + demand).collect()
         })
         .collect();
-    let native_inputs = unsafe {
-        modelos_core::models::qwen3::execution::NativeInputs::after_mapping(
+    let metadata = unsafe {
+        selected.initialize_metadata(
             MappedRange::new(&input_map, 0, input_layout.bytes).unwrap(),
             &input_cells,
             &kv_map,
         )
     }
     .unwrap();
+    let modelos_core::models::activation::Metadata::Qwen3(native_inputs) = &metadata;
     retained.push(&input_map);
     let activation = model_owner::activation();
     let readback = unsafe {
-        modelos_core::models::qwen3::execution::Readback::after_mapping(
+        selected.initialize_output(
             MappedRange::new(&token_map, 0, u64::from(facts.batch) * 8).unwrap(),
             &token_cells,
         )
     }
     .unwrap();
     let binding = unsafe {
-        modelos_core::models::qwen3::execution::Binding::after_activation(
+        selected.bind_execution(
             &activation,
             channel_for_owner(),
             37, // Synthetic fixture ID; production supplies the OS/runlist ID.
             &mut flights_for_owner,
-            &model,
             registry,
             staging(&frame, &mut stage, &mut push, &signal, local),
             &retained,
@@ -600,37 +601,38 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
         .unwrap()
         .named(model.name().unwrap())
         .unwrap();
-    let recipe = qwen3::execution::activation::ExecutionLayout::for_model(&model, registry).unwrap();
-    let state = qwen3::execution::activation::StateLayout::for_model(&model).unwrap();
+    let recipe = selected.execution_layout(registry).unwrap();
+    let state = selected.state_layout().unwrap();
     assert_eq!(state.kv_tokens, facts.sequence.min(facts.kv_slots - 1));
     assert_eq!(state.kv_bytes, state.kv_stride * 2 * u64::from(facts.layers));
-    assert_eq!(recipe.staging.descriptors, model.native_staging_layout(registry).unwrap().descriptors);
-    assert!(recipe.frame.align() <= core::mem::align_of::<u64>());
-    let mut argument_words = vec![0xa5a5_a5a5_a5a5_a5a5u64; recipe.frame.size().div_ceil(8)];
+    assert_eq!(recipe.staging().descriptors, model.native_staging_layout(registry).unwrap().descriptors);
+    assert!(recipe.frame().align() <= core::mem::align_of::<u64>());
+    let mut argument_words = vec![0xa5a5_a5a5_a5a5_a5a5u64; recipe.frame().size().div_ceil(8)];
     let argument_bytes = unsafe { core::slice::from_raw_parts_mut(
         argument_words.as_mut_ptr().cast::<u8>(), argument_words.len() * 8,
     ) };
     // Refuse undersized CPU and KV extents before writing the caller's frame.
-    assert!(unsafe { recipe.initialize(&model, &mut argument_bytes[..recipe.frame.size()-1],
+    assert!(unsafe { recipe.initialize(&selected, &mut argument_bytes[..recipe.frame().size()-1],
         MappedRange::new(&kv_map,0,kv_map.bytes()).unwrap(), tensor_bytes) }.is_err());
-    assert!(unsafe { recipe.initialize(&model, argument_bytes,
+    assert!(unsafe { recipe.initialize(&selected, argument_bytes,
         MappedRange::new(&kv_map,0,tensor_bytes).unwrap(), tensor_bytes) }.is_err());
     assert!(argument_bytes.iter().all(|b| *b == 0xa5));
-    let arguments = unsafe { recipe.initialize(&model, argument_bytes,
+    let arguments = unsafe { recipe.initialize(&selected, argument_bytes,
         MappedRange::new(&kv_map,0,kv_map.bytes()).unwrap(), tensor_bytes) }.unwrap();
-    assert_eq!(arguments.layers.len(), layers.len());
-    for (actual, expected) in arguments.layers.iter().zip(&layers) {
+    let modelos_core::models::activation::Arguments::Qwen3(qwen_arguments) = &arguments;
+    assert_eq!(qwen_arguments.layers.len(), layers.len());
+    for (actual, expected) in qwen_arguments.layers.iter().zip(&layers) {
         assert_eq!((actual.k, actual.v, actual.down_weight),
             (expected.k, expected.v, expected.down_weight));
     }
-    let generated_forward = arguments.forward;
+    let generated_forward = qwen_arguments.forward;
     // Synthetic geometry exercises the owner port; this is not a live SM count.
     let simulated_compute_units = 11;
     let binding = if automatic {
         let rounds = unsafe { arguments.rounds(
-            &model, registry, MappedRange::new(&work_map,0,work_map.bytes()).unwrap(),
-            &native_inputs, kv_slots as u32, simulated_compute_units) }.unwrap();
-        binding.with_native_rounds(rounds).ok().unwrap()
+            &selected, registry, MappedRange::new(&work_map,0,work_map.bytes()).unwrap(),
+            &metadata, kv_slots as u32, simulated_compute_units) }.unwrap();
+        binding.with_automatic(rounds).ok().unwrap()
     } else { binding };
     let round = modelos_core::models::qwen3::execution::Round {
         phase: if phase == 1 {
@@ -715,7 +717,7 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
     drop(functions);
     drop(uploaded);
     drop(code_refs);
-    drop(model);
+    drop(selected);
     for m in code {
         owner.retire(m);
     }

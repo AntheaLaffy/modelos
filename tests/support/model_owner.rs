@@ -4,7 +4,7 @@ use modelos_core::{
     engine::{
         CpuKernels, CpuQueue, ModelGpu,
     },
-    models::qwen3::execution::{Binding, Round},
+    models::{runtime::Binding, qwen3::execution::Round},
     step::{Device, Node, Op, Producer, Release, Rows, Step},
     Engine, Error, Image, Work,
 };
@@ -50,7 +50,7 @@ pub fn prompt_length(w: Work, hidden: bool) -> u32 {
     }
 }
 pub fn drive<'a>(
-    binding: Binding<'a>,
+    binding: impl Into<Binding<'a>>,
     image: Image,
     round: Round<'a>,
     kernels: u32,
@@ -60,7 +60,7 @@ pub fn drive<'a>(
     drive_with_rejected(binding, image, round, kernels, signal, tokens, &[])
 }
 pub fn drive_with_rejected<'a>(
-    binding: Binding<'a>,
+    binding: impl Into<Binding<'a>>,
     mut image: Image,
     round: Round<'a>,
     kernels: u32,
@@ -327,7 +327,7 @@ pub fn drive_with_rejected<'a>(
 /// immutable posted Work, output events, two transport acknowledgements and
 /// retirement. Device math/activation remain CPU-emulated, as above.
 fn drive_instance<'a>(
-    binding: Binding<'a>,
+    binding: impl Into<Binding<'a>>,
     mut image: Image,
     round: Round<'a>,
     signal: &UnsafeCell<u32>,
@@ -469,6 +469,6 @@ fn drive_instance<'a>(
 }
 
 /// The exact Instance path, with no queued captured shape/argument Round.
-pub fn drive_automatic<'a>(binding:Binding<'a>,image:Image,round:Round<'a>,signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>]) {
+pub fn drive_automatic<'a>(binding:impl Into<Binding<'a>>,image:Image,round:Round<'a>,signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>]) {
     drive_instance(binding,image,round,signal,tokens,true);
 }

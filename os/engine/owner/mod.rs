@@ -80,7 +80,7 @@ impl Engine for ModelGpu<'_> {
     fn channel(&self) -> i32 {
         self.native
             .as_ref()
-            .map_or(-1, |native| native.queue_id as i32)
+            .map_or(-1, |native| native.queue_id() as i32)
     }
     fn start_prefix_publish(&mut self, _w: Work, _scope: u64) -> Result<PrefixPublish> {
         // A private-KV Input publishes no shared prefix: the C answered
@@ -197,9 +197,9 @@ pub unsafe fn create_from_image(
 /// resources and the exact Step proof remain valid through retirement/recovery.
 pub unsafe fn bind_image_activation(
     id: u64,
-    binding: crate::models::qwen3::execution::Binding<'static>,
+    binding: crate::models::runtime::Binding<'static>,
     step: &dyn ActivationStep,
-) -> core::result::Result<(), (Error, crate::models::qwen3::execution::Binding<'static>)> {
+) -> core::result::Result<(), (Error, crate::models::runtime::Binding<'static>)> {
     match registry::get(id) {
         Ok(instance) => instance.bind_model_activation(binding, step),
         Err(error) => Err((error, binding)),
@@ -210,7 +210,7 @@ pub unsafe fn bind_image_activation(
 /// Same frozen-input and lifetime obligations as ModelGpu::queue_round.
 pub unsafe fn prepare_model_round(
     id: u64,
-    round: crate::models::qwen3::execution::Round<'static>,
+    round: crate::models::runtime::Round<'static>,
 ) -> Result<()> {
     registry::get(id)?.queue_model_round(round)
 }

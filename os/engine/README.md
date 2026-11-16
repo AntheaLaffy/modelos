@@ -29,7 +29,8 @@ provide the CPU role contract; production math remains in its upstream objects.
 `owner/` owns charged Instance lifetime metadata. Memory owns objects, version
 and reuse; devices own DMA/fences; model adapters in `models` own operands, compilation and math.
 The engine retains the generic Instance handoff; Qwen input/compiler storage
-is `models::qwen3::execution`, with no compatibility module in the engine.
+is `models::runtime`, which dispatches to architecture builders under `models/`
+without a compatibility model module or second owner in the engine.
 
 ## Test
 

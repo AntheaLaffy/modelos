@@ -20,7 +20,6 @@ use crate::{
 };
 mod native_program;
 mod staging;
-pub use staging::StagingLayout;
 type Result<T> = gpu::Result<T>;
 
 // Both native backends and Flash borrow the same device staging owner.

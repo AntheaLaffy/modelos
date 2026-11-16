@@ -11,7 +11,7 @@ use crate::{
     },
     image::{modules::upload::{Layout, Modules, Prepared, UploadStorage, Uploaded}, MappedPart, NativeBinding, NativeDirectory, ProgramPayload},
     memory::{self, Kind, ObjectId, Tier},
-    models::qwen3::Model,
+    models::activation::Model,
     platform::{
         gpu::{
             channels::Taken,
@@ -204,8 +204,7 @@ impl<'c> Code<'c> {
         }
         let parts = core::slice::from_raw_parts(bound_parts, 2);
         self.model.write(
-            Model::bind(NativeBinding::new(directory, parts).map_err(|_| Error::Invalid)?)
-                .map_err(|_| Error::Invalid)?,
+            Model::bind(NativeBinding::new(directory, parts).map_err(|_| Error::Invalid)?)?,
         );
         self.prepared.write(None);
         self.uploaded.write(None);

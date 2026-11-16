@@ -333,7 +333,7 @@ impl Activation {
                     .unwrap()
                     .bind(bytes)
                     .map_err(|_| Error::Invalid)?;
-                crate::models::qwen3::validate(&directory).map_err(|_| Error::Invalid)?;
+                crate::models::activation::Model::validate_native(&directory)?;
                 state.directory = Some(directory);
                 state.phase = Phase::Done;
                 Ok(true)
