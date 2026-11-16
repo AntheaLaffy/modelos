@@ -8,7 +8,7 @@ use core::{
     mem::{align_of, size_of},
 };
 use qwen3::native::{
-    paged_workspace, paged_attention::Shape, paged_layers as forward, greedy::Greedy,
+    paged_workspace, paged_attention::Shape, paged_ops as forward, greedy::Greedy,
 };
 
 /// CPU argument records and original device staging/scratch requirements.

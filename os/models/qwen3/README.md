@@ -42,3 +42,11 @@ Mappings, `crate::engine` for the Step.
 ## Test
 
 `./modelos test unit`, plus `tests/qwen3.rs` and `tests/qwen_native_program.rs`.
+
+`forward::compose` owns the transformer operation order for both Image entry
+ABIs. `native::model` and `native::paged_ops` supply only their original operand
+layouts and Op lowering. The paged block traversal is deleted; it cannot run a
+second independent architecture graph. Both lowerings keep the original fused
+normalization placement and exact kernel order. The whole Program still belongs
+to the same Engine Step. The changed composer needs both original GPU cases
+before single-forward cleanup can be marked qualified.

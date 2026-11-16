@@ -6,7 +6,7 @@ use super::{
     dimensions,
     paged_attention::{Attention, Buffers, Shape},
     embedding_norm::EmbeddingRms,
-    paged_layers as forward,
+    paged_ops as forward,
     greedy::{Greedy, Selection},
     Error, Result,
 };

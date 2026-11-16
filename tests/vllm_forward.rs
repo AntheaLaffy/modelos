@@ -4,7 +4,7 @@ mod dimensions;
 // SPDX-License-Identifier: MIT
 // CPU integration: state dependencies, original call identities and layouts.
 use native::{paged_attention::{Attention,Buffers,Shape},
-    embedding_norm::EmbeddingRms,paged_layers::*,residual_norm::Variant,Error};
+    embedding_norm::EmbeddingRms,paged_ops::*,residual_norm::Variant,Error};
 fn ptr(i:u64)->u64 {0x100000000+i*0x10000000}
 fn layer(rows:u32,index:u64)->Layer {
     let n=100+index*40;

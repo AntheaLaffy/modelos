@@ -7,7 +7,7 @@ use core::{
     mem::{align_of, size_of},
 };
 use qwen3::native::{
-    metadata::KvAssignment, paged_attention::Shape, paged_layers as forward, paged_metadata as paged,
+    metadata::KvAssignment, paged_attention::Shape, paged_ops as forward, paged_metadata as paged,
 };
 
 /// Exact charged workspace for wire metadata and temporary CPU views.

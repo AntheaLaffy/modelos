@@ -11,7 +11,7 @@ use crate::{
     },
     models::qwen3::{
         self,
-        native::{model, paged_layers, greedy},
+        native::{model, paged_ops, greedy},
         program::{Compiled, Product},
     },
     image::modules::Registry,
@@ -47,7 +47,7 @@ pub enum Plan<'a> {
         inputs: &'a NativeInputs<'a>,
     },
     Paged {
-        forward: &'a paged_layers::Forward<'a>,
+        forward: &'a paged_ops::Forward<'a>,
         greedy: Option<&'a greedy::Greedy>,
         packed: Option<u32>,
         /// Charged frame for the existing paged serializer and frozen layer views.

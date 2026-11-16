@@ -2,7 +2,7 @@
 //! CPU composition of original LM-head, PyTorch cast/reduction and counter copy.
 //! No GPU implementation or launch, no authored BF16 argmax replacement.
 use crate::models::qwen3::native::{copy::CounterCopy,tensor::{TensorKernel,CAST_LOGITS,ARGMAX},
-    paged_layers::Forward,linear::{Dimensions,Linear,Stage},paged_attention_stage::Call,Error,Result};
+    paged_ops::Forward,linear::{Dimensions,Linear,Stage},paged_attention_stage::Call,Error,Result};
 pub const CAST_ORIGIN:&str="compose-20261103/module-203-31.cubin";
 pub const CAST_ENTRY:&str="_ZN2at6native27unrolled_elementwise_kernelIZZZNS0_23direct_copy_kernel_cudaERNS_18TensorIteratorBaseEENKUlvE1_clEvENKUlvE5_clEvEUlfE_St5arrayIPcLm2EELi4E23TrivialOffsetCalculatorILi1EjESB_NS0_6memory12LoadWithCastILi1EEENSC_13StoreWithCastILi1EEEEEviT_T0_T2_T3_T4_T5_";
 pub const ARGMAX_ORIGIN:&str="compose-20261103/module-203-32.cubin";

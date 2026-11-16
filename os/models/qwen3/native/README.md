@@ -1,6 +1,6 @@
 # Original Qwen operator recipes
 
-The native `model::Forward` and paged `paged_layers::Forward` describe complete
+The native `model::Forward` and paged `paged_ops::Forward` describe complete
 current-round operands for the selected original numerical backend. The model
 Program compiler lowers them into the one GPU recorder. No kernel arithmetic,
 allocation, upload, state publication or device owner lives here.
@@ -23,9 +23,8 @@ fences are emulated, so it is not a new GPU parity or performance result.
 The production paged kernel adapters have functional names: `linear`,
 `paged_attention`, `paged_attention_stage`, `paged_kernels`, `embedding_norm`,
 `qk_rope`, `residual_norm`, `group_copy`, `paged_metadata` and `greedy`.
-`paged_layers` still holds the paged composition until its calls join the
-retained native forward. This rename preserves original module origins and
-entry symbols; it does not complete the single-forward cleanup or qualify a GPU.
+`paged_ops` lowers the shared forward Ops to original paged entry arguments.
+Original module origins and entry symbols stay unchanged.
 
 `selection` holds the original matrix entry tables. The native library work
 rule reads tile geometry from the same table as argument construction; the

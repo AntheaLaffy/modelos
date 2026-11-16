@@ -19,7 +19,7 @@ use modelos_core::{
             self,
             paged_attention::{Attention, Buffers, Shape, StorageLayout},
             embedding_norm::EmbeddingRms,
-            paged_layers as forward, greedy as output,
+            paged_ops as forward, greedy as output,
         },
         program::{Product, Storage},
     },

@@ -21,7 +21,7 @@ pub mod paged_kernels;
 pub mod paged_attention;
 pub mod group_copy;
 pub mod embedding_norm;
-pub mod paged_layers;
+pub mod paged_ops;
 pub mod linear;
 pub mod paged_metadata;
 pub mod greedy;

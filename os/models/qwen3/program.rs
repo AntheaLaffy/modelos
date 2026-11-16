@@ -164,19 +164,19 @@ impl<'a, 'image> Compiled<'a, 'image> {
 mod sealed {
     pub trait Plan {}
     impl Plan for super::greedy::Step<'_, '_> {}
-    impl Plan for super::native::paged_layers::Forward<'_> {}
+    impl Plan for super::native::paged_ops::Forward<'_> {}
     impl Plan for super::greedy::PackedStep<'_, '_> {}
 }
 /// Only the existing complete original-operator builders implement this
 /// contract. A custom emitter cannot substitute an incomplete forward/tail.
 pub trait Plan: sealed::Plan {
-    fn forward(&self) -> &native::paged_layers::Forward<'_>;
+    fn forward(&self) -> &native::paged_ops::Forward<'_>;
     fn output(&self) -> Option<&greedy::Greedy>;
     fn packed(&self) -> bool;
     fn emit(&self, sink: &mut dyn FnMut(Call<'_>) -> Result<()>) -> Result<Product>;
 }
 impl Plan for greedy::Step<'_, '_> {
-    fn forward(&self) -> &native::paged_layers::Forward<'_> {
+    fn forward(&self) -> &native::paged_ops::Forward<'_> {
         self.forward
     }
     fn output(&self) -> Option<&greedy::Greedy> {
@@ -190,7 +190,7 @@ impl Plan for greedy::Step<'_, '_> {
     }
 }
 impl Plan for greedy::PackedStep<'_, '_> {
-    fn forward(&self) -> &native::paged_layers::Forward<'_> {
+    fn forward(&self) -> &native::paged_ops::Forward<'_> {
         self.forward
     }
     fn output(&self) -> Option<&greedy::Greedy> {
@@ -203,8 +203,8 @@ impl Plan for greedy::PackedStep<'_, '_> {
         self.build(sink).map(Product::Tokens)
     }
 }
-impl Plan for native::paged_layers::Forward<'_> {
-    fn forward(&self) -> &native::paged_layers::Forward<'_> {
+impl Plan for native::paged_ops::Forward<'_> {
+    fn forward(&self) -> &native::paged_ops::Forward<'_> {
         self
     }
     fn output(&self) -> Option<&greedy::Greedy> {
@@ -246,7 +246,7 @@ impl<'image> Model<'image> {
     /// supplies next chunk metadata after the same Step's real dependencies.
     pub fn compile_forward<'a>(
         &'a self,
-        plan: &native::paged_layers::Forward<'_>,
+        plan: &native::paged_ops::Forward<'_>,
         registry: Registry<'a>,
         storage: Storage<'a>,
         key: Key,
