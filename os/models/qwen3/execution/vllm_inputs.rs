@@ -23,14 +23,22 @@ pub struct VllmInputLayout {
     sequences: usize,
     layers: usize,
     layer_count: usize,
+    constants: usize,
 }
 impl VllmInputLayout {
     /// Size a selected shape and the Image's actual layer count, without allocation.
     pub fn for_shape(shape: Shape, layers: usize) -> Result<Self> {
-        if layers == 0 {
-            return Err(Error::Invalid);
-        }
         let wire = paged::Layout::for_shape(shape).map_err(|_| Error::Invalid)?;
+        Self::from_wire(wire, layers)
+    }
+    /// Bound one retained frame by the selected Image envelope. Actual rounds
+    /// still pass the original Shape admission and use the existing serializer.
+    pub fn capacity(rows: u32, sequences: u32, layers: usize) -> Result<Self> {
+        Self::from_wire(paged::Layout::capacity(rows, sequences)
+            .map_err(|_| Error::Invalid)?, layers)
+    }
+    fn from_wire(wire: paged::Layout, layers: usize) -> Result<Self> {
+        if layers == 0 { return Err(Error::Invalid); }
         let mut bytes = wire.bytes as usize;
         fn place<T>(bytes: &mut usize, n: usize) -> Result<usize> {
             let at = bytes
@@ -52,6 +60,11 @@ impl VllmInputLayout {
         let tokens = place::<u32>(&mut bytes, wire.rows as usize)?;
         let sequences = place::<paged::Sequence<'_>>(&mut bytes, wire.sequences as usize)?;
         let layer_offset = place::<forward::Layer>(&mut bytes, layers)?;
+        // Coherent immutable scale-one operands and reset-zero source. Keep
+        // them outside wire bytes and mutable CPU preparation records.
+        let constants = bytes.checked_add(15).ok_or(Error::Capacity)? & !15;
+        bytes = constants.checked_add(32 + wire.sequences as usize * 8)
+            .filter(|n| *n <= isize::MAX as usize).ok_or(Error::Capacity)?;
         Ok(Self {
             wire,
             bytes,
@@ -60,6 +73,7 @@ impl VllmInputLayout {
             sequences,
             layers: layer_offset,
             layer_count: layers,
+            constants,
         })
     }
 }
@@ -70,7 +84,7 @@ pub struct VllmInputs<'a> {
     range: MappedRange<'a>,
     cpu: *mut u8,
     layout: VllmInputLayout,
-    shape: Shape,
+    shape: Option<Shape>,
     pool: &'a Mapping,
     _exclusive: PhantomData<&'a mut [u64]>,
 }
@@ -89,6 +103,23 @@ impl<'a> VllmInputs<'a> {
         pool: &'a Mapping,
     ) -> Result<Self> {
         let layout = VllmInputLayout::for_shape(shape, layers)?;
+        Self::bind(range, words, layout, Some(shape), pool)
+    }
+    /// Bind one original serializer frame for successive idle-owner rounds.
+    /// # Safety
+    /// The same exclusive coherent-alias, real-MMU-fence and retained Object
+    /// contract as after_mapping applies to its complete Image-sized capacity.
+    pub unsafe fn after_mapping_capacity(
+        range: MappedRange<'a>, words: &'a mut [u64], rows: u32, sequences: u32,
+        layers: usize, pool: &'a Mapping,
+    ) -> Result<Self> {
+        let layout = VllmInputLayout::capacity(rows, sequences, layers)?;
+        Self::bind(range, words, layout, None, pool)
+    }
+    unsafe fn bind(
+        range: MappedRange<'a>, words: &'a mut [u64], layout: VllmInputLayout,
+        shape: Option<Shape>, pool: &'a Mapping,
+    ) -> Result<Self> {
         if words.as_ptr() as usize
             % align_of::<forward::Layer>().max(align_of::<paged::Sequence<'_>>())
             != 0
@@ -99,14 +130,30 @@ impl<'a> VllmInputs<'a> {
         {
             return Err(Error::Invalid);
         }
+        let cpu = words.as_mut_ptr().cast::<u8>();
+        if shape.is_none() {
+            // Automatic activation initializes these immutable operands once.
+            // Explicit fixed-shape producers keep their no-write bind contract.
+            core::ptr::write_bytes(cpu.add(layout.constants), 0, layout.bytes - layout.constants);
+            cpu.add(layout.constants).cast::<f32>().write(1.0);
+            cpu.add(layout.constants + 16).cast::<f32>().write(1.0);
+        }
         Ok(Self {
             range,
-            cpu: words.as_mut_ptr().cast(),
+            cpu,
             layout,
             shape,
             pool,
             _exclusive: PhantomData,
         })
+    }
+    pub(super) fn range(&self) -> MappedRange<'a> { self.range }
+    pub(super) fn scales(&self) -> (u64, u64) {
+        let base = self.range.address() + self.layout.constants as u64;
+        (base, base + 16)
+    }
+    pub(super) fn counter_zero(&self) -> u64 {
+        self.range.address() + self.layout.constants as u64 + 32
     }
     pub(super) fn pool(&self) -> &'a Mapping {
         self.pool
@@ -120,17 +167,16 @@ impl<'a> VllmInputs<'a> {
     ) -> Result<forward::Forward<'a>> {
         c.validate_input_range(self.range)?;
         let layout = self.layout;
-        let wire = layout.wire;
-        if batch.len() != wire.sequences as usize
+        let shape = original.layers.first().ok_or(Error::Invalid)?.attention.shape;
+        let wire = paged::Layout::for_shape(shape).map_err(|_| Error::Invalid)?;
+        if self.shape.is_some_and(|fixed| fixed != shape)
+            || wire.rows > layout.wire.rows || wire.sequences > layout.wire.sequences
+            || wire.bytes > layout.wire.bytes
+            || batch.len() != wire.sequences as usize
             || original.layers.len() != layout.layer_count
             || original.embedding.rows != wire.rows
-            || original
-                .layers
-                .iter()
-                .any(|layer| layer.attention.shape != self.shape)
-        {
-            return Err(Error::Invalid);
-        }
+            || original.layers.iter().any(|layer| layer.attention.shape != shape)
+        { return Err(Error::Invalid); }
         let facts = c.model.facts();
         if facts.family != 1 {
             return Err(Error::Invalid);
@@ -151,7 +197,7 @@ impl<'a> VllmInputs<'a> {
             .and_then(|n| n.checked_mul(u64::from(facts.head_dim)))
             .and_then(|n| n.checked_mul(4))
             .ok_or(Error::Capacity)?;
-        let prefill = !matches!(self.shape, Shape::Decode { .. });
+        let prefill = !matches!(shape, Shape::Decode { .. });
         let per = wire.rows / wire.sequences;
         for (i, (w, a)) in batch.iter().zip(assignments).enumerate() {
             a.validate(*w, capacity).map_err(|_| Error::Invalid)?;
@@ -163,7 +209,7 @@ impl<'a> VllmInputs<'a> {
             }
             if w.count != per
                 || (prefill
-                    && !matches!(self.shape, Shape::ChunkedPrefill { .. })
+                    && !matches!(shape, Shape::ChunkedPrefill { .. })
                     && w.position != 0)
             {
                 return Err(Error::Invalid);
@@ -250,7 +296,7 @@ impl<'a> VllmInputs<'a> {
         let written = c
             .model
             .paged_metadata(
-                self.shape,
+                shape,
                 blocks,
                 sequences,
                 if prefill { tokens } else { &[] },

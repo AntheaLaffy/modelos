@@ -36,6 +36,12 @@ impl Layout {
             Shape::PackedPrefill{tokens_per_sequence:1..=128}=>{
                 let Shape::PackedPrefill{tokens_per_sequence}=shape else{unreachable!()};(tokens_per_sequence*16,16)},
             _=>return Err(Error::Unsupported)};
+        Self::capacity(rows,sequences)
+    }
+    /// Storage bound for an admitted Image, not metadata for a particular round.
+    /// Actual serialization always chooses for_shape and its original policy.
+    pub fn capacity(rows:u32,sequences:u32)->Result<Self>{
+        if rows==0 || rows>2048 || sequences==0 || sequences>16 {return Err(Error::Unsupported);}
         let mut cursor=0;
         let ids=place(&mut cursor,rows*4);let positions=place(&mut cursor,rows*8);
         let slots=place(&mut cursor,rows*8);let query_cu=place(&mut cursor,(sequences+1)*4);

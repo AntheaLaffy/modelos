@@ -24,7 +24,6 @@ pub mod net;
 pub mod pci;
 pub mod server;
 pub mod platform;
-#[path = "../models/mod.rs"]
 pub mod models;
 pub mod gpu;
 /// A panic in the runtime prints and halts on the booting core. The kernel
