@@ -131,3 +131,30 @@ This run adds one guest start and one control HTTP 200, but no whole-job pass
 or exact inference. The lane totals are 29 starts, 25 control HTTP 200s,
 12 whole-job passes and four exact 0.6B executions over two distinct cases,
 plus this one completed nonexact 8B inference.
+
+
+`model-crate-8b-case5-r1`, on `40b99608`, completes the second original 8B
+128/128 case through the new OS factory/context interface and standalone model
+crate. Both Native Images bind to their original Instances. The 8B POST ends
+with HTTP 200 and 128 output tokens: agreement 20/128, prefix 11,
+first divergence at zero-based 11 (reference 66051, observed 74300).
+The original same-chunk vLLM self-control for this case has agreement 117 and
+prefix 117; the correctly conditioned original split at 11 has a top-two gap
+of 0.0. This is a numerical record, without a parity or performance claim.
+
+The old runner returned 1 solely because comparison was still a gate. Quote
+157, now recorded in AGENTS.md and the 03 UTC audit direction, removes that
+gate: completion determines functional success and mismatches are reported
+beside it. Neither original raw result is rewritten and no healthy request is
+repeated. Across this lane there are now 30 guest starts, 26 control HTTP 200s,
+12 whole-job passes in the historical runner fields, and 14 whole-job passes
+under the completion criterion (including both completed 8B requests). Inference
+counts are four exact 0.6B executions over two cases and two completed nonexact
+8B executions. No new 0.6B inference or broader shape is claimed.
+
+Raw evidence stays in `/workspaces/modelos/jobs/model-crate-8b-case5-r1/`.
+The memory watchdog records a 36,507,222,016-byte main budget, 8,589,934,592-byte
+host budget and 34,479,452,160-byte main tree peak, with
+`kernel_memory_limit: false`. There is no profile or new timing result.
+The factory and context implementations are in the actual artifact; retired
+embedded model and runtime-enum namespaces are absent.
