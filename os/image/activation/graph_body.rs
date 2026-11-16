@@ -311,6 +311,16 @@ impl GraphBody {
             }
             let first = source.offset & !511;
             read.leading = (source.offset - first) as usize;
+            // The plan starts at the sector boundary before the payload, so
+            // the arena must have somewhere for those `leading` bytes to go.
+            // Measured on the shipped Image: of 1,832 disk loads, 72 have a
+            // nonzero leading offset (128..384 B) and the smallest start is
+            // 66,048 B, so this never binds; it refuses rather than wrapping
+            // if a future Image places a payload on byte 0 of a bank.
+            if load.destination_offset < read.leading as u64 {
+                self.site = 30;
+                return Err(Error::State);
+            }
             read.logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
             read.transfer = source
                 .bytes
@@ -443,7 +453,12 @@ impl GraphBody {
             let plan = objects::with_memory(|m| {
                 let lease = m.pin(source_id)?;
                 let target = m.pin(arena_object)?;
-                let plan = m.copy_range(&lease, &target, first, read.destination, read.transfer);
+                // The transfer starts at the sector the image's offset falls
+                // in, so the payload lands `leading` bytes into it. The
+                // destination is the earlier sector boundary, which keeps the
+                // payload at `read.destination` exactly as the Image names it.
+                let destination = read.destination - read.leading as u64;
+                let plan = m.copy_range(&lease, &target, first, destination, read.transfer);
                 // `copy_range` reserves nothing: the arena stays alive
                 // through its RamBuffer's own pin, which `from_object` took.
                 // This extra pin only supplied a current version, so it is
