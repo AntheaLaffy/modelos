@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import struct
+import time
 import gdb
 
 
@@ -15,6 +16,8 @@ def check(directory):
     saved_sp = int(gdb.parse_and_eval('$rsp'))
     gdb.execute('set $rsp = ' + str(saved_sp - 4096))
     layouts = config['layouts']
+    worker_count = 0
+    observed_workers = set()
     results = []
     receipt = dict(pass_=False, actual_build_commit=config['actual_build_commit'],
         boundary=config['boundary'], cases=results, ring0=(int(gdb.parse_and_eval('$cs')) & 3) == 0)
@@ -58,7 +61,109 @@ def check(directory):
         return physical + 0xffff888000000000, dict(namespace=namespace, slot=slot,
             generation=generation, physical=physical, bytes=count)
 
+    def run_workers(case, blobs, address, spans, write, output_dir, format_at, n, h, nt, act, hidden_q):
+        count = worker_count
+        device_size = layouts['device']['bytes']
+        assignment_size = layouts['assignment']['bytes']
+        roles = []
+        for worker in range(count):
+            table = address(('worker-experts', worker))
+            for index, (expert, blob) in enumerate(blobs):
+                for role, floats in [('output', nt*n), ('hidden', nt*h)]:
+                    write((worker, expert, role), struct.pack('<I', 0x7fc00000) * floats)
+                at = table + index*layouts['expert']['bytes']
+                method('expert_new', [at, format_at, address((expert, 'blob')), len(blob),
+                    address('input'), nt*n, address((worker, expert, 'output')), nt*n,
+                    address((worker, expert, 'activation')), nt*act,
+                    address((worker, expert, 'hidden_quantized')), nt*hidden_q,
+                    address((worker, expert, 'hidden')), nt*h])
+                registered = read(at, layouts['expert']['bytes'])
+                assert struct.unpack_from('<QQ', registered, field('expert', 'blob')) == (address((expert, 'blob')), len(blob))
+                assert scalar(registered, 'expert', 'tokens') == nt
+            assert method('layer_prepare', [address('layer'), table, len(blobs)], 'unsigned char') == 255
+            queue = address(('worker-queue', worker))
+            result = address('provision')
+            method('assignment_new', [result, queue, table, len(blobs)])
+            # The retained actual constructor places the owner port first,
+            # followed by Assignment; verify every reference before publication.
+            pair = read(result, layouts['provision']['bytes'])
+            device = pair[:device_size]
+            assignment = pair[device_size:device_size+assignment_size]
+            assert len(assignment) == assignment_size
+            assert scalar(device, 'device', 'queue') == queue
+            context_at = field('assignment', 'context')
+            body = assignment[context_at:context_at+layouts['context']['bytes']]
+            worker_at = field('context', 'worker')
+            assert scalar(body[worker_at:], 'worker', 'queue') == queue
+            kernels_at = field('context', 'kernels')
+            assert struct.unpack_from('<QQ', body, kernels_at) == (table, len(blobs))
+            assert scalar(assignment, 'assignment', 'state') == 0
+            assert scalar(assignment, 'assignment', 'completed') == 0
+            inferior.write_memory(address('devices') + worker*device_size, device)
+            role = address('assignments') + worker*assignment_size
+            inferior.write_memory(role, assignment)
+            roles.append(role)
+        # Other vCPUs must run while the owner makes its ordinary function calls.
+        gdb.execute('set scheduler-locking off')
+        for core, role in enumerate(roles, 1):
+            assert method('assignment_publish', [role, core], 'unsigned char') == 255
+        assert method('wake_workers', [], 'unsigned char') == 255
+        status = method('layer_workers', [address('layer'), address('devices'), count], 'unsigned char')
+        # Retain all registrations on error/uncertainty; the framework tears down
+        # this guest rather than reusing objects whose completion is unknown.
+        assert status == 255, ('AP owner result', status)
+        for role in roles:
+            assert method('assignment_stop', [role], 'unsigned char') == 255
+        until = time.monotonic() + 60
+        while not all(method('assignment_stopped', [role], 'unsigned char') == 1 for role in roles):
+            assert time.monotonic() < until, 'AP stop acknowledgement absent'
+        gdb.execute('set scheduler-locking on')
+        metrics = []
+        private = []
+        for core, role in enumerate(roles, 1):
+            body = read(role, assignment_size)
+            completed = scalar(body, 'assignment', 'completed')
+            observed = scalar(body, 'assignment', 'observed_core')
+            metrics.append(dict(requested_core=core, observed_core=observed, completed=completed, stopped=True))
+            if completed:
+                assert observed == core, 'a different core ran the assigned queue'
+                observed_workers.add(core)
+            worker_dir = output_dir / ('worker-' + str(core))
+            worker_dir.mkdir()
+            (worker_dir / 'assignment.bin').write_bytes(body)
+            table = address(('worker-experts', core-1))
+            (worker_dir / 'expert-table.bin').write_bytes(read(table, spans[('worker-experts', core-1)][1]))
+            values = {}
+            for expert, _ in blobs:
+                raw = read(address((core-1, expert, 'output')), nt*n*4)
+                (worker_dir / ('expert-' + str(expert) + '.bin')).write_bytes(raw)
+                values[expert] = raw
+            private.append(values)
+        ids = struct.unpack('<'+'I'*(nt*case['top_k']), (Path(case['directory'])/'ids.bin').read_bytes())
+        nan = struct.pack('<I', 0x7fc00000)*n
+        combined = {expert:bytearray(nan*nt) for expert, _ in blobs}
+        unique = True
+        untouched = True
+        for expert, _ in blobs:
+            scheduled = {pair//case['top_k'] for pair in case['cpu_rows'] if ids[pair] == expert}
+            for token in range(nt):
+                rows = [p[expert][token*n*4:(token+1)*n*4] for p in private]
+                written = [row for row in rows if row != nan]
+                if token in scheduled:
+                    unique &= len(written) == 1
+                    if written: combined[expert][token*n*4:(token+1)*n*4] = written[0]
+                else:
+                    untouched &= not written
+        assert sum(row['completed'] for row in metrics) == len(case['cpu_rows'])
+        if len(case['cpu_rows']) >= count: assert all(row['completed'] for row in metrics)
+        return status, combined, dict(worker_receipts=metrics, exactly_one_writer=unique,
+            private_unscheduled_unchanged=untouched)
+
     try:
+        if config.get('execution') == 'workers':
+            worker_count = method('online_workers', [])
+            assert worker_count > 0, 'no online AP workers'
+            receipt['online_workers'] = worker_count
         for case in config['cases']:
             path = Path(case['directory'])
             output_dir = root / path.name
@@ -100,6 +205,17 @@ def check(directory):
                 for role, count in [('blob', len(blob)), ('output', nt * n * 4),
                         ('activation', nt * act), ('hidden_quantized', nt * hidden_q), ('hidden', nt * h * 4)]:
                     reserve((expert, role), count)
+            if worker_count:
+                reserve('devices', worker_count*layouts['device']['bytes'])
+                reserve('assignments', worker_count*layouts['assignment']['bytes'])
+                reserve('provision', layouts['provision']['bytes'])
+                for worker in range(worker_count):
+                    reserve(('worker-queue', worker), layouts['queue']['bytes'])
+                    reserve(('worker-experts', worker), len(blobs)*layouts['expert']['bytes'])
+                    for expert, _ in blobs:
+                        for role, count in [('output', nt*n*4), ('activation', nt*act),
+                                ('hidden_quantized', nt*hidden_q), ('hidden', nt*h*4)]:
+                            reserve((worker, expert, role), count)
             base, ram_object = allocate(used)
             inferior.write_memory(base, bytes(used))
 
@@ -136,13 +252,19 @@ def check(directory):
                 address('bindings'), len(blobs)])
             layer = read(address('layer'), layouts['layer']['bytes'])
             assert struct.unpack_from('<QQ', layer, field('layer', 'ids')) == (address('ids'), pair_count)
-            status = method('layer_run', [address('layer'), address('experts'), len(blobs)], 'unsigned char')
-            # Result<(), Error> is returned in AL: actual retained call disassembly
-            # has Ok=255, while Error has the declared six enum discriminants.
-            outputs = {expert: read(address((expert, 'output')), nt * n * 4) for expert, _ in blobs}
+            extra = {}
+            if worker_count:
+                status, outputs, extra = run_workers(case, blobs, address, spans, write,
+                    output_dir, format_at, n, h, nt, act, hidden_q)
+            else:
+                status = method('layer_run', [address('layer'), address('experts'), len(blobs)], 'unsigned char')
+                outputs = {expert: read(address((expert, 'output')), nt*n*4) for expert, _ in blobs}
+            # The retained actual call disassembly returns Result<(),Error> Ok=255 in AL.
             actual = bytearray(struct.pack('<I', 0x7fc00000) * (pair_count * n))
             mismatches = 0
             compared = 0
+            serial_mismatches = 0
+            serial = Path(case['serial_output']).read_bytes() if worker_count else None
             for pair in case['cpu_rows']:
                 expert = ids[pair]
                 token = pair // k
@@ -150,6 +272,9 @@ def check(directory):
                 actual[pair * n * 4:(pair + 1) * n * 4] = values
                 expected = reference[pair * n * 4:(pair + 1) * n * 4]
                 mismatches += sum(values[i:i + 4] != expected[i:i + 4] for i in range(0, len(values), 4))
+                if serial is not None:
+                    previous = serial[pair*n*4:(pair+1)*n*4]
+                    serial_mismatches += sum(values[i:i+4] != previous[i:i+4] for i in range(0,len(values),4))
                 compared += n
             untouched = True
             for expert, values in outputs.items():
@@ -160,13 +285,15 @@ def check(directory):
             (output_dir / 'output.bin').write_bytes(actual)
             (output_dir / 'expert-table.bin').write_bytes(read(address('experts'), spans['experts'][1]))
             row = dict(case=path.name, tokens=nt, cpu_pairs=len(case['cpu_rows']), compared_floats=compared,
-                mismatches=mismatches, status=status, unscheduled_unchanged=untouched,
+                mismatches=mismatches, serial_mismatches=serial_mismatches, status=status, unscheduled_unchanged=untouched, **extra,
                 ram_object=ram_object, ring0=(int(gdb.parse_and_eval('$cs')) & 3) == 0,
-                pass_=status == 255 and mismatches == 0 and untouched)
+                pass_=status == 255 and mismatches == 0 and serial_mismatches == 0 and untouched
+                    and extra.get('exactly_one_writer', True) and extra.get('private_unscheduled_unchanged', True))
             (output_dir / 'result.json').write_text(json.dumps(row, indent=2) + '\n')
             results.append(row)
             (root / 'result.json').write_text(json.dumps(receipt, indent=2) + '\n')
-        receipt['pass_'] = receipt['ring0'] and bool(results) and all(row['pass_'] and row['ring0'] for row in results)
+        receipt['observed_workers'] = sorted(observed_workers)
+        receipt['pass_'] = (not worker_count or observed_workers == set(range(1,worker_count+1))) and receipt['ring0'] and bool(results) and all(row['pass_'] and row['ring0'] for row in results)
     finally:
         (root / 'result.json').write_text(json.dumps(receipt, indent=2) + '\n')
         gdb.execute('set $rsp = ' + str(saved_sp))

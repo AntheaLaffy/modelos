@@ -35,6 +35,13 @@ def inputs(manifest, build):
         layer="models::flash::cpu_layer::Layer<'_>",
         binding='models::flash::cpu_layer::Binding',
         format='engine::cpu::Format', layout='engine::cpu::Layout')
+    workers = source.get('execution', 'serial') == 'workers'
+    if workers:
+        names.update(assignment="engine::cpu::dispatch::Assignment<'_, '_>",
+            context="engine::cpu::dispatch::Context<'_, '_>",
+            worker="engine::worker::Worker<'_, 1>",
+            device="engine::worker::CpuDevice<'_, 1>", queue="engine::worker::CpuQueue<1>",
+            provision="core::result::Result<(engine::worker::CpuDevice<'_, 1>, engine::cpu::dispatch::Assignment<'_, '_>), engine::objects::Error>")
     layouts = {key: structure(text, name) for key, name in names.items()}
     kernel = Path(build['kernel']).parents[3] / 'vmlinux'
     symbols = subprocess.check_output(['nm', '-nC', '--defined-only', str(kernel)], text=True)
@@ -42,6 +49,15 @@ def inputs(manifest, build):
         format_layout='<modelos_core::engine::cpu::Format>::layout',
         layer_new='<modelos_core::models::flash::cpu_layer::Layer>::new',
         layer_run='<modelos_core::models::flash::cpu_layer::Layer>::run')
+    if workers:
+        wanted.update(assignment_new='<modelos_core::engine::cpu::dispatch::Assignment>::new',
+            assignment_publish='<modelos_core::engine::cpu::dispatch::Assignment>::publish',
+            assignment_stop='<modelos_core::engine::cpu::dispatch::Assignment>::stop',
+            assignment_stopped='<modelos_core::engine::cpu::dispatch::Assignment>::is_stopped',
+            online_workers='modelos_core::engine::cpu::dispatch::online_workers',
+            wake_workers='modelos_core::platform::processor::cache_tlb_fence',
+            layer_prepare='<modelos_core::models::flash::cpu_layer::Layer>::prepare',
+            layer_workers='<modelos_core::models::flash::cpu_layer::Layer>::run_workers')
     calls = {}
     rows = [line.split(maxsplit=2) for line in symbols.splitlines()]
     for key, name in wanted.items():
@@ -51,7 +67,10 @@ def inputs(manifest, build):
         calls[key] = dict(name=name, address=address,
             disassembly=subprocess.check_output(['objdump', '-d',
                 '--start-address=' + hex(address), '--stop-address=' + hex(end), str(kernel)], text=True))
-    cases = cohort['cases']
+    cases = [dict(case) for case in cohort['cases']]
+    if workers:
+        for case in cases:
+            case['serial_output'] = str(Path(source['serial_root']) / Path(case['directory']).name / 'output.bin')
     for case in cases:
         directory = Path(case['directory'])
         for filename, count in [('input.bin', case['tokens'] * case['input_width'] * 4),
@@ -60,12 +79,15 @@ def inputs(manifest, build):
                 ('reference.bin', case['tokens'] * case['top_k'] * case['input_width'] * 4)]:
             if (directory / filename).stat().st_size != count:
                 raise ValueError('Wrong original fixture extent: ' + str(directory / filename))
+        if workers and Path(case['serial_output']).stat().st_size != case['tokens'] * case['top_k'] * case['input_width'] * 4:
+            raise ValueError('Wrong retained serial output extent')
         for blob in case['blobs']:
             (directory / blob['path']).stat()
     return dict(manifest=str(manifest), cohort=source['cohort'],
         layout_source=source['rust_layout'], layouts=layouts, calls=calls, cases=cases,
-        kernel=str(kernel), actual_build_commit=build['repo'],
-        boundary='Actual ring-0 typed Flash Layer/Expert construction and serial owner CpuQueue; original final-layer unweighted CPU pairs only; no AP dispatch, router arithmetic, GPU combine, model request or performance claim')
+        kernel=str(kernel), actual_build_commit=build['repo'], execution='workers' if workers else 'serial',
+        boundary=('Actual ring-0 Flash CPU pairs dispatched through CpuPool to all online APs; recorded routing only; no router arithmetic, GPU combine, model request or timing claim' if workers else
+            'Actual ring-0 typed Flash Layer/Expert construction and serial owner CpuQueue; original final-layer unweighted CPU pairs only; no AP dispatch, router arithmetic, GPU combine, model request or performance claim'))
 
 
 def run(vm, job, config, deadline):

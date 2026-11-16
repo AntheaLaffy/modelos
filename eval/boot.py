@@ -114,6 +114,7 @@ def inputs(mode='control', case_id=None):
     if mode['name'] == 'flash-cpu-layer':
         from eval.flash_cpu_layer import inputs as cpu_inputs
         result['flash_cpu_layer'] = cpu_inputs(case_id, build)
+        result['boundary'] = result['flash_cpu_layer']['boundary']
     return result
 
 
