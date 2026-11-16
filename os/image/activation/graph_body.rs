@@ -92,6 +92,8 @@ pub struct GraphBody {
     weight: u32,
     /// Which `prepare` check refused, so one boot localizes it.
     site: u8,
+    /// Numbers a refusal reports beside its site (input length, bank count).
+    diagnostic: u64,
     done: bool,
     started: u64,
 }
@@ -132,6 +134,7 @@ impl GraphBody {
             failed: None,
             weight: 0,
             site: 0,
+            diagnostic: 0,
             done: false,
             started: now,
         };
@@ -159,7 +162,15 @@ impl GraphBody {
         let catalogue = directory
             .part(crate::image::Part::Catalogue)
             .map_err(|_| { self.site = 2; Error::Invalid })?
-            .ok_or({ self.site = 3; Error::Invalid })?;
+            .ok_or_else(|| {
+                // Which part is missing, and from how much input: the two
+                // containers' directories differ, so this names the one the
+                // body was handed rather than assuming it is the graph's.
+                self.site = 3;
+                self.diagnostic = (directory.input().len() as u64) << 32
+                    | u64::from(directory.program_banks());
+                Error::Invalid
+            })?;
         let declared = crate::image::Sources::parse(catalogue)
             .map_err(|_| { self.site = 4; Error::Invalid })?
             .capacity();
@@ -516,6 +527,10 @@ impl GraphBody {
     }
     pub fn site(&self) -> u8 {
         self.site
+    }
+    /// The refusal's numbers: input bytes and program banks, when it set them.
+    pub fn diagnostic(&self) -> u64 {
+        self.diagnostic
     }
     pub fn failed(&self) -> Option<Error> {
         self.failed
