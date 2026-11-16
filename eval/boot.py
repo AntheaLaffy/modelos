@@ -256,8 +256,9 @@ def run(job, config, result, vm):
         result['native_body_line']=line
         # What the read moved, as its own line states it, so a run
         # that read nothing cannot look like a full read.
+        # `t=<ns>` is the guest's own stamp for the line, not a body field.
         result['native_body_bytes']={field.split('=')[0]:int(field.split('=')[1].removesuffix(';'),16)
-            for field in line.split()if '=' in field}
+            for field in line.split()if '=' in field and not field.startswith('t=')}
     # The Image named at submit is the one the guest ran: another
     # build may have replaced the file under it between the two.
     stat=Path(config['image']['path']).stat()

@@ -391,8 +391,14 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 )
             if role:
                 log = (root / "eval-boot.log").read_text(errors="replace")
-                events=[line.split()[0] for line in log.splitlines()
-                    if line.startswith(('ROLE_','MODEL_GPU_BUCKET','M6_NATIVE_STEP_POST','M3_'))]
+                # A boot line begins `t=<ns> ` and then its role event, so the
+                # event is the first word that is not the stamp.
+                def event(line):
+                    words=line.split()
+                    if words and words[0].startswith('t=') and words[0][2:].isdigit():words=words[1:]
+                    return words[0] if words else ''
+                events=[event(line) for line in log.splitlines()
+                    if event(line).startswith(('ROLE_','MODEL_GPU_BUCKET','M6_NATIVE_STEP_POST','M3_'))]
                 r["startup_event_counts"]={name:events.count(name) for name in sorted(set(events))}
                 if boot["build"].get("source_native"):r["source_native"]=True
                 before = ticks(vm)

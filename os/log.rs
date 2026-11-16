@@ -4,6 +4,8 @@
 
 /// The serial line, polled, as the C wrote it: wait for the transmit holding
 /// register to empty, then write the byte. No interrupt, no buffer.
+use core::sync::atomic::{AtomicU8, Ordering};
+
 pub const COM1: u16 = 0x3f8;
 /// Line status, bit 5: transmit holding register empty.
 const LINE_STATUS: u16 = COM1 + 5;
@@ -35,7 +37,13 @@ pub unsafe fn write_byte(byte: u8) {
         core::arch::asm!("pause", options(nomem, nostack, preserves_flags));
     }
     outb(COM1, byte);
+    AT_LINE_START.store(u8::from(byte == b'\n'), Ordering::Relaxed);
 }
+
+/// Whether the next byte begins a line. A boot line is written as fragments
+/// (`puts(" code="); role_hex(x)`), so the only place a line begins is the
+/// first byte after a newline, and that is what a timestamp prefixes.
+static AT_LINE_START: AtomicU8 = AtomicU8::new(1);
 
 /// Write one NUL-terminated string to the serial line.
 ///
@@ -44,10 +52,35 @@ pub unsafe fn write_byte(byte: u8) {
 pub unsafe fn write_str(text: *const u8) {
     let mut at = text;
     while *at != 0 {
+        if AT_LINE_START.load(Ordering::Relaxed) != 0 {
+            stamp();
+        }
         write_byte(*at);
         at = at.add(1);
     }
 }
+
+/// The nanoseconds since entry, as the prefix of a boot line: `t=0012ab34 `.
+///
+/// One job's serial record then says which part of the 47 s is UEFI, which is
+/// GPU bring-up, which is Image reading and which is the tokenizer's cold
+/// parse. It is a record, nothing is gated on it, and a boot that calibrated
+/// no TSC prints zeros, which is also a fact worth having.
+unsafe fn stamp() {
+    // Not `write_str`: that would stamp this prefix's own first byte.
+    AT_LINE_START.store(0, Ordering::Relaxed);
+    for byte in b"t=" {
+        outb(COM1, *byte);
+    }
+    let now = crate::platform::envelope::role_now_ns();
+    for shift in (0..64).step_by(4).rev() {
+        let digit = ((now >> shift) & 0xf) as u8;
+        outb(COM1, if digit < 10 { b'0' + digit } else { b'a' + digit - 10 });
+    }
+    outb(COM1, b' ');
+}
+
+
 
 /// A memory ring for lines the production path would otherwise print.
 ///

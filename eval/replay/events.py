@@ -32,7 +32,9 @@ _PATCHPOINT = "PATCHPOINT"
 # A value is one integer or a space-separated list of them (`tokens=248045 846 198`).
 # Symbolic values (`policy=strata`) are kept as text, because a cost table keys on
 # a numeric field and a reader asking for one must not see a guessed number.
-_LINE = re.compile(r"^ROLE_FLASH_([A-Z_]+) (.*)$")
+# A boot line begins `t=<ns> ` (the guest's own stamp since entry) and then
+# the role line; a log from before the stamps has no prefix, so both parse.
+_LINE = re.compile(r"^(?:t=\d+ )?ROLE_FLASH_([A-Z_]+) (.*)$")
 _PAIR = re.compile(r"([a-z_]+)=(\S+(?: -?\d+)*)")
 
 
