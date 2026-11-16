@@ -143,10 +143,17 @@ impl Activation {
         if (*self.state).next == 0 || (*self.state).next.checked_add(2).is_none() {
             return Err(Error::Invalid);
         }
-        let ModelSource::Native { image } = source else {
-            return Err(Error::Invalid);
+        // A graph Image sits on one disk exactly as a native one does: the
+        // catalogue names the device for whichever variant it produced, and
+        // everything below opens that disk and reads its header. Which parts
+        // the Image has is the Image's own question, asked after the header.
+        let (device, bytes) = match source {
+            ModelSource::Native { image } => (image.device, image.bytes),
+            ModelSource::Graph { programs, initializer, .. } => {
+                (initializer.source_device, programs.bytes)
+            }
         };
-        let ordinal = image.device.checked_sub(1).ok_or(Error::Invalid)?;
+        let ordinal = device.checked_sub(1).ok_or(Error::Invalid)?;
         let index = u16::try_from(ordinal).map_err(|_| Error::Capacity)?;
         let disk = ModelDisk::bring_up(index, 4).map_err(|_| Error::Engine)?;
         let capacity = disk.bytes();
@@ -158,7 +165,7 @@ impl Activation {
             .filter(|n| *n <= u16::MAX as u32)
             .ok_or(Error::Invalid)?;
         let logical = (domain as u64) << 48;
-        if capacity == 0 || capacity > 1 << 48 || image.bytes != capacity {
+        if capacity == 0 || capacity > 1 << 48 || bytes > capacity {
             return Err(Error::Invalid);
         }
         let range = Range {

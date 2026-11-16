@@ -5,7 +5,10 @@ use super::{BootCatalogue, FileRange, ModelSource, NativePart};
 use crate::{Error, Result};
 
 /// Walk supported source formats in catalogue order, independent of ordinals,
-/// names, Image keys or checkpoint geometry. Unsupported formats stay unbound.
+/// names, Image keys or checkpoint geometry. Both formats the catalogue can
+/// produce are supported: a native Image and a graph Image sit on a disk the
+/// same way, and the activation reads the header before it asks which.
+/// Unsupported formats stay unbound.
 #[derive(Default)]
 pub struct NativeSources {
     next: u32,
@@ -19,7 +22,7 @@ impl NativeSources {
         for index in 0..catalogue.model_count() {
             if matches!(
                 catalogue.model(index).map_err(|_| Error::Invalid)?,
-                ModelSource::Native { .. }
+                ModelSource::Native { .. } | ModelSource::Graph { .. }
             ) {
                 count = count.checked_add(1).ok_or(Error::Capacity)?;
             }
@@ -32,7 +35,7 @@ impl NativeSources {
             let index = self.next;
             let source = catalogue.model(index).map_err(|_| Error::Invalid)?;
             self.next += 1;
-            if matches!(source, ModelSource::Native { .. }) {
+            if matches!(source, ModelSource::Native { .. } | ModelSource::Graph { .. }) {
                 return Ok(Some((index, source)));
             }
         }
