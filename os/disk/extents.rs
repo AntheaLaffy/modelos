@@ -121,10 +121,6 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
         let stop = stop.min(extent.physical + extent.bytes);
         Ok((start, (stop.max(physical + 1) - start) as u32, shift))
     }
-    /// Which check quarantined this queue, 0 while it is healthy.
-    pub fn site(&self) -> u8 {
-        self.site
-    }
     fn post_slice(&mut self) -> Result<Posted> {
         let read = self.active.as_ref().ok_or(Error::Invalid)?;
         let (source, bytes, shift) = self.slice(read.source, read.remaining)?;
@@ -187,6 +183,9 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
     }
 }
 impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
+    fn site(&self) -> u8 {
+        self.site
+    }
     fn validate(&self, source: u64, bytes: u64) -> Result<()> {
         if self.quarantined {
             return Err(Error::Quarantined);

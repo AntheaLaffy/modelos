@@ -11,7 +11,7 @@ fn quote(s:&str)->String {
     out.push('"');out
 }
 fn hex(bytes:&[u8])->String {bytes.iter().map(|b|format!("{b:02x}")).collect()}
-fn prompt(p:&flash::Prompt<'_>)->Result<String,i32> {
+fn prompt(p:&flash::Prompt<'_>)->Result<String,modelos_core::Error> {
     let w=p.weights();let g=w.geometry()?;let state=w.state()?;let r=state.rotary;
     let mut names=Vec::new();for i in 0..p.kernels(){names.push(match p.kernel(i)? {Some(e)=>quote(e.name),None=>"null".into()});}
     let mut sizes=Vec::new();let mut prefix=Vec::new();

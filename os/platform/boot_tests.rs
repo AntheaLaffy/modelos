@@ -144,7 +144,10 @@ mod image_stage {
     // The Instance registry is one process-wide list and the allocator port
     // behind it is shared, so two stages that create an Instance cannot run
     // at once: whoever finishes last would find the other's Entry.
-    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    /// The pool AND the owner registry are one process-wide state: an
+    /// Instance this test registers is visible to `registry_tests` and to
+    /// `platform::objects`, so all three take the pool's lock.
+    use crate::platform::objects::SERIAL;
 
     fn put_u32(at: usize, v: u32, out: &mut [u8]) { out[at..at + 4].copy_from_slice(&v.to_le_bytes()); }
     fn put_u64(at: usize, v: u64, out: &mut [u8]) { out[at..at + 8].copy_from_slice(&v.to_le_bytes()); }

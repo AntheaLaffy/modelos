@@ -351,9 +351,13 @@ mod tests {
             .unwrap();
             // Other tests share this pool, so the figure is the pool's, not
             // this range's: what matters is that the extent comes back.
+            // The pool may have to skip to a 4 KiB boundary, so the charge
+            // is the object plus its padding; what the test is about is that
+            // it comes back whole.
             let before = free_bytes();
             let first = ram_alloc(4, 4096, 4096).expect("fits");
-            assert_eq!(free_bytes(), before - 4096);
+            let charged = before - free_bytes();
+            assert!(charged >= 4096 && charged <= 4096 + 4095, "charged {charged}");
             object_free(first).unwrap();
             assert_eq!(free_bytes(), before, "the extent came back to the pool");
             let second = ram_alloc(4, 4096, 4096).expect("fits again");

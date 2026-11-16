@@ -83,6 +83,9 @@ pub struct VirtioBlockQueue {
     /// Set when a device failure left an owner uncertain, so nothing later
     /// starts on top of it.
     held: bool,
+    /// Which check held it: 0 healthy, 1 a bad completion head, 2 a
+    /// completion for a chain this queue does not own.
+    site: u8,
 }
 
 impl VirtioBlockQueue {
@@ -121,6 +124,7 @@ impl VirtioBlockQueue {
             live: [None; QUEUE_MAX],
             seen: 0,
             held: false,
+            site: 0,
         })
     }
     /// The namespace's length in bytes.
@@ -143,8 +147,13 @@ impl VirtioBlockQueue {
     pub fn active(&self) -> usize {
         self.live.iter().filter(|held| held.is_some()).count()
     }
-    fn hold(&mut self) -> Error {
-        self.held = true;
+    /// The queue's own check that made it uncertain. The device above it can
+    /// only say "the transport refused"; this is where the reason is.
+    fn hold(&mut self, site: u8) -> Error {
+        if !self.held {
+            self.held = true;
+            self.site = site;
+        }
         Error::Quarantined
     }
     /// Whether `source..source + bytes` is this namespace's, whole blocks
@@ -315,13 +324,13 @@ impl BlockQueue for VirtioBlockQueue {
             let (head, _written) = self.queue.completion(self.seen);
             self.seen = self.seen.wrapping_add(1);
             if head as usize >= self.live.len() || head as usize % CHAIN != 0 {
-                return Ok(Some(Err(self.hold())));
+                return Ok(Some(Err(self.hold(1))));
             }
             // The device returns the chain's head, not the status descriptor.
             let Some(entry) = self.live[head as usize].take() else {
                 // A completion for a chain this queue does not own: the ring
                 // and the request table disagree, which is uncertain state.
-                return Ok(Some(Err(self.hold())));
+                return Ok(Some(Err(self.hold(2))));
             };
             let status = self.status_of(head as u16);
             let _ = entry;
