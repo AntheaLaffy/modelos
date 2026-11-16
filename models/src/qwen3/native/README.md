@@ -42,3 +42,8 @@ kernel, reduced envelope, new allocator, or device timing claim. The actual-imag
 CPU fixture checks the two live versions, all separate KV layers, original
 argument factories and a bounded emulated allocation; real fences/math still
 require the failed-boundary GPU continuation.
+
+The kept forward uses the original SGLang attention entries for both model
+sizes. The unused FlashInfer launch/plan and sampling-counter copy factories
+have been removed with their parameter-only tests. Original captures and
+reference metadata remain records; they are not alternate runtime APIs.
