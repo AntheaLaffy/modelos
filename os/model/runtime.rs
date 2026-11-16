@@ -3,7 +3,7 @@
 //! storage; the engine owns scheduling, its Step and completion publication.
 use crate::{
     gpu::execution::{GpuDevice, Key},
-    memory::state::Version,
+    memory::state::{Version, Region, SchemaWorkspace},
     step::{Node, Step},
     resources::Status,
     ActivationStep, Error, Image, Phase, Result, Work,
@@ -84,6 +84,27 @@ pub struct ProgramInfo {
     pub encoding_reused: bool,
 }
 
+/// The caller's state-copy intent. Restore carries the exact saved Version;
+/// it does not publish it or grant a data/mapping fence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StateCopy {
+    /// Freeze the current committed input prefix for SAVE.
+    Save,
+    /// Project a fresh private destination for this saved consumed Version.
+    Restore(Version),
+}
+/// Model-derived snapshot metadata over one retained private reservation.
+/// The Engine owns buffers, transfers and publication through its real Step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CheckpointLayout {
+    /// Exact consumed-input Version to retain through the transfer.
+    pub version: Version,
+    /// Opaque model schema bytes supplied to Memory Snapshot.
+    pub schema_bytes: usize,
+    /// Caller-owned region/map workspace and payload geometry.
+    pub space: SchemaWorkspace,
+}
+
 /// Model-owned compiler state over the existing GPU device. Every method is
 /// called by the same engine owner; implementations provide no polling loop.
 /// Failure retains original code, data, channel and compiler storage.
@@ -138,6 +159,14 @@ pub trait Runtime<'a> {
     ) -> Result<()>;
     /// Observe the canonical private consumed-input Version.
     fn version(&self, work: Work) -> Result<Version>;
+    /// Query model-owned state projection without allocating or granting a
+    /// cache hit. None means this binding supplies no snapshot codec.
+    fn checkpoint_layout(&self, _work:Work, _copy:StateCopy) -> Result<Option<CheckpointLayout>> { Ok(None) }
+    /// Project the exact saved/target state into caller-charged metadata.
+    /// The caller keeps this Work, every Mapping and the producing Step frozen
+    /// through transfer drainage; this method performs no copy or Commit.
+    fn checkpoint(&self, _work:Work, _copy:StateCopy, _schema:&mut[u8], _regions:&mut[Region]) -> Result<CheckpointLayout> { Err(Error::State) }
+
     /// Counts for the current prepared Program, not elapsed device time.
     fn info(&self) -> Option<ProgramInfo>;
     /// Read the current retained private command bytes.
@@ -235,6 +264,13 @@ impl<'a> Native<'a> {
     pub(crate) fn version(&self, w: Work) -> Result<Version> {
         self.port.version(w)
     }
+    pub(crate) fn checkpoint_layout(&self,w:Work,copy:StateCopy)->Result<Option<CheckpointLayout>>{
+        self.port.checkpoint_layout(w,copy)
+    }
+    pub(crate) fn checkpoint(&self,w:Work,copy:StateCopy,schema:&mut[u8],regions:&mut[Region])->Result<CheckpointLayout>{
+        self.port.checkpoint(w,copy,schema,regions)
+    }
+
     pub(crate) fn info(&self) -> Option<ProgramInfo> {
         self.port.info()
     }

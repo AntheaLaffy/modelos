@@ -28,3 +28,10 @@ value carries no engine loop or scheduling policy.
 Models apply their Image ceiling and exact byte/stride/metadata geometry; fixed
 state models keep their original capacity. The query allocates nothing and
 publishes no readiness.
+
+`Runtime::checkpoint_layout/checkpoint` project opaque model state from a
+retained private reservation. The Engine's existing request checkpoint ports
+keep model semantics out of Memory. Layout/schema/regions grant no copied
+state, Version publication or prefix hit; the owning Step must keep every
+input and Mapping frozen until its transfer drains. Providers without a
+codec report no layout.

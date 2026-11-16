@@ -25,3 +25,9 @@ The current serializer and command lifetime remain model-owned.
 
 Tensor/schema binding borrows the common `image::Result` and its named error
 classes; it keeps no second integer-status alias for the same metadata errors.
+
+`checkpoint::KvCheckpoint` projects original BF16 K/V banks from the exact
+Memory reservation, Mapping, layer arguments and committed Version. Its
+address-independent schema is model-owned; the original GPU CopyPlan and
+Memory Snapshot own transport and publication. `qwen_snapshot` checks the
+byte/provenance contract with emulated copy/MMU completion.

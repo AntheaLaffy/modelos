@@ -61,3 +61,11 @@ Requests through chunked automatic prefill and publishes all 128 together, with
 emulated math/MMU. At Request release, a deferred fenced-peak record retains the
 largest actually published Step even if the finite per-round ring lost its
 lines. It adds no per-token UART or shape gate.
+
+The existing Runtime checkpoint port selects SAVE or a fresh RESTORE target
+from actual KV reservations, layer banks and consumed-input history. It is
+available only between drained execution Steps. The model writes opaque
+schema/regions into caller-owned buffers; it allocates no snapshot, posts no
+copy and publishes no prefix entry. `qwen_snapshot` and the bound-Image codec
+case in `qwen_native_program` cover the projection. The serving provider still
+needs its asynchronous load/store integration.

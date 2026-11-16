@@ -64,6 +64,16 @@ pub fn drive_with_rejected<'a>(
     tokens: &[UnsafeCell<i64>],
     rejected: &[Round<'a>],
 ) {
+    drive_observe(binding,image,round,kernels,signal,tokens,rejected,false)
+}
+/// Exercise the same bound model/Step with state projection after Commit.
+/// This changes no production mode or export and emulates device bytes only.
+pub fn drive_checkpoint<'a>(binding:impl Into<Binding<'a>>,image:Image,round:Round<'a>,
+    kernels:u32,signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>]){
+    drive_observe(binding,image,round,kernels,signal,tokens,&[],true)
+}
+fn drive_observe<'a>(binding:impl Into<Binding<'a>>,mut image:Image,round:Round<'a>,
+    kernels:u32,signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>],rejected:&[Round<'a>],project:bool){
     let sampled = round.plan.sample;
     if sampled
         && round.phase == modelos_core::Phase::Prefill
@@ -166,10 +176,12 @@ pub fn drive_with_rejected<'a>(
         assert_eq!(unsafe { gpu.queue_round(no_sample.borrowed()) }, Err(Error::Invalid));
     }
     let mut out = vec![u32::MAX; round.work.len()];
+    if !project {
     assert_eq!(
         gpu.submit_batch(round.phase, &scheduled, &mut out),
         Err(Error::State)
     );
+    }
     for invalid in rejected {
         unsafe { gpu.queue_round(invalid.borrowed()) }.unwrap();
         assert_eq!(
@@ -183,10 +195,12 @@ pub fn drive_with_rejected<'a>(
     unsafe { gpu.queue_round(round.borrowed()) }.unwrap();
     let mut stale = scheduled.clone();
     stale[0].count += 1;
+    if !project {
     assert_eq!(
         gpu.submit_batch(round.phase, &stale, &mut out),
         Err(Error::Invalid)
     );
+    }
     assert!(gpu.current_program().is_none());
     let initial: Vec<_> = round
         .work
@@ -204,6 +218,9 @@ pub fn drive_with_rejected<'a>(
             gpu.submit_batch(round.phase, &scheduled, &mut out),
             Ok(false)
         );
+        if project {
+            assert_eq!(gpu.request_checkpoint_layout(round.work[0],modelos_core::model::StateCopy::Save),Err(Error::State));
+        }
         let info = gpu.current_program().unwrap();
         assert_eq!(info.kernels, kernels);
         assert_eq!(info.encoding_reused,
@@ -282,6 +299,23 @@ pub fn drive_with_rejected<'a>(
                     ]
                 };
                 assert_eq!(committed.history, expected); // NOT sampled 17+i.
+                if project {
+                    use modelos_core::{model::StateCopy,memory::state::Region};
+                    let layout=gpu.request_checkpoint_layout(*w,StateCopy::Save).unwrap().unwrap();
+                    assert_eq!(layout.version,committed);
+                    let mut schema=vec![0xa5;layout.schema_bytes];
+                    let mut regions=vec![Region::default();layout.space.region_capacity as usize];
+                    let short=schema.len()-1;
+                    assert_eq!(gpu.encode_request_checkpoint(*w,StateCopy::Save,&mut schema[..short],&mut regions),Err(Error::Capacity));
+                    assert!(schema.iter().all(|&b|b==0xa5));assert!(regions.iter().all(|r|r.bytes==0));
+                    assert_eq!(gpu.encode_request_checkpoint(*w,StateCopy::Save,&mut schema,&mut regions),Ok(layout));
+                    let mut bytes=0;
+                    for region in regions{assert_eq!(region.offset,bytes);assert!(region.bytes>0&&region.address!=0);bytes+=region.bytes;}
+                    assert_eq!(bytes,layout.space.payload_bytes);
+                    assert_eq!(gpu.request_version(*w).unwrap(),committed);
+                    assert_eq!(gpu.request_checkpoint_layout(*w,StateCopy::Restore(committed)),Err(Error::State));
+                    println!("actual Image checkpoint port: {} regions/{} KV bytes, committed position{}; no transfer/cache publication",layout.space.region_capacity,bytes,committed.position);
+                }
             }
         }
         assert!(gpu.current_program().is_none());

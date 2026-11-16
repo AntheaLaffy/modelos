@@ -11,3 +11,6 @@ pub mod execution;
 
 /// One transformer Op order over admitted original kernel factories.
 pub mod forward;
+
+/// Exact private KV snapshot projection; transfers remain Engine-owned.
+pub mod checkpoint;

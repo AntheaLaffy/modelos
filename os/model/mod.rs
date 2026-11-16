@@ -8,4 +8,4 @@ pub mod activation;
 /// The architecture adapter presented by an Image's typed factory.
 pub use activation::{BindFailure, ExecutionLayout, Factory, Model, StateLayout};
 /// Retained runtime borrowing and exact Step/round publication.
-pub use runtime::{Binding, DrainedStep, ProgramInfo, Round, RoundSchema, Runtime};
+pub use runtime::{Binding, CheckpointLayout, DrainedStep, ProgramInfo, Round, RoundSchema, Runtime, StateCopy};

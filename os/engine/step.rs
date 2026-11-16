@@ -431,6 +431,18 @@ impl<'a> Gpu<'a> {
     pub fn request_version(&self, work: Work) -> Result<crate::memory::state::Version> {
         self.native.as_ref().ok_or(Error::State)?.version(work)
     }
+    /// Query the bound model's state codec while no execution Step owns it.
+    /// The returned layout grants no snapshot, transfer fence or cache hit.
+    pub fn request_checkpoint_layout(&self,work:Work,copy:crate::model::StateCopy)->Result<Option<crate::model::CheckpointLayout>>{
+        if self.task.is_some(){return Err(Error::State)}
+        self.native.as_ref().ok_or(Error::State)?.checkpoint_layout(work,copy)
+    }
+    /// Fill caller-charged schema/ranges. The owning Flight keeps this Request
+    /// and the same Mapping/Version frozen through all later transfer fences.
+    pub fn encode_request_checkpoint(&self,work:Work,copy:crate::model::StateCopy,schema:&mut[u8],regions:&mut[crate::memory::state::Region])->Result<crate::model::CheckpointLayout>{
+        if self.task.is_some(){return Err(Error::State)}
+        self.native.as_ref().ok_or(Error::State)?.checkpoint(work,copy,schema,regions)
+    }
     /// # Safety
     /// The exact known-input KV prefix was restored into this private span and
     /// all data/MMU/visibility users drained in step. No new state copy occurs.

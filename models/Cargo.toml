@@ -76,3 +76,7 @@ path = "../tests/qwen_module_activation.rs"
 [[test]]
 name = "flash_snapshot"
 path = "../tests/flash_snapshot.rs"
+
+[[test]]
+name = "qwen_snapshot"
+path = "../tests/qwen_snapshot.rs"

@@ -1440,3 +1440,36 @@ original 0.6B executions, separately 128 completed functional 0.6B Requests and
 Requests and 210 exact comparisons; lifecycle-management HTTP calls stay
 separate. There is no timeout or remaining own frontend to stop. D's required
 physical B128-capacity edge is now qualified; C's prefix load/store is next.
+
+
+C begins with model-owned native checkpoint projection. Qwen now supplies an
+address-independent schema, exact frozen Version and K/V ranges for its real
+Memory reservation and initialized Mapping. The existing Runtime/Engine Rust
+ports expose metadata only; a live execution Step, pending writer, foreign
+Mapping, aliasing layer range or short output buffer cannot become a snapshot.
+RESTORE selects a fresh target's own slots and retains the saved input history;
+physical copy and consumed-Version publication remain separate existing
+operations. Models without this codec report no checkpoint layout. No kernel,
+cache, allocator, runtime test mode or C diagnostic export is introduced.
+
+Two CPU cases use actual ObjectMemory, KvPool, original PageTables and
+CopyPlan/Snapshot. Emulated CAB5 copy records save a 128-input prefix to a RAM
+frame, then restore it into another private reservation; all 2048 bytes agree.
+Wrong ticket and pending/foreign/alias/short-buffer failures preserve ownership
+and publication. A separate actual 0.6B Image binding case reaches the new
+port through the same Runtime and Engine after simulated Step drainage: 56
+regions, 16171008 bytes at consumed position 141 (the fixture's emulated
+13-input restored prefix plus 128 new rows). Short output storage changes
+nothing; metadata projection leaves its canonical Version unchanged. The
+first fixture draft assumed the manual queue's no-queued-round refusal even
+though this binding uses automatic composition; that assertion was corrected,
+with its failure retained. Two earlier DmaCopy fixture compile errors used
+nonexistent Default/Clone traits and were fixed without changing production
+DMA. These are three distinct CPU cases, not GPU state or prefix qualification.
+The producing KV bytes and MMU/copy completions are emulated.
+
+This is C's projection/ownership prerequisite. The production provider still
+returns Miss/Skipped, and asynchronous cache load/store, radix publication and
+NVMe serving remain unfinished. No healthy B128 request is repeated for these
+metadata changes; guest counts remain 64/60/37, with 420 exact original 0.6B,
+128 separate functional 0.6B and 40 completed 8B executions.

@@ -72,6 +72,9 @@ fn actual_image_budget(path: &str, counts: &[u32], sample: bool, automatic: bool
     actual_image_pool(path,counts,sample,automatic,bridge,automatic_budget,false,None);
 }
 fn actual_image_pool(path:&str,counts:&[u32],sample:bool,automatic:bool,bridge:bool,automatic_budget:u32,retained_pool:bool,state_tokens:Option<u32>){
+    actual_image_projection(path,counts,sample,automatic,bridge,automatic_budget,retained_pool,state_tokens,false)
+}
+fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,bridge:bool,automatic_budget:u32,retained_pool:bool,state_tokens:Option<u32>,projection:bool){
     let (h, d, data) = current(path);
     let directory = h.bind(&d).unwrap();
     let mut owner = Owner::new();
@@ -754,12 +757,14 @@ fn actual_image_pool(path:&str,counts:&[u32],sample:bool,automatic:bool,bridge:b
         },
     };
     if automatic {
-        if retained_pool{
+        if projection {
+            model_owner::drive_checkpoint(binding,image,round,kernels,&signal,&token_cells);
+        }else if retained_pool{
             model_owner::drive_automatic_pressure(binding,image,round,&signal,&token_cells,output_budget,state_tokens.is_none());
         }else{model_owner::drive_automatic(binding,image,round,&signal,&token_cells,output_budget);}
         if bridge{unsafe{os_model.retire()};assert_eq!(os_model.facts().key,facts.key);assert!(os_model.state_layout().is_err());}
 
-        if work.len()==1 {
+        if work.len()==1 && !projection {
         if let Some(generated_forward)=generated_forward {
         let f=unsafe{(&*generated_forward.get()).as_ref().unwrap()};
         assert_eq!((f.rows,f.outputs,f.phase,f.decode_rows,f.device_cores),(1,1,1,0,simulated_compute_units));
@@ -958,5 +963,13 @@ fn actual_image_06b_http128_uses_owner_selected_state_capacity(){
     std::thread::Builder::new().stack_size(16<<20).spawn(||{
         actual_image_pool("/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin",
             &[128;64],true,true,true,128,true,Some(128*(128+128)));
+    }).unwrap().join().unwrap();
+}
+
+#[test]
+fn actual_image_06b_checkpoint_uses_the_bound_runtime_state_codec(){
+    std::thread::Builder::new().stack_size(32<<20).spawn(||{
+        actual_image_projection("/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin",
+            &[128],false,true,true,1,false,None,true);
     }).unwrap().join().unwrap();
 }

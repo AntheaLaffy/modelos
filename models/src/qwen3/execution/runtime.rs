@@ -135,6 +135,12 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     fn version(&self, w: Work) -> Result<Version> {
         self.native().version(w)
     }
+    fn checkpoint_layout(&self,w:Work,copy:os_model::StateCopy)->Result<Option<os_model::CheckpointLayout>>{
+        self.native().checkpoint_layout(w,copy)
+    }
+    fn checkpoint(&self,w:Work,copy:os_model::StateCopy,schema:&mut[u8],regions:&mut[modelos_core::memory::state::Region])->Result<os_model::CheckpointLayout>{
+        self.native().checkpoint(w,copy,schema,regions)
+    }
     fn info(&self) -> Option<ProgramInfo> {
         self.native().info()
     }
