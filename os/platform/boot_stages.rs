@@ -1156,6 +1156,11 @@ impl Owner {
                 return;
             }
         };
+        // Flash's own `validate_registry` requires one entry per prompt
+        // kernel (269). This Image leaves `vprintf` undefined in 9 of its 24
+        // modules and nothing in any part defines it, so those 9 cannot be
+        // relocated and their 196 kernels stay unbound. Both numbers are
+        // reported: the registry's own entries, and the model's verdict.
         let validated = model.validate_registry(registry.registry).is_ok();
         let layout = model.execution_layout(registry.registry).is_ok();
         puts(c"ROLE_FLASH_REGISTRY bound entries=");
