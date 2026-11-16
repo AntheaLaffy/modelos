@@ -105,13 +105,13 @@ impl Completed {
             self.operation=None;self.log(c"ROLE_IMAGE parked",space);Ok(true)
         }else{
             let body=self.body.as_mut().ok_or(Error::State)?;
-            if !body.poll(now)?{return Ok(true)}
+            let body_done=body.poll(now)?;
             if self.upload.is_none(){
                 let channel=self.channel.take().ok_or(Error::State)?;
                 match Upload::new(body,channel,space,now){Ok(owner)=>self.upload=Some(owner),Err((e,owner,channel))=>{self.upload=owner;self.channel=channel;return Err(e)}}
             }
             let upload=self.upload.as_mut().unwrap();
-            if !upload.poll(space,now)?{return Ok(true)}
+            if !upload.poll(body,space,now)? || !body_done {return Ok(true)}
             if self.code.is_none(){
                 match Code::new(body,upload,space,now,self.image.factory()){Ok(owner)=>self.code=Some(owner),Err((e,owner))=>{self.code=owner;return Err(e)}}
             }

@@ -4,6 +4,10 @@
 use super::body::{Body, LoadedPart};
 use crate::{
     engine::{Device, Node, Op, Status, Step},
+    gpu::device::{
+        channels::Taken,
+        space::{Allocation, Space},
+    },
     gpu::{
         dma::{self, DmaCopy},
         execution::{Flight, GpuDevice, Key, Submission},
@@ -11,10 +15,7 @@ use crate::{
     },
     image::{MappedPart, NativePart},
     memory::{self, Kind, ObjectId, Tier},
-    gpu::device::{channels::Taken,space::{Allocation, Space}},
-    platform::{
-        objects::{self, RamBuffer},
-    },
+    platform::objects::{self, RamBuffer},
     Error, Result,
 };
 use core::{
@@ -40,12 +41,14 @@ fn layout(at: usize, n: usize, a: usize) -> Result<(usize, usize)> {
 }
 /// Retains all accepted work and every partial allocation/map on failure.
 /// No Drop resets channels, frees backing or publishes initialized tensors.
-#[must_use = "Retain tensor upload owners through the whole actual Step or reset"]
+#[must_use = "Retain tensor upload owners through all actual piece Steps or reset"]
 pub struct Upload<'c> {
+    owner: (ObjectId, ObjectId, u64),
     ranges: [crate::image::FileRange; 2],
     sources: *mut LoadedPart,
     source_count: usize,
     weights_count: usize,
+    copied: usize,
     map_count: usize,
     metadata: Option<RamBuffer>,
     command: Option<RamBuffer>,
@@ -67,10 +70,15 @@ pub struct Upload<'c> {
     mmu_error: Option<memory::Error>,
     done: bool,
     started: u64,
+    first_post: Option<u64>,
+    posted: bool,
+    bytes_uploaded: u64,
+    disk_outstanding_at_posts: usize,
 }
 impl<'c> Upload<'c> {
-    /// Borrow only the body's already fenced immutable original payloads, and
-    /// consume one actual inherited channel exactly once. Failure returns its
+    /// Reserve target resources while Body reads. Source mappings and CE work
+    /// are admitted only after each exact disk Step fences. Consume one actual
+    /// inherited channel exactly once. Failure returns its
     /// SAME owner, including allocations made before refusal.
     /// # Safety
     /// Serialized activation into fresh exclusive source/target VA leases.
@@ -83,8 +91,8 @@ impl<'c> Upload<'c> {
         now: u64,
     ) -> core::result::Result<Self, (Error, Option<Self>, Option<Taken<'c>>)> {
         let (weights_count, rotary_count) = match (
-            body.part_count(NativePart::Weights),
-            body.part_count(NativePart::Rotary),
+            body.piece_count(NativePart::Weights),
+            body.piece_count(NativePart::Rotary),
         ) {
             (Ok(w), Ok(r)) if w != 0 && r != 0 => (w, r),
             _ => return Err((Error::State, None, Some(taken))),
@@ -102,18 +110,31 @@ impl<'c> Upload<'c> {
             body.source(NativePart::Rotary),
         ];
         let id = match body.next_step_id() {
-            Ok(id) if id != 0 && id < u64::MAX => id,
+            Ok(id)
+                if id != 0
+                    && id
+                        .checked_add(source_count as u64)
+                        .is_some_and(|end| end < u64::MAX) =>
+            {
+                id
+            }
             _ => return Err((Error::Capacity, None, Some(taken))),
+        };
+        let owner = match body.upload_identity() {
+            Ok(owner) => owner,
+            Err(e) => return Err((e, None, Some(taken))),
         };
         let depth = taken.channel.depth();
         let queue = taken.id;
         let rm_handle = taken.rm_handle;
         let compute = taken.compute;
         let mut this = Self {
+            owner,
             ranges,
             sources: ptr::null_mut(),
             source_count,
             weights_count,
+            copied: 0,
             map_count,
             metadata: None,
             command: None,
@@ -135,6 +156,10 @@ impl<'c> Upload<'c> {
             mmu_error: None,
             done: false,
             started: now,
+            first_post: None,
+            posted: false,
+            bytes_uploaded: 0,
+            disk_outstanding_at_posts: 0,
         };
         match this.prepare(body, space) {
             Ok(()) => Ok(this),
@@ -148,15 +173,16 @@ impl<'c> Upload<'c> {
         let mut count = 0usize;
         for kind in [NativePart::Weights, NativePart::Rotary] {
             let mut next = body.source(kind).offset;
-            for i in 0..body.part_count(kind)? {
-                let p = body.part_at(kind, i)?;
-                if p.source.offset != next || p.source.bytes == 0 {
+            for i in 0..body.piece_count(kind)? {
+                let source =
+                    crate::image::loading::StagingRanges::new(kind, body.source(kind))?.get(i)?;
+                if source.offset != next || source.bytes == 0 {
                     return Err(Error::Invalid);
                 }
-                next = next.checked_add(p.source.bytes).ok_or(Error::Capacity)?;
+                next = next.checked_add(source.bytes).ok_or(Error::Capacity)?;
                 count = count
                     .checked_add(
-                        usize::try_from(p.source.bytes.div_ceil(u32::MAX as u64))
+                        usize::try_from(source.bytes.div_ceil(u32::MAX as u64))
                             .map_err(|_| Error::Capacity)?,
                     )
                     .ok_or(Error::Capacity)?;
@@ -231,16 +257,6 @@ impl<'c> Upload<'c> {
         self.copies = base.add(copies).cast();
         self.flights = base.add(flights).cast();
         self.sources = base.add(sources).cast();
-        let mut at = 0;
-        for kind in [NativePart::Weights, NativePart::Rotary] {
-            for i in 0..body.part_count(kind)? {
-                self.sources.add(at).write(body.part_at(kind, i)?);
-                at += 1;
-            }
-        }
-        if at != self.source_count {
-            return Err(Error::State);
-        }
         self.copy_count = count;
         for i in 0..self.map_count {
             self.slots.add(i).write(Allocation::new());
@@ -252,15 +268,12 @@ impl<'c> Upload<'c> {
             Some(RamBuffer::allocate(4, command_bytes as u64, 4096).map_err(|_| Error::Capacity)?);
         // Distinct original RAM Objects and newly charged VRAM Objects. Never
         // fabricate a Mapping or infer a GPU alias from a physical/CPU pointer.
-        for i in 0..self.map_count {
-            let (id, bytes, alignment) = if i == self.map_count - 1 {
+        for i in 0..3 {
+            let (id, bytes, alignment) = if i == 2 {
                 let c = self.command.as_ref().unwrap();
                 (c.object(), c.physical().bytes, 4096)
-            } else if i < self.source_count {
-                let p = &*self.sources.add(i);
-                (p.object(), p.owner.physical().bytes, 2 << 20)
             } else {
-                let bytes = self.ranges[i - self.source_count]
+                let bytes = self.ranges[i]
                     .bytes
                     .checked_add((2 << 20) - 1)
                     .map(|n| n & !((2 << 20) - 1))
@@ -275,19 +288,19 @@ impl<'c> Upload<'c> {
             };
             let slot = &mut *self.slots.add(i);
             slot.id = Some(id);
-            match space.reserve(bytes, alignment) {
-                Ok(r) => slot.reservation = Some(r),
-                Err(e) => {
-                    self.mmu_error = Some(e);
-                    return Err(Error::Capacity);
-                }
-            }
+            slot.reservation = Some(space.reserve(bytes, alignment).map_err(|e| {
+                self.mmu_error = Some(e);
+                Error::Capacity
+            })?);
         }
         Ok(())
     }
     /// One new map, one pending MMU fence, or one original GPU Step action per
     /// existing owner pass. Busy retains its exact ticket; timeout is quarantine.
-    pub fn poll(&mut self, space: &mut Space<'_>, now: u64) -> Result<bool> {
+    pub fn poll(&mut self, body: &Body, space: &mut Space<'_>, now: u64) -> Result<bool> {
+        if body.upload_identity()? != self.owner {
+            return Err(Error::Stale);
+        }
         if let Some(e) = self.failed {
             return Err(e);
         }
@@ -301,7 +314,7 @@ impl<'c> Upload<'c> {
             }
             return Err(Error::Quarantined);
         }
-        let result = unsafe { self.advance(space) };
+        let result = unsafe { self.advance(body, space, now) };
         if let Err(e) = result {
             self.failed = Some(e);
             if let Some(s) = self.step.as_mut() {
@@ -312,8 +325,31 @@ impl<'c> Upload<'c> {
         }
         result
     }
-    unsafe fn advance(&mut self, space: &mut Space<'_>) -> Result<bool> {
-        if self.mapped < self.map_count {
+    unsafe fn advance(&mut self, body: &Body, space: &mut Space<'_>, now: u64) -> Result<bool> {
+        // Targets and command map first; each subsequent source is mapped only
+        // after its own disk fence, independently of later Body reads.
+        if self.mapped < 3 + self.copied + 1 {
+            if self.mapped >= 3 && (*self.slots.add(self.mapped)).id.is_none() {
+                let index = self.mapped - 3;
+                let (kind, piece) = if index < self.weights_count {
+                    (NativePart::Weights, index)
+                } else {
+                    (NativePart::Rotary, index - self.weights_count)
+                };
+                let Some(part) = body.fenced_part(kind, piece)? else {
+                    return Ok(false);
+                };
+                let slot = &mut *self.slots.add(self.mapped);
+                slot.id = Some(part.object());
+                self.sources.add(index).write(part);
+                let p = &*self.sources.add(index);
+                slot.reservation = Some(space.reserve(p.owner.physical().bytes, 2 << 20).map_err(
+                    |e| {
+                        self.mmu_error = Some(e);
+                        Error::Capacity
+                    },
+                )?);
+            }
             let slot = &mut *self.slots.add(self.mapped);
             if let Some(pending) = slot.pending.take() {
                 match pending.finish(space) {
@@ -351,6 +387,11 @@ impl<'c> Upload<'c> {
         }
         if step.status() != Status::Complete {
             step.post_ready(&mut [device])?;
+            if !self.posted && device.in_flight() != 0 {
+                self.posted = true;
+                self.first_post.get_or_insert(now);
+                self.disk_outstanding_at_posts += usize::from(body.disk_in_flight());
+            }
             return Ok(false);
         }
         let n = step.drained_node(0)?;
@@ -361,11 +402,38 @@ impl<'c> Upload<'c> {
         {
             return Err(Error::Stale);
         }
-        self.done = true;
-        Ok(true)
+        self.bytes_uploaded = self
+            .bytes_uploaded
+            .checked_add((*self.sources.add(self.copied)).source.bytes)
+            .ok_or(Error::Capacity)?;
+        self.copied += 1;
+        if self.copied == self.source_count {
+            self.done = true;
+            crate::log::write_str(c"ROLE_NATIVE_UPLOAD dma_complete instance=".as_ptr().cast());
+            crate::log::role_hex(body.instance());
+            crate::log::write_str(c" bytes=".as_ptr().cast());
+            crate::log::role_hex(self.bytes_uploaded);
+            crate::log::write_str(c" first_post_ns=".as_ptr().cast());
+            crate::log::role_hex(self.first_post.ok_or(Error::State)?);
+            crate::log::write_str(c" last_fenced_ns=".as_ptr().cast());
+            crate::log::role_hex(now);
+            crate::log::write_str(c" elapsed_ns=".as_ptr().cast());
+            crate::log::role_hex(now.saturating_sub(self.first_post.unwrap()));
+            crate::log::write_str(c" disk_outstanding_at_posts=".as_ptr().cast());
+            crate::log::role_hex(self.disk_outstanding_at_posts as u64);
+            crate::log::write_str(c"; original_channel_and_source_fences\n".as_ptr().cast());
+            return Ok(true);
+        }
+        // Only the exact drained Step and cleared Device permit command,
+        // signal and flight reuse. The channel never changes owners here.
+        device.clear_prepared()?;
+        self.step = None;
+        self.posted = false;
+        self.id = self.id.checked_add(1).ok_or(Error::Capacity)?;
+        Ok(false)
     }
     unsafe fn prepare_step(&mut self) -> Result<()> {
-        for i in 0..self.map_count {
+        for i in 0..self.mapped {
             let mapping: &'static Mapping = (*self.slots.add(i))
                 .mapped
                 .as_ref()
@@ -373,7 +441,7 @@ impl<'c> Upload<'c> {
                 .mapping();
             self.refs.add(i).write(mapping);
         }
-        let maps = core::slice::from_raw_parts(self.refs, self.map_count);
+        let maps = core::slice::from_raw_parts(self.refs, self.mapped);
         let command = self.command.as_ref().unwrap();
         let signal_offset = command.physical().bytes - 4;
         let signal = &*command
@@ -381,9 +449,9 @@ impl<'c> Upload<'c> {
             .add(signal_offset as usize)
             .cast::<UnsafeCell<u32>>();
         ptr::write_volatile(signal.get(), 0);
-        let release = maps[self.map_count - 1].virtual_address() + signal_offset;
+        let release = maps[2].virtual_address() + signal_offset;
         let mut at = 0;
-        for i in 0..self.source_count {
+        for i in self.copied..self.copied + 1 {
             let mut offset = 0;
             let part = &*self.sources.add(i);
             let target = usize::from(i >= self.weights_count);
@@ -394,8 +462,8 @@ impl<'c> Upload<'c> {
             while offset < part.source.bytes {
                 let bytes = (part.source.bytes - offset).min(u32::MAX as u64) as u32;
                 self.copies.add(at).write(DmaCopy {
-                    source: maps[i].virtual_address() + part.offset() + offset,
-                    destination: maps[self.source_count + target].virtual_address() + base + offset,
+                    source: maps[3 + i].virtual_address() + part.offset() + offset,
+                    destination: maps[target].virtual_address() + base + offset,
                     release,
                     value: 1,
                     bytes,
@@ -404,18 +472,15 @@ impl<'c> Upload<'c> {
                 at += 1;
             }
         }
-        if at != self.copy_count {
+        if at == 0 || at > self.copy_count {
             return Err(Error::State);
         }
         let out = core::slice::from_raw_parts_mut(
             command.pointer().cast::<u32>(),
             signal_offset as usize / 4,
         );
-        let words = dma::batch(
-            core::slice::from_raw_parts(self.copies, self.copy_count),
-            out,
-        )
-        .map_err(|_| Error::Invalid)?;
+        let words = dma::batch(core::slice::from_raw_parts(self.copies, at), out)
+            .map_err(|_| Error::Invalid)?;
         let key = Key {
             program: self.id,
             segment: 0,
@@ -423,37 +488,37 @@ impl<'c> Upload<'c> {
         };
         let submission = Submission::copy(
             key,
-            maps[self.map_count - 1].virtual_address(),
+            maps[2].virtual_address(),
             words as u32,
             signal,
             1,
             maps,
         )?;
-        let Taken {
-            id,
-            rm_handle,
-            compute,
-            channel,
-        } = self.taken.take().ok_or(Error::State)?;
-        let device = match GpuDevice::new(
-            channel,
-            &[],
-            core::slice::from_raw_parts_mut(self.flights, self.depth),
-        ) {
-            Ok(d) => d,
-            Err((e, channel)) => {
-                self.taken = Some(Taken {
-                    id,
-                    rm_handle,
-                    compute,
-                    channel,
-                });
-                return Err(e);
+        if self.device.is_none() {
+            let Taken {
+                id,
+                rm_handle,
+                compute,
+                channel,
+            } = self.taken.take().ok_or(Error::State)?;
+            match GpuDevice::new(
+                channel,
+                &[],
+                core::slice::from_raw_parts_mut(self.flights, self.depth),
+            ) {
+                Ok(device) => self.device = Some(device),
+                Err((e, channel)) => {
+                    self.taken = Some(Taken {
+                        id,
+                        rm_handle,
+                        compute,
+                        channel,
+                    });
+                    return Err(e);
+                }
             }
-        };
-        // Install the device before the last fallible setup so refusal retains the
-        // exact channel and all potential writers; no completion is guessed.
-        self.device = Some(device);
+        }
+        // Install before fallible setup; every refused writer stays owned.
         self.device.as_mut().unwrap().prepare(submission)?;
         self.step = Some(Step::new(
             self.id,
@@ -470,7 +535,7 @@ impl<'c> Upload<'c> {
         )?);
         Ok(())
     }
-    /// Exact initialized VRAM payload mappings only after the complete CE Step.
+    /// Exact initialized VRAM payload mappings only after every piece CE Step.
     /// Code/modules/KV/inputs/Instance Binding are still separate activation work.
     pub fn tensor_parts(&self) -> Result<[MappedPart<'static>; 2]> {
         if !self.done || self.failed.is_some() {
@@ -480,19 +545,11 @@ impl<'c> Upload<'c> {
             Ok([
                 MappedPart {
                     source: self.ranges[0],
-                    mapping: (*self.slots.add(self.source_count))
-                        .mapped
-                        .as_ref()
-                        .unwrap()
-                        .mapping(),
+                    mapping: (*self.slots.add(0)).mapped.as_ref().unwrap().mapping(),
                 },
                 MappedPart {
                     source: self.ranges[1],
-                    mapping: (*self.slots.add(self.source_count + 1))
-                        .mapped
-                        .as_ref()
-                        .unwrap()
-                        .mapping(),
+                    mapping: (*self.slots.add(1)).mapped.as_ref().unwrap().mapping(),
                 },
             ])
         }
@@ -509,7 +566,8 @@ impl<'c> Upload<'c> {
     pub fn queue_id(&self) -> u32 {
         self.queue
     }
-    /// The original completed Step, for composing the remaining activation.
+    /// The final original completed Step, after every prior piece drained,
+    /// for composing the remaining activation.
     pub fn completed_step(&self) -> Result<&Step<'static, 1, 0>> {
         if !self.done {
             return Err(Error::State);
@@ -541,15 +599,29 @@ impl<'c> Upload<'c> {
     /// # Safety
     /// All old compiler/CPU views and accepted work have drained; retain this
     /// original frame and every refused owner through uncertainty or reset.
-    pub(crate) unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,last:&mut Option<crate::gpu::device::space::Retirement>)->Result<bool>{
-        if self.device.is_some()||self.taken.is_some(){return Err(Error::State)}
-        if self.step.as_ref().is_some_and(|s|s.status()!=Status::Complete){return Err(Error::State)}
-        self.done=false;
-        if !super::retirement::allocations(self.slots,&mut self.mapped,space,next,last)?{return Ok(false)}
-        self.step=None;
+    pub(crate) unsafe fn retire(
+        &mut self,
+        space: &mut Space<'_>,
+        next: &mut u64,
+        last: &mut Option<crate::gpu::device::space::Retirement>,
+    ) -> Result<bool> {
+        if self.device.is_some() || self.taken.is_some() {
+            return Err(Error::State);
+        }
+        if self
+            .step
+            .as_ref()
+            .is_some_and(|s| s.status() != Status::Complete)
+        {
+            return Err(Error::State);
+        }
+        self.done = false;
+        if !super::retirement::allocations(self.slots, &mut self.mapped, space, next, last)? {
+            return Ok(false);
+        }
+        self.step = None;
         super::retirement::buffer(&mut self.command)?;
         super::retirement::buffer(&mut self.metadata)?;
         Ok(true)
     }
-
 }

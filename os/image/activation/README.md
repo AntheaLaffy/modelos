@@ -14,14 +14,20 @@ naming an architecture.
 Dependencies are Memory, Space/page tables, Channels, Step, immutable Image
 views and OS model traits. ModelDisk binds all negotiated virtio queues and
 DMAs directly into final pinned RAM. Body splits weights at hardware leaf-table
-boundaries. Upload copies their complete coverage into the original VRAM target;
-Body-to-Upload overlap is still unfinished.
+boundaries. Upload maps each source only after its exact disk Step drains,
+then copies that piece through its original CE/channel while Body reads later
+pieces. One drained Step and `clear_prepared` permit command/signal reuse;
+source mappings and buffers stay pinned. GPU IDs follow the entire reserved disk
+ID range. Neither partial source data nor partial VRAM coverage can reach Ready.
 
 One `disk_io_complete` record follows all Body read fences. It contains logical
 transfer bytes (including caller sector padding), first accepted and last fenced
 owner-clock instants, their interval and the sum of read-Step intervals. The
 window includes owner scheduling and preparation between reads, excludes earlier
-tokenizer parsing and later ELF validation/upload, and is never a gate.
+tokenizer parsing and later ELF validation. Upload separately records bytes,
+first-post/final-fence instants and how many CE posts found a disk Move still
+outstanding. That is an ownership overlap observation, not proof that both
+hardware engines were busy simultaneously. Records are never gates.
 
 Parking drains the idle runtime and retires GPU allocations in dependency order.
 Body retains its charged pinned RAM within budget; reactivation validates the
@@ -33,5 +39,5 @@ release through their original Step ownership.
 Test scoped Image/Program CPU cases and the freestanding role target; fixtures
 emulate device completions. Existing guest records qualify Native disk and RAM
 park cycles and both Qwen sizes on their recorded artifacts. New MQ and operand
-publication need their own physical first use. Flash binding and pressure
+publication and piecewise upload need their own physical first use. Flash binding and pressure
 fallback remain unqualified; CPU cases do not establish device DMA.

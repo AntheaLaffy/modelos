@@ -137,7 +137,9 @@ impl Body {
     /// different record cannot mutate the Move borrowed by the current Step.
     unsafe fn prepare_read(&mut self) -> Result<bool> {
         let index = self.prepared;
-        if index >= self.count { return Err(Error::State); }
+        if index >= self.count {
+            return Err(Error::State);
+        }
         let mut piece = index;
         let mut selected = None;
         for (kind, whole) in [
@@ -147,19 +149,28 @@ impl Body {
         ] {
             let ranges = StagingRanges::new(kind, whole)?;
             let count = ranges.len()?;
-            if piece < count { selected = Some((kind, ranges.get(piece)?)); break; }
+            if piece < count {
+                selected = Some((kind, ranges.get(piece)?));
+                break;
+            }
             piece -= count;
         }
         let (kind, source) = selected.ok_or(Error::State)?;
         let first = source.offset & !511;
         let leading = (source.offset - first) as usize;
         let logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
-        let transfer = source.bytes.checked_add(leading as u64)
-            .and_then(|n| n.checked_add(511)).map(|n| n & !511)
-            .filter(|n| *n <= isize::MAX as u64).ok_or(Error::Capacity)?;
+        let transfer = source
+            .bytes
+            .checked_add(leading as u64)
+            .and_then(|n| n.checked_add(511))
+            .map(|n| n & !511)
+            .filter(|n| *n <= isize::MAX as u64)
+            .ok_or(Error::Capacity)?;
         let alignment = crate::gpu::page_tables::backing_geometry().granule;
-        let backing = transfer.checked_add(alignment - 1)
-            .map(|n| n & !(alignment - 1)).ok_or(Error::Capacity)?;
+        let backing = transfer
+            .checked_add(alignment - 1)
+            .map(|n| n & !(alignment - 1))
+            .ok_or(Error::Capacity)?;
         let demand = core::alloc::Layout::from_size_align(backing as usize, alignment as usize)
             .map_err(|_| Error::Capacity)?;
         let buffer = match RamBuffer::allocate(4, backing, alignment) {
@@ -175,33 +186,45 @@ impl Body {
         };
         self.waiting_ram = None;
         self.reads.add(index).write(Read {
-            kind, source, buffer: Some(buffer), plan: MaybeUninit::uninit(),
-            leading, logical, transfer, step: self.next,
+            kind,
+            source,
+            buffer: Some(buffer),
+            plan: MaybeUninit::uninit(),
+            leading,
+            logical,
+            transfer,
+            step: self.next,
         });
         self.prepared += 1;
         let read = &mut *self.reads.add(index);
         let target = read.buffer.as_ref().unwrap();
         let plan = objects::with_memory(|m| {
             m.copy_range(self.parts.source, target.lease()?, first, 0, transfer)
-        }).map_err(|_| Error::Invalid)?;
+        })
+        .map_err(|_| Error::Invalid)?;
         read.plan.write(plan);
         self.next += 1;
         Ok(true)
     }
     /// The exact failed backing admission, before any new DMA was posted.
-    pub(crate) fn ram_demand(&self) -> Option<core::alloc::Layout> { self.waiting_ram }
+    pub(crate) fn ram_demand(&self) -> Option<core::alloc::Layout> {
+        self.waiting_ram
+    }
     /// No parked backing can satisfy admission. Preserve any accepted Step
     /// for drainage/reset rather than fabricating a read or freeing its target.
     pub(crate) fn refuse_ram(&mut self) {
         self.failed = Some(Error::Capacity);
         if let Some(step) = self.step.as_mut() {
-            if !step.is_drained() { step.quarantine(); }
+            if !step.is_drained() {
+                step.quarantine();
+            }
         }
     }
     /// Actual charged immutable RAM bytes and current Object generations.
     /// This is valid only after every source read has fenced.
-    pub(crate) fn retained_ram(&self) -> Result<(usize,u64)> {
-        if !self.done || self.failed.is_some() || self.prepared != self.count || self.step.is_some() {
+    pub(crate) fn retained_ram(&self) -> Result<(usize, u64)> {
+        if !self.done || self.failed.is_some() || self.prepared != self.count || self.step.is_some()
+        {
             return Err(Error::State);
         }
         let mut bytes = 0u64;
@@ -210,7 +233,10 @@ impl Body {
             let buffer = read.buffer.as_ref().ok_or(Error::State)?;
             let object = unsafe { objects::with_memory(|m| m.get(buffer.object())) }
                 .map_err(|_| Error::Stale)?;
-            if object.location.tier != Tier::Ram || object.location.address != buffer.physical().address || object.bytes < read.transfer {
+            if object.location.tier != Tier::Ram
+                || object.location.address != buffer.physical().address
+                || object.bytes < read.transfer
+            {
                 return Err(Error::Stale);
             }
             bytes = bytes.checked_add(object.bytes).ok_or(Error::Capacity)?;
@@ -219,9 +245,11 @@ impl Body {
     }
     /// Continue from the same pinned immutable Objects after all old GPU
     /// users retired. No disk read or payload copy occurs here.
-    pub(crate) fn resume_ram(&mut self, next:u64, now:u64) -> Result<()> {
+    pub(crate) fn resume_ram(&mut self, next: u64, now: u64) -> Result<()> {
         self.retained_ram()?;
-        if next == 0 || next == u64::MAX { return Err(Error::Capacity); }
+        if next == 0 || next == u64::MAX {
+            return Err(Error::Capacity);
+        }
         self.next = self.next.max(next);
         self.started = now;
         Ok(())
@@ -253,7 +281,7 @@ impl Body {
         }
         result
     }
-    unsafe fn advance(&mut self, now:u64) -> Result<bool> {
+    unsafe fn advance(&mut self, now: u64) -> Result<bool> {
         // One new backing per pass, at most one record ahead of the current
         // read. Disk completions and other Instances are serviced between
         // these allocations instead of preparing the whole model at once.
@@ -280,7 +308,11 @@ impl Body {
                     .map_err(|_| Error::Invalid)?;
             }
             self.done = true;
-            crate::log::write_str(c"ROLE_NATIVE_BODY disk_io_complete instance=".as_ptr().cast());
+            crate::log::write_str(
+                c"ROLE_NATIVE_BODY disk_io_complete instance="
+                    .as_ptr()
+                    .cast(),
+            );
             crate::log::role_hex(self.parts.instance);
             crate::log::write_str(c" logical_transfer_bytes=".as_ptr().cast());
             crate::log::role_hex(self.read_bytes);
@@ -319,11 +351,14 @@ impl Body {
             // Serial positions can then place SSE events inside activation.
             crate::log::write_str(c"ROLE_NATIVE_BODY reading instance=".as_ptr().cast());
             crate::log::role_hex(self.parts.instance);
-            crate::log::write_str(c" disk_step=".as_ptr().cast());crate::log::role_hex(read.step);
+            crate::log::write_str(c" disk_step=".as_ptr().cast());
+            crate::log::role_hex(read.step);
             crate::log::write_str(c"; original_transport_accepted\n".as_ptr().cast());
             self.reading_reported = true;
         }
-        if let Some(completion) = completion { step.complete(0, completion)?; }
+        if let Some(completion) = completion {
+            step.complete(0, completion)?;
+        }
         if step.status() != Status::Complete {
             step.post_ready(&mut [&mut self.parts.disk])?;
             return Ok(false);
@@ -349,9 +384,14 @@ impl Body {
             Ok(())
         })
         .map_err(|_| Error::Stale)?;
-        self.read_bytes = self.read_bytes.checked_add(read.transfer).ok_or(Error::Capacity)?;
-        self.read_ns = self.read_ns.checked_add(now.saturating_sub(
-            self.read_started.take().ok_or(Error::State)?)).ok_or(Error::Capacity)?;
+        self.read_bytes = self
+            .read_bytes
+            .checked_add(read.transfer)
+            .ok_or(Error::Capacity)?;
+        self.read_ns = self
+            .read_ns
+            .checked_add(now.saturating_sub(self.read_started.take().ok_or(Error::State)?))
+            .ok_or(Error::Capacity)?;
         self.last_dma = now;
         self.step = None;
         self.current += 1;
@@ -384,6 +424,62 @@ impl Body {
             return Err(Error::Invalid);
         }
         Ok(p)
+    }
+    /// Identity of the stationary read records, pinned Image and registered
+    /// Instance. A movable Body handle does not change these owners.
+    pub(super) fn upload_identity(&self) -> Result<(ObjectId, ObjectId, u64)> {
+        Ok((
+            self.metadata.as_ref().ok_or(Error::State)?.object(),
+            self.parts.source.object(),
+            self.parts.instance,
+        ))
+    }
+    /// An original disk Move still owns accepted DMA. Observation only;
+    /// it grants no access to a source that has not passed `fenced_part`.
+    pub fn disk_in_flight(&self) -> bool {
+        self.parts.disk.in_flight()
+    }
+    /// Declared count, without granting access to any unwritten source bytes.
+    pub fn piece_count(&self, kind: NativePart) -> Result<usize> {
+        StagingRanges::new(kind, self.source(kind))?.len()
+    }
+    /// One immutable source only after its exact Disk Step drained. Later
+    /// sources may still be device-writable, so no whole-Body view is returned.
+    pub fn fenced_part(&self, kind: NativePart, index: usize) -> Result<Option<LoadedPart>> {
+        if let Some(e) = self.failed {
+            return Err(e);
+        }
+        if index >= self.piece_count(kind)? {
+            return Err(Error::Invalid);
+        }
+        let mut at = index;
+        for k in [
+            NativePart::Weights,
+            NativePart::Rotary,
+            NativePart::Programs,
+        ] {
+            if k == kind {
+                break;
+            }
+            at = at
+                .checked_add(self.piece_count(k)?)
+                .ok_or(Error::Capacity)?;
+        }
+        if at >= self.current {
+            return Ok(None);
+        }
+        let read = unsafe { &*self.reads.add(at) };
+        if read.kind != kind
+            || read.source != StagingRanges::new(kind, self.source(kind))?.get(index)?
+        {
+            return Err(Error::Stale);
+        }
+        Ok(Some(LoadedPart {
+            source: read.source,
+            owner: read.buffer.as_ref().ok_or(Error::State)?,
+            leading: read.leading,
+            logical: read.logical,
+        }))
     }
     /// Original complete logical Image extent, independent of staging pieces.
     pub fn source(&self, kind: NativePart) -> FileRange {
@@ -436,20 +532,27 @@ impl Body {
         }
         Ok(self.parts.directory)
     }
-    /// Unique continuation ID for the subsequent GPU initialization/upload Step.
+    /// Nonoverlapping GPU continuation after ALL reserved disk Step IDs,
+    /// including reads not prepared yet. This grants no data readiness.
     pub fn next_step_id(&self) -> Result<u64> {
-        if !self.done {
-            return Err(Error::State);
+        if let Some(e) = self.failed {
+            return Err(e);
         }
-        Ok(self.next)
+        self.next
+            .checked_add((self.count - self.prepared) as u64)
+            .ok_or(Error::Capacity)
     }
     /// Current actual part for a failure diagnostic, not a readiness receipt.
     pub fn phase(&self) -> &'static str {
-        if self.waiting_ram.is_some() { return "ram_admission"; }
+        if self.waiting_ram.is_some() {
+            return "ram_admission";
+        }
         if self.current >= self.count {
             return "original_modules";
         }
-        if self.current >= self.prepared { return "staging"; }
+        if self.current >= self.prepared {
+            return "staging";
+        }
         match unsafe { (*self.reads.add(self.current)).kind } {
             NativePart::Weights => "weights",
             NativePart::Rotary => "rotary",
@@ -460,19 +563,31 @@ impl Body {
     /// # Safety
     /// Upload, code, model views and every original Step using these bytes are
     /// drained and will never read them again; retain refusal ownership.
-    pub(crate) unsafe fn retire(&mut self)->Result<bool>{
-        if self.step.as_ref().is_some_and(|s|s.status()!=Status::Complete){return Err(Error::State)}
-        self.step=None;
-        if self.prepared!=0{
-            let read=&mut*self.reads.add(self.prepared-1);
-            super::retirement::buffer(&mut read.buffer)?;self.prepared-=1;return Ok(false)
+    pub(crate) unsafe fn retire(&mut self) -> Result<bool> {
+        if self
+            .step
+            .as_ref()
+            .is_some_and(|s| s.status() != Status::Complete)
+        {
+            return Err(Error::State);
         }
-        super::retirement::buffer(&mut self.metadata)?;Ok(true)
+        self.step = None;
+        if self.prepared != 0 {
+            let read = &mut *self.reads.add(self.prepared - 1);
+            super::retirement::buffer(&mut read.buffer)?;
+            self.prepared -= 1;
+            return Ok(false);
+        }
+        super::retirement::buffer(&mut self.metadata)?;
+        Ok(true)
     }
     /// Transfer the SAME drained reader back to its original Image owner.
-    pub(crate) fn into_parts(self,next:u64)->core::result::Result<Parts,(Error,Self)>{
-        if self.metadata.is_some()||self.prepared!=0||self.step.is_some(){return Err((Error::State,self))}
-        let mut parts=self.parts;parts.next_step=next;Ok(parts)
+    pub(crate) fn into_parts(self, next: u64) -> core::result::Result<Parts, (Error, Self)> {
+        if self.metadata.is_some() || self.prepared != 0 || self.step.is_some() {
+            return Err((Error::State, self));
+        }
+        let mut parts = self.parts;
+        parts.next_step = next;
+        Ok(parts)
     }
-
 }

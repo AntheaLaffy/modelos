@@ -187,3 +187,30 @@ fn checkpoint_plans_above_four_gibibytes_without_truncating_offsets(){
     // Only Object/PTE metadata and command buffers exist in this CPU test.
     // It does not allocate/copy a host payload or qualify a physical >4GiB DMA.
 }
+
+#[test]
+fn piecewise_copy_reuses_command_and_signal_only_after_actual_step_drain() {
+    let mut owner=Owner::new();let mapping=owner.map();let mappings=[&mapping];
+    let word=UnsafeCell::new(1);
+    let registers=Registers::new();let channel=unsafe{registers.inherit()};
+    let mut flights=[Flight::FREE;3];
+    let mut device=GpuDevice::new(channel,&[],&mut flights).ok().unwrap();
+    for piece in 0..3 {
+        let submission=unsafe{Submission::copy(key(piece),0x10000,8,&word,1,&mappings)}.unwrap();
+        device.prepare(submission).unwrap();
+        let mut step=Step::<1>::new(101+piece as u64,&[Node{device:0,op:op(piece),after:&[]}],&[]).unwrap();
+        assert_eq!(step.post_ready(&mut[&mut device]),Ok(1));
+        assert_eq!(device.clear_prepared(),Err(Error::State));
+        assert_eq!(device.poll(),Ok(None),"an earlier piece's signal is not this completion");
+        unsafe{release(&word,1)};
+        let completed=device.poll().unwrap().unwrap();
+        assert_eq!(completed.ticket,Ticket{step:101+piece as u64,op:0});
+        step.complete(0,completed).unwrap();
+        assert_eq!(step.status(),Status::Complete);
+        assert!(step.is_drained());
+        device.clear_prepared().unwrap();
+    }
+    assert_eq!(registers.userd(35),3);
+    assert!(device.into_channel().is_ok());
+    owner.retire(mapping);
+}

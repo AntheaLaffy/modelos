@@ -772,7 +772,7 @@ impl Owner {
 
     /// Start the upload once the body is adopted.
     unsafe fn native_upload_start(&mut self) {
-        if self.native_body_done && !self.native_upload_started {
+        if !self.native_upload_started {
             if let (Some(Ok(body)), Some(Ok(space)), Some(Ok(channels))) = (
                 self.native_body.as_ref(),
                 self.gpu_space.as_mut(),
@@ -804,11 +804,11 @@ impl Owner {
     /// Poll the upload to its fence, or its error.
     unsafe fn native_upload(&mut self) {
         if !self.native_upload_done {
-            if let (Some(upload), Some(Ok(space))) =
-                (self.native_upload.as_mut(), self.gpu_space.as_mut())
+            if let (Some(upload), Some(Ok(body)), Some(Ok(space))) =
+                (self.native_upload.as_mut(), self.native_body.as_ref(), self.gpu_space.as_mut())
             {
                 match upload {
-                    Ok(upload) => match upload.poll(space, envelope::role_now_ns()) {
+                    Ok(upload) => match upload.poll(body, space, envelope::role_now_ns()) {
                         Ok(true) => {
                             self.native_upload_done = true;
                             puts(c"ROLE_NATIVE_UPLOAD tensors_fenced queue=");
@@ -855,7 +855,7 @@ impl Owner {
 
     /// Start code once the upload fenced.
     unsafe fn native_code_start(&mut self) {
-        if self.native_upload_done && !self.native_code_started {
+        if self.native_body_done && self.native_upload_done && !self.native_code_started {
             if let (Some(Ok(body)), Some(Ok(tensors)), Some(Ok(space))) = (
                 self.native_body.as_ref(),
                 self.native_upload.as_mut(),
