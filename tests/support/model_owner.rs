@@ -4,7 +4,8 @@ use modelos_core::{
     engine::{
         CpuKernels, CpuQueue, ModelGpu,
     },
-    models::{runtime::Binding, qwen3::execution::Round},
+    model::runtime::Binding,
+    models::qwen3::execution::Round,
     step::{Device, Node, Op, Producer, Release, Rows, Step},
     Engine, Error, Image, Work,
 };
@@ -96,6 +97,16 @@ pub fn drive_with_rejected<'a>(
     assert!(!gpu.is_native());
     Engine::load(&mut gpu, &image).unwrap();
     assert!(gpu.is_native());
+    // Wrong architecture data is refused before any read of its payload or
+    // mutation of the actual loaded compiler/channel. The next valid round
+    // must remain usable through this same model-runtime trait.
+    struct Foreign;
+    impl modelos_core::model::runtime::RoundSchema for Foreign {
+        type Data<'b>=(&'b [u32],u8);
+    }
+    let foreign=(&[7u32][..],9u8);
+    assert_eq!(unsafe{gpu.queue_round(modelos_core::model::runtime::Round::borrow::<Foreign>(&foreign))},Err(Error::Invalid));
+    assert!(gpu.current_program().is_none());
     assert_eq!(gpu.channel(), 37);
     unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
     let hidden = match round.plan {
@@ -159,7 +170,7 @@ pub fn drive_with_rejected<'a>(
     } else {
         modelos_core::Phase::Prefill
     };
-    assert_eq!(unsafe { gpu.queue_round(wrong_phase) }, Err(Error::Invalid));
+    assert_eq!(unsafe { gpu.queue_round(wrong_phase.borrowed()) }, Err(Error::Invalid));
     if !hidden {
         let mut no_sample = round;
         no_sample.plan = match round.plan {
@@ -186,7 +197,7 @@ pub fn drive_with_rejected<'a>(
                 inputs,
             },
         };
-        assert_eq!(unsafe { gpu.queue_round(no_sample) }, Err(Error::Invalid));
+        assert_eq!(unsafe { gpu.queue_round(no_sample.borrowed()) }, Err(Error::Invalid));
     }
     let mut out = vec![u32::MAX; round.work.len()];
     assert_eq!(
@@ -194,7 +205,7 @@ pub fn drive_with_rejected<'a>(
         Err(Error::State)
     );
     for invalid in rejected {
-        unsafe { gpu.queue_round(*invalid) }.unwrap();
+        unsafe { gpu.queue_round(invalid.borrowed()) }.unwrap();
         assert_eq!(
             gpu.submit_batch(round.phase, &scheduled, &mut out),
             Err(Error::Invalid)
@@ -203,7 +214,7 @@ pub fn drive_with_rejected<'a>(
         assert!(out.iter().all(|&token| token == u32::MAX));
     }
 
-    unsafe { gpu.queue_round(round) }.unwrap();
+    unsafe { gpu.queue_round(round.borrowed()) }.unwrap();
     let mut stale = scheduled.clone();
     stale[0].count += 1;
     assert_eq!(
@@ -221,7 +232,7 @@ pub fn drive_with_rejected<'a>(
     // Every rejected attempt retains the same consumed prefix until drain.
     for pass in 0..if sampled { 3 } else { 2 } {
         if pass != 0 {
-            unsafe { gpu.queue_round(round) }.unwrap();
+            unsafe { gpu.queue_round(round.borrowed()) }.unwrap();
         }
         assert_eq!(
             gpu.submit_batch(round.phase, &scheduled, &mut out),
@@ -248,7 +259,7 @@ pub fn drive_with_rejected<'a>(
             assert_eq!(gpu.request_version(*w).unwrap(), *v);
         }
         assert_eq!(Engine::unload(&mut gpu), Err(Error::State));
-        assert_eq!(unsafe { gpu.queue_round(round) }, Err(Error::State));
+        assert_eq!(unsafe { gpu.queue_round(round.borrowed()) }, Err(Error::State));
         assert_ne!(unsafe { std::ptr::read_volatile(signal.get()) }, 91);
         for (i, cell) in tokens.iter().enumerate() {
             unsafe { std::ptr::write_volatile(cell.get(), (17 + i) as i64) }
@@ -307,7 +318,7 @@ pub fn drive_with_rejected<'a>(
         assert!(gpu.current_program().is_none());
         println!("actual Native Memory begin/drain/abort-or-batchCommit pass{pass}: Image-key{} batch{}; simulated device fence/output",key.layout,round.work.len());
     }
-    assert_eq!(unsafe { gpu.queue_round(round) }, Err(Error::Stale));
+    assert_eq!(unsafe { gpu.queue_round(round.borrowed()) }, Err(Error::Stale));
     for w in round.work {
         gpu.release(*w).unwrap();
         assert!(gpu.owned_prompt(*w).is_err());
@@ -408,14 +419,14 @@ fn drive_instance<'a>(
             &mut posted,now).unwrap();
         (pass,owner_events)
     };
-    if !automatic {unsafe { instance.queue_model_round(round) }.unwrap();}
+    if !automatic {unsafe { instance.queue_model_round(round.borrowed()) }.unwrap();}
     if automatic {
         let(first,_)=tick(&mut instance,1);
         assert_eq!((first.posted,first.polled,first.events),(1,0,0));
         assert!(instance.step_in_flight());
     } else {assert_eq!(instance.submit_step(),Ok(true));}
     assert_eq!(
-        unsafe { instance.queue_model_round(round) },
+        unsafe { instance.queue_model_round(round.borrowed()) },
         Err(Error::State)
     );
     let mut events = vec![None; round.work.len()];

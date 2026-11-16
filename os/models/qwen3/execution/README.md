@@ -47,3 +47,14 @@ and the same compiler/serializer/Step publishes its canonical Commit. The
 `actual_image_automatic_prefill128_decode1` CPU case exercises both publications
 without queued captured rounds. Multi-Request automatic composition and actual
 8B serving remain pending.
+
+The OS `model::runtime::Runtime` port replaces the architecture enum at the
+Engine boundary. `RuntimeSlot` retains the original binding or loaded compiler
+and device in the same charged argument frame. Its OS Binding is an exclusive
+borrow; admission refusal returns that same storage and all device owners.
+Native and paged argument layouts include the exact slot size/alignment, with
+no extra allocation or compiled model capacity. The original per-round Work,
+Version and complete Step boundaries remain unchanged. `Round::borrowed`
+provides typed immutable arguments; a foreign schema is refused without
+reading it or changing the loaded compiler. This interface change has CPU
+contract coverage only until a new actual artifact is qualified.

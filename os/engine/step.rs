@@ -8,7 +8,7 @@
 //! An open Step can grow after a routing completion; seal it when this round
 //! has no further work to discover. Neither graphs nor placement belong to an
 //! immutable Image. Only the bounded storage capacity N is chosen at build time.
-use crate::models::runtime::{Binding, Native, ProgramInfo, Round};
+use crate::model::runtime::{Binding, Native, ProgramInfo, Round};
 use crate::{memory::Move, Error, Handle, Result, Work};
 use crate::{ActivationState, ActivationStep, Phase};
 
@@ -618,13 +618,13 @@ impl<'a> Gpu<'a> {
         self.native.is_some()
     }
     /// # Safety
-    /// See model::Native queue contract: every target is the actual initialized
+    /// See model::runtime::Runtime::queue: every target is the actual initialized
     /// current-round input, with all producers/mappings retained through drain.
-    pub unsafe fn queue_round(&mut self, round: impl Into<Round<'a>>) -> Result<()> {
+    pub unsafe fn queue_round(&mut self, round: Round<'_, 'a>) -> Result<()> {
         if self.task.is_some() {
             return Err(Error::State);
         }
-        self.native.as_mut().ok_or(Error::State)?.queue(round.into())
+        self.native.as_mut().ok_or(Error::State)?.queue(round)
     }
     /// A private metadata observation, not a checkpoint or copied KV lease.
     pub fn request_version(&self, work: Work) -> Result<crate::memory::state::Version> {
@@ -783,7 +783,7 @@ impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
     /// # Safety
     /// Same initialized operands and retain-through-drain contract as
     /// ModelGpu::queue_round. This is called by the one owner between Steps.
-    pub unsafe fn queue_model_round(&mut self, round: impl Into<Round<'a>>) -> Result<()> {
+    pub unsafe fn queue_model_round(&mut self, round: Round<'_, 'a>) -> Result<()> {
         if self.step_in_flight() {
             return Err(Error::State);
         }

@@ -18,7 +18,9 @@ use crate::{
     ActivationState, ActivationStep, Error, Image, Phase, Result, Work,
 };
 use core::cell::UnsafeCell;
-use crate::models::runtime::ProgramInfo;
+use crate::model::runtime::ProgramInfo;
+mod runtime;
+pub use runtime::RuntimeSlot;
 /// Model requirements and argument initialization for the single Image activation.
 pub mod activation;
 mod inputs;

@@ -628,12 +628,13 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
     let generated_forward = qwen_arguments.forward;
     // Synthetic geometry exercises the owner port; this is not a live SM count.
     let simulated_compute_units = 11;
+    let mut manual_runtime=std::mem::MaybeUninit::uninit();
     let binding = if automatic {
         let rounds = unsafe { arguments.rounds(
             &selected, registry, MappedRange::new(&work_map,0,work_map.bytes()).unwrap(),
             &metadata, kv_slots as u32, simulated_compute_units) }.unwrap();
         binding.with_automatic(rounds).ok().unwrap()
-    } else { binding };
+    } else { manual_runtime.write(qwen3::execution::RuntimeSlot::new(binding)).binding().unwrap() };
     let round = modelos_core::models::qwen3::execution::Round {
         phase: if phase == 1 {
             modelos_core::Phase::Decode

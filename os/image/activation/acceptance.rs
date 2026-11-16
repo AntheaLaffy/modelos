@@ -4,7 +4,8 @@
 //! their own real MMU fences. No new GPU packet, Step or owner loop is invented.
 use super::resources::Resources;
 use crate::{
-    models::{activation::{Arguments, ExecutionLayout}, runtime::Binding},
+    models::activation::{Arguments, ExecutionLayout},
+    model::runtime::Binding,
     gpu::{checkpoint::MappedRange, execution::Flight, page_tables::Mapping, program::{StagingLayout, Storage}},
     memory::{Kind, ObjectId, Tier},
     gpu::device::{channels::Taken,space::{Mapped, Pending, Reservation, Space}},

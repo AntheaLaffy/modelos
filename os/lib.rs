@@ -25,6 +25,8 @@ pub mod pci;
 pub mod server;
 pub mod platform;
 pub mod models;
+/// Architecture interfaces consumed by the OS and implemented by models.
+pub mod model;
 pub mod gpu;
 /// A panic in the runtime prints and halts on the booting core. The kernel
 /// envelope supplies the serial writer as a Rust function; this handler

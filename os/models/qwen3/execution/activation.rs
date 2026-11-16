@@ -7,12 +7,20 @@ use crate::{
     gpu::{checkpoint::MappedRange, program::StagingLayout},
     image::modules::Registry,
     models::qwen3::{
-        native::{model::{Forward, Layer}, workspace::WorkspaceLayout},
+        native::{
+            model::{Forward, Layer},
+            workspace::WorkspaceLayout,
+        },
         Model,
     },
     Error, Result,
 };
-use core::{alloc::Layout, cell::UnsafeCell, mem::{align_of, size_of}, ptr};
+use core::{
+    alloc::Layout,
+    cell::UnsafeCell,
+    mem::{align_of, size_of},
+    ptr,
+};
 
 /// Model state extents requested from the common Image resource owner.
 /// Slot zero is the native sentinel; this reserves no Request or Version.
@@ -30,31 +38,52 @@ impl StateLayout {
     /// the admitted Image backend. Both use the same reservation source.
     pub fn for_model(model: &Model<'_>) -> Result<Self> {
         let f = model.facts();
-        if !matches!(f.family,0|1) { return Err(Error::Invalid); }
-        let page_tokens = if f.family==0 {1} else {super::qwen3::native::paged_metadata::PAGE_TOKENS};
-        let requested = if f.family==0 {f.sequence.min(f.kv_slots.saturating_sub(1))}
-            else {f.kv_slots.saturating_sub(1)};
-        let kv_tokens = requested/page_tokens*page_tokens;
-        if kv_tokens == 0 { return Err(Error::Capacity); }
-        let physical_tokens = u64::from(kv_tokens) + u64::from(f.family==0);
-        let kv_stride = physical_tokens.checked_mul(u64::from(f.kv_heads))
+        if !matches!(f.family, 0 | 1) {
+            return Err(Error::Invalid);
+        }
+        let page_tokens = if f.family == 0 {
+            1
+        } else {
+            super::qwen3::native::paged_metadata::PAGE_TOKENS
+        };
+        let requested = if f.family == 0 {
+            f.sequence.min(f.kv_slots.saturating_sub(1))
+        } else {
+            f.kv_slots.saturating_sub(1)
+        };
+        let kv_tokens = requested / page_tokens * page_tokens;
+        if kv_tokens == 0 {
+            return Err(Error::Capacity);
+        }
+        let physical_tokens = u64::from(kv_tokens) + u64::from(f.family == 0);
+        let kv_stride = physical_tokens
+            .checked_mul(u64::from(f.kv_heads))
             .and_then(|n| n.checked_mul(u64::from(f.head_dim)))
             .and_then(|n| n.checked_mul(2))
             .and_then(|n| n.checked_add(255))
-            .map(|n| n & !255).ok_or(Error::Capacity)?;
-        let kv_bytes = kv_stride.checked_mul(2)
+            .map(|n| n & !255)
+            .ok_or(Error::Capacity)?;
+        let kv_bytes = kv_stride
+            .checked_mul(2)
             .and_then(|n| n.checked_mul(u64::from(f.layers)))
             .ok_or(Error::Capacity)?;
         let input_bytes = InputsLayout::new(f.sequence, f.batch as usize)?.bytes;
         // Active index total is bounded by the same physical token pool,
         // rather than a fabricated batch*context reservation.
-        let metadata_bytes = if f.family==0 {
-            crate::models::qwen3::native::metadata::Layout::capacity(f.rows,f.batch,kv_tokens)
+        let metadata_bytes = if f.family == 0 {
+            crate::models::qwen3::native::metadata::Layout::capacity(f.rows, f.batch, kv_tokens)
                 .map_err(|_| Error::Capacity)?
         } else {
-            super::PagedInputLayout::capacity(f.rows,f.batch,f.layers as usize)?.bytes as u64
+            super::PagedInputLayout::capacity(f.rows, f.batch, f.layers as usize)?.bytes as u64
         };
-        Ok(Self { kv_tokens, kv_stride, kv_bytes, input_bytes, metadata_bytes, page_tokens })
+        Ok(Self {
+            kv_tokens,
+            kv_stride,
+            kv_bytes,
+            input_bytes,
+            metadata_bytes,
+            page_tokens,
+        })
     }
 }
 
@@ -68,32 +97,76 @@ pub struct ExecutionLayout {
     layers: usize,
     last: usize,
     forward: usize,
+    runtime: usize,
     layer_count: usize,
     batch: usize,
 }
 fn append(at: &mut usize, count: usize, bytes: usize, alignment: usize) -> Result<usize> {
-    let start = at.checked_add(alignment - 1).map(|n| n & !(alignment - 1))
+    let start = at
+        .checked_add(alignment - 1)
+        .map(|n| n & !(alignment - 1))
         .ok_or(Error::Capacity)?;
-    *at = count.checked_mul(bytes).and_then(|n| start.checked_add(n))
-        .filter(|n| *n <= isize::MAX as usize).ok_or(Error::Capacity)?;
+    *at = count
+        .checked_mul(bytes)
+        .and_then(|n| start.checked_add(n))
+        .filter(|n| *n <= isize::MAX as usize)
+        .ok_or(Error::Capacity)?;
     Ok(start)
 }
 impl ExecutionLayout {
     /// Read only the actual Image facts and the original uploaded registry.
     pub fn for_model(model: &Model<'_>, registry: Registry<'_>) -> Result<Self> {
         let f = model.facts();
-        let staging = model.native_staging_layout(registry).map_err(|_| Error::Invalid)?;
+        let staging = model
+            .native_staging_layout(registry)
+            .map_err(|_| Error::Invalid)?;
         let workspace_bytes = WorkspaceLayout::for_model(model)
-            .map_err(|_| Error::Invalid)?.bytes;
+            .map_err(|_| Error::Invalid)?
+            .bytes;
         let mut at = 0;
-        let layers = append(&mut at, f.layers as usize, size_of::<Layer>(), align_of::<Layer>())?;
-        let last = append(&mut at, f.batch as usize, size_of::<u32>(), align_of::<u32>())?;
-        let forward = append(&mut at, 1, size_of::<Option<Forward>>(), align_of::<Option<Forward>>())?;
-        let frame = Layout::from_size_align(at, align_of::<Layer>()
-            .max(align_of::<u32>()).max(align_of::<Option<Forward>>()))
-            .map_err(|_| Error::Capacity)?;
-        Ok(Self { staging, frame, workspace_bytes, layers, last, forward,
-            layer_count: f.layers as usize, batch: f.batch as usize })
+        let layers = append(
+            &mut at,
+            f.layers as usize,
+            size_of::<Layer>(),
+            align_of::<Layer>(),
+        )?;
+        let last = append(
+            &mut at,
+            f.batch as usize,
+            size_of::<u32>(),
+            align_of::<u32>(),
+        )?;
+        let forward = append(
+            &mut at,
+            1,
+            size_of::<Option<Forward>>(),
+            align_of::<Option<Forward>>(),
+        )?;
+        let runtime = append(
+            &mut at,
+            1,
+            size_of::<Option<super::RuntimeSlot>>(),
+            align_of::<Option<super::RuntimeSlot>>(),
+        )?;
+        let frame = Layout::from_size_align(
+            at,
+            align_of::<Layer>()
+                .max(align_of::<u32>())
+                .max(align_of::<Option<Forward>>())
+                .max(align_of::<Option<super::RuntimeSlot>>()),
+        )
+        .map_err(|_| Error::Capacity)?;
+        Ok(Self {
+            staging,
+            frame,
+            workspace_bytes,
+            layers,
+            last,
+            forward,
+            runtime,
+            layer_count: f.layers as usize,
+            batch: f.batch as usize,
+        })
     }
     /// Initialize live model arguments in the owner's one immovable frame.
     /// Every K/V pair is bounded by its actual retained Mapping.
@@ -103,36 +176,61 @@ impl ExecutionLayout {
     /// Its coherent alias and the KV Mapping have their real MMU fences. No
     /// other writer/retirement may touch them until all accepted Steps drain.
     pub unsafe fn initialize<'a>(
-        &self, model: &Model<'_>, frame: &'a mut [u8], kv: MappedRange<'a>, stride: u64,
+        &self,
+        model: &Model<'_>,
+        frame: &'a mut [u8],
+        kv: MappedRange<'a>,
+        stride: u64,
     ) -> Result<Arguments<'a>> {
         if frame.len() < self.frame.size()
             || (frame.as_ptr() as usize) & (self.frame.align() - 1) != 0
             || self.layer_count != model.facts().layers as usize
             || self.batch != model.facts().batch as usize
-            || kv.address() & 255 != 0 || stride == 0 || stride & 255 != 0
-            || stride.checked_mul(2).and_then(|n| n.checked_mul(self.layer_count as u64))
+            || kv.address() & 255 != 0
+            || stride == 0
+            || stride & 255 != 0
+            || stride
+                .checked_mul(2)
+                .and_then(|n| n.checked_mul(self.layer_count as u64))
                 .is_none_or(|n| n > kv.bytes())
-        { return Err(Error::Invalid); }
+        {
+            return Err(Error::Invalid);
+        }
         // Validate all tensor lookups before publishing any typed argument view.
-        for i in 0..self.layer_count { model.layer(i as u32).map_err(|_| Error::Invalid)?; }
+        for i in 0..self.layer_count {
+            model.layer(i as u32).map_err(|_| Error::Invalid)?;
+        }
         let cpu = frame.as_mut_ptr();
         let layers = cpu.add(self.layers).cast::<Layer>();
         for i in 0..self.layer_count {
             let l = model.layer(i as u32).map_err(|_| Error::Invalid)?;
-            let k = kv.address().checked_add(i as u64 * 2 * stride).ok_or(Error::Capacity)?;
+            let k = kv
+                .address()
+                .checked_add(i as u64 * 2 * stride)
+                .ok_or(Error::Capacity)?;
             layers.add(i).write(Layer {
-                input_norm: l.input_norm.address, qkv_weight: l.qkv.address,
-                q_norm: l.query_norm.address, k_norm: l.key_norm.address,
-                k, v: k.checked_add(stride).ok_or(Error::Capacity)?,
-                output_weight: l.output.address, post_norm: l.output_norm.address,
-                gate_up_weight: l.gate_up.address, down_weight: l.down.address,
+                input_norm: l.input_norm.address,
+                qkv_weight: l.qkv.address,
+                q_norm: l.query_norm.address,
+                k_norm: l.key_norm.address,
+                k,
+                v: k.checked_add(stride).ok_or(Error::Capacity)?,
+                output_weight: l.output.address,
+                post_norm: l.output_norm.address,
+                gate_up_weight: l.gate_up.address,
+                down_weight: l.down.address,
             });
         }
         let last = cpu.add(self.last).cast::<u32>();
         ptr::write_bytes(last, 0, self.batch);
         let forward = cpu.add(self.forward).cast::<Option<Forward<'a>>>();
         forward.write(None);
+        let runtime = cpu
+            .add(self.runtime)
+            .cast::<Option<super::RuntimeSlot<'a>>>();
+        runtime.write(None);
         Ok(Arguments {
+            runtime,
             layers: core::slice::from_raw_parts(layers, self.layer_count),
             last: core::slice::from_raw_parts_mut(last, self.batch),
             forward: &*forward.cast::<UnsafeCell<Option<Forward<'a>>>>(),
@@ -142,6 +240,7 @@ impl ExecutionLayout {
 /// Views into one owner-retained model argument frame, never owned allocations.
 /// Only the idle Native owner mutates Forward/last between accepted Steps.
 pub struct Arguments<'a> {
+    pub(crate) runtime: *mut Option<super::RuntimeSlot<'a>>,
     pub layers: &'a [Layer],
     pub last: &'a mut [u32],
     pub forward: &'a UnsafeCell<Option<Forward<'a>>>,
@@ -152,10 +251,24 @@ impl<'a> Arguments<'a> {
     /// Same pin/exclusion contract as NativeRounds::after_mapping; no accepted
     /// reader exists while these records are first attached or later prepared.
     pub unsafe fn rounds(
-        self, model: &'a Model<'a>, registry: Registry<'a>, scratch: MappedRange<'a>,
-        inputs: &'a NativeInputs<'a>, kv_slots: u32, compute_units: u32,
+        self,
+        model: &'a Model<'a>,
+        registry: Registry<'a>,
+        scratch: MappedRange<'a>,
+        inputs: &'a NativeInputs<'a>,
+        kv_slots: u32,
+        compute_units: u32,
     ) -> Result<NativeRounds<'a>> {
-        NativeRounds::after_mapping(model, registry, scratch, self.layers, inputs,
-            self.forward, self.last, kv_slots, compute_units)
+        NativeRounds::after_mapping(
+            model,
+            registry,
+            scratch,
+            self.layers,
+            inputs,
+            self.forward,
+            self.last,
+            kv_slots,
+            compute_units,
+        )
     }
 }

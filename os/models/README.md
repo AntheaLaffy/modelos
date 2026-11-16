@@ -5,7 +5,7 @@
 `activation::Model` selects an architecture from an admitted Image and binds
 its original code, tensor and state schema. It supplies state extents and CPU
 argument/storage requirements to Image; it neither allocates nor uploads them.
-The resulting `runtime::Binding` reaches the same registered Instance, returns
+The resulting `os::model::runtime::Binding` reaches the same registered Instance, returns
 the original resources on refusal, and uses the existing Engine Step/GpuDevice.
 
 Qwen's native and paged numerical backends retain their original builders and
@@ -16,8 +16,8 @@ here too; its complete GPU forward/activation remains unfinished.
 
 ## Public interface
 
-`activation::Model` and `runtime::Binding` beside `qwen3::` and `flash::`.
-Each family's `mod.rs` is its public surface; `runtime` dispatches to them.
+`activation::Model` and `os::model::runtime::Binding` beside `qwen3::` and `flash::`.
+Each family's `mod.rs` is its public surface; `os::model::runtime` dispatches to them.
 
 ## Depends on
 

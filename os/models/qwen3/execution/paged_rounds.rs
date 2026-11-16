@@ -8,7 +8,7 @@ use core::{
     mem::{align_of, size_of},
 };
 use qwen3::native::{
-    paged_workspace, paged_attention::Shape, paged_ops as forward, greedy::Greedy,
+    greedy::Greedy, paged_attention::Shape, paged_ops as forward, paged_workspace,
 };
 
 /// CPU argument records and original device staging/scratch requirements.
@@ -20,6 +20,7 @@ pub struct ExecutionLayout {
     layers: usize,
     forward: usize,
     greedy: usize,
+    runtime: usize,
     count: usize,
 }
 fn append(at: &mut usize, count: usize, size: usize, alignment: usize) -> Result<usize> {
@@ -60,11 +61,18 @@ impl ExecutionLayout {
             size_of::<Option<Greedy>>(),
             align_of::<Option<Greedy>>(),
         )?;
+        let runtime = append(
+            &mut at,
+            1,
+            size_of::<Option<super::RuntimeSlot>>(),
+            align_of::<Option<super::RuntimeSlot>>(),
+        )?;
         let frame = CpuLayout::from_size_align(
             at,
             align_of::<forward::Layer>()
                 .max(align_of::<Option<forward::Forward>>())
-                .max(align_of::<Option<Greedy>>()),
+                .max(align_of::<Option<Greedy>>())
+                .max(align_of::<Option<super::RuntimeSlot>>()),
         )
         .map_err(|_| Error::Capacity)?;
         Ok(Self {
@@ -74,6 +82,7 @@ impl ExecutionLayout {
             layers,
             forward,
             greedy,
+            runtime,
             count,
         })
     }
@@ -106,7 +115,10 @@ impl ExecutionLayout {
         forward.write(None);
         let greedy = p.add(self.greedy).cast::<Option<Greedy>>();
         greedy.write(None);
+        let runtime = p.add(self.runtime).cast::<Option<super::RuntimeSlot<'a>>>();
+        runtime.write(None);
         Ok(Arguments {
+            runtime,
             layers: p.add(self.layers).cast(),
             forward,
             greedy,
@@ -118,6 +130,7 @@ impl ExecutionLayout {
 }
 /// Views into the same original charged frame; no owned allocation or Step.
 pub struct Arguments<'a> {
+    pub(crate) runtime: *mut Option<super::RuntimeSlot<'a>>,
     layers: *mut forward::Layer,
     forward: *mut Option<forward::Forward<'a>>,
     greedy: *mut Option<Greedy>,

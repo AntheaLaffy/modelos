@@ -690,6 +690,7 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
     if automatic { println!("paged Image requirements CPU: scratch{}B/argument{}B/descriptor{}B/push{}words/KV{}B/page{}tokens/{}cacheblocks; no GPU execution",
         recipe.workspace_bytes(),recipe.frame().size(),recipe.staging().descriptors,
         recipe.staging().push_words,state.kv_bytes,state.page_tokens,cache_blocks); }
+    let mut manual_runtime=std::mem::MaybeUninit::uninit();
     let binding=if automatic {
         let arguments=unsafe{recipe.initialize(&selected,
             std::slice::from_raw_parts_mut(argument_words.as_mut_ptr().cast(),recipe.frame().size()),
@@ -697,7 +698,7 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
         let rounds=unsafe{arguments.rounds(&selected,registry,
             MappedRange::new(&work_map,0,work_map.bytes()).unwrap(),&metadata,state.kv_tokens+1,170)}.unwrap();
         binding.with_automatic(rounds).ok().unwrap()
-    }else{binding};
+    }else{manual_runtime.write(qwen3::execution::RuntimeSlot::new(binding)).binding().unwrap()};
     let round = modelos_core::models::qwen3::execution::Round {
         phase: if matches!(shape, Shape::Decode { .. }) {
             modelos_core::Phase::Decode

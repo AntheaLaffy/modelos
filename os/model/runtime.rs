@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: MIT
+//! Model-independent compiler/device ports. Bindings borrow retained model
+//! storage; the engine owns scheduling, its Step and completion publication.
+use crate::{
+    gpu::execution::{GpuDevice, Key},
+    memory::state::Version,
+    step::{Node, Step},
+    ActivationStep, Error, Image, Phase, Result, Work,
+};
+use core::{any::TypeId, marker::PhantomData, ptr::NonNull};
+
+/// A model-owned immutable argument schema. Its data contains borrowed
+/// operands, never an allocated Step, transport or executable callback.
+pub trait RoundSchema: 'static {
+    type Data<'a>: Copy + 'a;
+}
+/// A borrowed typed round, erased only while crossing the OS interface.
+/// The schema's associated type and invariant operand lifetime make a matching
+/// projection exact. The model copies its ordinary argument value on queue.
+#[derive(Clone, Copy)]
+pub struct Round<'r, 'a> {
+    schema: TypeId,
+    data: NonNull<()>,
+    _borrow: PhantomData<&'r ()>,
+    _operands: PhantomData<fn(&'a ()) -> &'a ()>,
+}
+impl<'r, 'a: 'r> Round<'r, 'a> {
+    /// Borrow a schema's actual data without allocation or lifetime extension.
+    pub fn borrow<S: RoundSchema>(data: &'r S::Data<'a>) -> Self {
+        Self {
+            schema: TypeId::of::<S>(),
+            data: NonNull::from(data).cast(),
+            _borrow: PhantomData,
+            _operands: PhantomData,
+        }
+    }
+    /// Refuse another architecture/schema without reading its payload.
+    pub fn get<S: RoundSchema>(&self) -> Option<&'r S::Data<'a>> {
+        if self.schema != TypeId::of::<S>() {
+            return None;
+        }
+        // Only borrow<S> constructs these private fields. S fixes Data, and
+        // the invariant 'a forbids changing its contained reference lifetimes.
+        Some(unsafe { self.data.cast::<S::Data<'a>>().as_ref() })
+    }
+}
+/// Prepared command counts, not an execution or timing receipt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProgramInfo {
+    pub key: Key,
+    pub kernels: u32,
+    pub roots: u32,
+    pub copies: u32,
+}
+
+/// Model-owned compiler state over the existing GPU device. Every method is
+/// called by the same engine owner; implementations provide no polling loop.
+/// Failure retains original code, data, channel and compiler storage.
+pub trait Runtime<'a> {
+    /// Exact completed activation identity retained with this binding.
+    fn activation_id(&self) -> u64;
+    /// Validate the real Image; refusal retains the original binding unchanged.
+    fn load(&mut self, image: &Image) -> Result<()>;
+    /// Recover the original idle binding after later admission refusal.
+    fn retain_binding(&mut self, activation_id: u64);
+    /// Actual OS/runlist queue ID of this model's retained Channel.
+    fn queue_id(&self) -> u32;
+    /// The same original device used for all submission and completion.
+    fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a>;
+    /// # Safety
+    /// Arguments refer to this model's initialized retained operands. No target
+    /// changes or retires before all accepted readers drain, including failure.
+    unsafe fn queue(&mut self, round: Round<'_, 'a>) -> Result<()>;
+    /// Check the retained Image, dimensions, identity and input envelope.
+    fn validate_image(&self, image: &Image) -> Result<()>;
+    /// Reserve private prompt/Version/KV ownership in the existing broker.
+    fn reserve(&mut self, work: Work, prompt: &[u32], budget: u32) -> Result<()>;
+    /// Read the reserve-owned prompt, never the scheduler's reusable buffer.
+    fn prompt(&self, work: Work) -> Result<&[u32]>;
+    /// Retire a drained request's original prompt and KV ownership.
+    fn release(&mut self, work: Work) -> Result<()>;
+    /// Bound current Work to actual input phase, causal prefix and quantum.
+    fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()>;
+    /// Whether this model can compose mixed prefill/decode work.
+    fn mixed(&self) -> bool;
+    /// Prepare one complete original Program for immutable retained Work.
+    fn prepare(&mut self, phase: Phase, batch: &'a [Work], serial: u64) -> Result<Node<'static>>;
+    /// Complete readback and Commit, or abort after real Step drainage.
+    fn retire(&mut self, step: &Step<'_, 1>, out: &mut [u32], publish: bool) -> Result<()>;
+    /// # Safety
+    /// The original known-input span and whole Step's data/MMU fences match
+    /// this exact private KV reservation; metadata alone supplies no restore.
+    unsafe fn restore(
+        &self,
+        work: Work,
+        version: &Version,
+        step: &dyn ActivationStep,
+    ) -> Result<()>;
+    /// Observe the canonical private consumed-input Version.
+    fn version(&self, work: Work) -> Result<Version>;
+    /// Counts for the current prepared Program, not elapsed device time.
+    fn info(&self) -> Option<ProgramInfo>;
+    /// Read the current retained private command bytes.
+    fn descriptors(&self) -> Option<&[u8]>;
+    /// True only when no current Program or accepted reader needs drainage.
+    fn is_idle(&self) -> bool;
+}
+/// Exclusive reference to an initialized retained model binding. This handle
+/// moves on admission/refusal; its model-owned storage never moves with it.
+pub struct Binding<'a> {
+    port: &'a mut dyn Runtime<'a>,
+}
+impl<'a> Binding<'a> {
+    /// The caller retains the model-owned Runtime and all its original backing
+    /// for this entire borrow. This constructor does not grant Image readiness.
+    pub fn after_retention(port: &'a mut dyn Runtime<'a>) -> Result<Self> {
+        if port.activation_id() == 0 {
+            return Err(Error::Invalid);
+        }
+        Ok(Self { port })
+    }
+    pub(crate) fn activation_id(&self) -> u64 {
+        self.port.activation_id()
+    }
+    pub(crate) fn load(self, image: &Image) -> core::result::Result<Native<'a>, (Error, Self)> {
+        match self.port.load(image) {
+            Ok(()) => Ok(Native { port: self.port }),
+            Err(e) => Err((e, self)),
+        }
+    }
+}
+/// The same exclusive model reference after successful Image admission.
+pub(crate) struct Native<'a> {
+    port: &'a mut dyn Runtime<'a>,
+}
+impl<'a> Native<'a> {
+    pub(crate) fn queue_id(&self) -> u32 {
+        self.port.queue_id()
+    }
+    pub(crate) fn into_binding(self, activation_id: u64) -> Binding<'a> {
+        self.port.retain_binding(activation_id);
+        Binding { port: self.port }
+    }
+    pub(crate) fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
+        self.port.device_mut()
+    }
+    pub(crate) unsafe fn queue(&mut self, round: Round<'_, 'a>) -> Result<()> {
+        self.port.queue(round)
+    }
+    pub(crate) fn validate_image(&self, image: &Image) -> Result<()> {
+        self.port.validate_image(image)
+    }
+    pub(crate) fn reserve(&mut self, w: Work, p: &[u32], b: u32) -> Result<()> {
+        self.port.reserve(w, p, b)
+    }
+    pub(crate) fn prompt(&self, w: Work) -> Result<&[u32]> {
+        self.port.prompt(w)
+    }
+    pub(crate) fn release(&mut self, w: Work) -> Result<()> {
+        self.port.release(w)
+    }
+    pub(crate) fn normalize(&self, b: &mut [Work], q: u32) -> Result<()> {
+        self.port.normalize(b, q)
+    }
+    pub(crate) fn mixed(&self) -> bool {
+        self.port.mixed()
+    }
+    pub(crate) fn prepare(&mut self, p: Phase, b: &'a [Work], s: u64) -> Result<Node<'static>> {
+        self.port.prepare(p, b, s)
+    }
+    pub(crate) fn retire(&mut self, s: &Step<'_, 1>, o: &mut [u32], p: bool) -> Result<()> {
+        self.port.retire(s, o, p)
+    }
+    pub(crate) unsafe fn restore(
+        &self,
+        w: Work,
+        v: &Version,
+        s: &dyn ActivationStep,
+    ) -> Result<()> {
+        self.port.restore(w, v, s)
+    }
+    pub(crate) fn version(&self, w: Work) -> Result<Version> {
+        self.port.version(w)
+    }
+    pub(crate) fn info(&self) -> Option<ProgramInfo> {
+        self.port.info()
+    }
+    pub(crate) fn descriptors(&self) -> Option<&[u8]> {
+        self.port.descriptors()
+    }
+    pub(crate) fn is_idle(&self) -> bool {
+        self.port.is_idle()
+    }
+}

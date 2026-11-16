@@ -196,9 +196,9 @@ pub unsafe fn create_from_image(
 /// resources and the exact Step proof remain valid through retirement/recovery.
 pub unsafe fn bind_image_activation(
     id: u64,
-    binding: crate::models::runtime::Binding<'static>,
+    binding: crate::model::runtime::Binding<'static>,
     step: &dyn ActivationStep,
-) -> core::result::Result<(), (Error, crate::models::runtime::Binding<'static>)> {
+) -> core::result::Result<(), (Error, crate::model::runtime::Binding<'static>)> {
     match registry::get(id) {
         Ok(instance) => instance.bind_model_activation(binding, step),
         Err(error) => Err((error, binding)),
@@ -209,7 +209,7 @@ pub unsafe fn bind_image_activation(
 /// Same frozen-input and lifetime obligations as ModelGpu::queue_round.
 pub unsafe fn prepare_model_round(
     id: u64,
-    round: crate::models::runtime::Round<'static>,
+    round: crate::model::runtime::Round<'_, 'static>,
 ) -> Result<()> {
     registry::get(id)?.queue_model_round(round)
 }
