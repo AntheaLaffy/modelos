@@ -1539,3 +1539,12 @@ healthy B128 repeat. Disk-tier cache load/store remains unfinished and
 separate from this RAM first use. Guest counts remain 64 starts, 60 initial
 control HTTP 200 responses, 37 completion whole passes (raw 35), 420 exact
 original 0.6B, 128 functional 0.6B and 40 completed 8B until its receipt.
+
+The prefix capability is enabled at the actual fenced binding handoff, before
+the first server admission. Moving stage handles into Completed on the next
+owner turn cannot make that first Request silently uncacheable. This flag
+allocates nothing; Frame mapping/copy remains serviced by the retained Image
+owner. The first-use dry-run selects one original varied 128/128 case twice
+through native-placement. Role RAM remains 32768 MiB and host allowance
+8192 MiB; the current official preview reports a combined 43008 MiB job
+budget. The actual memory receipt, rather than an older aggregate, is recorded.

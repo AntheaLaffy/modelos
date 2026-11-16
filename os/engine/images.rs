@@ -333,7 +333,15 @@ pub unsafe fn bind_image(
         Err(error) => Err((error, binding)),
     };
     match result {
-        Ok(()) => Ok(()),
+        Ok(()) => {
+            // Enable at the actual binding handoff, before the first server
+            // admission. Moving stage handles into Completed on the next
+            // owner pass must not silently disable that Request's SAVE.
+            let instance=crate::engine::owner::registry::get(acceptance.instance())?;
+            let owner=crate::engine::owner::registry::object(acceptance.instance())?;
+            instance.engine.prefix.enable(owner,instance.engine.image_key,instance.image().identity())?;
+            Ok(())
+        },
         Err((error, binding)) => {
             acceptance.refuse_binding(error, binding);
             Err(error)
