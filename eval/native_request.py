@@ -51,15 +51,18 @@ def inputs(case_id=None, reference=None, catalog=()):
                     'no gate, no performance or broader model claim')
 
 
-def guest_start_ns(job):
-    """The guest's own first line, as a host time, from its retained boot log.
+def boot_log_mtime(job):
+    """When the retained boot log was LAST written, on the host's wall clock.
 
-    The boot log's first line is the kernel's first print, so this is when
-    the guest started talking, on the host's clock. Recorded for order only.
+    This is a file mtime, not when the guest started: the log grows for the
+    whole run, so its mtime is the end of the guest's output. It used to be
+    called `guest_start_ns`, which named a different fact. Cold start's
+    monotonic instant is `boot.run`'s `guest_start`; this is only an order
+    record beside the SSE events.
     """
     log = job/'guest/eval-boot.log'
     try:
-        return dict(host_ns=log.stat().st_mtime_ns, bytes=log.stat().st_size)
+        return dict(host_wall_ns=log.stat().st_mtime_ns, bytes=log.stat().st_size)
     except OSError:
         return None
 
@@ -117,9 +120,11 @@ def run(vm, job, config, deadline):
         # Once POST begins its outcome can be uncertain even if send raises.
         # Never retry that logical Request or misreport it as never attempted.
         result['request_submitted'] = True
+        result['post_started_monotonic_ns'] = time.monotonic_ns()
         connection.request('POST', config['endpoint'], json.dumps(payload),
                            headers={'Content-Type':'application/json','Connection':'close'})
         response = connection.getresponse()
+        result['headers_monotonic_ns'] = time.monotonic_ns()
         result['status'] = response.status
         result['headers'] = response.getheaders()
         # A host time for every SSE line as it arrives, and for the guest's
@@ -134,12 +139,21 @@ def run(vm, job, config, deadline):
                 if not line:
                     break
                 evidence.write(line); evidence.flush(); raw.extend(line)
-                events.append(dict(host_ns=time.monotonic_ns() - opened, bytes=len(line),
+                arrived = time.monotonic_ns()
+                # A position in the SAME raw serial stream relates this
+                # token to another Image's activation records. Missing serial
+                # evidence changes no request/comparison/pass outcome.
+                try:
+                    serial_bytes = (job/'guest/eval-boot.log').stat().st_size
+                except OSError:
+                    serial_bytes = None
+                events.append(dict(host_ns=arrived - opened, received_monotonic_ns=arrived,
+                                   bytes=len(line), serial_bytes=serial_bytes,
                                    kind='event' if line.startswith(b'data: ') else 'other'))
                 if len(raw)>16<<20:
                     raise ValueError('Response exceeds the retained functional request budget')
         result['sse_events'] = events
-        result['guest_start_ns'] = guest_start_ns(job)
+        result['boot_log_mtime'] = boot_log_mtime(job)
         output, text, counts, available = parse_stream(raw.splitlines(), 1, len(case['output_ids']), 'sglang')
         result.update(output_ids=output[0], output_text=text[0], completion_tokens=counts[0],
                       complete=available and counts[0]==len(case['output_ids']))

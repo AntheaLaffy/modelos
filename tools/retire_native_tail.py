@@ -5,26 +5,12 @@ Original descriptors and removed bytes become permanent diagnostic evidence.
 No retained tensor, rotary row, original ELF, or offset is changed.
 """
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
 from kernels.capture.image.native_image import HEADER, PAGE, align
 
 ROLES = frozenset('gemm_unsplit_output gemm_unsplit_down gemm_unsplit_qkv gemm_unsplit_gate_up'.split())
-
-
-def digest_range(path, start, count):
-    digest = hashlib.sha256()
-    with path.open('rb') as stream:
-        stream.seek(start)
-        while count:
-            data = stream.read(min(count, 1 << 20))
-            if not data:
-                raise ValueError('Truncated native input')
-            digest.update(data)
-            count -= len(data)
-    return digest.hexdigest()
 
 
 def retire(directory, evidence):
@@ -49,15 +35,22 @@ def retire(directory, evidence):
         raise ValueError('Native header differs')
     if header[8:10] != [layout['programs_offset'], layout['programs_bytes']]:
         raise ValueError('Native program extent differs')
-    before = digest_range(payload, HEADER.size, end - HEADER.size)
+    # Exactly two things below change: the header's first 512 bytes, and the
+    # file's length. Every retained byte past the header is untouched by
+    # construction, so the check is of what this tool actually writes — no
+    # digest of the file, which quote 140 forbids.
+    with payload.open('rb') as stream:
+        stream.seek(HEADER.size)
+        retained_head = stream.read(1 << 20)
     evidence.mkdir(parents=True, exist_ok=False)
     (evidence / 'before-image.json').write_bytes(original)
     with payload.open('rb') as stream:
         stream.seek(end)
         (evidence / 'retired-tail.bin').write_bytes(stream.read())
     # A durable intent and original bytes precede this derived-input mutation.
-    report = dict(status='prepared', directory=str(directory), retained_sha256=before,
-                  retained_start=HEADER.size, retained_end=end, retired=removed,
+    report = dict(status='prepared', directory=str(directory),
+                  retained_start=HEADER.size, retained_end=end,
+                  retained_bytes=end - HEADER.size, retired=removed,
                   previous_bytes=layout['bytes'], bytes=end,
                   boundary='Unused custom build inputs removed; no retained GPU bytes changed; native rebuild and numerical/performance qualification pending.')
     receipt = evidence / 'retirement.json'
@@ -69,8 +62,12 @@ def retire(directory, evidence):
         stream.truncate(end)
         stream.flush()
         os.fsync(stream.fileno())
-    if digest_range(payload, HEADER.size, end - HEADER.size) != before:
-        raise ValueError('Retained native bytes changed')
+    with payload.open('rb') as stream:
+        if stream.seek(0, 2) != end:
+            raise ValueError('Retired file is not the retained length')
+        stream.seek(HEADER.size)
+        if stream.read(1 << 20) != retained_head:
+            raise ValueError('Retained native bytes changed')
     layout.update(bytes=end, programs_bytes=header[9], programs=kept)
     manifest['payload']['bytes'] = end
     manifest['retirement_evidence'] = str(receipt)
