@@ -162,6 +162,8 @@ where
             batch,
             &mut storage[..batch],
         )?;
+        connection.state_tokens=decoded.requests.iter().try_fold(0u32,|sum,request|
+            sum.checked_add(request.tokens).and_then(|n|n.checked_add(request.budget)).ok_or(Error::Capacity))?;
         let (admitted, refused) =
             super::admit::admit(instance, session, now, decoded.requests, handles)?;
         Ok((admitted, refused, decoded.requests.len()))
@@ -171,6 +173,7 @@ where
         crate::server::text_binding::drop(connection.text_id);connection.text_id=0;
     }
     let(admitted,refused,count)=admission?;
+    if refused.is_some_and(|(_,error)|error!=Error::Capacity){connection.state_tokens=0;}
     connection.count=count as u32;
     connection.live=admitted as u32;
     if admitted==0 {

@@ -26,3 +26,18 @@ pub use owner::ModelGpu;
 mod images;
 #[cfg(feature = "kernel")]
 pub use images::{Completed, Retained, bind_image};
+
+
+/// Refresh the serving owner's buffered state demand for every registered
+/// Instance. This records data only and reserves no memory or Request.
+/// # Safety
+/// The one owner serializes registry access; the callback borrows only its
+/// connection metadata and must not reenter an Instance or registry.
+pub unsafe fn update_state_demand(mut tokens_for:impl FnMut(u64)->u64)->crate::Result<()>{
+    let mut after=0;
+    while let Some(info)=owner::registry::next(after)?{
+        after=info.id;
+        if let Ok(instance)=owner::registry::get(info.id){instance.set_pending_state_tokens(tokens_for(info.id));}
+    }
+    Ok(())
+}

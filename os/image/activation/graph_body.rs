@@ -1070,7 +1070,7 @@ impl<'a> GraphRegistry<'a> {
     ) -> Result<Self> {
         use crate::image::modules::{Entry, Function};
         if bindings.is_empty() {
-            return Err(Error::Invalid);
+            return Err(refuse(47, 0, 0));
         }
         // Every refusal below names its own comparison, so a boot that says
         // `code=` says which one failed rather than a bare class. 40 no body
@@ -1105,8 +1105,11 @@ impl<'a> GraphRegistry<'a> {
                 .get(start..start.checked_add(len).ok_or_else(|| refuse(42, at, 2))?)
                 .ok_or_else(|| refuse(42, at, 3))?;
             let cubin = crate::gpu::Cubin::parse(blob).map_err(|_| refuse(43, at, bytes))?;
-            let name = core::str::from_utf8(binding.symbol).map_err(|_| Error::Invalid)?;
-            let image_bytes = cubin.image_bytes().map_err(|_| Error::Invalid)? as u64;
+            let name = core::str::from_utf8(binding.symbol)
+                .map_err(|_| refuse(48, at, bytes))?;
+            let image_bytes = cubin
+                .image_bytes()
+                .map_err(|_| refuse(49, at, bytes))? as u64;
             // The body must fit its own module, and the arena must have room
             // for it at the offset the descriptor's code base will carry.
             if image_bytes > bytes {
@@ -1135,16 +1138,16 @@ impl<'a> GraphRegistry<'a> {
                 },
                 &blob[..image_bytes as usize],
             )
-            .map_err(|_| Error::Invalid)?;
+            .map_err(|_| refuse(50, at, bytes))?;
             if binding.function_only {
                 let function = Function::at_offset(source, payload, code, arena_at)
-                        .map_err(|_| Error::Invalid)?;
+                        .map_err(|_| refuse(51, at, arena_at))?;
                 functions.add(function_count).write(function);
                 function_count += 1;
                 continue;
             }
-            let requirements =
-                crate::gpu::entry::requirements(cubin, name).map_err(|_| Error::Invalid)?;
+            let requirements = crate::gpu::entry::requirements(cubin, name)
+                .map_err(|_| refuse(52, at, bytes))?;
             let bank_start = (offset + 255) & !255;
             let end = bank_start
                 .checked_add(requirements.constant0_bytes as usize)
@@ -1166,7 +1169,7 @@ impl<'a> GraphRegistry<'a> {
                 constant.virtual_address() + bank_start as u64,
                 windows,
             )
-            .map_err(|_| Error::Invalid)?;
+            .map_err(|_| refuse(53, at, arena_at))?;
             entries.add(entry_count).write(entry);
             entry_count += 1;
         }

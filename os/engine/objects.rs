@@ -672,6 +672,7 @@ pub struct Instance<E: Engine> {
     admission_cursor: usize,
     request_slots: usize,
     accounting: Accounting,
+    pending_state_tokens:u64,
     prefix: Option<PrefixReservation>,
     restored: PrefixStats,
     prefix_sources: [u64; 3],
@@ -740,6 +741,7 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).admission_cursor).write(0);
         core::ptr::addr_of_mut!((*storage).request_slots).write(request_slots);
         core::ptr::addr_of_mut!((*storage).accounting).write(accounting);
+        core::ptr::addr_of_mut!((*storage).pending_state_tokens).write(0);
         core::ptr::addr_of_mut!((*storage).prefix).write(None);
         core::ptr::addr_of_mut!((*storage).restored).write(PrefixStats::default());
         core::ptr::addr_of_mut!((*storage).prefix_sources).write([0; 3]);
@@ -848,6 +850,12 @@ impl<E: Engine> Instance<E> {
     pub fn state(&self) -> InstanceState {
         self.state
     }
+    /// Buffered, unadmitted token demand from the current serving pass.
+    /// This grants no allocation, Request, readiness or placement completion.
+    pub fn pending_state_tokens(&self)->u64{self.pending_state_tokens}
+    /// Replace the data observation for this pass; a completed waiter is not
+    /// accumulated again on each failed reservation attempt.
+    pub(crate) fn set_pending_state_tokens(&mut self,tokens:u64){self.pending_state_tokens=tokens;}
     /// The admission policy this Instance runs under. The name is what the
     /// owner reports and what a configuration change names, so it lives with
     /// the policy rather than in a C string table.

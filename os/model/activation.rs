@@ -101,6 +101,13 @@ pub trait Model<'a> {
     fn validate_registry(&self, registry: Registry<'_>) -> crate::gpu::Result<()>;
     /// State extent requests, without allocating or reserving a Request.
     fn state_layout(&self) -> Result<StateLayout>;
+    /// Layout for an owner-selected token capacity, bounded by this Image.
+    /// Fixed-state models retain their declared layout; this is only a query,
+    /// never allocation, readiness or permission to replace live state.
+    fn state_layout_for_tokens(&self,tokens:u32)->Result<StateLayout>{
+        let layout=self.state_layout()?;
+        if tokens>layout.kv_tokens{return Err(Error::Capacity);}Ok(layout)
+    }
     /// Exact argument and device staging requirements at this Image envelope.
     fn execution_layout(&self, registry: Registry<'_>) -> Result<ExecutionLayout>;
     /// # Safety

@@ -91,6 +91,8 @@ pub struct Connection {
     pub body: usize,
     /// Encoded wire bytes the Model handed back.
     pub wire: usize,
+    /// Prompt plus output reservation in this retained encoded body.
+    pub state_tokens:u32,
     /// Requests in this body, and those still to finish.
     pub count: u32,
     pub live: u32,
@@ -125,6 +127,7 @@ impl Connection {
         route: Route::Unknown,
         body: 0,
         wire: 0,
+        state_tokens:0,
         count: 0,
         live: 0,
         ended: 0,
@@ -456,6 +459,13 @@ pub fn serve(
     moved != 0
 }
 
+/// Exact once-counted reservation demand of this Instance's waiting wires.
+/// Active Requests are charged by Memory already and are excluded here.
+pub fn pending_state_tokens(connections:&[Connection],instance:u64)->u64{
+    connections.iter().filter(|c|c.used && c.instance==instance && c.phase==Phase::Adopt && c.live==0)
+        .map(|c|u64::from(c.state_tokens)).sum()
+}
+
 /// Admit every complete `/generate`, including retained encoded waiters.
 /// A capacity refusal keeps its disjoint input span until the same owner can
 /// reserve backing. Retrying admission sends no HTTP bytes and opens no text ID.
@@ -519,6 +529,9 @@ pub fn admit_ready(
             moved += admitted;
         }
     }
+    // All connections have had their admission turn. Publish one current
+    // observation, rather than adding the same failed attempt every pass.
+    let _=unsafe{crate::engine::update_state_demand(|id|pending_state_tokens(connections,id))};
     moved
 }
 

@@ -19,7 +19,7 @@ use crate::{
     image::modules::{upload::Uploaded, Entry, Function, Registry},
     memory::{
         self,
-        state::kv::{KvPool, PoolSource},
+        state::kv::{KvPool, KvBacking, PoolSource},
         Kind, ObjectId, Tier,
     },
     model::activation::Model,
@@ -59,6 +59,19 @@ fn page(bytes: u64) -> Result<u64> {
         .map(|n| n & !4095)
         .ok_or(Error::Capacity)
 }
+/// Original Memory backing held while old Requests and mappings drain.
+/// There is no initialized second pool, and Drop grants no release or fence.
+#[must_use="Keep the charged next-state backing through activation or recovery"]
+pub(crate) struct ReservedState{
+    key:u64,
+    layout:crate::model::StateLayout,
+    backing:Option<KvBacking>,
+}
+impl ReservedState{
+    pub(crate) fn tokens(&self)->u32{self.layout.kv_tokens}
+    pub(crate) fn bytes(&self)->u64{self.backing.as_ref().map_or(0,KvBacking::bytes)}
+}
+
 /// Charged immutable templates/registry and actual initialized local mapping.
 /// Windows are leased VA apertures, not fabricated physical Mapping objects.
 #[must_use = "Retain original model resources through every reader or actual reset"]
@@ -72,6 +85,7 @@ pub struct Resources<'c> {
     readback_arena: Option<RamBuffer>,
     pool: *mut Option<Pool>,
     source: *mut Option<Source>,
+    reserved:Option<ReservedState>,
     kv_tokens: u32,
     kv_page_tokens: u32,
     kv_stride: u64,
@@ -122,6 +136,14 @@ impl<'c> Resources<'c> {
         space: &mut Space<'_>,
         now: u64,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
+        Self::new_for_tokens(code,space,now,0,&mut None)
+    }
+    /// Rebuild the same Image at its retained capacity. A pre-reserved backing
+    /// stays with the caller until all fallible handoff checks have passed.
+    /// # Safety
+    /// Same serialized activation and stable charged-frame contract as new.
+    pub(crate) unsafe fn new_for_tokens(code:&mut Code<'c>,space:&mut Space<'_>,now:u64,
+        tokens:u32,reserved:&mut Option<ReservedState>)->core::result::Result<Self,(Error,Option<Self>)>{
         let model = code.model().map_err(|e| (e, None))?;
         let uploaded = code.uploaded().map_err(|e| (e, None))?;
         let upstream = code.mappings().map_err(|e| (e, None))?;
@@ -138,7 +160,11 @@ impl<'c> Resources<'c> {
         let local_thread = layout.local_bytes.max(16);
         let (_, local_bytes) =
             LocalStorage::requirements(local_thread, 512).map_err(|_| (Error::Invalid, None))?;
-        let state = model.state_layout().map_err(|e| (e, None))?;
+        let state=if let Some(held)=reserved.as_ref(){
+            if held.key!=model.facts().key{return Err((Error::Stale,None));}
+            held.layout
+        }else if tokens!=0{model.state_layout_for_tokens(tokens).map_err(|e|(e,None))?}
+        else{model.state_layout().map_err(|e|(e,None))?};
         let kv_tokens = state.kv_tokens;
         let kv_stride = state.kv_stride;
         let kv_bytes = state.kv_bytes.checked_add(ZERO_BYTES - 1)
@@ -174,6 +200,7 @@ impl<'c> Resources<'c> {
             readback_arena: None,
             pool: ptr::null_mut(),
             source: ptr::null_mut(),
+            reserved:reserved.take(),
             kv_tokens,
             kv_page_tokens: state.page_tokens,
             kv_stride,
@@ -357,13 +384,16 @@ impl<'c> Resources<'c> {
                 .add(i)
                 .write(-1);
         }
-        let pool = objects::with_memory(|m| {
-            Pool::allocate(m, Tier::Vram, self.kv_bytes, ZERO_BYTES, self.kv_tokens, self.kv_page_tokens)
-        })
-        .map_err(|e| {
-            self.mmu_error = Some(e);
-            Error::Capacity
-        })?;
+        let pool=if let Some(held)=self.reserved.as_mut(){
+            let backing=held.backing.take().ok_or(Error::State)?;
+            match objects::with_memory(|memory|Pool::from_backing(memory,backing)){
+                Ok(pool)=>pool,
+                Err((error,backing))=>{held.backing=Some(backing);self.mmu_error=Some(error);return Err(Error::Capacity);}
+            }
+        }else{
+            objects::with_memory(|m|Pool::allocate(m,Tier::Vram,self.kv_bytes,ZERO_BYTES,self.kv_tokens,self.kv_page_tokens))
+                .map_err(|error|{self.mmu_error=Some(error);Error::Capacity})?
+        };
         self.pool.write(Some(pool));
         for i in 0..MAPS {
             let (id, bytes, align) = if i == 4 {
@@ -741,6 +771,29 @@ impl<'c> Resources<'c> {
         }
         unsafe { Ok(core::slice::from_raw_parts(self.refs, self.own() + MAPS)) }
     }
+    /// Select and charge growth from actual pending demand and free Memory.
+    /// NoSpace leaves the initialized pool untouched; no other owner is evicted.
+    /// This capability is not a mapped/initialized state or Ready Instance.
+    pub(crate) fn reserve_growth(&self,pending:u64)->Result<Option<ReservedState>>{
+        if !self.done || self.failed.is_some() || pending==0{return Ok(None);}
+        let pool=unsafe{(&*self.pool).as_ref().ok_or(Error::State)?};
+        let wanted=pool.token_stats().allocated_bytes.checked_add(pending).ok_or(Error::Capacity)?;
+        if wanted<=u64::from(self.kv_tokens){return Ok(None);}
+        let target=wanted.max(u64::from(self.kv_tokens).saturating_mul(2)).min(u64::from(u32::MAX))as u32;
+        let layout=match self.model.state_layout_for_tokens(target){
+            Ok(layout)if layout.kv_tokens>self.kv_tokens=>layout,
+            Ok(_)|Err(Error::Capacity)=>return Ok(None),Err(error)=>return Err(error),
+        };
+        let bytes=layout.kv_bytes.checked_add(ZERO_BYTES-1).map(|n|n&!(ZERO_BYTES-1)).ok_or(Error::Capacity)?;
+        // Allocation is the budget decision, before changing lifecycle state.
+        match unsafe{objects::with_memory(|m|KvBacking::reserve(m,Tier::Vram,bytes,ZERO_BYTES,layout.kv_tokens,layout.page_tokens))}{
+            Ok(backing)=>Ok(Some(ReservedState{key:self.model.facts().key,layout,backing:Some(backing)})),
+            Err(memory::Error::NoSpace|memory::Error::Capacity)=>Ok(None),
+            Err(error)=>{let _=error;Err(Error::Engine)},
+        }
+    }
+    /// Usable token capacity of this exact initialized backing.
+    pub(crate) fn kv_tokens(&self)->u32{self.kv_tokens}
     /// Physical rows including native slot-zero, within the Image's own limit.
     pub fn kv_slots(&self) -> u32 {
         self.kv_tokens + 1

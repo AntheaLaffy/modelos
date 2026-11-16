@@ -3,7 +3,7 @@
 //! These own data and pins only; the original boot/Engine pass progresses every
 //! disk, mapping, upload and binding through its existing stages.
 use crate::image::activation::{
-    acceptance::Acceptance, body::Body, code::Code, resources::Resources, upload::Upload,
+    acceptance::Acceptance, body::Body, code::Code, resources::{Resources,ReservedState}, upload::Upload,
     Activation, Parts,
 };
 use crate::{
@@ -27,6 +27,10 @@ pub struct Completed {
     channel:Option<crate::gpu::device::channels::Taken<'static>>,
     returned:Option<Parts>,
     evicting_ram: bool,
+    growth:Option<ReservedState>,
+    growing:bool,
+    state_tokens:u32,
+    growth_attempt:Option<(u64,u64)>,
     operation:Option<crate::step::PlacementRequest>,
     last:Option<crate::image::activation::retirement::Retirement>,
     next:u64,instance:u64,failed:Option<Error>,
@@ -34,9 +38,9 @@ pub struct Completed {
 impl Completed {
     /// Retain the same original owners, without copying or reconstructing them.
     pub fn new(image:Activation,body:Body,upload:Upload<'static>,code:Code<'static>,resources:Resources<'static>,acceptance:Acceptance)->Self {
-        let instance=body.instance();
+        let instance=body.instance();let state_tokens=resources.kv_tokens();
         Self{image,body:Some(body),upload:Some(upload),code:Some(code),resources:Some(resources),acceptance:Some(acceptance),
-            channel:None,returned:None,evicting_ram:false,operation:None,last:None,next:0,instance,failed:None}
+            channel:None,returned:None,evicting_ram:false,growth:None,growing:false,state_tokens,growth_attempt:None,operation:None,last:None,next:0,instance,failed:None}
     }
     fn validate(&self)->Result<()> {
         let body=self.body.as_ref().ok_or(Error::State)?;
@@ -59,6 +63,25 @@ impl Completed {
         if self.failed.is_some(){return Ok(false)}
         if self.evicting_ram { return self.evict_ram(space); }
         let instance=crate::engine::owner::registry::get(self.instance)?;
+        // Demand is data from retained wires. Reserve the physical budget
+        // before stopping admission; accepted Requests continue to drain.
+        if !self.growing && self.operation.is_none() && instance.state()==crate::InstanceState::Ready{
+            let pending=instance.pending_state_tokens();
+            let free=crate::platform::objects::with_memory(|m|m.stats(crate::memory::Tier::Vram).free_bytes);
+            if pending!=0 && self.growth_attempt!=Some((pending,free)){
+                self.growth_attempt=Some((pending,free));
+                if let Some(resources)=self.resources.as_ref(){
+                    if let Some(growth)=resources.reserve_growth(pending)?{
+                        self.state_tokens=growth.tokens();self.growth=Some(growth);self.growing=true;
+                        instance.quiesce()?;self.log(c"ROLE_IMAGE state_growth_reserved",space);
+                    }
+                }
+            }
+        }
+        if self.growing{
+            if instance.state()==crate::InstanceState::Drained{instance.park()?;}
+            if instance.state()==crate::InstanceState::Retained{instance.activate()?;}
+        }
         let Some(request)=instance.placement_request()else{return Ok(false)};
         if self.operation.is_none(){
             self.operation=Some(request);self.next=request.ticket;self.last=None;
@@ -118,7 +141,7 @@ impl Completed {
             let code=self.code.as_mut().unwrap();
             if !code.poll(space,now)?{return Ok(true)}
             if self.resources.is_none(){
-                match Resources::new(code,space,now){Ok(owner)=>self.resources=Some(owner),Err((e,owner))=>{self.resources=owner;return Err(e)}}
+                match Resources::new_for_tokens(code,space,now,self.state_tokens,&mut self.growth){Ok(owner)=>self.resources=Some(owner),Err((e,owner))=>{self.resources=owner;return Err(e)}}
             }
             let resources=self.resources.as_mut().unwrap();
             if !resources.poll(space,now)?{return Ok(true)}
@@ -127,7 +150,7 @@ impl Completed {
             }
             if !self.acceptance.as_mut().unwrap().poll(resources,space,now)?{return Ok(true)}
             bind_image(self.acceptance.as_mut().unwrap(), resources, Some(request.ticket))?;
-            self.validate()?;self.operation=None;self.last=None;
+            self.validate()?;self.operation=None;self.last=None;self.growing=false;self.growth_attempt=None;
             self.log(c"ROLE_IMAGE activated",space);Ok(true)
         }
     }
@@ -158,6 +181,8 @@ impl Completed {
             write_str(label.as_ptr().cast());write_str(c" instance=".as_ptr().cast());role_hex(self.instance);
             if let Some(error)=self.failed{write_str(c" code=".as_ptr().cast());role_hex(error as u64);}
             write_str(c" next_step=".as_ptr().cast());role_hex(self.next);
+            write_str(c" state_tokens=".as_ptr().cast());role_hex(u64::from(self.state_tokens));
+            if let Some(growth)=self.growth.as_ref(){write_str(c" reserved_state_bytes=".as_ptr().cast());role_hex(growth.bytes());}
             let phase=if self.operation.is_some_and(|r|r.resident){
                 if self.acceptance.is_some(){c"acceptance"}else if self.resources.is_some(){c"resources"}else if self.code.is_some(){c"code"}else if self.upload.is_some(){c"upload"}else{c"body"}
             }else{

@@ -10,6 +10,36 @@ use crate::memory::{
 use crate::resources::Handle;
 use core::cell::{Cell, UnsafeCell};
 
+/// Reserved physical KV bytes, with no logical users or initialization claim.
+/// Growth holds this capability while the original active pool drains. It is
+/// turned into the same KvPool only during the next fenced activation.
+#[derive(Debug)]
+#[must_use="Retain the reserved Object or explicitly retire it before publication"]
+pub struct KvBacking {
+    object:crate::resources::Object,
+    tokens:u32,
+    granule:u32,
+}
+impl KvBacking {
+    /// Charge the original ObjectMemory now; no mapping, copy or second pool.
+    pub fn reserve<const O:usize,const A:usize>(memory:&mut ObjectMemory<O,A>,tier:Tier,
+        bytes:u64,alignment:u64,tokens:u32,granule:u32)->Result<Self>{
+        if tokens==0 || !granule.is_power_of_two() || granule>tokens || tokens%granule!=0 || bytes<u64::from(tokens){return Err(Error::Invalid);}
+        let id=memory.allocate(Kind::KvBlock,tier,bytes,alignment)?;
+        Ok(Self{object:memory.get(id)?,tokens,granule})
+    }
+    /// Exact already-charged allocation, without an initialization proof.
+    pub fn object(&self)->ObjectId{self.object.id}
+    /// Physical byte charge retained across drainage.
+    pub fn bytes(&self)->u64{self.object.bytes}
+    /// Usable token capacity selected by the model layout.
+    pub fn tokens(&self)->u32{self.tokens}
+    /// Explicitly return an unused, unmapped reservation; Busy retains it.
+    pub fn retire<const O:usize,const A:usize>(self,memory:&mut ObjectMemory<O,A>)->core::result::Result<(),(Error,Self)>{
+        match memory.free(self.object.id){Ok(())=>Ok(()),Err(error)=>Err((error,self))}
+    }
+}
+
 /// Owns one real KV Object and the existing logical range/ticket broker.
 /// R is caller-charged deployment metadata capacity, not a model/Request limit.
 /// The caller keeps this non-Copy owner through retirement, including recovery.
@@ -53,6 +83,19 @@ impl<const R: usize> KvPool<R> {
             granule,
             ranges,
         })
+    }
+    /// Consume a pre-reserved backing without allocating or claiming Ready.
+    /// Failure returns the exact original owner. Pool initialization/MMU fences
+    /// remain the activation caller's responsibility before creating a Source.
+    pub fn from_backing<const O:usize,const A:usize>(memory:&ObjectMemory<O,A>,backing:KvBacking)
+        ->core::result::Result<Self,(Error,KvBacking)>{
+        let ranges=match AddressReservations::new(Range{address:0,bytes:u64::from(backing.tokens)}){
+            Ok(ranges)=>ranges,Err(error)=>return Err((error,backing))};
+        match memory.get(backing.object.id){
+            Ok(object)if object==backing.object=>{},
+            Ok(_)=>return Err((Error::Stale,backing)),Err(error)=>return Err((error,backing)),
+        }
+        Ok(Self{object:backing.object.id,bytes:backing.object.bytes,tokens:backing.tokens,granule:backing.granule,ranges})
     }
     /// Exact physical Object generation; mapping remains the GPU owner's task.
     pub fn object(&self) -> ObjectId {

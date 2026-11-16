@@ -153,3 +153,15 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
     assert_eq!(input_range(live.input.len(),live.connections.len(),3),Some(start..start+INPUT_BYTES));
     assert_eq!(live.grow(Capacity::from_images([]).unwrap(),|_|panic!("must not shrink TCP state")),Ok(false));
 }
+
+
+#[test]
+fn pending_state_demand_counts_each_retained_wire_once_and_excludes_active_requests(){
+    let mut c=[Connection::EMPTY;4];
+    for slot in &mut c{slot.used=true;slot.phase=Phase::Adopt;slot.instance=7;slot.state_tokens=256;}
+    c[1].phase=Phase::Stream;c[1].live=1;
+    c[2].instance=9;c[3].used=false;
+    assert_eq!(pending_state_tokens(&c,7),256);assert_eq!(pending_state_tokens(&c,7),256);
+    assert_eq!(pending_state_tokens(&c,9),256);assert_eq!(pending_state_tokens(&c,0),0);
+    c[0].phase=Phase::Response;assert_eq!(pending_state_tokens(&c,7),0);
+}
