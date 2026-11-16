@@ -93,4 +93,87 @@ class RequestConnection(unittest.TestCase):
         refused.request.assert_not_called();self.assertFalse(result['request_submitted'])
         self.assertFalse(result['complete']);self.assertEqual(len(result['connect_attempts']),1)
 
+class RequestCohort(unittest.TestCase):
+    def cases(self):
+        return [dict(case_id='short', input_ids=[1]*3, output_ids=[3]*2, output_text='short reference'),
+                dict(case_id='long', input_ids=[2]*5, output_ids=[4]*4, output_text='long reference')]
+
+    def test_original_unequal_cases_cycle_without_changing_their_data(self):
+        from unittest.mock import patch
+        from eval import native_request
+        cases=self.cases();original=json.loads(json.dumps(cases))
+        with patch.object(native_request,'Oracle') as oracle:
+            oracle.return_value.cases=cases
+            oracle.return_value.provenance=dict(model='original')
+            row=native_request.inputs(['long','short'],Path('/original-reference'),
+                [dict(catalog=dict(name='original',key=7),comparison='literal bytes equal to boot tokenizer')],requests=5)
+        self.assertEqual(row['request_count'],5)
+        self.assertEqual([c['case_id'] for c in row['cases']],['long','short','long','short','long'])
+        self.assertEqual(cases,original)
+        self.assertEqual(row['case'],cases[1])
+
+    def cohort(self, fail_first=False):
+        import io
+        import tempfile
+        import threading
+        import time
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from eval import native_request
+        count=3;state=dict(connected=0,connections=[]);lock=threading.Lock()
+        class Connection:
+            def __init__(self,*args,**kwargs):
+                self.posts=0
+                with lock:state['connections'].append(self)
+            def connect(self):
+                with lock:state['connected']+=1
+            def request(self,method,path,body,headers):
+                with lock:
+                    if state['connected']!=count:raise AssertionError('POST before all connections exist')
+                self.posts+=1
+                self.body=json.loads(body)
+                if fail_first and self.body['input_ids'][0]==2:raise BrokenPipeError('uncertain original POST')
+            def getresponse(self):
+                n=self.body['sampling_params']['max_new_tokens']
+                raw=('data: '+json.dumps(dict(output_ids=[777]*n,text='different',meta_info=dict(completion_tokens=n)))+'\n\ndata: [DONE]\n\n').encode()
+                stream=io.BytesIO(raw)
+                return SimpleNamespace(status=200,getheaders=lambda:[],readline=stream.readline)
+            def close(self):pass
+        with tempfile.TemporaryDirectory() as temporary:
+            job=Path(temporary);(job/'guest').mkdir();(job/'guest/eval-boot.log').write_text('original guest')
+            cases=self.cases();cohort=[cases[0],cases[1],cases[0]]
+            config=dict(model='original',reference='original-reference',case=cases[0],cases=cohort,
+                request_count=count,boundary='CPU cohort protocol only',endpoint='/generate/17')
+            with patch.object(native_request.http.client,'HTTPConnection',Connection),patch.object(native_request,'Oracle') as oracle:
+                oracle.return_value.check.return_value=dict(exact_tokens=False,exact_text=False,token_mismatches=2)
+                result=native_request.run(SimpleNamespace(host='guest'),job,config,time.monotonic()+10)
+            saved=json.loads((job/'native-request.json').read_text())
+            self.assertEqual(saved['completed_requests'],result['completed_requests'])
+            for index,row in enumerate(result['requests']):
+                directory=job/'native-requests'/('request-%04d'%index)
+                self.assertEqual(json.loads((directory/'native-request-body.json').read_text())['input_ids'],cohort[index]['input_ids'])
+                self.assertTrue((directory/'native-request.json').exists())
+                self.assertEqual(row['case_id'],cohort[index]['case_id'])
+                self.assertIn('original guest',row['serial_tail'])
+            return result,state
+
+    def test_all_connected_before_post_and_each_stream_keeps_its_own_case(self):
+        result,state=self.cohort()
+        self.assertTrue(result['pass_'])
+        self.assertEqual(result['submitted_requests'],3)
+        self.assertEqual(result['completed_requests'],3)
+        self.assertEqual(result['completion_tokens'],8)
+        self.assertEqual([row['completion_tokens'] for row in result['requests']],[2,4,2])
+        self.assertTrue(all(row['comparison']['exact_tokens'] is False for row in result['requests']))
+        self.assertEqual([c.posts for c in state['connections']],[1,1,1])
+
+    def test_uncertain_client_post_is_not_retried_or_hidden_by_other_streams(self):
+        result,state=self.cohort(fail_first=True)
+        self.assertFalse(result['pass_'])
+        self.assertEqual(result['submitted_requests'],3)
+        self.assertEqual(result['completed_requests'],2)
+        self.assertIn('BrokenPipeError',result['requests'][1]['error'])
+        self.assertEqual([c.posts for c in state['connections']],[1,1,1])
+
+
 if __name__=='__main__':unittest.main()

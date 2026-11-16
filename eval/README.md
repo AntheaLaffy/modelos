@@ -23,9 +23,15 @@ device. It is the layer under `./modelos bench`, `./modelos perf` and
 A job writes its inputs, its source revision, its raw output and a `done.json`.
 Every guest suite goes through `job.py`, `./modelos test boot` included: a boot
 is a suite, and `boot.py` supplies its modes rather than a second controller.
-For `--mode native-request`, `--case` selects an exact existing `case_id` from
-the unchanged 0.6B smoke reference. The job records that original case; no
-reference generation or benchmark configuration override is involved.
+For `--mode native-request`, `--reference` and `--case` select existing cases
+from the unchanged model reference. Repeat `--case` and use `--requests N` to
+cycle them over N independent connected clients on the SAME guest. The default
+is one client per selected case, preserving the original single-case command.
+Each client keeps its original prompt/output budget and independent body/SSE/
+result under `native-requests/`; comparisons never decide completion. The
+runtime owns admission, chunking and actual Step shapes: client concurrency
+alone is not evidence of a GPU batch of that size. This is functional D
+coverage, not a new benchmark setting, reference or boot runner.
 
 `--observe-logits-step N` optionally observes the original head/cast operands
 after output N's model retirement using GDB on that same native-request guest.

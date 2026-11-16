@@ -861,3 +861,19 @@ fn actual_image_8b_factory_context_prefill128_decode1(){
         .spawn(||actual_image("/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin", &[128],true,true,true))
         .unwrap().join().unwrap();
 }
+
+
+/// Real 8B Image/schema/module ABI and one owner Step; device math is emulated.
+#[test]
+fn actual_image_8b_batch16_decode() {
+    std::thread::Builder::new().stack_size(16<<20)
+        .spawn(||actual_image("/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin", &[1;16],true,false,false))
+        .unwrap().join().unwrap();
+}
+
+#[test]
+fn actual_image_8b_batch16_prefill_rows128() {
+    std::thread::Builder::new().stack_size(16<<20)
+        .spawn(||actual_image("/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin", &[8;16],true,false,false))
+        .unwrap().join().unwrap();
+}

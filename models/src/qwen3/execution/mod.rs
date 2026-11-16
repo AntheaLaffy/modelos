@@ -454,7 +454,7 @@ impl<'a> Native<'a> {
             // bytes at two port exits each, so the line goes to the memory
             // ring and reaches COM1 at the request's end or failure.
             use modelos_core::log::{put, put_hex, ring};
-            let mut line = [0u8; 256];
+            let mut line = [0u8; 384];
             let mut at = 0;
             at = put(&mut line, at, if result.is_ok() {
                 b"ROLE_NATIVE_ROUND prepared serial=" } else {
@@ -462,6 +462,10 @@ impl<'a> Native<'a> {
             at = put_hex(&mut line, at, serial);
             at = put(&mut line, at, b" phase=");
             at = put_hex(&mut line, at, phase as u64);
+            at = put(&mut line, at, b" requests=");
+            at = put_hex(&mut line, at, batch.len() as u64);
+            at = put(&mut line, at, b" logical_rows=");
+            at = put_hex(&mut line, at, batch.iter().fold(0u64, |n,w| n.saturating_add(w.count as u64)));
             if let Some(info) = self.info() {
                 at = put(&mut line, at, b" kernels=");
                 at = put_hex(&mut line, at, info.kernels as u64);

@@ -28,3 +28,8 @@ Dependencies are the OS Image, GPU/Program, Memory and Step traits. Run
 the canonical Cargo target. CPU fixtures emulate math/MMU/releases. Actual
 guest receipts and reference observations are in
 `docs/reports/native-request.md`; CPU checks supply no timing qualification.
+
+The existing deferred prepare record includes `requests` and `logical_rows`
+after owner normalization. These describe the actual Work slice compiled into
+that Step, independently of host client concurrency or padded kernel tiles.
+They are observations, never admission or completion gates.

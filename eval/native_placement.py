@@ -20,7 +20,7 @@ def run(vm, job, config, before, deadline):
     # response. This is a raw-record move, with no copy or overwritten record.
     result['before_files'] = []
     for path in sorted(job.glob('native-request*')):
-        if path.is_file():
+        if path.is_file() or path.is_dir():
             target = saved / path.name
             path.rename(target)
             result['before_files'].append(str(target))

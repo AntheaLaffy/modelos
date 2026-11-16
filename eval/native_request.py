@@ -8,6 +8,8 @@ Oracle records numerical differences.
 import http.client
 import json
 import time
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from eval.boundary import parse_stream
 from eval.gates import Oracle
@@ -28,27 +30,36 @@ def first_divergence(expected, actual):
     return dict(index=None, expected=None, actual=None, shared_prefix=short)
 
 
-def inputs(case_id=None, reference=None, catalog=()):
+def inputs(case_id=None, reference=None, catalog=(), requests=None):
     reference=Path(reference or REFERENCE).resolve()
     oracle = Oracle(reference)
-    case = oracle.cases[0] if case_id is None else next(
-        (row for row in oracle.cases if row['case_id'] == case_id), None)
-    if case is None:
-        raise ValueError('Unknown original smoke case: ' + str(case_id))
-    if len(case['input_ids']) != 128 or len(case['output_ids']) != 128:
-        raise ValueError('Original smoke case is not 128/128; no witness was submitted')
+    selected = [case_id] if isinstance(case_id, str) else case_id
+    selected = selected or [oracle.cases[0]['case_id']]
+    cases = []
+    for identity in selected:
+        case = next((row for row in oracle.cases if row['case_id'] == identity), None)
+        if case is None:
+            raise ValueError('Unknown original smoke case: ' + str(identity))
+        cases.append(case)
+    count = len(cases) if requests is None else requests
+    if type(count) is not int or count < 1:
+        raise ValueError('A request cohort needs a positive client count')
     model=oracle.provenance.get('model')
     matches=[row for row in catalog if row.get('catalog',{}).get('name')==model]
     if len(matches)!=1 or matches[0].get('comparison')!='literal bytes equal to boot tokenizer':
         raise ValueError('Reference model needs one actually admitted Native text/catalogue binding')
     key=matches[0]['catalog']['key']
     if type(key) is not int or key<=0:raise ValueError('Invalid admitted Image identity')
-    # No digest of the reference (operator quote 140): its path and its own
-    # recorded provenance identify it, and a reader checks the file directly.
-    return dict(reference=str(reference),
-                provenance=oracle.provenance, case=case, model=model,image_key=key,
-                boundary='ONE original128/128 request; the reference is a recorded number beside it, '
-                    'no gate, no performance or broader model claim')
+    # Select original case data, never generate or modify a reference/recipe.
+    # The owner decides admission and actual Step batch sizes; client count
+    # and a reference comparison are not claims about a dispatched GPU shape.
+    cohort = [cases[i % len(cases)] for i in range(count)]
+    return dict(reference=str(reference), provenance=oracle.provenance,
+                case=cohort[0], cases=cohort, request_count=count,
+                model=model, image_key=key,
+                boundary='Original cases through independent HTTP connections on the same owner; '
+                    'all requested streams complete for functional evidence; per-request reference '
+                    'differences and actual dispatched shapes are report-only, no performance claim')
 
 
 def boot_log_mtime(job):
@@ -84,8 +95,9 @@ def ready(config, log):
     return found
 
 
-def run(vm, job, config, deadline):
+def _request(vm, job, config, deadline, *, serial_job=None, barrier=None, progress=None):
     """Retain the actual request, raw dechunked SSE and the original comparison."""
+    serial_job = serial_job or job
     case = config['case']
     payload = dict(model=config['model'], input_ids=case['input_ids'], stream=True,
                    sampling_params=dict(temperature=0, max_new_tokens=len(case['output_ids']),
@@ -95,7 +107,8 @@ def run(vm, job, config, deadline):
     result = dict(pass_=False, boundary=config['boundary'], reference=config['reference'],
                   case_id=case['case_id'], request_submitted=False, complete=False)
     connection = None
-    owner_progress = None
+    owner_progress = progress
+    owns_progress = False
     raw = bytearray()
     result['connect_attempts'] = []
     try:
@@ -121,6 +134,8 @@ def run(vm, job, config, deadline):
                 connection = candidate
                 attempt.update(connected=True, ended_monotonic_ns=time.monotonic_ns())
                 result['connect_attempts'].append(attempt)
+        if barrier is not None:
+            barrier.wait(timeout=max(.001, deadline-time.monotonic()))
         # Once POST begins its outcome can be uncertain even if send raises.
         # Never retry that logical Request or misreport it as never attempted.
         result['request_submitted'] = True
@@ -131,10 +146,11 @@ def run(vm, job, config, deadline):
         result['headers_monotonic_ns'] = time.monotonic_ns()
         result['status'] = response.status
         result['headers'] = response.getheaders()
-        if config.get('observe_owner'):
+        if config.get('observe_owner') and owner_progress is None:
             try:
                 from tests.owner_progress import OwnerProgress
-                owner_progress = OwnerProgress(vm, job).start()
+                owner_progress = OwnerProgress(vm, serial_job).start()
+                owns_progress = True
                 result['owner_progress'] = str(owner_progress.path)
             except Exception as error:
                 result['owner_progress_error'] = repr(error)
@@ -157,7 +173,7 @@ def run(vm, job, config, deadline):
                 # token to another Image's activation records. Missing serial
                 # evidence changes no request/comparison/pass outcome.
                 try:
-                    serial_bytes = (job/'guest/eval-boot.log').stat().st_size
+                    serial_bytes = (serial_job/'guest/eval-boot.log').stat().st_size
                 except OSError:
                     serial_bytes = None
                 events.append(dict(host_ns=arrived - opened, received_monotonic_ns=arrived,
@@ -166,7 +182,7 @@ def run(vm, job, config, deadline):
                 if len(raw)>16<<20:
                     raise ValueError('Response exceeds the retained functional request budget')
         result['sse_events'] = events
-        result['boot_log_mtime'] = boot_log_mtime(job)
+        result['boot_log_mtime'] = boot_log_mtime(serial_job)
         output, text, counts, available = parse_stream(raw.splitlines(), 1, len(case['output_ids']), 'sglang')
         result.update(output_ids=output[0], output_text=text[0], completion_tokens=counts[0],
                       complete=available and counts[0]==len(case['output_ids']))
@@ -180,14 +196,70 @@ def run(vm, job, config, deadline):
         result['pass_'] = bool(response.status==200 and result['complete'])
     except BaseException as error:
         result['error'] = repr(error)
+        if barrier is not None and not result['request_submitted']:
+            barrier.abort()
     finally:
-        if owner_progress is not None:
+        if owns_progress:
             try:
                 owner_progress.close()
             except Exception as error:
                 result['owner_progress_error'] = repr(error)
         if connection is not None:
             connection.close()
-        result['serial_tail'] = (job/'guest/eval-boot.log').read_text(errors='replace')[-12000:]
+        result['serial_tail'] = (serial_job/'guest/eval-boot.log').read_text(errors='replace')[-12000:]
         save(job/'native-request.json', result)
+    return result
+
+
+def run(vm, job, config, deadline):
+    """One request or one connected cohort through the SAME client/parser.
+
+    Connecting precedes the common POST barrier. Each logical POST is sent at
+    most once; an uncertain client does not retry or hide the other streams.
+    Client count is not a GPU batch-size assertion. Original cases may have
+    unequal prompts/output lengths; the runtime owns chunking and row plans.
+    """
+    count = config.get('request_count', 1)
+    if count == 1:
+        return _request(vm, job, config, deadline)
+    save(job/'native-request-inputs.json', config)
+    cases = config['cases']
+    barrier = threading.Barrier(count)
+    progress = None
+    observation_error = None
+    if config.get('observe_owner'):
+        try:
+            from tests.owner_progress import OwnerProgress
+            progress = OwnerProgress(vm, job).start()
+        except Exception as error:
+            observation_error = repr(error)
+    def client(index):
+        directory = job/'native-requests'/('request-%04d' % index)
+        directory.mkdir(parents=True)
+        selected = dict(config, case=cases[index], observe_owner=False)
+        return _request(vm, directory, selected, deadline,
+                        serial_job=job, barrier=barrier, progress=progress)
+    try:
+        with ThreadPoolExecutor(max_workers=count) as clients:
+            results = list(clients.map(client, range(count)))
+    finally:
+        if progress is not None:
+            try:
+                progress.close()
+            except Exception as error:
+                observation_error = repr(error)
+    result = dict(pass_=all(row['pass_'] for row in results),
+                  complete=all(row['complete'] for row in results),
+                  status=200 if all(row.get('status') == 200 for row in results) else None,
+                  request_submitted=any(row['request_submitted'] for row in results),
+                  boundary=config['boundary'], reference=config['reference'],
+                  request_count=count, requests=results,
+                  submitted_requests=sum(row['request_submitted'] for row in results),
+                  completed_requests=sum(row['complete'] for row in results),
+                  completion_tokens=sum(row.get('completion_tokens',0) for row in results),
+                  comparisons=[dict(case_id=row['case_id'], **row.get('comparison',{})) for row in results],
+                  serial_tail=(job/'guest/eval-boot.log').read_text(errors='replace')[-12000:])
+    if observation_error is not None:
+        result['owner_progress_error'] = observation_error
+    save(job/'native-request.json', result)
     return result

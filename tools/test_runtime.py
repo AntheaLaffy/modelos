@@ -68,8 +68,9 @@ def main(argv):
                         help="For boot only: alias of --mode gpu-bootstrap")
     parser.add_argument("--native-image",dest="mode",action="store_const",const="native-image",
                         help="For boot only: alias of --mode native-image")
-    parser.add_argument("--case", dest="case_id",
-                        help="For native-request/placement: exact reference case_id")
+    parser.add_argument("--case", dest="case_id", action="append",
+                        help="For native-request/placement: original reference case_id; repeat to cycle cases across a cohort")
+    parser.add_argument("--requests", type=int, help="Native-request cohort size; defaults to one per selected original case")
     parser.add_argument("--reference",type=Path,
                         help="For native request/placement: unchanged original reference file; its model selects the admitted Image")
     parser.add_argument('--observe-logits-step',type=int,
@@ -93,10 +94,10 @@ def main(argv):
         if args.dry_run:
             from eval.boot import inputs as boot_inputs
             import json
-            print(json.dumps(boot_inputs(args.mode, case_id=args.case_id, reference=args.reference, observe_logits_step=args.observe_logits_step, observe_owner=args.observe_owner),indent=2));return 0
+            print(json.dumps(boot_inputs(args.mode, case_id=args.case_id, reference=args.reference, observe_logits_step=args.observe_logits_step, observe_owner=args.observe_owner, requests=args.requests),indent=2));return 0
         from eval.job import submit
         return submit(args.output or Path("auto"), "boot", args.wait,
-                      build_dir=args.build, mode=args.mode, case_id=args.case_id, reference=args.reference, observe_logits_step=args.observe_logits_step, observe_owner=args.observe_owner)
+                      build_dir=args.build, mode=args.mode, case_id=args.case_id, reference=args.reference, observe_logits_step=args.observe_logits_step, observe_owner=args.observe_owner, requests=args.requests)
 
     if args.mode!="control":parser.error("--mode selects a functional boot diagnostic; other suites have their own")
     if args.dry_run:parser.error("--dry-run here describes the focused boot diagnostic; bench run has its own dry-run")
