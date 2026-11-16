@@ -43,3 +43,8 @@ using the artifact's DWARF and actual Mapping/root. Its snapshot decoder in
 `support/gpu_observation.py` creates no runtime mapping or device program.
 Run its scoped CPU checks with `python3 -m unittest tests.test_gpu_observation`;
 those checks do not qualify GPU arithmetic or physical page-table access.
+
+The optional logits debugger reads the one native Qwen round record and its
+retained workspace through actual artifact DWARF. Host factory inspection
+checks this view after prefill/decode retirement; it is separate from reading
+real GPU operands and does not qualify new numerical values.

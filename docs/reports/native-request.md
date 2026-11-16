@@ -450,3 +450,10 @@ existing generic original-worker reference tool remain. Ten affected producer,
 writer and job-port CPU cases pass; the selected bootstrap and both real model
 directories re-encode without writing another Image. Original captures,
 reference files and historical result directories are untouched.
+
+
+The optional debugger follows the single native round's original logits
+operands after the paged type deletion. Host DWARF inspection reaches both
+original prefill/decode retirements and the same retained Mapping/Object;
+four decoder tests pass. This is one host inspection of an existing fixture,
+not another physical logits observation or another GPU inference count.

@@ -14,16 +14,16 @@ import gdb
 def locate(native):
     """Read fields through this artifact's DWARF, without executing a method."""
     compiler=native['compiler']
-    automatic=compiler['automatic']['Some']['__0']['Paged']['__0']
-    greedy=automatic['greedy'].dereference()['Some']['__0']
+    automatic=compiler['automatic']['Some']['__0']
+    forward=automatic['forward'].dereference()['Some']['__0']['config']
     mapping=automatic['workspace']['mapping'].dereference()
     identity=mapping['id']
     return dict(mapping=dict(va=int(mapping['va']),bytes=int(mapping['bytes']),
         granule=int(mapping['granule']),root_tier=int(mapping['root']['tier']),
         root_address=int(mapping['root']['address'])),
         object={k:int(identity[k]) for k in ('namespace','slot','generation')},
-        channel=int(native['queue_id']),vocabulary=int(greedy['dimensions']['vocabulary']),
-        logits_address=int(greedy['logits_f32']),head_address=int(greedy['logits_bf16']),
+        channel=int(native['queue_id']),vocabulary=int(forward['vocab_size']),
+        logits_address=int(forward['logits_f32']),head_address=int(forward['logits']),
         readback_cpu=int(compiler['readback']['cpu']['data_ptr']))
 
 
