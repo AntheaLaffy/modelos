@@ -15,7 +15,7 @@ use modelos_core::{gpu::{
         execution::Flight,
         page_tables::Mapping,
         program::{StagingLayout, Storage},
-    },image::{modules::Registry, Header, NativeBinding, NativeDirectory},memory::state::kv::ReservationSource,ActivationStep,Error,Result};
+    },image::{modules::Registry, Header, NativeBinding, NativeDirectory},memory::state::kv::ReservationSource,ActivationState,ActivationStep,Error,Result};
 use core::{alloc::Layout, cell::UnsafeCell};
 
 /// Qwen's checked tensor view for typed Program producers. The factory retains
@@ -320,6 +320,10 @@ impl<'a> Binding<'a> {
 /// implemented yet, so they refuse rather than invent values.
 pub struct FlashContext<'a> {
     pub model: flash::Model<'a>,
+    /// The runtime this context hands the OS at activation. It lives in the
+    /// same charged frame as the model, so one parse of the Image serves
+    /// both, and the OS handle never points at storage this context loses.
+    slot: UnsafeCell<Option<flash::runtime::FlashSlot<'a>>>,
 }
 impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
     fn facts(&self) -> Header {
@@ -452,15 +456,18 @@ impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
         Err(Error::Invalid)
     }
     unsafe fn retire(&self) {}
+    /// The graph device is the one the activation already took: same channel,
+    /// same queue, same flights. Flash's programs are the Image's own, so no
+    /// operand view beyond the channel and its flights is bound here.
     unsafe fn bind_execution(
         &'a self,
-        _: &dyn ActivationStep,
+        activation: &dyn ActivationStep,
         channel: Channel<'a>,
-        _: u32,
-        _: &'a mut [Flight],
-        _: Registry<'a>,
-        _: Storage<'a>,
-        _: &'a [&'a Mapping],
+        queue_id: u32,
+        flights: &'a mut [Flight],
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        mappings: &'a [&'a Mapping],
         _: MappedRange<'a>,
         _: u32,
         _: u32,
@@ -468,10 +475,61 @@ impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
         modelos_core::model::runtime::Binding<'a>,
         modelos_core::model::activation::BindFailure<'a>,
     > {
-        Err(modelos_core::model::activation::BindFailure::Channel(
-            Error::Invalid,
-            channel,
-        ))
+        use modelos_core::model::activation::BindFailure;
+        let admitted = (|| {
+            if queue_id > i32::MAX as u32
+                || channel.engine() != modelos_core::gpu::channel::Engine::Compute
+                || activation.activation_id() == 0
+                || !activation.activation_batch_empty()
+                || activation.activation_state() != ActivationState::Complete
+            {
+                return Err(Error::State);
+            }
+            storage.validate().map_err(|_| Error::Invalid)?;
+            self.validate_registry(registry)
+                .map_err(|_| Error::Invalid)?;
+            // Every mapping the admitted registry names must be a mapping the
+            // activation retained, exactly as the native path checks. The
+            // Image's own banks are the registry's entries; `flash::Model`
+            // adds no mapping of its own beyond them.
+            let _ = mappings;
+            for required in registry
+                .entries
+                .iter()
+                .map(|e| e.code())
+                .chain(registry.functions.iter().map(|f| f.code()))
+            {
+                if !mappings.iter().any(|m| core::ptr::eq(*m, required)) {
+                    return Err(Error::Invalid);
+                }
+            }
+            Ok(())
+        })();
+        if let Err(error) = admitted {
+            return Err(BindFailure::Channel(error, channel));
+        }
+        // A second bind without a detach is a state error, and the channel
+        // goes back untouched because no device has been built from it yet.
+        let slot: &'a mut Option<flash::runtime::FlashSlot<'a>> = &mut *self.slot.get();
+        if slot.is_some() {
+            return Err(BindFailure::Channel(Error::State, channel));
+        }
+        let device = match modelos_core::gpu::execution::GpuDevice::new(channel, &[], flights) {
+            Ok(device) => device,
+            Err((error, channel)) => return Err(BindFailure::Channel(error, channel)),
+        };
+        *slot = Some(flash::runtime::FlashSlot::new(
+            activation.activation_id(),
+            &self.model,
+            device,
+        ));
+        // The activation id was checked nonzero above, so the binding
+        // constructor cannot refuse.
+        Ok(slot
+            .as_mut()
+            .expect("a just-bound Flash slot")
+            .binding()
+            .expect("a nonzero activation id"))
     }
 }
 
@@ -509,6 +567,7 @@ impl modelos_core::model::activation::Factory for Models {
         let context = storage.as_mut_ptr().cast::<FlashContext<'a>>();
         context.write(FlashContext {
             model: flash::Model::parse(directory.input()).map_err(|_| Error::Invalid)?,
+            slot: UnsafeCell::new(None),
         });
         Ok(&*context)
     }

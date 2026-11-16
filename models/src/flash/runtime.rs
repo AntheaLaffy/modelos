@@ -35,7 +35,9 @@ pub const MAX_PROMPT: usize = 4096;
 /// Flash's model-owned runtime, retained in the charged argument frame.
 pub struct FlashSlot<'a> {
     activation_id: u64,
-    model: Option<Model<'a>>,
+    /// The context's own parsed model, borrowed: one parse of the Image
+    /// serves both the activation port and this runtime.
+    model: Option<&'a Model<'a>>,
     /// The device this round submits to. A graph Image carries its own
     /// program banks but no channel; the owner binds one at activation, so
     /// this is `None` until then and `device_mut` says so.
@@ -68,7 +70,20 @@ pub const MAX_REQUESTS: usize = 8;
 impl<'a> FlashSlot<'a> {
     /// A slot for the model an admitted context parsed. No device is bound
     /// and nothing is published; `load` is the first thing that can refuse.
-    pub fn new(activation_id: u64, model: Model<'a>) -> Self {
+    pub fn new(activation_id: u64, model: &'a Model<'a>, device: GpuDevice<'a, 'a>) -> Self {
+        Self {
+            activation_id,
+            model: Some(model),
+            device: Some(device),
+            requests: [const { None }; MAX_REQUESTS],
+            prepared: None,
+            serial: 0,
+        }
+    }
+    /// A slot with no device: the state a context holds before activation
+    /// binds one, and the state a caller can drive requests through without a
+    /// GPU. Only `device_mut` distinguishes it.
+    pub fn device_less(activation_id: u64, model: &'a Model<'a>) -> Self {
         Self {
             activation_id,
             model: Some(model),
@@ -78,8 +93,13 @@ impl<'a> FlashSlot<'a> {
             serial: 0,
         }
     }
-    fn model(&self) -> &Model<'a> {
-        self.model.as_ref().expect("a loaded Flash slot")
+    /// The OS handle over this slot. Refuses a slot with no activation, which
+    /// is the one state `Binding::after_retention` cannot express.
+    pub fn binding(&'a mut self) -> Result<runtime::Binding<'a>> {
+        runtime::Binding::after_retention(self)
+    }
+    fn model(&self) -> &'a Model<'a> {
+        *self.model.as_ref().expect("a loaded Flash slot")
     }
     fn slot(&self, work: Work) -> Result<usize> {
         self.requests

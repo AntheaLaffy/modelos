@@ -56,9 +56,8 @@ fn work(handle: u32, request: u32) -> Work {
 }
 
 fn slot() -> FlashSlot<'static> {
-    // The slot's model is only read for the Live port's token bound; a slot
-    // built without one still exercises request retention, which is the part
-    // that does not touch the Image.
+    // No Image and no device: request retention and the round's publication
+    // are the parts that touch neither.
     FlashSlot {
         activation_id: 6,
         model: None,
@@ -275,7 +274,7 @@ fn the_slots_image_is_the_one_the_model_parsed() {
     )
     .expect("the declared envelope");
     let image = Image::graph(&facts, bounds.weights_device).expect("a graph Image identity");
-    let mut slot = FlashSlot::new(6, model);
+    let mut slot = FlashSlot::device_less(6, &model);
     slot.validate_image(&image).expect("the Image the model parsed is its own");
     // `Identity` is placement-blind: it carries the Image's layout words, not
     // where its weights were placed, so a second placement has the same
