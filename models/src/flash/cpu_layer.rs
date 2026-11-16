@@ -151,25 +151,55 @@ impl<'a> Layer<'a> {
     /// Tables must have been prepared before publication. This bounded owner
     /// form drains each accepted ticket before advancing; it makes no timing
     /// or overlap claim, and computes no kernel on the owner core.
+    /// Every CPU pair on the worker cores, kept in flight: post while a ring
+    /// has capacity, drain one completion when none does.
+    ///
+    /// One pair per core at a time is the ring depth, so this is as wide as
+    /// the cores the caller provisioned and no wider. Each completion is
+    /// checked against the ticket it belongs to, so a ring that reports
+    /// another pair's work is a stale completion rather than a silent pass.
     pub fn run_workers(&self, devices: &mut [modelos_core::engine::worker::CpuDevice<'_, 1>]) -> Result<()> {
         use modelos_core::engine::worker::CpuPool;
         use modelos_core::step::{Device, Posted, Ticket};
         let mut port = CpuPool::new(devices)?;
-        for index in 0..self.pairs() {
-            let Some(route) = self.route(index)? else { continue; };
-            let ticket = Ticket { step: 1, op: 0 };
-            match port.post(ticket, &route.op(), &[])? {
-                Posted::Accepted => {},
-                Posted::Busy => return Err(Error::State),
+        let mut next = 0usize;
+        let mut outstanding = 0usize;
+        while next < self.pairs() || outstanding != 0 {
+            // Fill: each accepted post is one pair in flight on some ring.
+            let mut posted = false;
+            while next < self.pairs() {
+                let Some(route) = self.route(next)? else {
+                    next += 1;
+                    continue;
+                };
+                let ticket = Ticket { step: 1, op: 0 };
+                match port.post(ticket, &route.op(), &[])? {
+                    Posted::Accepted => {
+                        next += 1;
+                        outstanding += 1;
+                        posted = true;
+                    }
+                    Posted::Busy => break,
+                }
             }
-            loop {
-                if let Some(completed) = port.poll()? {
-                    if completed.ticket != ticket { return Err(Error::Stale); }
-                    completed.result?;
+            if outstanding == 0 {
+                if !posted && next >= self.pairs() {
                     break;
                 }
-                core::hint::spin_loop();
+                continue;
             }
+            // Drain one, then try to refill the ring it freed.
+            let completed = loop {
+                if let Some(completed) = port.poll()? {
+                    break completed;
+                }
+                core::hint::spin_loop();
+            };
+            if completed.ticket != (Ticket { step: 1, op: 0 }) {
+                return Err(Error::Stale);
+            }
+            completed.result?;
+            outstanding -= 1;
         }
         Ok(())
     }
@@ -313,6 +343,68 @@ mod tests {
         assert_eq!(record.calls, [(0, 0), (1, 1), (0, 1)]);
         assert_eq!(saved, [(0, 0, 2, 0.75), (1, 0, 0, 0.4), (1, 1, 2, 0.6)]);
         assert!(layer.route(4).is_err());
+    }
+    #[test]
+    fn two_workers_hold_two_pairs_at_once() {
+        // Two CPU pairs and two rings: the pool must keep both in flight, so
+        // both are accepted before either worker has run. Posting one pair
+        // and waiting for it would accept only the first.
+        let placement = [Placement::Cpu, Placement::Cpu];
+        let bindings = [
+            Binding {
+                expert: 0,
+                argument: 0,
+            },
+            Binding {
+                expert: 1,
+                argument: 1,
+            },
+        ];
+        let ids = [0, 1];
+        let weights = [1.0, 1.0];
+        let layer = Layer::new(1, 2, &ids, &weights, &placement, &bindings).unwrap();
+        assert_eq!(layer.pairs(), 2);
+        let mut first = CpuQueue::<1>::new();
+        let mut second = CpuQueue::<1>::new();
+        let (a_device, mut a_worker) = first.split().unwrap();
+        let (b_device, mut b_worker) = second.split().unwrap();
+        let mut devices = [a_device, b_device];
+        let mut port = modelos_core::engine::worker::CpuPool::new(&mut devices).unwrap();
+        use modelos_core::step::Device;
+        let first_route = layer.route(0).unwrap().unwrap();
+        let second_route = layer.route(1).unwrap().unwrap();
+        let ticket = Ticket { step: 1, op: 0 };
+        assert_eq!(
+            port.post(ticket, &first_route.op(), &[]).unwrap(),
+            Posted::Accepted
+        );
+        // The second pair goes to the other ring while the first is still
+        // posted: this is what makes the cores work at once, and a third
+        // post finds both occupied.
+        assert_eq!(
+            port.post(ticket, &second_route.op(), &[]).unwrap(),
+            Posted::Accepted
+        );
+        assert_eq!(
+            port.post(ticket, &first_route.op(), &[]).unwrap(),
+            Posted::Busy
+        );
+        // Each ring holds one pair, so both run and both complete.
+        let mut a = Recorder {
+            calls: std::vec::Vec::new(),
+        };
+        let mut b = Recorder {
+            calls: std::vec::Vec::new(),
+        };
+        assert!(a_worker.run_one(&mut a));
+        assert!(b_worker.run_one(&mut b));
+        assert_eq!(a.calls.len() + b.calls.len(), 2, "one pair on each core");
+        let mut done = 0;
+        while done != 2 {
+            let completed = port.poll().unwrap().expect("a posted pair completes");
+            completed.result.unwrap();
+            done += 1;
+        }
     }
     #[test]
     fn missing_or_aliased_cpu_bindings_are_refused_before_post() {
