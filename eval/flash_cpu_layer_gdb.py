@@ -107,7 +107,8 @@ def check(directory):
         gdb.execute('set scheduler-locking off')
         for core, role in enumerate(roles, 1):
             assert method('assignment_publish', [role, core], 'unsigned char') == 255
-        assert method('wake_workers', [], 'unsigned char') == 255
+        # The actual resources::Result<()> wake ABI returns Ok=0 (not engine Error's255).
+        assert method('wake_workers', [], 'unsigned char') == 0
         status = method('layer_workers', [address('layer'), address('devices'), count], 'unsigned char')
         # Retain all registrations on error/uncertainty; the framework tears down
         # this guest rather than reusing objects whose completion is unknown.
