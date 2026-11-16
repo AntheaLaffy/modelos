@@ -95,6 +95,16 @@ def ready(config, log):
     return found
 
 
+def _stream_observation(result, raw, case, reference):
+    """Record any received prefix, including a stream interrupted by timeout."""
+    output, text, counts, available = parse_stream(raw.splitlines(), 1, len(case['output_ids']), 'sglang')
+    result.update(output_ids=output[0], output_text=text[0], completion_tokens=counts[0])
+    result['comparison'] = Oracle(reference).check(
+        case['output_ids'], case['output_text'], output[0], text[0])
+    result['comparison']['first_divergence'] = first_divergence(case['output_ids'], output[0])
+    return available and counts[0] == len(case['output_ids'])
+
+
 def _request(vm, job, config, deadline, *, serial_job=None, barrier=None, progress=None):
     """Retain the actual request, raw dechunked SSE and the original comparison."""
     serial_job = serial_job or job
@@ -110,6 +120,7 @@ def _request(vm, job, config, deadline, *, serial_job=None, barrier=None, progre
     owner_progress = progress
     owns_progress = False
     raw = bytearray()
+    events = []
     result['connect_attempts'] = []
     try:
         # Establish TCP before handing http.client any POST bytes. A busy boot
@@ -158,7 +169,6 @@ def _request(vm, job, config, deadline, *, serial_job=None, barrier=None, progre
         # own start: raw data, no timing claim (the guest's clock and this
         # one are different clocks, and the numbers are kept so a reader can
         # see order and gaps without trusting either).
-        events = []
         opened = time.monotonic_ns()
         with (job/'native-request.sse').open('wb') as evidence:
             while True:
@@ -183,22 +193,22 @@ def _request(vm, job, config, deadline, *, serial_job=None, barrier=None, progre
                     raise ValueError('Response exceeds the retained functional request budget')
         result['sse_events'] = events
         result['boot_log_mtime'] = boot_log_mtime(serial_job)
-        output, text, counts, available = parse_stream(raw.splitlines(), 1, len(case['output_ids']), 'sglang')
-        result.update(output_ids=output[0], output_text=text[0], completion_tokens=counts[0],
-                      complete=available and counts[0]==len(case['output_ids']))
-        result['comparison'] = Oracle(config['reference']).check(
-            case['output_ids'], case['output_text'], output[0], text[0])
-        # The reference is a number beside the run, never a gate (operator
-        # quote 157; design: "it blocks nothing"). A job passes when the
-        # request completes; how far its tokens agree is recorded next to it.
-        result['comparison']['first_divergence'] = first_divergence(
-            case['output_ids'], output[0])
+        result['complete'] = _stream_observation(result, raw, case, config['reference'])
+        # Reference observations never decide functional completion.
         result['pass_'] = bool(response.status==200 and result['complete'])
     except BaseException as error:
         result['error'] = repr(error)
+        if raw:
+            try:
+                # Keep the received prefix but retain the original failure and
+                # incomplete state; receiving data does not finish a stream.
+                _stream_observation(result, raw, case, config['reference'])
+            except Exception as observation_error:
+                result['stream_observation_error'] = repr(observation_error)
         if barrier is not None and not result['request_submitted']:
             barrier.abort()
     finally:
+        result['sse_events'] = events
         if owns_progress:
             try:
                 owner_progress.close()

@@ -87,6 +87,21 @@ class RequestConnection(unittest.TestCase):
         connected.getresponse.assert_not_called()
         self.assertEqual(len(result['connect_attempts']),1)
 
+    def test_timeout_retains_received_tokens_and_times_without_completion(self):
+        connected=self.connection()
+        response=connected.getresponse.return_value
+        raw=b'data: '+json.dumps(dict(text='partial',output_ids=[5005],
+            meta_info=dict(completion_tokens=1))).encode()+b'\n'
+        response.readline.side_effect=[raw,b'\n',TimeoutError('original deadline')]
+        result=self.run_client([connected])
+        self.assertFalse(result['pass_']);self.assertFalse(result['complete'])
+        self.assertIn('TimeoutError',result['error'])
+        self.assertEqual(result['output_ids'],[5005]);self.assertEqual(result['completion_tokens'],1)
+        self.assertEqual(result['output_text'],'partial')
+        self.assertEqual(len(result['sse_events']),2)
+        self.assertEqual(result['sse_events'][0]['kind'],'event')
+        connected.request.assert_called_once()
+
     def test_connect_failures_use_the_existing_deadline(self):
         refused=self.connection();refused.connect.side_effect=OSError(113,'No route to host')
         result=self.run_client([refused],clock=[0,2])

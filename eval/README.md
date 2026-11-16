@@ -49,3 +49,7 @@ and the job directory under `/workspaces/modelos/jobs`.
 
 `eval/` is exercised by the guest suites (`./modelos bench run --dry` first)
 and by the harness tests under `tests/test_*.py`.
+
+Native request timeouts retain received token prefixes and SSE arrival records
+in each child result. A partial prefix keeps the request incomplete and the
+original transport error; it is never promoted to a completed inference.
