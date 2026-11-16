@@ -75,6 +75,11 @@ pub fn init(part: &[u8], slots: usize, binding: usize, name: &[u8]) -> Result<()
     unsafe {
         crate::platform::tls::initialize()?;
     }
+    // The coordinator measured the same bytes parsing in 0.18 s on one host
+    // core; the guest is ~250x that, so every boot reports its own parse
+    // time, its heap traffic and the heap it grew.
+    let started = unsafe { crate::platform::envelope::role_now_ns() };
+    let before = heap::counts();
     let status = unsafe {
         mos_text_init(
             part.as_ptr(),
@@ -85,6 +90,27 @@ pub fn init(part: &[u8], slots: usize, binding: usize, name: &[u8]) -> Result<()
             name.len(),
         )
     };
+    {
+        let (allocations, releases) = heap::counts();
+        let (retained, free) = heap::stats();
+        use crate::platform::envelope::{role_hex, write_str};
+        let elapsed = unsafe { crate::platform::envelope::role_now_ns() }.saturating_sub(started);
+        unsafe {
+        write_str(c"ROLE_TEXT_INIT elapsed_ns=".as_ptr().cast());
+        role_hex(elapsed);
+        write_str(c" bytes=".as_ptr().cast());
+        role_hex(part.len() as u64);
+        write_str(c" allocations=".as_ptr().cast());
+        role_hex(allocations.wrapping_sub(before.0));
+        write_str(c" releases=".as_ptr().cast());
+        role_hex(releases.wrapping_sub(before.1));
+        write_str(c" heap_retained=".as_ptr().cast());
+        role_hex(retained as u64);
+        write_str(c" heap_free=".as_ptr().cast());
+        role_hex(free as u64);
+        write_str(c"\n".as_ptr().cast());
+        }
+    }
     if status == 0 {
         Ok(())
     } else {
@@ -173,6 +199,12 @@ mod heap {
     static mut ARENA: Arena = Arena::new();
     static mut CHUNKS: *mut Chunk = core::ptr::null_mut();
     static mut NEXT_BYTES: usize = 0;
+    /// Allocations and release calls since entry. A parse that is slow
+    /// because it allocates a lot looks exactly like one that is slow in
+    /// arithmetic; the counts separate them, and `ROLE_TEXT_INIT` prints
+    /// them beside the elapsed time.
+    static mut ALLOCATIONS: u64 = 0;
+    static mut RELEASES: u64 = 0;
     fn header() -> usize {
         (size_of::<Chunk>() + 15) & !15
     }
@@ -223,8 +255,12 @@ mod heap {
         }
         Ok(())
     }
+    pub(super) fn counts() -> (u64, u64) {
+        unsafe { (ALLOCATIONS, RELEASES) }
+    }
     pub(super) fn allocate(layout: Layout) -> *mut u8 {
         unsafe {
+            ALLOCATIONS += 1;
             let first = (&mut *core::ptr::addr_of_mut!(ARENA)).allocate(layout);
             if !first.is_null() {
                 return first;
@@ -261,6 +297,7 @@ mod heap {
     }
     pub(super) fn release(pointer: *mut u8) {
         unsafe {
+            RELEASES += 1;
             (&mut *core::ptr::addr_of_mut!(ARENA)).release(pointer);
         }
     }
