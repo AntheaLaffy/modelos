@@ -741,3 +741,27 @@ and fences in those CPU fixtures are emulated. Physical first use of stable
 metadata plus reuse is pending; the earlier resident-root jobs do not qualify
 this changed compiler. Causal inputs remain coherent RAM and descriptor
 upload/final readback still occur each Step.
+
+
+Stable metadata and encoding reuse, physical continuation
+
+`decode-encoding-function-r1` completes both original requests on the same
+c00c9722 artifact with recorded disk extents working changes. 0.6B remains
+128/128 IDs/text exact. 8B remains14/128 with prefix11, reference66051 versus
+observed74300; the same-chunk vLLM self comparison is117/128. Both functional
+jobs pass independently of the comparison. The first prefill records one
+root/two copies. Both serial logs cut off in the next prepared line, before
+the first eligible reuse record; no physical reuse hit is observed or inferred
+from that absence. CPU owner tests separately cover the matching branch.
+
+First SSE:2.479216ms/16.172055ms; median event interval:2.721209ms/11.468729ms.
+The maxima are6.130154ms at interval0 and267.478371ms at interval31. The latter
+is inside the stream, not its terminal interval; no cause is assigned from
+these arrival records. These are observations including concurrent activation,
+not a clean performance comparison. RSS peaks34471804928/34470797312 bytes
+retain the original budgets, kernel_memory_limit=false. Raw worker/request/
+SSE/serial/memory evidence stays in the two decode-encoding job directories.
+
+Totals:49 starts,45 control HTTP200s,27 completion whole-job passes,sixteen
+exact0.6B executions across two cases,eight completed8B (one exact,seven
+nonexact). No native step11 logits observation or CPU case is added here.
