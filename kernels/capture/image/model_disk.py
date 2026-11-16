@@ -94,13 +94,28 @@ def source_input(data_report, native_catalog, programs, initializer, output):
 
 
 def tokenizer_input(row):
-    """The selected Image names its codec, explicitly or via its checkpoint."""
+    """The selected Image names its codec, explicitly or via its checkpoint.
+
+    An Image's manifest records where its checkpoint was WHEN IT WAS
+    PRODUCED, and the asset is immutable, so that path is provenance and
+    may have moved since. The tokenizer is therefore taken from the
+    checkpoint's directory name under the configured model root, and the
+    manifest's own path is the fallback for a producer that wrote one
+    outside it.
+    """
     model,manifest=row['model'],row['manifest']
     name=model.get('tokenizer')
     if name is None:
         checkpoint=manifest.get('checkpoint',{}).get('path')
         if not checkpoint:raise ValueError('Native Image needs an explicit checkpoint tokenizer')
-        name=Path(checkpoint).parent/'tokenizer.json'
+        recorded=Path(checkpoint)
+        try:
+            from tools.paths import paths
+            name=paths['models']/recorded.parent.name/'tokenizer.json'
+        except Exception:
+            name=None
+        if name is None or not name.is_file():
+            name=recorded.parent/'tokenizer.json'
     return Path(name).resolve()
 
 
