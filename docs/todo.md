@@ -10,6 +10,30 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## Where the speed is short (15:10 UTC on 11-16, quote 328)
+The operator: "我们现在的速度哪里差?"
+
+These figures come from the job records, one 128/128 request each. They are diagnostic and make no performance claim. Baselines are from `docs/osdi/single-model-floor.md` and `docs/design.md`.
+
+| What | Now (Rust) | Baseline | Gap |
+|---|---|---|---|
+| Disk read in the guest | about 0.13 GB/s | host 9.3 GB/s, drive rated 14.5 | about 70 times |
+| Cold start, QEMU to first token | 0.6B 47.4 to 47.8 s; 8B 59.2 s | C system 6.83 s (paper 7.00); SGLang 58.67 s | 7 times the C system |
+| 0.6B time per token | median 2.72 ms (`decode-encoding-06b-r1`) | SGLang step 1.274 ms; C system 1.280 ms; read floor about 0.70 ms | 2.1 times |
+| 8B time per token | median 11.5 to 12.0 ms; mean 13.4 to 13.9 ms (`decode-encoding-8b-r1`, `resident-root-8b-r1`) | SGLang 9.84 ms; vLLM 10.11 ms | 1.17 to 1.22 times at the median |
+| 8B first token | 17.8 ms | SGLang 17.3 ms; vLLM 17.8 ms | level |
+| Reactivation from RAM | 0.69 s | C system 0.30 s; vLLM sleep 1.57 s | 2.3 times the C system |
+| Flash | no GPU run yet | Strata (C-tree ratios 0.27x first token, 0.65x four-client throughput) | open |
+
+1. **The 8B stall** (`codex`, now).
+   - Both 8B jobs stop once inside the guest, after token 32 to 34, for 264.7 and 267.5 ms. The guest's own clock shows the same gap.
+   - Every other gap is about 12 ms.
+   - Find what the owner does there, and remove it from the request's path.
+2. **The 0.6B step** (`codex`, A and the Program builder).
+   - Each step still uploads descriptors and reads back at its end (the codex coordination report of 13:49).
+   - The C system went from 2.849 to 1.280 ms by moving these into VRAM and by one root submission with no wait for idle.
+   - The split between GPU time and host waiting needs the device clock (cleanup item 14).
+
 ## Disks at the PCIe 5.0 x4 line (14:36 UTC on 11-16, quotes 325 and 327)
 The operator: "我们所有模型都必须是本地 nvme? ofload 也是 nvme offload 包括前缀缓存?" and "带宽应该是 pcie5 x 4 的速度? 我们应该能打满? 你看看理论上来说加载只需要多少时间? 我们应该能基本上接近理论上线. 包括 kvcahe prefix cache 也是".
 
