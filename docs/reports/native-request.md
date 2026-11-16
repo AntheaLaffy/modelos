@@ -1246,3 +1246,35 @@ freestanding role target passes in 2.50 seconds. Guest counters remain at
 61 starts / 57 control HTTP 200 / 34 completion whole-job passes until a new
 physical receipt. A canonical build and the new original-length 128-client
 pressure scope follow; the healthy short-shape cohort is not repeated.
+
+
+`d-admission-06b128-r1` completes all 128 original 0.6B Requests, 64 of each
+unchanged 128/128 case, with 128 HTTP 200 streams and 16384 output tokens.
+The actual canonical artifact is `e36c6798` plus recorded boot-stage working
+changes. The largest retained matching prepared/fenced GPU width remains 32:
+32768 tokens of full-cohort reservations pass through the original 8192-token
+pool in waves. This is physical admission backpressure and KV reuse, not a
+physically expanded pool or GPU B128 dispatch. No POST is resubmitted.
+
+All 64 Case4 streams match the original B1 reference IDs and text exactly.
+Of the 64 Case5 streams, 62 differ at 47 token positions with first divergence
+at index 81 (reference 323, actual 892), and two differ at 121 positions with
+first divergence at index 2 (3210 versus 3019). These are observations against
+the original B1 reference, without a same-chunk/batch control or a comparison
+gate. Case4's reference repeats one token. No numerical parity or performance
+claim follows for the varied case. Original budgets remain 36,507,222,016 bytes
+overall and 8,589,934,592 bytes host; sampled peak tree RSS is 34,484,191,232
+bytes, without a kernel memory-limit claim. Raw child receipts, SSE and boot
+records remain under the same job.
+
+Counters are 62 real guest starts, 58 control HTTP 200 responses and 35
+completion-qualified whole-job passes. This adds 128 completed original
+0.6B Requests and 64 exact original executions, bringing the exact count to
+82 over the same two cases. The separate completed functional 0.6B count
+stays 128; completed 8B stays 40. Next is a physically budgeted KV capacity
+above one sequence. Reserving the Image's entire maximum at first activation
+would consume about 16.9 GB for 0.6B KV and starve later model activation on
+the 32 GiB GPU; removing the single-sequence clamp alone is not such a policy.
+Growth needs owner-controlled mapping retirement and publication. The GPU
+mapping layer therefore hands Unmap Ops to its caller's Step before that
+capacity change, as required by cleanup item 6.
