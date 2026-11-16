@@ -7,6 +7,11 @@ the real Channel. Its runtime is retained in the same Image-owned frame.
 `RuntimeSlot` implements the OS model runtime port. `NativeRounds` serializes
 live immutable Work, consumed-input Version and actual KV assignments for
 both 0.6B and 8B. One forward/compiler serves explicit and automatic rounds.
+NativeAcceptance retains a separate VRAM command Object and its coherent
+source in the same Memory/Space owner. The Program's CAB5 prefix copies the
+used CB0/QMD bytes and acquires its device release before compute; there is
+one host submission and the original final fence. Preparation still rebuilds
+the plan each round; this is not a persistent-plan or timing qualification.
 The existing Step/GpuDevice posts; whole-Step drainage precedes canonical
 Commit and readback. Cancellation drains without publishing state.
 

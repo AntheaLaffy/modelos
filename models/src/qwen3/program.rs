@@ -70,6 +70,11 @@ impl<'a, 'image> Compiled<'a, 'image> {
             None
         }
     }
+    /// Used descriptor bytes transferred from the retained CPU source by this
+    /// same Program; zero when descriptors already have coherent CPU aliases.
+    pub fn descriptor_upload_bytes(&self) -> usize {
+        if self.storage.descriptor_source.is_some() { self.used } else { 0 }
+    }
     pub fn descriptor_bytes(&self) -> &[u8] {
         &self.storage.descriptor_bytes[..self.used]
     }
@@ -135,6 +140,7 @@ impl<'a, 'image> Compiled<'a, 'image> {
             self.storage.signal.mapping(),
         ]
         .into_iter()
+        .chain(self.storage.descriptor_source.map(|source| source.mapping()))
         .chain(self.registry.entries.iter().map(|entry| entry.code()))
         .chain(self.registry.functions.iter().map(|function| function.code()))
         .chain(self.operands.iter().copied())

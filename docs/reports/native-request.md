@@ -622,3 +622,26 @@ kernel_memory_limit=false. Raw done/request/SSE/serial/owner/memory records
 remain in the job. No bootstrap refusal was observed. The earlier generic
 refusal retains its unknown cause; this successful ordering correction does
 not retrospectively supply its missing mechanism detail.
+
+
+Resident launch metadata implementation (physical first use pending)
+
+NativeAcceptance now charges a separate VRAM descriptor Object in the original
+Memory/Space owner. The original coherent source, push/signal and all actual
+Mapping identities stay retained. The same Program copies its used CB0/QMD
+bytes with CAB5, acquires that release on-device, then executes the original
+compute roots; the final Step fence alone authorizes readback, Commit or reuse.
+No extra host submission, allocator, kernel or device loop was added.
+Per-round compilation still happens; persistent plans and removing the late
+sampler-counter split are separate work. Coherent Flash bindings stay on their
+original path; their distinct-source admission is explicitly unimplemented.
+
+Five GPU rendezvous/Mapping CPU cases and eight actual0.6B/8B Image compiler/
+owner cases pass, with simulated releases rather than arithmetic. The actual
+freestanding role check passes. The attempted Flash program test stops earlier
+at its Graph load destination offset assertion (2097152 versus0), before the
+Sequence compiler; it is retained and reported, not counted as a pass or fixed
+in this Qwen change. The first new encoder test had an incorrect expected
+window-packet slice; the corrected test verifies the actual14-word packet.
+An initial role invocation omitted RUSTC_BOOTSTRAP; the corrected original
+freestanding command succeeds. Raw failures remain. No new guest is claimed.

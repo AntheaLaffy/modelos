@@ -542,6 +542,9 @@ impl<'image> Model<'image> {
         }
 
         storage.validate()?;
+        // These bindings currently retain coherent staging only. A descriptor
+        // source needs to enter every operand/exchange exclusion first.
+        if storage.descriptor_source.is_some() { return Err(gpu::Error::Unsupported); }
         let mut sequence = Sequence::new(
             storage.descriptor_bytes,
             storage.descriptors.address(),

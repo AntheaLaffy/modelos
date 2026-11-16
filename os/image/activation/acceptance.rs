@@ -20,8 +20,8 @@ use core::{
     ptr,
 };
 
-// Format roles: descriptors, push/signal and native model scratch.
-const MAPS: usize = 3;
+// Format roles: descriptor source, push/signal, model scratch, VRAM descriptors.
+const MAPS: usize = 4;
 
 fn place(at: usize, count: usize, bytes: usize, alignment: usize) -> Result<(usize, usize)> {
     let start = at
@@ -84,7 +84,7 @@ impl Acceptance {
         let compute_units = resources.compute_units().map_err(|e| (e, None))?;
         let mut this = Self {
             metadata: None,
-            arenas: [None, None, None],
+            arenas: [None, None, None, None],
             slots: ptr::null_mut(),
             refs: ptr::null_mut(),
             flights: ptr::null_mut(),
@@ -189,6 +189,17 @@ impl Acceptance {
             self.mmu_error = Some(e);
             Error::Capacity
         })?);
+        let bytes = pages(self.layout.descriptors)? as u64;
+        (*self.slots.add(3)).id = Some(
+            space.allocate(Kind::Program, Tier::Vram, bytes, 4096).map_err(|e| {
+                self.mmu_error = Some(e);
+                Error::Capacity
+            })?,
+        );
+        (*self.slots.add(3)).reservation = Some(space.reserve(bytes, 4096).map_err(|e| {
+            self.mmu_error = Some(e);
+            Error::Capacity
+        })?);
         Ok(())
     }
     unsafe fn mapping(&self, i: usize) -> Result<&'static Mapping> {
@@ -275,8 +286,10 @@ impl Acceptance {
         let push = self.arenas[1].as_ref().unwrap();
         let signal_offset = push.physical().bytes - 4;
         let storage = Storage {
-            descriptors: MappedRange::new(self.mapping(0)?, 0, self.layout.descriptors as u64)
+            descriptors: MappedRange::new(self.mapping(3)?, 0, self.layout.descriptors as u64)
                 .map_err(|_| Error::Invalid)?,
+            descriptor_source: Some(MappedRange::new(self.mapping(0)?, 0, self.layout.descriptors as u64)
+                .map_err(|_| Error::Invalid)?),
             descriptor_bytes: core::slice::from_raw_parts_mut(
                 desc.pointer(),
                 self.layout.descriptors,
@@ -299,8 +312,9 @@ impl Acceptance {
             initialize_context: true,
         };
         storage.validate().map_err(|_| Error::Invalid)?;
-        // CPU writes to these exact SYS-coherent aliases precede GPPut. No GPU
-        // descriptor upload or completion is inferred from zero-filled memory.
+        // CPU writes to the exact source/command aliases precede GPPut. The
+        // same Program uploads descriptors to the retained VRAM Mapping and
+        // acquires its real CE release before the first compute root.
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
         let scratch = MappedRange::new(self.mapping(2)?, 0, self.execution.workspace_bytes())
             .map_err(|_| Error::Invalid)?;

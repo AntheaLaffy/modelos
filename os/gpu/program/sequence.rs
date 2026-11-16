@@ -147,6 +147,7 @@ pub struct Sequence<'a> {
     roots: u32,
     copies: u32,
     failed: bool,
+    descriptor_upload: Option<(u64, u32)>,
 }
 impl<'a> Sequence<'a> {
     /// All storage is private, owner-charged and unposted. `signal` is one
@@ -193,7 +194,31 @@ impl<'a> Sequence<'a> {
             roots: 0,
             copies: 0,
             failed: false,
+            descriptor_upload: None,
         })
+    }
+    /// Reserve one existing CAB5 transfer/acquire ahead of all compute roots.
+    /// `source` is the actual coherent alias backing `stage`; `base` is its
+    /// distinct device destination. The owner excludes physical aliases and
+    /// retains both mappings until the final Step fence. No host post or wait.
+    pub fn upload_descriptors(&mut self, source: u64) -> Result<()> {
+        let result = (|| {
+            if self.failed || self.words != 0 || self.kernels != 0 || self.copies != 0
+                || self.descriptor_upload.is_some()
+                || source == 0
+                || source.checked_add(self.stage.len() as u64).is_none_or(|end|
+                    end > 1 << 57 || source < self.base + self.stage.len() as u64 && self.base < end)
+            {
+                return Err(Error::Invalid);
+            }
+            let value = self.value()?;
+            self.words(&[0; 23])?;
+            self.descriptor_upload = Some((source, value));
+            self.copies = 1;
+            Ok(())
+        })();
+        if result.is_err() { self.failed = true; }
+        result
     }
     fn value(&mut self) -> Result<u32> {
         loop {
@@ -447,6 +472,17 @@ impl<'a> Sequence<'a> {
         }
         q[17] = self.final_value;
         write_qmd(tail, &q);
+        if let Some((source, value)) = self.descriptor_upload {
+            let copy = DmaCopy {
+                source,
+                destination: self.base,
+                bytes: u32::try_from(self.list.used).map_err(|_| Error::Bounds)?,
+                release: self.signal,
+                value,
+            }.build()?;
+            self.push[..17].copy_from_slice(&copy);
+            self.push[17..23].copy_from_slice(&launch::acquire_pushbuffer(self.signal, value)?);
+        }
         self.flush(false)?;
         Ok(Recording {
             first_root: self.first_root,

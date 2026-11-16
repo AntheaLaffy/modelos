@@ -45,3 +45,9 @@ Reader handoff accepts the caller's logical Instance id; Image neither registers
 an Instance nor initializes text. The startup composition calls Engine and the
 server root port. A Graph model/context stays in the original charged Activation
 frame and is returned by reference with its parts; it is not forgotten/rebuilt.
+
+NativeAcceptance allocates the descriptor source in charged pinned RAM and
+its execution destination in charged VRAM, both through the existing Space
+and exact MMU tickets. Commands/signals stay coherent. The model Program
+performs their transfer before its first root in the same submission; parked
+retirement retains both mappings until the original runtime drains.

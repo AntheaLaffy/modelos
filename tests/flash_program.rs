@@ -43,6 +43,7 @@ fn staging<'a>(
 ) -> Storage<'a> {
     Storage {
         descriptors: MappedRange::new(m, 0, 1 << 20).unwrap(),
+        descriptor_source: None,
         descriptor_bytes: stage,
         push: MappedRange::new(m, 1 << 20, 4096).unwrap(),
         push_words: push,

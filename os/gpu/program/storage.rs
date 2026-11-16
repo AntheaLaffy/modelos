@@ -10,6 +10,9 @@ use core::cell::UnsafeCell;
 /// alias even via a second VA of the same Object.
 pub struct Storage<'a> {
     pub descriptors: MappedRange<'a>,
+    /// CPU-written source when descriptors name a separate device destination.
+    /// The same Program copies the used bytes before its first compute root.
+    pub descriptor_source: Option<MappedRange<'a>>,
     pub descriptor_bytes: &'a mut [u8],
     pub push: MappedRange<'a>,
     pub push_words: &'a mut [u32],
@@ -47,7 +50,17 @@ impl Storage<'_> {
         {
             return Err(Error::Invalid);
         }
+        if let Some(source) = self.descriptor_source {
+            if self.descriptor_bytes.len() as u64 > source.bytes()
+                || overlap(source, self.descriptors)
+                || overlap(source, self.push)
+                || overlap(source, self.signal)
+            {
+                return Err(Error::Invalid);
+            }
+        }
         let words = if self.initialize_context { 21 } else { 8 };
+        let words = words + if self.descriptor_source.is_some() { 23 } else { 0 };
         if self.push_words.len() < words {
             return Err(Error::Bounds);
         }

@@ -38,13 +38,15 @@ impl Scratch {
 }
 fn staging<'a>(
     frame: &'a Mapping,
+    resident: &'a Mapping,
     stage: &'a mut [u8],
     push: &'a mut [u32],
     signal: &'a UnsafeCell<u32>,
     local: LocalStorage,
 ) -> Storage<'a> {
     Storage {
-        descriptors: MappedRange::new(frame, 0, 4 << 20).unwrap(),
+        descriptors: MappedRange::new(resident, 0, 4 << 20).unwrap(),
+        descriptor_source: Some(MappedRange::new(frame, 0, 4 << 20).unwrap()),
         descriptor_bytes: stage,
         push: MappedRange::new(frame, 4 << 20, 32768).unwrap(),
         push_words: push,
@@ -133,6 +135,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
         .map(|(i, _)| uploaded.function(i).unwrap())
         .collect();
     let frame = owner.map_in(memory::Tier::Ram, 0x4000000000, (4 << 20) + 65536);
+    let resident = owner.map(0x4100000000, 4 << 20);
     let windows = DriverWindows {
         shared: 0x5000000000,
         local: 0x5800000000,
@@ -373,7 +376,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
         &f,
         &wrong_last,
         registry,
-        staging(&frame, &mut stage, &mut push, &signal, local),
+        staging(&frame, &resident, &mut stage, &mut push, &signal, local),
         &work,
         &operands
     )
@@ -383,7 +386,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
             &f,
             &last,
             registry,
-            staging(&frame, &mut stage, &mut push, &signal, local),
+            staging(&frame, &resident, &mut stage, &mut push, &signal, local),
             &work,
             &[]
         )
@@ -401,7 +404,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
             &truncated,
             &last,
             registry,
-            staging(&frame, &mut stage, &mut push, &signal, local),
+            staging(&frame, &resident, &mut stage, &mut push, &signal, local),
             &work,
             &operands
         )
@@ -411,7 +414,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
         &f,
         &last,
         registry,
-        staging(&frame, &mut stage, &mut push, &signal, local),
+        staging(&frame, &resident, &mut stage, &mut push, &signal, local),
         &work,
         &operands,
     )
@@ -421,7 +424,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
     assert!(compiled.kernel_count() as usize <= capacity.kernels);
     assert!(compiled.descriptor_bytes().len() <= capacity.descriptors);
     assert!(compiled.push_words().len() <= capacity.push_words);
-    assert_eq!(compiled.copy_count(), copies);
+    assert_eq!(compiled.copy_count(), copies + 1);
     assert_eq!(copies > 0, sample);
     assert_eq!(
         compiled.tokens_address(),
@@ -429,7 +432,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
     );
     assert_eq!(
         compiled.push_words().len(),
-        21 + ((compiled.root_count() - 1) as usize) * 14 + copies as usize * 23
+        21 + ((compiled.root_count() - 1) as usize) * 14 + (copies as usize + 1) * 23
     );
     if !sample {
         assert_eq!(
@@ -438,7 +441,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
         );
     }
     let mut retained = vec![
-        &weights, &rotary, &frame, &local_map, &work_map, &token_map, &kv_map,
+        &weights, &rotary, &frame, &resident, &local_map, &work_map, &token_map, &kv_map,
     ];
     retained.extend(code.iter());
     let submissions = [unsafe { compiled.submission(&retained) }.unwrap()];
@@ -499,7 +502,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
             &aliased,
             &last,
             registry,
-            staging(&frame, &mut stage, &mut push, &signal, local),
+            staging(&frame, &resident, &mut stage, &mut push, &signal, local),
             &work,
             &aliased_operands
         )
@@ -636,7 +639,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
     let binding = if bridge {
             unsafe {modelos_core::model::activation::Model::bind_execution(os_model,
                 &activation,channel_for_owner(),37,&mut flights_for_owner,registry,
-                staging(&frame,&mut stage,&mut push,&signal,local),&retained,
+                staging(&frame, &resident,&mut stage,&mut push,&signal,local),&retained,
                 MappedRange::new(&work_map,0,work_map.bytes()).unwrap(),kv_slots as u32,simulated_compute_units)
             }.ok().unwrap()
     }else if automatic {
@@ -650,7 +653,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
             37, // Synthetic fixture ID; production supplies the OS/runlist ID.
             &mut flights_for_owner,
             registry,
-            staging(&frame, &mut stage, &mut push, &signal, local),
+            staging(&frame, &resident, &mut stage, &mut push, &signal, local),
             &retained,
             readback.unwrap(),
             inputs.unwrap(),
@@ -665,7 +668,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
             37, // Synthetic fixture ID; production supplies the OS/runlist ID.
             &mut flights_for_owner,
             registry,
-            staging(&frame, &mut stage, &mut push, &signal, local),
+            staging(&frame, &resident, &mut stage, &mut push, &signal, local),
             &retained,
             readback.unwrap(),
             inputs.unwrap(),
@@ -767,6 +770,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
     owner.retire(weights);
     owner.retire(rotary);
     owner.retire(frame);
+    owner.retire(resident);
     owner.retire(local_map);
     owner.retire(work_map);
 }

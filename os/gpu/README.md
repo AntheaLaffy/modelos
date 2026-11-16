@@ -8,7 +8,11 @@ choose no placement policy, and run no independent request owner loop.
 arguments, descriptors and dependent launches. `waits` lowers admitted original
 cuts to device semaphore edges, without importing Image containers; unsupported
 side effects are rejected before
-staging changes. No replacement GPU kernel is introduced.
+staging changes. No replacement GPU kernel is introduced. `program::Storage` can retain a
+separate descriptor destination. `Sequence::upload_descriptors` publishes the
+used bytes through the same CAB5 encoder and device acquire before compute;
+physical-alias checks and the final Step fence cover both source and target.
+Coherent-only callers keep the same path.
 
 `channel` owns one inherited exclusive GPFIFO, dynamic charged pending metadata,
 FIFO credit and direct doorbell/release access. A release, rather than a cursor

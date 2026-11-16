@@ -183,6 +183,9 @@ impl<'image> Model<'image> {
             storage.value,
             storage.initialize_context,
         )?;
+        if let Some(source) = storage.descriptor_source {
+            sequence.upload_descriptors(source.address())?;
+        }
         let mut sink = |op: native::model::Op<'_>| match op {
             native::model::Op::Kernel(call) => {
                 let mut found = registry
@@ -224,8 +227,8 @@ impl<'image> Model<'image> {
                 let b = range(operands, destination, bytes as u64)?;
                 if overlap(a, b)
                     || [descriptors, push, signal]
-                        .iter()
-                        .any(|&private| overlap(a, private) || overlap(b, private))
+                        .into_iter().chain(storage.descriptor_source)
+                        .any(|private| overlap(a, private) || overlap(b, private))
                 {
                     return Err(gpu::Error::Invalid);
                 }

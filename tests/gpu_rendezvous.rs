@@ -264,3 +264,73 @@ fn copy_h_uses_actual_ce_sys_release_and_invalid_recipes_never_finish() {
     owner.retire(flags);
     owner.retire(collision);
 }
+
+
+#[test]
+fn resident_descriptors_publish_before_one_dependent_root() {
+    let mut stage = Stage([0; 8192]);
+    let mut push = [0u32; 128];
+    let (w, local, p) = (windows(), local(), entry());
+    let mut seq = Sequence::new(&mut stage.0, 0x500000000, &mut push,
+        &w, &local, 0x60000a000, 91, true).unwrap();
+    seq.upload_descriptors(0x400000000).unwrap();
+    for _ in 0..2 {
+        seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0).unwrap();
+    }
+    let done = seq.finish().unwrap();
+    assert_eq!((done.kernels, done.roots, done.copies, done.words), (2, 1, 1, 44));
+    let copy = modelos_core::gpu::dma::DmaCopy {
+        source: 0x400000000, destination: 0x500000000,
+        bytes: done.bytes as u32, release: 0x60000a000, value: 1,
+    }.build().unwrap();
+    assert_eq!(&push[..17], &copy);
+    assert_eq!(&push[17..23], &launch::acquire_pushbuffer(0x60000a000, 1).unwrap());
+    // One original root follows the CE's device-side dependency, not a CPU
+    // completion. The dependent tail alone publishes the Step's value91.
+    let first = qmd(&stage, 1024);
+    let tail = qmd(&stage, 2560);
+    assert_eq!(first[17], 2);
+    assert_eq!(tail[17], 91);
+    assert_eq!(&push[30..44], &launch::pushbuffer_with_windows(done.first_root,
+        w.local, w.shared).unwrap());
+}
+
+#[test]
+fn descriptor_upload_refusal_cannot_publish_a_partial_program() {
+    let mut stage = Stage([0; 8192]);
+    let mut push = [0u32; 128];
+    let (w, local, p) = (windows(), local(), entry());
+    let mut seq = Sequence::new(&mut stage.0, 0x500000000, &mut push,
+        &w, &local, 0x60000a000, 91, true).unwrap();
+    assert_eq!(seq.upload_descriptors(0x500000100), Err(Error::Invalid));
+    assert_eq!(seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0), Err(Error::Invalid));
+    assert_eq!(seq.finish(), Err(Error::Invalid));
+}
+
+#[test]
+fn descriptor_source_checks_actual_object_alias_and_extent() {
+    use modelos_core::gpu::program::Storage;
+    use core::cell::UnsafeCell;
+    let mut owner = support::Owner::new();
+    let source = owner.map_in(Tier::Ram, 0x400000000, 8192);
+    let alias = owner.alias(&source, 0x500000000);
+    let target = owner.map(0x700000000, 8192);
+    let command = owner.map_in(Tier::Ram, 0x600000000, 4096);
+    let mut stage = Stage([0; 8192]);
+    let mut push = [0u32; 128];
+    let signal = UnsafeCell::new(0);
+    let mut storage = Storage {
+        descriptors: MappedRange::new(&target, 0, 8192).unwrap(),
+        descriptor_source: Some(MappedRange::new(&source, 0, 8192).unwrap()),
+        descriptor_bytes: &mut stage.0,
+        push: MappedRange::new(&command, 0, 512).unwrap(), push_words: &mut push,
+        signal: MappedRange::new(&command, 512, 4).unwrap(), signal_cpu: &signal,
+        value: 91, windows: windows(), local: local(), initialize_context: true,
+    };
+    assert_eq!(storage.validate(), Ok(44));
+    storage.descriptors = MappedRange::new(&alias, 0, 8192).unwrap();
+    assert_eq!(storage.validate(), Err(Error::Invalid));
+    storage.descriptors = MappedRange::new(&target, 0, 8192).unwrap();
+    storage.descriptor_source = Some(MappedRange::new(&source, 0, 4096).unwrap());
+    assert_eq!(storage.validate(), Err(Error::Invalid));
+}

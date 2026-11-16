@@ -147,8 +147,10 @@ impl<'a> Binding<'a> {
     /// mappings and all backing allocations remain pinned through retirement.
     /// queue_id is this Channel's actual OS/runlist ID, not a guessed ordinal
     /// or its doorbell token; the activation owner retains that association.
-    /// descriptor_bytes/push_words/signal_cpu are the actual coherent RAM CPU
-    /// aliases of Storage's mappings. CPU publication precedes post; no upload
+    /// descriptor_bytes is the actual coherent source alias when Storage names
+    /// a descriptor upload, otherwise the descriptor Mapping's CPU alias.
+    /// push_words/signal_cpu are the actual coherent command aliases.
+    /// CPU publication precedes post; no upload
     /// or data initialization is inferred from this constructor. Keep every
     /// resource through accepted work/recovery, including dropping the adapter.
     #[allow(clippy::too_many_arguments)]
@@ -192,6 +194,7 @@ impl<'a> Binding<'a> {
                 inputs.mapping(),
             ]
             .into_iter()
+            .chain(storage.descriptor_source.map(|source| source.mapping()))
             .chain(model.mappings())
             .chain(registry.entries.iter().map(|e| e.code()))
             .chain(registry.functions.iter().map(|f| f.code()))
@@ -210,8 +213,9 @@ impl<'a> Binding<'a> {
                 readback.range,
                 inputs.range(),
             ];
-            for (i, &writer) in private.iter().enumerate() {
-                if private[..i].iter().any(|&old| overlap(old, writer))
+            let private = private.into_iter().chain(storage.descriptor_source);
+            for (i, writer) in private.clone().enumerate() {
+                if private.clone().take(i).any(|old| overlap(old, writer))
                     || model
                         .mappings()
                         .chain(registry.entries.iter().map(|e| e.code()))
@@ -292,7 +296,7 @@ impl Compiler<'_> {
             storage.signal,
             c.readback.range,
             c.inputs.range(),
-        ] {
+        ].into_iter().chain(storage.descriptor_source) {
             if overlap(range, private) {
                 return Err(Error::Invalid);
             }
@@ -448,7 +452,7 @@ impl<'a> Native<'a> {
             // bytes at two port exits each, so the line goes to the memory
             // ring and reaches COM1 at the request's end or failure.
             use modelos_core::log::{put, put_hex, ring};
-            let mut line = [0u8; 128];
+            let mut line = [0u8; 256];
             let mut at = 0;
             at = put(&mut line, at, if result.is_ok() {
                 b"ROLE_NATIVE_ROUND prepared serial=" } else {
@@ -459,6 +463,16 @@ impl<'a> Native<'a> {
             if let Some(info) = self.info() {
                 at = put(&mut line, at, b" kernels=");
                 at = put_hex(&mut line, at, info.kernels as u64);
+            }
+            if serial == 1 {
+                if let Some(p) = &self.current {
+                    at = put(&mut line, at, b" roots=");
+                    at = put_hex(&mut line, at, p.root_count() as u64);
+                    at = put(&mut line, at, b" copies=");
+                    at = put_hex(&mut line, at, p.copy_count() as u64);
+                    at = put(&mut line, at, b" descriptor_upload_bytes=");
+                    at = put_hex(&mut line, at, p.descriptor_upload_bytes() as u64);
+                }
             }
             if let Err(e) = result {
                 at = put(&mut line, at, b" code=");
