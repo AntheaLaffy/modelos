@@ -24,7 +24,7 @@ def check(directory):
 
     def call(address, args, returns='unsigned long'):
         signature = ','.join(['unsigned long'] * len(args)) or 'void'
-        expression = '((' + returns + ' (*)(' + signature + '))' + str(address) + ')('
+        expression = '((' + returns + ' (*)(' + signature + '))' + hex(address) + 'UL)('
         expression += ','.join(str(arg) + 'UL' for arg in args) + ')'
         return int(gdb.parse_and_eval(expression))
 
