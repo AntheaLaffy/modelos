@@ -1002,6 +1002,68 @@ fn equal_size_images_use_their_admitted_keys_without_identity_collision(){
 }
 
 #[test]
+fn a_graph_image_carries_its_format_apart_from_its_identity() {
+    // Same declared facts, two representations. The identity does not carry
+    // the format, so `validate` alone admits either; `format()` is what tells
+    // them apart, and every runtime compares it (`Qwen::validate_image`
+    // tests `ImageFormat::Native`). This pins that fact so a future change
+    // that drops the format check is caught.
+    let envelope = crate::image::Envelope {
+        key: 2, bytes: 1 << 20, layers: 48, hidden: 2560, kv_heads: 8, vocab: 248320,
+        family: 2, programs: 26, sequence: 8, output: 8, batch: 8, rows: 8,
+    };
+    let header = crate::image::Header {
+        magic: *b"MOSFLS01",
+        version: 11,
+        header_bytes: 0,
+        bytes: 1 << 20,
+        key: envelope.key,
+        family: envelope.family,
+        layers: envelope.layers,
+        hidden: envelope.hidden,
+        intermediate: 0,
+        query_heads: 0,
+        kv_heads: envelope.kv_heads,
+        head_dim: 0,
+        vocab: envelope.vocab,
+        epsilon_bits: 0,
+        sequence: envelope.sequence,
+        output: envelope.output,
+        batch: envelope.batch,
+        rows: envelope.rows,
+        kv_slots: 4,
+        attention_backend: 0,
+        attention_maximum: 0,
+        name: 0,
+        tensor_count: 0,
+        program_count: 0,
+        tensors: 0,
+        programs: envelope.programs,
+        strings: 0,
+    };
+    let weights = 1 << 19;
+    let graph = crate::engine::objects::Image::graph(&header, weights).unwrap();
+    assert_eq!(graph.format(), crate::image::ImageFormat::Graph);
+    let native = crate::engine::objects::Image::native(&envelope, weights).unwrap();
+    assert_eq!(native.format(), crate::image::ImageFormat::Native);
+    // The declared bounds are the same numbers; the representation is not,
+    // and the format lives in the Image rather than in its identity, so a
+    // runtime that compares identity alone must also compare `format()`.
+    assert_eq!(graph.bounds().max_sequence, native.bounds().max_sequence);
+    assert_eq!(graph.identity(), native.identity());
+    assert_ne!(graph.format(), native.format());
+    let own = graph.identity();
+    let mut admitted = crate::engine::objects::Image::graph(&header, weights).unwrap();
+    admitted.validate(own).unwrap();
+    assert_eq!(admitted.format(), crate::image::ImageFormat::Graph);
+    // A wrong identity is still refused, as for any Image.
+    let mut refused = crate::engine::objects::Image::graph(&header, weights).unwrap();
+    let mut other = own;
+    other.layout = own.layout + 1;
+    assert!(refused.validate(other).is_err());
+}
+
+#[test]
 fn an_unusable_header_is_rejected_not_rounded_to_zero() {
     // Rows bound each Step; a header that declares none cannot bound one.
     let header = crate::image::Envelope {

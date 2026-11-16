@@ -259,6 +259,69 @@ impl Image {
             adapter:3,
         },bounds))
     }
+    /// The Instance identity a graph Image declares.
+    ///
+    /// A graph Image names itself the same way — catalogue key, Image bytes,
+    /// depth, vocabulary in the weights word; family, program banks, sequence
+    /// and rows in the code word — and differs only in its format, so a
+    /// native and a graph Image can never satisfy each other's expected
+    /// identity.
+    pub fn graph(header: &crate::image::Header, weights: u64) -> Result<Self> {
+        let envelope = crate::image::Envelope {
+            key: header.key,
+            bytes: header.bytes,
+            layers: header.layers,
+            hidden: header.hidden,
+            kv_heads: header.kv_heads,
+            vocab: header.vocab,
+            family: header.family,
+            programs: header.programs,
+            sequence: header.sequence,
+            output: header.output,
+            batch: header.batch,
+            rows: header.rows,
+        };
+        let bounds = Envelope::declared(&envelope, weights)?;
+        if header.key == 0 || header.bytes == 0 {
+            return Err(Error::Invalid);
+        }
+        let mut layout = [0u8; 32];
+        for (i, word) in [
+            header.key,
+            header.bytes,
+            u64::from(header.layers),
+            u64::from(header.vocab),
+        ]
+        .iter()
+        .enumerate()
+        {
+            layout[i * 8..i * 8 + 8].copy_from_slice(&word.to_le_bytes());
+        }
+        let mut code = [0u8; 32];
+        for (i, word) in [
+            u64::from(header.family),
+            u64::from(header.programs),
+            u64::from(header.sequence),
+            u64::from(header.rows),
+        ]
+        .iter()
+        .enumerate()
+        {
+            code[i * 8..i * 8 + 8].copy_from_slice(&word.to_le_bytes());
+        }
+        let mut image = Self::candidate(
+            Identity {
+                weights: layout,
+                code,
+                layout: header.key,
+                platform: 120,
+                adapter: 3,
+            },
+            bounds,
+        );
+        image.format = crate::image::ImageFormat::Graph;
+        Ok(image)
+    }
     /// Check the Image against the caller's expected identity and against its own
     /// envelope, then publish `Validated`. An identity mismatch, a zero limit, a
     /// prompt wider than the sequence, or weights charged beyond a tier's ceiling
