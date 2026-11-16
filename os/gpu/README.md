@@ -6,7 +6,8 @@ choose no placement policy, and run no independent request owner loop.
 
 `entry`, `cubin`, `program` and `launch` prepare the original device modules,
 arguments, descriptors and dependent launches. `waits` lowers admitted original
-waits to device semaphore edges; unsupported side effects are rejected before
+cuts to device semaphore edges, without importing Image containers; unsupported
+side effects are rejected before
 staging changes. No replacement GPU kernel is introduced.
 
 `channel` owns one inherited exclusive GPFIFO, dynamic charged pending metadata,

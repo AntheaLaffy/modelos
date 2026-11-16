@@ -143,35 +143,6 @@ fn remove_wait_arrivals(p: &mut [u32], stride: usize, ranks: &[u32], cuts: &[Cut
     }
 }
 
-impl Cut {
-    /// A Graph Image's `Wait` record is exactly a cut: the same producer,
-    /// consumer, publication mode, flag and value. The Image carries the
-    /// dependency; this is where it becomes a command.
-    pub fn from_wait(w: crate::image::GraphWait) -> Self {
-        Self {
-            producer: w.producer,
-            consumer: w.consumer,
-            flag: w.flag,
-            value: w.value,
-            mode: w.mode,
-        }
-    }
-}
-
-/// Every wait one Template publishes, in the Image's order, into `out`.
-/// `rank[i]` is the QMD rank of template index `i`, which `apply` needs to
-/// order cuts; the caller stages both, since the Image is read-only.
-pub fn cuts(template: &crate::image::GraphTemplate<'_>, out: &mut [Cut]) -> Result<usize> {
-    let count = template.waits() as usize;
-    if count > out.len() {
-        return Err(Error::Bounds);
-    }
-    for (i, slot) in out[..count].iter_mut().enumerate() {
-        *slot = Cut::from_wait(template.wait(i as u32).map_err(|_| Error::Invalid)?);
-    }
-    Ok(count)
-}
-
 /// Fresh, private CPU staging only. Validation precedes every write. Signals
 /// are disjoint 32-byte paired timestamp records held with all operands until the
 /// original MODEL+CPU final fence, not merely a FIFO publication tail.
