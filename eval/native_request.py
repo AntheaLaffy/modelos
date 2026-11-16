@@ -150,7 +150,7 @@ def run(vm, job, config, deadline):
                 if not line:
                     break
                 if owner_progress is not None and line.startswith(b'data: '):
-                    owner_progress.first_event()
+                    owner_progress.event()
                 evidence.write(line); evidence.flush(); raw.extend(line)
                 arrived = time.monotonic_ns()
                 # A position in the SAME raw serial stream relates this

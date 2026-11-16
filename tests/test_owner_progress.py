@@ -31,7 +31,7 @@ class OwnerProgressTests(unittest.TestCase):
             (job/'guest/eval-boot.log').write_bytes(b'original serial')
             observation = OwnerProgress(Monitor(), job).start()
             self.assertTrue(called.wait(1))
-            observation.first_event()
+            observation.event()
             observation.close()
             receipt = json.loads(observation.path.read_text())
             sample = receipt['samples'][0]
@@ -50,3 +50,28 @@ class OwnerProgressTests(unittest.TestCase):
 
     def test_a_monitor_error_is_only_observation_data(self):
         self.check_monitor(True)
+
+    def test_stream_observation_continues_after_the_first_event(self):
+        sampled = threading.Event()
+        state = {}
+        class Monitor:
+            def qmp(self, execute, arguments):
+                observation = state.get('observation')
+                if arguments['command-line'].startswith('x ') and observation is not None and observation.last_event_ns is not None:
+                    sampled.set()
+                if arguments['command-line'] == 'info registers':
+                    return 'RIP=ffffffff81000000 RSP=ffffffff82000000'
+                return ''
+        with tempfile.TemporaryDirectory() as directory:
+            job = Path(directory)
+            (job/'guest').mkdir()
+            (job/'guest/eval-boot.log').write_bytes(b'original serial')
+            observation = OwnerProgress(Monitor(),job)
+            state['observation'] = observation
+            observation.event()
+            observation.start()
+            self.assertTrue(sampled.wait(1))
+            self.assertFalse(observation.finished.is_set())
+            observation.close()
+            samples=json.loads(observation.path.read_text())['samples']
+            self.assertTrue(any(s['phase']=='stream' and s['last_event_monotonic_ns'] is not None for s in samples))
