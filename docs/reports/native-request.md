@@ -844,3 +844,25 @@ prefixes containing a-f, hiding both completed Native bindings. Both narrow
 readers now accept the existing timestamp prefix. Six transport, 46 disk and
 five native-request CPU cases pass; changed-path inference still needs its
 own physical continuation. Raw failed guest and driver records remain.
+
+
+`nvme-overlap-function-r4` passes both original varied requests on clean
+`b394bdd4`:0.6B128/128 IDs/text exact;8B14/128,prefix11 unchanged. Cumulative
+counts are52 guest starts,48 control HTTP200,29 completion whole-job passes,
+17 exact0.6B executions over two cases and nine completed8B requests.
+The actual8B step11 head/cast values are74300=16.625 and66051=16.5,
+gap0.125,with matching earlier token history and no NaNs. This is not a tie;
+the original sampler and its lower-index tie policy are unchanged. The actual
+DWARF observation confirms reused encoding,438 kernels,one root,three copies
+and5304 bytes of causal-operand publication to the retained destination.
+
+Body windows give8.729GB/s for0.6B and8.928GB/s for8B,beside host9.3 and
+rated14.5. In the0.6B job all129 SSE events arrive after the second Body's
+actual disk acceptance,while that Body remains unfinished at teardown. The
+independent8B job completes its full activation and request. These records
+qualify Ready serving during another activation,but no prefix-cache bandwidth.
+The0.6B event median is1.773ms. The8B observation includes QMP/GDB: its median
+is11.113ms and its256ms maximum is at the explicit step11 debugger stop,where
+QMP sees identical retire RIP/stack. Intervals28..36 are11.018..11.149ms.
+The old265ms gap at32..34 is not reproduced; its old cause remains unproven.
+These are diagnostic times,not a frozen performance comparison.
