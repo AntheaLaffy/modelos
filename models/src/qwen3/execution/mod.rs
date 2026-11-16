@@ -102,7 +102,7 @@ impl<'a> Readback<'a> {
             .get(first..first.checked_add(count).ok_or(Error::Capacity)?)
             .ok_or(Error::Invalid)
     }
-    fn validate(&self, address: u64, count: usize, vocab: u32) -> Result<()> {
+    pub(crate) fn validate(&self, address: u64, count: usize, vocab: u32) -> Result<()> {
         for cell in self.cells(address, count)? {
             let value = unsafe { core::ptr::read_volatile(cell.get()) };
             if value < 0 || value >= i64::from(vocab) {
@@ -113,7 +113,7 @@ impl<'a> Readback<'a> {
     }
     // Whole-batch validate already succeeded before Commit. The unsafe frame
     // contract excludes any other writer until this accepted Step retires.
-    fn read_validated(&self, address: u64, out: &mut [u32]) {
+    pub(crate) fn read_validated(&self, address: u64, out: &mut [u32]) {
         let cells = self
             .cells(address, out.len())
             .expect("same validated readback range");

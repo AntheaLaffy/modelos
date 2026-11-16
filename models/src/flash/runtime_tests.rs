@@ -61,6 +61,8 @@ fn slot() -> FlashSlot<'static> {
     FlashSlot {
         activation_id: 6,
         model: None,
+        output: None,
+        output_address: 0,
         device: None,
         requests: [const { None }; MAX_REQUESTS],
         prepared: None,
@@ -195,10 +197,34 @@ fn a_round_drains_only_when_it_is_fenced_and_the_batch_matches() {
     // Draining with an output of the wrong length is refused.
     let mut short = [0u32; 2];
     assert!(slot.retire(&step, &mut short, false).is_err());
-    // Not publishing is a clean drain; publishing needs the model's readback,
-    // which a slot built without a bound device does not have.
+    // Not publishing is a clean drain; publishing needs the output cells,
+    // which a slot built without an Image behind it does not have.
     slot.retire(&step, &mut out, false).unwrap();
     assert!(slot.retire(&step, &mut out, true).is_err());
+}
+
+#[test]
+fn publishing_is_refused_without_the_os_output_cells() {
+    use modelos_core::model::runtime::Runtime as _;
+    // The cells are the OS's: bound at `initialize_output` and handed to the
+    // slot at bind time. A slot without them can drain a round but cannot
+    // report a token, which is the state between activation and bind.
+    let nodes = [Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 0,
+            segment: 0,
+            bindings: 0,
+        },
+        after: &[],
+    }];
+    let batch = [work(1, 2)];
+    let mut step = Step::<1, 1>::new(11, &nodes, &batch).unwrap();
+    device_post_and_complete(&mut step);
+    let mut slot = slot();
+    let mut out = [0u32; 1];
+    slot.retire(&step, &mut out, false).expect("a clean drain");
+    assert!(slot.retire(&step, &mut out, true).is_err(), "no cells to publish");
 }
 
 struct One {
@@ -224,9 +250,9 @@ fn device_post_and_complete(step: &mut Step<'_, 1, 1>) {
     let completion = one.poll().unwrap().unwrap();
     step.complete(0, completion).unwrap();
 }
+
 /// The parts of the build's `MOSFLC01` container: the directory bytes the
-/// graph Image parses. `None` when this host has no model disk, in which
-/// case the identity case is skipped and the format case still runs.
+/// graph Image parses. `None` when this host has no model disk.
 fn physical_parts() -> Option<std::vec::Vec<u8>> {
     use std::io::{Read, Seek, SeekFrom};
     let path = std::path::Path::new("/workspaces/core/mtp-build/model-disks/flash-parts.raw");
@@ -269,23 +295,18 @@ fn the_slots_image_is_the_one_the_model_parsed() {
             batch: facts.batch,
             rows: facts.rows,
         },
-        // Zero weights: this compares identity, not the byte ceiling.
         0,
     )
     .expect("the declared envelope");
     let image = Image::graph(&facts, bounds.weights_device).expect("a graph Image identity");
     let mut slot = FlashSlot::device_less(6, &model);
     slot.validate_image(&image).expect("the Image the model parsed is its own");
-    // `Identity` is placement-blind: it carries the Image's layout words, not
-    // where its weights were placed, so a second placement has the same
-    // identity and a different envelope. That is the same shape the format
-    // has — a field the runtime must compare itself, not one `identity()`
-    // names.
+    // `Identity` is placement-blind, so two placements of the same weights
+    // share it: the format and the placement are both the runtime's to
+    // compare, not something `identity()` names.
     let moved = Image::graph(&facts, bounds.weights_device + 4096).expect("a second placement");
-    assert_eq!(moved.identity(), image.identity(), "the identity names the layout, not the placement");
+    assert_eq!(moved.identity(), image.identity());
     assert_ne!(moved.bounds().weights_device, image.bounds().weights_device);
-    // So the identity check accepts both, exactly as the format check has to
-    // carry the graph/native distinction on its own.
     slot.validate_image(&moved)
         .expect("an identity check alone accepts either placement");
 }

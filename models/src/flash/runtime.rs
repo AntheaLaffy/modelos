@@ -6,6 +6,7 @@
 //! Nothing here allocates a Step or a transport, and no round is invented
 //! from a caller's configuration.
 use super::forward::{FlashRound, Forward};
+use crate::qwen3::execution::Readback;
 use super::Model;
 use modelos_core::{
     gpu::{channel::Channel, execution::GpuDevice},
@@ -38,6 +39,13 @@ pub struct FlashSlot<'a> {
     /// The context's own parsed model, borrowed: one parse of the Image
     /// serves both the activation port and this runtime.
     model: Option<&'a Model<'a>>,
+    /// The OS's sampled-output cells, bound once at activation: a retained
+    /// coherent RAM Object the graph's output role writes into. `None` until
+    /// `initialize_output`, which is what `retire(publish)` needs.
+    output: Option<Readback<'a>>,
+    /// The virtual address the Image's `out` role starts at; the graph
+    /// writes this round's tokens there, one i64 per row.
+    output_address: u64,
     /// The device this round submits to. A graph Image carries its own
     /// program banks but no channel; the owner binds one at activation, so
     /// this is `None` until then and `device_mut` says so.
@@ -70,10 +78,17 @@ pub const MAX_REQUESTS: usize = 8;
 impl<'a> FlashSlot<'a> {
     /// A slot for the model an admitted context parsed. No device is bound
     /// and nothing is published; `load` is the first thing that can refuse.
-    pub fn new(activation_id: u64, model: &'a Model<'a>, device: GpuDevice<'a, 'a>) -> Self {
+    pub fn new(
+        activation_id: u64,
+        model: &'a Model<'a>,
+        device: GpuDevice<'a, 'a>,
+        output: Readback<'a>,
+    ) -> Self {
         Self {
             activation_id,
             model: Some(model),
+            output: Some(output),
+            output_address: model.live().roles.out.va,
             device: Some(device),
             requests: [const { None }; MAX_REQUESTS],
             prepared: None,
@@ -87,6 +102,8 @@ impl<'a> FlashSlot<'a> {
         Self {
             activation_id,
             model: Some(model),
+            output: None,
+            output_address: model.live().roles.out.va,
             device: None,
             requests: [const { None }; MAX_REQUESTS],
             prepared: None,
@@ -304,9 +321,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             (Err(_), None) => Err(Error::Invalid),
         }
     }
-    /// Drain the round and publish its tokens. The model's own readback is
-    /// what `Forward` names; until it is bound, a round published without
-    /// one is refused rather than reported complete.
+    /// Drain the round, and when the caller publishes, read the tokens the
+    /// graph left in the `out` role's cells.
+    ///
+    /// The cells are the OS's own retained coherent Object; `Readback`
+    /// validates each against the vocabulary before the value is handed out,
+    /// so a graph that wrote a token outside the Image's vocabulary is an
+    /// error rather than a plausible number.
     fn retire(&mut self, step: &dyn DrainedStep, out: &mut [u32], publish: bool) -> Result<()> {
         if !step.is_drained() {
             return Err(Error::State);
@@ -317,7 +338,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if !publish {
             return Ok(());
         }
-        Err(Error::State)
+        let readback = self.output.as_ref().ok_or(Error::State)?;
+        let vocab = self.model().image().description().vocab;
+        readback.validate(self.output_address, out.len(), vocab)?;
+        readback.read_validated(self.output_address, out);
+        Ok(())
     }
     /// Flash restores no prefix: its state is a running bank per slot, and
     /// the Image's prefix publication is the owner's, not the model's.

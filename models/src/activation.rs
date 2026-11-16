@@ -320,6 +320,9 @@ impl<'a> Binding<'a> {
 /// implemented yet, so they refuse rather than invent values.
 pub struct FlashContext<'a> {
     pub model: flash::Model<'a>,
+    /// The OS's sampled-output cells, bound before the runtime is handed
+    /// over, exactly as the native context binds its readback.
+    output: UnsafeCell<Option<qwen::Readback<'a>>>,
     /// The runtime this context hands the OS at activation. It lives in the
     /// same charged frame as the model, so one parse of the Image serves
     /// both, and the OS handle never points at storage this context loses.
@@ -447,8 +450,19 @@ impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
     ) -> Result<()> {
         Err(Error::Invalid)
     }
-    unsafe fn initialize_output(&self, _: MappedRange<'a>, _: &'a [UnsafeCell<i64>]) -> Result<()> {
-        Err(Error::Invalid)
+    /// The graph's `out` role writes one sampled token per row; the OS
+    /// retains the coherent Object at `range`, and these are its cells.
+    unsafe fn initialize_output(
+        &self,
+        range: MappedRange<'a>,
+        cpu: &'a [UnsafeCell<i64>],
+    ) -> Result<()> {
+        let slot = &mut *self.output.get();
+        if slot.is_some() {
+            return Err(Error::State);
+        }
+        *slot = Some(qwen::Readback::after_mapping(range, cpu)?);
+        Ok(())
     }
     unsafe fn initialize_arguments(
         &self,
@@ -459,7 +473,10 @@ impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
     ) -> Result<()> {
         Err(Error::Invalid)
     }
-    unsafe fn retire(&self) {}
+    unsafe fn retire(&self) {
+        *self.output.get() = None;
+        *self.slot.get() = None;
+    }
     /// The graph device is the one the activation already took: same channel,
     /// same queue, same flights. Flash's programs are the Image's own, so no
     /// operand view beyond the channel and its flights is bound here.
@@ -518,14 +535,24 @@ impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
         if slot.is_some() {
             return Err(BindFailure::Channel(Error::State, channel));
         }
+        // The graph's output cells are bound before this runtime exists; a
+        // bind without them could never publish a token.
+        let output = match (&mut *self.output.get()).take() {
+            Some(output) => output,
+            None => return Err(BindFailure::Channel(Error::State, channel)),
+        };
         let device = match modelos_core::gpu::execution::GpuDevice::new(channel, &[], flights) {
             Ok(device) => device,
-            Err((error, channel)) => return Err(BindFailure::Channel(error, channel)),
+            Err((error, channel)) => {
+                *(&mut *self.output.get()) = Some(output);
+                return Err(BindFailure::Channel(error, channel));
+            }
         };
         *slot = Some(flash::runtime::FlashSlot::new(
             activation.activation_id(),
             &self.model,
             device,
+            output,
         ));
         // The activation id was checked nonzero above, so the binding
         // constructor cannot refuse.
@@ -571,6 +598,7 @@ impl modelos_core::model::activation::Factory for Models {
         let context = storage.as_mut_ptr().cast::<FlashContext<'a>>();
         context.write(FlashContext {
             model: flash::Model::parse(directory.input()).map_err(|_| Error::Invalid)?,
+            output: UnsafeCell::new(None),
             slot: UnsafeCell::new(None),
         });
         Ok(&*context)
