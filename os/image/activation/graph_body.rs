@@ -75,6 +75,8 @@ pub struct GraphBody {
     metadata: Option<RamBuffer>,
     /// The metadata disk's admitted extent, which the plan is bounded by.
     disk_object: ObjectId,
+    /// The initializer part, which bounds a payload read.
+    part: FileRange,
     arenas: [Arena; 3],
     /// The weight source device, brought up only when the plan names one.
     weight_disk: Option<WeightDisk>,
@@ -114,6 +116,7 @@ impl GraphBody {
             segment: parts.segment,
             metadata: None,
             disk_object: parts.disk_object,
+            part: parts.part,
             arenas: [
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
@@ -176,9 +179,11 @@ impl GraphBody {
                 self.weight = self.weight.checked_add(1).ok_or(Error::Capacity)?;
             }
             let class = class(load.bank);
+            // A disk read's transfer is rounded out to a sector, so the
+            // arena must hold the aligned span, not only the logical bytes.
             let end = load
                 .destination_offset
-                .checked_add(load.bytes)
+                .checked_add(load.bytes.checked_add(511).ok_or(Error::Capacity)? & !511)
                 .ok_or(Error::Capacity)?;
             self.arenas[class].bytes = self.arenas[class].bytes.max(end);
             self.arenas[class].loads += 1;
@@ -286,14 +291,30 @@ impl GraphBody {
                 .filter(|n| *n <= isize::MAX as u64)
                 .ok_or(Error::Capacity)?;
             let target = self.arenas[class].buffer.as_ref().ok_or(Error::State)?;
-            let plan = objects::with_memory(|m| {
-                m.copy_range(
+            // The source is the disk this load comes from: the metadata disk
+            // for a payload span, the weight source for a logical one.
+            let (lease, capacity) = if weight {
+                let disk = self.weight_disk.as_ref().ok_or(Error::State)?;
+                (&disk._pin, disk.capacity)
+            } else {
+                // A payload span lives inside the initializer part, so the
+                // part's end is what its aligned transfer must fit.
+                (
                     self.source,
-                    target.lease()?,
-                    first,
-                    read.destination,
-                    read.transfer,
+                    self.part
+                        .offset
+                        .checked_add(self.part.bytes)
+                        .ok_or(Error::Capacity)?,
                 )
+            };
+            // A transfer rounds the span out to a sector; the disk holds
+            // `capacity` bytes, so the aligned transfer must end inside it.
+            if first.checked_add(read.transfer).filter(|n| *n <= capacity).is_none() {
+                self.site = 12;
+                return Err(Error::Invalid);
+            }
+            let plan = objects::with_memory(|m| {
+                m.copy_range(lease, target.lease()?, first, read.destination, read.transfer)
             })
             .map_err(|_| { self.site = 11; Error::Invalid })?;
             read.plan.write(plan);
@@ -501,6 +522,11 @@ struct WeightDisk {
     /// Extent table, borrowed by the queue for the disk's whole life.
     _extents: RamBuffer,
     device: crate::disk::DiskDevice<WeightQueue>,
+    /// The disk as one logical object, which a `Move` needs as its source.
+    object: ObjectId,
+    /// That object's current pin, borrowed by every plan it sources.
+    _pin: crate::memory::Lease,
+    capacity: u64,
 }
 
 type WeightQueue =
@@ -549,9 +575,32 @@ impl WeightDisk {
         };
         let device =
             crate::disk::DiskDevice::new(queue, u32::MAX).map_err(|_| Error::Engine)?;
+        // Read-only domains start at 3, as the metadata disk's does, so a
+        // logical address can never name the System or a writable cache.
+        let domain = ordinal
+            .checked_add(3)
+            .filter(|n| *n <= u16::MAX as u32)
+            .ok_or(Error::Invalid)?;
+        let logical = (domain as u64) << 48;
+        if capacity == 0 || capacity > 1 << 48 {
+            return Err(Error::Invalid);
+        }
+        let range = crate::memory::Range {
+            address: logical,
+            bytes: capacity,
+        };
+        let object = objects::with_memory(|m| {
+            m.add_range(Tier::Disk, range)?;
+            m.import(crate::memory::Kind::Program, Tier::Disk, range)
+        })
+        .map_err(|_| Error::Capacity)?;
+        let pin = objects::with_memory(|m| m.pin(object)).map_err(|_| Error::State)?;
         Ok(Self {
             _extents: table,
             device,
+            object,
+            _pin: pin,
+            capacity,
         })
     }
 }

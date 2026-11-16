@@ -94,6 +94,8 @@ pub struct GraphParts {
     pub segment: ModelSource,
     /// The admitted metadata disk object, whose length bounds the plan.
     pub disk_object: ObjectId,
+    /// The initializer part's extent, which bounds a payload read.
+    pub part: FileRange,
     pub directory: crate::image::Directory<'static>,
     /// Context in the original charged Activation frame, retained with its pin.
     pub model: &'static dyn crate::model::Model<'static>,
@@ -503,8 +505,9 @@ impl Activation {
         let disk = state.disk.take().unwrap();
         state.instance = Some(instance);
         state.phase = Phase::Taken;
+        let part = state.part.ok_or(Error::State)?;
         Ok(GraphParts {
-            disk, source, model, segment, disk_object,
+            disk, source, model, segment, disk_object, part,
             directory, next_step: state.next, instance,
         })
     }
