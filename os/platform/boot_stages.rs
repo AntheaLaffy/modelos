@@ -921,12 +921,28 @@ impl Owner {
                     // The fence runs; a later pass finishes it and resumes.
                     return;
                 }
-                Err((code, _)) => {
+                Err((code, refused)) => {
                     self.flash_registry_done = true;
                     self.flash_registry = Some(Err(10));
                     self.boot.fail(envelope::role_now_ns());
                     puts(c"ROLE_FLASH_REGISTRY_ERROR code=10 mmu=");
                     envelope::role_hex(code as u64);
+                    puts(c" class=");
+                    envelope::role_hex(arena_index as u64);
+                    puts(c" object_bytes=");
+                    envelope::role_hex(bytes);
+                    puts(c" reserved=");
+                    envelope::role_hex(refused.range().bytes);
+                    puts(c" reserved_at=");
+                    envelope::role_hex(refused.range().address);
+                    puts(c" object=");
+                    envelope::role_hex(object.slot as u64);
+                    puts(c" table_bytes=");
+                    envelope::role_hex(crate::platform::objects::with_memory(|m| {
+                        m.get(object).map(|o| o.bytes).unwrap_or(0)
+                    }));
+                    puts(c" plans=");
+                    envelope::role_hex(banks as u64);
                     puts(c"; owners_retained\n");
                     return;
                 }
