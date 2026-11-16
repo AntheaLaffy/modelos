@@ -478,27 +478,28 @@ impl GraphBody {
         let plan: &'static Move = &*read.plan.as_ptr();
         let step = self.step.as_mut().unwrap();
         let weight = self.step_weight;
-        // Both disks are polled every pass: an idle one answers `None` and
-        // costs one ring read, and a pending Step's device must be serviced
-        // whatever the other one is doing.
-        let from_meta = self.disk.poll().map_err(|e| {
-            self.site = 23;
-            self.diagnostic = e as u64;
-            Error::State
-        })?;
+        // Only the Step's own disk is polled. Polling the other one too and
+        // taking whichever answered first hands this Step a completion that
+        // belongs to no Step of its own — the device then holds it owed, and
+        // its next post is refused `Uncertain` (measured: r12, site 26).
+        let from_meta = if weight {
+            None
+        } else {
+            self.disk.poll().map_err(|e| {
+                self.site = 23;
+                self.diagnostic = e as u64;
+                Error::State
+            })?
+        };
         let from_weight = match self.weight_disk.as_mut() {
-            Some(disk) => disk.device.poll().map_err(|e| {
+            Some(disk) if weight => disk.device.poll().map_err(|e| {
                 self.site = 24;
                 self.diagnostic = e as u64;
                 Error::State
             })?,
-            None => None,
+            _ => None,
         };
-        let completion = if weight {
-            from_weight.or(from_meta)
-        } else {
-            from_meta.or(from_weight)
-        };
+        let completion = if weight { from_weight } else { from_meta };
         if let Some(completion) = completion {
             step.complete(0, completion).map_err(|e| {
                 self.site = 25;
