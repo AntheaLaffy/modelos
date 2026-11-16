@@ -479,9 +479,17 @@ impl GraphBody {
         // Both disks are polled every pass: an idle one answers `None` and
         // costs one ring read, and a pending Step's device must be serviced
         // whatever the other one is doing.
-        let from_meta = self.disk.poll()?;
+        let from_meta = self.disk.poll().map_err(|e| {
+            self.site = 23;
+            self.diagnostic = e as u64;
+            Error::State
+        })?;
         let from_weight = match self.weight_disk.as_mut() {
-            Some(disk) => disk.device.poll()?,
+            Some(disk) => disk.device.poll().map_err(|e| {
+                self.site = 24;
+                self.diagnostic = e as u64;
+                Error::State
+            })?,
             None => None,
         };
         let completion = if weight {
