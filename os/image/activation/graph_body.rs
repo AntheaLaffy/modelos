@@ -1169,7 +1169,15 @@ impl<'a> GraphRegistry<'a> {
                 constant.virtual_address() + bank_start as u64,
                 windows,
             )
-            .map_err(|_| refuse(53, at, arena_at))?;
+            .map_err(|inner| {
+                // 53 is the whole Entry path; the inner class is what says
+                // whether the code base, the length or the launch
+                // requirements refused, so it rides in the site word's high
+                // half rather than being flattened to Invalid.
+                let refused = refuse(53, at, arena_at);
+                BIND_SITE.store(53 | ((inner as u64) << 32), core::sync::atomic::Ordering::Relaxed);
+                refused
+            })?;
             entries.add(entry_count).write(entry);
             entry_count += 1;
         }
