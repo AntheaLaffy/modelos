@@ -172,24 +172,35 @@ pub enum Output<'a> {
 pub enum ExecutionLayout {
     Qwen3(qwen::activation::ExecutionLayout),
     Qwen3Paged(qwen::paged_rounds::ExecutionLayout),
+    /// A Flash graph round's own wire counts, read from the Image's
+    /// templates. No QMD or push is built here; the counts are what the
+    /// templates already declare.
+    Flash {
+        staging: StagingLayout,
+        frame: Layout,
+        workspace_bytes: u64,
+    },
 }
 impl ExecutionLayout {
     pub fn staging(&self) -> StagingLayout {
         match self {
             Self::Qwen3(p) => p.staging,
             Self::Qwen3Paged(p) => p.staging,
+            Self::Flash { staging, .. } => *staging,
         }
     }
     pub fn frame(&self) -> Layout {
         match self {
             Self::Qwen3(p) => p.frame,
             Self::Qwen3Paged(p) => p.frame,
+            Self::Flash { frame, .. } => *frame,
         }
     }
     pub fn workspace_bytes(&self) -> u64 {
         match self {
             Self::Qwen3(p) => p.workspace_bytes,
             Self::Qwen3Paged(p) => p.workspace_bytes,
+            Self::Flash { workspace_bytes, .. } => *workspace_bytes,
         }
     }
     /// Initialize only model arguments in the owner's original charged frame.
@@ -204,6 +215,7 @@ impl ExecutionLayout {
         stride: u64,
     ) -> Result<Arguments<'a>> {
         match (self, model) {
+            (Self::Flash { .. }, _) => Err(Error::Invalid),
             (Self::Qwen3(p), Qwen { model: m, .. }) => {
                 p.initialize(m, frame, kv, stride).map(Arguments::Qwen3)
             }
@@ -405,11 +417,49 @@ impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
             page_tokens: 1,
         })
     }
+    /// One Flash round's wire counts, from the Image's own templates: every
+    /// template's QMDs, in the shared descriptor bank; the largest template's
+    /// pushes, since one round runs one template; and the kernels among them.
+    ///
+    /// A QMD is `source` plus 96 words, and each push is one word, which is
+    /// how the templates already declare their wire.
     fn execution_layout(
         &self,
         _: Registry<'_>,
     ) -> Result<modelos_core::model::activation::ExecutionLayout> {
-        Err(Error::Invalid)
+        let graphs = &self.model.image().graphs;
+        if graphs.count() == 0 {
+            return Err(Error::Invalid);
+        }
+        let (mut descriptors, mut push_words, mut kernels) = (0usize, 0usize, 0usize);
+        for index in 0..graphs.count() {
+            let template = graphs.get(index).map_err(|_| Error::Invalid)?;
+            let qmds = template.qmds() as usize;
+            let pushes = template.pushes() as usize;
+            if qmds == 0 || pushes == 0 {
+                return Err(Error::Invalid);
+            }
+            for q in 0..template.qmds() {
+                template.qmd(q).map_err(|_| Error::Invalid)?;
+            }
+            for p in 0..template.pushes() {
+                template.push(p).map_err(|_| Error::Invalid)?;
+            }
+            descriptors = descriptors.checked_add(qmds * 99 * 4).ok_or(Error::Capacity)?;
+            push_words = push_words.max(pushes);
+            kernels = kernels.checked_add(qmds).ok_or(Error::Capacity)?;
+        }
+        Ok(modelos_core::model::activation::ExecutionLayout {
+            staging: StagingLayout {
+                descriptors,
+                push_words,
+                kernels,
+            },
+            // Flash's argument views live in the Live port's own words, which
+            // the Image already declares; no frame is charged here yet.
+            frame: Layout::new::<()>(),
+            workspace_bytes: 0,
+        })
     }
     unsafe fn initialize_inputs(
         &self,

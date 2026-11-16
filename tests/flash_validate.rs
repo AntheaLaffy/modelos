@@ -219,3 +219,47 @@ fn a_flash_image_needs_every_kernel_it_names_in_the_registry() {
     );
     eprintln!("kernels named by the Image: {named}");
 }
+
+#[test]
+fn the_flash_context_reads_its_wire_counts_from_the_templates() {
+    use modelos_core::image::Directory;
+    use modelos_core::image::modules::Registry;
+    use modelos_core::model::activation::{Factory as _, Model as _};
+    use modelos_models::activation::FACTORY;
+    let path = Path::new("/workspaces/core/mtp-build/model-disks/flash-parts.raw");
+    let Some(input) = physical_parts(path) else {
+        eprintln!("no Flash model disk at {}", path.display());
+        return;
+    };
+    let directory = Directory::parse(&input).unwrap();
+    let layout = FACTORY.graph_layout(&directory).unwrap();
+    let mut storage = vec![0u64; layout.size().div_ceil(8)].into_boxed_slice();
+    let bytes = unsafe {
+        core::slice::from_raw_parts_mut(storage.as_mut_ptr().cast::<u8>(), layout.size())
+    };
+    let model = unsafe { FACTORY.bind_graph(&directory, bytes) }.unwrap();
+    let execution = model
+        .execution_layout(Registry { entries: &[], functions: &[] })
+        .expect("the templates declare their own wire");
+    let staging = execution.staging();
+    // The Image has ten templates; their counts are not a round number, which
+    // is what makes these the Image's own rather than a formula's.
+    assert!(staging.descriptors > 0 && staging.push_words > 0 && staging.kernels > 0);
+    let mut qmds = 0usize;
+    let mut pushes = 0usize;
+    for i in 0..directory.graphs.count() {
+        let t = directory.graphs.get(i).unwrap();
+        qmds += t.qmds() as usize;
+        pushes = pushes.max(t.pushes() as usize);
+    }
+    assert_eq!(staging.kernels, qmds);
+    assert_eq!(staging.descriptors, qmds * 99 * 4);
+    assert_eq!(staging.push_words, pushes);
+    eprintln!(
+        "wire: templates={} qmds={} descriptors={} push_words={}",
+        directory.graphs.count(),
+        qmds,
+        staging.descriptors,
+        staging.push_words
+    );
+}
