@@ -259,6 +259,8 @@ pub struct Device {
 }
 
 impl Device {
+    /// A driver never mapped: no BARs, not ready. It is the state a caller
+    /// starts from, so a device that failed to come up is still inspectable.
     pub const fn empty() -> Self {
         Self {
             common: core::ptr::null_mut(),

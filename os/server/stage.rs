@@ -428,6 +428,9 @@ pub fn admit_ready(
 }
 
 
+/// The lib's serving stub: no NIC exists outside the kernel build, so a
+/// `not(kernel)` build reports no progress and the real `server::serve` is
+/// exercised through its own tests.
 #[cfg(any(not(feature = "kernel"), test))]
 pub fn serve(
     _connections: &mut [Connection],
