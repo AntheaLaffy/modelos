@@ -182,3 +182,40 @@ fn the_flash_context_sizes_its_state_from_the_image() {
     assert!(state.kv_stride > 0 && state.kv_stride < state.kv_bytes);
     eprintln!("state: tokens={} layer={} bytes={}", state.kv_tokens, state.kv_stride, state.kv_bytes);
 }
+
+#[test]
+fn a_flash_image_needs_every_kernel_it_names_in_the_registry() {
+    use modelos_core::image::Directory;
+    use modelos_core::image::modules::Registry;
+    use modelos_core::model::activation::{Factory as _, Model as _};
+    use modelos_models::activation::FACTORY;
+    let path = Path::new("/workspaces/core/mtp-build/model-disks/flash-parts.raw");
+    let Some(input) = physical_parts(path) else {
+        eprintln!("no Flash model disk at {}", path.display());
+        return;
+    };
+    let directory = Directory::parse(&input).unwrap();
+    let layout = FACTORY.graph_layout(&directory).unwrap();
+    let mut storage = vec![0u64; layout.size().div_ceil(8)].into_boxed_slice();
+    let bytes = unsafe {
+        core::slice::from_raw_parts_mut(storage.as_mut_ptr().cast::<u8>(), layout.size())
+    };
+    let model = unsafe { FACTORY.bind_graph(&directory, bytes) }.unwrap();
+    let empty = Registry {
+        entries: &[],
+        functions: &[],
+    };
+    let flash_model = modelos_models::flash::Model::parse(&input).unwrap();
+    let mut named = 0;
+    for index in 0..flash_model.prompt().kernels() {
+        if flash_model.prompt().kernel(index).unwrap().is_some() {
+            named += 1;
+        }
+    }
+    assert!(named > 0, "this assertion is not vacuous: the Image names kernels");
+    assert!(
+        model.validate_registry(empty).is_err(),
+        "the Image names kernels, so an empty registry is missing all of them"
+    );
+    eprintln!("kernels named by the Image: {named}");
+}

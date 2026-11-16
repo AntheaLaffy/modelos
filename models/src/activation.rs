@@ -351,11 +351,33 @@ impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
             strings: 0,
         }
     }
-    fn validate_registry(&self, _: Registry<'_>) -> modelos_core::gpu::Result<()> {
-        // The graph Image carries its own module banks and their entries;
-        // matching an uploaded registry to them is part of the runtime
-        // binding that does not exist yet.
-        Err(modelos_core::gpu::Error::Invalid)
+    /// Every kernel this Image names must be exactly one admitted entry.
+    ///
+    /// The graph Image names kernels by their original mangled entry symbol,
+    /// which is what an admitted `Entry` binds, so the match is the symbol
+    /// itself — not a name, ordinal or a caller's configuration. A symbol
+    /// with no entry, or with two (an ambiguous choice), is refused; more
+    /// admitted entries than the Image needs are the image's own banks.
+    fn validate_registry(&self, registry: Registry<'_>) -> modelos_core::gpu::Result<()> {
+        use modelos_core::gpu::Error as GpuError;
+        let prompt = self.model.prompt();
+        for index in 0..prompt.kernels() {
+            let Some(kernel) = prompt.kernel(index).map_err(|_| GpuError::Invalid)? else {
+                continue;
+            };
+            let symbol = kernel.name.as_bytes();
+            let mut matched = registry
+                .entries
+                .iter()
+                .filter(|e| e.source().entry == symbol);
+            if matched.next().is_none() {
+                return Err(GpuError::Missing);
+            }
+            if matched.next().is_some() {
+                return Err(GpuError::Invalid);
+            }
+        }
+        Ok(())
     }
     /// Flash's state is one running bank over the Image's own `State` schema,
     /// not a KV cache: the bytes are the schema's total over the Live port's
