@@ -721,6 +721,10 @@ impl Owner {
                     envelope::role_hex(body.site() as u64);
                     puts(c" detail=");
                     envelope::role_hex(body.diagnostic());
+                    puts(c" span=");
+                    envelope::role_hex(body.span());
+                    puts(c" extent_bytes=");
+                    envelope::role_hex(body.extent_bytes());
                     puts(c"; owners_retained\n");
                 }
             },

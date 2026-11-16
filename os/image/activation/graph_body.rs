@@ -99,6 +99,10 @@ pub struct GraphBody {
     /// into it the fill has reached. A zero fill is CPU work inside the owner
     /// pass, and 2.0 GB of it stalls every other serving model, so it is
     /// bounded per pass exactly as a disk read is.
+    /// A refused span's source offset and transfer bytes, and the extent
+    /// table's declared capacity, as evidence beside a refusal.
+    span: u64,
+    extent_bytes: u64,
     zero_cursor: usize,
     zero_at: u64,
     started: u64,
@@ -159,6 +163,8 @@ impl GraphBody {
             site: 0,
             diagnostic: 0,
             done: false,
+            span: 0,
+            extent_bytes: 0,
             zero_cursor: 0,
             zero_at: 0,
             started: now,
@@ -584,6 +590,11 @@ impl GraphBody {
                     | (disk.device.site() as u64) << 8
                     | (disk.device.cause() as u64) << 16
                     | (disk.device.queue_site() as u64) << 24;
+                // The span and the disk it was refused against, so "the
+                // transport took no bytes" names the address that failed.
+                self.span = read.source.offset
+                    | (read.transfer & 0xffff_ffff) << 32;
+                self.extent_bytes = disk.capacity;
                 Error::State
             })?,
             _ => None,
@@ -658,6 +669,15 @@ impl GraphBody {
     }
     pub fn completed(&self) -> usize {
         self.current
+    }
+    /// The refused span's source offset and transfer bytes, as evidence
+    /// beside a refusal line; both zero when nothing was refused.
+    pub fn span(&self) -> u64 {
+        self.span
+    }
+    /// The weight extent table's declared capacity, beside a refusal.
+    pub fn extent_bytes(&self) -> u64 {
+        self.extent_bytes
     }
     /// Loads this body filled here rather than read from the disk.
     pub fn zero_loads(&self) -> u32 {
