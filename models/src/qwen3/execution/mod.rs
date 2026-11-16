@@ -490,7 +490,10 @@ impl<'a> Native<'a> {
             ring::record(&line[..at]);
             // A refused prepare cannot reach normal Request retirement. Keep
             // its preceding shape records with the original failure evidence.
-            if result.is_err() { ring::flush(); }
+            if result.is_err() {
+                // Native prepare is serialized on the serving owner core.
+                unsafe { ring::flush(); }
+            }
         }
         if result.is_err()
             && self.current.is_none()
