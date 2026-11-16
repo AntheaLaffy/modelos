@@ -4,7 +4,6 @@
 This is a functional request/reference check, not a benchmark or another boot
 runner. The original HTTP client, stream parser and Oracle own the wire/gate.
 """
-import hashlib
 import http.client
 import json
 import time
@@ -14,6 +13,18 @@ from eval.gates import Oracle
 from eval.result import save
 
 REFERENCE = Path(__file__).resolve().parents[1] / 'bench/corpora/qwen3-0.6b-smoke-reference.json'
+
+
+def first_divergence(expected, actual):
+    """Where two token lists first differ, and how long the shared prefix is.
+
+    Recorded, not compared: it says how far a run agrees with the reference,
+    which is what a reader needs when the count of mismatches is not zero."""
+    for at,(want,got) in enumerate(zip(expected or [], actual or [])):
+        if want != got:
+            return dict(index=at, expected=want, actual=got, shared_prefix=at)
+    short = min(len(expected or []), len(actual or []))
+    return dict(index=None, expected=None, actual=None, shared_prefix=short)
 
 
 def inputs(case_id=None, reference=None, catalog=()):
@@ -31,9 +42,25 @@ def inputs(case_id=None, reference=None, catalog=()):
         raise ValueError('Reference model needs one actually admitted Native text/catalogue binding')
     key=matches[0]['catalog']['key']
     if type(key) is not int or key<=0:raise ValueError('Invalid admitted Image identity')
-    return dict(reference=str(reference), reference_sha256=hashlib.sha256(reference.read_bytes()).hexdigest(),
+    # No digest of the reference (operator quote 140): its path and its own
+    # recorded provenance identify it, and a reader checks the file directly.
+    return dict(reference=str(reference),
                 provenance=oracle.provenance, case=case, model=model,image_key=key,
-                boundary='ONE original128/128 request; exact IDs and final text, no performance or broader model claim')
+                boundary='ONE original128/128 request; the reference is a recorded number beside it, '
+                    'no gate, no performance or broader model claim')
+
+
+def guest_start_ns(job):
+    """The guest's own first line, as a host time, from its retained boot log.
+
+    The boot log's first line is the kernel's first print, so this is when
+    the guest started talking, on the host's clock. Recorded for order only.
+    """
+    log = job/'guest/eval-boot.log'
+    try:
+        return dict(host_ns=log.stat().st_mtime_ns, bytes=log.stat().st_size)
+    except OSError:
+        return None
 
 
 def ready(config, log):
@@ -70,22 +97,35 @@ def run(vm, job, config, deadline):
         response = connection.getresponse()
         result['status'] = response.status
         result['headers'] = response.getheaders()
+        # A host time for every SSE line as it arrives, and for the guest's
+        # own start: raw data, no timing claim (the guest's clock and this
+        # one are different clocks, and the numbers are kept so a reader can
+        # see order and gaps without trusting either).
+        events = []
+        opened = time.monotonic_ns()
         with (job/'native-request.sse').open('wb') as evidence:
             while True:
                 line = response.readline()
                 if not line:
                     break
                 evidence.write(line); evidence.flush(); raw.extend(line)
+                events.append(dict(host_ns=time.monotonic_ns() - opened, bytes=len(line),
+                                   kind='event' if line.startswith(b'data: ') else 'other'))
                 if len(raw)>16<<20:
                     raise ValueError('Response exceeds the retained functional request budget')
+        result['sse_events'] = events
+        result['guest_start_ns'] = guest_start_ns(job)
         output, text, counts, available = parse_stream(raw.splitlines(), 1, len(case['output_ids']), 'sglang')
         result.update(output_ids=output[0], output_text=text[0], completion_tokens=counts[0],
                       complete=available and counts[0]==len(case['output_ids']))
         result['comparison'] = Oracle(config['reference']).check(
             case['output_ids'], case['output_text'], output[0], text[0])
-        result['pass_'] = bool(response.status==200 and result['complete']
-                               and result['comparison']['exact_tokens']
-                               and result['comparison']['exact_text'])
+        # The reference is a number beside the run, never a gate (operator
+        # quote 157; design: "it blocks nothing"). A job passes when the
+        # request completes; how far its tokens agree is recorded next to it.
+        result['comparison']['first_divergence'] = first_divergence(
+            case['output_ids'], output[0])
+        result['pass_'] = bool(response.status==200 and result['complete'])
     except BaseException as error:
         result['error'] = repr(error)
     finally:

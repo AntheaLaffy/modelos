@@ -137,7 +137,10 @@ def fingerprint(path, name, *, sections=None):
     global_meta.sort(key=lambda x: json.dumps(x, sort_keys=True))
     representation = dict(machine=machine, flags=flags, sections=normalized, global_metadata=global_meta)
     digest = hashlib.sha256(json.dumps(representation, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    return dict(sha256=digest, supported=not unknown and targets_supported
+    # `representation` is the identity itself (normalized sections, attributes
+    # and global metadata), so a reader can compare two entries directly.
+    # `sha256` is only a short name for it.
+    return dict(sha256=digest, representation=representation, supported=not unknown and targets_supported
                 and relocation_kinds.issubset({2, 0x38, 0x39, 0x4b}),
                 imports=sorted(imports), unknown_global_attributes=sorted(unknown),
                 relocation_kinds=sorted(relocation_kinds))

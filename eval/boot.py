@@ -6,7 +6,6 @@ the boot wait itself. The table is the whole vocabulary: a mode says what it
 waits for, what it claims, and which failures end it, and a mode a lane adds
 here is a mode the entry offers. No second list can disagree with it.
 """
-import hashlib
 import http.client
 import json
 from pathlib import Path
@@ -53,6 +52,10 @@ MODES['native-request'] = dict(MODES['gpu-bootstrap'], native_request=True,
     boundary='Actual0.6B original128/128 HTTP request and exact reference IDs/text; no performance or8B/Flash claim',
     requires=MODES['gpu-bootstrap']['requires']+('ROLE_NATIVE_TEXT ready binding=', 'ROLE_NATIVE_ROUNDS work_data_ready'))
 
+# Same guest, reader and request client, with a real placement round trip.
+MODES['native-placement'] = dict(MODES['native-request'], native_placement=True,
+    boundary='Two original requests around same-Instance Image park/disk activation; reference differences recorded, no performance claim')
+
 # Original CPU routing fixtures continue the same no-GPU boot after HTTP.
 MODES['flash-cpu-layer'] = dict(
     boundary='Actual ring-0 Flash CPU Layer/Expert/owner queue on original final-layer CPU pairs; no AP, router arithmetic, GPU combine, full model or performance claim',
@@ -72,11 +75,12 @@ FAILURES = {
 }
 
 FAILURES['native-request'] = FAILURES['gpu-bootstrap'] + ('ROLE_NATIVE_ROUND prepare_error',)
+FAILURES['native-placement'] = FAILURES['native-request']
 
 def inputs(mode='control', case_id=None, reference=None):
-    if reference is not None and mode != 'native-request':
+    if reference is not None and mode not in ('native-request','native-placement'):
         raise ValueError('--reference requires the native-request boot mode')
-    if case_id is not None and mode not in ('native-request', 'flash-cpu-layer'):
+    if case_id is not None and mode not in ('native-request','native-placement','flash-cpu-layer'):
         raise ValueError('--case requires the native-request or flash-cpu-layer boot mode')
     if mode == 'flash-cpu-layer' and case_id is None:
         raise ValueError('--case must name the retained Flash CPU fixture manifest')
@@ -93,14 +97,10 @@ def inputs(mode='control', case_id=None, reference=None):
     # when the job was submitted, so a guest that booted a different Image is
     # visible as such rather than passing for the one that was named.
     # Size and mtime are what changes when a build replaces the file, and they
-    # cost one `stat`. The digest is the byte-level identity, taken once and
-    # recorded, so a reader can prove it without trusting mtimes.
+    # cost one `stat`. No digest: the file is read here only to prove the GPT,
+    # never to keep a hash of it (operator quote 140).
     stat=disk.stat()
-    digest=hashlib.sha256()
-    with disk.open('rb')as stream:
-        for block in iter(lambda:stream.read(1<<22),b''):digest.update(block)
-    image=dict(path=str(disk),bytes=stat.st_size,modified_ns=stat.st_mtime_ns,
-               sha256=digest.hexdigest())
+    image=dict(path=str(disk),bytes=stat.st_size,modified_ns=stat.st_mtime_ns)
     memory=max(26624,build.get('required_memory_mib',0))
     result=dict(suite='boot',mode=mode['name'],boundary=mode['boundary'],
         gpu=mode['gpu'],gpu_passthrough=mode['gpu'],deadline=mode['deadline'],
@@ -110,6 +110,7 @@ def inputs(mode='control', case_id=None, reference=None):
         budget_mib=memory+QEMU_OVERHEAD_MIB+8192,host_budget_mib=8192,
         request=dict(method='GET',path='/modelos_stats'),
         source_identity=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip())
+    if mode.get('native_placement'):result['native_placement']=True
     if mode.get('native_request'):
         from eval.native_request import inputs as request_inputs
         result['native_request']=request_inputs(case_id, reference, build.get('native_text_catalog',()))
@@ -129,6 +130,14 @@ def run(job, config, result, vm):
     words, not this module's summary of them.
     """
     result['real_guest_started']=True;result['qemu_pid']=vm.pid
+    # When the guest itself started talking, on the host clock (raw data: the
+    # guest's first print, which a reader can order against the host without
+    # trusting either clock).
+    try:
+        result['guest_start']=dict(host_ns=time.monotonic_ns(),
+            log_bytes=(job/'guest/eval-boot.log').stat().st_size)
+    except OSError:
+        result['guest_start']=None
     deadline=time.monotonic()+config['deadline'];observed=None
     while time.monotonic()<deadline:
         log=(job/'guest/eval-boot.log').read_text(errors='replace')
@@ -185,6 +194,10 @@ def run(job, config, result, vm):
         if target is None:raise RuntimeError('Requested original Image has no completed native binding before deadline')
         selected=dict(config['native_request'],target=target,endpoint='/generate/'+str(target['instance']))
         result['native_request']=request_check(vm,job,selected,deadline)
+        if config.get('native_placement'):
+            from eval.native_placement import run as placement_check
+            result['native_placement']=placement_check(vm,job,selected,result['native_request'],deadline)
+
         log=(job/'guest/eval-boot.log').read_text(errors='replace')
     result['http']=observed
     result['rust_entry']='ROLE_BOOT rust entry' in log
@@ -230,6 +243,7 @@ def run(job, config, result, vm):
         and all(row for row in result['requires_lines'].values())
         and result['image_unchanged']
         and (not config.get('native_request')or result['native_request']['pass_'])
+        and (not config.get('native_placement')or result['native_placement']['pass_'])
         and (not config.get('flash_cpu_layer')or result['flash_cpu_layer']['pass_']))
     if not result['pass_']:
         result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})

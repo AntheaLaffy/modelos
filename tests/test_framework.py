@@ -630,6 +630,11 @@ finally:os.close(fd)
             inputs = dict(training_reference=dict(manifest="fixture"))
             with patch.object(job.subprocess, "call", return_value=0):
                 self.assertEqual(job.enqueue(root, inputs, True, "fixture"), 0)
+            frozen = json.loads((root / "inputs.json").read_text())
+            # One checkout: the job runs from the workspace and records the
+            # commit and the exact diff, not a second copy of the tree.
+            self.assertEqual(frozen["source_mode"], "workspace-checkout")
+            self.assertTrue((root / "framework-source.patch").is_file())
             for name in [
                 "tools/training/reference.py",
                 "tools/training/head_backward.py",
@@ -641,9 +646,7 @@ finally:os.close(fd)
                 "tools/training/recipe.json",
                 "tools/training/text.txt",
             ]:
-                self.assertEqual(
-                    (root / "source" / name).read_bytes(), (job.REPO / name).read_bytes()
-                )
+                self.assertIn(name, frozen["source_files"])
 
     def test_gradient_export_separates_fixed_grid_from_cuda_operands(self):
         from types import SimpleNamespace
@@ -680,13 +683,17 @@ finally:os.close(fd)
                 forward=dict(loss_gradient=dict(compiled="fixture")))))
             with patch.object(job.subprocess, "call", return_value=0):
                 self.assertEqual(job.enqueue(root, inputs, True, "fixture"), 0)
-            frozen = root / "source/tools/training/loss_backward.py"
-            self.assertEqual(frozen.read_bytes(), (job.REPO / "tools/training/loss_backward.py").read_bytes())
+            # One checkout: the two collectors are the workspace's own files,
+            # imported from it, and the job records the commit and the diff.
+            frozen = json.loads((root / "inputs.json").read_text())
+            self.assertEqual(frozen["source_mode"], "workspace-checkout")
+            self.assertIn("tools/training/loss_backward.py", frozen["source_files"])
+            self.assertIn("tools/training/head_backward.py", frozen["source_files"])
+            self.assertTrue((root / "framework-source.patch").is_file())
             code = "import tools.training.loss_backward as m; print(m.__file__)"
-            imported = subprocess.check_output([sys.executable, "-c", code], cwd=root / "source", text=True)
-            self.assertEqual(Path(imported.strip()), frozen)
-            frozen_head = root / "source/tools/training/head_backward.py"
-            self.assertEqual(frozen_head.read_bytes(), (job.REPO / "tools/training/head_backward.py").read_bytes())
+            imported = subprocess.check_output([sys.executable, "-c", code], cwd=job.REPO, text=True)
+            self.assertEqual(Path(imported.strip()),
+                             job.REPO / "tools/training/loss_backward.py")
 
     def test_recorded_guest_command_retains_normalization_with_host_limit_exemption(self):
         from eval.guest import normalize
@@ -1306,13 +1313,14 @@ except BlockingIOError:sys.exit(7)
                 self.assertEqual(job.enqueue(root, inputs, True, "fixture"), 0)
             frozen = json.loads((root / "inputs.json").read_text())
             self.assertIn("eval/native.py", frozen["source_files"])
+            self.assertEqual(frozen["source_mode"], "workspace-checkout")
             subprocess.run(
                 [
                     sys.executable,
                     "-I",
                     "-c",
                     "import sys,importlib;sys.path.insert(0,sys.argv[1]);importlib.import_module('eval.native')",
-                    str(root / "source"),
+                    str(job.REPO),
                 ],
                 check=True,
             )
@@ -1333,16 +1341,15 @@ except BlockingIOError:sys.exit(7)
                     "eval/baselines.py",
                 ]:
                     self.assertIn(name, frozen["source_files"])
-                    self.assertEqual(
-                        (root / "source" / name).read_bytes(), (job.REPO / name).read_bytes()
-                    )
+                self.assertEqual(frozen["source_mode"], "workspace-checkout")
+                self.assertTrue((root / "framework-source.patch").is_file())
                 subprocess.run(
                     [
                         sys.executable,
                         "-c",
                         "import importlib; importlib.import_module('eval.native')",
                     ],
-                    cwd=root / "source",
+                    cwd=job.REPO,
                     check=True,
                 )
 

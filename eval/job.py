@@ -818,19 +818,22 @@ def enqueue(job, inputs, wait, commit):
             names += ['kernels/capture/rotary.py','kernels/capture/oracle.py',
                 'kernels/capture/image/paged_image.py','kernels/capture/image/paged_programs.py','kernels/capture/image/paged_programs.json',
                 'kernels/capture/image/metadata.py','models/qwen3/producer.py','kernels/capture/image/native_programs.py','kernels/capture/image/native_rotary.py']
-    if inputs.get("suite") == "boot" or inputs.get("offload_oracle", {}).get("capture", {}).get("cpu_layers"):
-        # One checkout: boot consumes that workspace directly, under the two
-        # build leases in run(). Retain source differences as raw evidence,
-        # never an executable copy of the framework tree.
-        source = REPO
-        inputs["source_mode"] = "workspace-checkout"
-        (job / "framework-source.patch").write_text(subprocess.check_output(
-            ["git", "diff", "--no-ext-diff", "--binary", commit, "--"], cwd=REPO, text=True))
-    else:
-        for name in names:
-            dest = source / name
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(REPO / name, dest)
+    # One checkout, for every job (AGENTS.md: one worktree). A job runs from
+    # the workspace itself and records the commit it submitted plus the exact
+    # diff, so what it ran is readable without a second copy of the tree. The
+    # 1,707 jobs that already hold a `source` copy are raw records and stay.
+    source = REPO
+    inputs["source_mode"] = "workspace-checkout"
+    try:
+        diff = subprocess.check_output(
+            ["git", "diff", "--no-ext-diff", "--binary", commit, "--"], cwd=REPO, text=True,
+            stderr=subprocess.DEVNULL)
+    except subprocess.CalledProcessError:
+        # A commit this checkout does not have (a caller-supplied name): say
+        # so in the receipt instead of failing the job for its bookkeeping.
+        diff = ""
+        inputs["source_diff_unavailable"] = commit
+    (job / "framework-source.patch").write_text(diff)
     inputs["source_files"] = names
     save(job / "inputs.json", inputs)
     env = dict(

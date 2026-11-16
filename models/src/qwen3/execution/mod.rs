@@ -467,13 +467,29 @@ impl<'a> Native<'a> {
     ) -> Result<modelos_core::step::Node<'static>> {
         let result = self.prepare_inner(phase, batch, serial);
         #[cfg(all(feature = "kernel", target_os = "none"))]
-        unsafe {
-            use modelos_core::platform::envelope::{write_str,role_hex};
-            write_str(if result.is_ok(){c"ROLE_NATIVE_ROUND prepared serial=".as_ptr().cast()}else{c"ROLE_NATIVE_ROUND prepare_error serial=".as_ptr().cast()});
-            role_hex(serial);write_str(c" phase=".as_ptr().cast());role_hex(phase as u64);
-            if let Some(info)=self.info(){write_str(c" kernels=".as_ptr().cast());role_hex(info.kernels as u64);}
-            if let Err(e)=result {write_str(c" code=".as_ptr().cast());role_hex(e as u64);}
-            write_str(c"; completion_pending\n".as_ptr().cast());
+        {
+            // A round happens per token, and a serial line costs about 225
+            // bytes at two port exits each, so the line goes to the memory
+            // ring and reaches COM1 at the request's end or failure.
+            use modelos_core::platform::envelope::{put, put_hex, ring};
+            let mut line = [0u8; 128];
+            let mut at = 0;
+            at = put(&mut line, at, if result.is_ok() {
+                b"ROLE_NATIVE_ROUND prepared serial=" } else {
+                b"ROLE_NATIVE_ROUND prepare_error serial=" });
+            at = put_hex(&mut line, at, serial);
+            at = put(&mut line, at, b" phase=");
+            at = put_hex(&mut line, at, phase as u64);
+            if let Some(info) = self.info() {
+                at = put(&mut line, at, b" kernels=");
+                at = put_hex(&mut line, at, info.kernels as u64);
+            }
+            if let Err(e) = result {
+                at = put(&mut line, at, b" code=");
+                at = put_hex(&mut line, at, e as u64);
+            }
+            at = put(&mut line, at, b"; completion_pending\n");
+            ring::record(&line[..at]);
         }
         if result.is_err()
             && self.current.is_none()
@@ -733,11 +749,19 @@ impl<'a> Native<'a> {
         self.compiler.storage = Some(storage);
         unsafe { self.compiler.inputs.clear_assignments() };
         #[cfg(all(feature = "kernel", target_os = "none"))]
-        unsafe {
-            use modelos_core::platform::envelope::{write_str,role_hex};
-            write_str(c"ROLE_NATIVE_ROUND fenced serial=".as_ptr().cast());role_hex(step.id());
-            write_str(c" published=".as_ptr().cast());role_hex(u64::from(result.is_ok() && publish));
-            write_str(c"; original_commit_and_readback\n".as_ptr().cast());
+        {
+            use modelos_core::platform::envelope::{put, put_hex, ring};
+            let mut line = [0u8; 96];
+            let mut at = 0;
+            at = put(&mut line, at, b"ROLE_NATIVE_ROUND fenced serial=");
+            at = put_hex(&mut line, at, step.id());
+            at = put(&mut line, at, b" published=");
+            at = put_hex(&mut line, at, u64::from(result.is_ok() && publish));
+            at = put(&mut line, at, b"; original_commit_and_readback\n");
+            ring::record(&line[..at]);
+            // The round is fenced, so this is the request's own end (or its
+            // failure, which also lands here): the evidence goes to COM1 now.
+            unsafe { ring::flush() };
         }
         result
     }

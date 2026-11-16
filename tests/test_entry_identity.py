@@ -51,15 +51,18 @@ class EntryIdentity(unittest.TestCase):
             b,sb=metadata_fixture(root,label="internal-b",shift=3)
             fa=fingerprint(a,"original",sections=sa);fb=fingerprint(b,"original",sections=sb)
             self.assertTrue(fa["supported"]);self.assertEqual(fa,fb)
-            original=fingerprint(a,"original",sections=sa)["sha256"]
+            # The identity is the normalized representation, compared directly
+            # (operator quote 140: no digests of anything are kept).
+            original=fingerprint(a,"original",sections=sa)["representation"]
             for name in (".text.original",".nv.global",".nv.constant0.original"):
                 changed=copy.deepcopy(sa);changed[name]["data"]=b"x"+changed[name]["data"][1:]
-                self.assertNotEqual(original,fingerprint(a,"original",sections=changed)["sha256"])
+                self.assertNotEqual(original,fingerprint(a,"original",sections=changed)["representation"])
             c,sc=metadata_fixture(root,label="internal-c",addend=8)
-            self.assertNotEqual(original,fingerprint(c,"original",sections=sc)["sha256"])
+            self.assertNotEqual(original,fingerprint(c,"original",sections=sc)["representation"])
             c,sc=metadata_fixture(root,label="import-a",external=True)
             d,sd=metadata_fixture(root,label="import-b",external=True)
-            self.assertNotEqual(fingerprint(c,"original",sections=sc)["sha256"],fingerprint(d,"original",sections=sd)["sha256"])
+            self.assertNotEqual(fingerprint(c,"original",sections=sc)["representation"],
+                                fingerprint(d,"original",sections=sd)["representation"])
 
     def test_unknown_attributes_and_wrong_banks_are_not_qualified(self):
         with tempfile.TemporaryDirectory() as directory:
