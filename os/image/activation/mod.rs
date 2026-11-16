@@ -429,6 +429,18 @@ impl Activation {
         self.directory()?;
         unsafe { (*self.state).header.ok_or(Error::State) }
     }
+    /// The graph Image this activation admitted, when it admitted one.
+    ///
+    /// `None` is a native Image, which is the whole discriminator: the two
+    /// containers have different directories and a boot asks which it has
+    /// rather than re-parsing a header.
+    pub fn graph(&self) -> Option<&crate::image::Directory<'static>> {
+        let state = unsafe { &*self.state };
+        if state.failed.is_some() || !matches!(state.phase, Phase::Done | Phase::Taken) {
+            return None;
+        }
+        state.graph.as_ref()
+    }
     /// Pass the original reader/namespace on to body activation exactly once.
     /// Its original pinned frame survives even on drop/refusal; no new open,
     /// namespace alias, source copy, decoder or queue is constructed.

@@ -508,11 +508,48 @@ impl Owner {
                 Some(Ok(image)) => match image.poll(envelope::role_now_ns()) {
                     Ok(true) => {
                         self.native_image_done = true;
-                        let directory = image.directory().unwrap();
+                        // The two containers have different directories: a
+                        // native Image's header names one, and a graph
+                        // Image's directory IS the parse. Asking which this
+                        // activation admitted is the whole discriminator.
+                        if let Some(directory) = image.graph() {
+                            let description = directory.description();
+                            puts(c"ROLE_NATIVE_IMAGE graph_admitted key=");
+                            envelope::role_hex(description.key);
+                            puts(c" directory_bytes=");
+                            envelope::role_hex(directory.initializer_bytes());
+                            puts(c" context=");
+                            envelope::role_hex(description.context);
+                            puts(c" vocab=");
+                            envelope::role_hex(description.vocab as u64);
+                            puts(c"; activation_pending\n");
+                            match self.native_tokenizer.ok_or(crate::Error::State)
+                                .and_then(|text| image.take_graph(text)) {
+                                Ok(parts) => {
+                                    puts(c"ROLE_FLASH_INSTANCE registered id=");
+                                    envelope::role_hex(parts.instance);
+                                    puts(c"; graph_body_pending\n");
+                                    let _ = parts;
+                                }
+                                Err(code) => {
+                                    self.boot.fail(envelope::role_now_ns());
+                                    puts(c"ROLE_FLASH_INSTANCE_ERROR handoff_code=");
+                                    envelope::role_hex(code as u64);
+                                    puts(c"; owners_retained\n");
+                                }
+                            }
+                            return;
+                        }
+                        let directory = match image.directory() {
+                            Ok(d) => d,
+                            Err(_) => return,
+                        };
                         puts(c"ROLE_NATIVE_IMAGE admitted key=");
                         envelope::role_hex(directory.metadata().key);
                         puts(c" directory_bytes=");
-                        envelope::role_hex(image.header().unwrap().directory().bytes);
+                        if let Ok(header) = image.header() {
+                            envelope::role_hex(header.directory().bytes);
+                        }
                         puts(c"; activation_pending\n");
                         match self.native_tokenizer.ok_or(crate::Error::State)
                             .and_then(|text| image.take_parts(text)) {

@@ -56,6 +56,17 @@ MODES['native-request'] = dict(MODES['gpu-bootstrap'], native_request=True,
 MODES['native-placement'] = dict(MODES['native-request'], native_placement=True,
     boundary='Two original requests around same-Instance Image park/disk activation; reference differences recorded, no performance claim')
 
+# The graph Image the catalogue also carries: same boot, one Flash request.
+# Its own markers are what a pass claims, so the wait runs past the native
+# Images' bindings instead of stopping at the first one.
+MODES['graph-image'] = dict(
+    boundary='Actual graph Image (MOSFLS01) read and parse, its Instance registration and one Flash request; no performance claim',
+    gpu=True, deadline=900, requires=(
+        'ROLE_GPU_BOOTSTRAP fenced_complete',
+        'ROLE_NATIVE_CATALOGUE source_index=0000000000000002',
+        'ROLE_NATIVE_IMAGE graph_admitted',
+        'ROLE_FLASH_INSTANCE registered'))
+
 # Original CPU routing fixtures continue the same no-GPU boot after HTTP.
 MODES['flash-cpu-layer'] = dict(
     boundary='Actual ring-0 Flash CPU Layer/Expert/owner queue on original final-layer CPU pairs; no AP, router arithmetic, GPU combine, full model or performance claim',
@@ -75,6 +86,7 @@ FAILURES = {
 }
 
 FAILURES['native-request'] = FAILURES['gpu-bootstrap'] + ('ROLE_NATIVE_ROUND prepare_error',)
+FAILURES['graph-image'] = FAILURES['gpu-bootstrap'] + ('ROLE_NATIVE_IMAGE_ERROR',)
 FAILURES['native-placement'] = FAILURES['native-request']
 
 def inputs(mode='control', case_id=None, reference=None, observe_logits_step=None):
