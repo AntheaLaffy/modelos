@@ -61,3 +61,29 @@ history and optional logit gap must be read together. A B1 match distinguishes
 this case from the original batched divergence; a changed output alone still
 requires inspecting its same-history operands before assigning a cause.
 No SLO, baseline speedup or disk-cache result follows from this diagnostic.
+
+## Physical result
+
+`c-reactivated-case5-r1` completes on clean `a8052e15`: the 128-request
+original pressure cohort completes 16,384 tokens, then case 5 completes all
+128 original output IDs and text exactly at B1. The same Instance grows
+8,192 → 16,384 → 32,768 state tokens, retains 32,768 across explicit
+park/reactivation, accepts prefix lookup flush, and executes a fresh 128-row
+prefill. The pressure cohort has 116 exact streams out of 128 against B1
+references, without a same-batch control; those differences remain recorded.
+
+The optional debugger observes the original operands at output index 2 with
+matching preceding reference history: token 3210 has logit 16.375 and token
+3019 has 16.25, a gap of 0.125, with zero NaNs. The sampled and reference token
+are both 3210. The selector is restored. These are this reactivated B1's
+operands, not the original B128 divergence's operands, and do not assign its
+cause or establish a near tie in that older run. The requested B1 observation
+is complete and shows no state error in this case; C proceeds.
+
+One actual guest, one initial control HTTP 200 and one completed whole job
+are added. All 129 requested streams finish; 117 are ID-and-text exact.
+Peak supervised process-tree RSS is 34,595,561,472 bytes against the unchanged
+36,507,222,016-byte guest-worker limit and separate 8,589,934,592-byte host
+allowance. Debugger pauses preclude treating this job as a latency measurement.
+Original receipts, individual streams and operands remain under
+`/workspaces/modelos/jobs/c-reactivated-case5-r1`.
