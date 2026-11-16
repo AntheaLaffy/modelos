@@ -602,8 +602,8 @@ fn actual(shape: Shape, sample: bool) {
     }
     .unwrap();
     let paged_layout =
-        modelos_core::models::qwen3::execution::VllmInputLayout::for_shape(shape, facts.layers as usize)
-            .unwrap();
+        modelos_core::models::qwen3::execution::VllmInputLayout::capacity(
+            facts.rows, facts.batch, facts.layers as usize).unwrap();
     let paged_map = owner.map_in(memory::Tier::Ram, 0xd000000000, paged_layout.bytes as u64);
     let mut paged_words = vec![0u64; paged_layout.bytes.div_ceil(8)];
     // Expected logical IDs follow the SAME broker's admission order, including
@@ -619,10 +619,11 @@ fn actual(shape: Shape, sample: bool) {
         })
         .collect();
     let paged_inputs = unsafe {
-        modelos_core::models::qwen3::execution::VllmInputs::after_mapping(
+        modelos_core::models::qwen3::execution::VllmInputs::after_mapping_capacity(
             MappedRange::new(&paged_map, 0, paged_layout.bytes as u64).unwrap(),
             &mut paged_words,
-            shape,
+            facts.rows,
+            facts.batch,
             facts.layers as usize,
             &kv_map,
         )
@@ -742,7 +743,7 @@ fn actual(shape: Shape, sample: bool) {
     let bytes = unsafe {
         std::slice::from_raw_parts(paged_words.as_ptr().cast::<u8>(), paged_layout.bytes)
     };
-    let wire = paged_layout.wire;
+    let wire = qwen3::native::vllm_metadata::Layout::for_shape(shape).unwrap();
     let dword =
         |at: u32| u32::from_le_bytes(bytes[at as usize..at as usize + 4].try_into().unwrap());
     let wide =

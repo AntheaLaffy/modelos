@@ -31,3 +31,14 @@ K/V views there. The model owns Layer/Forward ABI offsets and the live scratch
 recipe. `Arguments::rounds` attaches the same NativeRounds without another
 allocator, mapping, upload, submission or lifecycle owner. The automatic native
 CPU case also checks refused short frames/KV and the initialized operands.
+
+`VllmInputLayout::capacity` sizes the same existing paged serializer's retained
+wire and CPU preparation records from the admitted Image envelope. One
+`VllmInputs::after_mapping_capacity` can prepare successive idle-owner shapes;
+each round still uses the original Shape policy and exact serializer offsets.
+Its private tail holds immutable scale-one and reset-zero operands. Explicit
+fixed-shape bindings keep their original no-write constructor contract.
+Run qwen_program's actual_image_prefill128 and actual_image_decode1 cases.
+They inspect actual serialized IDs/positions/page slots and preserve unchanged
+rejected frames; device math, aliases and fences remain CPU-emulated. Automatic
+paged Forward/activation and actual 8B serving are still pending.
