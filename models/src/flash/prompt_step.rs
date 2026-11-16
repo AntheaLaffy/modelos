@@ -34,48 +34,30 @@ pub struct Stage {
 
 /// The stages one prompt pass places, from the Image's own geometry.
 ///
-/// Layer 0 carries the embedding and the PLE block before its own
-/// recurrence; every `attention_interval`-th layer, by the builders' own
-/// `layer % interval == interval - 1`, is the full-attention one; every
-/// layer's Expert walk follows the recurrence that wrote its routing. Ordinals are
-/// the Image's program table, so a planner needs nothing else to name each
-/// stage's program. The caller passes the buffer, as the rest of the model
-/// crate does: no allocation here.
-pub fn stages(geometry: &super::weights::Geometry, prefix: u64, out: &mut [Stage]) -> Result<usize, i32> {
-    if geometry.layers == 0 || geometry.attention_interval == 0 || prefix == 0 {
-        return Err(-22);
+/// The placement is the engine's: `engine::prompt::stages` is what the
+/// prompt pass turns into nodes, so a model planner reading the same list
+/// cannot disagree with it about a pass's stages. The kinds are
+/// `engine::prompt::Stage::kind`; the Flash names for them are `Layer`.
+pub fn stages(
+    geometry: &super::weights::Geometry,
+    prefix: u64,
+    out: &mut [modelos_core::engine::prompt::Stage],
+) -> Result<usize, i32> {
+    let (stages, count) = modelos_core::engine::prompt::stages(
+        geometry.layers,
+        geometry.attention_interval,
+        prefix,
+    )
+    .map_err(|_| -22)?;
+    if out.len() < count {
+        return Err(-28);
     }
-    let mut program = prefix;
-    let mut at = 0;
-    let mut push = |layer: u32, kind: Layer, program: &mut u64| -> Result<(), i32> {
-        if at == out.len() {
-            return Err(-28);
-        }
-        out[at] = Stage { layer, kind, program: *program };
-        at += 1;
-        *program = program.checked_add(1).ok_or(-28)?;
-        Ok(())
-    };
-    // The builders' own convention (`flash::qsa`, `flash::gdn`): a layer is
-    // the full-attention one when `layer % interval == interval - 1`, and the
-    // Image numbers its layers from zero.
-    for layer in 0..geometry.layers {
-        if layer == 0 {
-            push(layer, Layer::Embed, &mut program)?;
-            push(layer, Layer::Ple, &mut program)?;
-        }
-        if layer % geometry.attention_interval == geometry.attention_interval - 1 {
-            push(layer, Layer::Qsa, &mut program)?;
-        } else {
-            push(layer, Layer::Gdn, &mut program)?;
-        }
-        push(layer, Layer::Expert, &mut program)?;
-    }
-    Ok(at)
+    out[..count].copy_from_slice(&stages[..count]);
+    Ok(count)
 }
 
 /// The buffer `stages` needs for a geometry: one Embed and one Expert per
 /// layer, one PLE, and one recurrence (QSA or GDN) per layer.
 pub fn stages_capacity(geometry: &super::weights::Geometry) -> usize {
-    (geometry.layers as usize).saturating_mul(3).saturating_add(1)
+    (geometry.layers as usize).saturating_mul(2).saturating_add(2)
 }

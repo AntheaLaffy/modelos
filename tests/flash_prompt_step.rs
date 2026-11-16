@@ -2,6 +2,7 @@
 //! The stage list one Flash prompt pass places: architecture facts from the
 //! Image's geometry, numbered in that Image's own program table.
 use modelos_models::flash::prompt_step::{stages, stages_capacity, Layer};
+use modelos_core::engine::prompt::Stage;
 use modelos_models::flash::WeightGeometry as Geometry;
 
 /// The smallest useful geometry: four layers, the full-attention one every
@@ -16,12 +17,20 @@ fn geometry(layers: u32, interval: u32) -> Geometry {
 }
 
 fn place(g: &Geometry, prefix: u64) -> Vec<(u32, Layer, u64)> {
-    let mut buffer = vec![
-        modelos_models::flash::prompt_step::Stage { layer: 0, kind: Layer::Embed, program: 0 };
-        stages_capacity(g)
-    ];
+    let mut buffer = vec![Stage { layer: 0, kind: 0, program: 0 }; stages_capacity(g)];
     let count = stages(g, prefix, &mut buffer).expect("the planner accepts this geometry");
-    buffer[..count].iter().map(|s| (s.layer, s.kind, s.program)).collect()
+    buffer[..count].iter().map(|s| (s.layer, kind(s.kind), s.program)).collect()
+}
+
+/// The engine's kind number as the model's name for it.
+fn kind(code: u8) -> Layer {
+    match code {
+        0 => Layer::Embed,
+        1 => Layer::Ple,
+        2 => Layer::Gdn,
+        3 => Layer::Qsa,
+        _ => Layer::Expert,
+    }
 }
 
 #[test]
@@ -106,14 +115,12 @@ fn the_admitted_flash_image_places_its_twelve_full_attention_layers() {
 
 #[test]
 fn an_empty_or_malformed_geometry_is_rejected() {
-    let mut buffer = [modelos_models::flash::prompt_step::Stage {
-        layer: 0,
-        kind: Layer::Embed,
-        program: 0,
-    }; 8];
+    let mut buffer = [Stage { layer: 0, kind: 0, program: 0 }; 8];
     assert_eq!(stages(&geometry(0, 4), 1, &mut buffer), Err(-22));
     assert_eq!(stages(&geometry(4, 0), 1, &mut buffer), Err(-22));
-    assert_eq!(stages(&geometry(4, 4), 0, &mut buffer), Err(-22));
+    // A prefix of zero is a real program ordinal here, so the engine
+    // accepts it; only the geometry's own emptiness is invalid.
+    assert_eq!(stages(&geometry(4, 4), 0, &mut buffer), Err(-28), "an 8-slot buffer still cannot hold four layers");
     // A buffer too small for the geometry says so rather than truncating.
     assert_eq!(stages(&geometry(4, 4), 1, &mut buffer), Err(-28));
 }
