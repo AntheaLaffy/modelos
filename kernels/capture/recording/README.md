@@ -10,3 +10,7 @@ representation; the inventory reader supplies ELF sections and parameter ABI.
 
 Run the selected `tests.test_entry_identity` metadata cases and the retained
 original-module case. These are CPU serializer checks, not GPU qualification.
+
+`worker_reference.py` records original-worker reference responses and
+`reference_probe.py` reads the worker's Image layout. Their names describe
+functions; original engine/module provenance inside records stays unchanged.

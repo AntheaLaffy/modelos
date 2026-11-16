@@ -199,7 +199,7 @@ def compile_state(run, metadata_only=False, *, raw=None, record_source=None):
             count=len(rows[0]) if isinstance(rows[0],list) else len(rows)
             index=0 if count==1 or modes.intersection({'EXTEND','PREFILL'}) else 1
             if reference['output_ids'] and isinstance(reference['output_ids'][0],list):
-                spec=spec_from_file_location('engine_layout',Path(__file__).with_name('image-sglang.py'))
+                spec=spec_from_file_location('engine_layout',Path(__file__).with_name('reference_probe.py'))
                 adapter=module_from_spec(spec);spec.loader.exec_module(adapter)
                 names=json.loads(sorted(run.glob('slots-*-'+phase+'-*.json'))[0].read_text())
                 suffix='.forward_batch.input_ids' if 'capture.entry_method' in names else '.buffers.input_ids'
