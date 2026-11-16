@@ -910,3 +910,38 @@ initialization remains separately owned work and must preserve initializer
 ordering before dependent reads. Raw requests, serial, memory, owner samples,
 actual symbol resolutions and both terminal receipts remain in the jobs and
 lane's `program-timestamp-function-r1` evidence directory.
+
+
+`activation-discovery-function-r1` passes the actual none-target compiler
+preflight and canonical build, then starts one guest and answers control HTTP
+200. The artifact names `848dcf24` and retains the concurrent heap rewrite as
+WIP; it is not a clean-commit artifact. Before any model POST, exception 13 at
+`0xffffffff810a936d` stops the owner. The same held ELF resolves that instruction
+to `Heap::release`, a dereference of the header named by a previous footer.
+It is not a GPU fault or an inference mismatch. No request, SSE output or
+whole-job pass is added. Counts become 55 starts, 51 control HTTP 200 and
+31 completion whole-job passes; all model execution counts stay unchanged.
+Peak RSS is 34,478,198,784 bytes under the original watchdog, with no cgroup
+memory-limit receipt. The first disk negotiates its four queues, but the
+third-disk discovery path has not run in this failed boot.
+
+The built heap's allocation path derived a selected free block's available
+space from its entire region's end. Reusing an interior free block could then
+create a free tail over subsequent live allocations and corrupt the footers
+read by a later release. The heap owner changed this to the selected block's own
+remaining capacity before the new host regressions ran. Two regressions now
+pass through the actual public `Heap` API: splitting an interior free block
+and allocating again preserves both live neighbours; growing into a free
+neighbour stops before the next live block and preserves its payload. They
+are CPU checks against the corrected shared WIP, not a measured reproduction
+against the old artifact or a replacement for a new guest receipt. The raw
+exception, actual symbols/disassembly, failed job and original WIP build
+record remain retained.
+
+The deferred disk subset now compiles against the updated shared heap:
+15 virtio-block/discovery CPU cases pass. The first kernel-target attempt
+then encounters a transient duplicate `grow` name in the concurrent text
+allocator adapter; that failed log is retained rather than counted as a pass.
+After that adapter names the in-place operation separately, the actual
+`x86_64-unknown-none` role check passes in 2.26 s. This remains a compile
+check of the corrected shared WIP, not its next physical boot.

@@ -27,8 +27,10 @@ prefix reuse still need actual device/boot receipts and remain unfinished.
 regions. It never obtains backing itself; the serving adapter adds original
 ObjectMemory allocations on demand and retains each Object/pin in its own
 charged header. Adjacent distinct Objects never coalesce. Alignment is per
-allocation, not assumed from a model or chunk size. Run `memory::heap::tests`
-for multi-region growth, payload preservation, aligned reuse and region bounds.
+allocation, not assumed from a model or chunk size. Run the `object_heap`
+integration target for interior free-block reuse and in-place growth that
+preserve live neighbours. These CPU checks exercise this same public heap;
+they do not qualify the privileged allocator adapter or a guest boot.
 
 Placement and Move descriptions come from the shared resource interface;
 Memory retains the allocator, pins, pending versions and commit/cancel checks.

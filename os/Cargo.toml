@@ -82,3 +82,7 @@ path = "../tests/image_partition.rs"
 [[example]]
 name = "cpu-expert-check"
 path = "../tests/cpu_expert.rs"
+
+[[test]]
+name = "object_heap"
+path = "../tests/object_heap.rs"
