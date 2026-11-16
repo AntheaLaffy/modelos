@@ -602,7 +602,13 @@ class Guest:
                 # QEMU; the metadata disk is read once per boot, not the
                 # model path, so the model disks keep the threads.
                 self.command[i] = "nvme,drive=eval-disk,serial=modelos-image,bootindex=1"
-                del self.command[i - 2 * IO_THREADS:i]
+                # The four iothreads this device no longer uses, removed by
+                # value so no neighbour is clipped.
+                for index in range(IO_THREADS):
+                    at = self.command.index("-object", 0)
+                    while not self.command[at + 1].startswith("iothread,id=eval-disk"):
+                        at = self.command.index("-object", at + 1)
+                    del self.command[at:at + 2]
             if self.firmware_disk:
                 self.record.update(boot="UEFI NVMe ESP", firmware_disk=str(self.firmware_disk))
             if not self.cpu_only:
