@@ -369,7 +369,11 @@ impl GraphBody {
         if self.done {
             return Ok(true);
         }
-        if now.saturating_sub(self.started) > 10_000_000_000 {
+        // The same wall-time budget native `body.rs` allows its own reads:
+        // this plan reads 5.5 GB (2,044,730,756 B of zeros, 543,482,912 B
+        // of payload and 4,932,698,112 B of weights) at the disk's measured
+        // ~130 MB/s, which is tens of seconds, not a few.
+        if now.saturating_sub(self.started) > 120_000_000_000 {
             self.failed = Some(Error::Quarantined);
             if let Some(s) = self.step.as_mut() {
                 s.quarantine();
