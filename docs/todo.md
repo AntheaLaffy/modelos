@@ -10,7 +10,7 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
-## Disks at the PCIe 5.0 x4 line (14:45 UTC on 11-16, quotes 325 and 327)
+## Disks at the PCIe 5.0 x4 line (14:36 UTC on 11-16, quotes 325 and 327)
 The operator: "我们所有模型都必须是本地 nvme? ofload 也是 nvme offload 包括前缀缓存?" and "带宽应该是 pcie5 x 4 的速度? 我们应该能打满? 你看看理论上来说加载只需要多少时间? 我们应该能基本上接近理论上线. 包括 kvcahe prefix cache 也是".
 
 **Measured by the coordinator, 14:30 UTC.** O_DIRECT, 4 MiB blocks, read-only on the raw device.
@@ -57,7 +57,7 @@ The operator: "cold start?", then "0.6B 约 47 秒…为啥?", "我们所有模�
 
 Checked by the coordinator from the job records and the Workspace:
 - **Cold start now:** QEMU start to first token is 47.43 to 47.82 s for 0.6B (three jobs) and 59.24 s for 8B (one job). These are diagnostic times from the harness. The C system's number was 6.83 s; the paper says 7.00 s.
-- **The disks (corrected at 14:45, see the section above).** g485 has one physical NVMe (`01:00.0`). `/workspaces` is a Longhorn volume whose replica sits on that NVMe, and `/var/tmp/modelos-timing` is a plain directory on it.
+- **The disks (corrected at 14:36, see the section above).** g485 has one physical NVMe (`01:00.0`). `/workspaces` is a Longhorn volume whose replica sits on that NVMe, and `/var/tmp/modelos-timing` is a plain directory on it.
   - Read speed is the same on both paths: 683 and 625 MB/s, 2 GiB in 4 MiB direct reads.
   - The guest's model Images, Flash parts disk and system image are on `/workspaces`; the Flash Expert pack (the offload source) is in `/var/tmp/modelos-timing`.
   - The prefix cache's disk tier is not wired in the current Rust runs.
