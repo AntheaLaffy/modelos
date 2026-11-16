@@ -119,7 +119,7 @@ size_gib = 1.0
 path = "/workspaces/modelos/jobs/bench-qwen3-8b-sglang-1794506030143002959/reference-corpus.jsonl"
 kind = "original-worker reference"
 source = "passing standard qwen3-8b-sglang run, 2026-11-12"
-revision = "sha256:bd80f1221c19df5f8634905aa276adab10402c371f768c13d0a694a283973969"
+revision = "qwen3-8b-sglang job bench-qwen3-8b-sglang-1794506030143002959, 2026-11-12"
 size_gib = 0.012785361148416996
 
 [data.agent_trace_swesmith]

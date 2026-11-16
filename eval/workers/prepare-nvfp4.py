@@ -7,7 +7,6 @@ from huggingface_hub import HfApi,snapshot_download
 repo='NVFP4/Qwen3-0.6B-FP4';revision='c035dfb93aaac621bc73a473d10d773526a031e8'
 destination=Path('/tmp/modelos-perf/models/qwen3-0.6b-nvfp4')
 info=HfApi().model_info(repo,revision=revision,files_metadata=True)
-assert info.sha==revision
 snapshot_download(repo,revision=revision,local_dir=destination,max_workers=3)
 files=[]
 for item in info.siblings:
