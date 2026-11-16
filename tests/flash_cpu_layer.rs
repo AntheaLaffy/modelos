@@ -25,6 +25,9 @@ impl Aligned {
         assert!(!pointer.is_null());
         Self { pointer, layout }
     }
+    fn view(&self) -> &[u8] {
+        unsafe { std::slice::from_raw_parts(self.pointer, self.layout.size()) }
+    }
     fn bytes(&mut self) -> &mut [u8] {
         unsafe { std::slice::from_raw_parts_mut(self.pointer, self.layout.size()) }
     }
@@ -53,8 +56,15 @@ fn integers(raw: &[u8]) -> Vec<u32> {
         .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
         .collect()
 }
+#[path = "flash_cpu_workers.rs"]
+mod workers;
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let worker_count = if args.first().is_some_and(|a| a == "--workers") {
+        let count = args[1].parse::<usize>().unwrap();
+        args.drain(..2);
+        count
+    } else { 0 };
     assert!(
         args.len() >= 13,
         "input_dir output_dir n h gu down tokens k experts cpu_rows model_image layer expert=blob..."
@@ -235,6 +245,9 @@ fn main() {
     )
     .unwrap();
     assert_eq!(serial_compared, compared);
+    if worker_count != 0 {
+        workers::check(&layer, format, &input, &buffers, &reference, worker_count, &output_dir);
+    }
     let result=format!("{{\"tokens\":{tokens},\"top_k\":{k},\"registered_experts\":{},\"cpu_pairs\":{},\"compared_floats\":{compared},\"mismatches\":{mismatches},\"max_absolute\":{max_absolute},\"queue\":true,\"gpu\":false}}\n",bindings.len(),observed_pairs.len());
     fs::write(output_dir.join("result.json"), &result).unwrap();
     print!("{result}");
